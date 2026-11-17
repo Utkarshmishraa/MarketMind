@@ -80,6 +80,7 @@ def _config() -> dict:
     config["data"]["storage"] = "gzip_yearly"
     config["fetch"].update({"rate_limit_per_second": 1000, "order": ["day"], "retries": 0,
                             "universes": {"day": ["fo"]}, "intervals": {"day": {"days": 400, "chunk_days": 100}}})
+    config["fetch"]["backfill"] = {"enabled": False}   # T-3806: the backfill lane has its own tests (test_t3806_*)
     return config
 
 

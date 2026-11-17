@@ -48,6 +48,18 @@ APART_WORDS = {"before_layer_data": "before recorded option prices start (tested
                "before_history_from": "before the first day any backtest tests"}
 
 
+def backfill_line(lane: dict | None) -> str:
+    """T-3806 review: the night fetch's backfill lane in one plain line, always: done, stopped at its budget, off, or
+    not reached (the regular fetch did not finish, so the lane never started)."""
+    if not lane:
+        return "backfill: not reached (the regular fetch did not finish)"
+    if lane.get("status") == "OFF":
+        return "backfill: off"
+    n = int(lane.get("requests") or 0)
+    said = "COMPLETE" if lane.get("status") == "COMPLETE" else "STOPPED at its budget (continues next night)"
+    return f"backfill: {said}, {n:,} request{'s' if n != 1 else ''}"
+
+
 def apart_counts(summary: dict) -> dict[str, int]:
     """{block: symbol-sessions} of the blocks counted apart (all layers together)."""
     return {key: sum(int(b.get("symbol_sessions") or 0) for b in (summary.get(key) or {}).values()) for key in APART_WORDS}
@@ -63,7 +75,11 @@ def apart_line(summary: dict) -> str:
                          f"symbols until {block['until']}" + (f", {len(late)} late start(s): "
                                                              + ", ".join(f"{r['symbol']} after {r['data_from_after']}"
                                                                          for r in late) if late else ""))
-    return "counted apart (never tested, never a pass): " + ("; ".join(parts) if parts else "none")
+    return ("counted apart (never tested, never a pass): " + ("; ".join(parts) if parts else "none")
+            + ". These reconcile per layer and per reason, not on the grand total: for REAL_OPTION the earlier catalogue "
+              "reasons (NO_POINT_IN_TIME_CATALOGUE, NOT_LISTED_AT_SESSION) = the same reasons now + BEFORE_LAYER_DATA + "
+              "BEFORE_HISTORY_FROM + NO_OPTION_BARS_CAPTURED; other layers and reasons changed for their own causes "
+              "(dated lots, fetched bars)")
 OTHER_REASON = "another reason (named in the detail file)"
 
 LAYER_WORDS = {"REAL_OPTION": "options on recorded prices", "MODELLED": "options on modelled prices", "EQUITY": "stocks"}

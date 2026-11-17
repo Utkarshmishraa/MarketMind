@@ -147,6 +147,23 @@ def file_gaps(folder: Path, files: list[Path], sessions_between=None) -> list[st
     held = set(days)
     return [d.isoformat() for d in sessions_between(days[0], days[-1])
             if d not in held and file_url(d)[0] not in no_file]
+
+
+def no_file_sessions(folder: Path, files: list[Path], sessions_between=None) -> list[str]:
+    """Review 2: the verified sessions between the first and the last file that NSE answered "no file" for (the fetch's
+    NO_FILE rows). Each is a session the universe lacks (a holiday the calendar missed, or a transient 404 to ask
+    again): the build lists them, never hides them."""
+    days = sorted(d for d in (file_day(p) for p in files) if d)
+    record = folder / MANIFEST
+    if not days or not record.is_file():
+        return []
+    if sessions_between is None:
+        from backtest.core.data import Sessions
+        sessions_between = Sessions().between
+    no_file = {json.loads(line)["file"] for line in record.read_text(encoding="utf-8").splitlines()
+               if json.loads(line).get("status") == "NO_FILE"}
+    held = set(days)
+    return [d.isoformat() for d in sessions_between(days[0], days[-1]) if d not in held and file_url(d)[0] in no_file]
 UNVERIFIED = ("CM bhavcopy column names (UDiFF TradDt/TckrSymb/SctySrs/ClsPric/TtlTrfVal/ISIN, legacy TIMESTAMP/SYMBOL/"
               "SERIES/CLOSE/TOTTRDVAL/ISIN) from NSE file layouts as recalled 24 Oct 2026; check one real file of each "
               "format before trusting a build")
@@ -225,7 +242,8 @@ def main(argv: list[str] | None = None) -> int:
                    float(universe["min_avg_turnover_cr"]), cfg.get("series") or ["EQ"])
     write(result, out, len(files))
     print(json.dumps({"files": len(files), "days": len(result["days"]), "symbols": len(result["runs"]),
-                      "first": (result["days"] or [None])[0], "last": (result["days"] or [None])[-1], "out": str(out)}))
+                      "first": (result["days"] or [None])[0], "last": (result["days"] or [None])[-1], "out": str(out),
+                      "no_file_on_sessions": no_file_sessions(folder, files)}))
     return 0 if result["days"] else 1
 
 

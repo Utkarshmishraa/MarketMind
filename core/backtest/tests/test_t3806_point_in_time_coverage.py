@@ -173,6 +173,29 @@ def test_a_contract_without_a_pin_follows_no_old_lot_when_the_stock_moved_to_ano
     assert acceptor.day({nov: (125, 125), jan: (125, 125), dec: (None, 4500)}) == {nov: 125, jan: 125, dec: 0}
 
 
+def test_a_standing_difference_between_expiries_is_a_revision_and_never_flaps_the_far_lot():
+    """Second review (17 Nov 2026): in a periodic revision the near months keep the old lot while the far month is
+    listed with the new one; old code turned the far contract UNKNOWN on every day its future did not trade (677 of 711
+    UNKNOWN rows came back to the same lot). Figures of IDBI, fo06-08NOV2017 (near and Dec 8,000, Jan-2018 10,000; the
+    Jan future traded 3 contracts on 7 Nov and none on 8 Nov, its open interest 40,000)."""
+    acceptor = tool.LotAcceptor()
+    nov, dec, jan = ("IDBI", "2017-11-30"), ("IDBI", "2017-12-28"), ("IDBI", "2018-01-25")
+    acceptor.day({nov: (8000, 8000, ("a",)), dec: (8000, 8000, ("b",)), jan: (10000, 20000, ("c",))})
+    assert acceptor.day({nov: (8000, 8000, ("d",)), dec: (8000, 8000, ("e",)), jan: (10000, 40000, ("f",))}) == {jan: 10000}
+    assert acceptor.day({nov: (8000, 8000, ("g",)), dec: (8000, 8000, ("h",)), jan: (None, 40000, None)}) == {}
+    assert acceptor.held[jan] == 10000                                            # old code: 0 (a false UNKNOWN)
+
+
+def test_the_contracts_own_earlier_pin_confirms_only_when_read_from_other_figures():
+    """Second review: the same traded value read twice (a stale row, or one out-of-range value) proves nothing."""
+    acceptor = tool.LotAcceptor()
+    far = ("THIN", "2019-05-30")
+    same = (6696000.0, 12, 143.4, 139.05)
+    assert acceptor.day({far: (3968, 15872000, same)}) == {}
+    assert acceptor.day({far: (3968, 15872000, same)}) == {}                     # old code: accepted 3968
+    assert acceptor.day({far: (3968, 15872000, (8733800.0, 148, 152.0, 148.55))}) == {far: 3968}
+
+
 # ---- the lots file and its reader: labelled, from the file day only
 
 def _lots_files(tmp_path: Path) -> Path:
@@ -185,7 +208,7 @@ def _lots_files(tmp_path: Path) -> Path:
     # KEEP pins 300 for the first time: it waits for a second source
     _zip(inbox, "fo04JUL2024bhav.csv.zip", _legacy_text(date(2024, 7, 4), [("FUTSTK", "GONE", jul, 101, 99, 0, 0, 4750),
                                                                              ("FUTSTK", "KEEP", jul, 101, 99, 10, 3.0, 3000)]))
-    _zip(inbox, "fo05JUL2024bhav.csv.zip", _legacy_text(date(2024, 7, 5), [("FUTSTK", "KEEP", jul, 101, 99, 10, 3.0, 6000)]))
+    _zip(inbox, "fo05JUL2024bhav.csv.zip", _legacy_text(date(2024, 7, 5), [("FUTSTK", "KEEP", jul, 101, 99, 10, 3.01, 6000)]))
     _zip(inbox, "BhavCopy_NSE_FO_0_0_0_20240708_F_0000.csv.zip",
          _udiff_text("2024-07-08", [("KEEP", "2024-07-25", 101, 99, 1, 30000, 3000, 300)]))
     out = tmp_path / "fo_lots.json"
@@ -572,17 +595,34 @@ def test_the_cm_fetch_asks_one_known_session_first_and_stops_when_it_has_no_file
 def test_a_file_never_appears_without_its_provenance_row(tmp_path, monkeypatch):
     import os
 
-    def no_link(src, dst):
-        raise OSError("stopped between the row and the file")
+    class Stopped(Exception):
+        pass
 
-    monkeypatch.setattr(os, "link", no_link)
+    def stopped(src, dst):   # the process stops between the row and the file
+        raise Stopped()
+
+    monkeypatch.setattr(os, "link", stopped)
     manifest = tmp_path / cm.MANIFEST
     try:
         fb._write_new_noted(tmp_path / "cm01FEB2018bhav.csv.zip", b"PK body", manifest, "https://x")
-    except OSError:
+    except Stopped:
         pass
     assert not (tmp_path / "cm01FEB2018bhav.csv.zip").exists() and not list(tmp_path.glob("*.part"))
     assert json.loads(manifest.read_text(encoding="utf-8"))["file"] == "cm01FEB2018bhav.csv.zip"
+
+
+def test_a_drive_without_hard_links_still_gets_the_file(tmp_path, monkeypatch):
+    """Second review: an exFAT E: drive refuses os.link; old code crashed the fetch."""
+    import os
+
+    def no_hard_links(src, dst):
+        raise PermissionError("hard links are not supported")
+
+    monkeypatch.setattr(os, "link", no_hard_links)
+    path = tmp_path / "cm01FEB2018bhav.csv.zip"
+    assert fb._write_new_noted(path, b"PK body", tmp_path / cm.MANIFEST, "https://x") is True
+    assert path.read_bytes() == b"PK body" and not list(tmp_path.glob("*.part"))
+    assert fb._write_new_noted(path, b"PK other", tmp_path / cm.MANIFEST, "https://x") is False   # never replaced
 
 
 def test_the_universe_build_refuses_a_session_gap_the_fetch_did_not_answer(tmp_path):
@@ -602,3 +642,70 @@ def test_the_fetch_and_the_build_share_one_default_folder(tmp_path, monkeypatch)
     monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path / "root"))
     assert cm.cm_inbox({"engine": {"equity": {"point_in_time_universe": {"bhavcopy_dir": "cm_bhavcopy"}}}}) == \
         tmp_path / "root" / "cm_bhavcopy"
+
+
+def test_the_build_lists_the_no_file_days_that_fall_on_sessions(tmp_path):
+    """Second review: a 404 on a verified session (a transient, or a holiday the calendar missed) must be visible."""
+    for name in ("cm01FEB2018bhav.csv.zip", "cm05FEB2018bhav.csv.zip"):
+        (tmp_path / name).write_bytes(b"PK")
+    fb._note(tmp_path / cm.MANIFEST, {"file": "cm02FEB2018bhav.csv.zip", "url": "u", "status": "NO_FILE"})
+    fb._note(tmp_path / cm.MANIFEST, {"file": "cm03FEB2018bhav.csv.zip", "url": "u", "status": "NO_FILE"})   # a Saturday
+    between = lambda a, b: [date(2018, 2, 1), date(2018, 2, 2), date(2018, 2, 5)]   # noqa: E731
+    assert cm.no_file_sessions(tmp_path, sorted(tmp_path.glob("*.zip")), between) == ["2018-02-02"]
+
+
+def test_fetch_only_backfill_is_accepted_and_reaches_the_fetch(tmp_path, monkeypatch):
+    from backtest.core import cli
+    seen = {}
+
+    async def fake_fetch(config, root, symbols, only, **kw):
+        seen["only"] = only
+        return {"status": "COMPLETE", "requests": 0}
+
+    monkeypatch.setattr(data, "fetch", fake_fetch)
+    monkeypatch.setattr(cli, "_root", lambda config: tmp_path)
+    monkeypatch.setattr(cli, "_report_fetch", lambda summary, config, args: 0)
+    import shared.observability.client as client
+    monkeypatch.setattr(client, "configure", lambda name: SimpleNamespace(close=lambda: None))
+    assert cli.main(["fetch", "--only", "backfill"]) == 0                      # old code: argparse refused it
+    assert seen["only"] == ["backfill"]
+
+
+def test_the_fetch_result_always_says_what_the_backfill_lane_did():
+    from backtest.core import run_report
+    assert run_report.backfill_line(None) == "backfill: not reached (the regular fetch did not finish)"
+    assert run_report.backfill_line({"status": "COMPLETE", "requests": 12}) == "backfill: COMPLETE, 12 requests"
+    assert run_report.backfill_line({"status": "STOPPED", "requests": 1}).startswith("backfill: STOPPED at its budget")
+    assert run_report.backfill_line({"status": "OFF"}) == "backfill: off"
+
+
+def test_the_fetch_job_result_carries_the_backfill_line(tmp_path, monkeypatch):
+    from argparse import Namespace
+
+    from backtest.core import cli
+    from shared.contracts import batch_result as job_result
+    out = tmp_path / "result.json"
+    monkeypatch.setenv(job_result.ENV, str(out))
+    monkeypatch.setattr(data, "plan", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no plan in this test")))
+    monkeypatch.setattr(cli, "_root", lambda config: tmp_path)
+    args = Namespace(session=None, symbols=None, only=None, budget_minutes=None, since=None)
+    summary = {"status": "COMPLETE", "requests": 3, "backfill": {"status": "STOPPED", "requests": 7}}
+    assert cli._report_fetch(summary, {"fetch": {}}, args) == 0
+    assert "backfill: STOPPED at its budget (continues next night), 7 requests" in job_result.read(out)["detail"]
+
+
+def test_the_plan_counts_the_backfill_lane_on_its_own_budget():
+    from backtest.core import cli
+    plan = {"rate_limit_per_second": 2.0, "backfill_budget_minutes": 15.0, "rows": [
+        {"kind": "day", "symbols": 10, "already_complete": 10, "requests": 0},
+        {"kind": "backfill 5minute", "lane": "backfill", "symbols": 99, "already_complete": 0, "requests": 3861}]}
+    got = cli.backfill_progress(plan, 75)
+    assert got["series_total"] == 109 and got["requests_remaining"] == 0
+    assert got["lane_requests_remaining"] == 3861 and got["lane_nights_remaining"] == 3   # 1,800 reads a night
+    assert "backfill lane 3,861 requests left, 3 night(s)" in got["line"]
+
+
+def test_the_detail_file_says_the_totals_reconcile_per_layer_and_reason():
+    from backtest.core import run_report
+    line = run_report.apart_line({"before_layer_data": {}, "before_history_from": {}})
+    assert "per layer and per reason, not on the grand total" in line and "NO_OPTION_BARS_CAPTURED" in line

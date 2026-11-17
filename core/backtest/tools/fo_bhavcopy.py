@@ -480,6 +480,8 @@ def _write_new_noted(path: Path, body: bytes, manifest: Path, url: str) -> bool:
             os.link(tmp, path)   # exclusive: never replaces a file that appeared meanwhile
         except FileExistsError:
             return False
+        except OSError:   # review: a filesystem without hard links (an exFAT drive): an exclusive create instead
+            return _write_new(path, body)
         return True
     finally:
         tmp.unlink(missing_ok=True)

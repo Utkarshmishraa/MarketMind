@@ -252,16 +252,21 @@ DERIVED_METHOD = ("Legacy fo<DD><MON><YYYY>bhav.csv files print no lot, but ever
                   "g = the gcd of the open interest of its future and options; a PIN is the ONE divisor of g inside "
                   "[value / (contracts x HIGH), (value + Rs 1,000) / (contracts x LOW)). A pin is ACCEPTED only when a "
                   "second source agrees: the same stock's other expiries pinned the same lot that day, or the contract's "
-                  "own previous pin did; a pin nobody confirms waits, and one against the accepted lot turns that lot UNKNOWN until a "
-                  "lot is confirmed again (a corporate action can leave the old lot dividing the open interest); so does a contract "
-                  "without a pin when the stock's other expiries pin another lot that day (PIIND, 1 Nov 2024). No traded "
+                  "own previous pin did, read from different figures (the same traded value twice proves nothing); a pin nobody "
+                  "confirms waits, and one against the accepted lot turns that lot UNKNOWN until a lot is confirmed again (a "
+                  "corporate action can leave the old lot dividing the open interest); so does a contract without a pin on a "
+                  "day another expiry's accepted lot moves away from its own (a corporate action moves every expiry the same "
+                  "day, PIIND 1 Nov 2024; a standing difference between expiries is a periodic revision and changes nothing). "
+                  "No traded "
                   "future, several divisors, or no divisor "
                   "(a traded value outside the day's range happens): no pin, and the accepted lot stays while the open "
                   "interest still divides by it; when it does not, the lot turns UNKNOWN (a row with lot 0) until a new "
                   "lot is accepted. The lot of file day D is in force from D's open, like a printed lot. Proved on the UDiFF "
                   "files with their traded value truncated the legacy way (check_derived --truncate) and checked against "
                   "the lots NSE printed on the first UDiFF file (8 Jul 2024) for the contracts live across the switch "
-                  "(\"check\").")
+                  "(\"check\"). Limits of that proof: it scores only accepted lots, so it says nothing about false UNKNOWNs; and "
+                  "it cannot reproduce the legacy fault of a traded value outside the day's high/low, which the confirmation "
+                  "rule covers and which was checked on the four known cases only (ADANIENT, CUMMINSIND, APOLLOTYRE, ARVIND).")
 LEGACY_VALUE_STEP = 1000.0   # rupees: VAL_INLAKH printed in lakh to 2 decimals, truncated (17 Nov 2026 review, fo04OCT2016)
 
 # (layout: date, instrument, stock future, stock option, symbol, expiry, open interest, contracts, traded value, value
@@ -276,8 +281,9 @@ _LOT_LAYOUTS = {
 
 
 def derive_lots(rows: list[dict], renamed: dict[str, str], truncate_to: float | None = None
-                ) -> tuple[str | None, dict[tuple[str, str], tuple[int | None, int]]]:
-    """T-3806 (DERIVED_METHOD): (file day ISO, {(symbol under today's name, expiry ISO): (pin, open-interest gcd)}) of one
+                ) -> tuple[str | None, dict[tuple[str, str], tuple[int | None, int, tuple | None]]]:
+    """T-3806 (DERIVED_METHOD): (file day ISO, {(symbol under today's name, expiry ISO): (pin, open-interest gcd,
+    observation: the future's (traded value, contracts, high, low) or None)}) of one
     F&O bhavcopy, legacy or UDiFF (UDiFF only to prove the method against the lot it prints; ``truncate_to`` cuts its
     traded value to that many rupees first, the legacy file's way). pin: the one whole lot the day's figures allow, None
     when they pin none (no traded future, several divisors, or none). Contracts with no open interest are left out; a
@@ -287,6 +293,7 @@ def derive_lots(rows: list[dict], renamed: dict[str, str], truncate_to: float | 
     from backtest.tools.fo_bhavcopy import number, trade_day
     gcd: dict[tuple[str, str], int] = {}
     band: dict[tuple[str, str], tuple[float, float]] = {}
+    seen: dict[tuple[str, str], tuple] = {}
     day = None
     spec = None
     for raw in rows:
@@ -315,59 +322,75 @@ def derive_lots(rows: list[dict], renamed: dict[str, str], truncate_to: float | 
                 if truncate_to:
                     rupees, step = math.floor(rupees / truncate_to) * truncate_to, truncate_to
                 band[key] = (rupees / (contracts * high), (rupees + step) / (contracts * low))
-    out: dict[tuple[str, str], tuple[int | None, int]] = {}
+                seen[key] = (rupees, contracts, high, low)
+    out: dict[tuple[str, str], tuple[int | None, int, tuple | None]] = {}
     for key, g in gcd.items():
         lo, hi = band.get(key, (None, None))
         if lo is None:
-            out[key] = (None, g)
+            out[key] = (None, g, None)
             continue
         fits = [d for d in range(max(1, math.ceil(lo)), min(g, math.ceil(hi) - 1) + 1) if g % d == 0 and d < hi]
-        out[key] = (fits[0] if len(fits) == 1 else None, g)
+        out[key] = (fits[0] if len(fits) == 1 else None, g, seen[key])
     return day, out
 
 
 class LotAcceptor:
-    """T-3806 (review 17 Nov 2026): turns each day's pins into the accepted derived lot per contract (DERIVED_METHOD).
-    ``day(found)`` returns {(symbol, expiry): lot} for the contracts whose accepted lot changed that day (0 = UNKNOWN)."""
+    """T-3806 (reviews 17 Nov 2026): turns each day's pins into the accepted derived lot per contract (DERIVED_METHOD).
+    ``day(found)`` returns {(symbol, expiry): lot} for the contracts whose accepted lot changed that day (0 = UNKNOWN).
+    ``found`` values are (pin, open-interest gcd[, observation]): the observation (the future's traded value, contracts,
+    high, low) is what the pin was read from; the contract's own previous pin confirms a pin only when it was read from
+    a DIFFERENT observation (the same figures twice prove nothing)."""
 
     def __init__(self) -> None:
         self.held: dict[tuple[str, str], int] = {}
-        self.pin: dict[tuple[str, str], int] = {}
+        self.pin: dict[tuple[str, str], tuple[int, tuple | None]] = {}
         self.counts = {"accepted_pins": 0, "awaiting_confirmation": 0, "no_pin": 0, "turned_unknown": 0}
 
-    def day(self, found: dict[tuple[str, str], tuple[int | None, int]]) -> dict[tuple[str, str], int]:
+    def _unknown(self, key: tuple[str, str], changed: dict) -> None:
+        self.counts["turned_unknown"] += 1
+        changed[key] = self.held[key] = 0
+
+    def day(self, found: dict[tuple[str, str], tuple]) -> dict[tuple[str, str], int]:
         by_stock: dict[str, list[tuple[tuple[str, str], int]]] = {}
-        for key, (pin, _g) in found.items():
-            if pin:
-                by_stock.setdefault(key[0], []).append((key, pin))
+        for key, item in found.items():
+            if item[0]:
+                by_stock.setdefault(key[0], []).append((key, item[0]))
         changed: dict[tuple[str, str], int] = {}
-        for key, (pin, g) in sorted(found.items()):
-            held = self.held.get(key)
-            if pin:
-                others = {p for k, p in by_stock.get(key[0], ()) if k != key}
-                before, self.pin[key] = self.pin.get(key), pin
-                if held == pin:
-                    self.counts["accepted_pins"] += 1
-                    continue
-                if pin in others or before == pin:
-                    self.counts["accepted_pins"] += 1
-                    changed[key] = self.held[key] = pin
-                    continue
-                self.counts["awaiting_confirmation"] += 1
-                if held:   # a pin against the accepted lot (a corporate action can keep the old lot dividing the OI):
-                    self.counts["turned_unknown"] += 1   # UNKNOWN until one lot is confirmed again, never the old one
-                    changed[key] = self.held[key] = 0
+        moved: dict[str, set[tuple[int, int]]] = {}   # stock -> (old, new) accepted lots that changed today
+        for key, item in sorted(found.items()):
+            pin, g, obs = item[0], item[1], (item[2] if len(item) > 2 else None)
+            if not pin:
                 continue
-            else:
-                self.counts["no_pin"] += 1
-                others = {p for _k, p in by_stock.get(key[0], ())}
-                if held and others and held not in others:   # the stock's other expiries moved to another lot that day
-                    self.counts["turned_unknown"] += 1        # (PIIND 1 Nov 2024: every contract 250 -> 125)
-                    changed[key] = self.held[key] = 0
-                    continue
-            if held and g % held:   # the open interest no longer divides by the accepted lot
-                self.counts["turned_unknown"] += 1
-                changed[key] = self.held[key] = 0
+            held = self.held.get(key)
+            others = {p for k, p in by_stock.get(key[0], ()) if k != key}
+            before = self.pin.get(key)
+            self.pin[key] = (pin, obs)
+            if held == pin:
+                self.counts["accepted_pins"] += 1
+                continue
+            own_again = before is not None and before[0] == pin and not (obs is not None and before[1] == obs)
+            if pin in others or own_again:
+                self.counts["accepted_pins"] += 1
+                if held:
+                    moved.setdefault(key[0], set()).add((held, pin))
+                changed[key] = self.held[key] = pin
+                continue
+            self.counts["awaiting_confirmation"] += 1
+            if held:   # a pin against the accepted lot (a corporate action can keep the old lot dividing the OI):
+                self._unknown(key, changed)   # UNKNOWN until one lot is confirmed again, never the old one
+        for key, item in sorted(found.items()):
+            pin, g = item[0], item[1]
+            if pin:
+                continue
+            self.counts["no_pin"] += 1
+            held = self.held.get(key)
+            if not held:
+                continue
+            # review 2: only a CHANGE today of a sibling's accepted lot away from this contract's lot (a corporate action
+            # moves every expiry the same day, PIIND 1 Nov 2024) says this contract's lot moved too; a standing
+            # difference between expiries is a periodic revision (the far month listed with the new lot) and says nothing
+            if any(old == held and new != held for old, new in moved.get(key[0], ())) or g % held:
+                self._unknown(key, changed)
         return changed
 
 
@@ -389,7 +412,7 @@ def check_derived(files: list[Path], truncate_to: float | None = None) -> dict:
         day, found = derive_lots(rows, renamed, truncate_to)
         acceptor.day(found)
         out["files"] += 1
-        for key, (pin, _g) in sorted(found.items()):
+        for key, (pin, *_rest) in sorted(found.items()):
             if not pin:
                 out["no_pin"] += 1
             else:

@@ -1746,6 +1746,31 @@ def plan(config: dict | None = None, root: Path | None = None, now: datetime | N
     if symbols:
         underlyings = [s for s in underlyings if s in set(symbols)] + [s for s in symbols if s not in set(underlyings)]
     rows, total_requests, total_bytes = [], 0, 0.0
+
+    def interval_row(kind: str, pairs: list[tuple[str, str]]) -> dict:
+        spec = fetch_cfg["intervals"][kind]
+        start = want_start(end, spec, since)
+        requests = complete = 0
+        missing_days = 0.0
+        for symbol, _ in pairs:
+            if fmt == "gzip_yearly":   # T-2797: the sessions the store has not asked (re-adjust probes not counted)
+                wanted = [d for d in own_coverage(cache, kind, symbol, start, end, end, sessions)["wanted"]
+                          if d <= through]
+                complete += not wanted
+                requests += len(request_windows(wanted, chunk_cap(kind, spec)))
+                missing_days += len(wanted) * 365.25 / per_year
+                continue
+            spans = [(a, b) for a, b in missing_spans(cache.own_meta(kind, symbol), start, end) if b - a >= gap]
+            if not spans:
+                complete += 1
+            for a, b in spans:
+                requests += len(chunks(a, b, int(spec["chunk_days"]), False))
+                missing_days += (b - a).total_seconds() / 86400
+        bars = missing_days / 365.25 * per_year * bars_per_session(kind, plan_cfg, end.date())
+        return {"kind": kind, "symbols": len(pairs), "already_complete": complete, "requests": requests,
+                "days_back": (end - start).days, "chunk_days": int(spec["chunk_days"]), "bars": round(bars),
+                "bytes": round(bars * bytes_per_bar)}
+
     for kind in fetch_cfg.get("order", ["day", "5minute", "minute", "options"]):
         if only and kind not in only:
             continue
@@ -1774,34 +1799,25 @@ def plan(config: dict | None = None, root: Path | None = None, now: datetime | N
         spec = (fetch_cfg.get("intervals") or {}).get(kind)
         if not spec:
             continue
-        start = want_start(end, spec, since)
-        pairs = kind_symbols(root, config, kind, underlyings, symbols)
-        requests = complete = 0
-        missing_days = 0.0
-        for symbol, _ in pairs:
-            if fmt == "gzip_yearly":   # T-2797: the sessions the store has not asked (re-adjust probes not counted)
-                wanted = [d for d in own_coverage(cache, kind, symbol, start, end, end, sessions)["wanted"]
-                          if d <= through]
-                complete += not wanted
-                requests += len(request_windows(wanted, chunk_cap(kind, spec)))
-                missing_days += len(wanted) * 365.25 / per_year
-                continue
-            spans = [(a, b) for a, b in missing_spans(cache.own_meta(kind, symbol), start, end) if b - a >= gap]
-            if not spans:
-                complete += 1
-            for a, b in spans:
-                requests += len(chunks(a, b, int(spec["chunk_days"]), False))
-                missing_days += (b - a).total_seconds() / 86400
-        bars = missing_days / 365.25 * per_year * bars_per_session(kind, plan_cfg, end.date())
-        rows.append({"kind": kind, "symbols": len(pairs), "already_complete": complete, "requests": requests,
-                     "days_back": (end - start).days, "chunk_days": int(spec["chunk_days"]), "bars": round(bars),
-                     "bytes": round(bars * bytes_per_bar)})
-        total_requests += requests
-        total_bytes += bars * bytes_per_bar
+        row = interval_row(kind, kind_symbols(root, config, kind, underlyings, symbols))
+        rows.append(row)
+        total_requests += row["requests"]
+        total_bytes += row["bytes"]
+    lane = fetch_cfg.get("backfill") or {}
+    if lane.get("enabled", False) and fmt == "gzip_yearly" and (not only or BACKFILL_KIND in only):
+        # T-3806 review: the backfill lane's own series (its holes re-asks are not counted: a hole is found on a read)
+        for kind, sources in (lane.get("universes") or {}).items():
+            spec = (fetch_cfg.get("intervals") or {}).get(kind)
+            if spec and sources:
+                row = interval_row(kind, kind_symbols(root, config, kind, underlyings, symbols, sources=sources))
+                rows.append({**row, "kind": f"{BACKFILL_KIND} {kind}", "lane": BACKFILL_KIND})
+                total_requests += row["requests"]
+                total_bytes += row["bytes"]
     seconds = total_requests / rate if rate > 0 else None
     runtime = float(fetch_cfg.get("max_runtime_minutes", 300)) * 60
     return {"generated_at": datetime.now(timezone.utc).isoformat(), "data_root": str(root), "storage": fmt,
             "rate_limit_per_second": rate, "rows": rows, "requests": total_requests,
+            "backfill_budget_minutes": float(lane.get("budget_minutes", 0)) if lane.get("enabled", False) else None,
             "kite_seconds": round(seconds) if seconds is not None else None,
             "runs_needed": math.ceil(seconds / runtime) if seconds and runtime > 0 else 0,
             "max_runtime_minutes": runtime / 60, "bytes": round(total_bytes),
