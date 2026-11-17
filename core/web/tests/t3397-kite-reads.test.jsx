@@ -38,7 +38,7 @@ describe('Trades > History: the charges check', () => {
   });
 });
 
-const GROUP = {id: 'hedge:BANKNIFTY:LONG', label: 'BANKNIFTY hedged pair', what: 'long BANKNIFTY JAN FUT protected by BANKNIFTY JAN 60000 PE',
+const GROUP = {id: 'hedge:BANKNIFTY:LONG', label: 'BANKNIFTY protective put', what: 'long BANKNIFTY JAN FUT protected by BANKNIFTY JAN 60000 PE',
   pnl: 48068, legs: ['bf', 'bpe'], base_ids: ['bf']};
 
 describe('Trades: the hedged pair\'s margin', () => {

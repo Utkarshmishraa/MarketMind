@@ -166,10 +166,12 @@ def group_of(hedge: dict) -> dict:
     lows = [v for v in (_total(legs, parse_number(c.get("strike"))) for c in cover) if v is not None]
     floor = min(lows) if lows and len(lows) == len(cover) else None
     kind = "put" if d == 1 else "call"
+    title = f"protective {kind}"   # the market's name (owner 17 Nov 2026): a bought put on a long base, a bought call on a short one
     what = f"{'long' if d == 1 else 'short'} {' + '.join(_name(b) for b in base)} protected by {' + '.join(_name(c) for c in cover)}"
     group_id = f"hedge:{hedge['underlying']}:{'LONG' if d == 1 else 'SHORT'}"
     return {"id": group_id, "underlying": hedge["underlying"], "strategy": strategy_of(hedge, group_id),
-            "direction": "LONG" if d == 1 else "SHORT", "label": f"{hedge['underlying']} hedged pair", "what": what,
+            "direction": "LONG" if d == 1 else "SHORT", "label": f"{hedge['underlying']} {title}", "what": what,
+            "like": f"behaves like a bought {'call' if d == 1 else 'put'}: the loss is limited, the gain is not",
             "legs": [str(leg["id"]) for leg in legs], "base_ids": [str(b["id"]) for b in base],
             "protection_ids": [str(c["id"]) for c in cover],
             "pnl": pnl, "pnl_basis": "the legs' open P&L added (the same figures as each row), gross",
@@ -177,7 +179,7 @@ def group_of(hedge: dict) -> dict:
             "stop": stop, "stop_of": f"{_name(base[0])} stop" if stop is not None else None,
             "at_stop": at_stop, "at_stop_price": farthest, "at_stop_basis": AT_STOP_BASIS,
             "floor": floor, "floor_basis": FLOOR_BASIS, **_combined(base, cover, d),
-            "headline": (f"Hedged pair: net {_fmt_rupees(pnl)}"
+            "headline": (f"{title.capitalize()}: net {_fmt_rupees(pnl)}"
                          + (f" · pair stop {_fmt_price(stop)} ({_name(base[0])})" if stop is not None else "")
                          + (f" · at the stop about {_fmt_rupees(at_stop)}" if at_stop is not None else "")
                          + (f" · most it can lose {_fmt_rupees(floor)} (held to the {kind}'s expiry)" if floor is not None else ""))}

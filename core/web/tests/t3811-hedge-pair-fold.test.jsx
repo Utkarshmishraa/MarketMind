@@ -42,7 +42,7 @@ function press(node) {
 }
 const text = host => host.textContent.replace(/\s+/g, ' ');
 
-const GROUP = {id: 'hedge:NIFTY:LONG', label: 'NIFTY hedged pair', what: 'long NIFTY JAN FUT protected by NIFTY JAN 25000 PE',
+const GROUP = {id: 'hedge:NIFTY:LONG', label: 'NIFTY protective put', what: 'long NIFTY JAN FUT protected by NIFTY JAN 25000 PE',
   base_ids: ['f1'], legs: ['f1', 'p1'], pnl: 16409.25, pair_entry: 25520, pair_now: 25690, base_now: 25540, breakeven: 25520,
   stop: 25000, covered_at: 25000, at_stop: -32000, floor: -33000, premium_paid: 31434, protection_now: 19505};
 const LEGS = [{id: 'f1', name: 'NIFTY JAN FUT', word: 'hold', pnl: 18310.5, now: {price: 25540}},
@@ -54,7 +54,7 @@ describe('Trades > Open: a hedged pair closes to one line', () => {
     const first = mount(<HedgeGroup group={GROUP} legs={LEGS} />);
     expect(text(first.host)).toMatch(/Pair entry/);
     press(first.host.querySelector('[data-testid="hedge-fold"]'));
-    expect(text(first.host)).toMatch(/NIFTY hedged pair\s*\+₹16,409\.25/);
+    expect(text(first.host)).toMatch(/NIFTY protective put\s*\+₹16,409\.25/);
     expect(text(first.host)).not.toMatch(/Pair entry|Protection paid/);
     expect(first.host.querySelector('[data-folded="true"]')).not.toBeNull();
     expect(JSON.parse(store.get(FOLD_KEY))).toMatchObject({'trades/pair-hedge:NIFTY:LONG': false});
