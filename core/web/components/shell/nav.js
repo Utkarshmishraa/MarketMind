@@ -48,8 +48,8 @@ export const PAGE_TABS = Object.freeze({
     // UI refinement section 19 (review of 16 Nov 2026): the new research pages are tabs (45 characters with these,
     // within header.tabChars); each says "Being built" until its page lands (components/ui/BeingBuilt)
     {href: '/research?tab=simulations', label: 'Simulations', title: 'Simulation results: modelled outcomes (being built)'},
-    {href: '/research?tab=jump-risk', label: 'Jump risk', title: 'Jumps, opening gaps and volatility of every index and F&O stock, measured from past day bars'},
-    {href: '/research?tab=companies', label: 'Companies', title: 'The company research store: results figures, order announcements and documents, each with its source'}],
+    {href: '/research?tab=jump-risk', label: 'Jump risk', title: 'Jumps, opening gaps and volatility per index and F&O stock. Measured from past day bars.'},
+    {href: '/research?tab=companies', label: 'Companies', title: 'Company results, orders and documents. Each figure with its source.'}],
   news: [{href: '/news', label: 'India', title: 'Stories about Indian markets'}, {href: '/news?tab=world', label: 'World', title: 'Global stories'},
     {href: '/news?tab=insights', label: 'Insights', title: 'Market mood of each index and your names, news by class, extracted facts'}],
   // T-3409 (owner 12 Nov 2026: "consolidate the System pages"): three System pages, not seven tabs
