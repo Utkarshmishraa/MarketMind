@@ -70,8 +70,11 @@ export function oneCountTotals(part) {
 // UI spec TO3 (16 Nov: "Positions P&L from entry, less today's c…", "Today's M2M (before charges" cut at 1366): short
 // tile labels; the full wording of lib/trade-totals stays in front of the tile's (?) text. KpiStrip's kpiLabel (X13) is
 // the floor under them: a label still over layout.json text.kpiLabelMax shows its head, the whole in the tooltip.
-const SHORT_LABELS = [[/^Positions P&L from entry, less today's charges/, 'Day P&L after charges'],
-  [/^Positions P&L from entry, less charges/, 'Day P&L after charges'], [/^Today's M2M \(before charges\)/, 'Today (Kite M2M)'],
+// T-3912 (17 Nov: Account A's "Day P&L after charges +85,913" was its two carried futures pairs' P&L since entry, beside
+// "Today (Kite M2M) +30,449"): the figure is the positions' P&L FROM ENTRY less today's charges (core/trades DAY_NET_V2),
+// so its short label says that; today's move from the previous close is the Kite M2M tile.
+const SHORT_LABELS = [[/^Positions P&L from entry, less today's charges/, 'Net P&L from entry'],
+  [/^Positions P&L from entry, less charges/, 'Net P&L from entry'], [/^Today's M2M \(before charges\)/, 'Today (Kite M2M)'],
   [/^M2M before charges/, 'Kite M2M'], [/^Net this week/, 'Closed this week, net']];   // T-3811: what each figure covers
 /** The strip's tiles with short labels; a shortened label's full words lead its help text. */
 export function shortKpiLabels(kpis) {
