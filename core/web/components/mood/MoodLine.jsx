@@ -27,7 +27,8 @@ function MoodsRead({symbols, children}) {
   return children(useMoodMap(symbols));
 }
 
-/** One line for an underlying: the chip and its time words ('Live, 10:19' / 'As of the close, Fri 13 Nov'). */
+/** One line for an underlying: the chip and its time words ('Read at 10:19', ', stale' when a part is older than its
+ *  refresh / 'As of the close, Fri 13 Nov'). */
 export default function MoodLine({symbol}) {
   const sym = moodSymbol(symbol);
   if (!sym) return null;

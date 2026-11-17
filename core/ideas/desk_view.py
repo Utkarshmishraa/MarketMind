@@ -31,7 +31,8 @@ from datetime import datetime
 from typing import Any
 
 from ideas import desk_view_kinds
-from ideas.alerts import lifecycle
+from ideas.clock import ist_hhmm
+from ideas.alerts import lifecycle, needs_you
 from ideas.ideas import desk_action, my_strategies
 from shared.session import IST
 from ideas.ideas.strategy_ideas.card import LINE_MAX
@@ -120,9 +121,10 @@ def now_text(ltp: Any, *, closed: bool, at: Any = None, reason: Any = None) -> s
 
 
 def idea_now(item: dict) -> str:
-    """An idea's Now from its own quote (the gate's quote, else the display quote; a stock its equity quote)."""
-    entry_side, exit_side = desk_action.live_prices(item, display=True)
-    ltp = exit_side if exit_side is not None else entry_side
+    """An idea's Now from its own quote (the gate's quote, else the display quote; a stock its equity quote): the one
+    price the card calls now (desk_view_facts.now_price, T-3918), the same as its alert line's."""
+    from ideas import desk_view_facts
+    ltp = desk_view_facts.now_price(item)
     q = next((x for x in (item.get("liquidity"), item.get("quote_display"), item.get("equity_quote")) if isinstance(x, dict)), {})
     state = str(q.get("state") or "").upper()
     return now_text(ltp, closed=state in ("MARKET_CLOSED", "LAST_TRADE"), at=q.get("as_of"),
@@ -141,36 +143,60 @@ def _time(item: dict) -> str | None:
     return item.get("event_at") or item.get("received_at") or None
 
 
+def changed_at(item: dict) -> str | None:
+    """T-3825 part 4 (owner 17 Nov 2026: "verify if latest card is being displayed on top"): when the card last changed
+    state, the time it sorts by: its alert lifecycle's last change (Ready, Ready again, Confirming, Missed: ``since``),
+    else when it became takeable (``ready_since``), else its signal time. Never the signal candle once a state exists."""
+    life = item.get("lifecycle") if isinstance(item.get("lifecycle"), dict) else {}
+    return life.get("since") or life.get("sent_at") or item.get("ready_since") or _time(item)
+
+
+def _changed_words(row: dict) -> str | None:
+    """The time a row sorts by, as the card says it: 'since 10:32' while it can be taken, 'at 10:18' for one that is
+    running without a new entry, ended or missed."""
+    at = _parse(row.get("changed_at") or row.get("at"))
+    if at is None:
+        return None
+    clock = ist_hhmm(at)
+    ended = row.get("band") == INFO or row.get("part") == needs_you.RUNNING or row.get("status") in ("Missed", "Ended", "Expired")
+    return f"at {clock}" if ended else f"since {clock}"
+
+
+def contract_name(tradingsymbol: Any, underlying: Any = None, display: Any = None) -> str | None:
+    """T-3915 (live 17 Nov 2026: 134 Info rows read 'Buy BANKNIFTY26DEC62300CE' while Act now read 'Buy MIDCPNIFTY NOV
+    14375 CE'): the one name a Desk row gives a contract: its display name when served, else the Kite display name of
+    its tradingsymbol (shared.contracts.kite_names: 'NIFTY 17th w NOV 25300 CE', 'BANKNIFTY DEC 62300 CE'), else the
+    symbol as it is (a stock, an index). None when there is nothing to name."""
+    if display:
+        return str(display)
+    symbol = str(tradingsymbol or "").strip()
+    if not symbol:
+        return None
+    from shared.contracts import kite_names
+    parsed = kite_names.parse_tradingsymbol(symbol, str(underlying or "") or None)
+    return kite_names.kite_display_name(parsed["underlying"], None, None, None, symbol) if parsed else symbol
+
+
 def idea_label(item: dict) -> str:
     pay = _pay(item)
     contract = pay.get("contract") if isinstance(pay.get("contract"), dict) else {}
-    name = contract.get("display_name") or contract.get("name") or pay.get("symbol") or item.get("symbol") or "Idea"
+    name = (contract_name(contract.get("tradingsymbol"), contract.get("underlying"),
+                          contract.get("display_name") or contract.get("name"))
+            or pay.get("symbol") or item.get("symbol") or "Idea")
     side = str(pay.get("side") or "").upper()
     word = "Sell" if side in ("SELL", "SHORT") else "Buy" if side == "BUY" else ""
     return plain(f"{word} {name}".strip())
 
 
-def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = None) -> dict:
-    """One queue row of the monitor build (an inbox item: an idea alert) as a Desk row, with the old list card's chips
-    and short lines (ideas/desk_view_facts.py, owner 11 Nov 2026). Owner 12 Nov 2026: a row whose setup is on the night's
-    paper priority list (``priority``: ideas/ideas/priority_list.py {family: entry}) carries the entry's label as its first
-    chip, the evidence as the chip's title and its first line, and ranks first in its band (rank). Its band and status are
-    unchanged: priority never makes an idea Ready."""
-    from ideas import desk_view_case, desk_view_facts
-    pay = _pay(item)
+def idea_state(item: dict, lane: str, held: dict | None = None) -> tuple[str, str, str | None, bool, str | None]:
+    """(status, band, why, ready, part) of one queue row: the idea's status word and its place, decided once (T-3825:
+    the part of Act now by the one rule of ideas/alerts/needs_you.py; ``held`` = needs_you.held_positions of the
+    build's open positions). The band keeps T-3687: a sent alert stays in Act until its own exit."""
     lv = desk_action.levels_of(item)
-    group = _LANE_GROUP.get(desk_action.asset_lane(item), "other")
     ready = item.get("desk_action") == desk_action.TAKE and lane != "held"
     status, band = ("Ready", ACT) if ready else _LANE_WORD.get(lane, ("Watch", WATCH))
     if isinstance(item.get("paper_only"), dict):
         status = "Paper"
-    liq = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else {}
-    option = desk_action.kind_of(item) == "OPTION"
-    oi, spread = _num(liq.get("oi_lots")), _num(liq.get("spread_pct"))
-    numbers = _numbers(("Entry", price(lv["entry"])), ("Stop", price(lv["stop"])), ("T1", price(lv["t1"])),
-                       ("Now", idea_now(item)), ("R:R", desk_view_facts.rr(lv, item)),
-                       ("OI", f"{oi:,.0f} lots" if option and oi is not None else None),
-                       ("Spread", f"{spread:.1f}%" if option and spread is not None else None))
     why = _first(item.get("why_take"), 2) if ready else _first(item.get("watch_reason")
                                                                 or (item.get("paper_only") or {}).get("reason"))
     # T-3549: the lifecycle of the idea's alert: Ready only once its alert was sent after the confirmation step; a sent
@@ -199,9 +225,35 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
     elif ready and state == "READY" and int(life.get("episode") or 1) > 1:
         # T-3554: a new episode, linked: "Ready again, verified at 10:30: second time today, first at 10:02"
         status, why = lifecycle.READY_AGAIN, plain(life.get("words"), WHY_MAX) or why
-    detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
     if isinstance(item.get("paper_only"), dict) and band == ACT:
         band = WATCH   # owner 16 Nov 2026: a paper row is measured, never in Act now
+    part = None
+    if lane != "held":   # T-3825 / T-3828: Take now or Sent, still running, with why (needs_you.settle)
+        status, band, why, part = needs_you.settle(item, status, band, why, life, needs_you.held_of(item, held), lv["entry"])
+        why = plain(why, WHY_MAX) or None
+        ready = ready and part == needs_you.TAKE
+    return status, band, why, ready, part
+
+
+def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = None, held: dict | None = None) -> dict:
+    """One queue row of the monitor build (an inbox item: an idea alert) as a Desk row, with the old list card's chips
+    and short lines (ideas/desk_view_facts.py, owner 11 Nov 2026). Owner 12 Nov 2026: a row whose setup is on the night's
+    paper priority list (``priority``: ideas/ideas/priority_list.py {family: entry}) carries the entry's label as its first
+    chip, the evidence as the chip's title and its first line, and ranks first in its band (rank). Its band and status are
+    unchanged: priority never makes an idea Ready. Its status and band: idea_state."""
+    from ideas import desk_view_case, desk_view_facts
+    pay = _pay(item)
+    lv = desk_action.levels_of(item)
+    group = _LANE_GROUP.get(desk_action.asset_lane(item), "other")
+    status, band, why, ready, part = idea_state(item, lane, held)
+    liq = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else {}
+    option = desk_action.kind_of(item) == "OPTION"
+    oi, spread = _num(liq.get("oi_lots")), _num(liq.get("spread_pct"))
+    numbers = _numbers(("Entry", price(lv["entry"])), ("Stop", price(lv["stop"])), ("T1", price(lv["t1"])),
+                       ("Now", idea_now(item)), ("R:R", desk_view_facts.rr(lv, item)),
+                       ("OI", f"{oi:,.0f} lots" if option and oi is not None else None),
+                       ("Spread", f"{spread:.1f}%" if option and spread is not None else None))
+    detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
     # owner 16 Nov 2026: the decision facts the page leads an act-now card with: the server's risk for one lot and
     # until when the entry holds (the lane's entry window, else the idea's own valid_until)
     risk = item.get("risk_1_lot") if isinstance(item.get("risk_1_lot"), dict) else {}
@@ -209,7 +261,7 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
     decision = {"risk": plain(risk.get("text")) or None,
                 "until": lane_facts.get("window_end") or detail.get("valid_until") or None}
     row = {"key": f"idea:{item.get('event_id')}", "band": band, "group": group, "label": idea_label(item),
-           "decision": decision,
+           "decision": decision, "changed_at": changed_at(item), **({"part": part} if part else {}),
            "status": status, "numbers": numbers, "why": why or None, "at": _time(item),
            "idea_id": pay.get("idea_id"), "kind": "idea", "case": desk_view_case.idea_case(item, plain),
            **desk_view_facts.extras(item, group, ready, as_of, plain)}
@@ -278,11 +330,28 @@ def lane_row(entry: dict) -> dict:
     no queue row (alerted and ended, missed, not alerted) as an info row under its option button, with the lane's words."""
     symbol = str(entry.get("symbol") or "")
     group = _LANE_GROUP.get(desk_action.asset_lane({"category": "OPTION_IDEA", "symbol": symbol}), "stock_option")
-    name = entry.get("tradingsymbol") or " ".join(x for x in (symbol, str(entry.get("side") or "")) if x)
+    # T-3915: the display name; a setup the lane found no contract for says so ('Buy IREDA CE · no contract picked')
+    name = (contract_name(entry.get("tradingsymbol"), symbol)
+            or " · ".join(x for x in (" ".join(x for x in (symbol, str(entry.get("side") or "")) if x),
+                                      "no contract picked") if x))
     row = {"key": f"lane:{entry.get('trigger_id')}", "band": INFO, "group": group, "label": plain(f"Buy {name}"),
            "status": plain(entry.get("status")) or "Not alerted", "numbers": [], "why": plain(entry.get("words"), WHY_MAX) or None,
            "at": entry.get("at"), "idea_id": entry.get("idea_id"), "kind": "setup"}   # its idea's alert row is not repeated
     return desk_view_kinds.classify(row, plain=plain, underlying=symbol)
+
+
+def one_per_setup(rows: list[dict]) -> list[dict]:
+    """T-3914 (live 17 Nov 2026: 32 of 205 Info rows were exact pairs, e.g. 'Buy INDIGO 26DEC 5650 CE 11:30' twice): the
+    options lane logs one trigger per rule, so two rules firing on one contract on one candle with one outcome are two
+    lane triggers (two trigger ids) that read the same. The Desk shows one row per contract, candle and outcome: the
+    first (the lane rows come newest first) is kept, its twins are dropped here, so every count reads the kept rows."""
+    seen, out = set(), []
+    for row in rows:
+        same = json.dumps({k: v for k, v in row.items() if k not in ("key", "idea_id")}, sort_keys=True, default=str)
+        if same not in seen:
+            seen.add(same)
+            out.append(row)
+    return out
 
 
 def lifecycle_row(entry: dict) -> dict:
@@ -303,7 +372,8 @@ def waiting_row(link: dict, choices: list[dict] | None = None) -> dict:
     """An approved idea waiting for your entry (the monitor's ``waiting``). Owner 11 Nov 2026 (restored): its link id
     and your open positions not linked yet (``choices``), for the case's "I took this" / Skip (bookkeeping only)."""
     from ideas import desk_view_case
-    name = link.get("name") or link.get("display_name") or link.get("tradingsymbol") or "Approved idea"
+    name = contract_name(link.get("tradingsymbol"), link.get("underlying"),
+                         link.get("name") or link.get("display_name")) or "Approved idea"
     row = {"key": f"waiting:{link.get('key') or link.get('link_id') or link.get('idea_id')}", "band": WATCH,
             "group": "other", "label": plain(name), "status": "Approved",
             "numbers": _numbers(("Entry", price(link.get("entry") or link.get("trigger")))),
@@ -321,11 +391,25 @@ def link_choices(active: Any) -> list[dict]:
     for a in active or []:
         if not isinstance(a, dict) or a.get("closing") or a.get("link") or not a.get("position_id"):
             continue
-        name = a.get("display_name") or a.get("name") or a.get("tradingsymbol") or "Position"
+        name = (contract_name(a.get("tradingsymbol"), a.get("underlying"), a.get("display_name") or a.get("name"))
+                or "Position")
         qty = _num(a.get("quantity"))
         out.append({"id": str(a["position_id"]), "label": plain(
             f"{name} · {a.get('side') or ''} {f'{abs(qty):,.0f}' if qty is not None else ''} @ {price(a.get('avg_price')) or '?'}")})
     return out
+
+
+def alert_reason(alert: dict, name: str, kind: str = "") -> str | None:
+    """T-3917 (live 17 Nov 2026: ten 'Not offered · <contract>' rows opened an empty detail, ``why`` None): the alert's
+    own words beyond its contract, from its title ('Buy FINNIFTY NOV 28350 CE · Not alerted: spread 1.18% (max 1%)' ->
+    'Not alerted: spread 1.18% (max 1%)'); None when the title says nothing more."""
+    title = plain(alert.get("title"), WHY_MAX * 2)
+    if not title:
+        return None
+    named = {plain(x).lower() for x in (name, alert.get("tradingsymbol"), alert.get("symbol")) if x}
+    parts = [p.strip() for p in title.split(" · ") if p.strip()]
+    rest = [p for p in parts if p.lower() != kind.lower() and not any(n and n in p.lower() for n in named)]
+    return plain(" · ".join(rest), WHY_MAX) or None
 
 
 def alert_row(alert: dict, as_of: Any = None) -> dict:
@@ -336,7 +420,7 @@ def alert_row(alert: dict, as_of: Any = None) -> dict:
     tier = str(alert.get("severity") or "info").lower()
     seen = bool(alert.get("acked")) or str(alert.get("alert_state") or "").upper() in ("ACKED", "RESOLVED", "EXPIRED")
     kind = plain(str(alert.get("kind") or alert.get("event_type") or "alert")).capitalize()
-    name = alert.get("name") or alert.get("tradingsymbol") or alert.get("symbol") or ""
+    name = contract_name(alert.get("tradingsymbol"), alert.get("symbol"), alert.get("name")) or alert.get("symbol") or ""
     personal = bool(alert.get("position_id")) or str(alert.get("category") or "").upper() == "PERSONAL_TRADE"
     detail = alert.get("alert_detail") if isinstance(alert.get("alert_detail"), dict) else {}
     if str(alert.get("kind") or alert.get("event_type") or "").upper() == STRATEGY_IDEA and isinstance(detail.get("card"), dict):
@@ -347,6 +431,7 @@ def alert_row(alert: dict, as_of: Any = None) -> dict:
         from ideas.alerts import ops_facts
         urgent = ops_facts.capture_impact(capture, _parse(as_of)) == ops_facts.IMPACT_ACT
         why = plain(capture.get("why") or ops_facts.capture_why(capture), WHY_MAX * 3) or None
+    why = why or alert_reason(alert, name, kind)   # T-3917: what the alert says beyond its contract (why it was not offered)
     row = {"key": f"alert:{alert.get('alert_id') or alert.get('event_id')}",
            "band": ACT if urgent and not seen else INFO, "group": "alert",
            "label": plain(f"{kind} · {name}" if name else kind), "status": "Seen" if seen else "New",
@@ -736,15 +821,17 @@ def _ideas(result: dict, priority: dict | None = None) -> list[dict]:
         raise ValueError("the monitor build has no idea queue")
     # T-3287 (owner 9 Nov 2026): the Desk shows the ideas still to take; an idea you hold ("held") is on Trades
     params, tenures = desk_view_kinds.config_once()
-    rows = [desk_view_kinds.classify(idea_row(i, lane, result.get("as_of"), priority), i, plain=plain, params=params,
+    held = needs_you.held_positions(result.get("active"))   # T-3828: a contract you hold runs, it is not Take now
+    rows = [desk_view_kinds.classify(idea_row(i, lane, result.get("as_of"), priority, held), i, plain=plain, params=params,
                                      tenures=tenures)
             for lane in desk_action.LANES if lane != "held" for i in queue.get(lane) or [] if isinstance(i, dict)]
     why = queue.get("why_none") if isinstance(queue.get("why_none"), dict) else {}
     # T-3549: an idea whose alert was sent and whose row left the queue stays on the Desk with its last state
     ended = {str(e["idea_id"]): e for e in why.get("lifecycle_rows") or [] if isinstance(e, dict) and e.get("idea_id")}
     lanes = [e for e in why.get("lane_rows") or [] if isinstance(e, dict)]
-    rows += [lane_row({**e, "status": ended[str(e["idea_id"])]["status"], "words": ended[str(e["idea_id"])]["words"]}
-                      if str(e.get("idea_id") or "") in ended else e) for e in lanes]   # T-3472
+    rows += one_per_setup([lane_row({**e, "status": ended[str(e["idea_id"])]["status"],
+                                      "words": ended[str(e["idea_id"])]["words"]}
+                                     if str(e.get("idea_id") or "") in ended else e) for e in lanes])   # T-3472
     in_lane = {str(e.get("idea_id")) for e in lanes if e.get("idea_id")}
     rows += [lifecycle_row(e) for idea_id, e in ended.items() if idea_id not in in_lane]
     choices = link_choices(result.get("active"))
@@ -764,15 +851,61 @@ def _alerts(result: dict, listed: set) -> list[dict]:
     return acts + ideas + rest[:INFO_ALERTS_MAX]
 
 
+def act_rows(result: dict) -> list[dict]:
+    """T-3825: the Act now group of this build, light: the ideas placed by idea_state (no case, facts or news built)
+    and the alert rows of _alerts, in the Desk's order. The same list as the full view's Act now rows (tested), read
+    by the compact /monitor view=alerts answer (ideas/alerts/needs_you.needs_you)."""
+    queue = result.get("queue") if isinstance(result.get("queue"), dict) else {}
+    held = needs_you.held_positions(result.get("active"))
+    rows, listed = [], set()
+    for lane in desk_action.LANES:
+        if lane == "held":
+            continue
+        for item in queue.get(lane) or []:
+            if not isinstance(item, dict):
+                continue
+            pay = _pay(item)
+            if pay.get("idea_id"):
+                listed.add(pay["idea_id"])
+            status, band, _why, _ready, part = idea_state(item, lane, held)
+            if band == ACT:
+                rows.append({"key": f"idea:{item.get('event_id')}", "band": band, "group": _LANE_GROUP.get(
+                    desk_action.asset_lane(item), "other"), "label": idea_label(item), "status": status, "part": part,
+                    "at": _time(item), "changed_at": changed_at(item), "idea_id": pay.get("idea_id"), "kind": "idea"})
+    why = queue.get("why_none") if isinstance(queue.get("why_none"), dict) else {}
+    listed |= {str(e["idea_id"]) for e in why.get("lifecycle_rows") or [] if isinstance(e, dict) and e.get("idea_id")}
+    listed |= {str(e["idea_id"]) for e in why.get("lane_rows") or [] if isinstance(e, dict) and e.get("idea_id")}
+    listed |= {r["idea_id"] for r in (waiting_row(w, []) for w in result.get("waiting") or [] if isinstance(w, dict))
+               if r.get("idea_id")}
+    rows +=[r for r in _alerts(result, listed) if r["band"] == ACT]
+    return rank(rows)
+
+
 def rank(rows: list[dict]) -> list[dict]:
-    """Act now, then watch, then info; inside a band a setup on the paper priority list first (owner 12 Nov 2026), then
-    a row whose idea type is not proven on paper below the rest (T-3381: the page folds them under one line), then by group
-    (index options first), then by evidence grade (T-3358: a My strategy row graded Proven, then Small edge, then any row
-    with no grade, then No edge yet; every row stays), then in Act now by the second opinion (T-3651: agree first,
-    disagree last), newest first."""
-    newest = sorted(rows, key=lambda r: r.get("at") or "", reverse=True)
-    return sorted(newest, key=lambda r: (BANDS.index(r["band"]), "priority" not in r, "fold" in r, GROUPS.index(r["group"]),
-                                         r.get("edge_rank", my_strategies.edge_rank(None)), _tilt(r)))
+    """Act now, then watch, then info. T-3825 part 4 (owner 17 Nov 2026: "verify if latest card is being displayed on
+    top of ideas page in all buttons"): inside a band the card whose state changed most recently is first (changed_at:
+    when it last became Ready / Ready again / Confirming or was missed; a row with no state, its own time; a row with
+    no time at all, e.g. an index level, last). The page keeps this served order under every filter, so the newest is
+    first under every button. Ties keep the earlier rank: a setup on the paper priority list first (owner 12 Nov 2026),
+    then a row whose idea type is not proven on paper (T-3381), then by group (index options first), then by evidence
+    grade (T-3358), then in Act now by the second opinion (T-3651: agree first, disagree last). Each row carries
+    ``changed``, the time it sorts by in words ("since 10:32"), so the order is readable on the card."""
+    ties = sorted(rows, key=lambda r: ("priority" not in r, "fold" in r, GROUPS.index(r["group"]),
+                                       r.get("edge_rank", my_strategies.edge_rank(None)), _tilt(r)))
+    for r in ties:
+        if (words := _changed_words(r)):
+            r["changed"] = words
+        if r["band"] == ACT:   # T-3825: an Act now alert or Strategy row needs you now; an idea row says its own part
+            r.setdefault("part", needs_you.TAKE)
+        else:
+            r.pop("part", None)
+
+    def newest(r: dict) -> float:
+        at = _parse(r.get("changed_at") or r.get("at"))
+        return at.timestamp() if at is not None else float("-inf")
+    by_time = sorted(ties, key=newest, reverse=True)   # stable: equal times keep the rank above
+    parts = (needs_you.TAKE, needs_you.RUNNING, None)   # inside Act now: Take now, then Sent, still running
+    return sorted(by_time, key=lambda r: (BANDS.index(r["band"]), parts.index(r.get("part"))))
 
 
 def _tilt(row: dict) -> int:

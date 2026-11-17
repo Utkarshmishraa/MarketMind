@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import Any
 
 from shared.contracts.numeric import parse_number
+from trades.personal_rules import _fmt_price
 
 NEAR_EXPIRY_SESSIONS = 3   # an expiry within this many sessions is a chip on the card (the old card's rule)
 EVENTS_KEPT = 20           # the newest events in the file (the rest stay in the trade's record)
@@ -27,30 +28,42 @@ def _money(value: float) -> str:
 
 
 def risk(item: dict) -> dict:
-    """{state: at_risk | keeps | unknown | no_stop, value, text, r_now}: the money at the stop in force (tracker risk_now,
-    from the average entry, charges and slippage in)."""
+    """{state: at_risk | keeps | unknown | no_stop, value, stop, text, help, r_now}: the money at the stop in force
+    (tracker risk_now: from the average entry, charges and slippage in).
+
+    T-3876 (17 Nov 2026, NIFTY JAN FUT: stop 24,810 on the card, "₹34,280 to stop" read as the distance from the price
+    25,770): the figure is the result FROM THE AVERAGE ENTRY if the stop fills, so the text names that stop ("lost at stop
+    24,810", "stop 24,810 keeps") and the help says the basis; ``stop`` is the same stop in force the row shows."""
     r = item.get("risk_now") if isinstance(item.get("risk_now"), dict) else {}
     r_now = parse_number(r.get("r_multiple_now"))
-    if parse_number(r.get("stop")) is None:
-        return {"state": "no_stop", "value": None, "text": "No stop", "r_now": r_now}
+    stop = parse_number(r.get("stop"))
+    if stop is None:
+        return {"state": "no_stop", "value": None, "stop": None, "text": "No stop", "r_now": r_now}
+    at = _fmt_price(stop)
+    entry = parse_number(item.get("avg_price"))
+    basis = f"from your average entry {_fmt_price(entry)}" if entry is not None else "from your average entry"
     value = parse_number(r.get("risk_at_stop"))
     gross = parse_number(r.get("gross_at_stop"))
     if value is None and gross is not None:
         # owner 12 Nov 2026 (NIFTY JAN FUT "Risk not known ... modelled for options only"): the charges are not modelled
         # for this leg, but side x (stop - average entry) x quantity is known: shown, named before charges (value stays
         # None, so no figure reads as the after-charges risk)
-        help_ = "; ".join(x for x in ("side x (stop - average entry) x quantity, before charges", r.get("reason")) if x)
+        help_ = "; ".join(x for x in (f"side x (stop {at} - average entry) x quantity, before charges", r.get("reason"))
+                          if x)
         if gross >= 0:
-            return {"state": "keeps", "value": None, "text": f"Stop keeps {_money(gross)} before charges",
+            return {"state": "keeps", "value": None, "stop": stop, "text": f"Stop {at} keeps {_money(gross)} before charges",
                     "help": help_, "r_now": r_now}
-        return {"state": "at_risk", "value": None, "text": f"{_money(gross)} to stop before charges", "help": help_,
-                "r_now": r_now}
+        return {"state": "at_risk", "value": None, "stop": stop, "text": f"{_money(gross)} lost at stop {at} before charges",
+                "help": help_, "r_now": r_now}
     if value is None:
-        return {"state": "unknown", "value": None, "text": "Risk not known",
+        return {"state": "unknown", "value": None, "stop": stop, "text": "Risk not known",
                 "help": r.get("reason") or r.get("text") or "The tracker did not send the risk at the stop.", "r_now": r_now}
+    help_ = f"If the stop {at} fills: the result {basis}, charges and slippage in."
     if value <= 0:
-        return {"state": "keeps", "value": value, "text": f"Stop keeps {_money(value)}", "r_now": r_now}
-    return {"state": "at_risk", "value": value, "text": f"{_money(value)} to stop", "r_now": r_now}
+        return {"state": "keeps", "value": value, "stop": stop, "text": f"Stop {at} keeps {_money(value)}", "help": help_,
+                "r_now": r_now}
+    return {"state": "at_risk", "value": value, "stop": stop, "text": f"{_money(value)} lost at stop {at}", "help": help_,
+            "r_now": r_now}
 
 
 def chips(item: dict) -> list[dict]:

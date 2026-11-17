@@ -281,7 +281,7 @@ def test_review2_the_quiet_minute_closer_survives_an_exception(tmp_path, monkeyp
     eng.warmup["state"] = "done"
     calls = []
 
-    def flush(now):
+    async def flush(now):
         calls.append(now)
         if len(calls) == 1:
             raise KeyError("scanner bug")

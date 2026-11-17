@@ -306,10 +306,16 @@ def kite_source(read_state: Callable[[], dict[str, Any]], witness: Callable[[], 
 
 
 def data_source(latest_context: Callable[[], dict | None], freshness_seconds: float,
-                trading_active: Callable[[datetime], bool], now: Callable[[], datetime]) -> SourceFn:
+                trading_active: Callable[[datetime], bool], now: Callable[[], datetime], *,
+                fo_trading: Callable[[datetime], bool] | None = None,
+                segments: Callable[[datetime], str | None] | None = None) -> SourceFn:
     """T-2144: the age of the market data the Orchestrator records itself: the latest NIFTY context (one per refresh,
     ideas/nifty_context_source.py, from Kite bars through market-data). Stale counts only while the market
-    trades (outside it the last session's context is expected and labelled so)."""
+    trades (outside it the last session's context is expected and labelled so).
+    T-4042: ``trading_active`` is the context's OWN segment (the published index, INDEX: its continuous trading ends at
+    15:15 in the CAS era and the context stops with it), never "some instrument trades": through the closing auction
+    the frozen index is not late. ``fo_trading`` (F&O in continuous trading) and ``segments`` (the segments' state in
+    words, shared.session.segments_text, only while they differ) let the reader judge the F&O feed by its own rule."""
     def read() -> dict[str, Any]:
         at = now()
         active = trading_active(at)
@@ -317,6 +323,10 @@ def data_source(latest_context: Callable[[], dict | None], freshness_seconds: fl
         age = round((at - recorded).total_seconds(), 1) if recorded else None
         out = {"observed_at": _iso(recorded) if recorded else None, "market_trading": active,
                "nifty_context_age_seconds": age, "budget_seconds": freshness_seconds}
+        if fo_trading is not None:
+            out["fo_trading"] = bool(fo_trading(at))
+        if segments is not None:
+            out["segments"] = segments(at)
         if recorded is None:
             return {**out, "status": UNAVAILABLE, "reason": "no NIFTY context has been recorded yet"}
         if active and age > freshness_seconds:
@@ -326,6 +336,17 @@ def data_source(latest_context: Callable[[], dict | None], freshness_seconds: fl
             return {**out, "status": OK, "reason": "market not trading: the last captured values are expected"}
         return {**out, "status": OK}
     return read
+
+
+def segment_reads(schedule: Any) -> dict[str, Callable[[datetime], Any]]:
+    """T-4042: data_source's session reads, each of the segment it is about, from the one session owner: the NIFTY
+    context trades with INDEX, the F&O feed with FO, and the segments' words only while one trades and another not."""
+    import shared.session
+
+    def segments(at: datetime) -> str | None:
+        return shared.session.segments_text(at, schedule) if shared.session.segments_split(at, schedule) else None
+    return {"trading_active": lambda at: schedule.segment_phase(at, "INDEX") == "continuous",
+            "fo_trading": lambda at: schedule.segment_phase(at, "FO") == "continuous", "segments": segments}
 
 
 def _incident_title(report: dict[str, Any]) -> str:
@@ -522,8 +543,8 @@ def wire(*, supervisor: Any, repo: Any, manager: Any, operations: Any, config: A
         Source("workers", workers_source(supervisor, clock), blocking=False),
         Source("services", services_source(operations.store, clock)),
         Source("kite", kite_source(kite_state, insight_witness, clock), blocking=False),
-        Source("data", data_source(repo.latest_nifty_context, float(config.freshness_seconds),
-                                   session_engine.is_trading_active, clock)),
+        Source("data", data_source(repo.latest_nifty_context, float(config.freshness_seconds), now=clock,
+                                   **segment_reads(session_engine.schedule))),
         Source("incidents", incidents_source(state_dir / "incidents.jsonl", clock)),
         Source("watchdog", watchdog_source(state_dir / "status.json", clock)),
         Source("http_5xx", http_errors_source(lambda: operations.summary(flush=False), clock)),   # T-1466: no write

@@ -18,6 +18,7 @@ from shared.contracts.numeric import parse_number
 
 # the verdict's reason -> the open row's one status word (personal_rules.verdict_for)
 VERDICT_WORDS = {"STOP": "stop hit", "STOP_HIT_RECORDED": "stop hit", "ALL_TARGETS": "targets hit",
+                 "STOP_DOUBT": "price doubted",   # T-3910: a price through the stop the stop read does not believe
                  "TARGET_REACHED": "target hit", "WITHIN_RULES": "hold", "RULES_BROKEN_ADVISORY": "hold",
                  "HEDGE_LEG": "protection"}   # T-3356: a protective hedge leg (trades.hedges), judged by the pair
 CLOSED_DAYS = 30   # the closed trades listed: the last 30 calendar days (the list facts of each leg)
@@ -67,6 +68,8 @@ def open_row(item: dict) -> dict:
     verdict = item.get("verdict") or {}
     word = ("no stop" if stop is None else "stale" if now["word"] == "stale"
             else VERDICT_WORDS.get(verdict.get("reason"), "hold"))
+    if word == "stop hit" and verdict.get("back"):
+        word = "stop touched"   # T-3910: the stop was hit earlier and the price is back on its good side now
     hedge = item.get("hedge") if isinstance(item.get("hedge"), dict) else None
     protection = bool(hedge) and hedge.get("role") == "PROTECTION"
     if protection:   # T-3356: the protection leg shows the pair's stop and no money-at-its-own-stop line
@@ -88,7 +91,8 @@ def open_row(item: dict) -> dict:
             "plan": {k: user.get(k) for k in ("stop", "targets", "exit_at", "source")},   # your own plan (the form)
             "opened_at": item.get("opened_at"), "carried": bool(item.get("carried")), "word": word,
             # owner 9 Nov 2026: one line each, its sentence behind the ?
-            "keep": view_lines.keep(item), "alert": view_lines.latest_alert(item), "gift": view_lines.gift_leg(item),
+            # T-3874: a protection leg is judged by its pair's stop: no stop-keeps line of its own
+            "keep": None if protection or expired else view_lines.keep(item), "alert": view_lines.latest_alert(item), "gift": view_lines.gift_leg(item),
             "help": expired["text"] if expired else verdict.get("headline") or (risk.get("text") if stop is None else None),
             # T-3356: the protective hedge this leg belongs to (group id and role; the groups are the part's `groups`)
             "hedge": hedge, "stop_of": "pair" if protection else None,
@@ -99,7 +103,10 @@ def open_row(item: dict) -> dict:
             "estimate": view_file.estimate(item), "broken_count": len(verdict.get("rules_broken") or []),
             "file": view_file.file_facts(item),
             # T-3420: the system's shadow GTT plan (lots, trail stop, events) and You vs system; never an order
-            "gtt_plan": None if expired or protection else item.get("gtt_plan"),
+            # T-3876: the plan's trail is the shadow plan's own; the row's one stop in force rides with it, so the card
+            # never shows the shadow trail as a second "stop now"
+            "gtt_plan": None if expired or protection or not item.get("gtt_plan") else {
+                **item["gtt_plan"], "stop_in_force": stop},
             # T-3313: whose Kite account (only when more than one is registered: the tracker sets it then)
             **({"account": item["account"]} if item.get("account") else {})}
 
@@ -167,11 +174,14 @@ def totals(positions: dict, closed: list[dict], account: str | None = None, kite
         today = {**base, "net": parse_number(net.get("value")), "charges": parse_number(net.get("charges")),
                  "trades": t["trades"], "won": t["won"], "lost": t["lost"],
                  "word": _day_word(net), "help": net.get("reason") or net.get("label"), **_m2m(net, kite)}
+        today.update(after_charges(today, net))
     else:
         own = next((a for a in net.get("tracked") or [] if isinstance(a, dict) and a.get("account") == account), {})
-        today = {**base, "net": parse_number(own.get("value")), "charges": None, "trades": t["trades"], "won": t["won"],
+        today = {**base, "net": parse_number(own.get("value")), "charges": parse_number(own.get("charges")),
+                 "trades": t["trades"], "won": t["won"],
                  "lost": t["lost"], "word": _day_word(own),
                  "help": own.get("words") or "This account's own trades today, after charges.", **_m2m(own, kite)}
+        today.update(after_charges(today, own))
     who = {"account": account_meta(account)} if len(kite_session.ACCOUNTS) > 1 else {}
     if not session:
         return {**who, "today": today, "week": {"state": "unreadable", "word": "could not be read",
@@ -184,6 +194,21 @@ def totals(positions: dict, closed: list[dict], account: str | None = None, kite
                      "no net yet (fills not read)." if t["unknown"] else
                      "Closed this week, after charges. Open P&L is apart.")}
     return {**who, "today": today, "week": week}
+
+
+def after_charges(today: dict, net: dict) -> dict:
+    """T-4013 (owner 17 Nov 2026: a true "today after charges" beside the P&L from entry): today's move (``m2m``: Kite's
+    own m2m, else the one worked out from your fills, ``m2m_source``) less today's charges (``charges``: the charges
+    of today's orders of this account, fills_basis.day_net). Either part unknown: no figure, the reason names the part
+    (never a guess); before the day's first positions read: no figure for today."""
+    if net.get("state") == "NO_READ_TODAY":
+        return {"after_charges": None, "after_charges_reason": net.get("reason") or "no positions read yet today"}
+    m2m, charges = parse_number(today.get("m2m")), parse_number(today.get("charges"))
+    if m2m is not None and charges is not None:
+        return {"after_charges": round(m2m - charges, 2), "after_charges_reason": None}
+    missing = ([] if m2m is not None else [f"today's move is not known ({today.get('m2m_reason') or 'not read'})"]) + \
+              ([] if charges is not None else [f"today's charges are not known ({net.get('reason') or 'not worked out'})"])
+    return {"after_charges": None, "after_charges_reason": "; ".join(missing)}
 
 
 M2M_FROM_KITE = "kite"
@@ -259,6 +284,12 @@ def sync_line(positions: dict, quote: dict | None = None) -> dict:
     ok_at = sync.get("last_ok_sync_at")
     status = sync.get("last_sync_status")
     word = "not read yet" if not ok_at else "ok" if status == "OK" else "failing"
+    # T-3844: an account whose positions were not read in the last good pass is said by name, never hidden behind "ok"
+    failed = ((sync.get("kite_accounts") or {}).get("failed") or {}) if status == "OK" else {}
+    if failed:
+        return {"at": ok_at, "word": "partly read", "market": sync.get("market"),
+                "accounts_not_read": sorted(failed),
+                "help": " ".join(f"{account_meta(a)['label']} not read: {why}." for a, why in sorted(failed.items()))}
     return {"at": ok_at, "word": word, "market": sync.get("market"),
             "help": (sync.get("last_error") or "The last Kite read failed.") if status not in (None, "OK") else
             "Your trades come from Kite automatically; Sync now reads them at once."}

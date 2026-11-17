@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {backupRows, dayText, diskRows, headline, spanText, storageKpis, storeRows} from '../components/system/storage-model';
+import {backupRows, dayText, diskRows, headline, spanText, storageKpis, storeFacts, storeRows} from '../components/system/storage-model';
 import {sizeText} from '../lib/ui-core/size.js';
 import {internalTokens} from '../lib/ui-core/plain-words.js';
 import STORAGE from './fixtures/t1516-storage-view.json';
@@ -20,7 +20,8 @@ describe('T-1516 storage model', () => {
     const rows = storeRows(STORAGE, NOW);
     expect(rows.map(r => [r.id, r.word])).toEqual([['news', 'Check'], ['spool', 'Check'], ['decisions', 'OK'], ['tapes', 'OK'], ['backtest', 'OK'], ['history-days-cache', 'OK']]);
     const spool = byId(rows).spool;
-    expect([spool.held, spool.range, spool.size, spool.growth, spool.kept]).toEqual(['7 days', '17 Oct – 23 Oct', '1.3 GB', '+41.4 MB', '3 days']);
+    // T-3809: a rule of N days keeps N days plus today, and the card says so (old: "3 days" beside "7 days held")
+    expect([spool.held, spool.range, spool.size, spool.growth, spool.kept]).toEqual(['7 days', '17 Oct – 23 Oct', '1.3 GB', '+41.4 MB', '3 days + today']);
     const news = byId(rows).news;
     expect([news.held, news.size, news.growth, news.kept]).toEqual(['—', '10 MB', '—', '30 days']);
     expect(byId(rows).backtest.kept).toBe('Forever');
@@ -31,6 +32,19 @@ describe('T-1516 storage model', () => {
     expect(detail['Last clean-up']).toBe('16 Oct 16:00: 1 day removed');
     expect(Object.fromEntries(byId(rows).decisions.detail)['Last clean-up']).toBeUndefined();
     for (const r of rows) expect(internalTokens(r.detail.map(([k, v]) => `${k} ${v}`).join(' ')), r.id).toEqual([]);
+  });
+
+  it('T-3809: says sessions held and an empty-by-design store in the service words, never a calendar span', () => {
+    // System page 17 Nov 2026: "Option chain snapshots 9 days held, kept 5" for exactly its 5 sessions plus today
+    const view = {stores: [
+      {id: 'option-chain', name: 'Option chain snapshots', state: 'ok', level: 'ok', first_day: '2026-11-08', last_day: '2026-11-16',
+       span_days: 9, held_text: '6 sessions', kept_text: '5 sessions + today'},
+      {id: 'raw-spool', name: 'Raw capture spool', state: 'ok', level: 'ok', bytes: 0, files: 0, held_text: 'empty', why: 'empty between sessions'},
+    ]};
+    const [chain, spool] = storeRows(view, NOW);
+    expect([chain.held, chain.kept]).toEqual(['6 sessions', '5 sessions + today']);
+    expect(storeFacts(chain).map(f => f.text).slice(0, 2)).toEqual(['6 sessions held', 'kept 5 sessions + today']);
+    expect(storeFacts(spool)[0].text).toBe('empty now');
   });
 
   it('puts the failed copy first in the KPIs and the line; disks with days left', () => {

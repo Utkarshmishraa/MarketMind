@@ -16,8 +16,10 @@ from collector.spool import SpoolWriter
 from shared.contracts.kite_names import INDEX_SPOT_NAMES
 
 try:
+    from .test_collector import drain_now
     from .test_watch_ticks import WatchTicker
 except ImportError:                                                     # pragma: no cover
+    from test_collector import drain_now
     from test_watch_ticks import WatchTicker
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -112,7 +114,7 @@ def test_a_sensex_tick_is_stored_and_builds_bars_not_skipped(tmp_path):
     for ts, px in ((_at(9, 14, 50), 81000.0), (_at(9, 15, 30), 81100.0), (_at(9, 16, 1), 81120.0)):
         clock[0] = ts
         c._on_tick([raw(ts, px)])
-        c._drain_once(sink)
+        drain_now(c, sink)
     assert seen == ["SENSEX"] * 3 and c.spool.last_seq == 3 and c.unknown_tokens == 0   # old code: skipped, none spooled
     rt = eng.stream_stocks[SENSEX]
     assert rt.kind == "INDEX" and rt.segment == "INDEX"

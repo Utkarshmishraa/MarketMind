@@ -205,6 +205,18 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m fundamentals.jo
 #    then its report (stocks per year, months UNKNOWN / COMPLETE, names that left):
 python -m backtest.tools.fo_monthly_list --dir ../local-data/bhavcopy-inbox/fo; python -m backtest.tools.fo_monthly_list --report
 # Tests (WSL, from core): pytest backtest/tests/test_t3524_fo_history_months.py backtest/tests/test_t3448_fo_membership_history.py backtest/tests/test_t2756_monthly_list_and_stored_universe.py
+# 4b. T-3806: the dated contract lots core/backtest/data/fo_lots.json: printed (UDiFF) and DERIVED from the legacy files (~15 min,
+#     Windows `python`, from core); --check-derived first proves the method on the UDiFF files (--truncate: with their traded
+#     value cut the legacy way; exit 1 on any accepted lot that differs from the printed one, ~7 min each):
+python -m backtest.tools.fo_monthly_list --dir ../local-data/bhavcopy-inbox/fo --check-derived --truncate
+python -m backtest.tools.fo_monthly_list --dir ../local-data/bhavcopy-inbox/fo --lots
+# 4c. T-3806: NSE CM bhavcopy (ONLY with the owner's yes; the F&O fetch's pacing and stops; one verified session asked first,
+#     stops after 5 days in a row without a file; each answer in retrieved.jsonl). Fetch and build share ONE folder
+#     (cm_bhavcopy.cm_inbox: MM_CM_BHAVCOPY_INBOX, else <data root>/cm_bhavcopy, else local-data/bhavcopy-inbox/cm); the
+#     build refuses a session between the first and last file that has no file and no NO_FILE answer:
+python -m backtest.tools.cm_bhavcopy fetch --from 2017-11-01 --to 2025-09-30
+python -m backtest.tools.cm_bhavcopy --out <data root>/catalogue/cm_liquidity_universe.json.gz
+# Tests (WSL, from core): pytest backtest/tests/test_t3806_point_in_time_coverage.py
 # 5. T-3429: NSE's corporate-action adjustment days per stock (strike ladder replaced on the ex-date) into the committed record the
 #    continuous futures check their detected split / bonus days against (CONFIRMED / NOT_A_CORPORATE_ACTION / UNKNOWN); ~25 min:
 python -m backtest.tools.fo_adjustment_days --dir ../local-data/bhavcopy-inbox/fo --out config/fo_adjustment_days.json
@@ -407,7 +419,7 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider trades/tests/test_t3194_stop_read.py trades/tests/test_t3194_position_state.py trades/tests/test_t3194_at_line.py'
 # T-3177 Trades against Kite's book: open figure, sold lots in words, the session named, the check on what Kite shows now (web Vitest file tests/t3180-kite-book-basis.test.js; broker tests/test_broker_positions.py)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider trades/tests/test_t3180_kite_book_basis.py'
-# T-3747 market mood: each part's definition, the label, the record and base-rate text, the routes' closed-market label, the history rebuild; the stored-news extraction (web Vitest files tests/mood-view.test.jsx and the News › Insights row of tests/ui-wp1-screen-guard.test.jsx). Rebuild the record by hand (jobs container, off-market): python -m ideas.mood.history_job --max-days 20
+# T-3747 market mood: each part's definition, the label, the record and base-rate text, the routes' closed-market label, the history rebuild; the stored-news extraction (T-3834: each part's one read time and stale flag, the label by the score's place on the scale, dissent inside a part, an index's own members or the whole market said so; web Vitest files tests/mood-view.test.jsx, tests/t3834-mood-honest.test.jsx and the News › Insights row of tests/ui-wp1-screen-guard.test.jsx). Rebuild the record by hand (jobs container, off-market): python -m ideas.mood.history_job --max-days 20
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_mood_parts.py ideas/tests/test_mood_record.py ideas/tests/test_mood_service.py fundamentals/tests/test_news_stream.py'
 # T-3144 My strategy live alerts: config, closed candles, Muhurat anchor, route, three-sided day (web Vitest file tests/t3144-my-strategy.test.jsx)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3144_my_strategies.py'

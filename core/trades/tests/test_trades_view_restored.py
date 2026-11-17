@@ -26,7 +26,8 @@ ITEM = {**OPEN, "carried": True, "booked_today": 1200.0, "booked_earlier": -300.
 
 def test_open_row_carries_the_old_cards_facts():
     row = view_parts.open_row(ITEM)
-    assert row["risk"] == {"state": "at_risk", "value": 4200.4, "text": "₹4,200 to stop", "r_now": 0.8}
+    assert row["risk"] == {"state": "at_risk", "value": 4200.4, "stop": 92.0, "text": "₹4,200 lost at stop 92.00", "r_now": 0.8,
+                           "help": "If the stop 92.00 fills: the result from your average entry 100.00, charges and slippage in."}
     assert [c["text"] for c in row["chips"]] == ["Expires in 2 sessions", "Square-off 15:20", "Carried"]
     assert row["booked"] == "booked +₹1,200 today, -₹300 earlier"
     assert row["estimate"].startswith("Estimate from your average entry") and "+₹1,405" in row["estimate"]
@@ -43,7 +44,7 @@ def test_open_row_carries_the_old_cards_facts():
 def test_risk_words_for_every_state():
     assert view_file.risk({"risk_now": {"stop": None}})["state"] == "no_stop"
     assert view_file.risk({"risk_now": {"stop": 92.0, "reason": "charges unknown"}})["help"] == "charges unknown"
-    assert view_file.risk({"risk_now": {"stop": 102.0, "risk_at_stop": -1800.0}})["text"] == "Stop keeps ₹1,800"
+    assert view_file.risk({"risk_now": {"stop": 102.0, "risk_at_stop": -1800.0}})["text"] == "Stop 102.00 keeps ₹1,800"
     assert view_file.chips({"time_facts": {"expires_today": True}}) == [{"key": "expiry", "text": "Expires today", "tone": "act"}]
     assert view_file.chips({"time_facts": {"dte_trading": 9}}) == []
 

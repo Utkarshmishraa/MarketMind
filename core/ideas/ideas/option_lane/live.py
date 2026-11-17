@@ -5,7 +5,7 @@
 Reads: the catalogue and the bar cache (``service.catalogue`` / ``service._prefetch``: the collector's stream for every
 F&O underlying, a gap one history read), the evening list (the paper-ledger file, read only), the stored day candles
 (the previous session's high and low), the waiting option-quote read (liquidity.prefetch_contract_quotes: the stream
-first, REST for the rest) and the My strategies rows (my_strategies.scan, unchanged). Writes: record.StoreRecorder.
+first, REST for the rest) and the My strategies rows (option_lane.mine_read). Writes: record.StoreRecorder.
 """
 from __future__ import annotations
 
@@ -17,10 +17,10 @@ import shared.session
 from ideas import bar_source
 from ideas import clock as clk
 from ideas.clock import IST
-from ideas.ideas import ban_gate, liquidity, my_strategies
+from ideas.ideas import ban_gate, liquidity, my_strategies, pacing
 from ideas.ideas.index_targets import index_targets
-from ideas.ideas.option_lane import record, runner
-from ideas.ideas.option_lane.fire import listed_roots
+from ideas.ideas.option_lane import record, runner, signal_hold
+from ideas.ideas.option_lane.mine_read import MineReads
 from ideas.ideas.option_lane.types import LaneDeps
 from ideas.ideas.strategy_ideas.live import LiveStrategyIdeas
 from shared.contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES
@@ -39,6 +39,27 @@ CONFIRM_TRIES = 3
 # review A F-12: a lane run still going this long after the close it started for is stalled (every later close is
 # skipped): store.option_lane_stalled, a monitoring alert (monitor_build.monitoring_causes). Plumbing, no trading value
 STALL_S = 180.0
+# T-3867: a close whose source could not be reached (a restart's first seconds) is run again this often, never past
+# the next 1-minute close (that close's own run carries on). Plumbing, no trading value
+RETRY_EVERY_S = 3.0
+
+
+def source_unreachable(exc: BaseException) -> BaseException | None:
+    """T-3867: the network failure behind ``exc`` (an httpx transport error or a connection / timeout error anywhere in
+    its cause chain: the catalogue's "Insight catalogue network failure (ConnectTimeout)"), else None. A source that
+    ANSWERED with a refusal (an HTTP status, a bad body) is no network failure: that close is not retried."""
+    import httpx
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        if isinstance(exc, (httpx.TransportError, ConnectionError, TimeoutError, asyncio.TimeoutError)):
+            return exc
+        exc = exc.__cause__ or exc.__context__
+    return None
+
+
+def _hm(at: datetime) -> str:
+    return f"{at.astimezone(IST):%H:%M}"
 
 
 class BarsLate(Exception):
@@ -86,9 +107,7 @@ class LiveLane:
         self.pending: dict = {}            # trigger id -> trigger whose price read is retried on the next close
         self._list: tuple | None = None    # (day, read at, the evening list body)
         self._prev: tuple | None = None    # ((day, roots), {root: (high, low)})
-        self._seen: dict = {}              # My strategies: (family, symbol) -> last candle close judged today
-        self._warm: set = set()            # My strategies: (day, token) whose closed sessions' bars are held
-        self._warmed_day: date | None = None
+        self.mine = MineReads(service)     # My strategies: the scan's memory, warm series and warm-up (T-3861)
         self.followed: dict = {}           # T-3291 capture: (day, tradingsymbol) -> contract payload, taped all session
         self.tape_task: asyncio.Future | None = None
         self.strategy_ideas = LiveStrategyIdeas(service)   # T-3612: the Desk's multi-leg Strategy ideas
@@ -133,23 +152,59 @@ class LiveLane:
         store.option_lane_stalled, self.task_at = False, at
 
         async def run() -> None:
-            try:
-                deps = await self.deps()
-                self.strategy_ideas.start(at, deps)   # T-3612: its own task, on its own grid closes only
-                results = await runner.run_bar_close(at, deps)
-                self.service.state["option_lane"] = {**runner.summary(at, results),
-                                                     **await self._alert_counts(deps, at)}
-                store.option_lane_failed_closes = 0
-                self.confirm_soon(results)
-            except Exception as exc:   # noqa: BLE001 - this close does nothing, the next close carries on
-                self.service.state["option_lane"] = {"at": at.isoformat(),
-                                                     "state": f"failed: {type(exc).__name__}: {exc}"[:300]}
-                # review A F-12: closes failed in a row; monitor_build.monitoring_causes turns it into the monitoring alert
-                store.option_lane_failed_closes = int(getattr(store, "option_lane_failed_closes", 0) or 0) + 1
-                _log.warning("option_lane_close_failed error=%s closes_in_a_row=%d", type(exc).__name__,
-                             store.option_lane_failed_closes, exc_info=True)
+            # T-3867 (live 17 Nov 2026 12:35:43, an ideas restart: "Option lane close failed: ValueError: Insight
+            # catalogue network failure (ConnectTimeout)", the 12:35 close never judged): a close whose source could not
+            # be REACHED (a network failure, never a data refusal) is run again every RETRY_EVERY_S until the next
+            # 1-minute close; the decisions keep their own clock, so a trigger first seen too long after its candle is
+            # still MISSED, never a late alert. Any other failure ends the close at once, as before.
+            until, tries = pacing.next_bar_close(at, 1), 1
+            while not await self._try_close(at, tries, until):   # bounded: never past ``until``
+                await clk.sleep(RETRY_EVERY_S)
+                tries += 1
         self.task = asyncio.ensure_future(run())
         return self.task
+
+    async def _try_close(self, at: datetime, tries: int, until: datetime) -> bool:
+        """One try of the close before ``at``. True: done (judged, or failed for good); False: its source could not be
+        reached and another try still fits before ``until`` (the next 1-minute close)."""
+        store = self.service.store
+        try:
+            deps = await self.deps()
+            self.strategy_ideas.start(at, deps)   # T-3612: its own task, on its own grid closes only
+            results = await runner.run_bar_close(at, deps)
+            await signal_hold.refresh(at, deps, signal_hold.HOLDS)   # T-3842: each sent alert's own signal, again
+            self.service.state["option_lane"] = {**runner.summary(at, results), **await self._alert_counts(deps, at)}
+            store.option_lane_failed_closes = 0
+            if tries > 1:
+                _log.info("Option lane %s close judged after %d tries: its source answers again", _hm(at), tries)
+            self.confirm_soon(results)
+            return True
+        except Exception as exc:   # noqa: BLE001 - this close does nothing, the next close carries on
+            gone = source_unreachable(exc)
+            if gone and self.service.clock() + timedelta(seconds=RETRY_EVERY_S) < until:
+                if tries == 1:
+                    _log.info("Option lane %s close: a source did not answer (%s); trying again every %g s until %s",
+                              _hm(at), type(gone).__name__, RETRY_EVERY_S, _hm(until))
+                return False
+            self._close_failed(at, exc, gone, tries, until)
+            return True
+
+    def _close_failed(self, at: datetime, exc: BaseException, gone: BaseException | None, tries: int,
+                      until: datetime) -> None:
+        store = self.service.store
+        self.service.state["option_lane"] = {"at": at.isoformat(),
+                                             "state": f"failed: {type(exc).__name__}: {exc}"[:300]}
+        # review A F-12: closes failed in a row; monitor_build.monitoring_causes turns it into the monitoring alert
+        store.option_lane_failed_closes = int(getattr(store, "option_lane_failed_closes", 0) or 0) + 1
+        if gone is None:
+            _log.warning("option_lane_close_failed error=%s closes_in_a_row=%d", type(exc).__name__,
+                         store.option_lane_failed_closes, exc_info=True)
+            return
+        # T-3867: said once, after the close's own window: how many setups wait and when they are looked at again
+        _log.warning("Option lane %s close not judged: a source did not answer by %s (%s, %d tries); %d setups waiting "
+                     "on a price read and every new trigger are looked at on the next close (one first seen more than "
+                     "the allowed closes after its candle is shown as missed, never alerted late)", _hm(at), _hm(until),
+                     type(gone).__name__, tries, len(self.pending))
 
     @staticmethod
     async def _alert_counts(deps, at: datetime) -> dict:
@@ -230,7 +285,7 @@ class LiveLane:
         return LaneDeps(params=params, tokens=tokens, contracts=contracts, mine=mine, grades=grades,
                         index_tokens={t.root: t.token for t in targets}, bars=self.bars,
                         quote_reader=liquidity.prefetch_contract_quotes, watchlist=self.watchlist,
-                        prev_levels=self.prev_levels, signals=lambda at: self.signals(at, tokens, contracts),
+                        prev_levels=self.prev_levels, signals=lambda at: self.signals(at, tokens, contracts, params),
                         clock=svc.clock, monotonic=clk.monotonic, recorder=record.StoreRecorder(svc.store),
                         schedule=self._schedule(), pending=self.pending, follow=self.follow,
                         scanner=getattr(getattr(svc, "next_up", None), "lane_rows", None),
@@ -280,53 +335,7 @@ class LiveLane:
         self.service.state["option_lane_levels_missing"] = {"session": day.isoformat(), "roots": gone}
         return out
 
-    async def signals(self, at: datetime, tokens: dict, contracts: dict) -> list[dict]:
-        """The My strategies signals of the candles closed by ``at`` (my_strategies.scan, unchanged): only in the minutes
-        after a live setup's candle closed (my_strategies.due), and once a session to warm its indicators."""
-        svc = self.service
-        settings = await asyncio.to_thread(my_strategies.load)   # a config file read: off the event loop
-        schedule = self._schedule()
-        day = at.astimezone(IST).date()
-        live = settings.live()
-        if not live or (not my_strategies.due(settings, at, schedule) and self._warmed_day == day):
-            return []
-        session_start = shared.session.fetch_start(day, schedule=schedule)
-        index_list, _ = index_targets({"index_targets": list(settings.index_roots)})
-        roots = listed_roots(contracts, day)   # an underlying with no contract listed today is never scanned
-        indexes = {t.root: t.token for t in index_list if t.root in roots}
-        wanted = [(root, token, True) for root, token in indexes.items()]
-        if any(s.universe not in ("index", "other_index", "NIFTY", "BANKNIFTY") for s in live):
-            listed = None if any(s.watchlist is None for s in live) else frozenset().union(*(s.watchlist for s in live))
-            wanted += [(s, tokens[s], False) for s in sorted(roots) if s in tokens and s not in indexes
-                       and (listed is None or s.upper() in listed)]
-        warm_from = shared.session.fetch_start(day - timedelta(days=settings.warm_days), schedule=schedule)
-        cold = [token for _, token, _ in wanted if (day, token) not in self._warm]
-        deadline = clk.monotonic() + BARS_S
-        ok = await svc._prefetch([(token, "15m", warm_from) for token in cold], at, False, deadline)
-        self._warm.update((day, token) for token, got in zip(cold, ok) if got)
-        self._warmed_day = day
-        newest = max((c for c in (my_strategies.latest_close(s.minutes, at, schedule) for s in live) if c is not None),
-                     default=None)
-
-        def behind(token: int) -> bool:
-            held = svc.cache.bars(token, "1m", session_start)
-            return newest is not None and (not held or held[-1].ts + timedelta(minutes=1) < newest)
-        await svc._prefetch([(token, "1m", session_start) for _, token, _ in wanted if behind(token)], at, True, deadline)
-        nifty_token = indexes.get("NIFTY")
-        nifty = svc.cache.bars(nifty_token, "1m", session_start) if nifty_token is not None else None
-        trend = any(s.config["extras"]["day_week_trend"]["enabled"] for s in live)
-        day_keys = {t.root: t.daily_key for t in index_list} if trend else {}
-        stored = await asyncio.to_thread(svc.store.daily_bars_since, sorted(day_keys.values()),
-                                         day - timedelta(days=400)) if day_keys else {}
-        rows = []
-        for root, token, is_index in wanted:
-            expiries = [c.expiry for c in contracts.get(root, []) if c.expiry >= day]
-            closed_days = [(b.session, float(b.close)) for b in stored.get(day_keys.get(root), [])] if root in day_keys else None
-            rows.append(my_strategies.Row(root, is_index, my_strategies.series_of(
-                svc.cache.bars(token, "15m", warm_from), svc.cache.bars(token, "1m", session_start), day, schedule),
-                min(expiries).isoformat() if expiries else None, token, closed_days))
-        if self._seen and next(iter(self._seen.values())).astimezone(IST).date() != day:
-            self._seen.clear()
-        signals, stats = await asyncio.to_thread(my_strategies.scan, settings, rows, nifty, at, self._seen)
-        svc.state["option_lane_my_strategies"] = {"at": at.isoformat(), **stats, "problems": list(settings.problems)}
-        return signals
+    async def signals(self, at: datetime, tokens: dict, contracts: dict, params: dict | None = None) -> list[dict]:
+        """The My strategies signals of the candles closed by ``at`` (option_lane.mine_read, T-3861: the warm-up runs on
+        its own task at every close; a due close reads only the newest minute of warm symbols)."""
+        return await self.mine.signals(at, tokens, contracts, params)

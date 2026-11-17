@@ -48,6 +48,15 @@ describe('T-3420 the system GTT plan on an open trade', () => {
     expect(renderToStaticMarkup(<VsLine vs={{state: 'unknown', help: 'No price yet'}} />)).toContain('not known');
   });
 
+  // T-3876: the shadow trail is named "Shadow stop" (was "Stop now", read as a second stop) and the stop in force stands beside it
+  it('names the shadow stop and shows the stop in force beside it', () => {
+    const html = renderToStaticMarkup(<GttPlanBlock plan={{...PLAN, stop_in_force: 92}} now={NOW} />);
+    expect(html).toContain('Shadow stop');
+    expect(html).not.toContain('Stop now');
+    expect(html).toMatch(/data-testid="gtt-stop-in-force">92\.00/);
+    expect(renderToStaticMarkup(<GttPlanBlock plan={PLAN} now={NOW} />)).not.toContain('gtt-stop-in-force');
+  });
+
   it('your own GTT in words', () => {
     expect(yoursText({word: 'none'})).toBe('none set');
     expect(yoursText({word: 'not read'})).toBe('not read');

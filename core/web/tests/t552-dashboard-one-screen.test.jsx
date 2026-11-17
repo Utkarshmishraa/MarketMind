@@ -58,7 +58,7 @@ describe('T-552 visuals from the data already on the page', () => {
   });
   // T-2507 (design 8.2): the Breadth card repeated the Stocks up / down KPI; the KPI is the one place
   it('breadth is the KPI only, with the quoted n (no second Breadth card)', () => {
-    expect(dashboardKpis(view()).find(k => k.id === 'stocks')).toMatchObject({value: '31 / 18', change: 'of 49'});
+    expect(dashboardKpis(view()).find(k => k.id === 'stocks')).toMatchObject({value: '31 / 18', change: 'NIFTY 50 · of 49'});
     expect(render()).not.toMatch(/data-card="breadth"|data-testid="breadth-bar"/);
   });
   it('the heatmap opens research per company; sectors and movers are bars on one scale', () => {
@@ -66,7 +66,7 @@ describe('T-552 visuals from the data already on the page', () => {
     expect((region(html, 'heatmap').match(/Open research\./g) || []).length).toBe(4);
     const sectors = region(html, 'sector-bars');
     expect(sectors).toMatch(/Capital Goods[\s\S]*\+1\.85%/);
-    expect(sectors).toMatch(/left:50%;width:50%/);   // the biggest |avg| spans the half-track
+    expect(sectors).toMatch(/width:100%/);   // T-3799: the biggest |avg| fills its small track (one scale, two columns)
     expect(region(html, 'movers-bars')).toMatch(/BEL[\s\S]*width:100%/);
   });
   // T-2507 (design 3 / 8.2): the day net is Trades' (Net today); the Dashboard shows no My day KPI or drawer

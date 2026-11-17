@@ -138,42 +138,60 @@ export const SECTOR_LABELS = {
 };
 export const sectorLabel = name => SECTOR_LABELS[name] || name;
 
+/** T-3799 (owner 17 Nov 2026: "split this card, use the space and show it more efficiently"): the sectors in two short
+ *  columns, rising (strongest first) and falling (weakest first), so the leader and the weakest head their columns; each
+ *  row is the name, the move, the company count and a small bar (at most a third of the row, one scale for both). */
+export function sectorSides(sectors) {
+  return {up: sectors.filter(s => s.avg >= 0), down: sectors.filter(s => s.avg < 0).sort((a, b) => a.avg - b.avg)};
+}
+
+function SectorList({rows, title, scale, testId}) {
+  return <div>
+    <h3 className={styles.h3}>{title} ({rows.length})</h3>
+    {rows.length ? <ol className={styles.sectorBars} data-testid={testId}>{rows.map(s => (
+      <li key={s.name} title={`${s.name}: ${moveText(s.avg)} across ${s.count} priced ${s.count === 1 ? 'company' : 'companies'}`}>
+        <span className={styles.secName}>{sectorLabel(s.name)}</span>
+        <span className={styles.num} data-dir={dir(s.avg)}>{moveText(s.avg)}</span>
+        <small className={`${styles.num} ${styles.dim}`}>{s.count}</small>
+        <span className={styles.barTrack} data-viz><i data-dir={dir(s.avg)} style={barWidth(s.avg, scale)} /></span>
+      </li>))}</ol> : <p className={styles.dim}>None</p>}
+  </div>;
+}
+
+/** A bar's width in its track (the track itself is at most a third of the row: Dashboard.module.css). */
+const barWidth = (v, scale) => ({width: `${scale ? Math.min(100, (Math.abs(v) / scale) * 100) : 0}%`});
+
 export function SectorBars({sectors, frozen}) {
   if (!sectors.length) return <EmptyState state="waiting" what="company prices" reason="A sector's move is the average of its priced companies." />;
   const scale = Math.max(0, ...sectors.map(s => Math.abs(s.avg)));
   const best = sectors[0], worst = sectors.length > 1 ? sectors[sectors.length - 1] : null;
+  const {up, down} = sectorSides(sectors);
   return (
-    <ol className={styles.sectorBars} data-stale={Boolean(frozen) || undefined} data-testid="sector-bars"
+    <div className={styles.sideCols} data-stale={Boolean(frozen) || undefined} data-testid="sector-bars" role="group"
       aria-label={`Best ${best.name} ${moveText(best.avg)}${worst ? `, worst ${worst.name} ${moveText(worst.avg)}` : ''}`}>
-      {sectors.map(s => {
-        const w = scale ? Math.min(50, (Math.abs(s.avg) / scale) * 50) : 0;
-        return (
-          <li key={s.name} title={`${s.name}: ${moveText(s.avg)} across ${s.count} priced ${s.count === 1 ? 'company' : 'companies'}`}>
-            <span className={styles.secName}>{sectorLabel(s.name)}</span>
-            <span className={styles.divTrack} data-viz><i data-dir={dir(s.avg)} style={s.avg >= 0 ? {left: '50%', width: `${w}%`} : {right: '50%', width: `${w}%`}} /></span>
-            <span className={styles.num} data-dir={dir(s.avg)}>{moveText(s.avg)}</span>
-            <small className={`${styles.num} ${styles.dim}`}>{s.count}</small>
-          </li>
-        );
-      })}
-    </ol>
+      <SectorList rows={up} title="Rising" scale={scale} testId="sectors-up" />
+      <SectorList rows={down} title="Falling" scale={scale} testId="sectors-down" />
+    </div>
   );
 }
 
 // ── biggest moves: rising and falling side by side as bars, basis vs previous close or vs the open ────────────────
 // T-1098: no priced company on either side = waiting for prices; one side empty while the other has rows = nothing today
-function MoverRows({rows, side, scale, onOpen, anyPriced}) {
+// T-3799 (owner 17 Nov 2026): Rising and Falling side by side, the same number of rows each (a shorter side keeps empty
+// rows so the two columns line up), each row the name, the move and a small bar (at most a third of the row)
+function MoverRows({rows, side, scale, onOpen, anyPriced, length}) {
   if (!rows.length) return anyPriced ? <EmptyState title={`No company ${side === 'up' ? 'rising' : 'falling'}`} today />
     : <EmptyState state="waiting" what="company prices" />;
   return (
-    <ol className={styles.barList}>
+    <ol className={styles.barList} data-testid={`movers-${side}`}>
       {rows.map(r => (
         <li key={r.symbol}>
           <button type="button" className={styles.linkBtn} onClick={() => onOpen(r.symbol)} title={`${r.symbol} · ${r.sector}. Open research.`}>{r.symbol}</button>
-          <span className={styles.barTrack} data-viz><i data-dir={dir(r.move)} style={{width: `${scale ? Math.min(100, (Math.abs(r.move) / scale) * 100) : 0}%`}} /></span>
           <span className={styles.num} data-dir={dir(r.move)}>{moveText(r.move)}</span>
+          <span className={styles.barTrack} data-viz><i data-dir={dir(r.move)} style={{width: barWidth(r.move, scale).width}} /></span>
         </li>
       ))}
+      {Array.from({length: Math.max(0, length - rows.length)}, (_, i) => <li key={`pad-${i}`} data-pad="" aria-hidden="true" />)}
     </ol>
   );
 }
@@ -181,6 +199,7 @@ function MoverRows({rows, side, scale, onOpen, anyPriced}) {
 export function MoversBody({lists, basis, onBasis, onOpen, frozen}) {
   const scale = Math.max(0, ...[...lists.rising, ...lists.falling].map(r => Math.abs(r.move)));
   const anyPriced = lists.rising.length + lists.falling.length > 0;
+  const length = Math.max(lists.rising.length, lists.falling.length);
   return <>
     <nav className={styles.seg} aria-label="Movers basis">
       <button type="button" aria-pressed={basis === 'prev'} onClick={() => onBasis('prev')}>vs previous close</button>
@@ -188,9 +207,9 @@ export function MoversBody({lists, basis, onBasis, onOpen, frozen}) {
     </nav>
     {frozen && <p className={styles.dim} data-stale>{frozen}</p>}
     {lists.unavailable ? <div data-testid="movers-unavailable"><EmptyState state="unavailable" title="Movers not available" reason={lists.unavailable} /></div> : (
-      <div className={styles.movers} data-stale={Boolean(frozen) || undefined} data-testid="movers-bars">
-        <div><h3 className={styles.h3}>Rising</h3><MoverRows rows={lists.rising} side="up" scale={scale} onOpen={onOpen} anyPriced={anyPriced} /></div>
-        <div><h3 className={styles.h3}>Falling</h3><MoverRows rows={lists.falling} side="down" scale={scale} onOpen={onOpen} anyPriced={anyPriced} /></div>
+      <div className={styles.sideCols} data-stale={Boolean(frozen) || undefined} data-testid="movers-bars">
+        <div><h3 className={styles.h3}>Rising</h3><MoverRows rows={lists.rising} side="up" scale={scale} onOpen={onOpen} anyPriced={anyPriced} length={length} /></div>
+        <div><h3 className={styles.h3}>Falling</h3><MoverRows rows={lists.falling} side="down" scale={scale} onOpen={onOpen} anyPriced={anyPriced} length={length} /></div>
       </div>
     )}
   </>;

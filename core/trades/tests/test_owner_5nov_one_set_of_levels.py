@@ -67,7 +67,7 @@ def test_events_quote_the_level_and_the_table_marks_reached_levels(setup):
     poll(tracker, upstream, NOW + timedelta(minutes=9))
     verdict = view(tracker)["verdict"]
     assert verdict["action"] == "EXIT" and verdict["reason"] == "STOP_HIT_RECORDED"     # old: HOLD (no target now)
-    assert "54.25 was hit" in verdict["headline"] and "traded 54.00" in verdict["headline"]
+    assert "54.25 was touched" in verdict["headline"] and "traded 54.00" in verdict["headline"]
 
 
 def test_the_trail_call_sends_the_tracked_levels(setup):
@@ -138,7 +138,9 @@ def test_the_verdict_of_the_live_trade_after_its_trailing_stop_hit():
               ev("TRAILING_STOP_HIT", "2026-11-04T04:47:27+00:00", 593.35, 587.3)]
     out = verdict_for(live_leg(621.75, events))
     assert out["action"] == "EXIT" and out["reason"] == "STOP_HIT_RECORDED"
-    assert out["headline"] == ("Exit — the trailing stop 593.35 was hit Wed 10:17 (traded 587.30); LTP now 621.75")
+    # T-3910: the price is back above the stop: "touched", with the time and the price now (was "Exit — ... was hit")
+    assert out["headline"] == ("The trailing stop 593.35 was touched Wed 10:17 (traded 587.30); LTP now 621.75 is back "
+                               "above it")
     # a stop hit on another stop than the one in force now (e.g. you set your own stop after it) is history only
     moved = {**live_leg(621.75, events), "level_sources": {"in_force": {"stop": 600.0, "source": "USER_PLAN"}}}
     assert verdict_for(moved)["reason"] != "STOP_HIT_RECORDED"

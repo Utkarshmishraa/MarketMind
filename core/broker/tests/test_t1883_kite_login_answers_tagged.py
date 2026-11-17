@@ -48,7 +48,7 @@ def counted_as_fault(response) -> bool:
 def test_margins_kite_login_answer_is_tagged_unavailable(monkeypatch):
     monkeypatch.setattr(ms, "_new_client", lambda: kite(403))
     response = client().get("/kite/margins")
-    assert response.status_code == 503 and response.json() == {"detail": "SESSION_INVALID"}
+    assert response.status_code == 503 and response.json()["detail"] == "SESSION_INVALID"
     assert response.headers["x-marketmind-unavailable"] == "kite-login" and response.headers["retry-after"] == "60"
     assert response.headers["cache-control"] == "no-store"
     assert not counted_as_fault(response)
@@ -57,7 +57,7 @@ def test_margins_kite_login_answer_is_tagged_unavailable(monkeypatch):
 def test_margins_real_failure_stays_a_server_error(monkeypatch):
     monkeypatch.setattr(ms, "_new_client", lambda: kite(500))
     response = client().get("/kite/margins")
-    assert response.status_code == 503 and response.json() == {"detail": ms.UNAVAILABLE}
+    assert response.status_code == 503 and response.json()["detail"] == ms.UNAVAILABLE
     assert "x-marketmind-unavailable" not in response.headers
     assert counted_as_fault(response)
 

@@ -151,6 +151,7 @@ export function MoodBody({mood, failed = false, symbol = ''}) {
   }
   return <div className={styles.rowCase} data-testid="desk-mood">
     <p className={styles.why} data-testid="desk-mood-head">{v.head}{v.when ? ` ${v.when}.` : ''}</p>
+    <p className={styles.dim} data-testid="desk-mood-not-this">{[v.notThis, v.against, v.scope].filter(Boolean).join(' ')}</p>
     <FactRows rows={v.parts.map(p => ({key: p.key, label: p.label, value: p.sentence ? `${p.value}. ${p.sentence}` : p.value}))}
       label="Market mood measures" testId="desk-mood-parts" />
     <p className={styles.dim}>{[v.note, v.info].filter(Boolean).join(' ')}</p>
@@ -301,11 +302,11 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
     {lines.map(l => <p key={l.key} className={styles.warn} role="alert" data-testid="desk-part-error">{l.text}</p>)}
     {!live && body?.day?.text ? <p className={styles.dim} data-testid="desk-day">{body.day.text}</p> : null}
     {next ? <p className={styles.dim} data-testid="desk-scanner">{next}</p> : null}
-    <KindSwitcher sections={base} catalogue={catalogue} kind={pick.kind} side={pick.side} under={pick.under} onChoose={choose} />
-    {mineCount || mine ? <button type="button" className="ui-btn" aria-pressed={mine} data-testid="my-strategy-filter" onClick={() => setMine(on => !on)}>
-      {mine ? 'Show all ideas' : `My strategy only (${mineCount})`}</button> : null}
+    {/* owner 17 Nov 2026 ("why so many buttons"): My strategy only and Keys and tour end the kind row, not rows of their own */}
+    <KindSwitcher sections={base} catalogue={catalogue} kind={pick.kind} side={pick.side} under={pick.under} onChoose={choose}
+      tail={<>{mineCount || mine ? <button type="button" className="ui-btn" aria-pressed={mine} data-testid="my-strategy-filter" onClick={() => setMine(on => !on)}>
+        {mine ? 'Show all ideas' : `My strategy only (${mineCount})`}</button> : null}{live ? tools : null}</>} />
     {mode?.kind === 'replay' ? <ReplaySlider steps={steps} at={replayAt} onAt={setReplayAt} /> : null}
-    {live ? tools : null}
   </div>;
   const list = !body ? (error ? <div data-testid="desk-read-error"><ReadError what="Ideas" lastGood={lastGoodText(updatedAt)} onRetry={onRetry} /></div>
     : <p role="status" data-testid="desk-loading">Reading Ideas…</p>)
@@ -317,7 +318,7 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
   return <div ref={rootRef} className={styles.root} data-testid="desk-view" data-version={body?.version || ''} data-mode={mode?.kind || 'live'}>
     <DayBanner banner={dayBanner(body, mode)} />
     {kpis.length ? <div className={styles.top} data-testid="desk-top">
-      <p className={styles.kpis} data-testid="desk-kpis">{kpis.map((k, i) => <span key={k.key} data-kpi={k.key}>{i ? ' · ' : ''}{k.text}</span>)}</p>
+      <p className={styles.kpis} data-testid="desk-kpis">{kpis.map((k, i) => <span key={k.key} data-kpi={k.key} title={k.title || undefined}>{i ? ' · ' : ''}{k.text}</span>)}</p>
     </div> : null}
     <PageLayout label="Ideas" list={list}>
       <DeskCase row={row} now={now} moodSymbols={moodSymbols} actions={live && !String(row?.key || '').startsWith('last:') ? <WaitingActions row={row} readOnly={readOnly} onDone={onRetry} /> : null}

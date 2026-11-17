@@ -71,12 +71,13 @@ def strings(value):
             yield from strings(v)
 
 
-def test_rows_ranked_act_watch_info_with_index_options_first():
+def test_rows_ranked_act_watch_info_newest_change_first():
     body = desk_view.build(monitor_result(), {"version": "m1"})
     keys = [r["key"] for r in body["rows"]]
     act = [r["key"] for r in body["rows"] if r["band"] == "act"]
-    # Ready index option, Ready stock option, Ready stock; owner 12 Nov 2026: P1 is through its stop, yet it is on Trades
-    assert act == ["idea:O1", "idea:O2", "idea:S1"]
+    # T-3825 part 4 (owner 17 Nov 2026): newest change first (was index options first: O1, O2, S1); owner 12 Nov 2026:
+    # P1 is through its stop, yet it is on Trades
+    assert act == ["idea:S1", "idea:O2", "idea:O1"]
     watch = [r["key"] for r in body["rows"] if r["band"] == "watch"]
     assert watch == ["idea:W1", "idea:E1", "waiting:L1"]   # stock option, stock, then the approved idea
     info = [r["key"] for r in body["rows"] if r["band"] == "info"]
@@ -94,8 +95,8 @@ def test_row_words_label_numbers_one_status_word():
     o1 = rows["idea:O1"]
     assert o1["label"] == "Buy NIFTY NOV 25300 CE (SIMULATED)" and o1["status"] == "Ready"
     assert o1["numbers"] == [{"name": "Entry", "value": "120.50"}, {"name": "Stop", "value": "101.25"},
-                             {"name": "T1", "value": "140.00"}, {"name": "Now", "value": "120.00"},
-                             {"name": "R:R", "value": "1.01"},   # owner 11 Nov: the old card's R:R is back
+                             {"name": "T1", "value": "140.00"}, {"name": "Now", "value": "121.00"},   # T-3918: the ask, as the alert line
+                             {"name": "R:R", "value": "T1 1.01 · T2 2.05"},   # owner 11 Nov; T-3909: to each target by name
                              {"name": "OI", "value": "1,520 lots"},
                              {"name": "Spread", "value": "0.8%"}]
     assert o1["why"] == "Proven family · all checks pass"
@@ -251,11 +252,13 @@ def test_now_is_the_live_price_else_the_last_close_with_its_time_never_no_last_p
 
 
 def test_owner_10nov_the_kpi_line_keeps_only_the_desks_own_figures():
-    """Owner 10 Nov 2026 ("show each fact once"): the Desk's KPI line is Ready · Alerts today · Not alerted; open
+    """Owner 10 Nov 2026 ("show each fact once"): the Desk's KPI line is Take now · Running · Not ready · Alerts sent today (T-3825); open
     positions and open risk are on Trades and NIFTY / BANK NIFTY are the header ticker's, so the view serves no
     positions, risk, NIFTY day or index line. Old code: six KPIs and an index line under the header ticker."""
     body = desk_view.build(monitor_result(alert_stats={"level": "green", "total": 51}), {"version": "m1"})
     kpis = {k["key"]: (k["label"], k["value"]) for k in body["kpis"]}
-    assert kpis == {"ready": ("Ready", "3"), "alerts": ("Alerts today", "51"), "not_alerted": ("Not ready", "2")}
+    # T-3825: the two parts of Act now, then the ideas outside it (was Ready · Alerts today · Not alerted)
+    assert kpis == {"take": ("Take now", "3"), "running": ("Running", "0"), "not_ready": ("Not ready", "2"),
+                    "alerts": ("Alerts sent today", "51")}
     assert "index" not in body and "index" not in body["parts"]
     assert not [s for s in strings(body) if CODE.search(s)]

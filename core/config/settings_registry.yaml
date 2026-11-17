@@ -8725,6 +8725,9 @@ settings:
     max_retry_closes: 2
     target_delay_s: 10
     hard_delay_s: 20
+    signal_recheck:
+      level_breakout: {exit_closes: 2, ready_margin_pct: 0.05}
+      ema_cross: {exit_closes: 1, ready_margin_pct: 0.02}
     scanner_feed: false
     shock:
       enabled: true
@@ -9001,6 +9004,25 @@ settings:
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change; the owner decides.'
   note: 'Evidence (SIMULATED, UNCALIBRATED): local-data/reviews/2026-11-12-tuning.md: with the quality filters, hold to the close beat the plan exit under both models (development stress +Rs 68,922 -> +Rs 1,04,997; holdout -Rs 71,498 -> -Rs 58,641); with at most 3 open it is part of the one rule positive under stress in both periods.'
+- id: rules.option_lane_signal_recheck
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: option_lane.signal_recheck
+  default:
+    level_breakout: {exit_closes: 2, ready_margin_pct: 0.05}
+    ema_cross: {exit_closes: 1, ready_margin_pct: 0.02}
+  label: Options alert lane signal re-check
+  meaning: 'T-3842 (owner 17 Nov 2026). A sent options-lane alert''s own signal is re-checked on closed candles of its underlying at every lane close. A level row (list, index, scanner, shock, index breakout) is no longer takeable after exit_closes closed candles in a row back through the level it broke (its own candle length); a My strategy after exit_closes closed candles of its own timeframe with the fast average back across the slow. It holds again (a new, linked Ready again alert after the confirmation step) only on a closed candle ready_margin_pct % of the level or slow average clear of it, so it never flaps at the line. A re-check that could not run or stopped shows Data unavailable, never Ready (fails closed). A My strategy with no intraday average is not re-checked this way.'
+  unit: closed candles / % of the level or slow average
+  range: 'exit_closes a whole number 1-10, ready_margin_pct 0-5 (invalid or missing: every sent lane alert shows its signal as not re-checked)'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask your developer or assistant to make the change; the owner decides.'
+  note: 'A first guess, not measured: two 5-minute closes for a level (as the T-3702 spread rule needs two passes), one candle of the setup''s own 30-60 minute timeframe for a moving-average cross (already a smoothed reading). Not a market rule; no exchange, SEBI or broker source applies. Tune on replayed sessions of sent alerts.'
 - id: rules.option_lane_scenarios
   group: rules
   source:
@@ -11188,11 +11210,11 @@ settings:
     file: core/config/mood.yaml
     path: label
   default:
-    strong_at: 1.0
+    strong_at: 1.5
     lean_at: 0.35
     min_parts: 2
   label: 'Market mood: label cut-offs'
-  meaning: Weighted reading at or above strong_at reads Strongly bullish / bearish, at or above lean_at Bullish / Bearish, else Mixed or Quiet; fewer than min_parts parts with data reads Not enough data.
+  meaning: Weighted reading at or above strong_at reads Strongly bullish / bearish, at or above lean_at Bullish / Bearish (", mixed" when a whole part reads the other way), else Mixed or Quiet; fewer than min_parts parts with data reads Not enough data. T-3834 (17 Nov 2026) moved strong_at from 1.0 to 1.5 so the strongest word is said only near the end of the -2 to +2 scale.
   unit: block
   range: see keys
   risk_class: DISPLAY
@@ -11241,8 +11263,9 @@ settings:
     thrust_share: 0.8
     divergence_index_pct: 0.2
     min_names: 10
+    market_wide_weight: 0.5
   label: 'Market mood: breadth'
-  meaning: Share of names up and above the day's average price for a +/-1 or +/-2 reading, the day high / low nearness, thrust and divergence flags.
+  meaning: Share of names up and above the day's average price for a +/-1 or +/-2 reading, the day high / low nearness, thrust and divergence flags. An index with no member list reads the whole F&O market and that breadth counts at market_wide_weight in its mood (T-3834).
   unit: block
   range: see keys
   risk_class: DISPLAY
@@ -11375,6 +11398,26 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   choice: 'Roadmap Phase 3 (local-data/reviews/2026-11-17-roadmap.md): read times and the 40-session floor of the record.'
+- id: data.mood_freshness
+  group: data
+  source:
+    kind: yaml
+    file: core/config/mood.yaml
+    path: freshness
+  default:
+    minute_part_stale_seconds: 180
+    read_point_grace_seconds: 120
+  label: 'Market mood: when a part is stale'
+  meaning: A part read each minute is stale past minute_part_stale_seconds; a part read at the fixed read times is stale once the newest passed read point is more than read_point_grace_seconds ahead of its read. The mood says stale, never Live, then.
+  unit: block
+  range: see keys
+  risk_class: DISPLAY
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: Operations tolerances (T-3834, 17 Nov 2026); no market claim.
 - id: data.mood_serve
   group: data
   source:
@@ -11770,6 +11813,8 @@ code_constants:
   # GUARD: ideas/tests/test_settings_registry.py (settings_overview.code_constant_problems).
   scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/strategy_math.py", "core/shared/contracts/kite_api_catalogue.py", "core/shared/contracts/nifty_day.py", "core/shared/contracts/slot_volume.py", "core/shared/contracts/forward_events.py", "core/shared/contracts/daily_context.py", "core/broker/src/services/signal_params.py", "core/broker/src/services/news_reader.py"]   # T-3023: DailyContext moved here from core/ideas; T-3552: the forward event calendar; T-3503: slot_volume moved here from core/ideas; T-3210: the news page keeper; T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
   constants:
+  - {file: core/backtest/core/engine.py, class: OPERATIONS, names: ["LATE_START_DAYS"],
+     reason: "T-3806 (review S3, 17 Nov 2026): an underlying whose first real option bar comes more than 30 days after the REAL_OPTION layer's earliest is listed in the run summary (before_layer_data.late_start) as a capture to check; report-only, never a gate, a count or a trading value"}
   - {file: core/ideas/jump_risk/job.py, class: PROTOCOL, names: ["EXIT_CONFIG"], reason: "T-3801: the jump-risk job's exit code for an unreadable config, a missing idea database or no stored day bars, the jobs runner's config_error_exit_codes convention."}
   - {file: core/ideas/mood/service.py, class: OPERATIONS, names: ["UPSTREAM_S", "STOCK_CACHE_MAX"],
      reason: "T-3747 (review 17 Nov): the market mood's upstream read deadline (a slow source is a missing part, never a slow page) and how many stock moods it keeps in memory; plumbing of an information-only read, no trading value"}
@@ -11785,6 +11830,8 @@ code_constants:
      reason: "T-3651: the weekly retrain's catch-up after a missed week and its config exit code; no trading value"}
   - {file: core/market_data/chain_facts.py, class: OPERATIONS, names: ["LOOKBACK_MINUTES", "MAX_AGE_MINUTES"],
      reason: "T-3651: the window the second opinion's chain changes are measured over and the oldest snapshot still read as the chain at T; information beside an alert (UNCALIBRATED), never a gate"}
+  - {file: core/ideas/ideas/option_lane/signal_hold.py, class: OPERATIONS, names: ["STALE_AFTER_S", "_RANGES"],
+     reason: "T-3842: plumbing of the sent-alert signal re-check: the lane refreshes it every 1-minute close, so one older than 180 s (or a new alert with none after 180 s) shows Data unavailable, never Ready; and the validation bounds of ideas.yaml option_lane.signal_recheck (row rules.option_lane_signal_recheck). No trading value"}
   - {file: core/ideas/alerts/lifecycle.py, class: OPERATIONS, names: ["_RANGES"],
      reason: "T-3549: the validation bounds of the alerts.yaml lifecycle block (row alerts.lifecycle: confirm_passes 1-10, confirm_seconds 0-300, T-3702 spread_exit_passes 1-10, spread_ready_margin 0-0.5); a value outside them uses the committed values. Alert bookkeeping, no trading value"}
   - {file: core/shared/contracts/strategy_math.py, class: MATH, names: ["SIDES"],
@@ -12053,6 +12100,12 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/reliability_day.py, class: OPERATIONS, names: ["TTL_SECONDS", "SNAPSHOT_TIMEOUT_S", "MAX_HTTP_ROWS", "MAX_CACHED_DAYS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/reliability_day.py, class: DISPLAY, names: ["DEPLOY_MATCH_BEFORE", "DEPLOY_MATCH_AFTER"],
+     reason: "T-3809 (review 17 Nov): how close a deploy must finish to a service restart for the System page to count that restart as the deploy's (the probe interval before it, the deploy's smoke and checks after it); information only, no trading value, no gate reads them"}
+  - {file: core/ideas/batch_health.py, class: OPERATIONS, names: ["REDEPLOY_WAIT_HOURS", "NIGHT_AFTER_SLOT_HOURS"],
+     reason: "T-3809 (review 17 Nov): how long a job failure fixed by a jobs deploy is a warning before it is an incident again (24 h, or the night after its next after-close slot); operations wording of the System page, no trading value"}
+  - {file: core/ideas/storage_view.py, class: DISPLAY, names: ["CAP_CEILING"],
+     reason: "T-3809 (review 17 Nov, UNCALIBRATED): a size-capped store's file may exceed its cap by index and free pages up to this multiple before System > Storage says check; information only, no trading value"}
   - {file: core/ideas/reliability_day.py, class: DISPLAY, names: ["WITHDRAWN_WITHIN_S", "AFTER_RESTART_S", "MIN_READS", "MEMORY_WARM_UP_S"],
      reason: "T-2443: the windows the System > Health daily reliability numbers count in (reliability review 30 Oct: alerts withdrawn within 60 s, first reads in the 5 minutes after a restart, at least 5 reads before a restart is judged); information only, no trading value, no gate reads them"}
   - {file: core/ideas/room_today.py, class: DISPLAY, names: ["NEAR_SHARE", "MAX_RUPEES"],
@@ -12189,8 +12242,10 @@ code_constants:
      reason: "MM-MVP-016: how many rejected strikes on each side of the chosen contract the audit records; a record size, nothing decides on it"}
   - {file: core/ideas/ideas/option_lane/fire.py, class: MATH, names: ["SIGN"],
      reason: "T-3266: CE = +1 (above the level), PE = -1 (below it): the direction of a comparison"}
-  - {file: core/ideas/ideas/option_lane/live.py, class: OPERATIONS, names: ["BARS_S", "LIST_TTL_S", "CONFIRM_MARGIN_S", "CONFIRM_BUSY_S", "CONFIRM_TRIES", "STALL_S"],
-     reason: "T-3266: how long the options alert lane reuses its evening-list read and how long one close's bar reads may take; T-3701: the margin between the two confirming Desk passes a lane alert wakes (confirm_seconds itself is alerts.yaml lifecycle) and how long and how often a running worker pass is waited out; T-3740 (review A F-12): how long one lane run may run before the lane is reported stalled (a monitoring alert); plumbing with no trading value"}
+  - {file: core/ideas/ideas/option_lane/live.py, class: OPERATIONS, names: ["BARS_S", "LIST_TTL_S", "CONFIRM_MARGIN_S", "CONFIRM_BUSY_S", "CONFIRM_TRIES", "STALL_S", "RETRY_EVERY_S"],
+     reason: "T-3266: how long the options alert lane reuses its evening-list read and how long one close's bar reads may take; T-3701: the margin between the two confirming Desk passes a lane alert wakes (confirm_seconds itself is alerts.yaml lifecycle) and how long and how often a running worker pass is waited out; T-3740 (review A F-12): how long one lane run may run before the lane is reported stalled (a monitoring alert); T-3867: how often a close whose source could not be reached (a restart's first seconds) is run again, never past the next 1-minute close; plumbing with no trading value"}
+  - {file: core/ideas/startup_sources.py, class: OPERATIONS, names: ["EVERY_S", "TRY_S"],
+     reason: "T-3867: one start-up probe's bound and the pause between probes of a source (market data, the broker) that does not answer yet; the wait itself is bounded by startup_warm_seconds; plumbing with no trading value"}
   - {file: core/ideas/ideas/option_lane/runner.py, class: OPERATIONS, names: ["QUOTE_REREAD_S"],
      reason: "T-3658: seconds before the lane reads a failed contract quote once more inside the same close; the four checks judge it unchanged; plumbing with no trading value"}
   - {file: core/ideas/ideas/service.py, class: OPERATIONS, names: ["EQUITY_COMMIT_CHUNK"],
@@ -12333,6 +12388,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/loop_lag.py, class: OPERATIONS, names: ["LIMIT_MS", "SAMPLE_S", "WINDOW_S"],
      reason: "T-2992 event-loop lag gauge: probe interval, p95 window and an UNCALIBRATED report limit; observe-only, no trading value"}
+  - {file: core/collector/loop_slice.py, class: OPERATIONS, names: ["READ_WAIT_S", "SLICE_S"],
+     reason: "T-3864: longest step of a tick drain / quiet flush before the loop answers waiting reads (5 ms), and how long a /bars or /indicators read waits for its stock's ticks a paused drain has spooled but not fed (0.15 s, inside broker's 0.25 s chart budget); UNCALIBRATED plumbing, no trading value"}
   - {file: core/collector/instruments.py, name: KITE_CONNECTIONS_PER_KEY, class: MARKET_FACT, value: 3, status: VALIDATED,
      meaning: "Kite WebSocket connections per API key (MVP-004 capture plan)",
      evidence: [{"url": "https://kite.trade/docs/connect/v3/websocket/", "title": "Kite Connect v3 WebSocket streaming: Single API key can have upto 3 websocket connections", "retrieved": "2026-11-11"}]}

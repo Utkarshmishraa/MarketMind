@@ -61,8 +61,42 @@ export function OpenRow({row, now, selected, onSelect}) {
  *  net P&L, the pair's stop and the worst cases, every figure the trades service's (part open.groups).
  *  Owner 12 Nov 2026: one combined card: the pair opens its future's trade file, its legs sit inside it (each opens its
  *  own file), with the break-even, the level the protection covers and what the protection cost and is worth now. */
+/** Owner 17 Nov 2026 10:30 ("should have option to close hedge pair as its blocking others view"): a hedged pair closes to
+ *  ONE line, its name, its net P&L and, when a leg needs you now, that act-now word (a fold never hides one); Show shows
+ *  it again. The choice is this browser's, in the page's one fold store (useFold, scope 'trades'). */
+export function pairActNow(legs = []) {
+  return legs.map(r => nextAction(r)).find(a => a.now) || null;
+}
+// a view control only: never a word that reads as an order (close, exit, square off, sell, buy)
+const FOLD_WORDS = {open: 'Hide', closed: 'Show'};
+const FOLD_LABELS = {open: 'Hide this card: view only, your legs are not changed', closed: 'Show this card again'};
+
 export function HedgeGroup({group, legs = [], selectedId = null, onSelect = () => {}}) {
   const g = group || {};
+  const [open, toggle] = useFold('trades', `pair-${g.id}`, true);
+  const act = pairActNow(legs);
+  const fold = <button type="button" className={styles.pill} aria-expanded={open} data-testid="hedge-fold"
+    aria-label={open ? FOLD_LABELS.open : FOLD_LABELS.closed} title={g.label || undefined} onClick={toggle}>{open ? FOLD_WORDS.open : FOLD_WORDS.closed}</button>;
+  if (!open) return <HedgeLine g={g} act={act} fold={fold} selected={selectedId === (g.base_ids || [])[0]} onSelect={onSelect} />;
+  return <HedgeCard g={g} legs={legs} selectedId={selectedId} onSelect={onSelect} fold={fold} act={act} />;
+}
+
+/** The closed pair: one line (name, net P&L, an act-now word when a leg needs you), the pair's file one click away. */
+function HedgeLine({g, act, fold, selected, onSelect}) {
+  const base = (g.base_ids || [])[0] || null;
+  return <div className={styles.row} data-row-card="" data-testid="hedge-group" data-group={g.id} data-folded="true">
+    <button type="button" className={`ui-side-item ${styles.pick}`} {...sideActive(selected)} onClick={() => base && onSelect(base)} data-testid="hedge-open">
+      <span className={styles.line}>
+        <b className={styles.name}>{g.label}</b>
+        <b className={styles.num} data-tone={tone(g.pnl)} data-testid="hedge-pnl" title={g.pnl_basis || undefined}>{g.pnl == null ? DASH : amount(g.pnl)}</b>
+      </span>
+      {act ? <span className={styles.facts} data-testid="hedge-act-now">Next: <b data-tone={act.tone}>{act.word}</b> <small>{act.text}</small></span> : null}
+    </button>
+    <span className={styles.end}>{fold}<Word word="hedged" tone="info" /></span>
+  </div>;
+}
+
+function HedgeCard({g, legs, selectedId, onSelect, fold, act}) {
   const base = (g.base_ids || [])[0] || null;
   return <div className={styles.row} data-row-card="" data-testid="hedge-group" data-group={g.id}>
     <span className={styles.pick}>
@@ -92,6 +126,7 @@ export function HedgeGroup({group, legs = [], selectedId = null, onSelect = () =
             : <small className="ui-state">Margin {g.margin.word || 'not read'}: {g.margin.reason}</small>}
         </span> : null}
         {g.pnl_reason ? <small className="ui-state">{g.pnl_reason}</small> : null}
+        {act ? <span className={styles.facts} data-testid="hedge-act-now">Next: <b data-tone={act.tone}>{act.word}</b> <small>{act.text}</small></span> : null}
       </button>
       {legs.map(r => <button key={r.id} type="button" className={`ui-side-item ${styles.facts}`} {...sideActive(selectedId === r.id)}
         onClick={() => onSelect(r.id)} data-testid="hedge-leg" data-word={r.word}>
@@ -100,7 +135,7 @@ export function HedgeGroup({group, legs = [], selectedId = null, onSelect = () =
         <small>now {price(r.now?.price)}</small>
       </button>)}
     </span>
-    <span className={styles.end}><Word word="hedged" tone="info" /></span>
+    <span className={styles.end}>{fold}<Word word="hedged" tone="info" /></span>
   </div>;
 }
 
@@ -114,6 +149,12 @@ export function openPositions(groups, rows) {
     return {group: g, legs};
   }).filter(p => p.legs.length);   // a filter that hides every leg hides the pair
   return {pairs, alone: (rows || []).filter(r => !inPair.has(String(r.id)))};
+}
+
+/** Owner 17 Nov 2026 ("hedged pair must be kept at bottom its blocking my trades"): the positions on their own come first,
+ * in the order the list gave them, and the hedged pairs last. */
+export function openOrder(positions) {
+  return [...(positions?.alone || []).map(row => ({kind: 'row', row})), ...(positions?.pairs || []).map(pair => ({kind: 'pair', pair}))];
 }
 
 export function ClosedRow({row, now, selected, onSelect, ready = false}) {
@@ -181,8 +222,9 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
     {/* UI spec TO12: the day's advisory lines are the act-now card at the top of the grid (TradesPage tradesCards) */}
     {today ? <Fold id="trades-open" title={sortByRisk ? 'Open · most at risk first' : 'Open'} count={positions.pairs.length + positions.alone.length} newest={newestTime(open.map(r => r.opened_at))}>
       <PartState part={parts.open} what="your open positions" />
-      {positions.pairs.map(p => <HedgeGroup key={p.group.id} group={p.group} legs={p.legs} selectedId={selectedId} onSelect={onSelect} />)}
-      {positions.alone.map(r => <OpenRow key={r.id} row={r} now={now} selected={selectedId === r.id} onSelect={onSelect} />)}
+      {openOrder(positions).map(x => x.kind === 'pair'
+        ? <HedgeGroup key={x.pair.group.id} group={x.pair.group} legs={x.pair.legs} selectedId={selectedId} onSelect={onSelect} />
+        : <OpenRow key={x.row.id} row={x.row} now={now} selected={selectedId === x.row.id} onSelect={onSelect} />)}
       {parts.open?.state === 'ok' && !open.length ? <p className="ui-state" data-testid="no-open">No open position</p> : null}
     </Fold> : null}
     <Fold id="trades-closed" title={today ? `Closed · ${dayLabel}` : 'Closed · last 30 days'} count={closed.length} newest={newestTime(closed.map(r => r.exit_at))}>

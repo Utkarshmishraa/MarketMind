@@ -1,14 +1,14 @@
 """Synthetic packets and fixed clock; fresh AAA cannot conceal silent BBB."""
 from datetime import datetime, timezone
 
-from collector.tests.test_collector import make
+from collector.tests.test_collector import drain_now, make
 from collector.tests.fake_ticker import kite_tick
 
 
 def drain(c, epoch, token, exchange=None):
     ts = datetime.fromtimestamp(epoch if exchange is None else exchange, timezone.utc)
     c._on_tick([kite_tick(token, ts, 100, volume=1000)])
-    c._drain_once(lambda tick: None)
+    drain_now(c, lambda tick: None)
 
 
 def test_missing_and_stale_symbols_are_independent(tmp_path):
@@ -43,7 +43,7 @@ def test_unknown_and_bad_packets_cannot_refresh_valid_receipt(tmp_path):
     clock[0] += 6
     c._on_tick([{'instrument_token': 999, 'last_price': 100},
                  {'instrument_token': 11, 'last_price': -10}])
-    c._drain_once(lambda tick: None)
+    drain_now(c, lambda tick: None)
     assert c.stats()['last_tick_age_s'] == 6
     assert c.stats()['instruments']['AAA']['state'] == 'STALE'
 

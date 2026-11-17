@@ -188,5 +188,8 @@ def test_the_committed_lots_file_is_configured_and_part_of_the_backtest_version(
     from backtest.core import gate_store, load_config
     spec = engine.modelled_settings(load_config())["fo_membership"]
     lots = data.fo_lots(spec["lots"])
-    assert lots is not None and lots.first == date(2024, 7, 8)
+    # T-3806: printed lots from the first UDiFF file, derived ones from the legacy files before it (from history_from on)
+    assert lots is not None and lots.first <= date(2018, 1, 1)
+    payload = json.loads((Path(engine.__file__).resolve().parents[1] / spec["lots"]["file"]).read_text(encoding="utf-8"))
+    assert payload["first"] == "2024-07-08" and payload["derived"]["check"]["differ"] == []
     assert "backtest/data/fo_lots.json" in gate_store.IMPLEMENTATION_FILES   # a rebuilt lots file changes the fingerprint

@@ -16,18 +16,19 @@ export const LAYOUT = deepFreeze({
   "drawerPct": 45,
   "drawerWidePct": 80,
   "kpiMax": 6,
+  "kpiMinW": 240,
   "glanceWords": 6,
   "cardMinW": 250,
   "grid": {
     "_about": "T-3663 (owner 16 Nov 2026: large gaps under the Research summary card, cards too long and too wide on Research and Paper; 'the System page is the reference: match its grid, card packing and spacing everywhere'). System packs with no holes because every card there is one column wide. The ONE packing rule of every card grid (lib/ui-core/breakpoint.js placeCards, components/ui/CardGrid): spanMax = the most columns one card may take at a drawn column count (never the whole width of a multi-column grid, so no full-width row; the owner's Option chain table sections are outside the grid); holeMax = the most px a wide card may start below the column that ends highest (so no column is left short above it): where no run of columns starts that high, the card is drawn one column wide in the column that ends highest (its wide table scrolls sideways inside it). bodyMaxVh = the tallest the body of a card marked scroll (an unbounded list: log lines, news, a long table; UI refinement X3) is outside the phone (percent of the window height); every other card grows with its content; on a phone (one column) a card is as tall as its content.",
-    "_level": "UI refinement X1/X2 (owner 16 Nov 2026 review: holes above the full rows on Home, Option chain, Research): after the placement the columns are levelled (the tallest column's last one-column card moves to the shortest column while that narrows the spread) and every column's last card is stretched to the common end, so the grid ends flush; a grid never draws more columns than it has cards. Rule: lib/ui-core/breakpoint.js levelColumns / gridColsFor.",
+    "_level": "UI refinement X1/X2 (owner 16 Nov 2026 review: holes above the full rows on Home, Option chain, Research): after the placement the columns are levelled (the tallest column's last one-column card moves to the shortest column while that narrows the spread) and every column's last card is stretched to the common end, so the grid ends flush. T-3916 (17 Nov 2026: a one-card Ideas detail was one full-width card): the number of cards never changes the columns; a grid with fewer cards than columns keeps the page's columns and leaves the rest of the row empty. Rule: lib/ui-core/breakpoint.js levelColumns / gridColsFor.",
     "_fullRow": "Owner 16 Nov 2026: every page, the Option chain included, uses this grid; the only full-width items are the Option chain's table section (outside the grid, its own code) and its charts. Owner 16 Nov 2026 (morning): fullRow = the card ids drawn outside the grid, after every grid card, each the full width, always shown, no fold and no popup: the Option chain's two charts (Positions over time, Option chart; next to its Option tables section) and the Home heatmap. Rule: components/ui/CardGrid isFullRow / FullRowCard (lib/ui-core/ui.css .ui-full-rows).",
     "fullRow": [
       "positions-chart",
       "option-chart",
       "heat"
     ],
-    "_cols": "Owner 16 Nov 2026: 3 card columns per screen, 4 at most on a page whose cards hold less detail; rows grow as needed; a phone is 1 column (bp.phone.cols). The breakpoint's columns (bp.*.cols) are capped at cols.default, or at cols.light for a page whose label starts with one of cols.lightPages; never more than the breakpoint gives (beside a list it gives fewer) and never a card narrower than cardMinW (fitCols). Rule: lib/ui-core/breakpoint.js pageColsCap, components/ui/CardGrid.",
+    "_cols": "Owner 16 Nov 2026: 3 card columns per screen, 4 at most on a page whose cards hold less detail; rows grow as needed. T-4030 (owner 17 Nov 2026 14:20: 'All pages ui must be dynamic so it can adjust to any screen size need not to hardcode at every width'): no table of screen widths. A grid draws as many columns as its OWN width holds at colMinW px each (one gap between), never more than cols.default, or cols.light for a page whose label starts with one of cols.lightPages; a phone, a narrow window and a grid beside a side menu get fewer columns from the same rule. colMinW is chosen so today's screens keep their columns (1366: 3, 1600 and wider: 4 on a light page, 3 elsewhere; beside a side menu at 1366: 2). Rule: lib/ui-core/breakpoint.js fluidCols / pageColsCap, components/ui/CardGrid, the first-paint CSS flow (lib/ui-core/ui.css .ui-grid[data-grid-flow]).",
     "cols": {
       "default": 3,
       "light": 4,
@@ -37,6 +38,7 @@ export const LAYOUT = deepFreeze({
         "System · Health"
       ]
     },
+    "colMinW": 340,
     "spanMax": {
       "1": 1,
       "2": 1,
@@ -44,6 +46,8 @@ export const LAYOUT = deepFreeze({
       "4": 2
     },
     "holeMax": 48,
+    "_fillMax": "T-3948 / T-3936 (17 Nov 2026 click audit: News 'Economy' with 4 stories 1,906 px tall and 1,470 px empty; the last card of each Ideas and Trades detail column a tall empty box): the most px the levelling (_level) may stretch a column's last card past its own content. A column further short than this keeps its last card at its content's height and the space under it stays empty. Rule: lib/ui-core/breakpoint.js levelColumns (opts.fillMax), components/ui/CardGrid.",
+    "fillMax": 48,
     "_openOnLoad": "Owner 16 Nov 2026: every card opens with its details shown on every load; the fold button folds it for this visit only and nothing is remembered, so no saved state hides a card face on load (components/ui/CardGrid; the old per-viewer card fold memory, T-2114 useFoldMap, is retired). Fold-outs inside a card may start closed.",
     "openOnLoad": true,
     "bodyMaxVh": 70
@@ -60,7 +64,6 @@ export const LAYOUT = deepFreeze({
     "end": [
       "clock",
       "refresh",
-      "live",
       "alerts",
       "help"
     ],
@@ -147,41 +150,31 @@ export const LAYOUT = deepFreeze({
     "_about": "T-2116 (owner 29 Oct): the right alerts rail is CLOSED on every page and width when a page loads (nothing remembers it open). It opens only from the alert icon in the header (the count of open alerts, critical highlighted); the icon again, Esc, a click outside or a page change close it. Open, it lies over the page at the breakpoint's box width (bp.*.box; the full width on a phone). Rule: lib/ui-core/rail.js.",
     "openOnLoad": false
   },
+  "alertsPanel": {
+    "_about": "Owner 17 Nov 2026 ('better design for side menu of alerts its blocking entire view when opened'): the alert panel opens under the header's alert control and the Market strip, never over either, with no backdrop (the page stays usable). width = its width in px; maxHeightPct = the most of the window height it takes (as tall as its content up to that, then its own scroll); phoneMaxHeightPct = the bottom sheet's most on a phone. Drawn by components/shell/Shell.jsx PANEL_VARS and Shell.module.css .rail.",
+    "width": 360,
+    "maxHeightPct": 70,
+    "phoneMaxHeightPct": 50
+  },
   "sideMaxPct": 45,
   "bp": {
     "1366": {
       "box": 280,
-      "side": 320,
-      "cols": {
-        "full": 3,
-        "list": 2
-      },
-      "kpis": 5
+      "side": 320
     },
     "1600": {
       "box": 320,
-      "side": 360,
-      "cols": {
-        "full": 4,
-        "list": 3
-      },
-      "kpis": 6
+      "side": 360
     },
     "1920": {
       "box": 320,
-      "side": 400,
-      "cols": {
-        "full": 4,
-        "list": 3
-      },
-      "kpis": 6
+      "side": 400
     },
     "phone": {
       "maxWidth": 599,
       "landscapeMaxHeight": 500,
       "landscapeMaxWidth": 1023,
       "kpiWidth": 150,
-      "cols": 1,
       "gap": 6,
       "pad": 6,
       "kpiTiles": 4

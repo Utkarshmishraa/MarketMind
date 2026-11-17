@@ -50,7 +50,7 @@ from ideas.ideas.option_lane.types import LaneDeps, LaneResult
 from ideas.ideas.simulate import contract_payload
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
-FINAL = (record.ALERTED, record.REFUSED, record.PAPER)   # decisions whose delay is the lane's (a missed trigger was seen late)
+from ideas.ideas.option_lane.lane_log import FINAL, log_close, log_result   # T-4018: the lane's log lines
 # T-3658 (live 16 Nov 2026: 23 of 33 decisions written 60-190 s after their candle were price reads retried on the next
 # one-minute close: "no quote came back" for a contract picked this close, a quote 15-43 s old): a contract whose price
 # could not be read is read once more this many seconds later, inside the same close. An engineering margin (a new
@@ -110,6 +110,7 @@ async def run_bar_close(at: datetime, deps: LaneDeps) -> list[LaneResult]:
             results += await scenario_lane.run(at, deps, day, win, cfg, xcfg, book, began)
         except Exception as exc:   # the scenarios never stop the baseline's results (MM-MVP-015); logged with the error
             _log.error("option_lane_scenarios_failed error=%s detail=%s", type(exc).__name__, exc)
+    log_close(at, results, cfg["hard_delay_s"])   # T-4018: the close's one counted line
     return results
 
 
@@ -254,7 +255,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
             if decision.trigger.root not in indexes:
                 open_now = open_cap.taken(open_now, slots_now, decision.trigger.side)
         result = _result(decision, written)
-        _log_result(result, cfg["hard_delay_s"])
+        log_result(result, cfg["hard_delay_s"])
         results.append(result)
     return results
 
@@ -380,13 +381,6 @@ def _result(d: record.Decision, written: dict) -> LaneResult:
                       state=written.get("state") or d.state, fired_at=d.fired_at, delay_s=d.delay_s,
                       work_s=round(d.work_s, 3), entry=d.entry, stop=d.stop, targets=tuple(d.targets),
                       idea_id=written.get("idea_id"), event_id=written.get("event_id"))
-
-
-def _log_result(r: LaneResult, hard_s: float) -> None:
-    late = r.state in FINAL and r.delay_s > hard_s
-    (_log.warning if late else _log.info)(
-        "option_lane_decision symbol=%s side=%s family=%s state=%s delay_s=%.1f work_s=%.2f words=%s",
-        r.symbol, r.side, r.family, r.state, r.delay_s, r.work_s, r.check["words"])
 
 
 def summary(at: datetime, results: list[LaneResult]) -> dict:

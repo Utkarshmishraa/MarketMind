@@ -1,15 +1,13 @@
 // T-3114 (independent review of the T-3092 merge, 6 Nov 2026): a late idea rings its window's notice; Ready is said only from
 // the verification now; repeat rings past 500 ids; an exit sound outranks every idea ring and is handled only when played;
 // a viewer's body has no held direction; the queues hold only what is still open. SIMULATED data, fixed clock.
-import {createRequire} from 'node:module';
 import {describe, expect, it} from 'vitest';
 import {alertBox} from '../components/alerts-global/alert-box';
-import {dayIdsToKeep, drainSounds, evaluate, handledIds, pruneSoundQueue, readDaySet, rollSoundQueues, soundsToPlay, writeDaySet} from '../components/alerts-global/model';
+import {dayIdsToKeep, evaluate, handledIds, pruneSoundQueue, readDaySet, rollSoundQueues, soundsToPlay, writeDaySet} from '../components/alerts-global/model';
+import {drainVoice} from '../components/alerts-global/alert-voice';
 import {HIDDEN_MONITOR_PATH, monitorPath} from '../components/alerts-global/monitor-paths';
 import {startSideReads} from '../components/alerts-global/useGlobalAlerts.js';
 
-const require = createRequire(import.meta.url);
-const FX = require('../lib/desk-logic/alerts-fx.js');
 
 const NOW = Date.parse('2026-11-06T04:59:30Z');   // 10:29:30 IST, inside one 5-minute window with the alerts below
 const FIRED = '2026-11-06T04:59:10.000Z';
@@ -90,37 +88,22 @@ describe('T-3114 the day set past its cap', () => {
   });
 });
 
-describe('T-3114 sounds about a held position outrank every idea ring', () => {
-  const WINDOW = 5000, idea = {id: 'r', sound: 'double', everyEvent: true}, exit = {id: 'x', sound: 'coins'};
-  it('a Ready sound never costs an exit its sound', () => {
-    const state = {coal: {}, ideaCoal: {}};
-    expect(FX.trySound(state, 1000, idea, WINDOW)).toBe(true);
-    expect(state.coal).toEqual({});                                  // old: double:2 held coins:2 for 5 s
-    expect(FX.trySound(state, 2000, exit, WINDOW)).toBe(true);
-  });
-  it('an idea waits while a position sound is in its window', () => {
-    const state = {coal: {}, ideaCoal: {}};
-    FX.trySound(state, 1000, exit, WINDOW);
-    expect(FX.trySound(state, 2000, idea, WINDOW)).toBe(false);
-    expect(FX.trySound(state, 7000, idea, WINDOW)).toBe(true);
-  });
-  it('a refused rate limit writes nothing, so the retry is not held back', () => {
-    const state = {coal: {}, ideaCoal: {}};
-    expect(FX.trySound(state, 1000, exit, WINDOW, () => false)).toBe(false);
-    expect(state.coal).toEqual({});
-  });
+describe('T-3114 sounds about a held position outrank every idea ring (T-3832: alert-voice drainVoice)', () => {
+  const idea = {id: 'r', event: 'READY_VERIFIED', sound: 'double', everyEvent: true, verified: true}, exit = {id: 'x', event: 'TARGET_HIT', sound: 'coins'};
   const queues = (pending, rings = []) => ({pending: new Map(pending.map((e) => [e.id, {eff: e, at: NOW}])), rings: new Map(rings.map((e) => [e.id, {...e, firedAt: NOW}]))});
-  const opts = (over) => ({fired: new Set(), isAcked: () => false, muted: false, now: NOW, freshMs: 600000, play: () => true, ...over});
-  it('a position sound not played stays queued and unhandled; played first; then marked', () => {
+  const opts = (over) => ({fired: new Set(), isAcked: () => false, muted: false, now: NOW, freshMs: 600000, say: () => true, ...over});
+  it('a position line not played stays queued and unhandled; your trade first, the idea on the next pass; then marked', () => {
     const q = queues([exit], [idea]);
-    const refused = opts({play: (e) => e.id !== 'x'});
-    drainSounds(q, refused);
+    const refused = opts({say: (u) => u.family !== 'trade'});
+    drainVoice(q, refused);
     expect(q.pending.has('x')).toBe(true);
     expect(refused.fired.has('x')).toBe(false);                      // old: handled whether it played or not
+    expect(q.rings.has('r')).toBe(true);                             // never said before your trade
     const order = [];
-    const q2 = queues([exit], [idea]), run = opts({play: (e) => { order.push(e.id); return true; }});
-    expect(drainSounds(q2, run)).toBe(true);
-    expect(order).toEqual(['x', 'r']);
+    const q2 = queues([exit], [idea]), run = opts({say: (u) => { order.push(u.family); return true; }});
+    expect(drainVoice(q2, run).changed).toBe(true);
+    expect(drainVoice(q2, run).changed).toBe(true);
+    expect(order).toEqual(['trade', 'idea']);
     expect([...run.fired].sort()).toEqual(['r', 'x']);
   });
   it('an effect waiting in either queue is not handled', () => {
@@ -132,7 +115,7 @@ describe('T-3114 sounds about a held position outrank every idea ring', () => {
 describe('T-3114 the queues hold only what is still open', () => {
   it('an id another tab already handled is dropped, never rung twice', () => {
     const q = {pending: new Map(), rings: new Map([['a1', {id: 'a1', firedAt: NOW}]])}, played = [];
-    drainSounds(q, {fired: new Set(['a1']), isAcked: () => false, muted: false, now: NOW, freshMs: 600000, play: (e) => { played.push(e.id); return true; }});
+    drainVoice(q, {fired: new Set(['a1']), isAcked: () => false, muted: false, now: NOW, freshMs: 600000, say: (u) => { played.push(u.text); return true; }});
     expect(played).toEqual([]);
     expect(q.rings.size).toBe(0);
   });

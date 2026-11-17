@@ -64,7 +64,7 @@ describe('T-3241 storage cards', () => {
 
   it('says a row in a few plain words: held, kept, growth', () => {
     const rows = Object.fromEntries(storeRows(STORAGE, NOW).map(r => [r.id, storeFacts(r).map(f => f.text)]));
-    expect(rows.spool).toEqual([expect.stringMatching(/held$/), 'kept 3 days', expect.stringMatching(/^\+.+ a day$/)]);
+    expect(rows.spool).toEqual([expect.stringMatching(/held$/), 'kept 3 days + today', expect.stringMatching(/^\+.+ a day$/)]);
     expect(rows.decisions[1]).toBe('kept forever');
     expect(rows['history-days-cache'][1]).toBe('kept up to 256 MB');
     expect(rows.news).toEqual(['days unknown', 'kept 30 days', 'growth unknown']);

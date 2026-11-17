@@ -55,7 +55,7 @@ def test_fault_3_a_value_with_spaces_is_never_cut_mid_word():
                     "2.0 s (try 1) (error could not connect [ConnectError], detail [Errno 111] Connection refused)")
     # the cause: a key=value value now runs to the next key, also for an event with no phrase
     assert sentence("x_failed detail=[Errno 2] No such file or directory retry_s=5") == \
-        "X failed: detail [Errno 2] No such file or directory, retry s 5"
+        "X failed: detail [Errno 2] No such file or directory; trying again in 5 s"
 
 
 def test_fault_4_news_check_says_what_it_means_and_what_happens_next():

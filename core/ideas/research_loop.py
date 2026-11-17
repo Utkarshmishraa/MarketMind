@@ -1008,13 +1008,26 @@ def main(argv=None) -> int:
     failed = [s["name"] for s in body["steps"] if s["state"] == "FAILED"]
     fams = (body.get("search") or {}).get("families") or []
     slices = (body.get("matrix") or {}).get("timeframes") or []
+    crashed = crashed_lines(body)
     detail = (f"research loop {session}: steps " + ", ".join(f"{s['name']} {s['state']}" for s in body["steps"])
               + f"; {sum(1 for f in fams if f.get('state') == 'DONE')}/{len(fams)} families searched, "
               f"{len(body['candidates'])} candidate(s), {(body.get('drift') or {}).get('flagged', 0)} drift flag(s), "
-              f"{sum(1 for r in slices if r.get('state') == 'DONE')}/{len(slices)} matrix timeframe slice(s)")
+              f"{sum(1 for r in slices if r.get('state') == 'DONE')}/{len(slices)} matrix timeframe slice(s)"
+              + ("; FAILED: " + "; ".join(crashed) if crashed else ""))
     report_job(len(body["steps"]), len(body["steps"]), len(STEPS), detail=detail)
     print(detail)
-    return 1 if failed else 0
+    return 1 if failed or crashed else 0
+
+
+def crashed_lines(body: dict) -> list[str]:
+    """T-3862: one plain line per family search or matrix slice that crashed (state FAILED). A step that ran but had a
+    crash inside it fails the job, so a crashed search never reads as SUCCESS (17 Nov: the 44 EMA pullback CE / PE
+    searches crashed while the job said SUCCESS). Pure."""
+    out = [f"the search for {f.get('family')} {f.get('side')} crashed ({f.get('reason') or 'no reason given'})"
+           for f in (body.get("search") or {}).get("families") or [] if f.get("state") == "FAILED"]
+    out += [f"the strategy matrix slice {r.get('timeframe')} crashed ({r.get('reason') or 'no reason given'})"
+            for r in (body.get("matrix") or {}).get("timeframes") or [] if r.get("state") == "FAILED"]
+    return out
 
 
 if __name__ == "__main__":

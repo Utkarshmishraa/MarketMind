@@ -25,7 +25,7 @@ KITE = Bar("AAA", "1m", OPEN, 100.0, 100.4, 99.2, 100.2, 9100, "HIST", 0)       
 def _rig(tmp_path, clock, candles):
     calls = []
 
-    async def fetch(token, symbol, start, end, limiter, caller=None):
+    async def fetch(token, symbol, start, end, limiter, caller=None, log_each=True):
         calls.append((symbol, start, end, caller))
         return list(candles)
     eng, rt = _engine(tmp_path, clock, fetch)
@@ -64,7 +64,8 @@ def test_kites_settled_first_candle_replaces_the_tick_built_one_once_final(tmp_p
 
     clock[0] = at(9, 21, 5)
     asyncio.run(_pass(eng, clock[0]))
-    assert calls == [("AAA", OPEN, OPEN, first_bar.FIRST_BAR_CALLER)]    # the stock only (not the index), the normal lane
+    # the stock only (not the index), the normal lane; T-3860: [open, open + 59 s], never the empty [open, open]
+    assert calls == [("AAA", OPEN, OPEN + timedelta(seconds=59), first_bar.FIRST_BAR_CALLER)]
     (today,) = built
     assert today[0].l == 99.2 and today[0].source == "HIST"              # old code: the tick-built low 99.90 stayed
     rec = eng.first_bar_record("AAA")

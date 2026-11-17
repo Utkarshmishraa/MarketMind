@@ -429,19 +429,57 @@ class SnapshotStore:
         (earliest recorded) expiry is used, like the other default analytics. T-2187 (live 29 Oct: OI analytics p95
         2.0 s in session): every OI-analytics read summed the day's chain rows again (by the close ~30 000 rows per
         read, several reads a minute per open page); the answer is now held while the day is unchanged (_day_read:
-        read again after each recorded minute). The returned list is shared: callers never change it."""
-        symbol = symbol.upper()
-        sql = ("SELECT s.captured_at, s.spot, s.total_ce_oi, s.total_pe_oi, s.pcr, "
-               "SUM(CASE WHEN r.side='CE' THEN r.oi_change END), SUM(CASE WHEN r.side='PE' THEN r.oi_change END) "
-               "FROM chain_snapshots s LEFT JOIN chain_rows r ON r.snapshot_id = s.id "
-               "WHERE s.symbol = ? AND s.captured_at >= ? AND s.captured_at < ? AND s.expiry = ?{newer} "
-               "GROUP BY s.id ORDER BY s.captured_at")
+        read again after each recorded minute). The returned list is shared: callers never change it.
 
-        def points(rows, chosen):
-            return [{"time": at[11:16], "timestamp": at, "expiry": str(chosen), "spot": spot, "ce_oi": ce,
-                     "pe_oi": pe, "ce_oi_chg": ce_chg, "pe_oi_chg": pe_chg,
-                     "diff_oi": (ce - pe) if ce is not None and pe is not None else None, "pcr": pcr}
-                    for at, spot, ce, pe, pcr, ce_chg, pe_chg in rows]
+        T-3982 (live 17 Nov 2026: the line jumped 15-150 % whenever the nearest strike moved): each point summed the
+        snapshot's header totals, i.e. the recorded window of ATM +-20 strikes, which moves with the price, so a strike
+        entering or leaving the window looked like positions opening or closing. Now every point sums ONE fixed strike
+        set for the day (the inner half of the day's first snapshot's recorded window around its nearest strike), and
+        puts vs calls is that set's ratio; a minute whose snapshot lacks any strike of the set has
+        no totals (not drawn). Each point names the set (sum_low / sum_high / sum_strikes)."""
+        symbol = symbol.upper()
+
+        def sql(strikes: tuple, newer: str = "") -> str:
+            inside = f"r.strike IN ({','.join('?' * len(strikes))})"
+            return ("SELECT s.captured_at, s.spot, "
+                    f"SUM(CASE WHEN r.side='CE' AND {inside} THEN r.oi END), SUM(CASE WHEN r.side='PE' AND {inside} THEN r.oi END), "
+                    f"COUNT(DISTINCT CASE WHEN {inside} THEN r.strike END), "
+                    f"SUM(CASE WHEN r.side='CE' AND {inside} THEN r.oi_change END), "
+                    f"SUM(CASE WHEN r.side='PE' AND {inside} THEN r.oi_change END) "
+                    "FROM chain_snapshots s LEFT JOIN chain_rows r ON r.snapshot_id = s.id "
+                    f"WHERE s.symbol = ? AND s.captured_at >= ? AND s.captured_at < ? AND s.expiry = ?{newer} "
+                    "GROUP BY s.id ORDER BY s.captured_at")
+
+        def fixed_strikes(conn, lo, hi, chosen) -> tuple:
+            first = conn.execute("SELECT id, atm FROM chain_snapshots WHERE symbol = ? AND captured_at >= ? AND captured_at < ?"
+                                 " AND expiry = ? ORDER BY captured_at, id LIMIT 1", (symbol, lo, hi, str(chosen))).fetchone()
+            if not first:
+                return ()
+            ks = sorted(k for (k,) in conn.execute("SELECT DISTINCT strike FROM chain_rows WHERE snapshot_id = ?", (first[0],)))
+            if len(ks) < 2 or first[1] is None:
+                return tuple(ks)
+            # the inner half of the first snapshot's own recorded window (ATM +-20 recorded -> +-10 summed), so the price can
+            # move half a window before a strike of the set leaves the recording; derived from the data, no tuning value
+            step = min(b - a for a, b in zip(ks, ks[1:]))
+            each_side = min(sum(1 for k in ks if k < first[1]), sum(1 for k in ks if k > first[1])) // 2
+            if each_side == 0:                              # a window too small to halve: its own strikes, all of them
+                return tuple(ks)
+            return tuple(k for k in ks if abs(k - first[1]) <= each_side * step + 1e-9)
+
+        def run(conn, strikes, chosen, args, newer=""):
+            if not strikes:
+                return []
+            rows = conn.execute(sql(strikes, newer), (*(strikes * 5), *args)).fetchall()
+            span = {"sum_low": strikes[0], "sum_high": strikes[-1], "sum_strikes": len(strikes)}
+            out = []
+            for at, spot, ce, pe, seen, ce_chg, pe_chg in rows:
+                if seen != len(strikes):                    # a strike of the set was not recorded this minute
+                    ce = pe = ce_chg = pe_chg = None
+                out.append({"time": at[11:16], "timestamp": at, "expiry": str(chosen), "spot": spot, "ce_oi": ce,
+                            "pe_oi": pe, "ce_oi_chg": ce_chg, "pe_oi_chg": pe_chg,
+                            "diff_oi": (ce - pe) if ce is not None and pe is not None else None,
+                            "pcr": round(pe / ce, 3) if ce and pe is not None else None, **span})
+            return out
 
         def read(conn, day):
             lo, hi = day_range(day)
@@ -452,7 +490,7 @@ class SnapshotStore:
                 chosen = row[0] if row else None
             if chosen is None:
                 return [], 0
-            out = points(conn.execute(sql.format(newer=""), (symbol, lo, hi, str(chosen))).fetchall(), chosen)
+            out = run(conn, fixed_strikes(conn, lo, hi, chosen), chosen, (symbol, lo, hi, str(chosen)))
             return out, len(out)
 
         def extend(conn, day, held_version, held, version):
@@ -469,8 +507,8 @@ class SnapshotStore:
                 "AND captured_at < ? AND id > ?", (symbol, lo, hi, held_version[1])).fetchone()
             if not added or held_version[0] + added != version[0] or first_at < held[-1]["timestamp"]:
                 return None
-            more = points(conn.execute(sql.format(newer=" AND s.id > ?"), (symbol, lo, hi, str(expiry), held_version[1]))
-                          .fetchall(), expiry)
+            more = run(conn, fixed_strikes(conn, lo, hi, expiry), expiry, (symbol, lo, hi, str(expiry), held_version[1]),
+                       newer=" AND s.id > ?")
             out = held + more
             return out, len(out)
         with self.connect() as conn:

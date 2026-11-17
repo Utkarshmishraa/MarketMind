@@ -378,7 +378,11 @@ def jobs_view(rows: list[dict], now: datetime, hold: tuple | None, trading_day: 
         names = ", ".join(r["job"] for r in failed[:5]) + (" ..." if len(failed) > 5 else "")
         blocking = [r for r in failed if r["job"] not in advisory]
         state = "FAILED"
-        message = f"{len(failed)} job(s) failed ({names}){' - advisory only' if not blocking else ''}; {count}"
+        # T-3809 (17 Nov: mood_history failed overnight, its fix deployed in the morning): when the next run is known,
+        # the failure says when its job runs again (the first batch slot after today's day hold)
+        again = f", runs again {hold[1].strftime('%H:%M')} IST" if trading_day and hold is not None \
+            and now.astimezone(IST).time() < hold[1] else ""
+        message = f"{len(failed)} job(s) failed ({names}){again}{' - advisory only' if not blocking else ''}; {count}"
     elif waiting:
         state = "IDLE"
         message = (f"Idle by design in market hours: the jobs run after the close (first pass "
@@ -432,7 +436,8 @@ def degradation(current: dict[str, Any] | None, base: dict[str, Any] | None,
         p95, bp95 = current.get("p95_ms"), base.get("p95_ms")
         if isinstance(p95, (int, float)) and isinstance(bp95, (int, float)) and bp95 > 0 \
                 and p95 > DEGRADING_RATIO * bp95:
-            reasons.append(f"slow: p95 {_seconds_2sf(p95)} vs usual {_seconds_2sf(bp95)} (over {DEGRADING_RATIO:g}x "
+            # T-3809: the slow time first, so a short glance of it ("slow: 0.20 s") is whole, never "vs usual…"
+            reasons.append(f"slow: {_seconds_2sf(p95)} (p95; usually {_seconds_2sf(bp95)}, over {DEGRADING_RATIO:g}x "
                            f"the {BASELINE_DAYS}-day same-hour baseline)")
         requests = _requests(current)
         rate = (int(current.get("errors") or 0) / requests) if requests else 0.0

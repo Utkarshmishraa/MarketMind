@@ -20,7 +20,6 @@ describe('sound', () => {
     const effect = (event, sound) => ({id: event, event, isNew: true, sound});
     expect(soundsToPlay([effect('QUOTE_STALE', 'consider'), effect('MONITORING_FAILED', 'consider')]).map(e => e.id))
       .toEqual(['QUOTE_STALE', 'MONITORING_FAILED']);   // old code: marked handled with no sound
-    expect(fx.TONES.consider).toBeTruthy();
   });
   it('a tab whose audio runs owns sound before a hidden Desk tab nobody clicked', () => {
     const now = 1000;

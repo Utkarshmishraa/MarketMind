@@ -28,6 +28,7 @@ from shared.contracts.kite_session import active_session_credentials
 from shared.contracts.minute_universe import master_fno_underlyings
 import shared.data_dirs   # T-2519: the one list of the data folders
 
+from . import loop_slice
 from .bars import IST, current_schedule, in_session, minute_floor
 from .spool import SpoolCursor, SpoolWriter, read_ack, tape_open
 from .tiers import RANK as RANK_OF, eviction_victim, instrument_capacity, normalise, report as tier_report   # DF-4 / T-808
@@ -1018,6 +1019,8 @@ class Collector:
         # T-2067: while held (warm-up and restart recovery) drained ticks are spooled but kept from the bar path: they
         # reach ``_held`` (display price, leased contracts) and are replayed from the spool by ``recover`` in seq order.
         self._held: Optional[Callable[[Tick], None]] = None
+        self._unfed: Dict[str, int] = {}                      # T-3864: the drain in progress's ticks not fed yet
+        self._fed_waiters: Dict[str, asyncio.Event] = {}      # reads waiting for a symbol's unfed ticks (wait_fed)
         self.acked_seq = 0                          # the newest seq whose tick reached the bar path (this process)
         self._down_since: Optional[float] = clock()   # review 26 Oct #3: since when the ticker is not connected
         self._stopping = False
@@ -1663,7 +1666,8 @@ class Collector:
                 log.error("tick_consumer_failed", exc_info=True, extra={"log_event": "tick_consumer_failed", "log_fields": {
                     "error": type(exc).__name__, "symbol": t.symbol, "count": self.consumer_errors}})
 
-    def _drain_once(self, sink: Callable[[Tick], None]) -> int:
+    def _take(self) -> Tuple[List[Tick], Optional[int]]:
+        """Everything queued, validated and spooled (durable BEFORE anything else sees it): (ticks, spool seq)."""
         with self._spool_lock:                  # spool order = queue order, also against a concurrent spill
             batches = []
             with self._lock:
@@ -1700,25 +1704,105 @@ class Collector:
             ev, self._watch_event = self._watch_event, None
             if ev is not None:
                 ev.set()
-        if not ticks:
-            return 0
-        self.ticks_in += len(ticks)
-        held = self._held                       # T-2067: held = spooled, kept from the bar path, replayed by recover
-        for t in ticks:
-            self._seen.add(t.symbol)
-            # Only validated, durably spooled live packets establish freshness.
-            # Spool replay deliberately does not populate this map.
-            previous = self._live_ticks.get(t.symbol)
-            if previous is None or t.ts_recv >= previous.ts_recv:
-                self._live_ticks[t.symbol] = t
-            received = t.ts_recv.timestamp()
-            self._last_tick_at = max(self._last_tick_at or received, received)
-            self._consume(held or sink, t)
-        if seq is not None and held is None:
+        if ticks:
+            self.ticks_in += len(ticks)
+        return ticks, seq
+
+    def _feed(self, t: Tick, fn: Callable[[Tick], None]) -> None:
+        """One spooled tick to the bar / strategy / scanner path (``fn``: the sink, or the hold's display-only path)."""
+        self._seen.add(t.symbol)
+        # Only validated, durably spooled live packets establish freshness.
+        # Spool replay deliberately does not populate this map.
+        previous = self._live_ticks.get(t.symbol)
+        if previous is None or t.ts_recv >= previous.ts_recv:
+            self._live_ticks[t.symbol] = t
+        received = t.ts_recv.timestamp()
+        self._last_tick_at = max(self._last_tick_at or received, received)
+        self._consume(fn, t)
+
+    def _settle(self, seq: Optional[int], held) -> None:
+        """The ack of a drain, written only when no hold was in force at any point of it (``held``: the hold the drain
+        fed through, None if none) nor is now: a held tick is replayed by ``recover`` from the checkpoint, so acking it
+        here would skip it in the replay."""
+        if seq is not None and held is None and self._held is None:
             self.spool.ack(seq)                                  # only now: processed
             self.acked_seq = seq
         self._attempt = 0                                        # data flows: reset the back-off (T-2669)
+
+    async def _drain(self, sink: Callable[[Tick], None]) -> int:
+        """The run loop's drain: spool first (``_take``), then each tick to the sink in order, then the ack.
+        T-3864 (live 17 Nov 2026: market-data's tick reads and broker's chart reads of this service gave up after
+        0.25-0.3 s at 5-minute closes, 09:20:02, 10:05:02, 10:15:02, 10:50:02, 11:05:04): the ticks of a bar close (each
+        stock's first tick of the new minute) closed ~220 bars and ran their 5-minute evaluations in ONE synchronous
+        step, and every read of this service (/ticks/latest, /bars) waited for all of it on the one event loop. Now,
+        between two ticks, once a slice has run ``loop_slice.SLICE_S``, the loop answers the reads that came meanwhile.
+        Capture is unchanged: the ticks are spooled first exactly as before, they reach the bar path one at a time in
+        the same order (each tick's work stays whole), the next drain starts only after this one, and the ack still
+        follows the last tick. What may change during a pause (review 17 Nov):
+        * a hold that starts (start_session) takes the rest of the batch, exactly as if it had started before this drain,
+          and the drain writes no ack (the replay feeds every tick after the checkpoint);
+        * a hold the drain started under stays its path to the end (``recover`` ends it once it has replayed the spool's
+          tip, which holds this whole batch: those ticks must not reach the bar path a second time);
+        * a cancel (shutdown) feeds the rest of the batch at once, acks, and then ends the run: no tick is left fed but
+          unacked, so a restart never replays one the bar path already had."""
+        ticks, seq = self._take()
+        if not ticks:
+            return 0
+        held = self._held                       # T-2067: held = spooled, kept from the bar path, replayed by recover
+        pause = loop_slice.Slicer()
+        unfed = self._unfed
+        for t in ticks:                         # the batch's spooled ticks not fed yet, per symbol (wait_fed)
+            unfed[t.symbol] = unfed.get(t.symbol, 0) + 1
+        i = 0
+        try:
+            while i < len(ticks):
+                if held is None and self._held is not None:
+                    held = self._held
+                self._feed_one(ticks[i], held or sink)
+                i += 1
+                if i < len(ticks):
+                    await pause.maybe()
+        except asyncio.CancelledError:
+            if held is None and self._held is not None:
+                held = self._held
+            for t in ticks[i:]:
+                self._feed_one(t, held or sink)
+            self._settle(seq, held)
+            raise
+        finally:
+            unfed.clear()
+            for ev in self._fed_waiters.values():   # nothing of this batch is left unfed (or the run ends)
+                ev.set()
+            self._fed_waiters.clear()
+        self._settle(seq, held)
         return len(ticks)
+
+    def _feed_one(self, t: Tick, fn: Callable[[Tick], None]) -> None:
+        self._feed(t, fn)
+        left = self._unfed.get(t.symbol, 0) - 1
+        if left > 0:
+            self._unfed[t.symbol] = left
+            return
+        self._unfed.pop(t.symbol, None)
+        ev = self._fed_waiters.pop(t.symbol, None)
+        if ev is not None:
+            ev.set()
+
+    async def wait_fed(self, symbols, bound_s: float = loop_slice.READ_WAIT_S) -> bool:
+        """T-3864 review 2: a read of ``symbols``' bars waits (at most ``bound_s``) until every tick already spooled for
+        them in the drain in progress has reached the bar path. Mid-drain (a paused bar close) a stock whose first tick
+        of the new minute is not fed yet still holds its last minute open, and its /bars answer would lack that minute's
+        closed bar although the tick that closes it is already here (ideas' bar_source then saw the candle one close
+        late). True: nothing of theirs is unfed now; False: the bound passed first (the read answers as it stands)."""
+        names = [s for s in symbols if self._unfed.get(s)]
+        if not names:
+            return True
+        events = [self._fed_waiters.setdefault(s, asyncio.Event()) for s in names]
+        try:
+            await asyncio.wait_for(asyncio.gather(*(ev.wait() for ev in events)), bound_s)
+            return True
+        except asyncio.TimeoutError:
+            return False
 
     async def run(self, sink: Callable[[Tick], None]) -> None:
         self._stopping = False
@@ -1728,7 +1812,7 @@ class Collector:
                 self._drain_orders()
                 self._flush_overflow()
                 # Validate queued receipts before the silence watchdog evaluates age.
-                self._drain_once(sink)
+                await self._drain(sink)
                 self._supervise()
                 self._apply_watch()
                 if self.raw is not None:                     # MVP-004: the extra capture connections and their writes

@@ -134,8 +134,10 @@ def test_ready_names_each_check_and_the_failed_one(build_app, monkeypatch):
         ok = client.get("/health/ready").json()
         monkeypatch.setattr(repo, "readable", lambda timeout=0.5: (False, "OperationalError: database is locked"))
         bad = client.get("/health/ready")
-    # T-2198: `warm` (the start-up warm of the Desk's reads; switched off in unit tests, so ready at once)
-    assert ok["checks"] == {"workers": True, "database": True, "config": True, "warm": True} and ok["failed_checks"] == []
+    # T-2198: `warm` (the start-up warm of the Desk's reads; switched off in unit tests, so ready at once); T-3867: `sources` (market data and the
+    # broker answer before the first passes; the wait is off in unit tests, so ready at once)
+    assert ok["checks"] == {"workers": True, "database": True, "config": True, "warm": True, "sources": True}
+    assert ok["failed_checks"] == []
     assert bad.status_code == 503 and bad.json()["failed_checks"] == ["database"]
 
 

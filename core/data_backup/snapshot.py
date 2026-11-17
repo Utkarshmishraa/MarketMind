@@ -481,6 +481,18 @@ def _write_receipt(target: Path, receipt: dict) -> None:
         fh.write(json.dumps(receipt) + "\n")
 
 
+def drill_check(target: Path, now: datetime, *, every_days: float = 7.0) -> dict:
+    """T-3809 review (17 Nov 2026): whether `external_drill` would restore now, by its own rules, without restoring:
+    {"due": True} or {"ok": None, "skipped": why} (not due, the drive not connected). The market hold is the caller's
+    (the nightly script asks it before every step); the drill itself still checks it."""
+    why = _drill_due(target, now, every_days)
+    if why:
+        return {"ok": None, "skipped": why}
+    if not target.is_dir():
+        return {"ok": None, "skipped": f"{target} is not connected"}
+    return {"due": True}
+
+
 def external_drill(target: Path, now: datetime, *, scratch_root: Path | None = None, every_days: float = 7.0,
                    force: bool = False, held=None, clock=time.monotonic) -> dict:
     """T-3541: restore the newest completed copy on the external drive into a new scratch folder and verify it (module
@@ -648,7 +660,12 @@ def main(argv: list[str] | None = None) -> int:
     x.add_argument("--scratch-root", default="", help="where the scratch folder is made (default: the target drive)")
     x.add_argument("--every-days", type=float, default=7.0)
     x.add_argument("--force", action="store_true", help="run even when the last passed drill is recent")
+    x.add_argument("--check", action="store_true",
+                   help="T-3809 review: only say whether a drill is due ({due: true} or the skip), restore nothing")
     args = ap.parse_args(argv)
+    if args.cmd == "external-drill" and args.check:
+        print(json.dumps(drill_check(Path(args.target), datetime.now(timezone.utc), every_days=args.every_days)))
+        return 0
     if args.cmd == "external-drill":
         result = external_drill(Path(args.target), datetime.now(timezone.utc),
                                 scratch_root=Path(args.scratch_root) if args.scratch_root else None,

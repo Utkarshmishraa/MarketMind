@@ -62,15 +62,25 @@ const listDetail = (wl, label) => <DetailPanel label={label} testId="watchlist-d
   <WatchlistItems items={wl.items} />
 </DetailPanel>;
 
-/** Owner 12 Nov 2026: the list built in session for the next one (about 15:10); always on the page, saying why it is empty. */
+/** Owner 12 Nov 2026: the list built in session for the next one (at the jobs loop's build time); always on the page, saying why it is empty. */
 function provisionalCard(view, wl, onPick) {
   const card = {id: 'provisional', urgency: 'watch', w: LIST_W};
   if (wl?.provisional) return {...card, title: wl.heading, body: listBody(wl, onPick, 'provisional-list'), detail: listDetail(wl, wl.heading)};
   const title = 'Next session\'s list (built in session)';
   if (view.planLoading) return {...card, title, body: <Loading label="Reading the next session's list" lines={2} />};
-  const why = wl?.changes ? `The evening list has replaced it. ${wl.changes}`
-    : 'No list yet today. Built shortly before the close for the next session.';
-  return {...card, title, calm: true, body: <p className={styles.line} data-testid="provisional-empty">{why}</p>};
+  if (wl?.changes) {
+    return {...card, w: 1, title, calm: true,
+      body: <p className={styles.line} data-testid="provisional-empty">{`The evening list has replaced it. ${wl.changes}`}</p>};
+  }
+  // T-4026 (owner 17 Nov 2026 14:10: "No list yet today. Built shortly before the close" all session): one slim line with
+  // the build time the ideas service serves (the jobs loop's own trigger through the session owner) and the list in force
+  const build = view.plan?.tomorrow_watchlist?.provisional_build;
+  const when = typeof build?.text === 'string' && build.text ? build.text : 'Built before the close';
+  const now = wl && !wl.provisional && wl.heading ? wl.heading : '';
+  // T-3901 (live 17 Nov 2026: one line in a two-column card, 826 x 58 at 1280): with no list the card is one column
+  return {...card, w: 1, title, calm: true, body: <p className={styles.line} data-testid="provisional-empty">
+    <span data-testid="provisional-build">{when}</span>{now ? <> · <span data-testid="provisional-in-force">In force: {now}</span></> : null}
+  </p>};
 }
 
 /** T-2771 Tomorrow's watchlist, the provisional list and T-3098 how the last closed list did (its own card, always there

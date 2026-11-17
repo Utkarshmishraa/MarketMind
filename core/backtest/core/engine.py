@@ -51,8 +51,8 @@ from ideas.ideas.simulate import contract_payload
 from backtest.core import (FO_LIST_MONTHLY, MODELLED, REAL_OPTION, STORED_DAILY_SURVIVORS, data_root, ema44,
                           history_from, load_config, premium_basis)
 from backtest.core import stored_universe as stored_universe_build
-from backtest.core.data import (INTERVAL_MINUTES, Cache, FoLots, Sessions, by_session, fo_lots, fo_monthly_list,
-                                intraday_bars,
+from backtest.core.data import (INTERVAL_MINUTES, Cache, FoLots, by_session, exited_fo_stocks,
+                                fo_list_span, fo_lots, fo_monthly_list, intraday_bars,
                                 liquidity_universe, nse_symbol, resample, stored_universe, total_market_symbols)
 from backtest.core.data import strike_step as catalogue_strike_step
 from backtest.outcomes import (MANAGED_EXIT, MARKET, label_managed_exit, label_walked_exit,
@@ -721,7 +721,22 @@ FO_MEMBER_NO_BARS = "FO_MEMBER_NO_BARS"
 LOT_NOT_KNOWN = "LOT_NOT_KNOWN"
 NO_VOLUME_HISTORY = "NO_VOLUME_HISTORY"
 PREVIOUS_SESSION_MISSING = "PREVIOUS_SESSION_MISSING"
+BEFORE_LAYER_DATA = "BEFORE_LAYER_DATA"   # T-3806: outside the layer's data span; reported apart, not an unknown
+BEFORE_HISTORY_FROM = "BEFORE_HISTORY_FROM"   # T-3806: before backtest.yaml history_from; never tested, counted apart
+NO_OPTION_BARS_CAPTURED = "NO_OPTION_BARS_CAPTURED"   # T-3806 review S3: an unknown, never hidden as "before the data"
+# T-3806 review S4: the reasons counted apart from the not-evaluated total (each its own block in not_evaluated_summary),
+# so old total = new total + these blocks can be checked
+APART = {BEFORE_LAYER_DATA: "before_layer_data", BEFORE_HISTORY_FROM: "before_history_from"}
+# T-3806 review S3: an underlying whose first real option bar comes more than this many days after the layer's earliest
+# is listed (late_start): a capture that started late, or failed for a while. Report-only, UNCALIBRATED.
+LATE_START_DAYS = 30
 NOT_EVALUATED_REASONS = {
+    BEFORE_HISTORY_FROM: "before the first session any backtest tests (backtest.yaml history_from, owner 13 Nov 2026)",
+    NO_OPTION_BARS_CAPTURED: "no real 1-minute option bar was ever captured for this underlying, so the REAL_OPTION "
+                             "layer has nothing to replay; a capture to check, not the start of the layer's data",
+    BEFORE_LAYER_DATA: "before this layer's data starts: the REAL_OPTION layer replays real 1-minute option bars, which "
+                       "exist only from the first captured contract of the underlying (Kite keeps no bars of expired "
+                       "contracts); the MODELLED layer tests these sessions",
     PREVIOUS_SESSION_MISSING: "the daily bars lack the exchange's previous session (a hole in the history), so the "
                               "previous close, ATR and levels are unknown; an older session is never used instead",
     NO_VOLUME_HISTORY: "the 44 EMA family is not testable: no volume history. The underlying's historical bars carry "
@@ -743,9 +758,10 @@ NOT_EVALUATED_REASONS = {
     FO_MEMBER_NO_BARS: "on the NSE F&O list that session and no longer in today's NFO catalogue, but no replay bars "
                        "(5-minute and daily) are held for it that session (delisted or never fetched); bars are never "
                        "made up, so it is counted and the sample's survivors show",
-    LOT_NOT_KNOWN: "on the NSE F&O list that session and no longer in today's NFO catalogue, but no NSE file printed a "
-                   "lot for its contracts by then (UDiFF F&O bhavcopies print lots from 8 Jul 2024; the legacy files "
-                   "have no lot column), so its rupee results cannot be scaled; today's lot is never used",
+    LOT_NOT_KNOWN: "on the NSE F&O list that session and no longer in today's NFO catalogue, but no NSE file gave a "
+                   "lot for its contracts by then (UDiFF F&O bhavcopies print lots from 8 Jul 2024; before that a lot is "
+                   "derived from a legacy file only where its figures allow exactly one), so its rupee results cannot be "
+                   "scaled; today's lot is never used",
 }
 
 
@@ -801,7 +817,25 @@ def trial_premium_coverage(trades: list[dict], no_premium: dict[tuple[str, str],
 
 
 def not_evaluated_summary(rows: list[dict]) -> dict:
-    """Run-summary block: totals by reason and layer plus the per-symbol rows (stats.json ``not_evaluated``)."""
+    """Run-summary block: totals by reason and layer plus the per-symbol rows (stats.json ``not_evaluated``).
+    T-3806: the APART reasons are not unknowns: left out of the totals and rows, each reported per layer under its own
+    key (``before_layer_data``, ``before_history_from``: count, symbols, the last such session in ``until``, the rows as
+    the debug detail). ``before_layer_data`` also lists ``late_start``: underlyings whose data starts more than
+    LATE_START_DAYS after the layer's earliest (review S3: a late or broken capture must show)."""
+    blocks: dict[str, dict[str, dict]] = {key: {} for key in APART.values()}
+    for r in sorted((r for r in rows if r["reason_code"] in APART), key=lambda r: (r["layer"], r["symbol"])):
+        block = blocks[APART[r["reason_code"]]].setdefault(
+            r["layer"], {"symbol_sessions": 0, "symbols": 0, "until": r["to"],
+                         "reason": NOT_EVALUATED_REASONS[r["reason_code"]], "rows": []})
+        block["symbol_sessions"] += r["sessions"]
+        block["symbols"] += 1
+        block["until"] = max(block["until"], r["to"])
+        block["rows"].append(r)
+    for block in blocks["before_layer_data"].values():
+        earliest = date.fromisoformat(min(r["to"] for r in block["rows"]))
+        block["late_start"] = [{"symbol": r["symbol"], "data_from_after": r["to"]} for r in block["rows"]
+                               if (date.fromisoformat(r["to"]) - earliest).days > LATE_START_DAYS]
+    rows = [r for r in rows if r["reason_code"] not in APART]
     by_reason: dict[str, int] = {}
     by_layer: dict[str, int] = {}
     for r in rows:
@@ -810,7 +844,7 @@ def not_evaluated_summary(rows: list[dict]) -> dict:
     return {"status": "NOT_EVALUATED", "symbol_sessions": sum(r["sessions"] for r in rows),
             "symbols": len({(r["layer"], r["symbol"]) for r in rows}), "by_reason": by_reason, "by_layer": by_layer,
             "reasons": {code: NOT_EVALUATED_REASONS[code] for code in sorted(by_reason)},
-            "rows": sorted(rows, key=lambda r: (r["layer"], r["symbol"], r["reason_code"]))}
+            "rows": sorted(rows, key=lambda r: (r["layer"], r["symbol"], r["reason_code"])), **blocks}
 
 
 def _contract_inputs(contract: Contract) -> dict:
@@ -1118,7 +1152,13 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
         bars = option_bars(contract)
         return bars[0] if bars else None
 
+    history_start = getattr(ctx, "history_from", None)
+    missing: dict[date, str] = {}   # T-3806: decided once the underlying's first real option bar is known
     for session in sessions:
+        if history_start is not None and session < history_start:   # owner 13 Nov 2026: never tested, counted apart
+            if not_evaluated is not None:
+                _record_not_evaluated(not_evaluated, REAL_OPTION, underlying, session, BEFORE_HISTORY_FROM)
+            continue
         cutoff = datetime.combine(session, shared.session.grid_open(session), IST)
         snapshot = cache.contracts(as_of=cutoff)
         catalogue = snapshot.get(underlying, [])
@@ -1130,8 +1170,7 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
             catalogue = complete_chain(listed, step, underlying, session, spot, getattr(ctx, "model", None) or {})
             basis[session] = CATALOGUE_TRADED
         if not catalogue:
-            _record_not_evaluated(not_evaluated, REAL_OPTION, underlying, session,
-                                  NOT_LISTED_AT_SESSION if snapshot else NO_POINT_IN_TIME_CATALOGUE)
+            missing[session] = NOT_LISTED_AT_SESSION if snapshot else NO_POINT_IN_TIME_CATALOGUE
             continue
         contracts_by_session[session] = catalogue
         for contract in catalogue:  # only contracts listed at that session's open can enter the replay
@@ -1140,6 +1179,17 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
             bars = option_bars(contract) if contract.tradingsymbol in loaded or has_file(contract.tradingsymbol) else []
             if bars:
                 first_option = min(first_option or bars[0].session, bars[0].session)
+    for session, reason in missing.items():
+        # T-3806 (lead 17 Nov 2026): before the underlying's first real option bar the layer has no data at all (Kite keeps
+        # no bars of expired contracts), so no catalogue could make the session testable: BEFORE_LAYER_DATA, reported
+        # apart (not_evaluated_summary), never a pass and never counted as unknown
+        if first_option is None:   # review S3: no option bar at all is a capture to check, never "before the data"
+            _record_not_evaluated(not_evaluated, REAL_OPTION, underlying, session, NO_OPTION_BARS_CAPTURED)
+        elif session < first_option:
+            if not_evaluated is not None:
+                _record_not_evaluated(not_evaluated, REAL_OPTION, underlying, session, BEFORE_LAYER_DATA)
+        else:
+            _record_not_evaluated(not_evaluated, REAL_OPTION, underlying, session, reason)
     if first_option is None:
         return []
     trades: list[dict] = []
@@ -1320,23 +1370,13 @@ def _stored_universe_stocks(ctx: "Context") -> list[str]:
 
 def _fo_list_span(ctx: "Context"):
     """(monthly F&O list, its tested sessions) or (None, []): owner 13 Nov, from history_from to ``until``."""
-    monthly = (ctx.model.get("fo_membership") or {}).get("monthly_list") or {}
-    fo_list = fo_monthly_list(monthly)
-    if fo_list is None or not fo_list.days:
-        return None, []
-    return fo_list, Sessions().between(max(fo_list.days[0], ctx.history_from), date.fromisoformat(str(monthly["until"])))
+    return fo_list_span((ctx.model.get("fo_membership") or {}).get("monthly_list") or {}, ctx.history_from)
 
 
 def exited_fo_members(ctx: "Context") -> list[str]:
-    """T-3127: the stocks on an NSE F&O list in force on a tested session that are no longer in today's NFO catalogue."""
-    fo_list, span = _fo_list_span(ctx)
-    if fo_list is None or not span:
-        return []
-    today = ctx.cache.contracts()
-    names: set[str] = set()
-    for members in {fo_list.in_force(s) for s in span} - {None}:
-        names |= members
-    return sorted(n for n in names if n not in today)
+    """T-3127: the stocks on an NSE F&O list in force on a tested session that are no longer in today's NFO catalogue
+    (data.exited_fo_stocks, the rule the night fetch shares)."""
+    return exited_fo_stocks(ctx.cache, (ctx.model.get("fo_membership") or {}).get("monthly_list") or {}, ctx.history_from)
 
 
 def replayable_exited(ctx: "Context", intervals: Iterable[str]) -> list[str]:

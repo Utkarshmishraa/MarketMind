@@ -21,7 +21,7 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
     await page.goto('/charts');
     await expect(page.getByTestId('live-chart-frame').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 60_000});
     await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 30_000});
-    await expect(page.locator('.ui-kpi:not([data-kpi-hidden])')).toHaveCount(Math.min(LAYOUT.bp[bp].kpis, 5));
+    await expect(page.locator('.ui-kpi:not([data-kpi-hidden])')).toHaveCount(5);   // T-4030: outside the phone every tile shows
     await expect(page.locator('[data-kpi="price"]')).toContainText('Price now');
     await expect(page.locator('[data-kpi="price"] .ui-kpi-value')).not.toHaveText('Not available');
     await expect(page.getByRole('link', {name: 'Trades ›', exact: true})).toBeVisible();

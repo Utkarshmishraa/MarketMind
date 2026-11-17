@@ -76,5 +76,5 @@ def test_t3472_todays_lane_setups_with_no_queue_row_are_desk_info_rows_under_the
     result = {"queue": {"why_none": why}, "as_of": NOW.isoformat()}
     rows = {r["key"]: r for r in desk_view.build(result)["rows"]}
     assert rows["lane:t1"]["group"] == "stock_option" and rows["lane:t2"]["group"] == "index_option"
-    assert rows["lane:t1"]["label"] == "Buy SIMSTOCK CE" and rows["lane:t1"]["band"] == "info"
+    assert rows["lane:t1"]["label"] == "Buy SIMSTOCK CE · no contract picked" and rows["lane:t1"]["band"] == "info"
     assert rows["lane:t2"]["why"].startswith("Alerted; the idea has ended")

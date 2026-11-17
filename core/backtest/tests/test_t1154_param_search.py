@@ -84,6 +84,29 @@ def test_reader_drops_holdout_and_prepare_never_loads_holdout_bars(tmp_path):
         ps.prepare([trade(days[-1])], loader, 0.065, dev_sessions=split["dev_sessions"])
 
 
+def test_t3862_prepare_runs_premium_bars_on_the_real_contract_type():
+    # 17 Nov 2026 00:36: every INTRADAY_44EMA_PULLBACK search crashed "'types.SimpleNamespace' object has no attribute
+    # 'expiry_at'": contract_of built a stand-in while premium_bars asks the contract for its expiry instant. Two trades
+    # (CE and PE) on real 5-minute bars go through premium_bars and expiry_week_cut.
+    from shared.contracts.bar import Bar
+    from shared.contracts.option_contract import Contract
+    days = ("2026-11-02", "2026-11-03")
+    rows = []
+    for side, day in zip(("CE", "PE"), days):
+        r = trade(day, symbol="RELIANCE", family="INTRADAY_44EMA_PULLBACK")
+        rows.append({**r, "side": side, "expiry": "2026-11-24", "strike": 1500.0, "contract": f"RELIANCE {side}~MODEL"})
+    assert isinstance(ps.contract_of(rows[0]), Contract)
+    assert ps.contract_of(rows[0]).expiry_at() == datetime(2026, 11, 24, 15, 30, tzinfo=IST)
+
+    def loader(symbol):
+        start = {d: datetime.fromisoformat(f"{d}T09:15:00+05:30") for d in days}
+        return {date.fromisoformat(d): [Bar(start[d] + timedelta(minutes=5 * k), 1500 + k, 1502 + k, 1499 + k, 1501 + k,
+                                            1000) for k in range(75)] for d in days}
+    items = ps.prepare(rows, loader, 0.065, dev_sessions=list(days))
+    assert [i["row"]["session"] for i in items] == list(days)
+    assert all(i["bars"] and all(b[4] > 0 for b in i["bars"]) for i in items)
+
+
 def test_label_reuses_the_managed_exit_and_moves_levels():
     win, loss = item(trade("2023-03-01", win=True)), item(trade("2023-03-02", win=False))
     base = dict(ps.BASELINE)

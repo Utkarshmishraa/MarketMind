@@ -73,7 +73,7 @@ describe('the Trades page draws the service view', () => {
     expect(tradesWords(VIEW.parts.totals.week)).toBe('4 trades · 2 won · 1 lost');
     const off = totalsKpis({...VIEW.parts.totals, today: {...VIEW.parts.totals.today, is_today: false, label: 'Thu 5 Nov', net: null, help: 'no read yet'}});
     expect(off[0]).toMatchObject({label: 'Positions P&L from entry, less charges · Thu 5 Nov', value: null, reason: 'no read yet', closed: true});
-    expect(text(page())).toContain('P&L after charges');   // UI spec TO3: the short label on the page; the long one in its help
+    expect(text(page())).toContain('Net P&L from entry');   // T-3912: the short label says what the figure is (not a day figure); the long one in its help
     expect(text(page())).not.toContain('Net today');
   });
   it('the first open position is the selected file until you pick one; a closed trade opens its trade file', () => {

@@ -245,3 +245,13 @@ def test_review2_a_skipped_day_is_retried_once_its_archive_exists(tmp_path, monk
     monkeypatch.setattr(sa, "read_manifest", lambda day, r=None: {"tables": {}})    # the archive arrived
     again = hj.run(20, CFG, archive_root=root, store=store, out=open(tmp_path / "b.txt", "w"))
     assert len(again["skipped"]) == 1 and "2026-11-13" in again["skipped"][0]       # tried again (still unreadable here)
+
+def test_t3834_the_base_rate_reads_old_rows_by_their_raw_score():
+    from ideas.mood import compose as comp
+    from ideas.mood import config as mood_config
+    cfg = mood_config.load()
+    rows = [{**r, "label": "Strongly bullish", "score": 1.0} for r in reads(3, 2, label="Strongly bullish")]
+    by_word = rec.base_rate(rows, symbol="NIFTY", label="Bullish", point="10:15", min_sessions=40,
+                            word_of=lambda r: comp.word_for(r.get("score"), r.get("label"), cfg))
+    assert by_word["sessions"] == 3 and by_word["closed_higher"] == 2
+    assert rec.base_rate(rows, symbol="NIFTY", label="Bullish", point="10:15", min_sessions=40)["sessions"] == 0

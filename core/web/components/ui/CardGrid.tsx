@@ -1,7 +1,7 @@
 'use client';
 // T-1398 (T-1394 section 3.3) / T-2115 (owner 28-29 Oct 2026, docs/reviews/2026-10-28-ui-rethink.md B6): the card grid of
-// every template page. Columns follow the layout breakpoint (lib/ui-core/breakpoint gridCols: 3 / 4 full width, 2 / 3
-// beside a list, 1 on the phone), fitted to the grid's width so no card is narrower than --card-min-w (fitCols).
+// every template page. T-4030: the columns are the ones the grid's own width holds at layout.json grid.colMinW each
+// (lib/ui-core/breakpoint fluidCols), capped by the page (pageColsCap), never a table of screen widths.
 // Cards are exactly as tall as their content: the grid is a masonry of one-pixel rows (ui.css .ui-grid) and each card
 // spans the rows of its own measured height plus the shared gap, so nothing stretches a card to its neighbour's height
 // and cards stack under each other with the one gap. The page's reading order fills the columns top first.
@@ -11,7 +11,7 @@
 // "more" shows a card's extra detail in place; the title opens the drawer. Presentation only.
 import {useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {LAYOUT} from '@/lib/ui-layout.js';
-import {fitCols, flowPlaces, gridCols, gridColsFor, keepFlow, levelColumns, placeCards} from '@/lib/ui-core/breakpoint.js';
+import {flowPlaces, fluidCols, gridColsFor, keepFlow, levelColumns, pageColsCap, placeCards} from '@/lib/ui-core/breakpoint.js';
 import {ageChip} from '@/lib/ui-core/age.js';
 import {applyOrder, foldSummary, moveBy, moveTo} from '@/lib/ui-core/viewer-prefs.js';
 import {useDrawer} from './Drawer';
@@ -86,34 +86,41 @@ const widthStore = {
   server: () => null,
 };
 
-/** The grid columns for this screen (null before mount). */
-export function useGridCols(hasList: boolean): number | null {
+/** T-4030: the columns a grid as wide as the page would hold at this window width (fluidCols on the window's width less
+ *  the page padding; null before mount). Only for a page that lays out its own block beside the grid (Home's index
+ *  block); a CardGrid measures its own width (useFluidCols). */
+export function useGridCols(): number | null {
   const size = useSyncExternalStore(widthStore.subscribe, widthStore.get, widthStore.server);
   if (size === null) return null;
-  const [w, h] = size.split('x').map(Number);
-  return gridCols(w, hasList, LAYOUT, h);
+  return fluidCols(Number(size.split('x')[0]) - 2 * LAYOUT.pad, LAYOUT.grid.colMinW, LAYOUT.gap);
 }
 
 /**
- * T-1643: the columns this grid draws: the breakpoint's (useGridCols), fitted to the grid's own width so no card is
- * narrower than the grid's --card-min-w (ui.css; fitCols). Read before the first paint and on resize.
+ * T-4030: the columns this grid draws, from its OWN width (fluidCols: one per layout.json grid.colMinW px), capped by
+ * the page (gridColsFor). Read before the first paint and on every resize of the grid; null until the width is known.
  */
-function useFittedCols(gridRef: React.RefObject<HTMLDivElement | null>, cols: number | null): number | null {
-  const [fit, setFit] = useState<{w: number; min: number; gap: number} | null>(null);
+/** T-4030 follow-up (gate 17 Nov 2026: a test renderer's grid node has no getBoundingClientRect and the measuring threw
+ *  from a mount effect): a node the grid can measure (a laid-out element in a browser). One that cannot be measured
+ *  keeps the CSS flow (ui.css .ui-grid[data-grid-flow]): no column count, no placement, never an error. */
+export const canMeasure = (el: unknown): el is HTMLElement => Boolean(el) && typeof getComputedStyle === 'function'
+  && typeof (el as HTMLElement).getBoundingClientRect === 'function' && typeof (el as HTMLElement).querySelectorAll === 'function';
+const rectOf = (el: Element) => (typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : {left: 0, top: 0, height: 0});
+
+function useFluidCols(gridRef: React.RefObject<HTMLDivElement | null>, label: string): number | null {
+  const [fit, setFit] = useState<{w: number; gap: number} | null>(null);
   useIsoLayoutEffect(() => {
     const grid = gridRef.current;
-    if (!grid) return undefined;
+    if (!canMeasure(grid)) return undefined;
     const read = () => {
-      const cs = getComputedStyle(grid);
-      const next = {w: grid.clientWidth, min: parseFloat(cs.getPropertyValue('--card-min-w')) || 0, gap: parseFloat(cs.columnGap) || LAYOUT.gap};
-      setFit((prev) => (prev && prev.w === next.w && prev.min === next.min && prev.gap === next.gap ? prev : next));
+      const next = {w: grid.clientWidth, gap: parseFloat(getComputedStyle(grid).columnGap) || LAYOUT.gap};
+      setFit((prev) => (prev && prev.w === next.w && prev.gap === next.gap ? prev : next));
     };
     read();
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(read) : null;
     ro?.observe(grid);
     return () => ro?.disconnect();
   }, [gridRef]);
-  return cols && fit ? fitCols(cols, fit.w, fit.min, fit.gap) : cols;
+  return fit ? gridColsFor(fluidCols(fit.w, LAYOUT.grid.colMinW, fit.gap), label, LAYOUT.grid) : null;
 }
 
 /**
@@ -136,17 +143,17 @@ function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: numbe
   const flow = useRef<Flow | null>(null);
   useIsoLayoutEffect(() => {
     const grid = gridRef.current;
-    if (!grid) return undefined;
+    if (!canMeasure(grid)) return undefined;   // the CSS flow draws the cards
     const cards = () => Array.from(grid.querySelectorAll<HTMLElement>(':scope > [data-card]'));
     // UI refinement X1: a card's own height (its head, body and foot), never the stretch levelColumns gave it
     const heightsOf = (els: HTMLElement[]) => els.map((el) => (el.style.minHeight
-      ? Math.ceil(Array.from(el.children).reduce((s, k) => s + k.getBoundingClientRect().height, 0) + (el.offsetHeight - el.clientHeight))
-      : Math.ceil(el.getBoundingClientRect().height)));
+      ? Math.ceil(Array.from(el.children).reduce((s, k) => s + rectOf(k).height, 0) + (el.offsetHeight - el.clientHeight))
+      : Math.ceil(rectOf(el).height)));
     if (!cols) {
       const cs = getComputedStyle(grid);
       const els = cards();
       const box = grid.getBoundingClientRect();
-      const read = flowPlaces(els.map((el) => { const r = el.getBoundingClientRect(); return {left: r.left - box.left - grid.clientLeft, top: r.top - box.top - grid.clientTop}; }),
+      const read = flowPlaces(els.map((el) => { const r = rectOf(el); return {left: r.left - box.left - grid.clientLeft, top: r.top - box.top - grid.clientTop}; }),
         els.map((el) => Number(el.dataset.cols) || 1), String(cs.gridTemplateColumns || '').trim().split(/\s+/).filter(Boolean).map(parseFloat),
         parseFloat(cs.columnGap) || LAYOUT.gap);
       flow.current = read ? {cols: read.cols, ids: els.map((el) => el.dataset.card || ''), heights: heightsOf(els), places: read.places} : null;
@@ -163,8 +170,9 @@ function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: numbe
       if (kept && kept.some((p: Flow['places'][number], i: number) => p.w !== planned[i].w)) kept = null;
       if (!kept) flow.current = null;   // a new column count or card set: the one flow from now on
       // UI refinement X1: the columns levelled and every column's last card stretched to the common end (no hole above
-      // a full row); a kept CSS flow keeps every card in its column (fill only)
-      const places = levelColumns(kept || planned, heights, cols, gap, {move: !kept}).places;
+      // a full row); a kept CSS flow keeps every card in its column (fill only). T-3948: a card is stretched by at most
+      // layout.json grid.fillMax, never into a mostly empty box
+      const places = levelColumns(kept || planned, heights, cols, gap, {move: !kept, fillMax: LAYOUT.grid.fillMax}).places;
       els.forEach((el, i) => {
         const p = places[i];
         const fill = Math.max(0, Math.round(p.fill || 0));
@@ -291,13 +299,11 @@ export function PanelCard({c}: {c: GridCard}) {
 
 /** T-3663 (owner 16 Nov 2026, System is the reference): every page packs with the one rule (placeCards with
  *  layout.json grid); the old `fill` (T-2491), which widened cards into full-width rows, is retired. */
-export default function CardGrid({cards, hasList = false, label = 'Cards'}: {cards: GridCard[]; hasList?: boolean; label?: string}) {
-  // owner 16 Nov 2026: 3 columns per screen, 4 at most on a page of light cards (layout.json grid.cols; phone 1)
-  const breakCols = useGridCols(hasList);
+/** `hasList` is read by no rule since T-4030 (a grid beside a side menu is narrower, so its width gives it fewer
+ *  columns); the Ideas pages (components/desk) still pass it until step two of T-4030 removes it there and here. */
+export default function CardGrid({cards, label = 'Cards'}: {cards: GridCard[]; hasList?: boolean; label?: string}) {
   // UI refinement X20: cards with nothing to show leave the grid for one "Nothing yet" line after it
   const emptyCards = cards.filter((c) => c.empty && !isFullRow(c.id));
-  // UI refinement X2: never more columns than grid cards (a page with few cards draws fewer, taller columns)
-  const screenCols = gridColsFor(breakCols, label, cards.filter((c) => !c.empty && !isFullRow(c.id)).length, LAYOUT.grid);
   const now = useAgeNow();
   const offMarket = offMarketMode(useContext(EmptySessionContext));   // X5: the shell's one session answer
   const [grown, setGrown] = useState<Record<string, boolean>>({});
@@ -305,7 +311,9 @@ export default function CardGrid({cards, hasList = false, label = 'Cards'}: {car
   if (!store.current) store.current = createCardStore(cards);
   useEffect(() => { store.current?.set(cards); }, [cards]);
   const gridRef = useRef<HTMLDivElement>(null);
-  const cols = useFittedCols(gridRef, screenCols);
+  // T-4030 / T-3916: the columns the grid's own width holds, capped by the page (owner 16 Nov 2026: 3 per screen, 4 at
+  // most on a page of light cards), whatever the number of cards (a lone card is one column wide, never the full width)
+  const cols = useFluidCols(gridRef, label);
   // owner 10 Nov 2026: each card's help line goes to the page's one help (About this page), not a "?" on the card
   const helpKey = `grid:${label}:${useId()}`;
   usePageHelpLines(helpKey, cards.map((c) => ({title: typeof c.title === 'string' ? c.title : '', help: c.help || ''})));
@@ -378,7 +386,7 @@ export default function CardGrid({cards, hasList = false, label = 'Cards'}: {car
           the first paint; useMasonry then keeps the places the flow drew (keepFlow), so nothing moves when it arrives */}
       <div ref={gridRef} className="ui-grid" role="region" aria-label={label} data-grid-cols={cols ?? ''} data-grid-flow={cols ? undefined : 'css'}
         data-dragging={drag ? drag.id : undefined}
-        style={cols ? {'--cols': String(cols)} as React.CSSProperties : hasList ? {'--cols': 'var(--cols-list)'} as React.CSSProperties : undefined}>
+        style={{[cols ? '--cols' : '--cols-max']: String(cols || pageColsCap(label, LAYOUT.grid))} as React.CSSProperties}>
         {ordered.map((c) => (
           <CardView key={c.id} c={c} cols={cols} now={now} offMarket={offMarket} store={store.current as CardStore} drop={drag?.over === c.id}
             open={folds[c.id] ?? LAYOUT.grid.openOnLoad} onFold={() => setFold(c.id, !(folds[c.id] ?? LAYOUT.grid.openOnLoad))}

@@ -24,10 +24,10 @@ describe('side chips with watch rows that have no side yet', () => {
     expect(sideChips(sections(sided), CAT, 'index_options').waiting).toBe(0);
   });
 
-  it('draws the words beside the side chips, which stay', () => {
+  it('draws the words; side chips with no ideas are not drawn (owner 17 Nov 2026)', () => {
     const html = render(<KindSwitcher sections={sections(watch(21))} catalogue={CAT} kind="index_options" onChoose={() => {}} />);
     expect(html).toContain('data-testid="desk-no-side"');
     expect(html).toContain('21 watching, no side yet');
-    for (const side of ['call', 'put', 'sell']) expect(html).toContain(`data-side="${side}"`);
+    for (const side of ['call', 'put', 'sell']) expect(html).not.toContain(`data-side="${side}"`);
   });
 });

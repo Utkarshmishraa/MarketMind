@@ -11,9 +11,11 @@
 /* overflow: clip (not only hidden): a hidden box is still a scroll container, so moving focus into the drawer while it slid
    in from the right scrolled the whole page sideways and left it there (live 23 Oct, Dashboard / Backtest at 851 px). A
    clipped box cannot be scrolled, so opening a drawer, a toggle or a popover never moves the page. */
-.ui-page { position: relative; height: 100%; min-height: 0; min-width: 0; display: grid; grid-template-rows: var(--kpi-h) minmax(0, 1fr);
+.ui-page { position: relative; height: 100%; min-height: 0; min-width: 0; display: grid; grid-template-rows: auto minmax(0, 1fr);
   row-gap: var(--gap); padding: var(--pad); box-sizing: border-box; overflow: hidden; overflow: clip; font-family: var(--font-sans); font-size: var(--f14); line-height: 1.4; color: var(--text); }
 .ui-page[data-kpis="none"] { grid-template-rows: minmax(0, 1fr); }
+/* T-4030: the page is the size its fluid rules read (the key-figure row's 100cqi is the page's content width) */
+.ui-page { container-type: inline-size; }
 .ui-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); min-height: 0; min-width: 0; }
 /* Part 9 (owner 4 Nov 2026): every page's left menu column (Desk, Trades, day review; the Charts rail uses the same
    token) is --side-col: the one layout width (layout.json bp.*.side) and at most sideMaxPct of the content, so in a narrow
@@ -46,10 +48,22 @@
   max-height: var(--ui-scroller-h, 100vh); overflow-y: auto; scrollbar-width: thin; }
 .ui-content[data-list] > .ui-main { overscroll-behavior: contain; }
 
-/* ---- KPI strip + KPI card (section 3.2): --kpis columns (--kpi-cols, KpiStrip kpiFillStyle: as many as the page has
-   KPIs when it has fewer, so no empty slot); extra KPIs wrap into a clipped second row (no layout shift) ---- */
-.ui-kpis { display: grid; grid-template-columns: repeat(var(--kpi-cols, var(--kpis)), minmax(0, 1fr)); grid-template-rows: var(--kpi-h); grid-auto-rows: var(--kpi-h);
-  column-gap: var(--gap); row-gap: var(--gap); height: var(--kpi-h); overflow: hidden; min-width: 0; margin: 0; padding: 0; list-style: none; }
+/* ---- KPI strip + KPI card (section 3.2). T-3949 / T-4030 (17 Nov 2026: at 1280 px six tiles drew 5 + 1, one alone;
+   owner: one fluid rule for any screen, no per-width table): the ONE row rule. --kpi-n = the page's tiles (KpiStrip, at
+   most layout.json kpiMax; --kpi-shown: on a phone at most bp.phone.kpiTiles, --kpi-tiles); --kpi-fit = the tiles one row holds = the strip's width (100cqi of the page) over --kpi-min-w
+   (layout.json kpiMinW) with one gap between. Tiles that fit draw as one row of exactly that many (no empty slot); more
+   wrap into the fewest rows, spread evenly (6 where 4 or 5 fit: 3 + 3). The browser works it out from the width before
+   the first paint (tan(atan2(a, b)) = a / b as a number), so the strip never changes height when the page loads. Without
+   those CSS functions the tiles wrap at --kpi-min-w (auto-fit). ---- */
+.ui-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--kpi-min-w), 100%), 1fr)); grid-template-rows: var(--kpi-h); grid-auto-rows: var(--kpi-h);
+  column-gap: var(--gap); row-gap: var(--gap); height: auto; overflow: hidden; min-width: 0; margin: 0; padding: 0; list-style: none; }
+@supports (width: calc(1px * round(down, tan(atan2(1px, 1px)), 1))) {
+  .ui-kpis { --kpi-shown: min(var(--kpi-n, var(--kpi-max)), var(--kpi-tiles));
+    --kpi-fit: max(1, min(var(--kpi-shown), round(down, tan(atan2(calc(100cqi + var(--gap)), calc(var(--kpi-min-w) + var(--gap)))) + 0.001, 1)));
+    --kpi-rows: round(up, calc(var(--kpi-shown) / var(--kpi-fit)), 1);
+    grid-template-columns: repeat(round(up, calc(var(--kpi-shown) / var(--kpi-rows)), 1), minmax(0, 1fr));
+    height: calc(var(--kpi-rows) * var(--kpi-h) + (var(--kpi-rows) - 1) * var(--gap)); }
+}
 .ui-kpi { box-sizing: border-box; height: var(--kpi-h); min-width: 0; margin: 0; border: 1px solid var(--line); border-left: 3px solid var(--info);
   border-radius: var(--radius); background: var(--panel); color: var(--text); padding: 6px 10px; display: grid;
   grid-template-rows: 16px 26px; row-gap: 4px; text-align: left; font: inherit; cursor: pointer; }
@@ -99,18 +113,18 @@
 /* ---- card grid (section 3.3, T-2115 owner 28-29 Oct): a masonry of one-pixel rows. CardGrid gives each card the rows of
    its own measured height plus the gap, starting where breakpoint.js placeCards puts it (T-2507 L: the column that ends
    highest, so no column is left with a hole), so a card is exactly as tall as its content: no stretch,
-   no equal-height rows, align-self start; the next card in a column sits one gap below it. Columns: --cols (CardGrid).
-   T-1643: --card-min-w = the narrowest card the grid draws (CardGrid fits its columns to it: breakpoint.js fitCols);
-   its value is core/config/ui/layout.json cardMinW (generated into ui-tokens.css by scripts/ui_tokens.py). ---- */
-.ui-grid { flex: none; min-width: 0; display: grid; column-gap: var(--gap); row-gap: 0; grid-template-columns: repeat(var(--cols, var(--cols-full)), minmax(0, 1fr));
+   no equal-height rows, align-self start; the next card in a column sits one gap below it. Columns: --cols (CardGrid:
+   T-4030, the ones the grid's own width holds at --col-min-w = layout.json grid.colMinW, capped by the page). ---- */
+.ui-grid { flex: none; min-width: 0; display: grid; column-gap: var(--gap); row-gap: 0; grid-template-columns: repeat(var(--cols, var(--cols-max)), minmax(0, 1fr));
   grid-auto-rows: 1px; grid-auto-flow: row dense; align-items: start; }
 /* T-2555: before CardGrid knows the browser width (server render, hydration) it draws every card in this CSS flow, so the
-   titles and loading skeletons are on the first paint. Columns: the breakpoint's (--cols-full / --cols-list, ui-tokens.css),
-   fitted to the grid's width by auto-fill exactly like breakpoint.js fitCols (no column narrower than --card-min-w; the
-   1px keeps float rounding from dropping a column); rows as tall as their cards, one gap apart. CardGrid then pins each
-   card where this flow drew it (breakpoint.js flowPlaces / keepFlow), so nothing moves when the width arrives. */
+   titles and loading skeletons are on the first paint. Columns: the same fluid rule as breakpoint.js fluidCols, by
+   auto-fill: no column narrower than --col-min-w and at most --cols-max (the page's cap, set by CardGrid; the 1px keeps
+   float rounding from dropping a column); auto-fill keeps the empty columns, so a lone card is one column wide (T-3916);
+   rows as tall as their cards, one gap apart. CardGrid then pins each card where this flow drew it (breakpoint.js
+   flowPlaces / keepFlow), so nothing moves when the width arrives. */
 .ui-grid[data-grid-flow] { grid-auto-rows: auto; row-gap: var(--gap); grid-auto-columns: 0;
-  grid-template-columns: repeat(auto-fill, minmax(max(var(--card-min-w), calc((100% - (var(--cols, var(--cols-full)) - 1) * var(--gap) - 1px) / var(--cols, var(--cols-full)))), 1fr)); }
+  grid-template-columns: repeat(auto-fill, minmax(max(min(var(--col-min-w), 100%), calc((100% - (var(--cols-max) - 1) * var(--gap) - 1px) / var(--cols-max))), 1fr)); }
 .ui-card { box-sizing: border-box; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text);
   display: flex; flex-direction: column; min-width: 0; margin: 0; align-self: start; }
 .ui-grid-tools { display: flex; justify-content: flex-end; flex: none; }
@@ -300,9 +314,10 @@
 /* ---- KPI wrap, phone and medium (T-2173 / T-2178, window size classes: up to bp.phone.landscapeMaxWidth, a phone
    portrait, a phone held sideways and a foldable or small tablet; live 29 Oct: the sideways strip scrolled on phones and
    a foldable open at 698 px squeezed 5 KPIs to 125 px with cut labels): the KPIs wrap into rows of tiles no narrower than
-   --kpi-w (layout.json bp.phone.kpiWidth), label and age wrap, never a sideways scroll ---- */
+   --kpi-w (layout.json bp.phone.kpiWidth), label and age wrap, never a sideways scroll. T-4030: the columns are the one
+   row rule above (even rows), with the narrower tile these wrapping words allow ---- */
 @media (max-width: 1023px) {
-  .ui-kpis { grid-template-columns: repeat(auto-fit, minmax(min(var(--kpi-w), 100%), 1fr)); grid-template-rows: none; grid-auto-flow: row;
+  .ui-kpis { --kpi-min-w: var(--kpi-w); grid-template-rows: none; grid-auto-flow: row;
     grid-auto-rows: max-content; height: auto; overflow: visible; }
   .ui-kpi { height: auto; min-height: max-content; grid-template-rows: max-content max-content; align-content: start; }
   .ui-kpi-l1, .ui-kpi-l2 { white-space: normal; }
@@ -312,13 +327,13 @@
   .ui-kpi-label, .ui-kpi-age { overflow: visible; text-overflow: clip; }
   /* T-3793 (live 17 Nov at 375 px: Home "Next event" ran 236 px past the tile): a long value wraps inside its tile */
   .ui-kpi-value { flex: 0 1 auto; min-width: 0; white-space: normal; overflow-wrap: break-word; }
-  /* Page modules can set their own rows; the shared rule wins so every KPI has room for wrapped copy. */
-  .ui-page .ui-kpis .ui-kpi { height: auto; min-height: calc(var(--kpi-h) + 48px); grid-template-rows: auto auto; }
+  /* Page modules can set their own rows; the shared rule wins so every KPI has room for wrapped copy. T-3950 (17 Nov 2026,
+     390 px: every tile 108 px tall with 53-61 px of content): a tile is as tall as its content (the tallest of its row),
+     never a fixed extra height */
+  .ui-page .ui-kpis .ui-kpi { height: auto; min-height: 0; grid-template-rows: auto auto; }
   .ui-page .ui-kpis .ui-kpi-l2 { height: auto; overflow: visible; }
   /* UI refinement TO13 / H12: tiles past bp.phone.kpis are folded into the last tile's drawer ("+N"), not drawn */
   .ui-kpis > .ui-kpi[data-kpi-hidden] { display: none; }
-  /* UI refinement L6: an odd last tile takes the whole row, never a lone half-width tile */
-  .ui-kpis > .ui-kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 
 /* ---- phone (layout.json bp.phone.maxWidth = 599): KPIs wrap into rows, cards stack at their natural height ---- */

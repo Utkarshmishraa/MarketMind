@@ -35,6 +35,35 @@ def test_web_unit_tests_are_reached_through_imports_and_no_playwright_spec_is_se
     assert hp.select_web(["core/web/tests/e2e/news.spec.ts"], WEB) == ([], [])   # T-2123: specs run nightly only
 
 
+def test_a_web_file_no_module_imports_runs_the_unit_tests_that_name_it_and_a_deleted_one_runs_nothing():
+    # 17 Nov gate 7c2883c2: core/web/server.mjs and the generated architecture.json forced every vitest file
+    web = {**WEB, "server.mjs": "createServer()\n", "public/architecture/current/architecture.json": "{}\n",
+           "tests/server.test.js": "const src = read('server.mjs');\n",
+           "tests/arch.test.jsx": "fetch('/architecture/current/architecture.json')\n"}
+    assert hp.select_web(["core/web/server.mjs"], web) == (["tests/server.test.js"], [])
+    assert hp.select_web(["core/web/public/architecture/current/architecture.json"], web) == (["tests/arch.test.jsx"], [])
+    assert hp.select_web(["core/web/components/Gone.jsx"], web) == ([], [])     # deleted by the change
+    assert hp.select_web(["core/web/components/Orphan.jsx"], web)[1] == ["core/web/components/Orphan.jsx"]
+
+
+def test_a_file_the_change_deleted_never_forces_a_whole_suite():
+    # 17 Nov gate 7c2883c2: "no test reaches tests/ops/test_t1253_hotfix_lane.py" (deleted) ran all of tests/ops
+    files = {"tests/ops/test_a.py": "def test_a():\n    pass\n", "tests/impact-always.txt": "",
+             "core/ideas/__init__.py": "", "core/ideas/tests/test_x.py": "def test_x():\n    pass\n"}
+    read = lambda f: files.get(f, "")   # noqa: E731
+    listdir = lambda pre, suf: sorted(f for f in files if f.startswith(pre) and f.endswith(suf))   # noqa: E731
+    plan = hp.impact(["tests/ops/test_t1253_hotfix_lane.py", "scripts/hotfix-check.sh"], read, listdir)
+    assert plan["full"] == [] and plan["pytest"] == {}
+    # but a deleted module still imported (by a test, or by a source a test reaches) runs those tests: they break
+    files.update({"core/ideas/user.py": "from ideas import gone\n",
+                  "core/ideas/tests/test_user.py": "import ideas.user\n\ndef test_u():\n    pass\n",
+                  "core/ideas/tests/test_direct.py": "from ideas.gone import f\n\ndef test_d():\n    pass\n"})
+    plan = hp.impact(["core/ideas/gone.py"], read, listdir)
+    assert plan["full"] == []
+    ran = sorted(t for ts in plan["pytest"].values() for t in ts)
+    assert ran == ["ideas/tests/test_direct.py", "ideas/tests/test_user.py"]
+
+
 # ---------------------------------------------------------------- the faster full gate
 def test_gate_speedups_change_only_order_and_slots():
     # one archive of the commit, extracted once (owner 24 Oct 2026: web/ is a hard-link copy of src/)

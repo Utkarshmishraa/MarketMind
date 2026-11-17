@@ -58,7 +58,10 @@ function alerts(m) {
   if (!m.firings) return line('alerts', 'info', 'No alert fired this session.');
   const within = `${num(m.within_seconds) ?? 60} s`;
   const text = `${plural(m.firings, 'alert')} fired; ${m.withdrawn} withdrawn within ${within}; ${plural(m.repeat_firings, 'repeat firing')} of the same setup.`;
+  // T-3809: why they were withdrawn, by kind and reason, when the service says it
+  const reasons = list(m.withdrawn_by_reason).map(r => `${r.count} ${kindWords(r.kind)}: ${String(r.reason || '').toLowerCase().replace(/_/g, ' ')}`);
   const notes = [
+    ...(reasons.length ? [`Why withdrawn: ${reasons.join('; ')}.`] : []),
     ...list(m.withdrawn_examples).slice(0, 3).map(w => `Withdrawn: ${w.symbol} (${kindWords(w.kind)}) after ${Math.round(w.seconds)} s.`),
     ...list(m.repeat_examples).slice(0, 3).map(r => `Repeated: ${r.symbol} ${kindWords(r.kind)} fired ${r.firings} times.`),
     'Your own dismissals and alerts replaced by a stronger one are not counted as withdrawn.'];
@@ -102,6 +105,16 @@ function capture(m) {
 
 function deploys(m) {
   if (m.status === 'error') return couldNot('deploys', m);
+  if (m.status === 'measured') {
+    // T-3809: the deploy record (copied by the host watchdog) tells a deploy from an unplanned restart
+    const restarts = num(m.stack_restarts) ?? 0, planned = num(m.stack_deploys) ?? 0, unplanned = num(m.unplanned_stack_restarts);
+    const hotfixes = Object.entries(rec(m.service_deploys)).map(([s, n]) => `${s} ${n}`);
+    const text = `${plural(restarts, 'whole-app restart')} this day: ${plural(planned, 'deploy')}${num(m.rollbacks) ? ` (${m.rollbacks} a rollback)` : ''}`
+      + `${unplanned ? `, ${unplanned} not from a deploy` : ', none unplanned'}.`;
+    return line('deploys', unplanned ? 'watch' : 'info', text,
+      unplanned ? 'Open Logs for the restart times; a restart without a deploy is a crash, Docker or the PC.' : null,
+      [hotfixes.length ? `One-service deploys: ${hotfixes.join(', ')}.` : 'No one-service deploy this day.']);
+  }
   const seen = [];
   if (num(m.stack_restarts) !== null) {
     seen.push(m.stack_restarts
@@ -126,7 +139,9 @@ function restartLatency(m) {
     return `${s.service}: 95% of reads within ${secs(a.p95_ms)} just after a restart (${plural(a.reads, 'read')}, the first ${secs(a.first_ms)})`
       + `${st.reads ? ` vs ${secs(st.p95_ms)} the rest of the day` : ''}${num(s.budget_ms) !== null ? `; limit ${secs(s.budget_ms)}` : ''}.`;
   };
-  const text = `${plural(m.restarts, 'restart')} this day. ${slow.length ? `Slow after a restart: ${slow.map(s => s.service).join(', ')}.` : 'Reads after a restart stayed within their limits.'}`;
+  // T-3809: restarts from a deploy apart from unplanned ones, when the deploy record could be read
+  const split = num(m.unplanned) !== null ? ` ${m.unplanned ? `${plural(m.unplanned, 'restart')} not from a deploy (${services.filter(s => s.unplanned).map(s => `${s.service} ${s.unplanned}`).join(', ')})` : 'All from deploys'}.` : '';
+  const text = `${plural(m.restarts, 'restart')} this day.${split} ${slow.length ? `Slow after a restart: ${slow.map(s => s.service).join(', ')}.` : 'Reads after a restart stayed within their limits.'}`;
   return line('restart_latency', slow.length ? 'watch' : 'info', text,
     slow.length ? 'Nothing to do now; first reads after a restart are slow until the service warms its answers.' : null, services.map(about));
 }
@@ -137,22 +152,32 @@ function restartLatency(m) {
  * cards: {service: {text, value (the card face's few words: '580 MB / 4 GB · +180 MB'), level, sentence (the drawer)}}. "Memory 463 MB of 4 GB, +31 MB since 09:15"; watch when the read judged it
  * (above its UNCALIBRATED share of the limit or growing faster than its limit per hour).
  */
-export function memoryLines(body) {
+// T-3809 (System page 17 Nov 08:45: jobs "5 GB / 12 GB", the previous evening's last sample under its night limit,
+// read as now while it ran at its 4.5 GB session limit): a sample older than this says its time on the face
+const MEMORY_SAMPLE_OLD_MS = 2 * 3600 * 1000;
+export function memoryLines(body, now = Date.parse(rec(body).computed_at || '') || Date.now()) {
   const m = rec(list(rec(body).measures).find(x => x?.id === 'memory'));
   if (m.status !== 'measured') return {};
   const day = rec(body).day;
+  const sampled = s => {
+    const at = Date.parse(s.at || '');
+    if (!Number.isFinite(at) || now - at <= MEMORY_SAMPLE_OLD_MS) return '';
+    return ` (sampled ${istDateKey(s.at) !== istDateKey(new Date(now).toISOString()) ? `${istDateWeekday(s.at)} ` : ''}${istClock(s.at)})`;
+  };
   return Object.fromEntries(list(m.services).map(s => {
     const since = s.since_at ? `${istClock(s.since_at)}${day && istDateKey(s.since_at) !== day ? ` ${istDateWeekday(s.since_at)}` : ''}` : null;
     // UI refinement S9: a growth that rounds to nothing ("+0 B") is not said
     const grown = since && num(s.since_start_mb) !== null && Math.abs(num(s.since_start_mb)) >= 0.5;
     const text = `Memory ${sizeFromMb(s.now_mb)} of ${sizeFromMb(s.limit_mb)}${grown ? `, ${sizeFromMb(s.since_start_mb, {sign: true})} since ${since}` : ''}`;
-    const value = `${sizeFromMb(s.now_mb)} / ${sizeFromMb(s.limit_mb)}${grown ? ` · ${sizeFromMb(s.since_start_mb, {sign: true})}` : ''}`;
+    const value = `${sizeFromMb(s.now_mb)} / ${sizeFromMb(s.limit_mb)}${grown ? ` · ${sizeFromMb(s.since_start_mb, {sign: true})}` : ''}${sampled(s)}`;
     const why = list(s.why).map(w => (w === 'growing' ? `growing ${sizeFromMb(s.per_hour_mb)} an hour since it warmed up`
       : `above ${num(rec(m.limits).warn_pct) ?? '?'}% of its limit`));
     const sentence = [text, `The day’s high ${sizeFromMb(s.high_mb)}, ${sizeFromMb(s.day_start_mb)} at ${istClock(s.day_start_at)} (first sample of the day)`,
       num(s.per_hour_mb) !== null ? `${sizeFromMb(s.per_hour_mb, {sign: true})} an hour since it warmed up` : null,
       why.length ? `Watch: ${why.join(' and ')}` : null].filter(Boolean).join('. ') + '.';
-    return [s.service, {text, value, level: s.level === 'watch' ? 'watch' : 'info', sentence}];
+    return [s.service, {text, value, level: s.level === 'watch' ? 'watch' : 'info', sentence,
+      // a start time is said only from a recent sample (an old one may predate a restart since)
+      started: sampled(s) ? null : s.started_at || null}];
   }));
 }
 
@@ -194,10 +219,17 @@ function tileOf(id, m, level) {
     return t(shares.length ? percentOf(Math.min(...shares)) : '0%');
   }
   if (id === 'memory') return m.status === 'measured' ? t(String(list(m.services).filter(s => s.level === 'watch').length)) : t('—', 'memory not recorded');
-  if (id === 'deploys') return num(m.stack_restarts) !== null ? t(String(m.stack_restarts)) : t('—', 'not available');
+  if (id === 'deploys') {
+    if (num(m.stack_restarts) === null) return t('—', 'not available');
+    // T-3809: '9 app restarts · all deploys' / '· 1 unplanned'
+    const u = num(m.unplanned_stack_restarts);
+    return t(String(m.stack_restarts), u === null ? TILE_LABEL[id] : `${TILE_LABEL[id]} · ${u ? `${u} unplanned` : 'all deploys'}`);
+  }
   const slow = list(m.services).filter(s => s.over_budget).length;
-  // '18 service restarts · 3 slow just after'
-  return t(String(num(m.restarts) ?? 0), slow ? `${TILE_LABEL[id]} · ${slow} slow just after` : TILE_LABEL[id]);
+  const unplanned = num(m.unplanned);
+  // '18 service restarts · 3 slow just after'; T-3809: '· all deploys' / '· 2 unplanned'
+  const parts = [TILE_LABEL[id], unplanned === null ? null : unplanned ? `${unplanned} unplanned` : 'all deploys', slow ? `${slow} slow just after` : null];
+  return t(String(num(m.restarts) ?? 0), parts.filter(Boolean).join(' · '));
 }
 
 /**

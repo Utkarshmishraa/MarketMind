@@ -5,8 +5,9 @@ import { clampAge, sourceClockSkewTitle } from '@/lib/ist-format';
 import { coarseDuration } from '@/lib/ui-core/age.js';
 import { phaseAt, sessionTimes } from '@/lib/session-phase';
 import { eraFor, hmText } from '@/lib/market-calendar';
+import { behindToday } from '@/lib/market-day';
 import { computeIndicators } from './indicators';
-import { ageState, closedCandles, closedDayNote, closeKnownMinFor, closeMarks, dataAsOf, emptyState, freezeWindow, freezeZones, indicatorRules, isIndexSymbol, isIntraday, istDate, legendLine, UNDERLYING_FROZEN_NOTE } from './model';
+import { ageState, closedCandles, closedDayNote, closeKnownMinFor, closeMarks, INTERVAL_SECONDS, dataAsOf, emptyState, freezeWindow, freezeZones, indicatorRules, isIndexSymbol, isIntraday, istDate, legendLine, UNDERLYING_FROZEN_NOTE } from './model';
 import { fillMarkers, fillsForTrade } from './trade-marks';
 import { paneLevels } from './pairing';
 
@@ -45,8 +46,6 @@ export function deriveChart({
   const indicators = cachedIndicators(closed, indexSeries, intraday);
   const rules = indicatorRules({ indexSeries, timeframe });
 
-  // Legacy groupsOn.idea represented the old Levels-card checkbox. Ideas now have their own toolbar menu toggle,
-  // so derive them regardless of that retired preference; LiveChart's display filter is the single source of visibility.
   const levelLines = buildLevelLines(payload?.levels, { candles: closed, visible })
     .filter(l => groupsOn[l.group]);
   const closeLines = groupsOn.prev === false ? [] : closeMarks(closed, zones, timeframe);
@@ -84,7 +83,7 @@ export function deriveChart({
     underlyingNote, age, asOf, marketShut, lastPrice: lastBar ? lastBar.close : null,
     legend: legendLine({ closed, forming, formingEnd: split.formingEnd, timeframe, weekly }),
     empty: emptyState({ error, count: raw.length, phase, symbol: view.chartSymbol }),
-    closedNote: raw.length ? closedDayNote(phase) : '',
+    closedNote: raw.length ? closedDayNote(phase) : '', behind: weekly ? '' : behindToday(lastBar, phase, INTERVAL_SECONDS[timeframe] || null),   // T-4025
   };
 }
 

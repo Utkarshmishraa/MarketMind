@@ -59,7 +59,8 @@ def test_review_stop_under_support_and_break_even_first_target():
     assert r["targets"][0] == {"price": 125.0, "kind": "BREAK_EVEN", "text": "break-even (your average cost) 125.00"}
     assert all(t["kind"] == "RESISTANCE" and t["price"] > 125.0 for t in r["targets"][1:])
     assert r["fundamentals"]["available"] is False and "not available" in r["fundamentals"]["text"]
-    assert len(r["reasons"]) == 3 and r["action_text"] == hr.ACTION_WORDS[r["action"]]
+    assert len(r["reasons"]) == 3 and r["action_text"] == hr.action_text(r["action"], r["stop"]["price"], r["price"],
+                                                                         r["quantity"])
 
 
 def test_review_without_support_uses_an_atr_stop_labelled():

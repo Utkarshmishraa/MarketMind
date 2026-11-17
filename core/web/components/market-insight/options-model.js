@@ -50,7 +50,32 @@ export const PCR_ALL_WORDS = 'all recorded strikes';
 export const PCR_ATM5_WORDS = 'nearest ±5 strikes';
 export const STRADDLE_DETAIL = 'approximate breakeven distance at expiry before costs';
 
+/**
+ * T-3981 (live 17 Nov 2026: BANKEX's nearest expiry had 0 open positions on 70100-70400 both sides, yet the tiles stated
+ * its crowded strikes, puts vs calls and straddle as facts): true when no strike within `steps` strikes of the nearest
+ * strike has open positions on BOTH calls and puts, so the chain is not being traded near the price and every figure
+ * derived from it is old quotes or far strikes. From the read's own per-strike rows (strike_comparison); false when
+ * they are not read.
+ */
+export function untradedNearPrice(oi, steps = 2) {
+  const rows = Array.isArray(oi?.strike_comparison) ? oi.strike_comparison.filter(r => isNum(r?.strike)) : [];
+  if (!isNum(oi?.atm_strike) || rows.length < 2) return false;
+  const ks = [...new Set(rows.map(r => r.strike))].sort((a, b) => a - b);
+  const step = Math.min(...ks.slice(1).map((k, i) => k - ks[i]));
+  const near = rows.filter(r => Math.abs(r.strike - oi.atm_strike) <= steps * step + 1e-9);
+  return near.length > 0 && !near.some(r => r.ce_oi > 0 && r.pe_oi > 0);
+}
+export const NOT_TRADED = 'No trades near the price: no open positions on both sides there';
+const FROM_POSITIONS = ['puts', 'calls', 'pcr', 'straddle'];
+
 export function optionsKpis({ symbol, oiQuery, staleAfter = null, closed = false, expiry = null, withheld = '' }) {
+  const tiles = kpiTiles({ symbol, oiQuery, staleAfter, closed, expiry, withheld });
+  if (withheld || !untradedNearPrice(oiQuery?.data)) return tiles;
+  return tiles.map(k => (FROM_POSITIONS.includes(k.id)
+    ? { ...k, value: 'Not traded', unit: undefined, change: 'near price', state: 'act', reason: NOT_TRADED, detail: NOT_TRADED } : k));
+}
+
+function kpiTiles({ symbol, oiQuery, staleAfter, closed, expiry, withheld }) {
   const oi = oiQuery?.data || null;
   const w = chainWalls(oi);   // T-2507 audit M9: the one walls reader
   const asOf = oi?.timestamp || null;

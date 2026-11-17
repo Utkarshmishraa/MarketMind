@@ -119,3 +119,15 @@ export function candleSession(closed, {indexSeries = false} = {}) {
     candles: today.length, firstTime: today[0].time, lastTime: bars.at(-1).time,
     volume: indexSeries ? null : today.reduce((sum, c) => sum + (Number(c.volume) || 0), 0)};
 }
+
+/**
+ * T-4025 (owner 17 Nov 14:01: NIFTY drew the previous session at 14:01 with no word): on a session day after its first
+ * bar closed (`phase` from lib/session-phase.js), a chart whose newest bar `last` (closed or forming; epoch seconds) is
+ * of an earlier day -> where it ends ("Mon 16 Nov 15:29"; day candles the day only, `stepS` null), else ''.
+ */
+export function behindToday(last, phase, stepS = null) {
+  const today = ['SESSION', 'AUCTION', 'POSTAUCTION', 'CLOSED'].includes(phase?.id) ? phase.date : null;
+  if (!last || !today || phase.minutes < (phase.times?.open ?? 0) + (stepS || 60) / 60) return '';
+  const day = istDateKey(last.time * 1000);
+  return day >= today ? '' : `${dayLabel(day)}${stepS ? ` ${istClock(new Date((last.time + stepS) * 1000))}` : ''}`;
+}

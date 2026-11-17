@@ -392,19 +392,26 @@ def market_hours(now: datetime, schedule=None) -> bool:
 
 def fetch(first: date, last: date, inbox: Path, *, get: Callable[[str], tuple[int, bytes]] = _http_get,
           pause: float = PAUSE_SECONDS, sleep: Callable[[float], None] = time.sleep,
-          may_be_session: Callable[[date], bool] | None = None, now: datetime | None = None) -> dict:
+          may_be_session: Callable[[date], bool] | None = None, now: datetime | None = None,
+          name_url: Callable[[date], tuple[str, str]] | None = None, manifest: Path | None = None,
+          max_missing_in_row: int | None = None) -> dict:
     """Download the missing files of [first, last] into ``inbox``, politely (see the module text). Refuses inside the
-    change freeze it runs slower (SESSION_PAUSE_SECONDS). Returns counts and the days with no file."""
+    change freeze it runs slower (SESSION_PAUSE_SECONDS). Returns counts and the days with no file. ``name_url`` (T-3806):
+    the day's (file name, URL), default the F&O ``file_url`` (backtest.tools.cm_bhavcopy passes the CM one); ``manifest``:
+    a JSON-lines file that receives one row per answer (a file: name, URL, retrieved instant, bytes, sha256, written
+    before the file itself appears, so no file is ever without its row; a 404: NO_FILE; D-004). ``max_missing_in_row``:
+    stop after that many 404s in a row on possible session days (a wrong URL pattern must not sweep the archive)."""
     import shared.session
     if market_hours(now or datetime.now(timezone.utc)):   # owner 13 Nov 2026: downloads allowed in market hours, just slower
         pause = max(pause, SESSION_PAUSE_SECONDS)
     may_be_session = may_be_session or shared.session.may_be_session
+    name_url = name_url or file_url
     inbox.mkdir(parents=True, exist_ok=True)
-    got, have, missing, failures, asked = 0, 0, [], 0, False
+    got, have, missing, failures, asked, misses = 0, 0, [], 0, False, 0
     day = first
     while day <= last:
         if may_be_session(day):
-            name, url = file_url(day)
+            name, url = name_url(day)
             if (inbox / name).is_file():
                 have += 1
             else:
@@ -416,14 +423,23 @@ def fetch(first: date, last: date, inbox: Path, *, get: Callable[[str], tuple[in
                 except OSError as exc:
                     status, body = -1, str(exc).encode()
                 if status == 200 and body[:2] == b"PK":
-                    if _write_new(inbox / name, body):
+                    written = (_write_new(inbox / name, body) if manifest is None
+                               else _write_new_noted(inbox / name, body, manifest, url))
+                    if written:
                         got += 1
                     else:
                         have += 1   # T-3606: a file that appeared meanwhile is kept, never overwritten
-                    failures = 0
+                    failures = misses = 0
                 elif status == 404:
                     missing.append(day.isoformat())
-                    failures = 0
+                    failures, misses = 0, misses + 1
+                    if manifest is not None:
+                        _note(manifest, {"file": name, "url": url, "status": "NO_FILE",
+                                         "retrieved": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+                    if max_missing_in_row and misses >= max_missing_in_row:
+                        return {"status": "STOPPED", "reason": f"{misses} days in a row without a file (last {day}): check "
+                                f"the URL pattern before running again", "fetched": got, "already": have,
+                                "no_file": missing}
                 elif status in (403, 429):
                     return {"status": "STOPPED", "reason": f"NSE refused ({status}) at {day}: wait, then run again",
                             "fetched": got, "already": have, "no_file": missing}
@@ -434,6 +450,41 @@ def fetch(first: date, last: date, inbox: Path, *, get: Callable[[str], tuple[in
                                 "fetched": got, "already": have, "no_file": missing}
         day += timedelta(days=1)
     return {"status": "DONE", "fetched": got, "already": have, "no_file": missing}
+
+
+def _note(manifest: Path, row: dict) -> None:
+    """T-3806 (D-004): one JSON line appended to the inbox's provenance record, flushed to disk before it returns."""
+    with open(manifest, "a", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def _write_new_noted(path: Path, body: bytes, manifest: Path, url: str) -> bool:
+    """``_write_new`` with its provenance row (review S6): the body goes to a temporary file, the row is appended, and only
+    then the file appears under its name (an exclusive link). A stop in between leaves a row without a file (the next run
+    asks again and adds a row), never a file without its row. False when the file was there."""
+    if path.exists():
+        return False
+    tmp = path.with_name(path.name + ".part")
+    tmp.unlink(missing_ok=True)
+    with open(tmp, "xb") as handle:
+        handle.write(body)
+        handle.flush()
+        os.fsync(handle.fileno())
+    try:
+        _note(manifest, {"file": path.name, "url": url, "status": "FETCHED",
+                         "retrieved": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                         "bytes": len(body), "sha256": sha256(body).hexdigest()})
+        try:
+            os.link(tmp, path)   # exclusive: never replaces a file that appeared meanwhile
+        except FileExistsError:
+            return False
+        except OSError:   # review: a filesystem without hard links (an exFAT drive): an exclusive create instead
+            return _write_new(path, body)
+        return True
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _write_new(path: Path, body: bytes) -> bool:

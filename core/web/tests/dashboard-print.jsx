@@ -9,7 +9,8 @@ import ResearchDrawer from '../components/dashboard/ResearchDrawer.jsx';
 export function DashboardPrint({view, ui, set, universe, now, sparks = {}}) {
   const kpis = dashboardKpis(view);
   // T-3799: the index block (the chosen index's day, moves, sectors and heatmap) first, then the grid cards, as the page
-  const cards = [...indexBlockCards({view, ui, set, universe, sparks, now}), ...dashboardCards({view, ui, set, universe, sparks})];
+  const block = indexBlockCards({view, ui, set, universe, sparks, now});
+  const cards = [...block, ...dashboardCards({view, ui, set, universe, sparks}).filter(c => !block.some(b => b.id === c.id))];
   return <main data-page="dashboard" data-phase={view.phase.id}>
     {kpis.map(k => <section key={k.id} data-kpi={k.id} aria-label={`Why: ${k.label}`} title={k.help}>{k.label} {k.value ?? k.reason ?? ''} {k.unit || ''} {k.change || ''}{k.detail || null}</section>)}
     {cards.map(c => <article key={c.id} data-card={c.id}><h3>{c.title}</h3>{c.chip || null}{c.body}{c.full || null}{c.detail || null}{c.footer || null}</article>)}

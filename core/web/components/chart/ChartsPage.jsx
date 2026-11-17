@@ -179,7 +179,7 @@ export default function ChartsPage({config: given = null}) {
       liveStatus={streamStatus} liveCandleTime={live.candle?.time} liveOhlc={liveOhlcText(drawnLive)} staleSeconds={config?.staleSeconds ?? null}
       sessionDividerDate={dates.length > 1 ? dates[0] : undefined} trendState={(d.trend?.lines || []).map(l => `${l.id}:${l.broken ? 'broken' : 'intact'}`).join(' ') || undefined}
       indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggle={b => setToggles(prev => flipToggle(prev, b.kind, b.id))} oiOn={oiOn} oiSymbol={oiSym} oi={oi}
-      loading={read.loading} painted={canvas.painted} readout={canvas.readout} showTable={showTable}
+      loading={read.loading} behind={{detail: read.refreshError || read.chart?.error || '', reason: read.refreshError ? 'the last read failed' : read.fetching ? 'reading them now' : read.chart?.error ? 'the server could not read them' : read.chart?.today_missing ? 'the server is still reading them' : ''}} painted={canvas.painted} readout={canvas.readout} showTable={showTable}
       note={[replayOn ? replayNote(replayOn) : '', read.olderNote, read.chart?.partial && read.chart?.error ? read.chart.error : '',
         read.refreshError ? `Refresh failed (${read.refreshError}); showing the last answer.` : '', liveCandleNote(selectedLive, liveIntervalSeconds(timeframe), session)].filter(Boolean).join(' · ')}
       samePositions={samePositions} symbolIdeas={ideas} symbolIdeasLoading={read.loading && !read.body && !read.error} ideasProblem={partProblem(read.alerts, 'Ideas')}

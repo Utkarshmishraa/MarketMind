@@ -25,8 +25,8 @@ from datetime import date, datetime, timedelta
 import shared.session
 from ideas.ideas import my_strategies
 from ideas.ideas.lifecycle import stable_id
-from ideas.ideas.option_lane import audit, check, contract as pick_contract, fire, fire_context, qualify, qualify_read, \
-    record
+from ideas.ideas.option_lane import audit, check, contract as pick_contract, fire, fire_context, lane_log, qualify, \
+    qualify_read, record
 from ideas.ideas.option_lane.scenarios import evaluate, regime_state
 from ideas.ideas.option_lane.scenarios.view import View
 from ideas.ideas.simulate import contract_payload
@@ -230,6 +230,6 @@ async def run(at: datetime, deps, day: date, win, cfg: dict, xcfg: dict, book, b
         decision = replace(decision, audit=audit_of(decision, book, o, env_, choice, xcfg, win, policy))
         written = await asyncio.to_thread(deps.recorder.record, decision)
         result = runner._result(decision, written)
-        runner._log_result(result, cfg["hard_delay_s"])
+        lane_log.log_result(result, cfg["hard_delay_s"])
         results.append(result)
     return results

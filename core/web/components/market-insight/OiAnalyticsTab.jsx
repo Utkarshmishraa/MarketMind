@@ -74,6 +74,13 @@ export function timelineSeries(points, mode) {
   return [points.map(p => p.ce_oi ?? null), points.map(p => p.pe_oi ?? null)];
 }
 
+/** T-3982: what the timeline sums, from its points (market-data sums one fixed strike set for the day, so a moving
+ *  nearest strike no longer moves the line); an older answer without the set summed the moving ATM ±20 window. */
+export function timelineSumWords(points) {
+  const p = (Array.isArray(points) ? points : []).find(x => isNum(x?.sum_low) && isNum(x?.sum_high));
+  return p ? `strikes ${p.sum_low}–${p.sum_high}, fixed for the day` : 'moving ATM ±20 window';
+}
+
 /** T-898 (audit M4): the page's ONE PCR band (labels.js PCR_BAND, = the service's votes), UNCALIBRATED and uncoloured.
  * Was 1.10 / 0.85 here, 1.15 / 0.85 in the ATM table and 1.2 / 0.8 in the service. */
 export const pcrTone = pcrBand;
@@ -181,8 +188,17 @@ export const STRIKE_COL_W = 34;
  */
 export function fitRange(range, width) {
   if (!isNum(width) || width <= 0) return range;
-  const cols = Math.floor((width - 20) / STRIKE_COL_W);
+  const cols = Math.floor((width - 20) / MIN_STRIKE_COL_W);
   return Math.max(1, Math.min(range, Math.floor((cols - 1) / 2)));
+}
+
+/** T-3985 (live 17 Nov 2026, 1920 px: ±15 and ±20 changed only the title, the chart stayed at ±11): every column was
+ *  STRIKE_COL_W wide, so a half-width chart fitted 23 strikes. Columns now narrow to fit the asked range, down to
+ *  MIN_STRIKE_COL_W (half a column: the two bars stay visible); only below that is the range cut. */
+export const MIN_STRIKE_COL_W = STRIKE_COL_W / 2;
+export function strikeColWidth(shownRange, width) {
+  if (!isNum(width) || width <= 0) return STRIKE_COL_W;
+  return Math.max(MIN_STRIKE_COL_W, Math.min(STRIKE_COL_W, Math.floor((width - 20) / (2 * shownRange + 1))));
 }
 
 /** The chart box's own width, measured whenever the box is drawn (a callback ref: the box may appear after the data). */
@@ -214,7 +230,10 @@ export function StrikeOiBars({ rows, atm, spot, maxPain, mode, range, symbol }) 
     max = Math.max(max, ...peaks);
   });
   const nearestSpot = isNum(spot) ? vis.reduce((b, r) => (Math.abs(r.strike - spot) < Math.abs(b.strike - spot) ? r : b), vis[0]).strike : null;
-  const colW = STRIKE_COL_W, W = Math.max(Math.min(320, boxWidth || 320), vis.length * colW + 20), H = 220, base = 180, top = 26, hgt = base - top;
+  const colW = strikeColWidth(shownRange, boxWidth), W = Math.max(Math.min(320, boxWidth || 320), vis.length * colW + 20), H = 220, base = 180, top = 26, hgt = base - top;
+  const barW = (colW - 6) / 2, mid = colW / 2 - 2;
+  const atmAt = vis.findIndex(r => r.strike === atm);
+  const labelled = i => colW >= STRIKE_COL_W * 0.8 || (i - Math.max(0, atmAt)) % 2 === 0;   // narrow columns: every other strike named
   const segs = (tot, chg) => {
     const t = Math.max(0, val(tot)), c = val(chg);
     if (mode === 'total') return [{ k: 'solid', v: t }];
@@ -249,11 +268,11 @@ export function StrikeOiBars({ rows, atm, spot, maxPain, mode, range, symbol }) 
               <g key={r.strike} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
                 <title>{`Call OI ${fmtStrike(r.strike)}: ${lakhs(r.ce_oi)} (${lakhs(r.ce_oi_chg, { sign: true })}) · Put OI: ${lakhs(r.pe_oi)} (${lakhs(r.pe_oi_chg, { sign: true })})`}</title>
                 <rect x={x} y={top} width={colW - 4} height={base - top} style={{ fill: isAtm ? 'color-mix(in srgb, var(--focus) 6%, transparent)' : 'transparent' }} />
-                {segs(r.ce_oi, r.ce_oi_chg).map((sg, j) => { const hh = (sg.v / max) * hgt; yc -= hh; return <rect key={`c${j}`} x={x + 2} y={yc} width={13} height={Math.max(0, hh)} {...fill('CE', sg.k)} />; })}
-                {segs(r.pe_oi, r.pe_oi_chg).map((sg, j) => { const hh = (sg.v / max) * hgt; yp -= hh; return <rect key={`p${j}`} x={x + 16} y={yp} width={13} height={Math.max(0, hh)} {...fill('PE', sg.k)} />; })}
-                <text x={x + 15} y={base + 14} fontSize="9" textAnchor="middle" fill={isAtm ? 'var(--accent)' : 'var(--muted)'}>{fmtStrike(r.strike)}</text>
-                {r.strike === nearestSpot && <text x={x + 15} y={top - 14} fontSize="9" textAnchor="middle" fill="var(--watch-text)">Spot {fixed(spot, 1)}</text>}
-                {isNum(maxPain) && r.strike === maxPain && r.strike !== nearestSpot && <text x={x + 15} y={top - 4} fontSize="9" textAnchor="middle" fill="var(--hold-text)">Max Pain {fmtStrike(maxPain)}</text>}
+                {segs(r.ce_oi, r.ce_oi_chg).map((sg, j) => { const hh = (sg.v / max) * hgt; yc -= hh; return <rect key={`c${j}`} x={x + 2} y={yc} width={barW} height={Math.max(0, hh)} {...fill('CE', sg.k)} />; })}
+                {segs(r.pe_oi, r.pe_oi_chg).map((sg, j) => { const hh = (sg.v / max) * hgt; yp -= hh; return <rect key={`p${j}`} x={x + 3 + barW} y={yp} width={barW} height={Math.max(0, hh)} {...fill('PE', sg.k)} />; })}
+                {labelled(i) ? <text x={x + mid} y={base + 14} fontSize="9" textAnchor="middle" fill={isAtm ? 'var(--accent)' : 'var(--muted)'}>{fmtStrike(r.strike)}</text> : null}
+                {r.strike === nearestSpot && <text x={x + mid} y={top - 14} fontSize="9" textAnchor="middle" fill="var(--watch-text)">Spot {fixed(spot, 1)}</text>}
+                {isNum(maxPain) && r.strike === maxPain && r.strike !== nearestSpot && <text x={x + mid} y={top - 4} fontSize="9" textAnchor="middle" fill="var(--hold-text)">Max Pain {fmtStrike(maxPain)}</text>}
               </g>
             );
           })}
@@ -324,7 +343,7 @@ export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
       </div>
       {walls.put || walls.call ? <p className={s.caveat}>{WALLS_CAVEAT}</p> : null}
       <ChartPair>
-      <Panel title={`${symbol} intraday OI timeline (ATM ±20 strikes)`}
+      <Panel title={`${symbol} intraday OI timeline (${timelineSumWords(d.timeline)})`}
         actions={<BtnGroup label="Timeline mode" value={mode} onChange={setMode} options={[['total', 'Total'], ['change', 'Change'], ['diff', 'Net diff']]} />}>
         {d.timeline_status ? <p className={s.watch}>{d.timeline_status}</p> : null}
         <OiTimeline points={d.timeline} mode={mode} symbol={symbol} expiry={d.expiry || null} />

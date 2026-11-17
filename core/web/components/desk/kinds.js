@@ -107,6 +107,42 @@ export function emptyLine(catalogue, kind, side, n) {
   return [`Nothing in ${k.title} right now.`, k.watches].filter(Boolean).join(' ');
 }
 
+// ── owner 17 Nov 2026 ("why so many buttons now here": ~50 underlying chips and zero-count sides above the first card) ──
+/** More underlyings than this draw as a find box plus the top few chips. */
+export const UNDER_CHIPS_MAX = 6;
+export const UNDER_TOP = 5;
+
+/** The side chips worth drawing: a side with ideas, or the chosen one (a remembered choice stays reachable). No row at
+ *  all when at most one side has ideas and no single side is chosen (the one side is the same as Every side). */
+export function visibleSides(chips, side = 'all') {
+  const shown = (chips || []).filter(c => c.n > 0 || c.id === side);
+  const withIdeas = shown.filter(c => c.n > 0).length;
+  return side === 'all' && withIdeas <= 1 ? [] : shown;
+}
+
+/** The underlying control: up to UNDER_CHIPS_MAX underlyings stay chips; more draw the UNDER_TOP with the most ideas as
+ *  chips (ties keep the served order) plus a find box listing every underlying with ideas and its count; a chosen one
+ *  not among the top is one removable chip. -> {chips, find: [{id, label, n}] | null, picked: {id, label, n} | null} */
+export function underControl(unders, under = 'all') {
+  const list = unders || [];
+  if (list.length <= UNDER_CHIPS_MAX) return {chips: list, find: null, picked: null};
+  const withIdeas = list.filter(u => u.n > 0);
+  const top = [...withIdeas].sort((a, b) => b.n - a.n).slice(0, UNDER_TOP);
+  const chips = list.filter(u => top.includes(u));
+  const chosen = under === 'all' ? null : list.find(u => u.id === under) || {id: under, label: under, n: 0};
+  return {chips, find: withIdeas, picked: chosen && !chips.includes(chosen) ? chosen : null};
+}
+
+/** The find box's words by kind: "Find a stock: 50 with ideas". */
+export function findWords(kind, n) {
+  const what = kind === 'index_options' ? 'an index' : kind === 'strategies' ? 'an underlying' : 'a stock';
+  return `Find ${what}: ${n} with ideas`;
+}
+
+/** The tooltip of a kind chip: what it watches and the sides MarketMind does not produce (owner 17 Nov 2026: these
+ *  sentences no longer take rows above the list). */
+export const kindHelp = (catalogue, kind) => [catalogue?.[kind]?.watches, ...notProduced(catalogue, kind)].filter(Boolean).join(' ') || undefined;
+
 /** The lines of every side MarketMind does not produce for a kind ("Sell options: MarketMind does not produce these yet."). */
 export const notProduced = (catalogue, kind) => (catalogue?.[kind]?.sides || []).filter(s => !s.produced)
   .map(s => `${s.label}: ${s.line || NOT_YET}`);
@@ -163,6 +199,7 @@ export function experimentalCard(row) {
 /** The title of the selected row's first card, by what the row is. */
 export function tradeTitle(row) {
   if (row?.kind === 'level' || row?.kind === 'pick') return 'What it watches';
+  if (row?.kind === 'alert') return 'The alert';   // T-3917: was 'Details', an empty card
   const exp = experimentalCard(row);
   if (exp) return exp.title;
   const kind = rowKind(row);

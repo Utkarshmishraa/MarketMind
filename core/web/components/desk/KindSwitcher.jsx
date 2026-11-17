@@ -1,39 +1,70 @@
 'use client';
 // Owner 16 Nov 2026 (Ideas redesign by alert kind): the switcher above the Ideas list: Index options · Stock options ·
-// Stocks · Strategies and hedges · All, each with its live count; inside a kind, what it watches, its side chips (a side
-// MarketMind does not produce is still drawn and says so) and the indices or stocks it covers. The buttons wrap on a
-// narrow screen, so nothing is cut off. Every word is served (core/ideas/desk_view_kinds.py) or ./kinds.js. Presentation only.
+// Stocks · Strategies and hedges · All, each with its live count; inside a kind, its side chips and the indices or
+// stocks it covers. Owner 17 Nov 2026 ("why so many buttons now here": ~50 underlying chips and "Buy puts 0" above the
+// first card): two rows at most on a wide screen: the kinds (with `tail`: My strategy only, Keys and tour), then the
+// sides that have ideas and the underlyings (the top few as chips, a find box for the rest when there are many). What a
+// kind watches and the sides it does not produce are the kind chip's tooltip, and are said in place only when the kind is
+// empty. Every word is served (core/ideas/desk_view_kinds.py) or ./kinds.js. Presentation only.
+import {useId, useState} from 'react';
 import EmptyState from '@/components/ui/EmptyState';
 import ChoiceChips from '@/components/ui/ChoiceChips';
-import {KINDS, emptyLine, kindCounts, kindSections, notProduced, sideChips, underChips} from './kinds';
+import {KINDS, emptyLine, findWords, kindCounts, kindHelp, kindSections, notProduced, sideChips, underChips, underControl,
+  visibleSides} from './kinds';
 import styles from './DeskView.module.css';
 
 const rowsIn = sections => sections.reduce((n, s) => n + s.rows.length, 0);
 
-export default function KindSwitcher({sections, catalogue, kind = 'all', side = 'all', under = 'all', onChoose}) {
+/** The find box over many underlyings: type a name, pick it from the list (each with its count). */
+function UnderFind({kind, names, onPick}) {
+  const id = useId();
+  const [text, setText] = useState('');
+  const pick = (value) => {
+    const v = String(value || '').trim().toUpperCase();
+    const hit = names.find(u => u.id.toUpperCase() === v || String(u.label).toUpperCase() === v);
+    if (hit) { onPick(hit.id); setText(''); } else setText(value);
+  };
+  const words = findWords(kind, names.length);
+  return <span className={styles.find}>
+    <input type="search" list={id} value={text} placeholder={words} aria-label={words} autoComplete="off"
+      data-testid="desk-under-find" onChange={(e) => pick(e.target.value)} />
+    <datalist id={id}>{names.map(u => <option key={u.id} value={u.id} label={`${u.label} · ${u.n}`} />)}</datalist>
+  </span>;
+}
+
+export default function KindSwitcher({sections, catalogue, kind = 'all', side = 'all', under = 'all', onChoose, tail = null}) {
   const counts = kindCounts(sections);
   const k = catalogue?.[kind] || null;
   const sides = k ? sideChips(sections, catalogue, kind, under) : {chips: [], waiting: 0};
-  const unders = k ? underChips(sections, catalogue, kind, side) : [];
+  const drawnSides = visibleSides(sides.chips, side);
+  const unders = underControl(k ? underChips(sections, catalogue, kind, side) : [], under);
   const shown = rowsIn(kindSections(sections, kind, side, under));
   const line = emptyLine(catalogue, kind, side, shown);
-  const gaps = k ? notProduced(catalogue, kind) : [];
-  // the three rows are the shared choice chips (components/ui/ChoiceChips): same buttons, same words
+  const gaps = k && !shown ? notProduced(catalogue, kind) : [];   // said in place only when the kind shows nothing
+  const noSide = sides.waiting && side === 'all' ? <span className={styles.dim} data-testid="desk-no-side">{`${sides.waiting} watching, no side yet`}</span> : null;
+  const underChoices = [{id: 'all', label: 'All', data: {'data-under': 'all'}},
+    ...unders.chips.map(u => ({id: u.id, label: u.label, count: u.n, data: {'data-under': u.id}}))];
+  const hasUnders = unders.chips.length || unders.find;
   return <div className={styles.kinds} data-testid="desk-kinds" data-kind={kind}>
-    <ChoiceChips label="Kind of idea" testId="desk-kind-switcher" value={kind}
-      choices={KINDS.map(([id, label]) => ({id, label, count: counts[id], data: {'data-kind': id}}))}
+    <ChoiceChips label="Kind of idea" testId="desk-kind-switcher" value={kind} extra={tail}
+      choices={KINDS.map(([id, label]) => ({id, label, count: counts[id], title: kindHelp(catalogue, id), data: {'data-kind': id}}))}
       onChoose={(id) => onChoose({kind: id, side: 'all', under: 'all'})} />
-    {k ? <>
-      {k.watches ? <p className={styles.dim} data-testid="desk-kind-watches">{k.watches}</p> : null}
-      <ChoiceChips label="Side" testId="desk-side-chips" value={side} onChoose={(id) => onChoose({side: id})}
+    {k && (drawnSides.length || hasUnders || noSide) ? <div className={styles.filterRow} data-testid="desk-filter-row">
+      {drawnSides.length ? <ChoiceChips label="Side" testId="desk-side-chips" value={side} onChoose={(id) => onChoose({side: id})}
         choices={[{id: 'all', label: 'Every side', count: rowsIn(kindSections(sections, kind, 'all', under)), data: {'data-side': 'all'}},
-          ...sides.chips.map(s => ({id: s.id, label: s.label, count: s.produced ? s.n : null, note: s.produced ? null : 'not yet',
-            title: s.produced ? undefined : s.line, data: {'data-side': s.id, 'data-produced': s.produced ? undefined : 'no'}}))]}
-        extra={sides.waiting && side === 'all' ? <span className={styles.dim} data-testid="desk-no-side">{`${sides.waiting} watching, no side yet`}</span> : null} />
-      {unders.length ? <ChoiceChips label="Covers" testId="desk-under-chips" value={under} onChoose={(id) => onChoose({under: id})}
-        choices={[{id: 'all', label: 'All', data: {'data-under': 'all'}}, ...unders.map(u => ({id: u.id, label: u.label, count: u.n, data: {'data-under': u.id}}))]} /> : null}
-      {gaps.length && side === 'all' ? <div data-testid="desk-kind-gaps">{gaps.map(g => <p key={g} className={styles.dim}>{g}</p>)}</div> : null}
-    </> : null}
+          ...drawnSides.map(s => ({id: s.id, label: s.label, count: s.produced ? s.n : null, note: s.produced ? null : 'not yet',
+            title: s.produced ? undefined : s.line, data: {'data-side': s.id, 'data-produced': s.produced ? undefined : 'no'}}))]} /> : null}
+      {noSide}
+      {hasUnders ? <ChoiceChips label="Covers" testId="desk-under-chips" value={under} onChoose={(id) => onChoose({under: id})}
+        choices={underChoices}
+        extra={<>
+          {unders.picked ? <button type="button" className="ui-btn" aria-pressed="true" data-under={unders.picked.id} data-testid="desk-under-picked"
+            title="Show every underlying again" aria-label={`${unders.picked.label}: show every underlying again`}
+            onClick={() => onChoose({under: 'all'})}>{unders.picked.label} <span className="num">{unders.picked.n}</span> ×</button> : null}
+          {unders.find ? <UnderFind kind={kind} names={unders.find} onPick={(id) => onChoose({under: id})} /> : null}
+        </>} /> : null}
+    </div> : null}
+    {gaps.length ? <div data-testid="desk-kind-gaps">{gaps.map(g => <p key={g} className={styles.dim}>{g}</p>)}</div> : null}
     {line ? <div data-testid="desk-kind-empty"><EmptyState title={line} /></div> : null}
   </div>;
 }

@@ -172,8 +172,9 @@ def test_the_card_row_shows_the_badge_apart_from_its_status_and_the_act_band_til
             so.AGREE: score(0.6), so.DISAGREE: score(0.2), so.MEASURING: None}[state]}}], 0.05))
         return r
     agree, disagree, measuring = row("a", so.AGREE), row("d", so.DISAGREE), row("m", so.MEASURING)
-    plain = {"key": "p", "band": "act", "group": "stock_option", "at": "2026-11-16T10:03:00+05:30"}   # no badge at all
-    assert [r["key"] for r in desk_view.rank([disagree, measuring, plain, agree])] == ["a", "p", "m", "d"]
+    plain = {"key": "p", "band": "act", "group": "stock_option", "at": "2026-11-16T10:02:00+05:30"}   # no badge; T-3825: same time
+    # T-3825: one change time: agree first, disagree last; measuring and no badge tie (served order kept)
+    assert [r["key"] for r in desk_view.rank([disagree, measuring, plain, agree])] == ["a", "m", "p", "d"]
     assert agree["chips"][-1]["text"] == "Numbers + market data agree" and agree["chips"][-1]["tone"] == "ok"
     assert disagree["second_opinion"]["text"] == "Numbers + market data disagree"
     assert "status" not in agree and agree["band"] == "act"      # the badge never sets a status or a band

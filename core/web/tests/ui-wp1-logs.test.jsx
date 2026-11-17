@@ -64,8 +64,9 @@ describe('L5 / L6: layout rules', () => {
     expect(src).toMatch(/id: 'lines'[^\n]*w: 2, scroll: true/);
   });
 
-  it('on a phone an odd last KPI tile takes the whole row', () => {
+  it('on a phone the KPI tiles wrap into even rows (T-4030: the one row rule, t3949-kpi-rows; L6 odd-last rule retired)', () => {
     const css = readFileSync(new URL('../lib/ui-core/ui.css', import.meta.url), 'utf8');
-    expect(css).toMatch(/\.ui-kpis > \.ui-kpi:last-child:nth-child\(odd\) \{ grid-column: 1 \/ -1; \}/);
+    expect(css).not.toMatch(/\.ui-kpi:last-child:nth-child\(odd\)/);
+    expect(css).toMatch(/--kpi-rows: round\(up, calc\(var\(--kpi-shown\) \/ var\(--kpi-fit\)\), 1\)/);
   });
 });

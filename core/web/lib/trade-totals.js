@@ -22,6 +22,8 @@ export const TRADES_KPI_HELP = Object.freeze({
   week: 'Your trades closed since Monday, each from its own entry (a trade carried in from an earlier day counts its whole result) and after its charges, from your Kite fills; open positions are apart. Red means a loss this week.',
   // T-3582: Kite's day / M2M view, apart from the figure above, never added to it
   m2m: "Today's move before charges, as Kite's day view shows it: trades closed today plus each open position marked from the previous session's close, not from its entry. Red means a loss today.",
+  // T-4013 (owner 17 Nov 2026): the day's result after costs: the M2M tile less today's charges, per account
+  after: "Today's move as Kite's day view shows it, less the charges of today's orders, from Kite and your fills. Red means you are down today after charges.",
 });
 
 // Review 14 Nov 2026: "Net today" read like the day's move, but the figure sums the trades closed today and each open
@@ -31,6 +33,8 @@ export const TODAY_LABEL = "Positions P&L from entry, less today's charges";
 const dayLabel = label => `Positions P&L from entry, less charges · ${label}`;
 export const M2M_LABEL = "Today's M2M (before charges)";
 const m2mDayLabel = label => `M2M before charges · ${label || 'last session'}`;
+export const AFTER_LABEL = 'Today after charges';
+const afterDayLabel = label => `After charges · ${label || 'last session'}`;
 
 /** "3 trades · 2 won · 1 lost" (the counts the service sent). */
 export function tradesWords(t = {}) {
@@ -51,6 +55,14 @@ export function dayWords(t = {}) {
 export function m2mSource(t = {}) {
   if (!isNum(t.m2m)) return undefined;
   return t.m2m_source === 'kite' ? 'from Kite' : 'worked out from your fills (Kite m2m not read)';
+}
+
+/** T-4013: what the after-charges figure is made of, on its tile: the M2M's source and today's charges (worked out
+ *  from your fills); no figure, no source. */
+export function afterSource(t = {}) {
+  if (!isNum(t.after_charges)) return undefined;
+  const move = t.m2m_source === 'kite' ? 'Kite M2M' : 'M2M from your fills';
+  return isNum(t.charges) ? `${move} less ${kpiMoney(t.charges)} charges` : move;
 }
 
 /** T-3584: the M2M tile's (?) text; when Kite's figure and ours are both known and more than a rupee apart, the gap. */
@@ -83,10 +95,15 @@ function accountTiles(tile, block, scope) {
   const m2m = 'm2m' in today ? [tile(id('m2m'), (closed ? m2mDayLabel(today.label) : M2M_LABEL) + scope,
     isNum(today.m2m) ? today.m2m : null, {help: m2mHelp(today), closed, change: m2mSource(today),
       reason: isNum(today.m2m) ? undefined : today.m2m_reason || 'Not known yet.'})] : [];
+  // T-4013: beside the M2M, the same move less today's charges (the service's figure; a part not known says which)
+  const after = 'm2m' in today ? [tile(id('after'), (closed ? afterDayLabel(today.label) : AFTER_LABEL) + scope,
+    isNum(today.after_charges) ? today.after_charges : null, {closed, change: afterSource(today),
+      reason: isNum(today.after_charges) ? undefined : today.after_charges_reason || 'Not known yet.'})] : [];
   return [
     tile(id('today'), (closed ? dayLabel(today.label) : TODAY_LABEL) + scope, today.net, {help: TRADES_KPI_HELP.today,
       change: dayWords(today), stale: today.word === 'stale', closed, reason: isNum(today.net) ? undefined : today.help || 'Not known yet.'}),
     ...m2m,
+    ...after,
     tile(id('open'), `Open P&L${scope}`, today.open, {help: TRADES_KPI_HELP.open, closed,
       reason: isNum(today.open) ? undefined : 'A position has no price yet.'}),
     tile(id('week'), `Net this week${scope}`, week.net, {help: TRADES_KPI_HELP.week, change: tradesWords(week), closed,

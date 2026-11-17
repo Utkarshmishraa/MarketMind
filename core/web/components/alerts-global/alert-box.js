@@ -13,7 +13,7 @@ import fmtCore from '../../lib/desk-logic/fmt-core.js';
 import {tradeLinkOf} from './alert-count';
 import tradeFocus from '../../lib/trade-focus.js';
 import {istClock, istDateKey} from '../../lib/ist-format.js';   // R11-26: the one IST clock
-import {actNowEffect, railCounts} from '../../lib/alert-view.js';   // T-2592: the one alert view-model
+import {actNowCounts, actNowEffect, ideaNeedsYou, railCounts, servedNeedsYou} from '../../lib/alert-view.js';   // T-2592: the one alert view-model
 import {INDEX_ROOTS} from '../../lib/indices.js';
 
 const WORD = {
@@ -151,6 +151,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
         segment: alertSegment({tradingsymbol, symbol: e.symbol, category: e.category}), quick: {symbol: tradingsymbol || symbol},
         line: TAKEN_LINE, at: Number.isFinite(at) ? at : null, trade: tradeFocus.tradeHref(str(row.position_id || row.key)), desk: false});
     };
+    const served = servedNeedsYou(monitor);   // T-3825: the Ideas page's Act now list decides an idea's act now
     const shownIdeas = new Set(effects.map((e) => str(e.ideaId)).filter(Boolean));
     for (const e of effects) {
       if ((e.why || []).includes('too old')) continue;   // a transient event past its hold (alerts-fx rule)
@@ -179,7 +180,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
         const card = cards.get(str(e.ideaId));
         // T-3114: word and tier follow the verification now, never the event alone
         put({id: e.id, tier: e.verified ? 'dec' : e.lapsed ? 'act' : TIER[e.severity], word: e.lapsed ? 'NO LONGER READY' : e.verified ? WORD.READY_VERIFIED : WORD[e.event], event: e.event, severity: e.severity, source: e.source,
-          kind: 'idea', actNow: actNowEffect(e), lapsed: Boolean(e.lapsed), life: lives.get(str(e.ideaId)) || null, ...cardPlan(card),
+          kind: 'idea', ideaId: str(e.ideaId), actNow: ideaNeedsYou(e, served), lapsed: Boolean(e.lapsed), life: lives.get(str(e.ideaId)) || null, ...cardPlan(card),
           segment: alertSegment({tradingsymbol: e.tradingsymbol, symbol: e.symbol, category: e.category || e.alert?.category}), symbol: e.symbol, contract: str(e.symbol || e.tradingsymbol), quick: {symbol: str(e.tradingsymbol || e.symbol)},
           line: `${[str(plans.get(str(e.ideaId))).replace(/\.$/, ''), str(e.detail) || str(e.label), str(e.exposure).replace(/\.$/, ''), str(e.orderNote)].filter(Boolean).join('. ')}. ${DECIDE}${str(e.parts?.late)}`, levels: card ? ideaLevelsLine(card) : '', news: e.news || null,   // T-3611: the news warning, apart from the line
           at: Number.isFinite(e.at) ? e.at : null, desk: true, focus: str(card?.event_id || e.id)});
@@ -193,6 +194,15 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
         line: str(e.parts?.message || e.label) + str(e.parts?.late), at: Number.isFinite(e.at) ? e.at : null, trade, desk: !trade});
     }
     // T-3459: an idea taken today whose alert left the list (cleared when taken) still says it, rather than vanishing
+    // T-3825: an idea of the Ideas page's Act now list with no alert row in this answer (a stock idea whose alert left the
+    // compact list) still needs you now: listed here too, so the alert control and Take now are one list
+    for (const n of served ? served.items : []) {
+      if (n.kind !== 'idea' || !n.idea_id || shownIdeas.has(str(n.idea_id)) || taken.has(str(n.idea_id))) continue;
+      const at = Date.parse(n.at || '');
+      put({id: `act:${n.idea_id}`, tier: 'dec', word: WORD.READY_VERIFIED, event: 'READY_VERIFIED', severity: 'good', source: 'idea',
+        kind: 'idea', ideaId: str(n.idea_id), actNow: true, contract: str(n.label).replace(/^(Buy|Sell) /, ''), segment: 'other',
+        line: `In Ideas › Act now. ${DECIDE}`, at: Number.isFinite(at) ? at : null, desk: true, focus: str(n.event_id || n.key)});
+    }
     const today = istDateKey(now);
     for (const [ideaId, row] of taken) {
       if (!shownIdeas.has(ideaId) && today && istDateKey(row.link.entered_at || row.opened_at) === today) putTaken(`taken:${ideaId}`, row);
@@ -225,6 +235,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
     // a notice repeats its ideas: not counted twice; a taken idea (T-3459) needs nothing more from you
     // owner 16 Nov 2026: an idea that is no longer ready left its plan: history (the bell), not the live list
     ...railCounts(items.filter((i) => i.event !== 'IDEA_GROUP' && i.event !== 'IDEA_TAKEN' && !i.lapsed)),
+    actNow: actNowCounts(items),   // T-3825: the alert control's number: the Take now list, each once
       // T-2592 (lib/alert-view.js): every open item needs you (INFO folded, Seen done); critical apart
     checkedAt: feedAt, state: error ? (monitor ? 'stale' : 'unreadable') : monitor ? 'ok' : 'loading',
   };

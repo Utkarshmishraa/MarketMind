@@ -44,7 +44,8 @@ METHOD = ("Symbols with an STF or STO row on the file's trade date, as NSE print
 LABEL = ("A list per NSE F&O bhavcopy file day whose stocks changed (daily files from 1 Jun 2016, T-3524 / T-3562), so a join or "
          "exit is dated to the file day; a day without a file uses the latest earlier list, and a month with no file is "
          "UNKNOWN in history.months. Every F&O stock is replayed on the lot NSE printed for each contract on or before "
-         "the session (fo_lots.json, from 8 Jul 2024); before that a current member uses today's lot (labelled "
+         "the session (fo_lots.json, from 8 Jul 2024); before that on the lot derived from the legacy file (labelled "
+         "NSE_FO_BHAVCOPY_LOT_DERIVED, T-3806). Where no lot is known a current member uses today's lot (labelled "
          "CURRENT_CATALOGUE) and a stock no longer in today's NFO catalogue is NOT_EVALUATED (LOT_NOT_KNOWN).")
 # T-3524: the month table starts at the research development start (the first NIFTY 5-minute session, June
 # 2016), so the months the files do not reach show as UNKNOWN instead of being left out
@@ -233,22 +234,222 @@ def write(payload: dict, path: Path) -> None:
 # chained corporate-action updates (e.g. https://archives.nseindia.com/content/circulars/FAOP52040.pdf, NSE/FAOP/52040
 # "Revision in Market Lot of Derivative Contracts on Individual Stock - Update", modifying NSE/FAOP/51841 of 31 Mar 2022
 # and citing NSE/FAOP/51884), and a new stock's first lot sits in its inclusion circular, so a list rebuilt from them
-# could silently miss a revision; those lots stay UNKNOWN.
+# could silently miss a revision; those lots stay UNKNOWN from the circulars.
+# T-3806 (17 Nov 2026): the legacy files still pin each contract's lot arithmetically, so those lots are DERIVED from the
+# same stored NSE files (``derive_lots``, ``LotAcceptor``), labelled apart (LOT_DERIVED), never mixed with a printed lot.
 DEFAULT_LOTS_OUT = Path(__file__).resolve().parents[1] / "data" / "fo_lots.json"
 LOT_BASIS = "NSE_FO_BHAVCOPY_LOT"
+LOT_DERIVED = "DERIVED"   # the 4th element of a derived row; read as basis NSE_FO_BHAVCOPY_LOT_DERIVED (backtest.core.data)
 LOTS_METHOD = ("Per stock contract (STF / STO rows; symbol under today's name, RENAMES), the NewBrdLotQty NSE printed for "
                "it on each UDiFF file day; a row is kept when a contract first appears or its lot changes ([expiry, "
                "first file day, lot]). The lot of file day D is in force from D's open (NSE issues the contract file before "
-               "trading). A lot is never carried to a day before its first file day or to a legacy file day.")
+               "trading). A lot is never carried to a day before its first file day. Legacy file days carry DERIVED rows "
+               "([expiry, file day, lot, \"DERIVED\"], see \"derived\").")
+DERIVED_METHOD = ("Legacy fo<DD><MON><YYYY>bhav.csv files print no lot, but every open interest (OPEN_INT, in shares) of a "
+                  "contract is a whole number of lots, and its future's traded value (VAL_INLAKH, TRUNCATED to Rs 1,000: "
+                  "2 contracts at 1115.55 of lot 500 = 11.1555 lakh print 11.15) is contracts x lot x prices that are "
+                  "usually inside that day's LOW..HIGH. Per stock contract (symbol under today's name, expiry) and file day: "
+                  "g = the gcd of the open interest of its future and options; a PIN is the ONE divisor of g inside "
+                  "[value / (contracts x HIGH), (value + Rs 1,000) / (contracts x LOW)). A pin is ACCEPTED only when a "
+                  "second source agrees: the same stock's other expiries pinned the same lot that day, or the contract's "
+                  "own previous pin did, read from different figures (the same traded value twice proves nothing); a pin nobody "
+                  "confirms waits, and one against the accepted lot turns that lot UNKNOWN until a lot is confirmed again (a "
+                  "corporate action can leave the old lot dividing the open interest); so does a contract without a pin on a "
+                  "day another expiry's accepted lot moves away from its own (a corporate action moves every expiry the same "
+                  "day, PIIND 1 Nov 2024; a standing difference between expiries is a periodic revision and changes nothing). "
+                  "No traded "
+                  "future, several divisors, or no divisor "
+                  "(a traded value outside the day's range happens): no pin, and the accepted lot stays while the open "
+                  "interest still divides by it; when it does not, the lot turns UNKNOWN (a row with lot 0) until a new "
+                  "lot is accepted. The lot of file day D is in force from D's open, like a printed lot. Proved on the UDiFF "
+                  "files with their traded value truncated the legacy way (check_derived --truncate) and checked against "
+                  "the lots NSE printed on the first UDiFF file (8 Jul 2024) for the contracts live across the switch "
+                  "(\"check\"). Limits of that proof: it scores only accepted lots, so it says nothing about false UNKNOWNs; and "
+                  "it cannot reproduce the legacy fault of a traded value outside the day's high/low, which the confirmation "
+                  "rule covers and which was checked on the four known cases only (ADANIENT, CUMMINSIND, APOLLOTYRE, ARVIND).")
+LEGACY_VALUE_STEP = 1000.0   # rupees: VAL_INLAKH printed in lakh to 2 decimals, truncated (17 Nov 2026 review, fo04OCT2016)
+
+# (layout: date, instrument, stock future, stock option, symbol, expiry, open interest, contracts, traded value, value
+# unit in rupees, value step in rupees (the band's width: the printed value is truncated to it), high, low). UDiFF
+# TtlTrfVal is in rupees to the paisa (read on BhavCopy_NSE_FO_0_0_0_20240708_F_0000.csv, 17 Nov 2026)
+_LOT_LAYOUTS = {
+    "LEGACY": ("TIMESTAMP", "INSTRUMENT", "FUTSTK", "OPTSTK", "SYMBOL", "EXPIRY_DT", "OPEN_INT", "CONTRACTS", "VAL_INLAKH",
+               1e5, LEGACY_VALUE_STEP, "HIGH", "LOW"),
+    "UDIFF": ("TradDt", "FinInstrmTp", "STF", "STO", "TckrSymb", "XpryDt", "OpnIntrst", "TtlTradgVol", "TtlTrfVal",
+              1.0, 0.01, "HghPric", "LwPric"),
+}
+
+
+def derive_lots(rows: list[dict], renamed: dict[str, str], truncate_to: float | None = None
+                ) -> tuple[str | None, dict[tuple[str, str], tuple[int | None, int, tuple | None]]]:
+    """T-3806 (DERIVED_METHOD): (file day ISO, {(symbol under today's name, expiry ISO): (pin, open-interest gcd,
+    observation: the future's (traded value, contracts, high, low) or None)}) of one
+    F&O bhavcopy, legacy or UDiFF (UDiFF only to prove the method against the lot it prints; ``truncate_to`` cuts its
+    traded value to that many rupees first, the legacy file's way). pin: the one whole lot the day's figures allow, None
+    when they pin none (no traded future, several divisors, or none). Contracts with no open interest are left out; a
+    file without those columns pins nothing."""
+    import math
+
+    from backtest.tools.fo_bhavcopy import number, trade_day
+    gcd: dict[tuple[str, str], int] = {}
+    band: dict[tuple[str, str], tuple[float, float]] = {}
+    seen: dict[tuple[str, str], tuple] = {}
+    day = None
+    spec = None
+    for raw in rows:
+        row = {str(k).strip(): str(v or "").strip() for k, v in raw.items() if k is not None}
+        if spec is None:
+            spec = next((s for s in _LOT_LAYOUTS.values() if s[1] in row), None)
+            if spec is None:
+                return None, {}
+        when, kind, fut, opt, sym_col, exp_col, oi_col, n_col, val_col, unit, step, hi_col, lo_col = spec
+        inst, sym = row.get(kind, ""), row.get(sym_col, "")
+        if row.get(when):
+            day = day or trade_day(row[when]).isoformat()
+        if inst not in (fut, opt) or not sym or not row.get(exp_col):
+            continue
+        if not SYMBOL.fullmatch(sym):
+            raise ValueError(f"not an NSE symbol {sym!r}")
+        key = (renamed.get(sym, sym), trade_day(row[exp_col]).isoformat())
+        oi = number(row.get(oi_col))
+        if oi:
+            gcd[key] = math.gcd(gcd.get(key, 0), int(round(oi)))
+        if inst == fut:
+            contracts, value = number(row.get(n_col)), number(row.get(val_col))
+            high, low = number(row.get(hi_col)), number(row.get(lo_col))
+            if contracts and value and high and low and 0 < low <= high:
+                rupees = value * unit
+                if truncate_to:
+                    rupees, step = math.floor(rupees / truncate_to) * truncate_to, truncate_to
+                band[key] = (rupees / (contracts * high), (rupees + step) / (contracts * low))
+                seen[key] = (rupees, contracts, high, low)
+    out: dict[tuple[str, str], tuple[int | None, int, tuple | None]] = {}
+    for key, g in gcd.items():
+        lo, hi = band.get(key, (None, None))
+        if lo is None:
+            out[key] = (None, g, None)
+            continue
+        fits = [d for d in range(max(1, math.ceil(lo)), min(g, math.ceil(hi) - 1) + 1) if g % d == 0 and d < hi]
+        out[key] = (fits[0] if len(fits) == 1 else None, g, seen[key])
+    return day, out
+
+
+class LotAcceptor:
+    """T-3806 (reviews 17 Nov 2026): turns each day's pins into the accepted derived lot per contract (DERIVED_METHOD).
+    ``day(found)`` returns {(symbol, expiry): lot} for the contracts whose accepted lot changed that day (0 = UNKNOWN).
+    ``found`` values are (pin, open-interest gcd[, observation]): the observation (the future's traded value, contracts,
+    high, low) is what the pin was read from; the contract's own previous pin confirms a pin only when it was read from
+    a DIFFERENT observation (the same figures twice prove nothing)."""
+
+    def __init__(self) -> None:
+        self.held: dict[tuple[str, str], int] = {}
+        self.pin: dict[tuple[str, str], tuple[int, tuple | None]] = {}
+        self.counts = {"accepted_pins": 0, "awaiting_confirmation": 0, "no_pin": 0, "turned_unknown": 0}
+
+    def _unknown(self, key: tuple[str, str], changed: dict) -> None:
+        self.counts["turned_unknown"] += 1
+        changed[key] = self.held[key] = 0
+
+    def day(self, found: dict[tuple[str, str], tuple]) -> dict[tuple[str, str], int]:
+        by_stock: dict[str, list[tuple[tuple[str, str], int]]] = {}
+        for key, item in found.items():
+            if item[0]:
+                by_stock.setdefault(key[0], []).append((key, item[0]))
+        changed: dict[tuple[str, str], int] = {}
+        moved: dict[str, set[tuple[int, int]]] = {}   # stock -> (old, new) accepted lots that changed today
+        for key, item in sorted(found.items()):
+            pin, g, obs = item[0], item[1], (item[2] if len(item) > 2 else None)
+            if not pin:
+                continue
+            held = self.held.get(key)
+            others = {p for k, p in by_stock.get(key[0], ()) if k != key}
+            before = self.pin.get(key)
+            self.pin[key] = (pin, obs)
+            if held == pin:
+                self.counts["accepted_pins"] += 1
+                continue
+            own_again = before is not None and before[0] == pin and not (obs is not None and before[1] == obs)
+            if pin in others or own_again:
+                self.counts["accepted_pins"] += 1
+                if held:
+                    moved.setdefault(key[0], set()).add((held, pin))
+                changed[key] = self.held[key] = pin
+                continue
+            self.counts["awaiting_confirmation"] += 1
+            if held:   # a pin against the accepted lot (a corporate action can keep the old lot dividing the OI):
+                self._unknown(key, changed)   # UNKNOWN until one lot is confirmed again, never the old one
+        for key, item in sorted(found.items()):
+            pin, g = item[0], item[1]
+            if pin:
+                continue
+            self.counts["no_pin"] += 1
+            held = self.held.get(key)
+            if not held:
+                continue
+            # review 2: only a CHANGE today of a sibling's accepted lot away from this contract's lot (a corporate action
+            # moves every expiry the same day, PIIND 1 Nov 2024) says this contract's lot moved too; a standing
+            # difference between expiries is a periodic revision (the far month listed with the new lot) and says nothing
+            if any(old == held and new != held for old, new in moved.get(key[0], ())) or g % held:
+                self._unknown(key, changed)
+        return changed
+
+
+def check_derived(files: list[Path], truncate_to: float | None = None) -> dict:
+    """T-3806 proof on UDiFF files, where NSE prints the lot: every raw pin and every accepted lot in force (LotAcceptor
+    over the files in day order) compared with the printed NewBrdLotQty. ``truncate_to`` (LEGACY_VALUE_STEP) first cuts
+    the traded value the legacy way, so the proof holds under legacy conditions."""
+    renamed = {r["old"]: r["new"] for r in RENAMES}
+    acceptor = LotAcceptor()
+    out = {"files": 0, "truncate_to": truncate_to, "pins": 0, "pins_same": 0, "pins_differ": 0, "no_pin": 0,
+           "accepted": 0, "accepted_same": 0, "differ": []}
+    for path in sorted((p for p in files if p.name.startswith("BhavCopy_NSE_FO_")), key=_file_day):
+        rows = read_rows(path)
+        printed = {}
+        for raw in rows:
+            if str(raw.get("FinInstrmTp") or "").strip() in ("STF", "STO") and str(raw.get("NewBrdLotQty") or "").strip():
+                sym = str(raw.get("TckrSymb") or "").strip()
+                printed[(renamed.get(sym, sym), str(raw.get("XpryDt") or "").strip()[:10])] = int(float(raw["NewBrdLotQty"]))
+        day, found = derive_lots(rows, renamed, truncate_to)
+        acceptor.day(found)
+        out["files"] += 1
+        for key, (pin, *_rest) in sorted(found.items()):
+            if not pin:
+                out["no_pin"] += 1
+            else:
+                out["pins"] += 1
+                out["pins_same" if printed.get(key) == pin else "pins_differ"] += 1
+            held = acceptor.held.get(key)
+            if held:
+                out["accepted"] += 1
+                if printed.get(key) == held:
+                    out["accepted_same"] += 1
+                else:
+                    out["differ"].append([day, key[0], key[1], held, printed.get(key)])
+    return out
 
 
 def build_lots(files: list[Path]) -> dict:
-    """{symbol: [[expiry, from, lot], ...]} of the UDiFF files in ``files`` (legacy files are skipped: no lot column).
-    One contract with two lots in one file refuses the file."""
+    """{symbol: [[expiry, from, lot(, "DERIVED")], ...]}: the lot NSE printed on each UDiFF file in ``files`` and, before
+    them, the lot derived from each legacy file (T-3806, ``derive_lots`` + ``LotAcceptor``). One contract with two lots
+    in one UDiFF file refuses the file."""
     renamed = {r["old"]: r["new"] for r in RENAMES}
-    last: dict[tuple[str, str], int] = {}
+    last: dict[tuple[str, str], tuple[int, bool]] = {}
     out: dict[str, list[list]] = {}
     days: list[str] = []
+    derived_days: list[str] = []
+    acceptor = LotAcceptor()
+    legacy = sorted((p for p in files if re.match(r"fo\d{2}[A-Za-z]{3}\d{4}bhav", p.name)), key=_file_day)
+    for path in legacy:
+        day, found = derive_lots(read_rows(path), renamed)
+        if day is None or not found:
+            continue
+        derived_days.append(day)
+        for key, lot in sorted(acceptor.day(found).items()):
+            if last.get(key) != (lot, True):
+                last[key] = (lot, True)
+                out.setdefault(key[0], []).append([key[1], day, lot, LOT_DERIVED])
+    derived_at = {key: held[0] for key, held in last.items() if held[1]}   # in force on the last legacy day
+    first_udiff: dict[tuple[str, str], int] = {}
     for path in sorted((p for p in files if p.name.startswith("BhavCopy_NSE_FO_")), key=_file_day):
         seen: dict[tuple[str, str], int] = {}
         day = None
@@ -266,14 +467,29 @@ def build_lots(files: list[Path]) -> dict:
                 raise ValueError(f"{path.name}: {key} printed with two lots {seen[key]} and {size}")
         if day is None:
             continue
+        if not days:   # the first printed file checks every derived lot still in force on it
+            first_udiff = dict(seen)
         days.append(day)
         for key, size in sorted(seen.items()):
-            if last.get(key) != size:
-                last[key] = size
+            if last.get(key) != (size, False):
+                last[key] = (size, False)
                 out.setdefault(key[0], []).append([key[1], day, size])
-    return {"schema": 1, "basis": LOT_BASIS, "source": SOURCE, "method": LOTS_METHOD,
-            "first": min(days) if days else None, "last": max(days) if days else None, "files": len(days),
-            "lots": dict(sorted(out.items()))}
+    payload = {"schema": 1, "basis": LOT_BASIS, "source": SOURCE, "method": LOTS_METHOD,
+               "first": min(days) if days else None, "last": max(days) if days else None, "files": len(days)}
+    if derived_days:
+        check = {"contracts": 0, "same": 0, "differ": []}
+        for key, size in sorted(first_udiff.items()):
+            held = derived_at.get(key)
+            if held:
+                check["contracts"] += 1
+                check["same"] += held == size
+                if held != size:
+                    check["differ"].append([key[0], key[1], held, size])
+        payload["derived"] = {"basis": "NSE_FO_BHAVCOPY_LOT_DERIVED", "method": DERIVED_METHOD,
+                              "first": min(derived_days), "last": max(derived_days), "files": len(derived_days),
+                              "contract_days": acceptor.counts, "check": check}
+    payload["lots"] = dict(sorted(out.items()))
+    return payload
 
 
 def write_lots(payload: dict, path: Path) -> None:
@@ -333,12 +549,24 @@ def main(argv: list[str] | None = None) -> int:
                         help="also read the backtest's Kite continuous futures store (data root) for the dates before the first "
                              "file: SURVIVORS ONLY (today's F&O stocks), labelled so")
     parser.add_argument("--lots", nargs="?", const=str(DEFAULT_LOTS_OUT),
-                        help="T-3127: build only the dated contract lots from --dir's UDiFF files (default: the committed fo_lots.json)")
+                        help="T-3127: build only the dated contract lots from --dir's files: printed (UDiFF) and derived (legacy, T-3806) "
+                             "(default: the committed fo_lots.json)")
+    parser.add_argument("--check-derived", action="store_true",
+                        help="T-3806: run the derived-lot method on --dir's UDiFF files and compare with the printed lots")
+    parser.add_argument("--truncate", action="store_true",
+                        help="with --check-derived: first cut each traded value to Rs 1,000 the legacy way")
     args = parser.parse_args(argv)
+    if args.check_derived:
+        if not args.dir:
+            parser.error("--dir is required with --check-derived")
+        found = check_derived(sorted(Path(args.dir).glob("BhavCopy_NSE_FO_*")),
+                              LEGACY_VALUE_STEP if args.truncate else None)
+        print(json.dumps(found | {"differ": found["differ"][:50], "differ_count": len(found["differ"])}))
+        return 0 if not found["differ"] else 1
     if args.lots:
         if not args.dir:
             parser.error("--dir is required with --lots")
-        payload = build_lots(sorted(Path(args.dir).glob("BhavCopy_NSE_FO_*")))
+        payload = build_lots(sorted(Path(args.dir).glob("*")))
         write_lots(payload, Path(args.lots))
         print(json.dumps({k: payload[k] for k in ("first", "last", "files")} | {"stocks": len(payload["lots"]), "out": args.lots}))
         return 0

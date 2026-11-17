@@ -64,8 +64,8 @@ def test_the_tracker_view_carries_the_planned_grid_until_it_extends(env):  # noq
 def test_futures_risk_at_the_stop_before_charges():
     reason = "exit charges at the stop are modelled for options only (NIFTY JAN FUT)"
     r = view_file.risk({"risk_now": {"stop": 24810.0, "gross_at_stop": -33410.0, "reason": reason, "r_multiple_now": 0.68}})
-    assert r["state"] == "at_risk" and r["value"] is None and r["text"] == "₹33,410 to stop before charges"   # old: Risk not known
+    assert r["state"] == "at_risk" and r["value"] is None and r["text"] == "₹33,410 lost at stop 24,810.00 before charges"   # old: Risk not known
     assert reason in r["help"]
     kept = view_file.risk({"risk_now": {"stop": 26000.0, "gross_at_stop": 43940.0, "reason": reason}})
-    assert kept["state"] == "keeps" and kept["text"] == "Stop keeps ₹43,940 before charges"
+    assert kept["state"] == "keeps" and kept["text"] == "Stop 26,000.00 keeps ₹43,940 before charges"
     assert view_file.risk({"risk_now": {"stop": 92.0, "reason": "entry unknown"}})["text"] == "Risk not known"

@@ -48,7 +48,7 @@ describe('the index choice and what it drives sit together, before the market-wi
   it('the block holds the switcher, the chosen index\'s day, moves and heatmap; the grid holds none of them', () => {
     const {ui, view} = viewOf('FINNIFTY', finUniverse);
     const block = indexBlockCards({view, ui, set, universe: finUniverse, now: NOW});
-    expect(block.map(c => c.id)).toEqual(['index-today', 'moves', 'heat']);   // one sector: no Sectors card
+    expect(block.map(c => c.id)).toEqual(['index-today', 'moves', 'heat', 'events']);   // one sector: no Sectors card
     expect(block[0].title).toBe('Fin NIFTY today');
     const grid = dashboardCards({view, ui, set, universe: finUniverse, now: NOW}).map(c => c.id);
     for (const id of ['index-today', 'moves', 'sectors', 'heat', 'n50', 'bank']) expect(grid).not.toContain(id);
@@ -68,7 +68,7 @@ describe('the index choice and what it drives sit together, before the market-wi
   });
   it('several sectors keep the Sectors card in the block', () => {
     const {ui, view} = viewOf('NIFTY', manyUniverse);
-    expect(indexBlockCards({view, ui, set, universe: manyUniverse, now: NOW}).map(c => c.id)).toEqual(['index-today', 'moves', 'sectors', 'heat']);
+    expect(indexBlockCards({view, ui, set, universe: manyUniverse, now: NOW}).map(c => c.id)).toEqual(['index-today', 'moves', 'sectors', 'heat', 'events']);
   });
 });
 
@@ -105,10 +105,11 @@ describe('the heatmap fills its card for any index', () => {
   it('the map grows with its card: no height cap and no inner scroll; one-group grid reads the balanced column count', () => {
     expect(rule('.heat')).not.toMatch(/max-height|overflow(-y)?:\s*(auto|scroll)/);
     expect(rule('.heatMap[data-single]')).toMatch(/var\(--heat-cols, auto-fill\)/);
-    expect(rule('.focusRow')).toMatch(/flex-wrap:\s*wrap/);
-    // live 17 Nov 2026 08:59 (NIFTY 500: the map 9,146 px and every column stretched to it): no column stretches to another
-    expect(rule('.focusRow')).toMatch(/align-items:\s*flex-start/);
-    expect(css).not.toMatch(/\.focusCol\s*>\s*:global\(\.ui-card:last-child\)\s*\{[^}]*flex:/);
+    // T-3901: the block is the page grid's columns (--home-cols from layout.json grid); with the map bounded
+    // (HEAT_MAX_PX) every column's last card stretches to the row's end, as the grid levels its columns
+    expect(rule('.focusCol')).toMatch(/flex:\s*1 1 0/);
+    expect(rule(".focusCol[data-span='2']")).toMatch(/flex-grow:\s*2/);
+    expect(css).not.toMatch(/flex:\s*1 1 300px/);
   });
   it('every selector of the Home stylesheet names a local class (a bare attribute or element selector broke a deploy)', () => {
     const selectors = [...css.replace(/@media[^{]*\{/g, '').matchAll(/([^{}]+)\{[^{}]*\}/g)].flatMap(m => m[1].split(',').map(s => s.trim())).filter(Boolean);

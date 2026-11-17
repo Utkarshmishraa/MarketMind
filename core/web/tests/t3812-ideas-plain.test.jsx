@@ -58,7 +58,8 @@ describe('Ideas: names and group heads in plain words', () => {
 describe('Ideas: the market mood says what it was read from', () => {
   it('the chip says the mood; the card says how many measures for an index or a stock, and which had no data', () => {
     const v = moodView(NIFTY_MOOD);
-    expect(v.chip.text).toBe('Market mood: Bearish');
+    expect(v.chip.text).toBe('Market mood: Bearish · not measured yet');   // T-3828: its record goes with it
+    expect(v.chip.tone).toBe('mute');   // T-3828: never louder than the idea's own evidence
     expect(v.head).toBe('Bearish, read from 4 of the 5 measures used for an index (no data for overnight cue).');
     expect(v.parts.map(p => p.label)).toEqual(['Option positioning', 'Breadth', 'Volatility', 'Overnight cue', 'News flow']);
     expect(v.info).toContain('Information only');

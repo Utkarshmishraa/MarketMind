@@ -106,6 +106,19 @@ def underlying_quote(payloads: list[dict | None], legs: list[sm.Leg]) -> sm.Quot
     return None
 
 
+def future_quote(legs: list[sm.Leg]) -> sm.Quote | None:
+    """T-3875 (live 17 Nov 2026: NIFTY JAN FUT and BANKNIFTY JAN FUT alone read "no underlying price: nothing can be
+    valued" while their own prices were live): with no underlying quote, a future leg's own price is the price the
+    strategy is valued on (Black-76 for options), and ONLY when every option leg expires with that future (a future
+    carries its own expiry's carry: trades.portfolio_risk.spot_of, T-3811). None otherwise."""
+    expiries = {leg.expiry for leg in legs if leg.kind in sm.OPTION_KINDS}
+    for leg in legs:
+        if leg.kind == "FUT" and leg.quote is not None and leg.quote.price is not None and (
+                not expiries or expiries == {leg.expiry}):
+            return leg.quote
+    return None
+
+
 def off_market_close(under: sm.Quote | None, underlying: str | None, now: datetime, schedule,
                      last_close: Callable[[str | None, datetime, Any], dict] | None) -> tuple[sm.Quote | None, dict]:
     """Owner 16 Nov 2026: off-market (shared.session: F&O not in its continuous session) the tracker's
@@ -268,7 +281,14 @@ def strategy_math(legs: list[dict], payloads: dict[str, dict], now: datetime, *,
                    if events is not None else {})}
     mlegs = [leg for leg, _ in built]
     under = underlying_quote([payloads.get(leg["leg_ref"]) for leg in legs if leg["ref_kind"] == PERSONAL], mlegs)
+    kind = "SPOT"
+    if under is None and (fut := future_quote(mlegs)) is not None:   # T-3875: the future's own live price
+        under, kind = fut, "FUTURE"
     under, basis = off_market_close(under, underlying, now, schedule, last_close)
+    if basis.get("source") == "LAST_CLOSE":
+        kind = "SPOT"   # off-market the underlying's own last close stands in
+    elif kind == "FUTURE":
+        basis = {**basis, "source": "FUTURE_PRICE", "label": "the future's own price"}
     out: dict[str, Any] = {"information_only": True, "state": "ok", "reason": None, "underlying_basis": basis}
     try:
         out["payoff"] = {"state": "ok", **sm.payoff(mlegs)}
@@ -283,7 +303,7 @@ def strategy_math(legs: list[dict], payloads: dict[str, dict], now: datetime, *,
     for name, fn in (("mark", sm.mark), ("stress", sm.stress)):
         try:
             out[name] = {"state": "ok", **fn(mlegs, under, now, index=index_of(legs, payloads, underlying),
-                                             schedule=schedule, cfg=cfg)}
+                                             underlying_kind=kind, schedule=schedule, cfg=cfg)}
         except ValueError as exc:   # a day the session calendar cannot state, an input the model refuses
             out[name] = unavailable(str(exc))
     if basis.get("source") == "LAST_CLOSE" and isinstance(out["mark"].get("underlying"), dict):

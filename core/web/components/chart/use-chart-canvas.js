@@ -48,7 +48,6 @@ function focusPriceScale(chart, level) {
   } catch { return false; }
 }
 
-/** The paint signature: a repaint only when what is drawn changes (never on the clock). Pure. */
 /** Every marker the candle series draws, in time order: the trade fills, the trend breaks, the session dividers and
  *  (Part 9) the alert link's mark on the candle that holds the alert time. */
 export function chartMarkers(d, show, timeframe, replayLink = null) {
@@ -57,6 +56,7 @@ export function chartMarkers(d, show, timeframe, replayLink = null) {
     ...(mark ? [mark] : [])].sort((x, y) => x.time - y.time);
 }
 
+/** The paint signature: a repaint only when what is drawn changes (never on the clock). Pure. */
 export function paintSignature({key, alignSig, d, indOn, show, groupsOn}) {
   const trend = (d.trend?.lines || []).map(l => `${l.id}:${l.points.map(p => `${p.time}=${p.value}`).join(',')}`).join(';');
   return [key, alignSig, d.closed.length, d.closed.at(-1)?.time, d.closed.at(-1)?.close, d.zones.length, d.zones.at(-1)?.officialKnown,

@@ -357,7 +357,9 @@ class EngineBars:
                          # Kite call while market-data holds them); option bars of closed days (not a fallback)
                          "engine_split": 0, "history_closed_days": 0, "option_stored_day_bars": 0,
                          "engine_retried": 0,    # T-3024: a dropped connection asked again at once
-                         "engine_resting": 0}    # T-3475: reads not asked while the collector rests for the night
+                         "engine_resting": 0,    # T-3475: reads not asked while the collector rests for the night
+                         # T-4024: answers that lacked an ended bucket: asked once more / still short (history answered)
+                         "engine_reread_short": 0, "engine_short": 0}
         self._transport_failures = 0          # T-3024: in a row
         self.meter = BarMeter()
         self.option_meter = BarMeter(name="option")   # T-2028: option contracts' comparison, apart from underlyings
@@ -518,6 +520,21 @@ def _behind(through: datetime, end: datetime, interval: str) -> bool:
     return through < end - timedelta(minutes=RESAMPLE_MINUTES[interval]) - ENGINE_MAX_LAG
 
 
+def _short(through: datetime, end: datetime, interval: str) -> bool:
+    """T-4024 (collector review 17 Nov: through 10:04 read at 10:05:01 came back without the 10:00 five-minute bucket and
+    still counted as engine_served, so the options lane saw that candle one close late): the engine's watermark is before
+    the end of the newest ``interval`` bucket that has ended by ``end``, so ``resample`` would drop a bucket that is
+    already closed. Not short while no bar can open (shared.session.no_bar_since: after the close every bucket has
+    ended and the watermark stops with the market). A day whose grid is unknown counts as short (history answers)."""
+    if shared.session.no_bar_since(end) is not None:
+        return False
+    try:
+        due = bucket_open(end, RESAMPLE_MINUTES[interval])
+    except UnknownSessionGrid:
+        return True
+    return through < due
+
+
 async def _engine_whole(engine: EngineBars, client, token: int, interval: str, start: datetime,
                         end: datetime) -> list[Candle] | None:
     """measure mode: an underlying's engine answer for the WHOLE window, or None (counted as a shadow read)."""
@@ -552,9 +569,19 @@ async def _underlying_stream(engine: EngineBars, client, token: int, interval: s
                              history: History, caller: str) -> list[Candle] | None:
     """An underlying's engine answer: the whole window, or (T-3024) today's bars with the closed sessions from history;
     None when the engine cannot prove today from its first bucket (one history read of the window, as before)."""
-    part = await _engine_part(engine, client, token, interval, start, end, leased=token in engine.leased_stocks)
+    leased = token in engine.leased_stocks
+    part = await _engine_part(engine, client, token, interval, start, end, leased=leased)
     if part is None:
         return None
+    if _short(part[2], end, interval):
+        # T-4024: the answer lacks a bucket that has already ended: asked once more at once (a stock's first tick of the
+        # new minute may have just arrived); still short, history answers the window, never a set missing a closed bar
+        _bump(engine, "engine_reread_short")
+        part = await _engine_part(engine, client, token, interval, start, end, leased=leased)
+        if part is None or _short(part[2], end, interval):
+            _bump(engine, "engine_short")
+            engine.meter.count(caller, "engine_short")
+            return None
     bars, first, through = part
     minutes = RESAMPLE_MINUTES[interval]
     if _behind(through, end, interval):

@@ -50,6 +50,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from shared.contracts.money import rupee_price
+from shared.session import IST
 
 PRICE, SPREAD, OI, TIME = "price", "spread", "oi", "time"
 TESTS = (PRICE, SPREAD, OI, TIME)
@@ -223,7 +224,9 @@ def _judge(answer, contract: dict, now: datetime, close_at: datetime | None, cfg
     age = (now - stamp).total_seconds() if stamp is not None else None
     if age is not None:
         facts["quote_age_s"] = round(max(0.0, age), 1)
-    if quote.get("source") not in LIVE_SOURCES and not estimated:
+    # T-4006: market-data labels a Kite quote over 120 s old KITE_CLOSED, in session too: said by its age instead
+    old = facts["quote_age_s"] is not None and facts["quote_age_s"] > cfg["quote_max_age_s"]
+    if quote.get("source") not in LIVE_SOURCES and not estimated and not old:
         return Verdict(False, PRICE, False, f"Price could not be read: not a live feed ({quote.get('source')})", facts)
     if stamp is None:
         return Verdict(False, PRICE, False, "Price could not be read: the quote has no time", facts)
@@ -389,4 +392,9 @@ def retry_over(verdict: Verdict, bar_close_at: datetime, now: datetime, cfg: dic
     limit = int(cfg["max_retry_closes"])
     if closes_old < limit:
         return verdict
-    return Verdict(False, PRICE, True, READ_ENDED.format(limit), verdict.facts)
+    # T-4006: the row says why the reads failed; a quote that stayed old is a contract that barely trades
+    at, age = _stamp(verdict.facts.get("quote_at")), verdict.facts.get("quote_age_s")
+    why = (f"its quote did not change since {at.astimezone(IST):%H:%M:%S} ({age:.0f} s, max {cfg['quote_max_age_s']:g} s):"
+           " too thin a contract" if at is not None and age is not None and age > cfg["quote_max_age_s"]
+           else verdict.words.split(": ", 1)[-1])
+    return Verdict(False, PRICE, True, f"{READ_ENDED.format(limit)} ({why})", verdict.facts)

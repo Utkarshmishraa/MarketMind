@@ -144,6 +144,17 @@ def confluence_payload(model: dict, cfg: dict, rng: int) -> dict:
                                           for c in sm["components"]]}})
     shown = model["groups"]
     label, cls = sg.bias_label(model.get("score"), cfg["bias_bands"])
+    # T-3980: a read missing a whole directional group (no option positions read: only the price trend voted) has no
+    # combined score and no word; a read missing some directional parts is never called strong
+    cov = sg.coverage(model.get("components", []))
+    score_shown, partial_note = model.get("score"), None
+    if cov["missing_groups"]:
+        score_shown, label, cls = None, "PARTIAL", "badge-neutral"
+        partial_note = (f"{cov['read']} of {cov['total']} parts read; nothing read for "
+                        f"{', '.join(g.replace('_', ' ') for g in cov['missing_groups'])}, so no combined score")
+    elif cov["directional_missing"] and label.startswith("STRONG "):
+        label = label.removeprefix("STRONG ")
+        partial_note = f"{cov['read']} of {cov['total']} parts read; a partial read is never called strong"
     rng_keys = [s["strike"] for s in strikes] or []
     pe_t = sg._sum(model["_last"].rows[k]["PE"].get("oi") for k in near_keys) if near_keys else None
     ce_t = sg._sum(model["_last"].rows[k]["CE"].get("oi") for k in near_keys) if near_keys else None
@@ -156,7 +167,8 @@ def confluence_payload(model: dict, cfg: dict, rng: int) -> dict:
         ind2["strength"] = tr["strength"]
     per_spot = None if sup is None or res is None or res <= sup else round(max(0.0, min(100.0, (spot - sup) / (res - sup) * 100)), 1)
     summary = {
-        "confluence_score": model.get("score"), "overall_bias": label, "overall_bias_class": cls,
+        "confluence_score": score_shown, "overall_bias": label, "overall_bias_class": cls,
+        "components_read": cov["read"], "components_total": cov["total"], "partial_note": partial_note,
         "indicator_1": {"name": "AlphaTrend", "state": u.get("state") or "INSUFFICIENT_DATA", "position": u.get("position"),
                         "value": u.get("value")},
         "indicator_2": ind2,

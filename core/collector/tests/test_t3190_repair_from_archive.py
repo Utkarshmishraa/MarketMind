@@ -18,6 +18,20 @@ from collector.types import Bar
 DAY = date(2026, 11, 2)
 
 
+def fixed_clock(at: datetime):
+    """repair_bars reads datetime.now(IST); a subclass whose now() is ``at`` (17 Nov: the real clock made --apply fail
+    inside every session, where the change freeze refuses it)."""
+    class _Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return at.astimezone(tz) if tz else at
+    return _Clock
+
+
+OFF_MARKET = datetime(2026, 11, 3, 20, 0, tzinfo=IST)     # Tuesday evening, after the session
+IN_SESSION = datetime(2026, 11, 3, 11, 0, tzinfo=IST)     # Tuesday 11:00, inside the change freeze
+
+
 def bar(sym, minute, c, v=100, source="TICKS", n=30):
     ts = datetime(2026, 11, 2, 11, 0, tzinfo=IST) + timedelta(minutes=minute)
     return Bar(sym, "1m", ts, c, c + 1, c - 1, c, v, source, n)
@@ -46,6 +60,7 @@ def _setup(tmp_path, monkeypatch):
     monkeypatch.setattr(instruments.IdentityBook, "for_day",
                         classmethod(lambda cls, *a, **k: SimpleNamespace(by_token={}, source="none")))
     monkeypatch.setattr(shared.data_dirs, "BACKTEST_DATA_DIR", data)
+    monkeypatch.setattr(repair_bars, "datetime", fixed_clock(OFF_MARKET))
     return store, data
 
 
@@ -82,6 +97,19 @@ def test_apply_corrects_only_the_lost_window_and_backs_the_file_up(tmp_path, mon
         assert after[minute] == keep[after[minute].ts_open]
     backups = list(tmp_path.rglob("*.bak-t3001"))
     assert len(backups) == 1 and "AAA" in str(backups[0])
+
+
+def test_apply_inside_the_session_is_refused_and_writes_nothing(tmp_path, monkeypatch):
+    store, _ = _setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(repair_bars, "datetime", fixed_clock(IN_SESSION))
+    before = store.read_bars("AAA", DAY)
+    try:
+        repair_bars.main(["--day", DAY.isoformat(), "--from-capture", "--source", "archive", "--apply"])
+    except SystemExit as exc:
+        assert "repair_bars --apply" in str(exc)
+    else:
+        raise AssertionError("an --apply in session was not refused")
+    assert store.read_bars("AAA", DAY) == before and not list(tmp_path.rglob("*.bak-t3001"))
 
 
 def test_a_day_without_a_capture_check_is_refused(tmp_path, monkeypatch):

@@ -26,7 +26,7 @@ describe('mood model', () => {
   it('says the mood in one line with its parts count and time words', () => {
     const line = moodLine(NIFTY_MOOD);
     expect(line.text).toBe('Market mood: Bearish · 4 of 5 parts');
-    expect(line.tone).toBe('dec');
+    expect(line.tone).toBe('info');   // T-3834: never louder than an idea's own evidence
     expect(line.when).toBe('As of the close, Fri 13 Nov');
     expect(line.title).toContain('Information only');
     expect(moodLine(null)).toBeNull();
@@ -78,7 +78,7 @@ describe('the idea row chip and the batched reads', () => {
     const withChip = html(STOCK_MOOD);
     expect(plain).not.toContain('Market mood');
     // T-3812: the row chip says the mood only; what it was read from is in the case's Market mood card
-    expect(withChip).toContain('Market mood: Not enough data<');
+    expect(withChip).toContain('Market mood: Not enough data · not measured yet<');   // T-3828: the mood's record goes with it
     expect(withChip).not.toContain('1 of 6 parts');
     const strip = s => s.replace(/<span data-testid="desk-row-mood">.*?<\/span><\/span>/, '');
     expect(strip(withChip)).toBe(plain);

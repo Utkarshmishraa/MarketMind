@@ -54,7 +54,7 @@ describe('one day picker, phone KPIs, account words', () => {
   });
 
   it('a phone shows bp.phone.kpiTiles tiles, the rest behind the last one', () => {
-    expect(kpisShown(true, 2, 6)).toBe(LAYOUT.bp.phone.kpiTiles);
+    expect(kpisShown(true, 6)).toBe(LAYOUT.bp.phone.kpiTiles);
     expect(LAYOUT.bp.phone.kpiTiles).toBeLessThan(6);
   });
 

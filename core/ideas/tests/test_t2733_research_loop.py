@@ -220,6 +220,33 @@ def test_the_night_runs_search_then_drift_then_report_and_stores_one_row(tmp_pat
                                                                    ("drift", "DONE"), ("report", "DONE")]   # goes on
 
 
+def test_t3862_a_crashed_family_search_fails_the_job_in_plain_words(tmp_path, monkeypatch, capsys):
+    # 17 Nov 2026 00:36: the 44 EMA pullback CE / PE searches crashed (a FAILED family row) while the job said SUCCESS
+    import ideas.paper_ledger as pl
+    from backtest import core as bt_core
+    from ideas import performance
+    db = tmp_path / "trading.sqlite3"
+    db.write_bytes(b"")
+    crash = "AttributeError: 'types.SimpleNamespace' object has no attribute 'expiry_at'"
+    body = {"steps": [{"name": n, "state": "DONE"} for n in rl.STEPS], "candidates": [], "drift": {"flagged": 0},
+            "search": {"families": [{"family": "INTRADAY_44EMA_PULLBACK", "side": "CE", "state": "FAILED", "reason": crash},
+                                    {"family": "FAM_B", "side": "PE", "state": "DONE"}]},
+            "matrix": {"timeframes": [{"timeframe": "5m", "state": "DONE"}]}}
+    jobs = []
+    monkeypatch.setattr(ps, "freeze_held", lambda now: False)
+    monkeypatch.setattr(bt_core, "data_root", lambda config: None)
+    monkeypatch.setattr(performance, "backtest_families", lambda source: {"status": "EMPTY"})
+    monkeypatch.setattr(rl, "run_night", lambda *a, **k: body)
+    monkeypatch.setattr(pl, "report_job", lambda *a, **k: jobs.append(k.get("detail")))
+    assert rl.main(["night", "--session", "2026-11-16", "--db", str(db)]) == 1
+    line = ("FAILED: the search for INTRADAY_44EMA_PULLBACK CE crashed (" + crash + ")")
+    assert line in jobs[0] and line in capsys.readouterr().out
+    body["search"]["families"][0]["state"] = "DONE"                        # nothing crashed: SUCCESS as before
+    assert rl.main(["night", "--session", "2026-11-16", "--db", str(db)]) == 0 and "FAILED" not in jobs[1]
+    assert rl.crashed_lines({"matrix": {"timeframes": [{"timeframe": "D", "state": "FAILED", "reason": "x"}]}}) == [
+        "the strategy matrix slice D crashed (x)"]
+
+
 def test_the_job_sits_after_the_backtest_and_outcomes_and_before_the_chain_summary():
     jobs = yaml.safe_load((CONFIG_DIR / "batches.yaml").read_text(encoding="utf-8"))["jobs"]
     names = [j["name"] for j in jobs]

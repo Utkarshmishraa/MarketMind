@@ -386,7 +386,7 @@ def _local(base: str) -> None:
     docker_service = (
         os.getenv("MARKETMIND_DOCKER_NETWORK", "").strip() == "1"
         and parsed.scheme == "http"
-        and (parsed.hostname, parsed.port) in {("broker", 8000), ("ideas", 8001), ("collector", 8005)}
+        and (parsed.hostname, parsed.port) in {("broker", 8000), ("ideas", 8001), ("collector", 8005), ("market-data", 8004)}
         and not parsed.username
         and not parsed.password
         and parsed.path in ("", "/")

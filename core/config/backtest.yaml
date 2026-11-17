@@ -72,6 +72,21 @@ fetch:
     day: [fo, total_market, vix]
     5minute: [fo, total_market]
     minute: [fo]
+  # T-3806 (lead 17 Nov 2026; review B1): the backfill lane (data._backfill) runs only AFTER every kind of ``order`` above,
+  # option contracts included, with its own budget, so it can never cost a contract that expires today its fetch.
+  # fo_exited = the stocks on the dated NSE F&O list of a tested session that have left today's NFO catalogue
+  # (data.exited_fo_stocks), so the MODELLED layer can replay them; one not in Kite's NSE list (delisted) costs no
+  # request; sessions already asked are never asked again (own_coverage). holes: a day series' holes asked once more
+  # (data.day_holes, the history_gaps rule). budget_minutes: UNCALIBRATED house value (about 1,800 reads at 2 a second);
+  # spent = the lane stops, resumable, and the night stays COMPLETE.
+  backfill:
+    enabled: true
+    budget_minutes: 15
+    holes: true
+    universes:
+      day: [fo_exited]
+      5minute: [fo_exited]
+      minute: [fo_exited]
   total_market_catalogue: catalogue/nifty_total_market.json   # under the data root (backtest.tools.catalogue)
   vix: true
   vix_symbol: "INDIA VIX"                # NSE INDICES tradingsymbol (token 264969); regime volatility dimension
@@ -166,7 +181,11 @@ engine:
     # is LOT_NOT_KNOWN and one without bars FO_MEMBER_NO_BARS (NOT_EVALUATED); today's lot is never used for it.
     # T-3607 (14 Nov 2026): a CURRENT member is replayed on the same dated lots (exact contract, else the nearest live
     # expiry labelled NSE_FO_BHAVCOPY_LOT_NEAREST_EXPIRY); today's lot only where no file printed one (before 8 Jul
-    # 2024), labelled CURRENT_CATALOGUE. No machine-readable dated lot source exists before that (per-revision PDF
+    # 2024), labelled CURRENT_CATALOGUE. T-3806 (lead 17 Nov 2026): before 8 Jul 2024 the lot is DERIVED from the stored
+    # legacy files (open interest is a whole number of lots and the future's traded value pins the size: one fitting
+    # divisor or none; backtest.tools.fo_monthly_list.derive_lots), labelled NSE_FO_BHAVCOPY_LOT_DERIVED (_NEAREST_EXPIRY),
+    # from its file day only; the method gave NSE's printed lot on every one of 354,343 UDiFF contract-days (8 Jul 2024 -
+    # 16 Nov 2026, 0 differ). Where it pins none the old rule stands. No machine-readable dated lot source exists before that (per-revision PDF
     # circulars, see backtest.tools.fo_monthly_list), so those lots stay UNKNOWN.
     # T-3448: the same file also holds the point-in-time membership HISTORY (backtest.core.fo_history: member = NSE still
     # issued new contracts, tradable = any live contract, removed stocks trade to their last expiry; dates the files cannot

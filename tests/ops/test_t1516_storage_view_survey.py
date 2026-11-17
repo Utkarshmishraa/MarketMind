@@ -112,6 +112,23 @@ def test_storage_view_survey_store_with_nothing_on_disk_is_missing(tmp_path):
                              "dates": {"kind": "names"}, "retention": {"kept": "forever", "why": "-"}}]}
     row = ss.survey(root, catalogue, config, now=NOW)["stores"][0]
     assert row["state"] == "missing" and "nothing/**" in row["reason"]
+    # T-3809 (17 Nov: "Raw capture spool: days unknown"): a store empty by design between sessions is empty, not missing
+    catalogue["stores"][0]["empty_ok"] = "empty between sessions"
+    row = ss.survey(root, catalogue, config, now=NOW)["stores"][0]
+    assert (row["state"], row["bytes"], row["files"], row["reason"]) == ("ok", 0, 0, "empty between sessions")
+    # the real registry says so for the raw capture spool
+    real = json.loads((ROOT / "core" / "config" / "storage_stores.json").read_text(encoding="utf-8"))
+    assert next(s for s in real["stores"] if s["id"] == "raw-spool")["empty_ok"].startswith("empty between sessions")
+
+
+def test_t3809_dated_days_listed_and_an_undated_store_says_why(tmp_path):
+    root, config = _fixture(tmp_path)
+    stores = _by_id(ss.survey(root, CATALOGUE, config, now=NOW))
+    assert stores["tapes"]["dated_days"] == ["2026-10-19", "2026-10-21", "2026-10-23"]
+    catalogue = {"stores": [{"id": "u", "name": "U", "volume": "replay-data", "paths": ["live_sessions/**"],
+                             "dates": {"kind": "none"}, "retention": {"kept": "forever", "why": "-"}}]}
+    row = ss.survey(root, catalogue, config, now=NOW)["stores"][0]
+    assert row["reason"].startswith("not dated: its files carry no day")
 
 
 def test_storage_view_survey_opens_databases_read_only(tmp_path):
@@ -194,6 +211,77 @@ def test_a_failed_external_step_is_its_own_row_and_never_fails_the_backup(tmp_pa
         {"at": "2026-11-16T17:00:00Z", "mode": "external-copy", "ok": True, "state": "ok", "day": "2026-11-16", "recheck": True,
          "detail": "recheck: a verified copy of 2026-11-16 is on the external drive"}])
     assert ss.backups(copies, nightly)["external"]["state"] == "ok"
+
+
+def test_t3809_external_steps_are_shown_for_the_newest_nightly_run(tmp_path):
+    # 17 Nov 2026 (System page "External drive copy: Failed"): the 16 Nov run's restore check and archive copy could not
+    # start (0xC0000142); the 17 Nov run was still on its way to them (snapshot 04:30-06:44, copy to 07:17, drill running),
+    # yet the page showed the 16 Nov failures as today's. Old code: state "failed".
+    copies, nightly = tmp_path / "copies.jsonl", tmp_path / "nightly.jsonl"
+    _jsonl(copies, [{"at": "2026-11-16T16:39:49Z", "mode": "external-copy", "ok": True, "state": "ok", "day": "2026-11-16"}])
+    _jsonl(nightly, [
+        {"at": "2026-11-14T01:00:00Z", "event": "external_drill", "exit": 0, "detail": "restore drill passed"},
+        {"at": "2026-11-15T23:00:02Z", "ok": False, "snapshot": "20261116-043003", "exit": 1},
+        {"at": "2026-11-15T23:26:20Z", "event": "external_drill", "exit": -1073741502, "detail": ""},
+        {"at": "2026-11-15T23:26:20Z", "event": "mirror", "exit": -1073741502, "detail": ""},
+        {"at": "2026-11-16T23:00:02Z", "ok": True, "snapshot": "20261117-043010", "exit": 0},
+        {"at": "2026-11-17T01:14:37Z", "event": "external_copy", "exit": 0, "detail": "Copied and verified"},
+    ])
+    during = datetime(2026, 11, 17, 3, 0, tzinfo=timezone.utc)   # 08:30 IST, the drill still running
+    ext = ss.backups(copies, nightly, now=during)["external"]
+    assert ext["state"] == "running", ext
+    assert "has not reached it yet" in ext["detail"] and "17 Nov 04:30" in ext["detail"]
+    assert "previous result (16 Nov 04:56) was failed" in ext["detail"]
+    assert {s["name"]: s["state"] for s in ext["steps"]}["market-data archive copy"] == "running"
+    # the task's time is over and the steps never wrote a row: that run did not reach them (a fault of THAT run)
+    late = datetime(2026, 11, 17, 6, 0, tzinfo=timezone.utc)
+    ext = ss.backups(copies, nightly, now=late)["external"]
+    assert ext["state"] == "failed" and "did not run in the nightly run that started 17 Nov 04:30 IST" in ext["detail"]
+    # a step held at the market-hours hold waits for the next night (never failed)
+    _jsonl(nightly, [json.loads(line) for line in nightly.read_text(encoding="utf-8").splitlines()] + [
+        {"at": "2026-11-17T01:47:52Z", "event": "mirror", "exit": 0, "detail": "1 day(s) copied and verified"},
+        {"at": "2026-11-17T01:47:53Z", "event": "external_drill", "exit": None, "state": "waiting",
+         "detail": "python.exe was stopped when the market-hours hold began (08:45 IST); it runs again the next night"}])
+    ext = ss.backups(copies, nightly, now=late)["external"]
+    assert ext["state"] == "waiting" and "market-hours hold" in ext["detail"]
+    # review S2: the same step waiting a second night is act now (failed), as is a copy with no good result for 48 h
+    _jsonl(nightly, [json.loads(line) for line in nightly.read_text(encoding="utf-8").splitlines()] + [
+        {"at": "2026-11-17T23:00:02Z", "ok": True, "snapshot": "20261118-043000", "exit": 0},
+        {"at": "2026-11-18T01:47:53Z", "event": "external_drill", "exit": None, "state": "waiting", "detail": "not started: 60 min left"}])
+    ext = ss.backups(copies, nightly, now=datetime(2026, 11, 18, 3, 0, tzinfo=timezone.utc))["external"]
+    # review 17 Nov (2nd): the drill waits by design most weekday nights: two nights waiting is not an alert, only its
+    # age (10 days since its last good result) is
+    assert {s["name"]: s["state"] for s in ext["steps"]}["restore check of the copies on the drive"] == "waiting"
+    ext = ss.backups(copies, nightly, now=datetime(2026, 11, 24, 3, 0, tzinfo=timezone.utc))["external"]
+    assert ext["state"] == "failed" and "restore check of the copies on the drive has not succeeded" in ext["detail"]
+    # the drive left unplugged is never good: its drill escalates by age too (old code: "waiting" for ever)
+    unplugged = [{"at": "2026-11-01T01:00:00Z", "event": "external_drill", "exit": 0, "detail": "restore drill passed"},
+                 {"at": "2026-11-17T23:00:02Z", "ok": True, "snapshot": "c", "exit": 0},
+                 {"at": "2026-11-18T01:00:00Z", "event": "external_drill", "exit": 0, "detail": "not run: E:\\MarketMind-Backups is not connected"}]
+    _jsonl(nightly, unplugged)
+    ext = ss.backups(copies, nightly, now=datetime(2026, 11, 18, 3, 0, tzinfo=timezone.utc))["external"]
+    assert ext["state"] == "failed" and "restore check of the copies on the drive has not succeeded" in ext["detail"]
+    # a drill that is not due is a good night
+    _jsonl(nightly, unplugged[:2] + [{"at": "2026-11-18T01:00:00Z", "event": "external_drill", "exit": 0,
+                                      "detail": "not run: the last drill passed on 2026-11-16; the next one is due after 7 days"}])
+    assert {s["name"]: s["state"] for s in ss.backups(copies, nightly, now=datetime(2026, 11, 18, 3, 0, tzinfo=timezone.utc))["external"]["steps"]}[
+        "restore check of the copies on the drive"] == "ok"
+    # the archive copy waiting two nights in a row is act now
+    twice = [{"at": "2026-11-16T01:00:00Z", "event": "mirror", "exit": 0, "detail": "copied"},
+             {"at": "2026-11-16T23:00:02Z", "ok": True, "snapshot": "d", "exit": 0},
+             {"at": "2026-11-17T01:00:00Z", "event": "mirror", "exit": None, "state": "waiting", "detail": "not run: hold"},
+             {"at": "2026-11-17T23:00:02Z", "ok": True, "snapshot": "e", "exit": 0},
+             {"at": "2026-11-18T01:00:00Z", "event": "mirror", "exit": None, "state": "waiting", "detail": "not run: hold"}]
+    _jsonl(nightly, twice)
+    ext = ss.backups(copies, nightly, now=datetime(2026, 11, 18, 3, 0, tzinfo=timezone.utc))["external"]
+    assert ext["state"] == "failed" and "market-data archive copy waited two nights in a row" in ext["detail"]
+    lone = [{"at": "2026-11-14T23:00:02Z", "ok": True, "snapshot": "a", "exit": 0},
+            {"at": "2026-11-15T01:00:00Z", "event": "mirror", "exit": 0, "detail": "copied"},
+            {"at": "2026-11-17T23:00:02Z", "ok": True, "snapshot": "b", "exit": 0},
+            {"at": "2026-11-18T01:00:00Z", "event": "mirror", "exit": None, "state": "waiting", "detail": "not run: hold"}]
+    _jsonl(nightly, lone)
+    ext = ss.backups(copies, nightly, now=datetime(2026, 11, 18, 3, 0, tzinfo=timezone.utc))["external"]
+    assert ext["state"] == "failed" and "market-data archive copy has not succeeded" in ext["detail"] and "limit 48 h" in ext["detail"]
 
 
 def test_storage_view_history_one_sample_per_day():

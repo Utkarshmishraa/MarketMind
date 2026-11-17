@@ -158,7 +158,7 @@ def test_label_composition_and_not_enough_data():
     strong = comp.compose([p("positioning", 2), p("breadth", 2), p("volatility", 1)], CFG)
     assert strong["label"] == comp.STRONG_BULL and strong["drivers"] == ["Option positioning", "Breadth", "Volatility"]
     bear = comp.compose([p("positioning", -1), p("breadth", -1), p("news", 1)], CFG)
-    assert bear["label"] == comp.BEAR and bear["against"] == ["News flow"]
+    assert bear["label"] == "Bearish, mixed" and bear["label_word"] == comp.BEAR and bear["against"] == ["News flow"]
     mixed = comp.compose([p("positioning", 1), p("breadth", -1)], CFG)
     assert mixed["label"] == comp.MIXED
     quiet = comp.compose([p("positioning", 0), p("breadth", 0)], CFG)
@@ -166,7 +166,7 @@ def test_label_composition_and_not_enough_data():
     none = comp.compose([p("positioning", 1), p("breadth", None), p("news", None)], CFG)
     assert none["label"] == comp.NO_DATA and none["confidence"] == "1 of 3 parts" and none["score"] is None
     assert strong["status"] == "UNCALIBRATED" and strong["information_only"] is True
-    assert comp.chip_text({**bear, "confidence": "4 of 6 parts"}) == "Market mood: Bearish · 4 of 6 parts"
+    assert comp.chip_text({**bear, "confidence": "4 of 6 parts"}) == "Market mood: Bearish, mixed · 4 of 6 parts"
 
 
 def test_no_number_of_the_label_lives_in_code(tmp_path):
@@ -192,3 +192,39 @@ def test_c4_breadth_says_which_reference_price_it_used():
     assert "above the day's average price" in P.breadth(with_vwap, CFG, basis="x")["reason"]
     assert P.breadth(no_vwap, CFG, basis="x")["facts"]["reference"] == "the open"
     assert "(4 by the open" in P.breadth(mixed, CFG, basis="x")["reason"]
+
+# ── T-3834 (owner 17 Nov 2026, MIDCPNIFTY 14375 CE: "still says bullish") ─────────────────────────────────────────────
+
+def test_t3834_a_score_of_plus_one_of_two_is_bullish_not_strongly_bullish():
+    """Old: strong_at 1.0 made +1.00 (the middle of the positive half) 'Strongly bullish'."""
+    mid = comp.compose([p("positioning", 1), p("breadth", 1)], CFG)
+    assert mid["score"] == 1.0 and mid["label"] == comp.BULL
+    near_end = comp.compose([p("positioning", 2), p("breadth", 2), p("volatility", 1)], CFG)   # +1.80
+    assert near_end["label"] == comp.STRONG_BULL
+    assert comp.word(1.49, CFG) == comp.BULL and comp.word(-1.5, CFG) == comp.STRONG_BEAR and comp.word(0.2, CFG) is None
+
+
+def test_t3834_a_vote_against_inside_a_part_is_listed_as_dissent():
+    """Old: the put-call ratio voted down inside option positioning and ``against`` was empty."""
+    pos = P.part("positioning", 1, "r", facts={"votes": {"pcr": -1, "call_buildup": 1, "put_buildup": 1, "oi_tilt": 1}})
+    mood = comp.compose([pos, p("breadth", 2), p("volatility", 0), p("news", 0)], CFG)
+    assert mood["against"] == ["put-call ratio (in option positioning)"]
+    assert mood["label"] == comp.BULL and mood["mixed"] is False    # a vote inside a part is listed, not a split
+    split = comp.compose([pos, p("breadth", 2), p("news", -1)], CFG)
+    assert split["label"] == "Bullish, mixed" and split["tone"] == "info"
+    assert split["against"] == ["News flow", "put-call ratio (in option positioning)"]
+
+
+def test_t3834_a_part_carries_its_own_weight_and_the_not_this_line():
+    market_wide = {**p("breadth", 2), "weight": 0.5}
+    mood = comp.compose([p("positioning", 1), market_wide, p("volatility", 0), p("news", 0)], CFG)
+    assert mood["score"] == round((1 + 0.5 * 2) / (1 + 0.5 + 0.5 + 0.5), 2) == 0.8
+    assert mood["not_this"] == "The market's day so far, not this contract. Not measured against outcomes yet."
+    assert all(len(s.strip()) < 100 for s in mood["not_this"].split("."))
+
+
+def test_t3834_an_old_record_row_is_read_by_its_raw_score():
+    """The record keeps the raw score: a row stored 'Strongly bullish' at +1.00 counts as 'Bullish' today."""
+    assert comp.word_for(1.0, "Strongly bullish", CFG) == comp.BULL
+    assert comp.word_for(0.1, "Mixed", CFG) == comp.MIXED and comp.word_for(None, "Not enough data", CFG) == comp.NO_DATA
+    assert comp.word_for(0.5, "Bullish, mixed", CFG) == comp.BULL

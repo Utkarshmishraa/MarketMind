@@ -9,7 +9,7 @@ import {ageChip, quoteStaleLimit, coarseDuration} from '@/lib/ui-core/age.js';
 import {kpiQty, kpiMoney, sentenceMoney, MINUS, NO_VALUE} from '@/lib/ui-core/money.js';
 import {ageOf, durationText} from '@/lib/ui-core/age.js';
 import {kpiState, changeTone} from '@/lib/ui-core/kpi-state.js';
-import {breakpointFor, gridCols, fitCols} from '@/lib/ui-core/breakpoint.js';
+import {breakpointFor, fluidCols} from '@/lib/ui-core/breakpoint.js';
 
 const CORE = fileURLToPath(new URL('../../lib/ui-core/', import.meta.url));
 describe('money', () => {
@@ -110,27 +110,25 @@ describe('kpiState', () => {
 });
 
 describe('breakpoints from the one layout config', () => {
-  it('maps screen widths to breakpoints and grid columns', () => {
+  it('maps screen widths to breakpoints (the side menu and alert box widths)', () => {
     const {laptop, desktop, phone} = LAYOUT.viewports;
     expect(breakpointFor(laptop.w, LAYOUT)).toBe('1366');
     expect(breakpointFor(desktop.w, LAYOUT)).toBe('1920');
     expect(breakpointFor(1700, LAYOUT)).toBe('1600');
     expect(breakpointFor(phone.w, LAYOUT)).toBe('phone');
     expect(breakpointFor(1024, LAYOUT)).toBe('1366');
-    expect(gridCols(laptop.w, true, LAYOUT)).toBe(LAYOUT.bp['1366'].cols.list);
-    expect(gridCols(phone.w, false, LAYOUT)).toBe(LAYOUT.bp.phone.cols);
   });
 
-  it('T-1643 fits the columns to the grid width: no card narrower than the minimum', () => {
-    expect(fitCols(3, 523, 250, 8)).toBe(2);   // the 851 px Dashboard grid: two columns, not three of 169 px
-    expect(fitCols(2, 297, 250, 8)).toBe(1);   // beside the Trades list at 851 px
-    expect(fitCols(3, 1070, 250, 8)).toBe(3);  // the breakpoint's count is the most it draws
-    expect(fitCols(2, 100, 250, 8)).toBe(1);   // never fewer than one
-    expect(fitCols(3, 0, 250, 8)).toBe(3);     // width not known yet: the breakpoint's count
+  it('T-4030 / T-1643: the columns come from the grid width: one per minimum column width, never a narrower card', () => {
+    const m = LAYOUT.grid.colMinW, g = LAYOUT.gap;
+    expect(fluidCols(2 * m + g, m, g)).toBe(2);        // exactly two minimum columns
+    expect(fluidCols(2 * m + g - 1, m, g)).toBe(1);    // a pixel short: one
+    expect(fluidCols(100, m, g)).toBe(1);              // never fewer than one
+    expect(fluidCols(0, m, g)).toBe(null);             // width not known yet: the CSS flow draws
   });
 
   it('the layout config is read-only at runtime', () => {
-    expect(Object.isFrozen(LAYOUT) && Object.isFrozen(LAYOUT.bp['1366'].cols)).toBe(true);
+    expect(Object.isFrozen(LAYOUT) && Object.isFrozen(LAYOUT.grid.cols)).toBe(true);
   });
 });
 

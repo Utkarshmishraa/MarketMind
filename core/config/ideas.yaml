@@ -238,6 +238,14 @@ option_lane:
                                     # many 1-minute closes old; then it ends "Not alerted: price could not be read for 2 min"
   target_delay_s: 10                # the alert is due this long after the candle close
   hard_delay_s: 20                  # above this the decision is logged as a warning
+  # T-3842 (owner 17 Nov 2026: a Midcap call stayed "Ready" while the index fell): a sent alert's OWN signal is re-checked
+  # on closed candles of its underlying at every lane close (ideas/ideas/option_lane/signal_hold.py). It is no longer
+  # takeable after exit_closes closed candles in a row back through its signal (a level row: the close back through the
+  # level it broke, on its own candle; a My strategy: the fast average back across the slow, on its own candle), and
+  # holds again only on a closed candle ready_margin_pct % of the level / slow average clear of it. UNCALIBRATED.
+  signal_recheck:
+    level_breakout: {exit_closes: 2, ready_margin_pct: 0.05}
+    ema_cross: {exit_closes: 1, ready_margin_pct: 0.02}
   # owner 12 Nov 2026, EXPERIMENTAL: true = a stock on the scanner's Next up shortlist (ideas/ideas/next_up.py) whose
   # 5-minute candle closes beyond its level reaches the lane as a watch-list row does (labelled Scanner (experimental));
   # false = the baseline exactly as before. Off until the owner switches it on.

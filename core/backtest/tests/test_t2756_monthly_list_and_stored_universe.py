@@ -137,7 +137,7 @@ def test_a_list_member_that_left_the_catalogue_is_counted_not_dropped(listed, mo
     today = SimpleNamespace(contracts=lambda as_of=None: {} if as_of else {"STAYS": [], "TMPV": [], "JOINER": []},
                             _paths=lambda kind, symbol: [])   # EXITED: no bars held (T-3127: its real reason)
     ctx = SimpleNamespace(history_from=date(2018, 1, 1), model=_ctx(listed, until="2025-11-04").model, cache=today)
-    monkeypatch.setattr(engine, "Sessions", lambda: SimpleNamespace(
+    monkeypatch.setattr(data, "Sessions", lambda: SimpleNamespace(   # T-3806: the span rule lives in data.fo_list_span
         between=lambda a, b: [date(2025, 10, 1), date(2025, 11, 3), date(2025, 11, 4)]))
     gaps: dict = {}
     engine.record_unreplayed_fo_members(ctx, ["STAYS", "TMPV", "JOINER"], gaps)

@@ -71,7 +71,7 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
         self.on_change: list = []
         self.kite_read: dict | None = None
         self._account_wake = asyncio.Event()
-        self._last_gtts: dict | None = None
+        self._last_gtts: dict | None = None   # T-3846: {account: its last good GTT snapshot}
         self._last_fills: list[dict] | None = None
         self._last_fills_day: str | None = None   # T-2809: the broker session those fills were asked for
         self._positions_sig: tuple | None = None

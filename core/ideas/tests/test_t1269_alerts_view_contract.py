@@ -49,7 +49,7 @@ FULL = {
 def test_alerts_view_carries_the_rows_the_shell_evaluates():
     view = read_views.alerts_view(copy.deepcopy(FULL))
     assert set(view) == {"mode", "as_of", "view", "alerts", "alerts_derived", "active", "queue", "alerts_policy",
-                         "alert_stats"}
+                         "alert_stats", "needs_you"}   # T-3825: what needs you now (ideas/alerts/needs_you.py)
     # old code: view["alerts"] was {"count": ..., "newest_unacknowledged": ...} and active / alerts_derived were missing
     assert view["alerts"] == [{"event_id": "e1", "alert_key": "e1", "event_type": "STOP_HIT", "tier": "critical",
                                "category": "PERSONAL_TRADE", "event_at": "2026-10-22T10:05:00+05:30",

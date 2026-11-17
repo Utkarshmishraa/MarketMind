@@ -80,7 +80,7 @@ describe('Charts', () => {
     expect(v.stop).toMatchObject({value: '5.00', unit: 'away', change: '−₹650'});
     expect(v.t1).toMatchObject({value: '7.00', unit: 'to go', change: '+₹910'});
     expect(v.range.value).toBe('6.00');
-    expect(v.volume).toMatchObject({value: '30', unit: 'contracts'});
+    expect(v.volume).toMatchObject({value: '30', unit: 'units'});   // T-3989: F&O volume is units, not contracts
     expect(v.candle).toBeUndefined();   // T-2507: the newest candle's time is the chart corner's age
     expect(candleSession(closed)).toMatchObject({open: 100, high: 105, low: 99, volume: 30});
   });

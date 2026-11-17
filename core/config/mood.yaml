@@ -11,15 +11,18 @@ schema_version: 1
 # data is missing. The label is the weighted mean of the readings of the parts that had data.
 weights:
   positioning: 1.0     # option positioning of the index's own chain (indices only: the recorder keeps index chains)
-  breadth: 1.0         # constituents (NIFTY 50 list) or all F&O stocks, labelled which
+  breadth: 1.0         # an index's own members (the broker's NSE member list), or a stock's market backdrop
   volatility: 0.5      # India VIX change today (rising fear leans bearish); IV vs realised is shown, not voted
   cues: 0.5            # GIFT NIFTY basis-adjusted gap, only in the session's first hour
   news: 0.5            # main-subject stories' tone over the news window
   price: 1.0           # stocks only: the stock's own move from its open and its place against the day's VWAP
 
 label:
-  strong_at: 1.0       # |weighted mean| at or above: Strongly bullish / Strongly bearish
+  # T-3834 (owner 17 Nov 2026: "Strongly bullish" was said for +1.00 of 2, the middle of the positive half): the word is
+  # the score's place on the -2 .. +2 scale; the strongest word only near its end. Still UNCALIBRATED (first guesses).
+  strong_at: 1.5       # |weighted mean| at or above: Strongly bullish / Strongly bearish (the last quarter of the scale)
   lean_at: 0.35        # |weighted mean| at or above: Bullish / Bearish; below: Mixed (parts disagree) or Quiet
+                       # a whole part reading the other way adds ", mixed" ("Bullish, mixed"); any vote against is listed
   min_parts: 2         # fewer parts with data: Not enough data
 
 positioning:
@@ -39,6 +42,10 @@ breadth:
   thrust_share: 0.80        # breadth thrust flag: this share of names up (or down)
   divergence_index_pct: 0.20  # divergence flag: the index moved at least this percent against the breadth majority
   min_names: 10             # fewer quoted names: no reading
+  # T-3834: an index with no member list (NIFTY MID SELECT, NIFTY FPI 150, the BSE indices) reads the whole F&O market's
+  # breadth: a backdrop, not the index's own, so it counts at this weight in that index's mood (an own-member read
+  # counts at weights.breadth). Half, like the other market-wide backdrops (volatility, cues, news). UNCALIBRATED.
+  market_wide_weight: 0.5
 
 volatility:
   vix_lean_pct: 3.0         # India VIX change today at or above +3 %: -1 (bearish lean); at or below -3 %: +1
@@ -75,6 +82,16 @@ record:
   next_hour_minutes: 60     # "the next session's first hour": the move from the previous close to open + this
   give_up_sessions: 5       # an outcome still missing after this many sessions is no longer looked for
   max_snapshot_age_minutes: 5   # a rebuilt read takes a recorded chain at most this old (a recorder gap leaves the point empty)
+
+freshness:
+  # T-3834 (owner 17 Nov 2026: "Live, 09:30" on a read 70 minutes old): each part carries the one time it was read and
+  # is STALE once older than its own refresh interval (in session; off-market the last session's reads are the close).
+  # Parts read each minute (serve.cache_seconds: option positioning of a warmed index, volatility, cue, news, price)
+  # are stale past minute_part_stale_seconds; parts read at the fixed read times (record.read_points: breadth and the
+  # option chain of an index the market context does not warm) are stale once the newest passed read point is more than
+  # read_point_grace_seconds ahead of their read. Technical tolerances, not market rules.
+  minute_part_stale_seconds: 180
+  read_point_grace_seconds: 120
 
 serve:
   cache_seconds: 60         # one mood per underlying per minute in session

@@ -47,6 +47,9 @@ function Get-MmOpsNumber {
 function Get-MmPythonCandidates {
     # the host Python that runs the repository's scripts: the repo's .venv-win (watchdog, morning check), then the py
     # launcher, then python3 / python on PATH (pwsh on Linux); the Microsoft Store stubs are never used
+    # T-3809 (tests): MM_HOLD_PYTHON=none means no Python answers (the fail-safe path), a path means that one only;
+    # review 17 Nov (2nd): a test hook, honoured only under the test clock (MM_TEST_CLOCK=1), as MM_NOW
+    if ($env:MM_HOLD_PYTHON -and "$env:MM_TEST_CLOCK".Trim() -eq '1') { return , $(if ($env:MM_HOLD_PYTHON -eq 'none') { @() } else { @(, @($env:MM_HOLD_PYTHON)) }) }
     $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
     $out = @()
     $venv = Join-Path $repo '.venv-win\Scripts\python.exe'
@@ -71,12 +74,26 @@ function Invoke-MmHoldRule {
     if ($Start) { $args2 += @('--start', $Start) }
     if ($End) { $args2 += @('--end', $End) }
     if ($CollectorDeploy) { $args2 += '--collector-deploy' }
+    # T-3809 (17 Nov 2026): Python is started with its own hidden console (CreateNoWindow), never the caller's: once a
+    # scheduled task's console host was ended (its time limit), a child that inherits that console cannot start
+    # (0xC0000142) and every hold answer read "no Python could answer"
     foreach ($py in (Get-MmPythonCandidates)) {
         $exe = $py[0]; $pre = @($py | Select-Object -Skip 1)
         try {
-            $text = (& $exe @pre @args2 2>$null | Out-String).Trim()
-            if ($LASTEXITCODE -eq 0 -and $text.StartsWith('{')) { return ($text | ConvertFrom-Json) }
-        } catch { continue }
+            $psi = New-Object System.Diagnostics.ProcessStartInfo
+            $psi.FileName = $exe
+            $psi.Arguments = (@($pre) + @($args2) | ForEach-Object { $v = "$_"; if ($v -ne '' -and $v -notmatch '[\s"]') { $v } else { '"' + ($v -replace '"', '\"') + '"' } }) -join ' '
+            $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+            $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+            $psi.WorkingDirectory = if ($PSScriptRoot -match '^[A-Za-z]:\\') { $PSScriptRoot } else { $env:SystemRoot }
+            $p = [System.Diagnostics.Process]::Start($psi)
+            $err = $p.StandardError.ReadToEndAsync(); $out = $p.StandardOutput.ReadToEndAsync()
+            # review 17 Nov (2nd): never wait for ever: 60 s, then this candidate is stopped and the next one asked
+            if (-not $p.WaitForExit(60000)) { try { $p.Kill() } catch { }; continue }
+            $p.WaitForExit(); [void]$err.Wait(5000)
+            $text = if ($out.Wait(5000)) { "$($out.Result)".Trim() } else { '' }
+            if ($p.ExitCode -eq 0 -and $text.StartsWith('{')) { return ($text | ConvertFrom-Json) }
+        } catch { continue }   # this candidate could not start: the next one is asked
     }
     return $null
 }

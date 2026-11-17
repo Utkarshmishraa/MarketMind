@@ -65,7 +65,7 @@ export function nowWords(n, now) {
 }
 
 /** The status word's tone for its chip. */
-const WORD_TONES = {'stop hit': 'crit', 'no stop': 'act', stale: 'act', protection: 'info', hedged: 'info', expired: 'info', 'target hit': 'ok', 'targets hit': 'ok', hold: 'info',
+const WORD_TONES = {'stop hit': 'crit', 'stop touched': 'act', 'price doubted': 'act', 'no stop': 'act', stale: 'act', protection: 'info', hedged: 'info', expired: 'info', 'target hit': 'ok', 'targets hit': 'ok', hold: 'info',
   won: 'ok', lost: 'crit', flat: 'info', 'sold from holdings': 'info', 'not known': 'act', match: 'ok', differences: 'crit', 'not compared': 'info',
   'could not be read': 'act', ok: 'ok', failing: 'crit', 'not read yet': 'act', live: 'ok', 'last close': 'info',
   'last trade': 'info', delayed: 'act', up: 'ok', down: 'crit', estimate: 'info', 'not available': 'info',

@@ -17,8 +17,8 @@ import Icon from '../ui/Icon';
 import Popover, {useDismiss} from '../ui/Popover';
 import {alertButtonView} from '@/lib/ui-core/rail.js';
 import {alertsChipView, alertsHref} from '../alerts-global/alert-count';
+import {actNowWords} from '@/lib/alert-view.js';
 import {useSoundToggle} from '../alerts-global/sound-toggle';
-import AlertHistory from '../alerts-global/AlertHistory';
 import {foldTabs} from './nav';
 import styles from './Shell.module.css';
 
@@ -67,45 +67,32 @@ function HelpMenu({learn, onLearn, density, onDensity, onAbout, onHelp, onTour, 
   );
 }
 
-/** Owner 16 Nov 2026 (one job per alert surface, components/alerts-global/surfaces.js): the bell. Its number is the
- *  unread count (what needs you, critical highlighted); it opens today's history (AlertHistory: by time, each alert's
- *  state now, filters by kind), never the live list (that is the Live button's rail). T-3092 / T-3410: blocked audio is
- *  said in sight ON the bell (its sound mark and its name); any click on the page lets the browser play it. */
-export function AlertsButton({alerts, seenAt = null, onOpenAlert = () => {}}) {
-  const b = alertButtonView(alerts, false);
+/** T-3825 part 5 (owner 17 Nov 2026: "there are two button in header for alerts both display 10 right now"): the ONE
+ *  alert control of the header (the Live button and the bell are one). Its number is what needs you now (the act-now
+ *  list of lib/alert-view.js actNowCounts: Ideas › Act now plus your trades, each once); it opens and closes the alert
+ *  panel (the rail: "Need you now" and "Today, by time"). The critical mark and, T-3092 / T-3410, a blocked sound stay
+ *  on it in sight; "1 new since 10:42" rides on its label. T-1261: data-focus = the Ideas card its click opens.
+ *  Owner 17 Nov 2026: a new act-now alert (the Alert box's `pulse`) lights it briefly; nothing is drawn over the strip. */
+export function AlertsButton({alerts, seenAt = null, now = null, open = false, onClick = () => {}}) {
+  const act = alerts?.actNow || null;
+  const b = alertButtonView(act ? {...alerts, open: act.count, critical: act.critical} : alerts, open);
   const sound = useSoundToggle();
   const muted = sound.attached && sound.state === 'blocked';
-  // T-2507: "1 new since 10:42" (arrived after this viewer last looked) rides on the bell
-  const fresh = alertsChipView(alerts, seenAt).fresh;
-  const words = [fresh, muted ? 'sound waits for one click on the page' : ''].filter(Boolean);
-  const label = [`Today's alerts (${b.label.replace(/^Open alerts \(|\)$/g, '')})`, ...words].join(' · ');
-  const title = `Today's alerts by time: ${b.title.replace(/^Alerts: /, '').replace(/ Click to open the alert list\.$/, '')}${words.length ? ` ${words.join('. ')}.` : ''}`;
+  const fresh = alertsChipView(alerts, seenAt, now).fresh;
+  const words = [act ? actNowWords(act) : '', fresh, muted ? 'sound waits for one click on the page' : ''].filter(Boolean);
+  const label = [`${open ? 'Close' : 'Open'} alerts (${b.count || 'none'} need you now)`, ...words].join(' · ');
   return (
-    <Popover label={label} title={title} id="shell-bell" role="dialog" align="end" width={360} triggerClassName={`${styles.iconBtn} ${styles.alertsBtn} ui-plain`}
-      triggerProps={{'data-control': 'bell', 'data-testid': 'alerts-button', 'data-tone': b.tone, 'data-fresh': fresh ? 'true' : undefined, 'data-sound': muted ? 'blocked' : undefined}}
-      trigger={<>
-        <Icon name="bell" size={14} />
-        <span className={styles.alertsCount} data-testid="alerts-button-count" data-zero={b.count ? undefined : 'true'}>{b.count || '0'}</span>
-        <span className={styles.alertsCrit} data-testid="alerts-button-critical" data-zero={b.critText ? undefined : 'true'} aria-hidden="true">{b.critText || '0'}</span>
-        {muted ? <span className={styles.soundMark} data-testid="alerts-sound-blocked" aria-hidden="true"><Icon name="sound" size={12} /></span> : null}
-      </>}>
-      {(close) => <AlertHistory rows={alerts?.history || []} state={alerts?.state} onOpen={(row) => { close(); onOpenAlert(row); }} />}
-    </Popover>
-  );
-}
-
-/** Owner 16 Nov 2026: the Live button opens and closes the alerts rail, the live working list (what needs you now).
- *  T-1261: data-focus = the Desk card its click opens (/ideas?focus=<id>), none while nothing waits. */
-export function LiveButton({alerts, open, onClick}) {
-  const n = Math.max(0, Number(alerts?.open) || 0);
-  const what = n ? `${n} need${n === 1 ? 's' : ''} you now` : 'nothing needs you now';
-  return (
-    <button type="button" className={`${styles.iconBtn} ${styles.alertsBtn} ui-plain`} data-control="alerts" data-testid="live-button"
-      data-focus={alerts?.focus ? alertsHref(alerts.focus) : undefined} data-tone={Number(alerts?.critical) ? 'crit' : n ? 'watch' : 'info'}
-      aria-expanded={open} aria-controls="shell-rail" aria-label={`${open ? 'Close' : 'Open'} the live list (${what})`}
-      title={`Live list: ${what}. Click to ${open ? 'close' : 'open'} it.`} onClick={onClick}>
-      <Icon name="list" size={14} />
-      <span className={styles.alertsCount} data-testid="live-button-count" data-zero={n ? undefined : 'true'}>{n || '0'}</span>
+    <button type="button" className={`${styles.iconBtn} ${styles.alertsBtn} ui-plain`} data-control="alerts" data-testid="alerts-button"
+      data-focus={alerts?.focus ? alertsHref(alerts.focus) : undefined} data-tone={b.tone} data-fresh={fresh ? 'true' : undefined}
+      data-sound={muted ? 'blocked' : undefined} aria-expanded={open} aria-controls="shell-rail" aria-label={label}
+      title={`Alerts: ${words.join('. ') || 'nothing needs you now'}. Click to ${open ? 'close' : 'open'} the alert panel.`} onClick={onClick}>
+      <Icon name="bell" size={14} />
+      <span className={styles.alertsCount} data-testid="alerts-button-count" data-zero={b.count ? undefined : 'true'}>{b.count || '0'}</span>
+      <span className={styles.alertsCrit} data-testid="alerts-button-critical" data-zero={b.critText ? undefined : 'true'} aria-hidden="true">{b.critText || '0'}</span>
+      {muted ? <span className={styles.soundMark} data-testid="alerts-sound-blocked" aria-hidden="true"><Icon name="sound" size={12} /></span> : null}
+      {/* owner 17 Nov 2026: a new alert that needs you lights this control briefly, inside the header (the banner over the
+          strip is retired); the key replays the animation once per new alert */}
+      {alerts?.pulse ? <span key={alerts.pulse} className={styles.alertsPulse} data-testid="alerts-pulse" data-pulse={alerts.pulse} aria-hidden="true" /> : null}
     </button>
   );
 }
@@ -143,10 +130,10 @@ export function PhoneNav({pages = [], tabs = []}) {
 /**
  * pages: [{href, label, active, icon, desc}], tabs: page tabs ({href, label, active}), control: one page control or null.
  * alerts: the Alert box's summary ({open, critical, state, times, history}); seenAt: when this viewer last opened the
- * rail; railOpen / onAlerts: the live list (the alerts rail); onOpenAlert(row): a bell entry was opened. chips: the status chips (StatusChips), drawn once just before the clock.
+ * rail; railOpen / onAlerts: the one alert control opens and closes the alert panel (the rail). chips: the status chips (StatusChips), drawn once just before the clock.
  */
 export default function Strip({pages, tabs, control = null, now, refreshedAt, statusAt, pollMs, busy, onRefresh, learn, onLearn,
-  density, onDensity, onAbout = () => {}, onHelp, onTour, version, alerts = null, seenAt = null, railOpen = false, onAlerts = () => {}, onOpenAlert = () => {}, chips = null}) {
+  density, onDensity, onAbout = () => {}, onHelp, onTour, version, alerts = null, seenAt = null, railOpen = false, onAlerts = () => {}, chips = null}) {
   const pagesNav = useRef(null);
   // the current page and the list (T-1953: held owner-only links appear in place once the role arrives)
   const pagesKey = [...pages, ...(tabs || [])].map((page) => (page.active ? `[${page.href}]` : page.href)).join(' ');
@@ -199,8 +186,8 @@ export default function Strip({pages, tabs, control = null, now, refreshedAt, st
             aria-label="Refresh this page's data (read-only)" title={`Refresh · ${clock.ago}. Re-reads this page's data and the status. Read-only: nothing is changed.`}>
             <Icon name="refresh" size={14} />
           </button>
-          <LiveButton alerts={alerts} open={railOpen} onClick={onAlerts} />
-          <AlertsButton alerts={alerts} seenAt={seenAt} onOpenAlert={onOpenAlert} />
+
+          <AlertsButton alerts={alerts} seenAt={seenAt} now={now} open={railOpen} onClick={onAlerts} />
           <HelpMenu learn={learn} onLearn={onLearn} density={density} onDensity={onDensity} onAbout={onAbout} onHelp={onHelp} onTour={onTour} version={version} />
         </span>
       </div>

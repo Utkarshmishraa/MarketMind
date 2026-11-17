@@ -23,7 +23,7 @@ test('one click: off -> on, on but blocked by the browser -> unlock only, on -> 
   assert.equal(fx.soundAction({muted: true, ready: false}), 'on');
   assert.equal(fx.soundAction({muted: false, ready: false}), 'unlock');
   assert.equal(fx.soundAction({muted: false, ready: true}), 'off');
-  assert.deepEqual(['on', 'off', 'blocked'].map(st => fx.soundButton({muted: st === 'off', ready: st !== 'blocked'}).text), ['Sound on', 'Sound off', 'Enable sound']);
+  assert.deepEqual(['on', 'off', 'blocked'].map(st => fx.soundButton({muted: st === 'off', ready: st !== 'blocked'}).text), ['Sound on', 'Sound off', 'Allow sound']);
   assert.match(fx.soundButton({muted: true, ready: true}).title, /CRITICAL banners and flashes still show/);
 });
 

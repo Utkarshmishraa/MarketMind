@@ -176,7 +176,8 @@ def test_history_day_summary():
 
 def test_rows_carry_the_plan_and_the_comparison():
     item = {"id": "leg1", "status": "OPEN", "gtt_plan": {"lots": [], "vs": {"state": "ok"}}}
-    assert view_parts.open_row(item)["gtt_plan"] == item["gtt_plan"]
+    # T-3876: the row's one stop in force rides with the shadow plan (None here: the item has no stop)
+    assert view_parts.open_row(item)["gtt_plan"] == {**item["gtt_plan"], "stop_in_force": None}
     closed = view_parts.closed_row({"id": "leg1", "gtt_plan": {"vs": {"state": "ok", "word": "same"}}})
     assert closed["gtt"] == {"state": "ok", "word": "same"}
 

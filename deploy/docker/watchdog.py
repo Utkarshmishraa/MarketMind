@@ -1700,6 +1700,46 @@ def log_copy_step(inspect: list[dict] | None, data_root: Path, conf: dict, now: 
                              budget=LOGCOPY.max_bytes(conf))
 
 
+DEPLOY_LOG = ROOT / "local-data" / "deploy-smoke" / "deploy-log.tsv"
+DEPLOYS_FILE = "deploys.json"     # read by core/ideas/reliability_day.py deploys (the watchdog folder is mounted read-only)
+DEPLOYS_KEEP_LINES = 400
+
+
+def deploys_step(state_dir: Path, *, log: Path = DEPLOY_LOG, dry_run: bool = False) -> dict:
+    """T-3809 (System page 17 Nov: "app restarts 9, service restarts 25" with no way to tell a deploy from a crash; the
+    deploy record is written on the host where no service can read it): the deploy record's newest rows as JSON in the
+    watchdog folder, rewritten only when the record changed. Each row: when (ISO), sha, what was deployed (all, one
+    service, collector), the lane (deploy/gate, hotfix, emergency, auto-rollback) and whether it reached the stack
+    (DEPLOYED / ROLLBACK). No paths, no evidence folders."""
+    import re
+    try:
+        info = log.stat()
+    except OSError:
+        return {"written": False, "why": "no deploy record on this machine"}
+    target = state_dir / DEPLOYS_FILE
+    try:
+        if json.loads(target.read_text(encoding="utf-8")).get("source_mtime") == info.st_mtime:
+            return {"written": False, "why": "unchanged"}
+    except (OSError, ValueError):
+        pass
+    rows = []
+    for line in log.read_text(encoding="utf-8-sig", errors="replace").splitlines()[-DEPLOYS_KEEP_LINES:]:
+        part = line.split("\t")
+        if len(part) < 4 or not re.match(r"^\d{4}-\d{2}-\d{2}T", part[0]):
+            continue
+        status = part[3]
+        rows.append({"at": part[0], "sha": part[1][:9], "target": part[2], "lane": part[5] if len(part) > 5 else "",
+                     "reached": status.startswith("DEPLOYED") or status.startswith("ROLLBACK"),
+                     "rollback": status.startswith("ROLLBACK")})
+    if dry_run:
+        return {"written": False, "rows": len(rows)}
+    state_dir.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(target.name + ".tmp")
+    tmp.write_text(json.dumps({"schema": "mm.deploys.v1", "source_mtime": info.st_mtime, "rows": rows}), encoding="utf-8")
+    os.replace(tmp, target)
+    return {"written": True, "rows": len(rows)}
+
+
 def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, allow_survey: bool = True, docker=None,
                  survey_mod=None, schedule_fn=_load_schedule, volumes_file: Path = VOLUMES_FILE,
                  day_logs: dict | None = None, drive_exists=None) -> dict:
@@ -2045,6 +2085,9 @@ JOBS_CPU_FAILED = "CPU limit not changed"   # a report row, not a "container ...
 SESSION_PROFILE, IDLE_PROFILE, HEAVY_PROFILE = "SESSION", "OFF_IDLE", "OFF_HEAVY"
 # the scheduler results after which a job of the chain's session is not due any more (jobs.chain FINAL)
 JOB_FINAL = ("SUCCESS", "FAILED", "TIMEOUT", "SKIPPED", "DEFERRED")
+# T-3863: CPUs the heavy profile leaves to the live services (ops.conf JOBS_HEAVY_LIVE_CPUS overrides). UNCALIBRATED:
+# the first value (12-CPU market-hours VM -> jobs 10); the owner sets the real one in ops.conf.
+JOBS_HEAVY_LIVE_CPUS_DEFAULT = 2.0
 
 
 def _conf_number(conf: dict, key: str) -> float | None:
@@ -2080,12 +2123,14 @@ def jobs_cpu_target(now: datetime, conf: dict, schedule_fn=_load_schedule) -> di
 
 
 def heavy_target(target: dict, conf: dict, why: str, windows_used_pct: float | None,
-                 vm_size: tuple[float, int] | None = None, night_hold: bool = False) -> dict:
+                 vm_size: tuple[float, int] | None = None, night_hold: bool = False,
+                 live_used_mb: float | None = None) -> dict:
     """OFF_IDLE -> OFF_HEAVY for ``why`` (a heavy job running or due), unless Windows RAM use is above
     JOBS_HEAVY_WINDOWS_RAM_MAX_PCT or unknown: then the idle target with ``held`` (one line why). ``vm_size``: the VM's
-    (MB, CPUs) now (docker info) or None. The heavy profile never asks for more than the VM has: CPUs at most the VM's,
-    memory at most its size minus VM_DOCKER_RESERVE_MB; a clamp is said in ``clamped`` (one plain line); an unknown size
-    is not clamped. ``night_hold`` (T-3804, only where the size switch is on, MM_WSL_VM_SWITCH=1): below the night size
+    (MB, CPUs) now (docker info) or None; ``live_used_mb``: the other containers' memory use now (MB) or None. The heavy
+    profile never asks for more than the VM has and leaves the live services their room (T-3863): CPUs at most the VM's
+    minus JOBS_HEAVY_LIVE_CPUS, memory at most its size minus VM_DOCKER_RESERVE_MB minus the live use, never below the
+    idle profile; a clamp is said in ``clamped`` (one plain line); an unknown VM size holds the idle profile. ``night_hold`` (T-3804, only where the size switch is on, MM_WSL_VM_SWITCH=1): below the night size
     (ops.conf WSL_VM_NIGHT_MEMORY_MB; unknown too) the profile is held, with ``held`` and a plain ``held_plain``. Pure."""
     cpus, memory = _conf_number(conf, "JOBS_CPUS_HEAVY"), _conf_number(conf, "JOBS_MEMORY_HEAVY_MB")
     ceiling = _conf_number(conf, "JOBS_HEAVY_WINDOWS_RAM_MAX_PCT")
@@ -2098,6 +2143,11 @@ def heavy_target(target: dict, conf: dict, why: str, windows_used_pct: float | N
                                   f"jobs stays at {IDLE_PROFILE} although {why}", "heavy_why": why}
     night = _conf_number(conf, "WSL_VM_NIGHT_MEMORY_MB")
     vm_mb, vm_cpus = vm_size if vm_size else (None, None)
+    if not night_hold and (vm_mb is None or not vm_cpus):   # T-3863: read the VM, never assume its size
+        return {**target, "held": f"the WSL VM's size is unknown (docker info): jobs stays at {IDLE_PROFILE} although {why}",
+                "heavy_why": why,
+                "held_plain": (f"Night jobs run small: Docker did not say how big the WSL VM is, so backtests and research "
+                               f"get {target['cpus']:g} CPUs / {target['memory_mb'] / 1024:.1f} GB until it does.")}
     if night_hold and (night is None or vm_mb is None or vm_mb < night - VM_SIZE_SLACK_MB):
         shown = "unknown" if vm_mb is None else f"{vm_mb:.0f} MB"
         plain = (f"Night jobs run small: the WSL VM is {'of unknown size' if vm_mb is None else f'{vm_mb / 1024:.1f} GB'}, "
@@ -2107,18 +2157,29 @@ def heavy_target(target: dict, conf: dict, why: str, windows_used_pct: float | N
         return {**target, "held": f"the WSL VM is {shown}, not the night size (deploy/ops.conf WSL_VM_NIGHT_MEMORY_MB "
                                   f"{night or 'unset'}): jobs stays at {IDLE_PROFILE} although {why}", "heavy_why": why,
                 "held_plain": plain}
+    # T-3863 (17 Nov 08:03: `docker update --cpus 18` refused on the 12-CPU market-hours VM): the heavy profile fits
+    # what the VM has NOW, with room left for the live services: CPUs = the VM's minus JOBS_HEAVY_LIVE_CPUS, memory = the
+    # VM's minus VM_DOCKER_RESERVE_MB minus what the other containers use now (``live_used_mb``, docker stats; unknown =
+    # the memory stays at the idle value). Never below the idle profile, never above the owner's heavy values.
     reserve = _conf_number(conf, "VM_DOCKER_RESERVE_MB") or 0.0
-    room_mb = float(int(vm_mb - reserve)) if vm_mb is not None else memory
-    out = {**target, "cpus": min(cpus, float(vm_cpus)) if vm_cpus else cpus, "memory_mb": min(memory, room_mb),
+    live_cpus = _conf_number(conf, "JOBS_HEAVY_LIVE_CPUS")
+    live_cpus = JOBS_HEAVY_LIVE_CPUS_DEFAULT if live_cpus is None else live_cpus
+    idle_cpus, idle_mb = target["cpus"], target["memory_mb"]
+    cpu_room = max(float(vm_cpus) - live_cpus, 1.0)
+    give_cpus = min(cpus, max(idle_cpus, cpu_room), float(vm_cpus))
+    mem_room = float(int(vm_mb - reserve - live_used_mb)) if live_used_mb is not None else idle_mb
+    give_mb = min(memory, max(idle_mb, mem_room))
+    out = {**target, "cpus": give_cpus, "memory_mb": give_mb,
            "profile": HEAVY_PROFILE, "phase": f"off-market, {why}", "heavy_why": why}
-    cut = []
-    if out["cpus"] < cpus:
-        cut.append(f"{out['cpus']:g} CPUs instead of JOBS_CPUS_HEAVY {cpus:g} (the WSL VM has {vm_cpus})")
-    if out["memory_mb"] < memory:
-        cut.append(f"{out['memory_mb']:g} MB instead of JOBS_MEMORY_HEAVY_MB {memory:g} (the WSL VM has {vm_mb:.0f} MB, "
-                   f"{reserve:g} MB kept for Docker)")
-    if cut:
-        out["clamped"] = "Heavy profile limited to what the WSL VM has: " + "; ".join(cut) + "."
+    if give_cpus < cpus or give_mb < memory:
+        small = night is not None and vm_mb < night - VM_SIZE_SLACK_MB
+        size = ("the VM is at its market-hours size" if small else f"the VM has {vm_cpus} CPUs / {vm_mb / 1024:.1f} GB")
+        left_cpus, left_gb = float(vm_cpus) - give_cpus, (vm_mb - give_mb) / 1024
+        memory_part = (f" and {give_mb / 1024:.1f} of {vm_mb / 1024:.1f} GB" if live_used_mb is not None
+                       else f" and {give_mb / 1024:.1f} GB (the live services' memory use is unknown)")
+        out["clamped"] = (f"Jobs given {give_cpus:g} of {vm_cpus} CPUs{memory_part}: {size}; {left_cpus:g} CPUs and "
+                          f"{left_gb:.1f} GB stay with the live services (asked: JOBS_CPUS_HEAVY {cpus:g}, "
+                          f"JOBS_MEMORY_HEAVY_MB {memory:g}).")
     return out
 
 
@@ -2128,9 +2189,12 @@ def heavy_fit_line(conf: dict) -> str:
     cpus, night_cpus = _conf_number(conf, "JOBS_CPUS_HEAVY"), _conf_number(conf, "WSL_VM_NIGHT_CPUS")
     memory, night_mb = _conf_number(conf, "JOBS_MEMORY_HEAVY_MB"), _conf_number(conf, "WSL_VM_NIGHT_MEMORY_MB")
     reserve = _conf_number(conf, "VM_DOCKER_RESERVE_MB") or 0.0
+    live_cpus = _conf_number(conf, "JOBS_HEAVY_LIVE_CPUS")
+    live_cpus = JOBS_HEAVY_LIVE_CPUS_DEFAULT if live_cpus is None else live_cpus
     cut = []
-    if cpus is not None and night_cpus is not None and cpus > night_cpus:
-        cut.append(f"JOBS_CPUS_HEAVY {cpus:g} is above WSL_VM_NIGHT_CPUS {night_cpus:g}: heavy jobs get {night_cpus:g} CPUs")
+    if cpus is not None and night_cpus is not None and cpus > night_cpus - live_cpus:
+        cut.append(f"JOBS_CPUS_HEAVY {cpus:g} is above WSL_VM_NIGHT_CPUS {night_cpus:g} minus the {live_cpus:g} CPUs kept "
+                   f"for the live services: heavy jobs get {night_cpus - live_cpus:g} CPUs")
     if memory is not None and night_mb is not None and memory > night_mb - reserve:
         cut.append(f"JOBS_MEMORY_HEAVY_MB {memory:g} is above WSL_VM_NIGHT_MEMORY_MB {night_mb:g} minus the "
                    f"{reserve:g} MB Docker reserve: heavy jobs get {night_mb - reserve:g} MB")
@@ -2250,6 +2314,34 @@ def jobs_memory_used_mb(docker=None) -> float | None:   # pragma: no cover - a D
     return parse_mem_usage(out.stdout) if out.returncode == 0 else None
 
 
+def live_used_mb(stats_text: str) -> float | None:
+    """`docker stats --no-stream --format "{{.Name}} {{.MemUsage}}"` -> the memory (MB) every container but the jobs one
+    uses now (both projects, anything else in the VM); None when a line is unreadable or there is none. Pure."""
+    total, seen = 0.0, False
+    for line in str(stats_text or "").splitlines():
+        name, _, usage = line.strip().partition(" ")
+        if not name:
+            continue
+        if name.lstrip("/") == JOBS_CPU_CONTAINER:
+            seen = True
+            continue
+        used = parse_mem_usage(usage)
+        if used is None:
+            return None
+        total, seen = total + used, True
+    return total if seen else None
+
+
+def live_containers_used_mb(docker=None) -> float | None:   # pragma: no cover - a Docker call; live_used_mb tested
+    """T-3863: what the live services use now (read-only `docker stats`; it never touches a container)."""
+    docker = docker or _docker
+    try:
+        out = docker("stats", "--no-stream", "--format", "{{.Name}} {{.MemUsage}}", timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return live_used_mb(out.stdout) if out.returncode == 0 else None
+
+
 def jobs_container(inspect: list[dict] | None) -> dict | None:
     """The app project's own jobs container, from `docker inspect` rows; None when it is not there. Exact name and
     project label: the watchdog also inspects the collector's project, and a `docker run` of the image carries labels."""
@@ -2265,12 +2357,13 @@ def jobs_container(inspect: list[dict] | None) -> dict | None:
 def jobs_cpu_step(inspect: list[dict] | None, state: dict, new_state: dict, conf: dict, now: float, *, blocked: str,
                   dry_run: bool, state_dir: Path, docker=None, schedule_fn=_load_schedule, heavy_fn=None,
                   windows_used_fn=None, memory_used_fn=None, vm_size_fn=None,
-                  vm_switch: bool = False) -> tuple[dict, list[dict]]:
+                  vm_switch: bool = False, live_used_fn=None) -> tuple[dict, list[dict]]:
     """One watchdog run: (note for the report, actions). Updates only when a running limit differs from the profile.
     ``heavy_fn`` () -> '' or why a heavy job runs or is due (None: never heavy); ``windows_used_fn`` () -> Windows RAM
     use in percent or None; ``memory_used_fn`` () -> the container's memory use in MB or None (a lower memory limit waits
     for it); ``vm_size_fn`` () -> the WSL VM's (MB, CPUs) or None (T-3804: the heavy profile needs the night size and
-    is clamped to what the VM has). A change writes one rest-log row; a failed update writes one row per failing streak
+    is clamped to what the VM has); ``live_used_fn`` () -> the other containers' memory use in MB or None (T-3863: the
+    heavy memory leaves it to the live services). A change writes one rest-log row; a failed update writes one row per failing streak
     (``new_state['jobs_cpu_failed']``) and is a report line on every run until it works, and nothing else happens to the
     container; a heavy profile held back by the Windows RAM ceiling writes one row per held streak."""
     for key in ("jobs_cpu_failed", "jobs_heavy_held"):
@@ -2290,7 +2383,8 @@ def jobs_cpu_step(inspect: list[dict] | None, state: dict, new_state: dict, conf
         why = heavy_fn() or ""
         if why:
             target = heavy_target(target, conf, why, windows_used_fn() if windows_used_fn is not None else None,
-                                  vm_size_fn() if vm_size_fn is not None else None, night_hold=vm_switch)
+                                  vm_size_fn() if vm_size_fn is not None else None, night_hold=vm_switch,
+                                  live_used_mb=live_used_fn() if live_used_fn is not None else None)
     if not target.get("held"):
         new_state.pop("jobs_heavy_held", None)
     elif not new_state.get("jobs_heavy_held"):
@@ -2360,7 +2454,8 @@ def jobs_cpu_step(inspect: list[dict] | None, state: dict, new_state: dict, conf
 
 def jobs_cpus_now(now: float, *, inspect_fn=None, conf: dict | None = None, state_dir: Path = STATE_DIR, docker=None,
                   schedule_fn=_load_schedule, heavy_why: str = "", windows_used_fn=None,
-                  memory_used_fn=None, vm_size_fn=None, vm_switch: bool = False) -> tuple[int, str]:
+                  memory_used_fn=None, vm_size_fn=None, vm_switch: bool = False,
+                  live_used_fn=None) -> tuple[int, str]:
     """T-3522 (14 Nov 00:2x: a rebuild started right after an off-market deploy sized its pool on the in-session CPUs
     compose gives a recreated jobs container): the watchdog's jobs step, run once and at once by Run-Docker.ps1 after an
     up that recreated jobs and before it starts the stale-cache rebuild, which reads the limits when its pool starts.
@@ -2372,7 +2467,8 @@ def jobs_cpus_now(now: float, *, inspect_fn=None, conf: dict | None = None, stat
     note, _ = jobs_cpu_step(rows, {}, {}, conf if conf is not None else POLICY.load_conf(), now, blocked="",
                             dry_run=False, state_dir=state_dir, docker=docker, schedule_fn=schedule_fn,
                             heavy_fn=(lambda: heavy_why) if heavy_why else None, windows_used_fn=windows_used_fn,
-                            memory_used_fn=memory_used_fn, vm_size_fn=vm_size_fn, vm_switch=vm_switch)
+                            memory_used_fn=memory_used_fn, vm_size_fn=vm_size_fn, vm_switch=vm_switch,
+                            live_used_fn=live_used_fn)
     reason = note.get("reason", note.get("error", ""))
     done = note.get("result") == "changed" or (note.get("action") == "none" and str(reason).startswith("already"))
     line = f"Jobs CPU: {reason}" + (f" -> {note['result']}" if note.get("result") else "")
@@ -2721,6 +2817,10 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                                     else LOGCOPY.storage_body(day_logs))
     except Exception as exc:   # noqa: BLE001
         storage_note = {"surveyed": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
+    try:   # T-3809: the deploy record for System > Daily reliability; never breaks a watchdog run
+        deploys_note = deploys_step(state_dir, dry_run=dry_run or data_root != DATA_ROOT)
+    except Exception as exc:   # noqa: BLE001
+        deploys_note = {"written": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
     try:   # T-1661: never breaks a watchdog run; tests (another data_root) only decide, nothing starts or is written
         perf_note = _perf().perf_step(conf, state_dir, data_root.parent / "perf-probe", ROOT, now,
                                       dry_run=dry_run or data_root != DATA_ROOT,
@@ -2747,7 +2847,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
             windows_used_fn=windows_used_pct if live else None,
             memory_used_fn=jobs_memory_used_mb if live else None,
             vm_size_fn=vm_size_live if live else None,   # T-3804: never more than the VM has ...
-            vm_switch=REST.vm_switch_on())                 # ... and, where the size switches, only on the night size
+            vm_switch=REST.vm_switch_on(),                 # ... and, where the size switches, only on the night size
+            live_used_fn=live_containers_used_mb if live else None)   # T-3863: room left for the live services
         actions += jobs_cpu_actions
     except Exception as exc:   # noqa: BLE001
         jobs_cpu_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
@@ -2820,7 +2921,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
               "deploying": deploying,
               "ai_mode": ai_host["mode"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "actions": actions,
-              "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note,
+              "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note, "deploy_record": deploys_note,
               "memory": memory, "memory_series": memory_series, "heavy_work": heavy_work,
               "day_logs": {k: v for k, v in day_logs.items() if k != "services"}, "ai_demand": ai_demand,
               "memory_series_limits": {k: v for k, v in memory_series_conf(conf).items() if k != "keep_days"}}
@@ -2890,7 +2991,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.jobs_cpus:
         code, line = jobs_cpus_now(time.time(), heavy_why="the deploy's backtest rebuild starts next",
                                    windows_used_fn=windows_used_pct, memory_used_fn=jobs_memory_used_mb,
-                                   vm_size_fn=vm_size_live, vm_switch=REST.vm_switch_on())
+                                   vm_size_fn=vm_size_live, vm_switch=REST.vm_switch_on(),
+                                   live_used_fn=live_containers_used_mb)
         print(line)
         return code
     if args.copy_logs:
