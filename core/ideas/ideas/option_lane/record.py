@@ -181,22 +181,22 @@ def rule_name(source: str | None, family: str | None, strategies=None) -> str:
 
 
 _NAMES: dict = {}
-NAMES_TTL_S = 60.0   # T-4054: the My strategy names are read again at most this often (names only, every Desk build)
 
 
 def strategy_names():
-    """The setups file as my_strategies.parse_file reads it, for the rules' names only (cached NAMES_TTL_S); None when it
-    cannot be read (a My strategy is then named by its source)."""
-    import time
-    if _NAMES and time.monotonic() - _NAMES["at"] < NAMES_TTL_S:
-        return _NAMES["settings"]
+    """The setups file as my_strategies.parse_file reads it, for the rules' names only (every Desk build asks: read again
+    only when the file changed); None when it cannot be read (a My strategy is then named by its source)."""
     try:
+        import os
+        from pathlib import Path
         from ideas.ideas import my_strategies
-        settings = my_strategies.parse_file()
+        path = Path(os.environ.get(my_strategies.CONFIG_ENV) or my_strategies.DEFAULT_CONFIG)
+        stamp = (str(path), path.stat().st_mtime_ns)
+        if _NAMES.get("stamp") != stamp:
+            _NAMES.update(stamp=stamp, settings=my_strategies.parse_file(path))
+        return _NAMES["settings"]
     except Exception:  # noqa: BLE001 - names only
-        settings = None
-    _NAMES.update(at=time.monotonic(), settings=settings)
-    return settings
+        return None
 
 
 def agreeing(store, session: str) -> dict[str, list[str]]:
