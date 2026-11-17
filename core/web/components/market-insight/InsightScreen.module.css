@@ -132,7 +132,6 @@
 .mcard { flex-shrink: 0; }
 .grow1 { flex: 1 1 auto; min-height: 0; }
 .facts { --card-min: 180px; margin: 0; gap: 8px; }   /* T-2357: a fit-grid (globals.css) */
-.scope .tbl { font-size: var(--f14); }
 .fact { display: grid; grid-template-rows: auto auto auto; border-left: 3px solid var(--decL); padding-left: 8px; min-width: 0; }
 .fact dt { font: 600 var(--f12)/16px var(--sans); color: var(--dim); overflow-wrap: break-word; }   /* the t895 spec fails on any cut label; owner 16 Nov 2026: a long label wraps */
 .fact dd { margin: 0; min-width: 0; }
@@ -174,9 +173,6 @@
 .gauge > p { margin: 0; font-size: var(--f12); }
 .oiTable { display: flex; flex-direction: column; gap: 8px; }
 .bgrid { display: flex; flex-direction: column; gap: 6px; flex: 1 1 auto; min-height: 0; }
-.fillTable { flex: 1 1 auto; min-height: 0; }
-.fillTable > table { height: 100%; }
-.bgrid td { vertical-align: middle; }
 .cellSub { display: block; font: 400 var(--f12)/16px var(--mono); color: var(--dim); margin-top: 2px; }
 .mirror { display: flex; flex-direction: column; justify-content: space-around; gap: 4px; flex: 1 1 auto; min-height: 0; }
 .mirrorRow { display: grid; grid-template-columns: 56px minmax(0, 1fr) 64px minmax(0, 1fr) 56px; align-items: center; gap: 6px; min-height: 18px; flex: 1 1 0; max-height: 64px; }
@@ -191,9 +187,6 @@
 .mirrorTrack[data-side='PE'] > i { background: var(--pe); }
 .mirrorTrack > i[data-dir='cut'] { opacity: 0.55; background-image: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--s1) 65%, transparent) 3px 5px); }
 /* in a drawer (~450 px) the build-up cells wrap at spaces instead of widening the table past the drawer */
-.bgrid td[data-cell] { white-space: normal; }
-.bgrid .tbl th, .bgrid .tbl td { padding: 4px 4px; }
-.bgrid .tbl th { white-space: normal; }
 .share { display: flex; align-items: center; gap: 8px; }
 .shareBar { display: flex; flex: 1 1 auto; height: 12px; border-radius: var(--r-label); overflow: hidden; background: var(--s3); }
 .shareBar > i[data-side='CE'] { background: var(--ce); }
@@ -226,18 +219,9 @@
 .terms { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: var(--f12); color: var(--dim); }
 .caveat { font-size: var(--f12); color: var(--mu); font-style: italic; margin: 0; overflow-wrap: break-word; }
 
-.tblWrap { overflow-x: auto; max-width: 100%; }
-.ruleTable .tbl { width: max-content; min-width: 100%; }
-/* T-1432: "overflow-wrap: anywhere" cut NEUTRAL into NEUTRA / L. A label stays on one line, whole (owner 16 Nov 2026: no
-   ellipsis hides a value); a wide table scrolls sideways inside its .tblWrap. */
-.ruleTable .tbl th, .ruleTable .tbl td { white-space: nowrap; overflow-wrap: normal; word-break: normal; hyphens: none; vertical-align: middle; }
-.tbl { width: 100%; border-collapse: collapse; font-size: var(--f14); }
-.tbl th, .tbl td { font-size: inherit; padding: 5px 8px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; white-space: normal; overflow-wrap: break-word; }
-.tbl td.n, .tbl th.n { white-space: nowrap; }   /* a number stays whole; its table scrolls inside its box */
-.tbl th { font-size: var(--f12); color: var(--dim); font-weight: 600; letter-spacing: 0.04em; border-top: 0; background: var(--s2); }
-.tbl td.n, .tbl th.n { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
-.tbl td.k, .tbl th.k { text-align: center; font-family: var(--mono); font-weight: 600; background: var(--s2); }
-.tbl tr[data-atm='true'] td { background: var(--s3); }
+/* T-3793: the Questions tables are the shared table; the OI shading is the cell's value block, the ATM row marked */
+.shadeBar { display: block; }
+[data-atm='true'] > td { background: var(--s3); }
 .shadeCe { background: linear-gradient(to left, color-mix(in srgb, var(--ce) 22%, transparent) var(--w, 0%), transparent var(--w, 0%)); }
 .shadePe { background: linear-gradient(to right, color-mix(in srgb, var(--pe) 22%, transparent) var(--w, 0%), transparent var(--w, 0%)); }
 
@@ -257,7 +241,6 @@
   .ladderBody { flex: 1 1 0; }
   .ladderEmpty { flex: 1 1 0; display: grid; place-items: center; text-align: center; color: var(--dim); font-size: var(--f12); padding: 8px; }
   .caveat { font-size: var(--f12); }
-  .tbl th, .tbl td { padding: 4px 6px; }
 }
 
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {

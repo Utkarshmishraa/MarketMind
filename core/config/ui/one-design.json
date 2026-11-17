@@ -177,8 +177,7 @@
    "inlineStyle": 14
   },
   "components/market-insight/Questions.jsx": {
-   "inlineStyle": 16,
-   "table": 3
+   "inlineStyle": 12
   },
   "components/market-insight/ResearchPage.module.css": {
    "spacePx": 6

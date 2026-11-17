@@ -20,6 +20,7 @@ import {FIXTURE_RENDERERS, SCREEN_DATA} from './market-insight-screen-fixtures.j
 import {InsightScreenView} from '../components/market-insight/InsightScreen.jsx';
 import {GroupedChainTable, atmSignalIndex} from '../components/market-insight/OptionChainTab.jsx';
 import DataTable, {groupRuns} from '../components/ui/DataTable';
+import {QUESTION_IDS} from '../components/market-insight/model.js';
 import * as F from './market-insight-fixtures.js';
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -34,7 +35,7 @@ const phoneBlocks = src => [...String(src).matchAll(/@media \(max-width: 599px\)
 
 const noop = () => {};
 const UI = {bandWhy: '', aWhy: false, term: '', tour: 0, learn: false};
-const optionChain = () => renderWithQuery(<InsightScreenView symbol="NIFTY" symbols={['NIFTY', 'BANKNIFTY']} pair="NIFTY_BANKNIFTY" q="q1" strike={null}
+const optionChain = (q = 'q1') => renderWithQuery(<InsightScreenView symbol="NIFTY" symbols={['NIFTY', 'BANKNIFTY']} pair="NIFTY_BANKNIFTY" q={q} strike={null}
   now={F.NOW} actions={new Proxy({}, {get: () => noop})} renderers={FIXTURE_RENDERERS} staleAfter={180} ui={UI} data={SCREEN_DATA} placed drawPending />);
 const section = html => html.slice(html.indexOf('data-testid="option-tables-section"'));
 
@@ -44,6 +45,14 @@ describe('phone width: every table of the measured pages is the shared table wit
     const tables = (h.match(/<table\b/g) || []).length;
     expect(tables).toBeGreaterThanOrEqual(3);   // the chain, the near-price matrix, where readings agree
     expect((h.match(/data-ui="data-table"[^>]*data-stack="phone"/g) || []).length).toBe(tables);
+  });
+
+  it('every question view of the Option chain page (its strike, build-up and rule tables) draws only the shared table', () => {
+    for (const q of QUESTION_IDS) {
+      const h = optionChain(q);
+      const tables = (h.match(/<table\b/g) || []).length;
+      expect((h.match(/data-ui="data-table"[^>]*data-stack="phone"/g) || []).length, q).toBe(tables);
+    }
   });
 
   it('the chain is one grouped table, Calls | Strike | Puts, whose stacked cells say their side', () => {
