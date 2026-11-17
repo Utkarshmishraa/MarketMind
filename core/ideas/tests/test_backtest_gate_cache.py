@@ -172,6 +172,7 @@ def test_gzip_fetch_resumes_mid_symbol_with_contiguous_coverage(tmp_path, monkey
     monkeypatch.setenv("MIA_FREEZE_END", "15:45")
     _nfo_catalogue(tmp_path)
     config = {**CONFIG, "fetch": {**CONFIG["fetch"], "rate_limit_per_second": 1000, "order": ["day"],
+                                  "backfill": {"enabled": False},   # T-3806: the backfill lane has its own tests (test_t3806_*)
                                   "universes": {"day": ["fo"]},
                                   "intervals": {"day": {"days": 400, "chunk_days": 100}}}}
     clock = [ist(2026, 10, 5, 8, 44, 57).timestamp()]      # instruments + 2 chunks, then the blackout starts
@@ -214,6 +215,7 @@ def test_plan_counts_requests_time_and_disk_without_any_request(tmp_path):
     (tmp_path / "catalogue" / "nifty_total_market.json").write_text(
         json.dumps({"rows": [{"symbol": "CCC", "industry": "Bank"}, {"symbol": "AAA", "industry": "Bank"}]}))
     config = {**CONFIG, "fetch": {**CONFIG["fetch"], "order": ["day", "5minute"],
+                                  "backfill": {"enabled": False},   # T-3806: the backfill lane has its own tests (test_t3806_*)
                                   "universes": {"day": ["fo", "total_market", "vix"], "5minute": ["fo"]},
                                   "intervals": {"day": {"days": 400, "chunk_days": 100},
                                                 "5minute": {"days": 200, "chunk_days": 95}}}}
