@@ -26,7 +26,7 @@
 - 17 Nov 06:45 IST · `d1f2acbf` · rolled back to d1f2acbf after 2bb37494 · every service at d1f2acbf; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (61):
+**Open P0/P1 tickets** (62):
 
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
@@ -53,7 +53,7 @@
 - T-3738 P1 (todo): News facts honest on screen: one symbol rule from the resolver, and an alert when an official source goes emp…
 - T-3740 P1 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3741 P1 (todo): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
-- … and 36 more (Development page)
+- … and 37 more (Development page)
 
 **Waits on the owner** (4; the Development page's Needs you rule):
 
@@ -62,7 +62,7 @@
 - T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
 - T-3802 (in progress): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
 
-**In-session checks pending** (23; open tickets whose notes say Monday or in session):
+**In-session checks pending** (24; open tickets whose notes say Monday or in session):
 
 - T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
 - T-3728 (in review): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
@@ -87,6 +87,7 @@
 - T-3802 (in progress): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
 - T-3804 (in progress): WSL sized for the time of day: small in market hours, large for the night jobs, switched automatically
 - T-3806 (in progress): Backtest tests what it can: point-in-time F&O list, contract catalogue and lot sizes from stored exchange fil…
+- T-3809 (in progress): System page clean: every failed, late or over-limit item of 17 Nov fixed at its cause (external copy, stores…
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
