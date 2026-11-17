@@ -7,7 +7,7 @@ served again with the Desk view's row (ideas/desk_view.py idea_row), from what t
 * ``lines``: a few short plain lines under the numbers: the risk for one lot and since when a Ready idea is ready, the
   backtest advice, a watched idea's paper result, the alert price against the price now, how old the levels are, the
   idea's own lines (stock score, another idea type agrees, the expiry of an index option, minutes to the plan exit);
-* ``R:R`` among the numbers (reward to T1 over risk to the stop).
+* ``R:R`` among the numbers, to each target by name ('T1 1.00 · T2 1.50', T-3909).
 
 The old card drew these from the same fields in the browser (lib/desk-logic desk-rows.js rowView, deleted 8 Nov). Every
 word goes through ``desk_view.plain``. Pure: no clock of its own (the session calendar counts expiry sessions from the
@@ -55,21 +55,40 @@ def expiry_chip(item: dict, group: str, as_of: Any) -> str | None:
     return f"Expires in {n} session{'' if n == 1 else 's'}"
 
 
-def rr_value(lv: dict, item: dict | None = None) -> float | None:
-    """The idea's reward:risk, from the one helper (T-1522, ideas/reward_risk.py): the card's own figure on its configured
-    basis when it carries one, else to T1; None without the levels."""
+def rr_values(lv: dict, item: dict | None = None) -> list[float | None]:
+    """T-3909 (live 17 Nov 2026: every option card read "T1 158.40 ... R:R 1.50" while T1 was 1R away; the 1.50 was the
+    served ``reward_risk`` on the configured T2 basis, risk.yaml entry.rr_basis): the reward:risk to EACH target, by
+    position, from the one helper (T-1522, ideas/reward_risk.py), side-signed (a sell's stop sits above its entry).
+    [] without an entry and a stop on the loss side."""
     from ideas import reward_risk
-    served = _num((item or {}).get("reward_risk"))
-    if served is None:
-        rs = reward_risk.per_target(lv.get("entry"), lv.get("stop"), [lv.get("t1")])
-        served = _num(rs[0]) if rs else None
-    return served
+    pay = (item or {}).get("payload") if isinstance((item or {}).get("payload"), dict) else {}
+    detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
+    targets = [t if (_num(t) or 0) > 0 else None   # an unset target is stored as 0
+               for t in (detail.get("targets") if isinstance(detail.get("targets"), list) else [])[:2]] or [lv.get("t1")]
+    side = "SELL" if desk_action.sign_of(item or {}) < 0 else "BUY"
+    return reward_risk.per_target(lv.get("entry"), lv.get("stop"), targets, side)
+
+
+def rr_value(lv: dict, item: dict | None = None) -> float | None:
+    """The reward:risk to T1 (the R:R under 1 chip's measure); None without the levels."""
+    rs = rr_values(lv, item)
+    return _num(rs[0]) if rs else None
 
 
 def rr(lv: dict, item: dict | None = None) -> str | None:
-    """The idea's reward:risk as shown ('1.80'); None without the levels."""
-    served = rr_value(lv, item)
-    return f"{served:.2f}" if served is not None else None
+    """The idea's reward:risk as shown, naming the target each ratio is to: 'T1 1.00 · T2 1.50' ('T1 1.80' with one
+    target); None without the levels."""
+    shown = [f"T{i + 1} {r:.2f}" for i, r in enumerate(rr_values(lv, item)) if r is not None]
+    return " · ".join(shown) or None
+
+
+def now_price(item: dict) -> float | None:
+    """T-3918 (live 17 Nov 2026: every option card read 'Now 124.00' in its numbers and 'Alert ..., now 124.60' in its
+    lines, the bid against the ask): the ONE price an idea card calls now, what a new entry would pay at this quote
+    (the ask for a buy, the bid for a sell; a stock its last price; desk_action.live_prices), the other side when that
+    side is missing. The numbers' Now and the alert line both read it."""
+    entry_side, exit_side = desk_action.live_prices(item, display=True)
+    return _num(entry_side) if _num(entry_side) is not None else _num(exit_side)
 
 
 def alert_vs_now(item: dict, lv: dict, ready: bool = False) -> str | None:
@@ -78,8 +97,7 @@ def alert_vs_now(item: dict, lv: dict, ready: bool = False) -> str | None:
     moved against its side says so first, side-signed ('Ready · 6.1 % under the alert price: ...' for a buy, 'over'
     for a sell)."""
     entry = _num(lv.get("entry"))
-    now_in, _ = desk_action.live_prices(item, display=True)
-    now_in = _num(now_in)
+    now_in = now_price(item)
     if entry is None or now_in is None or entry <= 0:
         return None
     pct = (now_in - entry) / entry * 100

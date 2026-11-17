@@ -121,9 +121,10 @@ def now_text(ltp: Any, *, closed: bool, at: Any = None, reason: Any = None) -> s
 
 
 def idea_now(item: dict) -> str:
-    """An idea's Now from its own quote (the gate's quote, else the display quote; a stock its equity quote)."""
-    entry_side, exit_side = desk_action.live_prices(item, display=True)
-    ltp = exit_side if exit_side is not None else entry_side
+    """An idea's Now from its own quote (the gate's quote, else the display quote; a stock its equity quote): the one
+    price the card calls now (desk_view_facts.now_price, T-3918), the same as its alert line's."""
+    from ideas import desk_view_facts
+    ltp = desk_view_facts.now_price(item)
     q = next((x for x in (item.get("liquidity"), item.get("quote_display"), item.get("equity_quote")) if isinstance(x, dict)), {})
     state = str(q.get("state") or "").upper()
     return now_text(ltp, closed=state in ("MARKET_CLOSED", "LAST_TRADE"), at=q.get("as_of"),
@@ -161,10 +162,27 @@ def _changed_words(row: dict) -> str | None:
     return f"at {clock}" if ended else f"since {clock}"
 
 
+def contract_name(tradingsymbol: Any, underlying: Any = None, display: Any = None) -> str | None:
+    """T-3915 (live 17 Nov 2026: 134 Info rows read 'Buy BANKNIFTY26DEC62300CE' while Act now read 'Buy MIDCPNIFTY NOV
+    14375 CE'): the one name a Desk row gives a contract: its display name when served, else the Kite display name of
+    its tradingsymbol (shared.contracts.kite_names: 'NIFTY 17th w NOV 25300 CE', 'BANKNIFTY DEC 62300 CE'), else the
+    symbol as it is (a stock, an index). None when there is nothing to name."""
+    if display:
+        return str(display)
+    symbol = str(tradingsymbol or "").strip()
+    if not symbol:
+        return None
+    from shared.contracts import kite_names
+    parsed = kite_names.parse_tradingsymbol(symbol, str(underlying or "") or None)
+    return kite_names.kite_display_name(parsed["underlying"], None, None, None, symbol) if parsed else symbol
+
+
 def idea_label(item: dict) -> str:
     pay = _pay(item)
     contract = pay.get("contract") if isinstance(pay.get("contract"), dict) else {}
-    name = contract.get("display_name") or contract.get("name") or pay.get("symbol") or item.get("symbol") or "Idea"
+    name = (contract_name(contract.get("tradingsymbol"), contract.get("underlying"),
+                          contract.get("display_name") or contract.get("name"))
+            or pay.get("symbol") or item.get("symbol") or "Idea")
     side = str(pay.get("side") or "").upper()
     word = "Sell" if side in ("SELL", "SHORT") else "Buy" if side == "BUY" else ""
     return plain(f"{word} {name}".strip())
@@ -312,11 +330,28 @@ def lane_row(entry: dict) -> dict:
     no queue row (alerted and ended, missed, not alerted) as an info row under its option button, with the lane's words."""
     symbol = str(entry.get("symbol") or "")
     group = _LANE_GROUP.get(desk_action.asset_lane({"category": "OPTION_IDEA", "symbol": symbol}), "stock_option")
-    name = entry.get("tradingsymbol") or " ".join(x for x in (symbol, str(entry.get("side") or "")) if x)
+    # T-3915: the display name; a setup the lane found no contract for says so ('Buy IREDA CE · no contract picked')
+    name = (contract_name(entry.get("tradingsymbol"), symbol)
+            or " · ".join(x for x in (" ".join(x for x in (symbol, str(entry.get("side") or "")) if x),
+                                      "no contract picked") if x))
     row = {"key": f"lane:{entry.get('trigger_id')}", "band": INFO, "group": group, "label": plain(f"Buy {name}"),
            "status": plain(entry.get("status")) or "Not alerted", "numbers": [], "why": plain(entry.get("words"), WHY_MAX) or None,
            "at": entry.get("at"), "idea_id": entry.get("idea_id"), "kind": "setup"}   # its idea's alert row is not repeated
     return desk_view_kinds.classify(row, plain=plain, underlying=symbol)
+
+
+def one_per_setup(rows: list[dict]) -> list[dict]:
+    """T-3914 (live 17 Nov 2026: 32 of 205 Info rows were exact pairs, e.g. 'Buy INDIGO 26DEC 5650 CE 11:30' twice): the
+    options lane logs one trigger per rule, so two rules firing on one contract on one candle with one outcome are two
+    lane triggers (two trigger ids) that read the same. The Desk shows one row per contract, candle and outcome: the
+    first (the lane rows come newest first) is kept, its twins are dropped here, so every count reads the kept rows."""
+    seen, out = set(), []
+    for row in rows:
+        same = json.dumps({k: v for k, v in row.items() if k not in ("key", "idea_id")}, sort_keys=True, default=str)
+        if same not in seen:
+            seen.add(same)
+            out.append(row)
+    return out
 
 
 def lifecycle_row(entry: dict) -> dict:
@@ -337,7 +372,8 @@ def waiting_row(link: dict, choices: list[dict] | None = None) -> dict:
     """An approved idea waiting for your entry (the monitor's ``waiting``). Owner 11 Nov 2026 (restored): its link id
     and your open positions not linked yet (``choices``), for the case's "I took this" / Skip (bookkeeping only)."""
     from ideas import desk_view_case
-    name = link.get("name") or link.get("display_name") or link.get("tradingsymbol") or "Approved idea"
+    name = contract_name(link.get("tradingsymbol"), link.get("underlying"),
+                         link.get("name") or link.get("display_name")) or "Approved idea"
     row = {"key": f"waiting:{link.get('key') or link.get('link_id') or link.get('idea_id')}", "band": WATCH,
             "group": "other", "label": plain(name), "status": "Approved",
             "numbers": _numbers(("Entry", price(link.get("entry") or link.get("trigger")))),
@@ -355,11 +391,25 @@ def link_choices(active: Any) -> list[dict]:
     for a in active or []:
         if not isinstance(a, dict) or a.get("closing") or a.get("link") or not a.get("position_id"):
             continue
-        name = a.get("display_name") or a.get("name") or a.get("tradingsymbol") or "Position"
+        name = (contract_name(a.get("tradingsymbol"), a.get("underlying"), a.get("display_name") or a.get("name"))
+                or "Position")
         qty = _num(a.get("quantity"))
         out.append({"id": str(a["position_id"]), "label": plain(
             f"{name} · {a.get('side') or ''} {f'{abs(qty):,.0f}' if qty is not None else ''} @ {price(a.get('avg_price')) or '?'}")})
     return out
+
+
+def alert_reason(alert: dict, name: str, kind: str = "") -> str | None:
+    """T-3917 (live 17 Nov 2026: ten 'Not offered · <contract>' rows opened an empty detail, ``why`` None): the alert's
+    own words beyond its contract, from its title ('Buy FINNIFTY NOV 28350 CE · Not alerted: spread 1.18% (max 1%)' ->
+    'Not alerted: spread 1.18% (max 1%)'); None when the title says nothing more."""
+    title = plain(alert.get("title"), WHY_MAX * 2)
+    if not title:
+        return None
+    named = {plain(x).lower() for x in (name, alert.get("tradingsymbol"), alert.get("symbol")) if x}
+    parts = [p.strip() for p in title.split(" · ") if p.strip()]
+    rest = [p for p in parts if p.lower() != kind.lower() and not any(n and n in p.lower() for n in named)]
+    return plain(" · ".join(rest), WHY_MAX) or None
 
 
 def alert_row(alert: dict, as_of: Any = None) -> dict:
@@ -370,7 +420,7 @@ def alert_row(alert: dict, as_of: Any = None) -> dict:
     tier = str(alert.get("severity") or "info").lower()
     seen = bool(alert.get("acked")) or str(alert.get("alert_state") or "").upper() in ("ACKED", "RESOLVED", "EXPIRED")
     kind = plain(str(alert.get("kind") or alert.get("event_type") or "alert")).capitalize()
-    name = alert.get("name") or alert.get("tradingsymbol") or alert.get("symbol") or ""
+    name = contract_name(alert.get("tradingsymbol"), alert.get("symbol"), alert.get("name")) or alert.get("symbol") or ""
     personal = bool(alert.get("position_id")) or str(alert.get("category") or "").upper() == "PERSONAL_TRADE"
     detail = alert.get("alert_detail") if isinstance(alert.get("alert_detail"), dict) else {}
     if str(alert.get("kind") or alert.get("event_type") or "").upper() == STRATEGY_IDEA and isinstance(detail.get("card"), dict):
@@ -381,6 +431,7 @@ def alert_row(alert: dict, as_of: Any = None) -> dict:
         from ideas.alerts import ops_facts
         urgent = ops_facts.capture_impact(capture, _parse(as_of)) == ops_facts.IMPACT_ACT
         why = plain(capture.get("why") or ops_facts.capture_why(capture), WHY_MAX * 3) or None
+    why = why or alert_reason(alert, name, kind)   # T-3917: what the alert says beyond its contract (why it was not offered)
     row = {"key": f"alert:{alert.get('alert_id') or alert.get('event_id')}",
            "band": ACT if urgent and not seen else INFO, "group": "alert",
            "label": plain(f"{kind} · {name}" if name else kind), "status": "Seen" if seen else "New",
@@ -778,8 +829,9 @@ def _ideas(result: dict, priority: dict | None = None) -> list[dict]:
     # T-3549: an idea whose alert was sent and whose row left the queue stays on the Desk with its last state
     ended = {str(e["idea_id"]): e for e in why.get("lifecycle_rows") or [] if isinstance(e, dict) and e.get("idea_id")}
     lanes = [e for e in why.get("lane_rows") or [] if isinstance(e, dict)]
-    rows += [lane_row({**e, "status": ended[str(e["idea_id"])]["status"], "words": ended[str(e["idea_id"])]["words"]}
-                      if str(e.get("idea_id") or "") in ended else e) for e in lanes]   # T-3472
+    rows += one_per_setup([lane_row({**e, "status": ended[str(e["idea_id"])]["status"],
+                                      "words": ended[str(e["idea_id"])]["words"]}
+                                     if str(e.get("idea_id") or "") in ended else e) for e in lanes])   # T-3472
     in_lane = {str(e.get("idea_id")) for e in lanes if e.get("idea_id")}
     rows += [lifecycle_row(e) for idea_id, e in ended.items() if idea_id not in in_lane]
     choices = link_choices(result.get("active"))
