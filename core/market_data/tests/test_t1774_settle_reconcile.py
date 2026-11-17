@@ -22,7 +22,8 @@ def _store(tmp_path, rows, fetched_at):
     conn = sqlite3.connect(db)
     conn.executescript(DiskStore.SCHEMA)
     blob = zlib.compress(json.dumps(rows).encode())
-    conn.execute("INSERT INTO history_days VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    conn.execute("INSERT INTO history_days (token, interval, oi, day, lo, hi, settled, fetched_at, candles, rows, bytes, "
+                 "used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                  ("256265", "minute", 0, DAY.isoformat(), "2026-10-23T09:15:00", "2026-10-23T15:29:00",
                   "2026-10-23T15:29:00", fetched_at, blob, len(rows), len(blob), fetched_at))
     conn.commit()

@@ -7,9 +7,16 @@ service owns Kite credentials and rate limits.
     # First back-fill (NOT run automatically; needs a valid Kite session, run on the live machine after the close):
     python -m backtest.tools.vix_history --days 400
 
-Storage: replay_lab/data/vix/india_vix_day.csv and india_vix_5minute.csv (columns ts_ist,open,high,low,close).
-Append-only: a timestamp already stored is never overwritten, so a re-run is idempotent and a half-finished
-back-fill resumes. Bars outside 5 < value < 100 are rejected (counted, never stored). Gaps (NSE sessions missing
+Storage: replay_lab/data/vix/india_vix_day.csv and india_vix_5minute.csv (columns ts_ist,open,high,low,close), and
+india_vix_asked.json: what Kite answered per interval and session (shared.contracts.history_gaps.note_answers).
+Owner 16 Nov 2026 (fetch once, then append only what changed): a run asks Kite only for the sessions still missing
+(history_gaps.still_missing: a final session answered with bars, or with nothing once settled, is never asked again;
+a run with nothing missing makes no Kite call), in whole days (history_gaps.window: market-data serves the days it
+holds). A FINAL session's stored bars are never overwritten. The evening's day candle is PROVISIONAL (T-3186: VIX
+closed 22 Oct at 15.73 in the evening, 15.76 at 01:30): it is stored, not recorded, and the next run that finds it
+final (from the next morning, shared.session.day_close_settled_at) reads it again and replaces it once; the stored
+sessions of the READJUST_OVERLAP_DAYS before the first asked day without a final record are asked with it. Before,
+the evening close was kept for good and both windows ended at 16:00 (a bar open: a Kite call on every run). Bars outside 5 < value < 100 are rejected (counted, never stored). Gaps (NSE sessions missing
 inside the stored daily range) are reported by ``find_gaps``; they are flagged, never filled with invented values.
 Gap detection only covers years with a verified holiday calendar (config/market_calendar.json); other years are
 not judged, so older back-filled holidays are not reported as gaps.
@@ -23,6 +30,7 @@ import argparse
 import asyncio
 import csv
 import io
+import json
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -72,21 +80,28 @@ def _read(path: Path) -> dict[str, list[str]]:
         return {row["ts_ist"]: [row[k] for k in FIELDS] for row in csv.DictReader(handle)}
 
 
-def append_bars(interval: str, candles: list, out: Path | None = None) -> dict:
-    """Append new, plausible bars. Stored timestamps are kept untouched. Atomic write. -> counts."""
+def append_bars(interval: str, candles: list, out: Path | None = None,
+                replace: set[str] | frozenset = frozenset()) -> dict:
+    """Append new, plausible bars. Stored timestamps are kept untouched, except those of the sessions in ``replace``
+    (ISO days not recorded final: a provisional evening day close is replaced by the final one). Atomic write. ->
+    counts (``replaced``: stored bars given a new value)."""
     path = path_for(interval, out)
     stored = _read(path)
-    added = rejected = 0
+    added = rejected = replaced = 0
     for bar in candles:
         if not plausible(bar):
             rejected += 1
             continue
         stamp = _ts(bar[0])
+        row = [stamp] + [repr(float(x)) for x in bar[1:5]]
         if stamp in stored:
+            if stamp[:10] in replace and stored[stamp] != row:
+                stored[stamp] = row
+                replaced += 1
             continue
-        stored[stamp] = [stamp] + [repr(float(x)) for x in bar[1:5]]
+        stored[stamp] = row
         added += 1
-    if added:
+    if added or replaced:
         path.parent.mkdir(parents=True, exist_ok=True)
         buffer = io.StringIO()
         writer = csv.writer(buffer, lineterminator="\n")
@@ -96,7 +111,41 @@ def append_bars(interval: str, candles: list, out: Path | None = None) -> dict:
         tmp = path.with_suffix(".csv.tmp")
         tmp.write_text(buffer.getvalue(), encoding="utf-8")
         tmp.replace(path)
-    return {"added": added, "rejected": rejected, "stored": len(stored)}
+    return {"added": added, "rejected": rejected, "stored": len(stored), **({"replaced": replaced} if replaced else {})}
+
+
+def asked_path(out: Path | None = None) -> Path:
+    return Path(out or OUT) / "india_vix_asked.json"
+
+
+def _read_asked(out: Path | None) -> dict:
+    try:
+        body = json.loads(asked_path(out).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def _write_asked(out: Path | None, asked: dict) -> None:
+    path = asked_path(out)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(asked, sort_keys=True), encoding="utf-8")
+    tmp.replace(path)
+
+
+def due_sessions(interval: str, first: date, last: date, stored_days: set[date], asked: dict,
+                 now: datetime) -> list[date]:
+    """The sessions to ask Kite for at ``now`` (shared.contracts.history_gaps.still_missing; ``asked``: ISO day ->
+    record): every possible session of [first, last] not answered final, and each stored session of the
+    READJUST_OVERLAP_DAYS before ``first`` without a final record (the provisional evening day close)."""
+    import shared.session
+    from shared.contracts import history_gaps
+    from shared.contracts.kite_history import READJUST_OVERLAP_DAYS
+    held = {date.fromisoformat(k) for k, r in asked.items() if (r or {}).get("state") == history_gaps.BARS}
+    lookback = sorted(d for d in stored_days if first - timedelta(days=READJUST_OVERLAP_DAYS) <= d < first)
+    days = lookback + [first + timedelta(days=k) for k in range((last - first).days + 1)]
+    return history_gaps.still_missing(interval, [d for d in days if shared.session.may_be_session(d)], held, asked, now)
 
 
 def _sessions(first: date, last: date) -> list[date]:
@@ -141,9 +190,10 @@ def vix_regime(close: float, low: float = 14.0, high: float = 20.0) -> str:
 
 
 async def _fetch(client, settings, headers, limiter, token, interval, start, end) -> list:
+    """Chunks of whole days from ``start`` (a midnight, history_gaps.window): each ends one second before the next."""
     rows, cursor, step = [], start, timedelta(days=CHUNK_DAYS[interval])
     while cursor < end:
-        chunk_end = min(cursor + step, end)
+        chunk_end = min(cursor + step - timedelta(seconds=1), end)
         for attempt in range(3):
             try:
                 rows.extend(await historical(client, token, interval, cursor, chunk_end))
@@ -156,22 +206,38 @@ async def _fetch(client, settings, headers, limiter, token, interval, start, end
     return rows
 
 
-async def main(first: date, last: date, *, settings=None, client_factory=None, out: Path | None = None) -> dict:
-    """Raises KiteSessionInvalid on the first 401/403. Returns counts per interval plus ``gaps``."""
+async def main(first: date, last: date, *, settings=None, client_factory=None, out: Path | None = None,
+               now: datetime | None = None) -> dict:
+    """Raises KiteSessionInvalid on the first 401/403. Returns counts per interval (``asked``: the sessions asked of
+    Kite, 0 when nothing was missing: no Kite call) plus ``gaps``."""
+    from shared.contracts import history_gaps
     settings = settings
-    start = datetime.combine(first, datetime.min.time(), IST)
-    end = datetime.combine(last, datetime.min.time(), IST) + timedelta(hours=16)
+    now = now or datetime.now(IST)
     factory = client_factory or (lambda: httpx.AsyncClient(timeout=90))
     result: dict = {}
+    asked_all = _read_asked(out)
     async with factory() as client:
-        rows = await instruments(client, "NSE")
-        token = next((int(r["instrument_token"]) for r in rows
-                      if r["tradingsymbol"] == SYMBOL and r["segment"] == "INDICES"), None)
-        if token is None:
-            raise SystemExit(f"{SYMBOL} is not in the Kite NSE catalogue.")
+        token = None
         for interval in ("day", "5minute"):
-            candles = await _fetch(client, settings, None, None, token, interval, start, end)
-            result[interval] = append_bars(interval, candles, out)
+            asked = dict(asked_all.get(interval) or {})
+            stored_days = {date.fromisoformat(stamp[:10]) for stamp in _read(path_for(interval, out))}
+            due = due_sessions(interval, first, last, stored_days, asked, now)
+            if not due:
+                result[interval] = {**append_bars(interval, [], out), "asked": 0}
+                continue
+            if token is None:
+                rows = await instruments(client, "NSE")
+                token = next((int(r["instrument_token"]) for r in rows
+                              if r["tradingsymbol"] == SYMBOL and r["segment"] == "INDICES"), None)
+                if token is None:
+                    raise SystemExit(f"{SYMBOL} is not in the Kite NSE catalogue.")
+            candles = await _fetch(client, settings, None, None, token, interval, *history_gaps.window(min(due), max(due)))
+            got = {date.fromisoformat(_ts(c[0])[:10]) for c in candles}
+            result[interval] = {**append_bars(interval, candles, out, replace={d.isoformat() for d in due}),
+                                "asked": len(due)}
+            asked.update(history_gaps.note_answers(interval, due, got, now))
+            asked_all[interval] = asked
+            _write_asked(out, asked_all)
     result["gaps"] = find_gaps(out)
     print(f"vix_history {first}..{last}: day {result['day']}, 5minute {result['5minute']}, gaps {len(result['gaps'])}"
           + (f" (first {result['gaps'][:5]})" if result["gaps"] else ""))

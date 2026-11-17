@@ -34,7 +34,13 @@ shared anything (22 Oct live: 5,723 misses, 0 hits). Now:
   replaces a day candle already held (that candle is served for ``TODAY_TTL_SECONDS``, then asked again).
 - Pieces are kept on disk in ``history_days.sqlite3`` (SQLite through the shared pool: WAL + busy_timeout), bounded by
   ``INSIGHT_HISTORY_DAYS_MAX_MB`` (least recently used first), and in memory up to ``MAX_MEMORY_CANDLES`` rows. A
-  restart reads held days back from disk instead of asking Kite.
+  restart reads held days back from disk instead of asking Kite. Owner 16 Nov 2026 (audit 17 Nov, offender 2: on Sat
+  14 Nov one orchestrator minute series was asked of Kite 54 times while a replay-lab backfill ran): a piece served
+  from memory never moved its disk ``used_at``, so the hot set aged on disk and a backfill's pieces evicted it first.
+  Every read now records its pieces as used (in memory, written in batches of ``TOUCH_BATCH`` on the writer thread,
+  and always before a save that may trim: no write per read), and a batch caller's pieces live in a disk budget of
+  their own (``BATCH_DISK_SHARE`` of the bound, least recently used first; read by another caller they join the
+  main set), so a backfill evicts its own pieces before any other.
 - Off-market (T-1716) no bar can open between the close that began the current quiet spell and the day's first
   continuous open (``shared.session.no_bar_since``; None in session or on an unverified day). A window reaching past
   the last bar that can exist is cut there before anything else, so it is held once that bar is held: the empty rest is
@@ -111,6 +117,15 @@ MAX_CALLERS = 32                # distinct caller tags counted separately (the r
 DEFAULT_MAX_DISK_MB = 256.0     # INSIGHT_HISTORY_DAYS_MAX_MB; 23 Oct replay: ~1.6 MB per 94 session minutes of decisions reads
 
 ROW_OVERHEAD_BYTES = 160        # key columns and SQLite row/index overhead, counted toward the disk bound
+# Owner 16 Nov 2026 (audit 17 Nov, offender 2): batch callers' pieces (BATCH_CALLERS) hold at most this share of the disk
+# bound, least recently used first, before any other piece is evicted for them. Since T-3781 the batch tools ask whole
+# days, so their pieces are stored: the backtest's night fetch alone re-reads ~8 days of ~750 names' 5-minute and ~225
+# names' 1-minute bars (~1.1 M candles, tens of MB), the near-ATM band backfill of 14 Nov ~56,000 reads. UNCALIBRATED
+# technical share (half of 256 MB), no trading value.
+BATCH_DISK_SHARE = 0.5
+# Used pieces are recorded in memory and written to disk (``used_at``) in batches of this many keys, and always before a
+# save (which may trim). UNCALIBRATED technical bound: one small write per this many reads.
+TOUCH_BATCH = 512
 BAR_MINUTES = {"minute": 1, "3minute": 3, "5minute": 5, "10minute": 10, "15minute": 15, "30minute": 30,
                "60minute": 60}
 INTERVALS = set(BAR_MINUTES) | {"day"}
@@ -311,6 +326,7 @@ class DiskStore:
         token TEXT NOT NULL, interval TEXT NOT NULL, oi INTEGER NOT NULL, day TEXT NOT NULL,
         lo TEXT NOT NULL, hi TEXT NOT NULL, settled TEXT NOT NULL, fetched_at REAL NOT NULL,
         candles BLOB NOT NULL, rows INTEGER NOT NULL, bytes INTEGER NOT NULL, used_at REAL NOT NULL,
+        batch INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (token, interval, oi, day)) WITHOUT ROWID;
         CREATE INDEX IF NOT EXISTS history_days_used ON history_days (used_at);
         CREATE TABLE IF NOT EXISTS history_asked (
@@ -323,6 +339,8 @@ class DiskStore:
         self.pool = _writer(self.path)
         self.reader = ThreadPoolExecutor(max_workers=1, thread_name_prefix="history-days-read")
         self.bytes: int | None = None
+        self.batch_bytes = 0            # bytes of pieces stored for batch callers only (BATCH_DISK_SHARE)
+        self.batch_max = int(max_bytes * BATCH_DISK_SHARE)
         # Review 17 Nov (finding 6): rows of ``history_asked`` (one per token, interval, oi and day Kite answered with
         # nothing after it settled, tokens never seen with bars only; ~80 bytes each, never trimmed: a few MB a year at
         # the measured band volume). Shown on /health (historical_cache.disk.asked_rows); reset: history_gaps module text.
@@ -337,6 +355,11 @@ class DiskStore:
     def _ready(self, conn) -> None:
         if self.bytes is None:
             conn.executescript(self.SCHEMA)
+            if "batch" not in {row[1] for row in conn.execute("PRAGMA table_info(history_days)")}:
+                # a store written before the batch budget: every piece counts as the main set's (nothing evicted)
+                conn.execute("ALTER TABLE history_days ADD COLUMN batch INTEGER NOT NULL DEFAULT 0")
+            self.batch_bytes = int(conn.execute("SELECT COALESCE(SUM(bytes), 0) FROM history_days WHERE batch = 1")
+                                   .fetchone()[0])
             self.bytes = int(conn.execute("SELECT COALESCE(SUM(bytes), 0) FROM history_days").fetchone()[0])
             self.asked_rows = int(conn.execute("SELECT COUNT(*) FROM history_asked").fetchone()[0])
 
@@ -351,11 +374,11 @@ class DiskStore:
     def _pending_key(self, base: tuple) -> tuple[str, tuple]:
         return os.path.abspath(self.path), tuple(base)
 
-    def save_later(self, base: tuple, pieces: dict[date, Piece]) -> Future:
+    def save_later(self, base: tuple, pieces: dict[date, Piece], batch: bool = False) -> Future:
         """``save`` submitted to the writer thread; returns at once (T-3019: the read that fetched the pieces holds them
         in memory already). A load of the same (token, interval, oi) waits for it; a failure counts in write_errors."""
         key = self._pending_key(base)
-        future = self.pool.submit(self._counted, self.save, base, pieces)
+        future = self.pool.submit(self._counted, self.save, base, pieces, batch)
         with _REGISTRY:
             _PENDING.setdefault(key, set()).add(future)
 
@@ -378,28 +401,39 @@ class DiskStore:
 
     async def load_async(self, base: tuple, first: date, last: date) -> dict[date, Piece]:
         """``load`` on the reader thread (T-3019), after the writes already submitted for ``base``; the use is recorded
-        (``touch``) by the writer thread afterwards, never inside the load."""
+        by the reader's batched touches (``HistoryDays``, ``touch_keys`` on the writer thread), never inside the load."""
         if self.bytes is None:
             await self.run(self._prepare)
         with _REGISTRY:
             pending = list(_PENDING.get(self._pending_key(base), ()))
         loop = asyncio.get_running_loop()
-        found = await loop.run_in_executor(self.reader, self._load_after, pending, base, first, last)
-        if found:
-            self.pool.submit(self._counted, self.touch, base, first, last)
-        return found
+        return await loop.run_in_executor(self.reader, self._load_after, pending, base, first, last)
 
     def _load_after(self, pending: list[Future], base: tuple, first: date, last: date) -> dict[date, Piece]:
         if pending:
             futures_wait(pending)       # only this instrument's own submitted writes: the newest held bars are read
         return self.load(base, first, last)
 
-    def touch(self, base: tuple, first: date, last: date) -> None:
-        """The pieces of ``base`` in [first, last] were used now (the least-recently-used order of _trim)."""
-        token, interval, oi = base
+    def touch_keys(self, keys: dict[tuple, bool]) -> None:
+        """The pieces ``keys`` ((token, interval, oi, day) -> read by a caller outside BATCH_CALLERS) were used now: the
+        least-recently-used order of _trim. A piece read by such a caller leaves the batch budget (the main set holds
+        it from now on). One write for the whole batch (owner 16 Nov 2026: no write per read)."""
+        if not keys:
+            return
+        now = self.clock()
+        rows = [(now, k[0], k[1], k[2], k[3].isoformat()) for k in keys]
+        promote = [(k[0], k[1], k[2], k[3].isoformat()) for k, interactive in keys.items() if interactive]
         with self._connect() as conn:
-            conn.execute("UPDATE history_days SET used_at = ? WHERE token = ? AND interval = ? AND oi = ? AND day "
-                         "BETWEEN ? AND ?", (self.clock(), token, interval, oi, first.isoformat(), last.isoformat()))
+            self._ready(conn)
+            conn.executemany("UPDATE history_days SET used_at = ? WHERE token = ? AND interval = ? AND oi = ? AND "
+                             "day = ?", rows)
+            for key in promote:
+                hit = conn.execute("SELECT bytes FROM history_days WHERE token = ? AND interval = ? AND oi = ? AND "
+                                   "day = ? AND batch = 1", key).fetchone()
+                if hit is not None:
+                    conn.execute("UPDATE history_days SET batch = 0 WHERE token = ? AND interval = ? AND oi = ? AND "
+                                 "day = ?", key)
+                    self.batch_bytes -= int(hit[0])
 
     def load(self, base: tuple, first: date, last: date) -> dict[date, Piece]:
         """The held pieces of ``base`` in [first, last]; a pure read (T-3019: ``touch`` records the use)."""
@@ -437,20 +471,26 @@ class DiskStore:
                              [(token, interval, oi, day, r["state"], r["asked_at"]) for day, r in records.items()])
             self.asked_rows = int(conn.execute("SELECT COUNT(*) FROM history_asked").fetchone()[0])
 
-    def save(self, base: tuple, pieces: dict[date, Piece]) -> None:
+    def save(self, base: tuple, pieces: dict[date, Piece], batch: bool = False) -> None:
+        """``pieces`` stored. ``batch``: stored for a batch caller (BATCH_CALLERS): a new piece joins the batch budget; a
+        piece the main set already holds stays in it (as in memory, ``HistoryDays._put``)."""
         token, interval, oi = base
         now = self.clock()
         with self._connect() as conn:
             self._ready(conn)
             for day, piece in pieces.items():
                 blob = zlib.compress(json.dumps(piece.candles, separators=(",", ":")).encode(), 6)
-                old = conn.execute("SELECT bytes FROM history_days WHERE token = ? AND interval = ? AND oi = ? AND "
-                                   "day = ?", (token, interval, oi, day.isoformat())).fetchone()
+                old = conn.execute("SELECT bytes, batch FROM history_days WHERE token = ? AND interval = ? AND oi = ? "
+                                   "AND day = ?", (token, interval, oi, day.isoformat())).fetchone()
                 size = len(blob) + ROW_OVERHEAD_BYTES
-                conn.execute("INSERT OR REPLACE INTO history_days VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                flag = int(batch and (old is None or bool(old[1])))
+                conn.execute("INSERT OR REPLACE INTO history_days (token, interval, oi, day, lo, hi, settled, "
+                             "fetched_at, candles, rows, bytes, used_at, batch) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
+                             "?, ?, ?)",
                              (token, interval, oi, day.isoformat(), piece.lo.isoformat(), piece.hi.isoformat(),
-                              piece.settled.isoformat(), piece.fetched_at, blob, len(piece.candles), size, now))
+                              piece.settled.isoformat(), piece.fetched_at, blob, len(piece.candles), size, now, flag))
                 self.bytes += size - (int(old[0]) if old else 0)
+                self.batch_bytes += size * flag - (int(old[0]) if old and old[1] else 0)
             self._trim(conn)
 
     def holds_token(self, token: str) -> bool:
@@ -464,25 +504,34 @@ class DiskStore:
         """T-2636: every held piece of ``token`` (all intervals, oi flags, days) deleted; returns the rows deleted."""
         with self._connect() as conn:
             self._ready(conn)
-            gone = conn.execute("SELECT COUNT(*), COALESCE(SUM(bytes), 0) FROM history_days WHERE token = ?",
-                                (token,)).fetchone()
+            gone = conn.execute("SELECT COUNT(*), COALESCE(SUM(bytes), 0), COALESCE(SUM(bytes * batch), 0) FROM "
+                                "history_days WHERE token = ?", (token,)).fetchone()
             conn.execute("DELETE FROM history_days WHERE token = ?", (token,))
             conn.execute("DELETE FROM history_asked WHERE token = ?", (token,))
             self.asked_rows = int(conn.execute("SELECT COUNT(*) FROM history_asked").fetchone()[0])
             self.bytes -= int(gone[1])
+            self.batch_bytes -= int(gone[2])
             return int(gone[0])
 
     def _trim(self, conn) -> None:
-        """Least recently used pieces out until the store is under 90 % of its bound."""
-        if self.bytes <= self.max_bytes:
-            return
-        target = int(self.max_bytes * 0.9)
-        for key in conn.execute("SELECT token, interval, oi, day, bytes FROM history_days ORDER BY used_at").fetchall():
-            if self.bytes <= target:
+        """Batch callers' pieces over their own budget (``batch_max``) out, least recently used first, until under 90 %
+        of it; then, while the store is over its bound, least recently used pieces out (batch pieces first) until it is
+        under 90 % of it."""
+        if self.batch_bytes > self.batch_max:
+            self._evict(conn, "SELECT token, interval, oi, day, bytes, batch FROM history_days WHERE batch = 1 ORDER BY "
+                              "used_at", lambda: self.batch_bytes <= int(self.batch_max * 0.9))
+        if self.bytes > self.max_bytes:
+            self._evict(conn, "SELECT token, interval, oi, day, bytes, batch FROM history_days ORDER BY batch DESC, "
+                              "used_at", lambda: self.bytes <= int(self.max_bytes * 0.9))
+
+    def _evict(self, conn, query: str, done) -> None:
+        for key in conn.execute(query).fetchall():
+            if done():
                 break
             conn.execute("DELETE FROM history_days WHERE token = ? AND interval = ? AND oi = ? AND day = ?",
                          tuple(key[:4]))
             self.bytes -= int(key[4])
+            self.batch_bytes -= int(key[4]) if key[5] else 0
             self.evicted += 1
 
 
@@ -510,6 +559,7 @@ class HistoryDays:
         self._empties: OrderedDict[tuple, None] = OrderedDict()     # keys of empty pieces (MAX_EMPTY_PIECES)
         self._empty_at: dict[tuple, float] = {}                     # held day candle answered empty: when (B)
         self._loaded: set[tuple] = set()                            # (token, interval, oi, day) looked up on disk
+        self._touched: dict[tuple, bool] = {}                       # used since the last touch write -> interactive
         self._inflight: dict[tuple, list[tuple[datetime, datetime, asyncio.Future, int]]] = {}   # + lane rank
         self._exact: OrderedDict[tuple, tuple[float | None, list]] = OrderedDict()
         self._exact_candles = 0
@@ -551,6 +601,7 @@ class HistoryDays:
                 "session_grid": list(self.session_grid.values()),
                 "disk": None if disk is None else {"path": disk.path.name, "bytes": disk.bytes,
                                                    "max_bytes": disk.max_bytes, "evicted": disk.evicted,
+                                                   "batch_bytes": disk.batch_bytes, "batch_max_bytes": disk.batch_max,
                                                    "asked_rows": disk.asked_rows},
                 "by_caller": {name: dict(row) for name, row in sorted(self.by_caller.items())},
                 "limits": {"max_memory_candles": self.max_memory_candles, "max_exact_candles": self.max_exact_candles,
@@ -603,6 +654,24 @@ class HistoryDays:
             self._unbatch(gone_key)
             self._loaded.discard(gone_key)
             self.counters["memory_evicted"] += 1
+
+    def _touch(self, key: tuple, batch: bool) -> None:
+        """Record that the piece ``key`` was read (its disk ``used_at``), written in batches (``_flush_touches``)."""
+        if self.disk is None:
+            return
+        self._touched[key] = self._touched.get(key, False) or not batch
+        if len(self._touched) >= TOUCH_BATCH:
+            self._flush_touches()
+
+    def _flush_touches(self) -> None:
+        """The recorded uses written in one go on the writer thread (in order with the saves: a trim sees them)."""
+        if not self._touched or self.disk is None:
+            return
+        keys, self._touched = self._touched, {}
+        try:
+            self.disk.pool.submit(self.disk._counted, self.disk.touch_keys, keys)
+        except RuntimeError:                        # the writer is shut down (process exit): nothing to keep
+            self.counters["disk_errors"] += 1
 
     async def _ensure_loaded(self, base: tuple, days: list[date], batch: bool = False) -> None:
         wanted = [d for d in days if base + (d,) not in self._pieces and base + (d,) not in self._loaded]
@@ -705,6 +774,7 @@ class HistoryDays:
             covered_to = need_lo - ONE_S                    # how far this day is held from need_lo on
             if piece is not None:
                 self._pieces.move_to_end(base + (d,))
+                self._touch(base + (d,), batch)
                 if base + (d,) in self._batch:
                     if batch:
                         self._batch.move_to_end(base + (d,))
@@ -852,6 +922,13 @@ class HistoryDays:
         if interval == "day" and opens:   # whole days only, from the first bar Kite gave to the last: no empty day invented
             await self._store(base, interval, (_day_bounds(min(opens).date())[0], _day_bounds(max(opens).date())[1]),
                               list(zip(opens, fresh)), caller in BATCH_CALLERS)
+        elif interval != "day" and edges_are_clear(interval, start, end):
+            # Owner 16 Nov 2026 (T-3781): the batch tools re-read their overlap through this read once per session (the
+            # minute archive, the replay universe, the backtest night fetch: the same tokens and intervals); the fresh
+            # intraday bars were never held, so each later reader of the same days asked Kite again. A window whose
+            # edges are clear is stored like any read (completed bars only, never a forming one: _store), so the next
+            # reader of those days is served from them.
+            await self._store(base, interval, (start, end), list(zip(opens, fresh)), caller in BATCH_CALLERS)
         return [c for o, c in zip(opens, fresh) if start <= o <= end], bool(moved or unverified)
 
     async def reread_close(self, token, interval: str, start: datetime, end: datetime, oi: bool, fetch,
@@ -1008,8 +1085,9 @@ class HistoryDays:
             d += timedelta(days=1)
         self.counters["stored"] += len(changed)
         if changed and self.disk is not None:
+            self._flush_touches()                       # the uses so far, before a save that may trim
             try:
-                self.disk.save_later(base, changed)     # T-3019: not awaited; the pieces are in memory already
+                self.disk.save_later(base, changed, batch)   # T-3019: not awaited; the pieces are in memory already
             except RuntimeError:                        # the writer is shut down (process exit): memory only
                 self.counters["disk_errors"] += 1
 
