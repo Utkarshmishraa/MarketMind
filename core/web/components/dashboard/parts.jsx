@@ -234,10 +234,29 @@ export function HeatKey() {
 /** T-2120 / T-2507 H: the map's layout values (layout.json dashboardHeat) as CSS variables of the map box: tiles of at
  * least tile.size px, sector blocks no narrower than colMin. T-3799: no height cap (the map grows with its card; the old
  * tile.maxVh is no longer read). */
-export function heatVars() {
+export function heatVars(compact = false) {
   const {colMin, tile} = LAYOUT.dashboardHeat;
+  if (compact) {
+    const c = compactHeatSize();
+    return {'--heat-col-min': `${c.colMin}px`, '--heat-tile': `${c.size}px`, '--heat-gap': `${tile.gap}px`,
+      '--heat-sym': `${c.symPx}px`, '--heat-text-min': `${c.symPx}px`};
+  }
   return {'--heat-col-min': `${colMin}px`, '--heat-tile': `${tile.size}px`, '--heat-gap': `${tile.gap}px`,
     '--heat-sym': `${tile.symPx}px`, '--heat-text-min': `${tile.textMin}px`};
+}
+
+/** The longest symbol a tile must hold whole, and the widest monospace advance (layout.json dashboardHeat._tile). */
+export const HEAT_SYMBOL_LETTERS = 10;
+export const HEAT_MONO_EM = 0.61;
+/** T-3799 (owner 17 Nov 2026: "too much space is given to the heatmap, reduce it to half"): Home's map in one column of
+ *  three uses smaller tiles: the type two px under layout.json's symPx (never under 10 px) and the smallest square that
+ *  still holds the longest symbol whole (HEAT_SYMBOL_LETTERS at HEAT_MONO_EM) inside its 1 px borders, with 2 px air;
+ *  a sector block holds two of them and its frame. Derived from the config, no second size list. */
+export function compactHeatSize() {
+  const {tile} = LAYOUT.dashboardHeat;
+  const symPx = Math.max(10, tile.symPx - 2);
+  const size = Math.min(tile.size, Math.ceil(HEAT_SYMBOL_LETTERS * HEAT_MONO_EM * symPx) + 4);
+  return {size, symPx, colMin: 2 * size + tile.gap + 2 * (tile.gap + 1)};
 }
 
 /** T-3799 (owner 17 Nov 2026: "one narrow column of tiles in a wide empty card"): how many equal columns a map of `n`
@@ -301,14 +320,15 @@ function HeatCell({item, greyAll, frozen, focus, onOpen}) {
  *  T-3799: the map fills its card for any index: one group (By move, or an index of one sector) is one grid of equal
  *  tiles across the whole width in balanced rows (balancedCols); several sectors share each row by company count and
  *  their tiles fill each block. The map grows with its card: no height cap, no inner scroll bar, never sideways. */
-export function HeatBody({universe, groups, mode, onOpen, frozen, fresh, focus = null}) {
+export function HeatBody({universe, groups, mode, onOpen, frozen, fresh, focus = null, compact = false}) {
   const greyAll = Boolean(frozen) || fresh.stale;
   const box = useRef(null);
   const width = useBoxWidth(box);
   const single = groups.length === 1;
   const one = single && groups[0].name ? groups[0] : null;
   const {tile} = LAYOUT.dashboardHeat;
-  const cols = single ? balancedCols(width, groups[0].items.length, tile.size, tile.gap) : null;
+  const size = compact ? compactHeatSize().size : tile.size;
+  const cols = single ? balancedCols(width, groups[0].items.length, size, tile.gap) : null;
   const tiles = g => g.items.map(item => <HeatCell key={item.symbol} item={item} greyAll={greyAll} frozen={frozen} focus={focus} onOpen={onOpen} />);
   return <>
     {universe.error && <p className={styles.notice} role="status">{universe.error}</p>}
@@ -318,7 +338,7 @@ export function HeatBody({universe, groups, mode, onOpen, frozen, fresh, focus =
     {frozen ? <p className={styles.dim} data-stale>{frozen}</p> : null}
     {focus ? <p className={styles.dim} data-testid="heat-focus" role="status">{focus.sector ? `${focus.symbol} · ${sectorLabel(focus.sector)}` : `Finding ${focus.symbol} on the map…`}</p> : null}
     <div className={styles.heat} data-frozen={Boolean(frozen) || undefined} data-testid="heatmap" data-mode={mode} ref={box}
-      style={heatVars()}
+      style={heatVars(compact)}
       aria-busy={universe.status === 'SWITCHING' || undefined} aria-label={`${universe.name || 'Index'} companies, price move only`}>
       {!universe.items.length && (universe.status === 'LOADING' ? <p className="ui-state" role="status" aria-label="Loading companies">Loading companies…</p>
         : universe.status === 'DEGRADED'

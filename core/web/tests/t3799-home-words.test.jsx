@@ -9,7 +9,8 @@ import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {buildView, dashboardCards, IndexBlock, indexBlockCards, indexDisplayName} from '../components/dashboard/Dashboard.jsx';
-import {IndexToday} from '../components/dashboard/parts.jsx';
+import {HEAT_MONO_EM, HEAT_SYMBOL_LETTERS, IndexToday, compactHeatSize, heatVars} from '../components/dashboard/parts.jsx';
+import {LAYOUT} from '../lib/ui-layout.js';
 import {laneWords, todaysRange, yesterdayLine} from '../components/dashboard/model.js';
 import {dashboardKpis, newsCountWords} from '../components/dashboard/template.js';
 import {watchlistCards} from '../components/dashboard/pickCards.jsx';
@@ -84,7 +85,7 @@ describe('an index with no company list', () => {
     const html = renderToStaticMarkup(<IndexBlock value="SENSEX50" onChoose={noop} cards={cards} />);
     expect(html).toContain('data-testid="heat-no-members"');
     expect(html).not.toMatch(/BSE:SNSX50|Movers not available/);
-    expect(html).not.toMatch(/focusMain/);   // the note is no wide card: it follows the day card
+    expect((html.match(/focusCol/g) || []).length).toBe(1);   // the note is no map column: it follows the day card
     expect(indexDisplayName('BSE:SNSX50')).toBe('SENSEX 50');
     expect(indexDisplayName('NSE:NIFTY 500')).toBe('NIFTY 500');
   });
@@ -103,6 +104,21 @@ describe('the cards below', () => {
   it('Your Kite alerts may take two columns (no lone card beside empty space)', () => {
     const {ui, view} = viewOf('NIFTY', nifty);
     expect(dashboardCards({view: {...view, ownerKite: true}, ui, set, universe: nifty, now: at('08:20:00')}).find(c => c.id === 'kite-alerts').w).toBe(2);
+  });
+  it('owner 17 Nov 2026 "reduce the heatmap to half": three equal columns, the map one of them with smaller tiles that hold every symbol', () => {
+    const css = read('../components/dashboard/Dashboard.module.css').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toMatch(/\.focusCol\s*\{[^}]*flex:\s*1 1 300px/);
+    expect(css).not.toMatch(/focusMain|focusSide/);
+    const {ui, view} = viewOf('NIFTY', nifty, '11:00:00');
+    const html = renderToStaticMarkup(<IndexBlock value="NIFTY" onChoose={noop} cards={indexBlockCards({view, ui, set, universe: nifty, now: at('11:00:00')})} />);
+    expect((html.match(/focusCol/g) || []).length).toBe(3);
+    expect(html.indexOf('data-col="map"')).toBeGreaterThan(html.indexOf('data-card="moves"'));
+    const c = compactHeatSize();
+    expect(c.size).toBeLessThan(LAYOUT.dashboardHeat.tile.size);
+    expect(HEAT_SYMBOL_LETTERS * HEAT_MONO_EM * c.symPx).toBeLessThanOrEqual(c.size - 2);   // the longest symbol, whole
+    expect(c.symPx).toBeGreaterThanOrEqual(10);
+    expect(heatVars(true)['--heat-tile']).toBe(`${c.size}px`);
+    expect(html).toContain(`--heat-tile:${c.size}px`);
   });
   it('a sector block\'s head row is as tall as its words; its tile rows share the rest (no blank band)', () => {
     const css = read('../components/dashboard/Dashboard.module.css').replace(/\/\*[\s\S]*?\*\//g, '');

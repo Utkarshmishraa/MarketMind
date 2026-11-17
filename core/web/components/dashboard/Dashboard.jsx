@@ -234,7 +234,7 @@ export function indexBlockCards({view, ui, set, universe, sparks = {}, now = Dat
     chip: <HeatControls mode={ui.heatMode} onMode={set.heatMode} />,
     ...(view.heatRecorded === false ? {state: 'na', reason: `${picked}: ${NOT_RECORDED}: no member list for its companies yet`} : {}),
     body: pending ? <Loading label="Reading the company prices" lines={4} />
-      : <HeatBody universe={universe} groups={view.groups} mode={ui.heatMode} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} focus={heatFocus(view.groups, ui.focus)} />,
+      : <HeatBody universe={universe} groups={view.groups} mode={ui.heatMode} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} focus={heatFocus(view.groups, ui.focus)} compact />,
     // T-1076: last-close values carry their session date ("last close · Fri 16 Oct"), not just "close"
     footer: <><span className={styles.footText} title="Price moves only, not a recommendation · never an order"><span data-testid="heat-age" title={view.heatFresh?.title || undefined}>{view.heatFresh?.closed && /^last close/.test(view.heatFresh.text || '')
       ? view.heatFresh.text : heatAge.asOf ? <CardAge {...heatAge} /> : null}</span>{view.heatFresh?.closed || heatAge.asOf ? ' · ' : null}Price moves only, not a recommendation · never an order</span><GlossaryLink /></>});
@@ -289,18 +289,21 @@ export function dashboardCards({view, ui, set, sparks = {}, pagePhase = 'session
   }
 }
 
-/** T-3799: the index block: the one switcher and, beside it, the chosen index's cards (indexBlockCards): its day chart,
- *  moves and sectors in the narrow column, its heatmap in the wide one; one column on a phone (chart, map, moves). */
+/** T-3799: the index block: the one switcher and, under it, the chosen index's cards (indexBlockCards) in three equal
+ *  columns (owner 17 Nov 2026: "too much space to the heatmap, reduce it to half"): the day chart, then the biggest moves
+ *  and sectors, then the heatmap (no wider than the others); one column on a phone (chart, map, moves, sectors). An index
+ *  with no company list has a short note instead of a map: it follows the day card in one full-width column. */
 export function IndexBlock({value, onChoose, cards}) {
   const heat = cards.find(c => c.id === 'heat');
-  // a short note (no member list) is no wide card: it follows the day card in one full-width column
-  const wide = heat && !heat.compact ? heat : null;
-  const side = cards.filter(c => c !== wide);
+  const map = heat && !heat.compact ? heat : null;
+  const day = cards.filter(c => c.id === 'index-today' || c === heat && !map);
+  const middle = cards.filter(c => c.id === 'moves' || c.id === 'sectors');
   return <section className={styles.focus} data-testid="home-index-block" aria-label="The chosen index">
     <HomeIndexBar value={value} onChoose={onChoose} />
     <div className={styles.focusRow}>
-      <div className={styles.focusSide}>{side.map(c => <PanelCard key={c.id} c={c} />)}</div>
-      {wide ? <div className={styles.focusMain}><PanelCard c={wide} /></div> : null}
+      <div className={styles.focusCol}>{day.map(c => <PanelCard key={c.id} c={c} />)}</div>
+      {middle.length ? <div className={styles.focusCol}>{middle.map(c => <PanelCard key={c.id} c={c} />)}</div> : null}
+      {map ? <div className={styles.focusCol} data-col="map"><PanelCard c={map} /></div> : null}
     </div>
   </section>;
 }
