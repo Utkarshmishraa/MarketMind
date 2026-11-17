@@ -181,9 +181,11 @@ def test_a_price_read_is_retried_for_at_most_two_closes_then_not_alerted_without
         last = dict(conn.execute("SELECT * FROM option_lane_log ORDER BY id DESC LIMIT 1").fetchone())
         desk = [dict(r) for r in conn.execute("SELECT status, title FROM notification_inbox")]
         severities = [r[0] for r in conn.execute("SELECT severity FROM alerts")]
-    assert last["words"] == "Not alerted yet: could not read the quote for 2 min; tried again on a later close" and last["failed_check"] == "price"
+    # T-4006: the row says why (every read 40 s old): the contract's quote did not change since 09:26:20
+    ended = "Not alerted yet: could not read the quote for 2 min; tried again on a later close (its quote did not change"
+    assert last["words"].startswith(ended) and last["words"].endswith("too thin a contract)") and last["failed_check"] == "price"
     assert len(desk) == 1 and desk[0]["status"] == "ALERT_ONLY"
-    assert desk[0]["title"].endswith("Not alerted yet: could not read the quote for 2 min; tried again on a later close")
+    assert ended in desk[0]["title"] and desk[0]["title"].endswith("too thin a contract)")
     assert all(s == "info" for s in severities)
 
 
@@ -226,7 +228,8 @@ def test_the_retry_limit_reads_the_config():
     failed = check.Verdict(False, check.PRICE, False, "Price could not be read: no bid and ask", {})
     assert check.retry_over(failed, close, close + timedelta(minutes=1, seconds=59), cfg) is failed
     ended = check.retry_over(failed, close, close + timedelta(minutes=2, seconds=2), cfg)
-    assert ended.final and ended.words == "Not alerted yet: could not read the quote for 2 min; tried again on a later close"
+    assert ended.final and ended.words == ("Not alerted yet: could not read the quote for 2 min; tried again on a later close "
+                                           "(no bid and ask)")   # T-4006: with its reason
     spread = check.Verdict(False, check.SPREAD, True, "Not alerted: spread 2% (max 1.5%)", {})
     assert check.retry_over(spread, close, close + timedelta(hours=1), cfg) is spread
 

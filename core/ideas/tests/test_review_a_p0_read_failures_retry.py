@@ -101,4 +101,5 @@ def test_a_quote_with_no_open_interest_or_volume_is_a_read_to_retry_never_a_fina
     v = check.judge(no_volume, contract, now, close, cfg)
     assert v.failed == check.PRICE and not v.final, f"old code: final {v.failed}"
     ended = check.retry_over(v, OPENED + timedelta(minutes=30), now + timedelta(minutes=2), cfg)
-    assert ended.final and ended.words == "Not alerted yet: could not read the quote for 2 min; tried again on a later close"
+    assert ended.final and ended.words == ("Not alerted yet: could not read the quote for 2 min; tried again on a later close "
+                                           "(it had no traded volume)")   # T-4006: with its reason
