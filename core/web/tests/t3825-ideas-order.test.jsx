@@ -63,7 +63,12 @@ describe('Ideas: the newest change is first under every button', () => {
     expect(html).toContain('Take now (3)');
     expect(html).toContain('Sent, still running (3)');
     expect(html).toContain('· running 3');
-    expect(html).toMatch(/data-testid="band-new-since"[^>]*>2 new</);   // NIFTY DEC and MIDCPNIFTY; not CDSL (running)
+    expect(html).toMatch(/data-testid="band-new-since"[^>]*>· 2 new</);   // NIFTY DEC and MIDCPNIFTY; not CDSL (running)
+    // live 17 Nov 12:38 ("Act now      9      · running 2"): the open Act now head is one phrase, title, count, running,
+    // new, side by side (old code: the count and every note each pushed to the right: class ui-side-count)
+    const head = html.slice(html.indexOf('data-testid="desk-band-act"'), html.indexOf('id="desk-band-act-rows"'));
+    expect(head).toMatch(/>Act now<\/span><span[^>]*data-testid="band-count"[^>]*>3<\/span><span[^>]*data-testid="band-running"[^>]*>· running 3<\/span><span[^>]*data-testid="band-new-since"/);
+    expect(head).not.toContain('ui-side-count');
   });
   it('each card says the time it sorts by', () => {
     expect(statusText(BODY.rows[0])).toBe('Ready since 10:32');

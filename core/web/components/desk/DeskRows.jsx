@@ -56,8 +56,13 @@ function Band({band, now, selected, onSelect, since, moods = {}}) {
   // T-3825: Act now in its two parts (Take now, then Sent, still running); "new" counts only what can be taken now
   const parts = actParts(band);
   const fresh = newSince(parts ? parts[0].rows : band.rows, since);   // the old Desk's "new since your last look" per section
-  const extra = [parts ? <span key="run" className="ui-side-count" data-testid="band-running">{`· running ${parts[1].rows.length}`}</span> : null,
-    fresh ? <span key="new" className="ui-side-count" data-testid="band-new-since">{fresh}</span> : null].filter(Boolean);
+  // live 17 Nov 12:38 ("Act now      9      · running 2"): every head note had its own push to the right; the open Act now
+  // head now reads as one phrase, "Act now 9 · running 2", and the notes sit beside the count with the head's own gap
+  const count = parts ? parts[0].rows.length : band.rows.length;
+  const phrase = Boolean(parts && open);
+  const extra = [phrase ? <span key="n" className={styles.dim} data-field="count" data-testid="band-count">{count}</span> : null,
+    parts ? <span key="run" className={styles.dim} data-testid="band-running">{`· running ${parts[1].rows.length}`}</span> : null,
+    fresh ? <span key="new" className={styles.dim} data-testid="band-new-since">{phrase ? `· ${fresh}` : fresh}</span> : null].filter(Boolean);
   // T-3927: Info (the session's log) draws a first page, newest first, and grows with "Show more"
   const [pages, setPages] = useState(1);
   const page = band.id === 'info' ? bandPage(band.rows, pages, selected) : {rows: band.rows, more: 0};
@@ -70,7 +75,7 @@ function Band({band, now, selected, onSelect, since, moods = {}}) {
         ? <li key={`why:${g.reason}`} data-testid="desk-reason-group"><p className={styles.dim}>{groupHead(g)}</p>
           <ul className={styles.rows}>{g.rows.map(r => <DeskRow key={r.key} row={r} now={now} selected={selected === r.key} onSelect={onSelect} mood={moodOf(moods, r)} />)}</ul></li>
         : <DeskRow key={g.rows[0].key} row={g.rows[0]} now={now} selected={selected === g.rows[0].key} onSelect={onSelect} mood={moodOf(moods, g.rows[0])} />));
-  return <SideSection title={band.title} open={open} onToggle={toggle} count={parts ? parts[0].rows.length : band.rows.length}
+  return <SideSection title={band.title} open={open} onToggle={toggle} count={phrase ? null : count} foldCount={phrase ? count : undefined}
     extra={extra.length ? <>{extra}</> : null}
     testid={`desk-band-${band.id}`} rowsId={`desk-band-${band.id}-rows`} data-band={band.id}>
     {band.rows.length ? <ul className={styles.rows}>
