@@ -49,7 +49,7 @@ def membership_file(symbol):
 # the request path. Now the catalogue is built once per instrument-list version (ist_day + as_of), the last good one
 # is kept in memory and on disk, and a read with no current list serves that last good catalogue (labelled STALE when
 # it is an earlier session's) while ONE background rebuild reads the list. Only with nothing stored does a read wait.
-# The list is read as often as before (once per session day, broker_positions' one policy): no extra reads.
+# The list is read as often as before (once per session day, instrument_catalogue's one policy): no extra reads.
 _CATALOGUE_FILE='index_catalogue.json'
 _catalogue_state={'version':None,'result':None,'worker':None}
 
@@ -101,8 +101,8 @@ def _last_catalogue():
 
 
 def _rebuild_catalogue():
-    from src.services import broker_positions
-    try:_build_catalogue(broker_positions.instrument_catalogue('NSE'))
+    from src.services import instrument_catalogue
+    try:_build_catalogue(instrument_catalogue.instrument_catalogue('NSE'))
     except Exception as error:log.warning('index catalogue rebuild failed (%s); the last good one is served',error)
 
 
@@ -117,17 +117,17 @@ def _start_catalogue_rebuild():
 
 
 def catalogue(client=None):
-    """NSE index catalogue from today's Kite instrument list (T-963: the one per-IST-day list in broker_positions;
+    """NSE index catalogue from today's Kite instrument list (T-963: the one per-IST-day list in instrument_catalogue;
     as_of is that list's fetch time, not this call's). With no current list it never waits while a last good
     catalogue exists (T-2657): that one is served, STALE when an earlier session's, while one rebuild runs."""
-    from src.services import broker_positions
-    listing=broker_positions.cached_instrument_catalogue('NSE')
+    from src.services import instrument_catalogue
+    listing=instrument_catalogue.cached_instrument_catalogue('NSE')
     if listing is not None:return _build_catalogue(listing)
     last=_last_catalogue()
     if last is None:   # nothing stored anywhere (first run): the read waits for the list once
-        return _build_catalogue(broker_positions.instrument_catalogue('NSE',client=client))
+        return _build_catalogue(instrument_catalogue.instrument_catalogue('NSE',client=client))
     _start_catalogue_rebuild()
-    if last['ist_day']==broker_positions._list_day():return last
+    if last['ist_day']==instrument_catalogue._list_day():return last
     return {**last,'quality':'STALE','stale_reason':f"index list from {last['ist_day']}; today's list is being read"}
 
 
