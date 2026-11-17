@@ -57,7 +57,11 @@
 .alertsCrit[data-zero='true'] { visibility: hidden; }   /* its place is kept: a critical arriving never moves the header */
 .alertsCrit { min-width: 14px; padding: 0 3px; border-radius: var(--r-pill); background: var(--crit); color: var(--bg); line-height: 14px; font-size: var(--f12); }
 .menuWrap { position: relative; }
-.menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 120; display: grid; gap: 2px; min-width: 230px; padding: 6px;
+/* T-3941 (click audit 17 Nov 2026: at 1280 and 1920 px the Help menu opened invisibly: absolute inside the header bar,
+   whose overflow: hidden keeps its one row, it was clipped below the bar): fixed to the window under the measured header
+   + strip at the right edge, so no ancestor clips it and the header row neither grows nor shifts when it opens */
+.menu { position: fixed; right: 8px; top: calc(var(--shell-chrome-h, var(--top-h)) + 4px); z-index: 120; display: grid; gap: 2px; min-width: 230px; padding: 6px;
+  max-height: calc(100dvh - var(--shell-chrome-h, var(--top-h)) - 16px); overflow-y: auto;
   background: var(--panel); border: 1px solid var(--lineStrong); border-radius: var(--radius); box-shadow: var(--shadow-pop); }
 .menu > button, .menuRow > button { border: 0; background: none; color: var(--text); font: inherit; font-size: var(--f14); text-align: left;
   padding: 6px 8px; border-radius: var(--r-control); cursor: pointer; }
