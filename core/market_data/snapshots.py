@@ -133,7 +133,18 @@ def keep_days() -> int:
 # version (count, newest id: it changes with every recorded, restored or pruned snapshot of the day, read in the same
 # transaction as the rows), so an unchanged day is never read twice; a changed day is read again. Technical bound, no
 # trading value: at most this many held option-leg rows (least recently used day reads leave first).
-DAY_READ_MAX_ROWS = 200_000
+# T-4043 (live 17 Nov: market-data 550 of 640 MB, +151 MB in the session): one held option-leg row weighs ~627 bytes
+# (measured with tracemalloc on Python 3.11, a full synthetic 41-strike day), so the old 200,000-row bound let this one
+# cache reach ~125 MB beside the candle cache's ~106 MB, more than the container leaves them. UNCALIBRATED technical
+# bound (~63 MB at the measured weight), no trading value: four indices' warm-up and today reads at show 2 (~45,000
+# rows at the close) plus one wider confluence read stay held, so nothing is read twice in normal use.
+DAY_READ_MAX_ROWS = 100_000
+# T-4043: the strike range of a "rows" read follows the ATM, so as the spot moved through the session each new
+# range of an EARLIER day (whose version never changes) was held beside every older one until the row bound pushed it
+# out: the day's same legs kept again and again, the cache's in-session growth. At most this many strike ranges of one
+# (symbol, day, expiry) are held, least recently used first; an evicted range is read again from SQLite unchanged.
+# UNCALIBRATED technical bound, no trading value (the ATM's current range, its neighbours, and a wider confluence read).
+DAY_READ_RANGES_KEPT = 4
 
 
 def _file_ident(path: Path) -> tuple[int, int] | None:
@@ -145,10 +156,12 @@ def _file_ident(path: Path) -> tuple[int, int] | None:
 
 
 class SnapshotStore:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, clock=None):
         self.path = path
+        self._clock = clock or (lambda: datetime.now(IST))   # T-4043: the IST day of the first eviction line
         self._day_reads: OrderedDict[tuple, tuple[tuple, object, int]] = OrderedDict()   # key -> (version, value, rows)
         self._day_rows = 0
+        self._evicted_logged: str | None = None   # T-4043: the IST day the bound's first eviction was logged
         self._day_lock = threading.Lock()   # compute runs in worker threads
         self.day_read_counts = {"hits": 0, "reads": 0, "extends": 0}
         self._schema_lock = threading.Lock()
@@ -639,11 +652,24 @@ class SnapshotStore:
             for stale in [k for k, held in self._day_reads.items()
                           if k[1] == symbol and k[2] == day and (held[0][1] or 0) < newest]:
                 self._day_rows -= self._day_reads.pop(stale)[2]
+            evicted = 0
             if rows <= DAY_READ_MAX_ROWS:
                 self._day_reads[key] = (version, value, rows)
                 self._day_rows += rows
+                if key[0] == "rows":   # T-4043: at most DAY_READ_RANGES_KEPT strike ranges of one symbol, day, expiry
+                    ranges = [k for k in self._day_reads if k[0] == "rows" and k[:4] == key[:4]]
+                    for gone in ranges[:max(0, len(ranges) - DAY_READ_RANGES_KEPT)]:   # least recently used first
+                        self._day_rows -= self._day_reads.pop(gone)[2]
+                        evicted += 1
             while self._day_rows > DAY_READ_MAX_ROWS and self._day_reads:
                 self._day_rows -= self._day_reads.popitem(last=False)[1][2]
+                evicted += 1
+            self.day_read_counts["evicted"] = self.day_read_counts.get("evicted", 0) + evicted
+            if evicted and self._evicted_logged != (today := self._clock().astimezone(IST).date().isoformat()):
+                self._evicted_logged = today
+                log.info("Snapshot day reads reached their memory bound: the least recently used reads leave memory "
+                         "and are read again from the store when asked (held rows %d, bound %d rows, %d strike "
+                         "ranges a day)", self._day_rows, DAY_READ_MAX_ROWS, DAY_READ_RANGES_KEPT)
         return value
 
     def atm_iv_history(self, symbol: str, before_day: str) -> list[tuple[str, float]]:
