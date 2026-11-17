@@ -10,7 +10,7 @@ import fx from './fx';
 const INITIAL = Object.freeze({muted: false, ready: false, attached: false});
 
 export function createSoundToggle() {
-  let snap = INITIAL, handler = null;
+  let snap = INITIAL, handler = null, sampler = null;
   const subs = new Set();
   const emit = () => subs.forEach((f) => f());
   return {
@@ -22,12 +22,14 @@ export function createSoundToggle() {
       snap = Object.freeze(next); emit();
     },
     subscribe(f) { subs.add(f); return () => subs.delete(f); },
-    /** The hook's click handler; returns the detach function. */
-    attach(fn) {
-      handler = fn;
-      return () => { if (handler === fn) { handler = null; snap = Object.freeze({...snap, attached: false}); emit(); } };
+    /** The hook's click handler and (T-3832) its "Play a sample" handler (family -> played); returns the detach function. */
+    attach(fn, sample = null) {
+      handler = fn; sampler = sample;
+      return () => { if (handler === fn) { handler = null; sampler = null; snap = Object.freeze({...snap, attached: false}); emit(); } };
     },
     click() { return handler ? handler() : undefined; },
+    /** T-3832: play one family's sample through the app's one audio (false while the shell's alerts are not loaded). */
+    sample(family) { return sampler ? sampler(family) : Promise.resolve(false); },
   };
 }
 

@@ -1,5 +1,5 @@
 """T-2628 (1 Nov 2026, T-2614: a guard test timed out with no reason while /dev/shm, the RAM every agent's archive copy,
-build and test temp folder shares, was full): the test runners (guards.sh, impact-gate.sh, hotfix-check.sh) check the
+build and test temp folder shares, was full): the test runners (guards.sh, impact-gate.sh) check the
 free space of their temp dir before they start (scripts/heavy-run.sh heavy_tmp_space, one helper) and stop at once with
 one plain line naming the dir and its free MB; each removes only the folders it made, also when it is stopped.
 Fixed inputs (a fake `df` output through MM_DF_OUTPUT); no elapsed-time assertion (T-1709)."""
@@ -19,8 +19,7 @@ from gate_harness import BASH, LINUX, ROOT
 HEAVY = ROOT / "scripts" / "heavy-run.sh"
 GUARDS = ROOT / "scripts" / "guards.sh"
 # owner, 11 Nov 2026: the impact gate's copy is on disk (IMPACT_WORK_BASE), its tests' temp dir under TMPDIR ($WT)
-RUNNERS = {"scripts/impact-gate.sh": ('S="$W/src"; mkdir -p', 'export TMPDIR="$WT"\n'),
-           "scripts/hotfix-check.sh": ('WORK="$(mktemp -d', 'export TMPDIR="$WORK/tmp"\n')}
+RUNNERS = {"scripts/impact-gate.sh": ('S="$W/src"; mkdir -p', 'export TMPDIR="$WT"\n')}
 
 
 def _df(tmp_path, free_mb) -> str:

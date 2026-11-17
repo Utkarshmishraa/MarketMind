@@ -123,6 +123,55 @@ def test_alert_quality_withdrawn_within_60_s_and_repeats_of_one_setup(ideas):
     assert out["repeat_firings"] == 1 and out["repeat_examples"] == [{"kind": "ENTRY", "symbol": "PRESTIGE", "firings": 2}]
 
 
+def test_t3809_a_position_closed_notice_is_not_withdrawn_and_reasons_are_counted(ideas):
+    """16 Nov 2026: "alerts withdrawn 29 of 309" counted PERSONAL_CLOSED notices that end the moment they are told
+    (POSITION_CLOSED, 0 s). Old code: counted as withdrawn, and no reason breakdown."""
+    with ideas.connect() as c:
+        c.execute("INSERT INTO alerts (alert_id, kind, subject, session, severity, state, first_fired_at, fired_at, "
+                  "last_seen_at, expires_at, cooldown_s, producer, symbol, data_source, test) VALUES "
+                  "('p1','PERSONAL_CLOSED','x',?,'action','RESOLVED',?,?,?,?,0,'TRACKER','NIFTY','quote',0)",
+                  (DAY.isoformat(), ist(10, 0), ist(10, 0), ist(10, 0), ist(15, 30)))
+        c.execute("INSERT INTO alert_events (alert_id, at, action, reason) VALUES ('p1',?,'FIRED',NULL)", (ist(10, 0),))
+        c.execute("INSERT INTO alert_events (alert_id, at, action, reason) VALUES ('p1',?,'RESOLVED',"
+                  "'POSITION_CLOSED (TRACKER:PERSONAL_TRADE)')", (ist(10, 0),))
+        out = rd.alert_quality(c, DAY.isoformat())
+    assert out["firings"] == 5 and out["withdrawn"] == 1
+    assert out["withdrawn_by_reason"] == [{"kind": "ENTRY", "reason": "cleared", "count": 1}]
+
+
+def test_t3809_restarts_from_deploys_apart_from_unplanned(tmp_path):
+    """System page 17 Nov: "app restarts 9, service restarts 25" for 16 Nov with no way to tell a deploy from a crash.
+    The watchdog's copy of the deploy record (deploys.json) splits them. Old code: deploys 'not_available'."""
+    lo, hi = rd.day_bounds(DAY)
+    rows = [{"at": "2026-10-29T01:12:06+05:30", "sha": "a", "target": "all", "lane": "deploy/gate", "reached": True, "rollback": False},
+            {"at": "2026-10-29T09:16:51+05:30", "sha": "b", "target": "web", "lane": "hotfix", "reached": True, "rollback": False},
+            {"at": "2026-10-29T11:00:00+05:30", "sha": "c", "target": "all", "lane": "deploy/gate", "reached": False, "rollback": False},
+            {"at": "2026-10-29T12:00:00+05:30", "sha": "d", "target": "all", "lane": "auto-rollback", "reached": True, "rollback": True},
+            {"at": "2026-10-28T23:00:00+05:30", "sha": "e", "target": "ideas", "lane": "hotfix", "reached": True, "rollback": False}]
+    (tmp_path / "deploys.json").write_text(json.dumps({"rows": rows}), encoding="utf-8")
+    counts = rd.deploy_counts(tmp_path, lo, hi)
+    assert {k: v for k, v in counts.items() if k != "times"} == {"stack": 2, "rollbacks": 1, "service_deploys": {"client": 1},
+                                                              "lanes": {"deploy/gate": 1, "hotfix": 1, "auto-rollback": 1}}
+    dep = rd.deploys(tmp_path, 3, counts)
+    assert (dep["status"], dep["stack_deploys"], dep["unplanned_stack_restarts"], dep["level"]) == ("measured", 2, 1, "watch")
+    assert rd.deploys(tmp_path, 2, counts)["level"] == "info"
+    # restarts matched to the deploys by time (review 17 Nov: a whole-app deploy does not recreate an unchanged service,
+    # so a count alone would absorb its crash): client at 01:10 (the 01:12 deploy), 09:15 (its hotfix), 10:00 (a crash);
+    # ideas at 01:11 and 11:59 (the 12:00 rollback) and 14:00 (a crash)
+    restart = {"status": "measured", "restarts": 6, "services": [
+        {"service": "client", "restarts": 3, "restarts_at": ["2026-10-29T01:10:00+05:30", "2026-10-29T09:15:00+05:30", "2026-10-29T10:00:00+05:30"]},
+        {"service": "ideas", "restarts": 3, "restarts_at": ["2026-10-29T01:11:00+05:30", "2026-10-29T11:59:00+05:30", "2026-10-29T14:00:00+05:30"]}]}
+    split = rd.split_restarts(restart, counts)
+    assert [(s["service"], s["deploys"], s["unplanned"]) for s in split["services"]] == [("client", 2, 1), ("ideas", 2, 1)]
+    assert split["unplanned"] == 2
+    # review S8: a record that is valid JSON but not the watchdog's shape is the deploys measure's error
+    (tmp_path / "deploys.json").write_text("[1, 2]", encoding="utf-8")
+    import pytest as _pytest
+    with _pytest.raises(ValueError):
+        rd.deploy_counts(tmp_path, lo, hi)
+    assert rd.deploy_counts(tmp_path / "none", lo, hi) is None and rd.split_restarts(restart, None) is restart
+
+
 def test_measures_say_not_measured_when_the_store_has_no_such_record(tmp_path):
     import sqlite3
     conn = sqlite3.connect(tmp_path / "empty.db")

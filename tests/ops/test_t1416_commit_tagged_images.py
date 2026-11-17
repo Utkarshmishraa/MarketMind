@@ -66,7 +66,7 @@ def test_cleanup_keeps_the_rollback_images_regardless_of_age():
 def test_t1422_a_deploy_never_reports_success_for_a_build_that_is_not_running():
     # 23 Oct 00:15: 'mm deploy <sha> -DryRun' took -DryRun as a service, deployed nothing and said DEPLOYED
     mm = (ROOT / "scripts" / "mm.ps1").read_text(encoding="utf-8-sig")
-    assert "if ($svc -and $svc -notin $KnownServices)" in mm and "exit 2" in mm
+    assert "if ($svc -notin $KnownServices) { Say \"refused: '$svc' is not a service" in mm and "exit 2" in mm   # every named service
     body = mm[mm.index("function DeployWithSmoke"):mm.index("switch ($Command)")]
     assert body.index("RunningShaMismatch $sha $service $aiWasRunning") < body.index("PostDeployCheck $sha $service $stamp $aiWasRunning")
     assert body.index("$aiWasRunning = Test-MmAiRunning") < body.index("Deploy $sha $service")   # read before the up

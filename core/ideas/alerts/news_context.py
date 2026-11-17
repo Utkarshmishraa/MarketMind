@@ -90,7 +90,8 @@ def fetch(at: str, symbol: str, side: str | None) -> dict | None:
     try:
         body = asyncio.run(asyncio.wait_for(_get(params), FETCH_TIMEOUT_S + 0.5))
     except Exception as exc:  # noqa: BLE001 - information only: the alert says NEWS_UNAVAILABLE
-        log.warning("alert_news_context_fetch_failed error=%s", type(exc).__name__)
+        log.warning("alert_news_context_fetch_failed error=%s symbol=%s wait_s=%s retry_min=%s", type(exc).__name__,
+                    symbol, FETCH_TIMEOUT_S, RETRY_SECONDS // 60)
         return None
     return body if isinstance(body, dict) and isinstance(body.get("labels"), list) else None
 

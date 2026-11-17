@@ -292,8 +292,8 @@ class TickFeed:
             self.state["reason"] = reason
             # one INFO line per outage, repeats at DEBUG (a refused peer retries every <= 30 s)
             log.log(logging.INFO if self._resting_failures == 1 or reason == RESTING_REASON else logging.DEBUG,
-                    "personal_tick_stream_resting error=%s detail=%s retry_s=%s tries=%s", name, detail, delay,
-                    self._resting_failures)
+                    "personal_tick_stream_resting why=%s retry_s=%s tries=%s error=%s detail=%s", reason, delay,
+                    self._resting_failures, name, detail)   # T-3807: the words first; the detail runs to the line end
             return delay
         self._resting_failures = 0
         self._mark("down", error=name)

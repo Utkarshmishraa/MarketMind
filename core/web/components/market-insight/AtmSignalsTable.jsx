@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import s from './MarketInsight.module.css';
+import { indexName } from '@/lib/indices';
 import { BtnGroup, BuildupPill, DataStateBar, Panel } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
 import { DASH, enumLabel, isNum, price, strike as fmtStrike } from './lib/format';
@@ -151,7 +152,7 @@ export default function AtmSignalsTable({ data, error, loading, session, now, on
       <p className={`${s.small} ${s.muted}`}>ATM ± 2 strikes (ATM-2 … ATM+2) | total OI, ΔOI {entry ? changeWindowText(entry) : 'since the first snapshot of the session'}, strike PCR, net OI difference and the OTT rule engine. {RULE_MATCH}; scores and cut-offs ({entry?.cutoffs ? `score ${entry.cutoffs.rule_score_min} / ${entry.cutoffs.short_buildup_score_min}, band ${entry.cutoffs.band_high_at_least} / ${entry.cutoffs.band_medium_at_least}` : 'score 65 / 55, band 85 / 70'}) are {UNCALIBRATED}. Patterns are readings, never orders.</p>
       <div className={s.headerGroup}>
         <span className={s.tiny}>INDEX:</span>
-        <BtnGroup label="ATM signals index" value={entry?.symbol || symbol} onChange={setSymbol} options={served.map(x => [x, x])} />
+        <BtnGroup label="ATM signals index" value={entry?.symbol || symbol} onChange={setSymbol} options={served.map(x => [x, indexName(x)])} />
         <BtnGroup label="ATM signals filter" value={mode} onChange={setMode}
           options={[['MATRIX', 'Strike matrix (5)'], ['BUYER', 'Long build-up patterns'], ['SELLER', 'Short build-up patterns'], ['TOP', `Top rule matches (${served.length} indices)`]]} />
       </div>

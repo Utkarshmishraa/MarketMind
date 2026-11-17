@@ -106,7 +106,8 @@ describe('T-898 M4: one PCR band, UNCALIBRATED', () => {
   });
 
   it('the OI KPI and the ATM corridor say UNCALIBRATED beside the cut-off', () => {
-    expect(text(renderToStaticMarkup(<OiSymbolBlock symbol="NIFTY" data={F.OI} loading={false} {...base} />))).toContain('(cut-offs ≥ 1.20 / ≤ 0.80, not yet tested on past data)');
+    // T-3813: the OI block says the ratio in words (more puts / more calls) and draws no cut-off band; the corridor keeps its labelled band
+    expect(text(renderToStaticMarkup(<OiSymbolBlock symbol="NIFTY" data={F.OI} loading={false} {...base} />))).not.toMatch(/cut-offs/);
     expect(text(renderToStaticMarkup(<AtmSignalsTable data={F.ATM} loading={false} {...base} />))).toContain('Balanced range (cut-offs ≥ 1.20 / ≤ 0.80, not yet tested on past data)');
   });
 });

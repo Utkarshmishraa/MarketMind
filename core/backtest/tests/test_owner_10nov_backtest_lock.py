@@ -72,7 +72,7 @@ def test_no_second_rebuild_while_another_run_holds_the_lock(tmp_path, monkeypatc
         assert stale_check.main(["--rebuild"]) == 0
     finally:
         holder.close()
-    assert ran == [] and "not starting a second one" in capsys.readouterr().out
+    assert ran == [] and "another backtest run is already building the same results" in capsys.readouterr().out
 
 
 def test_the_rebuild_workers_follow_the_one_rule():

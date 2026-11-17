@@ -72,6 +72,11 @@ def test_a_failed_external_copy_says_failed_not_never():
     raw["backups"]["external"] = {"state": "none"}
     never = next(r for r in sv.build_view(raw, NOW)["backups"] if r["id"] == "external")
     assert (never["level"], never["word"]) == ("check", "Never")
+    # T-3809: the newest nightly run still on its way to a step reads Running (old code: "Never", a check)
+    raw["backups"]["external"] = {"state": "running", "at": "2026-10-22T23:00:00Z",
+                                  "detail": "restore check: the nightly run that started 23 Oct 04:30 IST has not reached it yet"}
+    running = next(r for r in sv.build_view(raw, NOW)["backups"] if r["id"] == "external")
+    assert (running["level"], running["word"]) == ("ok", "Running") and "has not reached it yet" in running["why"]
 
 
 def test_storage_view_old_copy_is_act_now_safety_quiet_outside_session():
@@ -189,6 +194,91 @@ def test_t2972_utc_day_store_spans_one_ist_date_more_without_a_false_check():
     assert rows["opslog"]["level"] == "ok", rows["opslog"]["why"]
     assert "holds 10 days but its rule keeps 7" in rows["over"]["why"]
     assert "holds 9 days but its rule keeps 7" in rows["istday"]["why"]
+
+
+def _nov17_body(*stores: dict) -> dict:
+    raw = body()
+    raw["survey"] = {**raw["survey"], "measured_at": "2026-11-16T22:16:45+00:00", "day": "2026-11-17", "stores": list(stores)}
+    return raw
+
+
+NOV17 = datetime(2026, 11, 17, 3, 15, tzinfo=timezone.utc)   # 08:45 IST, five hours after the survey
+SESSIONS_5 = {"text": "the last 5 trading days stay here", "setting": "INSIGHT_SNAPSHOT_DAYS", "value": 5,
+              "forever": False, "unit": "trading days"}
+
+
+def test_t3809_trading_day_stores_are_counted_in_sessions_not_calendar_days():
+    """System page 17 Nov 2026: "Option chain snapshots 9 days held, kept 5" and "Raw market capture 5 days, kept 3"
+    read as stores past their limit; they held exactly their sessions before today (8 Nov was the Muhurat session)
+    plus today. Old code: no session count, the calendar span on the card. One session more is a check."""
+    rows = {s["id"]: s for s in sv.build_view(_nov17_body(
+        store("option-chain", first_day="2026-11-08", last_day="2026-11-16", span_days=9, retention=SESSIONS_5),
+        store("raw", first_day="2026-11-12", last_day="2026-11-16", span_days=5, days_with_data=3,
+              dated_days=["2026-11-12", "2026-11-13", "2026-11-16"], retention={**SESSIONS_5, "value": 3}),
+        store("over", first_day="2026-11-06", last_day="2026-11-16", span_days=11, retention=SESSIONS_5),
+    ), NOV17)["stores"]}
+    assert (rows["option-chain"]["held_text"], rows["option-chain"]["kept_text"]) == ("6 sessions", "5 sessions + today")
+    assert rows["option-chain"]["level"] == "ok" and rows["raw"]["level"] == "ok"
+    assert (rows["raw"]["held_text"], rows["raw"]["kept_text"]) == ("3 sessions", "3 sessions + today")
+    assert rows["over"]["level"] == "check" and "holds 7 sessions; its rule keeps 5 before today plus today" in rows["over"]["why"]
+
+
+def test_t3809_a_kept_day_says_why_it_waits_and_a_clean_up_is_aged_at_the_survey():
+    """Live ticks 17 Nov: "failed for 2026-10-17, 2026-10-18, 2026-10-20" while the clean-up kept three off-session
+    days until their archive reaches the external drive; Operations log "the last clean-up was 5 h ago" for an hourly
+    clean-up read 9 min before the survey. Old code: "failed", and the age at serve time."""
+    # the collector's real words (review S7: the day has no archive on D: yet; the after-close Kite archive job builds it)
+    kept = [{"day": d, "error": f"kept: not a session ({w} {d}): ticks recorded off-session, kept until the nightly archive copies the day to E: (no archive of date={d} on D: "}
+            for d, w in (("2026-10-17", "Sat"), ("2026-10-18", "Sun"))]
+    ticks = store("live-ticks", first_day="2026-10-17", last_day="2026-11-16", span_days=31, days_with_data=8,
+                  dated_days=["2026-10-17", "2026-10-18", "2026-11-09", "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-16", "2026-11-08"],
+                  retention=SESSIONS_5,
+                  cleanup={"state": "failed", "at": "2026-11-16T13:51:31+00:00", "expected_hours": 36, "removed": 0, "failed": kept})
+    ops = store("ops", first_day="2026-11-09", last_day="2026-11-17", span_days=9,
+                retention={"text": "7 days", "setting": "logging.yaml", "value": 7, "forever": False, "unit": "days", "day_basis": "utc"},
+                cleanup={"state": "ok", "at": "2026-11-16T22:07:45+00:00", "expected_hours": 3, "removed": 0, "failed": []})
+    rows = {s["id"]: s for s in sv.build_view(_nov17_body(ticks, ops), NOV17)["stores"]}
+    t = rows["live-ticks"]
+    assert t["held_text"] == "6 sessions + 2 other days" and t["level"] == "check"
+    assert "failed" not in t["why"] and "kept 2026-10-17: not a session (Sat 2026-10-17)" in t["why"]
+    assert "kept 2026-10-17, 2026-10-18, waiting for their archive on D: (the after-close Kite archive job builds it)" in t["why"]
+    # review S6: a real data fault (the archive holds fewer rows than the live store) keeps its failed words
+    fault = {**ticks, "id": "fault", "cleanup": {**ticks["cleanup"], "failed": [
+        {"day": "2026-11-06", "error": "kept: the archive of date=2026-11-06 holds 10 ticks rows, the live store 12"}]}}
+    row = {s["id"]: s for s in sv.build_view(_nov17_body(fault), NOV17)["stores"]}["fault"]
+    assert "failed for 2026-11-06" in row["why"] and "holds 10 ticks rows, the live store 12" in row["why"]
+    assert "waiting for" not in row["why"]
+    assert rows["ops"]["level"] == "ok", rows["ops"]["why"]
+    assert rows["ops"]["kept_text"] == "7 days + today (UTC days)"
+
+
+def test_t3809_an_empty_by_design_store_and_a_file_over_its_cap_say_so():
+    """"Raw capture spool: days unknown" (a missing check) for a spool that is empty between sessions; "history cache
+    288 MB, kept up to 256 MB" without a word on why. Old code: check "not found", and no reason."""
+    spool = store("raw-spool", bytes=0, files=0, first_day=None, last_day=None, span_days=None, days_with_data=0,
+                  reason="empty between sessions: after the close each day's packets become the raw Parquet day",
+                  empty_by_design=True)
+    cache = store("history-days-cache", **{**HISTORY_CACHE, "bytes": 288 * 2 ** 20})
+    rows = {s["id"]: s for s in sv.build_view(_nov17_body(spool, cache), NOV17)["stores"]}
+    assert (rows["raw-spool"]["level"], rows["raw-spool"]["held_text"]) == ("ok", "empty")
+    assert "empty between sessions" in rows["raw-spool"]["why"]
+    assert rows["history-days-cache"]["level"] == "ok"
+    assert "the 256 MB cap counts the cached candles inside it" in rows["history-days-cache"]["why"]
+    # review S6: empty by design only off-session; a file far over its cap (1.5x) is a check
+    body = _nov17_body(spool, store("history-days-cache", **{**HISTORY_CACHE, "bytes": 400 * 2 ** 20}))
+    body["survey"]["measured_at"] = "2026-11-17T05:00:00+00:00"   # 10:30 IST, in session
+    rows = {s["id"]: s for s in sv.build_view(body, NOV17)["stores"]}
+    assert rows["raw-spool"]["level"] == "check" and "empty during the session" in rows["raw-spool"]["why"]
+    assert rows["history-days-cache"]["level"] == "check" and "over 1.5 times its 256 MB cap" in rows["history-days-cache"]["why"]
+
+
+def test_review_s5_a_day_the_schedule_cannot_vouch_for_counts_as_a_possible_session(monkeypatch):
+    class Unverified:
+        def is_trading_day(self, day):
+            return None
+    monkeypatch.setattr(sv.shared.session, "may_be_session", lambda day, closed=None, schedule=None: day.weekday() < 5)
+    raw = {"first_day": "2026-11-16", "last_day": "2026-11-17", "dated_days": ["2026-11-14", "2026-11-16", "2026-11-17"]}
+    assert sv.sessions_held(raw, Unverified()) == 2   # old code: 0 (an unverified day counted as no session)
 
 
 def test_storage_view_growth_falls_back_to_dated_files_then_unknown():
@@ -326,6 +416,10 @@ def test_t3086_disk_file_against_its_data_and_a_compact_never_done_is_check():
     assert compact["level"] == "check" and "no compact has succeeded yet (every 7 days from Saturday 10:00 IST)" in compact["why"]
     assert "last try 23 Oct 11:00: Refused: 8 container(s) still run." in compact["why"]
     assert view["level"] == "check" and "Disk file compact: no compact has succeeded yet" in view["headline"]
+    # T-3809 (17 Nov: "Never" and nothing else): the owner's one step to run it is said on the row
+    assert "it runs by itself when the stack rests on a day off" in compact["why"]
+    assert "scripts\\mm.ps1 rest, then in a PowerShell opened as administrator" in compact["why"]
+    assert "deploy\\docker\\Compact-Disks.ps1, then scripts\\mm.ps1 start" in compact["why"]
 
 
 def test_t3086_recent_compact_is_ok_old_one_and_old_measurement_are_check():

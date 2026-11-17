@@ -303,7 +303,7 @@ heavy_gate_jobs() {   # cpu_cap -> release gate slots: (MemAvailable - GATE_MEM_
   echo "$n"
 }
 
-heavy_freeze_jobs() {   # -> processes of a gate or hotfix check inside the change freeze: a quarter of the CPUs this
+heavy_freeze_jobs() {   # -> processes of a gate inside the session hold (the change freeze window): a quarter of the CPUs this
   # VM really has, at least 2. T-2384 (owner 30 Oct: WSL 12 CPUs, was 16): the old rule "4 on 16+ CPUs, else 2" read a
   # fixed 16, so a 12-CPU VM fell to 2; now 12 -> 3, 16 -> 4, 8 -> 2.
   local n=$(( ${MM_NPROC:-$(nproc 2>/dev/null || echo 2)} / 4 ))
@@ -351,7 +351,7 @@ heavy_mem_low() {   # 0 when free WSL memory is below GATE_MIN_FREE_MB (0 = neve
 }
 
 # T-2628 (1 Nov 2026, T-2614: a guard test timed out with no reason while /dev/shm, the RAM every agent's archive copy,
-# build and test temp folder shares, was full): the test runners (guards.sh, impact-gate.sh, hotfix-check.sh) check the
+# build and test temp folder shares, was full): the test runners (guards.sh, impact-gate.sh) check the
 # free space of their temp dir before they start and stop at once with one plain line naming the dir and its free MB.
 # HEAVY_TMP_MIN_FREE_MB: measured 1 Nov on the 5982 MB /dev/shm, one `mm guards` run peaks at 142 MB (99 MB archive + test
 # temp); the floor leaves room for that run and one gate beside it. MM_TMP_MIN_FREE_MB overrides it for one run.

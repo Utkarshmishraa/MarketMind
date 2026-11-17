@@ -400,6 +400,15 @@ function Get-MmDeployServices {
     return @($AllServices | Where-Object { $_ -notin $AiServices })
 }
 
+function Add-MmNoRecreate {
+    # second review 17 Nov (T-3802): the compose words of an up with --no-recreate right after 'up' (a start in session
+    # starts stopped containers only); words without an 'up' come back unchanged
+    param([string[]]$Words = @())
+    $i = [array]::IndexOf([string[]]$Words, 'up')
+    if ($i -lt 0 -or $Words -contains '--no-recreate') { return @($Words) }
+    return @(@($Words | Select-Object -First ($i + 1)) + @('--no-recreate') + @($Words | Select-Object -Skip ($i + 1)))
+}
+
 function Get-MmUpArgs {
     # T-2508: the compose words of an app 'up', the one rule for orphans. An up of the project's whole set (a full deploy,
     # the restart plan of one, the local copy's whole dev set) removes the containers of services the compose file no

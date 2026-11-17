@@ -118,7 +118,7 @@ try {
         $mmSrc -match [regex]::Escape("WatchDecisions `$service `$deployStart"))
 
     # 6. mm release: gate, deploy app, deploy collector, in order, stopping at the first failure; a passed gate of the
-    # same commit is not run again; refused in the change freeze before any step
+    # same commit is not run again; any time (T-3802)
     $head = "$(& git -C $repoRoot rev-parse HEAD)".Trim(); $h8 = $head.Substring(0, 8)
     $mmLd = Join-Path $tmp 'mm'; New-Item -ItemType Directory -Force -Path (Join-Path $mmLd 'deploy-smoke') | Out-Null
     $calls = Join-Path $tmp 'calls.txt'
@@ -161,8 +161,23 @@ try {
         $r.Code -eq 1 -and ($r.Calls -join '|') -eq "gate $head|deploy $head" -and $r.Out -match 'not run' -and $r.Out -match 'STOPPED')
     $r = Release $off 'gate'
     Check 'release: a failed gate deploys nothing' ($r.Code -eq 1 -and ($r.Calls -join '|') -eq "gate $head")
+    # T-3802 (owner 17 Nov 2026): a release runs in session too: gate and the app deploy (which restarts only what the
+    # change reaches); the collector step is skipped for its window, never refused
     $r = Release '2026-10-21T10:00:00+05:30'   # a Wednesday in session
-    Check "release in the change freeze: refused before any step ($($r.Out.Trim()))" ($r.Code -eq 2 -and $r.Calls.Count -eq 0 -and $r.Out -match 'refused')
+    Check "release in session: gate, deploy app, no collector deploy ($($r.Calls -join ' | '))" (
+        $r.Code -eq 0 -and ($r.Calls -join '|') -eq "gate $head|deploy $head|push-develop $head|pr-develop $head")
+    # safety review S5: an in-session deploy that restarted nothing (4) or only part (5) stops the release: no push, no PR
+    Set-Content -LiteralPath $stub -Encoding ascii -Value @(
+        'Add-Content -LiteralPath $env:MM_STUB_CALLS -Value ($args -join " ")',
+        'if (($args -join " ") -like "deploy *" -and ($args -join " ") -notlike "deploy collector*") { exit [int]$env:MM_STUB_DEPLOY_EXIT }',
+        'exit 0')
+    foreach ($code in @(4, 5)) {
+        $env:MM_STUB_DEPLOY_EXIT = "$code"
+        $r = Release '2026-10-21T10:00:00+05:30'
+        Check "release with a deploy exit $code in session: stops, nothing pushed ($($r.Calls -join ' | '))" (
+            $r.Code -eq $code -and ($r.Calls -join '|') -eq "gate $head|deploy $head" -and $r.Out -match 'nothing pushed')
+    }
+    Remove-Item Env:\MM_STUB_DEPLOY_EXIT -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force -Path (Join-Path $mmLd "gate-logs\$h8") | Out-Null
     Set-Content -LiteralPath (Join-Path $mmLd "gate-logs\$h8\gate-$h8.log") -Value @("RELEASE GATE PASSED for $h8 (change-impact)", 'EXIT=0') -Encoding ascii
     $r = Release $off

@@ -3,6 +3,7 @@
 # after-close copy refuses before 15:45 IST on a trading day. Fixed clock (-Now); every case here stops BEFORE the first
 # docker call, so it never touches Docker, the volumes or local-data (a temp folder is the backup root).
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-VolumeMigrationHold.ps1
+$env:MM_TEST_CLOCK = '1'   # T-3802 review S1: -Now (and --now) is a test clock, honoured only under MM_TEST_CLOCK=1
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $migrate = Join-Path $root 'deploy\docker\Migrate-ToVolumes.ps1'

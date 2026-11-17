@@ -18,4 +18,6 @@ def test_a_web_server_error_lands_under_web(tmp_path):
     model = logs.read(ops.store.connect, tmp_path, since='1h', now=datetime(2026, 11, 13, 1, 5, tzinfo=timezone.utc))
     row = next(r for r in model['items'] if 'rows of undefined' in (r.get('message') or ''))
     assert (row['service'], row['level']) == ('web', 'ERROR')
-    assert model['pinned']['errors'] and 'web' in {n['service'] for n in model['not_collected']}   # plain console lines
+    # T-3807: counted under web at its owner level (an ERROR the owner need not act on is a WARN)
+    assert row['owner_level'] == 'WARN' and model['counts']['web'] == {'WARN': 1}
+    assert 'web' in {n['service'] for n in model['not_collected']}   # plain console lines

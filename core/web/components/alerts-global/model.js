@@ -248,18 +248,6 @@ export const shellSounds = (effects) => soundsToPlay(effects).filter(actNowEffec
 
 export const handledIds = fx.handledIds;
 
-/** T-3092: what the sound queue does now. Ready, verified first, then by rank, the group's notice last; one sound at a time
- *  (coalesce spaces them). {drop: acknowledged, no sound; merged: older than ``freshMs`` (a tab that just opened or unlocked):
- *  one sound for them all; next: the next idea to ring}. Pure. */
-export function nextRings(queue, now, isAcked, freshMs) {
-  const rank = (e) => (e.flow === 'group' ? -Infinity : e.verified ? Infinity : e.rank ?? -1);
-  const list = [...queue].sort((a, b) => rank(b) - rank(a));
-  const drop = list.filter((e) => isAcked(e.id));
-  const open = list.filter((e) => !isAcked(e.id));
-  const old = (e) => now - (e.firedAt ?? e.at ?? now) > freshMs;
-  return {drop, merged: open.filter(old), next: open.find((e) => !old(e)) || null};
-}
-
 /** T-3114: the sound queues of a tab that no longer plays are empty (the owner tab plays them: they are not handled), and so
  *  are yesterday's. q = {pending, rings, queueDay}. */
 export function rollSoundQueues(q, owner, day) {
@@ -274,22 +262,4 @@ export function pruneSoundQueue(queue, effects, fired) {
   for (const id of [...queue.keys()]) if (!open.has(id) || fired.has(id)) queue.delete(id);
   return queue;
 }
-
-/** T-3114: one pass of the sound queues. q.pending = id -> {eff, at}: sounds about your trades, first, and marked handled only
- *  once played (or when past ``freshMs``, acknowledged or muted); q.rings = the ideas (nextRings). ``play(eff)`` -> played;
- *  ``fired`` is updated in place; returns whether it changed. */
-export function drainSounds(q, {fired, isAcked, muted, now, freshMs, play, onPlayed = () => {}}) {
-  const before = fired.size;
-  const done = (queue, id) => { queue.delete(id); fired.add(id); };
-  const gone = (id) => muted || fired.has(id) || isAcked(id);
-  for (const [id, p] of [...q.pending]) {
-    // T-3111: a critical sound is never silenced for being late (plan's Q-009 rule): it plays once unless acknowledged
-    if (gone(id) || (now - p.at > freshMs && p.eff?.severity !== 'critical')) done(q.pending, id);
-    else if (play(p.eff)) { done(q.pending, id); onPlayed(p.eff); }
-  }
-  const {drop, merged, next} = nextRings(q.rings.values(), now, gone, freshMs);
-  drop.forEach((e) => done(q.rings, e.id));
-  if (merged.length) { if (play(merged[0])) merged.forEach((e) => done(q.rings, e.id)); }
-  else if (next && play(next)) done(q.rings, next.id);
-  return fired.size !== before;
-}
+// T-3832: one pass of these queues (said as one line per family, your trades first) is ./alert-voice.js drainVoice

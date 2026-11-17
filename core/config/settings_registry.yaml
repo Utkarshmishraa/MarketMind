@@ -4146,23 +4146,97 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'UNCALIBRATED (11 Nov 2026): first value from the 23:30 incident (about 1 GB free when the Docker engine failed); the watchdog heavy-work.json series calibrates it.'
-- id: ops.wsl_vm_memory_mb
+- id: ops.wsl_vm_session_memory_mb
   group: ops
   source:
     kind: conf
     file: deploy/ops.conf
-    key: WSL_VM_MEMORY_MB
-  default: 22528
-  label: WSL VM memory the container limits must fit
-  meaning: The WSL VM size (the owner's .wslconfig memory=); every container's memory limit plus the Docker reserve must fit it (tests/ops/test_memory_budget.py).
+    key: WSL_VM_SESSION_MEMORY_MB
+  default: 12288
+  label: WSL VM memory in market hours
+  meaning: The WSL VM size from the morning start to the end of the session window of a session day (.wslconfig memory=, switched automatically); the live services' measured peaks, the jobs session limit, the Docker reserve and test headroom fit it (tests/ops/test_memory_budget.py).
   unit: MB
   range: 4096-65536
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/rest_cycle.py do_vm_size; tests/ops/test_t3804_wsl_vm_size.py
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-3379 (owner 14 Nov 2026): raise .wslconfig memory=22GB (owner step), mirrors it; the watchdog warns while the live VM is smaller.'
+  note: 'T-3804 (owner 17 Nov 2026 07:58: "wsl should be restarted with less power for market hours so we have memory and cpu and ram for us as well"): the owner''s values of 17 Nov 2026; written to .wslconfig and applied by deploy/docker/rest_cycle.py do_vm_size.'
+- id: ops.wsl_vm_session_cpus
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: WSL_VM_SESSION_CPUS
+  default: 12
+  label: WSL VM CPUs in market hours
+  meaning: The WSL VM's processors= from the morning start to the end of the session window of a session day.
+  unit: CPUs
+  range: 2-24
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/rest_cycle.py do_vm_size; tests/ops/test_t3804_wsl_vm_size.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3804 (owner 17 Nov 2026 07:58: "wsl should be restarted with less power for market hours so we have memory and cpu and ram for us as well"): the owner''s values of 17 Nov 2026; written to .wslconfig and applied by deploy/docker/rest_cycle.py do_vm_size.'
+- id: ops.wsl_vm_night_memory_mb
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: WSL_VM_NIGHT_MEMORY_MB
+  default: 22528
+  label: WSL VM memory for the night jobs
+  meaning: The WSL VM size outside market hours (weekends and holidays too); every container's memory limit with the jobs heavy ceiling plus the Docker reserve must fit it (tests/ops/test_memory_budget.py), and the jobs heavy profile is granted only at this size.
+  unit: MB
+  range: 4096-65536
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/rest_cycle.py do_vm_size; tests/ops/test_t3804_wsl_vm_size.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3379 (owner 14 Nov 2026: 22 GB) and T-3804 (owner 17 Nov 2026: the night size of the two): written to .wslconfig and applied by deploy/docker/rest_cycle.py do_vm_size.'
+- id: ops.wsl_vm_night_cpus
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: WSL_VM_NIGHT_CPUS
+  default: 16
+  label: WSL VM CPUs for the night jobs
+  meaning: The WSL VM's processors= outside market hours.
+  unit: CPUs
+  range: 2-24
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/rest_cycle.py do_vm_size; tests/ops/test_t3804_wsl_vm_size.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3804 (owner 17 Nov 2026 07:58: "wsl should be restarted with less power for market hours so we have memory and cpu and ram for us as well"): the owner''s values of 17 Nov 2026; written to .wslconfig and applied by deploy/docker/rest_cycle.py do_vm_size.'
+- id: ops.wsl_vm_switch_minutes
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: WSL_VM_SWITCH_MINUTES
+  default: 10
+  label: Minutes kept clear before the session window for a WSL size switch
+  meaning: The longest a whole WSL size switch may take (every step counts down to it); a switch starts only when the session window (FREEZE_START) is at least this many minutes away.
+  unit: minutes
+  range: 5-60
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/rest_cycle.py do_vm_size; tests/ops/test_t3804_wsl_vm_size.py
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'UNCALIBRATED (17 Nov 2026): the hand switch of 17 Nov took about 3 min from the rest to every container healthy.'
 - id: ops.vm_docker_reserve_mb
   group: ops
   source:
@@ -5340,7 +5414,7 @@ settings:
     key: JOBS_MEMORY_HEAVY_MB
   default: '12288'
   label: Jobs service memory while a heavy job runs off-market
-  meaning: 'Owner 14 Nov 2026 night. The OFF_HEAVY profile''s memory limit (no swap); 12 backtest workers fit it below the rebuild''s 92 % stop, and it plus the live limits and the Docker reserve fit WSL_VM_MEMORY_MB (tests/ops/test_memory_budget.py).'
+  meaning: 'Owner 14 Nov 2026 night. The OFF_HEAVY profile''s memory limit (no swap); 12 backtest workers fit it below the rebuild''s 92 % stop, and it plus the live limits and the Docker reserve fit WSL_VM_NIGHT_MEMORY_MB (tests/ops/test_memory_budget.py); granted only while the WSL VM is at that night size (T-3804).'
   unit: MB
   range: 1024-16384
   risk_class: OPERATIONS
@@ -11981,6 +12055,12 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/reliability_day.py, class: OPERATIONS, names: ["TTL_SECONDS", "SNAPSHOT_TIMEOUT_S", "MAX_HTTP_ROWS", "MAX_CACHED_DAYS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/reliability_day.py, class: DISPLAY, names: ["DEPLOY_MATCH_BEFORE", "DEPLOY_MATCH_AFTER"],
+     reason: "T-3809 (review 17 Nov): how close a deploy must finish to a service restart for the System page to count that restart as the deploy's (the probe interval before it, the deploy's smoke and checks after it); information only, no trading value, no gate reads them"}
+  - {file: core/ideas/batch_health.py, class: OPERATIONS, names: ["REDEPLOY_WAIT_HOURS", "NIGHT_AFTER_SLOT_HOURS"],
+     reason: "T-3809 (review 17 Nov): how long a job failure fixed by a jobs deploy is a warning before it is an incident again (24 h, or the night after its next after-close slot); operations wording of the System page, no trading value"}
+  - {file: core/ideas/storage_view.py, class: DISPLAY, names: ["CAP_CEILING"],
+     reason: "T-3809 (review 17 Nov, UNCALIBRATED): a size-capped store's file may exceed its cap by index and free pages up to this multiple before System > Storage says check; information only, no trading value"}
   - {file: core/ideas/reliability_day.py, class: DISPLAY, names: ["WITHDRAWN_WITHIN_S", "AFTER_RESTART_S", "MIN_READS", "MEMORY_WARM_UP_S"],
      reason: "T-2443: the windows the System > Health daily reliability numbers count in (reliability review 30 Oct: alerts withdrawn within 60 s, first reads in the 5 minutes after a restart, at least 5 reads before a restart is judged); information only, no trading value, no gate reads them"}
   - {file: core/ideas/room_today.py, class: DISPLAY, names: ["NEAR_SHARE", "MAX_RUPEES"],

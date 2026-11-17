@@ -28,6 +28,8 @@ const IDEA_ROW = {key: 'idea:O1', band: 'act', group: 'index_option', label: 'Bu
   case: {why: ['Trigger: the 10:30 candle close of NIFTY'], levels: [{key: 't2', name: 'Target 2', value: '160.00'}], chart: {symbol: 'NIFTY'}}};
 const IDEAS = {view: 'desk', version: 'v1', parts: {}, kpis: [], scanner: null, kinds: IDEA_KINDS, rows: [IDEA_ROW]};
 const withQuery = el => renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}>{el}</QueryClientProvider>);
+// T-3812 (owner 17 Nov 2026): the Ideas kind sentences moved into the kind chips' tooltips; their words are checked too
+const withTitles = html => `${html} ${[...html.matchAll(/ title="([^"]*)"/g)].map(m => m[1]).join(' ')}`;
 import {FIXTURE_RENDERERS, OptionsPrint, SCREEN_DATA} from './market-insight-screen-fixtures.jsx';
 import * as MI from './market-insight-fixtures.js';
 import {mapStory} from '../components/ai/news/model';
@@ -82,8 +84,8 @@ export const visibleText = html => String(html).replace(/<[^>]+>/g, ' ').replace
 
 const PAGES = [
   ['Ideas (kind switcher and list)', async () => withQuery(<DeskScreen now={IDEA_NOW} body={IDEAS} />)],
-  ['Ideas › Index options (sides and covers)', async () => withQuery(<KindSwitcher sections={deskSections(IDEAS)} catalogue={kindCatalogue(IDEAS)}
-    kind="index_options" onChoose={() => {}} />)],
+  ['Ideas › Index options (sides and covers)', async () => withTitles(withQuery(<KindSwitcher sections={deskSections(IDEAS)} catalogue={kindCatalogue(IDEAS)}
+    kind="index_options" onChoose={() => {}} />))],
   ['Ideas › selected idea (case cards)', async () => withQuery(<DeskCase row={IDEA_ROW} now={IDEA_NOW} />)],
   ['System › Settings (lane and scenarios)', async () => {
     F.view = viewOf({strategies: STRATEGIES});

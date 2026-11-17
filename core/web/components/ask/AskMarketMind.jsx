@@ -33,7 +33,7 @@ async function fetchJson(url, init) {
 
 // T-3808: a question about your own trades: one block per open position and live idea (the Trades page's figures and
 // words), the one line of what could not be answered, or one clarifying question whose choices ask again.
-function OwnFacts({turn, onChoose, busy}) {
+export function OwnFacts({turn, onChoose, busy}) {
   const card = ownCard(turn.facts);
   return (
     <section className={styles.facts} aria-label="Facts (computed by MarketMind, no AI)" data-testid="ask-facts" data-subject="own">

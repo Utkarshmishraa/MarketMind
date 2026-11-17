@@ -67,7 +67,7 @@ def test_the_trade_links_its_record_read_only(store):
 def test_the_monitor_row_carries_the_link_and_the_worker_pass_writes_it():
     """The monitor build links each open trade's assessment to its record and only the worker pass (writes) records."""
     from pathlib import Path
-    source = Path(tel.__file__).with_name("monitor.py").read_text(encoding="utf-8")
+    source = Path(tel.__file__).with_name("monitor_positions.py").read_text(encoding="utf-8")   # 17 Nov: monitor split
     assert '"record": trade_evidence_log.record_url(position["id"])' in source
     hook = source[source.index("if writes:   # T-1471"):]
     assert "trade_evidence_log.record(store, active, now)" in hook[:600]

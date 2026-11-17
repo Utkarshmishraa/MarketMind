@@ -5,6 +5,7 @@
 // stable for NIFTY alone). Information only: nothing here is an alert, a gate or a trade.
 import {dayRange, dayWords, isoDaysInWords} from '@/lib/ist-format.js';
 import {indexEntry} from '@/lib/indices.js';
+import {percentOf, signedNumber} from '@/lib/ui-core/money.js';
 
 export const NOT_ENOUGH = 'Not enough data';
 export const MEASURED_WORD = 'Measured';
@@ -12,8 +13,8 @@ export const MODELLED_WORD = 'Modelled';
 
 const num = v => typeof v === 'number' && Number.isFinite(v);
 /** "+1.24%" / "−2.10%" (a signed move), "38.0%" (a share) */
-export const signedPct = v => (num(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}%` : '—');
-export const sharePct = (v, d = 1) => (num(v) ? `${v.toFixed(d)}%` : '—');
+/** A served percent figure (35.5 = 35.5 %) as the share the shared percentOf takes; null stays missing. */
+export const frac = v => (num(v) ? v / 100 : null);
 const perYear = v => (num(v) ? `${v.toFixed(1)} a year` : '—');
 
 /** The name on screen: an index by its plain name, a stock by its symbol. */
@@ -50,18 +51,18 @@ export function measuredRows(row) {
       value: `${m.n ?? 0} day returns stored; ${m.need ?? 'more'} are needed before any figure is shown.`}, ...leftOutRows(m)];
   }
   const rows = [
-    {key: 'share', label: 'Share of movement from jumps', value: sharePct(m.jump_share_pct)},
+    {key: 'share', label: 'Share of movement from jumps', value: percentOf(frac(m.jump_share_pct), 1)},
     {key: 'count', label: 'Jumps', value: `${m.jumps} in ${m.n} sessions (${perYear(m.jumps_per_year)}), beyond ${m.k_sd} robust standard deviations`},
-    {key: 'mean', label: 'Average jump size', value: num(m.mean_jump_pct) ? `${sharePct(m.mean_jump_pct, 2)} either way` : 'No jump in the window'},
+    {key: 'mean', label: 'Average jump size', value: num(m.mean_jump_pct) ? `${percentOf(frac(m.mean_jump_pct), 2)} either way` : 'No jump in the window'},
   ];
-  if (num(m.largest_jump_pct)) rows.push({key: 'largest', label: 'Largest jump', value: `${signedPct(m.largest_jump_pct)} on ${dayWords(m.largest_jump_on)}`});
+  if (num(m.largest_jump_pct)) rows.push({key: 'largest', label: 'Largest jump', value: `${signedNumber(m.largest_jump_pct, 2, '%')} on ${dayWords(m.largest_jump_on)}`});
   if (num(m.worst_gap_pct)) {
-    rows.push({key: 'gap', label: 'Worst opening gap', value: `${signedPct(m.worst_gap_pct)} on ${dayWords(m.worst_gap_on)}`});
-    rows.push({key: 'gap-up', label: 'Largest opening gap up', value: `${signedPct(m.largest_up_gap_pct)} on ${dayWords(m.largest_up_gap_on)}`});
+    rows.push({key: 'gap', label: 'Worst opening gap', value: `${signedNumber(m.worst_gap_pct, 2, '%')} on ${dayWords(m.worst_gap_on)}`});
+    rows.push({key: 'gap-up', label: 'Largest opening gap up', value: `${signedNumber(m.largest_up_gap_pct, 2, '%')} on ${dayWords(m.largest_up_gap_on)}`});
   }
-  if (num(m.overnight_share_pct)) rows.push({key: 'overnight', label: 'Movement while the market is shut', value: `${sharePct(m.overnight_share_pct)} (from ${m.overnight_n} opening gaps)`});
-  rows.push({key: 'vol', label: 'Volatility now', value: `${sharePct(m.rv_now_pct)} a year over the last ${m.rv_sessions} sessions; above ${sharePct(m.rv_percentile, 0)} of the ${m.rv_history_n} earlier ${m.rv_sessions}-session values in the window (their middle value ${sharePct(m.rv_median_pct)})`});
-  rows.push({key: 'robust', label: 'Volatility without jumps', value: `${sharePct(m.robust_vol_pct)} a year`});
+  if (num(m.overnight_share_pct)) rows.push({key: 'overnight', label: 'Movement while the market is shut', value: `${percentOf(frac(m.overnight_share_pct), 1)} (from ${m.overnight_n} opening gaps)`});
+  rows.push({key: 'vol', label: 'Volatility now', value: `${percentOf(frac(m.rv_now_pct), 1)} a year over the last ${m.rv_sessions} sessions; above ${percentOf(frac(m.rv_percentile), 0)} of the ${m.rv_history_n} earlier ${m.rv_sessions}-session values in the window (their middle value ${percentOf(frac(m.rv_median_pct), 1)})`});
+  rows.push({key: 'robust', label: 'Volatility without jumps', value: `${percentOf(frac(m.robust_vol_pct), 1)} a year`});
   return [...rows.map(r => ({...r, tag: MEASURED_WORD})), ...leftOutRows(m)];
 }
 
@@ -78,9 +79,9 @@ export function modelBlock(row) {
   return {shown: true, basis: `${p.n} day returns${p.from && p.to ? `, ${dayRange(p.from, p.to)}` : ''}; model confidence ${String(p.confidence || '').toLowerCase()}`,
     rows: [
       {key: 'm-rate', label: 'Jumps a year (model)', value: num(p.jumps_per_year) ? p.jumps_per_year.toFixed(1) : '—'},
-      {key: 'm-mean', label: 'Average jump (model)', value: signedPct(p.mean_jump_pct)},
-      {key: 'm-sd', label: 'Jump size spread (model)', value: sharePct(p.jump_sd_pct, 2)},
-      {key: 'm-vol', label: 'Total volatility (model)', value: `${sharePct(p.total_vol_pct)} a year, ${sharePct(p.jump_variance_share_pct)} of it from jumps`},
+      {key: 'm-mean', label: 'Average jump (model)', value: signedNumber(p.mean_jump_pct, 2, '%')},
+      {key: 'm-sd', label: 'Jump size spread (model)', value: percentOf(frac(p.jump_sd_pct), 2)},
+      {key: 'm-vol', label: 'Total volatility (model)', value: `${percentOf(frac(p.total_vol_pct), 1)} a year, ${percentOf(frac(p.jump_variance_share_pct), 1)} of it from jumps`},
     ].map(r => ({...r, tag: MODELLED_WORD}))};
 }
 

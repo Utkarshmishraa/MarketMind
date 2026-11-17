@@ -5,7 +5,8 @@
 import {createRequire} from 'node:module';
 import {describe, expect, it} from 'vitest';
 import {alertBox} from '../components/alerts-global/alert-box';
-import {evaluate, handledIds, isAlertRaised, nextRings, shellPollMs, soundsToPlay} from '../components/alerts-global/model';
+import {evaluate, handledIds, isAlertRaised, shellPollMs, soundsToPlay} from '../components/alerts-global/model';
+import {drainVoice} from '../components/alerts-global/alert-voice';
 
 const require = createRequire(import.meta.url);
 const FX = require('../lib/desk-logic/alerts-fx.js');
@@ -109,15 +110,19 @@ describe('T-3092 delivery: a refused sound is not handled, a hidden tab wakes', 
     expect(handled).not.toContain([...waiting.keys()].find(id => id.startsWith('ideas:')));
     expect(handled).toContain('a1');
   });
-  it('the sound queue: Ready first, then rank, the notice last; acknowledged dropped; old ones merged into one', () => {
-    const q = [{id: 'g', flow: 'group', firedAt: NOW}, {id: 'low', rank: 1, firedAt: NOW}, {id: 'hi', rank: 9, firedAt: NOW}, {id: 'r', verified: true, rank: 0, firedAt: NOW}];
-    expect(nextRings(q, NOW, () => false, 600000).next.id).toBe('r');
-    expect(nextRings(q.filter(e => e.id !== 'r'), NOW, () => false, 600000).next.id).toBe('hi');
-    expect(nextRings([q[0]], NOW, () => false, 600000).next.id).toBe('g');
-    expect(nextRings(q, NOW, id => id === 'r', 600000).drop.map(e => e.id)).toEqual(['r']);
-    const old = nextRings([{id: 'o1', firedAt: NOW - 700000}, {id: 'o2', firedAt: NOW - 800000}], NOW, () => false, 600000);
-    expect(old.merged).toHaveLength(2);
-    expect(old.next).toBeNull();
+  it('T-3832 the voice queue: ideas said as one line, the best ranked first; acknowledged dropped; old ones never replayed', () => {
+    const idea = (id, rank, ts) => ({id, rank, verified: true, everyEvent: true, event: 'READY_VERIFIED', tradingsymbol: ts, firedAt: NOW});
+    const rings = (list) => ({pending: new Map(), rings: new Map(list.map(e => [e.id, e]))});
+    const said = [], run = (q, over = {}) => drainVoice(q, {fired: new Set(), isAcked: () => false, muted: false, now: NOW, freshMs: 600000,
+      say: (u) => { said.push(u.text); return true; }, ...over});
+    run(rings([idea('low', 1, 'NIFTY26NOV25000CE'), idea('hi', 9, 'MIDCPNIFTY26NOV14375CE'), idea('mid', 4, 'SBIN26NOV800PE')]));
+    expect(said.pop()).toBe('Three new ideas ready. First: Midcap NIFTY 14375 call.');
+    run(rings([idea('low', 1, 'NIFTY26NOV25000CE'), idea('hi', 9, 'MIDCPNIFTY26NOV14375CE')]), {isAcked: id => id === 'hi'});
+    expect(said.pop()).toBe('New idea ready. NIFTY 25000 call.');
+    const old = rings([{...idea('o1', 1, 'SBIN26NOV800PE'), firedAt: NOW - 700000}, {...idea('o2', 2, 'SBIN26NOV810PE'), firedAt: NOW - 800000}]);
+    expect(run(old).said).toBeNull();
+    expect(said).toEqual([]);
+    expect(old.rings.size).toBe(0);                                   // handled silently: no backlog after an unlock
   });
   it('alert_raised wakes a hidden owner tab; a hidden owner keeps a safety read with the stream open', () => {
     expect(isAlertRaised({data: '{"type":"alert_raised","ids":["x"]}'})).toBe(true);

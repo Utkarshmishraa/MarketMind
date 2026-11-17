@@ -14,8 +14,7 @@ import pytest
 from gate_harness import BASH, LINUX, ROOT
 
 HEAVY = ROOT / "scripts" / "heavy-run.sh"
-GATES = ("scripts/run-gate.sh", "scripts/impact-gate.sh", "scripts/dev-gate.sh", "scripts/guards.sh",
-         "scripts/hotfix-check.sh")
+GATES = ("scripts/run-gate.sh", "scripts/impact-gate.sh", "scripts/dev-gate.sh", "scripts/guards.sh")
 
 
 def _heavy(tmp_path, call: str, **env) -> str:
@@ -38,7 +37,7 @@ def test_in_the_freeze_a_gate_uses_a_quarter_of_the_real_cpus(tmp_path, cpus, wa
 
 
 def test_no_gate_sizes_itself_from_a_fixed_cpu_count():
-    for rel in ("scripts/impact-gate.sh", "scripts/hotfix-check.sh"):
+    for rel in ("scripts/impact-gate.sh",):
         text = (ROOT / rel).read_text(encoding="utf-8")
         assert "-ge 16" not in text and "heavy_freeze_jobs" in text, rel
 

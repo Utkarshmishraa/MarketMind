@@ -295,7 +295,7 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
     if unread:
         add("Running code", FAIL, f"version unreadable through the web app: {', '.join(unread)}", "scripts\\mm.ps1 status")
     elif len({c[:7] for c in commits.values()}) > 1:
-        # T-3088: a one-service hotfix leaves services on different commits by design; the desired-stack record says
+        # T-3088: a deploy of some services leaves services on different commits by design; the desired-stack record says
         # which commit each service should run. Only a service off its recorded commit is a mixed stack.
         desired = env.desired(commits)
         off = [k for k, v in commits.items() if not desired.get(k) or desired[k][:7] != v[:7]]

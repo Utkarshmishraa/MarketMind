@@ -8,7 +8,6 @@
 //   glossary's `short` line (lib/glossary.js), so a term is worded in one place.
 // Pure: no fetch, no React. Words only: nothing here is counted by a gate, an approval or a size.
 import { glossaryEntry } from '@/lib/glossary';
-import { CLOSED_CHIP } from '@/lib/data-freshness.js';
 
 export const CARD_MEANINGS = Object.freeze({
   check: {
@@ -24,11 +23,11 @@ export const CARD_MEANINGS = Object.freeze({
     help: 'Change in open calls and puts at the 5 strikes near the price since the first snapshot.',
   },
   signals: {
-    meaning: 'Which way the fresh bets near the price point: up, down or mixed.',
+    meaning: 'Which way fresh bets near the price point; one input of the direction score.',
     help: 'Calls bought or puts written fit a rise; puts bought or calls written fit a fall. Untested.',
   },
   direction: {
-    meaning: 'The service’s lean for each index: information only, not yet tested.',
+    meaning: 'Each index’s direction score (as in What to check now): information only, untested.',
     help: 'Score 0 (down) to 100 (up), 50 neutral, and how its inputs vote. No measured edge yet.',
   },
   means: {
@@ -104,6 +103,7 @@ export function firstUses(cards = []) {
  */
 export function oiChangeWords(status, session) {
   if (!status || status === 'READY') return null;
-  if (!session?.is_market_open) return { text: `OI change: not recorded off-market · open interest ${CLOSED_CHIP.toLowerCase()}`, tone: 'info' };
+  // T-3813 (17 Nov 2026: "OI change: not recorded off-market · open interest closed · as of close"): one plain line
+  if (!session?.is_market_open) return { text: 'Change in open interest: shown from the open; these are the last session’s figures', tone: 'info' };
   return { text: 'OI change: waiting for the last session’s open interest', tone: 'watch' };
 }
