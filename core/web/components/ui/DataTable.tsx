@@ -20,7 +20,15 @@ export interface Column<Row> {
   width?: string;
   /** plain text of the header (the stacked phone row's label and the More pairs); defaults to a string header */
   label?: string;
+  /** a class for one cell of this column (a tint by the row's state, e.g. in-the-money) */
+  cellClass?: (row: Row) => string | undefined;
+  /** data attributes on every cell of this column (e.g. data-flow-view) */
+  cellData?: Record<string, string>;
 }
+
+/** T-3793 column groups: a header row above the columns (Calls | Strike | Puts); on a phone the group's label leads each
+ *  cell's label ("Calls · Price") so a stacked row still says which side a figure is. */
+export interface ColumnGroup { label: string; keys: ReadonlyArray<string> }
 
 export type SortDir = 'asc' | 'desc';
 export interface SortState { key: string; dir: SortDir }
@@ -41,6 +49,25 @@ export interface DataTableProps<Row> {
   height?: number;
   /** UI refinement X4: the column keys on the face; the others open under the row ("More"). Default: every column. */
   face?: ReadonlyArray<string>;
+  /** T-3793: column groups, drawn as a header row above the columns (consecutive face columns of one group share a cell). */
+  groups?: ReadonlyArray<ColumnGroup>;
+  /** T-3793: a row's class and data attributes (the at-the-money row, data-strike). */
+  rowAttrs?: (row: Row) => Record<string, string | undefined>;
+  /** data attributes of the wrap (data-chain-scroll, data-column-group). */
+  wrapAttrs?: Record<string, string | undefined>;
+}
+
+/** The group header cells over the shown columns: {label, span} runs (a column in no group gets an empty cell). */
+export function groupRuns<Row>(columns: ReadonlyArray<Column<Row>>, groups: ReadonlyArray<ColumnGroup>, lead = 0) {
+  const of = (key: string) => groups.find((g) => g.keys.includes(key))?.label ?? '';
+  const runs: {label: string; span: number}[] = lead ? [{label: '', span: lead}] : [];
+  for (const c of columns) {
+    const label = of(c.key);
+    const last = runs[runs.length - 1];
+    if (last && last.label === label && label && runs.length > (lead ? 1 : 0)) last.span += 1;
+    else runs.push({label, span: 1});
+  }
+  return runs;
 }
 
 /** The plain label of a column (its `label`, a string header, else its key). Exported for tests. */
@@ -83,11 +110,14 @@ export function visibleWindow(total: number, scrollTop: number, height: number, 
   return {start, end};
 }
 
-export default function DataTable<Row>({columns: all, rows, rowKey, label, initialSort, empty, onSortChange, virtualizeAbove = 200, height = 480, face}: DataTableProps<Row>) {
+export default function DataTable<Row>({columns: all, rows, rowKey, label, initialSort, empty, onSortChange, virtualizeAbove = 200, height = 480, face, groups, rowAttrs, wrapAttrs}: DataTableProps<Row>) {
   const [sort, setSort] = useState<SortState | undefined>(initialSort);
   const [opened, setOpened] = useState<Record<string, boolean>>({});
   const {shown: columns, more} = useMemo(() => splitColumns(all, face), [all, face]);
   const cell = (c: Column<Row>, row: Row) => (c.render ? c.render(row) : String((row as Record<string, unknown>)[c.key] ?? ''));
+  const groupOf = (key: string) => groups?.find((g) => g.keys.includes(key))?.label ?? '';
+  // the stacked phone row's label: the group's word first when the column sits in a group of its own name
+  const phoneLabel = (c: Column<Row>) => { const g = groupOf(c.key), l = columnLabel(c); return g && g !== l ? `${g} · ${l}` : l; };
   const [scrollTop, setScrollTop] = useState(0);
   const sorted = useMemo(
     () => sortRows(rows || [], all.find((c) => c.key === sort?.key), sort?.dir || 'asc'),
@@ -105,10 +135,13 @@ export default function DataTable<Row>({columns: all, rows, rowKey, label, initi
   const onScroll = virtual ? (event: UIEvent<HTMLDivElement>) => setScrollTop(event.currentTarget.scrollTop) : undefined;
 
   return (
-    <div className={styles.tableWrap} data-ui="data-table" data-stack="phone" data-virtual={virtual ? 'true' : undefined}
+    <div {...wrapAttrs} className={styles.tableWrap} data-ui="data-table" data-stack="phone" data-virtual={virtual ? 'true' : undefined}
       style={virtual ? {maxHeight: height, overflowY: 'auto'} : undefined} onScroll={onScroll}>
-      <table className={styles.table} aria-label={label} aria-rowcount={sorted.length + 1}>
+      <table className={styles.table} aria-label={label} aria-rowcount={sorted.length + 1} data-grouped={groups?.length ? 'true' : undefined}>
         <thead>
+          {groups?.length ? <tr data-group-row="">
+            {groupRuns(columns, groups, more.length ? 1 : 0).map((g, i) => <th key={i} scope="colgroup" colSpan={g.span} data-align="center">{g.label}</th>)}
+          </tr> : null}
           <tr>
             {more.length ? <th scope="col" className={styles.moreCol}><span className="ui-sr">More</span></th> : null}
             {columns.map((c) => {
@@ -132,13 +165,13 @@ export default function DataTable<Row>({columns: all, rows, rowKey, label, initi
             const key = rowKey(row);
             const open = Boolean(opened[key]);
             return [
-              <tr key={key} aria-rowindex={start + i + 2} style={virtual ? {height: ROW_HEIGHT} : undefined}>
+              <tr key={key} {...rowAttrs?.(row)} aria-rowindex={start + i + 2} style={virtual ? {height: ROW_HEIGHT} : undefined}>
                 {more.length ? <td className={styles.moreCol} data-label="">
                   <button type="button" className={styles.moreBtn} data-row-more={key} aria-expanded={open}
                     aria-label={`${open ? 'Less' : 'More'} about this row`} onClick={() => setOpened((o) => ({...o, [key]: !o[key]}))}>{open ? '−' : '+'}</button>
                 </td> : null}
                 {columns.map((c) => (
-                  <td key={c.key} data-align={c.align} data-label={columnLabel(c)}>{cell(c, row)}</td>
+                  <td key={c.key} {...c.cellData} className={c.cellClass?.(row)} data-align={c.align} data-label={phoneLabel(c)}><div className={styles.cellValue}>{cell(c, row)}</div></td>
                 ))}
               </tr>,
               open && more.length ? <tr key={`${key}:more`} data-row-detail={key}>

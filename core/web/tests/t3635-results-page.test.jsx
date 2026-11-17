@@ -112,6 +112,7 @@ describe('T-3635 Results page order, summary and My strategies table', () => {
     const row = {key: 'F-L', name: 'Fam', grade: 'NO EDGE', badge: {word: 'No edge yet', tone: 'act'}, why: '', missing: [], earned: null,
       estimate: true, trades: '10', win: '20 %', result: '+0.1 R', tone: 'gain', lastRun: 'Fri 13 Nov'};
     const html = renderToStaticMarkup(<DrawerProvider><FamiliesTable rows={[row]} view={null} /></DrawerProvider>);
-    expect(html).toMatch(/<td data-label="Label"><span[^>]*data-testid="family-estimate"[^>]*>estimate, an upper bound<\/span><\/td>/);
+    // T-3793: the shared table keeps each cell's value in one block (div) so a stacked phone row stays label | value
+    expect(html).toMatch(/<td data-label="Label"><div class="[^"]*cellValue[^"]*"><span[^>]*data-testid="family-estimate"[^>]*>estimate, an upper bound<\/span><\/div><\/td>/);
   });
 });

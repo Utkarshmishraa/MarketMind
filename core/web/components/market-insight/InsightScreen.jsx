@@ -468,7 +468,7 @@ function ExpiryChain({ ctx, expiry }) {
  * Owner 16 Nov 2026: the big tables (BIG_TABLES: the full option chain, every strike near the price, where readings
  * agree) in ONE fixed section after every card, always shown, nothing to open and never a popup. The index and expiry
  * pickers sit in its header, which stays in view (sticky) while the tables scroll by; each table scrolls inside its own
- * bounded box with its header row in view, and on a phone sideways inside the section, never the page.
+ * bounded box with its header row in view; on a phone every table is the shared table's stacked rows (T-3793).
  * LAYOUT EXCEPTION (owner 16 Nov 2026, asked for by the owner themself): this section spans the full page width, an
  * explicit exception to the card grid; it is marked data-full-width for the layout. Do not fold it into the grid. Shared
  * card classes only (ui-card, ui-card-head, ui-card-title, ui-card-body, ui-btn, ui-state); its CSS module holds only the

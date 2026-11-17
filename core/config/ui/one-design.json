@@ -97,11 +97,11 @@
   "components/chart/ChartCards.jsx": {
    "inlineStyle": 1
   },
-  "components/chart/ChartsPage.jsx": {
-   "inlineStyle": 2
-  },
   "components/chart/ChartToolbar.jsx": {
    "inlineStyle": 1
+  },
+  "components/chart/ChartsPage.jsx": {
+   "inlineStyle": 2
   },
   "components/chart/ContractQuickView.jsx": {
    "inlineStyle": 1
@@ -126,12 +126,12 @@
   "components/dashboard/IndexSpark.jsx": {
    "inlineStyle": 2
   },
-  "components/dashboard/parts.jsx": {
-   "inlineStyle": 8
-  },
   "components/dashboard/TomorrowWatchlist.module.css": {
    "gridRule": 1,
    "spacePx": 10
+  },
+  "components/dashboard/parts.jsx": {
+   "inlineStyle": 8
   },
   "components/desk/DeskView.module.css": {
    "gridRule": 2,
@@ -173,18 +173,11 @@
   "components/market-insight/OiLadder.jsx": {
    "inlineStyle": 6
   },
-  "components/market-insight/OptionConfluenceTab.jsx": {
-   "table": 1
-  },
-  "components/market-insight/parts.jsx": {
-   "inlineStyle": 1
-  },
   "components/market-insight/PriceVsOiTab.jsx": {
    "inlineStyle": 14
   },
   "components/market-insight/Questions.jsx": {
-   "inlineStyle": 16,
-   "table": 3
+   "inlineStyle": 12
   },
   "components/market-insight/ResearchPage.module.css": {
    "spacePx": 6
@@ -197,6 +190,9 @@
   },
   "components/market-insight/StrikeLabTab.jsx": {
    "inlineStyle": 2
+  },
+  "components/market-insight/parts.jsx": {
+   "inlineStyle": 1
   },
   "components/paper-ledger/PaperLedger.jsx": {
    "inlineStyle": 2
@@ -211,6 +207,9 @@
   "components/personal/CopyKiteSymbol.module.css": {
    "spacePx": 1
   },
+  "components/portfolio/QuoteAge.tsx": {
+   "inlineStyle": 2
+  },
   "components/portfolio/holding-review.jsx": {
    "inlineStyle": 1
   },
@@ -220,21 +219,15 @@
   "components/portfolio/portfolio.module.css": {
    "spacePx": 1
   },
-  "components/portfolio/QuoteAge.tsx": {
-   "inlineStyle": 2
-  },
   "components/settings/KiteSection.jsx": {
    "table": 1
-  },
-  "components/settings/parts.jsx": {
-   "ownPiece": 2
   },
   "components/settings/Settings.module.css": {
    "gridRule": 2,
    "spacePx": 17
   },
-  "components/shell/market-panel.js": {
-   "nonSharedIcon": 2
+  "components/settings/parts.jsx": {
+   "ownPiece": 2
   },
   "components/shell/MarketPanel.jsx": {
    "table": 1
@@ -243,6 +236,9 @@
    "gridRule": 3,
    "spacePx": 51,
    "innerScroll": 1
+  },
+  "components/shell/market-panel.js": {
+   "nonSharedIcon": 2
   },
   "components/system/ResearchOperations.module.css": {
    "spacePx": 14
