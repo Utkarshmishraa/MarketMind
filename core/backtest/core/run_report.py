@@ -1,0 +1,387 @@
+"""T-3805 (owner 17 Nov 2026 07:55 on the rebuild's jobs log: "it says unknown alot"): what a backtest run prints.
+
+The log the owner reads (`docker logs marketmind-prod-jobs`, the Logs page) is a few plain lines (owner 15 Nov: every
+log the owner reads is user-understandable, raw detail in a debug file): when the run finished and how long it took, how
+many trades it replayed, each family's grade AS THE RESEARCH PAGE SHOWS IT, a layer with trades only in the holdout said
+once, and what could not be tested, one line per reason with its count, in words. Everything else (the per-group DEV /
+HOLD rows, the per-cell gate rows, the raw NOT_EVALUATED codes, the compute line) goes to the run's detail file
+``<data root>/backtest/run-detail.txt`` beside stats.json and trades.jsonl.
+
+The grade is never computed here: after the gate cache is written the page's own answer is read
+(ideas.backtest_summary page build -> ideas.backtest_view_parts.families_tab, with backtest.research_rules.view()), so the
+log and the Research page give the same word for the same build. The owner's words split the page's NO EDGE by why
+(owner 8 Nov: PROVEN / small edge / no edge, plus "too few trades to say"); the grade word itself is the page's.
+
+Report only: nothing here changes a trade, a cell, a stored result or a verdict (gate_store.NOT_RESULT_INPUTS lists this
+file, so its wording never moves the backtest version).
+"""
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable
+
+from shared.contracts.money import rupees
+
+DETAIL_FILE = "run-detail.txt"   # beside the stats file (backtest.yaml data.stats_file)
+
+# the replay's NOT_EVALUATED reason codes (backtest.core.engine NOT_EVALUATED_REASONS) in the owner's words
+REASON_WORDS = {
+    "NO_POINT_IN_TIME_UNIVERSE": "no list of tradable stocks was saved for that day",
+    "NO_POINT_IN_TIME_CATALOGUE": "no list of option contracts was saved for that day",
+    "NOT_LISTED_AT_SESSION": "not in F&O on that day",
+    "FO_MEMBER_NO_BARS": "in F&O that day, but its prices were never kept",
+    "LOT_NOT_KNOWN": "lot size not known for that day",
+    "NO_VOLUME_HISTORY": "no volume history (index prices carry no volume)",
+    "PREVIOUS_SESSION_MISSING": "the previous day's prices are missing",
+    "NO_POINT_IN_TIME_FO_LIST": "no F&O list covers that day",
+    "NO_REPLAY_BARS": "the stock's prices for that day were never kept",
+    "CONTRACT_NOT_CAPTURED": "the option the rule picked was never recorded",
+}
+OTHER_REASON = "another reason (named in the detail file)"
+
+LAYER_WORDS = {"REAL_OPTION": "options on recorded prices", "MODELLED": "options on modelled prices", "EQUITY": "stocks"}
+INTERVAL_WORDS = {"minute": "1-min bars", "day": "daily bars"}
+
+# The Research page's display names (core/web/lib/plain-words.js familyName over ui-core/plain-words.js CODES); the
+# Python images carry no web folder, so the family entries of CODES are kept here and
+# backtest/tests/test_t3805_run_report.py fails when they differ from the web map.
+FAMILY_WORDS = {
+    "STAGED_BREAKOUT": "staged breakout", "STAGED_BREAKDOWN": "staged breakdown",
+    "REPLAY_BREAKOUT": "breakout (replayed days)", "REPLAY_BREAKDOWN": "breakdown (replayed days)",
+    "INTRADAY_44EMA_PULLBACK": "44 EMA pullback (intraday)", "S01_ORB": "opening range breakout",
+    "INDEX_PLAN": "index plan", "POSITIONAL_FOLLOWUP": "positional follow-up",
+}
+_INDEX = {"nifty": "NIFTY", "banknifty": "BANKNIFTY", "finnifty": "FINNIFTY", "midcpnifty": "MIDCPNIFTY",
+          "sensex": "SENSEX", "niftynxt50": "NIFTYNXT50"}
+_SIDE = {"ce": "call", "pe": "put"}
+_UPPER = {"dema", "ema", "vwap", "adx", "rsi"}
+
+
+def _cap(s: str) -> str:
+    return s[:1].upper() + s[1:] if s else s
+
+
+def family_name(key: Any) -> str:
+    """The Research page's name of a family key (familyName in core/web/lib/plain-words.js, the same steps)."""
+    raw = str(key or "").strip()
+    if not raw:
+        return ""
+    core = FAMILY_WORDS.get(raw) or FAMILY_WORDS.get(raw.upper())
+    if core:
+        return _cap(core)
+    words = [w.lower() for w in re.split(r"[\s_-]+", raw.replace("·", " ")) if w]
+    trial = bool(words) and words[0] == "trial"
+    if trial:
+        words = words[1:]
+    if words and re.fullmatch(r"s\d{2}", words[0]):
+        words = words[1:]
+    index = _INDEX[words.pop(0)] if words and words[0] in _INDEX else ""
+    side = _SIDE[words.pop()] if words and words[-1] in _SIDE else ""
+    out = []
+    for w in words:
+        if m := re.fullmatch(r"st(\d+)", w):
+            out.append(f"Supertrend {m.group(1)} min")
+        elif m := re.fullmatch(r"orb(\d+)", w):
+            out.append(f"{m.group(1)}-min opening range")
+        else:
+            out.append({"gapdown": "gap-down", "gapup": "gap-up", "go": "follow-through", "vol": "volatility",
+                        "my": "My"}.get(w, w.upper() if w in _UPPER else w))
+    body = re.sub(r"\b(\d+) (\d+) (\d+)\b", r"\1 / \2 / \3", " ".join(out), count=1)
+    name = " ".join(p for p in (index, _cap(body)) if p)
+    return f"{name}{', ' + side if side else ''}{' (trial)' if trial else ''}".strip()
+
+
+def layer_words(key: str) -> str:
+    """'MODELLED|5minute' -> 'options on modelled prices, 5-min bars'."""
+    layer, _, interval = str(key).partition("|")
+    words = LAYER_WORDS.get(layer, layer.lower().replace("_", " "))
+    if interval:
+        m = re.fullmatch(r"(\d+)minute", interval)
+        words += ", " + (f"{m.group(1)}-min bars" if m else INTERVAL_WORDS.get(interval, interval))
+    return words
+
+
+def duration_words(seconds: float) -> str:
+    s = max(0, int(round(seconds)))
+    if s < 60:
+        return f"{s} s"
+    h, m = divmod(s // 60, 60)
+    return f"{h} h {m} min" if h else f"{m} min"
+
+
+# ── the detail file's text (moved here from cli.py so its wording never moves the backtest version) ────────────────
+def not_evaluated_line(summary: dict) -> str:
+    """The raw line (detail file): how many symbol-sessions were NOT_EVALUATED, by reason code."""
+    if not summary.get("symbol_sessions"):
+        return "not evaluated: 0 symbol-sessions"
+    reasons = ", ".join(f"{code} {n}" for code, n in sorted(summary["by_reason"].items()))
+    return (f"not evaluated (no point-in-time catalogue/universe, never a pass): {summary['symbol_sessions']} "
+            f"symbol-sessions across {summary['symbols']} symbols ({reasons})")
+
+
+def not_tested_line(summary: dict) -> str:
+    """The same count in one plain line (the job result): '2,160,718 stock-days could not be tested (10 reasons)'."""
+    total = int(summary.get("symbol_sessions") or 0)
+    if not total:
+        return "every stock-day could be tested"
+    n = len(summary.get("by_reason") or {})
+    return f"{total:,} stock-days could not be tested ({n} reason{'s' if n != 1 else ''}, in the run detail file)"
+
+
+def not_tested_lines(summary: dict) -> list[str]:
+    """Owner log: the total, then one line per reason in words with its count, largest first."""
+    total = int(summary.get("symbol_sessions") or 0)
+    if not total:
+        return ["Could not be tested: nothing (every stock-day the rules asked for had its data)."]
+    words: dict[str, int] = {}
+    for code, n in (summary.get("by_reason") or {}).items():
+        said = REASON_WORDS.get(code, OTHER_REASON)
+        words[said] = words.get(said, 0) + int(n)
+    lines = [f"Could not be tested: {total:,} stock-days across {int(summary.get('symbols') or 0):,} symbols, because:"]
+    lines += [f"  {said}: {n:,}" for said, n in sorted(words.items(), key=lambda kv: (-kv[1], kv[0]))]
+    return lines
+
+
+def _fmt(s: dict | None) -> str:
+    # T-1596: trades whose holding window has not closed are counted beside n, never inside it
+    still_open = f"  (+{s['still_open']} still open)" if s and s.get("still_open") else ""
+    if not s or not s.get("n"):
+        return "n=0" + still_open
+    t = s.get("avg_time_to_t1_minutes")
+    return (f"n={s['n']:<5}{still_open} T1 {s['t1_rate'] * 100:5.1f}%  exp {rupees(s['expectancy_rupees']):>10}  "
+            f"total {rupees(s['total_rupees']):>12}  worst {rupees(s['worst_trade_rupees']):>10}  "
+            f"worst day {rupees(s['worst_day_rupees']):>10}  maxDD {rupees(s['max_drawdown_rupees']):>11}  "
+            f"T1 in {t if t is not None else '-'} min  {s['from']}..{s['to']} ({s['sessions']} sessions)")
+
+
+def horizon_text(stats: dict) -> str:
+    """T-1838: the labelling horizons the stats were built with: option layers use validation.yaml labelling, the stock
+    layer each idea's own holding period (T-1581)."""
+    same_day = sorted(f for f, h in (stats.get("label_horizons") or {}).items() if h == "SAME_DAY_PLAN_EXIT")
+    text = f"option horizon {stats.get('horizon_sessions')} sessions"
+    if same_day:   # T-2735: the families labelled as their cards are traded (flat by the plan exit)
+        text = f"same day by the plan exit for {', '.join(same_day)}; other {text}"
+    equity = stats.get("equity_horizon_sessions") or {}
+    if equity:
+        text += ", stock horizon " + " / ".join(f"{k.lower()} {v}" for k, v in equity.items()) + " sessions"
+    return text
+
+
+def _development_text(stats: dict, period: dict) -> str:
+    """T-3569: a layer whose sessions all fall after the one calendar holdout start has no development span; said why."""
+    dev = period["development"]
+    if dev.get("sessions"):
+        return f"development {dev['from']}..{dev['to']} ({dev['sessions']} sessions)"
+    start = ((stats.get("split") or {}).get("holdout") or {}).get("from")
+    return (f"no development span (the layer's first session {period['holdout']['from']} is after the holdout start "
+            f"{start or '?'}: every trade is holdout, nothing to tune on)")
+
+
+def holdout_only_layers(stats: dict) -> list[str]:
+    """The layers with trades but no development span (T-3569), in the stats' order."""
+    return [k for k, p in (stats.get("layers") or {}).items()
+            if p.get("trades") and not (p.get("development") or {}).get("sessions")]
+
+
+def report(stats: dict, symbol: str | None = None) -> str:
+    """The stored statistics as a table (`cli report`, and the run's detail file). A layer with no development span is
+    said once in its layer line, never on each row (T-3805)."""
+    lines = [f"backtest stats generated {stats.get('generated_at')} (config {stats.get('config_version')}, "
+             f"costs {stats.get('costs_version')}, {horizon_text(stats)}, "
+             f"{stats.get('lots')} lot, holdout {stats.get('holdout_fraction')})"]
+    layers = stats.get("layers") or {}
+    for key, period in layers.items():
+        lines.append(f"  layer {key}: {period['trades']} trades; {_development_text(stats, period)}, holdout "
+                     f"{period['holdout']['from']}..{period['holdout']['to']} ({period['holdout']['sessions']})")
+    source = ((stats.get("symbols") or {}).get(symbol) or {}) if symbol else stats.get("universe") or {}
+    lines.append(f"\n{'symbol ' + symbol if symbol else 'universe'} (rupees per 1 lot after costs):")
+    for group in sorted(source):
+        for key, split in sorted(source[group].items()):
+            lines.append(f"  {group:<26} {key:<20} DEV  {_fmt(split.get('development'))}")
+            lines.append(f"  {'':<26} {'':<20} HOLD {_fmt(split.get('holdout'))}")
+    if not symbol:
+        lines.append("\nby NIFTY daily trend (development):")
+        for group, labels in sorted((stats.get("regime") or {}).items()):
+            for label, by_layer in sorted(labels.items()):
+                for key, split in sorted(by_layer.items()):
+                    lines.append(f"  {group:<26} {label:<11} {key:<18} {_fmt(split.get('development'))}")
+    return "\n".join(lines)
+
+
+def gate_report(result: dict, regime_rows: list[dict], version: str, path: Path) -> str:
+    """The gate cache's cells (detail file). Each family's grade is the Research page's, in the run's grade table; a
+    cell row carries its figures only, never a blanket status (T-3805: every cell read [UNPROVEN])."""
+    cells = result["cells"]
+    lines = [f"\ngate cache {path} (config_version {version}, as of {result['as_of'] or 'all completed horizons'}): "
+             f"{len(cells)} cells, {result['trials']} symbol cells (trials), {result['trades_used']} development "
+             f"trades, {len(regime_rows)} regime sessions, walk-forward month folds {result['folds'] or 'none'}"]
+    by_scope: dict[str, int] = {}
+    for c in cells:
+        by_scope[c["scope"]] = by_scope.get(c["scope"], 0) + 1
+    lines.append("  cells by scope: " + ", ".join(f"{k} {v}" for k, v in sorted(by_scope.items())))
+    lines.append("  universe cells (development, rupees per trade after costs; each family's grade: the grade table):")
+    for c in (c for c in cells if c["scope"] == "UNIVERSE"):
+        ci = (f"CI [{c['ci_low']:,.0f}, {c['ci_high']:,.0f}] p {c['p_value']:.2f}" if c.get("ci_low") is not None
+              else "CI -")
+        wf = f"wf+ {c['wf_positive_share']:.2f}/{c['wf_folds']}" if c.get("wf_folds") else "wf -"
+        lines.append(f"    {c['family']:<19} {c['side']:<4} {c['layer']:<18} {c['regime_key']:<33} n={c['n']:<5} "
+                     f"exp {c.get('expectancy', 0):>9,.0f}  {ci}  {wf}")
+    return "\n".join(lines)
+
+
+# ── the grades: the Research page's own answer ─────────────────────────────────────────────────────────────────────
+EDGE, LOSES, NOT_PROVEN, FEW, UNGRADED = "edge", "loses", "not_proven", "few", "ungraded"
+
+
+def _research() -> dict:
+    """The research library as the page reads it (ideas.backtest_view.BacktestView.research)."""
+    try:
+        from backtest import research_rules
+        return research_rules.view()
+    except Exception as exc:  # noqa: BLE001 - stated, never an empty library (the page does the same)
+        return {"state": "UNAVAILABLE", "reason": f"the research rules could not be read ({type(exc).__name__})"}
+
+
+def _page_summary() -> dict:
+    from ideas.backtest_summary import _page_build   # the page's own build (kept_page_summary keeps this answer)
+    return _page_build()
+
+
+def page_grades(summary: Callable[[], dict] | None = None, research: Callable[[], dict] | None = None) -> dict:
+    """{state, rows: [{family, side, name, kind, grade, trades, mean, missing, why}], reason}: the Families tab of the
+    Research page (ideas.backtest_view_parts.families_tab) over the page's own summary and research reads."""
+    try:
+        from backtest.research_rules import MIN_N, PROVEN, SMALL_EDGE
+        from ideas import backtest_view_parts as parts
+        s = (summary or _page_summary)()
+        if s.get("state") not in ("OK", "OLDER_VERSION"):
+            return {"state": "UNAVAILABLE", "reason": s.get("reason") or f"the results read {s.get('state')}", "rows": []}
+        tab = parts.families_tab(s, None, None, None, (research or _research)())
+    except Exception as exc:  # noqa: BLE001 - the log says the grades were not read; the run itself is done
+        return {"state": "UNAVAILABLE", "reason": f"the Research page's grades could not be read ({type(exc).__name__})",
+                "rows": []}
+    rows = []
+    for r in tab.get("rows") or []:
+        g = r.get("grade") or {}
+        word, n = g.get("grade"), int(r.get("trades") or 0)
+        mean = g.get("mean_after_haircut") if "mean_after_haircut" in g else r.get("expectancy_rs")
+        missing = [str(m) for m in g.get("missing") or []]
+        if word in (PROVEN, SMALL_EDGE):
+            why = EDGE
+        elif n < MIN_N:
+            why = FEW
+        elif mean is None:
+            why = UNGRADED
+        else:
+            why = LOSES if float(mean) <= 0 else NOT_PROVEN
+        rows.append({"family": r.get("family"), "side": r.get("side"), "kind": r.get("kind"),
+                     "name": f"{family_name(r.get('family'))} · {r.get('side')}", "grade": word, "trades": n,
+                     "mean": mean, "missing": missing, "why": why})
+    return {"state": "OK" if s.get("state") == "OK" else "OLDER_VERSION", "rows": rows,
+            "min_n": MIN_N, "older_note": s.get("older_note")}
+
+
+def _names(rows: list[dict], with_mean: bool = False) -> str:
+    def one(r: dict) -> str:
+        recent = " (recent sessions only)" if r.get("kind") == "RECENT_ONLY" else ""
+        mean = f" {rupees(float(r['mean']), signed=True)}" if with_mean and r.get("mean") is not None else ""
+        return f"{r['name']}{recent}{mean}"
+    return ", ".join(one(r) for r in rows) if rows else "none"
+
+
+def grade_lines(grades: dict) -> list[str]:
+    """Owner log: the families by the grade the Research page gives them."""
+    if grades.get("state") not in ("OK", "OLDER_VERSION"):
+        return [f"Grades: not read ({grades.get('reason') or 'unknown'}); the Research page shows them."]
+    rows, min_n = grades.get("rows") or [], grades.get("min_n")
+    by = {k: [r for r in rows if r["why"] == k] for k in (EDGE, LOSES, NOT_PROVEN, FEW, UNGRADED)}
+    head = "Grades as on the Research page (rupees per trade after costs):"
+    if grades["state"] == "OLDER_VERSION":
+        head = "Grades as on the Research page, still from the older rules (rupees per trade after costs):"
+    lines = [head,
+             "  Has an edge: " + ", ".join(f"{r['name']} ({r['grade'].lower()})" for r in by[EDGE]) if by[EDGE]
+             else "  Has an edge: none",
+             "  No edge, loses money: " + _names(by[LOSES], with_mean=True),
+             "  No edge yet (makes money, not proven): " + _names(by[NOT_PROVEN], with_mean=True),
+             f"  Too few trades to say (needs {min_n}): "
+             + (", ".join(f"{r['name']} has {r['trades']}" for r in by[FEW]) if by[FEW] else "none")]
+    if by[UNGRADED]:
+        lines.append("  Could not be graded: " + "; ".join(
+            f"{r['name']}: {r['missing'][0] if r['missing'] else 'no figure'}" for r in by[UNGRADED]))
+    return lines
+
+
+def grade_table(grades: dict) -> str:
+    """Detail file: every family's page grade with its reasons."""
+    if grades.get("state") not in ("OK", "OLDER_VERSION"):
+        return f"\nResearch page grades: not read ({grades.get('reason')})"
+    lines = [f"\nResearch page grades ({grades['state']}):"]
+    for r in grades.get("rows") or []:
+        lines.append(f"  {r['family']:<26} {r['side']:<4} {r['kind']:<11} {r['grade']:<10} n={r['trades']:<6} "
+                     f"mean {r['mean'] if r['mean'] is not None else '-'}  missing: {'; '.join(r['missing']) or '-'}")
+    return "\n".join(lines)
+
+
+# ── the run's output ───────────────────────────────────────────────────────────────────────────────────────────────
+def owner_lines(*, finished_at: datetime, seconds: float, trades: int, stats: dict, gaps: dict, grades: dict,
+                detail_path: Path | None, data_as_of: str | None = None) -> list[str]:
+    """The owner log, pure (fixed inputs in the tests)."""
+    from shared.session import IST
+    when = finished_at.astimezone(IST)
+    lines = [f"Backtest run finished {when:%d %b %H:%M} IST, took {duration_words(seconds)}: {trades:,} trades replayed"
+             + (f", data up to {data_as_of}." if data_as_of else ".")]
+    lines += grade_lines(grades)
+    holdout = holdout_only_layers(stats)
+    if holdout:
+        layers = stats.get("layers") or {}
+        lines.append(f"Trades only after the holdout start, nothing earlier to test on: {len(holdout)} layer"
+                     f"{'s' if len(holdout) != 1 else ''} (" + ", ".join(
+                         f"{layer_words(k)}, {int(layers[k]['trades']):,} trades" for k in holdout) + ").")
+    lines += not_tested_lines(gaps)
+    if detail_path is not None:
+        lines.append(f"Full detail: {detail_path}")
+    return lines
+
+
+class RunOutput:
+    """Collects a run's detail text and, at the end, writes the detail file and prints the owner log."""
+
+    def __init__(self, root: Path, config: dict, started_monotonic: float,
+                 clock: Callable[[], float] | None = None, now: Callable[[], datetime] | None = None) -> None:
+        import time
+        stats_file = Path((config.get("data") or {}).get("stats_file", "backtest/stats.json"))
+        self.path = Path(root) / stats_file.parent / DETAIL_FILE
+        self.started, self.parts = started_monotonic, []
+        self.clock = clock or time.monotonic
+        self.now = now or (lambda: datetime.now().astimezone())
+
+    def detail(self, text: str) -> None:
+        self.parts.append(str(text))
+
+    def finish(self, stats: dict, gaps: dict, trades: int, *, gate: bool, data_as_of: str | None = None,
+               grades: Callable[[], dict] | None = None, out: Callable[[str], None] | None = None) -> list[str]:
+        got = (grades or page_grades)() if gate else {
+            "state": "UNAVAILABLE", "reason": "this run did not write the results the Research page reads"}
+        self.parts.append(grade_table(got))
+        self.parts.append(not_evaluated_line(gaps))
+        for code in sorted((gaps.get("reasons") or {})):
+            self.parts.append(f"  {code}: {gaps['reasons'][code]}")
+        written: Path | None = self.path
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_name(self.path.name + ".tmp")
+            tmp.write_text("\n".join(self.parts) + "\n", encoding="utf-8")
+            tmp.replace(self.path)
+        except OSError as exc:   # the owner log says so; the run's results are written already
+            written = None
+            self.parts.append(f"(detail file not written: {type(exc).__name__})")
+        lines = owner_lines(finished_at=self.now(), seconds=self.clock() - self.started, trades=trades, stats=stats,
+                            gaps=gaps, grades=got, detail_path=written, data_as_of=data_as_of)
+        if written is None:
+            lines.append("Full detail: not written (the data folder could not be written).")
+        say = out or (lambda line: print(line, flush=True))
+        for line in lines:
+            say(line)
+        return lines

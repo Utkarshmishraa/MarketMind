@@ -1,7 +1,8 @@
 """T-3569: a layer whose sessions all fall after the calendar holdout start (the EQUITY layer: its point-in-time stock
 universe starts 2025-10-01, the holdout 2024-08-27) printed "development None..None (0 sessions)", so its trades read as
-holdout trades with a missing development period. The report now says the layer has no development span and why."""
-from backtest.core.cli import report
+holdout trades with a missing development period. The report now says the layer has no development span and why.
+T-3805 (owner 17 Nov: "it says unknown alot"): said once, in the layer line, never again on every family row."""
+from backtest.core.run_report import holdout_only_layers, report
 
 SPLIT = {"holdout": {"from": "2024-08-27", "to": "2026-11-13", "sessions": 546}}
 NONE = {"from": None, "to": None, "sessions": 0}
@@ -29,9 +30,8 @@ def test_layer_with_development_keeps_its_span():
     assert "development 2018-01-01..2024-08-22 (1636 sessions)" in line
 
 
-def test_family_dev_row_is_marked_holdout_only_for_that_layer_only():
-    lines = report(_stats()).splitlines()
-    equity = next(x for x in lines if "BREAKOUT|BUY" in x and "DEV" in x)
-    ema = next(x for x in lines if "INTRADAY_44EMA_PULLBACK|CE" in x and "DEV" in x)
-    assert "no development span: holdout only" in equity
-    assert "holdout only" not in ema
+def test_no_development_span_is_said_once_per_layer_not_per_row():
+    text = report(_stats())
+    assert text.count("no development span") == 1                       # the EQUITY layer line only
+    assert all("holdout only" not in x for x in text.splitlines() if "DEV" in x)
+    assert holdout_only_layers(_stats()) == ["EQUITY|15minute"]
