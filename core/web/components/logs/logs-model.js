@@ -10,12 +10,23 @@ export const WINDOWS = Object.freeze([
 ]);
 // UI refinement L3 (review of 16 Nov 2026: the list was mostly 7,305 market-data info lines): the page opens on warnings
 // and errors; Everything is one choice away
+// T-3807 (owner 17 Nov 2026: "(info, warn, alert) levels"): the three owner levels every service logs (the server maps each
+// row: shared/observability/levels.py, the row's owner_level): Alert = the owner must act, Warning = degraded and carrying
+// on, Info = normal work
 export const LEVEL_CHOICES = Object.freeze([
-  {id: 'WARNING', label: 'Warnings and errors'}, {id: 'ERROR', label: 'Errors only'}, {id: '', label: 'Everything'},
+  {id: 'WARN', label: 'Warnings and alerts'}, {id: 'ALERT', label: 'Needs you'}, {id: '', label: 'Everything'},
 ]);
-export const DEFAULT_LEVEL = 'WARNING';
-const LEVEL_WORDS = {CRITICAL: 'Critical', ERROR: 'Error', WARNING: 'Warning', INFO: 'Info', DEBUG: 'Debug'};
-const LEVEL_TONE = {CRITICAL: 'crit', ERROR: 'crit', WARNING: 'act', INFO: 'info', DEBUG: 'info'};
+export const DEFAULT_LEVEL = 'WARN';
+const LEVEL_WORDS = {ALERT: 'Alert', WARN: 'Warning', CRITICAL: 'Critical', ERROR: 'Error', WARNING: 'Warning', INFO: 'Info', DEBUG: 'Debug'};
+const LEVEL_TONE = {ALERT: 'crit', WARN: 'act', CRITICAL: 'crit', ERROR: 'crit', WARNING: 'act', INFO: 'info', DEBUG: 'info'};
+
+/** The level a row shows: its owner level (T-3807), else the logged level of an older answer. */
+export const rowLevel = (row) => row?.owner_level || row?.level;
+/** The line list's title for the chosen level. */
+export const levelTitle = (level) => {
+  const choice = LEVEL_CHOICES.find((c) => c.id === level && c.id);
+  return `${choice ? choice.label : 'All lines'}, newest first`;
+};
 const SERVICE_WORDS = {web: 'Web app', broker: 'Broker', ideas: 'Ideas', trades: 'Trades', 'market-data': 'Market data',
   jobs: 'Jobs', collector: 'Collector', watchdog: 'Watchdog', deploy: 'Deploys', ai: 'AI'};
 const PROGRAM_WORDS = {SERVER: 'broker service', ORCHESTRATOR: 'ideas service', TRACKER: 'trades service',
@@ -167,7 +178,7 @@ export function rowFacts(row) {
   const facts = [
     ['Service', serviceWord(row.service)],
     ['From', programWord(row.program)],
-    ['Level', levelWord(row.level)],
+    ['Level', levelWord(rowLevel(row))],
     ...(row.logger ? [['Code area', row.logger]] : []),
     ...(row.request_id ? [['Request', row.request_id]] : []),
     ...(row.message ? [['As logged', String(row.message)]] : []),   // T-3640: the raw text, as the service wrote it
@@ -177,28 +188,28 @@ export function rowFacts(row) {
   return {facts, fields, traceback: typeof data.traceback === 'string' ? data.traceback : null};
 }
 
-/** Counts per service x level as table rows (only services that logged something, busiest errors first). */
+/** Counts per service x owner level as table rows (only services that logged something, most alerts first). Review 17 Nov
+ *  (S7): one vocabulary: the server counts by the three owner levels (ALERT / WARN / INFO), the same words each row shows. */
 export function countRows(counts) {
   return Object.entries(counts || {}).map(([service, per]) => ({
-    service, name: serviceWord(service),
-    errors: (per.ERROR || 0) + (per.CRITICAL || 0), warnings: per.WARNING || 0, info: (per.INFO || 0) + (per.DEBUG || 0),
-  })).filter((r) => r.errors + r.warnings + r.info > 0)
-    .sort((a, b) => b.errors - a.errors || b.warnings - a.warnings || a.name.localeCompare(b.name));
+    service, name: serviceWord(service), alerts: per.ALERT || 0, warnings: per.WARN || 0, info: per.INFO || 0,
+  })).filter((r) => r.alerts + r.warnings + r.info > 0)
+    .sort((a, b) => b.alerts - a.alerts || b.warnings - a.warnings || a.name.localeCompare(b.name));
 }
 
-/** The KPI strip: errors, warnings, incidents, services with errors, lines in the window. */
+/** The KPI strip: alerts (needs you), incidents, warnings, services needing you, lines in the window. */
 export function logKpis(body) {
   if (!body) return [];
   const rows = countRows(body.counts);
   const sum = (key) => rows.reduce((n, r) => n + r[key], 0);
-  const errors = sum('errors'), warnings = sum('warnings');
+  const alerts = sum('alerts'), warnings = sum('warnings');
   const incidents = Number(body.pinned?.incidents_total) || 0;
-  const failing = rows.filter((r) => r.errors > 0).length;
+  const needing = rows.filter((r) => r.alerts > 0);
   return [
-    {id: 'errors', label: 'Errors', value: String(errors), state: errors ? 'crit' : 'ok', help: 'Error and critical lines in the window, every service'},
+    {id: 'alerts', label: 'Needs you', value: String(alerts), state: alerts ? 'crit' : 'ok', help: 'Alert lines in the window: something you must do, every service'},
     {id: 'incidents', label: 'Incidents', value: String(incidents), state: incidents ? 'crit' : 'ok', help: 'Problems the host watchdog found in the window'},
-    {id: 'warnings', label: 'Warnings', value: String(warnings), state: warnings ? 'act' : 'ok', help: 'Warning lines in the window, every service'},
-    {id: 'failing', label: 'Services with errors', value: String(failing), state: failing ? 'act' : 'ok', help: rows.filter((r) => r.errors).map((r) => r.name).join(', ') || 'none'},
+    {id: 'warnings', label: 'Warnings', value: String(warnings), state: warnings ? 'act' : 'ok', help: 'Warning lines in the window: degraded, carrying on, every service'},
+    {id: 'needing', label: 'Services needing you', value: String(needing.length), state: needing.length ? 'act' : 'ok', help: needing.map((r) => r.name).join(', ') || 'none'},
     {id: 'lines', label: 'Lines', value: String(Number(body.scanned) || 0), state: 'info', help: body.truncated ? 'Only the newest lines of a busy window were read: narrow the window' : 'Every line in the window'},
   ];
 }

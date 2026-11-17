@@ -209,8 +209,11 @@ def report_in(conn: sqlite3.Connection, fact: Fact, now: datetime | None = None,
     elif decision == SUPPRESS:
         if existing is not None:
             _event(conn, aid, now, decision, fact, reason, fact.severity, data_age(now, fact.data_as_of))
-        _log.info("alert_not_raised decision=%s reason=%s kind=%s subject=%s alert_id=%s ref=%s", decision, reason,
-                  fact.kind, fact.subject, aid, fact.producer_ref or "-")
+        # T-3807 (live 17 Nov: "reason dismissed:, ... subject pos:254044909946, alert id ..." every pass): the console
+        # line names the instrument and the whole reason; the ids stay in the record (shared.observability keeps them
+        # off the owner line) and its repeat on the next pass is counted, not printed again
+        _log.info("alert_not_raised kind=%s on=%s reason=%s alert_id=%s ref=%s", fact.kind,
+                  fact.tradingsymbol or fact.symbol or "a position", reason, aid, fact.producer_ref or "-")
     _resolve_idea_entries(conn, fact, now, cfg, decision)
     if fact.kind in POSITION_CLOSED_KINDS and fact.position_id:   # T-2037: the trade is over, so are its alerts
         resolve_position_closed(conn, str(fact.position_id), now, fact.producer)

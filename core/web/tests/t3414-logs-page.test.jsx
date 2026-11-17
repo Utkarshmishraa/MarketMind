@@ -28,12 +28,13 @@ const INCIDENT = row({id: 'i1', kind: 'incident', service: 'watchdog', program: 
 const ERROR = row({id: 'e1', service: 'ideas', program: 'ORCHESTRATOR', level: 'ERROR', event: 'application_log',
   message: 'desk_build_failed reason=timeout', logger: 'ideas.desk',
   data: {error_type: 'TimeoutError', traceback: 'Traceback (most recent call last):\n  File "x.py"\nTimeoutError'}});
-const FAILED = row({id: 'e2', level: 'ERROR', event: 'batch_job_failed', message: 'batch_job_failed', data: {fields: {job: 'bhavcopy', severity: 'INCIDENT'}}});
+const FAILED = row({id: 'e2', level: 'ERROR', owner_level: 'ALERT', event: 'batch_job_failed', message: 'batch_job_failed', data: {fields: {job: 'bhavcopy', severity: 'INCIDENT'}}});
 const START = row({id: 's1'});
 const BODY = {generated_at: '2026-11-12T16:00:00+00:00', window: {since: '2026-11-12T15:00:00+00:00', until: '2026-11-12T16:00:00+00:00', label: 'last 1h'},
   items: [INCIDENT, ERROR, FAILED, START], matched: 4,
-  pinned: {errors: [ERROR, FAILED], errors_total: 2, incidents: [INCIDENT], incidents_total: 1},
-  counts: {web: {}, broker: {}, ideas: {ERROR: 1}, trades: {WARNING: 3}, jobs: {ERROR: 1, INFO: 1}, collector: {}, watchdog: {CRITICAL: 1}, deploy: {}},
+  // T-3807 (review S7): pinned alerts and counts by the three owner levels
+  pinned: {alerts: [FAILED], alerts_total: 1, incidents: [INCIDENT], incidents_total: 1},
+  counts: {web: {}, broker: {}, ideas: {WARN: 1}, trades: {WARN: 3}, jobs: {ALERT: 1, INFO: 1}, collector: {}, watchdog: {ALERT: 1}, deploy: {}},
   services: ['web', 'broker', 'ideas', 'trades', 'market-data', 'jobs', 'collector', 'watchdog', 'deploy'],
   scanned: 7, truncated: false,
   not_collected: [{service: 'ai', why: 'the AI service writes to its own console only (docker logs ai)'}]};
@@ -72,26 +73,26 @@ describe('row words', () => {
     expect(fields).toEqual([['error type', 'TimeoutError']]);
     expect(traceback).toContain('TimeoutError');
   });
-  it('counts: only services that logged, errors first; KPIs from the window', () => {
-    expect(countRows(BODY.counts).map((r) => [r.name, r.errors, r.warnings, r.info])).toEqual([
-      ['Ideas', 1, 0, 0], ['Jobs', 1, 0, 1], ['Watchdog', 1, 0, 0], ['Trades', 0, 3, 0]]);
+  it('counts: only services that logged, alerts first; KPIs from the window in the owner levels', () => {
+    expect(countRows(BODY.counts).map((r) => [r.name, r.alerts, r.warnings, r.info])).toEqual([
+      ['Jobs', 1, 0, 1], ['Watchdog', 1, 0, 0], ['Trades', 0, 3, 0], ['Ideas', 0, 1, 0]]);
     expect(Object.fromEntries(logKpis(BODY).map((k) => [k.id, [k.value, k.state]]))).toEqual({
-      errors: ['3', 'crit'], incidents: ['1', 'crit'], warnings: ['3', 'act'], failing: ['3', 'act'], lines: ['7', 'info']});
+      alerts: ['2', 'crit'], incidents: ['1', 'crit'], warnings: ['4', 'act'], needing: ['2', 'act'], lines: ['7', 'info']});
   });
 });
 
 describe('the page', () => {
-  it('pins incidents and errors first, lists every line openable, counts per service and says what is not here', () => {
+  it('pins incidents and what needs you first, lists every line openable, counts per service and says what is not here', () => {
     globalThis.__logs = {data: BODY, isLoading: false, isError: false, dataUpdatedAt: NOW};
     const html = render(<LogsPage />);
     const words = text(html);
     // UI refinement L5: what is not collected is the line list's page help, not a card
-    const order = ['logs-incidents', 'logs-errors', 'logs-counts', 'logs-lines'].map((t) => html.indexOf(`data-testid="${t}"`));
+    const order = ['logs-incidents', 'logs-alerts', 'logs-counts', 'logs-lines'].map((t) => html.indexOf(`data-testid="${t}"`));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(html).toMatch(/data-testid="logs-incidents"[\s\S]*Collector: handover|data-testid="logs-incidents"[\s\S]*collector: handover/);
-    expect((html.match(/data-testid="log-row"/g) || []).length).toBe(1 + 2 + 4);   // incidents + errors + all lines
-    expect((html.match(/<details>/g) || []).length).toBe(7);
+    expect((html.match(/data-testid="log-row"/g) || []).length).toBe(1 + 1 + 4);   // incidents + needs you + all lines
+    expect((html.match(/<details>/g) || []).length).toBe(6);
     expect(html).toContain('data-testid="logs-counts"');
     expect(words).toContain('Refreshes every 15 s');
     expect(words).toContain('Last 15 min');

@@ -33,7 +33,7 @@ def test_a_gate_verdict_logs_pass_or_block_with_reason_strategy_and_policy_versi
                      "mode": "enforce_negative", "policy_version": "a1b2c3d4e5f6"}
     assert (passed["outcome"], passed["family"], passed["reason"]) == ("PASS", "BREAKOUT", "every condition met")
     assert sentence("backtest_gate_verdict", "backtest_gate_verdict", block) == (
-        "Gate BLOCK for PULLBACK on TCS: the family has no certified backtest (policy a1b2c3d4e5f6, enforce_negative)")
+        "Gate BLOCK for PULLBACK on TCS: the family has no certified backtest (enforce negative)")   # T-3807: no hash
 
 
 def test_a_desk_decision_names_the_strategy_and_the_policy_version(tmp_path, caplog):
