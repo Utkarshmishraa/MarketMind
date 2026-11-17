@@ -165,10 +165,10 @@ export const WIDELY_REPORTED_OUTLETS = 3;
 export const widelyReported = (story: StoryView) => story.outletCount >= WIDELY_REPORTED_OUTLETS;
 
 /** T-3814 (live 17 Nov: "NIFTY 87 stories" in one drawer): the stories a symbol's drawer opens with, the few that
- *  matter first (official, high impact, carried by WIDELY_REPORTED_OUTLETS or more), then the newest, up to `n`; the
+ *  matter first (official, high impact, carried by WIDELY_REPORTED_OUTLETS or more), then the newest, up to n; the
  *  rest newest first under "more". Nothing is dropped. */
 export const DRAWER_LEAD = 6;
-export function leadStories(stories: ReadonlyArray<StoryView>, n = DRAWER_LEAD): {lead: StoryView[]; rest: StoryView[]} {
+export function leadStories(stories: readonly StoryView[], n = DRAWER_LEAD): {lead: StoryView[]; rest: StoryView[]} {
   const sorted = [...stories].sort(newestFirst);
   const key = (s: StoryView) => Boolean(s.marks?.official || s.marks?.high || widelyReported(s));
   const lead = [...sorted.filter(key), ...sorted.filter((s) => !key(s))].slice(0, n);

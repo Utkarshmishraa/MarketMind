@@ -34,7 +34,7 @@ describe('the Feed tile and drawer name what failed and what it costs', () => {
   it('says why in plain words, since when, and what the reader misses', () => {
     const [google, , nse] = failedSources(ingestion, '2026-11-17T02:59:00Z');
     expect(google).toMatchObject({kind: 'google', why: 'refused for asking too often; asked again on the next read'});
-    expect(google.missing).toContain('also arrive through the outlets’ own feeds');
+    expect(google.missing).toContain('also come from the outlets’ own feeds');
     expect(nse).toMatchObject({kind: 'official', why: 'answered with an empty list', since: '2026-11-17T02:45:00Z'});
     expect(nse.missing).toContain('New filings');
     expect(failureCounts([])).toBe('');
@@ -45,7 +45,7 @@ describe('every row chip says what it means', () => {
   it('the legend lists each chip; "Corrected" is a correction of the story, not of our reading', () => {
     const html = renderToStaticMarkup(<MarkLegend />);
     for (const [word] of Object.values(CHIP_MEANING)) expect(html).toContain(word);
-    expect(CHIP_MEANING.corrected[1]).toContain('not our reading of it');
+    expect(CHIP_MEANING.corrected[1]).toContain('Not a fix of our reading');
     expect(renderToStaticMarkup(<NewsToolbar windowHours={72} onWindow={() => {}} search="" onSearch={() => {}} linkedOnly={false}
       onLinked={() => {}} count="1 shown" onRefresh={() => {}} refreshing={false} refreshDisabled={false} onMore={() => {}} moreLabel=""
       moreDisabled={false} error="" />)).toContain('data-testid="news-mark-legend"');

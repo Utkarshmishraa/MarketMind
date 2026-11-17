@@ -203,7 +203,7 @@ const pick = (o: Record<string, unknown>, keys: string[]) => {
   return '';
 };
 const MISSING: Record<FailedKind, string> = {
-  google: 'A Google News search: most of its stories also arrive through the outlets’ own feeds, so only some smaller outlets’ stories wait for the next read.',
+  google: 'A Google News search. Most of its stories also come from the outlets’ own feeds.',
   official: 'New filings or notices from this source wait until it answers; the stories already stored stay.',
   outlet: 'This outlet’s new stories wait until it answers; the stories already stored stay.',
 };
