@@ -116,8 +116,10 @@ export function gridColsFor(breakCols, label, rules) {
 //     each Ideas and Trades detail column a tall empty box): a card is stretched only when its column is at most
 //     `opts.fillMax` (layout.json grid.fillMax) short of the common end; a column further short keeps its last card at
 //     its own height and the space under it stays empty (never a mostly empty card). Without fillMax: no limit.
-// `places` = placeCards' places (or keepFlow's); `opts.move` false keeps every card in its column (fill only). Returns
-// {places: [{col, top, w, fill}], ends} with `ends` = the columns' ends after the fill (all equal when every column's
+// `places` = placeCards' places (or keepFlow's); `opts.move` false keeps every card in its column (fill only).
+// `opts.elastic` (T-4050): per card {min, max} or null, the scroll cards that may grow or shrink so the columns end
+// together (stretchColumns, before the fill). Returns {places: [{col, top, w, fill, h}], ends} with `h` = the card's
+// height after it and `ends` = the columns' ends after the fill (all equal when every column's
 // last card could be stretched). Pure; heights and gap in the same unit.
 export function levelColumns(places, heights, cols, gap = 0, opts = {}) {
   const c = Math.max(1, Math.floor(Number(cols)) || 1);
@@ -144,6 +146,7 @@ export function levelColumns(places, heights, cols, gap = 0, opts = {}) {
       if (spread(endsOf()) >= before) { ps[last].col = was.col; ps[last].top = was.top; break; }
     }
   }
+  if (opts.elastic && c > 1) stretchColumns(ps, hs, c, g, opts.elastic);
   const ends = endsOf();
   const end = ends.length ? Math.max(...ends) : 0;
   const fillMax = opts.fillMax != null && Number.isFinite(Number(opts.fillMax)) ? Math.max(0, Number(opts.fillMax)) : Infinity;
@@ -155,7 +158,46 @@ export function levelColumns(places, heights, cols, gap = 0, opts = {}) {
   });
   const filled = ends.slice();
   ps.forEach((p, i) => { if (p.fill > 0) for (let k = p.col; k < p.col + p.w && k < c; k += 1) filled[k] = bottom(i) + p.fill; });
+  ps.forEach((p, i) => { p.h = hs[i]; });
   return {places: ps, ends: filled};
+}
+
+// T-4050 (owner 17 Nov 2026, News: a hole on the left the moment you scroll): layout.json grid._bodyMinVh. `elastic[i]`
+// = {min, max} for a card marked scroll (null for the others): its height may be anything from min to max. The common
+// end is the lowest end every column can reach (at least the highest end a column needs at its least, at most today's
+// tallest end); each column's elastic cards, the lowest first, grow or shrink to it and the cards under them follow.
+// A column holding a card wider than one column is fixed. Changes `ps` (tops) and `hs` (heights) in place.
+function stretchColumns(ps, hs, c, g, elastic) {
+  const fixed = new Set();
+  ps.forEach(p => { if (p.w > 1) for (let k = p.col; k < p.col + p.w && k < c; k += 1) fixed.add(k); });
+  const cols = [];
+  for (let k = 0; k < c; k += 1) {
+    const ids = ps.map((p, i) => i).filter(i => ps[i].col <= k && k < ps[i].col + ps[i].w).sort((a, b) => ps[a].top - ps[b].top);
+    if (!ids.length) continue;   // an empty column (fewer cards than columns) is not levelled
+    const end = Math.max(...ids.map(i => ps[i].top + hs[i] + g));
+    const band = i => (fixed.has(k) || !elastic[i] ? {lo: hs[i], hi: hs[i]}
+      : {lo: Math.min(hs[i], Math.max(0, Number(elastic[i].min) || 0)), hi: Math.max(hs[i], Number(elastic[i].max) || 0)});
+    const lo = end + ids.reduce((s, i) => s + band(i).lo - hs[i], 0);
+    const hi = end + ids.reduce((s, i) => s + band(i).hi - hs[i], 0);
+    cols.push({k, ids, end, lo, hi, band});
+  }
+  if (cols.length < 2) return;
+  const need = Math.max(...cols.map(x => x.lo));
+  const reach = Math.min(...cols.map(x => x.hi), Math.max(...cols.map(x => x.end)));
+  const target = Math.max(need, reach);
+  for (const col of cols) {
+    if (fixed.has(col.k)) continue;
+    let delta = target - col.end;
+    for (const i of col.ids.slice().reverse()) {
+      if (!delta) break;
+      const {lo, hi} = col.band(i);
+      const next = Math.min(hi, Math.max(lo, hs[i] + delta));
+      delta -= next - hs[i];
+      hs[i] = next;
+    }
+    let top = ps[col.ids[0]].top;
+    for (const i of col.ids) { ps[i].top = top; top += hs[i] + g; }
+  }
 }
 
 // T-2555 (the shared blocker of T-2555..T-2565: the grid drew no card before it knew the browser width, so no page could

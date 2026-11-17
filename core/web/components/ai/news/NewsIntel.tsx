@@ -14,6 +14,7 @@ import {newsQuery, type NewsPageBody} from '@/hooks/useNews';
 import {CATEGORY_CHOICES, CATEGORY_WORD, eventView, exposureLines, markView, SEVERITY_CHOICES, SEVERITY_WORD, STUDY_LABEL,
   studyGroups, studyLines, timesLine, type EventBody, type MarkView, type NewsStateId} from './intel';
 import own from './News.module.css';
+import KeyValueRows from '@/components/ui/KeyValueRows';
 
 export interface FilterValues {category: string; severity: string; officialOnly: boolean; source: string; sector: string}
 export const NO_FILTERS: FilterValues = {category: '', severity: '', officialOnly: false, source: '', sector: ''};
@@ -71,13 +72,12 @@ export type ChipKey = keyof typeof CHIP_MEANING;
 /** "Holding: You hold this stock (Kite holdings)." */
 export const chipTitle = (key: ChipKey) => `${CHIP_MEANING[key][0]}: ${CHIP_MEANING[key][1]}`;
 
-/** The one legend of the row chips, folded on the toolbar row. */
+/** The one legend of the row chips, folded on the toolbar row. T-3968: term / meaning pairs in the shared label-value
+ *  rows (each term beside its own meaning; the flex-wrap row put a term at the end of the previous meaning). */
 export function MarkLegend() {
   return <details className={own.filters} data-testid="news-mark-legend">
     <summary className="ui-chip">What the marks mean</summary>
-    <dl className={own.filterBody}>
-      {Object.entries(CHIP_MEANING).map(([key, [word, text]]) => <div key={key} className={own.text}><dt className={own.label}>{word}</dt><dd>{text}</dd></div>)}
-    </dl>
+    <KeyValueRows label="What the marks mean" rows={Object.entries(CHIP_MEANING).map(([key, [word, text]]) => ({key, label: word, value: text}))} />
   </details>;
 }
 
