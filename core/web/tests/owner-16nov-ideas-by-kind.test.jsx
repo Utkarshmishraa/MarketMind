@@ -82,13 +82,14 @@ describe('the kind switcher (drawn)', () => {
     const t = text(html);
     expect(t).toContain('Nothing in Strategies and hedges right now.');
     expect(t).toContain('Hedges for your holdings: MarketMind does not produce these yet.');
-    expect(html).toContain('data-side="hedge" data-produced="no"');
+    // owner 17 Nov 2026: no side has ideas, so no side row (the not-produced line above says it in place)
+    expect(html).not.toContain('data-side="hedge"');
   });
-  it('inside Index options: its side chips and every index it covers, with counts', () => {
+  it('inside Index options: every index it covers with counts; one side with ideas draws no side row (owner 17 Nov)', () => {
     const t = text(render(<KindSwitcher sections={deskSections(BODY)} catalogue={CAT} kind="index_options" onChoose={() => {}} />));
-    expect(t).toContain('Buy calls 1');
-    expect(t).toContain('Buy puts 0');
-    expect(t).toContain('Sell options not yet');
+    expect(t).not.toContain('Buy calls 1');
+    expect(t).not.toContain('Buy puts 0');
+    expect(t).not.toContain('Sell options not yet');
     expect(t).toMatch(/NIFTY 50 2 Bank NIFTY 0 SENSEX 0/);
   });
 });
