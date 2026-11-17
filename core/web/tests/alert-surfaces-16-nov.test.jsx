@@ -8,7 +8,8 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {alertBox} from '../components/alerts-global/alert-box.js';
-import {BANNER_MS, BANNER_NEW_MS, bannerLine, bannerView, bellView, changedNumber, railRows, stateNow} from '../components/alerts-global/surfaces.js';
+import * as surfaces from '../components/alerts-global/surfaces.js';
+import {bellView, changedNumber, newActNow, railRows, stateNow} from '../components/alerts-global/surfaces.js';
 import {shellSounds} from '../components/alerts-global/model.js';
 import {actNowEffect} from '../lib/alert-view.js';
 import AlertHistory from '../components/alerts-global/AlertHistory.jsx';
@@ -27,23 +28,17 @@ const stop = {id: 's1', tier: 'crit', word: 'YOUR STOP', event: 'STOP_HIT', sour
 const box = (items, extra = {}) => ({items, seen: [], info: [], snoozed: [], needYou: items.length, critical: items.filter(i => i.tier === 'crit').length,
   state: 'ok', ...extra});
 
-describe('the banner: a NEW act-now alert only, once, one line and one action', () => {
-  it('a verified idea banners with what, entry, stop and T1 and "Open idea"; a watch idea never does', () => {
-    const b = bannerView([idea(), watch], NOW);
-    expect(b).toMatchObject({id: 'i1', line: 'DRREDDY 1370 PE is ready to take: Entry 21.40 · Stop 18.20 · T1 26.50', action: 'Open idea', more: 0});
-    expect(b.href).toBe('/ideas?focus=ev1');
-    expect(bannerView([watch], NOW)).toBeNull();
-    expect(bannerView([{...idea(), kind: 'system'}], NOW)).toBeNull();
+describe('owner 17 Nov 2026: no banner; a new act-now alert lights the header control and still sounds', () => {
+  it('the banner is gone: no banner view, line or timing is left in the surfaces', () => {
+    // old code: surfaces.bannerView drew a bar over the Market strip ("remove banner of alerts its also blocking the index banner")
+    for (const name of ['bannerView', 'bannerLine', 'BANNER_MS', 'BANNER_NEW_MS']) expect(surfaces[name], name).toBeUndefined();
   });
-  it('a second act-now alert stacks as a count; the critical one leads; a trade opens on Trades', () => {
-    const b = bannerView([idea(), stop], NOW);
-    expect(b).toMatchObject({id: 's1', more: 1, action: 'Open trade', href: '/trades?trade=P1'});
-  });
-  it('once, for a short time: gone BANNER_MS after it first showed; an old alert never banners', () => {
-    const shown = new Map([['i1', NOW]]);
-    expect(bannerView([idea()], NOW + BANNER_MS - 1, shown)).not.toBeNull();
-    expect(bannerView([idea()], NOW + BANNER_MS + 1, shown)).toBeNull();
-    expect(bannerView([idea({at: NOW - BANNER_NEW_MS - 1})], NOW)).toBeNull();
+  it('the first answer of a tab is the morning\'s (no pulse); a new act-now alert after it pulses, a watch idea never', () => {
+    const first = newActNow([idea(), watch], null);
+    expect(first.pulse).toBeNull();
+    const next = newActNow([idea(), watch, idea({id: 'i9', at: NOW})], first.known);
+    expect(next.pulse).toBe('i9');
+    expect(newActNow([idea(), watch, idea({id: 'w2', actNow: false})], next.known).pulse).toBeNull();
   });
 });
 
@@ -68,26 +63,21 @@ describe('the rail: the live working list with the one number that changed', () 
   });
 });
 
-describe('no alert renders its full detail in two surfaces at once', () => {
-  it('the sentence and the levels line live on the card; the banner, the rail and the bell each show only their part', () => {
+describe('no alert renders its full detail in two views at once', () => {
+  it('the sentence and the levels line live on the card; the live list and today by time each show only their part', () => {
     const items = [idea(), stop];
-    const b = bannerView(items, NOW);
     const rail = railRows(items).map(i => renderToStaticMarkup(<AlertRow item={i} now={NOW} readOnly />)).join('');
     const bell = renderToStaticMarkup(<AlertHistory rows={bellView(box(items)).rows} />);
     for (const i of items) {
-      for (const html of [rail, bell, b.line]) {
+      for (const html of [rail, bell]) {
         expect(html).not.toContain(i.line);
         if (i.levels) expect(html).not.toContain(i.levels);
       }
     }
-    // the banner's levels are in no other surface; the rail's number is in no other surface
-    expect(rail).not.toContain(b.line);
-    expect(bell).not.toContain(b.line);
     expect(bell).not.toContain('Entry 21.40');
     const number = changedNumber(idea());
     expect(rail).toContain(number);
     expect(bell).not.toContain(number);
-    expect(b.line).not.toContain(number);
   });
 });
 
@@ -96,19 +86,18 @@ describe('one source: the Alert box answer feeds all three, and Seen clears them
   const stopHit = {event_id: 'E-STOP-1', event_type: 'STOP_HIT', position_id: 'P1', tradingsymbol: 'NIFTY26NOV25000PE', name: 'NIFTY 25000 PE',
     category: 'PERSONAL_TRADE', event_at: new Date(NOW - 3000).toISOString()};
   const monitor = {alerts: [stopHit], active: [held]};
-  it('a stop on your trade: act now, its plan from the position; once seen it leaves the banner and the rail and stays in the bell', () => {
+  it('a stop on your trade: act now, its plan from the position; once seen it leaves the live list and stays in today by time', () => {
     const open = alertBox({monitor, now: NOW});
     const row = open.items.find(i => i.id === 'E-STOP-1');
     expect(row).toMatchObject({kind: 'trade', actNow: true, plan: {entry: 200, stop: 184, t1: 240}, nowPrice: 182.4});
-    expect(bannerView(open.items, NOW)?.id).toBe('E-STOP-1');
+    expect(newActNow(open.items, new Set()).pulse).toBe('E-STOP-1');
     const seen = alertBox({monitor, now: NOW, isAcked: id => id === 'E-STOP-1'});
-    expect(bannerView(seen.items, NOW)).toBeNull();
     expect(railRows(seen.items).map(i => i.id)).not.toContain('E-STOP-1');
     expect(bellView(seen).rows.find(r => r.id === 'E-STOP-1')).toMatchObject({state: 'Stopped', unread: false});
   });
 });
 
-describe('sounds follow the banner rule only', () => {
+describe('sounds follow the act-now rule only (the banner is gone; the sounds are not)', () => {
   it('a new unverified idea and a near stop are silent; a verified idea and a stop ring', () => {
     const base = {isNew: true, visual: 'flash', sound: 'chime'};
     const effects = [{...base, id: 'a', event: 'NEW_IDEA', everyEvent: true, verified: false},

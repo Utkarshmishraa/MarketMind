@@ -9,16 +9,16 @@
 // T-2116 (owner 29 Oct): the box lives in the shell's alerts rail, closed until the header's alert icon opens it; the box
 // reports its count, critical count, newest critical and the one-shot announcement up (onSummary) so the icon, the critical
 // notice and the screen-reader announcement work while the rail is closed. The phone's bottom bar and sheet are retired.
-// Owner 16 Nov 2026 (one job per surface, ./surfaces.js): this rail is the LIVE working list only (compact rows with the
-// one number that changed; no history, no sentence already on the card). From the same box it reports up the banner
-// (a new act-now alert, once) and the bell's history (today by time, with its state now), with the one `ack`, so Seen
-// in any of the three clears the others.
+// Owner 16 Nov 2026 (one job per surface, ./surfaces.js): the LIVE working list (compact rows with the one number that
+// changed; no history, no sentence already on the card) and today's history by time, with the one `ack`. Owner 17 Nov
+// 2026: no banner over the page or the Market strip any more; a new alert that needs you is reported up as `pulse` and
+// lights the header's alert control (Strip.jsx); sounds and the voice are the shell hook's (useGlobalAlerts), unchanged.
 import Link from 'next/link';
 import {istClock as hm, timestampAge} from '@/lib/ist-format';   // R11-26: the one IST clock (24-hour HH:MM)
 import {Fragment, lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {sameData} from '@/lib/ui-core/same-data.js';
 import {alertBox, checkedView, inSegment, membersOf, SEGMENTS, segmentCounts, visibleRows} from './alert-box';
-import {bannerView, bellView, railRows} from './surfaces';
+import {bellView, displayContract, newActNow, railRows} from './surfaces';
 import AlertHistory from './AlertHistory';
 import {actNowWords} from '@/lib/alert-view.js';
 import {LAYOUT} from '@/lib/ui-layout.js';
@@ -81,8 +81,11 @@ function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, choices = [
   const dismissable = onDismiss && canDismiss(item, readOnly);
   return (
     <li className={styles.item} data-tier={item.tier} data-alert={item.id} data-event={item.event}>
-      <div className={styles.itemHead}><b>{item.word}{item.count > 1 ? <small data-testid="alert-repeat-count">{` ×${item.count}`}</small> : null}</b><span title={item.at ? timestampAge(item.at, now).title || undefined : undefined}>{item.at ? `${hm(item.at)} · ${ago(item.at, now)}` : ''}</span></div>
-      {item.contract ? <div className={styles.contract}>{item.quick ? <ContractLink contract={item.quick} data-testid="alert-quick-view">{item.contract}</ContractLink> : item.contract}</div> : null}
+      {/* owner 17 Nov 2026: one line per alert: the contract's name, its state word and the time; the detail is on its card */}
+      <div className={styles.itemHead}>
+        {item.contract ? <span className={styles.contract}>{item.quick ? <ContractLink contract={item.quick} data-testid="alert-quick-view">{displayContract(item.contract)}</ContractLink> : displayContract(item.contract)}</span> : null}
+        <b>{item.word}{item.count > 1 ? <small data-testid="alert-repeat-count">{` ×${item.count}`}</small> : null}</b>
+        <span title={item.at ? timestampAge(item.at, now).title || undefined : undefined}>{item.at ? `${hm(item.at)} · ${ago(item.at, now)}` : ''}</span></div>
       {/* owner 16 Nov 2026: the one number that changed; the sentence, levels and news stay on the idea's card */}
       {item.number ? <div className={styles.line} data-testid="alert-number">{item.number}</div> : null}
       {item.service ? <ServiceRestartControl service={item.service} readOnly={readOnly} /> : null}
@@ -139,14 +142,15 @@ export const PANEL_VIEWS = Object.freeze([['now', 'Need you now'], ['today', 'To
 export const nowFirst = (rows) => [...(rows || []).filter((i) => i.actNow === true), ...(rows || []).filter((i) => i.actNow !== true)];
 
 export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = null, soundBlocked = false, announce = '', onSummary = null,
-  onOpenAlert = null}) {
+  onOpenAlert = null, onClose = null}) {
   const [view, setView] = useState('now');
   const feed = useMonitorFeed();
   const now = useNow();
   const [version, setVersion] = useState(0);
   const [fold, setFold] = useState({snoozed: false});
   const firstSeen = useRef(new Map());
-  const bannerShown = useRef(new Map());   // id -> ms the banner first showed it (this tab): each alert banners once
+  const knownActNow = useRef(null);   // the act-now ids this tab has already counted (null until the first answer)
+  const [pulse, setPulse] = useState(null);   // the newest act-now alert that arrived while this tab was open
   const box = useMemo(() => {
     if (now === null) return null;
     const local = readDaySet(storage(), ACKED_KEY, fx.istDayOf(now));
@@ -175,16 +179,17 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
   const checked = checkedView(feed.at, now, alertsPollMs(false, session));   // off-market polls are minutes apart: no false amber
   const n = box?.needYou ?? 0;
   const crit = box?.critical ?? 0, state = box?.state || 'loading';
-  // the banner (a NEW act-now alert, once) and the bell's history, from this same box
-  const banner = box ? bannerView(box.items, now, bannerShown.current) : null;
-  const bannerKey = banner ? `${banner.id}|${banner.more}|${banner.line}` : '';
+  // owner 17 Nov 2026: a new act-now alert pulses the header's alert control (the banner over the strip is retired)
+  const actIdsKey = (box?.items || []).filter((i) => i.actNow === true).map((i) => i.id).join(',');
   useEffect(() => {
-    if (!banner) return;
-    for (const id of banner.ids) if (!bannerShown.current.has(id)) bannerShown.current.set(id, now);
-  }, [bannerKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+    if (!box || box.state === 'loading') return;
+    const step = newActNow(box.items, knownActNow.current);
+    knownActNow.current = step.known;
+    if (step.pulse) setPulse(step.pulse);
+  }, [actIdsKey]);   // eslint-disable-line react-hooks/exhaustive-deps
   const history = box ? bellView(box).rows : [];
   const historyKey = history.map((r) => `${r.id}:${r.state}:${r.unread ? 1 : 0}`).join(',');
-  // one acknowledgement for the three surfaces: Seen here, an opened banner or an opened bell entry
+  // one acknowledgement for both views: Seen here or an opened entry of today's history
   const boxRef = useRef(box);
   boxRef.current = box;
   const ackIds = useCallback((ids) => {
@@ -205,8 +210,8 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
   const actKey = `${act.count}/${act.ideas}/${act.trades}`;
   useEffect(() => {
     onSummary?.({open: n, critical: crit, state, announce, focus, times, top: top ? {id: top.id, word: top.word, contract: top.contract || ''} : null,
-      banner, history, ack: ackIds, actNow: act, key: [n, crit, state, announce, topKey, focus, timesKey, bannerKey, historyKey, actKey].join('~')});
-  }, [n, crit, state, announce, topKey, focus, timesKey, bannerKey, historyKey, ackIds, actKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+      pulse, history, ack: ackIds, actNow: act, key: [n, crit, state, announce, topKey, focus, timesKey, pulse, historyKey, actKey].join('~')});
+  }, [n, crit, state, announce, topKey, focus, timesKey, pulse, historyKey, ackIds, actKey]);   // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <aside id="shell-alerts" tabIndex={-1} className={styles.box} aria-label="Alerts" data-testid="alert-box" data-state={state}>
       <div className={styles.head}>
@@ -216,6 +221,8 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
           title={act.count ? actNowWords(act) : undefined} aria-label={act.count ? `${act.count} need you now` : undefined}>{act.count}</span>
         <span className={styles.need}>{act.count ? '' : box?.state === 'loading' ? 'checking' : 'none'}</span>
         <SoundButton />
+        {onClose ? <button type="button" className={`${styles.btn} ui-plain`} data-control="close-alerts" data-testid="alert-panel-close"
+          aria-label="Close the alert panel" title="Close (Esc)" onClick={onClose}>Close</button> : null}
       </div>
       <div className={styles.segments} role="tablist" aria-label="Alert views" data-testid="alert-views">
         {PANEL_VIEWS.map(([k, label]) => <button key={k} type="button" role="tab" className={`${styles.btn} ui-plain`} data-view={k}

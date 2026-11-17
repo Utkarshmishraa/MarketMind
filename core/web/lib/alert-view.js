@@ -24,7 +24,7 @@ export function needsYou(alert, acked = false) { return !acked && needsYouTier(a
 /** The critical tier, in either spelling the wire uses. */
 export function isCriticalTier(tier) { return CRITICAL_TIERS.has(tierOf(tier)); }
 
-/** Owner 16 Nov 2026: THE act-now rule of the banner and of every sound (components/alerts-global/surfaces.js). An
+/** Owner 16 Nov 2026: THE act-now rule of every sound (the shell hook useGlobalAlerts). An
  *  alerts-fx effect is act now when it is still open and is a verified idea (Ready, verified, not folded into another
  *  alert), a critical alert on your money, or a target reached on your trade. A new or watch idea, a near level, a
  *  service or data alert is not: it waits in the live list or the history, silent. */
@@ -59,7 +59,7 @@ export function ideaNeedsYou(e, served) {
 }
 
 const ENDED_ROW = new Set(['IDEA_GROUP', 'IDEA_TAKEN']);
-/** T-3825: the act-now count of an Alert box list, the bell's number and the banner's "+N more": each idea once (its
+/** T-3825: the act-now count of an Alert box list, the header alert control's number and the panel's first view: each idea once (its
  *  several alert rows count once), each alert on your trade once; seen, lapsed, taken, group and system rows are not
  *  counted. -> {count, ideas, trades, critical}. */
 export function actNowCounts(items) {

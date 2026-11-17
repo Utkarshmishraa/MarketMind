@@ -195,7 +195,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
     }
     // T-3459: an idea taken today whose alert left the list (cleared when taken) still says it, rather than vanishing
     // T-3825: an idea of the Ideas page's Act now list with no alert row in this answer (a stock idea whose alert left the
-    // compact list) still needs you now: listed here too, so the alert control, the banner and Take now are one list
+    // compact list) still needs you now: listed here too, so the alert control and Take now are one list
     for (const n of served ? served.items : []) {
       if (n.kind !== 'idea' || !n.idea_id || shownIdeas.has(str(n.idea_id)) || taken.has(str(n.idea_id))) continue;
       const at = Date.parse(n.at || '');
@@ -235,7 +235,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
     // a notice repeats its ideas: not counted twice; a taken idea (T-3459) needs nothing more from you
     // owner 16 Nov 2026: an idea that is no longer ready left its plan: history (the bell), not the live list
     ...railCounts(items.filter((i) => i.event !== 'IDEA_GROUP' && i.event !== 'IDEA_TAKEN' && !i.lapsed)),
-    actNow: actNowCounts(items),   // T-3825: the bell's number and the banner's count: the Act now list, each once
+    actNow: actNowCounts(items),   // T-3825: the alert control's number: the Take now list, each once
       // T-2592 (lib/alert-view.js): every open item needs you (INFO folded, Seen done); critical apart
     checkedAt: feedAt, state: error ? (monitor ? 'stale' : 'unreadable') : monitor ? 'ok' : 'loading',
   };

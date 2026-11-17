@@ -9,7 +9,6 @@ import DeskRows, {DeskRow} from '../components/desk/DeskRows';
 import {actParts, deskSections, newSince, onlyMine, statusText} from '../components/desk/desk-view-model';
 import {kindSections} from '../components/desk/kinds';
 import {alertBox} from '../components/alerts-global/alert-box.js';
-import {bannerLine, bannerView} from '../components/alerts-global/surfaces.js';
 import {actNowCounts, actNowWords, servedNeedsYou} from '../lib/alert-view.js';
 
 const NOW = Date.parse('2026-11-17T10:34:00+05:30');
@@ -29,7 +28,7 @@ const BODY = {rows: [
 ]};
 const first = sections => Object.fromEntries(sections.map(s => [s.id, s.rows[0]?.key || null]));
 
-describe('one Act now list: the banner, the bell and Ideas read the served list (T-3825)', () => {
+describe('one Act now list: the header alert control and Ideas read the served list (T-3825)', () => {
   const served = {needs_you: {count: 2, items: [
     {key: 'idea:e-bse', kind: 'idea', idea_id: 'I-BSE', event_id: 'e-bse', label: 'Buy BSE NOV 4000 CE', at: t('10:33')},
     {key: 'idea:e-cdsl', kind: 'idea', idea_id: 'I-CDSL', event_id: 'e-cdsl', label: 'Buy CDSL NOV 1460 CE', at: t('10:20')}]}};
@@ -45,15 +44,6 @@ describe('one Act now list: the banner, the bell and Ideas read the served list 
       {id: 'c', actNow: true, kind: 'trade', tier: 'crit'}, {id: 'd', ideaId: 'I-2', actNow: true, kind: 'idea', lapsed: true},
       {id: 'e', actNow: true, kind: 'system'}, {id: 'f', ideaId: 'I-3', actNow: false, kind: 'idea'}];
     expect(actNowCounts(rows)).toEqual({count: 2, ideas: 1, trades: 1, critical: 1});
-  });
-  it('the banner names the contract the way the cards do, in plain words, and "+N more" is the rest of that list', () => {
-    const target = {id: 't1', tier: 'act', word: 'TARGET', event: 'TARGET_HIT', kind: 'trade', actNow: true, contract: 'NIFTY26N1725000CE',
-      plan: {entry: 345.2, stop: 358.3, t1: 421.05}, at: NOW - 1000, trade: '/trades?trade=P1'};
-    expect(bannerLine(target)).toBe('NIFTY 17th w NOV 25000 CE reached its target: Entry 345.20 · Stop 358.30 · T1 421.05');
-    const older = [1, 2, 3].map(n => ({id: `i${n}`, ideaId: `I-${n}`, tier: 'dec', event: 'READY_VERIFIED', kind: 'idea', actNow: true,
-      contract: 'BSE NOV 4000 CE', at: NOW - 10 * 60_000, desk: true}));
-    // old code: "+0 more" (only alerts of the last two minutes) beside a bell of 4
-    expect(bannerView([target, ...older], NOW)).toMatchObject({id: 't1', more: 3});
   });
 });
 
