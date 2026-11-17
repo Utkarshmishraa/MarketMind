@@ -157,7 +157,7 @@ export function diskRows(view) {
       basis: plainText(d.basis || ''),
       left: days === null ? '' : days > 365 ? 'over a year left' : `about ${Math.round(days)} days left`,
       consumers: list(d.consumers).map(c => ({name: plainText(c.name || ''), size: gbText(c.gb)})),
-      giveBack: num(d.slack_gb) ? `${Math.round(d.slack_gb)} GB the compaction can give back` : ''};
+      giveBack: num(d.slack_gb) ? `${Math.round(d.slack_gb)} GB to give back` : ''};
   });
 }
 

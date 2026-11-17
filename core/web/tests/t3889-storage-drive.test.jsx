@@ -26,7 +26,7 @@ describe('T-3889 the data drive row', () => {
   it('reads the drive, its consumers, days left and the give-back in words', () => {
     const [drive, backup] = diskRows(VIEW);
     expect(drive).toMatchObject({id: 'drive', name: 'Data drive D:', free: '109 GB', left: 'about 65 days left',
-      giveBack: '79 GB the compaction can give back'});
+      giveBack: '79 GB to give back'});
     expect(drive.consumers).toEqual([{name: 'Docker disk file', size: '106.8 GB'}, {name: 'WSL Ubuntu disk file', size: '56.2 GB'},
       {name: 'server-state folder', size: '9.0 GB'}]);
     expect(backup).toMatchObject({consumers: [], giveBack: '', left: ''});
@@ -44,7 +44,7 @@ describe('T-3889 the data drive row', () => {
     expect(html).toContain('Data drive D:');
     expect(html).toMatch(/109 GB(<!-- -->)? free/);
     expect(html).toContain('about 65 days left');
-    expect(html).toContain('79 GB the compaction can give back');
+    expect(html).toContain('79 GB to give back');
     expect(html).toMatch(/data-testid="storage-drive-consumers"[^]*Docker disk file[^]*106\.8 GB[^]*WSL Ubuntu disk file/);
     expect(html).not.toContain('Docker data disk');
   });
