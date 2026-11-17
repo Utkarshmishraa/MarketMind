@@ -56,6 +56,10 @@ SPEC_7_6 = {
     # T-3353: not a MASTER-SPEC 7.6 row; one ACTION alert per outage of the external backup drive
     "backup_drive": {"kinds": ("BACKUP_DRIVE_MISSING",),
                      "producer": "host watchdog storage.json external_drive -> alerts/backup_drive.report_drive_in (monitor worker)"},
+    # T-3738: not a MASTER-SPEC 7.6 row; one silent alert per official news source and session with no good read in
+    # session (shared.session decides when)
+    "news_source_silent": {"kinds": ("NEWS_SOURCE_SILENT",),
+                           "producer": "ai GET /v1/news/sources -> alerts/news_sources.report_sources_in (monitor worker, background)"},
     "not_offered": {"kinds": ("NOT_OFFERED",), "producer": "IdeaStore._not_offered -> inbox -> facts.from_inbox (INFO, no sound)"},
     # T-3612 (owner 14 Nov 2026): not a MASTER-SPEC 7.6 row; one INFO alert per index, template and session: a ready
     # multi-leg setup in plain words, labelled with its research grade (NOT CERTIFIED); never takeable, never an order

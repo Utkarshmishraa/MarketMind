@@ -112,7 +112,7 @@ const sameButExpiry = (a, b) => a && b && a.underlying === b.underlying && a.kin
  *  that differ only by expiry (`held` = your open positions' Kite symbols). '' when the alert names none. Pure. */
 export function spokenContract(e, held = []) {
   if (e?.event === 'SERVICE_DOWN') return serviceWords(e.service);
-  if (e?.service || e?.capture || e?.drive || ['CAPTURE_LOSS', 'BACKUP_DRIVE_MISSING', 'KITE_LOGIN'].includes(e?.event)) return '';
+  if (e?.service || e?.capture || e?.drive || e?.feed || ['CAPTURE_LOSS', 'BACKUP_DRIVE_MISSING', 'NEWS_SOURCE_SILENT', 'KITE_LOGIN'].includes(e?.event)) return '';
   const c = contractParts(e);
   if (!c) return '';
   const parts = [underlyingWords(c.underlying)];

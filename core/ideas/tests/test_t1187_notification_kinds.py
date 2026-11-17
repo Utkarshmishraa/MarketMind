@@ -98,6 +98,13 @@ def test_every_spec_kind_has_a_producer_and_every_produced_kind_is_mapped(store)
         backup_drive.report_drive_in(conn, {"drive": "E:", "attached": False, "missing_since": T0.isoformat(),
                                             "checked_at": T0.isoformat()}, T0)
         served |= {a["kind"] for a in service.read(conn, now=T0) if a["producer"] == backup_drive.PRODUCER}
+        # T-3738: an official news source silent in session (ideas/alerts/news_sources.py)
+        from ideas.alerts import news_sources
+        quiet = {"source_id": "sebi-updates", "name": "SEBI updates", "tier": "OFFICIAL", "state": "ENABLED",
+                 "last_items_at": None}
+        news_sources.report_sources_in(conn, {"sources": [quiet]}, T0 + timedelta(hours=2))
+        served |= {a["kind"] for a in service.read(conn, now=T0 + timedelta(hours=2))
+                   if a["producer"] == news_sources.PRODUCER}
     produced = _inbox_kinds() | _derived_kinds() | {monitored, entered, overdue, ready} | _liquidity_kinds() | served
     covered = {spec_kind_of(k) for k in produced}
     missing = sorted(set(SPEC_7_6) - covered)

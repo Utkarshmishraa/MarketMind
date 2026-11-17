@@ -21,7 +21,7 @@ const WORD = {
   TARGET_HIT: 'TARGET', STOP_APPROACHING: 'NEAR STOP', TARGET_APPROACHING: 'NEAR TARGET', EARLY_EXIT_WARNING: 'WARNING',
   PLAN_EXIT_NEAR: 'EXIT TIME NEAR', QUOTE_STALE: 'DATA', WATCH_LOST: 'DATA', MONITORING_FAILED: 'DATA', TRAIL_PROFIT: 'TRAIL',
   NEW_IDEA: 'NEW IDEA', ENTRY_REACHED: 'ENTRY REACHED', READY_VERIFIED: 'READY, VERIFIED',
-  IDEA_GROUP: 'MORE IDEAS', IDEA_TAKEN: 'TAKEN', APPROACHING: 'NEW IDEA', ENTRY_DETECTED: 'ENTRY FOUND', SERVICE_DOWN: 'SERVICE', CAPTURE_LOSS: 'DATA LOST', BACKUP_DRIVE_MISSING: 'BACKUP', MIA_STOP_REACHED: 'RULE TRAIL', STOP_PRICE_DOUBT: 'PRICE NOT BELIEVABLE',
+  IDEA_GROUP: 'MORE IDEAS', IDEA_TAKEN: 'TAKEN', APPROACHING: 'NEW IDEA', ENTRY_DETECTED: 'ENTRY FOUND', SERVICE_DOWN: 'SERVICE', CAPTURE_LOSS: 'DATA LOST', BACKUP_DRIVE_MISSING: 'BACKUP', NEWS_SOURCE_SILENT: 'NEWS FEED', MIA_STOP_REACHED: 'RULE TRAIL', STOP_PRICE_DOUBT: 'PRICE NOT BELIEVABLE',
 };
 const TIER = {critical: 'crit', warn: 'act', good: 'ok', info: 'info'};
 const str = (v) => (v === null || v === undefined ? '' : String(v));
@@ -172,6 +172,12 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
       if (e.drive) {   // T-3353: the external backup drive is not attached; one alert per outage, no Desk link
         put({id: e.id, tier: TIER[e.severity] || 'act', word: WORD[e.event], event: e.event, severity: e.severity, source: e.source, kind: 'system', actNow: false,
           contract: 'Backup drive', line: str(e.parts?.message || e.label) + str(e.parts?.late), what: str(e.drive.what),
+          at: Number.isFinite(e.at) ? e.at : null, desk: false});
+        continue;
+      }
+      if (e.feed) {   // T-3738: an official news source with no good read in session; silent, no Desk link
+        put({id: e.id, tier: TIER[e.severity] || 'act', word: WORD[e.event], event: e.event, severity: e.severity, source: e.source, kind: 'system', actNow: false,
+          contract: str(e.feed.name || e.feed.source || 'News source'), line: str(e.parts?.message || e.label) + str(e.parts?.late), what: str(e.feed.what),
           at: Number.isFinite(e.at) ? e.at : null, desk: false});
         continue;
       }

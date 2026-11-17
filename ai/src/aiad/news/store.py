@@ -256,15 +256,17 @@ _TAGS: dict[tuple, dict] = {}
 _TAGS_MAX = 50000
 
 
-def _tag_evidence(map_key: int, keyword_map: list[tuple[str, str]], google: bool, title: str, summary: str) -> dict:
+def _tag_evidence(map_key: int, keyword_map: list[tuple[str, str]], google: bool, title: str, summary: str,
+                  filing: bool = False, ambiguous: tuple[str, ...] = ()) -> dict:
     from aiad.news import collector
 
-    key = (map_key, google, title, summary)
+    key = (map_key, google, title, summary, filing, ambiguous)
     held = _TAGS.get(key)
     if held is None:
         if len(_TAGS) >= _TAGS_MAX:
             _TAGS.clear()
-        held = _TAGS[key] = collector.story_tags(google, title, summary, keyword_map)
+        held = _TAGS[key] = collector.story_tags(google, title, summary, keyword_map, filing=filing,
+                                                 ambiguous=list(ambiguous))
     return held
 
 
@@ -274,22 +276,25 @@ def verified_tags(stories: list[dict]) -> list[dict]:
     without waiting for the story to be seen again. A read only removes tags, never adds one.
     Owner 16 Nov 2026 (collector.TAG_VERSION 2): a stored tag that is not the story's main stock now (a list article's
     other stocks) is served as a mention, and the served copy says ``tags_corrected`` when its tags differ from the
-    stored row's; the stored row keeps its own tags and ``tag_version`` (history is never re-labelled in place)."""
-    from aiad.news import collector, sources
+    stored row's; the stored row keeps its own tags and ``tag_version`` (history is never re-labelled in place).
+    T-3738: the read also serves the one resolver's ``entity`` (aiad.news.entities), the same answer the tags come
+    from (an exchange filing resolved from its company part), so a story with no main stock says why in words."""
+    from aiad.news import collector, official, sources
 
     keyword_map = sources.keyword_ticker_map()
+    shared = tuple(sources.ambiguous_names())
     map_key = hash(tuple(keyword_map))
     out = []
     for story in stories:
-        tags = _tag_evidence(map_key, keyword_map,
-                             collector.is_google_item(story.get("source_id", ""), story.get("url") or ""),
-                             story.get("title", ""), story.get("summary", ""))
+        source_id = story.get("source_id", "")
+        tags = _tag_evidence(map_key, keyword_map, collector.is_google_item(source_id, story.get("url") or ""),
+                             story.get("title", ""), story.get("summary", ""), official.is_filing(source_id), shared)
         found = {e["symbol"]: dict(e) for e in tags["symbol_evidence"]}
         stored = list(story.get("symbols") or [])
         kept = [s for s in stored if s in found]
         mentions = [m for m in tags["mentions"] if m not in kept][:8]
         out.append({**story, "symbols": kept, "symbol_evidence": [found[s] for s in kept], "mentions": mentions,
-                    "tags_corrected": kept != stored})
+                    "entity": dict(tags["entity"]), "tags_corrected": kept != stored})
     return out
 
 

@@ -16,7 +16,11 @@ import {marketPhase} from '@/lib/poll-cadence';
 export const SERVICE_EVENT = 'SERVICE_DOWN';   // T-2132: its effect lives in alerts-fx.js events (one rule, alerts.yaml tiers.system)
 export const CAPTURE_EVENT = 'CAPTURE_LOSS';   // T-3190: its effect lives in alerts-fx.js events (alerts.yaml tiers.data)
 export const DRIVE_EVENT = 'BACKUP_DRIVE_MISSING';   // T-3353: the external backup drive not attached, with its `drive` block
-const BLOCK_OF = {[SERVICE_EVENT]: 'service', [CAPTURE_EVENT]: 'capture', [DRIVE_EVENT]: 'drive'};
+// T-3738: an official news source with no good read in session, with its `feed` block; silent (its alerts-fx effect has no sound)
+export const FEED_EVENT = 'NEWS_SOURCE_SILENT';
+const BLOCK_OF = {[SERVICE_EVENT]: 'service', [CAPTURE_EVENT]: 'capture', [DRIVE_EVENT]: 'drive', [FEED_EVENT]: 'feed'};
+const DEDUPE_OF = {[SERVICE_EVENT]: (b) => `service|${str(b.service)}`, [DRIVE_EVENT]: (b) => `drive|${str(b.drive)}`,
+  [FEED_EVENT]: (b) => `feed|${str(b.source)}`, [CAPTURE_EVENT]: (b) => `capture|${str(b.session)}`};
 
 const str = (v) => (v === null || v === undefined ? '' : String(v));
 
@@ -32,7 +36,7 @@ export function serviceEvents(monitor, now) {
     out.push({id: str(a.alert_key || a.event_id), event: type, source: 'alert', type,
       symbol: '', positionId: '', tradingsymbol: '', at: Number.isFinite(at) ? at : null,
       ageS: Number.isFinite(at) ? Math.max(0, (now - at) / 1000) : Infinity,
-      dedupe: type === SERVICE_EVENT ? `service|${str(block.service)}` : type === DRIVE_EVENT ? `drive|${str(block.drive)}` : `capture|${str(block.session)}`,
+      dedupe: DEDUPE_OF[type](block),
       detail: str(a.title), label: str(a.title), [key]: block});
   }
   return out;
@@ -42,7 +46,7 @@ export function serviceEvents(monitor, now) {
 export function planServiceEffects(monitor, now, ctx) {
   const events = serviceEvents(monitor, now);
   if (!events.length) return [];
-  const block = new Map(events.map((e) => [e.id, e.service ? {service: e.service} : e.drive ? {drive: e.drive} : {capture: e.capture}]));
+  const block = new Map(events.map((e) => { const key = BLOCK_OF[e.type]; return [e.id, {[key]: e[key]}]; }));
   return fx.plan(events, ctx).map((e) => ({...e, ...block.get(e.id)}));
 }
 

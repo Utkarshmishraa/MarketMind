@@ -67,6 +67,9 @@ class NewsItem(BaseModel):
     reports: List[NewsReport] = []
     # T-3611 step 8: the story's marks from ai (None: from the old server store, or ai gave none)
     marks: Dict[str, Any] | None = None
+    # T-3738: which company the story is about, ai's one resolver (aiad.news.entities): {status, symbol, companies,
+    # list_article}; None from the old server store
+    entity: Dict[str, Any] | None = None
 
 
 class NewsPage(BaseModel):

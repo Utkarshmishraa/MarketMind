@@ -2,7 +2,7 @@
 // UI WP-2 (owner review spec 17 Nov 2026, News N1 N2 N3 N4 N5 N6 N7): the market-wide stories in one card per kind so
 // the columns fill; News › World is the world feed by where it matters with its own figures, never India's cards; the
 // toolbar is one row with a Filters (n) menu; stocks with no story are one line; a row has at most two chips; a story's
-// own text names its outlet; a story naming several stocks is "In a list" under a stock its headline does not name.
+// own text names its outlet; a story with no stock says why in words (T-3738: the AI service's one resolver).
 // Fails on the old code: one Market-wide card, World drew "Your trades and holdings" and India's KPIs, three toolbar
 // rows, a "No story" row per stock and up to five chips. Fixture stories (SIMULATED); fixed clock.
 import {describe, expect, it} from 'vitest';
@@ -11,7 +11,7 @@ import {DrawerProvider} from '../components/ui/Drawer';
 import {mapStory} from '../components/ai/news/model';
 import {groupBySymbol} from '../components/ai/news/priority';
 import {marketCards, newsCardPlan, newsKpis, worldCardPlan, worldKpis} from '../components/ai/news/news-screens';
-import {inAList, NewsToolbar, NoNewsLine, StoryRows, symbolChips} from '../components/ai/news/NewsBoard';
+import {NewsToolbar, NoNewsLine, StoryFull, StoryRows, symbolChips} from '../components/ai/news/NewsBoard';
 
 const NOW = Date.parse('2026-11-16T06:00:00Z');
 const story = (id: string, title: string, extra: Record<string, unknown> = {}) =>
@@ -79,11 +79,22 @@ describe('rows (N3, N4, N6, N7)', () => {
     expect(html).toContain('No news: IRFC, IREDA');
     expect(html).not.toContain('INFY');
   });
-  it('a story naming several stocks is "In a list" under a stock its headline does not name', () => {
-    const list = story('p', 'PNB among 4 stocks to watch', {tickers: ['PNB', 'FEDERALBNK', 'KOTAKBANK', 'SBIN']});
-    expect(inAList('FEDERALBNK', list)).toBe(true);
-    expect(inAList('PNB', list)).toBe(false);
-    expect(symbolChips(row('FEDERALBNK', [list])).map((c) => c.text)).toContain('In a list');
+  // T-3738: the web's own headline check ("In a list" under a stock its headline does not name) is gone: the server's
+  // tags are the AI service's one resolver, so a list story carries no stock of the list, and says so in words.
+  it('a list story with no stock says so in words from the resolver, never a guessed chip', () => {
+    const list = story('p', 'Brokerages pick 4 stocks to buy including PNB',
+      {tickers: [], mentions: ['PNB', 'FEDERALBNK', 'KOTAKBANK', 'SBIN'], entity: {status: 'MULTIPLE', symbol: null, companies: 4, list_article: true}});
+    expect(list.symbols).toEqual([]);
+    expect(list.subjectNote).toBe('In a list of 4 companies: not about one company');
+    const full = renderToStaticMarkup(<DrawerProvider><StoryFull story={list} /></DrawerProvider>);
+    expect(full).toContain('data-testid="news-subject-note">In a list of 4 companies: not about one company<');
+    expect(full).not.toContain('news-symbol-chip');
+    expect(renderToStaticMarkup(<DrawerProvider><StoryRows stories={[list]} now={NOW} /></DrawerProvider>)).toContain('news-subject-note');
+    const one = story('q', 'PNB among 4 stocks to buy', {tickers: ['PNB'], entity: {status: 'RESOLVED', symbol: 'PNB', companies: 1, list_article: true}});
+    expect(one.subjectNote).toBe('');
+    expect(symbolChips(row('PNB', [one])).map((c) => c.text)).not.toContain('In a list');
+    expect(story('r', 'Tata shares in focus', {entity: {status: 'AMBIGUOUS', symbol: null}}).subjectNote).toMatch(/^Company not identified/);
+    expect(story('s', 'Rates held', {entity: {status: 'UNRESOLVED', symbol: null}}).subjectNote).toBe('');
   });
   it('a row shows at most two chips, the rest in a tooltip; a story\'s own text names its outlet', () => {
     const hot = story('h', 'Big news', {...marks('COMPANY', {severity: 'HIGH', official: true}), publisher: 'Mint', description: 'The outlet text.', indiaImpact: [{channel: 'rates', interpretation: 'x'}]});
