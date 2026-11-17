@@ -11885,6 +11885,10 @@ code_constants:
      reason: "Owner 11 Nov 2026: the bound of one local read (collector bars, market-data instrument list) of the provisional list; plumbing, no trading value"}
   - {file: core/ideas/tomorrow_watchlist.py, name: NIFTY_DAY_MIN_PCT, class: TRADING_VALUE, value: 0.5, status: UNCALIBRATED,
      meaning: "T-3215: Tomorrow's watchlist (RESEARCH, display only) lists a pick against NIFTY's day move after the picks with it once NIFTY moved this % or more; pre-registered before the study (backtest/tools/tomorrow_watchlist_side_study.py: +0.029 % a slot, t 2.21, did not pass the t 3 bar); no exchange source"}
+  - {file: core/ideas/tomorrow_watchlist.py, name: STRONG_RUNNER_TOP_PCT, class: TRADING_VALUE, value: 5.0, status: UNCALIBRATED,
+     meaning: "T-3780 (owner design): a name whose day move is in the top this % of the ranked names is a strong runner: it is flagged on tomorrow's watchlist (RESEARCH, display only) and never dropped by the top-N cap, the market-order drop or the score filter; house value, no exchange source, not tested on past data"}
+  - {file: core/ideas/desk_view_silence.py, class: DISPLAY, names: ["IDEAS_SHOWN", "PRICE_SHOWN"],
+     reason: "T-3773: how many nearest price levels and watch ideas the silence card names; display counts, no trading value"}
   - {file: core/ideas/backtest_freshness.py, name: PARTIAL_CURRENT_MAX_SHORT_SERIES, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
      meaning: "T-2079: up to this many series a few bars short in the newest session, backtest results read current with a note"}
   - {file: core/ideas/alert_review.py, name: TAPE_WINDOW_S, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
