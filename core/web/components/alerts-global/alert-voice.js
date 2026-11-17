@@ -83,7 +83,8 @@ const DISPLAY_FUTURE = /^([A-Z0-9&-]+)\s.*\bFUT$/;
 export function contractParts(e) {
   const ts = String(e?.tradingsymbol || '').trim().toUpperCase();
   const sym = String(e?.symbol || '').trim().toUpperCase();
-  const p = ts ? parseTradingsymbol(ts) : null;
+  // T-3885: an alert that carries its Kite code only as `symbol` ("PERSISTENT26NOV6100CE") is said by its parts too
+  const p = (ts ? parseTradingsymbol(ts) : null) || (sym ? parseTradingsymbol(sym) : null);
   if (p) return {underlying: p.underlying, strike: p.strike, kind: p.option_type, month: p.month, day: p.day};
   for (const text of [sym, ts]) {
     let m = DISPLAY_OPTION.exec(text);

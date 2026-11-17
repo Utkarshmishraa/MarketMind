@@ -41,9 +41,9 @@ describe('the words', () => {
     expect(body).toBe('Needs you now.');
     expect(`${title} ${body}`).not.toMatch(/\d|₹|P&L|LTP/);
   });
-  it('T-3832: the title is the spoken line: the contract as a trader says it, the strike its only figure', () => {
+  it('T-3885: a contract is named as the cards name it (never the raw code), the strike its only figure', () => {
     const {title, body} = CN.notificationText(eff({tradingsymbol: 'NIFTY26NOV25200CE', text: 'NIFTY: rule stop 184.00 reached · LTP 182.40'}));
-    expect(title).toBe('Stop hit. NIFTY 25200 call');                  // old: 'Stop hit - NIFTY'
+    expect(title).toBe('Stop hit · NIFTY NOV 25200 CE');               // T-3832: 'Stop hit. NIFTY 25200 call'
     expect(`${title} ${body}`.match(/\d+/g)).toEqual(['25200']);
   });
   it('drops a symbol that is really a sentence with a price', () => {

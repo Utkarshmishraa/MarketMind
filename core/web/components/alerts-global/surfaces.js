@@ -30,6 +30,19 @@ export const displayContract = (contract) => {
   return raw && kiteSymbol(raw) && parseTradingsymbol(raw) ? kiteDisplayName({tradingsymbol: raw}) : raw;
 };
 
+/** T-3885: the contract an alert effect names (its Kite code or a symbol that is one) by its display name; '' when it
+ *  names no contract, or only a word that is not a trading code (then the caller keeps its own words). Pure. */
+export const effectContractName = (e) => {
+  const code = [e?.tradingsymbol, e?.symbol].map((s) => String(s || '').trim()).find((s) => s && kiteSymbol(s) && parseTradingsymbol(s));
+  return code ? displayContract(code) : '';
+};
+
+/** T-3885: the hidden-tab flash for a CRITICAL alert: "(!) <what> · <contract's display name>", never the raw code. Pure. */
+export function criticalTitle(item) {
+  if (!item) return null;
+  return [`(!) ${item.label || 'Alert'}`, displayContract(item.contract || item.symbol)].filter(Boolean).join(' · ');
+}
+
 /**
  * Owner 17 Nov 2026: which act-now alert is new in this tab (it lights the header's alert control). `known` = the ids
  * already counted (null before the first answer: everything then is the morning's, nothing pulses). -> {known, pulse}:

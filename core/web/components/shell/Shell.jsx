@@ -37,7 +37,7 @@ import {ContractQuickViewDrawer, ContractQuickViewProvider} from '../chart/quick
 import AskLauncher from '../ask/AskLauncher';   // T-2524: the Ask panel and its model load on first use
 import {DrawerProvider} from '../ui/Drawer';
 import {EmptySessionContext} from '../ui/EmptyState';
-import {useDismiss, useOneOpen} from '../ui/Popover';
+import {useDismiss, useNonModalPanel, useOneOpen} from '../ui/Popover';
 import {tabTitle} from './model';
 import {setBaseTitle} from '@/components/alerts-global/tab-title';
 import {PAGES, SHORTCUTS, documentTitleFor, isTypingTarget, pageFor, pageTabs, pagesFor, testerPageAllowed} from './nav';
@@ -73,6 +73,9 @@ export function pageViewportBounds(rect, viewport) {
   const right = Math.max(left, Math.min(viewport.width, rect.right));
   return {top, right: viewport.width - right, bottom: viewport.height - bottom, width: right - left};
 }
+
+/** The header's one alert control (Strip.jsx AlertsButton): the panel's opener, where the focus returns. */
+export const ALERTS_CONTROL = '[data-testid="alerts-button"]';
 
 /** Owner 17 Nov 2026: the alert panel's size from the one layout config (core/config/ui/layout.json alertsPanel). */
 export const PANEL_VARS = Object.freeze({'--alerts-panel-w': `${LAYOUT.alertsPanel.width}px`,
@@ -218,22 +221,10 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   // on the trigger). The trigger of each counts as inside, so its own click toggles.
   const helpBox = useRef(null), aboutBox = useRef(null), tourBox = useRef(null), railBox = useRef(null);
   // T-2116: the alerts rail closes on a press outside it and on Esc. A drawer, dialog or popover opened from it (the
-  // contract quick view) counts as inside; Esc is heard in the bubble phase, so the popover or drawer
-  // that handles it first (useDismiss / Drawer stop it) closes alone and the rail stays open.
-  useEffect(() => {
-    if (!rail.open) return undefined;
-    const keep = (target) => target instanceof Element && (railBox.current?.contains(target)
-      || Boolean(target.closest('[data-control="alerts"], .ui-drawer, [role="dialog"], [data-popover]')));
-    const onDown = (event) => { if (!keep(event.target)) railDo('outside'); };
-    const onKey = (event) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      railDo('escape');
-      document.querySelector('[data-testid="alerts-button"]')?.focus({preventScroll: true});
-    };
-    document.addEventListener('pointerdown', onDown, true);
-    window.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('pointerdown', onDown, true); window.removeEventListener('keydown', onKey); };
-  }, [rail.open]);
+  // contract quick view) counts as inside. T-3907 follow-up (live 17 Nov 12:38: Esc left the panel open): Esc closes it
+  // wherever the focus is, heard before any page's own keys (useNonModalPanel); only a drawer, dialog or popover that
+  // holds the focus keeps its own Esc. Opening it moves the focus into the panel; Esc and Close put it back on the control.
+  useNonModalPanel(rail.open, {panel: railBox, control: ALERTS_CONTROL, focusTarget: '#shell-alerts', onClose: (why) => railDo(why)});
   useDismiss(help, () => setHelp(false), [helpBox], '[data-control="menu"]');
   useDismiss(about, () => setAbout(false), [aboutBox], '[data-control="menu"]');
   useDismiss(tour, () => setTour(false), [tourBox], '[data-control="menu"]');
@@ -258,6 +249,8 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   }, [router]);
 
   const closeRail = useCallback(() => railDo('close'), []);
+  // the panel's Close button: closes it and puts the focus back on the header's alert control
+  const closePanel = useCallback(() => { railDo('close'); document.querySelector(ALERTS_CONTROL)?.focus({preventScroll: true}); }, []);
   useOneOpen(rail.open, closeRail);   // T-3938: the alert panel is one of the header's popovers: one open at a time
   const toggleLearn = useCallback(() => setLearn((on) => { writeLearn(!on); return !on; }), []);
   const hideTitle = !KEEP_TITLE.has(pathname);
@@ -281,14 +274,8 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
     document.addEventListener('visibilitychange', act);
     return () => document.removeEventListener('visibilitychange', act);
   }, [staleBuild]);
-  // "Skip to alerts" opens the rail, then takes the focus into the Alert box once it is drawn
-  const focusAlerts = useRef(false);
-  const skipToAlerts = (event) => { event.preventDefault(); focusAlerts.current = true; railDo('open'); };
-  useEffect(() => {
-    if (!rail.open || !focusAlerts.current) return;
-    focusAlerts.current = false;
-    document.getElementById('shell-alerts')?.focus();
-  }, [rail.open]);
+  // "Skip to alerts" opens the rail; useNonModalPanel then takes the focus into the Alert box
+  const skipToAlerts = (event) => { event.preventDefault(); railDo('open'); };
 
   return (
     <ContractQuickViewProvider staleSeconds={quoteStaleLimit(status.context)} closed={quoteClosed}>
@@ -342,7 +329,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
       <div id="shell-rail" ref={railBox} className={styles.rail} data-testid="shell-rail" data-open={rail.open ? 'true' : 'false'}
         role="region" aria-label="Alerts panel" style={PANEL_VARS}>
         {screenAccess === 'other' ? null : <GlobalAlerts pathname={pathname} readOnly={status.machine?.readOnly} onSummary={onAlertSummary}
-          onOpenAlert={onOpenAlert} onClose={closeRail} />}
+          onOpenAlert={onOpenAlert} onClose={closePanel} />}
       </div>
       {/* T-2450 (owner D1, 30 Oct): Ask MarketMind, one floating button at the bottom right of every page; it carries the
           page's subject (?symbol=) */}

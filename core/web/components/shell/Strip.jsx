@@ -73,12 +73,12 @@ function HelpMenu({learn, onLearn, density, onDensity, onAbout, onHelp, onTour, 
  *  panel (the rail: "Need you now" and "Today, by time"). The critical mark and, T-3092 / T-3410, a blocked sound stay
  *  on it in sight; "1 new since 10:42" rides on its label. T-1261: data-focus = the Ideas card its click opens.
  *  Owner 17 Nov 2026: a new act-now alert (the Alert box's `pulse`) lights it briefly; nothing is drawn over the strip. */
-export function AlertsButton({alerts, seenAt = null, open = false, onClick = () => {}}) {
+export function AlertsButton({alerts, seenAt = null, now = null, open = false, onClick = () => {}}) {
   const act = alerts?.actNow || null;
   const b = alertButtonView(act ? {...alerts, open: act.count, critical: act.critical} : alerts, open);
   const sound = useSoundToggle();
   const muted = sound.attached && sound.state === 'blocked';
-  const fresh = alertsChipView(alerts, seenAt).fresh;
+  const fresh = alertsChipView(alerts, seenAt, now).fresh;
   const words = [act ? actNowWords(act) : '', fresh, muted ? 'sound waits for one click on the page' : ''].filter(Boolean);
   const label = [`${open ? 'Close' : 'Open'} alerts (${b.count || 'none'} need you now)`, ...words].join(' · ');
   return (
@@ -187,7 +187,7 @@ export default function Strip({pages, tabs, control = null, now, refreshedAt, st
             <Icon name="refresh" size={14} />
           </button>
 
-          <AlertsButton alerts={alerts} seenAt={seenAt} open={railOpen} onClick={onAlerts} />
+          <AlertsButton alerts={alerts} seenAt={seenAt} now={now} open={railOpen} onClick={onAlerts} />
           <HelpMenu learn={learn} onLearn={onLearn} density={density} onDensity={onDensity} onAbout={onAbout} onHelp={onHelp} onTour={onTour} version={version} />
         </span>
       </div>
