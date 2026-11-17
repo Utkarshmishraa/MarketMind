@@ -104,7 +104,7 @@ export function everyIndexRows(rows, {plan = null, lanes = {}, chosen = null} = 
     const against = againstYesterday(row, plan, index.symbol);
     const range = todaysRange(row);
     return {symbol: index.symbol, label: index.label, recorded: true, value, tone: pct === null ? 'info' : pct > 0 ? 'ok' : pct < 0 ? 'crit' : 'info',
-      lane, against, range,
+      lane, against, range, previousClose: isNum(row.previous_close) ? n(row.previous_close) : null,
       sentence: `${index.label}: ${value}${row.move_label ? ` (${row.move_label})` : ' today'}. ${against}. ${range}. ${lane}.`};
   });
   const at = out.findIndex(r => r.symbol === chosen);

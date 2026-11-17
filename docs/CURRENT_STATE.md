@@ -15,18 +15,18 @@
 | jobs | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
 | market-data | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
 | trades | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
-| web | `25013b04` | 17 Nov 06:59 IST | deploy/gate of 25013b04, check passed |
+| web | `9767d263` | 17 Nov 08:11 IST | hotfix of 9767d263, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 17 Nov 08:11 IST · `9767d263` · hotfix: web, check passed · T-3799, T-3800
 - 17 Nov 06:59 IST · `25013b04` · deployed (web), check passed · web at 25013b04; no ticket names this commit
 - 17 Nov 06:56 IST · `fcd35c02` · deployed (web), check passed · web at fcd35c02; no ticket names this commit
 - 17 Nov 06:52 IST · `fcd35c02` · deployed, check passed · T-3739, T-3784, T-3785, T-3786, T-3788, T-3790, T-3792
 - 17 Nov 06:45 IST · `d1f2acbf` · rolled back to d1f2acbf after 2bb37494 · every service at d1f2acbf; no ticket names this commit
-- 17 Nov 06:44 IST · `2bb37494` · not deployed: the deploy stopped · every service at 2bb37494; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (54):
+**Open P0/P1 tickets** (59):
 
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
@@ -35,6 +35,7 @@
 - T-3736 P0 (todo): Phase 0 live-check sweep 17-20 Nov: every fixed and deployed ticket checked live once, evidence recorded
 - T-3739 P0 (in review): Trades: account A closed total matches its fills (shows +4.23 lakh, the fills support +3.35 lakh)
 - T-3797 P0 (in review): a deploy no longer starts the backtest rebuild at once: one rebuild a night, after deploys go quiet, with a s…
+- T-3802 P0 (in progress): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
 - T-3394 P1 (todo): OWNER DECISION next week: separate, switched-off order service for live tests (per-trade owner approval, hard…
 - T-3647 P1 (todo): Training and job logs in plain words (owner 15 Nov: logs must always be user-understandable)
 - T-3673 P1 (in progress): FABLE FULL REVIEW + FUTURE ROADMAP: one ticket holding every future requirement (owner 16 Nov)
@@ -52,16 +53,16 @@
 - T-3738 P1 (todo): News facts honest on screen: one symbol rule from the resolver, and an alert when an official source goes emp…
 - T-3740 P1 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3741 P1 (todo): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
-- T-3743 P1 (todo): Automate the lead's manual steps: in-session live checks, DONE proposals, perf auto-close, night cleanup, bac…
-- … and 29 more (Development page)
+- … and 34 more (Development page)
 
-**Waits on the owner** (3; the Development page's Needs you rule):
+**Waits on the owner** (4; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
+- T-3802 (in progress): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
 
-**In-session checks pending** (20; open tickets whose notes say Monday or in session):
+**In-session checks pending** (23; open tickets whose notes say Monday or in session):
 
 - T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
 - T-3728 (in review): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
@@ -83,6 +84,9 @@
 - T-3790 (in review): the alert note is written from the code template, not by a language model; the unused explainer model referen…
 - T-3792 (in review): Trades recovery card and News price reaction read no recorded day bars after a market-data restart until an i…
 - T-3793 (in review): phone width: Option chain tables section and Home index switcher run past the right edge (cut off)
+- T-3802 (in progress): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
+- T-3804 (in progress): WSL sized for the time of day: small in market hours, large for the night jobs, switched automatically
+- T-3806 (in progress): Backtest tests what it can: point-in-time F&O list, contract catalogue and lot sizes from stored exchange fil…
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in

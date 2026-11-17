@@ -262,11 +262,11 @@ function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop,
 
 /** T-3663 (owner 16 Nov 2026): a full-row item (layout.json grid.fullRow): the whole width of the page under the card
  *  grid, its face always shown (no fold, no "more", no popup: the title is a plain heading). */
-function FullRowCard({c, now, offMarket = false}: {c: GridCard; now: number | null; offMarket?: boolean}) {
+function FullRowCard({c, now, offMarket = false, panel = false}: {c: GridCard; now: number | null; offMarket?: boolean; panel?: boolean}) {
   const age = c.asOf !== undefined && now !== null ? (ageChip as (o: object) => {chip: string; exact: string; state: string; tone: string})({asOf: c.asOf, now, staleAfterS: c.staleAfterS, closed: c.closed ?? offMarket}) : null;   // X5: off-market never STALE by the clock
   const state = c.state === 'na' ? 'na' : c.state === 'stale' || age?.state === 'stale' ? 'stale' : 'ok';
   return (
-    <article className="ui-card" data-card={c.id} data-full-row="" data-urgency={c.urgency} data-state={state}>
+    <article className="ui-card" data-card={c.id} data-full-row={panel ? undefined : ''} data-panel={panel ? '' : undefined} data-urgency={c.urgency} data-state={state}>
       <header className="ui-card-head">
         <h3 className="ui-card-title" data-plain="" title={age?.exact || undefined}>{c.title}</h3>
         {c.chip || c.provenance || age?.chip ? <span className="ui-card-right"><ProvenanceChip label={c.provenance} context="backtest" />{c.chip || null}{age?.chip ? <span className="ui-age" data-state={age.state} data-tone={age.tone}>{age.chip}</span> : null}</span> : null}
@@ -277,6 +277,15 @@ function FullRowCard({c, now, offMarket = false}: {c: GridCard; now: number | nu
       {c.footer ? <footer className="ui-card-foot">{c.footer}</footer> : null}
     </article>
   );
+}
+
+/** T-3799 (owner 17 Nov 2026): the same card face for a card a page lays out itself outside its grid (Home's index block:
+ *  the chosen index's chart, heatmap, moves and sectors beside its switcher). The page places it; the face, the age chip
+ *  and the unavailable state are the grid's own. */
+export function PanelCard({c}: {c: GridCard}) {
+  const now = useAgeNow();
+  const offMarket = offMarketMode(useContext(EmptySessionContext));
+  return <FullRowCard c={c} now={now} offMarket={offMarket} panel />;
 }
 
 

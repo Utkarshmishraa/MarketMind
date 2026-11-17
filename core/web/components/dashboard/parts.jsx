@@ -3,6 +3,7 @@
 // static rendering). The template (components/ui PageLayout) draws the card frame, title, age chip and drawer; these
 // draw what is inside. Every visual is drawn from data already on the page; none is invented. No index price, India
 // VIX, session, Kite or open risk here: the header strip shows them once.
+import {useEffect, useRef, useState} from 'react';
 import {IndexDayLine} from './IndexSpark';
 import EmptyState from '../ui/EmptyState';
 import FactTiles from '../ui/FactTiles';
@@ -62,6 +63,8 @@ export function IndexToday({row, phase, spark, can, selected, onSelect, prev = n
     <div className={styles.idx} data-index={row.symbol}>
       {row.move_label ? <small className={styles.dim}>{row.move_label}</small> : null}
       <IndexDayLine symbol={row.symbol} closes={spark} previous={row.previous_close} className={styles.spark} />
+      {/* T-3799: an index whose five-minute line is not served says so in words, never a flat or invented line */}
+      {!reading && Array.isArray(spark) && spark.length < 2 ? <p className={styles.dim} data-testid="index-no-line">No day line recorded for this index yet</p> : null}
       <RangeBar low={row.low} high={row.high} last={row.last} open={row.open} prevHigh={prev?.high} prevLow={prev?.low} reading={reading} />
       {/* UI WP-2 (spec H10, review 16 Nov: monospace sentences over three lines): four small fact tiles of the one tile
           grid (Low, High, Previous close, From open), numbers in tabular figures */}
@@ -220,57 +223,110 @@ export function HeatKey() {
   </p>;
 }
 
-/** T-2120 / T-2507 H: the map's layout values (layout.json dashboardHeat) as CSS variables of the map box: square tiles of
- * tile.size px, sector columns no narrower than colMin, the map no taller than tile.maxVh. */
+/** T-2120 / T-2507 H: the map's layout values (layout.json dashboardHeat) as CSS variables of the map box: tiles of at
+ * least tile.size px, sector blocks no narrower than colMin. T-3799: no height cap (the map grows with its card; the old
+ * tile.maxVh is no longer read). */
 export function heatVars() {
   const {colMin, tile} = LAYOUT.dashboardHeat;
   return {'--heat-col-min': `${colMin}px`, '--heat-tile': `${tile.size}px`, '--heat-gap': `${tile.gap}px`,
-    '--heat-sym': `${tile.symPx}px`, '--heat-text-min': `${tile.textMin}px`, '--heat-max-h': `${tile.maxVh}vh`};
+    '--heat-sym': `${tile.symPx}px`, '--heat-text-min': `${tile.textMin}px`};
 }
 
-/** `focus` ({symbol, sector}, owner 12 Nov 2026: ?heatmap=SYMBOL): that tile and its sector stand out. */
+/** T-3799 (owner 17 Nov 2026: "one narrow column of tiles in a wide empty card"): how many equal columns a map of `n`
+ *  tiles takes in a box `width` px wide, so its rows are balanced (12 tiles that fit 10 a row draw 6 + 6, never 10 + 2)
+ *  and every tile is at least `tile` px. null while the width is unknown (the CSS then fills as many as fit). Pure. */
+export function balancedCols(width, n, tile, gap) {
+  if (!(width > 0) || !(n > 0)) return null;
+  const fit = Math.max(1, Math.floor((width + gap) / (tile + gap)));
+  return Math.max(1, Math.ceil(n / Math.ceil(n / fit)));
+}
+
+/** The map box's drawn width (ResizeObserver; 0 before the first layout and where there is none, as in a test). */
+function useBoxWidth(ref) {
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    ro.observe(el);
+    setWidth(el.clientWidth);
+    return () => ro.disconnect();
+  }, [ref]);
+  return width;
+}
+
+/** One sector block's share of a map row: as wide as its company count (a CSS variable; the rule is in the stylesheet). */
+const sectorShare = g => ({'--sector-n': g.items.length});
+
+/** T-3799: the line that stands for the Sectors card when the index has one sector (NIFTY FIN SERVICE, BANKNIFTY):
+ *  its name, its equal-weighted move (sign and arrow, never colour alone) and its company count, at the head of the map. */
+export function OneSectorLine({group}) {
+  return <p className={styles.oneSector} data-testid="heat-one-sector">
+    <span>{sectorLabel(group.name)}</span>{isNum(group.avg) ? <em className={styles.num} data-dir={dir(group.avg)}>{moveText(group.avg)}</em> : null}
+    <small>{group.items.length} {group.items.length === 1 ? 'company' : 'companies'} · one sector</small>
+  </p>;
+}
+
+function HeatCell({item, greyAll, frozen, focus, onOpen}) {
+  const has = pricedItem(item);
+  const lastClose = item.quoteStatus === 'LAST_CLOSE';
+  const stale = greyAll || (item.quoteStatus !== 'VALID' && !lastClose);
+  const none = item.quoteStatus === 'PENDING' ? 'loading…' : 'no quote';   // T-1328: still being fetched, not absent
+  // T-2120 (live check 29 Oct: at the last close every tile showed its price and none its % change): a tile always
+  // shows the day's % change; the last-close price is in its label and tooltip
+  const value = !has ? none : moveText(item.dayChangePct);
+  const ariaValue = !has ? none : lastClose ? `last close ${exactMoney(item.currentPrice)} · ${moveText(item.dayChangePct)}` : moveText(item.dayChangePct);
+  return (
+    <button type="button" className={styles.tile} data-stale={(has && stale) || undefined} data-missing={!has || undefined}
+      data-focus={focus?.symbol === item.symbol || undefined} aria-current={focus?.symbol === item.symbol || undefined}
+      data-pending={item.quoteStatus === 'PENDING' || undefined}
+      style={has ? {background: moveTint(item.dayChangePct, stale)} : undefined} onClick={() => onOpen(item.symbol)}
+      title={`${item.symbol} · ${item.sector}${has && lastClose ? ` · last close ${exactMoney(item.currentPrice)}` : ''}`}
+      aria-label={`${item.symbol} ${ariaValue}, ${item.sector}${frozen ? ', frozen in the closing auction' : ''}. Open research.`}>
+      <span className={styles.tileSym}>{item.symbol}</span>
+      <LiveValue className={styles.tilePct} value={!has ? null : item.dayChangePct} direction={dir(item.dayChangePct)}>{value}</LiveValue>
+    </button>
+  );
+}
+
+/** `focus` ({symbol, sector}, owner 12 Nov 2026: ?heatmap=SYMBOL): that tile and its sector stand out.
+ *  T-3799: the map fills its card for any index: one group (By move, or an index of one sector) is one grid of equal
+ *  tiles across the whole width in balanced rows (balancedCols); several sectors share each row by company count and
+ *  their tiles fill each block. The map grows with its card: no height cap, no inner scroll bar, never sideways. */
 export function HeatBody({universe, groups, mode, onOpen, frozen, fresh, focus = null}) {
   const greyAll = Boolean(frozen) || fresh.stale;
+  const box = useRef(null);
+  const width = useBoxWidth(box);
+  const single = groups.length === 1;
+  const one = single && groups[0].name ? groups[0] : null;
+  const {tile} = LAYOUT.dashboardHeat;
+  const cols = single ? balancedCols(width, groups[0].items.length, tile.size, tile.gap) : null;
+  const tiles = g => g.items.map(item => <HeatCell key={item.symbol} item={item} greyAll={greyAll} frozen={frozen} focus={focus} onOpen={onOpen} />);
   return <>
     {universe.error && <p className={styles.notice} role="status">{universe.error}</p>}
     {universe.items.length > 0 && <HeatKey />}
+    {one ? <OneSectorLine group={one} /> : null}
     {universe.status === 'SWITCHING' && <p className={styles.notice} role="status" data-testid="heat-switching">Loading {universe.switchingTo} companies… the map below is still {universe.name}.</p>}
     {frozen ? <p className={styles.dim} data-stale>{frozen}</p> : null}
     {focus ? <p className={styles.dim} data-testid="heat-focus" role="status">{focus.sector ? `${focus.symbol} · ${sectorLabel(focus.sector)}` : `Finding ${focus.symbol} on the map…`}</p> : null}
-    <div className={styles.heat} data-frozen={Boolean(frozen) || undefined} data-testid="heatmap" data-mode={mode}
+    <div className={styles.heat} data-frozen={Boolean(frozen) || undefined} data-testid="heatmap" data-mode={mode} ref={box}
       style={heatVars()}
       aria-busy={universe.status === 'SWITCHING' || undefined} aria-label={`${universe.name || 'Index'} companies, price move only`}>
       {!universe.items.length && (universe.status === 'LOADING' ? <p className="ui-state" role="status" aria-label="Loading companies">Loading companies…</p>
         : universe.status === 'DEGRADED'
           ? <EmptyState state="unavailable" title="Company prices not available" reason="Kite quotes could not be read · log in again on System › Kite" />
           : <EmptyState state="unavailable" title="No company list for this index" reason="There is no verified company list for this index. No substitute list is shown." />)}
-      {groups.length > 0 && <div className={styles.heatMap}>{groups.map(g => (
-        <div key={g.name || 'all'} className={styles.sector} data-sector={g.name || undefined} data-focus-sector={(focus?.sector && g.name === focus.sector) || undefined}>
-          {g.name && <div className={styles.sectorHead} title={`${g.name}: ${g.items.length} ${g.items.length === 1 ? 'company' : 'companies'}${isNum(g.avg) ? `, equal-weighted ${moveText(g.avg)}` : ''}`}>
-            <span>{sectorLabel(g.name)}</span>{isNum(g.avg) && <em data-dir={dir(g.avg)}>{moveText(g.avg)}</em>}</div>}
-          {g.items.map(item => {
-            const has = pricedItem(item);
-            const lastClose = item.quoteStatus === 'LAST_CLOSE';
-            const stale = greyAll || (item.quoteStatus !== 'VALID' && !lastClose);
-            const none = item.quoteStatus === 'PENDING' ? 'loading…' : 'no quote';   // T-1328: still being fetched, not absent
-            // T-2120 (live check 29 Oct: at the last close every tile showed its price and none its % change): a tile always
-            // shows the day's % change; the last-close price is in its label and tooltip
-            const value = !has ? none : moveText(item.dayChangePct);
-            const ariaValue = !has ? none : lastClose ? `last close ${exactMoney(item.currentPrice)} · ${moveText(item.dayChangePct)}` : moveText(item.dayChangePct);
-            return (
-              <button key={item.symbol} type="button" className={styles.tile} data-stale={(has && stale) || undefined} data-missing={!has || undefined}
-                data-focus={focus?.symbol === item.symbol || undefined} aria-current={focus?.symbol === item.symbol || undefined}
-                data-pending={item.quoteStatus === 'PENDING' || undefined}
-                style={has ? {background: moveTint(item.dayChangePct, stale)} : undefined} onClick={() => onOpen(item.symbol)}
-                title={`${item.symbol} · ${item.sector}${has && lastClose ? ` · last close ${exactMoney(item.currentPrice)}` : ''}`}
-                aria-label={`${item.symbol} ${ariaValue}, ${item.sector}${frozen ? ', frozen in the closing auction' : ''}. Open research.`}>
-                <span className={styles.tileSym}>{item.symbol}</span>
-                <LiveValue className={styles.tilePct} value={!has ? null : item.dayChangePct} direction={dir(item.dayChangePct)}>{value}</LiveValue>
-              </button>
-            );
-          })}
-        </div>
-      ))}</div>}
+      {single && groups[0].items.length > 0 ? <div className={styles.heatMap} data-single="" data-cols={cols || undefined}
+        data-sector={one?.name || undefined} data-focus-sector={(one && focus?.sector === one.name) || undefined}
+        style={cols ? {'--heat-cols': cols} : undefined}>{tiles(groups[0])}</div>
+        : groups.length > 1 ? <div className={styles.heatMap}>{groups.map(g => (
+          <div key={g.name || 'all'} className={styles.sector} data-sector={g.name || undefined} data-focus-sector={(focus?.sector && g.name === focus.sector) || undefined}
+            style={sectorShare(g)}>
+            {g.name && <div className={styles.sectorHead} title={`${g.name}: ${g.items.length} ${g.items.length === 1 ? 'company' : 'companies'}${isNum(g.avg) ? `, equal-weighted ${moveText(g.avg)}` : ''}`}>
+              <span>{sectorLabel(g.name)}</span>{isNum(g.avg) && <em data-dir={dir(g.avg)}>{moveText(g.avg)}</em>}</div>}
+            {tiles(g)}
+          </div>
+        ))}</div> : null}
     </div>
   </>;
 }
