@@ -422,10 +422,11 @@ def test_the_watchdog_only_alerts_and_the_heavy_profile_asks_the_vm_size():
 
 def test_the_heavy_profile_above_the_night_vm_is_one_plain_line():
     over = {**CONF, "JOBS_CPUS_HEAVY": "18", "WSL_VM_NIGHT_CPUS": "16"}
-    assert wd.heavy_fit_line(over) == ("deploy/ops.conf: JOBS_CPUS_HEAVY 18 is above WSL_VM_NIGHT_CPUS 16: heavy jobs get "
-                                       "16 CPUs (the owner's values are kept; the owner decides)")
+    assert wd.heavy_fit_line(over) == ("deploy/ops.conf: JOBS_CPUS_HEAVY 18 is above WSL_VM_NIGHT_CPUS 16 minus the 2 CPUs "
+                                       "kept for the live services: heavy jobs get 14 CPUs (the owner's values are kept; "
+                                       "the owner decides)")
     # the live ops.conf: a mismatch is always said (17 Nov: the owner's 18 in the 16-CPU night VM), a fit never
-    live = float(CONF["JOBS_CPUS_HEAVY"]) > float(CONF["WSL_VM_NIGHT_CPUS"])
+    live = float(CONF["JOBS_CPUS_HEAVY"]) > float(CONF["WSL_VM_NIGHT_CPUS"]) - wd.JOBS_HEAVY_LIVE_CPUS_DEFAULT
     assert ("JOBS_CPUS_HEAVY" in wd.heavy_fit_line(CONF)) == live
-    assert wd.heavy_fit_line({**CONF, "JOBS_CPUS_HEAVY": "16"}) == ""
-    assert "JOBS_MEMORY_HEAVY_MB 22000" in wd.heavy_fit_line({**CONF, "JOBS_CPUS_HEAVY": "16", "JOBS_MEMORY_HEAVY_MB": "22000"})
+    assert wd.heavy_fit_line({**CONF, "JOBS_CPUS_HEAVY": "14"}) == ""
+    assert "JOBS_MEMORY_HEAVY_MB 22000" in wd.heavy_fit_line({**CONF, "JOBS_CPUS_HEAVY": "14", "JOBS_MEMORY_HEAVY_MB": "22000"})
