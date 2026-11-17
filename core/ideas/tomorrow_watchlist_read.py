@@ -12,6 +12,7 @@ import json
 import logging
 import re
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Mapping
 
 import shared.session
@@ -537,6 +538,46 @@ def closes_check(body: Mapping, opens: datetime | None, now: datetime, provision
     return {"state": "MISSED", "text": "Not rebuilt from the settled closing prices: the picks rest on the first closes"}
 
 
+BATCHES_FILE = Path(__file__).resolve().parents[1] / "config" / "batches.yaml"
+_BUILD_SPEC: dict[str, tuple[float, object]] = {}   # path -> (mtime, build_ist): read once per file change
+
+
+def _build_spec(path: Path) -> object:
+    """config/batches.yaml loop.provisional_watchlist.build_ist (the jobs loop's own trigger, jobs/jobs.py), or None."""
+    mtime = path.stat().st_mtime
+    hit = _BUILD_SPEC.get(str(path))
+    if hit is None or hit[0] != mtime:
+        import yaml
+        doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        spec = ((doc.get("loop") or {}).get("provisional_watchlist") or {}).get("build_ist")
+        hit = (mtime, spec)
+        _BUILD_SPEC[str(path)] = hit
+    return hit[1]
+
+
+def provisional_build(now: datetime, path: Path | None = None) -> dict:
+    """T-4026 (owner 17 Nov 14:10: "No list yet today. Built shortly before the close" for most of the session): when the
+    in-session list is built today, from the jobs loop's own trigger (batches.yaml loop.provisional_watchlist.build_ist,
+    a schedule anchor) resolved for today by the session owner (shared.session); only on an OPEN day (a holiday, a
+    weekend or an unverified day: not built today). {"at": "HH:MM" | None, "state", "text"}; "built before the close"
+    when the time cannot be known."""
+    day = now.astimezone(IST).date()
+    unknown = {"at": None, "state": "UNKNOWN", "text": "Built before the close"}
+    try:
+        sched = shared.session.load()
+        if sched.day_state(day) != shared.session.OPEN:
+            return {"at": None, "state": "NOT_TODAY", "text": "Not built today: no session"}
+        at = shared.session.resolve_time(_build_spec(path or BATCHES_FILE), day, sched)
+    except Exception:  # noqa: BLE001 - an unreadable config or calendar: the time is not claimed
+        return unknown
+    if at is None:
+        return unknown
+    hhmm = at.strftime("%H:%M")
+    due = now.astimezone(IST).time().replace(tzinfo=None) < at
+    return {"at": hhmm, "state": "DUE" if due else "LATE",
+            "text": f"Built at {hhmm} today" if due else f"Due at {hhmm} today, not built yet"}
+
+
 def view(row: dict | None, previous: dict | None, gift: Mapping | None, now: datetime, *, recent: list | None = None,
          bars: Mapping | None = None, bars_error: str | None = None, provisional: dict | None = None) -> dict:
     """The read shape. ``desk_visible`` only before the list's session opens (shared.session: 09:15 on a regular
@@ -554,7 +595,9 @@ def view(row: dict | None, previous: dict | None, gift: Mapping | None, now: dat
                 "text": " ".join(t for t in (result.fired_words(previous["body"]["target_session"], f), groups) if t),
                 "groups_text": groups, **{k: f.get(k) for k in ("count", "fired", "won", "lost", "net_rupees_1_lot", "groups")}}
     base = {"label": LABEL, "advisory": ADVISORY, "previous": prev, "decision_support_only": True,
-            "results": _results(recent if recent is not None else [r for r in (row,) if r], bars, bars_error, now)}
+            "results": _results(recent if recent is not None else [r for r in (row,) if r], bars, bars_error, now),
+            # T-4026: when today's in-session list is built (Home's empty "next session's list" line)
+            "provisional_build": None if is_provisional else provisional_build(now)}
     if not row:
         return {**base, "state": "NONE", "desk_visible": False, "picks": [], "count": 0, "target_session": None,
                 "title": "Tomorrow's watchlist", "text": "Tomorrow's watchlist: not built yet (it is made after the close)"}

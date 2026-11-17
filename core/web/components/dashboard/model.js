@@ -283,8 +283,20 @@ export function marketTrend(plan, now = null) {
   if (!bias.value || bias.value === 'UNAVAILABLE') return {value: null, reason: bias.reason || 'no market trend reading'};
   // T-2522: the one trend-word map; a code with no word reads "Not known" and its drawer names the code
   const word = trendWord(bias.value);
-  return {value: word.text, asOf: bias.as_of || null, stale: biasStale(bias, now),
+  return {value: word.text, asOf: bias.as_of || null, stale: biasStale(bias, now), ...trendBasis(bias),
     ...(word.known ? {} : {reason: `the trend reading "${bias.value}" has no plain word yet`})};
+}
+
+/** T-4020 (owner 17 Nov 12:47: "is nifty market trend still up and valid?"): what the trend reading rests on, as the
+ *  ideas service serves it on the bias (premarket_plan regime_facts / pullback_line): the index it is read on, whether
+ *  it is live, when it was read, up to three facts and the words-only pull-back line. Nothing is computed here. */
+export function trendBasis(bias) {
+  const index = bias?.index || 'NIFTY';
+  const at = bias?.as_of ? istClock(bias.as_of) : '';
+  const facts = Array.isArray(bias?.facts) ? bias.facts.filter(f => typeof f === 'string' && f).slice(0, 3) : [];
+  const pullback = typeof bias?.pullback?.text === 'string' ? bias.pullback.text : '';
+  const read = `${index}, ${bias?.live ? 'live reading' : 'last reading'}${at ? ` at ${at}` : ''}`;
+  return {index, live: Boolean(bias?.live), facts, pullback, read};
 }
 
 /** Yesterday's result in one line: the ideas' total R and how many reached Target 1 or the stop first (the plan's

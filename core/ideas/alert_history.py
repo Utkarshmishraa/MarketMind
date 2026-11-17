@@ -23,7 +23,9 @@ All SQLite access goes through ``Repository.connect()`` (WAL + busy_timeout). Mi
 """
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -38,6 +40,7 @@ MARK_STATES = ("COLLAPSED", "CAPPED", "ACKED", "SNOOZED")
 TIERS = ("critical", "action", "info")
 SCAN_LIMIT = 20000
 MAX_TEXT = 200
+_log = logging.getLogger(__name__)
 DEFAULT_CAP = {"default": None, "min": 1, "max": 200, "choices": [5, 10, 20, 30, 50]}
 
 
@@ -229,6 +232,31 @@ def _known_ids(conn, event_ids: set[str]) -> set[str]:
         known.update(json.loads(conn.execute(f"SELECT json_group_array(event_id) FROM alert_history WHERE event_id IN "
                                              f"({','.join('?' * len(chunk))})", chunk).fetchone()[0]))
     return known
+
+
+def with_idea_alerts(detail: Callable[[str], Any], history: Callable[[], "AlertHistory | None"], *,
+                     today: Callable[[], date] | None = None) -> Callable[[str], Any]:
+    """T-3921: the Ideas case-file reader ``detail`` (event id -> the idea's full record, awaited) with the idea's alerts
+    of the session attached as ``session_alerts``: this history's rows of today (IST, ideas.clock) for the record's idea
+    id, newest first, each in its state now (``day``). An unreadable history leaves the record as it was (no key), so
+    the case shows the open alerts it had before, never a false "no alerts"."""
+    today = today or clk.today
+
+    async def read(event_id: str):
+        full = await detail(event_id)
+        pay = full.get("payload") if isinstance(full, dict) else None
+        idea_id = str((pay or {}).get("idea_id") or "") if isinstance(pay, dict) else ""
+        hist = history()
+        if not idea_id or hist is None:
+            return full
+        try:
+            body = await asyncio.to_thread(hist.day, today().isoformat(), True)
+        except Exception as exc:  # noqa: BLE001 - the case keeps the open alerts; the read never fails on the history
+            _log.warning("idea_alert_history_failed error=%s", type(exc).__name__)
+            return full
+        rows = [r for r in body.get("items") or [] if str(r.get("idea_id") or "") == idea_id]
+        return {**full, "session_alerts": rows}
+    return read
 
 
 class AlertHistory:

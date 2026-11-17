@@ -24,9 +24,11 @@ Method (every number below the line marked UNCALIBRATED is a chosen setting, not
   horizon is the median and 75th percentile of sessions the reached starts took; the odds are the share of all starts
   that reached within that 75th percentile, with the number of starts. Starts overlap (neighbouring days share most of
   their window), so the independent cases are far fewer than the count; the read says so.
-* Action word: "Hold to target" when the trend is up or the odds are at least ``hold_odds_min``; "Exit below stop"
-  when the trend is down and the odds are under ``exit_odds_max``; otherwise "Reduce on strength" (sell part at the
-  resistance zones on a rise). The 2-3 facts that decided it are written beside it.
+* Action word: "Hold to target" when the trend is up or the odds are at least ``hold_odds_min``; the exit case when the
+  trend is down and the odds are under ``exit_odds_max``; otherwise "Reduce on strength" (sell part at the resistance
+  zones on a rise). The 2-3 facts that decided it are written beside it. T-3929: the exit case's words match the price
+  beside them (exit_words): "Stop 252.40: exit if it trades below" while the price is on the safe side of the stop,
+  "Through the stop 252.40: exit" only when a believable price is at or past it (side-signed for a short).
 * Fundamentals: Kite carries none and no fundamentals source is connected: shown as not available, never invented.
 * After you exit: the newest tomorrow's watchlist picks with a stock buy setup (trend breakout / pullback) whose idea
   type has a measured edge in the one grade source (backtest_view_parts.family_grade: PROVEN or SMALL EDGE); entry
@@ -65,7 +67,7 @@ CREATE TABLE IF NOT EXISTS holding_review (
   session TEXT PRIMARY KEY, computed_at TEXT NOT NULL, body_json TEXT NOT NULL);
 """
 HOLD, REDUCE, EXIT = "HOLD", "REDUCE", "EXIT"
-ACTION_WORDS = {HOLD: "Hold to target", REDUCE: "Reduce on strength", EXIT: "Exit below stop"}
+ACTION_WORDS = {HOLD: "Hold to target", REDUCE: "Reduce on strength"}   # EXIT is worded by exit_words (T-3929)
 FUNDAMENTALS = {"available": False,
                 "text": "Fundamentals not available: Kite gives prices only (no RoE, RoCE, growth or P/E), and no "
                         "fundamentals source is connected. Nothing here is a fundamental view."}
@@ -261,6 +263,27 @@ def action(trend_state: str, odds: float | None, cfg: Settings) -> str:
     return REDUCE
 
 
+def exit_words(stop: Any, price: Any, short: bool = False) -> str:
+    """T-3929 (17 Nov: "Exit below stop" beside a price 3.8% above the stop read as "exit now"): the exit case in words
+    that match the facts beside them. A long's stop is crossed when the price is at or under it, a short's when it is at
+    or over it; only then, on a believable price (a finite number above zero), the exit word; otherwise the condition.
+    Advisory words only (D-006): nothing here places, modifies or cancels an order."""
+    stop_n, price_n = _num(stop), _num(price)
+    if stop_n is None:
+        return "Exit case: no stop known"
+    side = "above" if short else "below"
+    crossed = price_n is not None and price_n > 0 and (price_n >= stop_n if short else price_n <= stop_n)
+    return f"Through the stop {_price(stop_n)}: exit" if crossed else f"Stop {_price(stop_n)}: exit if it trades {side}"
+
+
+def action_text(act: str | None, stop: Any, price: Any, quantity: Any = None) -> str | None:
+    """The action word of one holding; the exit case through exit_words (a negative quantity is a short)."""
+    if act == EXIT:
+        q = _num(quantity)
+        return exit_words(stop, price, short=q is not None and q < 0)
+    return ACTION_WORDS.get(act) if act else None
+
+
 def review(holding: Mapping, bars: Sequence, cfg: Settings = Settings(), source: str = "") -> dict:
     """One holding's review from its day bars (session order, adjusted) and its Kite row (symbol, quantity,
     avgPrice, ltp, sector). Pure."""
@@ -309,7 +332,7 @@ def review(holding: Mapping, bars: Sequence, cfg: Settings = Settings(), source:
     facts.append(f"stop {_price(stop)}: {stop_basis}"
                  + (f"; it sits {100 * (price - stop) / price:.1f}% under the price" if price else ""))
     in_profit = avg is not None and price >= avg
-    return {**head, "state": "OK", "action": act, "action_text": ACTION_WORDS[act],
+    return {**head, "state": "OK", "action": act, "action_text": action_text(act, stop, price, head["quantity"]),
             "in_profit": in_profit, "pnl_pct": _r(100 * (price / avg - 1), 1) if avg else None,
             "atr": _r(atr_now), "trend": tr, "stop": {"price": _r(stop), "basis": stop_basis, "status": "UNCALIBRATED"},
             "targets": targets, "support": list(reversed(support))[:3], "resistance": resistance[:3],
@@ -384,7 +407,19 @@ def read(ledger) -> dict | None:
         if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='holding_review'").fetchone():
             return None
         row = conn.execute("SELECT body_json FROM holding_review ORDER BY session DESC LIMIT 1").fetchone()
-    return json.loads(row[0]) if row else None
+    return reword(json.loads(row[0])) if row else None
+
+
+def reword(body: dict) -> dict:
+    """T-3929: every stored holding's action words from its own stored facts (action, stop, price), so a review kept
+    before this fix reads like a new one ("Stop 252.40: exit if it trades below", not "Exit below stop"). When the
+    review is made and what it decided are unchanged."""
+    for account in body.get("accounts") or []:
+        for h in (account.get("holdings") or []) if isinstance(account, dict) else []:
+            if isinstance(h, dict) and h.get("state") == "OK" and h.get("action"):
+                h["action_text"] = action_text(h["action"], (h.get("stop") or {}).get("price"), h.get("price"),
+                                               h.get("quantity"))
+    return body
 
 
 def view(body: dict | None, account: str | None = None) -> dict:
