@@ -1,9 +1,9 @@
 'use client';
 // T-1398 (T-1394 section 3.2): the KPI strip and the KPI card on the shared core (lib/ui-core: ageOf, kpiState,
-// changeTone). A page defines up to LAYOUT.kpiMax KPIs in priority order; the strip shows var(--kpis) of them (5 at
-// 1366, 6 from 1600; generated from core/config/ui/layout.json) and the rest wrap into a clipped second row, so the
-// count follows the screen with no layout shift. A KPI the screen hides is inert and stays one click away in the
-// drawer of the last visible KPI. Click / Enter on a KPI opens the drawer with its basis, source field and rule.
+// changeTone). A page defines up to LAYOUT.kpiMax KPIs in priority order; T-4030: the strip shows them all in one row
+// or in even rows, from the strip's width (lib/ui-core/ui.css .ui-kpis, layout.json kpiMinW), with no layout shift; a
+// phone shows bp.phone.kpiTiles of them and a KPI it hides is inert and stays one click away in the drawer of the last
+// visible KPI. Click / Enter on a KPI opens the drawer with its basis, source field and rule.
 // Presentation only: values arrive formatted (lib/ui-core/money for rupees), the page config owns the colour rules.
 import {memo, useContext, useEffect, useRef, useState, type ReactNode, type RefObject} from 'react';
 import {sameData} from '@/lib/ui-core/same-data.js';
@@ -187,39 +187,32 @@ export default function KpiStrip({kpis, label = 'Key figures'}: {kpis: Kpi[]; la
   const latest = useRef(new Map<string, Kpi>());
   latest.current = new Map(list.map((k) => [k.id, k]));   // read by a card's drawer at click time (fresh `detail`)
   const ready = now !== null && list.every((k) => !k.loading && ((k.value !== null && k.value !== undefined && k.value !== '') || Boolean(k.reason)));
-  // visible count = the strip's grid columns at this width (var(--kpis)); the rest are clipped and made inert
+  // visible count = every tile, or bp.phone.kpiTiles on a phone (kpisShown); the rest are folded and made inert
   const visible = useVisibleCount(ref, list.length);
   const last = Math.min(visible, list.length) - 1;
   return (
     <div ref={ref} className="ui-kpis" role="group" aria-label={label} data-kpi-count={list.length} data-kpi-visible={visible}
-      data-kpi-ready={ready ? 'true' : undefined} style={kpiFillStyle(list.length)}>
+      data-kpi-ready={ready ? 'true' : undefined} style={kpiCountStyle(list.length)}>
       {list.map((kpi, i) => <KpiCard key={kpi.id} kpi={kpi} now={now} hidden={i >= visible} extra={i === last ? list.slice(visible) : NO_EXTRA} latest={latest} offMarket={offMarket} />)}
     </div>
   );
 }
 
-/** T-3663 (owner 16 Nov 2026: the KPI row never leaves an empty slot): a page with fewer KPIs than the fewest columns any
- *  breakpoint gives (layout.json bp.*.kpis) draws exactly that many columns, so its tiles fill the row on every width;
- *  with more, the breakpoint's --kpis columns and the rest folded behind the last tile, as before. */
-const FEWEST_KPI_COLS = Math.min(...Object.values(LAYOUT.bp as Record<string, {kpis?: number}>).map((b) => b.kpis ?? Infinity));
-export const kpiFillStyle = (n: number) => (n > 0 && n <= FEWEST_KPI_COLS ? {'--kpi-cols': String(n)} as React.CSSProperties : undefined);
+/** T-3663 / T-3949 / T-4030: the strip says how many tiles it has (--kpi-n); ui.css .ui-kpis draws them in one row, or
+ *  in the fewest even rows when the strip's width holds fewer at layout.json kpiMinW each (6 where 5 fit: 3 + 3). */
+export const kpiCountStyle = (n: number) => (n > 0 ? {'--kpi-n': String(n)} as React.CSSProperties : undefined);
 
 /** How many KPI tiles are shown: on the phone (portrait or held sideways: the one phone query) layout.json
  *  bp.phone.kpiTiles (UI refinement TO13 / H12: the rest fold behind the last tile, "+N", so the page starts on the first
- *  screen); otherwise the strip's grid columns at this width, the rest folded behind the last tile. */
+ *  screen); otherwise every tile (T-3949: they wrap into even rows, none is folded away). */
 const PHONE_KPIS = Number((LAYOUT.bp.phone as {kpiTiles?: number}).kpiTiles) || Infinity;
-export const kpisShown = (phone: boolean, cols: number, n: number) => (phone ? Math.min(PHONE_KPIS, n)
-  : Number.isFinite(cols) && cols > 0 ? Math.min(cols, n) : n);
+export const kpisShown = (phone: boolean, n: number) => (phone ? Math.min(PHONE_KPIS, n) : n);
 
 function useVisibleCount(ref: RefObject<HTMLDivElement | null>, n: number) {
   const [count, setCount] = useState(n);
   useEffect(() => {
-    const el = ref.current;
-    if (!el) return undefined;
-    const read = () => {
-      const cols = parseInt(getComputedStyle(el).getPropertyValue('--kpis'), 10);
-      setCount(kpisShown(window.matchMedia(phoneMediaQuery(LAYOUT)).matches, cols, n));
-    };
+    if (!ref.current) return undefined;
+    const read = () => setCount(kpisShown(window.matchMedia(phoneMediaQuery(LAYOUT)).matches, n));
     read();
     window.addEventListener('resize', read);
     return () => window.removeEventListener('resize', read);

@@ -69,16 +69,20 @@ def test_layout_values_the_spec_relies_on():
     assert {"1366", "1920", "phone"} <= set(bp)
     for key in (k for k in bp if k.isdigit()):
         # Part 9 (owner 4 Nov): one left-column width `side` replaces the separate list and picker widths
-        assert {"box", "side", "cols", "kpis"} <= set(bp[key]), key
+        assert {"box", "side"} <= set(bp[key]), key
         assert "list" not in bp[key] and "picker" not in bp[key], key
-        assert bp[key]["kpis"] <= layout["kpiMax"], key
+        # T-4030 (owner 17 Nov 2026: no per-width hard-coding): card columns and key-figure rows are fluid
+        assert "cols" not in bp[key] and "kpis" not in bp[key], key
+    assert layout["grid"]["colMinW"] > 0 and 0 < layout["kpiMinW"] and "cols" not in bp["phone"]
     # T-2115: cards are as tall as their content; the fixed card rows and the More cap are retired
     assert "rows" not in layout and "maxCards" not in layout and "listCards" not in layout
     css = _vars(_text(ui_tokens.WEB_CSS), ":root")
     assert css["f14"] == "clamp(13px, calc(13px + 1 * (100vw - 384px) / 982), 14px)"
     assert css["body-fs"].startswith("clamp(13.5px,") and css["body-fs"].endswith(", 15px)")
     assert css["top-h"] == f"{layout['topH']}px" and "grid-rows" not in css and "max-cards" not in css
-    assert css["rail-w"] == f"{bp['1366']['box']}px" and css["kpis"] == str(bp["1366"]["kpis"])
+    assert css["rail-w"] == f"{bp['1366']['box']}px" and "kpis" not in css and "cols-full" not in css
+    assert css["col-min-w"] == f"{layout['grid']['colMinW']}px" and css["kpi-min-w"] == f"{layout['kpiMinW']}px"
+    assert css["kpi-tiles"] == str(layout["kpiMax"])
     assert f"@media (max-width: {bp['phone']['maxWidth']}px)" in _text(ui_tokens.WEB_CSS)
     # T-1951: the one coarse-pointer tap floor (WCAG 2.5.5: 44 x 44 CSS px) is a token, and the one rule in ui.css reads it
     assert layout["touchTarget"] >= 44 and css["touch-target"] == f"{layout['touchTarget']}px"

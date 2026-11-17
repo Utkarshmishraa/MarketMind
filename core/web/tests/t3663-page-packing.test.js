@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {LAYOUT} from '../lib/ui-layout.js';
-import {gridCols, pageColsCap, placeCards, spanLimit} from '../lib/ui-core/breakpoint.js';
+import {fluidCols, gridColsFor, pageColsCap, placeCards, spanLimit} from '../lib/ui-core/breakpoint.js';
 
 const WEB = path.join(__dirname, '..');
 const read = rel => fs.readFileSync(path.join(WEB, rel), 'utf8');
@@ -113,17 +113,17 @@ describe('T-3663 one packing rule for every page (System is the reference)', () 
     expect(grid).not.toMatch(/'full'|ownLayout|packsOwn/);
   });
   it('3 columns per screen, 4 at most on a page of light cards, 1 on a phone (owner 16 Nov)', () => {
-    const cols = (label, w, h, list = false) => Math.min(gridCols(w, list, LAYOUT, h), pageColsCap(label, RULES));
-    for (const [w, h] of [[1366, 768], [1600, 900], [1920, 1080], [2560, 1440]]) {
-      expect(cols('Research \u00b7 Results: cards', w, h)).toBe(Math.min(3, gridCols(w, false, LAYOUT, h)));
-      expect(cols('Research \u00b7 Paper: cards', w, h)).toBeLessThanOrEqual(3);
-      expect(cols('News \u00b7 India: cards', w, h)).toBeLessThanOrEqual(4);
+    // T-4030: the columns come from the grid's own width (the page less its padding), capped by the page
+    const cols = (label, w) => gridColsFor(fluidCols(w - 2 * LAYOUT.pad, RULES.colMinW, LAYOUT.gap), label, RULES);
+    for (const w of [1366, 1600, 1920, 2560]) {
+      expect(cols('Research \u00b7 Results: cards', w)).toBe(3);
+      expect(cols('Research \u00b7 Paper: cards', w)).toBeLessThanOrEqual(3);
+      expect(cols('News \u00b7 India: cards', w)).toBeLessThanOrEqual(4);
     }
-    expect(cols('Research \u00b7 Results: cards', 1920, 1080)).toBe(3);   // was 4 on the old code
-    expect(cols('Home: cards', 1920, 1080)).toBe(4);
-    expect(cols('Trades \u00b7 Open: cards', 390, 844)).toBe(1);
-    expect(cols('Option chain \u00b7 NIFTY: cards', 1920, 1080)).toBe(3);   // owner 16 Nov: the Option chain too
-    expect(read('components/ui/CardGrid.tsx')).toMatch(/gridColsFor\(breakCols, label, .*LAYOUT\.grid\)/);   // X2: pageColsCap inside gridColsFor
+    expect(cols('Home: cards', 1920)).toBe(4);
+    expect(cols('Trades \u00b7 Open: cards', 390)).toBe(1);
+    expect(cols('Option chain \u00b7 NIFTY: cards', 1920)).toBe(3);   // owner 16 Nov: the Option chain too
+    expect(read('components/ui/CardGrid.tsx')).toMatch(/gridColsFor\(fluidCols\(fit\.w, LAYOUT\.grid\.colMinW, fit\.gap\), label, LAYOUT\.grid\)/);   // X2: pageColsCap inside gridColsFor
   });
 
   // owner 16 Nov 2026: no text or number on a card face is cut off, clipped or hidden behind an ellipsis

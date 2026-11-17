@@ -49,8 +49,8 @@ def _block(selector: str, decls: list[tuple[str, str]], indent: str = "") -> str
 
 
 def _bp_decls(bp: dict) -> list[tuple[str, str]]:
-    return [("rail-w", _px(bp["box"])), ("side-w", _px(bp["side"])),
-            ("cols-full", str(bp["cols"]["full"])), ("cols-list", str(bp["cols"]["list"])), ("kpis", str(bp["kpis"]))]
+    # T-4030: the card columns and the key-figure row come from the fluid rule (col-min-w, kpi-min-w), not a width table
+    return [("rail-w", _px(bp["box"])), ("side-w", _px(bp["side"]))]
 
 
 def render_css(tokens: dict, layout: dict) -> str:
@@ -77,7 +77,11 @@ def render_css(tokens: dict, layout: dict) -> str:
              ("drawer-w", f"{layout['drawerPct']}%"), ("drawer-w-wide", f"{layout['drawerWidePct']}%"),
              ("kpi-max", str(layout["kpiMax"])),   # T-2115: the fixed card rows and the More cap are retired (content-height cards)
              ("kpi-w", _px(layout["bp"]["phone"]["kpiWidth"])),   # T-2178: the narrowest KPI tile (phone and medium wrap)
-             ("card-min-w", _px(layout["cardMinW"])),   # T-1667: the narrowest card the grid draws (CardGrid fitCols)
+             ("card-min-w", _px(layout["cardMinW"])),   # T-1667: the narrowest card a page grid of its own draws
+             # T-4030: the fluid card grid (a column per colMinW px of its own width, at most cols.default before the page
+             # cap is known) and the fluid key-figure row (a tile per kpiMinW px)
+             ("col-min-w", _px(layout["grid"]["colMinW"])), ("cols-max", str(layout["grid"]["cols"]["default"])),
+             ("kpi-min-w", _px(layout["kpiMinW"])), ("kpi-tiles", str(layout["kpiMax"])),   # on a phone: bp.phone.kpiTiles
              ("card-body-max", f"{layout['grid']['bodyMaxVh']}vh"),   # T-3663: a long card body scrolls inside the card
              ("touch-target", _px(layout["touchTarget"])),   # T-1951: the coarse-pointer tap floor (lib/ui-core/ui.css)
              # T-2205: the Charts page's chart area fills the page height; a pair splits it (LiveChart.module.css)
@@ -94,7 +98,7 @@ def render_css(tokens: dict, layout: dict) -> str:
     for w in widths[1:]:
         parts.append(f"@media (min-width: {w}px) {{\n{_block(':root', _bp_decls(bps[str(w)]), '  ')}\n}}")
     phone = bps["phone"]
-    phone_decls = [("kpi-w", _px(phone["kpiWidth"])), ("cols-full", str(phone["cols"])), ("cols-list", str(phone["cols"])),
+    phone_decls = [("kpi-w", _px(phone["kpiWidth"])), ("kpi-tiles", str(phone["kpiTiles"])),
                    ("card-body-max", "none")]   # T-3663: one column on a phone, a card is as tall as its content
     # T-2115 live check #25: a phone held sideways (800 x 384) is a phone too, not the desktop layout
     parts.append(f"@media (max-width: {phone['maxWidth']}px), (max-width: {phone['landscapeMaxWidth']}px) and (max-height: {phone['landscapeMaxHeight']}px) and (orientation: landscape) "

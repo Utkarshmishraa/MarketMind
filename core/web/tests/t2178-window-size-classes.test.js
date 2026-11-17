@@ -5,7 +5,7 @@ import {describe, expect, it} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import {LAYOUT} from '../lib/ui-layout.js';
-import {breakpointFor, fitCols, gridCols} from '../lib/ui-core/breakpoint.js';
+import {breakpointFor, fluidCols} from '../lib/ui-core/breakpoint.js';
 
 describe('window size classes', () => {
   it('a phone (384 x 853) is compact: the phone layout', () => {
@@ -13,8 +13,10 @@ describe('window size classes', () => {
   });
   it('a foldable open (698 x 616) is not a phone: fitted desktop columns, never narrower than a card', () => {
     expect(breakpointFor(698, LAYOUT, 616)).not.toBe('phone');
-    const cols = fitCols(gridCols(698, false, LAYOUT, 616), 698 - 2 * LAYOUT.pad, LAYOUT.cardMinW, LAYOUT.gap);
-    expect(cols).toBeGreaterThanOrEqual(2);
+    // T-4030: its grid's own width gives its columns (one per grid.colMinW), never a card narrower than that
+    const cols = fluidCols(698 - 2 * LAYOUT.pad, LAYOUT.grid.colMinW, LAYOUT.gap);
+    expect(cols).toBeGreaterThanOrEqual(1);
+    expect((698 - 2 * LAYOUT.pad - (cols - 1) * LAYOUT.gap) / cols).toBeGreaterThanOrEqual(LAYOUT.grid.colMinW);
   });
   it('a phone held sideways (800 x 384) stays a phone', () => {
     expect(breakpointFor(800, LAYOUT, 384)).toBe('phone');

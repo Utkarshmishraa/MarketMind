@@ -70,6 +70,10 @@
   --kpi-max: 6;
   --kpi-w: 150px;
   --card-min-w: 250px;
+  --col-min-w: 340px;
+  --cols-max: 3;
+  --kpi-min-w: 240px;
+  --kpi-tiles: 6;
   --card-body-max: 70vh;
   --touch-target: 44px;
   --chart-split-underlying: 55;
@@ -80,9 +84,6 @@
   --side-col: min(var(--side-w), 45%);
   --rail-w: 280px;
   --side-w: 320px;
-  --cols-full: 3;
-  --cols-list: 2;
-  --kpis: 5;
 }
 :root[data-theme="light"] {
   --bg: #f6f7f9;
@@ -115,25 +116,18 @@
   :root {
     --rail-w: 320px;
     --side-w: 360px;
-    --cols-full: 4;
-    --cols-list: 3;
-    --kpis: 6;
   }
 }
 @media (min-width: 1920px) {
   :root {
     --rail-w: 320px;
     --side-w: 400px;
-    --cols-full: 4;
-    --cols-list: 3;
-    --kpis: 6;
   }
 }
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   :root {
     --kpi-w: 150px;
-    --cols-full: 1;
-    --cols-list: 1;
+    --kpi-tiles: 4;
     --card-body-max: none;
   }
 }

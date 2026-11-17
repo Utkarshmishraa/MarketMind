@@ -24,17 +24,17 @@ export function phoneMediaQuery(layout) {
   return `(max-width: ${p.maxWidth}px), (max-width: ${p.landscapeMaxWidth}px) and (max-height: ${p.landscapeMaxHeight}px) and (orientation: landscape)`;
 }
 
-export function gridCols(width, hasList, layout, height) {
-  const key = breakpointFor(width, layout, height);
-  return key === 'phone' ? layout.bp.phone.cols : layout.bp[key].cols[hasList ? 'list' : 'full'];
-}
-
-// T-1643 (851 px: Dashboard titles cut beside "more", Trades cards 70 px wide with one word per line): the breakpoint's
-// columns also fit the grid's own width, so a card is never narrower than minCardW (the grid's --card-min-w, ui.css).
-// The smallest breakpoint's counts apply from 600 px up (T-2178: window size classes) and would otherwise squeeze 3 or 2 cards into a narrow screen.
-export function fitCols(cols, gridWidth, minCardW, gap) {
-  if (!(cols > 0) || !(gridWidth > 0) || !(minCardW > 0)) return cols;
-  return Math.max(1, Math.min(cols, Math.floor((gridWidth + gap) / (minCardW + gap))));
+// T-4030 (owner 17 Nov 2026 14:20: 'All pages ui must be dynamic so it can adjust to any screen size need not to
+// hardcode at every width'): the ONE column rule of every card grid, from the grid's OWN width, never a table of screen
+// widths. A grid `gridWidth` px wide holds one column per `minColW` px (layout.json grid.colMinW) with `gap` between, at
+// least one; a phone, a narrow window and a grid beside a side menu get fewer columns from the same rule. The page's
+// cap (pageColsCap) is applied by gridColsFor. Null while the width is not known (the CSS flow draws the first paint:
+// ui.css .ui-grid[data-grid-flow], the same rule in CSS). Replaces the old breakpoint table (bp.*.cols, gridCols) and
+// fitCols (T-1643: no card narrower than the minimum is the same rule).
+export function fluidCols(gridWidth, minColW, gap = 0) {
+  const w = Number(gridWidth), m = Number(minColW), g = Math.max(0, Number(gap) || 0);
+  if (!(w > 0) || !(m > 0)) return null;
+  return Math.max(1, Math.floor((w + g) / (m + g)));
 }
 
 // T-2507 L (owner 31 Oct, Options at 1900 px: the ladder column ended after ~300 px, the tool column after one card, the
@@ -96,14 +96,13 @@ export function placeCards(heights, wants, cols, gap = 0, rules = null) {
   return {places, ends};
 }
 
-// UI refinement X2 (owner 16 Nov 2026 review: News drew 4 cards in 4 columns, one column nearly empty): the columns a
-// grid draws = the breakpoint's (fitted), capped by the page (pageColsCap) and by its number of cards, so a page with few
-// cards draws fewer, taller columns. `cardCount` = the grid cards (full rows and gathered empty cards excluded).
-export function gridColsFor(breakCols, label, cardCount, rules) {
+// The columns a grid draws = the ones its width holds (fluidCols), capped by the page (pageColsCap). T-3916 (17 Nov 2026: an Ideas detail with
+// one card was one full-width card, two cards two half-width cards at 1920): the number of cards never changes the
+// columns, so a card is always one column of the page wide (or the columns it asks for, placeCards); a grid with fewer
+// cards than columns leaves the rest of its row empty.
+export function gridColsFor(breakCols, label, rules) {
   if (!breakCols) return breakCols;
-  const n = Math.floor(Number(cardCount));
-  const byCards = Number.isFinite(n) && n >= 1 ? n : Infinity;
-  return Math.max(1, Math.min(breakCols, pageColsCap(label, rules), byCards));
+  return Math.max(1, Math.min(breakCols, pageColsCap(label, rules)));
 }
 
 // UI refinement X1 (owner 16 Nov 2026 review: Home 185 px empty under column 1 above the full-width heatmap at 1366,
@@ -113,6 +112,10 @@ export function gridColsFor(breakCols, label, cardCount, rules) {
 //     makes the spread between the highest and the lowest column end smaller, it moves there;
 //  2. (fill) the last card of every column gets `fill` = px it is stretched so its column ends where the tallest ends
 //     (a wide card only when it is the last card of every column it spans), so the grid ends flush.
+//     T-3948 / T-3936 (17 Nov 2026: News "Economy", 4 stories, was 1,906 px tall with 1,470 px empty; the last card of
+//     each Ideas and Trades detail column a tall empty box): a card is stretched only when its column is at most
+//     `opts.fillMax` (layout.json grid.fillMax) short of the common end; a column further short keeps its last card at
+//     its own height and the space under it stays empty (never a mostly empty card). Without fillMax: no limit.
 // `places` = placeCards' places (or keepFlow's); `opts.move` false keeps every card in its column (fill only). Returns
 // {places: [{col, top, w, fill}], ends} with `ends` = the columns' ends after the fill (all equal when every column's
 // last card could be stretched). Pure; heights and gap in the same unit.
@@ -143,10 +146,12 @@ export function levelColumns(places, heights, cols, gap = 0, opts = {}) {
   }
   const ends = endsOf();
   const end = ends.length ? Math.max(...ends) : 0;
+  const fillMax = opts.fillMax != null && Number.isFinite(Number(opts.fillMax)) ? Math.max(0, Number(opts.fillMax)) : Infinity;
   ps.forEach((p, i) => {
     let lastEverywhere = true;
     for (let k = p.col; k < p.col + p.w && k < c; k += 1) if (ends[k] !== bottom(i)) lastEverywhere = false;
-    p.fill = lastEverywhere ? end - bottom(i) : 0;
+    const short = end - bottom(i);
+    p.fill = lastEverywhere && short <= fillMax ? short : 0;
   });
   const filled = ends.slice();
   ps.forEach((p, i) => { if (p.fill > 0) for (let k = p.col; k < p.col + p.w && k < c; k += 1) filled[k] = bottom(i) + p.fill; });
@@ -156,7 +161,7 @@ export function levelColumns(places, heights, cols, gap = 0, opts = {}) {
 // T-2555 (the shared blocker of T-2555..T-2565: the grid drew no card before it knew the browser width, so no page could
 // show its cards' titles and loading skeletons on the first paint): before the width is known the grid draws every card
 // in the CSS flow (ui.css .ui-grid[data-grid-flow]: the breakpoint's columns, fitted to the grid by auto-fill like
-// fitCols, rows as tall as their tallest card). flowPlaces reads where that flow drew each card: `boxes` = each card's
+// fluidCols, rows as tall as their tallest card). flowPlaces reads where that flow drew each card: `boxes` = each card's
 // {left, top} inside the grid, `tracks` = the drawn column widths, `gap` = the column gap. Returns {col, top, w} per card
 // (placeCards' shape; `wants` as there) and the column count, or null when the tracks are not known.
 export function flowPlaces(boxes, wants, tracks, gap = 0) {

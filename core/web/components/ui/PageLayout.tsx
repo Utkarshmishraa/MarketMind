@@ -62,7 +62,7 @@ export default function PageLayout({kpis, cards, list, top, children, drawers, l
           {hasList ? <div className="ui-list ui-side-scroll" role="region" aria-label={`${label}: list`}>{list}</div> : null}
           <div className="ui-main">
             {top || null}
-            {shown ? <CardGrid cards={shown} hasList={hasList} label={`${label}: cards`} /> : children}
+            {shown ? <CardGrid cards={shown} label={`${label}: cards`} /> : children}
           </div>
         </div>
         {drawers || null}
