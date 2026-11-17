@@ -36,10 +36,10 @@ PHRASES = {
                   ' next run in {next_in_s} s',
     'news_scheduler_starting': 'News: starting', 'news_scheduler_started': 'News: running',
     # T-1467: the error says which (a ConnectError / ReadTimeout is the network or the server, not the Kite login)
-    'personal_positions_unavailable': 'Your Kite positions could not be read ({error})',
+    'personal_positions_unavailable': 'Your Kite positions could not be read: {error}',
     'personal_positions_unavailable_recovered': 'Your Kite positions are read again ({failures} failed reads over {over_s} s)',
     'order_history_poll_failed_recovered': 'Order history poll works again ({failures} failures over {over_s} s)',
-    'snapshot_failed': 'Option chain snapshot of {symbol} failed ({error})',
+    'snapshot_failed': 'Option chain snapshot of {symbol} failed: {error}',
     'snapshot_failed_recovered': 'Option chain snapshots of {symbol} recorded again ({failures} failures over {over_s} s)',
     'personal_sync_requested': 'Your trades: sync from Kite requested',
     'kite_session_invalid': 'Kite session is not valid: log in from System > Open Kite login',
@@ -65,7 +65,7 @@ PHRASES = {
     'gap_refilled': 'Market data gap refilled: {refilled} of {symbols} symbols',
     'gap_backfilled': 'Market data gap refilled: {symbols} symbols',
     'watch_subscription_changed': 'Live price watch changed: {added} added, {dropped} dropped ({watching} watched)',
-    'tick_persist_failed': 'Market data could not be saved ({error})',
+    'tick_persist_failed': 'Market data could not be saved: {error}',
     'queue_overflow': 'Market data queue full: {dropped} ticks dropped (refill follows)',
     # T-2137: the queue was full, so ticks went to the disk spool instead (none lost); {spilled} counts since start
     'queue_spilled': 'Market data queue full: {spilled} ticks saved to disk instead (none lost)',
@@ -77,13 +77,13 @@ PHRASES = {
     # T-3807: the faulty lines of 17 Nov, each saying what it means and what happens next
     'alert_not_raised': 'Alert {kind} on {on} not raised again ({reason})',
     'alert_news_context_fetch_failed': 'News check for an alert on {symbol}: the AI service gave no answer within'
-                                       ' {wait_s} s ({error}); the alert shows "News not available" and is asked again'
+                                       ' {wait_s} s: {error}; the alert shows "News not available" and is asked again'
                                        ' within {retry_min} min',
     'alert_news_context_run_failed': 'News checks of sent alerts stopped on an error; they run again on the next pass',
     'personal_tick_stream_resting': 'Live prices of your positions paused: {why}; trying again in {retry_s} s'
                                     ' (try {tries})',
-    'personal_tick_stream_down': 'Live prices of your positions stopped ({error}); reconnecting by itself',
-    'quiet_quotes_not_saved': 'Quotes held for the quiet market could not be saved to disk ({error}); they are still'
+    'personal_tick_stream_down': 'Live prices of your positions stopped: {error}; reconnecting by itself',
+    'quiet_quotes_not_saved': 'Quotes held for the quiet market could not be saved to disk: {error}; they are still'
                               ' served from memory and the next quote read saves again',
     # T-3807: each service says it started, is ready and what each cycle or job did, in one line
     'startup_warm_done': 'Ready: {service} caches warmed in {seconds} s ({reads} reads)',
@@ -92,7 +92,7 @@ PHRASES = {
     'kite_margins_read': 'Kite margins read ({status})',
     'kite_basket_margin': 'Kite margin of an order basket read ({status})',
     'kite_charges_legs': 'Kite charges of an order basket read ({status})',
-    'engine_bars_unavailable': 'Live bars from the collector not available ({reason}); trying again in {retry_s} s',
+    'engine_bars_unavailable': 'Live bars from the collector not available: {reason}; trying again in {retry_s} s',
     'batch_plan': 'Jobs: this pass ({cause}) runs {selected}',
     'batch_no_work': 'Jobs: nothing due in this pass ({cause}, {skipped} not due)',
     'batch_job_start': 'Job {job} started for {session} (attempt {attempt})',
@@ -117,10 +117,18 @@ KEEP = ('error', 'exception', 'exc', 'reason', 'status', 'code', 'detail', 'why'
 
 # T-3807: what the owner line leaves out (the central record keeps it): ids and references, the code-area tags
 ID_KEY = re.compile(r'(?:^|_)(?:id|ids|ref|refs|uuid|digest|hash|key|pid|request_id|event_id|correlation_id)$', re.I)
-QUIET_KEYS = frozenset({'component', 'log_component', 'owner_action', 'traceback', 'line', 'color_message'})
-ID_VALUE = re.compile(r'^(?:(?=[0-9a-f]*\d)[0-9a-f]{12,}|[A-Za-z]+:[\w:.-]*\d{6,}[\w:.-]*|<[^>]* at 0x[0-9a-f]+>)$')
+QUIET_KEYS = frozenset({'component', 'log_component', 'owner_action', 'traceback', 'color_message'})
+# Review 17 Nov: one cubic pattern took ~14 s on a 2,000-char value under the handler lock. Each test here is linear and
+# only short values can be ids at all. A lower-case prefix ("pos:2540...", "desk:...") is an internal reference; an
+# exchange prefix ("NFO:NIFTY2611725000CE") is a contract name and stays.
+ID_MAX = 200
+_HEX = re.compile(r'[0-9a-f]{12,}')
+_PREFIXED = re.compile(r'[a-z]+:[\w:.-]+')
+_SIX_DIGITS = re.compile(r'\d{6}')
+_OBJECT_REPR = re.compile(r'<[\w.]+ object at 0x[0-9a-f]+>')
 _CODE = re.compile(r'^(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[a-z]+(?:_[a-z]+)+)$')   # UPPER_CODE / lower_code: words
-_ERRNO = re.compile(r'^\[Errno -?\d+\]\s*')
+PHRASE_VALUE_MAX = 300   # a phrase's placeholder value (a long reason=) is shortened at a word boundary
+LINE_MAX = 1000          # the whole owner line
 ERROR_KEYS = frozenset({'error', 'error_class', 'error_type', 'exc_type', 'reason'})
 # an exception's class as the owner reads it
 ERROR_WORDS = {'ConnectError': 'could not connect', 'ConnectTimeout': 'connection timed out',
@@ -145,6 +153,18 @@ def shorten(text: str, limit: int) -> str:
     return cut.rstrip(' ,;:(') + '…'
 
 
+def is_id(text: str) -> bool:
+    """An internal id or reference (long hex, a lower-case 'prefix:' reference with a long number, an object repr).
+    Linear in the value's length; values over ID_MAX are never ids."""
+    if len(text) > ID_MAX:
+        return False
+    if _HEX.fullmatch(text):
+        return any(c.isdigit() for c in text)
+    if _PREFIXED.fullmatch(text):
+        return bool(_SIX_DIGITS.search(text))
+    return bool(_OBJECT_REPR.fullmatch(text))
+
+
 def plain_value(key: str, value) -> str | None:
     """The value as the owner reads it, or None when the owner line leaves it out (an id, an empty value)."""
     if key in QUIET_KEYS or ID_KEY.search(key):
@@ -152,7 +172,7 @@ def plain_value(key: str, value) -> str | None:
     if isinstance(value, str) and value[:1] in ('[', '{', '(') and value[-1:] in (']', '}', ')'):
         try:
             value = ast.literal_eval(value)
-        except (ValueError, SyntaxError, MemoryError, RecursionError):
+        except Exception:   # noqa: BLE001 - review 17 Nov: {[1]: 2} raised TypeError; any failure keeps the text
             pass
     if value is None or (isinstance(value, (list, tuple, set, dict)) and not value):
         return None
@@ -164,13 +184,13 @@ def plain_value(key: str, value) -> str | None:
     if isinstance(value, (list, tuple, set)):
         return ', '.join(str(v) for v in value)
     text = str(value).strip()
-    if text in EMPTY or ID_VALUE.match(text):
+    if text in EMPTY or is_id(text):
         return None
     if text in ('True', 'False'):
         return 'yes' if text == 'True' else 'no'
     if key.lower() in ERROR_KEYS and text in ERROR_WORDS:
-        return ERROR_WORDS[text]
-    text = _ERRNO.sub('', text)
+        # the class name stays beside the words: jobs.retry_policy classifies a job's stderr tail by it
+        return f'{ERROR_WORDS[text]} [{text}]'
     if _CODE.match(text):
         return text.replace('_', ' ').lower()
     return text
@@ -231,6 +251,13 @@ def _render(message: str, event: str | None, fields: dict | None) -> tuple[str, 
     name = event or (m.group(1) if m else None)
     rest = (m.group(2) or '') if m and (event is None or m.group(1) == event) else ('' if event and message == event else message)
     pairs = pairs_of(rest)
+    # review 17 Nov ('kite_bulk_spread key=acct answered HTTP 429: out of the bulk history rotation' printed only "Kite
+    # bulk spread"): an id key's value is its first word; the words after it are the line's own text and stay
+    prose = []
+    for key in [k for k, v in pairs.items() if ' ' in v and ID_KEY.search(k)]:
+        pairs[key], more = pairs[key].split(' ', 1)
+        prose.append(more.strip())
+    said = f": {' '.join(prose)}" if prose else ''
     if name == 'monitor_build_slow' and pairs:   # owner 20 Oct: say which part of the Desk refresh was slow
         stages = {k: float(v) for k, v in pairs.items() if k not in ('total_s', 'view', 'segment') and '.' not in k
                   and re.fullmatch(r'[0-9.]+', v)}
@@ -249,18 +276,21 @@ def _render(message: str, event: str | None, fields: dict | None) -> tuple[str, 
             text = re.split(r'[:(]?\s*\{', PHRASES[name])[0].rstrip(' :(')
             used = set()
         extra = _tail((k, v) for k, v in pairs.items() if k not in used)
-        return text + (f' ({extra})' if extra else ''), used & set(fields)
+        return text + said + (f' ({extra})' if extra else ''), used & set(fields)
     if name and (m or event):
         extra = _tail(pairs.items())
         tail = rest if not pairs else ''
+        if said:
+            return _words(name) + said + (f' ({extra})' if extra else ''), set()
         return _words(name) + (f': {extra}' if extra else '') + (f' {tail}' if tail and not extra else ''), set()
     return message, set()
 
 
 def _text(key: str, value) -> str:
-    """A phrase's value in words (an UPPER_CODE as lower words); an empty or id value fills it as '-'."""
+    """A phrase's value in words (an UPPER_CODE as lower words, a long one shortened at a word boundary); an empty or
+    id value fills it as '-'."""
     plain = plain_value(key, value)
-    return plain if plain is not None else '-'
+    return shorten(plain, PHRASE_VALUE_MAX) if plain is not None else '-'
 
 
 # T-3807: the server process's own start / stop lines (uvicorn), in the same words for every service; None = not
@@ -291,16 +321,59 @@ def owner_line(rec: dict) -> tuple[str, str] | None:
     extra = _tail((k, v) for k, v in fields.items() if k not in used)
     if extra:
         words += f' ({extra})'
+    # review 17 Nov (B1): an exception's last line (type and redacted message) stays on the owner line; its stack is the
+    # handler's to print where it matters (stack_tail)
+    if rec.get('exc_type'):
+        said = str(rec['exc_type']) + (f": {rec['exc_message']}" if rec.get('exc_message') else '')
+        words += f' ({shorten(said, PHRASE_VALUE_MAX)})'
     action = fields.get('owner_action') or (DEFAULT_ACTIONS.get(rec.get('event') or '') if level == ALERT else None)
     if action:
         words = f"{words.rstrip('.')}. To do: {action}"
-    return level, words
+    return level, shorten(words, LINE_MAX)
+
+
+STACK_LINES = 12
+
+
+def exception_line(exc) -> str:
+    """The last line of an exception, as Python prints it: 'Type: message' ('Type' alone without a message)."""
+    text = str(exc).strip().splitlines()
+    return text[-1] if text else ''
+
+
+def stack_tail(traceback_text: str | None, lines: int = STACK_LINES) -> list[str]:
+    """The last ``lines`` lines of a (redacted) traceback, indented, for the console under its owner line."""
+    if not traceback_text:
+        return []
+    return ['    ' + t for t in str(traceback_text).rstrip().splitlines()[-lines:]]
+
+
+def needs_stack(rec: dict, levelno: int) -> bool:
+    """Review 17 Nov (B1): the stack tail is printed for a start-up failure, a uvicorn / ASGI error and CRITICAL (a
+    service that cannot start must say why in docker logs, the central copy may never be sent)."""
+    if not rec.get('exc_type'):
+        return False
+    text = f"{rec.get('event') or ''} {rec.get('message') or ''}".lower()
+    return (levelno >= 50 or str(rec.get('logger', '')).startswith('uvicorn')
+            or 'startup' in text or 'start-up' in text or 'lifespan' in text)
+
+
+def safe_owner_line(rec: dict) -> tuple[str, str] | None:
+    """``owner_line`` that never raises (review 17 Nov, S4): on any failure the plain message at its mapped level."""
+    try:
+        return owner_line(rec)
+    except Exception:   # noqa: BLE001 - a formatter must never lose the line
+        try:
+            level = owner_level(rec.get('level'))
+        except Exception:   # noqa: BLE001
+            level = INFO
+        return level, shorten(str(rec.get('message', '')), LINE_MAX)
 
 
 def text_line(rec: dict) -> str:
     """One console line from the same dict the JSON handler builds: the owner level and one sentence (time and
     container: shown by Docker); a WARN / ALERT line ends with the central record's ref. '' = nothing to print."""
-    line = owner_line(rec)
+    line = safe_owner_line(rec)
     if line is None:
         return ''
     level, words = line

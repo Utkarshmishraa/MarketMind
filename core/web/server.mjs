@@ -39,26 +39,23 @@ const stamp = createPeerStamp({
 // summary per 5 minutes. Next's server code (instrumentation.js) reaches the same instance through globalThis.
 const log = createWebLog();
 globalThis[WEB_LOG_KEY] = log;
-setInterval(() => log.sweep(), 30000).unref();
+setInterval(() => {
+  try { log.sweep(); } catch { /* a log summary never stops the server */ }
+}, 30000).unref();
 
 await app.prepare();
 const server = http.createServer((req, res) => {
   stamp(req);
   handle(req, res).catch((error) => {
     log.line('WARN', `A request could not be answered: ${cleanPath(req.url)} (${(error && error.name) || 'Error'}); it was answered 500`);
+    // review 17 Nov (B1): the stack stays in docker logs, under the plain line
+    process.stderr.write(`    ${String((error && error.stack) || error).split('\n').slice(0, 12).join('\n    ')}\n`);
     if (!res.headersSent) res.statusCode = 500;
     res.end();
   });
 });
-// T-3807: every answered request is timed from before Next sees it (prepended); only failed or slow ones are said
-server.prependListener('request', (req, res) => {
-  const started = performance.now();
-  const { method, url } = req;
-  res.once('finish', () => log.request({
-    method, url, status: res.statusCode, ms: performance.now() - started,
-    stream: String(res.getHeader('content-type') || '').includes('text/event-stream'),
-  }));
-});
+// T-3807: every request is timed from before Next sees it (prepended); only failed, slow or abandoned ones are said
+server.prependListener('request', (req, res) => log.track(req, res));
 const upgrade = typeof app.getUpgradeHandler === 'function' ? app.getUpgradeHandler() : null;
 if (upgrade) {
   server.on('upgrade', (req, socket, head) => {

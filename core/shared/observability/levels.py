@@ -7,7 +7,7 @@ levels the owner reads, decided in ONE place for every service's console line, t
 
 The Python levels stay as they are in the code and in the stored rows (the incident and error counts read them); this
 maps them: DEBUG / INFO -> INFO, WARNING -> WARN, ERROR -> WARN unless the record names an owner action, CRITICAL ->
-ALERT. A WARNING or ERROR record names an owner action with the field ``owner_action`` (``alert()`` below); an event of
+ALERT. A WARNING or ERROR record names an owner action with the field ``owner_action`` (``extra={'log_fields': {'owner_action': ...}}``); an event of
 ``ALERT_EVENTS`` (the existing lines that already tell the owner to act, e.g. the collector's INFO event
 kite_session_invalid) is ALERT at any level.
 """
@@ -47,9 +47,3 @@ def owner_level(level: str | int | None, *, event: str | None = None, fields: di
 def at_least(level: str, minimum: str | None) -> bool:
     """True when the owner level ``level`` is ``minimum`` or above (None = everything)."""
     return minimum is None or _RANK.get(level, 0) >= _RANK.get(minimum, 0)
-
-
-def alert(logger: logging.Logger, event: str, action: str, **fields) -> None:
-    """Log ``event`` as an ALERT: something the owner must do, with ``action`` in plain words (what to do). Recorded at
-    ERROR with the field ``owner_action``, so the console, the central store and the Logs page all show ALERT."""
-    logger.error(event, extra={"log_event": event, "log_fields": {**fields, "owner_action": action}})

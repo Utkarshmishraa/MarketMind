@@ -53,9 +53,8 @@ class RepeatGate:
         key = f"{level}|event:{event}" if group else f"{level}|{words}"
         window = self._open.get(key)
         if window is None:
-            if len(self._open) >= self.max_keys:
-                oldest = min(self._open, key=lambda k: self._open[k].started)
-                summaries += self._close(self._open.pop(oldest), now)
+            if len(self._open) >= self.max_keys:   # the first key is the oldest window (insertion = start order)
+                summaries += self._close(self._open.pop(next(iter(self._open))), now)
             self._open[key] = _Window(now, level, words, label=group[1] if group else None)
             return True, summaries
         window.count += 1
@@ -64,10 +63,23 @@ class RepeatGate:
         return False, summaries
 
     def sweep(self, now: float) -> list[str]:
-        """Summary lines of every window that has ended (the windows are closed)."""
+        """Summary lines of every window that has ended (the windows are closed). The dict is in start order (a window
+        is inserted when it opens and never moved), so the walk stops at the first window still open (review 17 Nov,
+        S6: no scan of the whole table on every record)."""
         out = []
-        for key in [k for k, w in self._open.items() if now - w.started >= self.window_s]:
+        while self._open:
+            key = next(iter(self._open))
+            if now - self._open[key].started < self.window_s:
+                break
             out += self._close(self._open.pop(key), now)
+        return out
+
+    def flush(self, now: float) -> list[str]:
+        """Summary lines of EVERY open window, which are all closed: the handler closes or the process exits (review
+        17 Nov, S3: a job that logged a failure 40 times and exited never printed "39 more times")."""
+        out = []
+        while self._open:
+            out += self._close(self._open.pop(next(iter(self._open))), now)
         return out
 
     def _close(self, window: _Window, now: float) -> list[str]:

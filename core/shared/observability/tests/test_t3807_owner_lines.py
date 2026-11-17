@@ -50,24 +50,27 @@ def test_fault_3_a_value_with_spaces_is_never_cut_mid_word():
     msg = ("personal_tick_stream_resting why=collector resting (market closed) retry_s=2.0 tries=1 error=ConnectError "
            "detail=[Errno 111] Connection refused")
     line = text_line({"level": "INFO", "message": msg})
+    # review 17 Nov: the class name and "[Errno N]" stay (jobs.retry_policy classifies a job's stderr tail by them)
     assert line == ("INFO  Live prices of your positions paused: collector resting (market closed); trying again in "
-                    "2.0 s (try 1) (error could not connect, detail Connection refused)")
+                    "2.0 s (try 1) (error could not connect [ConnectError], detail [Errno 111] Connection refused)")
     # the cause: a key=value value now runs to the next key, also for an event with no phrase
     assert sentence("x_failed detail=[Errno 2] No such file or directory retry_s=5") == \
-        "X failed: detail No such file or directory, retry s 5"
+        "X failed: detail [Errno 2] No such file or directory, retry s 5"
 
 
 def test_fault_4_news_check_says_what_it_means_and_what_happens_next():
     msg = "alert_news_context_fetch_failed error=ReadTimeout symbol=RELIANCE wait_s=2.0 retry_min=5"
     line = text_line({"level": "WARNING", "message": msg, "ref": "a1b2c3"})
-    assert line == ('WARN  News check for an alert on RELIANCE: the AI service gave no answer within 2.0 s (no answer '
-                    'in time); the alert shows "News not available" and is asked again within 5 min (ref a1b2c3)')
+    assert line == ('WARN  News check for an alert on RELIANCE: the AI service gave no answer within 2.0 s: no answer '
+                    'in time [ReadTimeout]; the alert shows "News not available" and is asked again within 5 min '
+                    '(ref a1b2c3)')
 
 
 def test_fault_1_save_failure_line_says_nothing_is_lost():
     line = text_line({"level": "WARNING", "message": "quiet_quotes_not_saved error=FileNotFoundError"})
-    assert line.startswith("WARN  Quotes held for the quiet market could not be saved to disk (file missing)")
-    assert "still served from memory" in line and "Errno" not in line
+    assert line.startswith("WARN  Quotes held for the quiet market could not be saved to disk: file missing "
+                           "[FileNotFoundError]")
+    assert "still served from memory" in line
 
 
 def test_python_reprs_and_empty_values_stay_off_the_owner_line():
@@ -207,28 +210,3 @@ def test_json_mode_is_unchanged(monkeypatch):
     assert [json.loads(x)["message"] for x in buf.getvalue().splitlines()] == ["a", "a"]
 
 
-def test_heartbeat_says_the_requests_answered_or_that_all_is_quiet(console):
-    handler, clock, mp = console
-    buf = _capture(mp)
-    handler.sweep()                      # starts the period
-    clock.now += handler.HEARTBEAT_S
-    handler.sweep({"answered": 1234, "slow": 3, "failed": 0})
-    clock.now += handler.HEARTBEAT_S
-    handler.sweep(None)
-    assert buf.getvalue().splitlines() == [
-        "INFO  Working: answered 1,234 requests in the last 15 min (3 slow, 0 failed)",
-        "INFO  Working: nothing to report in the last 15 min"]
-
-
-def test_the_request_counts_are_taken_once_per_period():
-    c = client.TelemetryClient("TEST", sink=lambda record: None)
-    try:
-        c.count_request(200, 5)
-        c.count_request(503, 5)
-        c.count_request(200, 99999)
-        assert c.take_request_counts(3600) is None
-        counts = c.take_request_counts(0)
-        assert (counts["answered"], counts["failed"], counts["slow"]) == (3, 1, 1)
-        assert c.take_request_counts(0)["answered"] == 0
-    finally:
-        c.close()

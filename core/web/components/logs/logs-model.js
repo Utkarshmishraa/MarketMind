@@ -188,28 +188,28 @@ export function rowFacts(row) {
   return {facts, fields, traceback: typeof data.traceback === 'string' ? data.traceback : null};
 }
 
-/** Counts per service x level as table rows (only services that logged something, busiest errors first). */
+/** Counts per service x owner level as table rows (only services that logged something, most alerts first). Review 17 Nov
+ *  (S7): one vocabulary: the server counts by the three owner levels (ALERT / WARN / INFO), the same words each row shows. */
 export function countRows(counts) {
   return Object.entries(counts || {}).map(([service, per]) => ({
-    service, name: serviceWord(service),
-    errors: (per.ERROR || 0) + (per.CRITICAL || 0), warnings: per.WARNING || 0, info: (per.INFO || 0) + (per.DEBUG || 0),
-  })).filter((r) => r.errors + r.warnings + r.info > 0)
-    .sort((a, b) => b.errors - a.errors || b.warnings - a.warnings || a.name.localeCompare(b.name));
+    service, name: serviceWord(service), alerts: per.ALERT || 0, warnings: per.WARN || 0, info: per.INFO || 0,
+  })).filter((r) => r.alerts + r.warnings + r.info > 0)
+    .sort((a, b) => b.alerts - a.alerts || b.warnings - a.warnings || a.name.localeCompare(b.name));
 }
 
-/** The KPI strip: errors, warnings, incidents, services with errors, lines in the window. */
+/** The KPI strip: alerts (needs you), incidents, warnings, services needing you, lines in the window. */
 export function logKpis(body) {
   if (!body) return [];
   const rows = countRows(body.counts);
   const sum = (key) => rows.reduce((n, r) => n + r[key], 0);
-  const errors = sum('errors'), warnings = sum('warnings');
+  const alerts = sum('alerts'), warnings = sum('warnings');
   const incidents = Number(body.pinned?.incidents_total) || 0;
-  const failing = rows.filter((r) => r.errors > 0).length;
+  const needing = rows.filter((r) => r.alerts > 0);
   return [
-    {id: 'errors', label: 'Errors', value: String(errors), state: errors ? 'crit' : 'ok', help: 'Error and critical lines in the window, every service'},
+    {id: 'alerts', label: 'Needs you', value: String(alerts), state: alerts ? 'crit' : 'ok', help: 'Alert lines in the window: something you must do, every service'},
     {id: 'incidents', label: 'Incidents', value: String(incidents), state: incidents ? 'crit' : 'ok', help: 'Problems the host watchdog found in the window'},
-    {id: 'warnings', label: 'Warnings', value: String(warnings), state: warnings ? 'act' : 'ok', help: 'Warning lines in the window, every service'},
-    {id: 'failing', label: 'Services with errors', value: String(failing), state: failing ? 'act' : 'ok', help: rows.filter((r) => r.errors).map((r) => r.name).join(', ') || 'none'},
+    {id: 'warnings', label: 'Warnings', value: String(warnings), state: warnings ? 'act' : 'ok', help: 'Warning lines in the window: degraded, carrying on, every service'},
+    {id: 'needing', label: 'Services needing you', value: String(needing.length), state: needing.length ? 'act' : 'ok', help: needing.map((r) => r.name).join(', ') || 'none'},
     {id: 'lines', label: 'Lines', value: String(Number(body.scanned) || 0), state: 'info', help: body.truncated ? 'Only the newest lines of a busy window were read: narrow the window' : 'Every line in the window'},
   ];
 }

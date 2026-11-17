@@ -88,12 +88,38 @@ export function createWebLog({write = (text) => process.stdout.write(`${text}\n`
       emit(`INFO  Starting: web server${build ? ` (build ${String(build).slice(0, 9)})` : ''}`);
       emit(`INFO  Ready: answering pages and reads on ${hostname}:${port}`);
     },
-    /** One finished request: counted; said only when it failed (5xx) or was slow. */
-    request({method = 'GET', url, status, ms, stream = false}) {
+    /** Times one request from its start: 'finish' (answered) or 'close' before it (the browser left: aborted); counted
+     *  once. Never throws (review 17 Nov: a log failure must not reach the request). */
+    track(req, res, clock = () => performance.now()) {
+      try {
+        const started = clock();
+        const {method, url} = req;
+        let done = false;
+        const end = (aborted) => {
+          if (done) return;
+          done = true;
+          try {
+            const type = typeof res.getHeader === 'function' ? res.getHeader('content-type') : '';
+            this.request({method, url, status: res.statusCode, ms: clock() - started, aborted,
+              stream: String(type || '').includes('text/event-stream')});
+          } catch { /* the request is already answered; nothing to say it on */ }
+        };
+        res.once('finish', () => end(false));
+        res.once('close', () => end(!res.writableFinished));
+      } catch { /* never stops a request */ }
+    },
+    /** One finished request: counted; said only when it failed (5xx), was slow, or the browser left a slow one. */
+    request({method = 'GET', url, status, ms, stream = false, aborted = false}) {
       counts.answered += 1;
       const path = cleanPath(url);
       const what = whatWords(String(method).toUpperCase(), path);
-      if (status >= 500) {
+      if (aborted) {
+        counts.aborted = (counts.aborted || 0) + 1;
+        if (!stream && ms >= slowMs) {
+          counts.slow += 1;
+          line('WARN', `${what} was left before its answer: ${path} had waited ${seconds(ms)}`, `left|${path}`);
+        }
+      } else if (status >= 500) {
         counts.failed += 1;
         const why = status === 503 ? 'the service is not answering, it may be restarting; the page retries by itself'
           : status === 504 ? 'the service took too long; the page retries by itself' : 'the page shows an error for it';

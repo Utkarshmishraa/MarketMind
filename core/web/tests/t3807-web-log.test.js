@@ -64,6 +64,28 @@ describe('the web server says what it is doing', () => {
     expect(lines).toEqual(['INFO  Working: no requests in the last 15 min']);
   });
 
+  it('track(): a request is counted once on finish; a slow request the browser left is said; nothing throws', async () => {
+    const { EventEmitter } = await import('node:events');
+    const { lines, clock, log } = harness();
+    const res = () => Object.assign(new EventEmitter(), { statusCode: 200, writableFinished: false, getHeader: () => 'text/html' });
+    let t = 0;
+    const timer = () => t;
+    const done = res();
+    log.track({ method: 'GET', url: '/home' }, done, timer);
+    t = 50; done.writableFinished = true; done.emit('finish'); done.emit('close');   // close after finish: still once
+    const left = res();
+    log.track({ method: 'GET', url: '/api/ideas/monitor' }, left, timer);
+    t = 2650; left.emit('close');                                                       // the browser left first
+    const broken = Object.defineProperty(new EventEmitter(), 'statusCode', { get() { throw new Error('gone'); } });
+    log.track({ method: 'GET', url: '/x' }, broken, timer);
+    expect(() => broken.emit('finish')).not.toThrow();
+    expect(() => log.track(null, null)).not.toThrow();
+    expect(lines).toEqual(['WARN  A read of the ideas service was left before its answer: /api/ideas/monitor had waited 2.6 s']);
+    clock.t += 300000;
+    log.sweep();
+    expect(lines.at(-1)).toBe('INFO  Working: answered 2 pages and reads in the last 5 min (1 slow, 0 failed)');
+  });
+
   it('ids leave the path; words name the service', () => {
     expect(cleanPath('/api/trades/1234567/observations?x=1')).toBe('/api/trades/:id/observations');
     expect(whatWords('POST', '/api/trades/active')).toBe('A write of the trades service');

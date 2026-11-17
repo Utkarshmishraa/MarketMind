@@ -1,6 +1,7 @@
 """Bounded asynchronous telemetry. No network call runs on a request thread."""
 import hashlib
 import asyncio
+import atexit
 import json
 import logging
 import math
@@ -63,13 +64,15 @@ class TelemetryClient:
         self.thread = threading.Thread(target=self._work, name=f'{service}-telemetry', daemon=True)
         self.thread.start()
 
-    def close(self):
+    def close(self, wait_s: float = 3.0):
+        if self.closed and not self.thread.is_alive():
+            return   # closed already (a test, or configure() before the exit hook)
         self.closed = True
         try:
             self.queue.put_nowait(False)
         except queue.Full:
             pass
-        self.thread.join(timeout=3)
+        self.thread.join(timeout=wait_s)
 
     def count_request(self, status: int, duration_ms: float) -> None:
         """T-3807: one answered request for the console heartbeat (a 5xx is failed; over request_slow_ms is slow)."""
@@ -78,12 +81,9 @@ class TelemetryClient:
         counts['failed'] += int(status >= 500)
         counts['slow'] += int(duration_ms >= float(get_setting('logging', 'request_slow_ms')))
 
-    def take_request_counts(self, period_s: float) -> dict | None:
-        """The counts once ``period_s`` has passed since the last take (then they start again), else None."""
-        now = time.monotonic()
-        if now - self.requests['since'] < period_s:
-            return None
-        counts, self.requests = self.requests, {'answered': 0, 'slow': 0, 'failed': 0, 'since': now}
+    def take_request_counts(self) -> dict:
+        """The counts since the last take; they start again (the console heartbeat takes them when it is due)."""
+        counts, self.requests = self.requests, {'answered': 0, 'slow': 0, 'failed': 0, 'since': time.monotonic()}
         return counts
 
     def emit(self, event, **data):
@@ -272,18 +272,36 @@ class JsonLineHandler(logging.StreamHandler):
             from .repeats import RepeatGate
             self.gate, self.printed_at, self.beat_at = RepeatGate(), now, now
 
-    def _console(self, record) -> list[str]:
-        from .console_text import owner_line
-        from .repeats import GROUPED
+    def _console_record(self, record) -> dict:
+        """The dict the owner line is built from: the record's words, fields and, for an exception, its type, its
+        last line and its stack (all redacted; review 17 Nov, B1)."""
+        from .console_text import exception_line
         rec = {'level': record.levelname, 'logger': record.name,
                'message': redact_text(_message(record), int(get_setting('logging', 'message_max_chars'))),
                'fields': record_fields(record)}
         if getattr(record, 'log_event', None):
             rec['event'] = record.log_event
-        owned = owner_line(rec)
+        if record.exc_info and record.exc_info[0] is not None:
+            rec['exc_type'] = record.exc_info[0].__name__
+            rec['exc_message'] = redact_text(exception_line(record.exc_info[1]), 300)
+            text = _traceback(record)
+            if text:
+                rec['traceback'] = redact_text(text, int(get_setting('logging', 'traceback_max_chars')))
+        return rec
+
+    def _console(self, record) -> list[str]:
+        from .console_text import needs_stack, safe_owner_line, stack_tail
+        from .repeats import GROUPED
+        try:
+            rec = self._console_record(record)
+        except Exception:   # noqa: BLE001 - review 17 Nov (S4): the line is never lost to its formatter
+            rec = {'level': record.levelname, 'logger': record.name, 'message': redact_text(_message(record), 2000),
+                   'fields': {}}
+        owned = safe_owner_line(rec)
         if owned is None:
             return []
         level, words = owned
+        stack = stack_tail(rec.get('traceback')) if needs_stack(rec, record.levelno) else []
         now = self.clock()
         with self.lock:
             self._start(now)
@@ -293,12 +311,15 @@ class JsonLineHandler(logging.StreamHandler):
             show, out = self.gate.admit(level, words, now, event=event, value=value)
             if show:
                 out.append(f"{level:<5} {words}" + (f" (ref {record_ref(record)})" if level != 'INFO' else ''))
+                out += stack
             if out:
                 self.printed_at = now
         return out
 
-    def sweep(self, requests: dict | None = None) -> list[str]:
-        """The repeat summaries whose window ended, and the heartbeat when it is due; written to stderr."""
+    def sweep(self, take_counts=None) -> list[str]:
+        """The repeat summaries whose window ended, and the heartbeat when it is due; written to stderr.
+        ``take_counts`` (TelemetryClient.take_request_counts) is called only when the heartbeat is due, so the line
+        shows the requests of exactly that period (review 17 Nov, S2)."""
         if not self.text:
             return []
         now = self.clock()
@@ -306,21 +327,37 @@ class JsonLineHandler(logging.StreamHandler):
             self._start(now)
             out = self.gate.sweep(now)
             if now - self.beat_at >= self.HEARTBEAT_S:
+                requests = take_counts() if take_counts is not None else None
                 beat = heartbeat_line(requests or {}, silent=now - self.printed_at >= self.HEARTBEAT_S,
-                                      minutes=round(self.HEARTBEAT_S / 60))
+                                      minutes=round((now - self.beat_at) / 60))
                 self.beat_at = now
                 if beat:
                     out.append(beat)
             if out:
                 self.printed_at = now
+        self._write(out)
+        return out
+
+    def close(self):
+        """Review 17 Nov (S3): the counted repeats are said before the handler goes (logging.shutdown at exit, and
+        configure() replacing the handlers), so "39 more times" is never lost."""
+        if self.text and self.gate is not None:
+            with self.lock:
+                out = self.gate.flush(self.clock())
+            self._write(out)
+        super().close()
+
+    @staticmethod
+    def _write(lines) -> None:
+        if not lines:
+            return
         try:
             stream = sys.stderr
-            for text in out:
+            for text in lines:
                 stream.write(text + '\n')
             stream.flush()
         except Exception:   # noqa: BLE001 - a closed stderr (container stopping): nothing to say it on
             pass
-        return out
 
 
 _EVENT_HEAD = re.compile(r'^([a-z][a-z0-9_]+)(?:\s|$)')
@@ -360,7 +397,7 @@ def _sweeper(handler: 'JsonLineHandler', client: 'TelemetryClient', every_s: flo
     """Daemon loop: every ``every_s`` the console's ended repeat windows and the heartbeat (T-3807)."""
     while not client.closed:
         time.sleep(every_s)
-        handler.sweep(client.take_request_counts(handler.HEARTBEAT_S))
+        handler.sweep(client.take_request_counts)
 
 
 def configure(service, sink=None):
@@ -389,6 +426,8 @@ def configure(service, sink=None):
     uvicorn.propagate = True
     if console.text:
         threading.Thread(target=_sweeper, args=(console, client), name=f'{service}-log-summary', daemon=True).start()
+    # review 17 Nov (B1): the queued central rows are sent at exit (close() hands the worker its end mark and waits)
+    atexit.register(client.close)
     return client
 
 

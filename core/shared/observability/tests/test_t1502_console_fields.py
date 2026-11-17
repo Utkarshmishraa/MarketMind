@@ -7,7 +7,7 @@ def test_a_five_field_event_keeps_its_error():
                       'fields': {'symbol': 'NIFTY', 'attempt': 3, 'source': 'kite', 'lane': 'fast',
                                  'error': 'ReadTimeout'}})
     assert line == ('WARN  Feed refresh failed (symbol NIFTY, attempt 3, source kite, lane fast, '
-                    'error no answer in time)')   # T-3807: an ERROR the owner need not act on is a WARN
+                    'error no answer in time [ReadTimeout])')   # T-3807: an ERROR the owner need not act on is a WARN
 
 
 def test_past_the_width_budget_the_rest_is_counted_and_the_error_is_kept():

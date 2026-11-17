@@ -3,9 +3,10 @@
 // service's warnings, errors and key events (job start / result / failure, Kite state changes, capture warnings), the
 // host watchdog's incidents, deploys and restarts, from the ONE read GET /api/ideas/operations/logs
 // (core/ideas/operations_logs.py) through hooks/useLogs (refreshes every 15 s).
-//   KPI strip  errors, incidents, warnings, services with errors, lines in the window
+//   KPI strip  needs you (alerts), incidents, warnings, services needing you, lines in the window (T-3807: the three
+//              owner levels, the same words every row shows)
 //   bar        window (last 15 min / last hour / today / custom), service, level, search
-//   cards      Incidents and Errors pinned first (act now) · By service (counts; a name filters) · All lines, newest
+//   cards      Incidents and Needs you pinned first (act now) · By service (counts; a name filters) · All lines, newest
 //              first (each row opens to its data) · Whole day (T-3477: every container's full docker log, by day,
 //              service and hour; components/logs/DayLog.jsx) · What is not collected here
 // Read only: nothing on this page changes a service.
@@ -78,7 +79,7 @@ export default function LogsPage() {
   const pinned = body?.pinned || {};
   const items = Array.isArray(body?.items) ? body.items : [];
   const incidents = Array.isArray(pinned.incidents) ? pinned.incidents : [];
-  const errors = Array.isArray(pinned.errors) ? pinned.errors : [];
+  const alerts = Array.isArray(pinned.alerts) ? pinned.alerts : [];
 
   const bar = <div className={styles.bar} role="search" aria-label="Log filters" data-testid="logs-filters">
     <span className={styles.seg} role="group" aria-label="Time window">
@@ -109,16 +110,16 @@ export default function LogsPage() {
     {id: 'incidents', title: 'Incidents', urgency: 'act', calm: incidents.length === 0, count: pinned.incidents_total ?? incidents.length,
       chip: incidents.length ? <Chip tone="crit">{pinned.incidents_total} in window</Chip> : <Chip tone="ok">none</Chip>,
       body: <LogList rows={incidents} now={now} testId="logs-incidents" empty="The host watchdog found no problem in this window." />},
-    {id: 'errors', title: 'Errors', urgency: 'act', calm: errors.length === 0, count: pinned.errors_total ?? errors.length,
-      chip: errors.length ? <Chip tone="crit">{pinned.errors_total} in window</Chip> : <Chip tone="ok">none</Chip>,
-      body: <LogList rows={errors} now={now} testId="logs-errors" empty="No service logged an error in this window." />},
-    {id: 'by-service', title: 'By service', urgency: 'watch', calm: !services.some((s) => s.errors || s.warnings), count: services.length,
+    {id: 'alerts', title: 'Needs you', urgency: 'act', calm: alerts.length === 0, count: pinned.alerts_total ?? alerts.length,
+      chip: alerts.length ? <Chip tone="crit">{pinned.alerts_total} in window</Chip> : <Chip tone="ok">none</Chip>,
+      body: <LogList rows={alerts} now={now} testId="logs-alerts" empty="Nothing in this window needs you." />},
+    {id: 'by-service', title: 'By service', urgency: 'watch', calm: !services.some((s) => s.alerts || s.warnings), count: services.length,
       body: services.length ? <table className={styles.counts} data-testid="logs-counts">
-        <thead><tr><th>Service</th><th>Errors</th><th>Warnings</th><th>Info</th></tr></thead>
+        <thead><tr><th>Service</th><th>Needs you</th><th>Warnings</th><th>Info</th></tr></thead>
         <tbody>{services.map((s) => <tr key={s.service} data-service={s.service}>
           <td><button type="button" className={styles.link} aria-pressed={service === s.service}
             onClick={() => setService(service === s.service ? '' : s.service)} title="Show only this service">{s.name}</button></td>
-          <td>{s.errors}</td><td>{s.warnings}</td><td>{s.info}</td></tr>)}</tbody>
+          <td>{s.alerts}</td><td>{s.warnings}</td><td>{s.info}</td></tr>)}</tbody>
       </table> : <p className={styles.empty}>Nothing logged in this window.</p>},
     // T-3477: every container's full docker log, a day at a time (the host watchdog's copy, 14 days). T-3640 (owner 15 Nov
     // 2026: the long line list beside an empty right half): the whole day (two columns) comes before the line list (one),

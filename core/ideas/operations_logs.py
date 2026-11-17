@@ -10,8 +10,9 @@ under MARKETMIND_STATE_DIR): the watchdog's incidents.jsonl (system_status.incid
 
 GET /api/ideas/operations/logs?service=&level=&since=&until=&q=&limit= answers, newest first:
   items     the matching rows (service = the compose service, plain), each with its redacted data
-  pinned    errors (ERROR / CRITICAL) and watchdog incidents of the window, so they sit on top of the page
-  counts    rows per service x level over the whole window (before the service / level / search filters)
+  pinned    alerts (owner level ALERT: the owner must act) and watchdog incidents of the window, on top of the page
+  counts    rows per service x owner level (INFO / WARN / ALERT, T-3807) over the whole window (before the service /
+            level / search filters)
 Owner-only through the front door (core/web/lib/front-door-routes.json private.refused).
 """
 from __future__ import annotations
@@ -355,13 +356,14 @@ def read(connect: Callable, state_dir: Path, *, service: str | None = None, leve
     rows = [_redacted(r) for r in rows]
     for row in rows:
         row["owner_level"] = row_owner_level(row)
+    # review 17 Nov (S7): one vocabulary on the page: counts and the pinned card by the three owner levels
     counts: dict[str, dict[str, int]] = {name: {} for name in SERVICES}
     for row in rows:
         per = counts.setdefault(row["service"], {})
-        per[row["level"]] = per.get(row["level"], 0) + 1
+        per[row["owner_level"]] = per.get(row["owner_level"], 0) + 1
     min_rank = _RANK[min_level] if min_level else None
     shown = [r for r in rows if _matches(r, services, min_rank, query) and at_least(r["owner_level"], owner_min)]
-    errors = [r for r in rows if _RANK[r["level"]] >= _RANK["ERROR"] and r["kind"] != "incident"
+    alerts = [r for r in rows if r["owner_level"] == "ALERT" and r["kind"] != "incident"
               and _matches(r, services, None, query)]
     incidents = [r for r in rows if r["kind"] == "incident" and _matches(r, services, None, query)]
     return {"generated_at": now.isoformat(),
@@ -369,8 +371,8 @@ def read(connect: Callable, state_dir: Path, *, service: str | None = None, leve
             "filters": {"service": sorted(services) if services else None, "level": owner_min or min_level, "q": query,
                         "limit": limit},
             "items": shown[:limit], "matched": len(shown),
-            "pinned": {"errors": errors[:PINNED_MAX], "errors_total": len(errors),
+            "pinned": {"alerts": alerts[:PINNED_MAX], "alerts_total": len(alerts),
                        "incidents": incidents[:PINNED_MAX], "incidents_total": len(incidents)},
-            "counts": counts, "levels": list(LEVELS), "services": list(counts),
+            "counts": counts, "levels": list(OWNER_LEVELS), "services": list(counts),
             "scanned": len(rows), "truncated": truncated,
             "not_collected": list(NOT_COLLECTED)}

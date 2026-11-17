@@ -22,7 +22,7 @@ def test_per_call_reads_read_as_one_sentence_the_repeat_gate_then_counts():
     assert text_line({"level": "WARNING", "message": "kite_basket_margin status=SESSION_INVALID"}) == \
         "WARN  Kite margin of an order basket read (session invalid)"
     assert text_line({"level": "INFO", "message": "engine_bars_unavailable reason=ConnectTimeout retry_s=20"}) == \
-        "INFO  Live bars from the collector not available (connection timed out); trying again in 20 s"
+        "INFO  Live bars from the collector not available: connection timed out [ConnectTimeout]; trying again in 20 s"
 
 
 def test_a_job_is_one_start_and_one_result_line_and_a_pass_one_summary():

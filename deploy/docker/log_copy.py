@@ -51,7 +51,8 @@ LOCK_STALE_S = 600                 # a lock older than this was left by a copy t
 KEEP_DAYS_DEFAULT = 14             # deploy/ops.conf LOG_COPY_KEEP_DAYS when missing or unreadable
 MAX_MB_DEFAULT = 4096              # deploy/ops.conf LOG_COPY_MAX_MB when missing or unreadable (T-3537)
 JOURNAL_FILE = "log-copy.journal.json"   # T-3537: one container's parts before they are written (crash recovery)
-ERROR_LINE = re.compile(r"(?i)\b(error|critical|fatal|exception|traceback)\b")   # kept when the budget cuts an hour
+# kept when the budget cuts an hour. T-3807: the services' console says WARN / ALERT (an ERROR prints as one of them)
+ERROR_LINE = re.compile(r"(?i:\b(?:error|critical|fatal|exception|traceback)\b)|(?:^|\s)(?:WARN|ALERT) ")
 # T-3537: personal data at the copy boundary (after the shared credential redaction)
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 _PHONE = re.compile(r"(?<![\w.+-])(?:\+?91[\s-]?)?[6-9]\d{9}(?![\w.])")
