@@ -134,10 +134,10 @@ describe('News failed sources (T-1435)', () => {
   const body = {fetchedAt: at, ingestion: {sourceCount: 4, errors: [{source: 'Reuters RSS', error: 'timeout'}, {name: 'ET RSS', message: 'HTTP 503'}, 'plain', {}]}, items: []};
   it('names each source, reads other key names, and falls back to the feed read time', () => {
     const feed = byId(newsKpis([body], {...EMPTY, now: NOW})).feed;
-    expect(feed).toMatchObject({value: 'Partial', change: '4 failed'});
-    expect(feed.failures).toEqual([
-      {source: 'Reuters RSS', error: 'timeout', at},
-      {source: 'ET RSS', error: 'HTTP 503', at},
+    expect(feed).toMatchObject({value: 'Partial', change: '4 failed', reason: 'Failed: 4 outlets · open for each source and what it costs'});
+    expect(feed.failures).toMatchObject([
+      {source: 'Reuters RSS', error: 'timeout', at, why: 'did not answer in time'},
+      {source: 'ET RSS', error: 'HTTP 503', at, why: 'had an error on its side'},
       {source: 'News source', error: 'plain', at},
       {source: 'News source', error: 'Request failed', at}]);
   });

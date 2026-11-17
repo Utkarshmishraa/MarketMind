@@ -120,7 +120,10 @@ export interface MoveFactsInput {
 /** Owner, 7 Nov 2026 ("move n/a" with the market closed): each stock's move from the reads the page already holds, with
  *  the session it belongs to, and the reason when there is none. No clock here: the dates are the reads' own. */
 export function moveFacts({holdingRows, prices, asked = [], priceFailed = false, indices, offMarket = false}: MoveFactsInput): {moves: Map<string, number>; notes: Map<string, MoveNote>} {
-  const moves = movesBySymbol(holdingRows, prices);
+  // T-3814 (live 17 Nov 08:29: SBIN "+0.00% · Mon 16 Nov", it rose 0.97% that day): off-market Kite's holdings day
+  // change is not the last session's (Kite sets it to 0 before the open), so the move comes from the price read (the
+  // session's close against the close before it, the figure Home's heatmap shows); in session Kite's own figure wins.
+  const moves = movesBySymbol(offMarket ? [] : holdingRows, prices);
   const notes = new Map<string, MoveNote>();
   // T-3660: the option indices and every other recorded index (market-data's other_indices)
   const body = indices as {indices?: unknown[]; other_indices?: unknown[]} | null | undefined;
@@ -160,6 +163,18 @@ const newestFirst = (a: StoryView, b: StoryView) => ms(b.publishedAt) - ms(a.pub
 /** T-3099: a story at least this many outlets carry is what the market is talking about. */
 export const WIDELY_REPORTED_OUTLETS = 3;
 export const widelyReported = (story: StoryView) => story.outletCount >= WIDELY_REPORTED_OUTLETS;
+
+/** T-3814 (live 17 Nov: "NIFTY 87 stories" in one drawer): the stories a symbol's drawer opens with, the few that
+ *  matter first (official, high impact, carried by WIDELY_REPORTED_OUTLETS or more), then the newest, up to `n`; the
+ *  rest newest first under "more". Nothing is dropped. */
+export const DRAWER_LEAD = 6;
+export function leadStories(stories: ReadonlyArray<StoryView>, n = DRAWER_LEAD): {lead: StoryView[]; rest: StoryView[]} {
+  const sorted = [...stories].sort(newestFirst);
+  const key = (s: StoryView) => Boolean(s.marks?.official || s.marks?.high || widelyReported(s));
+  const lead = [...sorted.filter(key), ...sorted.filter((s) => !key(s))].slice(0, n);
+  const taken = new Set(lead.map((s) => s.key));
+  return {lead: lead.sort(newestFirst), rest: sorted.filter((s) => !taken.has(s.key))};
+}
 
 /** What a news symbol is (T-2490): one rule. An index (NIFTY50, NIFTYBANK, BANKNIFTY, SENSEX, ...), a commodity (XAUUSD,
  *  CRUDEOIL, ...), a currency pair (USDINR, EURUSD, ...) or a stock. Indices and commodities are market news, not stocks. */

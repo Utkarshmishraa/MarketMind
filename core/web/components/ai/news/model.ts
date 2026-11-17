@@ -97,14 +97,19 @@ export function capturedText(ingestedAt: unknown, publishedAt: unknown): string 
   return `${when}, ${mins >= 120 ? `${Math.round(mins / 60)} h` : `${mins} min`} after it was published.`;
 }
 
+/** T-3814 (live 17 Nov: "From Mint Markets: CANADA-FOREX/:CANADA FX DEBT-Canadian dollar hits ..."): a news wire's
+ *  routing slug before its text ("CANADA-FOREX/:CANADA FX DEBT-") is no words for a reader; the text after it is kept. */
+const WIRE_SLUG = /^[A-Z][A-Z0-9-]*\/[A-Z0-9-]*:\s*(?:[A-Z0-9][A-Z0-9 &.]*?-(?=[A-Z][a-z]))?/;   // the wire's "/" marks it
+export const unwire = (text: string): string => String(text || '').replace(WIRE_SLUG, '').trim();
+
 export function mapStory(raw: NewsStory, now = Date.now()): StoryView {
   const item = raw as Item;
-  const summary = String(item.description || '').replace(/^No summary (was )?provided by (the )?source\.?$/, '').trim();
+  const summary = unwire(String(item.description || '').replace(/^No summary (was )?provided by (the )?source\.?$/, '').trim());
   const reports = Array.isArray(item.reports) ? item.reports : [];
   return {
     key: storyKey(item),
     id: item.id ? String(item.id) : null,
-    title: item.title || 'Untitled story',
+    title: unwire(item.title || '') || 'Untitled story',
     url: safeHttpUrl(item.url),   // T-2498: the one outside-link rule
     attribution: newsAttribution(item),
     outlet: newsOutlet(item),
@@ -122,7 +127,7 @@ export function mapStory(raw: NewsStory, now = Date.now()): StoryView {
     captured: capturedText(item.ingestedAt, item.firstReportedAt || item.publishedAt),
     firstReported: item.firstReportedAt && item.firstReportedAt !== item.publishedAt ? `${istDateTime(item.firstReportedAt)} IST` : '',
     reports: reports.map((r, i) => ({key: r.id || `${r.url || r.title}-${i}`, title: r.title || '', publisher: r.publisher || '', url: safeHttpUrl(r.url),
-      published: r.publishedAt ? `${istDateTime(r.publishedAt)} IST` : 'Publication time unavailable', summary: r.summary || ''})),
+      published: r.publishedAt ? `${istDateTime(r.publishedAt)} IST` : 'Publication time unavailable', summary: unwire(r.summary || '')})),
     reportCount: Math.max(reports.length, Number(item.reportCount) || 1),
     outletCount: Math.max(0, Math.floor(Number(item.verification?.sourceCount) || 0)),
     context: (item.indiaImpact || []).map((c, i) => ({key: `${c.channel}-${i}`, label: indiaImpactLabel(c), text: c.interpretation || ''})),
@@ -189,25 +194,54 @@ export function officialSourceHealth(ingestion: {sources?: unknown[]} | null | u
   });
 }
 
-export interface FailedSource { source: string; error: string; at: string | null }
+/** `kind`: a Google News search, an official source or an outlet's own feed; `since`: its last good answer when the
+ *  registry knows it; `why` / `missing`: the failure and what the reader misses, in plain words (T-3814). */
+export interface FailedSource { source: string; error: string; at: string | null; kind?: FailedKind; since?: string | null; why?: string; missing?: string }
+export type FailedKind = 'google' | 'official' | 'outlet';
 const pick = (o: Record<string, unknown>, keys: string[]) => {
   for (const k of keys) { const v = o[k]; if (typeof v === 'string' && v.trim()) return v.trim(); }
   return '';
 };
+const MISSING: Record<FailedKind, string> = {
+  google: 'A Google News search: most of its stories also arrive through the outlets’ own feeds, so only some smaller outlets’ stories wait for the next read.',
+  official: 'New filings or notices from this source wait until it answers; the stories already stored stay.',
+  outlet: 'This outlet’s new stories wait until it answers; the stories already stored stay.',
+};
+/** T-3814: a feed error in plain words. */
+export function failureWhy(error: string): string {
+  if (/\b429\b|too many requests/i.test(error)) return 'refused for asking too often; asked again on the next read';
+  if (/no rss items/i.test(error)) return 'answered with an empty list';
+  if (/invalid rss|html/i.test(error)) return 'answered with a web page instead of a feed';
+  if (/timed? ?out/i.test(error)) return 'did not answer in time';
+  if (/\b40[34]\b/.test(error)) return 'refused the request';
+  if (/\b5\d\d\b/.test(error)) return 'had an error on its side';
+  return error;
+}
+/** T-3814 (owner 17 Nov 2026: "Feed: Partial · 2 failed"): the failed sources by kind for the Feed tile, e.g.
+ *  "8 Google searches · 2 official". */
+export function failureCounts(failures: ReadonlyArray<FailedSource>): string {
+  const n = (k: FailedKind) => failures.filter((f) => (f.kind || 'outlet') === k).length;
+  return [[n('google'), 'Google search', 'Google searches'], [n('official'), 'official', 'official'], [n('outlet'), 'outlet', 'outlets']]
+    .filter(([c]) => Number(c) > 0).map(([c, one, many]) => `${c} ${Number(c) === 1 ? one : many}`).join(' · ');
+}
 /**
  * T-1435: every source the last feed read could not fetch, named, with the reason and when. The server sends
  * ingestion.errors as [{source, error}] (aiad collector); a string entry or another key name (name, outlet, message,
  * reason) is read too, so a failed source is never reduced to a count. "when" = the entry's own time, else the feed's
  * fetchedAt (the read the failure belongs to).
  */
-export function failedSources(ingestion: {errors?: unknown[]} | null | undefined, fetchedAt?: string | null): FailedSource[] {
+export function failedSources(ingestion: {errors?: unknown[]; sources?: unknown[]} | null | undefined, fetchedAt?: string | null): FailedSource[] {
   const list = Array.isArray(ingestion?.errors) ? ingestion!.errors! : [];
+  const registry = new Map((Array.isArray(ingestion?.sources) ? ingestion!.sources! : []).filter((s) => s && typeof s === 'object')
+    .map((s) => [String((s as Record<string, unknown>).name || ''), s as Record<string, unknown>]));
   return list.map((e): FailedSource => {
-    if (typeof e === 'string') return {source: 'News source', error: e, at: fetchedAt || null};
-    const o = (e && typeof e === 'object' ? e : {}) as Record<string, unknown>;
-    return {source: pick(o, ['source', 'name', 'outlet', 'feed', 'url']) || 'News source',
-      error: pick(o, ['error', 'message', 'reason', 'detail']) || 'Request failed',
-      at: pick(o, ['at', 'failed_at', 'failedAt', 'when', 'timestamp']) || fetchedAt || null};
+    const o = (typeof e === 'string' ? {error: e} : e && typeof e === 'object' ? e : {}) as Record<string, unknown>;
+    const source = pick(o, ['source', 'name', 'outlet', 'feed', 'url']) || 'News source';
+    const error = pick(o, ['error', 'message', 'reason', 'detail']) || 'Request failed';
+    const known = registry.get(source);
+    const kind: FailedKind = /^google /i.test(source) ? 'google' : known?.tier === 'OFFICIAL' ? 'official' : 'outlet';
+    return {source, error, at: pick(o, ['at', 'failed_at', 'failedAt', 'when', 'timestamp']) || fetchedAt || null,
+      kind, since: typeof known?.lastOkAt === 'string' ? known.lastOkAt : null, why: failureWhy(error), missing: MISSING[kind]};
   });
 }
 
