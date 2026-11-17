@@ -124,10 +124,12 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
 .sideCols > div:has(.sectorBars) { flex-basis: 190px; }
 .sideCols[data-stale] { opacity: .7; }
 .barList { flex: 1; }
-.barList li { display: grid; grid-template-columns: minmax(0, 1fr) max-content minmax(12px, 30%); align-items: center; gap: 6px; font-size: var(--f14); border-top: 1px solid var(--line); min-width: 0; white-space: nowrap; }
+/* owner 17 Nov 2026 ("Biggest moves: text and bar overlapping"): the name has the room first (up to 12 letters), the
+   move keeps its own width and the bar takes what is left; a longer name shortens with an ellipsis, never over the move */
+.barList li { display: grid; grid-template-columns: minmax(0, 12ch) max-content minmax(0, 1fr); align-items: center; gap: 6px; font-size: var(--f14); border-top: 1px solid var(--line); min-width: 0; white-space: nowrap; }
 .barList li[data-pad] { border-top-color: transparent; }
 .barList li:first-child { border-top: 0; }
-.barList li > button { overflow-wrap: break-word; font-weight: 600; }
+.barList li > button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; min-width: 0; font-weight: 600; }
 .barList li > .num { text-align: right; white-space: nowrap; }
 .barTrack { position: relative; height: 10px; background: var(--s2); border-radius: var(--r-label); }
 .barTrack i { left: 0; }
