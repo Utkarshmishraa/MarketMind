@@ -6,9 +6,9 @@
 import {SideNav, sideActive} from '@/components/ui/SideNav';
 import SideSection from '@/components/ui/SideSection';
 import {useFold} from '@/components/ui/use-viewer-prefs';
-import {useEffect} from 'react';
+import {useEffect, useState} from 'react';
 import {Chip} from '@/components/ui';
-import {actParts, groupByReason, groupHead, isMeasuredOnly, moodView, newSince, numbersLine, rowChips, rowLines, rowTitle, statusText, toneOf} from './desk-view-model';
+import {actParts, bandPage, BAND_PAGE, groupByReason, groupHead, isMeasuredOnly, moodView, newSince, numbersLine, rowChips, rowLines, rowTitle, statusText, toneOf} from './desk-view-model';
 import styles from './DeskView.module.css';
 import {MoodBadge, WithMoods} from '@/components/mood/MoodLine';   // a failed read's chip only
 import {moodSymbol} from '@/components/mood/mood-model';
@@ -58,6 +58,9 @@ function Band({band, now, selected, onSelect, since, moods = {}}) {
   const fresh = newSince(parts ? parts[0].rows : band.rows, since);   // the old Desk's "new since your last look" per section
   const extra = [parts ? <span key="run" className="ui-side-count" data-testid="band-running">{`· running ${parts[1].rows.length}`}</span> : null,
     fresh ? <span key="new" className="ui-side-count" data-testid="band-new-since">{fresh}</span> : null].filter(Boolean);
+  // T-3927: Info (the session's log) draws a first page, newest first, and grows with "Show more"
+  const [pages, setPages] = useState(1);
+  const page = band.id === 'info' ? bandPage(band.rows, pages, selected) : {rows: band.rows, more: 0};
   const rowsOf = list => groupByReason(list).map(g => (g.folded
         // T-3381: the unproven-type rows under one closed line; each is still alerted, counted and one tap away
         ? <li key={`fold:${g.reason}`} data-testid="desk-fold-group"><details open={g.rows.some(r => r.key === selected) || undefined}>
@@ -73,7 +76,9 @@ function Band({band, now, selected, onSelect, since, moods = {}}) {
     {band.rows.length ? <ul className={styles.rows}>
       {parts ? parts.map(p => <li key={`part:${p.id}`} data-testid={`desk-part-${p.id}`}>
         <p className={styles.dim}>{`${p.title} (${p.rows.length})`}</p>
-        {p.rows.length ? <ul className={styles.rows}>{rowsOf(p.rows)}</ul> : null}</li>) : rowsOf(band.rows)}
+        {p.rows.length ? <ul className={styles.rows}>{rowsOf(p.rows)}</ul> : null}</li>) : rowsOf(page.rows)}
+      {page.more ? <li><button type="button" className="ui-btn" data-testid={`desk-band-${band.id}-more`}
+        onClick={() => setPages(n => n + 1)}>{`Show ${Math.min(BAND_PAGE, page.more)} more of ${page.more}`}</button></li> : null}
     </ul> : <p className={styles.dim}>{band.id === 'act' ? 'Nothing to act on now.' : 'None.'}</p>}
   </SideSection>;
 }

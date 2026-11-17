@@ -347,10 +347,12 @@ const foldOf = row => (row && typeof row.fold === 'string' && row.fold ? row.fol
 /** A band's rows with the waiting rows that share one reason grouped under it (two or more), in the order the first
  *  of each appears; every row stays whole (its own status and case keep its reason). T-3381: rows the server folds
  *  (idea type not proven on paper, ranked last in the band) group under their fold, drawn closed, in any band.
+ *  T-3927 (live 17 Nov 2026: Info read 46m, 2h, 46m, 1h, ... with 11:30 rows under 09:20 rows): an Info row is never
+ *  gathered by its reason, so the band keeps the served newest-first order.
  *  -> [{reason|null, rows, folded}] */
 export function groupByReason(rows) {
   const list = Array.isArray(rows) ? rows : [];
-  const why = r => foldOf(r) || waitReason(r);
+  const why = r => foldOf(r) || (r?.band === 'info' ? null : waitReason(r));
   const tally = new Map();
   for (const r of list) { const w = why(r); if (w) tally.set(w, (tally.get(w) || 0) + 1); }
   const out = [];
@@ -363,4 +365,15 @@ export function groupByReason(rows) {
     } else out.push({reason: null, rows: [r], folded: false});
   }
   return out;
+}
+
+/** T-3927 (live 17 Nov 2026: 185 Info rows, a 19,000 px list): how many rows of a long band are drawn, a short first
+ *  page that grows by one page per "Show more", and always far enough to hold the selected row.
+ *  -> {rows, more} (`more`: rows not drawn yet) */
+export const BAND_PAGE = 25;
+export function bandPage(rows, pages, selected = null) {
+  const list = Array.isArray(rows) ? rows : [];
+  const at = selected ? list.findIndex(r => r.key === selected) : -1;
+  const n = Math.max(BAND_PAGE * Math.max(1, Math.floor(Number(pages)) || 1), at + 1);
+  return {rows: list.slice(0, n), more: Math.max(0, list.length - n)};
 }
