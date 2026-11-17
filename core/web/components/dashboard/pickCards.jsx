@@ -25,6 +25,9 @@ export function splitPicks(items) {
   return items.length > n + 1 ? [items.slice(0, n), items.slice(n)] : [items, []];
 }
 
+/** T-3773: the silence card's title, the same words as the Ideas page's (core/ideas/desk_view_silence.TITLE). */
+export const SILENCE_TITLE = 'Nothing qualifies right now';
+
 // owner 12 Nov 2026: a list card takes two grid columns where the grid has them (one on a phone), so its tiles sit side by side
 const LIST_W = 2;
 
@@ -34,7 +37,9 @@ export function deskCard(view) {
   // T-2555 (owner 1 Nov): always on the page, in its final place, one line while reading
   const deskLine = !view.desk && !view.readFailures?.monitor?.error
     ? <span role="status" aria-busy="true">Reading waiting ideas…</span>
-    : view.desk?.count ? <a href="/ideas">{view.desk.count} ready · verified ›</a> : view.desk?.watching ? <a className={styles.dim} href="/ideas">None verified · {view.desk.watching} on watch ›</a> : <span className={styles.dim}>No idea waiting</span>;
+    : view.desk?.count ? <a href="/ideas">{view.desk.count} ready · verified ›</a>
+    // T-3773: nothing to take: say so plainly; Ideas names what would change it (the card's age is its as-of time)
+    : <a className={styles.dim} href="/ideas" data-testid="desk-silence-line">{`${SILENCE_TITLE} · `}{view.desk?.watching ? `${view.desk.watching} on watch · ` : ''}what would change it ›</a>;
   // UI WP-2 (spec H2, owner review 16 Nov: off-market "STALE · 1 min" and ranked act now while it said "No idea
   // waiting"): off-market the card says Closed · last session instead of an age. An empty card keeps its place, calm
   // (owner 6 Nov 2026 and T-2555: no urgency word, no move when an idea arrives), so it is not re-ranked to info.

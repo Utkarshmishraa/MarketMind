@@ -241,7 +241,18 @@ async def watch_inputs(live_read, store, now: datetime, scanner=None) -> dict:
             "session": day.isoformat(), "off_session": off, "special": special_note(now, day),
             "live": await live_read() if live_read is not None else None,
             "scanner": scanner() if scanner is not None else None,
+            "clock": silence_clock(now),   # T-3773: the silence card's time line (shared.session)
             "experimental": await asyncio.to_thread(experimental_inputs, store)}
+
+
+def silence_clock(now: datetime) -> dict | None:
+    """T-3773: when the market next opens or closes, in words; an unreadable calendar names no time (never a guess)."""
+    from ideas import desk_view_silence
+    try:
+        return desk_view_silence.market_clock(now)
+    except Exception as exc:  # noqa: BLE001 - the silence card then names no time
+        _log.warning("desk_view_clock_unreadable error=%s", type(exc).__name__)
+        return None
 
 
 def experimental_inputs(store) -> dict:

@@ -995,11 +995,17 @@ def build(result: dict | None, meta: dict | None = None, error: str | None = Non
     listed = {r["idea_id"] for r in ideas if r.get("idea_id")}
     alerts, p_alerts = _part(_alerts, result, listed)
     rows = rank([*ideas, *alerts, *watching, *experimental])
-    return _body(rows, {"ideas": p_ideas, "alerts": p_alerts, "watch": p_watch, "experimental": p_exp}, meta,
-                 desk_view_kpis.kpis(result, rows), scanner)
+    parts = {"ideas": p_ideas, "alerts": p_alerts, "watch": p_watch, "experimental": p_exp}
+    # T-3773: nothing to take now: the silence card says so, with its time and what would change it
+    from ideas import desk_view_silence
+    quiet = desk_view_silence.silence(rows, parts, result.get("as_of"),
+                                      watch.get("scanner") if isinstance(watch, dict) else None,
+                                      watch.get("clock") if isinstance(watch, dict) else None, plain)
+    return _body(rows, parts, meta, desk_view_kpis.kpis(result, rows), scanner, quiet)
 
 
-def _body(rows: list[dict], parts: dict, meta: dict | None, kpis: list[dict], scanner: dict | None = None) -> dict:
+def _body(rows: list[dict], parts: dict, meta: dict | None, kpis: list[dict], scanner: dict | None = None,
+          silence: dict | None = None) -> dict:
     for row in rows:
         for key in ("idea_id", "contract_key", "rule"):   # internal: the merge keys (T-4054)
             row.pop(key, None)
@@ -1007,7 +1013,8 @@ def _body(rows: list[dict], parts: dict, meta: dict | None, kpis: list[dict], sc
             desk_view_kinds.classify(row, plain=plain)
     # no row counts here: the page counts the rows it is served (a stripped read must not count the owner's own rows);
     # owner 16 Nov 2026: ``kinds`` is the page's kind switcher (what each kind watches, its sides, what is not produced)
-    core = {"rows": rows, "parts": parts, "kpis": kpis, "scanner": scanner, "kinds": desk_view_kinds.catalogue_safe()}
+    core = {"rows": rows, "parts": parts, "kpis": kpis, "scanner": scanner, "silence": silence,
+            "kinds": desk_view_kinds.catalogue_safe()}
     version = hashlib.sha1(json.dumps(core, sort_keys=True, default=str).encode()).hexdigest()[:16]
     return {"view": "desk", **core, "version": version,
             "source": {"monitor_version": (meta or {}).get("version"), "monitor_built_at": (meta or {}).get("built_at")},

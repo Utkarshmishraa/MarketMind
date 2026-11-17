@@ -44,6 +44,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import math
 import sys
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -306,7 +307,7 @@ def candidate_types(key: str, today, prev, setups: Iterable, ways: list[str] | N
 
 def score_close(key: str, bars: list, *, nifty_change: float | None, events: list[dict], params: dict,
                 cfg: Settings, shortlist_cfg: shortlist.ShortlistSettings | None = None,
-                next_session: date | None = None, prefer: str | None = SIDE_PREFER) -> dict | None:
+                next_session: date | None = None, prefer: str | None = SIDE_PREFER, keep: bool = False) -> dict | None:
     """One stock's / index's pick from its closed daily bars (the last bar = the session ranked), or None when it has
     too little history or no reason. ``events``: the market_events rows of the NEXT session for this name;
     ``next_session``: the calendar's next session (says whether this week's candle has closed)."""
@@ -315,15 +316,15 @@ def score_close(key: str, bars: list, *, nifty_change: float | None, events: lis
     ctxs = daily_contexts(key, list(bars), lookback=int(params["equity"]["breakout"]["lookback_sessions"]))
     return score_day(key, bars, ctxs, len(bars) - 1, stretch_series(bars, ctxs, next_session)[-1],
                      nifty_change=nifty_change, events=events, params=params, cfg=cfg, shortlist_cfg=shortlist_cfg,
-                     prefer=prefer)
+                     prefer=prefer, keep=keep)
 
 
 def score_day(key: str, bars: list, ctxs: list, i: int, stretch: dict, *, nifty_change: float | None, events: list[dict],
               params: dict, cfg: Settings, shortlist_cfg: shortlist.ShortlistSettings | None = None,
-              prefer: str | None = SIDE_PREFER) -> dict | None:
+              prefer: str | None = SIDE_PREFER, keep: bool = False) -> dict | None:
     """The pick of bar ``i`` from the name's daily contexts: nothing after ``i`` is read (the T-3183 and T-3215 studies
     walk a whole history through this one scoring). ``prefer``: sides_of, one side per pick; a setup on the other side
-    is left out with its points."""
+    is left out with its points. ``keep`` (T-3780, a strong runner): a pick even when no listing reason scored."""
     today, prev = ctxs[i], ctxs[i - 1]
     quote = {"last_price": today.close, "open": today.open, "close": prev.close, "volume": today.volume}
     score, words = shortlist.score_symbol(quote, prev, nifty_change=nifty_change, collector=None, near=None,
@@ -362,7 +363,7 @@ def score_day(key: str, bars: list, ctxs: list, i: int, stretch: dict, *, nifty_
             score += pts["expiry"]
             event_words.append("contract expiry next session")
     reasons += sorted(set(event_words))
-    if score <= 0:
+    if score <= 0 and not keep:
         return None
     return {"symbol": display_name(key), "daily_key": key, "segment": "INDEX" if key in KEY_TO_ROOT else "STOCK",
             "score": round(score, 2), "reasons": reasons, "close": round(today.close, 2),
@@ -370,6 +371,47 @@ def score_day(key: str, bars: list, ctxs: list, i: int, stretch: dict, *, nifty_
             "change_pct": None if _pct(today.close, prev.close) is None else round(_pct(today.close, prev.close), 2),
             "direction_note": direction_note(today, prev), "stretch": stretch,
             "types": candidate_types(key, today, prev, setups, ways)}
+
+
+# ── strong runners (T-3780) ──────────────────────────────────────────────────────────────────────────────────────
+# Owner 7 Nov 2026 ("capture big runners and never filter a strong runner off the watchlist: flag it"; design V-26 of
+# local-data/reviews/2026-11-17-product-vision-awareness.md): a name whose day move (close against the previous close,
+# the list's own change_pct; up or down, so a put-side runner counts too) is in the day's top STRONG_RUNNER_TOP_PCT % of
+# the ranked names stays on the list with a labelled flag, whatever would have removed it (no listing reason scored, the
+# market's side in "drop" mode, the top_n cap). The share is the owner's design value, UNCALIBRATED (no study fixes it):
+# the flag orders nothing above the list's own picks and never makes an alert, a gate or an order.
+STRONG_RUNNER_TOP_PCT = 5.0
+RUNNER_FILTERS = {"unscored": "no listing reason scored", "market": "against the market's side today",
+                  "cap": "outside the top {top_n}"}
+
+
+def day_moves(bars_by_key: Mapping[str, list], session: date) -> dict[str, float]:
+    """{key: the % day move of ``session``} of every name whose last closed bar is that session (two bars at least)."""
+    out = {}
+    for key, bars in bars_by_key.items():
+        closed = [b for b in bars if b.session <= session]
+        if len(closed) >= 2 and closed[-1].session == session:
+            move = _pct(closed[-1].close, closed[-2].close)
+            if move is not None:
+                out[key] = move
+    return out
+
+
+def strong_runners(moves: Mapping[str, float], top_pct: float = STRONG_RUNNER_TOP_PCT) -> set[str]:
+    """The names whose absolute day move is in the top ``top_pct`` % of ``moves``: the first floor(n x top_pct / 100)
+    by size of move (fewer than 100 / top_pct names: none, a top share of a handful is no share), never a name that did
+    not move. Ties by key, so the same bars give the same set."""
+    moved = sorted((k for k, v in moves.items() if v), key=lambda k: (-abs(moves[k]), k))
+    return set(moved[:math.floor(len(moves) * top_pct / 100.0)])
+
+
+def mark_runner(pick: dict, move: float, filtered_by: str | None) -> None:
+    """The flag and reason of a strong runner: kept on the list, and by which filter it would have gone."""
+    pick["strong_runner"] = {"move_pct": round(move, 2), "top_pct": STRONG_RUNNER_TOP_PCT, "filtered_by": filtered_by,
+                             "basis": "the day's move against the other ranked names; a flag, never a gate or an alert"}
+    way = "up" if move > 0 else "down"
+    words = f"strong runner: {way} {abs(move):.1f}% today, in the top {STRONG_RUNNER_TOP_PCT:g}% of the day's moves"
+    pick["reasons"].append(words + (f"; kept on the list although {filtered_by}" if filtered_by else ""))
 
 
 TURN_ROW = "SWING_TURN_STOCKS_DAY"   # T-3344: the research library row of the stock day Dow turn (buy)
@@ -413,7 +455,8 @@ def rank(bars_by_key: Mapping[str, list], session: date, *, events_by_name: Mapp
     ties by symbol so the same bars give the same list. T-3215: the market's side is weighed (market_order) before the
     top ``top_n`` are kept, and a kept pick against it says so. T-3344: with ``turns`` (dow_turns) a stock whose day
     candle made a Dow turn (buy) says so with the library's grade and sample (mark_dow_turn), and on an equal score it
-    goes first only while that grade is an edge."""
+    goes first only while that grade is an edge. T-3780: a strong runner (strong_runners) is never filtered off: one
+    the list kept is flagged; one a filter would remove follows the kept picks, flagged with that filter."""
     def closed(bars):
         return [b for b in bars if b.session <= session]
 
@@ -421,6 +464,8 @@ def rank(bars_by_key: Mapping[str, list], session: date, *, events_by_name: Mapp
     nifty_change = (_pct(nifty[-1].close, nifty[-2].close)
                     if len(nifty) >= 2 and nifty[-1].session == session else None)
     picks, skipped = [], 0
+    moves = day_moves(bars_by_key, session)
+    runners = strong_runners(moves)
     try:
         after = shared.session.next_session(session)
     except Exception:  # noqa: BLE001 - an unreadable calendar: this week's candle is not called closed (fail closed)
@@ -431,14 +476,30 @@ def rank(bars_by_key: Mapping[str, list], session: date, *, events_by_name: Mapp
             skipped += 1
             continue
         pick = score_close(key, bars, nifty_change=nifty_change, params=params, cfg=cfg,
-                           events=events_by_name.get(display_name(key).upper()) or [], next_session=after, prefer=prefer)
+                           events=events_by_name.get(display_name(key).upper()) or [], next_session=after, prefer=prefer,
+                           keep=key in runners)
         if pick is not None:
             if turns is not None:
                 mark_dow_turn(pick, turns)
             picks.append(pick)
     picks.sort(key=lambda p: (-p["score"], -int((p.get("dow_turn") or {}).get("tilt") or 0), p["symbol"]))
     market = market_way(nifty_change) if market_mode else None
-    kept = market_order(picks, market, market_mode)[:cfg.top_n]
+    ordered = market_order(picks, market, market_mode)
+    kept = ordered[:cfg.top_n]
+    in_order = {p["daily_key"] for p in ordered}
+    for p in kept:
+        if p["daily_key"] in runners:
+            if p["score"] <= 0:
+                mark_runner(p, moves[p["daily_key"]], RUNNER_FILTERS["unscored"])
+            else:
+                mark_runner(p, moves[p["daily_key"]], None)
+    held = {p["daily_key"] for p in kept}
+    extra = sorted((p for p in picks if p["daily_key"] in runners and p["daily_key"] not in held),
+                   key=lambda p: (-abs(moves[p["daily_key"]]), p["symbol"]))
+    for p in extra:
+        why = ("unscored" if p["score"] <= 0 else "market" if p["daily_key"] not in in_order else "cap")
+        mark_runner(p, moves[p["daily_key"]], RUNNER_FILTERS[why].format(top_n=cfg.top_n))
+    kept = kept + extra
     mark_stretched(kept, cfg.stretched_flag_from_ema20_pct)
     side = MARKET_WORDS.get(market) if market is not None else None
     for i, p in enumerate(kept, 1):

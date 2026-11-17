@@ -167,6 +167,20 @@ export function scannerLine(body, now) {
   return tail ? `${s.text} · ${tail}` : s.text;
 }
 
+/** T-3773: the silence card as served (nothing to take now): its title with the time it was true ("as of 10:42") and
+ *  the lines that would change it (a level, a check, a time), in the served order. Null when the build has none (a row
+ *  to take now, or the ideas could not be read). Words only as served: the card never recommends a trade. */
+export function silenceView(body) {
+  const s = body?.silence;
+  if (!s || typeof s.title !== 'string' || !s.title) return null;
+  const clock = istClock(s.as_of);
+  const lines = (Array.isArray(s.changes) ? s.changes : []).filter(c => c && typeof c.text === 'string' && c.text)
+    .map(c => ({kind: String(c.kind || 'other'), text: c.text}));
+  return {title: s.title, asOf: clock ? `as of ${clock}` : null, lines,
+    empty: lines.length ? null : (typeof s.none_named === 'string' && s.none_named) || null,
+    basis: typeof s.basis === 'string' ? s.basis : null};
+}
+
 /** The row's numbers as one line ("Entry 120.50 · Stop 101.25 · T1 140.00"), its age last. */
 export function numbersLine(row, now) {
   const parts = (Array.isArray(row?.numbers) ? row.numbers : []).map(n => `${n.name} ${n.value}`);
