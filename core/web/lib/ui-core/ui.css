@@ -320,8 +320,10 @@
   .ui-kpi-label, .ui-kpi-age { overflow: visible; text-overflow: clip; }
   /* T-3793 (live 17 Nov at 375 px: Home "Next event" ran 236 px past the tile): a long value wraps inside its tile */
   .ui-kpi-value { flex: 0 1 auto; min-width: 0; white-space: normal; overflow-wrap: break-word; }
-  /* Page modules can set their own rows; the shared rule wins so every KPI has room for wrapped copy. */
-  .ui-page .ui-kpis .ui-kpi { height: auto; min-height: calc(var(--kpi-h) + 48px); grid-template-rows: auto auto; }
+  /* Page modules can set their own rows; the shared rule wins so every KPI has room for wrapped copy. T-3950 (17 Nov 2026,
+     390 px: every tile 108 px tall with 53-61 px of content): a tile is as tall as its content (the tallest of its row),
+     never a fixed extra height */
+  .ui-page .ui-kpis .ui-kpi { height: auto; min-height: 0; grid-template-rows: auto auto; }
   .ui-page .ui-kpis .ui-kpi-l2 { height: auto; overflow: visible; }
   /* UI refinement TO13 / H12: tiles past bp.phone.kpis are folded into the last tile's drawer ("+N"), not drawn */
   .ui-kpis > .ui-kpi[data-kpi-hidden] { display: none; }
