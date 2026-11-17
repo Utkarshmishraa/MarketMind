@@ -221,7 +221,7 @@
 
 /* T-3793: the Questions tables are the shared table; the OI shading is the cell's value block, the ATM row marked */
 .shadeBar { display: block; }
-[data-atm='true'] > td { background: var(--s3); }
+.oiTable [data-atm='true'] > td, .bgrid [data-atm='true'] > td { background: var(--s3); }
 .shadeCe { background: linear-gradient(to left, color-mix(in srgb, var(--ce) 22%, transparent) var(--w, 0%), transparent var(--w, 0%)); }
 .shadePe { background: linear-gradient(to right, color-mix(in srgb, var(--pe) 22%, transparent) var(--w, 0%), transparent var(--w, 0%)); }
 
