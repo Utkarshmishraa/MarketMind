@@ -80,16 +80,23 @@ def container_memory_limit_mb() -> float | None:
     return None if mem is None else mem[1]
 
 
-def memory_worker_cap(config: dict, limit_mb: float | None) -> int | None:
-    """Workers that fit ``limit_mb``: (limit - parallel.memory_headroom_mb) / parallel.worker_memory_mb, at least 1;
-    None when there is no limit."""
+def worker_memory_mb(config: dict, measured_mb: float | None = None) -> float:
+    """MB one worker is counted at: parallel.worker_memory_mb, or the measured peak of this run's workers when that is
+    higher (T-4059: 17 Nov workers held 0.96-1.04 GB each against the 768 MB setting)."""
+    par = config.get("parallel") or {}
+    per = float(par.get("worker_memory_mb") or WORKER_MEMORY_MB)
+    return max(per, float(measured_mb or 0.0))
+
+
+def memory_worker_cap(config: dict, limit_mb: float | None, measured_mb: float | None = None) -> int | None:
+    """Workers that fit ``limit_mb``: (limit - parallel.memory_headroom_mb) / worker_memory_mb (the setting, or the
+    measured per-worker peak when higher), at least 1; None when there is no limit."""
     if not limit_mb or limit_mb <= 0:
         return None
     par = config.get("parallel") or {}
-    per = float(par.get("worker_memory_mb") or WORKER_MEMORY_MB)
     headroom = par.get("memory_headroom_mb")
     headroom = float(MEMORY_HEADROOM_MB if headroom is None else headroom)
-    return max(1, int((limit_mb - headroom) // per))
+    return max(1, int((limit_mb - headroom) // worker_memory_mb(config, measured_mb)))
 
 
 _READ = object()
@@ -726,13 +733,12 @@ def compute_units(config: dict, root: Path, tasks: list[tuple], workers: int, st
         state[0] = i + 1
 
     if todo:
-        _compute(config, root, [(i, tasks[i]) for i in todo], workers, store, full, computed)
+        _compute(config, root, [(i, tasks[i]) for i in todo], workers, store, full, computed, say=progress)
     emit_until(len(tasks), state)
 
 
 def _compute(config: dict, root: Path, indexed: list[tuple[int, tuple]], workers: int, store: dict | None, full: bool,
-             on_result: Callable[[int, dict], None]) -> None:
-    par = config.get("parallel") or {}
+             on_result: Callable[[int, dict], None], say: Callable[[str], None] | None = None) -> None:
     tasks = [task for _, task in indexed]
     if workers <= 1 or len(tasks) <= 1:
         import shared.session
@@ -744,26 +750,207 @@ def _compute(config: dict, root: Path, indexed: list[tuple[int, tuple]], workers
             shared.session.unpin()
             _W.clear()
         return
-    mp = _pool_context()
-    if hasattr(mp, "set_forkserver_preload"):
+    _PoolRun(config, root, indexed, workers, store, full, on_result,
+             say or (lambda line: print(line, flush=True))).run()
+
+
+# ── a pool that survives a killed worker (T-4059) ─────────────────────────────────────────────────────────────
+
+# 17 Nov 2026 evening: `run_wait --session 2026-11-17 --gate` started 12 workers of about 1 GB each in the jobs container
+# that the watchdog had clamped to 8.5 GB of the 12 GB VM; the kernel killed one worker for memory (OOMKilled true),
+# multiprocessing.Pool started a replacement, the unit the dead worker held never returned, and the run sat at
+# `equity 329/758` until its 2-hour timeout. Now (1) every pool re-reads the container's memory limit when it starts and
+# every MEMORY_CHECK_SECONDS while it runs, counts a worker at the setting or at the measured peak of its workers
+# (proportional set size, shared pages split), and never runs more workers than the limit holds: a lower limit or a
+# heavier worker lets the running units finish and goes on with fewer workers; (2) a worker that exits with an error or a
+# signal is seen at the next poll: the pool stops, one plain line says which step lost how many workers, the units it
+# had not returned go again on a new pool with fewer workers (finished units are kept: they are merged in task order
+# and saved to the run checkpoint as before), at most MAX_POOL_RESTARTS times; no unit finishing for STALL_MINUTES stops
+# the run with a plain failure. Every wait is bounded (POOL_POLL_SECONDS). Results are the ones of an uninterrupted run:
+# a unit's result does not depend on the worker or the pool that computed it. Values UNCALIBRATED (T-4059).
+POOL_POLL_SECONDS = 5.0
+MEMORY_CHECK_SECONDS = 30.0
+STALL_MINUTES = 30.0
+MAX_POOL_RESTARTS = 3
+QUEUE_PER_WORKER = 2   # units handed to the pool ahead per worker (a finished worker never waits for the parent)
+
+
+class WorkerPoolFailed(RuntimeError):
+    """The pool could not finish: workers were lost more often than MAX_POOL_RESTARTS, or nothing finished in time."""
+
+
+def worker_peak_mb(pid: int) -> float | None:
+    """MB one worker holds: its proportional set size (shared pages split between the processes sharing them; Linux
+    smaps_rollup), else its resident size; None when it cannot be read (the process ended, not Linux)."""
+    for name, key in (("smaps_rollup", "Pss:"), ("status", "VmRSS:")):
         try:
-            mp.set_forkserver_preload(["backtest.core.engine", "backtest.core.incremental"])
-        except (ValueError, RuntimeError):
-            pass
-    with stop_on_term():
-        held = block_stop_signals()   # T-3437: the pool's helper threads start with the stop signals blocked
-        try:
-            pool = mp.Pool(workers, initializer=_init_pool_worker, initargs=(os.getpid(), config, str(root), store, full),
-                           maxtasksperchild=int(par.get("max_tasks_per_worker", 200)))
-        except BaseException:
-            restore_signal_mask(held)
-            raise
+            for line in Path(f"/proc/{pid}/{name}").read_text(encoding="utf-8").splitlines():
+                if line.startswith(key):
+                    return int(line.split()[1]) / 1024
+        except (OSError, ValueError, IndexError):
+            continue
+    return None
+
+
+def _start_pool(mp, workers: int, config: dict, root: Path, store: dict | None, full: bool):
+    """A multiprocessing Pool of ``workers`` started with the stop signals blocked (T-3437: its helper threads inherit
+    the block); (pool, the mask to put back inside the pool's ``with``, the pool's retire flag). The flag set to 1
+    before the parent terminates a pool on purpose (a lost worker, a stall) tells its workers that the SIGTERM of
+    ``terminate()`` is not a stop of the run, so they do not pass it on to the parent (T-3255's handler)."""
+    par = config.get("parallel") or {}
+    retire = mp.Value("b", 0, lock=False)
+    held = block_stop_signals()
+    try:
+        pool = mp.Pool(workers, initializer=_init_pool_worker,
+                       initargs=(os.getpid(), config, str(root), store, full, retire),
+                       maxtasksperchild=int(par.get("max_tasks_per_worker", 200)))
+    except BaseException:
+        restore_signal_mask(held)
+        raise
+    return pool, held, retire
+
+
+def _gb(mb: float) -> str:
+    return f"{mb / 1024:.1f} GB"
+
+
+def _step(task: tuple) -> str:
+    return f"F&O {task[1]}" if task[0] == "FO" else f"equity {task[1]}"
+
+
+class _PoolRun:
+    """Runs the units on one pool after another until all are merged (see the block above)."""
+
+    def __init__(self, config: dict, root: Path, indexed: list[tuple[int, tuple]], workers: int, store: dict | None,
+                 full: bool, on_result: Callable[[int, dict], None], say: Callable[[str], None]) -> None:
+        par = config.get("parallel") or {}
+        self.config, self.root, self.store, self.full, self.on_result, self.say = config, root, store, full, on_result, say
+        self.indexed = indexed
+        self.asked = max(1, min(int(workers), len(indexed)))
+        self.poll = float(par.get("pool_poll_seconds") or POOL_POLL_SECONDS)
+        self.memory_every = float(par.get("memory_check_seconds") or MEMORY_CHECK_SECONDS)
+        self.stall = float(par.get("stall_minutes") or STALL_MINUTES) * 60
+        restarts = par.get("max_pool_restarts")
+        self.max_restarts = int(MAX_POOL_RESTARTS if restarts is None else restarts)
+        self.buffered: dict[int, dict] = {}   # position -> result, until every earlier position is merged
+        self.finished: set[int] = set()
+        self.next_out = 0
+        self.measured = 0.0                   # the peak MB of one worker seen in this run
+
+    # memory --------------------------------------------------------------------------------------------------------
+    def fit(self, n: int) -> tuple[int, float | None]:
+        """(workers of ``n`` the container's memory limit holds now, the limit in MB or None)."""
+        limit = container_memory_limit_mb()
+        cap = memory_worker_cap(self.config, limit, self.measured)
+        return (n if cap is None else max(1, min(n, cap))), limit
+
+    def sized_line(self, n: int, asked: int, limit: float | None, why: str = "the memory limit holds no more") -> str:
+        per = worker_memory_mb(self.config, self.measured)
+        line = (f"backtest pool: {n} worker{'s' if n != 1 else ''}, about {per:.0f} MB a worker, "
+                + (f"memory limit {_gb(limit)}" if limit else "no memory limit"))
+        return line + (f" (was {asked}: {why})" if n < asked else "")
+
+    def measure(self, pool) -> None:
+        for proc in list(getattr(pool, "_pool", None) or []):
+            mb = worker_peak_mb(proc.pid) if proc.pid else None
+            if mb is not None and mb > self.measured:
+                self.measured = mb
+
+    # merge -----------------------------------------------------------------------------------------------------------
+    def emit(self) -> None:
+        while self.next_out in self.buffered:
+            i = self.indexed[self.next_out][0]
+            self.on_result(i, self.buffered.pop(self.next_out))
+            self.next_out += 1
+
+    # driver ----------------------------------------------------------------------------------------------------------
+    def run(self) -> None:
+        n, limit = self.fit(self.asked)
+        self.say(self.sized_line(n, self.asked, limit))
+        restarts = 0
+        mp = _pool_context()
+        if hasattr(mp, "set_forkserver_preload"):
+            try:
+                mp.set_forkserver_preload(["backtest.core.engine", "backtest.core.incremental"])
+            except (ValueError, RuntimeError):
+                pass
+        with stop_on_term():
+            while len(self.finished) < len(self.indexed) and restarts <= self.max_restarts:
+                todo = [p for p in range(len(self.indexed)) if p not in self.finished]
+                ending = self.one_pool(mp, n, todo)
+                if ending is None:
+                    break
+                kind, value, line = ending
+                if kind == "lost":
+                    restarts += 1
+                    if restarts > self.max_restarts:
+                        raise WorkerPoolFailed(f"{line}; workers were lost {restarts} times in this run, so it stops "
+                                               f"now instead of waiting (the units merged so far are kept in the run checkpoint)")
+                    n, limit = self.fit(max(1, n - max(1, value)))
+                    self.say(f"{line}; the {len(self.indexed) - len(self.finished)} units left go on with "
+                             f"{n} worker{'s' if n != 1 else ''}")
+                else:   # "shrink": the limit or the measured worker memory holds fewer workers now
+                    n = value
+                    self.say(line)
+        self.emit()
+
+    def one_pool(self, mp, n: int, todo: list[int]):
+        """Run ``todo`` on a pool of ``n`` workers. None = all finished; else (kind, value, plain line)."""
+        pool, held, retire = _start_pool(mp, n, self.config, self.root, self.store, self.full)
+        queue = list(reversed(todo))
+        inflight: dict[int, Any] = {}
+        seen: dict[int, Any] = {}
+        now = clock.monotonic()
+        last_progress, next_check = now, now + self.memory_every
+        draining: tuple[int, str] | None = None
+        ending = None
         with pool:
             restore_signal_mask(held)   # a signal held during the start arrives here, inside the with (terminate runs)
-            for (i, _), result in zip(indexed, pool.imap(run_unit, tasks, chunksize=1)):
-                on_result(i, result)
-            pool.close()   # a finished run lets its workers leave on their own: the with's terminate() would signal them
-            pool.join()
+            for proc in list(getattr(pool, "_pool", None) or []):
+                seen.setdefault(proc.pid, proc)
+            while (queue or inflight) and ending is None:
+                while queue and draining is None and len(inflight) < QUEUE_PER_WORKER * n:
+                    pos = queue.pop()
+                    inflight[pos] = pool.apply_async(run_unit, (self.indexed[pos][1],))
+                if inflight:
+                    inflight[min(inflight)].wait(self.poll)
+                for pos in sorted(p for p, res in inflight.items() if res.ready()):
+                    self.buffered[pos] = inflight.pop(pos).get()   # a unit's own error stops the run, as before
+                    self.finished.add(pos)
+                    last_progress = clock.monotonic()
+                self.emit()
+                for proc in list(getattr(pool, "_pool", None) or []):
+                    seen.setdefault(proc.pid, proc)
+                lost = [p for p in seen.values() if p.exitcode not in (None, 0)]
+                now = clock.monotonic()
+                if lost:
+                    units = [self.indexed[p][1] for p in sorted(inflight)]
+                    where = ", ".join(_step(t) for t in units[:3]) + (f" and {len(units) - 3} more" if len(units) > 3 else "")
+                    codes = sorted({p.exitcode for p in lost})
+                    why = "killed, most likely for memory" if any(c < 0 for c in codes) else f"ended with code {codes}"
+                    ending = ("lost", len(lost),
+                              f"backtest pool: {len(lost)} of {n} worker{'s' if n != 1 else ''} lost ({why}) at unit "
+                              f"{self.next_out + 1} of {len(self.indexed)} while computing {where or 'nothing'}")
+                elif now - last_progress > self.stall:
+                    retire.value = 1
+                    raise WorkerPoolFailed(f"backtest pool: no unit finished for {self.stall / 60:.0f} minutes at unit "
+                                           f"{self.next_out + 1} of {len(self.indexed)}; the run stops instead of "
+                                           f"waiting (the units merged so far are kept in the run checkpoint)")
+                elif now >= next_check:
+                    next_check = now + self.memory_every
+                    self.measure(pool)
+                    fits, limit = self.fit(n)
+                    if fits < n and draining is None:
+                        draining = (fits, self.sized_line(fits, n, limit, "the memory limit or the measured worker "
+                                                                         "memory holds fewer now"))
+                if draining is not None and not inflight and queue and ending is None:
+                    ending = ("shrink", draining[0], draining[1])
+            if ending is None or ending[0] == "shrink":
+                pool.close()   # idle workers leave on their own: the with's terminate() would signal them
+                pool.join()
+            else:
+                retire.value = 1   # the with's terminate() retires this pool; its workers must not stop the run
+        return ending
 
 
 # ── stopping a run (T-3255) ───────────────────────────────────────────────────────────────────────────────────
@@ -863,14 +1050,16 @@ def _exit_when_orphaned() -> None:
     threading.Thread(target=watch, name="orphan-watch", daemon=True).start()
 
 
-def _init_pool_worker(parent: int, config: dict, root: str, store: dict | None, full: bool) -> None:
+def _init_pool_worker(parent: int, config: dict, root: str, store: dict | None, full: bool, retire=None) -> None:
     """A pool worker: a SIGTERM / SIGHUP to it stops the whole run (it tells the run's parent ``parent`` while that is
-    alive in this process group, then exits), and it ends by itself when the process that started it is gone."""
+    alive in this process group, then exits), and it ends by itself when the process that started it is gone. A pool
+    the parent retires on purpose (``retire`` set, T-4059) just exits."""
     import signal
 
     def handler(signum, _frame):
         try:
-            if parent != os.getpid() and os.getpgid(parent) == os.getpgrp():
+            retiring = retire is not None and bool(retire.value)
+            if not retiring and parent != os.getpid() and os.getpgid(parent) == os.getpgrp():
                 os.kill(parent, signal.SIGTERM)
         except OSError:
             pass   # the parent is gone already
