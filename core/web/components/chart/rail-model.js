@@ -63,12 +63,12 @@ export function watchSection(items) {
     items: (items || []).map(item => ({...item, kind: 'watch', selection: item, key: manualWatchKey(item)}))};
 }
 
-/** The whole menu: My trades, Manual watch, the provisional and evening lists, Next up, Research rules fired today,
+/** The whole menu: My trades, Manual watch, the provisional and evening lists, Next up, Research signals (the last session's research rules that fired),
  *  then Closed today (folded). */
 export function railSections({positions, positionsLoading = false, positionsError = '', today = null, watch = [], plan, planError = false, loop, loopError = false,
   live = null, sectorOf = null, nextUp = null, nextUpError = false}) {
   return ownTradesFirst('chart', [...withEveningLists([myTradesSection(positions, {loading: positionsLoading, error: positionsError}), watchSection(watch)],
-    {plan, planError, loop, loopError, live, sectorOf, nextUp, nextUpError}), closedTodaySection(positions, {today})]);
+    {plan, planError, loop, loopError, live, sectorOf, nextUp, nextUpError, today}), closedTodaySection(positions, {today})]);
 }
 
 /** The chart a menu row or an index button opens (a trade its leg; a saved or listed row its chart; an index itself). */

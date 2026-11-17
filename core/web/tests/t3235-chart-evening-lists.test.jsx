@@ -48,20 +48,20 @@ describe('T-3235 Charts rail: the next session\'s lists and the research rules f
     const all = withEveningLists(rail(), {plan: PLAN, loop: LOOP, sectorOf});
     expect(all.map(s => s.id)).toEqual(['my-trades', 'manual-watch', PROVISIONAL_ID, TONIGHT_ID, SHORTLIST_ID, RESEARCH_FIRED_ID, 'desk-decide']);
     const [provisional, tonight, , fired] = all.slice(2, 6);
-    expect(provisional).toMatchObject({title: 'Provisional list (15:10)', items: [], empty: 'Built about 15:10 on a trading day'});
+    expect(provisional).toMatchObject({title: 'Early list (15:10)', items: [], empty: 'Fills at about 15:10 on a trading day, for the next session'});
     expect(tonight.title).toBe('Evening list');
     expect(tonight.items.map(r => r.label)).toEqual(['M&M · CE', 'INFY · PE', 'NIFTY · both ways']);
     expect(tonight.items[1].sub).toBe('Information Technology · level 1,450.55 · against the market');
     expect(tonight.items[2].sub).toBe('Sector not known · levels 25,480.00 / 25,210.40');
     // no reasons, backtest / paper text or stretch line on the rail (they stay on Home)
     expect(JSON.stringify(tonight)).not.toMatch(/previous day|Backtest|average/);
-    expect(tonight.note).toBe('RESEARCH · For Mon 9 Nov, from Fri 6 Nov\'s close: 3 picks');
-    expect(fired.title).toBe('Research rules fired today');
+    expect(tonight.note).toBe('For Mon 9 Nov, from Fri 6 Nov\'s close: 3 picks · research, not alerts');
+    expect(fired.title).toBe('Research signals');
     expect(fired.items.map(r => [r.label, r.sub])).toEqual([
-      ['TCS · long', 'level 4,120.50 · Bull and bear flags · Small edge'],
-      ['NIFTY 50 · short', 'level 24,310.50 · NIFTY opening range · No edge'],
+      ['TCS · long', 'level 4,120.50 · 1 signal · Small edge on past data'],
+      ['NIFTY 50 · short', 'level 24,310.50 · 1 signal · No edge on past data'],
     ]);
-    expect(fired.note).toBe('RESEARCH · signals of Fri 6 Nov');
+    expect(fired.note).toBe('Last session\'s research signals (Fri 6 Nov) · research only, not alerts');
     expect(JSON.stringify(fired)).not.toMatch(/a trade after costs|paragraph/);
   });
 
@@ -91,32 +91,32 @@ describe('T-3235 Charts rail: the next session\'s lists and the research rules f
         previous_close: 1500, change_pct: 0.67, sector: 'Information Technology'},
       {symbol: 'XYZ', side: 'PE', level: 95, level_kind: 'previous day', distance_pct: 0, close: 94.5, previous_close: 100, sector: 'Metals & Mining'}]};
     const sec = nextUpSection(read);
-    expect(sec).toMatchObject({id: SHORTLIST_ID, title: 'Next up', note: 'RESEARCH · scanned 10:15 · 212 names'});
+    expect(sec).toMatchObject({id: SHORTLIST_ID, title: 'Next up (in session)', note: 'at the 10:15 close · 212 names scanned · research, not alerts'});
     expect(sec.items.map(r => [r.label, r.sub])).toEqual([
       ['INFY · CE', 'Information Technology · CE above 1,530.00 · ₹1,510.00 10:15 close · +₹10.00 (+0.67 %) · ₹20.00 (1.3 %) to the CE level'],
       ['XYZ · PE', 'Metals & Mining · PE below 95.00 · ₹94.50 · −₹5.50 (−5.50 %) · PE level passed'],
     ]);
     expect(listLevelLines(railSelection(sec.items[0]))).toMatchObject([{price: 1530, title: 'CE LEVEL 1,530.00'}]);
     expect(nextUpSection({state: 'NONE', shortlist: [], note: 'Scans the 5-minute closes of a trading session'}))
-      .toMatchObject({items: [], empty: 'Scans the 5-minute closes of a trading session'});
+      .toMatchObject({items: [], empty: 'Fills in session: names near their level at each 5-minute close'});
     expect(nextUpSection(undefined, {error: true}).empty).toBe('Next up could not be read');
   });
 
   it('empty and not-built states say so in plain words', () => {
     expect(listSection(undefined).empty).toBe('Reading the list…');
     expect(listSection(undefined, {error: true}).empty).toBe('The list could not be read');
-    expect(listSection({tomorrow_watchlist: {state: 'NONE', picks: [], target_session: null}})).toMatchObject({items: [], empty: 'List built after the close'});
-    expect(researchFiredSection({research_rules: {state: 'UNAVAILABLE', reason: 'not run'}})).toMatchObject({items: [], empty: 'List built after the close'});
-    expect(researchFiredSection({status: 'OK'})).toMatchObject({items: [], empty: 'List built after the close'});
-    expect(researchFiredSection(undefined, {error: true}).empty).toBe('Research rules could not be read');
+    expect(listSection({tomorrow_watchlist: {state: 'NONE', picks: [], target_session: null}})).toMatchObject({items: [], empty: 'Fills after the close, for the next session'});
+    expect(researchFiredSection({research_rules: {state: 'UNAVAILABLE', reason: 'not run'}})).toMatchObject({items: [], empty: 'Built each night after the close'});
+    expect(researchFiredSection({status: 'OK'})).toMatchObject({items: [], empty: 'Built each night after the close'});
+    expect(researchFiredSection(undefined, {error: true}).empty).toBe('Research signals could not be read');
     const none = researchFiredSection({research_rules: {...LOOP.research_rules, fired: []}});
-    expect(none).toMatchObject({items: [], empty: 'No rule fired today', note: 'RESEARCH · signals of Fri 6 Nov'});
+    expect(none).toMatchObject({items: [], empty: 'No research rule fired that session', note: 'Last session\'s research signals (Fri 6 Nov) · research only, not alerts'});
   });
 
   it('a list past its session is shown labelled with that session', () => {
     const past = listSection({tomorrow_watchlist: {...PLAN.tomorrow_watchlist, state: 'PAST', title: 'Last watchlist',
       heading: 'For Fri 6 Nov, from Thu 5 Nov\'s close: 3 picks'}});
-    expect(past.note).toBe('RESEARCH · Last watchlist · For Fri 6 Nov, from Thu 5 Nov\'s close: 3 picks');
+    expect(past.note).toBe('Last watchlist · For Fri 6 Nov, from Thu 5 Nov\'s close: 3 picks · research, not alerts');
     expect(past.items).toHaveLength(3);
   });
 
@@ -142,8 +142,8 @@ describe('T-3235 Charts rail: the next session\'s lists and the research rules f
     // UI WP-2 (spec CH5): a list row is the name and one side chip; its facts are the row's tooltip
     expect(part(TONIGHT_ID)).toMatch(/INFY <span class="ui-chip" data-testid="rail-chip">Down<\/span>/);
     expect(part(TONIGHT_ID)).toContain('Sector not known · level 1,450.55 · against the market');
-    expect(part(TONIGHT_ID)).toMatch(/data-rail-note="">RESEARCH · For Mon 9 Nov/);
-    expect(part(RESEARCH_FIRED_ID)).toContain('No rule fired today');
+    expect(part(TONIGHT_ID)).toMatch(/data-rail-note="">For Mon 9 Nov/);
+    expect(part(RESEARCH_FIRED_ID)).toContain('No research rule fired that session');
     client.clear();
   });
 });
