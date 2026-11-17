@@ -80,6 +80,14 @@ class HistoryStreamTail:
         for b in resample(sorted(minutes, key=lambda m: m.open_time), step, SESSION_GRID):
             at = b.at.astimezone(IST)
             if span_from <= naive_ist(at) <= span_to:
+                # T-3864 review: a bucket that has ended is returned only once the stream has closed all of it. A stock
+                # whose last minute is still open at the collector (its first tick of the next minute not processed
+                # yet) reports complete_through = that minute's open; within ENGINE_MAX_LAG that counted as proven
+                # and the ended 5-minute bucket came back without its last minute, as if closed. Kite answers instead.
+                ends = at + bar_step(interval)
+                if ends <= local and ends > through:
+                    self.counters["not_proven"] += 1
+                    return None
                 out.append([at.strftime("%Y-%m-%dT%H:%M:%S%z"), b.open, b.high, b.low, b.close,
                             0 if index else int(b.volume)])
         self.counters["served"] += 1
