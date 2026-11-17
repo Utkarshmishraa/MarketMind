@@ -36,6 +36,10 @@
                               and recreates only the services whose image or config changed ([-RestartAll]: every one);
                               it prints "backtest fingerprint changes: yes/no". T-1493: a deploy covering ideas then
                               watches it (ops.conf DEPLOY_WATCH_*, 5 min): errors roll back, slowness never does.
+                              T-3796: a deploy waits up to 30 min for the Docker lock (the nightly snapshot, another
+                              deploy); when the wait times out it NEVER STARTED: no rollback, one line naming the holder
+                              and since when, and the command to run again. [-WaitMinutes <n>] (deploy, deploy
+                              collector, rollback, hotfix) lets it wait longer on purpose.
     release <sha>             owner 12 Nov 2026: gate + app deploy + collector deploy in ONE command, in that order, each the
                               very command above (its own lock, evidence, checks and rollback); stops at the first failure
                               and prints one timing table (also local-data\deploy-smoke\release-timings.tsv). Refused up
@@ -135,6 +139,35 @@ function TakeOption([string[]]$items, [string]$name) {
     $value = if ($i + 1 -lt $items.Count) { "$($items[$i + 1])".Trim() } else { '' }
     return @{ Found = $true; Value = $value; Rest = @(@($items | Select-Object -First $i) + @($items | Select-Object -Skip ($i + 2))) }
 }
+# T-3796: -WaitMinutes <n> (deploy, deploy collector, rollback, hotfix): how long the Run-Docker lock wait may last before
+# the deploy gives up without starting (default 30 min, deploy/docker/Run-Docker.ps1); the lead lets a deploy wait out a
+# long nightly snapshot on purpose. Taken out of the arguments before the verbs read them.
+$script:LockWaitMinutes = 0
+$waitOpt = TakeOption $Rest '-WaitMinutes'
+if ($waitOpt.Found) {
+    $wm = 0.0
+    if (-not [double]::TryParse($waitOpt.Value, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$wm) -or $wm -le 0 -or $wm -gt 600) {
+        Say "refused: -WaitMinutes needs a number of minutes above 0 and at most 600, e.g. -WaitMinutes 60"; exit 2
+    }
+    $script:LockWaitMinutes = $wm; $Rest = @($waitOpt.Rest)
+}
+. (Join-Path $repo 'deploy\docker\RunDockerLock.ps1')   # T-3796: $RunDockerLockTimeoutExit, the "never started" exit
+function LockTimeoutText([string]$rdLog) {
+    # Run-Docker's own line (who holds the lock, since when), without its prefix
+    $line = @(Get-Content -LiteralPath $rdLog -ErrorAction SilentlyContinue | Where-Object { $_ -match 'LOCK WAIT TIMED OUT: ' } | Select-Object -Last 1)
+    if ($line) { return ($line[0] -replace '^.*LOCK WAIT TIMED OUT: (T-897: )?', '') }
+    return 'another Run-Docker held the Docker lock for the whole wait'
+}
+function NotStarted([string]$what, [string]$rdLog) {
+    Say "the $what NEVER STARTED: $(LockTimeoutText $rdLog)"
+    Say 'nothing changed (no image built, no container replaced), so there is no rollback'
+    Say "run it again when that has finished: $(RerunLine)"
+}
+function RerunLine {
+    # the command that was run, for "run it again": this verb and its arguments, with a longer lock wait
+    $wait = [math]::Max(60, [math]::Ceiling(2 * $(if ($script:LockWaitMinutes -gt 0) { $script:LockWaitMinutes } else { 30 })))
+    return "scripts\mm.ps1 $Command $(@($Rest | Where-Object { $_ }) -join ' ') -WaitMinutes $wait".Replace('  ', ' ')
+}
 function EvidenceOnly([hashtable]$ev) {
     if (-not $env:MM_EVIDENCE_ONLY_ROOT) { return }
     Say "evidence OK ($($ev.Lane): $($ev.Evidence)); MM_EVIDENCE_ONLY_ROOT is set, nothing deployed"; exit 0
@@ -233,6 +266,7 @@ function DeployCollector([string]$sha) {
     $baseC = Get-MmDesiredMap -LocalData $localData -Services $FeedServices -Record collector
     Set-MmDesiredStack -LocalData $localData -Record collector -Services $FeedServices -Sha8 $sha8 -By $script:Lane -Why "deploy collector $sha8" -State deploying -Base $baseC
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'deploy\docker\Run-Docker.ps1'), '-Action', 'feed-up', '-Ref', $sha, '-ReuseImages')
+    if ($script:LockWaitMinutes -gt 0) { $a += @('-LockWaitMinutes', "$($script:LockWaitMinutes)") }   # T-3796
     $env:MM_SMOKE_BY_CALLER = '1'
     Say "deploy collector $sha (project $($ProdEnv.name)-feed)"
     # owner, 12 Nov 2026 (release speed): the whole Run-Docker output in one log, as the app deploy keeps (T-2314), so the
@@ -240,8 +274,12 @@ function DeployCollector([string]$sha) {
     $rdDir = Join-Path $localData 'deploy-smoke'
     if (-not (Test-Path -LiteralPath $rdDir)) { New-Item -ItemType Directory -Force -Path $rdDir | Out-Null }
     $rdLog = Join-Path $rdDir ("run-docker-collector-{0}-{1}.log" -f $sha8, (Get-Date -Format 'yyyyMMddTHHmmss'))
-    & powershell.exe @a 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $rdLog | Where-Object { $_ -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|T-2123|Exception|FAST' } | ForEach-Object { Write-Host "  $_" }
+    & powershell.exe @a 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $rdLog | Where-Object { $_ -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|T-2123|T-897|Exception|FAST' } | ForEach-Object { Write-Host "  $_" }
     $rd = $LASTEXITCODE
+    if ($rd -eq $RunDockerLockTimeoutExit) {   # T-3796: the lock wait timed out, nothing was started or changed
+        Set-MmDesiredStack -LocalData $localData -Record collector -Restore -From $beforeC -Why "collector deploy of $sha8 never started (Docker lock wait timed out)"
+        NotStarted "collector deploy of $sha8" $rdLog; Record $sha 'collector' "NOT STARTED: $(LockTimeoutText $rdLog)"; return $RunDockerLockTimeoutExit
+    }
     if ($rd -ne 0) {
         Set-MmDesiredStack -LocalData $localData -Record collector -Restore -From $beforeC -Why "collector deploy of $sha8 failed before start"
         Say "collector deploy FAILED (Run-Docker exit $rd): the running collector is unchanged"; Record $sha 'collector' "NOT DEPLOYED (Run-Docker exit $rd)"; return 1
@@ -274,17 +312,20 @@ function Deploy([string]$sha, [string]$service, [switch]$Reuse, [string]$HotfixE
     if ($HotfixEvidence) { $a += @('-HotfixEvidence', $HotfixEvidence) }
     # T-2208: the owner's reason of an emergency market-data hotfix, for the deploy and its automatic rollback alike
     if ($script:EmergencyReason) { $a += @('-EmergencyReason', $script:EmergencyReason) }
+    if ($script:LockWaitMinutes -gt 0) { $a += @('-LockWaitMinutes', "$($script:LockWaitMinutes)") }   # T-3796
     $env:MM_SMOKE_BY_CALLER = '1'   # Run-Docker skips its own smoke; ours below adds the rollback
     Say "deploy $sha $service"
     # T-2314 (29 Oct night: two deploys failed "docker compose build failed" and the filter hid the cause): the whole
     # Run-Docker output goes to one log next to the smoke folders; the console keeps the short filtered view, and a
     # failure prints the log's last lines.
     $rdLog = Join-Path $repo ("local-data\deploy-smoke\run-docker-{0}-{1}.log" -f ($sha.Substring(0, [Math]::Min(8, $sha.Length))), (Get-Date -Format 'yyyyMMddTHHmmss'))
-    & powershell.exe @a 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $rdLog | Where-Object { $_ -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|Illegal|Exception|T-1416|T-1707|T-2633|backtest fingerprint' } | ForEach-Object { Write-Host "  $_" }
+    & powershell.exe @a 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $rdLog | Where-Object { $_ -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|Illegal|Exception|T-1416|T-1707|T-2633|T-897|backtest fingerprint' } | ForEach-Object { Write-Host "  $_" }
     $script:RunDockerExit = $LASTEXITCODE   # T-1459: goes into deploy-log.tsv
+    $script:RunDockerLog = $rdLog
     # T-1272 (22 Oct): Run-Docker stopped on a bad folder name before building anything, and this said nothing; the
     # smoke then failed on the old build and the "rollback" stopped the same way. Say it plainly.
-    if ($LASTEXITCODE -ne 0) {
+    # T-3796: a timed-out lock wait (exit $RunDockerLockTimeoutExit) is not a failure: the caller says "never started"
+    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $RunDockerLockTimeoutExit) {
         Say "Run-Docker FAILED (exit $LASTEXITCODE) for $sha before or during start: the running containers may be unchanged"
         Say "full Run-Docker output: $rdLog (last lines below)"
         Get-Content -LiteralPath $rdLog -Tail 40 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "    $_" }
@@ -413,6 +454,15 @@ function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [string
     }
     $deployStart = Get-Date
     Deploy $sha $service -Reuse:$Reuse -HotfixEvidence $HotfixEvidence -RestartAll:$RestartAll
+    if ($script:RunDockerExit -eq $RunDockerLockTimeoutExit) {
+        # T-3796 (17 Nov 2026): Run-Docker gave up waiting for the Docker lock (the nightly snapshot or another deploy held
+        # it) before it built or replaced anything. Not a failed deploy: no check, no rollback (which would only wait on
+        # the same lock again); the desired-stack record goes back to what it was, and one plain line says what to do.
+        Set-MmDesiredStack -LocalData $localData -Restore -From $before -Why "$($script:Lane) of $sha8 never started (Docker lock wait timed out)"
+        NotStarted "$($script:Lane) of $sha8" $script:RunDockerLog
+        Record $sha $service "NOT STARTED: $(LockTimeoutText $script:RunDockerLog)"
+        return $RunDockerLockTimeoutExit
+    }
     $stamp = WebStamp $sha $service
     $mismatch = @(RunningShaMismatch $sha $service $aiWasRunning)
     $deployExit = $script:RunDockerExit

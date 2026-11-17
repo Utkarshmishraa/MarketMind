@@ -86,10 +86,12 @@ try {
     $deadline = (Get-Date).AddSeconds(20)
     while (-not (Test-Path -LiteralPath $ready) -and (Get-Date) -lt $deadline -and -not $holder.HasExited) { Start-Sleep -Milliseconds 100 }
     $msg = ''
+    $rc = $null
     if (Test-Path -LiteralPath $ready) {
-        try { & $rd -Action up -Now '2026-10-24T10:00:00+05:30' -LockName $heldName -LockWaitMinutes 0.02 -Ref 'not-a-commit-t1130' *> $null } catch { $msg = $_.Exception.Message }
+        # T-3796: the timed-out wait is Run-Docker's own exit code with one T-897 line (it was a thrown T-897 error)
+        try { $msg = (& $rd -Action up -Now '2026-10-24T10:00:00+05:30' -LockName $heldName -LockWaitMinutes 0.02 -Ref 'not-a-commit-t1130' *>&1 | Out-String); $rc = $LASTEXITCODE } catch { $msg = $_.Exception.Message }
     } else { $msg = 'the lock holder never started' }
-    $ok = $msg -like 'T-897*'
+    $ok = ($rc -eq 75) -and ($msg -match 'LOCK WAIT TIMED OUT: T-897')
     if (-not $ok) { $bad++ }
     Write-Output ("{0} lock held by another process: {1}" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $(if ($ok) { 'refused by T-897 (the test lock, not the machine lock)' } else { "not refused by T-897: $msg" }))
 } finally {
