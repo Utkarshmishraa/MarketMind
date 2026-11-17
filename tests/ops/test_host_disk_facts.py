@@ -40,3 +40,23 @@ def test_no_outbox_folder_writes_nothing(watchdog, tmp_path):
 def test_the_collector_reads_it_through_its_existing_archive_outbox_bind():
     feed = (ROOT / "deploy" / "docker" / "compose.feed.yaml").read_text(encoding="utf-8")
     assert "/archive-outbox" in feed and "target: /var/lib/mia/archive-outbox" in feed
+
+
+def test_a_failed_write_is_reported_not_swallowed(watchdog, tmp_path):
+    """T-3788 (review 17 Nov 2026): the watchdog swallowed the write error, so the raw capture's D: guard could switch off
+    unseen. The step now returns a plain line that reaches status.json (System) and makes the run an incident."""
+    usage = Usage(300 * 1024**3, 285 * 1024**3, 15 * 1024**3)
+    assert watchdog.host_disk_facts_step(tmp_path, usage, 1_763_300_000.0, {}) == {}
+    out = watchdog.host_disk_facts_step(tmp_path / "none", usage, 1_763_300_000.0, {})
+    line = out["host_facts_error"]
+    assert "could not be written" in line and "FileNotFoundError" in line and "does not see D: fill" in line
+    assert out["host_facts_incident"] is False                 # no outbox folder at all: the line only
+    report = {"at": "20261117T000000Z", "actions": [], "disk": {"level": "ok", **out}}
+    assert watchdog.status_body(report, interval_seconds=60)["host_disk_facts"] == line
+    assert watchdog.status_body({**report, "disk": {"level": "ok"}}, interval_seconds=60)["host_disk_facts"] is None
+    blocked = tmp_path / "outbox"
+    (blocked / watchdog.HOST_DISK_FILE).mkdir(parents=True)    # the file's place is taken: the write fails in a real outbox
+    failed = watchdog.host_disk_facts_step(blocked, usage, 1_763_300_000.0, {})
+    assert failed["host_facts_incident"] is True and "could not be written" in failed["host_facts_error"]
+    run = (ROOT / "deploy" / "docker" / "watchdog.py").read_text(encoding="utf-8")
+    assert 'disk.get("host_facts_incident")' in run.split('write_incident(state_dir / "incidents.jsonl", report)')[0][-600:]

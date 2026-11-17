@@ -144,7 +144,11 @@ foreach ($ext in @(Get-ArchiveDays $Target | Where-Object { $_.Name -like 'date=
         if (Test-Path -LiteralPath $back) { $failed += "$($ext.Name) (a folder of that name is already in the outbox; not copied back)"; continue }
         $tmp = Join-Path $Outbox ".seed-$($ext.Name)"
         if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }   # this script's own unfinished copy
-        & robocopy $ext.FullName $tmp /E /XD raw_ticks /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
+        # T-3788 (f): the raw originals stay on the drive only when its manifest has retired them (external_only); a
+        # manifest that still lists raw_ticks in `files` needs them on D: too, or the copied-back day never verifies
+        $em = Get-Content -LiteralPath (Join-Path $ext.FullName 'manifest.json') -Raw | ConvertFrom-Json
+        $skipRaw = if (@($em.files | Where-Object { $_.dataset -eq 'raw_ticks' -or "$($_.file)" -like 'raw_ticks/*' }).Count) { @() } else { @('/XD', 'raw_ticks') }
+        & robocopy $ext.FullName $tmp /E @skipRaw /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
         if ($LASTEXITCODE -ge 8 -or -not (Test-ArchiveFolder $tmp)) { $failed += "$($ext.Name) (copy back to D:)"; continue }
         Rename-Item -LiteralPath $tmp -NewName $ext.Name
         Write-Receipt $back $ext.FullName $true

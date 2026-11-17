@@ -283,7 +283,11 @@ to the external drive has its own row (`copies.jsonl` mode `external-copy`; `nig
 row names the failed step, its reason and the command to run it again. After repairing a copy by hand, write the day's
 state again from the markers: `powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Volume-Copy.ps1 -Mode
 after-close -Recheck [-Day yyyy-MM-dd]` (appends new rows, never edits old ones). A folder of the final name already on
-the drive is accepted when it is the same backup verified file by file, else moved aside as `<name>.replaced-<time>`.
+the drive is accepted when it is the same backup verified file by file, else moved aside as `<name>.replaced-<time>`
+(T-3788: named in the copy's result line and `copy_status.json`, removed after `BACKUP_REPLACED_MAX_DAYS`, 0 = kept,
+awaiting the owner). Each step of the nightly snapshot waits at most `-StepMaxMinutes` (240); a hung step is stopped
+with its children and its row says so. `Compact-Disks.ps1` never starts within `COMPACT_SNAPSHOT_GAP_MINUTES` (180) of
+the nightly snapshot or the trading morning, or the longest measured run (`compact-disks-last.txt.minutes`) when longer.
 The live checkout is `D:\MarketMind`, so the host data root is `D:\MarketMind\local-data` (git-ignored). Disk: the volumes grow inside the Docker Desktop disk (C: unless
 its data root was moved): check with `docker system df -v`. Commands, rollback and restore: `docs/COMMANDS.md`, Data volumes.
 The WSL paths (`/opt/mia/...`, `/var/lib/mia/...`) and the WSL permission tooling (`marketmind perms`, runtime-perms and
@@ -898,7 +902,10 @@ the settings registry):
 - **Orphan reaper** (`scripts/agent-scratch-cleanup.sh --processes`, every `REAPER_EVERY_MINUTES` = 15 by the host
   watchdog when the Ubuntu distro is running, and in the daily cleanup): stops next-server, Playwright, headless Chromium
   and node test runners whose folder was deleted or that are older than `ORPHAN_MAX_AGE_MIN` (90), never one below a
-  running gate or a held slot, never one in `/opt`. Every other idle leftover it ends is one list, `REAPER_RULES` in
+  running gate or a held slot, never one in `/opt`. T-3786: it also removes old test temp folders from the memory disk
+  `/dev/shm`: pytest's `pytest-of-*/pytest-N` older than `WSL_RUN_MAX_MINUTES` and the guards / gate temp roots older
+  than `WSL_RUN_LONG_MAX_MINUTES` (not while a gate runs), never one whose pytest lock names a live pid or that a live
+  process works in, holds a file in or names in `TMPDIR`. Every other idle leftover it ends is one list, `REAPER_RULES` in
   `deploy/ops.conf` (owner 16 Nov 2026: orphaned Git Bash `tail.exe -f` a day old, a 17-hour wait loop on a finished
   task): orphaned Git Bash tail / sleep and `wsl.exe` tail / sleep wrappers (30 min); Git Bash wait loops on a Claude
   task file (6 h, or at once when the task already ended); orphaned `wslhost.exe` / `conhost.exe` (30 min, never Docker

@@ -46,7 +46,11 @@ param(
     [string]$EngineProbe = '',    # T-2147: a script that exits 0 when the Docker engine answers (tests pass a stub)
     [ValidateRange(0, 60)] [int]$EngineWaitMinutes = 10,
     [string]$IncidentFile = '',   # 16 Nov 2026: default the watchdog's incidents.jsonl (tests: next to their snapshot root)
-    [string]$RestoreRoot = ''     # where the snapshot's own restore drill is repeated (default: MarketMind-restore on the external drive, else the snapshot root)
+    [string]$RestoreRoot = '',    # where the snapshot's own restore drill is repeated (default: MarketMind-restore on the external drive, else the snapshot root)
+    # T-3788: no step may hang the night. UNCALIBRATED (17 Nov 2026, first value): the longest step measured is the
+    # snapshot with its drill, 90 min (15 Nov, 5389 s); 240 min leaves room for a full external copy. Tests pass seconds.
+    [ValidateRange(1, 1440)] [int]$StepMaxMinutes = 240,
+    [ValidateRange(0, 86400)] [int]$StepMaxSeconds = 0
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -101,7 +105,27 @@ function Invoke-MmHiddenChild {
     try { $p = [System.Diagnostics.Process]::Start($psi) }
     catch { return @{ exit = $null; out = @(); error = "could not start $Exe ($($_.Exception.InnerException.Message))" } }
     $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
-    $p.WaitForExit()
+    # T-3788 (review 17 Nov 2026: a hung step held the whole night): each step waits at most its limit; then the step
+    # and every process it started are ended (taskkill /T, hidden) and the step reports it plainly
+    $limitMs = if ($StepMaxSeconds -gt 0) { $StepMaxSeconds * 1000 } else { $StepMaxMinutes * 60000 }
+    $limitText = if ($StepMaxSeconds -gt 0) { "$StepMaxSeconds s" } else { "$StepMaxMinutes min" }
+    if (-not $p.WaitForExit($limitMs)) {
+        $kill = New-Object System.Diagnostics.ProcessStartInfo
+        $kill.FileName = Join-Path $env:SystemRoot 'System32\taskkill.exe'
+        $kill.Arguments = "/PID $($p.Id) /T /F"
+        $kill.UseShellExecute = $false; $kill.CreateNoWindow = $true
+        $kill.RedirectStandardOutput = $true; $kill.RedirectStandardError = $true
+        $kill.WorkingDirectory = $psi.WorkingDirectory
+        try { $k = [System.Diagnostics.Process]::Start($kill); [void]$k.WaitForExit(30000) } catch { }
+        try { if (-not $p.HasExited) { $p.Kill() } } catch { }
+        [void]$p.WaitForExit(30000)
+        $outLines = @(if ($o.Wait(5000)) { "$($o.Result)" -split "`r?`n" | Where-Object { $_.Trim() } })
+        $errLines = @(if ($e.Wait(5000)) { "$($e.Result)" -split "`r?`n" | Where-Object { $_.Trim() } })
+        $leaf = Split-Path -Leaf (@(@($Arguments) | Where-Object { "$_" -match '\.(ps1|py)$' }) + @($Exe) | Select-Object -First 1)
+        return @{ exit = $null; out = @($outLines + $errLines); stdout = $outLines; stderr = $errLines; timed_out = $true
+                  error = "the step hung: $leaf had not finished after $limitText, so it was stopped (its last line: $(@($outLines + $errLines | Select-Object -Last 1) -join ''))" }
+    }
+    $p.WaitForExit()   # the parameterless wait also lets the redirected output finish
     $outLines = @("$($o.Result)" -split "`r?`n" | Where-Object { $_.Trim() })
     $errLines = @("$($e.Result)" -split "`r?`n" | Where-Object { $_.Trim() })
     return @{ exit = $p.ExitCode; out = @($outLines + $errLines); stdout = $outLines; stderr = $errLines; error = '' }
@@ -125,7 +149,7 @@ function Invoke-SnapshotAttempt {
     $r.out = @($c.out); $r.exit = $c.exit
     # T-1073 (22/23 Oct): the detail starts with the FIRST error line: the last lines of a PowerShell error are only
     # its stack, which hid the real cause.
-    $r.detail = (@(@($c.error) + @($r.out) | Where-Object { $_ -match 'error|fail|throw|Exception|could not start' } | Select-Object -First 3) -join ' | ')
+    $r.detail = (@(@($c.error) + @($r.out) | Where-Object { $_ -match 'error|fail|throw|Exception|could not start|the step hung' } | Select-Object -First 3) -join ' | ')
     return $r
 }
 function Invoke-NightlyChild {

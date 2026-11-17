@@ -94,7 +94,8 @@ def test_a_real_run_in_the_way_refuses_the_day_and_says_which(spool):
     requests, runs = spool
     live = "2026-11-05_20261106T112500Z"
     day_runs._write_json(runs / live / day_runs.REQUEST_FILE, {"run_id": live, "session": DAYS[1], "requested_at": NOW.isoformat()})
-    day_runs._write_json(runs / live / day_runs.STATUS_FILE, {"state": day_runs.RUNNING, "started_at": NOW.isoformat()})
+    day_runs._write_json(runs / live / day_runs.STATUS_FILE, {"state": day_runs.RUNNING, "started_at": NOW.isoformat(),
+                                                              "owner": day_runs.run_owner()})   # T-3784: this live process
     ran = day_runs.daily(DAYS[0], NOW, requests=requests, runs=runs, runner=ok, days=DAYS)
     assert [r["state"] for r in ran] == [day_runs.REFUSED]
     assert DAYS[1] in ran[0]["error"]
