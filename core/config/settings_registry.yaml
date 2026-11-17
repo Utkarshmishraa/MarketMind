@@ -12210,8 +12210,8 @@ code_constants:
      meaning: "T-2594 (T-1314): an engine stream tick older than this many seconds is not used as a live price"}
   - {file: core/market_data/options.py, name: DEFAULT_WALL_WEAK_MARGIN_PCT, class: TRADING_VALUE, value: 15.0, status: UNCALIBRATED,
      meaning: "T-2594: an option wall whose OI leads the runner-up by less than this percent is called weak (its identity may flip)"}
-  - {file: core/market_data/options.py, name: PARITY_STRIKES, class: TRADING_VALUE, value: 3, status: UNCALIBRATED,
-     meaning: "T-2956: the at-the-money strikes whose call/put pair gives the parity-implied spot (median) the chain's IV is solved against"}
+  - {file: core/shared/contracts/option_facts.py, name: PARITY_STRIKES, class: TRADING_VALUE, value: 3, status: UNCALIBRATED,
+     meaning: "T-2956 / T-3785: the at-the-money call/put pairs whose median gives an expiry's parity forward, the one forward the chain's IV, the idea engine's reads and the research surface are priced off"}
   - {file: core/market_data/kite.py, class: PROTOCOL, names: ["QUOTE_BATCH"],
      reason: "instruments per Kite /quote call, below Kite's limit of 500: a contract with the broker API, not a tunable value"}
   - {file: core/market_data/atm_api.py, class: OPERATIONS, names: ["STALE_READ_WAIT_S"],
