@@ -11,13 +11,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import shared.session
 from ideas import bar_source
 from ideas import clock as clk
 from ideas.clock import IST
-from ideas.ideas import ban_gate, liquidity, my_strategies
+from ideas.ideas import ban_gate, liquidity, my_strategies, pacing
 from ideas.ideas.index_targets import index_targets
 from ideas.ideas.option_lane import record, runner, signal_hold
 from ideas.ideas.option_lane.mine_read import MineReads
@@ -39,6 +39,27 @@ CONFIRM_TRIES = 3
 # review A F-12: a lane run still going this long after the close it started for is stalled (every later close is
 # skipped): store.option_lane_stalled, a monitoring alert (monitor_build.monitoring_causes). Plumbing, no trading value
 STALL_S = 180.0
+# T-3867: a close whose source could not be reached (a restart's first seconds) is run again this often, never past
+# the next 1-minute close (that close's own run carries on). Plumbing, no trading value
+RETRY_EVERY_S = 3.0
+
+
+def source_unreachable(exc: BaseException) -> BaseException | None:
+    """T-3867: the network failure behind ``exc`` (an httpx transport error or a connection / timeout error anywhere in
+    its cause chain: the catalogue's "Insight catalogue network failure (ConnectTimeout)"), else None. A source that
+    ANSWERED with a refusal (an HTTP status, a bad body) is no network failure: that close is not retried."""
+    import httpx
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        if isinstance(exc, (httpx.TransportError, ConnectionError, TimeoutError, asyncio.TimeoutError)):
+            return exc
+        exc = exc.__cause__ or exc.__context__
+    return None
+
+
+def _hm(at: datetime) -> str:
+    return f"{at.astimezone(IST):%H:%M}"
 
 
 class BarsLate(Exception):
@@ -131,24 +152,56 @@ class LiveLane:
         store.option_lane_stalled, self.task_at = False, at
 
         async def run() -> None:
-            try:
-                deps = await self.deps()
-                self.strategy_ideas.start(at, deps)   # T-3612: its own task, on its own grid closes only
-                results = await runner.run_bar_close(at, deps)
-                await signal_hold.refresh(at, deps, signal_hold.HOLDS)   # T-3842: each sent alert's own signal, again
-                self.service.state["option_lane"] = {**runner.summary(at, results),
-                                                     **await self._alert_counts(deps, at)}
-                store.option_lane_failed_closes = 0
-                self.confirm_soon(results)
-            except Exception as exc:   # noqa: BLE001 - this close does nothing, the next close carries on
-                self.service.state["option_lane"] = {"at": at.isoformat(),
-                                                     "state": f"failed: {type(exc).__name__}: {exc}"[:300]}
-                # review A F-12: closes failed in a row; monitor_build.monitoring_causes turns it into the monitoring alert
-                store.option_lane_failed_closes = int(getattr(store, "option_lane_failed_closes", 0) or 0) + 1
-                _log.warning("option_lane_close_failed error=%s closes_in_a_row=%d", type(exc).__name__,
-                             store.option_lane_failed_closes, exc_info=True)
+            # T-3867 (live 17 Nov 2026 12:35:43, an ideas restart: "Option lane close failed: ValueError: Insight
+            # catalogue network failure (ConnectTimeout)", the 12:35 close never judged): a close whose source could not
+            # be REACHED (a network failure, never a data refusal) is run again every RETRY_EVERY_S until the next
+            # 1-minute close; the decisions keep their own clock, so a trigger first seen too long after its candle is
+            # still MISSED, never a late alert. Any other failure ends the close at once, as before.
+            until, tries = pacing.next_bar_close(at, 1), 0
+            while True:
+                tries += 1
+                try:
+                    deps = await self.deps()
+                    self.strategy_ideas.start(at, deps)   # T-3612: its own task, on its own grid closes only
+                    results = await runner.run_bar_close(at, deps)
+                    await signal_hold.refresh(at, deps, signal_hold.HOLDS)   # T-3842: each sent alert's own signal, again
+                    self.service.state["option_lane"] = {**runner.summary(at, results),
+                                                         **await self._alert_counts(deps, at)}
+                    store.option_lane_failed_closes = 0
+                    if tries > 1:
+                        _log.info("Option lane %s close judged after %d tries: its source answers again",
+                                  _hm(at), tries)
+                    self.confirm_soon(results)
+                    return
+                except Exception as exc:   # noqa: BLE001 - this close does nothing, the next close carries on
+                    gone = source_unreachable(exc)
+                    if gone and self.service.clock() + timedelta(seconds=RETRY_EVERY_S) < until:
+                        if tries == 1:
+                            _log.info("Option lane %s close: a source did not answer (%s); trying again every %g s "
+                                      "until %s", _hm(at), type(gone).__name__, RETRY_EVERY_S, _hm(until))
+                        await clk.sleep(RETRY_EVERY_S)
+                        continue
+                    self._close_failed(at, exc, gone, tries, until)
+                    return
         self.task = asyncio.ensure_future(run())
         return self.task
+
+    def _close_failed(self, at: datetime, exc: BaseException, gone: BaseException | None, tries: int,
+                      until: datetime) -> None:
+        store = self.service.store
+        self.service.state["option_lane"] = {"at": at.isoformat(),
+                                             "state": f"failed: {type(exc).__name__}: {exc}"[:300]}
+        # review A F-12: closes failed in a row; monitor_build.monitoring_causes turns it into the monitoring alert
+        store.option_lane_failed_closes = int(getattr(store, "option_lane_failed_closes", 0) or 0) + 1
+        if gone is None:
+            _log.warning("option_lane_close_failed error=%s closes_in_a_row=%d", type(exc).__name__,
+                         store.option_lane_failed_closes, exc_info=True)
+            return
+        # T-3867: said once, after the close's own window: how many setups wait and when they are looked at again
+        _log.warning("Option lane %s close not judged: a source did not answer by %s (%s, %d tries); %d setups waiting "
+                     "on a price read and every new trigger are looked at on the next close (one first seen more than "
+                     "the allowed closes after its candle is shown as missed, never alerted late)", _hm(at), _hm(until),
+                     type(gone).__name__, tries, len(self.pending))
 
     @staticmethod
     async def _alert_counts(deps, at: datetime) -> dict:
