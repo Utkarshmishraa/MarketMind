@@ -7637,6 +7637,23 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: ops.gate_test_timeout_s
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: GATE_TEST_TIMEOUT_S
+  default: 300
+  label: How long one test may run in the gate
+  meaning: In the change-impact gate and `mm impact` a pytest test that runs longer than this many seconds fails by name ("TIMEOUT - <test> ran over <n> s") instead of holding the gate. 0 = no limit.
+  unit: seconds
+  range: 0-1800
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: Development tooling; it never stops a live service. Read only by scripts/heavy-run.sh heavy_test_timeout.
 - id: backtest.modelled_premium_benchmark
   group: ops
   source:
