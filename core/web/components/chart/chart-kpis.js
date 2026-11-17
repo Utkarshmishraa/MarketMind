@@ -48,17 +48,10 @@ export function nearestLevel(lines, last, dir) {
   return pick ? {price: pick.price, name: levelName(pick.title).name, distance: Math.abs(pick.price - last)} : null;
 }
 
-/**
- * T-3989 (live 17 Nov 2026: TITAN NOV 4950 CE "3.75 L contracts" while the candles summed 4,00,750 = 2,290 lots of 175):
- * an F&O candle's volume is a quantity in units (contracts × lot size). Kite Connect v3 "Market quotes and
- * instruments" (https://kite.trade/docs/connect/v3/market-quotes/, retrieved 2026-11-17) defines `volume` as "Volume
- * traded today" and the instrument list's `lot_size` as "Quantity of a single lot", i.e. lots are counted in units; the
- * docs do not name the volume's unit, so it was checked on served data the same day (TITAN26NOV4950CE 15-minute
- * candles summed 4,00,750 = 2,290 × lot 175). The tile says units; contracts only from the trade's own served lot size.
- */
+/** T-3989 (live 17 Nov 2026: TITAN NOV 4950 CE read "3.75 L contracts"): an F&O candle's volume is in units (contracts × lot size). Kite Connect v3 "Market quotes and
+ * instruments" (https://kite.trade/docs/connect/v3/market-quotes/, retrieved 2026-11-17) names no unit, so it was checked on served data (4,00,750 = 2,290 × lot 175). */
 export function volumeDetail(volume, option, trade = null) {
-  const lot = finite(Number(trade?.lot_size));
-  const base = `Traded volume of the shown session: ${fmtQty(volume)}${option ? ' units (contracts × lot size)' : ''}`;
+  const lot = finite(Number(trade?.lot_size)), base = `Traded volume of the shown session: ${fmtQty(volume)}${option ? ' units (contracts × lot size)' : ''}`;
   return option && lot && lot > 0 ? `${base} · ${fmtQty(Math.round(volume / lot))} contracts of ${fmtQty(lot)}` : base;
 }
 
