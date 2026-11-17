@@ -266,7 +266,9 @@ external drive" instead of failing.
 A full recovery of the live databases uses the newest verified **after-close volume backup**, plus two things it no
 longer carries: the raw capture days from the Kite archive on the external drive (copy `date=<day>\raw_ticks\*.parquet`
 back to `market_minds/raw/date=<day>/` for the days a replay needs). The F&O end-of-day store stays in every backup
-(its source, the bhavcopy zips in `local-data/bhavcopy-inbox/fo`, is on D: only and in no backup or mirror). The weekly external restore drill proves both backup kinds (the newest
+(its source, the bhavcopy zips in `local-data/bhavcopy-inbox`, is in no backup; since 17 Nov 2026 Mirror-Archive.ps1
+copies the whole inbox to `E:\MarketMind-archive\bhavcopy-inbox` each night, with a `manifest.json` and the
+`mirrored.json` receipt in the inbox once every file's SHA-256 matched on the drive; copy it back to restore). The weekly external restore drill proves both backup kinds (the newest
 snapshot copy and the newest volume-backup copy); the Kite archive days are verified by Mirror-Archive.ps1 each night.
 The volume backup itself: it is per volume, so each
 `<date>\<volume>` folder restores one-to-one into its named volume (`data_backup.snapshot drill --backup <folder>\<volume>
