@@ -61,21 +61,15 @@ describe('every chip keeps the layout rule (layout.json grid)', () => {
       const cards = indexBlockCards({view, ui, set, universe, now: NOW});
       const listed = index === 'ALL' || LISTED.has(index);
       if (!listed) {
-        // the day card alone, the missing list said once inside it, drawn by the page grid (one column)
-        expect(cards.map(c => c.id)).toEqual(['index-today']);
-        expect(cards[0].grid).toBe(true);
-        const body = renderToStaticMarkup(<>{cards[0].body}</>);
-        expect(body.match(/data-testid="heat-no-members"/g)).toHaveLength(1);
-        expect(text(body)).toMatch(new RegExp(`No company list recorded for ${INDEX_LIST.find(i => i.symbol === index).label} yet`));
-        for (const n of columnCounts()) expect(homeBlockColumns(cards.filter(c => !c.grid).map(c => c.id), n)).toEqual([]);
+        // T-4056 (was the day card alone, handed to the grid): the same cards as a listed index, each company card
+        // saying in one line that the list is missing; the page draws no second "companies" card
+        expect(cards.map(c => c.id)).toEqual(['index-today', 'moves', 'sectors', 'heat', 'events']);
+        const label = INDEX_LIST.find(i => i.symbol === index).label;
+        for (const c of cards.slice(1, 4)) expect(c.reason, c.id).toBe(`${label} has no company list recorded yet`);
         const page = renderToStaticMarkup(<DashboardView view={view} ui={ui} set={set} universe={universe} now={NOW} />);
         expect(page).not.toMatch(/companies<\/h3>/);
         expect(page.match(/data-card="index-today"/g)).toHaveLength(1);
-        expect(page).not.toMatch(/focusCol/);
-        // it leads the grid's cards, so it sits first, one column wide beside them
-        expect(page.indexOf('data-card="index-today"')).toBeLessThan(page.indexOf('data-card="every-index"'));
         expect(page).not.toMatch(/data-card="index-today"[^>]*data-cols="[2-9]"/);
-        return;
       }
       expect(cards.map(c => c.id)).toContain('heat');
       const ids = cards.map(c => c.id);
@@ -105,14 +99,13 @@ describe('every chip keeps the layout rule (layout.json grid)', () => {
     expect(four.find(c => c.ids.includes('heat')).span).toBe(spanLimit(LAYOUT.grid.cols.light, LAYOUT.grid));
     expect(at(1).match(/focusCol/g)).toHaveLength(1);   // a phone: one column, every card in the phone order
   });
-  it('a one-sector index leaves no near-empty middle column: the moves join the events', () => {
+  it('a one-sector index keeps its Sectors card in the same column as every other index (T-4056)', () => {
     const {ui, view, universe} = viewOf('BANKNIFTY');
     const ids = indexBlockCards({view, ui, set, universe, now: NOW}).map(c => c.id);
-    expect(ids).not.toContain('sectors');
-    expect(homeBlockColumns(ids, 3).map(c => c.ids)).toEqual([['index-today'], ['moves', 'events'], ['heat']]);
+    expect(ids).toContain('sectors');
+    expect(homeBlockColumns(ids, 3).map(c => c.ids)).toEqual([['index-today', 'moves'], ['sectors', 'events'], ['heat']]);
   });
 });
-
 describe('a card with one line is one column wide', () => {
   it('the next session\'s list with no list yet is one column; with picks it may take two', () => {
     const empty = watchlistCards({plan: {}, readFailures: {}, sectorOf: () => ''}, noop)

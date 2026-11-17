@@ -18,7 +18,7 @@
 // already make (one React Query key each), and one batched price read of your stocks in the news.
 import {useEffect, useState, type ReactNode} from 'react';
 import {keepPreviousData, useQueries, useQuery, useQueryClient} from '@tanstack/react-query';
-import {Chip, PageLayout, useDrawer, type GridCard} from '@/components/ui';
+import {markUpdating, PageLayout, useDrawer, type GridCard} from '@/components/ui';
 import {getMarketNews} from '@/lib/api-client';
 import {istDateTime, istDateTimeLong} from '@/lib/ist-format';
 import {safeHttpUrl} from '@/lib/safe-url';
@@ -264,12 +264,10 @@ export function holdingsAgeNote(data: HoldingsAnswer): string | null {
   return `Your holdings ${at ? `as of ${at} IST` : 'from the last good read'}${data.loggedIn === false ? ' · Kite login needed for a fresh read' : ''}`;
 }
 
-/** T-4056 (owner 17 Nov 2026): while a new choice's answer is read, every card keeps the last answer, marked so. */
-export const UPDATING_WORD = 'Updating';
-
 export function toCard(plan: CardPlan, now: number, failures: NewsReadFailure[] = [], note: string | null = null, updating = false): GridCard {
   const shown = plainNewsCard(plan, now);
-  const plain = updating ? {...shown, chip: <Chip tone="info" data-updating="">{UPDATING_WORD}</Chip>} : shown;
+  // T-4056: while a new choice's answer is read, every card keeps the last answer, marked so (the one Updating mark)
+  const plain = markUpdating(shown, updating);
   const card = note ? {...plain, body: <><p className="ui-small" data-testid="news-holdings-age">{note}</p>{plain.body}</>} : plain;
   if (!failures.length) return card;
   return {...card, state: undefined, reason: undefined, urgency: 'act',

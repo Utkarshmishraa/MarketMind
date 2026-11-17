@@ -100,7 +100,9 @@ describe('Charts: no position linked to this chart', () => {
     expect(text(html)).toContain('No position linked to this chart');
     expect(html).toContain('data-key="trade:P1"');
     expect(text(renderToStaticMarkup(<TradeCard trade={null} samePositions={[]} />))).toContain('No open position on the same underlying');
-    expect(renderToStaticMarkup(<TradeCard trade={null} samePositions={null} />)).toBe('');   // positions not answered yet
+    // T-4056: before the positions answer the card keeps its place and says it is reading them (it was drawn late)
+    expect(renderToStaticMarkup(<TradeCard trade={null} samePositions={null} />)).toContain('Reading your positions');
+    expect(text(renderToStaticMarkup(<TradeCard trade={null} samePositions={null} positionsProblem="timeout" />))).toContain('Your positions could not be read (timeout)');
     const picked = [];
     const el = TradeCard({trade: null, samePositions: rows, onSelect: r => picked.push(r)});
     const button = findButton(el);

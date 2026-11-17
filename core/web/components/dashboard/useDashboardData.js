@@ -6,6 +6,7 @@ import {getDashboardMarket} from '@/lib/api-client';
 import {ideasBaseUrl} from '@/lib/backend-transport';
 import {QUERY_KEYS, useDataset} from '@/hooks/query-core';
 import {useMarketIndices} from '@/hooks/useMarketIndices';
+import {useHeldChoice} from '@/lib/held-choice';
 
 // T-129: same-origin proxy in the browser (no direct :8001 call); internal URL on the server.
 export const ORCHESTRATOR_URL = ideasBaseUrl();
@@ -140,9 +141,13 @@ export async function readIndexUniverse(client, name, interval) {
   return {name, source: membership.source, items, ...universeStatus({membership, items, reasons, failed})};
 }
 
+/** T-4056 (owner 17 Nov 2026: "sometime data for particular index is not loading when clicked"): the read asks again
+ *  soon while quotes are still loading, a batch failed or the read itself failed (it said "retrying" and waited a whole
+ *  poll period, a minute off-market). Pure. */
+export const universeWaiting = (data, error) => Boolean(error) || Boolean(data?.pending) || data?.status === 'DEGRADED';
+
 export function useIndexUniverse(providerSymbol, interval = 60_000) {
   const client = useQueryClient();
-  const previous = useRef(null);
   const retry = useRef({key: '', tries: 0});
   const name = (providerSymbol || '').replace(/^NSE:/, '');
   const read = useLiveQuery({key: ['dashboard-universe', providerSymbol], enabled: Boolean(providerSymbol), intervalMs: interval, market: true,
@@ -150,18 +155,26 @@ export function useIndexUniverse(providerSymbol, interval = 60_000) {
   // T-1328: while quotes are still loading (or a batch failed), ask again soon, a bounded number of times per index;
   // the normal cadence takes over after that, and the state line says what is missing.
   const refetch = read.refetch;
-  const waiting = Boolean(read.data?.pending) || read.data?.status === 'DEGRADED';
+  const waiting = universeWaiting(read.data, read.error);
+  // T-1017 / T-4056: the last list WITH companies stays drawn, under its own name and marked updating, until the picked
+  // index answers (lib/held-choice.js); an index with no list (UNSUPPORTED) is drawn at once but never held, so the next
+  // switch still has a list to show
+  const held = useHeldChoice(providerSymbol, read.data, Boolean(read.data), Boolean(read.data?.items?.length));
   if (retry.current.key !== providerSymbol) retry.current = {key: providerSymbol, tries: 0};
   useEffect(() => {
     if (!waiting || retry.current.tries >= UNIVERSE_RETRY.tries) return undefined;
     const timer = setTimeout(() => { retry.current.tries += 1; refetch(); }, UNIVERSE_RETRY.ms);
     return () => clearTimeout(timer);
-  }, [waiting, refetch, read.updatedAt, providerSymbol]);
+  }, [waiting, refetch, read.updatedAt, read.isFetching, providerSymbol]);   // a failed re-read changes no updatedAt: its end re-arms
   if (read.data && !waiting) retry.current.tries = 0;
-  if (read.data) previous.current = read.data;
-  if (read.error) return {...(read.data || {name, items: []}), status: 'UNAVAILABLE', error: 'Company list could not be read · retrying', refetch, at: read.updatedAt};
-  if (read.data) return {...read.data, refetch, at: read.updatedAt};
-  // T-1017: keep the previous index's named list until the new index replaces it atomically.
-  if (previous.current?.items.length) return {...previous.current, status: 'SWITCHING', switchingTo: name, error: '', refetch, at: read.updatedAt};
-  return {name, items: [], status: 'LOADING', source: '', error: '', refetch, at: read.updatedAt};
+  return universeShown({data: read.data, error: read.error, held, name, refetch, at: read.updatedAt});
+}
+
+/** The universe the page draws, pure: the picked index's answer; while it is on its way the last list held (SWITCHING,
+ *  named, `switchingTo` the picked one); before any list, LOADING. A failed read keeps its last list and says so. */
+export function universeShown({data, error, held, name, refetch = undefined, at = null}) {
+  if (error) return {...(data || {name, items: []}), status: 'UNAVAILABLE', error: 'Company list could not be read · retrying', refetch, at};
+  if (data) return {...data, refetch, at};
+  if (held?.updating && held.value?.items?.length) return {...held.value, status: 'SWITCHING', switchingTo: name, error: '', refetch, at};
+  return {name, items: [], status: 'LOADING', source: '', error: '', refetch, at};
 }

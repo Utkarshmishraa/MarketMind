@@ -77,22 +77,23 @@ describe('before the open every figure says what it is', () => {
 });
 
 describe('an index with no company list', () => {
-  it('one short note named by its display name, no movers, no big empty map', () => {
+  it('each company card keeps its place and says why in one line, named by the display name; no big empty map', () => {
     const {ui, view} = viewOf('SENSEX50', none);
     const cards = indexBlockCards({view, ui, set, universe: none, now: at('08:20:00')});
-    // T-3901: the day card alone, the missing list said inside it, handed to the page grid (no second card)
-    expect(cards.map(c => c.id)).toEqual(['index-today']);
-    expect(cards[0].grid).toBe(true);
-    const html = renderToStaticMarkup(<>{cards[0].body}<IndexBlock value="SENSEX50" onChoose={noop} cards={cards} /></>);
-    expect(html).toContain('data-testid="heat-no-members"');
-    expect(html).toContain('No company list recorded for SENSEX 50 yet');
+    // T-4056 (was T-3901's day card alone): the same cards as every other index, the missing list said in each
+    expect(cards.map(c => c.id)).toEqual(['index-today', 'moves', 'sectors', 'heat', 'events']);
+    for (const c of cards.filter(c => ['moves', 'sectors', 'heat'].includes(c.id))) {
+      expect(c.state).toBe('na');
+      expect(c.reason).toBe('SENSEX 50 has no company list recorded yet');
+    }
+    const html = renderToStaticMarkup(<IndexBlock value="SENSEX50" onChoose={noop} cards={cards} />);
+    expect(html).toContain('Not available: SENSEX 50 has no company list recorded yet');
     expect(html).not.toMatch(/BSE:SNSX50|Movers not available/);
-    expect((html.match(/focusCol/g) || []).length).toBe(0);   // the block keeps only the switcher
+    expect(html).not.toContain('aria-label="Loading companies"');   // never a map waiting for a list that does not exist
     expect(indexDisplayName('BSE:SNSX50')).toBe('SENSEX 50');
     expect(indexDisplayName('NSE:NIFTY 500')).toBe('NIFTY 500');
   });
 });
-
 describe('the cards below', () => {
   it('the last list\'s result never opens with the next list\'s "No result yet" note', () => {
     const wl = {state: 'UPCOMING', title: 'Watchlist', heading: 'Watchlist', text: 'x', picks: [],

@@ -48,7 +48,9 @@ describe('the index choice and what it drives sit together, before the market-wi
   it('the block holds the switcher, the chosen index\'s day, moves and heatmap; the grid holds none of them', () => {
     const {ui, view} = viewOf('FINNIFTY', finUniverse);
     const block = indexBlockCards({view, ui, set, universe: finUniverse, now: NOW});
-    expect(block.map(c => c.id)).toEqual(['index-today', 'moves', 'heat', 'events']);   // one sector: no Sectors card
+    // T-4056: one sector keeps its Sectors card (it names the one sector): the same cards for every index
+    expect(block.map(c => c.id)).toEqual(['index-today', 'moves', 'sectors', 'heat', 'events']);
+    expect(renderToStaticMarkup(<>{block.find(c => c.id === 'sectors').body}</>)).toContain('data-testid="one-sector"');
     expect(block[0].title).toBe('Fin NIFTY today');
     const grid = dashboardCards({view, ui, set, universe: finUniverse, now: NOW}).map(c => c.id);
     for (const id of ['index-today', 'moves', 'sectors', 'heat', 'n50', 'bank']) expect(grid).not.toContain(id);

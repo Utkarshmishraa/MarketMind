@@ -33,6 +33,7 @@ import Loading from '@/components/ui/Loading';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
 import {istDateTimeLong} from '@/lib/ist-format';
+import {useHeldChoice} from '@/lib/held-choice';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {byUrgency, orderedSections} from '@/lib/urgency';
 import {useShellSession} from '@/lib/shell-session';
@@ -87,14 +88,10 @@ const MAXPAIN_WHY = 'Max pain (◇): least total option value at expiry, ATM ±2
  * page draws. A newly picked index's reads start empty (T-1145: never another index's rows under its name), so while its
  * option positions (the read every card waits for) have not answered, the page keeps drawing the last index that had an
  * answer, under that index's own name and marked updating; the moment the picked index answers (data or an error) its
- * reads are drawn. `held` = the last {symbol, reads} drawn (null before the first answer). Pure.
- * -> {symbol, reads, keep}: the index and reads to draw, and what to hold for the next render.
+ * reads are drawn. T-4056: the one rule of every page with a choice (lib/held-choice.js); answered = the option
+ * positions read has data or an error. Pure.
  */
-export function heldView(held, symbol, reads) {
-  if (reads?.oi?.data || reads?.oi?.error) return { symbol, reads, keep: { symbol, reads } };
-  if (held && held.symbol !== symbol) return { symbol: held.symbol, reads: held.reads, keep: held };
-  return { symbol, reads, keep: held };
-}
+export const oiAnswered = reads => Boolean(reads?.oi?.data || reads?.oi?.error);
 
 const LEARN_KEY = 'marketmind.mi.v2.learn';
 const {readLearn, writeLearn} = createLearnPreference(LEARN_KEY, {enabledValue: '1', disabledValue: '0'});
@@ -130,11 +127,9 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   const [later, setLater] = useState(false);
   const fresh = useMarketInsight({ symbol, chainOn: on('market/option-chain') && later, decisionOn: on('signals/decision') && later, smartMoneyOn: later });
   // T-4052 (owner 17 Nov 2026: choosing an index made the cards show and hide, the page flickered): while the picked
-  // index's first answer is on its way, the page keeps the last index it drew, marked as updating (heldView)
-  const held = useRef(null);
-  const view = heldView(held.current, symbol, fresh);
-  held.current = view.keep;
-  const reads = view.reads, shownSymbol = view.symbol;
+  // index's first answer is on its way, the page keeps the last index it drew, marked as updating (lib/held-choice.js)
+  const view = useHeldChoice(symbol, fresh, oiAnswered(fresh));
+  const reads = view.value, shownSymbol = view.choice;
   const { config, catalogue, session, oi, atm } = reads;
   const waiting = x => (later ? x : { ...x, loading: true });
   const smartMoney = waiting(reads.smartMoney), chain = waiting(reads.chain), decision = waiting(reads.decision);
@@ -602,7 +597,7 @@ export function toolRows(ctx) {
 }
 
 /** T-4052: the one line over the cards naming the index they show and its time; while a newly picked index loads it says
- *  the cards still show the last one (heldView), so nothing is hidden and nothing is drawn under the wrong name. */
+ *  the cards still show the last one (lib/held-choice.js), so nothing is hidden and nothing is drawn under the wrong name. */
 export function shownWords(symbol, updating = null, oi = null) {
   const at = istClock(oi?.timestamp);
   const asOf = at ? ` as of ${at} IST` : '';

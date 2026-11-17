@@ -132,7 +132,7 @@ export function ChartsView(p) {
               <IdeasCard ideas={p.symbolIdeas || []} loading={Boolean(p.symbolIdeasLoading)} problem={p.ideasProblem || ''} />
               {/* last: your leg joins when the positions answer, so its arrival moves no card above it */}
               <TradeCard trade={view.trade} nowMs={p.nowMs} fills={p.fills || []} journalProblem={p.journalProblem || ''}
-                samePositions={p.samePositions || null} onSelect={p.onSelect} />
+                samePositions={p.samePositions || null} onSelect={p.onSelect} positionsProblem={p.positionsProblem || ''} />
             </aside>
           </div>
         </div>

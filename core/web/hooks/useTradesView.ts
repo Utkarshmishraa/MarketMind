@@ -5,7 +5,7 @@
 // open (the price changes), every 15 s in session otherwise, and off-market at the slow off-market period (lib/poll-cadence).
 // Paused while the tab is hidden. Writes: Sync now (the tracker reads Kite at once) and your own plan of an open position.
 import {useEffect} from 'react';
-import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
+import {keepPreviousData, useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {backendFetch} from '@/lib/api-client';
 import {getDataHub} from '@/lib/data-hub';
 import {syncPersonal} from '@/lib/personal-trades';
@@ -46,15 +46,23 @@ export function useTradesResults(account: string = DEFAULT_ACCOUNT, enabled = tr
   return query.data?.parts?.results ?? null;
 }
 
-export function useTradesView(account: string = DEFAULT_ACCOUNT) {
-  const client = useQueryClient();
+/** The page's read of one account choice (React Query options). */
+export function tradesViewQuery(client: ReturnType<typeof useQueryClient>, account: string) {
   const key = [...TRADES_VIEW_KEY, account];
-  const query = useQuery<View | null>({
+  return {
     queryKey: key,
     queryFn: viewQueryFn(client, key, account),
-    refetchInterval: q => sessionPeriod(hasOpen(q.state.data) ? OPEN_PERIOD_MS : QUIET_PERIOD_MS),
+    refetchInterval: (q: {state: {data?: View | null}}) => sessionPeriod(hasOpen(q.state.data) ? OPEN_PERIOD_MS : QUIET_PERIOD_MS),
     refetchIntervalInBackground: false, refetchOnWindowFocus: true, retry: false, staleTime: 0,
-  });
+    // T-4056 (owner 17 Nov 2026: a choice made the cards show and hide): another account's first read keeps the last
+    // view on screen, marked Updating (updating), until it answers; never a page with no cards between two answers
+    placeholderData: keepPreviousData,
+  };
+}
+
+export function useTradesView(account: string = DEFAULT_ACCOUNT) {
+  const client = useQueryClient();
+  const query = useQuery<View | null>(tradesViewQuery(client, account));
   useEffect(() => {
     const off = getDataHub()?.onEvent((type: string, ev: {data?: unknown}) => {
       if (type === 'resync' || (type === 'change' && changeType(ev?.data) === 'position_changed')) {
@@ -68,6 +76,7 @@ export function useTradesView(account: string = DEFAULT_ACCOUNT) {
   return {
     view: query.data ?? null,
     loading: query.isLoading,
+    updating: query.isPlaceholderData,
     error: query.error ? (query.error as Error).message || 'could not be read' : '',
     at: query.dataUpdatedAt || null,
     reload: () => query.refetch(),
