@@ -13,6 +13,8 @@ import ReadError from '@/components/ui/ReadError';
 import CopyKiteSymbol from '@/components/personal/CopyKiteSymbol';
 import {useContractQuickView} from '@/components/chart/quick-view-context';
 import {getJson} from '@/lib/get-json';
+import {copyPlainText} from '@/lib/clipboard';
+import {KITE_URL, kiteFind} from '@/lib/kite-find';
 import {ideasBaseUrl, isTrustedAppHostname} from '@/lib/backend-transport';
 import {alertChartHref} from '@/lib/alert-chart-link';
 import {lastGoodText} from '@/lib/read-failure';
@@ -55,6 +57,17 @@ export function quickContract(idea) {
     underlying: h.chart?.symbol || null, kind: h.chart?.contract ? 'OPTION' : 'EQUITY'};
 }
 
+/** A Copy button for plain text (the Kite search words), with the shared clipboard's fallbacks; Copied / Copy failed. */
+export function CopyText({text, label, title}) {
+  const [state, setState] = useState('idle');
+  const copy = (event) => {
+    event.preventDefault();
+    copyPlainText(text).then(() => setState('done'), () => setState('failed'));
+  };
+  return <button type="button" className="ui-btn" onClick={copy} title={title} data-copy-state={state} data-testid="case-copy-search">
+    {state === 'done' ? 'Copied' : state === 'failed' ? `Copy failed: ${text}` : label}</button>;
+}
+
 function CaseHead({idea}) {
   const qv = useContractQuickView();
   const h = idea.head || {};
@@ -63,12 +76,24 @@ function CaseHead({idea}) {
     optionType: c.optionType, expiry: c.expiry, timeframe: c.timeframe, at: c.at, what: 'alert', entry: c.entry,
     stop: c.stop, t1: c.t1});
   const contract = quickContract(idea);
+  // T-3826: the contract as Kite lists it, its segment and expiry date, and the text Kite's search finds (lib/kite-find.js)
+  const find = kiteFind({tradingsymbol: c.contract || h.symbol, exchange: c.exchange || h.exchange, expiry: c.expiry,
+    strike: c.strike, optionType: c.optionType, underlying: c.contract ? c.symbol : null});
+  const copySearch = () => (find ? copyPlainText(find.search).catch(() => {}) : null);
   return <div className={styles.head} data-testid="idea-case-head">
     {h.side ? <span data-field="direction">{h.side === 'SELL' ? '▼ Sell' : '▲ Buy'}</span> : null}
+    {find ? <span data-field="kite-name" data-testid="case-kite-name">{find.name}</span> : null}
+    {find?.segment ? <span className="ui-chip" data-tone="mute" data-field="segment" title="Exchange segment">{find.segment}</span> : null}
+    {find?.expiry ? <span className="ui-chip" data-tone="mute" data-field="expiry">{find.expiry}</span> : null}
     {h.expiry ? <span className="ui-chip" data-tone="mute" data-field="horizon">{h.expiry}</span> : null}
-    {h.symbol ? <CopyKiteSymbol symbol={h.symbol} exchange={h.exchange} /> : null}
-    {h.symbol ? <a className="ui-btn" href="https://kite.zerodha.com/" target="_blank" rel="noopener noreferrer" aria-label="Open Kite (you place the order)"
-      title="Opens Kite in a new tab, where YOU place the order. Nothing is pre-filled; MarketMind places no orders.">Open Kite</a> : null}
+    {find && find.search !== find.code ? <CopyText text={find.search} label="Copy for Kite search"
+      title={`Copies "${find.search}": Kite's search lists this strike's expiries; pick ${find.expiry || 'the expiry above'}`} /> : null}
+    {h.symbol ? <span data-field="code" title="Trading code. Whether Kite's search takes it is not verified">
+      <CopyKiteSymbol symbol={find?.code || h.symbol} exchange={find?.segment || h.exchange} /></span> : null}
+    {h.symbol ? <a className="ui-btn" href={KITE_URL} target="_blank" rel="noopener noreferrer" onClick={copySearch}
+      data-testid="case-open-kite" aria-label="Open Kite and paste in its search (you place the order)"
+      title={`Opens Kite's home in a new tab and copies "${find?.search || h.symbol}" for its search. Nothing is pre-filled; MarketMind places no orders.`}>
+      Open Kite, paste in search</a> : null}
     {contract ? <button type="button" className="ui-btn" data-quick-view="desk" data-testid="case-chart"
       title="Chart, price and your levels (key F; Esc closes)" onClick={() => qv.open(contract)}>Quick view</button> : null}
     {href ? <a className="ui-btn" href={href} data-testid="case-alert-chart" title="Opens Charts on this contract at the alert time, with the idea's levels">Chart at the alert ›</a> : null}

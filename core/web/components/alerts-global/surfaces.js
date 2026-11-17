@@ -14,6 +14,8 @@
 import fmtCore from '../../lib/desk-logic/fmt-core.js';
 import {istClock} from '../../lib/ist-format.js';
 import {alertsHref} from './alert-count';
+import {actNowCounts} from '../../lib/alert-view.js';
+import {kiteDisplayName, kiteSymbol, parseTradingsymbol} from '../../lib/personal-trades';
 
 /** How long a new act-now alert's banner stays (ms) and how new an alert must be to banner at all. */
 export const BANNER_MS = 12_000;
@@ -28,9 +30,27 @@ export const isActNow = (item) => Boolean(item && item.actNow === true && item.k
 /** Where an alert opens: your trade on Trades, any other on its Ideas card. */
 export const hrefOf = (item) => (item?.trade ? item.trade : item?.desk ? alertsHref(item.focus || item.id) : null);
 
-/** The banner's one line: what (word and contract), then entry, stop and T1 when known. */
+// T-3825 (owner 17 Nov 2026: the banner read "TARGET · NIFTY26N1725000CE"): what happened, in plain words after the
+// contract's display name; an event not listed says its word in lower case
+const BANNER_WORDS = Object.freeze({TARGET_HIT: 'reached its target', STOP_HIT: 'reached your stop', MIA_STOP_REACHED: 'reached the rule trail stop',
+  PLAN_EXIT_REACHED: 'reached your exit time', TIME_EXIT: 'reached your exit time', EXPIRY_EXIT: 'reached its expiry exit',
+  WATCH_LOST: 'is not being watched: price data lost', MONITORING_FAILED: 'is not being watched: price data lost',
+  QUOTE_STALE: 'has a stale price: not being watched', TRAIL_PROFIT: 'can trail its stop', READY_VERIFIED: 'is ready to take',
+  NEW_IDEA: 'is ready to take', ENTRY_REACHED: 'is ready to take', APPROACHING: 'is ready to take', ENTRY_DETECTED: 'is ready to take'});
+
+/** The contract as the cards name it (lib/personal-trades kiteDisplayName: "NIFTY 17th w NOV 25000 CE"), never the
+ *  raw trading code; a name that is not a trading code stays as it is. */
+export const displayContract = (contract) => {
+  const raw = String(contract || '').trim();
+  return raw && kiteSymbol(raw) && parseTradingsymbol(raw) ? kiteDisplayName({tradingsymbol: raw}) : raw;
+};
+
+/** The banner's one line in plain words: "NIFTY 17th w NOV 25000 CE reached its target: Entry 345.20 · Stop 358.30 ·
+ *  T1 421.05" (what happened to which contract, then entry, stop and T1 when known). */
 export function bannerLine(item) {
-  const what = [item.word, item.contract].filter(Boolean).join(' · ');
+  const name = displayContract(item.contract);
+  const happened = BANNER_WORDS[item.event] || String(item.word || '').toLowerCase();
+  const what = [name, happened].filter(Boolean).join(' ');
   const p = item.plan || {};
   const levels = [['Entry', p.entry], ['Stop', p.stop], ['T1', p.t1]].filter(([, v]) => num(v) !== null).map(([w, v]) => `${w} ${price(v)}`);
   return levels.length ? `${what}: ${levels.join(' · ')}` : what;
@@ -49,8 +69,10 @@ export function bannerView(items, now, shownAt = new Map()) {
     .sort((a, b) => b.at - a.at);
   if (!fresh.length) return null;
   const head = fresh.find((i) => i.tier === 'crit') || fresh[0];
+  // T-3825: "+N more" is the rest of the act-now list (the bell's number), not only the alerts that are new
+  const all = actNowCounts(items).count;
   return {id: head.id, tier: head.tier, line: bannerLine(head), href: hrefOf(head), action: head.trade ? 'Open trade' : 'Open idea',
-    more: fresh.length - 1, ids: fresh.map((i) => i.id)};
+    more: Math.max(0, all - 1), ids: fresh.map((i) => i.id)};
 }
 
 const ENDED = new Set(['PLAN_EXIT_REACHED', 'TIME_EXIT', 'EXPIRY_EXIT', 'PLAN_EXIT_OVERDUE']);

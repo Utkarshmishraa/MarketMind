@@ -4,6 +4,7 @@
 // hooks/query-core DATASETS.monitor) and what the caller already holds (acknowledgements, the last-seen time).
 //   needsYouTier / needsYou   an alert, alert group or trade chip needs you: a critical or action tier, not acknowledged
 //   isCriticalTier            the critical tier (both wire spellings)
+//   servedNeedsYou / ideaNeedsYou / actNowCounts / actNowWords   T-3825: the served Act now list and its count
 //   railCounts                the rail's "N need you" and its critical count from the rail's open list
 //   newSince                  "N new since HH:MM": the items that arrived after this viewer last looked
 //   tradeAlertLines           today's alerts on your own trades, newest first (Trades > Alerts on your trades)
@@ -36,6 +37,53 @@ export function actNowEffect(e) {
 }
 // a target reached, or your open positions not being watched at all
 const ACT_NOW_EVENTS = new Set(['TARGET_HIT', 'WATCH_LOST', 'MONITORING_FAILED', 'QUOTE_STALE']);
+
+/** T-3825 (owner 17 Nov 2026: "alert banner and act now are not matching ?"): what needs you now as the ideas service
+ *  decided it once (core/ideas/alerts/needs_you.py), served on the compact /monitor answer as `needs_you`: the Ideas
+ *  page's Act now group, item for item. -> {ideas: Set(idea_id), alerts: Set(alert_id), items, count}, or null when the
+ *  answer carries no list (an older service, or it could not be built): then the act-now rule below decides alone. */
+export function servedNeedsYou(monitor) {
+  const n = monitor && typeof monitor === 'object' ? monitor.needs_you : null;
+  if (!n || !Array.isArray(n.items)) return null;
+  const ideas = new Set(), alerts = new Set();
+  for (const i of n.items) {
+    if (i && i.idea_id) ideas.add(String(i.idea_id));
+    if (i && i.alert_id) alerts.add(String(i.alert_id));
+  }
+  return {ideas, alerts, items: n.items.filter(Boolean), count: n.items.length};
+}
+
+/** An idea alert effect is act now when its idea is in the served Act now list; without a served list, actNowEffect. */
+export function ideaNeedsYou(e, served) {
+  return served ? served.ideas.has(String((e && e.ideaId) || '')) : actNowEffect(e);
+}
+
+const ENDED_ROW = new Set(['IDEA_GROUP', 'IDEA_TAKEN']);
+/** T-3825: the act-now count of an Alert box list, the bell's number and the banner's "+N more": each idea once (its
+ *  several alert rows count once), each alert on your trade once; seen, lapsed, taken, group and system rows are not
+ *  counted. -> {count, ideas, trades, critical}. */
+export function actNowCounts(items) {
+  const seen = new Set();
+  let ideas = 0, trades = 0, critical = 0;
+  for (const i of Array.isArray(items) ? items : []) {
+    if (!i || i.actNow !== true || i.kind === 'system' || i.lapsed || ENDED_ROW.has(i.event)) continue;
+    const key = i.ideaId ? `idea:${i.ideaId}` : `id:${i.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (i.kind === 'trade') trades += 1; else ideas += 1;
+    if (isCriticalTier(i.tier)) critical += 1;
+  }
+  return {count: ideas + trades, ideas, trades, critical};
+}
+
+/** The need-you-now count in words, for the alert control and the panel: "3 need you now: 2 to take now, 1 on your
+ *  trades; ones you marked Seen are not counted". */
+export function actNowWords(c) {
+  const n = Math.max(0, Number(c && c.count) || 0);
+  if (!n) return 'Nothing needs you now';
+  const parts = [c.ideas ? `${c.ideas} to take now` : '', c.trades ? `${c.trades} on your trades` : ''].filter(Boolean);
+  return `${n} need you now: ${parts.join(', ')}; ones you marked Seen are not counted`;
+}
 
 /** The rail's counts: every item of its open list (unacknowledged, not snoozed, not information) needs you; the
  *  critical ones are counted apart (the header chip turns red). `items` = the rail's open list ({tier: crit|act|...}). */

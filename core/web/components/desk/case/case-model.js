@@ -17,12 +17,14 @@ export function eventIdOf(row) {
 }
 
 // the old Desk's card order (desk-view.js CARD_ORDER) and names (CARD_NAMES)
-export const CARD_ORDER = Object.freeze(['decision', 'size', 'levels', 'exit-liquidity', 'plan', 'past', 'strike', 'events', 'ai', 'process']);
+// T-3828 (owner 17 Nov 2026, the MIDCPNIFTY card: 'Against the plan ... not yet' and the type's negative record sat at the
+// bottom while the head said Act now): what speaks against the idea comes right after the decision, before sizing
+export const CARD_ORDER = Object.freeze(['decision', 'plan', 'past', 'size', 'levels', 'exit-liquidity', 'strike', 'events', 'ai', 'process']);
 export const CARD_NAMES = Object.freeze({decision: 'Decision', size: 'Money needed per lot', levels: 'Trade levels',
   'exit-liquidity': 'Exit liquidity', plan: 'Against the plan', past: 'Past results', strike: 'Option strike context',
   events: "This idea's alerts", ai: 'AI note', process: 'Your process note'});
-// the urgency band of each card (act now: decide and size; watch: levels, plan, past; information: the rest)
-const URGENCY = Object.freeze({decision: 'act', size: 'act', levels: 'watch', 'exit-liquidity': 'watch', plan: 'watch', past: 'watch'});
+// the urgency band of each card (act now: decide, what speaks against it, size; watch: levels; information: the rest)
+const URGENCY = Object.freeze({decision: 'act', plan: 'act', past: 'act', size: 'act', levels: 'watch', 'exit-liquidity': 'watch'});
 export const urgencyOf = id => URGENCY[id] || 'info';
 
 /** The card ids this idea's case shows, in order: the served cards plus the page's own (size, strike, ai, process). */

@@ -26,9 +26,11 @@ export const BANDS = Object.freeze([
 const PART_WORDS = Object.freeze({ideas: 'Ideas', alerts: 'Alerts', index: 'Index prices',
   watch: 'Watch list', replay: 'This replay', review: 'This session', lane: 'The lane check'});
 
-/** The KPI line as served (numbers only): "Ready 2 · Alerts today 51 · ...". A viewer's stripped read has no owner figures. */
+/** The KPI line as served (numbers only): "Act now 2 · Not ready 3 · Alerts sent today 51", each with the served title
+ *  that says what it counts (T-3825). A viewer's stripped read has no owner figures. */
 export function kpiLine(body) {
-  return (Array.isArray(body?.kpis) ? body.kpis : []).filter(k => k && k.label).map(k => ({key: k.key, text: `${k.label} ${k.value}`}));
+  return (Array.isArray(body?.kpis) ? body.kpis : []).filter(k => k && k.label)
+    .map(k => ({key: k.key, text: `${k.label} ${k.value}`, title: typeof k.title === 'string' ? k.title : ''}));
 }
 
 // the tone of a status word (presentation only; the word itself comes from the server)
@@ -244,10 +246,30 @@ export const myStrategyCount = sections => (sections || []).reduce((n, s) => n +
 /** The sections with only the owner's own setups (the filter on); the bands stay, each with its own count. */
 export const onlyMine = sections => (sections || []).map(s => ({...s, rows: s.rows.filter(r => r.my_strategy)}));
 
-/** How many rows of a band arrived since the viewer's last look ("2 new"); '' when none or no earlier look known. */
+/** T-3825 (owner 17 Nov 2026: "alert banner and act now are not matching ?"): the Act now band in its two served parts
+ *  (core/ideas/alerts/needs_you.py): "Take now" (what needs you now: the banner and the header's alert count say the same
+ *  number) and "Sent, still running" (sent earlier, kept until its own exit, owner 16 Nov T-3687; no new entry now).
+ *  A row with no part (an older body) is Take now. null for any other band. Server order kept inside each part. */
+export const ACT_PARTS = Object.freeze([{id: 'take', title: 'Take now'}, {id: 'running', title: 'Sent, still running'}]);
+export function actParts(band) {
+  if (!band || band.id !== 'act') return null;
+  const rows = Array.isArray(band.rows) ? band.rows : [];
+  return ACT_PARTS.map(p => ({...p, rows: rows.filter(r => (r.part === 'running' ? 'running' : 'take') === p.id)}));
+}
+
+/** T-3825: when a row last changed state as served (it became Ready, Ready again, Confirming, or was missed); its own
+ *  time when it has no state. The server orders every band by it, newest first (ideas/desk_view.rank). */
+export const changedAt = row => Date.parse(row?.changed_at || row?.at || '');
+
+/** The row's status with the time it sorts by, as served: "Ready since 10:32", "Missed at 10:18"; the status alone
+ *  when the row has no time (an index level). */
+export const statusText = row => [row?.status, row?.changed].filter(Boolean).join(' ');
+
+/** How many rows of a band changed state since the viewer's last look ("2 new"); '' when none or no earlier look known.
+ *  T-3825: counted by the state change (a card that became Ready again is new), never the signal candle. */
 export function newSince(rows, since) {
   if (!Number.isFinite(since)) return '';
-  const n = (rows || []).filter(r => Date.parse(r?.at || '') > since).length;
+  const n = (rows || []).filter(r => changedAt(r) > since).length;
   return n ? `${n} new` : '';
 }
 
@@ -308,7 +330,12 @@ export function moodView(mood) {
   const kind = mood.kind === 'index' ? 'an index' : 'a stock';
   const head = `${mood.label}, read from ${read.length} of the ${parts.length} measures used for ${kind}`
     + (missing.length ? ` (no data for ${missing.join(', ')}).` : '.');
-  return {chip: {text: `Market mood: ${mood.label}`, tone: line.tone, title: `${head} ${line.title}`}, head, parts,
+  // T-3828 (owner 17 Nov 2026: "as it say market is bulish i took the trade"): the mood's own record goes with it, and
+  // the chip is never louder than the idea's own evidence (muted, information only)
+  const record = String(mood.record?.label?.text || '');
+  const measured = Boolean(record) && !/^not measured yet/i.test(record);
+  return {chip: {text: `Market mood: ${mood.label}${measured ? '' : ' · not measured yet'}`, tone: 'mute',
+    title: [head, record, line.title].filter(Boolean).join(' ')}, head, parts, measured,
     when: line.when, note: mood.status === 'UNCALIBRATED' ? 'Its cut-offs are first estimates, not yet checked against past days.' : '',
     info: 'Information only: it never changes an idea.'};
 }

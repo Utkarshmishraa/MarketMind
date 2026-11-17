@@ -16,8 +16,8 @@ const NOW = Date.parse('2026-11-09T10:40:00+05:30');
 const row = (key, band, group, label, status, extra = {}) => ({key, band, group, label, status, numbers: [], why: null, at: null, kind: 'idea', ...extra});
 const BODY = {view: 'desk', version: 'v1', built_at: '2026-11-09T05:10:00Z', build_ms: 0.4,
   parts: {ideas: {state: 'ok'}, alerts: {state: 'error', reason: 'the alert service did not answer'}},
-  kpis: [{key: 'ready', label: 'Ready', value: '2'}, {key: 'alerts', label: 'Alerts today', value: '51'},
-    {key: 'not_alerted', label: 'Not alerted', value: '2'}],
+  kpis: [{key: 'act', label: 'Act now', value: '2'}, {key: 'not_ready', label: 'Not ready', value: '2'},
+    {key: 'alerts', label: 'Alerts sent today', value: '51', title: 'Every alert sent today'}],
   rows: [
     row('idea:O1', 'act', 'index_option', 'Buy NIFTY NOV 25300 CE (SIMULATED)', 'Ready', {at: '2026-11-09T10:35:00+05:30',
       numbers: [{name: 'Entry', value: '120.50'}, {name: 'Stop', value: '101.25'}, {name: 'T1', value: '140.00'},
@@ -77,9 +77,10 @@ describe('the Desk page', () => {
   });
   it('one KPI line of the Desk\'s own figures; no index line under the header ticker (owner 10 Nov)', () => {
     const html = page({body: BODY}), t = text(html);
-    expect(t).toContain('Ready 2 · Alerts today 51 · Not alerted 2');
+    expect(t).toContain('Act now 2 · Not ready 2 · Alerts sent today 51');
     expect(html).not.toContain('data-testid="desk-index"');
-    expect(kpiLine(BODY).map(k => k.key)).toEqual(['ready', 'alerts', 'not_alerted']);
+    expect(kpiLine(BODY).map(k => k.key)).toEqual(['act', 'not_ready', 'alerts']);
+    expect(html).toContain('title="Every alert sent today"');   // T-3825: each number says what it counts
   });
   it('says it is reading, or that the Desk could not be read with Retry, never an empty Desk', () => {
     expect(text(page({body: null}))).toContain('Reading Ideas…');

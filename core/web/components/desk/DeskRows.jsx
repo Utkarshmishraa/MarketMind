@@ -8,7 +8,7 @@ import SideSection from '@/components/ui/SideSection';
 import {useFold} from '@/components/ui/use-viewer-prefs';
 import {useEffect} from 'react';
 import {Chip} from '@/components/ui';
-import {groupByReason, groupHead, isMeasuredOnly, moodView, newSince, numbersLine, rowChips, rowLines, rowTitle, toneOf} from './desk-view-model';
+import {actParts, groupByReason, groupHead, isMeasuredOnly, moodView, newSince, numbersLine, rowChips, rowLines, rowTitle, statusText, toneOf} from './desk-view-model';
 import styles from './DeskView.module.css';
 import {MoodBadge, WithMoods} from '@/components/mood/MoodLine';   // a failed read's chip only
 import {moodSymbol} from '@/components/mood/mood-model';
@@ -33,7 +33,7 @@ export function DeskRow({row, now, selected, onSelect, mood = null}) {
         <span className={styles.glyph} data-tone={tone} aria-hidden="true" />
         <span className={styles.label}>{rowTitle(row)}</span>
         <span className={styles.numbers} data-testid="desk-row-numbers">{numbersLine(row, now)}</span>
-        <span className={styles.chips}><span className="ui-chip" data-tone={tone === 'warn' ? 'act' : tone} data-testid="desk-row-status">{row.status}</span></span>
+        <span className={styles.chips}><span className="ui-chip" data-tone={tone === 'warn' ? 'act' : tone} data-testid="desk-row-status">{statusText(row)}</span></span>
         {/* owner 11 Nov 2026: the old card's chips (asset, expiry, My strategy, not takeable) and short lines are back */}
         {rowChips(row).length ? <span className={styles.rowChips} data-testid="desk-row-chips">{rowChips(row).map(c =>
           <span key={c.text} className="ui-chip" data-tone={c.tone || 'mute'} title={c.title || undefined}>{c.text}</span>)}</span> : null}
@@ -53,12 +53,12 @@ function Band({band, now, selected, onSelect, since, moods = {}}) {
   // that holds the selected row opens when the selection lands in it; a fold you make after that stays
   const holds = band.rows.some(r => r.key === selected);
   useEffect(() => { if (holds) setOpen(true); }, [holds, setOpen]);
-  const fresh = newSince(band.rows, since);   // the old Desk's "new since your last look" per section
-  return <SideSection title={band.title} open={open} onToggle={toggle} count={band.rows.length}
-    extra={fresh ? <span className="ui-side-count" data-testid="band-new-since">{fresh}</span> : null}
-    testid={`desk-band-${band.id}`} rowsId={`desk-band-${band.id}-rows`} data-band={band.id}>
-    {band.rows.length ? <ul className={styles.rows}>
-      {groupByReason(band.rows).map(g => (g.folded
+  // T-3825: Act now in its two parts (Take now, then Sent, still running); "new" counts only what can be taken now
+  const parts = actParts(band);
+  const fresh = newSince(parts ? parts[0].rows : band.rows, since);   // the old Desk's "new since your last look" per section
+  const extra = [parts ? <span key="run" className="ui-side-count" data-testid="band-running">{`· running ${parts[1].rows.length}`}</span> : null,
+    fresh ? <span key="new" className="ui-side-count" data-testid="band-new-since">{fresh}</span> : null].filter(Boolean);
+  const rowsOf = list => groupByReason(list).map(g => (g.folded
         // T-3381: the unproven-type rows under one closed line; each is still alerted, counted and one tap away
         ? <li key={`fold:${g.reason}`} data-testid="desk-fold-group"><details open={g.rows.some(r => r.key === selected) || undefined}>
           <summary className={styles.dim} data-testid="desk-fold-summary">{g.rows.length} · {g.reason}</summary>
@@ -66,7 +66,14 @@ function Band({band, now, selected, onSelect, since, moods = {}}) {
         : g.reason
         ? <li key={`why:${g.reason}`} data-testid="desk-reason-group"><p className={styles.dim}>{groupHead(g)}</p>
           <ul className={styles.rows}>{g.rows.map(r => <DeskRow key={r.key} row={r} now={now} selected={selected === r.key} onSelect={onSelect} mood={moodOf(moods, r)} />)}</ul></li>
-        : <DeskRow key={g.rows[0].key} row={g.rows[0]} now={now} selected={selected === g.rows[0].key} onSelect={onSelect} mood={moodOf(moods, g.rows[0])} />))}
+        : <DeskRow key={g.rows[0].key} row={g.rows[0]} now={now} selected={selected === g.rows[0].key} onSelect={onSelect} mood={moodOf(moods, g.rows[0])} />));
+  return <SideSection title={band.title} open={open} onToggle={toggle} count={parts ? parts[0].rows.length : band.rows.length}
+    extra={extra.length ? <>{extra}</> : null}
+    testid={`desk-band-${band.id}`} rowsId={`desk-band-${band.id}-rows`} data-band={band.id}>
+    {band.rows.length ? <ul className={styles.rows}>
+      {parts ? parts.map(p => <li key={`part:${p.id}`} data-testid={`desk-part-${p.id}`}>
+        <p className={styles.dim}>{`${p.title} (${p.rows.length})`}</p>
+        {p.rows.length ? <ul className={styles.rows}>{rowsOf(p.rows)}</ul> : null}</li>) : rowsOf(band.rows)}
     </ul> : <p className={styles.dim}>{band.id === 'act' ? 'Nothing to act on now.' : 'None.'}</p>}
   </SideSection>;
 }

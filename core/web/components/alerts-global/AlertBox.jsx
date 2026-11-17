@@ -15,10 +15,12 @@
 // in any of the three clears the others.
 import Link from 'next/link';
 import {istClock as hm, timestampAge} from '@/lib/ist-format';   // R11-26: the one IST clock (24-hour HH:MM)
-import {lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {Fragment, lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {sameData} from '@/lib/ui-core/same-data.js';
 import {alertBox, checkedView, inSegment, membersOf, SEGMENTS, segmentCounts, visibleRows} from './alert-box';
 import {bannerView, bellView, railRows} from './surfaces';
+import AlertHistory from './AlertHistory';
+import {actNowWords} from '@/lib/alert-view.js';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {ACKED_KEY, activeSnoozes, alertsPollMs, canAcknowledge, canDismiss, canSnooze, clearAllPlan, readDaySet,
   readReceipts, snoozeChoices} from './model';
@@ -128,7 +130,17 @@ export const AlertRow = memo(ItemView, (a, b) => a.readOnly === b.readOnly && a.
   && a.onDismiss === b.onDismiss && choiceText(a.choices) === choiceText(b.choices) && sameData(a.item, b.item)
   && (a.now === b.now || ageText(a.item, a.now) === ageText(b.item, b.now)));
 
-export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = null, soundBlocked = false, announce = '', onSummary = null}) {
+/** T-3825 part 5 (owner 17 Nov 2026: "there are two button in header for alerts both display 10"): the one alert panel
+ *  has two views, each count labelled: what needs you now (the act-now list first, then what else is open) and today's
+ *  alerts by time (the bell's history, retired as a second header button). */
+export const PANEL_VIEWS = Object.freeze([['now', 'Need you now'], ['today', 'Today, by time']]);
+
+/** The live list in the order the panel draws it: the act-now rows first, then the other open rows. */
+export const nowFirst = (rows) => [...(rows || []).filter((i) => i.actNow === true), ...(rows || []).filter((i) => i.actNow !== true)];
+
+export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = null, soundBlocked = false, announce = '', onSummary = null,
+  onOpenAlert = null}) {
+  const [view, setView] = useState('now');
   const feed = useMonitorFeed();
   const now = useNow();
   const [version, setVersion] = useState(0);
@@ -155,7 +167,7 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
   const [segment, setSegment] = useState('all');
   useEffect(() => { setSegment(readSegment()); }, []);
   const pick = (k) => { setSegment(k); try { storage()?.setItem(SEGMENT_KEY, k); } catch { /* the choice lasts this visit */ } };
-  const rail = railRows(box?.items);
+  const rail = nowFirst(railRows(box?.items));
   const counts = segmentCounts(rail);
   const live = visibleRows(inSegment(rail, segment), LAYOUT.alerts.boxVisible, more);
   const choices = now === null ? [] : snoozeChoices(feed.acks, now);
@@ -188,28 +200,39 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
   // T-2507 (design 8.4.6): the arrival times of the open alerts, for the header's "new since HH:MM"
   const times = (box?.items || []).map((item) => item.at).filter(Number.isFinite);
   const timesKey = times.join(',');
+  // T-3825: the bell's number is the act-now list (Ideas › Act now plus your trades, each once), said in words
+  const act = box?.actNow || {count: 0, ideas: 0, trades: 0, critical: 0};
+  const actKey = `${act.count}/${act.ideas}/${act.trades}`;
   useEffect(() => {
     onSummary?.({open: n, critical: crit, state, announce, focus, times, top: top ? {id: top.id, word: top.word, contract: top.contract || ''} : null,
-      banner, history, ack: ackIds, key: [n, crit, state, announce, topKey, focus, timesKey, bannerKey, historyKey].join('~')});
-  }, [n, crit, state, announce, topKey, focus, timesKey, bannerKey, historyKey, ackIds]);   // eslint-disable-line react-hooks/exhaustive-deps
+      banner, history, ack: ackIds, actNow: act, key: [n, crit, state, announce, topKey, focus, timesKey, bannerKey, historyKey, actKey].join('~')});
+  }, [n, crit, state, announce, topKey, focus, timesKey, bannerKey, historyKey, ackIds, actKey]);   // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <aside id="shell-alerts" tabIndex={-1} className={styles.box} aria-label="Alerts" data-testid="alert-box" data-state={state}>
       <div className={styles.head}>
         <strong>ALERTS</strong>
         {/* the count keeps its place when it is 0 (hidden), so the line never shifts when an alert arrives */}
-        <span className={styles.count} data-testid="alert-count" data-zero={n ? undefined : 'true'} aria-hidden={n ? undefined : true}
-          title={n ? `${n} need you` : undefined} aria-label={n ? `${n} need you` : undefined}>{n}</span>
-        <span className={styles.need}>{n ? '' : box?.state === 'loading' ? 'checking' : 'none'}</span>
+        <span className={styles.count} data-testid="alert-count" data-zero={act.count ? undefined : 'true'} aria-hidden={act.count ? undefined : true}
+          title={act.count ? actNowWords(act) : undefined} aria-label={act.count ? `${act.count} need you now` : undefined}>{act.count}</span>
+        <span className={styles.need}>{act.count ? '' : box?.state === 'loading' ? 'checking' : 'none'}</span>
         <SoundButton />
       </div>
+      <div className={styles.segments} role="tablist" aria-label="Alert views" data-testid="alert-views">
+        {PANEL_VIEWS.map(([k, label]) => <button key={k} type="button" role="tab" className={`${styles.btn} ui-plain`} data-view={k}
+          aria-selected={view === k} onClick={() => setView(k)}>{`${label} (${k === 'now' ? act.count : history.length})`}</button>)}
+      </div>
+      {view === 'today' ? <AlertHistory rows={history} state={state} onOpen={(row) => (onOpenAlert ? onOpenAlert(row) : ackIds([row.id]))} /> : <>
       <div className={styles.segments} role="group" aria-label="Show alerts for" data-testid="alert-segments">
         {SEGMENTS.map(([k, label]) => <button key={k} type="button" className={`${styles.btn} ui-plain`} data-segment={k}
           aria-pressed={segment === k} onClick={() => pick(k)}>{label} {counts[k]}</button>)}
       </div>
-      {/* a blocked sound is shown by the sound button itself ("Enable sound", amber): no extra line that would move the list */}
+      {/* a blocked sound is shown by the sound button itself ("Allow sound", amber): no extra line that would move the list */}
       <ol className={styles.list} data-testid="alert-list">
-        {live.shown.map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly} onSeen={seen}
-          onSnooze={snoozeAll} onDismiss={dismissAll} choices={choices} />)}
+        {live.shown.map((item, i) => <Fragment key={item.id}>
+          {item.actNow !== true && (i === 0 || live.shown[i - 1].actNow === true)
+            ? <li className={styles.empty} data-testid="alert-also-open">Also open, not needing you now</li> : null}
+          <AlertRow item={item} now={now} readOnly={readOnly} onSeen={seen} onSnooze={snoozeAll} onDismiss={dismissAll} choices={choices} />
+        </Fragment>)}
         {box && !rail.length ? <li className={styles.empty}>{box.state === 'unreadable' ? 'Alerts not readable yet.' : `${NO_ACTIVE_ALERTS}.`}</li> : null}
       </ol>
       {rail.length ? <div className={styles.actions} data-testid="alert-list-actions">
@@ -223,7 +246,8 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
         {fold.snoozed && box?.snoozed.length ? <><ol className={styles.list}>{box.snoozed.map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly} onDismiss={dismissAll} />)}</ol>
           <ClearAll items={box.snoozed} readOnly={readOnly} onDismiss={dismissAll} section="snoozed" /></> : null}
       </div>
-      {/* the rail's foot: the poll time (today's history is the bell's) */}
+      </>}
+      {/* the panel's foot: the poll time */}
       <div className={styles.foot}>
         <p className={styles.checked} data-stale={checked.stale ? 'true' : undefined} data-testid="alert-checked">{checked.text}</p>
       </div>
