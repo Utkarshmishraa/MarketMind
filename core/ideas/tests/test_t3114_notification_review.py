@@ -11,7 +11,7 @@ import yaml
 
 from ideas import alert_budget
 from ideas.alerts import facts
-from ideas.ideas import desk_action, desk_snapshot, monitor, read_views
+from ideas.ideas import desk_action, desk_snapshot, monitor_cards, read_views
 from ideas.tests.test_t1380_monitor_snapshot import FakeClock
 from ideas.tests.test_t2252_offmarket_reads import IN_SESSION, _snapshot, _spin
 from ideas.tests.test_t3092_every_idea_notifies import _row
@@ -144,7 +144,7 @@ def test_a_stamping_failure_keeps_the_feed_and_no_alert_says_ready(monkeypatch):
         raise RuntimeError("SIMULATED")
     monkeypatch.setattr(desk_action, "stamp_alert_verification", broken)
     monkeypatch.setattr(desk_action, "stamp_idea_flow", broken)
-    monitor._stamp_idea_alerts(_Store(), [alert], {}, [], NOW)        # old: raised through the whole monitor build
+    monitor_cards._stamp_idea_alerts(_Store(), [alert], {}, [], NOW)        # old: raised through the whole monitor build
     assert alert["verification"]["ready"] is False
 
 

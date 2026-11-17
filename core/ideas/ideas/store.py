@@ -908,7 +908,7 @@ class IdeaStore:
             try:
                 from shared.contracts import risk_rules
                 gate_config[0] = risk_rules.load_config()[0]
-            except Exception as exc:  # noqa: BLE001 - T-3111: never silent: logged, and a monitoring alert (monitor.monitoring_causes)
+            except Exception as exc:  # noqa: BLE001 - T-3111: never silent: logged, and a monitoring alert (monitor_build.monitoring_causes)
                 gate_config[0] = {}
                 _log.warning("save_ideas_rules_unreadable rules=risk error=%s", type(exc).__name__)
                 self.last_save.setdefault("rules_unreadable", []).append("risk settings")
@@ -941,7 +941,7 @@ class IdeaStore:
             try:
                 from shared.contracts.ideas_params import load_params
                 params = load_params()
-            except Exception as exc:  # noqa: BLE001 - T-3111: never silent: logged, and a monitoring alert (monitor.monitoring_causes)
+            except Exception as exc:  # noqa: BLE001 - T-3111: never silent: logged, and a monitoring alert (monitor_build.monitoring_causes)
                 params = {}
                 _log.warning("save_ideas_rules_unreadable rules=ideas error=%s", type(exc).__name__)
                 self.last_save.setdefault("rules_unreadable", []).append("idea settings")
@@ -2339,7 +2339,7 @@ class IdeaStore:
 
     def latest_signal_plan(self, tradingsymbol: str, side: str, open_statuses) -> dict | None:
         """T-2792 (owner 5 Nov 2026): the newest idea of this store's mode whose position is open (``open_statuses``,
-        picks.OPEN_STATUSES) on this exact contract (the F&O ``contract.tradingsymbol``, else a stock idea's symbol)
+        picks_rows.OPEN_STATUSES) on this exact contract (the F&O ``contract.tradingsymbol``, else a stock idea's symbol)
         and side, quarantined replay rows left out. {idea_id, family, status, stop, targets, signal_at, levels_at};
         ``levels_at`` = its last stop move (STOP_TRAILED / STOP_TO_COST), else its entry. None when there is none or its
         levels are unusable (no positive stop, no target). Read-only."""

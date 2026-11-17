@@ -43,7 +43,7 @@ SPEC_7_6 = {
     # 7.6 row; one ACTION per idea and session when its Desk row becomes TAKE. T-3549: only after the lifecycle's
     # confirmation step (ideas/alerts/lifecycle.py); every later change is an update, never a removal
     "ready_to_take": {"kinds": ("READY_TO_TAKE",),
-                      "producer": "monitor worker pass (ideas/monitor._desk_actions, desk_action.py) -> service.lifecycle_in"},
+                      "producer": "monitor worker pass (ideas/monitor_cards._desk_actions, desk_action.py) -> service.lifecycle_in"},
     # T-2126 (owner 28 Oct: service down = a critical alert): not a MASTER-SPEC 7.6 row; one CRITICAL alert per watchdog
     # incident (service unhealthy / down / restarted / restart failed / budget used, collector stream down in session)
     "service_failure": {"kinds": ("SERVICE_DOWN",),

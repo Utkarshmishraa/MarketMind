@@ -36,11 +36,33 @@ function Why({h}) {
   </Popover>;
 }
 
+// T-3811 (owner live pass 17 Nov 2026: "Odds 99% within 252 sessions (896 of 905 past starts)", "Target 1,108.00
+// (resistance, +1.7%)", "built Mon 16 Nov close · settings not tested yet"): the ideas service's short figures said in
+// plain words: what the odds are odds of, what the target level is, where the stop sits. Any other shape passes unchanged.
+const ODDS = /^(\d+(?:\.\d+)?)% within (\d+) sessions \((\d+) of (\d+) past starts\)$/;
+const LEVEL = /^(.+?) \((resistance|support|break-even), ([+−-]?[\d.]+%)\)$/;
+const LEVEL_WORDS = {resistance: 'the next resistance level', support: 'a support level', 'break-even': 'your buy price'};
+const span = n => (Number(n) === 252 ? 'a year' : `${n} sessions`);
+/** "99% within 252 sessions (896 of 905 past starts)" -> "reached it within a year in 896 of 905 past cases (99%)". */
+export function oddsWords(odds) {
+  const m = ODDS.exec(String(odds || ''));
+  return m ? `reached it within ${span(m[2])} in ${m[3]} of ${m[4]} past cases (${m[1]}%)` : odds || '—';
+}
+/** "1,108.00 (resistance, +1.7%)" -> "1,108.00, +1.7% (the next resistance level)". */
+export function levelWords(text) {
+  const m = LEVEL.exec(String(text || ''));
+  return m ? `${m[1]}, ${m[3]} (${LEVEL_WORDS[m[2]]})` : text || '—';
+}
+/** "1,048.58 (3.8% under)" -> "1,048.58 (3.8% below the price)". */
+export const stopWords = text => String(text || '—').replace(/\(([\d.]+%) under\)$/, '($1 below the price)');
+/** A holding with no review: its reason as "Not reviewed: ...". */
+const notReviewed = h => `Not reviewed: ${(h.reasons || [])[0] || 'no reason given'}`;
+
 /** One holding's card. */
 export function reviewCard(h, {account, at}) {
   const id = `review-${account}-${h.symbol}`;
   if (h.state !== 'OK') {
-    return {id, title: `${h.symbol} · review`, state: 'na', reason: (h.reasons || [])[0] || 'not reviewed'};
+    return {id, title: `${h.symbol} · review`, state: 'na', reason: notReviewed(h)};
   }
   const s = h.short || {};
   const href = reviewChartHref(h, at);
@@ -48,11 +70,11 @@ export function reviewCard(h, {account, at}) {
     chip: <Chip tone={TONE[h.action] || 'info'} data-testid="review-action">{h.action_text}</Chip>,
     body: <div data-testid="holding-review" data-symbol={h.symbol} data-action={h.action}>
       <FactRows rows={[
-        {key: 'stop', label: 'Stop', value: s.stop || '—'},
-        {key: 'target', label: 'Target', value: s.target || '—'},
+        {key: 'stop', label: 'Stop', value: stopWords(s.stop)},
+        {key: 'target', label: 'Target', value: levelWords(s.target)},
         ...(s.more_targets ? [{key: 'more', label: 'Then', value: s.more_targets}] : []),
-        {key: 'horizon', label: 'Horizon', value: s.horizon || '—'},
-        {key: 'odds', label: 'Odds', value: s.odds || '—', hint: h.horizon?.text},
+        {key: 'horizon', label: 'Time to the target', value: s.horizon || '—'},
+        {key: 'odds', label: 'In the past', value: oddsWords(s.odds), hint: h.horizon?.basis || h.horizon?.text},
         {key: 'sector', label: 'Sector', value: h.sector || 'Sector not known'},
       ]} label={`${h.symbol} review`} />
       <p className="ui-state"><Why h={h} />{href ? <> · <a href={href} data-testid="review-chart">Chart with levels</a></> : null}
@@ -80,12 +102,12 @@ export function afterExitCard(after) {
 // review" table card (Stock · Verdict · Stop · Target · Odds), riskiest first; a row opens the drawer with that holding's
 // full review card. HO4: the head line in plain words, "Settings not tested yet · built Fri 13 Nov close".
 // The chip is lib/data-freshness.js valueFreshness (X5): "From Fri 13 Nov" when the build is older than the last session.
-export const REVIEW_COLUMNS = Object.freeze(['Stock', 'Verdict', 'Stop', 'Target', 'Odds']);
+export const REVIEW_COLUMNS = Object.freeze(['Stock', 'Verdict', 'Stop', 'Target', 'Reached the target before']);
 
-/** The head line: research label, when it was built, and that its settings are not tested yet. */
+/** The head line: when it was built, that its rules are not back-tested yet, and the research label. */
 export function reviewHeadLine(review) {
   const day = istDateWeekday(review?.computed_at || (review?.session ? `${review.session}T12:00:00+05:30` : '')) || review?.session || 'an unknown day';
-  return `${REVIEW_LABEL} · settings not tested yet · built ${day} close`;
+  return `Built from the ${day} close; its rules are not back-tested yet. ${REVIEW_LABEL}`;
 }
 
 /** The table rows of one account's holdings, exit first (a holding not reviewed says why in its verdict). */
@@ -94,8 +116,8 @@ export function reviewRows(holdings) {
     const s = h.short || {};
     const ok = h.state === 'OK';
     return {key: h.symbol, symbol: h.symbol, ok, action: h.action, tone: ok ? TONE[h.action] || 'info' : 'mute',
-      verdict: ok ? h.action_text : (h.reasons || [])[0] || 'not reviewed', stop: ok ? s.stop || '—' : '—',
-      target: ok ? s.target || '—' : '—', odds: ok ? s.odds || '—' : '—', h};
+      verdict: ok ? h.action_text : notReviewed(h), stop: ok ? stopWords(s.stop) : '—',
+      target: ok ? levelWords(s.target) : '—', odds: ok ? oddsWords(s.odds) : '—', h};
   });
 }
 

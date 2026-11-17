@@ -24,7 +24,7 @@ def test_field_carried_feed_events_old_bug():
             == "INFO  Kite live feed reconnected after 4.2 s (minutes 1, symbols 30)")
     assert (text_line({"level": "INFO", "message": "gap_detected", "event": "gap_detected",
                        "fields": {"symbols": 3, "minutes": 5, "cause": "queue_overflow"}})
-            == "INFO  Market data gap found: 3 symbols, 5 minutes (refilling) (cause queue_overflow)")
+            == "INFO  Market data gap found: 3 symbols, 5 minutes (refilling) (cause queue overflow)")
 
 
 def test_a_missing_value_drops_the_placeholder_part_never_prints_braces():
@@ -35,7 +35,7 @@ def test_a_missing_value_drops_the_placeholder_part_never_prints_braces():
 def test_supervisor_degradation_and_recovery_lines_read_from_extra_fields():
     assert (text_line({"level": "ERROR", "message": "worker_failing", "event": "worker_failing",
                        "fields": {"worker": "early_exit_worker", "consecutive_failures": 3, "error_class": "OSError"}})
-            == "ERROR Service degraded: early_exit_worker is failing (consecutive failures 3, error class OSError)")
+            == "WARN  Service degraded: early exit worker is failing (consecutive failures 3, error class OSError)")
 
 
 def test_t2137_queue_spilled_reads_as_a_sentence_not_the_event_name():

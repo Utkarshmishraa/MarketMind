@@ -56,12 +56,12 @@ export const CHECKLIST = {
   ],
   // T-1141 (owner 20 Oct): the session state, its IST time and the Kite status are shown once, in the app shell's top bar
   // (tests/shell.test.jsx, e2e t1141-shell-header); the Insight header keeps the pair, its data source and refresh
-  header: [['Pair: NIFTY & BANKNIFTY', 'NIFTY · BANK NIFTY'], ['Pair: FINNIFTY & MIDCAP', 'FIN NIFTY · MIDCAP'],   // T-2507 L: the one index picker
+  header: [['Pair: NIFTY & BANKNIFTY', 'NIFTY 50 · Bank NIFTY'], ['Pair: FINNIFTY & MIDCAP', 'Fin NIFTY · Midcap NIFTY'],   // T-2507 L: the one index picker
     ['Data source', 'Live Kite data']],   // T-1402: "Manual refresh" is the app header's Refresh (one place; t1394-shell checks it)
   // T-1402 (T-1394 2.1): the index name, last price, change and % badge live once, in the Market & status panel (t1394-shell)
   // T-2507: the original ticker bar's one field (the index day range) is the Dashboard's (index-day in lib/fact-homes.json)
   atm: [['Title CONTINUOUS LIVE ATM ± 2 SIGNALS & STRIKE MATRIX', 'Live ATM ± 2 signals & strike matrix'], ['LIVE UPDATING (N INDICES)', '2 indices'],
-    ['INDEX pills (T-3799: the indices the read serves)', 'BANKNIFTY'], ['STRIKE MATRIX (5)', 'Strike matrix (5)'], ['BUY SIGNALS ONLY', 'Long build-up patterns'], ['SELL SIGNALS ONLY', 'Short build-up patterns'],
+    ['INDEX pills (T-3799: the indices the read serves)', 'Bank NIFTY'], ['STRIKE MATRIX (5)', 'Strike matrix (5)'], ['BUY SIGNALS ONLY', 'Long build-up patterns'], ['SELL SIGNALS ONLY', 'Short build-up patterns'],
     ['AI TOP PICKS (N INDICES)', 'Top rule matches (2 indices)'], ['SPOT & ATM', 'spot & ATM'], ['ATM ± 2 CORRIDOR TOTAL OI', 'ATM ± 2 corridor total OI'],
     ['corridor CE : PE OI change', '+4.00 L CE : +9.00 L PE change'], ['DIFFERENCE IN OI (NET BIAS)', 'Difference in OI (PE - CE)'], ['ΔOI Diff', 'ΔOI diff: +5.00 L'],
     ['CORRIDOR PCR', 'Corridor PCR · ATM ±2 strikes'], ['SPOT PINESCRIPT OTT & ADX', 'Spot OTT & ADX'], ['ADX value', 'ADX 23.4'],
@@ -73,7 +73,7 @@ export const CHECKLIST = {
     ['Column TQS SCORE', 'Score of 100 (not yet tested on past data)'], ['TQS /100', '72'], ['Conviction band', 'band MEDIUM'], ['Column 5m CHART (CE 5m / PE 5m)', 'CE 5m'],
   ],
   confluence: [['Title OPTION CONFLUENCE ANALYSIS (ATM ± 2)', 'Option confluence analysis (ATM ± 2)'], ['LIVE STREAMING badge', 'live Kite data'],
-    ['INDEX selector', 'BANKNIFTY'], ['CORRIDOR ATM ± 2 (5) / ± 3 (7) / ± 5 (11)', '± 5 (11)'], ['Filter ALL / BULLISH / BEARISH', 'Bearish'],
+    ['INDEX selector', 'Bank NIFTY'], ['CORRIDOR ATM ± 2 (5) / ± 3 (7) / ± 5 (11)', '± 5 (11)'], ['Filter ALL / BULLISH / BEARISH', 'Bearish'],
     ['HIGH CONVICTION filter', 'High score (≥65 or ≤35, not yet tested on past data)'], ['UNDERLYING SPOT', 'NIFTY price'], ['(ATM: x)', 'Strike at the price 25000'], ['Step / Scope', 'step 50 pts'],
     ['OVERALL CORRIDOR CONFLUENCE', 'Lean near the price'], ['score /100', '62.5'], ['PCR | Net ΔOI', 'Change in open puts minus calls: +5.00 L'], ['KEY ANCHORS Strong Support', 'Puts: 24900'],
     ['Strong Resistance', 'Calls: 25200'], ['CE & PE POSITIONING FLOW', 'Call and put flow'], ['PRICE BEHAVIOUR INDICATORS', 'Max pain and the walls'],
@@ -100,9 +100,9 @@ export const CHECKLIST = {
     ['NET CREDIT (MAX PROFIT)', 'No strategy suggestion, target, stop or probability is shown here.'], ['SAFETY CUSHION', 'No strategy suggestion, target, stop or probability is shown here.'], ['DAILY THETA DECAY', 'No strategy suggestion, target, stop or probability is shown here.'], ['MAX RISK (DEFINED)', 'No strategy suggestion, target, stop or probability is shown here.'],
     ['Target Exit', 'No strategy suggestion, target, stop or probability is shown here.'], ['Stop Loss', 'No strategy suggestion, target, stop or probability is shown here.'], ['Seller rationale', 'No strategy suggestion, target, stop or probability is shown here.'], ['MARKET REGIME', 'Rule readings (not yet tested on past data)'],
     ['CONFIDENCE / CERTAINTY', 'Agreement index: 25 / 100'], ['EXECUTION TIP', 'Decision support only']],
-  oi: [['Symbol + source badge', 'KITE · live Kite data'], ['SPOT', 'SPOT: 25,010.5'], ['PUT / CALL RATIO (PCR)', 'Put / call ratio (PCR) · recorded ATM ±20 window'],
-    ['PCR bias text', 'Balanced range (cut-offs ≥ 1.20 / ≤ 0.80, not yet tested on past data)'], ['WRITER PRESSURE', 'OI share (calls : puts)'], ['x% PE : y% CE', 'calls 47.2 % : puts 52.8 %'],
-    ['PUT SUPPORT WALL', 'Largest put OI'], ['Strength: x Contracts', 'OI 95.00 L units'], ['CALL RESISTANCE WALL', 'Largest call OI'],
+  oi: [['Symbol + source badge', 'KITE · live Kite data'], ['SPOT', 'SPOT: 25,010.5'], ['PUT / CALL RATIO (PCR)', 'Puts vs calls · all recorded strikes'],
+    ['PCR bias text', 'more puts'], ['WRITER PRESSURE', 'Share of open positions'], ['x% PE : y% CE', 'calls 47.2 % : puts 52.8 %'],
+    ['PUT SUPPORT WALL', 'Most put positions at'], ['Strength: x Contracts', '95.00 L open'], ['CALL RESISTANCE WALL', 'Most call positions at'],
     ['INTRADAY OI TIMELINE (ATM ± 20 STRIKES)', 'intraday OI timeline (ATM ±20 strikes)'], ['TOTAL / CHANGE / NET DIFF', 'Net diff'], ['HUD time (the clock is the shared Icon, owner 16 Nov 2026)', '10:04'],
     ['HUD SPOT', 'SPOT: 25,010.5'], ['HUD PE OI', 'PE OI: 6.94 Cr'], ['HUD CE OI', 'CE OI: 6.20 Cr'], ['HUD DIFF', 'DIFF (CE - PE)'], ['HUD PCR', 'PCR (recorded ATM ±20 window, per snapshot'],
     ['Legend PUT OI / CALL OI / SPOT PRICE (Secondary Axis)', 'SPOT PRICE (secondary axis)'], ['STRIKE OI (ATM ± N STRIKES)', 'strike OI (ATM ±15 strikes)'],
@@ -125,7 +125,7 @@ export const CHECKLIST = {
     ['Legend OHLC / Smart OI Flow / Volume', 'OHLC · Smart OI flow · Volume'], ['HUD O H L C', 'H: 25,015.0'], ['HUD Smart OI', 'Smart OI: +4,50,000'],
     ['Put OI (Chg Day)', 'Put OI (chg day)'], ['Call OI (Chg Day)', 'Call OI (chg day)'], ['PE-CE (Chg Day)', 'PE-CE (chg day)'], ['OI PCR', 'OI PCR 1.061'],
     ['Vol PCR (Total)', 'Vol PCR (total) 0.990'], ['Neutral: 1.00', 'Neutral: 1.00'], ['Selected Candle footer', 'Selected candle: 2026-10-07 ● 09:20 IST (Index: 2/2)']],
-  chain: [['OPTION CHAIN MATRIX', 'Option chain matrix'], ['Symbol switch', 'BANKNIFTY'], ['ATM ± 2 / ±10 / ±15 / ALL', '±15'], ['Centered / Table', 'Centred (compact)'],
+  chain: [['OPTION CHAIN MATRIX', 'Option chain matrix'], ['Symbol switch', 'Bank NIFTY'], ['ATM ± 2 / ±10 / ±15 / ALL', '±15'], ['Centered / Table', 'Centred (compact)'],
     ['SPOT', 'SPOT: 25,010.5'], ['ATM', 'ATM: 25000'], ['PCR', 'PCR (recorded ATM ±20 window): 1.12'], ['MAX PAIN', 'MAX PAIN: 24950'],
     ['ATM ± 2 BUYING / SELLING', '1 long build-up'], ['Source badge', 'KITE · live Kite data'], ['Super header Call / Put', 'Call'], ['Buildup', 'Buildup'], ['Volume', 'Volume'],
     ['OI Chg%', 'OI chg%'], ['OI', 'OI'], ['LTP', 'LTP'], ['Strike', 'Strike'], ['Signal (ATM±2)', 'Signal (ATM±2)'], ['IV', 'model IV (spot, no dividend) (CE / PE)'], ['Max Pain tag', 'Max Pain'],

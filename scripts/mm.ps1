@@ -793,6 +793,14 @@ switch ($Command) {
         & $py @a | Out-Host
         exit $LASTEXITCODE
     }
+    'vm-size' {
+        # T-3804: bring the WSL VM to the size of the part of the day (deploy/docker/rest_cycle.py do_vm_size, the same
+        # function the morning start, the watchdog and the rest call); refused inside the session window, no override
+        $py = Join-Path $repo '.venv-win\Scripts\python.exe'
+        if (-not (Test-Path -LiteralPath $py)) { $py = 'python' }
+        & $py (Join-Path $repo 'deploy\docker\rest_cycle.py') 'vm-size' | Out-Host
+        exit $LASTEXITCODE
+    }
     default { Get-Help $PSCommandPath -Detailed | Out-String | Write-Output }
 }
 } finally {

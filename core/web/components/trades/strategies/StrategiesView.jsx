@@ -9,6 +9,7 @@ import {useStrategyWorkbench} from '@/hooks/useStrategyWorkbench';
 import {strategyCards} from './StrategyCard';
 import {usePortfolioRisk} from '../PortfolioRisk';
 import {kpiMoney} from '@/lib/ui-core/money.js';
+import AccountSelector from '@/components/ui/AccountSelector';
 
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 // UI spec TS5 (16 Nov: the page had no summary): a KPI strip of the trades service's own figures, nothing summed here:
@@ -16,7 +17,10 @@ const isNum = v => typeof v === 'number' && Number.isFinite(v);
 // portfolio-risk read), and the margin now of the one account it is read for (two accounts are never added).
 export function strategyKpis(workbench, risk, {loading = false} = {}) {
   const n = k => (Array.isArray(workbench?.[k]) ? workbench[k].length : 0);
-  const why = risk ? undefined : 'Portfolio risk not read yet';
+  // T-3811 (live 17 Nov: "If the index moves 1 %: Not available" with no reason while the cards had figures): the
+  // underlyings the book total could not include are named; never a partial sum here
+  const gaps = (risk?.greeks?.by_underlying || []).filter(u => !isNum(u.delta_rupees_1pct)).map(u => u.underlying);
+  const why = risk ? (gaps.length ? `Not modelled for ${gaps.join(', ')} (no usable price), so no total` : undefined) : 'Portfolio risk not read yet';
   const margins = Object.entries(risk?.margin || {}).filter(([, m]) => m?.state === 'ok' && isNum(m.margin));
   const worst = risk?.stress?.worst;
   const delta = risk?.greeks?.total?.delta_rupees_1pct;
@@ -29,7 +33,7 @@ export function strategyKpis(workbench, risk, {loading = false} = {}) {
       help: 'All open legs together, modelled (the portfolio risk read).'},
     {id: 'worst', label: 'Worst modelled change', value: isNum(worst?.change) ? kpiMoney(worst.change, {sign: true}) : null,
       change: worst?.what || '', reason: isNum(worst?.change) ? undefined : why || 'Not modelled yet', help: 'The worst stress scenario of the open legs, modelled; not a forecast.'},
-    {id: 'margin', label: margins.length > 1 ? `Margin now · ${margins[0][0]}` : 'Margin now', value: margins.length ? kpiMoney(margins[0][1].margin) : null,
+    {id: 'margin', label: margins.length > 1 ? `Margin now · ${margins[0][1].account?.label || margins[0][0]}` : 'Margin now', value: margins.length ? kpiMoney(margins[0][1].margin) : null,
       reason: margins.length ? undefined : why || 'Margin not read', help: 'Kite’s margin for the open legs of one account; accounts are never added together.'},
   ];
 }
@@ -46,7 +50,8 @@ export function StrategiesBoard({data, risk = null, loading = false, error = '',
   else if (data && !cards.length) body = <p className={styles.dim} data-testid="strategies-empty">No open legs and no strategies yet.</p>;
   return <main className={styles.scope} data-testid="strategies-page">
     <h1 className="ui-sr">{label}</h1>
-    <PageLayout label={label} kpis={strategyKpis(data, risk, {loading})} cards={cards.length ? cards : undefined}>{body}</PageLayout>
+    <PageLayout label={label} kpis={strategyKpis(data, risk, {loading})} cards={cards.length ? cards : undefined}
+      top={(data?.account_choices || []).length > 1 ? <AccountSelector choices={data.account_choices} /> : null}>{body}</PageLayout>
   </main>;
 }
 

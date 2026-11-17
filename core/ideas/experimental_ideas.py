@@ -224,7 +224,7 @@ def read_view(store, ledger_body: dict | None = None) -> dict:
     for account in (ledger_body or {}).get("accounts") or []:
         for review in account.get("holdings") or []:
             if isinstance(review, dict) and review.get("symbol"):
-                out["reviews"].append({**review, "account": account.get("account"),
+                out["reviews"].append({**review, "account": account.get("account"), "account_label": account.get("label"),
                                        "session": (ledger_body or {}).get("session")})
     return out
 

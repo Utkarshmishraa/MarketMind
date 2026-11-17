@@ -71,7 +71,7 @@ def test_every_python_service_record_lands_in_the_one_store(ops, tmp_path):
     assert ('jobs', 'INFO', 'batch_job_start') in by_service
     assert ('jobs', 'ERROR', 'batch_job_failed') in by_service
     assert not any('plain info' in r['message'] for r in model['items'])
-    assert model['pinned']['errors'][0]['event'] == 'batch_job_failed'
+    assert model['pinned']['alerts'][0]['event'] == 'batch_job_failed'   # T-3807: an INCIDENT job failure is an ALERT
 
 
 def test_filters_counts_window_and_search(ops, tmp_path):
@@ -87,14 +87,14 @@ def test_filters_counts_window_and_search(ops, tmp_path):
     model = _read(ops, tmp_path, since='1h')
     assert [r['message'] for r in model['items']] == [
         'desk build failed', 'quote stale for NIFTY', 'batch_job_result', 'GET /kite answered 503']
-    assert model['counts']['ideas'] == {'ERROR': 1} and model['counts']['broker'] == {'ERROR': 1}
-    assert model['counts']['jobs'] == {'INFO': 1} and model['counts']['trades'] == {'WARNING': 1}
+    assert model['counts']['ideas'] == {'WARN': 1} and model['counts']['broker'] == {'WARN': 1}   # T-3807: owner levels
+    assert model['counts']['jobs'] == {'INFO': 1} and model['counts']['trades'] == {'WARN': 1}
     assert model['window']['label'] == 'last 1h'
 
     assert [r['service'] for r in _read(ops, tmp_path, since='1h', level='WARNING')['items']] == ['ideas', 'trades', 'broker']
     only = _read(ops, tmp_path, since='1h', service='trades,jobs')
     assert {r['service'] for r in only['items']} == {'trades', 'jobs'}
-    assert only['counts']['ideas'] == {'ERROR': 1}       # counts cover the whole window, before the filters
+    assert only['counts']['ideas'] == {'WARN': 1}       # counts cover the whole window, before the filters
     assert [r['message'] for r in _read(ops, tmp_path, since='1h', q='nifty')['items']] == ['quote stale for NIFTY']
     assert [r['message'] for r in _read(ops, tmp_path, since='15m')['items']] == ['desk build failed', 'quote stale for NIFTY']
     assert len(_read(ops, tmp_path, since='today')['items']) == 5          # IST midnight: the 90-min-old row too
@@ -146,7 +146,7 @@ def test_incidents_deploys_and_restarts_join_the_stream_and_incidents_are_pinned
     assert kinds == [('restart', 'trades', 'WARNING'), ('incident', 'watchdog', 'CRITICAL'), ('deploy', 'deploy', 'INFO')]
     pinned = model['pinned']['incidents']
     assert len(pinned) == 1 and 'stream down' in pinned[0]['message'] and pinned[0]['data']['times_seen'] == 4
-    assert model['pinned']['errors'] == []      # incidents are pinned on their own, not twice
+    assert model['pinned']['alerts'] == []      # incidents are pinned on their own, not twice
     assert 'ai' not in {n['service'] for n in model['not_collected']}   # T-3415: ai's logs reach this store
 
 

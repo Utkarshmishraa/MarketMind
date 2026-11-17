@@ -28,6 +28,12 @@
 .fact dd { margin: 0; display: grid; gap: 2px; }
 .fact small, .stories small { color: var(--muted); }
 .fact[data-available='false'] dd > span { color: var(--faint); }
+/* T-3808: one block per open position or live idea */
+.block { display: grid; gap: var(--sp2); padding: var(--sp3) 0; border-top: 1px solid var(--line); }
+.block:first-of-type { border-top: 0; padding-top: 0; }
+.blockHead { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp3); font-size: var(--f14); }
+.choices { margin: var(--sp2) 0 0; display: flex; flex-wrap: wrap; gap: var(--sp3); }
+.choices .plain { margin-left: 0; color: var(--text); }
 .stories { margin: 2px 0 0; padding-left: 1.1em; display: grid; gap: 3px; }
 .stories li { display: grid; }
 .answer { display: grid; gap: 6px; font-size: var(--f14); }

@@ -15,7 +15,7 @@ import { numberText } from '@/lib/ui-core/fact-format.js';
 import { isNum, strike as fmtStrike } from './lib/format';
 import { LAST_SESSION_SOURCE, lastSessionLabel } from '@/lib/last-session';
 
-const WALLS_CAVEAT = 'Crowding, not support or resistance: OI shows open contracts, not who holds them.';
+export const WALLS_CAVEAT = 'Crowding, not support or resistance: OI shows open contracts, not who holds them.';
 const word = v => String(v || '').replace(/_/g, ' ').toLowerCase();
 
 /** "more puts" / "more calls" / "even": the ratio in words (arithmetic, not a signal). */

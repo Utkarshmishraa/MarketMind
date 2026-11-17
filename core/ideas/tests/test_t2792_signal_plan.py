@@ -12,7 +12,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 
 from ideas.ideas.levels import latest_signal_plan
-from ideas.ideas.picks import OPEN_STATUSES
+from ideas.ideas.picks_rows import OPEN_STATUSES
 from ideas.ideas.router import config_personal
 from ideas.ideas.store import IdeaStore
 

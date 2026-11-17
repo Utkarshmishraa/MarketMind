@@ -776,6 +776,18 @@ docker exec marketmind-prod-trades python -m trades.repair_t2980 --db /var/lib/m
 docker exec -e "MIA_FREEZE_START=$($fz.FREEZE_START)" -e "MIA_FREEZE_END=$($fz.FREEZE_END)" marketmind-prod-trades python -m trades.repair_t2980 --db /var/lib/mia/tracker/tracker.sqlite3 --out /var/lib/mia/tracker/repairs --apply --plan latest
 ```
 
+T-3739 follow-up (legs carried in before 17 Nov 2026 kept no charges for their earlier-session part exits, so their
+closed net leaves them out, `charges_since_entry_scope` WITHOUT_EARLIER_SESSION_SALES): `trades.repair_charges_before`
+recomputes `carry_in.charges_before` from the server's stored fills with the fix's own functions, the same dry run /
+apply pattern and freeze refusal as above (`--db`/`--out` default to `TRACKER_DB_PATH` and its `repairs` folder); the dry
+run prints each leg's charges and net before / after, or why it is left alone. Test: `core/trades/tests/test_t3739_repair_charges_before.py`
+
+```powershell
+# off-market only, after the close; same $fz as above
+docker exec marketmind-prod-trades python -m trades.repair_charges_before
+docker exec -e "MIA_FREEZE_START=$($fz.FREEZE_START)" -e "MIA_FREEZE_END=$($fz.FREEZE_END)" marketmind-prod-trades python -m trades.repair_charges_before --apply --plan latest
+```
+
 T-3370 (a): modelled charges vs Kite's charges calculation on the owner's real fills, over every day recorded (the trades
 service appends each charges check it reads to `kite-charges-checks.sqlite3` beside the tracker database, or
 `KITE_CHARGES_LOG_DB`; append-only). Read only. Test: `core/trades/tests/test_t3370_kite_charges_log.py`
@@ -806,6 +818,30 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops/test_t2063_rest_and_morning_start.py tests/ops/test_t2442_desired_stack.py'
 # T-2442: the desired-stack record, the deploy lock and the image pre-flight (stubbed; Windows PowerShell)
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-DesiredStack.ps1
+```
+
+### WSL VM size by the part of the day (T-3804)
+
+Automatic on a machine that opts in: session size (`deploy/ops.conf` WSL_VM_SESSION_*, 12 GB / 12 CPUs) from the
+morning start to the end of the session window of a session day, night size (WSL_VM_NIGHT_*, 22 GB / 16 CPUs)
+otherwise. Only with the whole stack at rest: `mm start` switches before it starts the stack, `mm rest` after it stopped
+it (before the nightly suite); nothing else ever stops a container for it. Refused (a plain `vm_size` row in
+`local-data\docker\watchdog\rest-log.jsonl`, tried again at the next start or rest) inside the session window or within
+WSL_VM_SWITCH_MINUTES of it, under a deploy, the nightly snapshot, an external copy or a compact, with a container or a
+WSL test / study running. A failed switch or the wrong size inside the session window is one incident row.
+
+Turn it on (the owner's PC, once, by the lead), then restart the watchdog task so it sees the variable:
+`[Environment]::SetEnvironmentVariable('MM_WSL_VM_SWITCH', '1', 'User'); Stop-ScheduledTask 'MarketMind Docker watchdog';
+Start-ScheduledTask 'MarketMind Docker watchdog'` (check the task name with `Get-ScheduledTask *MarketMind*`). Any other
+machine leaves it unset (off); turn it off again with the same command and `$null`.
+
+```powershell
+# by hand, off-market, with the stack at rest (mm rest first): the same function; it never stops a container
+scripts\mm.ps1 vm-size
+# what the VM has now (MemTotal bytes, CPUs) and what .wslconfig says
+docker info --format "{{.MemTotal}} {{.NCPU}}"; Get-Content $env:USERPROFILE\.wslconfig
+# targeted tests (fake host, temp .wslconfig, fixed clock), then the budget and the heavy profile
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops/test_t3804_wsl_vm_size.py tests/ops/test_memory_budget.py tests/ops/test_jobs_dynamic_profile.py'
 ```
 
 ## Backtest (jobs container; never during market hours)

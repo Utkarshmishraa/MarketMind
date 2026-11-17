@@ -4146,23 +4146,97 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'UNCALIBRATED (11 Nov 2026): first value from the 23:30 incident (about 1 GB free when the Docker engine failed); the watchdog heavy-work.json series calibrates it.'
-- id: ops.wsl_vm_memory_mb
+- id: ops.wsl_vm_session_memory_mb
   group: ops
   source:
     kind: conf
     file: deploy/ops.conf
-    key: WSL_VM_MEMORY_MB
-  default: 22528
-  label: WSL VM memory the container limits must fit
-  meaning: The WSL VM size (the owner's .wslconfig memory=); every container's memory limit plus the Docker reserve must fit it (tests/ops/test_memory_budget.py).
+    key: WSL_VM_SESSION_MEMORY_MB
+  default: 12288
+  label: WSL VM memory in market hours
+  meaning: The WSL VM size from the morning start to the end of the session window of a session day (.wslconfig memory=, switched automatically); the live services' measured peaks, the jobs session limit, the Docker reserve and test headroom fit it (tests/ops/test_memory_budget.py).
   unit: MB
   range: 4096-65536
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/rest_cycle.py do_vm_size; tests/ops/test_t3804_wsl_vm_size.py
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-3379 (owner 14 Nov 2026): raise .wslconfig memory=22GB (owner step), mirrors it; the watchdog warns while the live VM is smaller.'
+  note: 'T-3804 (owner 17 Nov 2026 07:58: "wsl should be restarted with less power for market hours so we have memory and cpu and ram for us as well"): the owner''s values of 17 Nov 2026; written to .wslconfig and applied by deploy/docker/rest_cycle.py do_vm_size.'
+- id: ops.wsl_vm_session_cpus
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: WSL_VM_SESSION_CPUS
+  default: 12
+  label: WSL VM CPUs in market hours
+  meaning: The WSL VM's processors= from the morning start to the end of the session window of a session day.
+  unit: CPUs
+  range: 2-24
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/rest_cycle.py do_vm_size; tests/ops/test_t3804_wsl_vm_size.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3804 (owner 17 Nov 2026 07:58: "wsl should be restarted with less power for market hours so we have memory and cpu and ram for us as well"): the owner''s values of 17 Nov 2026; written to .wslconfig and applied by deploy/docker/rest_cycle.py do_vm_size.'
+- id: ops.wsl_vm_night_memory_mb
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: WSL_VM_NIGHT_MEMORY_MB
+  default: 22528
+  label: WSL VM memory for the night jobs
+  meaning: The WSL VM size outside market hours (weekends and holidays too); every container's memory limit with the jobs heavy ceiling plus the Docker reserve must fit it (tests/ops/test_memory_budget.py), and the jobs heavy profile is granted only at this size.
+  unit: MB
+  range: 4096-65536
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/rest_cycle.py do_vm_size; tests/ops/test_t3804_wsl_vm_size.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3379 (owner 14 Nov 2026: 22 GB) and T-3804 (owner 17 Nov 2026: the night size of the two): written to .wslconfig and applied by deploy/docker/rest_cycle.py do_vm_size.'
+- id: ops.wsl_vm_night_cpus
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: WSL_VM_NIGHT_CPUS
+  default: 16
+  label: WSL VM CPUs for the night jobs
+  meaning: The WSL VM's processors= outside market hours.
+  unit: CPUs
+  range: 2-24
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/rest_cycle.py do_vm_size; tests/ops/test_t3804_wsl_vm_size.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3804 (owner 17 Nov 2026 07:58: "wsl should be restarted with less power for market hours so we have memory and cpu and ram for us as well"): the owner''s values of 17 Nov 2026; written to .wslconfig and applied by deploy/docker/rest_cycle.py do_vm_size.'
+- id: ops.wsl_vm_switch_minutes
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: WSL_VM_SWITCH_MINUTES
+  default: 10
+  label: Minutes kept clear before the session window for a WSL size switch
+  meaning: The longest a whole WSL size switch may take (every step counts down to it); a switch starts only when the session window (FREEZE_START) is at least this many minutes away.
+  unit: minutes
+  range: 5-60
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/rest_cycle.py do_vm_size; tests/ops/test_t3804_wsl_vm_size.py
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'UNCALIBRATED (17 Nov 2026): the hand switch of 17 Nov took about 3 min from the rest to every container healthy.'
 - id: ops.vm_docker_reserve_mb
   group: ops
   source:
@@ -5340,7 +5414,7 @@ settings:
     key: JOBS_MEMORY_HEAVY_MB
   default: '12288'
   label: Jobs service memory while a heavy job runs off-market
-  meaning: 'Owner 14 Nov 2026 night. The OFF_HEAVY profile''s memory limit (no swap); 12 backtest workers fit it below the rebuild''s 92 % stop, and it plus the live limits and the Docker reserve fit WSL_VM_MEMORY_MB (tests/ops/test_memory_budget.py).'
+  meaning: 'Owner 14 Nov 2026 night. The OFF_HEAVY profile''s memory limit (no swap); 12 backtest workers fit it below the rebuild''s 92 % stop, and it plus the live limits and the Docker reserve fit WSL_VM_NIGHT_MEMORY_MB (tests/ops/test_memory_budget.py); granted only while the WSL VM is at that night size (T-3804).'
   unit: MB
   range: 1024-16384
   risk_class: OPERATIONS
@@ -6497,6 +6571,22 @@ settings:
     catch_up: latest
     timeout_seconds: 1800
     max_retries: 0
+    config_error_exit_codes:
+    - 2
+    require_output: false
+  - name: jump_risk
+    module: ideas.jump_risk.job
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    not_before: day_bars_final
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 0
+    kite_heavy: false
     config_error_exit_codes:
     - 2
     require_output: false
@@ -11041,6 +11131,32 @@ settings:
   enforcement_evidence: ai/src/aiad/news/extract.py daily_cap, _take_call; ai/tests/test_news_extract.py
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.jump_risk_measure
+  group: data
+  source:
+    kind: yaml
+    file: core/config/jump_risk.yaml
+    path: jump_risk
+  default:
+    enabled: true
+    window_sessions: 500
+    min_returns: 120
+    jump_k_sd: 4.0
+    rv_sessions: 20
+    model_fit_symbols:
+    - NIFTY
+    model_bootstrap: 20
+  label: 'Jump risk: how it is measured'
+  meaning: 'Research > Jump risk: returns measured per index and F&O stock (window), the fewest returns shown (below = not enough data), a jump = a return beyond k robust standard deviations (bipower variation) from the median, realised volatility "now" over the last N returns, the names the Merton model is fitted for and its bootstrap refits. Information only: no alert, gate, size or approval reads it.'
+  unit: sessions / returns / sd / names
+  range: 'window 250-2500; min_returns 60-500; k 3-6; rv 10-60'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: ideas/jump_risk/ (display only; no alert, gate or size reads it)
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3801 (17 Nov 2026): first choices. The jump threshold follows Mancini 2009 (Scand. J. Statistics 36(2):270-296) with bipower variation (Barndorff-Nielsen and Shephard 2004, J. Financial Econometrics 2(1):1-37); k itself is a choice. The Merton fit is limited to NIFTY by the pricing review of 17 Nov 2026 (stable only there).'
 - id: data.mood_weights
   group: data
   source:
@@ -11654,6 +11770,7 @@ code_constants:
   # GUARD: ideas/tests/test_settings_registry.py (settings_overview.code_constant_problems).
   scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/strategy_math.py", "core/shared/contracts/kite_api_catalogue.py", "core/shared/contracts/nifty_day.py", "core/shared/contracts/slot_volume.py", "core/shared/contracts/forward_events.py", "core/shared/contracts/daily_context.py", "core/broker/src/services/signal_params.py", "core/broker/src/services/news_reader.py"]   # T-3023: DailyContext moved here from core/ideas; T-3552: the forward event calendar; T-3503: slot_volume moved here from core/ideas; T-3210: the news page keeper; T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
   constants:
+  - {file: core/ideas/jump_risk/job.py, class: PROTOCOL, names: ["EXIT_CONFIG"], reason: "T-3801: the jump-risk job's exit code for an unreadable config, a missing idea database or no stored day bars, the jobs runner's config_error_exit_codes convention."}
   - {file: core/ideas/mood/service.py, class: OPERATIONS, names: ["UPSTREAM_S", "STOCK_CACHE_MAX"],
      reason: "T-3747 (review 17 Nov): the market mood's upstream read deadline (a slow source is a missing part, never a slow page) and how many stock moods it keeps in memory; plumbing of an information-only read, no trading value"}
   - {file: core/ideas/mood/recorder.py, class: OPERATIONS, names: ["CONFIG_RETRY_SECONDS"],
@@ -12285,7 +12402,7 @@ code_constants:
      reason: "T-3662: the minute recorder's Kite budget plan: expiries recorded (T-599), indices kept every minute in a rotation, and the share of the quote target the recorder may take (ARCHITECT load control, UNCALIBRATED): request pacing with no trading value"}
   - {file: core/market_data/history_days.py, class: MATH, names: ["BAR_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
-  - {file: core/market_data/history_days.py, class: OPERATIONS, names: ["DEFAULT_MAX_DISK_MB", "MAX_BATCH_EXACT_CANDLES", "MAX_BATCH_EXACT_ENTRIES", "MAX_BATCH_MEMORY_CANDLES", "MAX_CALLERS", "MAX_EXACT_CANDLES", "MAX_EXACT_ENTRIES", "MAX_EMPTY_PIECES", "MAX_MEMORY_CANDLES", "ROW_OVERHEAD_BYTES"],
+  - {file: core/market_data/history_days.py, class: OPERATIONS, names: ["BATCH_DISK_SHARE", "DEFAULT_MAX_DISK_MB", "MAX_BATCH_EXACT_CANDLES", "MAX_BATCH_EXACT_ENTRIES", "MAX_BATCH_MEMORY_CANDLES", "MAX_CALLERS", "MAX_EXACT_CANDLES", "MAX_EXACT_ENTRIES", "MAX_EMPTY_PIECES", "MAX_MEMORY_CANDLES", "ROW_OVERHEAD_BYTES", "TOUCH_BATCH"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/market_data/kite.py, class: OPERATIONS, names: ["INSTRUMENTS_RETRY_S", "MAX_WAIT_CALLERS", "QUOTE_CACHE_TTL"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}

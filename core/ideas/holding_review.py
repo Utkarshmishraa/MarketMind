@@ -424,8 +424,9 @@ def read_holdings(account: str) -> tuple[list[dict] | None, str | None]:
     return (rows, None) if isinstance(rows, list) else (None, "holdings answer was not a list")
 
 
-def bars_reader(store) -> Callable[[str], tuple[list, str]]:
-    """symbol -> (day bars, source words): the backtest's day store, then the ideas day store for later sessions."""
+def bars_reader(store, long_name: Callable[[str], str] = str) -> Callable[[str], tuple[list, str]]:
+    """symbol -> (day bars, source words): the backtest's day store, then the ideas day store for later sessions.
+    ``long_name`` gives the backtest store's name of a symbol (an index key NIFTY_50 is "NIFTY 50" there)."""
     cache = None
     try:
         from backtest.core import data_root, load_config
@@ -440,7 +441,7 @@ def bars_reader(store) -> Callable[[str], tuple[list, str]]:
         long = []
         if cache is not None:
             try:
-                long = cache.daily(symbol)
+                long = cache.daily(long_name(symbol))
             except Exception:  # noqa: BLE001 - one unreadable series: the other store, said per holding
                 _log.warning("holding_review_day_store_unreadable symbol=%s", symbol, exc_info=True)
         recent = store.daily_bars(symbol) if store is not None else []

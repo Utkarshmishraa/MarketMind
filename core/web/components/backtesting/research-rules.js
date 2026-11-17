@@ -152,7 +152,7 @@ export function researchRulesModel(body, isError = false) {
   const fired = (b.fired || []).map(firedRow);
   const counts = Object.fromEntries(Object.keys(TIERS).map(k => [k, rows.filter(r => r.tier === k).length]));
   const edge = counts.PROVEN + counts['SMALL EDGE'];
-  const night = {key: 'rr-night', testId: 'research-rules-night', label: 'Last night', value: edge ? `${edge} edge${edge > 1 ? 's' : ''} found` : 'No edge yet',
+  const night = {key: 'rr-night', testId: 'research-rules-night', label: 'Last night', value: edge ? `${edge} edge${edge > 1 ? 's' : ''} found` : 'No edge found',
     level: counts.PROVEN ? 'act' : edge ? 'watch' : 'info',
     sentence: `${b.session}: ${rules.length} rule${rules.length === 1 ? '' : 's'} in ${fixed(b.minutes, 1)} min; ${counts.PROVEN} proven, `
       + `${counts['SMALL EDGE']} small edge, ${counts['NO EDGE']} no edge, ${counts['NOT SCORED YET']} not scored yet; ${fired.length} fired today; `
@@ -249,7 +249,12 @@ export function libraryCounts(body) {
   const rules = (b?.rules || []).filter(notControl);
   const lines = rules.flatMap(r => Object.values(r.tiers || {}));
   const count = tiers => lines.filter(t => tiers.includes(t.tier)).length;
-  return {rules: rules.length, lines: lines.length, proven: count(['PROVEN']), small: count(['SMALL EDGE']), none: count(['NO EDGE']),
+  const cov = b?.coverage || {};
+  const numOr = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+  // T-3800: the lines scored as the nightly run counts them (its coverage: every registered line), the page's KPI figure too
+  return {rules: rules.length, mine: rules.filter(r => String(r.name || '').startsWith('MY_')).length,
+    linesScored: numOr(cov.lines_scored, lines.length - count(['NOT SCORED YET'])), linesRegistered: numOr(cov.lines_registered, lines.length),
+    lines: lines.length, proven: count(['PROVEN']), small: count(['SMALL EDGE']), none: count(['NO EDGE']),
     waiting: count(['NOT SCORED YET']), failed: rules.filter(r => r.state === 'FAILED' || r.state === 'UNAVAILABLE').length,
     fired: Array.isArray(b?.fired) ? b.fired.length : 0, session: DAY(b?.session), minutes: typeof b?.minutes === 'number' ? b.minutes : null};
 }

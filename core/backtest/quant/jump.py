@@ -200,16 +200,22 @@ def confidence(n: int, expected_jumps: float) -> str:
     return "HIGH"
 
 
+def threshold_jumps(x: np.ndarray, k: float = 4.0) -> tuple[float, float, np.ndarray]:
+    """(robust sd per step from bipower variation, median, jump mask): a return beyond ``k`` robust sd from the median
+    is a jump (Barndorff-Nielsen and Shephard 2004; Mancini 2009). ``x`` is a clean 1-d array of at least 2 returns."""
+    bv = (math.pi / 2.0) * float(np.mean(np.abs(x[1:]) * np.abs(x[:-1])))
+    sd = math.sqrt(max(bv, 1e-18))
+    med = float(np.median(x))
+    return sd, med, np.abs(x - med) > k * sd
+
+
 def fit_threshold(returns: Sequence[float], dt: float, k: float = 4.0) -> dict:
     """Threshold estimator (bipower diffusion variance, |r - median| > k sd counted as a jump)."""
     x = _clean(returns)
     n = len(x)
     if n < 20:
         return {"method": "threshold", "state": "NOT ENOUGH DATA", "n": n}
-    bv = (math.pi / 2.0) * float(np.mean(np.abs(x[1:]) * np.abs(x[:-1])))
-    sd = math.sqrt(max(bv, 1e-18))
-    med = float(np.median(x))
-    jump = np.abs(x - med) > k * sd
+    sd, med, jump = threshold_jumps(x, k)
     cont = x[~jump]
     c = float(cont.mean()) if cont.size else med
     sigma = float(cont.std(ddof=1) / math.sqrt(dt)) if cont.size > 1 else sd / math.sqrt(dt)
@@ -223,7 +229,7 @@ def fit_threshold(returns: Sequence[float], dt: float, k: float = 4.0) -> dict:
             "loglik": float(log_density(x, p, dt).sum()) if s > 0 or nj == 0 else None}
 
 
-def _fit_once(x: np.ndarray, dt: float, b: dict, starts: list[tuple]) -> tuple[np.ndarray, float, list[str]]:
+def _fit_once(x: np.ndarray, dt: float, b: dict, starts: list[tuple]) -> tuple[np.ndarray, float, list[str], bool]:
     from scipy.optimize import minimize
     sd = float(x.std()) or 1e-4
     lo = [-10 * sd - abs(float(x.mean())), b["sigma_min"], 0.0, -b["m_abs_max"], b["s_min"]]
@@ -237,7 +243,7 @@ def _fit_once(x: np.ndarray, dt: float, b: dict, starts: list[tuple]) -> tuple[n
         st = np.clip(np.asarray(st, dtype=float), lo, hi)
         res = minimize(nll, st, method="L-BFGS-B", bounds=list(zip(lo, hi)))
         if best is None or res.fun < best[1]:
-            best = (res.x, float(res.fun))
+            best = (res.x, float(res.fun), bool(res.success))
     theta = best[0]
     near = lambda v, edge: abs(v - edge) <= 1e-6 * max(1.0, abs(edge))
     hits = [name for name, v, edge in (("sigma", theta[1], lo[1]), ("sigma", theta[1], hi[1]), ("lam", theta[2], hi[2]),
@@ -245,7 +251,7 @@ def _fit_once(x: np.ndarray, dt: float, b: dict, starts: list[tuple]) -> tuple[n
                                        ("m", theta[3], hi[3])) if near(v, edge)]
     if "s" in hits and theta[2] * dt * len(x) < 1:
         hits.remove("s")        # no jumps: the jump size is not used, its bound says nothing
-    return theta, -best[1], hits
+    return theta, -best[1], hits, best[2]
 
 
 def _starts(x: np.ndarray, dt: float, b: dict) -> list[tuple]:
@@ -271,17 +277,17 @@ def fit_mle(returns: Sequence[float], dt: float, *, bounds: dict | None = None, 
     if n < 60:
         return {"method": "mle", "state": "NOT ENOUGH DATA", "n": n, "label": "MODEL", "confidence": "NOT ENOUGH DATA"}
     b = {**default_bounds(dt), **(bounds or {})}
-    theta, ll, hits = _fit_once(x, dt, b, _starts(x, dt, b))
+    theta, ll, hits, converged = _fit_once(x, dt, b, _starts(x, dt, b))
     p = _to_params(theta, dt)
     out = {"method": "mle", "state": "OK", "label": "MODEL", "validation": "UNCALIBRATED", "n": n, "dt": dt,
            "params": asdict(p), "loglik": ll, "aic": 2 * 5 - 2 * ll, "bic": 5 * math.log(n) - 2 * ll,
-           "bounds": b, "bounds_hit": hits, "expected_jumps": p.lam * n * dt,
+           "bounds": b, "bounds_hit": hits, "converged": converged, "expected_jumps": p.lam * n * dt,
            "confidence": confidence(n, p.lam * n * dt)}
     if bootstrap:
         rows = []
         for g, _ in path_blocks(seed, int(bootstrap), block=1):
             sim = _simulate_returns(p, dt, n, g)
-            th, _, _ = _fit_once(sim, dt, b, [tuple(theta)] + _starts(sim, dt, b)[:1])
+            th, _, _, _ = _fit_once(sim, dt, b, [tuple(theta)] + _starts(sim, dt, b)[:1])
             q = _to_params(th, dt)
             rows.append((q.mu, q.sigma, q.lam, q.m, q.s))
         arr = np.asarray(rows)

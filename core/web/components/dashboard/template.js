@@ -45,9 +45,12 @@ export function newsView(news, monitor) {
 /** "RELIANCE · 0 on open trades, 1 on trade ideas": the names, then the two counts apart (a story on both counts in each). */
 export function newsCountWords(news) {
   if (!news.symbols.length) return 'no open trades or trade ideas';
-  const split = `${news.onTrades} on open trades, ${news.onIdeas} on trade ideas`;
   const also = news.alsoIn ? ` · also mentioned in ${news.alsoIn} list ${news.alsoIn === 1 ? 'article' : 'articles'}` : '';
-  return news.named.length ? `${news.named.join(', ')} · ${split}${also}` : `none named · ${split}${also}`;
+  // T-3799 (owner 17 Nov 2026: "0 stories · none named · 0 on open trades, 0 on trade ideas"): nothing found is one
+  // plain line; the split is said only when there is a story to split
+  if (!news.named.length) return `No story names your trades or ideas${also}`;
+  const split = `${news.onTrades} on open trades, ${news.onIdeas} on trade ideas`;
+  return `${news.named.join(', ')} · ${split}${also}`;
 }
 
 /** Up / down / the rest add to the total quoted: "unchanged" only when the feed sends that count, otherwise the rest is
@@ -65,6 +68,13 @@ export function breadthRestWords(b) {
 function openingGap(view) {
   if (view.closedUntil) return {value: view.closedUntil.text.replace(/^Closed until /, ''), unit: '', change: 'market closed', state: 'info', label: 'Closed until'};
   const g = view.gap || {};
+  // T-3799 (owner 17 Nov 2026: "Opening gap: Not available" while the header and the brief carry the GIFT NIFTY
+  // estimate): before the first pre-open price, market-data's one GIFT NIFTY estimate (gift_nifty.implied_gap_pct),
+  // labelled an estimate; the real gap replaces it once a current-day price arrives
+  const est = view.gift && view.gift.status === 'OK' && isNum(view.gift.implied_gap_pct) ? n(view.gift.implied_gap_pct) : null;
+  if (!isNum(g.value) && est !== null && BEFORE_OPEN.has(view.phase?.id)) {
+    return {value: `about ${signedNumber(est, 1, '%')}`, unit: '', change: 'GIFT NIFTY, an estimate', state: 'info', label: 'Expected opening gap'};
+  }
   if (!isNum(g.value)) return {value: null, reason: withoutUnavailable(g.text || 'not known')};
   const pre = g.basis === 'indicative_preopen';
   return {value: isNum(g.pts) ? signedNumber(g.pts, 0) : null, unit: 'pts', change: pre ? `pre-open price vs close · ${moveText(g.value, 2)}` : moveText(g.value, 2),
@@ -87,7 +97,11 @@ export function dashboardKpis(view) {
     : trend.value ? {value: trend.value, state: trend.stale ? 'act' : 'info', change: trend.stale || undefined, reason: trend.reason}
       : unavailable(withoutUnavailable(trend.reason || 'no market trend reading'));
 
-  const stocks = isNum(b?.advances) && isNum(b?.declines)
+  // T-3799 (owner 17 Nov 2026: "0 / 0 · 50 unchanged or unread" before the open read as a fact): before the open no
+  // company has moved yet and the feed serves no last-session count, so the tile says when the count starts
+  const notYet = BEFORE_OPEN.has(view.phase?.id) && isNum(b?.advances) && isNum(b?.declines) && n(b.advances) + n(b.declines) === 0;
+  const stocks = notYet ? {value: null, reason: `counts start at ${view.opensAt ? `the ${view.opensAt} open` : 'the open'}`}
+    : isNum(b?.advances) && isNum(b?.declines)
     ? {value: `${b.advances} / ${b.declines}`, change: breadthRestWords(b), numeric: n(b.advances) - n(b.declines),
       rules: [{op: '<', value: 0, state: 'act'}, {op: '>', value: 0, state: 'ok'}]}
     : unavailable(indexError || 'breadth not in the index feed');

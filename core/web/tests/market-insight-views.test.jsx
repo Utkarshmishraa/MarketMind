@@ -55,8 +55,8 @@ describe('OI analytics', () => {
     // The screen provides the config stale limit (market_context.yaml); a panel without it is never called Live.
     const t = R(<StaleAfterContext.Provider value={180}><OiSymbolBlock symbol="NIFTY" data={F.OI} loading={false} {...base} /></StaleAfterContext.Provider>);
     expect(R(<OiSymbolBlock symbol="NIFTY" data={F.OI} loading={false} {...base} />)).toContain('stale limit not loaded');
-    for (const part of ['Put / call ratio (PCR) · recorded ATM ±20 window', '1.12', 'ATM ±5 PCR 0.94 (ATM ±5 strikes)',
-      'OI share (calls : puts)', 'calls 47.2 % : puts 52.8 %', 'Largest put OI', '24900 PE', 'Clear (margin 22.5% to runner-up 24800)', '25200 CE', 'Weak', 'no evidence',
+    for (const part of ['Puts vs calls · all recorded strikes', '1.12', 'more puts · nearest ±5 strikes: 0.94',   // T-3813: the page's one vocabulary
+      'Share of open positions', 'calls 47.2 % : puts 52.8 %', 'Most put positions at', '24900', 'clear lead, 22.5 % more than 24800', 'Most call positions at', '25200', 'weak lead', 'not support or resistance',
       'NIFTY intraday OI timeline (ATM ±20 strikes)', 'PCR (recorded ATM ±20 window, per snapshot): 1.12',
       'NIFTY strike OI (ATM ±15 strikes)', 'Max Pain: 24950', 'ATM: 25000', 'Spot: 25,010.5', 'Live']) expect(t).toContain(part);
     expect(sessionPoints(F.OI.timeline)).toHaveLength(2);

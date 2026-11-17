@@ -9,6 +9,7 @@
 // the header strip; the plan's levels are the NIFTY plan card's. Pure view + markup; display only, never a signal.
 import {dayLabel, isIsoDay} from '@/lib/market-calendar';
 import {istClock, istDate, istDateKey} from '@/lib/ist-format';
+import {signedNumber} from '@/lib/ui-core/money.js';
 import {planLevel} from '@/lib/ui-core/nifty-plan.js';
 import {marketTrend, yesterdayLine} from './model';
 import {briefLine} from '@/lib/tomorrow-watchlist.js';
@@ -27,7 +28,17 @@ export const PHASE_LINKS = Object.freeze({
  * until proven); only while an open is ahead (status OK), else no line. Display only, never a signal.
  */
 export function giftLine(gift) {
-  return gift && gift.status === 'OK' && typeof gift.line === 'string' && gift.line ? gift.line : null;
+  if (!gift || gift.status !== 'OK') return null;
+  // T-3799 (owner 17 Nov 2026: "(range -0.3..+0.4%, error ±0.4% from 24 sessions)" and a trailing "· RESEARCH"): one
+  // plain sentence from the estimate's own fields; the served line only when those fields are missing
+  const pct = Number(gift.implied_gap_pct);
+  if (!Number.isFinite(pct)) return typeof gift.line === 'string' && gift.line ? gift.line : null;
+  const range = Array.isArray(gift.range_pct) && gift.range_pct.length === 2 && gift.range_pct.every(v => Number.isFinite(Number(v)))
+    ? ` (likely between ${signedNumber(Number(gift.range_pct[0]), 1, '%')} and ${signedNumber(Number(gift.range_pct[1]), 1, '%')})` : '';
+  const err = Number(gift.summary?.mean_abs_error_pct), n = Number(gift.summary?.sessions);
+  const howGood = Number.isFinite(err) && Number.isFinite(n) && n > 0
+    ? ` It is an estimate, off by about ${err.toFixed(1)}% on average over the last ${n} sessions, not yet proven.` : ' It is an estimate, not yet proven.';
+  return `GIFT NIFTY points to an opening near ${signedNumber(pct, 1, '%')}${range}.${howGood}`;
 }
 
 /** The Morning brief's place on the page: the NIFTY plan card links to it before the open (T-2860). */
@@ -53,7 +64,11 @@ function figureWhen(asOf, source, today, closeSession = null) {
 export function briefMarketLines(plan, today = null) {
   const lines = [];
   const trend = marketTrend(plan);
-  if (trend.value) lines.push(`Market trend: ${trend.value}${trend.stale ? ` · ${trend.stale}` : ''}`);
+  // T-3799 (owner 17 Nov 2026: "Market trend: Sideways · STALE"): a complete sentence; an old reading says whose day it is
+  if (trend.value) {
+    const from = trend.stale ? (trend.asOf ? `, from the reading of ${istDate(trend.asOf)} (not updated today)` : ', from an older reading') : '';
+    lines.push(`Market trend: ${trend.value}${from}.`);
+  }
   const nifty = plan?.backdrop?.indices?.NIFTY || null;
   const pdc = planLevel(nifty?.pdc);
   const closeSession = isIsoDay(nifty?.levels_session) ? nifty.levels_session : null;

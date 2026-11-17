@@ -10,7 +10,7 @@ from shared.contracts.market_data_client import base_url, historical_url   # T-2
 from shared.observability.service_token import service_headers   # T-3497: the account reads need the service token
 
 
-# T-963: the instrument dump has one reader and one cache policy, broker_positions.instrument_catalogue
+# T-963: the instrument dump has one reader and one cache policy, instrument_catalogue.instrument_catalogue
 # (per IST day, explicit refresh, as_of shown). Do not add an instrument fetch here.
 
 

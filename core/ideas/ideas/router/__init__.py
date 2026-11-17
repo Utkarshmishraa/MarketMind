@@ -79,18 +79,18 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         if request.method in ("GET", "HEAD", "OPTIONS") or request.url.path.startswith("/api/ideas/replay/"):
             yield   # reads, and TEST-mode replays (their own store, never the live monitor), leave the window alone
             return
-        from ideas.ideas import monitor as _mon
+        from ideas.ideas import monitor as _mon, monitor_cards
         monitor_writes["active"] += 1
         monitor_writes["generation"] += 1   # T-1380: every monitor snapshot is old from here on
         drop_details()
-        _mon.drop_feed_reads()   # T-1316: the alerts feed / statistics rows are read fresh after a write
+        monitor_cards.drop_feed_reads()   # T-1316: the alerts feed / statistics rows are read fresh after a write
         try:
             yield
         finally:
             monitor_writes["active"] -= 1
             monitor_writes["generation"] += 1
             drop_details()
-            _mon.drop_feed_reads()
+            monitor_cards.drop_feed_reads()
 
     router = APIRouter(dependencies=[Depends(track_writes)])
 

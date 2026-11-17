@@ -46,12 +46,14 @@ def now_block(item: dict) -> dict:
             "help": price.get("label") or "Price from your Kite positions read."}
 
 
-def _next_target(item: dict, ltp: float | None) -> float | None:
+def _next_target(item: dict, ltp: float | None, stop: float | None = None) -> float | None:
+    """The next target to reach: beyond the price now AND beyond the stop in force. T-3811 (live 17 Nov: "Stop 125.25
+    Target 125.25"): a trailing stop moved up to a target's price makes that target the stop, never the next target."""
     targets = [t for t in (parse_number(v) for v in ((item.get("levels") or {}).get("targets") or [])) if t is not None]
     if not targets:
         return None
     s = _sign(item.get("side"))
-    ahead = [t for t in targets if ltp is None or s * (t - ltp) > 0]
+    ahead = [t for t in targets if (ltp is None or s * (t - ltp) > 0) and (stop is None or s * (t - stop) > 0)]
     return (min(ahead, key=lambda t: s * t) if ahead else targets[-1])
 
 
@@ -81,7 +83,7 @@ def open_row(item: dict) -> dict:
             "entry": parse_number(item.get("avg_price")), "now": now, "pnl": parse_number(item.get("pnl")),
             "pnl_pct": parse_number(item.get("pnl_pct")),
             "pnl_help": None if parse_number(item.get("pnl")) is not None else "No price read yet, so no P&L.",
-            "stop": stop, "target": None if expired else _next_target(item, now["price"]),
+            "stop": stop, "target": None if expired else _next_target(item, now["price"], stop),
             "plan_exit": None if expired else plan, "expired": expired,
             "plan": {k: user.get(k) for k in ("stop", "targets", "exit_at", "source")},   # your own plan (the form)
             "opened_at": item.get("opened_at"), "carried": bool(item.get("carried")), "word": word,
@@ -206,6 +208,13 @@ def kite_m2m(kite_read: dict | None, account: str, session: str | None) -> dict:
     if body.get("book_current") is False or (session and body.get("book_session")
                                              and body["book_session"] != session):
         return {"value": None, "reason": f"Kite's book is the {body.get('book_session') or 'earlier'} session's."}
+    read_day = _ist_day(body.get("as_of") or (kite_read or {}).get("at"))
+    if session and read_day and read_day > session:
+        # T-3811 (live 17 Nov 08:25: "Kite M2M · Mon 16 Nov ₹0 from Kite"): Kite's day figures restart each morning, so
+        # a read made on a later calendar day than the session is the new day's book (m2m 0 before any trade), never
+        # that session's move
+        return {"value": None, "reason": f"Kite's day figures restart each morning: its read of {read_day} is not "
+                                         f"the {session} session's move."}
     read = body.get("accounts_read")
     if isinstance(read, list) and account not in read:
         return {"value": None, "reason": "This account's Kite positions were not read in the last pass."}

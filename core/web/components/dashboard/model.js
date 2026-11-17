@@ -89,7 +89,7 @@ export const providerOf = symbol => { const i = indexEntry(symbol); return i ? k
  * (the price itself is the header strip's, one home), or NOT_RECORDED in plain words when the feed has no price for it
  * (never a 0). Pure.
  */
-export function everyIndexRows(rows, {plan = null, lanes = {}, chosen = null} = {}) {
+export function everyIndexRows(rows, {plan = null, lanes = {}, chosen = null, opensAt = null} = {}) {
   // spec row H9 (owner 16 Nov 2026: "make it earn its place"): per index the day's change, where it is against the
   // previous day's high and low and inside today's range, and the options lane's state for it; nothing else the strip
   // shows beyond the name and the last price. The page's chosen index comes first (the card draws it expanded).
@@ -102,7 +102,7 @@ export function everyIndexRows(rows, {plan = null, lanes = {}, chosen = null} = 
     const pct = isNum(row.percent_change) ? n(row.percent_change) : null;
     const value = pct === null ? 'move not known' : moveText(pct);
     const against = againstYesterday(row, plan, index.symbol);
-    const range = todaysRange(row);
+    const range = todaysRange(row.move_label ? {} : row, opensAt);   // a last-session row has no range of today yet
     return {symbol: index.symbol, label: index.label, recorded: true, value, tone: pct === null ? 'info' : pct > 0 ? 'ok' : pct < 0 ? 'crit' : 'info',
       lane, against, range, previousClose: isNum(row.previous_close) ? n(row.previous_close) : null,
       sentence: `${index.label}: ${value}${row.move_label ? ` (${row.move_label})` : ' today'}. ${against}. ${range}. ${lane}.`};
@@ -125,18 +125,21 @@ export function againstYesterday(row, plan, symbol) {
 }
 
 /** Today's range and where the last price sits in it, in words. */
-export function todaysRange(row) {
+export function todaysRange(row, opensAt = null) {
   const high = isNum(row?.high) ? n(row.high) : null, low = isNum(row?.low) ? n(row.low) : null, last = isNum(row?.last) ? n(row.last) : null;
-  if (high === null || low === null || high < low) return "Today's range not known";
+  // T-3799 (owner 17 Nov 2026: "Today's range 0.00 points" before the open): no high and low yet means the range starts
+  // at the open (the schedule's time when the page knows it), never a range of 0
+  if (high === null || low === null || high <= 0 || low <= 0 || high === low) return `Today's range starts at ${opensAt ? `the ${opensAt} open` : 'the open'}`;
+  if (high < low) return "Today's range not known";
   const width = high - low;
-  if (last === null || !width) return `Today's range ${fixed(width)} points`;
+  if (last === null) return `Today's range ${fixed(width)} points`;
   const at = Math.round(((last - low) / width) * 100);
   return `Today's range ${fixed(width)} points, now ${at >= 80 ? 'near the high' : at <= 20 ? 'near the low' : 'mid-range'} (${at}%)`;
 }
 
 /** The options lane's state for one index (laneStates below): watching, alerted or paper, in words. */
 export function laneWords(state) {
-  if (!state) return 'Options lane: no row today';
+  if (!state) return 'Options lane: nothing on it today';   // T-3799: plain words
   if (state.alerted) return `Options lane: alerted ${state.alerted} today`;
   if (state.paper) return `Options lane: on paper (${state.paper} today), measured before it alerts`;
   return 'Options lane: watching';
@@ -279,8 +282,9 @@ export function yesterdayLine(plan) {
   const y = plan?.morning_brief?.yesterday;
   if (!y) return {text: `${NOT_AVAILABLE} · the pre-market plan has no result for yesterday`, asOf: null};
   if (!isNum(y.total_r)) return {text: `${NOT_AVAILABLE} · ${y.reason || 'total R not held'}`, asOf: y.as_of || null};
-  const counts = isNum(y.wins) && isNum(y.losses) ? ` · ${y.wins} reached Target 1 · ${y.losses} hit the stop` : '';
-  return {text: `Ideas yesterday ${rFormat.rText(n(y.total_r))}${counts}`, asOf: y.as_of || null};
+  // T-3799 (owner 17 Nov 2026: "Ideas yesterday +4.59 R · 16 reached Target 1 · 10 hit the stop"): one plain sentence
+  const counts = isNum(y.wins) && isNum(y.losses) ? `; ${y.wins} reached their first target and ${y.losses} hit their stop first` : '';
+  return {text: `Yesterday's ideas made ${rFormat.rText(n(y.total_r))} in total${counts}.`, asOf: y.as_of || null};
 }
 
 /** Ideas waiting in Ideas (the monitor queue count): {count, asOf}; null until the monitor answers. The decision is

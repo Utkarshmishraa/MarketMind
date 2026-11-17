@@ -128,8 +128,8 @@ class LiveReads:
         return sm.load_config()
 
     def limits(self) -> dict:
-        from ideas.ideas import monitor
-        return monitor.option_quality()
+        from ideas.ideas import monitor_build
+        return monitor_build.option_quality()
 
     def watchlist(self, day: date) -> list[str]:
         """Today's evening watch list names (the lane's own list read), or [] when there is none."""

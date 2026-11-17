@@ -10,7 +10,7 @@ import AtmSignalsTable from '../components/market-insight/AtmSignalsTable.jsx';
 import {OptionChartView} from '../components/market-insight/OptionChartTab.jsx';
 import {SYMBOLS} from '../components/market-insight/lib/labels.js';
 import {parseDeepLink} from '../components/market-insight/model.js';
-import {CHAIN_INDEX_LIST, INDEX_ROOTS} from '../lib/indices.js';
+import {CHAIN_INDEX_LIST, INDEX_ROOTS, indexName} from '../lib/indices.js';
 import * as F from './market-insight-fixtures.js';
 
 const base = {session: F.OPEN, now: F.NOW};
@@ -36,13 +36,13 @@ describe('the Option chain index pickers follow the one index list', () => {
   it('the Option chart picker offers the list', () => {
     const html = renderWithQuery(<OptionChartView symbol="SENSEX" setSymbol={noop} optionType="CE" setOptionType={noop} strike={25000} setStrike={noop}
       active={F.q(F.ACTIVE)} candles={F.q(F.CANDLES)} atm={F.q(F.ATM)} {...base} />);
-    expect(pills(html, 'Option chart index')).toEqual(SYMBOLS);
+    expect(pills(html, 'Option chart index')).toEqual(SYMBOLS.map(x => indexName(x)));   // T-3813: display names
   });
   it('the ATM ± 2 table offers only the indices its read serves, and counts them', () => {
     const html = renderWithQuery(<AtmSignalsTable data={F.ATM} loading={false} {...base} />);
     const served = F.ATM.data.map(e => e.symbol);
     expect(served).toEqual(['NIFTY', 'BANKNIFTY']);
-    expect(pills(html, 'ATM signals index')).toEqual(served);
+    expect(pills(html, 'ATM signals index')).toEqual(served.map(x => indexName(x)));
     expect(html).toContain(`Top rule matches (${served.length} indices)`);
   });
 });

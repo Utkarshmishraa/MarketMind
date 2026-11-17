@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import s from './MarketInsight.module.css';
+import { indexName } from '@/lib/indices';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
 import { BtnGroup, DataStateBar, Panel } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
@@ -158,7 +159,7 @@ export function ConfluenceView({ symbol, setSymbol, range, setRange, filter, set
         <p className={`${s.small} ${s.muted}`}>Chain + build-up + trend line &amp; trend direction + confluence score (untested weights).</p>
         <div className={s.headerGroup}>
           <span className={s.tiny}>Index</span>
-          <BtnGroup label="Confluence index" value={symbol} onChange={setSymbol} options={SYMBOLS.map(x => [x, x])} />
+          <BtnGroup label="Confluence index" value={symbol} onChange={setSymbol} options={SYMBOLS.map(x => [x, indexName(x)])} />
           <span className={s.tiny}>Strikes near the price</span>
           <BtnGroup label="Confluence corridor" value={range} onChange={setRange} options={[[2, 'ATM ± 2 (5)'], [3, '± 3 (7)'], [5, '± 5 (11)']]} />
           <BtnGroup label="Confluence filter" value={filter} onChange={setFilter}

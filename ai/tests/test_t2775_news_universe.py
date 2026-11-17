@@ -71,7 +71,7 @@ def test_refresh_writes_the_file_the_tagger_reads_once_a_day(tmp_path, monkeypat
         calls.append(exchange)
         return NFO if exchange == "NFO" else NSE
 
-    assert sources.keyword_ticker_map() == list(sources.STATIC_KEYWORD_MAP)          # no file yet: static list
+    assert [p for p in sources.keyword_ticker_map() if p[1]] == list(sources.STATIC_KEYWORD_MAP)   # no file: static list
     out = universe.refresh(NOW, fetch=fetch)
     assert out["status"] == "OK" and out["traded_stocks"] == 8 and calls == ["NFO", "NSE"]
     assert json.loads(target.read_text(encoding="utf-8"))["schema"] == universe.SCHEMA

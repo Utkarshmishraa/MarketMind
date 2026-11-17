@@ -22,11 +22,11 @@ const tile = label => html.split('data-testid="perf-kpi"').find(part => part.inc
 
 describe('owner 12 Nov: the range figures are short and visual', () => {
   it('an early figure is shown with its small early mark, never a dash and a sentence', () => {
-    expect(t).toContain('Expectancy (₹, net) +₹8,894.33 early · 9 of 20');
-    expect(t).toContain('Profit factor 3.10 early · 9 of 20');
-    expect(t).toContain('Expectancy (trade R, gross) +0.42 R early · 9 of 20');
+    expect(t).toContain('Average per trade, after charges +₹8,894.33 early · 9 of 20');   // T-3811: plain labels
+    expect(t).toContain('Won for each ₹1 lost ₹3.10 early · 9 of 20');
+    expect(t).toContain('Average per trade, in R +0.42 R early · 9 of 20');
     expect(t).not.toContain('needs n');
-    expect(tile('Profit factor')).toContain('data-tone="mute"');
+    expect(tile('Won for each ₹1 lost')).toContain('data-tone="mute"');
     expect(metricText(PERF.figures.expectancy).early).toEqual({n: 9, min: 20});
   });
   it('the notes sit in the tooltip, not on screen', () => {

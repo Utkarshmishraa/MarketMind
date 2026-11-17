@@ -604,7 +604,7 @@ describe('T-2507 the Dashboard cards (design 8.2)', () => {
 describe('T-2507 the phase card (design 8.2 / 8.6)', () => {
   const plan = planBody();
   it('before the open: Morning brief with the trend and yesterday\'s result (no calendar, sectors, movers, PCR, VIX)', () => {
-    expect(phaseCardView(at('08:55:00'), plan)).toMatchObject({ title: 'Morning brief', lines: ['Market trend: Trend up', 'Ideas yesterday +1.50 R · 2 reached Target 1 · 1 hit the stop'] });
+    expect(phaseCardView(at('08:55:00'), plan)).toMatchObject({ title: 'Morning brief', lines: ['Market trend: Trend up.', "Yesterday's ideas made +1.50 R in total; 2 reached their first target and 1 hit their stop first."] });
     const t = text(withPlan('08:55:00').html);
     expect(t).not.toMatch(/Key levels|Today’s calendar|Top movers|India VIX|PCR|F&O ban list/);
   });
@@ -620,7 +620,7 @@ describe('T-2507 the phase card (design 8.2 / 8.6)', () => {
         { label: 'max pain', value: 24400, text: '24,400', source: 'KITE_CLOSED', as_of: '2026-10-07T15:40:01+05:30' }] } },
     });
     const v = phaseCardView(at('09:07:00'), pre);
-    expect(v.lines.slice(0, 4)).toEqual(['Market trend: Trend up', 'NIFTY previous close 23,960.6 (close of 7 Oct)',
+    expect(v.lines.slice(0, 4)).toEqual(['Market trend: Trend up.', 'NIFTY previous close 23,960.6 (close of 7 Oct)',
       'NIFTY OI walls: resistance 25,000 · support 24,000 (close of 7 Oct)', 'NIFTY max pain 24,400 (close of 7 Oct)']);
     const { view, html } = page(ist(D, '09:07:00'), { plan: { data: pre, error: '' } });
     expect(dashboardKpis(view).map(k => k.id)).not.toContain('trend');   // old: a "Market trend" KPI tile before the open
@@ -638,7 +638,7 @@ describe('T-2507 the phase card (design 8.2 / 8.6)', () => {
     expect(dashboardKpis(live.view).map(k => k.id)).toContain('trend');
   });
   it('in the session: Yesterday\'s result, one line', () => {
-    expect(phaseCardView(at('11:00:00'), plan)).toMatchObject({ title: 'Yesterday\'s result', lines: ['Ideas yesterday +1.50 R · 2 reached Target 1 · 1 hit the stop'] });
+    expect(phaseCardView(at('11:00:00'), plan)).toMatchObject({ title: 'Yesterday\'s result', lines: ["Yesterday's ideas made +1.50 R in total; 2 reached their first target and 1 hit their stop first."] });
   });
   it('after the close: Evening recap, market only, with Ideas today and Add evening notes (no Ideas / Hits / Stops / Total R)', () => {
     const v = phaseCardView(at('18:00:00'), { ...plan, evening_recap: { ...plan.evening_recap, visible: true } });
@@ -684,7 +684,7 @@ describe('T-3167: ideas held to the next open on the phase card', () => {
   it('sums the held ideas in one line under the GIFT NIFTY line, and nothing when none is held', () => {
     const phase = {id: 'PREOPEN', date: '2026-11-10'};
     const plan = {held_overnight: {rows: [{line: 'NIFTY 24500 CE, held to the open: GIFT NIFTY points to an open about +0.6%, with this idea', gap_side: 'with'}]}};
-    const gift = {status: 'OK', line: 'GIFT NIFTY implies open ~+0.6%'};
+    const gift = {status: 'OK', line: 'GIFT NIFTY implies open ~+0.6%'};   // no estimate fields: the served words
     const lines = phaseCardView(phase, plan, gift).lines;
     expect(lines[0]).toBe(gift.line);
     expect(lines[1]).toBe('Held overnight 1: 1 with the GIFT NIFTY open · NIFTY 24500 CE');

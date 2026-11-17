@@ -69,7 +69,8 @@ export function StrategyDetail({s, line}) {
 const factOf = (face, key) => face.facts.find(f => f.key === key)?.value ?? '—';
 // T-3635 (owner 15 Nov 2026): a compact table, first on the page; the switch is its Monitoring column (was a separate list of
 // every setup and rule, with 'From the settings file' under each row); ideas today and the market-type tilt are in the drawer.
-export const MY_COLUMNS = Object.freeze(['Setup', 'Grade', 'Backtest trades', 'A trade after costs', 'Live trades', 'Monitoring', 'Caveats']);
+// T-3800: short column names that fit at 1366 px; R = the result in units of the setup's own risk (its stop distance)
+export const MY_COLUMNS = Object.freeze(['Setup', 'Grade', 'Backtest trades', 'Backtest R a trade', 'Live trades', 'Live alerts', 'Caveats']);
 // UI spec RR9 (16 Nov: 22 rows, each with up to three caveat chips, 1623 px in a 538 px body): the caveats are one column, a
 // mark with its count (the words in its tooltip) and one key line under the table; the card's face shows the first
 // rows (layout.json lists.groupRows), the rest open with the card's "more".
@@ -90,7 +91,8 @@ export function MyStrategiesTable({list, line, switches = {}, onSaved, withKey =
       const face = strategyFace(s);
       const sw = switches[s.family];
       const cells = [face.grade ? <Chip tone={face.grade.tone}>{face.grade.word}</Chip> : 'Not graded',
-        factOf(face, 'n'), factOf(face, 'r'), factOf(face, 'live'),
+        factOf(face, 'n'), factOf(face, 'r'),
+        <>{factOf(face, 'live')}{face.facts.some(f => f.key === 'liveR') ? <> <small title="Live result a trade after costs, in R">{factOf(face, 'liveR')} a trade</small></> : null}</>,
         sw?.switch ? <SwitchButton row={sw} onSaved={onSaved} /> : (s.enabled ? 'On' : 'Off'), caveatCell(face.warnings)];
       return <tr key={s.id} data-testid="my-strategy-row" data-family={s.family} data-on={s.enabled ? 'yes' : 'no'}>
         <th scope="row" data-label={MY_COLUMNS[0]}>
@@ -103,8 +105,8 @@ export function MyStrategiesTable({list, line, switches = {}, onSaved, withKey =
   </table>{withKey && list.some(s => strategyFace(s).warnings.length) ? <p className="ui-state" data-testid="caveat-key">{CAVEAT_KEY}</p> : null}</div>;
 }
 
-export const MY_HELP = 'Your own setups that alert live, approved by you and not certified. Grade = the backtest evidence; Monitoring = whether '
-  + 'its alerts are watched: off any time, on only after market hours, owner only. A name opens every figure.';
+export const MY_HELP = 'Your own setups that alert live, approved by you and not certified. Grade = the backtest evidence; Live alerts = whether '
+  + 'it alerts you live: off any time, on only after market hours, owner only. R = a result in units of the setup\'s own risk (its stop distance). A name opens every figure.';
 
 /** The one My strategies card (T-3404: was one card per setup). `q`: the GET /api/ideas/backtest/view/my-strategies read;
  *  `onSaved` re-reads it after a switch flip. */

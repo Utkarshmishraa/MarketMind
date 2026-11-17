@@ -135,7 +135,8 @@ describe('Desk: waiting rows grouped by reason', () => {
     const html = renderToStaticMarkup(<DeskRows sections={[{id: 'watch', title: 'Watch', open: true, rows}]} now={Date.now()} selected={null} onSelect={() => {}} />);
     expect(html.match(/data-testid="desk-reason-group"/g)).toHaveLength(2);
     expect(html.match(/data-testid="desk-row"/g)).toHaveLength(5);
-    expect(text(html)).toContain(`2 waiting · ${WAIT}`);
+    expect(text(html)).toContain('2 wait for Mon 16 Nov open');   // T-3812: said once, not "2 waiting · Waits for ..."
+    expect(text(html)).toContain('2 · Fires past the last session high or low.');
     expect(text(html)).not.toMatch(TICKET);
   });
 });

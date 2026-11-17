@@ -21,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi.testclient import TestClient
 
 from ideas.api import create_app
-from ideas.ideas import desk_action, liquidity, monitor
+from ideas.ideas import desk_action, liquidity, monitor, monitor_build
 from shared.session import IST
 from ideas.ideas.stream_leases import lease_targets
 from ideas.tests.test_backtest_gate import gate_root, live_store  # noqa: F401
@@ -92,7 +92,7 @@ def test_the_quote_step_never_changes_a_lane_row(tmp_path, cells, monkeypatch): 
     async def no_quotes(store, cfg, now):
         return {}
     with monkeypatch.context() as m:
-        m.setattr(monitor, "held_display_quotes", no_quotes)   # the build without the held quote join (old code)
+        m.setattr(monitor_build, "held_display_quotes", no_quotes)   # the build without the held quote join (old code)
         before = [_lanes(b) for b in _bodies(tmp_path)]
     assert before[0]["held"] and before[0]["items"] + before[0]["blocked"] + before[0]["hard_to_exit"]
 

@@ -2,6 +2,7 @@
 import { DataTable } from '@/components/ui';
 import { useState } from 'react';
 import s from './MarketInsight.module.css';
+import { indexName } from '@/lib/indices';
 import { actionLabel } from './AtmSignalsTable';
 import { BtnGroup, BuildupPill, DataStateBar, OiChangeState, Panel } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
@@ -157,7 +158,7 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
       <BtnGroup label="Strikes" value={range} onChange={setRange} options={STRIKE_WINDOWS.map(([v, t]) => [v, t])} />
       <BtnGroup label="Columns" value={group} onChange={setGroup} options={COLUMN_GROUPS.map(x => [x.id, x.label])} />
     </span> : <span className={s.headerGroup}>
-      <BtnGroup label="Chain symbol" value={active} onChange={setActive} options={symbols.map(x => [x, x])} />
+      <BtnGroup label="Chain symbol" value={active} onChange={setActive} options={symbols.map(x => [x, indexName(x)])} />
       <BtnGroup label="Chain range" value={range} onChange={setRange} options={[[2, 'ATM ± 2', 'Focus on the ATM ± 2 signals'], [10, '±10'], [15, '±15'], ['ALL', 'All']]} />
       <BtnGroup label="Chain view" value={view} onChange={setView} options={[['TABLE', 'Table'], ['COMPACT', 'Centred (compact)']]} />
     </span>}>

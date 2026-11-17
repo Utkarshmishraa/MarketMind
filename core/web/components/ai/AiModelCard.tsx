@@ -28,6 +28,12 @@ export function modelReason(word: string): string {
     : word === 'loaded' ? 'loaded, name not sent' : 'not known: no answer';   // the chip's sentence says why
 }
 
+/** T-3814: the button's words per state (pressable only when idle) and the Now row's short answer. */
+export const BUTTON_WORD: Record<string, string> = {idle: 'Start AI', loading: 'Starting AI...', loaded: 'Loaded: nothing to start',
+  checking: 'Checking…', unavailable: 'Start AI (state not known)'};
+export const NOW_WORD: Record<string, string> = {loaded: 'answers now', idle: 'loads on Start AI or the first question',
+  loading: 'loading, up to a minute', checking: 'checking', unavailable: 'the status check did not answer'};
+
 export interface AiModelViewProps {
   model: AiModelState | null;
   /** the first read has not answered yet */
@@ -59,14 +65,15 @@ export function AiModelBody({model, pending = false, readError, starting = false
         {model?.last_start?.status === 'error' ? <p>Last start failed: {model.last_start.detail}</p> : null}
       </details> : null}
       <div className={styles.command}>
-        <button type="button" className={styles.copy} onClick={onStart} disabled={!canStart} aria-disabled={!canStart}>
-          {word === 'loading' ? 'Starting AI...' : 'Start AI'}
+        {/* T-3814 (live 17 Nov: "Start AI" beside "Loaded"): the button says why it cannot be pressed */}
+        <button type="button" className={styles.copy} onClick={onStart} disabled={!canStart} aria-disabled={!canStart} title={why} data-testid="ai-start-button">
+          {BUTTON_WORD[word] || 'Start AI'}
         </button>
         {startError ? <span className={styles.note} role="alert">{startError}</span> : null}
       </div>
       {/* T-2532: under the button (it never moves): the model, and why in one click (the state's sentence in the drawer) */}
       <GlanceRows scope="ai-model" label="Local model" testId="ai-start-why" rows={[
-        {key: 'why', label: 'Why', value: chip.label, sentence: why, title: 'Local model'},
+        {key: 'why', label: 'Now', value: NOW_WORD[word] || chip.label, sentence: why, title: 'Local model'},   // T-3814: not "Why: Loaded"
         // T-2868: no bare dash: which model, or why none is named
         {key: 'model', label: 'Model', value: names || modelReason(word)},
       ]} />
