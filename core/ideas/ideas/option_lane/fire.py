@@ -68,6 +68,31 @@ def window(day: date, cfg: dict, schedule: shared.session.Schedule | None = None
     return Window(opened, start, end, close) if start <= end else None
 
 
+def rests_from(day: date, schedule: shared.session.Schedule | None = None) -> datetime | None:
+    """T-4064: when the lane's day is over: the 1-minute close after the F&O close's last candle is final (the close
+    plus SETTLE_GRACE, see closed_candles), so that last candle is still judged. None: ``day`` has no F&O close."""
+    sched = schedule or shared.session.load()
+    close_t = sched.close_time(day, "FO")
+    close = sched.at(day, close_t) if close_t is not None else None
+    return close + SETTLE_GRACE + ONE_MINUTE if close is not None else None
+
+
+def resting(at: datetime, schedule: shared.session.Schedule | None = None) -> tuple[date | None, datetime | None] | None:
+    """T-4064 (live 17 Nov 2026, an ideas restart at 19:32 IST: My strategy setups of the 15:15 candle judged and said
+    "270 min late", a sent alert's re-check announced a 14:30 change, 1,410 history reads in an hour): None while the
+    lane works (from the session's pre-open, shared.session.session_of, to ``rests_from``); else (the session it rests
+    after, the moment it began resting): after the close, overnight, on a weekend or a holiday nothing is scanned,
+    read or re-checked until the next session's pre-open. (None, None): the day is not verified (fails closed: rests)."""
+    sched = schedule or shared.session.load()
+    day = shared.session.session_of(at, sched)
+    if day is None:
+        return None, None
+    end = rests_from(day, sched)
+    if day == at.astimezone(shared.session.IST).date() and end is not None and at < end:
+        return None
+    return day, end
+
+
 def closed_candles(bars: list, minutes: int, opened: datetime, at: datetime, incomplete: list | None = None) -> list:
     """The final ``minutes`` candles of ``bars`` (1-minute, the session's) closed by ``at``, on the grid from ``opened``.
     ``incomplete`` (T-3491, a list): a final candle with a missing minute goes there instead of the result (the

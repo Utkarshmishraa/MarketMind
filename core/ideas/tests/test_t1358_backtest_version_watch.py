@@ -107,7 +107,24 @@ def test_startup_logs_a_warning_when_blind(tmp_path, monkeypatch, caplog):
     monkeypatch.setattr(watch, "gate_mode", lambda: "enforce_negative")
     with caplog.at_level(logging.WARNING, logger=watch.__name__):
         watch.log_at_startup(store.connect)
-    assert any(r.getMessage() == "backtest_version_mismatch" for r in caplog.records)
+    # T-4065: the warning is the plain sentence (no event code on the owner's line)
+    warned = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warned) == 1 and warned[0].startswith("Backtest results were built for another code version")
+
+
+def test_t4065_a_running_rebuild_is_said_as_expected_not_warned(tmp_path, monkeypatch, caplog):
+    """Old code: 'backtest_version_mismatch' WARN (state BLIND) while the rebuild for the new code ran. Now one INFO
+    sentence saying the rebuild runs, as expected after a deploy."""
+    store = store_with(tmp_path, [("2026-10-22T10:05:00+05:30", "IDEA", mismatch_verdict())])
+    monkeypatch.setattr(watch, "version_status", lambda: {**STALE, "rebuild": {
+        "state": "RUNNING", "fo": {"done": 12, "total": 200}, "version": STALE.get("version")}})
+    monkeypatch.setattr(watch, "gate_mode", lambda: "enforce_negative")
+    with caplog.at_level(logging.INFO, logger=watch.__name__):
+        watch.log_at_startup(store.connect)
+    lines = [(r.levelno, r.getMessage()) for r in caplog.records]
+    assert not [m for level, m in lines if level >= logging.WARNING]
+    said = [m for level, m in lines if level == logging.INFO]
+    assert len(said) == 1 and "being rebuilt for this code version" in said[0] and "12 of 200 symbols" in said[0]
 
 
 def test_batch_health_carries_the_alert_only_when_blind(tmp_path):

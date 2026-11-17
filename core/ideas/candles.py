@@ -297,17 +297,19 @@ async def fetch_zerodha_candles(
     except PermissionError:
         raise
     except httpx.HTTPStatusError as exc:
-        _log.warning("Kite candle fetch failed HTTP %s for token %s interval %s",
-                     exc.response.status_code, instrument_token, interval)
+        # T-4065: a strict read's caller logs the one line of the failure, with the instrument's name
+        # (bar_reads._prefetch); here only a read that answers "no data" says it
         if strict:
             raise KiteHistoryError(f"HTTP {exc.response.status_code} for token {instrument_token} {interval}") from exc
+        _log.warning("Kite candle fetch failed HTTP %s for token %s interval %s",
+                     exc.response.status_code, instrument_token, interval)
         return []
     except (httpx.HTTPError, KeyError, ValueError) as exc:
+        if strict:
+            raise KiteHistoryError(f"{type(exc).__name__} for token {instrument_token} {interval}") from exc
         # T-3589: an httpx timeout's text is empty; the error's name always says what failed
         _log.warning("Kite candle fetch error for token %s interval %s: %s",
                      instrument_token, interval, f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__)
-        if strict:
-            raise KiteHistoryError(f"{type(exc).__name__} for token {instrument_token} {interval}") from exc
         return []
 
     if recheck is not None:
