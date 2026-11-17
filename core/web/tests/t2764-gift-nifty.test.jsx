@@ -89,8 +89,15 @@ describe('Dashboard Morning brief line', () => {
   it('the estimate line leads the card while an open is ahead; no line otherwise', () => {
     const plan = {previous_session: null};
     const brief = phaseCardView({id: 'PREOPEN'}, plan, OK);
-    expect(brief.lines[0]).toBe(OK.line);
-    expect(phaseCardView({id: 'CLOSED', date: '2026-11-04'}, plan, OK).lines[0]).toBe(OK.line);
+    // T-3799 (owner 17 Nov 2026: "(range ..., error ±0.4% from 24 sessions)" and "· RESEARCH"): plain sentences from the
+    // estimate's own fields; the served line only when they are missing
+    const said = 'GIFT NIFTY points to an opening near +0.4%. It is an estimate, not yet proven.';
+    expect(brief.lines[0]).toBe(said);
+    expect(phaseCardView({id: 'CLOSED', date: '2026-11-04'}, plan, OK).lines[0]).toBe(said);
+    const full = phaseCardView({id: 'PREOPEN'}, plan, {...OK, implied_gap_pct: 0.026, range_pct: [-0.348, 0.4], summary: {mean_abs_error_pct: 0.374, sessions: 24}}).lines[0];
+    expect(full).toBe('GIFT NIFTY points to an opening near 0.0% (likely between −0.3% and +0.4%). It is an estimate, off by about 0.4% on average over the last 24 sessions, not yet proven.');
+    expect(full).not.toMatch(/RESEARCH|±|\.\./);
+    expect(phaseCardView({id: 'PREOPEN'}, plan, {status: 'OK', line: 'served words'}).lines[0]).toBe('served words');
     expect(phaseCardView({id: 'PREOPEN'}, plan, {status: 'NO_QUOTE', line: 'x'}).lines).not.toContain('x');
   });
 });
