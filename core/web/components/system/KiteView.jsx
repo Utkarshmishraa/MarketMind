@@ -114,7 +114,7 @@ export default function KiteView({config}) {
       ...(board.body?.computed_at ? {asOf: board.body.computed_at, staleAfterS: 120} : {}),
       body: <div data-testid="kite-usage" data-status={usage?.status || (boardFailed ? 'UNAVAILABLE' : 'LOADING')}>
         <GlanceRows scope="kite-use" label="Kite API use" rows={usageRows(summary, kiteUsageRows(usage || null))} /></div>},
-    {id: 'accounts', title: 'Broker accounts', urgency: 'info', body: <AccountsCard query={accounts} />},
+    {id: 'accounts', title: 'Broker accounts', urgency: 'info', body: <AccountsCard query={accounts} kite={dev ? null : kiteAccounts} />},
     // T-3418: every Kite API as used / helpful / future / never, the readers' switches and a one-call test (owner only)
     ...(kiteApi.data ? [{id: 'kite-api', title: 'Kite API list', urgency: 'info', body: <KiteApiCard body={kiteApi.data} />}]
       : kiteApi.isError && !ownerOnlyRefusal(kiteApi.error) ? [{id: 'kite-api', title: 'Kite API list', urgency: 'info',
