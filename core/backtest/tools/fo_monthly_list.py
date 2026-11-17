@@ -252,7 +252,10 @@ DERIVED_METHOD = ("Legacy fo<DD><MON><YYYY>bhav.csv files print no lot, but ever
                   "g = the gcd of the open interest of its future and options; a PIN is the ONE divisor of g inside "
                   "[value / (contracts x HIGH), (value + Rs 1,000) / (contracts x LOW)). A pin is ACCEPTED only when a "
                   "second source agrees: the same stock's other expiries pinned the same lot that day, or the contract's "
-                  "own previous pin did; a pin nobody confirms waits. No traded future, several divisors, or no divisor "
+                  "own previous pin did; a pin nobody confirms waits, and one against the accepted lot turns that lot UNKNOWN until a "
+                  "lot is confirmed again (a corporate action can leave the old lot dividing the open interest); so does a contract "
+                  "without a pin when the stock's other expiries pin another lot that day (PIIND, 1 Nov 2024). No traded "
+                  "future, several divisors, or no divisor "
                   "(a traded value outside the day's range happens): no pin, and the accepted lot stays while the open "
                   "interest still divides by it; when it does not, the lot turns UNKNOWN (a row with lot 0) until a new "
                   "lot is accepted. The lot of file day D is in force from D's open, like a printed lot. Proved on the UDiFF "
@@ -351,8 +354,17 @@ class LotAcceptor:
                     changed[key] = self.held[key] = pin
                     continue
                 self.counts["awaiting_confirmation"] += 1
+                if held:   # a pin against the accepted lot (a corporate action can keep the old lot dividing the OI):
+                    self.counts["turned_unknown"] += 1   # UNKNOWN until one lot is confirmed again, never the old one
+                    changed[key] = self.held[key] = 0
+                continue
             else:
                 self.counts["no_pin"] += 1
+                others = {p for _k, p in by_stock.get(key[0], ())}
+                if held and others and held not in others:   # the stock's other expiries moved to another lot that day
+                    self.counts["turned_unknown"] += 1        # (PIIND 1 Nov 2024: every contract 250 -> 125)
+                    changed[key] = self.held[key] = 0
+                    continue
             if held and g % held:   # the open interest no longer divides by the accepted lot
                 self.counts["turned_unknown"] += 1
                 changed[key] = self.held[key] = 0

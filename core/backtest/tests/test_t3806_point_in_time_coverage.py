@@ -141,7 +141,7 @@ def test_the_four_wrong_lots_are_not_derived_any_more(tmp_path):
     for stock, day, expiry, wrong, real in cases:
         lots = _real_lots(tmp_path, stock)
         got = lots.lot(stock, day, expiry)
-        assert got is not None and got[0] == real, (stock, got)                  # old code: ``wrong``
+        assert got is None or got[0] == real, (stock, got)                       # old code: ``wrong``
         assert all(n != wrong for _e, _f, n, _d in lots.rows[stock]), stock
     # RELIANCE far months 2016: old code 500 -> 0 (a band miss) -> 500; the Dec-2016 contract keeps 500
     lots = _real_lots(tmp_path, "RELIANCE")
@@ -157,6 +157,17 @@ def test_an_unconfirmed_pin_waits_and_a_confirmed_one_is_accepted():
     assert acceptor.day({aug: (400, 400), jul: (500, 500)}) == {}                 # aug's pin disagrees with jul's
     assert acceptor.day({aug: (500, 1000), jul: (500, 1500)}) == {aug: 500}       # another expiry agrees that day
     assert acceptor.day({jul: (None, 1250)}) == {jul: 0}                          # 1250 no longer divides by 500
+    assert acceptor.day({aug: (5000, 10000)}) == {aug: 0}                         # a pin against the accepted 500
+    assert acceptor.day({aug: (5000, 10000)}) == {aug: 5000}                      # confirmed the next day
+
+
+def test_a_contract_without_a_pin_follows_no_old_lot_when_the_stock_moved_to_another():
+    """PIIND, 1 Nov 2024 (UDiFF, printed): every contract 250 -> 125; the Dec future pinned nothing that day. Before this
+    rule the check run kept 250 for it (the only accepted lot of 358,946 that differed from NSE's printed lot)."""
+    acceptor = tool.LotAcceptor()
+    nov, dec, jan = ("PIIND", "2024-11-28"), ("PIIND", "2024-12-26"), ("PIIND", "2025-01-30")
+    assert acceptor.day({nov: (250, 250), dec: (250, 4250)}) == {nov: 250, dec: 250}
+    assert acceptor.day({nov: (125, 125), jan: (125, 125), dec: (None, 4500)}) == {nov: 125, jan: 125, dec: 0}
 
 
 # ---- the lots file and its reader: labelled, from the file day only
