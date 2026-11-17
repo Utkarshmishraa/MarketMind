@@ -171,7 +171,8 @@ function aboutLine(o: Record<string, unknown>): string {
   if (typeof o.attribution === 'string' && o.attribution) parts.push(o.attribution);
   return parts.join(' · ');
 }
-const HEALTH_WORD: Record<string, string> = {OK: 'answering', FAILING: 'failing', STALE: 'no fresh answer', NEVER_READ: 'not read yet',
+const HEALTH_WORD: Record<string, string> = {OK: 'answering', EMPTY: 'answering, lists nothing now', FAILING: 'failing',
+  STALE: 'no fresh answer', NEVER_READ: 'not read yet',
   DISABLED: 'switched off', DEGRADED: 'degraded', LICENSING_REVIEW: 'licence under review', DISCOVERED: 'not checked yet',
   VERIFIED: 'checked, not on yet', APPROVED: 'approved, not on yet'};
 /**
@@ -183,7 +184,7 @@ export function officialSourceHealth(ingestion: {sources?: unknown[]} | null | u
   return list.filter((s) => s && typeof s === 'object' && ['OFFICIAL', 'AGGREGATOR'].includes(String((s as Record<string, unknown>).tier))).map((s) => {
     const o = s as Record<string, unknown>;
     const state = String(o.health || 'NEVER_READ');
-    const error = state === 'FAILING' && typeof o.lastError === 'string' && o.lastError ? `: ${o.lastError}` : '';
+    const error = (state === 'FAILING' || state === 'DEGRADED') && typeof o.lastError === 'string' && o.lastError ? `: ${o.lastError}` : '';
     const history = Array.isArray(o.errorHistory) ? o.errorHistory : [];
     return {id: String(o.sourceId || ''), name: String(o.name || o.sourceId || 'Official source'), state,
       line: `${HEALTH_WORD[state] || state.toLowerCase()}${error}`,

@@ -34,6 +34,8 @@ PHRASES = {
     # T-3476: the ai service's one state line per news turn (aiad.news.job.tick)
     'news_state': 'News: run {run}, {new} new of {stored} stories, {sources} feeds answered, briefing {briefing},'
                   ' next run in {next_in_s} s',
+    # T-4051: the feeds of that run that did not answer, each named with its reason (aiad.news.job.failed_feeds_words)
+    'news_feeds_not_answering': 'News: {count} feeds did not answer: {feeds}',
     'news_scheduler_starting': 'News: starting', 'news_scheduler_started': 'News: running',
     # T-1467: the error says which (a ConnectError / ReadTimeout is the network or the server, not the Kite login)
     'personal_positions_unavailable': 'Your Kite positions could not be read: {error}',
