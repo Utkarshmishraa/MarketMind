@@ -4,7 +4,7 @@
 // Every state comes from the server (the operations board, data collection, reliability); system-screens.js words them.
 // Writes nothing itself: Restart… opens the owner-only restart drawer (ServiceRestart.jsx).
 import {Chip, DataTable, Sparkline, StatTile, useDrawer} from '@/components/ui';
-import {istClock} from '@/lib/ist-format';
+import {istClock, istDateKey, istDateWeekday} from '@/lib/ist-format';
 import {mapBoard} from '@/components/ai/model';
 import {plainCode} from '@/lib/plain-words';
 import {urgencyOf} from '@/lib/urgency';
@@ -37,6 +37,8 @@ function ServiceDetail({svc}) {
   </div>;
 }
 
+const upSince = iso => `${istDateKey(iso) !== istDateKey(new Date().toISOString()) ? `${istDateWeekday(iso)} ` : ''}${istClock(iso)}`;
+
 /**
  * Spec row S4 (owner 16 Nov 2026): one row of the Services table, pure. svc = system-screens serviceCards row; memory =
  * reliability-model memoryLines entry; panel = restart-model restartPanel (null when no restart is offered).
@@ -49,7 +51,10 @@ export function serviceRow(svc, {memory = null, panel = null, restarts = null} =
   const since = svc.startingSince ? `Starting since ${istClock(svc.startingSince)}`
     : last?.decided_at && last.outcome === 'done' ? `Restarted ${istClock(last.decided_at)}`
       : restartsToday && restartsToday !== '0' ? `${restartsToday} restart${restartsToday === '1' ? '' : 's'} in 24 h`
-        : restartsToday === '0' ? 'No restart in 24 h' : 'Not known';
+        : restartsToday === '0' ? 'No restart in 24 h'
+          // T-3809 (17 Nov: Jobs and Collector "Not known"): a service the board does not probe says when its
+          // container started (the watchdog's memory sample carries Docker's start time)
+          : memory?.started ? `Up since ${upSince(memory.started)}` : 'Not tracked';
   const error = svc.health === 'OK' || svc.health === 'RESTING' ? (svc.reasons[0] || 'None')
     : svc.message || svc.reasons[0] || 'No health answer';
   return {id: svc.id, name, title: svc.title, health: svc.health, tone: healthTone(svc.health),
@@ -58,9 +63,19 @@ export function serviceRow(svc, {memory = null, panel = null, restarts = null} =
 }
 
 const GLANCE_WORDS = 6;
+// T-3809 (System page 17 Nov: "1 job(s) failed (mood history); 60…", "slow: p95 0.20 s vs usual…"): the glance is the
+// sentence's first clause (up to ';', else before its bracket) when that clause fits the glance's words, before any cut
+const CLAUSE_WORDS = GLANCE_WORDS;
+const words = text => String(text || '').split(/\s+/).filter(Boolean);
 export const glanceWords = text => {
-  const w = String(text || '').split(/\s+/).filter(Boolean);
-  return w.length > GLANCE_WORDS ? `${w.slice(0, GLANCE_WORDS).join(' ')}…` : w.join(' ');
+  const w = words(text);
+  if (w.length <= GLANCE_WORDS) return w.join(' ');
+  const first = String(text).split(';')[0];
+  const balanced = (first.match(/\(/g) || []).length === (first.match(/\)/g) || []).length;
+  if (balanced && words(first).length <= CLAUSE_WORDS) return words(first).join(' ');
+  const head = first.split(' (')[0];
+  if (words(head).length <= CLAUSE_WORDS) return words(head).join(' ');
+  return `${w.slice(0, GLANCE_WORDS).join(' ')}…`;
 };
 
 /** The row's drawer: the service's full detail and, when one is offered, its Restart… (the existing confirmed flow). */

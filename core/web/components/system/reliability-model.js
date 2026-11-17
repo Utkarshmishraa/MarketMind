@@ -152,22 +152,32 @@ function restartLatency(m) {
  * cards: {service: {text, value (the card face's few words: '580 MB / 4 GB · +180 MB'), level, sentence (the drawer)}}. "Memory 463 MB of 4 GB, +31 MB since 09:15"; watch when the read judged it
  * (above its UNCALIBRATED share of the limit or growing faster than its limit per hour).
  */
-export function memoryLines(body) {
+// T-3809 (System page 17 Nov 08:45: jobs "5 GB / 12 GB", the previous evening's last sample under its night limit,
+// read as now while it ran at its 4.5 GB session limit): a sample older than this says its time on the face
+const MEMORY_SAMPLE_OLD_MS = 2 * 3600 * 1000;
+export function memoryLines(body, now = Date.parse(rec(body).computed_at || '') || Date.now()) {
   const m = rec(list(rec(body).measures).find(x => x?.id === 'memory'));
   if (m.status !== 'measured') return {};
   const day = rec(body).day;
+  const sampled = s => {
+    const at = Date.parse(s.at || '');
+    if (!Number.isFinite(at) || now - at <= MEMORY_SAMPLE_OLD_MS) return '';
+    return ` (sampled ${istDateKey(s.at) !== istDateKey(new Date(now).toISOString()) ? `${istDateWeekday(s.at)} ` : ''}${istClock(s.at)})`;
+  };
   return Object.fromEntries(list(m.services).map(s => {
     const since = s.since_at ? `${istClock(s.since_at)}${day && istDateKey(s.since_at) !== day ? ` ${istDateWeekday(s.since_at)}` : ''}` : null;
     // UI refinement S9: a growth that rounds to nothing ("+0 B") is not said
     const grown = since && num(s.since_start_mb) !== null && Math.abs(num(s.since_start_mb)) >= 0.5;
     const text = `Memory ${sizeFromMb(s.now_mb)} of ${sizeFromMb(s.limit_mb)}${grown ? `, ${sizeFromMb(s.since_start_mb, {sign: true})} since ${since}` : ''}`;
-    const value = `${sizeFromMb(s.now_mb)} / ${sizeFromMb(s.limit_mb)}${grown ? ` · ${sizeFromMb(s.since_start_mb, {sign: true})}` : ''}`;
+    const value = `${sizeFromMb(s.now_mb)} / ${sizeFromMb(s.limit_mb)}${grown ? ` · ${sizeFromMb(s.since_start_mb, {sign: true})}` : ''}${sampled(s)}`;
     const why = list(s.why).map(w => (w === 'growing' ? `growing ${sizeFromMb(s.per_hour_mb)} an hour since it warmed up`
       : `above ${num(rec(m.limits).warn_pct) ?? '?'}% of its limit`));
     const sentence = [text, `The day’s high ${sizeFromMb(s.high_mb)}, ${sizeFromMb(s.day_start_mb)} at ${istClock(s.day_start_at)} (first sample of the day)`,
       num(s.per_hour_mb) !== null ? `${sizeFromMb(s.per_hour_mb, {sign: true})} an hour since it warmed up` : null,
       why.length ? `Watch: ${why.join(' and ')}` : null].filter(Boolean).join('. ') + '.';
-    return [s.service, {text, value, level: s.level === 'watch' ? 'watch' : 'info', sentence}];
+    return [s.service, {text, value, level: s.level === 'watch' ? 'watch' : 'info', sentence,
+      // a start time is said only from a recent sample (an old one may predate a restart since)
+      started: sampled(s) ? null : s.started_at || null}];
   }));
 }
 

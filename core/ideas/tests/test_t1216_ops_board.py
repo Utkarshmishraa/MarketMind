@@ -86,7 +86,7 @@ async def test_degrading_flags_only_when_last_hour_exceeds_1_5x_the_baseline(sto
                "SERVER": {"sample_size": 5, "errors": 5, "p50_ms": 9000, "p95_ms": 9000}}       # too few to judge
     board = await make_board(store, metrics, ai_down).get()
     orch, tracker, server = card(board, "ideas"), card(board, "trades"), card(board, "broker")
-    assert orch["degrading"] and orch["degrading_reasons"][0].startswith("slow: p95 0.16 s vs usual 0.")   # T-1533: 2 s.f.
+    assert orch["degrading"] and orch["degrading_reasons"][0].startswith("slow: 0.16 s (p95; usually 0.")   # T-1533: 2 s.f.; T-3809: the time first
     assert "ms" not in orch["degrading_reasons"][0]
     assert not tracker["degrading"] and tracker["baseline_comparable"]
     assert not server["degrading"] and not server["baseline_comparable"]

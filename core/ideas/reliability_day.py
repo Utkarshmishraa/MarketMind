@@ -343,6 +343,12 @@ def capture(status: dict | None, error: str | None, day: date, now: datetime, sc
 
 
 # ── 4. deploys ──────────────────────────────────────────────────────────────────────────────────────────────────
+def _started_iso(value: Any) -> str | None:
+    """Docker's start time (nanoseconds, 'Z') as an ISO UTC time with microseconds, or None."""
+    moment = _parse(re.sub(r"(\.\d{6})\d+", r"\1", str(value or "")))
+    return moment.astimezone(timezone.utc).isoformat() if moment else None
+
+
 DEPLOYS_FILE = "deploys.json"     # deploy/docker/watchdog.py deploys_step (T-3809)
 DEPLOY_TARGET_SERVICE = {"web": "client"}   # a deploy target's name -> the request telemetry's service name here
 
@@ -488,6 +494,8 @@ def memory(state_dir: Path | None, day: date, now: datetime) -> dict[str, Any]:
                          "high_mb": max(r["used"] for r in today), "day_start_mb": today[0]["used"],
                          "day_start_at": today[0]["at"].isoformat(), "since_start_mb": grown,
                          "since_at": start["at"].isoformat(), "per_hour_mb": per_hour, "samples": len(today),
+                         # T-3809: when this container started (docker's own start time in the sample), for "Since"
+                         "started_at": _started_iso(last["started_at"]),
                          "level": "watch" if why else "info", "why": why})
     if not services:
         return {**base, "status": "not_measured", "level": "info", "limits": limits,
