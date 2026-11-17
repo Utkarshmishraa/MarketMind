@@ -49,6 +49,7 @@ class _Service:
         self.now = _at(9, 16)
         self.clock = lambda: self.now
         self.cache, self.state, self.sessions, self.store = _Bars(), {}, None, None
+        self.quiet: dict = {}               # token -> the close at which its last minute is not flushed yet
 
     async def _prefetch(self, requests, now, urgent, deadline):
         done = []
@@ -62,6 +63,8 @@ class _Service:
                 self.cache.held[(token, "15m")] = [Bar(datetime(2026, 11, 16, 15, 15, tzinfo=IST), 1, 1, 1, 1, 1)]
             else:
                 last = now.replace(second=0, microsecond=0)
+                if self.quiet.get(token) == last:   # a quiet stock: the stream has not closed its last minute yet
+                    last -= timedelta(minutes=1)
                 first = datetime(DAY.year, DAY.month, DAY.day, 9, 15, tzinfo=IST)
                 self.cache.held[(token, "1m")] = [Bar(first + timedelta(minutes=i), 1, 1, 1, 1, 1)
                                                   for i in range(int((last - first).total_seconds() // 60))]
@@ -135,6 +138,29 @@ def test_a_stock_setup_is_judged_at_its_own_close_from_the_first_candle(monkeypa
     state = service.state["option_lane_my_strategies"]
     assert state["loading"] == 0 and state["judged_for_candle"] == len(STOCKS)
     assert state["words"].startswith("Scanned at 10:00:05: 200 setups judged for the 10:00 candle")
+
+
+def test_a_stock_whose_last_minute_is_not_closed_yet_is_judged_at_the_next_close_not_the_next_candle(monkeypatch):
+    """Review lead 17 Nov: a quiet stock's last minute may not be closed by the stream 2 s after the close; the read
+    comes back without it. The series is behind, so the next close of the same window reads it again."""
+    lane, service, tokens, contracts, v = _lane(monkeypatch)
+    quiet = tokens["S150"]
+    service.quiet[quiet] = _at(10, 0, 0)
+
+    async def morning():
+        got_at = {}
+        at = _at(9, 16)
+        while at <= _at(10, 3):
+            service.now = at
+            for s in await lane.signals(at, tokens, contracts):
+                if s["symbol"] == "S150":
+                    got_at[s["trigger_bar"]["ts_open"]] = at
+            await _drain()
+            v[0] += 60.0
+            at += timedelta(minutes=1)
+        return got_at
+    got_at = asyncio.run(morning())
+    assert got_at[_at(9, 45, 0).isoformat()] == _at(10, 1)   # one close later, inside the window (lane: not MISSED)
 
 
 def test_before_any_scan_the_state_says_not_scanned_yet_never_judged_0(monkeypatch):
