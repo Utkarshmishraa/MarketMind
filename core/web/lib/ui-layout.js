@@ -60,7 +60,6 @@ export const LAYOUT = deepFreeze({
     "end": [
       "clock",
       "refresh",
-      "live",
       "alerts",
       "help"
     ],
