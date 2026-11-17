@@ -120,13 +120,16 @@ def test_the_legacy_value_is_truncated_not_rounded():
 # ---- the four wrong lots of the first build (real rows of the stored NSE files, tests/data/t3806)
 
 FIXTURES = Path(__file__).parent / "data" / "t3806"
+FIXTURE_DAYS = {"ADANIENT": ["fo28MAR2019", "fo29MAR2019"], "CUMMINSIND": ["fo30OCT2020", "fo02NOV2020"],
+                "APOLLOTYRE": ["fo14MAR2019", "fo15MAR2019"], "ARVIND": ["fo06MAR2019", "fo07MAR2019"],
+                "RELIANCE": ["fo03OCT2016", "fo04OCT2016"]}
 
 
 def _real_lots(tmp_path: Path, stock: str) -> "data.FoLots":
     inbox = tmp_path / stock
     inbox.mkdir()
-    for path in sorted(FIXTURES.glob(f"fo*_{stock}.csv")):
-        _zip(inbox, path.name.split("_")[0] + "bhav.csv.zip", path.read_text(encoding="utf-8"))
+    for day in FIXTURE_DAYS[stock]:   # named files only (never a folder walk)
+        _zip(inbox, f"{day}bhav.csv.zip", (FIXTURES / f"{day}_{stock}.csv").read_text(encoding="utf-8"))
     out = tmp_path / f"{stock}.json"
     assert tool.main(["--dir", str(inbox), "--lots", str(out)]) == 0
     return data.FoLots(json.loads(out.read_text(encoding="utf-8")))
