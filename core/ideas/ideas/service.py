@@ -67,6 +67,36 @@ EQUITY_COMMIT_CHUNK = 16   # T-568: equity symbols per save in the slow pass (~8
 BAR_CACHE_FILE = "ideas-bar-cache.sqlite3"   # T-1429: next to the decisions database (decisions state volume)
 
 
+def _simulate_chunk(inputs: list[tuple[str, list[Bar], list[Bar]]], params: dict) -> list[Idea]:
+    """T-4037: one equity chunk's simulation, (symbol, daily bars, 15-minute bars) in order: CPU only, no cache, store or
+    loop state, so the slow pass runs it in a worker thread (asyncio.to_thread copies the pass's context: its stage
+    timings and lanes)."""
+    collected: list[Idea] = []
+    for symbol, daily, intraday in inputs:
+        sessions = sorted({b.session for b in intraday})[-15:]
+        mark = stage_timing.clock()
+        collected += simulate_equity(symbol, daily, intraday, 15, sessions, params)
+        stage_timing.lap("simulate_equity_s", mark)
+    return collected
+
+
+def _advance_walks(walks: list[tuple[Idea, list[Bar], int, list[Bar] | None]], daily: dict[str, list[Bar]],
+                   now: datetime, params: dict) -> list[Idea]:
+    """T-1491 / T-4037: each open idea on its own stored levels over the bars given (copied from the cache on the loop),
+    in order; the ideas with a new event. CPU only, run in a worker thread. One bad record never stops the walk."""
+    moved: list[Idea] = []
+    for idea, bars, minutes, spot in walks:
+        contexts = () if idea.kind == "OPTION" else daily_contexts(
+            idea.symbol, daily.get(idea.symbol) or [], lookback=params["equity"]["breakout"]["lookback_sessions"])
+        try:
+            if own_levels.advance(idea, bars, minutes, now, params, contexts, spot):
+                moved.append(idea)
+        except (KeyError, TypeError, ValueError) as exc:   # nothing is saved for it
+            _log.warning("idea_own_levels_failed idea_id=%s symbol=%s error=%s", idea.idea_id, idea.symbol,
+                         type(exc).__name__)
+    return moved
+
+
 def parse_members(text: str) -> dict[str, dict]:
     rows = list(csv.DictReader(io.StringIO(text.lstrip("﻿"))))
     members = {r["Symbol"].strip(): {"symbol": r["Symbol"].strip(), "isin": r["ISIN Code"].strip(),
@@ -471,21 +501,13 @@ class IdeasService(BarReads, DailyRefresh, IdeaCommit, StopWatchPass, LeasePass,
         if spot_reads:
             await self._prefetch(spot_reads, now, False, deadline)   # the invalidation exit reads them when present
         daily = await asyncio.to_thread(self._daily_many, sorted({p[0].symbol for p in plans if p[0].kind != "OPTION"}))
-        moved: list[Idea] = []
-        for (idea, minutes, token, held, start), good in zip(plans, ok):
-            if not good:
-                continue
-            option = idea.kind == "OPTION"
-            contexts = () if option else daily_contexts(
-                idea.symbol, daily.get(idea.symbol) or [], lookback=params["equity"]["breakout"]["lookback_sessions"])
-            spot = self.cache.bars(held, "5m", start) if option and held is not None else None
-            try:
-                if own_levels.advance(idea, self.cache.bars(token, interval[minutes], start), minutes, now, params,
-                                      contexts, spot):
-                    moved.append(idea)
-            except (KeyError, TypeError, ValueError) as exc:   # one bad record never stops the pass; nothing is saved
-                _log.warning("idea_own_levels_failed idea_id=%s symbol=%s error=%s", idea.idea_id, idea.symbol,
-                             type(exc).__name__)
+        walks = []
+        for (idea, minutes, token, held, start), good in zip(plans, ok):   # the loop's cache, copied on the loop
+            if good:
+                spot = self.cache.bars(held, "5m", start) if idea.kind == "OPTION" and held is not None else None
+                walks.append((idea, self.cache.bars(token, interval[minutes], start), minutes, spot))
+        # T-4037: the walks (and the daily contexts) are CPU only: a worker thread, never the event loop
+        moved = await asyncio.to_thread(_advance_walks, walks, daily, now, params)
         if not moved:
             return len(rows), 0
         async with self.save_lock:
@@ -532,14 +554,13 @@ class IdeasService(BarReads, DailyRefresh, IdeaCommit, StopWatchPass, LeasePass,
                 if not ready:
                     continue
                 daily_of = await asyncio.to_thread(self._daily_many, ready)   # T-564
-                collected: list[Idea] = []
-                for symbol in ready:
+                inputs = []
+                for symbol in ready:   # the cache is the loop's: its bars are copied here, on the loop
                     self._slow_seen[symbol] = clk.monotonic()
-                    intraday = self.cache.bars(tokens[symbol], "15m", start)
-                    sessions = sorted({b.session for b in intraday})[-15:]
-                    mark = stage_timing.clock()
-                    collected += simulate_equity(symbol, daily_of[symbol], intraday, 15, sessions, params)
-                    stage_timing.lap("simulate_equity_s", mark)
+                    inputs.append((symbol, daily_of[symbol], self.cache.bars(tokens[symbol], "15m", start)))
+                # T-4037: the chunk's simulation is CPU only; it runs in a worker thread, so the event loop (the Ideas
+                # page's build, every other read) is never held for it. Same function, same inputs, same order.
+                collected = await asyncio.to_thread(_simulate_chunk, inputs, params)
                 created += await self._commit(collected, now, params)
         finally:
             if pending is not None and not pending.done():
