@@ -35,6 +35,7 @@ from shared.contracts import strategy_legs as sl
 from shared.contracts import strategy_math as sm
 from shared.contracts.kite_history import family_reads_per_second
 from shared.contracts.kite_names import option_is_index
+from shared.contracts import kite_session
 from shared.contracts.kite_session import ACCOUNT_CHOICE_PATTERN, account_meta, account_scope
 from trades.kite_calcs import MARGIN_SECONDS
 from shared.contracts.numeric import parse_number
@@ -444,4 +445,5 @@ def for_accounts(body: dict, ids: tuple[str, ...]) -> dict:
     none), with the accounts named. Pure."""
     mine = lambda s: (s.get("account_id") or "primary") in ids   # noqa: E731
     return {**body, **{k: [s for s in body.get(k) or [] if mine(s)] for k in ("strategies", "single_legs", "suggestions")},
-            "accounts": [account_meta(a) for a in ids]}
+            "accounts": [account_meta(a) for a in ids],
+            "account_choices": [account_meta(a.id) for a in kite_session.ACCOUNTS]}   # the page's A / B / Both selector

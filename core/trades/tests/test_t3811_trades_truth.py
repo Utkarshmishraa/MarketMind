@@ -124,5 +124,6 @@ def test_the_workbench_keeps_only_the_chosen_accounts(monkeypatch):
     b = client.get(wb.ROUTE, params={"account": "b"}).json()
     assert [s["strategy_id"] for s in b["single_legs"]] == ["b1"] and b["suggestions"] == []
     assert [a["label"] for a in b["accounts"]] == ["Account B (main)"]
+    assert [c["letter"] for c in b["account_choices"]] == ["a", "b"]           # the page draws its selector from these
     a = client.get(wb.ROUTE, params={"account": "a"}).json()
     assert [s["strategy_id"] for s in a["single_legs"]] == ["a1"] and len(a["suggestions"]) == 1
