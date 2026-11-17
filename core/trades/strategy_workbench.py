@@ -27,7 +27,7 @@ from datetime import date, datetime
 from typing import Any, Callable
 
 import httpx
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Query
 
 import shared.session
 from shared.contracts import event_risk as er
@@ -35,6 +35,7 @@ from shared.contracts import strategy_legs as sl
 from shared.contracts import strategy_math as sm
 from shared.contracts.kite_history import family_reads_per_second
 from shared.contracts.kite_names import option_is_index
+from shared.contracts.kite_session import ACCOUNT_CHOICE_PATTERN, account_meta, account_scope
 from trades.kite_calcs import MARGIN_SECONDS
 from shared.contracts.numeric import parse_number
 from trades.strategies import FEED_REUSE_S, FEED_TIMEOUT_S, PERSONAL, StrategyBook, _iso, _when, leg_of
@@ -425,7 +426,22 @@ def workbench_router(bench: Workbench) -> APIRouter:
     router = APIRouter()
 
     @router.get(ROUTE)
-    async def strategy_workbench() -> dict[str, Any]:
-        return await asyncio.to_thread(bench.read)
+    async def strategy_workbench(account: str | None = Query(default=None, pattern=ACCOUNT_CHOICE_PATTERN)) -> dict[str, Any]:
+        """T-3811: ``account`` (a | b | both, the page's selector) keeps only those accounts' strategies, single legs and
+        suggestions, and names them; none: every account's (the old answer)."""
+        try:
+            ids = account_scope(account) if account is not None else None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        body = await asyncio.to_thread(bench.read)
+        return body if ids is None else for_accounts(body, ids)
 
     return router
+
+
+def for_accounts(body: dict, ids: tuple[str, ...]) -> dict:
+    """The workbench answer of the chosen accounts only (a strategy's ``account_id``; the primary account's rows carry
+    none), with the accounts named. Pure."""
+    mine = lambda s: (s.get("account_id") or "primary") in ids   # noqa: E731
+    return {**body, **{k: [s for s in body.get(k) or [] if mine(s)] for k in ("strategies", "single_legs", "suggestions")},
+            "accounts": [account_meta(a) for a in ids]}
