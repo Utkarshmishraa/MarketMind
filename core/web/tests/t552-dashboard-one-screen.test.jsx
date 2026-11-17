@@ -52,7 +52,7 @@ describe('T-552 one screen on the template', () => {
 describe('T-552 visuals from the data already on the page', () => {
   it('index cards carry the day range bar with low and high; no price (the Market panel has it)', () => {
     const html = render();
-    expect(html).toMatch(/data-card="n50"[\s\S]*data-card="bank"/);
+    expect(html).toMatch(/data-card="index-today"[\s\S]*data-card="heat"/);   // T-3799: the chosen index's day, then its map
     expect(text(html)).toMatch(/25,061/);
     expect(text(html)).not.toContain('25,184.3');
   });

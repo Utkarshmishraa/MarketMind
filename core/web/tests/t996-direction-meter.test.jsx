@@ -5,6 +5,7 @@
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {agreementText, directionMeter, directionMeters, meterInputs, METER_INDICES} from '../components/market-insight/direction-meter.js';
+import {CHAIN_INDEX_LIST} from '../lib/indices.js';
 import {DirectionDetail, DirectionMeters} from '../components/market-insight/DirectionMeters.jsx';
 import {optionsScreen} from '../components/market-insight/InsightScreen.jsx';
 import {FIXTURE_RENDERERS, SCREEN_DATA} from './market-insight-screen-fixtures.jsx';
@@ -58,9 +59,12 @@ describe('T-996 direction meter model', () => {
   });
 
   it('one meter per index, in the picker order', () => {
-    expect(METER_INDICES).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY']);
-    expect(directionMeters({FINNIFTY: BULL}).map(m => [m.symbol, m.word])).toEqual([
+    // T-3799: every index with a recorded chain of the one list (lib/indices.js), not a hard-coded four
+    expect(METER_INDICES).toEqual(CHAIN_INDEX_LIST.map(i => i.symbol));
+    expect(METER_INDICES).toEqual(expect.arrayContaining(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX', 'BANKEX']));
+    expect(directionMeters({FINNIFTY: BULL}).slice(0, 4).map(m => [m.symbol, m.word])).toEqual([
       ['NIFTY', 'Loading'], ['BANKNIFTY', 'Loading'], ['FINNIFTY', 'Leans up'], ['MIDCPNIFTY', 'Loading']]);
+    expect(directionMeters({FINNIFTY: BULL})).toHaveLength(METER_INDICES.length);
   });
 });
 
@@ -77,7 +81,7 @@ describe('T-996 Direction by index card', () => {
     expect(face).toMatch(/MIDCAP No reading not read: HTTP 503/);
     expect(face).toMatch(/Information only: not yet tested on past data/);
     expect(html).toContain('left:79.8%');
-    expect((html.match(/data-lean="/g) || []).length).toBe(4);
+    expect((html.match(/data-lean="/g) || []).length).toBe(METER_INDICES.length);   // T-3799: one per index of the list
   });
 
   it("the drawer: every input's vote and the served cut-offs", () => {

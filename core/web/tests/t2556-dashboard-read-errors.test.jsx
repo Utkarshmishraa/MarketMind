@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
-import {DashboardReadError, withReadFailure, buildView, dashboardCards} from '../components/dashboard/Dashboard';
+import {DashboardReadError, withReadFailure, buildView, dashboardCards, indexBlockCards} from '../components/dashboard/Dashboard';
 import {configContext} from './support/config-context';
 describe('Dashboard read failures', () => {
   it.each(['index prices','the market plan','company prices','the index catalogue','waiting ideas'])('names the missing %s and retries only its read', what => {
@@ -33,8 +33,8 @@ describe('Dashboard read failures', () => {
     const ui={selected:'NSE:NIFTY 50',heatMode:'sector',moversBasis:'prev'};
     const now=Date.parse('2026-10-30T11:00:00+05:30');
     const view=buildView({config:configContext(),now,insight:failed,universe,catalogue:{rows:[]},monitor:failed,plan:failed,news:{},ui});
-    const cards=dashboardCards({view,ui,set:{selected:()=>{},research:()=>{}},universe,now});
-    for (const id of ['desk','n50','bank','events','sectors','moves','heat']) {
+    const cards=[...dashboardCards({view,ui,set:{selected:()=>{},research:()=>{}},universe,now}),...indexBlockCards({view,ui,set:{selected:()=>{},research:()=>{}},universe,now})];
+    for (const id of ['desk','index-today','every-index','events','moves','heat']) {   // T-3799: the index block's cards too
       const card=cards.find(c=>c.id===id);
       expect(card,id).toBeDefined();
       const html=render(card.body);
