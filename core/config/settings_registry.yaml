@@ -11839,6 +11839,8 @@ code_constants:
      reason: "T-3747 (review 17 Nov): how long the mood recorder waits before reading an unreadable mood.yaml again (it cannot come from that file); plumbing, no trading value"}
   - {file: core/backtest/sandbox/replay_vs_live.py, class: PROTOCOL, names: ["CLOSE_S"],
      reason: "Review C workstream A8 (17 Nov 2026): a replay alert matches a live one when it fires within one 1-minute close (60 s) of it; a report's matching tolerance, never a gate or a trading value"}
+  - {file: core/ideas/alerts/news_sources.py, class: OPERATIONS, names: ["CHECK_SECONDS", "FETCH_TIMEOUT_S", "POLLS_SILENT", "SILENT_AFTER_MINUTES"],
+     reason: "T-3738 (18 Nov 2026): the silent alert when an official news feed has no good read: UNCALIBRATED house bounds (60 min or 3 polls, whichever is longer, from the cash open; polled every 300 s, 2 s read timeout); the alert is silent and gates nothing, no trading value"}
   - {file: core/ideas/alerts/second_opinion.py, class: OPERATIONS, names: ["FETCH_TIMEOUT_S", "MAX_READS_PER_RUN", "NEWS_WAIT_SECONDS", "RETRY_SECONDS", "EXPLAIN_TIMEOUT_S", "DEDUP_MINUTES"],
      reason: "T-3651: the second opinion's background reads (timeout, reads per run, how long the facts wait for the at-send news read, score retry pacing): plumbing after the alert is out, no trading value. T-3656: the explainer read's timeout and the window that folds alerts of one symbol, side and family into one opportunity for the research figures (counting only, never a gate)"}
   - {file: core/ideas/desk_view.py, class: DISPLAY, names: ["AGREEMENT_NONE"],
