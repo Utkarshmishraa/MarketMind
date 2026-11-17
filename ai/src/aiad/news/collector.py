@@ -291,8 +291,9 @@ def is_google_item(source_id: str, url: str = "") -> bool:
 
 # Owner 16 Nov 2026 (News and Home: "PNB among 4 stocks ..." showed under FEDERALBNK and KOTAKBANK): the tagger's
 # version. 1 = every company named in the headline and lede was a tag; 2 = the story's main subject only, every other
-# company a mention. A stored row keeps the version it was tagged with; a read re-tags it (store.verified_tags).
-TAG_VERSION = 2
+# company a mention; 3 (T-3738) = the one resolver's answer (aiad.news.entities), with the story's ``entity``. A stored
+# row keeps the version it was tagged with; a read re-tags it (store.verified_tags).
+TAG_VERSION = 3
 # A list or roundup headline ("X among 4 stocks to buy", "Stocks to watch", "Top gainers", "5 bank stocks"): it is about
 # several stocks, so a company it names is its subject only when the headline starts with that one company.
 _LIST_HEADLINE = re.compile(r"(?<![a-z0-9])(among|stocks? to (watch|buy|sell|track|bet on)|top (gainers?|losers?|picks?)|"
@@ -305,46 +306,32 @@ _LIST_HEADLINE = re.compile(r"(?<![a-z0-9])(among|stocks? to (watch|buy|sell|tra
 SUBJECT_AT_MAX = 2   # a headline's subject begins it (characters allowed before the name: a quote or a dash)
 
 
-def story_tags(google: bool, headline: str, summary: str, keyword_map: list[tuple[str, str]]) -> dict:
-    """The stocks a story is about: {symbols, symbol_evidence, mentions, list_article}.
+def story_tags(google: bool, headline: str, summary: str, keyword_map: list[tuple[str, str]], *, filing: bool = False,
+               ambiguous: list[str] | None = None) -> dict:
+    """The stocks a story is about: {symbols, symbol_evidence, mentions, list_article, entity}.
 
+    T-3738 (one symbol rule): the answer of the one resolver (aiad.news.entities.resolve), never a rule of its own.
     T-1882 (live 29 Oct: "3 Defense Stocks to Watch..." tagged INFY/SUNPHARMA/TITAN/TATAMOTORS): a Google News item's
-    description is not the article but Google's list of OTHER outlets' headlines on nearby stories (page chrome), so a
-    Google item is tagged from its own headline only. A direct publisher feed's description is the article's own lede.
-    Owner 16 Nov 2026 (TAG_VERSION 2): a story is attached as the MAIN story only to the stock it is mainly about:
-      * the one company its headline names (a list headline: only when it starts with that name, "PNB among 4 stocks");
-      * with no company in the headline, the one company its lede names;
-      * two or more in the headline, or in a lede without a headline name: about several, the main stock of none.
-    Every other company named is a ``mentions`` entry ("also mentioned in"), never a tag. High confidence: named in the
-    headline; medium: only in the lede. Untagged is better than wrong."""
-    from aiad.news import universe
+    description is not the article but Google's list of OTHER outlets' headlines, so a Google item is resolved from its
+    own headline only. Owner 16 Nov 2026: a story's ``symbols`` holds its main stock only (RESOLVED) and its index or
+    asset tags; every other company named is a ``mention`` ("also mentioned in"), never a tag. High confidence: named in
+    the headline; medium: only in the lede. ``entity`` is the resolver's answer as served (entities.served): a story
+    with no main stock says why in words on screen (a list of N, a shared name, nothing named), never a guessed symbol.
+    Untagged is better than wrong."""
+    from aiad.news import entities
 
-    assets = {symbol for _, symbol in universe._asset_names()}   # an index or asset is a market tag, never a subject
-
-    def first_each(found: list[tuple[int, str, str]]) -> list[tuple[int, str, str]]:
-        return sorted({t: (pos, t, name) for pos, t, name in reversed(found)}.values())
-
-    head = first_each(_matches(headline, keyword_map))
-    lede = [] if google else first_each([m for m in _matches(summary, keyword_map) if m[1] not in {h[1] for h in head}])
-    markets = ([{"symbol": t, "name": n, "where": "headline", "confidence": "high"} for _, t, n in head if t in assets]
-               + [{"symbol": t, "name": n, "where": "summary", "confidence": "medium"} for _, t, n in lede if t in assets])
-    head, lede = [h for h in head if h[1] not in assets], [m for m in lede if m[1] not in assets]
-    is_list = bool(_LIST_HEADLINE.search(_normalize(headline)))
-    main: dict | None = None
-    if len(head) == 1 and (not is_list or head[0][0] <= SUBJECT_AT_MAX):
-        main = {"symbol": head[0][1], "name": head[0][2], "where": "headline", "confidence": "high"}
-    elif not head and len(lede) == 1 and not is_list:
-        main = {"symbol": lede[0][1], "name": lede[0][2], "where": "summary", "confidence": "medium"}
-    named = [t for _, t, _ in head + lede]
-    rows = sorted(([main] if main else []) + markets, key=lambda r: r["where"] != "headline")[:8]
-    return {"symbols": [r["symbol"] for r in rows], "symbol_evidence": rows,
-            "mentions": [t for t in named if not main or t != main["symbol"]][:8], "list_article": is_list or len(named) > 1}
+    answer = entities.resolve(headline, summary, keyword_map, ambiguous=ambiguous, filing=filing, google=google)
+    main = ([{"symbol": answer["symbol"], "name": _name_of(answer, headline, summary, keyword_map),
+              "where": answer["where"], "confidence": answer["confidence"]}] if answer["status"] == "RESOLVED" else [])
+    rows = sorted(main + answer["markets"], key=lambda r: r["where"] != "headline")[:8]
+    return {"symbols": [r["symbol"] for r in rows], "symbol_evidence": rows, "mentions": answer["mentions"],
+            "list_article": answer["list_article"], "entity": entities.served(answer)}
 
 
-def tag_story(google: bool, headline: str, summary: str, keyword_map: list[tuple[str, str]]) -> tuple[list[str], list[dict]]:
-    """(symbols, symbol_evidence) of ``story_tags``: the story's main stock with its evidence."""
-    tags = story_tags(google, headline, summary, keyword_map)
-    return tags["symbols"], tags["symbol_evidence"]
+def _name_of(answer: dict, headline: str, summary: str, keyword_map: list[tuple[str, str]]) -> str:
+    """The name the article used for its resolved company (the evidence a chip shows)."""
+    text = headline if answer["where"] == "headline" else summary
+    return next((name for _, t, name in _matches(text, keyword_map) if t == answer["symbol"]), answer["symbol"])
 
 
 def _infer_factors(body: str) -> list[str]:
@@ -469,6 +456,7 @@ def parse_feed(source: dict, content: bytes, keyword_map: list[tuple[str, str]],
             "tickers": tickers,
             "symbolEvidence": symbol_evidence,
             "mentions": tags["mentions"],
+            "entity": tags["entity"],
             "macroFactors": _infer_factors(body),
             "marketCapBucket": _infer_market_cap_bucket(region, tickers, body),
         })
@@ -519,6 +507,7 @@ def build_story(cluster: list[dict]) -> dict:
         "symbols": list(rep.get("tickers") or []),
         "symbol_evidence": list(rep.get("symbolEvidence") or []),
         "mentions": list(rep.get("mentions") or []),
+        "entity": dict(rep["entity"]) if isinstance(rep.get("entity"), dict) else None,   # T-3738: the resolver's answer
         "tag_version": TAG_VERSION,
         "summary": rep.get("description", ""),
         "provenance": {"feed_ids": list(dict.fromkeys(s["sourceId"] for s in cluster)), "sources": counted,

@@ -103,6 +103,9 @@
       CAPTURE_LOSS:       {severity: 'warn',     sound: 'consider', banner: false, hold: true,  label: 'Live data lost'},
       // T-3353 (alerts.yaml tiers.data): the external backup drive is not attached; like CAPTURE_LOSS, planned by service-alerts.js
       BACKUP_DRIVE_MISSING: {severity: 'warn',   sound: 'consider', banner: false, hold: true,  label: 'Backup drive not attached'},
+      // T-3738: an official news source (exchange filings, RBI, SEBI) with no good read in session; planned by service-alerts.js.
+      // Not act now, not a service down, not lost capture: SILENT (no sound, no banner), listed until Seen.
+      NEWS_SOURCE_SILENT: {severity: 'warn',   sound: null,       banner: false, hold: true,  label: 'Official news source silent'},
       // T-3201: a held leg crossed into hard to exit (no bid, or a spread far past the limit): one sound, no banner. Every other exit read is a word on its state line.
       HARD_TO_EXIT:       {severity: 'warn',     sound: 'siren',    banner: false, hold: false, label: 'Hard to exit'},
     },
@@ -120,6 +123,7 @@
       MIA_STOP_REACHED: 'MIA_STOP_REACHED',
       STOP_PRICE_DOUBT: 'STOP_PRICE_DOUBT', LIQUIDITY_WORSENED: 'HARD_TO_EXIT',
       ENTRY_DETECTED: 'ENTRY_DETECTED', ENTRY_AGAINST_EVIDENCE: 'ENTRY_AGAINST_EVIDENCE', SERVICE_DOWN: 'SERVICE_DOWN', CAPTURE_LOSS: 'CAPTURE_LOSS', BACKUP_DRIVE_MISSING: 'BACKUP_DRIVE_MISSING',
+      NEWS_SOURCE_SILENT: 'NEWS_SOURCE_SILENT',   // T-3738
       PULLBACK_READ: 'PULLBACK_READ', PULLBACK_HOLDING: 'PULLBACK_READ', PULLBACK_FAILING: 'PULLBACK_READ', PULLBACK_UNCLEAR: 'PULLBACK_READ',
       IDEA: 'NEW_IDEA', NEW_IDEA: 'NEW_IDEA', ACTIVATED: 'ENTRY_REACHED', READY_TO_TAKE: 'READY_VERIFIED',
     },

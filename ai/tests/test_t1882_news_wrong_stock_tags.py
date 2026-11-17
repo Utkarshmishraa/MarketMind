@@ -144,7 +144,7 @@ def test_t3180_a_stock_named_only_in_a_direct_feeds_text_is_found_and_a_google_l
     stock, so the holdings read finds a story with no name in its headline. A Google item's text is other outlets' headlines
     (T-1882): untagged stays better than wrong."""
     title, lede = "Software results round-up", "Infosys raised its guidance for the year."
-    direct, _ = collector.tag_story(False, title, lede, STATIC)
-    google, _ = collector.tag_story(True, title, lede, STATIC)
+    direct = collector.story_tags(False, title, lede, STATIC)["symbols"]
+    google = collector.story_tags(True, title, lede, STATIC)["symbols"]
     assert store._about({"title": title, "symbols": direct}, ["INFY"])
     assert not store._about({"title": title, "symbols": google}, ["INFY"])

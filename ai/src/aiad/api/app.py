@@ -414,6 +414,28 @@ def create_app(
             return {"symbols": {}, "window_hours": window_hours, "as_of": None, "status": "UNAVAILABLE",
                     "reason": f"the AI news store could not be read ({type(exc).__name__})"}
 
+    @app.get("/v1/news/sources")
+    def news_sources(client: str = Depends(client_guard)) -> dict:
+        """T-3738: each feed's health (aiad.news.health.view: state, last good read, last error), for core's alert
+        on an official source with no good read in session (ideas/alerts/news_sources.py). Read-only; never fetches."""
+        import sqlite3
+        from datetime import UTC, datetime
+
+        from aiad.news import health as news_health
+        from aiad.news import store as news_store
+
+        require_capability(client, "news/read")
+        now = datetime.now(UTC)
+        try:
+            conn = news_store.connect()
+            try:
+                return {"as_of": now.isoformat(), "status": "OK", "sources": news_health.view(conn, now)}
+            finally:
+                conn.close()
+        except sqlite3.Error as exc:
+            return {"as_of": now.isoformat(), "status": "UNAVAILABLE", "sources": [],
+                    "reason": f"the AI news store could not be read ({type(exc).__name__})"}
+
     @app.get("/v1/news/filings")
     def news_filings(symbol: str, days: int = 30, client: str = Depends(client_guard)) -> dict:
         """The stored exchange filings that name ``symbol`` (link = the filing document), for core's company research

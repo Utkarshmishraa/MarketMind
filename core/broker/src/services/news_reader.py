@@ -65,6 +65,8 @@ def to_legacy_item(story: dict) -> dict:
         "tickers": list(story.get("symbols") or []),
         # owner 16 Nov 2026: the other stocks a list or roundup article names ("also mentioned in"), never its tickers
         "mentions": list(story.get("mentions") or []),
+        # T-3738: the one resolver's answer, so a story with no main stock says why in words (never a guessed symbol)
+        "entity": dict(story["entity"]) if isinstance(story.get("entity"), dict) else None,
         "region": story.get("region") or "GLOBAL",
         "marketCapBucket": story.get("market_cap_bucket") or "LARGE",
         "sectors": ["Macro"],
@@ -92,6 +94,7 @@ def source_health(row: dict) -> dict:
             "tier": row.get("tier") or "PUBLISHER", "kind": row.get("kind") or "", "state": row.get("state") or "",
             "health": row.get("health") or "NEVER_READ", "licence": row.get("licence") or "", "content": row.get("content") or "",
             "lastFetchAt": row.get("last_fetch_at"), "lastOkAt": row.get("last_ok_at"), "lastItemAt": row.get("last_item_at"),
+            "lastItemsAt": row.get("last_items_at"),   # T-3738: its last good read (one that listed items)
             "lastError": row.get("last_error"), "lastErrorAt": row.get("last_error_at"),
             "consecutiveErrors": int(row.get("consecutive_errors") or 0), "itemsLast": int(row.get("items_last") or 0),
             # T-3611: the registry fields and the newest errors

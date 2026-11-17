@@ -17,7 +17,8 @@
       "symbols": ["RELIANCE"],
       "symbol_evidence": [{"symbol": "RELIANCE", "name": "reliance industries", "where": "headline", "confidence": "high"}],
       "mentions": [],
-      "tag_version": 2,
+      "entity": {"status": "RESOLVED", "symbol": "RELIANCE", "companies": 1, "list_article": false},
+      "tag_version": 3,
       "tags_corrected": false,
       "summary": "Reliance Industries reported quarterly profit above analyst estimates.",
       "provenance": {

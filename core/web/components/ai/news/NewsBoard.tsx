@@ -72,7 +72,8 @@ export function StoryFull({story, briefing = null}: {story: StoryView; briefing?
     {/* T-3611 step 8: published vs first seen, the official / reported mark, category, impact, tone, its event */}
     <StoryMarks times={story.times} marks={story.marks} />
     {story.symbols.length ? <p className={own.meta}>{story.symbols.map((sym) => <ContractLink key={sym} contract={{symbol: sym, exchange: 'NSE', kind: 'EQUITY'}} className="ui-chip"
-      data-testid="news-symbol-chip" title={`${sym}: quick view (chart, price, levels)`}>{sym}</ContractLink>)}</p> : null}
+      data-testid="news-symbol-chip" title={`${sym}: quick view (chart, price, levels)`}>{sym}</ContractLink>)}</p>
+      : story.subjectNote ? <p className={own.note} data-testid="news-subject-note">{story.subjectNote}</p> : null}
     {story.summary ? <p className={own.text}><span className={own.label}>From the source:</span> {story.summary}</p>
       : <p className={own.note} data-testid="news-headline-only">{HEADLINE_ONLY_NOTE}</p>}
     {briefing ? <StoryBriefing id={story.id} open={briefing === 'open'} /> : null}
@@ -124,17 +125,11 @@ export function AlsoMentioned({row}: {row: SymbolRow}) {
     {safeHttpUrl(s.url) ? <a href={safeHttpUrl(s.url) as string} target="_blank" rel="noopener noreferrer">{s.title}</a> : s.title}</span>)}</p>;
 }
 
-/** UI WP-2 (spec N4, until the story-to-stock matcher is fixed on the server): a story naming several stocks whose
- *  headline does not name this one is "In a list", never presented as news about it. */
-export const inAList = (symbol: string, story: StoryView | undefined) => Boolean(story && story.symbols.length >= 3
-  && !new RegExp(`\\b${symbol.replace(/[^A-Za-z0-9]/g, '')}\\b`, 'i').test(story.title));
-
 /** A symbol row's chips in order (kind first, then impact); RowChips draws two and names the rest in a tooltip. */
 export function symbolChips(row: SymbolRow): RowChip[] {
   const top = row.stories[0];
   return [
     row.tie !== 'other' ? {key: 'tie', text: TIE_WORD[row.tie], tone: row.tie === 'position' || row.tie === 'holding' ? 'act' : 'dec', title: chipTitle(row.tie)} : null,
-    inAList(row.symbol, top) ? {key: 'list', text: 'In a list', tone: 'info', testid: 'news-in-list', title: `In a list: ${top?.symbols.length} stocks named, not ${row.symbol} in the headline. Not about it.`} : null,
     ...markChips(top?.marks ?? null),
     row.india ? {key: 'india', text: 'India effect', tone: 'info', title: chipTitle('india')} : null,
   ].filter(Boolean) as RowChip[];
@@ -188,6 +183,7 @@ export function StoryRows({stories, now}: {stories: StoryView[]; now: number}) {
             ...(s.outletCount > 1 ? [{key: 'outlets', text: `${s.outletCount} outlets`, tone: widelyReported(s) ? 'act' : 'info', testid: 'news-outlets', title: `${chipTitle('outlets')} ${s.outlets}`}] : []),
             ...(s.india ? [{key: 'india', text: 'India effect', tone: 'info', title: chipTitle('india')}] : [])]} />
         </span>
+        {!s.symbols.length && s.subjectNote ? <span className={own.note} data-testid="news-subject-note">{s.subjectNote}</span> : null}
         {s.summary ? <span className={own.lede} data-testid="news-lede"><span className={own.label}>From {s.outlet || 'the source'}:</span> {s.summary}</span> : null}
       </button>
     </li>)}

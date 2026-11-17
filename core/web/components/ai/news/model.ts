@@ -52,6 +52,8 @@ export interface StoryView {
   outlets: string;
   /** T-1475: the NSE symbols the story is matched to (each chip opens the Contract quick view) */
   symbols: string[];
+  /** T-3738: why a story carries no stock, in words, from the AI service's one resolver ("" when it has one or names none) */
+  subjectNote: string;
   /** the feed's own text; "" when it gave only the headline (`headlineOnly`, the story says so in plain words) */
   summary: string;
   headlineOnly: boolean;
@@ -74,7 +76,25 @@ type Item = NewsStory & {region?: string; publishedAt?: string; description?: st
   detail?: string | null; ingestedAt?: string | null; firstReportedAt?: string | null; reportCount?: number;
   reports?: Array<{id?: string | null; title?: string; publisher?: string; url?: string | null; publishedAt?: string; summary?: string}>;
   verification?: {sourceCount?: number};
-  indiaImpact?: Array<{channel?: string; interpretation?: string}>};
+  indiaImpact?: Array<{channel?: string; interpretation?: string}>;
+  entity?: StoryEntity | null};
+
+/** T-3738: which company a story is about, the AI service's one resolver (aiad.news.entities), as the server relays it. */
+export interface StoryEntity {status?: string; symbol?: string | null; companies?: number; list_article?: boolean}
+
+/** T-3738: the words for a story that carries no stock, from the resolver's answer only (never a guessed symbol and no
+ *  matching of names here): a list or several companies, or a name two companies share. '' for a story about one company,
+ *  only a market, or no company at all. Pure. */
+export function subjectNote(entity: StoryEntity | null | undefined): string {
+  const status = String(entity?.status || '');
+  const n = Math.max(0, Math.floor(Number(entity?.companies) || 0));
+  if (status === 'MULTIPLE') {
+    const what = n ? `${n} ${n === 1 ? 'company' : 'companies'}` : 'several companies';
+    return entity?.list_article ? `In a list of ${what}: not about one company` : `Names ${what}: not about one of them alone`;
+  }
+  if (status === 'AMBIGUOUS') return 'Company not identified: the name fits more than one listed company';
+  return '';
+}
 
 /** A story row's time (IST): "14:05 IST" today, "29 Oct" before, "time n/a" when the source gave none. */
 export function rowTime(value: string | null | undefined, now = Date.now()): string {
@@ -121,6 +141,7 @@ export function mapStory(raw: NewsStory, now = Date.now()): StoryView {
     symbols: storySymbols({tickers: item.tickers}).slice(0, 4),   // T-3583: the one story-symbol rule
     // owner 16 Nov 2026: stocks only mentioned in a list article: "also mentioned in", never this story's subject
     mentions: (storyMentions as (s: unknown) => string[])({tickers: item.tickers, mentions: (item as {mentions?: unknown[]}).mentions}).slice(0, 8),
+    subjectNote: subjectNote(item.entity),
 
     summary,
     headlineOnly: !summary,

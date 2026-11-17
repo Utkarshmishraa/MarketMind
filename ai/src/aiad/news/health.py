@@ -16,7 +16,7 @@ from aiad.news import official, sources
 TABLE = """
     CREATE TABLE IF NOT EXISTS news_source_health (source_id TEXT PRIMARY KEY, name TEXT NOT NULL,
         last_fetch_at TEXT, last_ok_at TEXT, last_item_at TEXT, last_error TEXT, last_error_at TEXT,
-        consecutive_errors INTEGER NOT NULL DEFAULT 0, items_last INTEGER NOT NULL DEFAULT 0);
+        consecutive_errors INTEGER NOT NULL DEFAULT 0, items_last INTEGER NOT NULL DEFAULT 0, last_items_at TEXT);
     CREATE TABLE IF NOT EXISTS news_source_errors (source_id TEXT NOT NULL, at TEXT NOT NULL, error TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS news_source_errors_by_source ON news_source_errors (source_id, at);
 """
@@ -27,6 +27,9 @@ SHOWN_ERRORS = 5
 
 def ensure(conn: sqlite3.Connection) -> None:
     conn.executescript(TABLE)
+    have = {r[1] for r in conn.execute("PRAGMA table_info(news_source_health)").fetchall()}
+    if "last_items_at" not in have:   # T-3738: a store made before keeps its rows; the column fills on the next good read
+        conn.execute("ALTER TABLE news_source_health ADD COLUMN last_items_at TEXT")
 
 
 def record(conn: sqlite3.Connection, stats: list[dict], now: datetime) -> None:
@@ -42,6 +45,9 @@ def record(conn: sqlite3.Connection, stats: list[dict], now: datetime) -> None:
                              "consecutive_errors = 0, items_last = ? WHERE source_id = ?",
                              (s.get("name") or s["source_id"], at, at, s.get("last_item_at") or "", int(s.get("fetched") or 0),
                               s["source_id"]))
+                if int(s.get("fetched") or 0) > 0:   # T-3738: the last read that listed items (an empty answer is not one)
+                    conn.execute("UPDATE news_source_health SET last_items_at = ? WHERE source_id = ?",
+                                 (at, s["source_id"]))
             else:
                 conn.execute("UPDATE news_source_health SET name = ?, last_fetch_at = ?, last_error = ?, last_error_at = ?, "
                              "consecutive_errors = consecutive_errors + 1, items_last = 0 WHERE source_id = ?",
@@ -74,7 +80,8 @@ def view(conn: sqlite3.Connection, now: datetime | None = None) -> list[dict]:
     """The official sources (every one in the list, whatever its state) and the direct publisher feeds, with health."""
     now = now or datetime.now(UTC)
     rows = {r[0]: r for r in conn.execute("SELECT source_id, name, last_fetch_at, last_ok_at, last_item_at, last_error, "
-                                          "last_error_at, consecutive_errors, items_last FROM news_source_health")}
+                                          "last_error_at, consecutive_errors, items_last, last_items_at "
+                                          "FROM news_source_health")}
     errors: dict[str, list[dict]] = {}
     for sid, at, error in conn.execute("SELECT source_id, at, error FROM news_source_errors ORDER BY at DESC, rowid DESC"):
         if len(errors.setdefault(sid, [])) < SHOWN_ERRORS:
@@ -103,6 +110,7 @@ def view(conn: sqlite3.Connection, now: datetime | None = None) -> list[dict]:
                     "last_item_at": r[4] if r else None, "last_error": r[5] if r else None,
                     "last_error_at": r[6] if r else None, "consecutive_errors": int(r[7]) if r else 0,
                     "items_last": int(r[8]) if r else 0,
+                    "last_items_at": r[9] if r else None,   # T-3738: its last good read (one that listed items)
                     # T-3611: the registry fields (aiad.news.source_list); a publisher feed is SECONDARY
                     "classification": source.get("classification", "SECONDARY"),
                     "attribution": licence.get("attribution") or f"Source: {source['name']}",

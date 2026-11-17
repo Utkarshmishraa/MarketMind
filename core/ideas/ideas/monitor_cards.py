@@ -394,6 +394,9 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
         # T-3611 step 5: the sent alerts' news context in the background (never waits for the AI service)
         from ideas.alerts import news_context
         news_context.kick(store, now)
+        # T-3738: an official news source with no good read in session, one silent alert (never waits for the AI service)
+        from ideas.alerts import news_sources
+        news_sources.kick(store, now)
         # T-3651: the sent alerts' second opinion (fact log + ai score) in the background, after the alert is out
         from ideas.alerts import second_opinion
         second_opinion.kick(store, now)

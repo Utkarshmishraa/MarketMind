@@ -73,6 +73,17 @@ class SymbolEvidence(BaseModel):
     confidence: Literal["high", "medium"]
 
 
+class StoryEntity(BaseModel):
+    """T-3738: which company a story is about, the one resolver's answer (aiad.news.entities): RESOLVED (``symbol``),
+    MULTIPLE (``companies`` named, a list article or several companies: about none of them alone), AMBIGUOUS (a name
+    two companies share), MARKET (only an index or asset), UNRESOLVED (no company named)."""
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["RESOLVED", "MULTIPLE", "AMBIGUOUS", "MARKET", "UNRESOLVED"]
+    symbol: str | None = None
+    companies: int = 0
+    list_article: bool = False
+
+
 class StoryReport(BaseModel):
     """T-3099: one outlet's report of a story on a read (aiad.news.grouping.merged_story). `summary` is that report's own
     text, "" when its feed gave only the headline."""
@@ -120,6 +131,8 @@ class NewsEvidence(BaseModel):
     # the stored row was tagged with (None: before versions); a read re-tags it and sets `tags_corrected` when the
     # served tags differ from the stored ones (the stored row itself is never rewritten).
     mentions: list[str] = Field(default_factory=list)
+    # T-3738: the one resolver's answer (aiad.news.entities.served), set on a read: a story with no main stock says why
+    entity: StoryEntity | None = None
     tag_version: int | None = None
     tags_corrected: bool | None = None
     summary: str = ""

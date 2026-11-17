@@ -28,7 +28,7 @@ def report(title: str, publisher: str, hours: float, symbols: tuple[str, ...] = 
 def conn(tmp_path, monkeypatch):
     monkeypatch.setenv("AIAD_NEWS_DB", str(tmp_path / "news.sqlite3"))
     keyword_map = list(sources.STATIC_KEYWORD_MAP)
-    monkeypatch.setattr(sources, "_universe", lambda: (keyword_map, []))
+    monkeypatch.setattr(sources, "_universe", lambda: (keyword_map, [], []))   # (names, queries, shared names)
     store._WINDOWS.clear()
     store._TAGS.clear()
     db = store.connect()
