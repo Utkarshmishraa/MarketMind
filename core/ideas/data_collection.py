@@ -516,6 +516,13 @@ def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict |
                                 record_error or "not in the data coverage record") for k in HISTORY})
     datasets = [rows[k] for k in ORDER]
     raw = raw_capture_line(engine, phase)
+    if raw and phase == "session" and raw["word"] == "Market closed" and shared.session.segments_split(now, schedule):
+        # T-4042: the collector judges its capture in stock trading hours only, so after the stock close it says "Market
+        # closed" while F&O still trades; say which segment is open and that F&O capture is not judged now
+        raw = {**raw, "word": "Stocks closed",
+               "text": f"{shared.session.segments_text(now, schedule)}. The collector does not judge F&O capture after the "
+                       "stock close. "
+                       + raw["text"]}
     toned = datasets + ([raw] if raw else [])
     level = next((lv for lv in LEVELS if any(TONE_LEVEL.get(r["tone"]) == lv for r in toned)), "ok")
     act = [r["label"] for r in toned if r["tone"] == "act"]

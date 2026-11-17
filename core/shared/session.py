@@ -72,6 +72,10 @@ class SystemClock:
 
 SYSTEM_CLOCK = SystemClock()
 SEGMENTS = ("CM_CAS", "CM_NONCAS", "FO", "INDEX")
+# T-4042: Schedule.segment_phase answers; SEGMENT_WORDS names a segment on screen (segments_text)
+SEGMENT_PHASES = ("unknown", "no_session", "before_open", "pre_open", "continuous", "break", "closing_auction",
+                  "post_close", "closed")
+SEGMENT_WORDS = {"CM_CAS": "Stocks", "CM_NONCAS": "Other stocks", "FO": "F&O", "INDEX": "Index"}
 SCHEDULE_ENV = "MIA_SESSION_SCHEDULE_FILE"
 DEFAULT_PATH = Path(__file__).resolve().parents[1] / "config" / "session_schedule.yaml"
 
@@ -739,6 +743,42 @@ class Schedule:
             return False
         t = ist.time().replace(tzinfo=None)
         return any(w[0] <= t < w[1] for w in windows)
+
+    def segment_phase(self, ts: datetime, segment: str) -> str:
+        """T-4042 (17 Nov 2026, 15:25: "Market data Late · 10 min" while stock ticks rightly stopped at the CM_CAS
+        continuous close 15:15 and F&O traded on): the phase ``segment`` is in at ``ts``, from its own windows of the
+        day's session. One of SEGMENT_PHASES: ``unknown`` (the day is not verified: fail closed, never open or closed),
+        ``no_session`` (weekend, holiday, a pending special session), ``before_open``, ``pre_open``, ``continuous``,
+        ``break`` (T-2808), ``closing_auction`` (continuous trading has ended, the segment's closing auction runs: CM_CAS
+        15:15-15:35 in the CAS era, NSE/CMTR/73362), ``post_close`` and ``closed``. A feed of a segment that is not
+        ``continuous`` can not be late; the caller judges a feed only in its own segment's continuous phase."""
+        ist = ts.astimezone(IST) if ts.tzinfo else ts.replace(tzinfo=IST)
+        day, t = ist.date(), ist.time().replace(tzinfo=None)
+        state = self.day_state(day)
+        if state == UNKNOWN:
+            return "unknown"
+        seg = self._seg(day, segment)
+        if seg is None:
+            return "no_session"
+        windows = trading_windows(seg)
+        if t < windows[0][0]:
+            pre = seg.get("preopen")
+            return "pre_open" if pre and pre[0] <= t < pre[1] else "before_open"
+        if any(w[0] <= t < w[1] for w in windows):
+            return "continuous"
+        if t < windows[-1][1]:
+            return "break"
+        for phase, key in (("closing_auction", "auction"), ("post_close", "postclose")):
+            w = seg.get(key)
+            if w and w[0] <= t < w[1]:
+                return phase
+        return "closed"
+
+    def segment_end(self, day: date, segment: str) -> time | None:
+        """T-4042: end of the segment's last trading phase on ``day`` (its closing auction when it has one, else its
+        continuous close); None when the day has no session (as ``close_time``)."""
+        seg = self._seg(day, segment)
+        return _trading_end(seg) if seg else None
 
     def minutes_before_close(self, day: date, segment: str, minutes: int, *, any_day: bool = False) -> time | None:
         """Anchor helper: e.g. 'last new entry = 30 minutes before the F&O stock continuous close'."""
@@ -1594,6 +1634,45 @@ def load(path: Path | str | None = None, calendar_path: Path | str | None = None
 
 
 SESSION_DAYS_PATH = DEFAULT_PATH.parent / "session_days.json"
+
+
+def segments_split(now: datetime, schedule: Schedule | None = None, segments: tuple = ("CM_CAS", "FO")) -> bool:
+    """T-4042: True when one of ``segments`` trades continuously at ``now`` while another does not (on a normal CAS-era
+    day 15:15-15:40: stocks in their closing auction, F&O open). False on an unverified day (fail closed)."""
+    sched = schedule or load()
+    phases = {sched.segment_phase(now, s) for s in segments}
+    return "continuous" in phases and len(phases) > 1 and "unknown" not in phases
+
+
+def segments_text(now: datetime, schedule: Schedule | None = None, segments: tuple = ("CM_CAS", "FO")) -> str:
+    """T-4042: each segment's state at ``now`` in a few words, from its own windows, e.g. "Stocks: continuous trading
+    ended 15:15, closing auction to 15:35 · F&O open to 15:40"."""
+    sched = schedule or load()
+    ist = now.astimezone(IST) if now.tzinfo else now.replace(tzinfo=IST)
+    day, out = ist.date(), []
+    for segment in segments:
+        label, phase = SEGMENT_WORDS[segment], sched.segment_phase(ist, segment)
+        if phase == "unknown":
+            out.append(f"{label}: calendar not verified")
+            continue
+        if phase == "no_session":
+            out.append(f"{label}: no session today")
+            continue
+        windows = sched.continuous_windows(day, segment) or []
+        opened, close = windows[0][0], windows[-1][1]
+        if phase in ("before_open", "pre_open"):
+            out.append(f"{label} {'pre-open, ' if phase == 'pre_open' else ''}opens {opened:%H:%M}")
+        elif phase == "continuous":
+            out.append(f"{label} open to {close:%H:%M}")
+        elif phase == "break":
+            nxt = next(w[0] for w in windows if w[0] > ist.time().replace(tzinfo=None))
+            out.append(f"{label} in a break, trading again {nxt:%H:%M}")
+        elif phase == "closing_auction":
+            out.append(f"{label}: continuous trading ended {close:%H:%M}, closing auction to "
+                       f"{sched.window(day, segment, 'auction')[1]:%H:%M}")
+        else:
+            out.append(f"{label} closed at {sched.segment_end(day, segment):%H:%M}")
+    return " · ".join(out)
 
 
 def session_days_text(schedule: Schedule | None = None) -> str:
