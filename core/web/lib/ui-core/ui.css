@@ -11,7 +11,7 @@
 /* overflow: clip (not only hidden): a hidden box is still a scroll container, so moving focus into the drawer while it slid
    in from the right scrolled the whole page sideways and left it there (live 23 Oct, Dashboard / Backtest at 851 px). A
    clipped box cannot be scrolled, so opening a drawer, a toggle or a popover never moves the page. */
-.ui-page { position: relative; height: 100%; min-height: 0; min-width: 0; display: grid; grid-template-rows: var(--kpi-h) minmax(0, 1fr);
+.ui-page { position: relative; height: 100%; min-height: 0; min-width: 0; display: grid; grid-template-rows: auto minmax(0, 1fr);
   row-gap: var(--gap); padding: var(--pad); box-sizing: border-box; overflow: hidden; overflow: clip; font-family: var(--font-sans); font-size: var(--f14); line-height: 1.4; color: var(--text); }
 .ui-page[data-kpis="none"] { grid-template-rows: minmax(0, 1fr); }
 .ui-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); min-height: 0; min-width: 0; }
@@ -46,10 +46,18 @@
   max-height: var(--ui-scroller-h, 100vh); overflow-y: auto; scrollbar-width: thin; }
 .ui-content[data-list] > .ui-main { overscroll-behavior: contain; }
 
-/* ---- KPI strip + KPI card (section 3.2): --kpis columns (--kpi-cols, KpiStrip kpiFillStyle: as many as the page has
-   KPIs when it has fewer, so no empty slot); extra KPIs wrap into a clipped second row (no layout shift) ---- */
-.ui-kpis { display: grid; grid-template-columns: repeat(var(--kpi-cols, var(--kpis)), minmax(0, 1fr)); grid-template-rows: var(--kpi-h); grid-auto-rows: var(--kpi-h);
+/* ---- KPI strip + KPI card (section 3.2). T-3949 (17 Nov 2026: at 1280 px six tiles drew 5 + 1, one alone): the ONE
+   row rule. --kpi-n = the page's tiles (KpiStrip, at most layout.json kpiMax), --kpis = the most tiles a row holds at this
+   width (layout.json bp.*.kpis). The tiles that fit one row draw as one row of exactly that many (no empty slot); more
+   wrap into the fewest rows, spread evenly (6 where a row holds 5: 3 + 3), never a lone tile. Worked out by the browser
+   from the two numbers before the first paint, so the strip never changes height when the width is known. ---- */
+.ui-kpis { --kpi-rows: 1; display: grid; grid-template-columns: repeat(var(--kpis), minmax(0, 1fr)); grid-template-rows: var(--kpi-h); grid-auto-rows: var(--kpi-h);
   column-gap: var(--gap); row-gap: var(--gap); height: var(--kpi-h); overflow: hidden; min-width: 0; margin: 0; padding: 0; list-style: none; }
+@supports (width: round(up, 1px, 1px)) {
+  .ui-kpis { --kpi-rows: round(up, calc(var(--kpi-n, var(--kpis)) / var(--kpis)), 1);
+    grid-template-columns: repeat(round(up, calc(var(--kpi-n, var(--kpis)) / var(--kpi-rows)), 1), minmax(0, 1fr));
+    height: calc(var(--kpi-rows) * var(--kpi-h) + (var(--kpi-rows) - 1) * var(--gap)); }
+}
 .ui-kpi { box-sizing: border-box; height: var(--kpi-h); min-width: 0; margin: 0; border: 1px solid var(--line); border-left: 3px solid var(--info);
   border-radius: var(--radius); background: var(--panel); color: var(--text); padding: 6px 10px; display: grid;
   grid-template-rows: 16px 26px; row-gap: 4px; text-align: left; font: inherit; cursor: pointer; }

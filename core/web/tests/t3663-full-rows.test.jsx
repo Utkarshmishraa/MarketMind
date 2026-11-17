@@ -99,13 +99,11 @@ describe('T-3663 no hole on the Option chain page and no empty KPI slot', () => 
     expect(rule).toMatch(/flex:\s*none/);
     expect(rule).toMatch(/height:\s*auto/);
   });
-  it('fewer KPIs than the narrowest breakpoint gives draw exactly that many columns', () => {
+  it('the strip tells the stylesheet its tile count (T-3949: one row of exactly that many, or even rows)', () => {
     const kpis = n => Array.from({length: n}, (_, i) => ({id: `k${i}`, label: `K${i}`, value: String(i)}));
-    const fewest = Math.min(...Object.values(LAYOUT.bp).map(b => b.kpis ?? Infinity));
     const strip = n => renderToStaticMarkup(<DrawerProvider><KpiStrip kpis={kpis(n)} /></DrawerProvider>);
-    expect(strip(5)).toMatch(new RegExp(`class="ui-kpis"[^>]*style="--kpi-cols:${Math.min(5, fewest)}"`));
-    expect(strip(3)).toMatch(/style="--kpi-cols:3"/);
-    expect(strip(LAYOUT.kpiMax)).not.toMatch(LAYOUT.kpiMax > fewest ? /--kpi-cols/ : /^$/);
-    expect(read('lib/ui-core/ui.css')).toMatch(/\.ui-kpis \{[^}]*repeat\(var\(--kpi-cols, var\(--kpis\)\)/);
+    expect(strip(3)).toMatch(/class="ui-kpis"[^>]*style="--kpi-n:3"/);
+    expect(strip(LAYOUT.kpiMax + 2)).toMatch(new RegExp(`style="--kpi-n:${LAYOUT.kpiMax}"`));
+    expect(read('lib/ui-core/ui.css')).toMatch(/grid-template-columns: repeat\(round\(up, calc\(var\(--kpi-n, var\(--kpis\)\) \/ var\(--kpi-rows\)\), 1\)/);
   });
 });
