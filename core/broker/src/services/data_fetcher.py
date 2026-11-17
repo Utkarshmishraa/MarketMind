@@ -1,14 +1,12 @@
 """
-Multi-source historical candle data fetcher.
+Daily candle reader: Kite only (T-3745).
 
-Sources are tried in reliability order, with Kite preferred whenever credentials
-are configured:
-  1. Kite REST API  — Zerodha /instruments/historical (requires OAuth credentials;
-                      archives data for delisted/suspended instruments)
-  2. NSE India API  — official NSE historical endpoint (cookie session required)
-  3. Yahoo Finance  — yfinance lib (.NS → .BO → bare)
-  4. Stooq          — free HTTP CSV (symbol.in suffix for NSE)
-  5. BSE India API  — public BSE chart API (scrip code resolved via symbol search)
+The one source is Kite's day bars, read through market-data's historical endpoint (``insight_data_client``). The
+NSE and BSE website APIs, Yahoo Finance and Stooq were retired on 18 Nov 2026 (T-3745): a website read with browser
+headers is not a primary source and gave a second, unlabelled price beside Kite's. When Kite cannot be read (not
+logged in, market-data down, the instrument list unreadable) there is no other source: a recent stored series is
+served (at most ``_MAX_STALE_FALLBACK_DAYS`` old, its bars carry their dates), otherwise nothing, and the caller says
+so in words. A company name is matched against Kite's own instrument list (``offline_data_store``), never a search API.
 
 Fetched candles are saved to disk automatically so subsequent calls return
 immediately from cache. Day-bar finality is the market schedule's (``final_day``): the cache is fresh while it holds
@@ -17,8 +15,8 @@ so a Monday or post-holiday read is served from disk; a day bar is never saved b
 of Kite's forming bar is not kept as that day's close), and a stored bar written before its day settled is dropped on
 load and fetched again.
 
-When all sources return empty (e.g. delisted stock with no archive), a no-data
-marker is written so the symbol is skipped for _NODATA_TTL_DAYS days.
+When Kite answers but has nothing (no such EQ instrument, or no bars), a no-data marker is written so the symbol is
+skipped for _NODATA_TTL_DAYS days; a Kite that could not be read never writes it.
 
 Usage:
     from src.services.data_fetcher import fetch_candles
@@ -36,14 +34,6 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from shared.data_dirs import BROKER_DATA_DIR   # T-2508: the data keeps its folder (core/server/data)
 
-from src.services.market_data import (
-    extract_corporate_actions,
-    quiet_history,
-    resolve_name_to_bare,
-    suppress_yf_output,
-    yahoo_symbol_candidates,
-)
-from src.core.numbers import finite_or
 from src.services import market_state_service as _ms
 
 log = logging.getLogger(__name__)
@@ -327,225 +317,35 @@ def _write_nodata_marker(symbol: str, reason: str) -> None:
     )
 
 
-def _fetch_yahoo(
-    symbol: str,
-    start: date | None = None,
-    end: date | None = None,
-    exchange_hint: str = "",
-) -> list[dict]:
-    """Try exchange-safe Yahoo Finance candidates in canonical order."""
+# ---------------------------------------------------------------------------
+# The one source: Kite day bars through market-data (T-3745)
+# ---------------------------------------------------------------------------
+
+
+class KiteUnavailable(RuntimeError):
+    """Kite could not be read (not logged in, market-data unreachable, the instrument list unreadable): unlike an
+    answer with no bars, this says nothing about the symbol, so no no-data marker is written."""
+
+
+def _kite_logged_in() -> bool:
     try:
-        import yfinance as yf
+        from src.services.kite_auth_service import any_account_logged_in
     except ImportError:
-        log.warning("data_fetcher: yfinance not installed — skipping Yahoo Finance source")
-        return []
-
-    start_iso = (start or (_today() - timedelta(days=_FETCH_PERIOD_DAYS))).isoformat()
-    end_iso = (end or _today()).isoformat()
-
-    # yfinance emits "possibly delisted" / "no timezone" noise (logger + stdout/
-    # stderr) for every suffix tried; the market_data layer suppresses all of it.
-    suffixes = yahoo_symbol_candidates(symbol, exchange_hint)
-
-    with suppress_yf_output():
-        for suffix in suffixes:
-            try:
-                df = quiet_history(yf.Ticker(suffix), start=start_iso, end=end_iso)
-                if df.empty:
-                    continue
-                actions = extract_corporate_actions(df)
-                full_start = _today() - timedelta(days=_FETCH_PERIOD_DAYS)
-                if actions and start and start > full_start:
-                    log.info(
-                        "data_fetcher: %s corporate action detected; rebasing full candle history",
-                        suffix,
-                    )
-                    df = quiet_history(
-                        yf.Ticker(suffix),
-                        start=full_start.isoformat(),
-                        end=end_iso,
-                    )
-                    if df.empty:
-                        continue
-                    extract_corporate_actions(df)
-                df = df.dropna(subset=["Close"])
-                candles = []
-                for idx, row in df.iterrows():
-                    candles.append({
-                        "date":   str(idx)[:10],
-                        "open":   round(float(row["Open"]),   2),
-                        "high":   round(float(row["High"]),   2),
-                        "low":    round(float(row["Low"]),    2),
-                        "close":  round(float(row["Close"]),  2),
-                        "volume": finite_or(row.get("Volume"), 0),
-                    })
-                candles = _sanitize_candles(candles)
-                if len(candles) >= _minimum_rows_for_window(start, end):
-                    log.info("data_fetcher: Yahoo Finance (%s) -> %d candles", suffix, len(candles))
-                    return candles
-            except Exception as exc:
-                log.debug("data_fetcher: Yahoo %s error: %s", suffix, exc)
-
-    return []
+        return False
+    return any_account_logged_in()   # T-3391: whichever key is logged in
 
 
-# ---------------------------------------------------------------------------
-# Source 2: Stooq (free HTTP CSV, no API key)
-# ---------------------------------------------------------------------------
+def _equity_tokens(exchange: str) -> dict[str, int]:
+    """EQ tradingsymbol -> token from today's instrument list (one fetch per exchange and IST day, T-963)."""
+    from src.services import instrument_catalogue
 
-def _fetch_stooq(symbol: str, start: date | None = None, end: date | None = None) -> list[dict]:
-    """
-    Stooq provides free EOD data for NSE stocks via HTTP CSV.
-    NSE symbol format: <symbol>.in  (e.g., ADANIPOWER.IN → adanipower.in on Stooq)
-    URL: https://stooq.com/q/d/l/?s=adanipower.in&i=d
-    """
-    try:
-        import csv
-        import io
-        import urllib.request
-
-        stooq_sym = f"{symbol.lower()}.in"
-        url = f"https://stooq.com/q/d/l/?s={stooq_sym}&i=d"
-        req = urllib.request.Request(
-            url,
-            headers={
-                "User-Agent": "Mozilla/5.0 (compatible; MarketMindFeed/1.0)",
-                "Accept": "text/csv,text/plain,*/*",
-            },
-        )
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            content = resp.read().decode("utf-8")
-
-        if "No data" in content or "<html" in content.lower():
-            return []
-
-        reader = csv.DictReader(io.StringIO(content))
-        candles = []
-        for row in reader:
-            try:
-                c = {
-                    "date":   row.get("Date", "")[:10],
-                    "open":   round(float(row.get("Open",   0) or 0), 2),
-                    "high":   round(float(row.get("High",   0) or 0), 2),
-                    "low":    round(float(row.get("Low",    0) or 0), 2),
-                    "close":  round(float(row.get("Close",  0) or 0), 2),
-                    "volume": float(row.get("Volume", 0) or 0),
-                }
-                if c["date"] and c["close"] > 0:
-                    candles.append(c)
-            except (ValueError, KeyError):
-                continue
-
-        candles = _sanitize_candles(candles)
-        if start or end:
-            start_day = start or date.min
-            end_day = end or date.max
-            candles = [c for c in candles if start_day <= date.fromisoformat(c["date"]) <= end_day]
-
-        if len(candles) >= _minimum_rows_for_window(start, end):
-            log.info("data_fetcher: Stooq (%s) -> %d candles", stooq_sym, len(candles))
-            return candles
-    except Exception as exc:
-        log.debug("data_fetcher: Stooq error for %s: %s", symbol, exc)
-
-    return []
+    return instrument_catalogue.symbol_index(exchange, "EQ")
 
 
-# ---------------------------------------------------------------------------
-# Source 3: NSE India official historical API (requires cookie session)
-# ---------------------------------------------------------------------------
-
-def _fetch_nse(
-    symbol: str,
-    days: int = 365,
-    start: date | None = None,
-    end: date | None = None,
-) -> list[dict]:
-    """
-    NSE India historical equity data API.
-    Requires a browser-like session cookie obtained by loading the NSE page first.
-    """
-    try:
-        import json as _json
-        import urllib.parse
-        import urllib.request
-
-        common_headers = {
-            "User-Agent": (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/120.0.0.0 Safari/537.36"
-            ),
-            "Accept": "application/json, text/plain, */*",
-            "Accept-Language": "en-US,en;q=0.9",
-            "Referer": "https://www.nseindia.com/",
-            "X-Requested-With": "XMLHttpRequest",
-        }
-
-        # Step 1: load page to obtain session cookies
-        session_url = f"https://www.nseindia.com/get-quotes/equity?symbol={urllib.parse.quote(symbol)}"
-        req = urllib.request.Request(session_url, headers=common_headers)
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            raw_cookies = resp.headers.get_all("Set-Cookie") or []
-
-        if not raw_cookies:
-            return []
-
-        cookie_str = "; ".join(c.split(";")[0] for c in raw_cookies if c)
-
-        # Step 2: fetch historical data
-        end_day = end or _today()
-        start_day = start or (end_day - timedelta(days=days))
-        api_url = (
-            "https://www.nseindia.com/api/historical/cm/equity"
-            f"?symbol={urllib.parse.quote(symbol)}"
-            "&series=%5B%22EQ%22%5D"
-            f"&from={start_day.strftime('%d-%m-%Y')}"
-            f"&to={end_day.strftime('%d-%m-%Y')}"
-        )
-        api_req = urllib.request.Request(
-            api_url,
-            headers={**common_headers, "Cookie": cookie_str},
-        )
-        with urllib.request.urlopen(api_req, timeout=8) as resp:
-            payload = _json.loads(resp.read().decode("utf-8"))
-
-        candles = []
-        for row in payload.get("data", []):
-            try:
-                c = {
-                    "date":   row.get("CH_TIMESTAMP", "")[:10],
-                    "open":   round(float(row.get("CH_OPENING_PRICE",  0) or 0), 2),
-                    "high":   round(float(row.get("CH_TRADE_HIGH_PRICE", 0) or 0), 2),
-                    "low":    round(float(row.get("CH_TRADE_LOW_PRICE",  0) or 0), 2),
-                    "close":  round(float(row.get("CH_CLOSING_PRICE",   0) or 0), 2),
-                    "volume": float(row.get("CH_TOT_TRADED_QTY", 0) or 0),
-                }
-                if c["date"] and c["close"] > 0:
-                    candles.append(c)
-            except (ValueError, KeyError):
-                continue
-
-        candles = _sanitize_candles(candles)
-        if len(candles) >= _minimum_rows_for_window(start, end):
-            log.info("data_fetcher: NSE direct -> %d candles for %s", len(candles), symbol)
-            return candles
-    except Exception as exc:
-        log.debug("data_fetcher: NSE direct error for %s: %s", symbol, exc)
-
-    return []
-
-
-# ---------------------------------------------------------------------------
-# Source 4: Kite/Zerodha REST API (requires stored OAuth credentials)
-# ---------------------------------------------------------------------------
-
-def _resolve_kite_instrument_token(symbol: str, api_key: str, access_token: str) -> int | None:
-    """
-    Resolve NSE/BSE instrument_token for *symbol*.
-    Priority: holdings snapshot → today's Kite NSE list → today's Kite BSE list (instrument_catalogue, T-963).
-    """
-    # 1. Holdings snapshot (fastest — no network call)
+def _resolve_kite_instrument_token(symbol: str, exchange_hint: str = "") -> int | None:
+    """NSE/BSE instrument_token for *symbol*: the holdings snapshot first, then today's Kite list of the hinted exchange,
+    then the other (instrument_catalogue, T-963). ``None`` = Kite lists no such EQ instrument; ``KiteUnavailable`` when
+    no list could be read at all."""
     snapshot_path = _CANDLE_DIR / "holdings_snapshot.json"
     if snapshot_path.exists():
         try:
@@ -556,31 +356,23 @@ def _resolve_kite_instrument_token(symbol: str, api_key: str, access_token: str)
                     token = h.get("instrument_token") or h.get("instrumentToken")
                     if token:
                         return int(token)
-        except Exception:
-            pass
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            log.info("data_fetcher: the holdings snapshot could not be read for a token (%s)", type(exc).__name__)
 
-    # 2. Kite instruments dump (NSE then BSE), downloaded once per TTL instead of per symbol (T-933)
-    for exchange in ("NSE", "BSE"):
+    exchanges = ("BSE", "NSE") if exchange_hint == "BSE" else ("NSE", "BSE")
+    failed = 0
+    for exchange in exchanges:
         try:
             token = _equity_tokens(exchange).get(symbol)
-            if token:
-                return token
-        except Exception as exc:
-            log.debug("data_fetcher: Insight instruments/%s lookup error: %s", exchange, exc)
-
+        except Exception as exc:   # the list reader names its own failure; here it is counted and said
+            failed += 1
+            log.info("data_fetcher: Kite's %s instrument list could not be read (%s)", exchange, type(exc).__name__)
+            continue
+        if token:
+            return token
+    if failed == len(exchanges):
+        raise KiteUnavailable("Kite's instrument lists could not be read")
     return None
-
-
-def _equity_tokens(exchange: str) -> dict[str, int]:
-    """EQ tradingsymbol -> token from today's instrument list (one fetch per exchange and IST day, T-963)."""
-    from src.services import instrument_catalogue
-
-    return instrument_catalogue.symbol_index(exchange, "EQ")
-
-
-def is_known_missing(symbol: str) -> bool:
-    """True while the no-data marker says every candle source recently had nothing for *symbol* (T-933)."""
-    return _is_nodata_cached(str(symbol or "").upper().strip())
 
 
 def _fetch_kite(
@@ -588,188 +380,47 @@ def _fetch_kite(
     start: date | None = None,
     end: date | None = None,
     instrument_token: int | None = None,
+    exchange_hint: str = "",
 ) -> list[dict]:
-    """
-    Shared Insight historical endpoint (day interval); the service owns credentials and rate limiting.
-    Zerodha archives data for delisted instruments — useful when all public
-    sources have no data for a stock that was previously held.
-    """
+    """Kite day bars of *symbol* from market-data's historical endpoint (it owns credentials and rate limits).
+
+    ``[]`` = Kite answered and has nothing (no such EQ instrument, or too few bars for the window);
+    ``KiteUnavailable`` = Kite could not be read."""
+    from src.services import insight_data_client
+
+    if not _kite_logged_in():
+        raise KiteUnavailable("Kite is not logged in")
+    token = int(instrument_token) if instrument_token else _resolve_kite_instrument_token(symbol, exchange_hint)
+    if not token:
+        log.info("data_fetcher: Kite lists no equity called %s", symbol)
+        return []
+
+    start_iso = (start or (_today() - timedelta(days=_FETCH_PERIOD_DAYS))).isoformat()
+    end_iso = (end or _today()).isoformat()
     try:
-        import httpx
-        from src.services import insight_data_client
-
-        token = int(instrument_token) if instrument_token else _resolve_kite_instrument_token(symbol, "", "")
-        if not token:
-            log.debug("data_fetcher: Kite — no instrument token found for %s", symbol)
-            return []
-
-        start_iso = (start or (_today() - timedelta(days=_FETCH_PERIOD_DAYS))).isoformat()
-        end_iso = (end or _today()).isoformat()
-
         raw = insight_data_client.historical(token, "day", datetime.fromisoformat(f"{start_iso} 00:00:00"),
                                              datetime.fromisoformat(f"{end_iso} 23:59:59"))
-        candles = []
-        for item in raw:
-            if isinstance(item, list) and len(item) >= 6:
-                candles.append({
-                    "date":   str(item[0])[:10],
-                    "open":   round(float(item[1]), 2),
-                    "high":   round(float(item[2]), 2),
-                    "low":    round(float(item[3]), 2),
-                    "close":  round(float(item[4]), 2),
-                    "volume": float(item[5]),
-                })
-
-        candles = _sanitize_candles(candles)
-        if len(candles) >= _minimum_rows_for_window(start, end):
-            log.info("data_fetcher: Kite API -> %d candles for %s (token %d)", len(candles), symbol, token)
-            return candles
     except Exception as exc:
-        log.debug("data_fetcher: Kite API error for %s: %s", symbol, exc)
+        raise KiteUnavailable(f"Kite day bars could not be read ({type(exc).__name__})") from exc
 
+    candles = []
+    for item in raw:
+        if isinstance(item, list) and len(item) >= 6:
+            candles.append({"date": str(item[0])[:10], "open": item[1], "high": item[2], "low": item[3],
+                            "close": item[4], "volume": item[5]})
+    candles = _sanitize_candles(candles)
+    if len(candles) >= _minimum_rows_for_window(start, end):
+        log.info("data_fetcher: Kite gave %d day bars for %s", len(candles), symbol)
+        return candles
     return []
 
 
-# ---------------------------------------------------------------------------
-# Source 5: BSE India public API (no auth, uses BSE scrip code via ISIN)
-# ---------------------------------------------------------------------------
+def _resolve_company_name(name: str) -> str | None:
+    """A broker's company name (e.g. 'PARK MEDI WORLD LIMITED') -> its tradingsymbol in Kite's own instrument list."""
+    from src.services.offline_data_store import resolve_symbol_by_name
 
-def _fetch_bse(symbol: str, start: date | None = None, end: date | None = None) -> list[dict]:
-    """
-    BSE India public chart API.
-    Resolves BSE scrip code by:
-      1. Checking the holdings snapshot for an ISIN → BSE scrip code mapping.
-      2. Calling the NSE-to-BSE symbol search endpoint as fallback.
-    BSE keeps data for suspended/delisted securities.
-    """
-    try:
-        import urllib.request
-
-        headers = {
-            "User-Agent": (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/120.0.0.0 Safari/537.36"
-            ),
-            "Referer": "https://www.bseindia.com/",
-            "Accept": "application/json, text/plain, */*",
-        }
-
-        # Resolve BSE scrip code
-        scrip_code = _resolve_bse_scrip_code(symbol, headers)
-        if not scrip_code:
-            return []
-
-        end_day = end or _today()
-        start_day = start or (end_day - timedelta(days=_FETCH_PERIOD_DAYS))
-
-        url = (
-            f"https://api.bseindia.com/BseIndiaAPI/api/StockReachGraph/w"
-            f"?scripcode={scrip_code}&flag=0"
-            f"&fdate={start_day.strftime('%Y%m%d')}&Todate={end_day.strftime('%Y%m%d')}"
-        )
-        req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
-
-        # BSE response: {"Tabledata": [{"Date": "20250101", "Open": ..., ...}, ...]}
-        rows = payload.get("Tabledata", [])
-        candles = []
-        for row in rows:
-            try:
-                raw_date = str(row.get("Date", "") or row.get("date", ""))
-                if len(raw_date) == 8:  # YYYYMMDD
-                    d = f"{raw_date[:4]}-{raw_date[4:6]}-{raw_date[6:]}"
-                else:
-                    d = raw_date[:10]
-                c = {
-                    "date":   d,
-                    "open":   round(float(row.get("Open",   0) or 0), 2),
-                    "high":   round(float(row.get("High",   0) or 0), 2),
-                    "low":    round(float(row.get("Low",    0) or 0), 2),
-                    "close":  round(float(row.get("Close",  0) or 0), 2),
-                    "volume": float(row.get("Volume", 0) or 0),
-                }
-                if d and c["close"] > 0:
-                    candles.append(c)
-            except (ValueError, KeyError):
-                continue
-
-        candles = _sanitize_candles(candles)
-        if len(candles) >= _minimum_rows_for_window(start, end):
-            log.info("data_fetcher: BSE API (scrip %s) -> %d candles for %s", scrip_code, len(candles), symbol)
-            return candles
-    except Exception as exc:
-        log.debug("data_fetcher: BSE API error for %s: %s", symbol, exc)
-
-    return []
-
-
-def _resolve_bse_scrip_code(symbol: str, headers: dict) -> str | None:
-    """
-    Resolve BSE scrip code for an NSE symbol.
-    1. Holdings snapshot ISIN → BSE search.
-    2. BSE symbol search API.
-    """
-    import urllib.request
-    import urllib.parse
-
-    if symbol.isdigit():
-        return symbol
-
-    # Try BSE symbol search
-    try:
-        url = (
-            f"https://api.bseindia.com/BseIndiaAPI/api/ListofScripData/w"
-            f"?Group=&Scripcode=&Segmentlink=1&seriesid=&strSearch={urllib.parse.quote(symbol)}"
-        )
-        req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=6) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        for item in data.get("Table", []):
-            ts = str(item.get("SCRIP_CD", "") or "")
-            name = str(item.get("Issuer_Name", "") or item.get("short_name", "") or "")
-            # Match by symbol name or short name
-            if symbol.upper() in name.upper() or symbol.upper() == str(item.get("NSE_Symbol", "")).upper():
-                if ts:
-                    return ts
-    except Exception as exc:
-        log.debug("data_fetcher: BSE scrip code lookup error for %s: %s", symbol, exc)
-
-    return None
-
-
-# ---------------------------------------------------------------------------
-# Symbol resolution: company name → NSE ticker via the unified market_data layer
-# ---------------------------------------------------------------------------
-
-def _search_yahoo_symbol(query: str) -> str | None:
-    """Resolve a company name to a bare NSE/BSE ticker (delegates to market_data)."""
-    try:
-        import yfinance as yf
-    except ImportError:
-        return None
-    with suppress_yf_output():
-        return resolve_name_to_bare(query, yf)
-
-
-def _has_kite_credentials() -> bool:
-    try:
-        from src.services.kite_auth_service import any_account_logged_in
-    except Exception:
-        return False
-    return any_account_logged_in()   # T-3391: whichever key is logged in
-
-
-def _source_chain() -> tuple:
-    if _has_kite_credentials():
-        # Zerodha is the source of truth when configured — skip the slow/flaky
-        # NSE-archive and BSE cookie-scraping fallbacks entirely on this path
-        # (they were adding tens of seconds of dead time per no-data symbol
-        # during full-universe scans). Yahoo/Stooq remain as a lightweight
-        # safety net for symbols Kite doesn't have historical data for.
-        return (_fetch_kite, _fetch_yahoo, _fetch_stooq)
-    return (_fetch_nse, _fetch_yahoo, _fetch_stooq, _fetch_bse, _fetch_kite)
+    hit = resolve_symbol_by_name(name)
+    return hit[0].upper() if hit else None
 
 
 # ---------------------------------------------------------------------------
@@ -784,14 +435,15 @@ def fetch_candles(
     company_name: str = "",
 ) -> list[dict]:
     """
-    Return daily OHLCV candles for *symbol* (NSE ticker, e.g. 'ADANIPOWER').
+    Return daily OHLCV candles for *symbol* (NSE ticker, e.g. 'ADANIPOWER'), from Kite only.
 
     Algorithm:
       1. If cached data is fresh enough and force_refresh is False → return cache.
       2. Compute a short incremental refresh window when cached history exists.
-      3. Try providers in reliability order (Kite first when configured).
+      3. Read Kite's day bars (a company name is first matched in Kite's instrument list).
       4. Merge fresh data with existing cache and save to disk.
-      5. If all sources fail and stale cache exists → return stale cache.
+      5. If Kite has nothing or cannot be read and a recent cache exists → return it (bars keep their dates);
+         an older cache is withheld. A no-data marker only when Kite answered with nothing.
 
     Data is auto-saved to:
         <project>/data/zerodha/candles_{SYMBOL}_day.json
@@ -800,22 +452,18 @@ def fetch_candles(
     exchange_hint = str(exchange_hint or "").strip().upper()
     company_name = str(company_name or "").strip()
 
-    # ── Resolve company names to NSE symbols ─────────────────────────────
-    # If the symbol contains spaces (e.g. "PARK MEDI WORLD LIMITED"), it's a
-    # broker company name, not a ticker.  Resolution (and caching) is owned by
-    # the market_data layer.
     resolved_company_symbol = ""
     if " " in symbol:
-        resolved = _search_yahoo_symbol(symbol)
+        resolved = _resolve_company_name(symbol)
         if not resolved:
-            log.warning("data_fetcher: could not resolve company name %r to an NSE symbol", symbol)
+            log.warning("data_fetcher: no equity in Kite's instrument list matches the company name %r", symbol)
             return []
         symbol = resolved
     elif company_name:
-        resolved_company_symbol = _search_yahoo_symbol(company_name) or ""
+        resolved_company_symbol = _resolve_company_name(company_name) or ""
 
     if not force_refresh:
-        # Skip known-missing symbols for _NODATA_TTL_DAYS to avoid hammering sources
+        # Skip known-missing symbols for _NODATA_TTL_DAYS so Kite is not asked again and again
         if _is_nodata_cached(symbol):
             log.debug("data_fetcher: %s marked as no-data (delisted/unavailable), skipping fetch", symbol)
             return []
@@ -830,55 +478,47 @@ def fetch_candles(
     existing = _load_cached(symbol)
     start_day, end_day = _history_window(existing)
 
-    # Try sources in priority order
+    kite_down = ""
     fresh: list[dict] = []
-    for source_fn in _source_chain():
-        if source_fn is _fetch_kite:
-            fresh = source_fn(symbol, start=start_day, end=end_day, instrument_token=instrument_token)
-        elif source_fn is _fetch_yahoo:
-            fresh = source_fn(symbol, start=start_day, end=end_day, exchange_hint=exchange_hint)
-        else:
-            fresh = source_fn(symbol, start=start_day, end=end_day)
-        if fresh:
-            break
-
-    if not fresh and resolved_company_symbol and resolved_company_symbol != symbol:
-        symbol = resolved_company_symbol
-        existing = _load_cached(symbol)
-        start_day, end_day = _history_window(existing)
-        for source_fn in _source_chain():
-            if source_fn is _fetch_kite:
-                fresh = source_fn(symbol, start=start_day, end=end_day, instrument_token=instrument_token)
-            elif source_fn is _fetch_yahoo:
-                fresh = source_fn(symbol, start=start_day, end=end_day, exchange_hint=exchange_hint)
-            else:
-                fresh = source_fn(symbol, start=start_day, end=end_day)
-            if fresh:
-                break
+    try:
+        fresh = _fetch_kite(symbol, start=start_day, end=end_day, instrument_token=instrument_token,
+                            exchange_hint=exchange_hint)
+        if not fresh and resolved_company_symbol and resolved_company_symbol != symbol:
+            symbol = resolved_company_symbol
+            existing = _load_cached(symbol)
+            start_day, end_day = _history_window(existing)
+            fresh = _fetch_kite(symbol, start=start_day, end=end_day, exchange_hint=exchange_hint)
+    except KiteUnavailable as exc:
+        kite_down = str(exc)
 
     if not fresh:
+        why = kite_down or "Kite has no day bars"
         if existing:
             cache_age = _cache_age_days(existing)
             _mark_backfill_attempted(symbol)
             if cache_age is not None and cache_age <= _MAX_STALE_FALLBACK_DAYS:
                 log.info(
-                    "data_fetcher: live sources unavailable for %s; using %d-day-old cache ending %s",
+                    "data_fetcher: %s for %s; using %d-day-old cache ending %s",
+                    why,
                     symbol,
                     cache_age,
                     existing[-1].get("date", "unknown"),
                 )
                 return existing
             log.warning(
-                "data_fetcher: live sources unavailable for %s; withholding cache ending %s "
-                "(age=%s days, maximum=%d)",
+                "data_fetcher: %s for %s; withholding cache ending %s (age=%s days, maximum=%d)",
+                why,
                 symbol,
                 existing[-1].get("date", "unknown"),
                 cache_age if cache_age is not None else "unknown",
                 _MAX_STALE_FALLBACK_DAYS,
             )
             return []
-        log.warning("data_fetcher: no data found for %s from any source — caching no-data marker for %d days", symbol, _NODATA_TTL_DAYS)
-        _write_nodata_marker(symbol, "all sources returned empty")
+        if kite_down:
+            log.warning("data_fetcher: no day bars for %s: %s (no other source; asked again next time)", symbol, why)
+            return []
+        log.warning("data_fetcher: Kite has no day bars for %s; not asking again for %d days", symbol, _NODATA_TTL_DAYS)
+        _write_nodata_marker(symbol, "Kite has no day bars")
         return []
 
     # If we got fresh data, remove any stale no-data marker

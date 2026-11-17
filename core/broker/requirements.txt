@@ -1,4 +1,4 @@
-# Finance data (live candle + fundamentals fallback via Yahoo Finance)
+# Company fundamentals of the holding analysis only (Yahoo Finance); candles and prices come only from Kite (T-3745)
 yfinance>=0.2,<1
 
 # Core API

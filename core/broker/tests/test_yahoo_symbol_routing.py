@@ -2,7 +2,7 @@ import logging
 import sys
 from types import SimpleNamespace
 
-from src.services import data_fetcher, holding_analysis_service
+from src.services import holding_analysis_service
 from src.services.market_data.symbols import yahoo_symbol_candidates
 from src.services.market_data.yf_client import suppress_yf_output
 
@@ -28,19 +28,6 @@ def test_yfinance_logger_is_silent_inside_guarded_calls():
         assert logger.level > logging.CRITICAL
 
     assert logger.level == previous
-
-
-def test_numeric_candle_fetch_never_constructs_an_nse_ticker(monkeypatch):
-    seen = []
-    monkeypatch.setitem(sys.modules, "yfinance", SimpleNamespace(Ticker=lambda symbol: symbol))
-    monkeypatch.setattr(
-        data_fetcher,
-        "quiet_history",
-        lambda ticker, **_kwargs: seen.append(ticker) or SimpleNamespace(empty=True),
-    )
-
-    assert data_fetcher._fetch_yahoo("509020") == []
-    assert seen == ["509020.BO"]
 
 
 def test_numeric_fundamentals_never_construct_an_nse_ticker(monkeypatch):

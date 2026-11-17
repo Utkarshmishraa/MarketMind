@@ -1,18 +1,12 @@
-"""Symbol canonicalization — one identity per instrument across sources.
+"""Symbol canonicalization for the one remaining Yahoo read (company fundamentals).
 
-Single owner of the ticker-normalisation and company-name → ticker resolution
-logic that was previously duplicated between ``news_controller`` (``_clean_ticker``,
-``_base_yf_symbol``, ``_search_yf_symbol``, ``_has_exact_yf_match``) and
-``data_fetcher`` (``_search_yahoo_symbol``) (DEBT-02).
-
-Resolution uses the yfinance Search API and is cached per query so repeat runs
-and duplicate holdings skip the network round-trip.
+Ticker cleaning and the exchange-safe Yahoo symbol candidates of
+``holding_analysis_service._load_fundamentals``. Company-name -> ticker resolution is Kite's own instrument list
+(``offline_data_store.resolve_symbol_by_name``); the yfinance Search lookup was retired with the Yahoo candles
+(T-3745).
 """
 
 from __future__ import annotations
-
-# query (clean) -> resolved bare ticker ("" means confirmed-unresolvable).
-_NAME_CACHE: dict[str, str] = {}
 
 
 def clean_ticker(raw: str) -> str:
@@ -38,42 +32,3 @@ def yahoo_symbol_candidates(symbol: str, exchange_hint: str = "") -> list[str]:
     if exchange == "NSE":
         return [f"{bare}.NS"]
     return [f"{bare}.NS", f"{bare}.BO", bare]
-
-
-def _search_quotes(query: str, yf) -> list[dict]:
-    try:
-        return yf.Search(query, max_results=10, news_count=0).quotes
-    except Exception:
-        return []
-
-
-def resolve_symbol(query: str, yf, *, exact: bool = False) -> str:
-    """Resolve *query* to a full Yahoo symbol (e.g. ``TATAPOWER.NS``). ``""`` if none.
-
-    Prefers NSE (``.NS``) then BSE (``.BO``). When ``exact=True`` only returns a
-    symbol whose base ticker matches *query* exactly.
-    """
-    want = clean_ticker(query)
-    for pref in (".NS", ".BO"):
-        for q in _search_quotes(query, yf):
-            qs = q.get("symbol", "")
-            if not qs.endswith(pref):
-                continue
-            if exact and base_symbol(qs) != want:
-                continue
-            return qs
-    return ""
-
-
-def resolve_name_to_bare(query: str, yf) -> str | None:
-    """Resolve a company name to a bare NSE/BSE ticker (e.g. ``ETERNAL``), cached.
-
-    Returns ``None`` if unresolvable (also cached so we do not re-hit Search).
-    """
-    key = clean_ticker(query)
-    if key in _NAME_CACHE:
-        return _NAME_CACHE[key] or None
-    sym = resolve_symbol(query, yf)
-    bare = base_symbol(sym) if sym else ""
-    _NAME_CACHE[key] = bare
-    return bare or None

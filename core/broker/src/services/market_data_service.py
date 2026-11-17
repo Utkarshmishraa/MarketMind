@@ -8,20 +8,16 @@ became final (shared.session.bars_final_at) is kept until the next pre-open.
 """
 from __future__ import annotations
 
-import threading
 import time
 from datetime import datetime, timezone
 from src.core.bounded_cache import BoundedCache
 from src.core.numbers import finite_or
 
-_import_error: str | None = None
 _pd_import_error: str | None = None
-_yf_import_error: str | None = None
 _pd_available = False
-_yf_available = False
 
 try:
-    import numpy as _np  # noqa: F401 — imported for pandas/yf compatibility
+    import numpy as _np  # noqa: F401 — imported for pandas compatibility
     import pandas as pd
     _pd_available = True
 except ImportError as _e:
@@ -35,29 +31,12 @@ from src.services.technical_decision_service import build_technical_decision_env
 
 log = _logging.getLogger(__name__)
 
-try:
-    import yfinance as yf
-    _logging.getLogger("yfinance").setLevel(_logging.CRITICAL)
-    _logging.getLogger("yfinance.utils").setLevel(_logging.CRITICAL)
-    _yf_available = True
-except ImportError as _e:
-    _yf_import_error = str(_e)
-
-_import_error = _pd_import_error or _yf_import_error
-
 _CACHE_TTL = int(__import__("os").environ.get("MARKET_DATA_CACHE_TTL_SECONDS", "300"))
 # T-2996: bounded (was a dict that kept every symbol ever analysed for the life of the process). The age limit covers
 # the longest off-market hold (a long weekend: the result computed on final bars is kept until the next pre-open).
 _CACHE_MAX_KEYS = 1_000
 _CACHE_MAX_AGE_S = 4 * 24 * 3600
 _CACHE: BoundedCache[dict] = BoundedCache(_CACHE_MAX_KEYS, _CACHE_MAX_AGE_S)
-_YF_TIMEOUT = int(__import__("os").environ.get("MARKET_DATA_YF_TIMEOUT_SECONDS", "6"))
-
-# Global rate-limit circuit breaker: when any worker receives a 429, all workers
-# pause until this timestamp clears.  Prevents thundering-herd re-hit.
-_YF_RL_UNTIL: float = 0.0
-_YF_RL_LOCK = threading.Lock()
-_YF_RL_PAUSE_SECONDS = int(__import__("os").environ.get("MARKET_DATA_YF_RL_PAUSE_SECONDS", "90"))
 
 
 # ─── Cache helpers ────────────────────────────────────────────────────────────
@@ -69,6 +48,8 @@ def _cache_get(symbol: str) -> dict | None:
     fetched_at, result = entry
     if time.time() - fetched_at <= _CACHE_TTL:
         return result
+    if result.get("error"):   # T-3745: a missing-data answer (Kite logged out at night) is never held to the morning
+        return None
     # Off-market (shared.session): a result computed on final day bars holds until the next pre-open.
     from src.services import market_state_service as ms
     final = ms.settled_since(day_bars=True)
@@ -845,50 +826,6 @@ def _detect_crossovers_from_df(df: "pd.DataFrame", lookback_bars: int = 3) -> li
 
 # ─── Main entry point ─────────────────────────────────────────────────────────
 
-def _yf_fetch_with_retry(yf_sym: str, retries: int = 3) -> "pd.DataFrame":
-    """Fetch yfinance history with a global rate-limit circuit breaker.
-
-    When any worker receives a 429 the module-level _YF_RL_UNTIL timestamp is
-    set to now + _YF_RL_PAUSE_SECONDS.  Every subsequent call (across all
-    threads) waits until that timestamp clears before making a new request.
-    This prevents the thundering-herd re-hit that occurs when all parallel scan
-    workers catch a 429, individually sleep a few seconds, then all retry at the
-    same time and immediately get rate-limited again.
-    """
-    global _YF_RL_UNTIL
-    for attempt in range(retries):
-        # Honour the global rate-limit pause before every attempt.
-        wait_until = _YF_RL_UNTIL
-        remaining = wait_until - time.time()
-        if remaining > 0:
-            log.debug("yfinance: honouring global RL pause %.0fs for %s", remaining, yf_sym)
-            time.sleep(remaining)
-
-        try:
-            ticker = yf.Ticker(yf_sym)
-            df = ticker.history(period="6mo", interval="1d", auto_adjust=True, timeout=_YF_TIMEOUT)
-            return df
-        except Exception as exc:
-            msg = str(exc).lower()
-            is_rl = "too many requests" in msg or "429" in msg or "rate" in msg
-            if is_rl:
-                with _YF_RL_LOCK:
-                    new_until = time.time() + _YF_RL_PAUSE_SECONDS
-                    if new_until > _YF_RL_UNTIL:
-                        _YF_RL_UNTIL = new_until
-                        log.warning(
-                            "yfinance: rate-limited — global pause %.0fs for all workers",
-                            _YF_RL_PAUSE_SECONDS,
-                        )
-                if attempt < retries - 1:
-                    continue  # next attempt will sleep on the RL timestamp above
-            elif attempt < retries - 1 and ("timeout" in msg or "connection" in msg):
-                time.sleep(2 ** (attempt + 1))
-                continue
-            raise
-    raise RuntimeError("yfinance: max retries exceeded")
-
-
 def _dataframe_from_candles(candles: list[dict]) -> "pd.DataFrame":
     rows = []
     for candle in candles:
@@ -914,12 +851,11 @@ def _dataframe_from_candles(candles: list[dict]) -> "pd.DataFrame":
 
 def analyze_ticker(symbol: str, exchange: str = "NSE") -> dict:
     """
-    Fetch 6-month daily OHLCV for an Indian equity symbol and return a full
-    technical analysis dict.  NSE → .NS suffix, BSE → .BO suffix.
-    Results are cached for _CACHE_TTL seconds.
+    Read the daily Kite bars of an Indian equity symbol (``data_fetcher``) and return a full
+    technical analysis dict. Results are cached for _CACHE_TTL seconds.
     """
     if not _pd_available:
-        return {"symbol": symbol, "error": f"pandas not available: {_pd_import_error or _import_error}"}
+        return {"symbol": symbol, "error": f"pandas not available: {_pd_import_error}"}
 
     cache_key = f"{symbol}:{exchange}"
     cached = _cache_get(cache_key)
@@ -930,24 +866,10 @@ def analyze_ticker(symbol: str, exchange: str = "NSE") -> dict:
         return cached
 
     try:
-        from src.services.data_fetcher import fetch_candles, is_known_missing
+        from src.services.data_fetcher import fetch_candles
 
+        # T-3745: Kite's day bars are the only source (no Yahoo retry); too few bars is said, never filled in.
         df = _dataframe_from_candles(fetch_candles(symbol))
-
-        # T-933: fetch_candles already probed Yahoo (.NS, .BO, bare) and every other source before writing its no-data
-        # marker; re-probing yfinance here cost ~1 s per call on every unknown-symbol lookup.
-        if (df is None or len(df) < 20) and _yf_available and not is_known_missing(symbol):
-            suffix = ".BO" if str(exchange).upper() == "BSE" else ".NS"
-            yf_sym = symbol if ("." in symbol) else f"{symbol}{suffix}"
-            df = _yf_fetch_with_retry(yf_sym)
-
-            # .NS fallback only for alpha symbols — numeric BSE codes can never be NSE tickers
-            if (df is None or len(df) < 20) and str(exchange).upper() == "BSE" and not symbol.isdigit():
-                yf_sym_ns = f"{symbol}.NS"
-                try:
-                    df = _yf_fetch_with_retry(yf_sym_ns)
-                except Exception:
-                    pass
 
         if df is None or len(df) < 20:
             result = {"symbol": symbol, "error": "insufficient_data", "dataPoints": len(df) if df is not None else 0}

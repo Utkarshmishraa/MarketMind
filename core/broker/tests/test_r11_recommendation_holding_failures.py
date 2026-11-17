@@ -4,8 +4,6 @@ only) instead of a silent pass; the outcome stays the same (no measured statisti
 from __future__ import annotations
 
 import logging
-import sys
-import types
 
 import pytest
 
@@ -27,7 +25,8 @@ def _boom(*_args, **_kwargs):
 
 
 def test_live_price_read_failure_is_logged_and_reads_zero(monkeypatch, caplog):
-    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(Ticker=_boom))
+    from src.services import data_fetcher
+    monkeypatch.setattr(data_fetcher, "fetch_candles", _boom)
     caplog.set_level(logging.WARNING, logger=rec.__name__)
     assert rec._fetch_live_price_atr("TCS") == (0.0, 0.0)
     assert "recommendation: live price / ATR read failed: _Boom" in caplog.text
