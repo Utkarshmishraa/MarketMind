@@ -28,7 +28,7 @@ import {useShellSession} from '@/lib/shell-session';
 import IdeaCase from './case/IdeaCase';
 import {DeskHelp, DeskTour, TourChip, caseCardTitles, useDeskKeys, useDeskTour} from './case/DeskKeys';
 import {eventIdOf} from './case/case-model';
-import DeskRows from './DeskRows';
+import DeskRows, {rowUnderlying} from './DeskRows';
 import ReplaySlider from './ReplaySlider';
 import TakeThis from './TakeThis';
 import WaitingActions from './WaitingActions';
@@ -37,7 +37,8 @@ import CardGrid from '@/components/ui/CardGrid';
 import FactRows from '@/components/ui/FactRows';
 import KindSwitcher from './KindSwitcher';
 import {KIND_IDS, experimentalCard, kindCatalogue, kindSections, rowFacts, rowKind, rowLegs, tradeTitle} from './kinds';
-import {ageText, caseView, decisionFacts, isMeasuredOnly, newsView, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
+import {MoodBadge, WithMoods} from '@/components/mood/MoodLine';
+import {ageText, caseView, decisionFacts, isMeasuredOnly, moodView, newsView, rowTitle, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
   needsYouCount, offMarketSections, onlyMine, partLines, replaySteps, rowsAt, scannerLine, toneOf} from './desk-view-model';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import styles from './DeskView.module.css';
@@ -140,6 +141,22 @@ export function ExperimentalLead({card}) {
   </div>;
 }
 
+/** T-3812 (owner 17 Nov 2026: "4 of 4 parts" vs "4 of 5 parts" said nothing): the selected row's market mood, each
+ *  measure it was read from, its time and that it is information only; a name with no mood says why. */
+export function MoodBody({mood, failed = false, symbol = ''}) {
+  const v = moodView(mood);
+  if (!v) {
+    return <p className={styles.dim} data-testid="desk-mood-none">{failed ? <MoodBadge mood={null} unavailable />
+      : `No market mood for ${symbol}: it is read for the indices and F&O stocks only.`}</p>;
+  }
+  return <div className={styles.rowCase} data-testid="desk-mood">
+    <p className={styles.why} data-testid="desk-mood-head">{v.head}{v.when ? ` ${v.when}.` : ''}</p>
+    <FactRows rows={v.parts.map(p => ({key: p.key, label: p.label, value: p.sentence ? `${p.value}. ${p.sentence}` : p.value}))}
+      label="Market mood measures" testId="desk-mood-parts" />
+    <p className={styles.dim}>{[v.note, v.info].filter(Boolean).join(' ')}</p>
+  </div>;
+}
+
 // the "Take this?" summary already draws these facts (./take-summary.js)
 const TAKE_FACTS = new Set(['Entry', 'Stop', 'R:R']);
 const TAKE_SAYS = new Set(['Entry', 'Stop', 'T1', 'risk', 'why']);
@@ -149,7 +166,7 @@ const URGENCY = Object.freeze({act: 'act', watch: 'watch', info: 'info'});
  *  the main column's grid, open by default: its kind's trade facts first (`take`: a live idea's "Take this?" summary
  *  above them; the facts it shows are not repeated), why it fired (or what fires it, or what could go wrong), the levels
  *  to watch, a Strategy idea's legs, the news at the alert and, for an approved idea, its bookkeeping buttons. */
-export function caseCards(row, {take = null, actions = null, now = null} = {}) {
+export function caseCards(row, {take = null, actions = null, now = null, mood = null} = {}) {
   const view = caseView(row, {take: Boolean(take)});
   const urgency = URGENCY[row.band] || 'info';
   // owner 16 Nov 2026: an act-now card (and every Strategy idea) leads with the decision facts; details never repeat them
@@ -161,7 +178,10 @@ export function caseCards(row, {take = null, actions = null, now = null} = {}) {
   const facts = (exp ? exp.rest : rowFacts(row)).filter(f => !(take && TAKE_FACTS.has(f.name)) && !shown.has(f.name));
   const legs = shown.has('legs') ? [] : rowLegs(row);
   const news = newsView(row);
-  const cards = [{id: 'row-trade', title: tradeTitle(row), urgency, body: <div className={styles.rowCase} data-testid="desk-trade" data-idea-kind={rowKind(row) || undefined}>
+  // T-3812 (owner 17 Nov 2026: three small cards and a large empty area): an index level or a pick whose facts are only
+  // its levels draws them once, in Levels to watch
+  const onlyLevels = (row.kind === 'level' || row.kind === 'pick') && view?.levels.length && view?.why.length;
+  const cards = onlyLevels ? [] : [{id: 'row-trade', title: tradeTitle(row), urgency, body: <div className={styles.rowCase} data-testid="desk-trade" data-idea-kind={rowKind(row) || undefined}>
     {glance.length ? <FactRows rows={glance.map(f => ({key: f.key, label: f.label, value: f.value, tone: f.tone}))} label="The decision" testId="desk-decision" /> : null}
     {exp ? <ExperimentalLead card={exp} /> : null}
     {isMeasuredOnly(row) ? <p className={styles.dim} data-testid="desk-measured">{row.experimental ? 'Experimental: measured on paper, not takeable.' : 'Paper: this rule is being measured before it alerts.'}</p> : null}
@@ -177,17 +197,29 @@ export function caseCards(row, {take = null, actions = null, now = null} = {}) {
     body: <ul className={styles.whyList} data-testid="desk-legs">{legs.map(l => <li key={l}>{l}</li>)}</ul>});
   if (news) cards.push({id: 'row-news', title: 'News at the alert', urgency: 'watch', body: <NewsBox news={news} />});
   if (actions) cards.push({id: 'row-actions', title: 'Did you take it?', urgency: 'act', body: actions});
+  if (mood && !mood.loading && mood.symbol) cards.push({id: 'row-mood', title: 'Market mood', urgency: 'info',
+    body: <MoodBody mood={mood.mood} failed={mood.failed} symbol={mood.symbol} />});
   return cards;
 }
 
 /** `take`: owner 12 Nov 2026, a live idea's "Take this?" summary (./TakeThis.jsx). `grid`: (cards) => the grid that
  *  draws them (a live idea's case grid adds its own cards, ./case/IdeaCase.jsx); else the row's cards alone. */
-export function DeskCase({row, now, actions = null, take = null, grid = null}) {
+export function DeskCase({row, now, actions = null, take = null, grid = null, moodSymbols = null}) {
   if (!row) return <p className={styles.dim} data-testid="desk-case-empty">Select a row</p>;
+  // the list's own batched mood read (same symbols, same cached answer: no second request)
+  const symbol = rowUnderlying(row);
+  if (moodSymbols && symbol) {
+    return <WithMoods symbols={moodSymbols}>{({map, failed, loading}) =>
+      <DeskCaseBody row={row} now={now} actions={actions} take={take} grid={grid} mood={{symbol, mood: map[symbol] || null, failed, loading}} />}</WithMoods>;
+  }
+  return <DeskCaseBody row={row} now={now} actions={actions} take={take} grid={grid} />;
+}
+
+function DeskCaseBody({row, now, actions, take, grid, mood = null}) {
   const age = ageText(row.at, now);
-  const cards = caseCards(row, {take, actions: row.kind === 'waiting' ? actions : null, now});
-  return <section className={styles.case} data-testid="desk-case" data-key={row.key} aria-label={row.label}>
-    <h2 className={styles.caseHead}>{row.label} <span className="ui-chip" data-tone={toneOf(row.status) === 'warn' ? 'act' : toneOf(row.status)}>{row.status}</span>
+  const cards = caseCards(row, {take, actions: row.kind === 'waiting' ? actions : null, now, mood});
+  return <section className={styles.case} data-testid="desk-case" data-key={row.key} aria-label={rowTitle(row)}>
+    <h2 className={styles.caseHead}>{rowTitle(row)} <span className="ui-chip" data-tone={toneOf(row.status) === 'warn' ? 'act' : toneOf(row.status)}>{row.status}</span>
       {age ? <span className={styles.dim}>{`${age} ago`}</span> : null}</h2>
     {grid ? grid(cards) : <CardGrid cards={cards} hasList label="Ideas: selected idea" />}
   </section>;
@@ -281,13 +313,14 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
   // round 2 (owner 8 Nov: more information, less text): one KPI line, numbers only, as served. Owner 10 Nov: no index
   // line (the header ticker has NIFTY and BANK NIFTY) and no positions or risk (Trades has them)
   const kpis = kpiLine(body);
+  const moodSymbols = sections.flatMap(b => b.rows.map(rowUnderlying)).filter(Boolean);   // DeskRows reads the same list
   return <div ref={rootRef} className={styles.root} data-testid="desk-view" data-version={body?.version || ''} data-mode={mode?.kind || 'live'}>
     <DayBanner banner={dayBanner(body, mode)} />
     {kpis.length ? <div className={styles.top} data-testid="desk-top">
       <p className={styles.kpis} data-testid="desk-kpis">{kpis.map((k, i) => <span key={k.key} data-kpi={k.key}>{i ? ' · ' : ''}{k.text}</span>)}</p>
     </div> : null}
     <PageLayout label="Ideas" list={list}>
-      <DeskCase row={row} now={now} actions={live && !String(row?.key || '').startsWith('last:') ? <WaitingActions row={row} readOnly={readOnly} onDone={onRetry} /> : null}
+      <DeskCase row={row} now={now} moodSymbols={moodSymbols} actions={live && !String(row?.key || '').startsWith('last:') ? <WaitingActions row={row} readOnly={readOnly} onDone={onRetry} /> : null}
         take={eventId && live ? <TakeThis key={eventId} row={row} eventId={eventId} viewVersion={body?.version || ''} /> : null}
         grid={eventId && live ? cards => <IdeaCase key={eventId} eventId={eventId} viewVersion={body?.version || ''} now={now} lead={cards} /> : null} />
     </PageLayout>

@@ -7,6 +7,8 @@ import {alertChartHref} from '@/lib/alert-chart-link';
 import {settingLine} from './take-summary';
 import {istClock, istDateWeekday} from '@/lib/ist-format';
 import {kindStrings} from './kinds';
+import {indexEntry} from '@/lib/indices';
+import {moodLine, partRows} from '@/components/mood/mood-model';
 
 export const DESK_VIEW_PATH = '/api/ideas/desk/view';
 /** An approved idea's bookkeeping link: "I took this" (enter) or Skip (the write proxy carries the POST). */
@@ -271,12 +273,44 @@ export function screenStrings(body, now) {
   return out.filter(Boolean);
 }
 
-/** The reason a row waits (never on an Act now row): the next open it waits for, else its own short reason. */
+/** The reason a row waits (never on an Act now row, never a holding review: it does not wait for anything): the next
+ *  open it waits for, else its own short reason. */
 export function waitReason(row) {
-  if (!row || row.band === 'act') return null;
+  if (!row || row.band === 'act' || row.kind === 'review') return null;
   const status = String(row.status || '');
   if (/^Waits for /i.test(status)) return status;
   return row.why ? String(row.why) : null;
+}
+
+// ── T-3812 (owner 17 Nov 2026: "verify content on ui, many places still weird wording") ──
+
+/** The row's name on screen: an index row by the index's display name (lib/indices: 'NIFTY FPI 150', never 'NIFTYFPI'). */
+export function rowTitle(row) {
+  const label = String(row?.label || '');
+  return row?.kind === 'level' ? indexEntry(label)?.label || label : label;
+}
+
+/** A group's head line: "19 wait for Tue 17 Nov open" for the next open, else "2 · <the shared reason>". */
+export function groupHead(group) {
+  const n = group.rows.length;
+  return /^Waits for /i.test(group.reason) ? `${n} wait for ${group.reason.slice('Waits for '.length)}` : `${n} · ${group.reason}`;
+}
+
+/** The mood of a row's underlying in words: the row chip says the mood only ("Market mood: Bullish"); the case card
+ *  says what it was read from (an index has more measures than a stock, so "4 of 5" and "4 of 4" differ), each
+ *  measure, the time and that it is information only. null without a mood. */
+export function moodView(mood) {
+  const line = moodLine(mood);
+  if (!line) return null;
+  const parts = partRows(mood);
+  const read = parts.filter(p => p.value !== 'No data');
+  const missing = parts.filter(p => p.value === 'No data').map(p => p.label.toLowerCase());
+  const kind = mood.kind === 'index' ? 'an index' : 'a stock';
+  const head = `${mood.label}, read from ${read.length} of the ${parts.length} measures used for ${kind}`
+    + (missing.length ? ` (no data for ${missing.join(', ')}).` : '.');
+  return {chip: {text: `Market mood: ${mood.label}`, tone: line.tone, title: `${head} ${line.title}`}, head, parts,
+    when: line.when, note: mood.status === 'UNCALIBRATED' ? 'Its cut-offs are first estimates, not yet checked against past days.' : '',
+    info: 'Information only: it never changes an idea.'};
 }
 
 /** T-3381: the served fold of a row (its idea type is not proven on paper), else null. Any band. */
