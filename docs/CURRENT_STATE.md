@@ -55,9 +55,10 @@
 - T-3745 P1 (todo): Retire the NSE and BSE website API calls and yfinance in broker; candles from Kite only
 - … and 24 more (Development page)
 
-**Waits on the owner** (2; the Development page's Needs you rule):
+**Waits on the owner** (3; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
+- T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
 
 **In-session checks pending** (15; open tickets whose notes say Monday or in session):
