@@ -7,7 +7,7 @@ output only: never a gate, a size or an approval (D-006).
   interest is at least ``min_oi`` units (LOW_OI). Both thresholds are UNCALIBRATED house values (arguments).
   End-of-day bhavcopy rows have no bid / ask: ``eod_quotes`` turns a close into a zero-width quote, kept only with
   ``MIN_CONTRACTS`` traded (the same rule as backtest.tools.fo_iv), labelled "last trade, no bid/ask".
-* Forward: put-call parity on European options, F = K + e^(rT) (C - P), median over the ``PARITY_STRIKES`` strikes
+* Forward: put-call parity on European options, F = K + e^(rT) (C - P), median over ``option_facts.PARITY_STRIKES`` strikes
   where the call and put mids are closest (the at-the-money pairs); the spread of those values is reported. The
   same-expiry future is used instead when the caller passes one (end of day). Never the spot with a rate: that leaves
   out dividends and the futures basis (see the pricing report for the measured gap).
@@ -44,7 +44,6 @@ from shared.contracts import option_facts as of
 LABEL = "MODEL"
 TICK = 0.05                 # MARKET_FACT: NSE option tick (Rs); also backtest.tools.fo_iv.TICK
 MIN_CONTRACTS = 10          # UNCALIBRATED: the fo_iv THIN rule for end-of-day closes
-PARITY_STRIKES = 3          # the at-the-money pairs whose median gives the forward (as market_data.options)
 Z_MAX = 4.0                 # UNCALIBRATED: smile points within 4 ATM standard deviations of the forward
 MIN_POINTS = 5              # UNCALIBRATED: fewer clean smile points = NOT ENOUGH DATA (3 parameters)
 SMILE_DEGREE = 4            # UNCALIBRATED: polynomial degree of the smile in k (quartic; pricing report 17 Nov 2026:
@@ -93,17 +92,12 @@ def eod_quotes(rows: Iterable[dict]) -> list[dict]:
 
 
 def parity_forward(quotes: Sequence[dict], years: float, rate: float) -> dict | None:
-    """{forward, dispersion, pairs} from the clean call/put mids (see module text); None with no pair."""
+    """{forward, dispersion, pairs, basis} from the clean call/put mids through the one parity forward
+    (option_facts.parity_forward: the pairs whose mids are closest); None with no pair."""
     by_k: dict = defaultdict(dict)
     for q in quotes:
         by_k[q["strike"]][q["side"]] = q["mid"]
-    pairs = sorted(((abs(v["CE"] - v["PE"]), k, v["CE"] - v["PE"]) for k, v in by_k.items() if "CE" in v and "PE" in v))
-    if not pairs or years <= 0:
-        return None
-    vals = sorted(k + math.exp(rate * years) * gap for _, k, gap in pairs[:PARITY_STRIKES])
-    mid = len(vals) // 2
-    f = vals[mid] if len(vals) % 2 else 0.5 * (vals[mid - 1] + vals[mid])
-    return {"forward": f, "dispersion": vals[-1] - vals[0], "pairs": len(vals), "basis": "PARITY"}
+    return of.parity_forward(((k, v["CE"], v["PE"]) for k, v in by_k.items() if "CE" in v and "PE" in v), years, rate)
 
 
 # ── smile ───────────────────────────────────────────────────────────────────────────────────────────────────────

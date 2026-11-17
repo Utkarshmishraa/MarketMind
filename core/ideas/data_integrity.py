@@ -25,6 +25,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Iterable
 
 import shared.session
+from shared.contracts import option_facts
 
 PASS, FAIL, UNAVAILABLE, REPORT_ONLY = "PASS", "FAIL", "UNAVAILABLE", "REPORT_ONLY"
 BLOCKING_CHECKS = ("SPOT_FRESH", "OPTION_QUOTE_FRESH", "OPTION_DEPTH_SANE", "CANDLE_CONTINUITY")
@@ -122,11 +123,6 @@ def candle_continuity(candles: Iterable[Any], session_open: datetime, now: datet
                   bars=len(bars))
 
 
-def parity_forward(strike: float, call_mid: float, put_mid: float, rate: float, years: float) -> float:
-    """Forward implied by put-call parity for European options: C - P = (F - K) e^{-rT}  =>  F = K + (C - P) e^{rT}."""
-    return strike + (call_mid - put_mid) * math.exp(rate * years)
-
-
 def run_checks(*, now: datetime, spot_price: Any, spot_observed_at: Any, chain: Any, atm_strike: Any,
                session_candles: Iterable[Any], session_open: datetime, freshness_seconds: float, rate: float,
                future_price: Any = None, schedule: shared.session.Schedule | None = None) -> dict:
@@ -206,11 +202,13 @@ def run_checks(*, now: datetime, spot_price: Any, spot_observed_at: Any, chain: 
     mids_ok = all(_real(v) and v > 0 for v in (c_bid, c_ask, p_bid, p_ask)) and c_ask > c_bid and p_ask > p_bid
     reference, basis_name = (future_price, "NEAR_MONTH_FUTURE") if _real(future_price) else (
         (spot_price * math.exp(rate * years), "SPOT_CARRY (dividends ignored)") if spot_ok and years else (None, None))
-    if not mids_ok or years is None or years <= 0 or reference is None:
+    par = (option_facts.parity_forward([(float(atm_strike), (c_bid + c_ask) / 2, (p_bid + p_ask) / 2)], years, rate)
+           if mids_ok and years and years > 0 and reference is not None else None)
+    if par is None:
         checks.append(_check("PARITY_FORWARD", UNAVAILABLE,
                              "needs two-sided ATM CE/PE books, a known expiry instant and a live reference"))
     else:
-        forward = parity_forward(float(atm_strike), (c_bid + c_ask) / 2, (p_bid + p_ask) / 2, rate, years)
+        forward = par["forward"]   # the one parity forward (T-3785)
         half_spreads = ((c_ask - c_bid) + (p_ask - p_bid)) / 2 * math.exp(rate * years)
         residual = forward - reference
         checks.append(_check("PARITY_FORWARD", REPORT_ONLY, "band UNCALIBRATED: recorded, never blocks yet",

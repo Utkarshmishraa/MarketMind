@@ -164,7 +164,7 @@ def test_whether_the_candle_closed_back_is_the_named_fact():
 
 def test_the_premium_split_adds_up_to_the_change():
     split = pr.premium_split(ce(), 1105.0, MON)
-    assert split["basis"] == "modelled at the entry IV" and split["decay"] < 0
+    assert split["basis"].startswith("modelled at the entry IV; approximate") and split["decay"] < 0
     assert split["price"] + split["decay"] + split["iv"] - split["entry_mismatch"] == pytest.approx(split["since_entry"], abs=0.03)
 
 

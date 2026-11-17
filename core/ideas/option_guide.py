@@ -27,8 +27,9 @@ from shared.contracts.option_facts import _num, _real, _round
 from shared.contracts.kite_names import option_is_index
 
 DISCLAIMER = "Information only, not a recommendation. Modelled figures are not quotes; closed-market data is not a live quote."
-MODEL_NOTE = ("Black-Scholes, European exercise (index options and all NSE stock options are European; no dividends), "
-              "priced from the chain implied volatility; MODELLED, not exchange Greeks.")
+MODEL_NOTE = ("Black-Scholes, European exercise (index options and all NSE stock options are European), on the expiry's "
+              "forward (from its call and put prices when the chain has them, else the spot at the rate, said as "
+              "approximate), priced from the chain implied volatility; MODELLED, not exchange Greeks.")
 
 
 def budget(day: dict | None) -> dict:
@@ -93,8 +94,11 @@ def _leg_numbers(leg: dict, cfg: dict) -> dict:
 
 
 def _modelled(strike: float, side: str, leg: dict, spot: float, entry: float, stop: float, now: datetime,
-              expiry: date, exit_at: datetime, lot: float, cfg: dict, symbol: str | None = None) -> dict:
-    """Greeks and the rupee figures for ONE long contract at the technical stop. None when IV/quote is unusable."""
+              expiry: date, exit_at: datetime, lot: float, cfg: dict, symbol: str | None = None,
+              iv_spot: float | None = None) -> dict:
+    """Greeks and the rupee figures for ONE long contract at the technical stop. None when IV/quote is unusable.
+    T-3785: priced off the expiry's forward (the chain's parity value ``iv_spot``, the same basis its IV was solved
+    on), else the spot at the rate, labelled approximate."""
     empty = {"delta": None, "theta_day": None, "risk_per_lot_at_stop": None, "risk_delta_only": None,
              "risk_reprice": None, "exit_slippage_lot": None, "costs_lot": None, "theta_to_exit_rupees": None,
              "theta_to_exit_pct_of_premium": None, "modelled_exit_premium": None,
@@ -106,8 +110,9 @@ def _modelled(strike: float, side: str, leg: dict, spot: float, entry: float, st
     if not leg["iv_ok"] or not leg["two_sided"] or years <= 0 or lot <= 0:
         return empty
     rate, vol = cfg["model"]["risk_free_rate"], leg["iv_pct"] / 100.0
-    delta = of.bs_delta(spot, strike, years, vol, rate, side)
-    theta = of.bs_theta_per_day(spot, strike, years, vol, rate, side)
+    fwd = of.option_forward(spot=spot, years=years, rate=rate, parity_spot=iv_spot)
+    delta = fwd.delta(spot, strike, years, vol, side)
+    theta = fwd.theta_per_day(spot, strike, years, vol, side)
     move = abs(entry - stop)
     ask, mid = leg["ask"], leg["mid"]
     risk_delta = abs(delta) * move * lot                       # underlying move x delta (the linear estimate)
@@ -116,14 +121,14 @@ def _modelled(strike: float, side: str, leg: dict, spot: float, entry: float, st
         return max(0.0, x - strike) if side == "CE" else max(0.0, strike - x)
 
     def value(x: float, y: float) -> float:
-        return of.bs_price(x, strike, y, vol, rate, side) if y > 0 else intrinsic(x)
+        return of.bs_price(fwd.underlying(x, y), strike, y, vol, rate, side) if y > 0 else intrinsic(x)
 
     # Reprice at the stop level AT the planned exit time: includes gamma and the time already lost. The larger of the
     # two estimates is used so a fit is never claimed on the optimistic one. Review M4: the exit time is measured on
     # BOTH clocks (calendar and trading-time); the reprice that loses more is used (conservative). IV held at entry.
     years_trading = of.trading_clock_years_at(now, exit_at, expiry, cfg.get("holidays") or set(), index=index)
     at_stop = min(value(stop, y) for y in (years_exit, years_trading) if y is not None)
-    now_price = of.bs_price(spot, strike, years, vol, rate, side)
+    now_price = value(spot, years)
     theta_cal = (now_price - value(spot, years_exit)) * lot
     theta_trd = None if years_trading is None else (now_price - value(spot, years_trading)) * lot
     theta_cost = theta_trd if theta_trd is not None else theta_cal
@@ -141,7 +146,7 @@ def _modelled(strike: float, side: str, leg: dict, spot: float, entry: float, st
             "theta_to_exit_rupees": theta_cost, "theta_to_exit_rupees_calendar": theta_cal,
             "theta_to_exit_rupees_trading": theta_trd, "modelled_exit_premium": at_stop,
             "round_trip_cost_points_at_stop": (costs / lot) if costs is not None else None,
-            "break_even_premium": break_even,
+            "break_even_premium": break_even, "price_basis": fwd.label,
             "theta_to_exit_pct_of_premium": (100.0 * theta_cost / (mid * lot)) if mid else None}
 
 
@@ -203,6 +208,7 @@ def build_guide(chain: dict, *, symbol: str, direction: str, entry: float | None
         out["reason"] = "CHAIN_INCOMPLETE"
         return out
     entry_level = entry if entry is not None else spot
+    iv_spot = _num(chain.get("iv_spot"))   # T-3785: the chain's parity value of this expiry (its IV basis)
     if (direction == "BUY" and stop >= entry_level) or (direction == "SELL" and stop <= entry_level):
         out["reason"] = "STOP_ON_WRONG_SIDE_OF_ENTRY"
         return out
@@ -230,7 +236,7 @@ def build_guide(chain: dict, *, symbol: str, direction: str, entry: float | None
         leg = ((by_strike.get(strike) or {}).get(side)) or {}
         n = _leg_numbers(leg, cfg)
         spread_pct = (100.0 * (n["ask"] - n["bid"]) / n["mid"]) if n["two_sided"] and n["mid"] else None
-        m = _modelled(strike, side, n, spot, entry_level, stop, now, expiry, exit_at, lot, cfg, symbol=symbol)
+        m = _modelled(strike, side, n, spot, entry_level, stop, now, expiry, exit_at, lot, cfg, symbol=symbol, iv_spot=iv_spot)
         lots = _lots_fit(m["risk_per_lot_at_stop"], bud["effective"])
         flags = _flags(strike, dte_trading, m["delta"], {"spread_pct": spread_pct}, event_hits, rank, cfg)
         if lots == 0:
@@ -259,6 +265,7 @@ def build_guide(chain: dict, *, symbol: str, direction: str, entry: float | None
                 "theta_to_exit_pct_of_premium": _round(m["theta_to_exit_pct_of_premium"], 1),
                 "round_trip_cost_points_at_stop": _round(m["round_trip_cost_points_at_stop"], 2),
                 "break_even_premium": _round(m["break_even_premium"], 2),
+                "price_basis": m.get("price_basis"),
                 "flags": flags}
 
     out_rows = [row_for(atm + k * step, lab) for k, lab in ((-1, "ATM-1"), (0, "ATM"), (1, "ATM+1"))]
@@ -270,6 +277,7 @@ def build_guide(chain: dict, *, symbol: str, direction: str, entry: float | None
         "entry_underlying": entry_level, "stop_underlying": stop, "stop_distance": round(abs(entry_level - stop), 2),
         "planned_exit_at": exit_at.astimezone(IST).isoformat(), "planned_exit_minutes": minutes,
         "hold_trading_days": hold_trading_days, "risk_free_rate": cfg["model"]["risk_free_rate"],
+        "price_basis": of.FORWARD_WORDS[of.FORWARD_PARITY if iv_spot else of.FORWARD_SPOT],
         "budget": bud, "iv_percentile": {**rank, "current_atm_iv_pct": _round(current_iv, 2),
                                          "basis": "stored near-expiry ATM IV, last snapshot per session"},
         "events_in_window": event_hits, "event_window": {"from": today.isoformat(), "to": window_end.isoformat()},
@@ -283,13 +291,13 @@ def build_guide(chain: dict, *, symbol: str, direction: str, entry: float | None
                             "The stop was not tightened; skipping is a valid outcome.")
     if hold_trading_days > 0:
         out["alternatives"] = _debit_spread(by_strike, side, atm, step, lot, spot, entry_level, stop, now, expiry, exit_at, bud, cfg,
-                                          dte_trading=dte_trading, symbol=symbol)
+                                          dte_trading=dte_trading, symbol=symbol, iv_spot=iv_spot)
     return out
 
 
 def _debit_spread(by_strike: dict, side: str, atm: float, step: float, lot: float, spot: float, entry: float, stop: float,
                   now: datetime, expiry: date, exit_at: datetime, bud: dict, cfg: dict, dte_trading: int | None = None,
-                  symbol: str | None = None) -> list[dict]:
+                  symbol: str | None = None, iv_spot: float | None = None) -> list[dict]:
     """Vertical debit spread: long the ATM strike, short ``spread_width_steps`` steps further out. Multi-day only."""
     width_steps = int(cfg["plan"]["spread_width_steps"])
     short_strike = atm + width_steps * step if side == "CE" else atm - width_steps * step
@@ -311,13 +319,15 @@ def _debit_spread(by_strike: dict, side: str, atm: float, step: float, lot: floa
     lv, sv = long_leg["iv_pct"] / 100.0, short_leg["iv_pct"] / 100.0
     debit = long_leg["ask"] - short_leg["bid"]
     width = abs(short_strike - atm)
-    net_delta = of.bs_delta(spot, atm, years, lv, rate, side) - of.bs_delta(spot, short_strike, years, sv, rate, side)
-    value_at_stop = of.bs_price(stop, atm, years_exit, lv, rate, side) - of.bs_price(stop, short_strike, years_exit, sv, rate, side)
+    fwd = of.option_forward(spot=spot, years=years, rate=rate, parity_spot=iv_spot)   # T-3785
+    at_stop = fwd.underlying(stop, years_exit)
+    net_delta = fwd.delta(spot, atm, years, lv, side) - fwd.delta(spot, short_strike, years, sv, side)
+    value_at_stop = of.bs_price(at_stop, atm, years_exit, lv, rate, side) - of.bs_price(at_stop, short_strike, years_exit, sv, rate, side)
     risk_delta = abs(net_delta) * abs(entry - stop) * lot
     risk_reprice = max(0.0, debit - value_at_stop) * lot
-    c_long = of.round_trip_costs(long_leg["ask"], of.bs_price(stop, atm, years_exit, lv, rate, side), lot, cfg["costs"],
+    c_long = of.round_trip_costs(long_leg["ask"], of.bs_price(at_stop, atm, years_exit, lv, rate, side), lot, cfg["costs"],
                               symbol=symbol)
-    c_short = of.round_trip_costs(of.bs_price(stop, short_strike, years_exit, sv, rate, side), short_leg["bid"], lot,
+    c_short = of.round_trip_costs(of.bs_price(at_stop, short_strike, years_exit, sv, rate, side), short_leg["bid"], lot,
                                cfg["costs"], symbol=symbol)
     if c_long is None or c_short is None:   # T-400 (review M3): unknown costs, unknown risk
         return [{**base, "available": False, "reason": "COSTS_UNAVAILABLE"}]

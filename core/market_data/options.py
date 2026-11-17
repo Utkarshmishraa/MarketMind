@@ -55,25 +55,17 @@ def chain_iv(price, spot, strike, years, call: bool):
     return None if iv is None else round(iv * 100, 2)
 
 
-PARITY_STRIKES = 3   # T-2956: the at-the-money strikes whose call/put pair gives the implied spot (median)
-
-
 def parity_spot(pairs, years: float, spot=None):
-    """T-2956: the spot the option prices imply, by put-call parity (call - put + strike x e^(-rT)), as the median over
-    the ``PARITY_STRIKES`` strikes nearest ``spot`` that quote both sides; None when no pair quotes. It carries what
-    the index spot leaves out (dividends to expiry, the futures basis), so a deep in-the-money call priced below
-    'spot - discounted strike' (5 Nov: 9 of 41 NIFTY calls, 596 vs a 600 floor) still gets an IV. ``pairs``: iterable
-    of (strike, call_ltp, put_ltp)."""
-    if not years or years <= 0:
+    """T-2956: the spot the option prices imply: the expiry's parity forward (the one copy,
+    option_facts.parity_forward over the at-the-money pairs nearest ``spot``) discounted at the rate, e^(-rT) F. It
+    carries what the index spot leaves out (dividends to expiry, the futures basis), so a deep in-the-money call priced
+    below 'spot - discounted strike' (5 Nov: 9 of 41 NIFTY calls, 596 vs a 600 floor) still gets an IV, and Black-Scholes
+    on it is Black-76 on the forward (T-3785). ``pairs``: iterable of (strike, call_ltp, put_ltp); None when no pair
+    quotes."""
+    par = option_facts.parity_forward(pairs, years, RISK_FREE_RATE, near=spot if _num(spot) else None)
+    if par is None:
         return None
-    rows = [(float(k), float(c), float(p)) for k, c, p in pairs if _num(k) and _num(c) and _num(p) and c > 0 and p > 0]
-    if not rows:
-        return None
-    if _num(spot):
-        rows.sort(key=lambda r: abs(r[0] - float(spot)))
-    implied = sorted(c - p + k * math.exp(-RISK_FREE_RATE * years) for k, c, p in rows[:PARITY_STRIKES])
-    mid = len(implied) // 2
-    value = implied[mid] if len(implied) % 2 else (implied[mid - 1] + implied[mid]) / 2
+    value = par["forward"] * math.exp(-RISK_FREE_RATE * years)
     return round(value, 2) if value > 0 else None
 
 

@@ -259,7 +259,7 @@ def premium_split(pos: dict[str, Any], spot: float, now: datetime) -> dict[str, 
     moved = option_facts.bs_price(spot, strike, then, entry_iv, rate, side)
     aged = option_facts.bs_price(spot, strike, model["years"], entry_iv, rate, side)
     return {"since_entry": _n(float(pos["ltp"]) - avg), "price": _n(moved - at_entry), "decay": _n(aged - moved),
-            "iv": _n(float(pos["ltp"]) - aged), "entry_mismatch": _n(avg - at_entry), "basis": "modelled at the entry IV",
+            "iv": _n(float(pos["ltp"]) - aged), "entry_mismatch": _n(avg - at_entry), "basis": "modelled at the entry IV; " + option_facts.FORWARD_WORDS[option_facts.FORWARD_SPOT],
             "iv_now_pct": _n(model["vol"] * 100, 1), "iv_entry_pct": _n(entry_iv * 100, 1)}
 
 
