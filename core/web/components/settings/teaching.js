@@ -48,7 +48,7 @@ export function releaseRule(rows) {
   return {
     term: 'Release window',
     plain: `${freeze}; releases any other time, after the release checks pass.`,
-    product: 'Deploys refused in the freeze; urgent fixes use the hotfix lane · a special session is frozen whole',
+    product: 'Deploys any time; in session only changed services restart, the collector waits for the close',
     source: 'the release freeze window, resolved each day by the session schedule',
   };
 }

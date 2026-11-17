@@ -16,6 +16,8 @@
 #   5. T-3643 (15 Nov 2026: a TypeScript error passed while the browser set was off and broke the deploy's next build):
 #      on any client change (the plan's TYPECHECK line) the type check of next build on its own (scripts/web-typecheck.cjs),
 #      one job beside the others, whatever PLAYWRIGHT_OFF_UNTIL says.
+#   6. T-3796 (17 Nov 2026: a CSS module selector with no local class broke the deploy's next build the same way): on the
+#      same TYPECHECK line, every stylesheet through next build's own CSS pipeline (scripts/web-csscheck.cjs, ~1 s).
 # Not here (the nightly full suite runs it off-market as a report, `scripts/mm.ps1 nightly`): everything else of the
 # full gate; the deploy builds every image before it replaces anything.
 #
@@ -275,6 +277,8 @@ if [ -n "$pw" ]; then
 fi
 # T-3643: the type check of next build (no emit, no .tsbuildinfo: it only reads $S/core/web), never behind the browser set
 [ -z "$tc" ] || spec "$(job_est tsc 15)" tsc "web type check (TypeScript of next build, $tc)" "$S/core/web"   timeout 300 node "$S/scripts/web-typecheck.cjs" .
+# T-3796: the stylesheets through next build's own CSS pipeline (PostCSS + CSS modules in pure mode; ~1 s, reads only)
+[ -z "$tc" ] || spec 2 css "web CSS check (stylesheets as next build compiles them)" "$S/core/web"   timeout 120 node "$S/scripts/web-csscheck.cjs" .
 if [ -n "$vit" ]; then
   if [ "$vit" = ALL ]; then spec "$(job_est vitest-all 120)" vitest "mia-client vitest (all files)" "$S/core/web" timeout 600 ./node_modules/.bin/vitest run
   else read -r -a V <<<"$vit"; spec "$(job_est vitest 20)" vitest "mia-client vitest (${#V[@]} files)" "$S/core/web" timeout 300 ./node_modules/.bin/vitest run "${V[@]#core/web/}"; fi

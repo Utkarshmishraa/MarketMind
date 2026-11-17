@@ -2,6 +2,7 @@
 # and with the safe container shape (no network, service user, the orchestrator-state volume, the data-volumes.json
 # thresholds). Stub Run-Docker and stub compaction scripts, temp folders only; no docker runs.
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-NightlyCompact.ps1
+$env:MM_TEST_CLOCK = '1'   # T-3802 review S1: -Now (and --now) is a test clock, honoured only under MM_TEST_CLOCK=1
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $nightly = Join-Path $root 'deploy\docker\Nightly-Snapshot.ps1'

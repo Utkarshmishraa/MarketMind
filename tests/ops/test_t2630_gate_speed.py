@@ -136,45 +136,6 @@ def test_every_impact_suite_runs_with_its_own_folder_as_rootdir():
     assert 'CMD+=(--rootdir "$S/$1")' in pycmd
 
 
-# --- T-2637 ------------------------------------------------------------------------------------------------------------
-HOTFIX = (ROOT / "scripts" / "hotfix-check.sh").read_text(encoding="utf-8")
-
-
-def test_the_hotfix_lanes_test_names_match_the_recorded_seconds_under_a_root_pytest_ini(tmp_path):
-    """Old behaviour (the hotfix lane's `"$MIA_PY" -m pytest` without --rootdir): the root pytest.ini named the cases
-    'core.ideas.tests.test_a', so neither the per-file nor the per-test seconds keyed 'ideas/tests/...' matched."""
-    s = tmp_path / "s"
-    (s / "core" / "ideas" / "tests").mkdir(parents=True)
-    (s / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")           # as the repository root
-    (s / "core" / "conftest.py").write_text("", encoding="utf-8")
-    for n in ("a", "b"):
-        (s / "core" / "ideas" / "tests" / f"test_{n}.py").write_text(
-            f"class TestK:\n    def test_{n}1(self):\n        pass\n\ndef test_{n}2():\n    pass\n", encoding="utf-8")
-    line = next(ln for ln in HOTFIX.splitlines() if ln.startswith("PYCMD=("))   # the lane's one pytest command
-    (tmp_path / "list.1").write_text("ideas/tests/test_a.py\nideas/tests/test_b.py\n", encoding="utf-8")
-    script = tmp_path / "run.sh"
-    script.write_text(
-        f"set -u\nS={s}; RUN_DIR=core; MIA_PY={sys.executable}\n{line}\n"
-        'cd "$S/$RUN_DIR" && "${PYCMD[@]}" ideas/tests/test_a.py ideas/tests/test_b.py -q -p no:cacheprovider '
-        f'--junitxml={tmp_path}/r.xml || exit 1\n'
-        f'"$MIA_PY" {ROOT}/scripts/gate_shards.py durations --cache {tmp_path}/d.json --files-prefix {tmp_path}/list '
-        f'--shards 1 {tmp_path}/r.xml\n', encoding="utf-8")
-    r = subprocess.run([BASH, str(script)], capture_output=True, text=True, timeout=120)
-    assert r.returncode == 0 and "4 passed" in r.stdout, r.stdout + r.stderr
-    data = json.loads((tmp_path / "d.json").read_text(encoding="utf-8"))
-    assert set(data["files"]) == {"ideas/tests/test_a.py", "ideas/tests/test_b.py"}
-    assert "ideas/tests/test_a.py::TestK::test_a1" in data["tests"] and len(data["tests"]) == 4
-
-
-def test_every_hotfix_suite_run_uses_that_command():
-    """The parts, the timing files and the planner's collection all run "${PYCMD[@]}" (one command, one rootdir); the
-    only other pytest is the ops guards', which runs at the archive root (its rootdir is right already)."""
-    assert 'PYCMD=("$MIA_PY" -m pytest --rootdir "$S/$RUN_DIR")' in HOTFIX
-    runs = [ln for ln in HOTFIX.splitlines() if "-m pytest" in ln and not ln.lstrip().startswith("#")]
-    assert len(runs) == 2 and 'check "ops guards' in runs[1] and '"$S" "$MIA_PY" -m pytest "${OPS[@]}"' in runs[1], runs
-    assert HOTFIX.count('"${PYCMD[@]}"') == 3
-
-
 # --- T-2635 ------------------------------------------------------------------------------------------------------------
 def test_every_verdict_line_carries_its_jobs_wall_seconds(tmp_path):
     """Old behaviour: res/<id>.secs was written and never printed."""

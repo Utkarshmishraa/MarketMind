@@ -88,8 +88,6 @@ def test_durations_records_files_and_tests_and_a_split_file_sums_its_pieces(tmp_
 def test_the_impact_gate_plans_every_suite_on_its_own_recorded_seconds():
     assert '--weights "$durf"' in IMPACT and '--split-over' in IMPACT and '--junitxml' in IMPACT
     assert 'gate_shards.py" durations --cache "$durf"' in IMPACT      # every Python suite, not only the orchestrator
-    hot = (ROOT / "scripts" / "hotfix-check.sh").read_text(encoding="utf-8")
-    assert "durations-impact-${RUN_DIR//\\//_}.json" in hot and "--split-over 30" in hot
 
 
 def _queue_code() -> str:

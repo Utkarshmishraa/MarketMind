@@ -33,9 +33,9 @@ flowchart LR
   (T-2123); it reuses commit-tagged images, recreates only changed services, runs the post-deploy check (each covered
   container healthy + its `services.json` `health_reads` over HTTP, `scripts/post_deploy_check.py`; no browser) and
   rolls back by itself. In
-  market hours only `mm hotfix <sha> <service>` (changed-area checks, one service, auto rollback); capture services are
-  refused, except market-data with the owner's typed reason (`-OwnerReason`, `services.json` `emergency_hotfix`, lane
-  `emergency`; T-2208). Every deploy, rollback and hotfix is a row in `local-data\deploy-smoke\deploy-log.tsv`.
+  market hours (T-3802, owner 17 Nov 2026) the same `mm deploy <sha>` restarts only the app services the change reaches
+  (`scripts/hotfix_plan.py session`); market-data only with the owner's written reason (`-OwnerReason`, `services.json`
+  `session`; T-2208); the collector never. Every deploy and rollback is a row in `local-data\deploy-smoke\deploy-log.tsv`.
 - **Collector isolation (T-2123, *merged, not yet live*):** collector runs in its own compose project
   `<stack>-feed` (`deploy/docker/compose.feed.yaml`) with its own image and build context (`scripts/feed_context.py`:
   the import closure of `collector`, `core/config`, the requirements), on the app project's `backend` network and

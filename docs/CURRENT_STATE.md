@@ -15,15 +15,15 @@
 | jobs | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
 | market-data | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
 | trades | `cf875b8e` | 17 Nov 09:09 IST | hotfix of cf875b8e, check passed |
-| web | `3e7ee7fc` | 17 Nov 09:12 IST | hotfix of 3e7ee7fc, check passed |
+| web | `37ec9740` | 17 Nov 09:18 IST | hotfix of 37ec9740, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 17 Nov 09:18 IST · `37ec9740` · hotfix: web, check passed · web at 37ec9740; no ticket names this commit
 - 17 Nov 09:12 IST · `3e7ee7fc` · hotfix: web, check passed · web at 3e7ee7fc; no ticket names this commit
 - 17 Nov 09:09 IST · `cf875b8e` · hotfix: trades, check passed · trades at cf875b8e; no ticket names this commit
 - 17 Nov 09:06 IST · `0eda396e` · hotfix: web, check passed · web at 0eda396e; no ticket names this commit
 - 17 Nov 09:04 IST · `86a8849e` · hotfix: web, check passed · T-3814
-- 17 Nov 08:58 IST · `49e2c9df` · hotfix: web, check passed · web at 49e2c9df; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (66):
@@ -35,7 +35,7 @@
 - T-3736 P0 (todo): Phase 0 live-check sweep 17-20 Nov: every fixed and deployed ticket checked live once, evidence recorded
 - T-3739 P0 (in review): Trades: account A closed total matches its fills (shows +4.23 lakh, the fills support +3.35 lakh)
 - T-3797 P0 (in review): a deploy no longer starts the backtest rebuild at once: one rebuild a night, after deploys go quiet, with a s…
-- T-3802 P0 (in progress): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
+- T-3802 P0 (in review): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
 - T-3394 P1 (todo): OWNER DECISION next week: separate, switched-off order service for live tests (per-trade owner approval, hard…
 - T-3647 P1 (todo): Training and job logs in plain words (owner 15 Nov: logs must always be user-understandable)
 - T-3673 P1 (in progress): FABLE FULL REVIEW + FUTURE ROADMAP: one ticket holding every future requirement (owner 16 Nov)
@@ -55,13 +55,14 @@
 - T-3741 P1 (todo): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
 - … and 41 more (Development page)
 
-**Waits on the owner** (3; the Development page's Needs you rule):
+**Waits on the owner** (4; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
+- T-3807 (in review): Logs the owner can read in every service: web shows its logs, each service says what it is doing in plain wor…
 
-**In-session checks pending** (26; open tickets whose notes say Monday or in session):
+**In-session checks pending** (27; open tickets whose notes say Monday or in session):
 
 - T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
 - T-3728 (in review): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
@@ -84,11 +85,11 @@
 - T-3792 (in review): Trades recovery card and News price reaction read no recorded day bars after a market-data restart until an i…
 - T-3793 (in review): phone width: Option chain tables section and Home index switcher run past the right edge (cut off)
 - T-3801 (in review): Research > Jump risk and Companies tabs show real content (today both are empty)
-- T-3802 (in progress): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
+- T-3802 (in review): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
 - T-3804 (in review): WSL sized for the time of day: small in market hours, large for the night jobs, switched automatically
 - T-3806 (in progress): Backtest tests what it can: point-in-time F&O list, contract catalogue and lot sizes from stored exchange fil…
-- T-3809 (in review): System page clean: every failed, late or over-limit item of 17 Nov fixed at its cause (external copy, stores…
-- … and 1 more (Development page)
+- T-3807 (in review): Logs the owner can read in every service: web shows its logs, each service says what it is doing in plain wor…
+- … and 2 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
@@ -151,8 +152,8 @@ Section 3 is **live** since the 29-30 Oct releases (PRs #105-#108).
   login); the after-close chain from 16:00; `scripts/mm.ps1 rest` stops the stack and local AI for the night (the
   watchdog runs it once the chain is done).
 - **Release:** full gate on the exact commit (`scripts/mm.ps1 gate`), deploy with `scripts/mm.ps1 deploy <sha>` (smoke,
-  automatic rollback), live check, push develop, develop -> main PR that the owner merges. Market hours: only
-  `scripts/mm.ps1 hotfix <sha> <service>`. Every command is in `docs/COMMANDS.md`.
+  automatic rollback), live check, push develop, develop -> main PR that the owner merges. Market hours (T-3802,
+  owner 17 Nov 2026): the same deploy restarts only the app services a change reaches; never the collector. Every command is in `docs/COMMANDS.md`.
 
 ---
 

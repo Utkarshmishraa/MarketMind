@@ -57,13 +57,13 @@ def test_gate_market_hours_run_gate_refuses_noon_on_a_trading_day(tmp_path):
                        env=_env(MM_NOW=TRADING_NOON), timeout=60)
     assert r.returncode == 2
     assert "REFUSED: no release gate 08:15-15:45 IST on trading days" in r.stderr
-    assert "scripts/mm.ps1 hotfix <sha> <service>" in r.stderr and "GATE_IN_SESSION" not in r.stderr
+    assert "scripts/mm.ps1 deploy <sha>" in r.stderr and "GATE_IN_SESSION" not in r.stderr
     assert not (root / "ran").exists()
 
 
 def test_gate_market_hours_environment_override_is_ignored(tmp_path):
     # T-1773: GATE_IN_SESSION=1 + any reason from the environment used to run the full gate in the freeze; the only
-    # in-session lane is now `mm hotfix`, which never runs the full gate
+    # in-session path is the change-impact gate + `mm deploy` (T-3802), which never runs the full gate
     root = _repo(tmp_path)
     r = subprocess.run(["bash", str(root / "scripts" / "run-gate.sh")], capture_output=True, text=True,
                        env=_env(MM_NOW=TRADING_NOON, GATE_IN_SESSION="1", GATE_IN_SESSION_REASON="hotfix proof",

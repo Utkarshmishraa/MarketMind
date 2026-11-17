@@ -3,6 +3,7 @@
 # folder: true only when the verified external copy <External>\<PC>-volume-backup-<day> exists; an unfinished .partial
 # copy, a missing folder, a missing drive or an empty setting keep the day on D:.
 # Run: powershell -ExecutionPolicy Bypass -File deploy\docker\tests\Test-ExternalCopyGuard.ps1
+$env:MM_TEST_CLOCK = '1'   # T-3802 review S1: -Now (and --now) is a test clock, honoured only under MM_TEST_CLOCK=1
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\DataVolumes.ps1')
 . (Join-Path $PSScriptRoot '..\RunDockerLock.ps1')

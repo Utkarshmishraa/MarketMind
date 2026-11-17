@@ -1,6 +1,7 @@
 # T-907: snapshot retention keeps the newest verified copy and deletes older ones only after a verified run. Works only
 # in a fresh temp folder and with a test-only lock name: it never touches local-data\snapshots or blocks a real deploy.
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-SnapshotRetention.ps1
+$env:MM_TEST_CLOCK = '1'   # T-3802 review S1: -Now (and --now) is a test clock, honoured only under MM_TEST_CLOCK=1
 $ErrorActionPreference = 'Stop'
 $script = (Resolve-Path (Join-Path $PSScriptRoot '..\Snapshot-Retention.ps1')).Path
 . (Join-Path $PSScriptRoot '..\RunDockerLock.ps1')
