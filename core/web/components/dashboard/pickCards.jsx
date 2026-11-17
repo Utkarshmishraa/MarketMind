@@ -70,7 +70,8 @@ function provisionalCard(view, wl, onPick) {
   if (view.planLoading) return {...card, title, body: <Loading label="Reading the next session's list" lines={2} />};
   const why = wl?.changes ? `The evening list has replaced it. ${wl.changes}`
     : 'No list yet today. Built shortly before the close for the next session.';
-  return {...card, title, calm: true, body: <p className={styles.line} data-testid="provisional-empty">{why}</p>};
+  // T-3901 (live 17 Nov 2026: one line in a two-column card, 826 x 58 at 1280): with no list the card is one column
+  return {...card, w: 1, title, calm: true, body: <p className={styles.line} data-testid="provisional-empty">{why}</p>};
 }
 
 /** T-2771 Tomorrow's watchlist, the provisional list and T-3098 how the last closed list did (its own card, always there

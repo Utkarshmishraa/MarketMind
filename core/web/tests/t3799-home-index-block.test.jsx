@@ -105,10 +105,11 @@ describe('the heatmap fills its card for any index', () => {
   it('the map grows with its card: no height cap and no inner scroll; one-group grid reads the balanced column count', () => {
     expect(rule('.heat')).not.toMatch(/max-height|overflow(-y)?:\s*(auto|scroll)/);
     expect(rule('.heatMap[data-single]')).toMatch(/var\(--heat-cols, auto-fill\)/);
-    expect(rule('.focusRow')).toMatch(/flex-wrap:\s*wrap/);
-    // live 17 Nov 2026 08:59 (NIFTY 500: the map 9,146 px and every column stretched to it): no column stretches to another
-    expect(rule('.focusRow')).toMatch(/align-items:\s*flex-start/);
-    expect(css).not.toMatch(/\.focusCol\s*>\s*:global\(\.ui-card:last-child\)\s*\{[^}]*flex:/);
+    // T-3901: the block is the page grid's columns (--home-cols from layout.json grid); with the map bounded
+    // (HEAT_MAX_PX) every column's last card stretches to the row's end, as the grid levels its columns
+    expect(rule('.focusCol')).toMatch(/flex:\s*1 1 0/);
+    expect(rule(".focusCol[data-span='2']")).toMatch(/flex-grow:\s*2/);
+    expect(css).not.toMatch(/flex:\s*1 1 300px/);
   });
   it('every selector of the Home stylesheet names a local class (a bare attribute or element selector broke a deploy)', () => {
     const selectors = [...css.replace(/@media[^{]*\{/g, '').matchAll(/([^{}]+)\{[^{}]*\}/g)].flatMap(m => m[1].split(',').map(s => s.trim())).filter(Boolean);
