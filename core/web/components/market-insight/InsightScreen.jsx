@@ -36,7 +36,10 @@ import {istDateTimeLong} from '@/lib/ist-format';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {byUrgency, orderedSections} from '@/lib/urgency';
 import {useShellSession} from '@/lib/shell-session';
-import { coverageLine, recordedSymbols, withServiceCoverage } from './lib/index-list';
+import { NOT_TRACKED, coverageLine, recordedSymbols, withServiceCoverage } from './lib/index-list';
+
+/** T-3984: the one quiet line for an index whose option positions market-data does not record. */
+export const notRecordedWords = symbol => `Option positions are not recorded for ${indexName(symbol)}.`;
 
 // T-1655: a drawer's own panel is downloaded when that drawer first opens, not with the page (the cards above need none).
 const panelLoading = () => <Loading label="Loading this view" />;
@@ -301,7 +304,14 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   const answered = read => !read || Boolean(read.data || read.error || (read.loading === false && 'data' in read));
   const findAct = answered(data.config) && answered(data.catalogue)
     && Boolean(cfg?.problems?.length || (cfg === null && data.config && !data.config.loading));
-  const cards = pending && !drawPending ? [] : !demoView.show && !pending ? [
+  // T-3984 (live 17 Nov 2026: NIFTY Next 50 and SENSEX 50 showed four red "Could not read option positions · Retry"
+  // Act-now cards): market-data answers an index it does not record 404 "Not tracked for this index"; that is not a
+  // failed read but a fact, said once and quietly, with no Retry, no urgency and no tables of other reads
+  const untracked = NOT_TRACKED.test(String(data.oi?.error?.message || data.oi?.error || ''));
+  const cards = pending && !drawPending ? [] : untracked ? [
+    { id: 'notrecorded', title: 'Option positions', urgency: 'info', calm: true, w: 3,
+      body: <p className="ui-state" data-testid="not-recorded">{notRecordedWords(symbol)}</p> },
+  ] : !demoView.show && !pending ? [
     { id: 'nolive', title: 'No live data', w: 3, body: <div data-testid="no-live-data"><EmptyState state="unavailable" title="No live data" reason={String(demoView.empty || '').replace(/^No live data:\s*/i, '')} /></div> },
   ] : [
     // T-3403: What to check now leads the page (act, but calm: it ranks first and asks for no action of its own)
@@ -372,7 +382,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
 
   const cardReads = {check: ['oi'], ladder: ['oi'], change: ['atm'], signals: ['atm'], means: ['oi'], iv: ['chain'], find: ['config', 'catalogue'], nolive: ['oi']};
   const readNames = {oi: 'option positions', atm: 'near-price option rows', chain: 'option quotes', config: 'contract settings', catalogue: 'the contract catalogue'};
-  return { ctx, kpis, cards: cards.map(card => {
+  return { ctx, kpis, untracked, cards: cards.map(card => {
     const failures = (cardReads[card.id] || []).filter(key => data[key]?.error);
     if (!failures.length) return explained({urgency: 'info', ...card});
     const errors = failures.map(key => <OptionReadError key={key} read={data[key]} what={readNames[key]} />);
@@ -429,12 +439,13 @@ export function InsightScreenView(props) {
   const { symbol, drawer = null, drawers = null, chartRequest = null, ui, actions, layoutToggle = null, extraCards = null, indices = null } = props;
   const openDrawers = drawers || (drawer ? [drawer] : []);
   const shellSession = useShellSession();
-  const { ctx, kpis, cards, demoView } = optionsScreen({ ...props, shellSession });
+  const { ctx, kpis, cards, demoView, untracked } = optionsScreen({ ...props, shellSession });
   const drawnOrder = useRef(null);
   const kept = keepCardOrder(drawnOrder.current, gridCards(cards, extraCards, layoutPhase(shellSession)));
   if (kept.cards.length) drawnOrder.current = kept.ids;
   // T-3663 / T-3681: the chart area follows every card as a full-width row (layout.json grid.fullRow), once the grid is placed
-  const orderedCards = [...withTermNotes(kept.cards), ...(kept.cards.length ? chartRows(ctx, chartRequest, ui.charts, actions.toggleChart) : [])];
+  const tablesOn = kept.cards.length > 0 && !untracked;   // T-3984: an index market-data does not record has no tables or charts
+  const orderedCards = [...withTermNotes(kept.cards), ...(tablesOn ? chartRows(ctx, chartRequest, ui.charts, actions.toggleChart) : [])];
   return (
     <main className={`${s.scope} ${s.optionsPage}`} data-layout="market-insight" data-testid="market-insight-screen" data-symbol={symbol}>
       <h1 className="ui-sr">Option chain · {indexName(symbol)}</h1>
@@ -446,7 +457,7 @@ export function InsightScreenView(props) {
           {() => drawerBody(id, ctx, chartRequest)}
         </ChartDrawer>
       ))} />
-      {kept.cards.length ? <TablesSection ctx={ctx} indices={indices} /> : null}
+      {tablesOn ? <TablesSection ctx={ctx} indices={indices} /> : null}
       {ui.term ? <GlossaryCard id={ui.term} onClose={actions.closeTerm} /> : null}
     </main>
   );
