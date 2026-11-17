@@ -127,7 +127,7 @@ describe('T-3410 no item twice', () => {
     expect(header).toMatch(/data-control="status-why"[^>]*>All OK<\/button>/);
     expect(header).not.toContain('>MarketMind<');
     // the alert signs left the price strip; the strip is prices only, its estimate's label a plain word
-    expect(strip).not.toMatch(/data-testid="(shell-signs|chrome-sign|alerts-sound-blocked)"|Enable sound/);
+    expect(strip).not.toMatch(/data-testid="(shell-signs|chrome-sign|alerts-sound-blocked)"|Allow sound/);
     expect(css).not.toMatch(/\.signs\b/);
   });
 

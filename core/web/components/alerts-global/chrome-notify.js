@@ -14,6 +14,7 @@ import {ideasBaseUrl} from '@/lib/backend-transport';
 import {ALERT_FOCUS_EVENT, DESK_PATH, alertsHref, tradeLinkOf} from './alert-count';
 import fx from './fx';
 import {soundsToPlay} from './model';
+import {spokenContract, spokenLine} from './alert-voice';
 import {LAYOUT} from '@/lib/ui-layout.js';
 
 export const PREF_KEY = 'mm-chrome-notify';
@@ -32,8 +33,10 @@ const WORDS = {STOP_HIT: 'Stop hit', STOP_APPROACHING: 'Stop approaching', EARLY
 // a name or contract, never a sentence: an alert with no name falls back to its title, which may carry a price
 const SYMBOL_SHAPE = /^[A-Z0-9][A-Z0-9 &._-]{0,39}$/;
 
-/** {title, body} of one effect: kind, symbol, plain status; a group's words are the alert box's own (fx.groupWords). Pure. */
-export function notificationText(e) {
+/** {title, body} of one effect: T-3832: the title is the spoken line's words (alert-voice spokenLine: "Stop hit. NIFTY
+ *  25200 call", no price), with the kind and symbol as before when the alert names no contract; a plain status body; a
+ *  group's words are the alert box's own (fx.groupWords). `held` = your open positions' symbols. Pure. */
+export function notificationText(e, held = []) {
   if (e.flow === 'group') return {title: fx.groupWords(e.members || []), body: 'Each has its own row in the alert list.'};
   if (e.flow === 'summary') return {title: `+${e.members.length} more alert${e.members.length === 1 ? '' : 's'}`, body: 'Each is in the alert list.'};
   const symbol = String(e.symbol || '').trim();
@@ -41,7 +44,8 @@ export function notificationText(e) {
   const status = e.verified ? 'Every check passed.' : e.everyEvent ? 'Not verified yet. Check it in Ideas.'
     : e.severity === 'critical' ? 'Needs you now.' : 'Look at it soon.';
   const body = e.priority?.label ? `${e.priority.label}. ${status}` : status;   // owner 12 Nov 2026: the paper priority list
-  return {title: SYMBOL_SHAPE.test(symbol) ? `${words} - ${symbol}` : words, body};
+  const said = spokenContract(e, held) || ['SERVICE_DOWN', 'CAPTURE_LOSS', 'KITE_LOGIN'].includes(e.event) ? spokenLine(e, held).replace(/\.$/, '') : '';
+  return {title: said || (SYMBOL_SHAPE.test(symbol) ? `${words} - ${symbol}` : words), body};
 }
 
 /** Every alert id a notice stands for (a group or summary notice: its members; a folded repeat: all its repeats). */
@@ -182,7 +186,7 @@ export function offerToChrome(effects, {plays, readOnly, monitor = null, now = D
     done.add(e.id); members.forEach((id) => done.add(id));
     if (state !== 'on') { members.forEach((id) => record(id, 'NOTIFY_NOT_SHOWN', state === 'blocked' ? 'blocked by Chrome' : 'Chrome notifications off')); continue; }
     try {
-      const {title, body} = notificationText(e), focus = deskFocus(e, monitor);
+      const {title, body} = notificationText(e, (monitor?.active || []).map((r) => r?.tradingsymbol)), focus = deskFocus(e, monitor);
       const n = new Notification(title, {body, tag: e.id, icon: '/icon-192.png', requireInteraction: e.severity === 'critical'});
       live.set(e.id, n);
       n.onclose = () => live.delete(e.id);

@@ -28,13 +28,8 @@
     max_event_age_seconds: 43200, // T-366 (X4a): an event older than this, or from an earlier IST day, never produces a banner or a sound
     transient_hold_seconds: 1800, // non-critical server alerts keep their static highlight this long (CRITICAL / target hit: until acknowledged)
     flash: {period_ms: 800, flood_period_ms: 1600, max_seconds: 5, min_period_ms: 334},   // 334 ms = 2.99 flashes/s ceiling
-    sound: {noncritical_min_gap_s: 8, noncritical_per_5min: 6, same_key_s: 300, coalesce_ms: 5000},
-    // 9 Oct 2026 (user: "a bit louder so a person in the next room can hear it"): louder voices into a master gain ->
-    // limiter (DynamicsCompressor) -> speakers, so overlapping voices never clip. The CRITICAL siren plays twice back to back.
-    // UNCALIBRATED levels (no measurement of a room). T-909 (owner 17 Oct): no volume control; every sound plays at full
-    // level and the system volume decides loudness; the one on / off button stays.
-    loud: {master_gain: 1.0, levels: {siren: 0.85, coins: 0.7, chime: 0.75, other: 0.5},
-      limiter: {threshold_db: -6, knee_db: 0, ratio: 20, attack_s: 0.003, release_s: 0.25}, critical_siren_times: 2, repeat_gap_s: 0.25},
+    // T-3832: what an alert sounds like (a family tone and a spoken line, its repeat) is components/alerts-global/alert-voice.js;
+    // the `sound` names below only say WHETHER an event rings (model.soundsToPlay), no longer which tone plays.
     poll_seconds: {monitor: 15},
     events: {
       // 8 Oct 2026 (user): every desk event has a relevant sound. Three synthesised sound families (WebAudio, no files):
@@ -51,9 +46,7 @@
       //   rise     | an idea's entry reached (T-3092); TARGET_APPROACHING                       | its entry level traded
       //   double   | Ready, verified (T-3092): its own sound, every check passed                | every check passed
       //   (others) | TARGET_APPROACHING rise, QUOTE_STALE consider; INFO events stay silent     |
-      // Several sounds inside COALESCE_MS: a lower or equal priority one is skipped (siren > coins > chime); a higher one
-      // still plays at once (a siren is never delayed). This limits noise, never an alert: every visual stays.
-      STOP_HIT:           {severity: 'critical', sound: 'siren',    repeat: {every_s: 20, times: 3}, banner: true,  hold: true,  stopRelated: true, label: 'Stop level reached: your plan says exit'},
+      STOP_HIT:           {severity: 'critical', sound: 'siren',    banner: true,  hold: true,  stopRelated: true, label: 'Stop level reached: your plan says exit'},
       STOP_APPROACHING:   {severity: 'warn',     sound: 'siren',    banner: false, hold: false, stopRelated: true, label: 'Stop approaching'},
       EARLY_EXIT_WARNING: {severity: 'warn',     sound: 'siren',    banner: false, hold: true,  stopRelated: true, label: "Early-exit warning: review the position (not a stop; uncalibrated)"},
       // Owner 7 Nov 2026: one sound at a leg's first pullback read and one at each change of read; the answer itself
@@ -92,7 +85,7 @@
       APPROACHING:        {severity: 'good',     sound: 'chime',    banner: false, hold: false, label: 'Approaching its level: check this row (not an entry)'},
       // T-3092 (owner decision 6 Nov 2026, reversing T-2953): every idea notifies whatever its verification; the alert
       // states its status in plain words. everyEvent: not about a held trade, never silenced by flood or the quiet window,
-      // no rate cap (when many arrive coalesce merges the SOUND; every row stays listed), kept until Seen. Decision support only.
+      // no rate cap (when many arrive they are said as one line, alert-voice.js; every row stays listed), kept until Seen. Decision support only.
       NEW_IDEA:           {severity: 'warn',     sound: 'chime',    banner: true,  hold: true,  everyEvent: true, label: 'New idea'},
       ENTRY_REACHED:      {severity: 'warn',     sound: 'rise',     banner: true,  hold: true,  everyEvent: true, label: 'Entry reached'},
       READY_VERIFIED:     {severity: 'good',     sound: 'double',   banner: true,  hold: true,  everyEvent: true, label: 'Ready, verified'},
@@ -192,7 +185,8 @@
   const SOUND_BUTTON = {
     on: {text: 'Sound on', title: 'Alert sounds are on: click to turn them off. Loudness = your system volume. CRITICAL banners and flashes always show.'},
     off: {text: 'Sound off', title: 'Alert sounds are off: click to turn them on. CRITICAL banners and flashes still show.'},
-    blocked: {text: 'Enable sound', title: 'Sound is on, but the browser blocks audio until one click: click here once.'},
+    // T-3832: said plainly, with the one click that unblocks both the tone and the spoken words
+    blocked: {text: 'Allow sound', title: 'The browser blocks alert sound and voice until one click: click here once.'},
   };
   function soundButton({muted, ready}) {
     const state = muted ? 'off' : ready ? 'on' : 'blocked';
@@ -341,7 +335,7 @@
         // T-888: the banner line in parts (instrument, message, lateness), each a short run; the event identity for the merge
         parts: {subject: e.symbol ? `${e.symbol}:` : '', message: e.detail || e.label || def.label, late: e.late ? ` · ${e.lateText}` : ''},
         type: e.type || '', at: Number.isFinite(e.at) ? e.at : null, ideaId: e.ideaId || '', detail: e.detail || '',   // T-1115: the app banner reads a trailed stop's detail
-        visual: 'none', sound: null, repeat: null, period_ms: timing.period_ms, count: timing.count, dedupe: e.dedupe, why: [], isNew, everyEvent: Boolean(def.everyEvent),
+        visual: 'none', sound: null, period_ms: timing.period_ms, count: timing.count, dedupe: e.dedupe, why: [], isNew, everyEvent: Boolean(def.everyEvent),
         ...(def.everyEvent ? {group: e.group || null, rank: e.rank ?? null, direction: e.direction || '', exposure: e.exposure || '', orderNote: e.orderNote || '', verified: Boolean(e.verified), lapsed: Boolean(e.lapsed), priority: e.priority || null, news: e.news || null, firedAt: e.firedAt ?? null} : {})};
       out.push(eff);
       if (ctx.acked(e.id)) { eff.why.push('acknowledged'); continue; }
@@ -360,68 +354,12 @@
       else if (ctx.flood && !critical && !def.everyEvent) eff.why.push('flood mode: sound for CRITICAL only');
       else {
         eff.sound = def.sound;
-        if (def.repeat) eff.repeat = {...def.repeat};
         if (!ctx.soundReady) eff.why.push('browser audio not enabled yet');
       }
     }
     return out.sort((a, b) => rank[a.severity] - rank[b.severity]);
   }
-  // Non-CRITICAL sounds are rate limited (a flood must not become continuous beeping). CRITICAL events are never gap-limited
-  // (they protect money) but each plays a bounded number of times. State is passed in so the logic is testable.
-  function soundBudget(state, now, severity, key, cfg = CONFIG) {
-    const s = cfg.sound;
-    state.times = (state.times || []).filter(t => now - t < 300000);   // every sound: the gap applies after any tone
-    state.soft = (state.soft || []).filter(t => now - t < 300000);     // non-CRITICAL sounds only: the 5-minute cap
-    state.keys = state.keys || {};
-    if (severity !== 'critical') {
-      if (state.times.length && now - state.times[state.times.length - 1] < s.noncritical_min_gap_s * 1000) return false;
-      if (state.soft.length >= s.noncritical_per_5min) return false;
-      if (key && state.keys[key] !== undefined && now - state.keys[key] < s.same_key_s * 1000) return false;   // one chime per position + kind per window
-    }
-    state.times.push(now);
-    if (severity !== 'critical') state.soft.push(now);
-    if (key) state.keys[key] = now;
-    return true;
-  }
-  // Tone recipes: [frequency Hz, start s, duration s, waveform]. Pitch and rhythm differ per severity so stop vs target is audible.
-  const TONES = {
-    stop:     [[880, 0, .16, 'sawtooth'], [622, .2, .16, 'sawtooth'], [880, .4, .16, 'sawtooth'], [622, .6, .26, 'sawtooth']],  // harsh alternating siren
-    twotone:  [[660, 0, .2, 'triangle'], [494, .26, .3, 'triangle']],                                                              // falling warning pair
-    consider: [[440, 0, .45, 'sine']],                                                                                             // one calm, low tone
-    rise:     [[523, 0, .12, 'sine'], [659, .14, .12, 'sine'], [784, .28, .22, 'sine']],                                           // soft rising chime
-    double:   [[784, 0, .14, 'sine'], [1047, .17, .3, 'sine'], [784, .6, .14, 'sine'], [1047, .77, .35, 'sine']],                  // short celebratory double chime
-    tick:     [[1320, 0, .05, 'square']],
-    // 8 Oct 2026 (user): siren = rising/falling two-tone ~1.5 s (5th value: glide target Hz); coins = short bright clinks;
-    // chime = two soft notes
-    // 9 Oct 2026 (user): the siren is a bit longer (~2.2 s, six sweeps); a CRITICAL event plays it twice (loud.critical_siren_times)
-    siren:    [[620, 0, .36, 'sawtooth', 960], [960, .37, .36, 'sawtooth', 620], [620, .74, .36, 'sawtooth', 960], [960, 1.11, .36, 'sawtooth', 620],
-               [620, 1.48, .36, 'sawtooth', 960], [960, 1.85, .36, 'sawtooth', 620]],
-    coins:    [[2093, 0, .07, 'triangle'], [2637, .09, .07, 'triangle'], [2349, .2, .07, 'triangle'], [3136, .3, .09, 'triangle'], [2637, .45, .12, 'triangle']],
-    chime:    [[659, 0, .3, 'sine'], [880, .32, .45, 'sine']],
-  };
-  // Coalescing (see the table above). Pure: state is passed in.
-  const SOUND_PRIORITY = {siren: 3, coins: 2, double: 2, chime: 1, rise: 1, consider: 1};
-  const COALESCE_MS = 5000;   // default of CONFIG.sound.coalesce_ms
   const NO_LONGER_READY = 'No longer ready';
-  // The bounded repeats of one CRITICAL event (repeat.times) are not coalesced: they are that event's own sound.
-  function coalesce(state, now, sound, windowMs = COALESCE_MS) {
-    const prio = SOUND_PRIORITY[sound] || 0;
-    if (state.until && now < state.until && prio <= state.prio) return false;
-    state.until = now + windowMs; state.prio = prio;
-    return true;
-  }
-  // T-3114: may this effect's sound start now? state = {coal, ideaCoal}. An idea's ring has its own coalesce state: it waits
-  // while a sound about a held position is in its window and never writes to that state, so it can never cost an exit its
-  // sound. ``budget()`` (optional) is the rate limit, asked last, so a refused sound spends nothing and can be retried. Pure.
-  function trySound(state, now, eff, windowMs = COALESCE_MS, budget = null) {
-    const key = eff.everyEvent ? 'ideaCoal' : 'coal';
-    if (eff.everyEvent && state.coal.until && now < state.coal.until) return false;
-    const next = {...state[key]};
-    if (!coalesce(next, now, eff.sound, windowMs) || (budget && !budget())) return false;
-    state[key] = next;
-    return true;
-  }
-
   // ── T-394.3 sound ownership (docs/designs/T-394-app-shell.md §5; docs/reviews/2026-10/ux-T-394-review.md must-fix 3) ──
   // Exactly ONE MarketMind tab plays alert sounds: a tab that can sound first (T-3111: `audio`, its AudioContext is running: a
   // hidden Desk tab nobody clicked outranked a visible tab with sound on, so nothing played), then the most recently focused tab.
@@ -493,46 +431,6 @@
       stop() { stopped = true; remove(prefix + self.id); owner = false; },
     };
   }
-  // 9 Oct 2026: one output bus per AudioContext: master gain -> limiter (DynamicsCompressor, hard knee, ratio 20) -> speakers,
-  // so louder voices that overlap are held under full scale instead of clipping. No compressor (old browser): the master
-  // gain is lowered to 0.5 so the sum of two voices still stays under 1.
-  function outputBus(ac, cfg = CONFIG) {
-    if (ac.__mmBus) return ac.__mmBus;
-    const L = cfg.loud || DEFAULT_CONFIG.loud, master = ac.createGain();
-    let limiter = null;
-    if (typeof ac.createDynamicsCompressor === 'function') {
-      limiter = ac.createDynamicsCompressor();
-      const set = (p, v) => { if (limiter[p] && typeof limiter[p] === 'object') limiter[p].value = v; };
-      set('threshold', L.limiter.threshold_db); set('knee', L.limiter.knee_db); set('ratio', L.limiter.ratio);
-      set('attack', L.limiter.attack_s); set('release', L.limiter.release_s);
-      master.gain.value = L.master_gain; master.connect(limiter); limiter.connect(ac.destination);
-    } else { master.gain.value = Math.min(L.master_gain, 0.5); master.connect(ac.destination); }
-    ac.__mmBus = {master, limiter};
-    return ac.__mmBus;
-  }
-  // Seconds one play of a tone lasts (for back-to-back repeats). Pure.
-  const toneLength = name => Math.max(0, ...(TONES[name] || []).map(([, at, dur]) => at + dur));
-  // How many times an effect's sound plays back to back: the CRITICAL siren twice (loud.critical_siren_times), else once. Pure.
-  const soundTimes = (eff, cfg = CONFIG) => (eff && eff.sound === 'siren' && eff.severity === 'critical' ? Math.max(1, Number((cfg.loud || {}).critical_siren_times) || 1) : 1);
-  // WebAudio tone player shared by the desk and the web shell. ac: a running AudioContext; volume 0..1; times: back-to-back
-  // plays (CRITICAL siren 2). Every voice goes through outputBus (limiter). Returns played.
-  function synth(ac, name, volume, times = 1) {
-    if (!ac || ac.state !== 'running' || !TONES[name]) return false;
-    const L = CONFIG.loud || DEFAULT_CONFIG.loud, level = (L.levels && (L.levels[name] ?? L.levels.other)) || 0.5;
-    const vol = Math.max(0, Math.min(1, Number(volume) || 0)) * level, bus = outputBus(ac), t00 = ac.currentTime + 0.01;
-    const n = Math.max(1, Math.min(3, Math.floor(Number(times) || 1))), step = toneLength(name) + (Number(L.repeat_gap_s) || 0.25);
-    for (let k = 0; k < n; k++) {
-      const t0 = t00 + k * step;
-      for (const [freq, at, dur, wave, glide] of TONES[name]) {
-        const osc = ac.createOscillator(), g = ac.createGain();
-        osc.type = wave; osc.frequency.value = freq; osc.connect(g); g.connect(bus.master);
-        if (glide && osc.frequency.linearRampToValueAtTime) { osc.frequency.setValueAtTime(freq, t0 + at); osc.frequency.linearRampToValueAtTime(glide, t0 + at + dur); }   // siren sweep
-        g.gain.setValueAtTime(0, t0 + at); g.gain.linearRampToValueAtTime(vol, t0 + at + 0.015); g.gain.linearRampToValueAtTime(0, t0 + at + dur);
-        osc.start(t0 + at); osc.stop(t0 + at + dur + 0.03);
-      }
-    }
-    return true;
-  }
   // T-3092 (owner 6 Nov 2026: "control the flow but dont block them all"): how loudly ideas arrive, never whether they are
   // listed. Per window (alerts.yaml idea_flow) the rings_per_window ideas shown first (the server's order, not a quality
   // score: on screen 'shown first', never 'best') keep their own sound; a Ready,
@@ -551,7 +449,6 @@
     for (const e of effects) {
       if (!e.everyEvent || !e.group || !e.group.joined) continue;
       e.sound = null;
-      e.repeat = null;
       if (e.visual === 'flash') e.visual = 'static';
       if (!e.group.head) e.flow = 'joined';
     }
@@ -578,7 +475,7 @@
       const id = `ideas:${key}`, text = groupWords(rest), first = rest[0];
       groups.push({id, event: 'IDEA_GROUP', severity: 'warn', symbol: '', positionId: '', category: '', tradingsymbol: '', source: 'group', level: null,
         label: text, text, banner: true, hold: false, parts: {subject: '', message: text, late: ''}, type: '', at: Math.max(...rest.map(e => e.firedAt)), ideaId: '',
-        detail: text, visual: rest.every(e => e.visual === 'none') ? 'none' : 'static', sound, repeat: null, period_ms: first.period_ms, count: first.count,
+        detail: text, visual: rest.every(e => e.visual === 'none') ? 'none' : 'static', sound, period_ms: first.period_ms, count: first.count,
         dedupe: id, why: [], isNew: Boolean(sound), everyEvent: true,   // T-3114: every member that gave up its sound rings the notice (each only once: it is then handled)
         flow: 'group',
         members: rest.map(e => ({id: e.id, direction: e.direction}))});
@@ -595,7 +492,7 @@
   // T-3114: an effect still open: not resolved, acknowledged, snoozed or too old (plan). Pure.
   const isOpenEffect = e => Boolean(e) && e.visual !== 'none';
   const isBannerEffect = e => Boolean(e) && e.visual !== 'none' && (e.severity === 'critical' || e.event === 'STOP_APPROACHING' || (e.everyEvent === true && e.flow !== 'grouped' && e.flow !== 'joined'));
-  const api = {rowStop, alertId, isBannerEffect, isOpenEffect, PREFS_KEY, readSoundPrefs, soundPrefsValue, soundAction, soundButton, outputBus, toneLength, soundTimes, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, SOUND_PRIORITY, COALESCE_MS, coalesce, trySound, istHHMM, applyFlow, groupWords, setupsWords, handledIds,
-    OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, electSoundOwner, createSoundOwner, synth};
+  const api = {rowStop, alertId, isBannerEffect, isOpenEffect, PREFS_KEY, readSoundPrefs, soundPrefsValue, soundAction, soundButton, CONFIG, DEFAULT_CONFIG, classify, plan, flashTiming, isLong, istDayOf, istHHMM, applyFlow, groupWords, setupsWords, handledIds,
+    OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, electSoundOwner, createSoundOwner};
   module.exports = api;
 })();

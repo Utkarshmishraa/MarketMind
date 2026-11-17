@@ -37,9 +37,14 @@ const owner = {plays: true, readOnly: false, now: NOW};
 describe('the words', () => {
   it('holds kind, symbol and a plain status, and no price, P&L or alert title', () => {
     const {title, body} = CN.notificationText(eff({text: 'NIFTY: rule stop 184.00 reached · LTP 182.40', label: 'P&L -2500', detail: 'stop 184'}));
-    expect(title).toBe('Stop hit - NIFTY');
+    expect(title).toBe('Stop hit. NIFTY');   // T-3832: the spoken line's words
     expect(body).toBe('Needs you now.');
     expect(`${title} ${body}`).not.toMatch(/\d|₹|P&L|LTP/);
+  });
+  it('T-3832: the title is the spoken line: the contract as a trader says it, the strike its only figure', () => {
+    const {title, body} = CN.notificationText(eff({tradingsymbol: 'NIFTY26NOV25200CE', text: 'NIFTY: rule stop 184.00 reached · LTP 182.40'}));
+    expect(title).toBe('Stop hit. NIFTY 25200 call');                  // old: 'Stop hit - NIFTY'
+    expect(`${title} ${body}`.match(/\d+/g)).toEqual(['25200']);
   });
   it('drops a symbol that is really a sentence with a price', () => {
     expect(CN.notificationText(eff({symbol: 'Stop reached at 184.50'})).title).toBe('Stop hit');
@@ -56,7 +61,7 @@ describe('the plan follows the alert rules (T-3092 loudness)', () => {
       eff({id: 'g1', event: 'NEW_IDEA', everyEvent: true, flow: 'grouped', sound: null}), eff({id: 'g2', event: 'NEW_IDEA', everyEvent: true, flow: 'grouped', sound: null}), group()];
     expect(CN.chromePlan(effects, NOW, 600000).show.map(e => e.id)).toEqual(['ring', 'idea', 'ideas:9']);
     CN.offerToChrome(effects, owner);
-    expect(shown.map(n => n.title)).toEqual(['Stop hit - NIFTY', 'New idea - NIFTY', '+2 more bullish ideas']);
+    expect(shown.map(n => n.title)).toEqual(['Stop hit. NIFTY', 'New idea. NIFTY', '+2 more bullish ideas']);
   });
   it('follows the real rules: applyFlow and plan decide, this module does not', async () => {
     const fx = (await import('../components/alerts-global/fx.js')).default;

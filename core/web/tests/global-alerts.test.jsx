@@ -264,7 +264,7 @@ describe('T-909 the one sound on / off button', () => {
     expect(fx.soundAction({ muted: false, ready: true })).toBe('off');
     expect(fx.soundButton({ muted: false, ready: true })).toMatchObject({ state: 'on', text: 'Sound on', pressed: true });
     expect(fx.soundButton({ muted: true, ready: true })).toMatchObject({ state: 'off', text: 'Sound off', pressed: false });
-    expect(fx.soundButton({ muted: false, ready: false })).toMatchObject({ state: 'blocked', text: 'Enable sound', pressed: true });
+    expect(fx.soundButton({ muted: false, ready: false })).toMatchObject({ state: 'blocked', text: 'Allow sound', pressed: true });
   });
   it('the store notifies only on a change and forwards the click to the hook', () => {
     const t = createSoundToggle();
@@ -289,7 +289,7 @@ describe('T-909 the one sound on / off button', () => {
     currentPath = '/home';
     const btn = renderToStaticMarkup(<SoundButton />);
     expect(btn).toContain('data-control="sound"');
-    expect(btn).toMatch(/Sound on[\s\S]*Sound off[\s\S]*Enable sound/);   // the three labels share one grid cell
+    expect(btn).toMatch(/Sound on[\s\S]*Sound off[\s\S]*Allow sound/);   // the three labels share one grid cell
     expect(btn).toContain('data-sound="blocked"');                       // a fresh page: one click is needed
   });
 });
