@@ -30,13 +30,17 @@ describe('a pick row: name, sector, level, price, change, distance', () => {
   it('off-market: the last close with its time, the change against the close before, the distance to the level', () => {
     expect(pickRow(WAITING, null, sectorOf)).toEqual({symbol: 'INFY', sector: 'Information Technology', levels: 'CE above 1,530.00',
       distance: '₹30.00 (2.0 %) to the CE level', price: '₹1,500.00', at: 'Wed 11 Nov close', change: '+₹20.00 (+1.35 %)', tone: 'gain',
-      href: '/home?heatmap=INFY', side: 'CE', changePct: '+1.35 %', near: '2.0 % to CE'});
+      href: '/home?heatmap=INFY', side: 'CE', changePct: '+1.35 %', near: '2.0% below its trigger 1,530.00'});
   });
   it('in session: the live price against the previous close, both levels, a passed level said so', () => {
     const row = pickRow(WAITING, LIVE, sectorOf);
     expect([row.price, row.at, row.change, row.levels]).toEqual(['₹1,512.50', 'at 10:20', '+₹12.50 (+0.83 %)', 'CE above 1,530.00 · PE below 1,490.00']);
     expect(row.distance).toBe('₹17.50 (1.2 %) to the CE level · ₹22.50 (1.5 %) to the PE level');
     expect(pickRow(WAITING, {...LIVE, price: 1535}, sectorOf).distance).toMatch(/^CE level passed/);
+    // T-3799 (owner 17 Nov 2026): the chip says where the price is against each trigger, with the trigger's price
+    expect(row.near).toBe('1.2% below its trigger 1,530.00 · 1.5% above its trigger 1,490.00');
+    expect(pickRow(WAITING, {...LIVE, price: 1535}, sectorOf).near).toMatch(/^already above its trigger 1,530\.00/);
+    expect(pickRow(WAITING, {...LIVE, price: 1480}, sectorOf).near).toMatch(/already below its trigger 1,490\.00$/);
   });
   it('no price and no sector are said, never a zero', () => {
     const row = pickRow({symbol: 'NEW', plain: {direction: 'PE, bearish'}, live: {state: 'WAITING', triggers: [{level: 10}]}});
@@ -69,7 +73,7 @@ describe('the Dashboard pick cards', () => {
     const [card] = watchlistCards(view);
     const html = renderToStaticMarkup(card.body);
     expect(html.match(/data-testid="pick-row"/g)).toHaveLength(2);
-    expect(html).toContain('2.0 % to the level');   // UI WP-2 (spec H4)
+    expect(html).toContain('2.0% below its trigger 1,530.00');   // T-3799
     expect(html).toContain('title="₹30.00 (2.0 %) to the CE level"');   // the full sentence stays the chip's title
   });
 });

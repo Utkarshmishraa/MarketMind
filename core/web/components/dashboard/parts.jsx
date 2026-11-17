@@ -24,7 +24,7 @@ export function GlossaryBody() {
 // ── an index's day: the line through the day (T-1536: its end dot and last five-minute close), the range bar with
 // yesterday's high / low and today's open marked (T-2507: "Levels to watch" merged into it), and the day's levels in one
 // line; never the live price (the header strip has it) ──────────────────────────────────────────────────────────────
-export function RangeBar({low, high, last, open, prevHigh = null, prevLow = null, reading = false}) {
+export function RangeBar({low, high, last, open, prevHigh = null, prevLow = null, reading = false, what = 'Today'}) {
   const ok = [low, high, last].every(isNum) && Number(high) > Number(low);
   // T-584 / T-2115: while the feed is read, the empty bar keeps its key line, so the card is already its final height
   if (reading) return <><span className={styles.range} aria-label="Day range: reading" data-viz />
@@ -37,7 +37,7 @@ export function RangeBar({low, high, last, open, prevHigh = null, prevLow = null
   const yesterday = isNum(prevHigh) && isNum(prevLow);
   return (<>
     <span className={styles.range} role="img" data-testid="index-range" data-viz
-      aria-label={`Today ${price(low)} to ${price(high)}${isNum(open) ? `, open ${price(open)}` : ''}${yesterday ? `, yesterday ${price(prevLow)} to ${price(prevHigh)}` : ''}; the solid mark is where it trades now`}>
+      aria-label={`${what} ${price(low)} to ${price(high)}${isNum(open) ? `, open ${price(open)}` : ''}${yesterday ? `, yesterday ${price(prevLow)} to ${price(prevHigh)}` : ''}; the solid mark is where it trades now`}>
       <i className={styles.rangeToday} style={{left: pos(low), width: `calc(${pos(high)} - ${pos(low)})`}} />
       {yesterday ? <><i className={styles.markPrev} style={{left: pos(prevLow)}} data-testid="yesterday-low" />
         <i className={styles.markPrev} style={{left: pos(prevHigh)}} data-testid="yesterday-high" /></> : null}
@@ -59,22 +59,30 @@ export function IndexToday({row, phase, spark, can, selected, onSelect, prev = n
   const fo = fromOpen(row, phase);
   const name = indexName(row);
   const rangeAvailable = isNum(row.low) && isNum(row.high) && (Number(row.high) > Number(row.low) || !['EARLY', 'PREOPEN'].includes(phase?.id));
+  const lastSession = Boolean(row.move_label);   // the card's title names the session (Dashboard.jsx indexBlockCards)
   return (
     <div className={styles.idx} data-index={row.symbol}>
-      {row.move_label ? <small className={styles.dim}>{row.move_label}</small> : null}
       <IndexDayLine symbol={row.symbol} closes={spark} previous={row.previous_close} className={styles.spark} />
       {/* T-3799: an index whose five-minute line is not served says so in words, never a flat or invented line */}
       {!reading && Array.isArray(spark) && spark.length < 2 ? <p className={styles.dim} data-testid="index-no-line">No day line recorded for this index yet</p> : null}
-      <RangeBar low={row.low} high={row.high} last={row.last} open={row.open} prevHigh={prev?.high} prevLow={prev?.low} reading={reading} />
+      {lastSession ? <RangeBar low={prev?.low} high={prev?.high} last={row.last} what="Last session" />
+        : <RangeBar low={row.low} high={row.high} last={row.last} open={row.open} prevHigh={prev?.high} prevLow={prev?.low} reading={reading} />}
       {/* UI WP-2 (spec H10, review 16 Nov: monospace sentences over three lines): four small fact tiles of the one tile
           grid (Low, High, Previous close, From open), numbers in tabular figures */}
-      <div data-testid="index-levels"><FactTiles label="Today's levels" tiles={[
+      {/* T-3799 (owner 17 Nov 2026: before the open Low / High / From the open read "—" beside "yesterday 25,172-25,337"):
+          a row showing the last session (move_label) shows that session's low, high and move, labelled so; the low and
+          high are the plan's (backdrop pdl / pdh), the only read that serves them; "—" where no read does */}
+      <div data-testid="index-levels">{lastSession ? <FactTiles label="Last session's levels" tiles={[
+        {key: 'low', label: 'Low (last session)', value: isNum(prev?.low) ? price(prev.low) : null},
+        {key: 'high', label: 'High (last session)', value: isNum(prev?.high) ? price(prev.high) : null},
+        {key: 'prev', label: 'Close before it', value: isNum(row.previous_close) ? price(row.previous_close) : null},
+      ]} /> : <FactTiles label="Today's levels" tiles={[
         {key: 'low', label: 'Low', value: rangeAvailable ? price(row.low) : null},
         {key: 'high', label: 'High', value: rangeAvailable ? price(row.high) : null},
         {key: 'prev', label: 'Previous close', value: isNum(row.previous_close) ? price(row.previous_close) : null},
         {key: 'open', label: 'From the open', value: fo ? signedNumber(fo.pts) : null, unit: fo ? moveText(fo.pct) : undefined, tone: fo ? dir(fo.pts) : undefined},
-      ]} />
-      {isNum(prev?.high) ? <p className={styles.dim} data-testid="index-yesterday">{prev.text}</p> : null}</div>
+      ]} />}
+      {isNum(prev?.high) && !lastSession ? <p className={styles.dim} data-testid="index-yesterday">{prev.text}</p> : null}</div>
       <p className={`${styles.line} ${styles.num} ${styles.openLine}`}>
         {/* T-2115: the levels and the move keep two lines of room and the button its own line, the same in the reading
             skeleton, so the card is its final height before the numbers land (CLS 0 at every card width) */}

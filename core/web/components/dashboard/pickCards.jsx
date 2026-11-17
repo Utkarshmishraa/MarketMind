@@ -93,14 +93,15 @@ export function watchlistCards(view, onPick = null) {
   const r = wl.results;
   cards.push(r ? {id: 'watchlist-results', title: r.title, urgency: 'watch', w: LIST_W,
     body: <div data-testid="watchlist-results-card">
-      {wl.resultNote ? <p className={styles.line} data-testid="watchlist-result-note">{wl.resultNote}</p> : null}
+      {/* T-3799 (owner 17 Nov 2026): results.note speaks of the NEXT list ("No result yet: this list is for Tue 17 Nov"),
+          so it is not drawn with the last list's result, which it contradicted (served field: tomorrow_watchlist.results.note) */}
       <p className={styles.line} data-testid="watchlist-results-summary"><b>{r.summary}</b></p>
       {/* UI WP-2 (spec H6): the first picks, the rest under Show all N (no scroll inside the card) */}
       <PickGrid testId="results-grid">{splitPicks(r.picks)[0].map(p => <PickRow key={p.symbol} result={p} onOpen={onPick} />)}</PickGrid>
       {splitPicks(r.picks)[1].length ? <details data-testid="results-show-all"><summary>Show all {r.picks.length}</summary>
         <PickGrid testId="results-grid-rest">{splitPicks(r.picks)[1].map(p => <PickRow key={p.symbol} result={p} onOpen={onPick} />)}</PickGrid></details> : null}
     </div>,
-    detail: <DetailPanel label={r.title} testId="watchlist-results-detail"><WatchlistResults results={r} previous={wl.previous} note={wl.resultNote} /></DetailPanel>}
+    detail: <DetailPanel label={r.title} testId="watchlist-results-detail"><WatchlistResults results={r} previous={wl.previous} /></DetailPanel>}
     : {id: 'watchlist-results', title: 'How the last list did', urgency: 'watch', calm: true,
       body: <div data-testid="watchlist-results-card">
         <p className={styles.line} data-testid="watchlist-result-note">{wl.resultNote || 'No result yet for the last list.'}</p>
