@@ -261,7 +261,8 @@ def test_real_option_replay_runs_on_the_traded_contracts_before_any_snapshot(mon
     engine.real_option_trades(ctx, "T", lambda s: None, [], gaps)
     assert [s for s, _ in seen] == [D1, D2]                                   # D0: nothing had traded yet
     assert {"T26SEP100CE", "T26SEP105CE"} <= set(seen[0][1])
-    assert [(r["reason_code"], r["sessions"]) for r in gaps.values()] == [("NO_POINT_IN_TIME_CATALOGUE", 1)]
+    # T-3806: D0 is before the first real option bar (D1): outside the layer's data, reported apart, not an unknown
+    assert [(r["reason_code"], r["sessions"]) for r in gaps.values()] == [("BEFORE_LAYER_DATA", 1)]
 
 
 def test_a_pick_on_an_uncaptured_strike_makes_the_session_not_evaluated(monkeypatch):
@@ -271,4 +272,4 @@ def test_a_pick_on_an_uncaptured_strike_makes_the_session_not_evaluated(monkeypa
     gaps: dict = {}
     engine.real_option_trades(ctx, "T", lambda s: None, [], gaps)
     by_reason = {r["reason_code"]: r["sessions"] for r in gaps.values()}
-    assert by_reason == {"NO_POINT_IN_TIME_CATALOGUE": 1, "CONTRACT_NOT_CAPTURED": 2}
+    assert by_reason == {"BEFORE_LAYER_DATA": 1, "CONTRACT_NOT_CAPTURED": 2}   # T-3806: D0 precedes the first option bar

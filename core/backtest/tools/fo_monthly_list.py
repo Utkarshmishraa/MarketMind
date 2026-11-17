@@ -233,22 +233,147 @@ def write(payload: dict, path: Path) -> None:
 # chained corporate-action updates (e.g. https://archives.nseindia.com/content/circulars/FAOP52040.pdf, NSE/FAOP/52040
 # "Revision in Market Lot of Derivative Contracts on Individual Stock - Update", modifying NSE/FAOP/51841 of 31 Mar 2022
 # and citing NSE/FAOP/51884), and a new stock's first lot sits in its inclusion circular, so a list rebuilt from them
-# could silently miss a revision; those lots stay UNKNOWN.
+# could silently miss a revision; those lots stay UNKNOWN from the circulars.
+# T-3806 (17 Nov 2026): the legacy files still pin each contract's lot arithmetically, so those lots are DERIVED from the
+# same stored NSE files (``derive_legacy_lots``), labelled apart (LOT_DERIVED), never mixed with a printed lot.
 DEFAULT_LOTS_OUT = Path(__file__).resolve().parents[1] / "data" / "fo_lots.json"
 LOT_BASIS = "NSE_FO_BHAVCOPY_LOT"
+LOT_DERIVED = "DERIVED"   # the 4th element of a derived row; read as basis NSE_FO_BHAVCOPY_LOT_DERIVED (backtest.core.data)
 LOTS_METHOD = ("Per stock contract (STF / STO rows; symbol under today's name, RENAMES), the NewBrdLotQty NSE printed for "
                "it on each UDiFF file day; a row is kept when a contract first appears or its lot changes ([expiry, "
                "first file day, lot]). The lot of file day D is in force from D's open (NSE issues the contract file before "
-               "trading). A lot is never carried to a day before its first file day or to a legacy file day.")
+               "trading). A lot is never carried to a day before its first file day. Legacy file days carry DERIVED rows "
+               "([expiry, file day, lot, \"DERIVED\"], see \"derived\").")
+DERIVED_METHOD = ("Legacy fo<DD><MON><YYYY>bhav.csv files print no lot, but every open interest (OPEN_INT, in shares) of a "
+                  "contract is a whole number of lots, and its future's traded value (VAL_INLAKH, rounded to Rs 1,000) is "
+                  "contracts x lot x prices inside that day's LOW..HIGH. Per stock contract (symbol under today's name, "
+                  "expiry) and file day: g = the gcd of the open interest of its future and options; the lot is the ONE "
+                  "divisor of g inside [(value - 500) / (contracts x HIGH), (value + 500) / (contracts x LOW)]. No traded "
+                  "future, no open interest, or not exactly one divisor: no lot that day (the last derived lot stays in force "
+                  "while the open interest still divides by it; when it does not, the lot turns UNKNOWN: a row with lot 0). "
+                  "The lot of file day D is in force from D's open, like a printed lot. Checked against the lots NSE printed "
+                  "on the first UDiFF file (8 Jul 2024) for the contracts live across the switch (\"check\").")
+
+
+# (layout: date, instrument, stock future, stock option, symbol, expiry, open interest, contracts, traded value, value
+# unit in rupees, high, low). Legacy VAL_INLAKH is printed in lakh to 2 decimals (Rs 1,000 steps); UDiFF TtlTrfVal in
+# rupees to the paisa (read on BhavCopy_NSE_FO_0_0_0_20240708_F_0000.csv, 17 Nov 2026)
+_LOT_LAYOUTS = {
+    "LEGACY": ("TIMESTAMP", "INSTRUMENT", "FUTSTK", "OPTSTK", "SYMBOL", "EXPIRY_DT", "OPEN_INT", "CONTRACTS", "VAL_INLAKH",
+               1e5, "HIGH", "LOW"),
+    "UDIFF": ("TradDt", "FinInstrmTp", "STF", "STO", "TckrSymb", "XpryDt", "OpnIntrst", "TtlTradgVol", "TtlTrfVal",
+              1.0, "HghPric", "LwPric"),
+}
+
+
+def derive_lots(rows: list[dict], renamed: dict[str, str]) -> tuple[str | None, dict[tuple[str, str], tuple[int | None, int]]]:
+    """T-3806 (DERIVED_METHOD): (file day ISO, {(symbol under today's name, expiry ISO): (lot, open-interest gcd)}) of one
+    F&O bhavcopy, legacy or UDiFF (UDiFF only to check the method against the lot it prints). lot: the one whole lot the
+    day's figures allow; None when they pin none (no traded future, or several divisors fit); 0 when no whole lot fits.
+    Contracts with no open interest are left out; a file without those columns pins nothing."""
+    import math
+
+    from backtest.tools.fo_bhavcopy import number, trade_day
+    gcd: dict[tuple[str, str], int] = {}
+    band: dict[tuple[str, str], tuple[float, float]] = {}
+    day = None
+    spec = None
+    for raw in rows:
+        row = {str(k).strip(): str(v or "").strip() for k, v in raw.items() if k is not None}
+        if spec is None:
+            spec = next((s for s in _LOT_LAYOUTS.values() if s[1] in row), None)
+            if spec is None:
+                return None, {}
+        when, kind, fut, opt, sym_col, exp_col, oi_col, n_col, val_col, unit, hi_col, lo_col = spec
+        inst, sym = row.get(kind, ""), row.get(sym_col, "")
+        if row.get(when):
+            day = day or trade_day(row[when]).isoformat()
+        if inst not in (fut, opt) or not sym or not row.get(exp_col):
+            continue
+        if not SYMBOL.fullmatch(sym):
+            raise ValueError(f"not an NSE symbol {sym!r}")
+        key = (renamed.get(sym, sym), trade_day(row[exp_col]).isoformat())
+        oi = number(row.get(oi_col))
+        if oi:
+            gcd[key] = math.gcd(gcd.get(key, 0), int(round(oi)))
+        if inst == fut:
+            contracts, value = number(row.get(n_col)), number(row.get(val_col))
+            high, low = number(row.get(hi_col)), number(row.get(lo_col))
+            if contracts and value and high and low and 0 < low <= high:
+                rupees, half = value * unit, unit / 200   # half the printed step (2 decimals)
+                band[key] = ((rupees - half) / (contracts * high), (rupees + half) / (contracts * low))
+    out: dict[tuple[str, str], tuple[int | None, int]] = {}
+    for key, g in gcd.items():
+        lo, hi = band.get(key, (None, None))
+        if lo is None:
+            out[key] = (None, g)
+            continue
+        fits = [d for d in range(max(1, math.ceil(lo)), min(g, math.floor(hi)) + 1) if g % d == 0]
+        out[key] = (fits[0] if len(fits) == 1 else (0 if not fits else None), g)
+    return day, out
+
+
+def check_derived(files: list[Path]) -> dict:
+    """T-3806 proof: the method run on UDiFF files, where NSE prints the lot: every contract-day it pins, compared with
+    the printed NewBrdLotQty ({"pinned", "same", "differ": [[day, symbol, expiry, derived, printed]], "unpinned",
+    "no_whole_lot"})."""
+    renamed = {r["old"]: r["new"] for r in RENAMES}
+    out = {"files": 0, "pinned": 0, "same": 0, "differ": [], "unpinned": 0, "no_whole_lot": 0}
+    for path in sorted((p for p in files if p.name.startswith("BhavCopy_NSE_FO_")), key=_file_day):
+        rows = read_rows(path)
+        printed = {}
+        for raw in rows:
+            if str(raw.get("FinInstrmTp") or "").strip() in ("STF", "STO") and str(raw.get("NewBrdLotQty") or "").strip():
+                sym = str(raw.get("TckrSymb") or "").strip()
+                printed[(renamed.get(sym, sym), str(raw.get("XpryDt") or "").strip()[:10])] = int(float(raw["NewBrdLotQty"]))
+        day, found = derive_lots(rows, renamed)
+        out["files"] += 1
+        for key, (lot, _g) in sorted(found.items()):
+            if lot is None:
+                out["unpinned"] += 1
+            elif lot == 0:
+                out["no_whole_lot"] += 1
+            else:
+                out["pinned"] += 1
+                if printed.get(key) == lot:
+                    out["same"] += 1
+                else:
+                    out["differ"].append([day, key[0], key[1], lot, printed.get(key)])
+    return out
 
 
 def build_lots(files: list[Path]) -> dict:
-    """{symbol: [[expiry, from, lot], ...]} of the UDiFF files in ``files`` (legacy files are skipped: no lot column).
-    One contract with two lots in one file refuses the file."""
+    """{symbol: [[expiry, from, lot(, "DERIVED")], ...]}: the lot NSE printed on each UDiFF file in ``files`` and, before
+    them, the lot derived from each legacy file (T-3806, ``derive_legacy_lots``). One contract with two lots in one
+    UDiFF file refuses the file."""
     renamed = {r["old"]: r["new"] for r in RENAMES}
-    last: dict[tuple[str, str], int] = {}
+    last: dict[tuple[str, str], tuple[int, bool]] = {}
     out: dict[str, list[list]] = {}
     days: list[str] = []
+    derived_days: list[str] = []
+    counts = {"pinned": 0, "unpinned": 0, "no_whole_lot": 0}
+    legacy = sorted((p for p in files if re.match(r"fo\d{2}[A-Za-z]{3}\d{4}bhav", p.name)), key=_file_day)
+    for path in legacy:
+        day, found = derive_lots(read_rows(path), renamed)
+        if day is None or not found:
+            continue
+        derived_days.append(day)
+        for key, (lot, g) in sorted(found.items()):
+            held = last.get(key)
+            if lot is None:   # pins nothing: the last derived lot stays while the open interest still divides by it
+                counts["unpinned"] += 1
+                if held is None or not held[0] or g % held[0] == 0:
+                    continue
+                lot = 0
+            else:
+                counts["pinned" if lot else "no_whole_lot"] += 1
+            if held is None and not lot:
+                continue
+            if held != (lot, True):
+                last[key] = (lot, True)
+                out.setdefault(key[0], []).append([key[1], day, lot, LOT_DERIVED])
+    derived_at = {key: held[0] for key, held in last.items() if held[1]}   # in force on the last legacy day
+    first_udiff: dict[tuple[str, str], int] = {}
     for path in sorted((p for p in files if p.name.startswith("BhavCopy_NSE_FO_")), key=_file_day):
         seen: dict[tuple[str, str], int] = {}
         day = None
@@ -266,14 +391,29 @@ def build_lots(files: list[Path]) -> dict:
                 raise ValueError(f"{path.name}: {key} printed with two lots {seen[key]} and {size}")
         if day is None:
             continue
+        if not days:   # the first printed file checks every derived lot still in force on it
+            first_udiff = dict(seen)
         days.append(day)
         for key, size in sorted(seen.items()):
-            if last.get(key) != size:
-                last[key] = size
+            if last.get(key) != (size, False):
+                last[key] = (size, False)
                 out.setdefault(key[0], []).append([key[1], day, size])
-    return {"schema": 1, "basis": LOT_BASIS, "source": SOURCE, "method": LOTS_METHOD,
-            "first": min(days) if days else None, "last": max(days) if days else None, "files": len(days),
-            "lots": dict(sorted(out.items()))}
+    payload = {"schema": 1, "basis": LOT_BASIS, "source": SOURCE, "method": LOTS_METHOD,
+               "first": min(days) if days else None, "last": max(days) if days else None, "files": len(days)}
+    if derived_days:
+        check = {"contracts": 0, "same": 0, "differ": []}
+        for key, size in sorted(first_udiff.items()):
+            held = derived_at.get(key)
+            if held:
+                check["contracts"] += 1
+                check["same"] += held == size
+                if held != size:
+                    check["differ"].append([key[0], key[1], held, size])
+        payload["derived"] = {"basis": "NSE_FO_BHAVCOPY_LOT_DERIVED", "method": DERIVED_METHOD,
+                              "first": min(derived_days), "last": max(derived_days), "files": len(derived_days),
+                              "contract_days": counts, "check": check}
+    payload["lots"] = dict(sorted(out.items()))
+    return payload
 
 
 def write_lots(payload: dict, path: Path) -> None:
@@ -333,12 +473,21 @@ def main(argv: list[str] | None = None) -> int:
                         help="also read the backtest's Kite continuous futures store (data root) for the dates before the first "
                              "file: SURVIVORS ONLY (today's F&O stocks), labelled so")
     parser.add_argument("--lots", nargs="?", const=str(DEFAULT_LOTS_OUT),
-                        help="T-3127: build only the dated contract lots from --dir's UDiFF files (default: the committed fo_lots.json)")
+                        help="T-3127: build only the dated contract lots from --dir's files: printed (UDiFF) and derived (legacy, T-3806) "
+                             "(default: the committed fo_lots.json)")
+    parser.add_argument("--check-derived", action="store_true",
+                        help="T-3806: run the derived-lot method on --dir's UDiFF files and compare with the printed lots")
     args = parser.parse_args(argv)
+    if args.check_derived:
+        if not args.dir:
+            parser.error("--dir is required with --check-derived")
+        found = check_derived(sorted(Path(args.dir).glob("BhavCopy_NSE_FO_*")))
+        print(json.dumps(found | {"differ": found["differ"][:50], "differ_count": len(found["differ"])}))
+        return 0 if not found["differ"] else 1
     if args.lots:
         if not args.dir:
             parser.error("--dir is required with --lots")
-        payload = build_lots(sorted(Path(args.dir).glob("BhavCopy_NSE_FO_*")))
+        payload = build_lots(sorted(Path(args.dir).glob("*")))
         write_lots(payload, Path(args.lots))
         print(json.dumps({k: payload[k] for k in ("first", "last", "files")} | {"stocks": len(payload["lots"]), "out": args.lots}))
         return 0

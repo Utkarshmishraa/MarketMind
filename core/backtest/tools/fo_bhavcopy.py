@@ -392,19 +392,23 @@ def market_hours(now: datetime, schedule=None) -> bool:
 
 def fetch(first: date, last: date, inbox: Path, *, get: Callable[[str], tuple[int, bytes]] = _http_get,
           pause: float = PAUSE_SECONDS, sleep: Callable[[float], None] = time.sleep,
-          may_be_session: Callable[[date], bool] | None = None, now: datetime | None = None) -> dict:
+          may_be_session: Callable[[date], bool] | None = None, now: datetime | None = None,
+          name_url: Callable[[date], tuple[str, str]] | None = None, manifest: Path | None = None) -> dict:
     """Download the missing files of [first, last] into ``inbox``, politely (see the module text). Refuses inside the
-    change freeze it runs slower (SESSION_PAUSE_SECONDS). Returns counts and the days with no file."""
+    change freeze it runs slower (SESSION_PAUSE_SECONDS). Returns counts and the days with no file. ``name_url`` (T-3806):
+    the day's (file name, URL), default the F&O ``file_url`` (backtest.tools.cm_bhavcopy passes the CM one); ``manifest``:
+    a JSON-lines file that receives one row per file fetched (name, URL, retrieved instant, bytes, sha256: D-004)."""
     import shared.session
     if market_hours(now or datetime.now(timezone.utc)):   # owner 13 Nov 2026: downloads allowed in market hours, just slower
         pause = max(pause, SESSION_PAUSE_SECONDS)
     may_be_session = may_be_session or shared.session.may_be_session
+    name_url = name_url or file_url
     inbox.mkdir(parents=True, exist_ok=True)
     got, have, missing, failures, asked = 0, 0, [], 0, False
     day = first
     while day <= last:
         if may_be_session(day):
-            name, url = file_url(day)
+            name, url = name_url(day)
             if (inbox / name).is_file():
                 have += 1
             else:
@@ -418,6 +422,8 @@ def fetch(first: date, last: date, inbox: Path, *, get: Callable[[str], tuple[in
                 if status == 200 and body[:2] == b"PK":
                     if _write_new(inbox / name, body):
                         got += 1
+                        if manifest is not None:
+                            _note_fetched(manifest, name, url, body)
                     else:
                         have += 1   # T-3606: a file that appeared meanwhile is kept, never overwritten
                     failures = 0
@@ -434,6 +440,14 @@ def fetch(first: date, last: date, inbox: Path, *, get: Callable[[str], tuple[in
                                 "fetched": got, "already": have, "no_file": missing}
         day += timedelta(days=1)
     return {"status": "DONE", "fetched": got, "already": have, "no_file": missing}
+
+
+def _note_fetched(manifest: Path, name: str, url: str, body: bytes) -> None:
+    """T-3806 (D-004): one JSON line per file fetched: where it came from and when."""
+    row = {"file": name, "url": url, "retrieved": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+           "bytes": len(body), "sha256": sha256(body).hexdigest()}
+    with open(manifest, "a", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(row, separators=(",", ":")) + "\n")
 
 
 def _write_new(path: Path, body: bytes) -> bool:

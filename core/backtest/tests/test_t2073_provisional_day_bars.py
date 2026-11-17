@@ -29,7 +29,9 @@ def test_the_sessions_day_bars_are_recorded_only_to_its_open():
     assert bt_data.coverage_end(ist(FRI, 15, 50), "day", FRI) == ist(FRI, 9, 15)
 
 
-def test_the_next_nights_chain_re_reads_the_evening_day_bar(tmp_path):
+def test_the_next_nights_chain_re_reads_the_evening_day_bar(tmp_path, monkeypatch):
+    # this fixture answers one candle per window, so its store is all holes; T-3806's hole re-ask has its own tests
+    monkeypatch.setattr(bt_data, "day_holes", lambda directory, meta, state, now: ([], {}))
     root, cache = _root(tmp_path)
     evening = Market()
     result = _fetch(root, ist(FRI, 16, 30), evening)                                   # session=FRI (the chain)

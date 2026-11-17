@@ -1135,7 +1135,32 @@ def fo_monthly_list(spec: dict | None) -> FoMonthlyList | None:
     return hit[1]
 
 
+def fo_list_span(monthly: dict, first_tested: date) -> tuple["FoMonthlyList | None", list[date]]:
+    """(the configured F&O list, its tested sessions: ``first_tested`` (history_from) to ``monthly["until"]``) or
+    (None, []) when no list is configured or readable."""
+    fo_list = fo_monthly_list(monthly)
+    if fo_list is None or not fo_list.days:
+        return None, []
+    return fo_list, Sessions().between(max(fo_list.days[0], first_tested), date.fromisoformat(str(monthly["until"])))
+
+
+def exited_fo_stocks(cache: "Cache", monthly: dict, first_tested: date) -> list[str]:
+    """T-3127 / T-3806: the stocks on an NSE F&O list in force on a tested session that are no longer in today's NFO
+    catalogue. The one rule: the MODELLED replay counts and replays them (engine.exited_fo_members) and the night fetch
+    asks Kite for their bars (fetch universe ``fo_exited``, ``kind_symbols``)."""
+    fo_list, span = fo_list_span(monthly, first_tested)
+    if fo_list is None or not span:
+        return []
+    today = cache.contracts()
+    names: set[str] = set()
+    for members in {fo_list.in_force(s) for s in span} - {None}:
+        names |= members
+    return sorted(n for n in names if n not in today)
+
+
 LOT_EXACT, LOT_NEAREST = "NSE_FO_BHAVCOPY_LOT", "NSE_FO_BHAVCOPY_LOT_NEAREST_EXPIRY"
+# T-3806: a lot derived from a legacy file's open interest and traded value (backtest.tools.fo_monthly_list.derive_lots)
+LOT_DERIVED, LOT_DERIVED_NEAREST = "NSE_FO_BHAVCOPY_LOT_DERIVED", "NSE_FO_BHAVCOPY_LOT_DERIVED_NEAREST_EXPIRY"
 
 
 class FoLots:
@@ -1143,31 +1168,39 @@ class FoLots:
     contract on each UDiFF F&O bhavcopy day (from 8 Jul 2024), as change points [expiry, first file day, lot]."""
 
     def __init__(self, payload: dict) -> None:
-        self.first = date.fromisoformat(payload["first"]) if payload.get("first") else None
-        self.rows = {s: [(date.fromisoformat(e), date.fromisoformat(f), int(n)) for e, f, n in rows]
+        firsts = [payload.get("first"), (payload.get("derived") or {}).get("first")]
+        firsts = [date.fromisoformat(f) for f in firsts if f]
+        self.first = min(firsts) if firsts else None
+        # T-3806: a 4th element "DERIVED" marks a lot derived from a legacy file; lot 0 = UNKNOWN from that day
+        self.rows = {s: [(date.fromisoformat(r[0]), date.fromisoformat(r[1]), int(r[2]), len(r) > 3) for r in rows]
                      for s, rows in (payload.get("lots") or {}).items()}
 
     def lot(self, symbol: str, session: date, expiry: date) -> tuple[int, str] | None:
-        """(lot, basis) of ``symbol``'s contract expiring ``expiry``, as printed on the latest file day at or before
-        ``session`` (never a later one). No such contract printed: the lot of the live contract (listed by then, not
-        expired) whose expiry is nearest ``expiry``, labelled NEAREST_EXPIRY. None: no file printed one (before the
-        first UDiFF file, or a stock with no contract live then)."""
+        """(lot, basis) of ``symbol``'s contract expiring ``expiry``, as printed (or, before 8 Jul 2024, derived) on the
+        latest file day at or before ``session`` (never a later one). No such contract: the lot of the live contract
+        (listed by then, not expired) whose expiry is nearest ``expiry``, labelled NEAREST_EXPIRY. A derived lot says so
+        in its basis (NSE_FO_BHAVCOPY_LOT_DERIVED...). None: no file gave one (before the first file, a stock with no
+        contract live then, or a lot the day's figures no longer allow)."""
         if self.first is None or session < self.first:
             return None
-        live: dict[date, int] = {}
-        for e, f, n in self.rows.get(symbol) or ():
+        live: dict[date, tuple[int, bool]] = {}
+        for e, f, n, derived in self.rows.get(symbol) or ():
             if f <= session <= e:
-                live[e] = n   # rows are in file-day order: a later revision of the same contract wins
+                live[e] = (n, derived)   # rows are in file-day order: a later revision of the same contract wins
+        live = {e: v for e, v in live.items() if v[0] > 0}
         if not live:
             return None
         if expiry in live:
-            return live[expiry], LOT_EXACT
+            n, derived = live[expiry]
+            return n, LOT_DERIVED if derived else LOT_EXACT
         near = min(live, key=lambda e: (abs((e - expiry).days), e))
-        return live[near], LOT_NEAREST
+        n, derived = live[near]
+        return n, LOT_DERIVED_NEAREST if derived else LOT_NEAREST
 
     def inputs(self, symbol: str) -> list:
         """The rows of ``symbol`` (an incremental unit's input: a revised lot recomputes that stock only)."""
-        return [[e.isoformat(), f.isoformat(), n] for e, f, n in self.rows.get(symbol) or ()]
+        return [[e.isoformat(), f.isoformat(), n] + (["DERIVED"] if derived else [])
+                for e, f, n, derived in self.rows.get(symbol) or ()]
 
 
 _FO_LOTS: dict[str, tuple[tuple, FoLots]] = {}
@@ -1222,6 +1255,11 @@ def kind_symbols(root: Path, config: dict, kind: str, underlyings: list[str],
                 out.setdefault(nse_symbol(underlying, config), underlying)
         elif source == "total_market":
             for symbol in total_market_symbols(root, config):
+                out.setdefault(symbol, symbol)
+        elif source == "fo_exited":   # T-3806: F&O stocks of a tested session that have left the catalogue
+            from backtest.core import history_from
+            monthly = (((config.get("engine") or {}).get("modelled") or {}).get("fo_membership") or {}).get("monthly_list")
+            for symbol in exited_fo_stocks(Cache(root, config), monthly or {}, history_from(config)):
                 out.setdefault(symbol, symbol)
         elif source == "vix" and fetch_cfg.get("vix") and fetch_cfg.get("vix_symbol"):
             out.setdefault(str(fetch_cfg["vix_symbol"]), str(fetch_cfg["vix_symbol"]))
@@ -1522,6 +1560,31 @@ def store_conflicts(cache: Cache, kind: str, symbol: str, own_rows: list[list],
     return sorted(out)
 
 
+def day_holes(directory: Path, meta: dict, state: dict, now: datetime) -> tuple[list[date], dict]:
+    """T-3806 (lead 17 Nov 2026; PREVIOUS_SESSION_MISSING, T-2797): the sessions inside a day store's held span (after
+    its first bar, before its newest) that were asked and hold no bar, still to ask Kite at ``now`` by the one rule
+    (shared.contracts.history_gaps.still_missing on the store's ``hole_answers``): a hole Kite answered with nothing
+    after the day settled (a suspension) is never asked again. Returns (days to ask, the meta keys to keep:
+    ``hole_days`` still open, ``hole_answers``, ``holes_checked_to``). Only the years from the last scan mark are read
+    again, so a held series costs one small read a night and no request."""
+    from shared.contracts import history_gaps
+    held_to = state.get("held_to")
+    answers = dict(meta.get("hole_answers") or {})
+    pending = {d for d in meta.get("hole_days") or [] if (answers.get(d) or {}).get("state") != history_gaps.BARS}
+    keep = {"hole_answers": answers, "holes_checked_to": meta.get("holes_checked_to")}
+    if not held_to:
+        return [], {**keep, "hole_days": sorted(pending)}
+    mark = meta.get("holes_checked_to")
+    years = None if not mark else {str(y) for y in range(int(mark[:4]), int(held_to[:4]) + 1)}
+    held = {date.fromisoformat(str(r[0])[:10]) for r in _partition_rows(directory, years)}
+    if held:
+        low = date.fromisoformat(mark) if mark else min(held)
+        top = date.fromisoformat(held_to)
+        pending |= {d.isoformat() for d in state["sessions"] if low < d < top and d in state["asked"] and d not in held}
+    due = history_gaps.still_missing("day", [date.fromisoformat(d) for d in sorted(pending)], set(), answers, now)
+    return due, {**keep, "hole_days": sorted(pending), "holes_checked_to": held_to}
+
+
 async def _fetch_partitioned(client, base: str, headers: dict, pacer: Pacer, cache: Cache, kind: str, symbol: str,
                              underlying: str, token: int, want_start: datetime, end: datetime, spec: dict,
                              gap: timedelta, config: dict, cap: datetime | None = None,
@@ -1551,6 +1614,13 @@ async def _fetch_partitioned(client, base: str, headers: dict, pacer: Pacer, cac
         wanted = state["wanted"]
         if wanted and all(d > state["through"] for d in wanted) and end - shared.session.fetch_start(wanted[0]) < gap:
             wanted = []                          # only a session not final yet, read moments ago
+        holes: list[date] = []
+        if kind == "day":                        # T-3806: a held day series' holes are asked again (history_gaps)
+            holes, hole_meta = day_holes(directory, meta, state, end)
+            record_base.update(hole_meta)
+            if not holes and not wanted and hole_meta.get("holes_checked_to") != meta.get("holes_checked_to"):
+                write_partitioned(directory, [], {**meta, **hole_meta})   # the scan mark only: no request
+            wanted = sorted(set(wanted) | set(holes))
         probe: tuple[str, str] | None = None
         check: list[list] = []
         checked = dict(meta.get("store_checked") or {})
@@ -1569,6 +1639,14 @@ async def _fetch_partitioned(client, base: str, headers: dict, pacer: Pacer, cac
             checked[probe[1]] = probe[0]
         fresh = await _ask(client, base, headers, pacer, token, kind, directory, record_base, state, wanted, end, cap,
                            chunk, config, {"store_checked": checked} if checked else None, recheck=bool(check))
+        if holes:   # each hole's answer, so a day Kite has no bar for is asked at most once after it settled
+            from shared.contracts import history_gaps
+            got = {date.fromisoformat(str(r[0])[:10]) for r in fresh}
+            answers = {**record_base.get("hole_answers", {}), **history_gaps.note_answers("day", holes, got, end)}
+            record_base["hole_answers"] = answers
+            record_base["hole_days"] = [d for d in record_base.get("hole_days", [])
+                                        if (answers.get(d) or {}).get("state") != history_gaps.BARS]
+            write_partitioned(directory, [], _record(record_base, state, {"store_checked": checked} if checked else None))
         moved = moved_closes(check, fresh) if check else []
         if moved:
             log.warning("backtest_history_readjusted", extra={"log_event": "backtest_history_readjusted",

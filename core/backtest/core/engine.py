@@ -51,8 +51,8 @@ from ideas.ideas.simulate import contract_payload
 from backtest.core import (FO_LIST_MONTHLY, MODELLED, REAL_OPTION, STORED_DAILY_SURVIVORS, data_root, ema44,
                           history_from, load_config, premium_basis)
 from backtest.core import stored_universe as stored_universe_build
-from backtest.core.data import (INTERVAL_MINUTES, Cache, FoLots, Sessions, by_session, fo_lots, fo_monthly_list,
-                                intraday_bars,
+from backtest.core.data import (INTERVAL_MINUTES, Cache, FoLots, by_session, exited_fo_stocks,
+                                fo_list_span, fo_lots, fo_monthly_list, intraday_bars,
                                 liquidity_universe, nse_symbol, resample, stored_universe, total_market_symbols)
 from backtest.core.data import strike_step as catalogue_strike_step
 from backtest.outcomes import (MANAGED_EXIT, MARKET, label_managed_exit, label_walked_exit,
@@ -721,7 +721,11 @@ FO_MEMBER_NO_BARS = "FO_MEMBER_NO_BARS"
 LOT_NOT_KNOWN = "LOT_NOT_KNOWN"
 NO_VOLUME_HISTORY = "NO_VOLUME_HISTORY"
 PREVIOUS_SESSION_MISSING = "PREVIOUS_SESSION_MISSING"
+BEFORE_LAYER_DATA = "BEFORE_LAYER_DATA"   # T-3806: outside the layer's data span; reported apart, not an unknown
 NOT_EVALUATED_REASONS = {
+    BEFORE_LAYER_DATA: "before this layer's data starts: the REAL_OPTION layer replays real 1-minute option bars, which "
+                       "exist only from the first captured contract of the underlying (Kite keeps no bars of expired "
+                       "contracts); the MODELLED layer tests these sessions",
     PREVIOUS_SESSION_MISSING: "the daily bars lack the exchange's previous session (a hole in the history), so the "
                               "previous close, ATR and levels are unknown; an older session is never used instead",
     NO_VOLUME_HISTORY: "the 44 EMA family is not testable: no volume history. The underlying's historical bars carry "
@@ -743,9 +747,10 @@ NOT_EVALUATED_REASONS = {
     FO_MEMBER_NO_BARS: "on the NSE F&O list that session and no longer in today's NFO catalogue, but no replay bars "
                        "(5-minute and daily) are held for it that session (delisted or never fetched); bars are never "
                        "made up, so it is counted and the sample's survivors show",
-    LOT_NOT_KNOWN: "on the NSE F&O list that session and no longer in today's NFO catalogue, but no NSE file printed a "
-                   "lot for its contracts by then (UDiFF F&O bhavcopies print lots from 8 Jul 2024; the legacy files "
-                   "have no lot column), so its rupee results cannot be scaled; today's lot is never used",
+    LOT_NOT_KNOWN: "on the NSE F&O list that session and no longer in today's NFO catalogue, but no NSE file gave a "
+                   "lot for its contracts by then (UDiFF F&O bhavcopies print lots from 8 Jul 2024; before that a lot is "
+                   "derived from a legacy file only where its figures allow exactly one), so its rupee results cannot be "
+                   "scaled; today's lot is never used",
 }
 
 
@@ -801,7 +806,20 @@ def trial_premium_coverage(trades: list[dict], no_premium: dict[tuple[str, str],
 
 
 def not_evaluated_summary(rows: list[dict]) -> dict:
-    """Run-summary block: totals by reason and layer plus the per-symbol rows (stats.json ``not_evaluated``)."""
+    """Run-summary block: totals by reason and layer plus the per-symbol rows (stats.json ``not_evaluated``).
+    T-3806: BEFORE_LAYER_DATA rows (a session outside the layer's data span) are not unknowns: they are left out of the
+    totals and rows and reported once per layer under ``before_layer_data`` (its count, the last such session per layer
+    in ``until``, and the rows as the debug detail)."""
+    before = [r for r in rows if r["reason_code"] == BEFORE_LAYER_DATA]
+    rows = [r for r in rows if r["reason_code"] != BEFORE_LAYER_DATA]
+    before_by_layer: dict[str, dict] = {}
+    for r in sorted(before, key=lambda r: (r["layer"], r["symbol"])):
+        block = before_by_layer.setdefault(r["layer"], {"symbol_sessions": 0, "symbols": 0, "until": r["to"],
+                                                        "reason": NOT_EVALUATED_REASONS[BEFORE_LAYER_DATA], "rows": []})
+        block["symbol_sessions"] += r["sessions"]
+        block["symbols"] += 1
+        block["until"] = max(block["until"], r["to"])
+        block["rows"].append(r)
     by_reason: dict[str, int] = {}
     by_layer: dict[str, int] = {}
     for r in rows:
@@ -810,7 +828,8 @@ def not_evaluated_summary(rows: list[dict]) -> dict:
     return {"status": "NOT_EVALUATED", "symbol_sessions": sum(r["sessions"] for r in rows),
             "symbols": len({(r["layer"], r["symbol"]) for r in rows}), "by_reason": by_reason, "by_layer": by_layer,
             "reasons": {code: NOT_EVALUATED_REASONS[code] for code in sorted(by_reason)},
-            "rows": sorted(rows, key=lambda r: (r["layer"], r["symbol"], r["reason_code"]))}
+            "rows": sorted(rows, key=lambda r: (r["layer"], r["symbol"], r["reason_code"])),
+            "before_layer_data": before_by_layer}
 
 
 def _contract_inputs(contract: Contract) -> dict:
@@ -1118,7 +1137,11 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
         bars = option_bars(contract)
         return bars[0] if bars else None
 
+    history_start = getattr(ctx, "history_from", None)
+    missing: dict[date, str] = {}   # T-3806: decided once the underlying's first real option bar is known
     for session in sessions:
+        if history_start is not None and session < history_start:   # owner 13 Nov 2026: never tested, never counted
+            continue
         cutoff = datetime.combine(session, shared.session.grid_open(session), IST)
         snapshot = cache.contracts(as_of=cutoff)
         catalogue = snapshot.get(underlying, [])
@@ -1130,8 +1153,7 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
             catalogue = complete_chain(listed, step, underlying, session, spot, getattr(ctx, "model", None) or {})
             basis[session] = CATALOGUE_TRADED
         if not catalogue:
-            _record_not_evaluated(not_evaluated, REAL_OPTION, underlying, session,
-                                  NOT_LISTED_AT_SESSION if snapshot else NO_POINT_IN_TIME_CATALOGUE)
+            missing[session] = NOT_LISTED_AT_SESSION if snapshot else NO_POINT_IN_TIME_CATALOGUE
             continue
         contracts_by_session[session] = catalogue
         for contract in catalogue:  # only contracts listed at that session's open can enter the replay
@@ -1140,6 +1162,15 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
             bars = option_bars(contract) if contract.tradingsymbol in loaded or has_file(contract.tradingsymbol) else []
             if bars:
                 first_option = min(first_option or bars[0].session, bars[0].session)
+    for session, reason in missing.items():
+        # T-3806 (lead 17 Nov 2026): before the underlying's first real option bar the layer has no data at all (Kite keeps
+        # no bars of expired contracts), so no catalogue could make the session testable: BEFORE_LAYER_DATA, reported
+        # apart (not_evaluated_summary), never a pass and never counted as unknown
+        if first_option is None or session < first_option:
+            if not_evaluated is not None:
+                _record_not_evaluated(not_evaluated, REAL_OPTION, underlying, session, BEFORE_LAYER_DATA)
+        else:
+            _record_not_evaluated(not_evaluated, REAL_OPTION, underlying, session, reason)
     if first_option is None:
         return []
     trades: list[dict] = []
@@ -1320,23 +1351,13 @@ def _stored_universe_stocks(ctx: "Context") -> list[str]:
 
 def _fo_list_span(ctx: "Context"):
     """(monthly F&O list, its tested sessions) or (None, []): owner 13 Nov, from history_from to ``until``."""
-    monthly = (ctx.model.get("fo_membership") or {}).get("monthly_list") or {}
-    fo_list = fo_monthly_list(monthly)
-    if fo_list is None or not fo_list.days:
-        return None, []
-    return fo_list, Sessions().between(max(fo_list.days[0], ctx.history_from), date.fromisoformat(str(monthly["until"])))
+    return fo_list_span((ctx.model.get("fo_membership") or {}).get("monthly_list") or {}, ctx.history_from)
 
 
 def exited_fo_members(ctx: "Context") -> list[str]:
-    """T-3127: the stocks on an NSE F&O list in force on a tested session that are no longer in today's NFO catalogue."""
-    fo_list, span = _fo_list_span(ctx)
-    if fo_list is None or not span:
-        return []
-    today = ctx.cache.contracts()
-    names: set[str] = set()
-    for members in {fo_list.in_force(s) for s in span} - {None}:
-        names |= members
-    return sorted(n for n in names if n not in today)
+    """T-3127: the stocks on an NSE F&O list in force on a tested session that are no longer in today's NFO catalogue
+    (data.exited_fo_stocks, the rule the night fetch shares)."""
+    return exited_fo_stocks(ctx.cache, (ctx.model.get("fo_membership") or {}).get("monthly_list") or {}, ctx.history_from)
 
 
 def replayable_exited(ctx: "Context", intervals: Iterable[str]) -> list[str]:
