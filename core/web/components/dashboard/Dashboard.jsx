@@ -221,7 +221,7 @@ export function indexBlockCards({view, ui, set, universe, sparks = {}, now = Dat
     || (!universe.items?.length && !['LOADING', 'SWITCHING', 'DEGRADED', 'UNAVAILABLE'].includes(universe.status)));
   if (noCompanies) {
     const note = {id: 'heat', compact: true, title: `${picked} companies`, urgency: 'info',
-      body: <p className={styles.line} data-testid="heat-no-members">{`${picked} has no recorded list of its companies yet, so there is no heatmap, sector view or biggest moves for it. Its day is shown above; pick another index to see companies.`}</p>};
+      body: <p className={styles.line} data-testid="heat-no-members">{`${picked} has no company list recorded yet: no heatmap, sectors or movers for it.`}</p>};
     return [today, note].map(card => withReadFailure(card, view.readFailures?.[READS[card.id]]));
   }
   const cards = [today,

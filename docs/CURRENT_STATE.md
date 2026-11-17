@@ -11,19 +11,19 @@
 | ai | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
 | broker | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
 | collector | `d1f2acbf` | 17 Nov 03:41 IST | deploy collector d1f2acbf, check passed |
-| ideas | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
+| ideas | `44b5c49f` | 17 Nov 08:50 IST | hotfix of 44b5c49f, check passed |
 | jobs | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
 | market-data | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
-| trades | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
+| trades | `7f14c92f` | 17 Nov 08:51 IST | hotfix of 7f14c92f, check passed |
 | web | `4ab08bc6` | 17 Nov 08:40 IST | hotfix of 4ab08bc6, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 17 Nov 08:51 IST · `7f14c92f` · hotfix: trades, check passed · trades at 7f14c92f; no ticket names this commit
+- 17 Nov 08:50 IST · `44b5c49f` · hotfix: ideas, check passed · ideas at 44b5c49f; no ticket names this commit
 - 17 Nov 08:40 IST · `4ab08bc6` · hotfix: web, check passed · web at 4ab08bc6; no ticket names this commit
 - 17 Nov 08:11 IST · `9767d263` · hotfix: web, check passed · T-3799, T-3800
 - 17 Nov 06:59 IST · `25013b04` · deployed (web), check passed · web at 25013b04; no ticket names this commit
-- 17 Nov 06:56 IST · `fcd35c02` · deployed (web), check passed · web at fcd35c02; no ticket names this commit
-- 17 Nov 06:52 IST · `fcd35c02` · deployed, check passed · T-3739, T-3784, T-3785, T-3786, T-3788, T-3790, T-3792
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (66):
