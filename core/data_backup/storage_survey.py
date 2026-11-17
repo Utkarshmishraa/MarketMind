@@ -449,6 +449,30 @@ def _newest_run_row(name: str, row: dict, run: dict | None, now: datetime) -> tu
                       f"{_ist_clock(run.get('at'))} IST (the run ended before it); {before}"}
 
 
+# Review 17 Nov (S2): how long a nightly step may go without a good result before its waiting is act now: the copies
+# 48 h (owner: E: holds a backup at all times); the restore drill runs every EXTERNAL_DRILL_EVERY_DAYS (7) in a night
+# with time, so 10 days
+WAIT_LIMIT_HOURS = {"restore check of the copies on the drive": 240.0}
+WAIT_LIMIT_DEFAULT_HOURS = 48.0
+
+
+def _escalated(name: str, state: str, row: dict, history: list[dict], now: datetime) -> tuple[str, dict]:
+    """A step that waited (the hold, the task's end, no time to finish) is failed once it waited two nights in a row or
+    its last good result is older than its limit; else unchanged."""
+    if state != "waiting" or row.get("state") != "waiting":
+        return state, row
+    limit = WAIT_LIMIT_HOURS.get(name, WAIT_LIMIT_DEFAULT_HOURS)
+    twice = len(history) >= 2 and history[-2].get("state") == "waiting"
+    good = next((r for r in reversed(history) if _step_state(r) == "ok"), None)
+    good_at = _parse_time(str((good or {}).get("at") or ""))
+    old = good_at is None or (now - good_at).total_seconds() > limit * 3600
+    if not (twice or old):
+        return state, row
+    since = f"its last good result is from {_ist_clock(good.get('at'))} IST" if good else "it has no good result recorded"
+    why = "waited two nights in a row" if twice else "has not succeeded"
+    return "failed", {**row, "detail": f"{name} {why}; {since} (limit {limit:g} h). Last: {row.get('detail') or ''}"}
+
+
 def external_row(copies_rows: list[dict], nightly_rows: list[dict], now: datetime | None = None) -> dict:
     """The external drive's state from the newest row of each step that writes to it: failed when any step's newest row
     failed (named in plain words with the command to run it again), running while the newest nightly run has not
@@ -457,9 +481,11 @@ def external_row(copies_rows: list[dict], nightly_rows: list[dict], now: datetim
     run = next((r for r in reversed(nightly_rows) if "ok" in r and r.get("event") is None), None)
     steps = []
     for where, pick, name in EXTERNAL_STEPS:
-        row = next((r for r in reversed(copies_rows if where == "copies" else nightly_rows) if pick(r)), None)
+        history = [r for r in (copies_rows if where == "copies" else nightly_rows) if pick(r)]
+        row = history[-1] if history else None
         if row:
             state, row = (_newest_run_row(name, row, run, now) if where == "nightly" else (_step_state(row), row))
+            state, row = _escalated(name, state, row, history, now)
             steps.append((name, state, row))
     if not steps:
         return {"state": "none", "at": None, "detail": "no external-drive copy recorded"}
