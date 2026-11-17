@@ -109,7 +109,7 @@ describe('the cards below', () => {
   });
   it('owner 17 Nov 2026 "reduce the heatmap to half": three equal columns, the map one of them with smaller tiles that hold every symbol', () => {
     const css = read('../components/dashboard/Dashboard.module.css').replace(/\/\*[\s\S]*?\*\//g, '');
-    expect(css).toMatch(/\.focusRow\s*\{[^}]*var\(--home-cols/);   // T-3901: the page grid's columns, not a page-local width
+    expect(css).toMatch(/\.focusCol\s*\{[^}]*flex:\s*1 1 0/);   // T-3901: the page grid's column count, not a page-local width
     expect(css).not.toMatch(/focusMain|focusSide/);
     const {ui, view} = viewOf('NIFTY', nifty, '11:00:00');
     const html = renderToStaticMarkup(<IndexBlock value="NIFTY" onChoose={noop} cards={indexBlockCards({view, ui, set, universe: nifty, now: at('11:00:00')})} />);

@@ -97,8 +97,9 @@ describe('every chip keeps the layout rule (layout.json grid)', () => {
     const {ui, view, universe} = viewOf('NIFTY');
     const cards = indexBlockCards({view, ui, set, universe, now: NOW});
     const at = cols => renderToStaticMarkup(<IndexBlock value="NIFTY" onChoose={noop} cards={cards} cols={cols} />);
-    expect(at(null)).toContain(`--home-cols:${LAYOUT.grid.cols.default}`);
-    expect(at(LAYOUT.grid.cols.light)).toContain(`--home-cols:${LAYOUT.grid.cols.light}`);
+    expect(at(null)).toContain(`data-cols="${LAYOUT.grid.cols.default}"`);
+    expect(at(LAYOUT.grid.cols.light)).toContain(`data-cols="${LAYOUT.grid.cols.light}"`);
+    expect(at(LAYOUT.grid.cols.light)).toMatch(new RegExp(`data-span="${spanLimit(LAYOUT.grid.cols.light, LAYOUT.grid)}" data-col="map"`));
     // four grid columns: the map takes the spanMax the rule allows, the rest one column each
     const four = homeBlockColumns(cards.map(c => c.id), LAYOUT.grid.cols.light);
     expect(four.find(c => c.ids.includes('heat')).span).toBe(spanLimit(LAYOUT.grid.cols.light, LAYOUT.grid));

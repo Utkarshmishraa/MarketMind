@@ -238,11 +238,13 @@ p.dim { line-height: 16px; }
    boundedGroups, live 17 Nov 08:59: NIFTY 500 drew 9,146 px and every column stretched to it). On a phone the chart
    comes first, then the heatmap, then the moves and sectors. Cards are the one card face (ui.css). */
 .focus { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; margin-bottom: var(--gap); }
-/* T-3901 (owner 17 Nov 2026: 3 columns per screen, 4 at most, no holes): the block is the page grid's own columns
-   (--home-cols, set from layout.json grid by IndexBlock), each block column one grid column (the map at most
-   grid.spanMax); every column's last card stretches to the row's end, so the block ends flush (the grid's levelling) */
-.focusRow { display: grid; grid-template-columns: repeat(var(--home-cols, 3), minmax(0, 1fr)); align-items: stretch; gap: var(--gap); min-width: 0; }
-.focusCol { min-width: 0; display: flex; flex-direction: column; gap: var(--gap); }
+/* T-3901 (owner 17 Nov 2026: 3 columns per screen, 4 at most, no holes): the block draws the page grid's column count
+   (IndexBlock / homeBlockColumns from layout.json grid): each block column is one grid column wide, the map as many as
+   its data-span (at most grid.spanMax); every column's last card stretches to the row's end, so the block ends flush
+   (the grid's levelling) */
+.focusRow { display: flex; align-items: stretch; gap: var(--gap); min-width: 0; }
+.focusCol { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); }
+.focusCol[data-span='2'] { flex-grow: 2; }
 .focusCol > :global(.ui-card:last-child) { flex: 1 1 auto; }
 .focusRow :global(.ui-card) { min-width: 0; }
 .focusRow :global(.ui-card-body) { flex: 1 1 auto; display: flex; flex-direction: column; }
@@ -257,7 +259,7 @@ p.dim { line-height: 16px; }
 .rowSpark { display: inline-block; width: 64px; height: 18px; vertical-align: middle; margin-right: var(--sp2); }
 .rowSpark[data-state='none'] { border-bottom: 1px dashed var(--line2); }
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
-  .focusRow { grid-template-columns: minmax(0, 1fr); }
+  .focusRow { flex-direction: column; }
   .focusCol { display: contents; }
   .focusRow :global(.ui-card[data-card='index-today']) { order: 1; }
   .focusRow :global(.ui-card[data-card='heat']) { order: 2; }

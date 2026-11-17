@@ -322,9 +322,9 @@ export function IndexBlock({value, onChoose, cards, cols = null}) {
   const byId = new Map(cards.map(c => [c.id, c]));
   return <section className={styles.focus} data-testid="home-index-block" aria-label="The chosen index">
     <HomeIndexBar value={value} onChoose={onChoose} />
-    {columns.length ? <div className={styles.focusRow} data-cols={n} style={{'--home-cols': n}}>
+    {columns.length ? <div className={styles.focusRow} data-cols={n}>
       {columns.map(col => <div key={col.ids.join(' ')} className={styles.focusCol} data-span={col.span}
-        data-col={col.ids.includes('heat') ? 'map' : undefined} style={col.span > 1 ? {gridColumn: `span ${col.span}`} : undefined}>
+        data-col={col.ids.includes('heat') ? 'map' : undefined}>
         {col.ids.map(id => <PanelCard key={id} c={byId.get(id)} />)}</div>)}
     </div> : null}
   </section>;

@@ -107,7 +107,8 @@ describe('the heatmap fills its card for any index', () => {
     expect(rule('.heatMap[data-single]')).toMatch(/var\(--heat-cols, auto-fill\)/);
     // T-3901: the block is the page grid's columns (--home-cols from layout.json grid); with the map bounded
     // (HEAT_MAX_PX) every column's last card stretches to the row's end, as the grid levels its columns
-    expect(rule('.focusRow')).toMatch(/grid-template-columns:\s*repeat\(var\(--home-cols, 3\), minmax\(0, 1fr\)\)/);
+    expect(rule('.focusCol')).toMatch(/flex:\s*1 1 0/);
+    expect(rule(".focusCol[data-span='2']")).toMatch(/flex-grow:\s*2/);
     expect(css).not.toMatch(/flex:\s*1 1 300px/);
   });
   it('every selector of the Home stylesheet names a local class (a bare attribute or element selector broke a deploy)', () => {
