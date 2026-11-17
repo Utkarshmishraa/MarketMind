@@ -106,7 +106,14 @@ describe('T-3527 a strategy card', () => {
     expect(cards.map(c => [c.id, c.urgency])).toEqual([['suggest:1', 'watch'], ['strat:abc', 'info'], ['one:PERSONAL_LEG:nk', 'info']]);
     const html = cards.map(c => renderToStaticMarkup(c.body)).join('');
     const buttons = [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map(m => text(m[1]));
-    expect(buttons).toEqual(['Group these legs as one strategy', 'Ungroup (legs stay as they are)']);
+    // owner 17 Nov 2026: the suggested pair also has its Hide (a view control: it folds the card, nothing more)
+    expect(buttons).toEqual(['Hide', 'Group these legs as one strategy', 'Ungroup (legs stay as they are)']);
+    expect(buttons.filter(b => /close|exit|square|sell|buy|order/i.test(b))).toEqual([]);   // no button reads as an order
+    // every card with any button (the Hide button included) says nothing is sent to Kite
+    for (const c of cards) {
+      const one = renderToStaticMarkup(c.body);
+      if (/<button/.test(one)) expect(text(one)).toContain('nothing is sent to Kite');
+    }
     expect(text(html)).toContain('nothing is sent to Kite');
     expect(text(html)).not.toMatch(/\b(place|buy now|sell now|square off|exit now|order)\b/i);
     const plain = renderToStaticMarkup(<StrategyBody strategy={SPREAD} />);       // no handler (not the owner): no button

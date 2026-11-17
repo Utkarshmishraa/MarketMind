@@ -12,6 +12,7 @@ import {RecoveryBody} from './RecoveryCard';   // owner 15 Nov 2026: chance to r
 import {breakevenWords, chargesWords, closedGreeksWords, greekRows, inputLabels, legFacts, marginWords, netWords, movePct, pnlWords, points, moneyOrWord, stressTable,
   whyUnknown} from './strategy-words';
 import {LAYOUT} from '@/lib/ui-layout.js';
+import {useFold} from '@/components/ui/use-viewer-prefs';
 
 const STRUCTURE = {LONG_CALL: 'long call', SHORT_CALL: 'short call', LONG_PUT: 'long put', SHORT_PUT: 'short put',
   LONG_FUTURE: 'long future', SHORT_FUTURE: 'short future', LONG_EQUITY: 'shares held', SHORT_EQUITY: 'shares sold'};
@@ -93,7 +94,39 @@ export function EventRisk({risk}) {
   </div>;
 }
 
-export function StrategyBody({strategy, kind = 'confirmed', onConfirm = null, onDissolve = null, busy = false, error = ''}) {
+/** Owner 17 Nov 2026 10:30 ("option to close hedge pair as its blocking others view"): a hedged pair (a suggested
+ *  grouping or a confirmed protective hedge) closes to one line, its legs in a few words and its net premium, with its
+ *  Group / Ungroup button still on that line; Show shows the card again. Remembered in this browser (useFold). The control
+ *  is "Hide" / "Show", a view control only: no button on a trades or strategy card says close, exit, sell, buy or order. */
+export const KITE_LINE = 'Changes only how MarketMind groups your legs; nothing is sent to Kite.';
+export const isHedgePair = (strategy, kind) => kind === 'suggestion' || strategy?.family === 'PROTECTIVE_HEDGE';
+export function StrategyBody(props) {
+  const {strategy, kind = 'confirmed'} = props;
+  return isHedgePair(strategy, kind) ? <FoldablePair {...props} /> : <StrategyFace {...props} />;
+}
+
+function FoldablePair(props) {
+  const {strategy, kind = 'confirmed', onConfirm = null, onDissolve = null, busy = false, error = ''} = props;
+  const [open, toggle] = useFold('trades-strategies', `pair-${strategy?.suggestion_id || strategy?.strategy_id || strategyTitle(strategy)}`, true);
+  const fold = <button type="button" className={styles.button} aria-expanded={open} data-testid="pair-fold" onClick={toggle}
+    aria-label={open ? 'Hide this card: view only, your legs are not changed' : 'Show this card again'} title={strategyTitle(strategy)}>{open ? 'Hide' : 'Show'}</button>;
+  if (open) return <StrategyFace {...props} fold={fold} />;
+  const legs = Array.isArray(strategy?.legs) ? strategy.legs : [];
+  return <div className={styles.scope} data-testid="strategy-card" data-kind={kind} data-folded="true">
+    <p className={styles.dim} data-testid="pair-line">{legs.length} legs · {netWords(strategy?.math?.payoff || {})}</p>
+    <div className={styles.actions}>
+      {fold}
+      {onConfirm ? <button type="button" className={styles.button} disabled={busy} data-testid="strategy-confirm"
+        onClick={() => onConfirm(strategy)}>Group these legs as one strategy</button> : null}
+      {onDissolve ? <button type="button" className={styles.button} disabled={busy} data-testid="strategy-dissolve"
+        onClick={() => onDissolve(strategy)}>Ungroup (legs stay as they are)</button> : null}
+      <span className={styles.dim}>{KITE_LINE}</span>
+    </div>
+    {error ? <p className={styles.dim} role="alert" data-testid="strategy-error">{error}</p> : null}
+  </div>;
+}
+
+function StrategyFace({strategy, kind = 'confirmed', onConfirm = null, onDissolve = null, busy = false, error = '', fold = null}) {
   const math = strategy?.math || {};
   const payoff = math.payoff || {};
   const exact = payoff.state === 'ok';
@@ -140,12 +173,13 @@ export function StrategyBody({strategy, kind = 'confirmed', onConfirm = null, on
     {kind !== 'suggestion' ? <RecoveryBody recovery={math.recovery} name={strategy?.underlying} /> : null}
     <EventRisk risk={math.event_risk} />
     </details>
-    {onConfirm || onDissolve ? <div className={styles.actions}>
+    {onConfirm || onDissolve || fold ? <div className={styles.actions}>
+      {fold}
       {onConfirm ? <button type="button" className={styles.button} disabled={busy} data-testid="strategy-confirm"
         onClick={() => onConfirm(strategy)}>Group these legs as one strategy</button> : null}
       {onDissolve ? <button type="button" className={styles.button} disabled={busy} data-testid="strategy-dissolve"
         onClick={() => onDissolve(strategy)}>Ungroup (legs stay as they are)</button> : null}
-      <span className={styles.dim}>Changes only how MarketMind groups your legs; nothing is sent to Kite.</span>
+      <span className={styles.dim}>{KITE_LINE}</span>
     </div> : null}
     {error ? <p className={styles.dim} role="alert" data-testid="strategy-error">{error}</p> : null}
   </div>;
