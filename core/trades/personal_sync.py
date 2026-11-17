@@ -114,13 +114,13 @@ class SyncMixin:
         "not in its universe"): an index the collector cannot answer is read from market-data's own index list (the
         read the index strip uses; no Kite call here), labelled MARKET_DATA with its own price time and age. A stock
         keeps the collector's answer. Neither: one reason naming both."""
-        got = await self._collector_underlying(client, symbol, now)
+        got = await SyncMixin._collector_underlying(self, client, symbol, now)   # the mixin's own, on any host object
         if got.get("ltp") is not None or not symbol or got.get("reason") == "collector resting":
             return got
         root = index_root(symbol)
         if root is None:
             return got
-        spot = await self._market_data_index(client, root, now)
+        spot = await SyncMixin._market_data_index(self, client, root, now)
         if spot.get("ltp") is not None:
             return spot
         return {**got, "reason": f"{got.get('reason')}; {spot.get('reason')}"}
