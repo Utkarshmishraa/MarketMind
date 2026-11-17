@@ -406,5 +406,4 @@ it." This replaces the change freeze for the app stack (the 8 Oct row above and 
 - **Still held in the session window:** the collector (`mm deploy collector` only, no override, T-2123), heavy jobs and
   rebuilds in the jobs container, the full suite / nightly, the compaction, any WSL shutdown, `mm rest`.
 - **Retired:** the hotfix lane (its reduced check `hotfix-check.sh`, its evidence folder, its one-service / one-commit
-  P0-P1 / shared-config rules); `mm hotfix <sha> <service>` is the same deploy of that service while the commands in use
-  move over.
+  P0-P1 / shared-config rules) and the `mm hotfix` command: `mm deploy <sha> <service>` is the one way.

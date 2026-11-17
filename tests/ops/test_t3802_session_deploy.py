@@ -188,3 +188,12 @@ def test_run_docker_keeps_the_collector_out_and_market_data_behind_the_reason():
     block = RUN[RUN.index("T-1130: market data capture keeps running"):RUN.index("# T-897")]
     assert "T-2123: the collector is not changed" in block                           # feed-up refused in session
     assert "Get-MmInSessionDecision" in block and "-EmergencyReason $EmergencyReason" in block
+
+
+def test_the_hotfix_lane_is_gone_not_aliased():
+    # retire means delete: no hotfix verb, check script, evidence folder rule or per-service suite is left
+    assert "HotfixAlias" not in MM and "'hotfix' {" not in MM and "hotfix-check.sh" not in MM
+    assert not (ROOT / "scripts" / "hotfix-check.sh").exists()
+    assert not any(hasattr(hp, n) for n in ("plan", "refusals", "session_refusals", "services_of", "PY_SUITE", "HOTFIXABLE"))
+    commands = (ROOT / "docs" / "COMMANDS.md").read_text(encoding="utf-8")
+    assert "| `hotfix" not in commands

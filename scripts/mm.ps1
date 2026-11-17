@@ -558,10 +558,6 @@ function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [switch
 
 # T-2442 review (HIGH 1): the deploy lock taken by a verb (TakeDeployLock) is released when the verb ends, also when this
 # script runs inside an open console (VS Code terminal) where the process outlives it; `exit` runs this finally too
-# T-3802: `hotfix <sha> <service>` (old order <service> <sha> too) is now the same deploy of the named service, kept while
-# the commands in use move over; the hotfix lane's own check and rules are retired
-$script:HotfixAlias = $Command -eq 'hotfix'
-if ($script:HotfixAlias) { $Command = 'deploy' }
 try {
 switch ($Command) {
     'gate' {
@@ -634,10 +630,6 @@ switch ($Command) {
         $opt = TakeOption $own.Rest '-NoGate'
         $restartAll = @($opt.Rest) -contains '-RestartAll'   # T-1707: recreate every service (default: only changed ones)
         $pos = @($opt.Rest | Where-Object { $_ -ne '-RestartAll' })
-        if ($script:HotfixAlias) {
-            if ($pos.Count -lt 2) { Say "usage: hotfix <sha> <service> (the same as: deploy <sha> <service>)"; exit 2 }
-            if ($pos[0] -in $KnownServices) { $pos = @($pos[1], $pos[0]) + @($pos | Select-Object -Skip 2) }
-        }
         if (-not $pos) { Say "usage: deploy <gated sha> [service ...] [-OwnerReason '<why>'] [-NoGate '<reason>'] [-RestartAll]   |   deploy collector <gated sha>"; exit 2 }
         # T-2123: `deploy collector <sha>` is the ONLY way to change the collector: off-market, no override
         $collector = $pos[0] -eq 'collector'
