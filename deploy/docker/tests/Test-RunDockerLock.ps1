@@ -3,6 +3,7 @@
 # T-3796: a timed-out wait is a System.TimeoutException that names the holder from its note (what, since when, process),
 # and Run-Docker.ps1 turns it into its own exit code ($RunDockerLockTimeoutExit) with one line, before anything changed.
 # Every child starts in a local temp folder (the gate may run this from a UNC working folder: scripts/win-script-tests.sh).
+$env:MM_TEST_CLOCK = '1'   # T-3802 review S1: -Now (and --now) is a test clock, honoured only under MM_TEST_CLOCK=1
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\RunDockerLock.ps1')
 $name = "Global\MarketMind-RunDocker-test-$PID"
@@ -52,6 +53,53 @@ try {
     }
     # a note whose process is gone names no one
     if ((Format-RunDockerLockHolder @{ Holder = 'x'; Since = (Get-Date); Pid = 1; Running = $false }) -notlike 'another Run-Docker*') { $failures += 'a dead holder is still named' }
+
+    # T-3802 review B1: the session hold is read again after the lock wait. A deploy (or a collector deploy) started at
+    # 08:10 on a trading day behind a holder that lets go at 08:20 never starts (exit 75, nothing changed); with the clock
+    # still before 08:15 it goes on. The clock is a file the holder moves while Run-Docker waits (MM_NOW_FILE, tests only).
+    $clock = Join-Path $work 'clock.txt'
+    $env:MM_NOW_FILE = $clock
+    foreach ($case in @(@('up', '2026-10-23T08:20:00+05:30', $true), @('feed-up', '2026-10-23T08:20:00+05:30', $true), @('up', '2026-10-23T08:12:00+05:30', $false))) {
+        $act, $after, $opens = $case
+        Set-Content -LiteralPath $clock -Value '2026-10-23T08:10:00+05:30' -Encoding ascii
+        $name2 = "Global\MarketMind-RunDocker-t3802-$PID-$act-$($after.Substring(11, 5) -replace ':', '')"
+        $ready2 = Join-Path $work "ready2-$act.txt"; Remove-Item -LiteralPath $ready2 -ErrorAction SilentlyContinue
+        $h2 = Start-Process powershell -PassThru -WindowStyle Hidden -WorkingDirectory $work -ArgumentList @('-NoProfile', '-Command',
+            ". '$lockFile'; `$l = Enter-RunDockerLock -Action snapshot -WaitMinutes 0.05 -Name '$name2'; Set-Content -LiteralPath '$ready2' -Value ok; Start-Sleep -Seconds 6; Set-Content -LiteralPath '$clock' -Value '$after' -Encoding ascii; Start-Sleep -Milliseconds 300")
+        $deadline = (Get-Date).AddSeconds(20)
+        while (-not (Test-Path -LiteralPath $ready2) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
+        $out2 = Join-Path $work "rd2-$act.out"
+        $p2 = Start-Process powershell -PassThru -Wait -NoNewWindow -WorkingDirectory $work -RedirectStandardOutput $out2 -RedirectStandardError (Join-Path $work "rd2-$act.err") -ArgumentList @(
+            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $rd, '-Action', $act, '-Ref', 'not-a-commit-t3802', '-LockName', $name2, '-LockWaitMinutes', '0.5')
+        $h2.WaitForExit()
+        $t2 = "$(Get-Content -LiteralPath $out2 -Raw -ErrorAction SilentlyContinue)$(Get-Content -LiteralPath (Join-Path $work "rd2-$act.err") -Raw -ErrorAction SilentlyContinue)"
+        if ($opens) {
+            if ($p2.ExitCode -ne $RunDockerLockTimeoutExit -or $t2 -notmatch "SESSION OPENED: the session hold began \(08:20 IST.*while it waited for the Docker lock; '$act' was never started \(nothing was changed\)") { $failures += "$act crossing 08:15 during the lock wait: exit $($p2.ExitCode), $t2" }
+            if ($act -eq 'feed-up' -and $t2 -notmatch 'The collector changes after') { $failures += "the collector's never-started line does not say when it may change: $t2" }
+        } elseif ($p2.ExitCode -eq $RunDockerLockTimeoutExit -or $t2 -match 'SESSION OPENED' -or $t2 -notmatch 'Needed a single revision') {
+            $failures += "$act still before 08:15 after the wait must go on (to the fake commit's refusal): exit $($p2.ExitCode), $t2"
+        }
+    }
+    Remove-Item Env:\MM_NOW_FILE -ErrorAction SilentlyContinue
+
+    # ... and once more right before the containers change (after a long build): the same function, on a held hold
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($rd, [ref]$null, [ref]$null)
+    $fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Assert-MmSessionUnchanged' }, $true)
+    $probe = Join-Path $work 'probe.ps1'
+    Set-Content -LiteralPath $probe -Encoding utf8 -Value @(
+        '$Stack = ''prod''; $StartOnly = $false; $AllowInSession = $false; $Now = ''''; $RunDockerLockTimeoutExit = 75; $maintenance = $null'
+        '$script:SessionAtStart = $false; $Action = $args[0]'
+        'function Get-ChangeFreezeHold { [pscustomobject]@{ Held = $true; Clock = ''09:40''; Start = ''08:15''; End = ''15:45''; Day = ''2026-10-23'' } }'
+        'function Get-CollectorDeployHold { Get-ChangeFreezeHold }'
+        $fn.Extent.Text
+        'Assert-MmSessionUnchanged ''while it built''; exit 0')
+    foreach ($act in @('up', 'feed-up', 'down')) {
+        $o = & powershell -NoProfile -ExecutionPolicy Bypass -File $probe $act 2>&1 | Out-String
+        if ($LASTEXITCODE -ne 75 -or $o -notmatch "while it built; '$act' was never started") { $failures += "a session that opened during the build did not stop $act ($LASTEXITCODE): $o" }
+    }
+    $rdText = Get-Content -LiteralPath $rd -Raw
+    $atUp = $rdText.IndexOf("Assert-MmSessionUnchanged 'while it built'")
+    if ($atUp -lt 0 -or $atUp -gt $rdText.IndexOf('if (-not $skipCompose) { & docker @dockerArgs; $composeExit = $LASTEXITCODE }')) { $failures += 'the build-time check is not right before compose up' }
 } finally {
     if (-not $holder.HasExited) { $holder.Kill() }
     $holder.WaitForExit()

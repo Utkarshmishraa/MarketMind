@@ -75,6 +75,14 @@ def test_clock(env=os.environ) -> str:
     MM_TEST_CLOCK=1 (and Run-Docker.ps1 refuses every production change while that marker is set). Otherwise it is
     ignored, with one line on stderr."""
     raw = str(env.get("MM_NOW", "")).strip()
+    # T-3802 review B1: MM_NOW_FILE (tests only) is a clock that moves while a run waits (one ISO time in the file, read
+    # at every call), so a test can cross the session start during a deploy's lock wait
+    clock_file = str(env.get("MM_NOW_FILE", "")).strip()
+    if clock_file and str(env.get("MM_TEST_CLOCK", "")).strip() == "1":
+        try:
+            raw = Path(clock_file).read_text(encoding="utf-8-sig").strip() or raw
+        except OSError:
+            pass
     if raw and str(env.get("MM_TEST_CLOCK", "")).strip() != "1":
         print("market_hours_guard: MM_NOW is ignored outside tests (MM_TEST_CLOCK=1); the real clock decides",
               file=sys.stderr)
@@ -83,6 +91,11 @@ def test_clock(env=os.environ) -> str:
 
 
 def _now(given: str | None = None) -> datetime:
+    # T-3802 review S1: --now moves the clock every hold reads (a collector deploy could lift its own refusal with it), so
+    # it is a test clock like MM_NOW: honoured only with MM_TEST_CLOCK=1, else ignored with one line on stderr
+    if given and str(os.environ.get("MM_TEST_CLOCK", "")).strip() != "1":
+        print("market_hours_guard: --now is ignored outside tests (MM_TEST_CLOCK=1); the real clock decides", file=sys.stderr)
+        given = None
     raw = (given or test_clock()).strip()
     if raw.endswith(("Z", "z")):   # Python 3.10 fromisoformat does not read the UTC 'Z' the PowerShell callers write
         raw = raw[:-1] + "+00:00"
@@ -100,7 +113,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--start")
     ap.add_argument("--end")
     ap.add_argument("--day")
-    ap.add_argument("--now", help="ISO time with offset (else MM_NOW, else now)")
+    ap.add_argument("--now", help="ISO time with offset, tests only (MM_TEST_CLOCK=1; else MM_NOW, else now)")
     ap.add_argument("--calendar")
     ap.add_argument("--ops-conf")
     ap.add_argument("--collector-deploy", action="store_true")

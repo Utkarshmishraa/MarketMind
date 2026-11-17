@@ -13,6 +13,7 @@ function Check([bool]$Condition, [string]$Message) { if (-not $Condition) { $scr
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("mm-t1521-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tmp -Force | Out-Null
 try {
+    $env:MM_TEST_CLOCK = '1'   # T-3802 review S1: -Now (and --now) is a test clock, honoured only under MM_TEST_CLOCK=1
     # Friday 23 Oct 2026 is a trading day; Tuesday 20 Oct a listed NSE holiday; Saturday 24 Oct a weekend
     $cases = @(
         @('2026-10-23T08:14:00+05:30', $false), @('2026-10-23T08:15:00+05:30', $true), @('2026-10-23T08:20:00+05:30', $true),
@@ -78,6 +79,11 @@ try {
         $real = Get-ChangeFreezeHold
         Check ($real.ClockIst -notlike '2026-10-23T08:20*') "MM_NOW without MM_TEST_CLOCK=1 must be ignored (got $($real.ClockIst))"
     } finally { Remove-Item Env:\MM_NOW -ErrorAction SilentlyContinue }
+    # T-3802 review S1: -Now outside tests is ignored too (it could lift the collector's refusal in production)
+    $realNow = Get-ChangeFreezeHold -Now '2026-10-24T12:00:00+05:30'
+    Check ($realNow.ClockIst -notlike '2026-10-24T12:00*') "-Now without MM_TEST_CLOCK=1 must be ignored (got $($realNow.ClockIst))"
+    $realFeed = Get-CollectorDeployHold -Now '2026-10-24T12:00:00+05:30'
+    Check ($realFeed.ClockIst -notlike '2026-10-24T12:00*') "the collector's hold must ignore -Now without MM_TEST_CLOCK=1 (got $($realFeed.ClockIst))"
 
     # every gate and deploy entry asks the one hold; none carries the window as a literal any more
     $entries = @('scripts\mm.ps1', 'deploy\docker\Run-Docker.ps1', 'deploy\docker\Migrate-ToVolumes.ps1', 'deploy\docker\Volume-Copy.ps1')

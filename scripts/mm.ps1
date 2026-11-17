@@ -152,8 +152,8 @@ if ($waitOpt.Found) {
 . (Join-Path $repo 'deploy\docker\RunDockerLock.ps1')   # T-3796: $RunDockerLockTimeoutExit, the "never started" exit
 function LockTimeoutText([string]$rdLog) {
     # Run-Docker's own line (who holds the lock, since when), without its prefix
-    $line = @(Get-Content -LiteralPath $rdLog -ErrorAction SilentlyContinue | Where-Object { $_ -match 'LOCK WAIT TIMED OUT: ' } | Select-Object -Last 1)
-    if ($line) { return ($line[0] -replace '^.*LOCK WAIT TIMED OUT: (T-897: )?', '') }
+    $line = @(Get-Content -LiteralPath $rdLog -ErrorAction SilentlyContinue | Where-Object { $_ -match 'LOCK WAIT TIMED OUT: |SESSION OPENED: ' } | Select-Object -Last 1)
+    if ($line) { return ($line[0] -replace '^.*(LOCK WAIT TIMED OUT|SESSION OPENED): (T-897: )?', '') }
     return 'another Run-Docker held the Docker lock for the whole wait'
 }
 function NotStarted([string]$what, [string]$rdLog) {
@@ -311,7 +311,7 @@ function DeployCollector([string]$sha) {
     $rdDir = Join-Path $localData 'deploy-smoke'
     if (-not (Test-Path -LiteralPath $rdDir)) { New-Item -ItemType Directory -Force -Path $rdDir | Out-Null }
     $rdLog = Join-Path $rdDir ("run-docker-collector-{0}-{1}.log" -f $sha8, (Get-Date -Format 'yyyyMMddTHHmmss'))
-    & powershell.exe @a 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $rdLog | Where-Object { $_ -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|T-2123|T-897|Exception|FAST' } | ForEach-Object { Write-Host "  $_" }
+    & powershell.exe @a 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $rdLog | Where-Object { $_ -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|T-2123|T-897|SESSION OPENED|Exception|FAST' } | ForEach-Object { Write-Host "  $_" }
     $rd = $LASTEXITCODE
     if ($rd -eq $RunDockerLockTimeoutExit) {   # T-3796: the lock wait timed out, nothing was started or changed
         Set-MmDesiredStack -LocalData $localData -Record collector -Restore -From $beforeC -Why "collector deploy of $sha8 never started (Docker lock wait timed out)"
@@ -354,7 +354,7 @@ function Deploy([string]$sha, [string]$service, [switch]$Reuse, [switch]$Restart
     # Run-Docker output goes to one log next to the smoke folders; the console keeps the short filtered view, and a
     # failure prints the log's last lines.
     $rdLog = Join-Path $repo ("local-data\deploy-smoke\run-docker-{0}-{1}.log" -f ($sha.Substring(0, [Math]::Min(8, $sha.Length))), (Get-Date -Format 'yyyyMMddTHHmmss'))
-    & powershell.exe @a 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $rdLog | Where-Object { $_ -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|Illegal|Exception|T-1416|T-1707|T-2633|T-897|backtest fingerprint' } | ForEach-Object { Write-Host "  $_" }
+    & powershell.exe @a 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $rdLog | Where-Object { $_ -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|Illegal|Exception|T-1416|T-1707|T-2633|T-897|SESSION OPENED|backtest fingerprint' } | ForEach-Object { Write-Host "  $_" }
     $script:RunDockerExit = $LASTEXITCODE   # T-1459: goes into deploy-log.tsv
     $script:RunDockerLog = $rdLog
     # T-1272 (22 Oct): Run-Docker stopped on a bad folder name before building anything, and this said nothing; the

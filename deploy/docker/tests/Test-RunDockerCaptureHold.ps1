@@ -6,6 +6,7 @@
 # Holidays and after the close are free. The evidence rules themselves are tested by Test-DeployEvidence.ps1.
 # Fixed clocks via -Now; a fake -Ref stops every allowed case right after the hold, so nothing is built or deployed.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-RunDockerCaptureHold.ps1
+$env:MM_TEST_CLOCK = '1'   # T-3802 review S1: -Now (and --now) is a test clock, honoured only under MM_TEST_CLOCK=1
 $rd = Join-Path $PSScriptRoot '..\Run-Docker.ps1'
 $session = '2026-10-21T10:00:00+05:30'
 $cases = @(
@@ -110,5 +111,13 @@ try { & $rd -Action up -Now '2026-10-24T10:00:00+05:30' -Ref 'not-a-commit-t1130
 $ok = $msg -like 'T-2123: MM_TEST_CLOCK=1*'
 if (-not $ok) { $bad++ }
 Write-Output ("{0} production up under MM_TEST_CLOCK=1: {1}" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $(if ($ok) { 'refused' } else { "not refused: $msg" }))
+# T-3802 review S1: -Now outside tests (no MM_TEST_CLOCK=1) is refused: it could lift the collector's own refusal
+foreach ($act in @('feed-up', 'up')) {
+    $msg = ''
+    try { & $rd -Action $act -Now '2026-10-24T10:00:00+05:30' -Ref 'not-a-commit-t1130' @lockArgs *> $null } catch { $msg = $_.Exception.Message }
+    $ok = $msg -like 'T-3802: -Now is a test clock*'
+    if (-not $ok) { $bad++ }
+    Write-Output ("{0} {1} with -Now outside tests: {2}" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $act, $(if ($ok) { 'refused' } else { "not refused: $msg" }))
+}
 if ($bad) { Write-Output "T-1130/T-1487 market-hours hold: $bad case(s) wrong"; exit 1 }
 Write-Output 'T-1130/T-1487 market-hours hold: all cases right'

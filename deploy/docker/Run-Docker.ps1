@@ -126,6 +126,28 @@ if ($DryRun) {
 if ($Action -in @('up', 'build', 'down', 'feed-up', 'feed-down') -and $Stack -eq 'prod' -and "$env:MM_TEST_CLOCK" -eq '1' -and $LockName -eq 'Global\MarketMind-RunDocker') {
     throw "T-2123: MM_TEST_CLOCK=1 (a test clock) is set: no production '$Action' runs under a test clock"
 }
+# T-3802 review S1: -Now moves the clock every hold below reads (it could lift the collector's refusal), so it is a test
+# switch only: honoured with MM_TEST_CLOCK=1 (which also keeps every production change on the machine-wide lock refused)
+if ($Now -and "$env:MM_TEST_CLOCK" -ne '1') { throw "T-3802: -Now is a test clock (MM_TEST_CLOCK=1 only); the real clock decides a production '$Action'" }
+$script:SessionAtStart = $false   # T-3802 review B1: the session hold as read before the lock wait (app up / build / down)
+function Assert-MmSessionUnchanged([string]$Stage) {
+    # T-3802 review B1: the holds below are read before the Run-Docker lock wait (up to 30 min, or -LockWaitMinutes) and
+    # before a build that can take minutes. Read again after the wait and right before the containers change: when the
+    # session hold began in between, this run never started (exit $RunDockerLockTimeoutExit, nothing replaced): the
+    # collector is never changed in session, and an app deploy is run again under the session rules (scripts\mm.ps1
+    # deploy restarts only the services a change reaches). -StartOnly and the dev stack are not changes in session.
+    if ($Stack -ne 'prod' -or $StartOnly) { return }
+    $opened = $null
+    if ($Action -eq 'feed-up') { $h = Get-CollectorDeployHold -Now $Now; if ($h.Held) { $opened = $h } }
+    elseif ($Action -eq 'feed-down') { $h = Get-ChangeFreezeHold -Now $Now; if ($h.Held) { $opened = $h } }
+    elseif ($Action -in @('up', 'build', 'down') -and -not $script:SessionAtStart -and -not $AllowInSession) {
+        $h = Get-ChangeFreezeHold -Now $Now; if ($h.Held) { $opened = $h }
+    }
+    if (-not $opened) { return }
+    if ($maintenance) { Remove-Item -LiteralPath $maintenance -ErrorAction SilentlyContinue }
+    Write-Host "SESSION OPENED: the session hold began ($($opened.Clock) IST, $($opened.Start)-$($opened.End) on trading day $($opened.Day)) $Stage; '$Action' was never started (nothing was changed). $(if ($Action -like 'feed-*') { "The collector changes after $($opened.End) IST: scripts\mm.ps1 deploy collector <sha>." } else { 'Run it again: scripts\mm.ps1 deploy <sha> (in session it restarts only the services the change reaches).' })"
+    exit $RunDockerLockTimeoutExit
+}
 $FeedRunning = $false
 if ($Action -eq 'feed-up') {
     $feedState = try { "$(& docker inspect -f '{{.State.Running}}' "$($StackEnv.name)-collector" 2>$null)".Trim() } catch { '' }
@@ -157,6 +179,7 @@ if ($Action -in @('up', 'build', 'down') -and $Stack -eq 'prod') {
     # market-data only with the owner's reason; never a whole-stack up/build/down (it would restart market-data and
     # recreate every container); the collector is its own project (refused above).
     $hold = Get-ChangeFreezeHold -Now $Now
+    $script:SessionAtStart = [bool]$hold.Held
     if ($hold.Held) {
         $when = "$($hold.Clock) IST on trading day $($hold.Day) ($($hold.Calendar))"
         if (-not $AllowInSession) {
@@ -185,6 +208,10 @@ if ($Action -in @('up', 'build', 'down', 'snapshot', 'ai-on', 'ai-off', 'feed-up
     $lockHolder = if ('snapshot' -eq $Action) { 'the nightly snapshot' } elseif ($Action -in @('feed-up', 'feed-down')) { "a collector deploy or the night rest (Run-Docker $Action)" } else { "a deploy or rollback (Run-Docker $Action$(if ($Ref) { " of $Ref" }))" }
     try { $runDockerLock = Enter-RunDockerLock -Action $Action -WaitMinutes $lockMinutes -Name $LockName -Holder $lockHolder }
     catch [System.TimeoutException] { Write-Host "LOCK WAIT TIMED OUT: $($_.Exception.Message)"; exit $RunDockerLockTimeoutExit }
+    if ($Action -in @('up', 'build', 'down', 'feed-up', 'feed-down')) {
+        . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
+        Assert-MmSessionUnchanged 'while it waited for the Docker lock'
+    }
 }
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $refSpec = if ($Ref) { "$Ref^{commit}" } else { 'HEAD' }
@@ -780,6 +807,7 @@ try {
     if ($Stack -eq 'prod' -and -not $skipCompose -and $Action -in @('up', 'down', 'feed-up', 'feed-down')) {
         Write-MmLogCopy -RepoRoot $repoRoot   # T-3537: one retry, then a loud line; the step goes on
     }
+    if (-not $skipCompose -and $Action -in @('up', 'down', 'feed-up', 'feed-down')) { Assert-MmSessionUnchanged 'while it built' }   # T-3802 review B1
     if (-not $skipCompose) { & docker @dockerArgs; $composeExit = $LASTEXITCODE }
     if ($Action -in @('up', 'feed-up') -and $maintenance) {
         # T-1883: the watchdog's mark of this finished deploy (watchdog.py DEPLOY_MARK): a container started inside it is
