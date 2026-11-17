@@ -9,7 +9,8 @@ import {renderWithQuery} from './support/render-query';
 import {installMiniDom} from './support/mini-dom.js';
 import {FIXTURE_RENDERERS, SCREEN_DATA} from './market-insight-screen-fixtures.jsx';
 import AtmSignalsTable, {barsWords, noneLine, topOttWords} from '../components/market-insight/AtmSignalsTable.jsx';
-import {InsightScreenView, heldView, shownWords} from '../components/market-insight/InsightScreen.jsx';
+import {InsightScreenView, oiAnswered, shownWords} from '../components/market-insight/InsightScreen.jsx';
+import {heldChoice} from '../lib/held-choice.js';
 import {BIG_TABLES, DRAWERS, TOOL_ROWS} from '../components/market-insight/model.js';
 import {checkNow} from '../components/market-insight/check-now.js';
 import {LAYOUT} from '../lib/ui-layout.js';
@@ -127,21 +128,22 @@ describe('one card order for every index; the last answer stays, marked updating
     expect(bank).toContain('aria-label="Option chain: cards"');
   });
 
-  it('heldView keeps drawing the last index until the picked one answers', () => {
+  it('the shared held-choice rule keeps drawing the last index until the picked one answers (T-4056)', () => {
     const nifty = {oi: {data: F.OI, error: ''}};
     const pending = {oi: {data: null, error: '', loading: true}};
-    const first = heldView(null, 'NIFTY', nifty);
-    expect(first.symbol).toBe('NIFTY');
-    const switching = heldView(first.keep, 'BANKNIFTY', pending);
-    expect(switching.symbol).toBe('NIFTY');
-    expect(switching.reads).toBe(nifty);
-    const failed = heldView(switching.keep, 'BANKNIFTY', {oi: {data: null, error: 'Not tracked for this index'}});
-    expect(failed.symbol).toBe('BANKNIFTY');
-    const answered = heldView(switching.keep, 'BANKNIFTY', {oi: {data: {...F.OI, symbol: 'BANKNIFTY'}, error: ''}});
-    expect(answered.symbol).toBe('BANKNIFTY');
-    expect(heldView(null, 'NIFTY', pending).symbol).toBe('NIFTY');   // first load: nothing to hold
+    const held = (h, sym, reads) => heldChoice(h, sym, reads, oiAnswered(reads));
+    const first = held(null, 'NIFTY', nifty);
+    expect(first.choice).toBe('NIFTY');
+    const switching = held(first.keep, 'BANKNIFTY', pending);
+    expect(switching.choice).toBe('NIFTY');
+    expect(switching.value).toBe(nifty);
+    expect(switching.updating).toBe('BANKNIFTY');
+    const failed = held(switching.keep, 'BANKNIFTY', {oi: {data: null, error: 'Not tracked for this index'}});
+    expect(failed.choice).toBe('BANKNIFTY');
+    const answered = held(switching.keep, 'BANKNIFTY', {oi: {data: {...F.OI, symbol: 'BANKNIFTY'}, error: ''}});
+    expect(answered.choice).toBe('BANKNIFTY');
+    expect(held(null, 'NIFTY', pending).choice).toBe('NIFTY');   // first load: nothing to hold
   });
-
   it('the line over the cards names the index shown, and says when another is loading', () => {
     expect(shownWords('NIFTY', null, F.OI)).toMatch(/^NIFTY 50 options/);
     const html = page({updating: 'BANKNIFTY'});

@@ -38,8 +38,9 @@ describe('the Desk shows ideas still to take', () => {
     expect(defaultRow(deskSections({rows: []}))).toBeNull();
     const html = page(BODY);
     expect(html).toMatch(/data-testid="desk-case"[^>]*data-key="idea:O1"/);
-    expect(html).not.toContain('Select a row');
-    expect(page({...BODY, rows: []})).toContain('Select a row');
+    expect(html).not.toContain('No idea under this choice right now.');
+    // T-4056: an empty choice keeps the case cards in place, each saying so (was one 'Select a row' line)
+    expect(page({...BODY, rows: []})).toContain('No idea under this choice right now.');
   });
   it('the tour pops up by itself only for someone who never saw any tour', () => {
     expect(TOUR.decide({seenVersion: 'desk-v2-tour-1', phaseId: 'closed'})).toBe('none');   // the old page's version

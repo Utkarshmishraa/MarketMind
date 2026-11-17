@@ -127,13 +127,15 @@ export function caseView(row, {take = false} = {}) {
   // an idea opens at its alert time with its levels; a level or a pick (no time) opens its symbol (parseChartLink)
   const plainHref = s => `/charts?${new URLSearchParams({symbol: String(s)}).toString()}`;
   const href = take || !chart ? null : (chart.at ? alertChartHref({...chart, what: 'alert'}) : null) || plainHref(chart.symbol);
-  // T-3612: a Strategy idea's case is what could go wrong (its shape's risk, an event before expiry, fills)
-  const whyTitle = row.kind === 'idea' ? 'Why it fired' : row.kind === 'strategy' ? 'What could go wrong' : 'What fires it';
-  return {whyTitle, why, levels, chartHref: href};
+  return {whyTitle: whyTitleOf(row), why, levels, chartHref: href};
 }
 
+/** T-3612: the why card's title by the row's kind: a Strategy idea's case is what could go wrong (its shape's risk, an
+ *  event before expiry, fills); T-4056: the same title when the row has no reason recorded. */
+export const whyTitleOf = row => (row?.kind === 'idea' ? 'Why it fired' : row?.kind === 'strategy' ? 'What could go wrong' : 'What fires it');
+
 /** The row the case column opens with until you pick one (the old Desk's default selection): the first Act now idea,
- *  else the first Watch row; null on an empty Desk (the case column then says "Select a row"). */
+ *  else the first Watch row; null on an empty Desk (the case cards then say there is no idea under this choice, T-4056). */
 export function defaultRow(sections) {
   const band = id => (sections || []).find(s => s.id === id)?.rows || [];
   return band('act')[0] || band('watch')[0] || band('last')[0] || null;   // T-3637: off-market, the last session's first idea

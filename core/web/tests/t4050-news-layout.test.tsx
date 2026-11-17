@@ -16,7 +16,8 @@ import {levelColumns, placeCards} from '../lib/ui-core/breakpoint.js';
 import {mapStory} from '../components/ai/news/model';
 import {groupBySymbol, holdingLines} from '../components/ai/news/priority';
 import {newsCardPlan, worldCardPlan} from '../components/ai/news/news-screens';
-import {firstAnswerStatus, keptNewsQuery, toCard, UPDATING_WORD} from '../components/ai/news/NewsBoard';
+import {firstAnswerStatus, keptNewsQuery, toCard} from '../components/ai/news/NewsBoard';
+import {UPDATING_WORD} from '../components/ui/Updating';
 import {MarkLegend} from '../components/ai/news/NewsIntel';
 import {insightsCards, NOT_MEASURED_LINE} from '../components/mood/insights-model';
 

@@ -8,7 +8,7 @@
 // Decision support only: nothing here places, modifies or cancels an order.
 import {useEffect, useState} from 'react';
 import {useRouter, useSearchParams} from 'next/navigation';
-import {PageLayout, Chip} from '@/components/ui';
+import {PageLayout, Chip, markUpdating, UpdatingChip} from '@/components/ui';
 import Loading from '@/components/ui/Loading';
 import {useNow} from '@/components/ui/use-now';
 import {useOwnerTradesAccess} from '@/lib/use-shell-status';
@@ -103,7 +103,7 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
   return [...advisories, file, ...ladder, ...recover, ...pullback, alerts, risk];
 }
 
-export function TradesView({view, loading, error, now, selectedId, onSelect, onSync, syncing, syncMsg, canTrack = false, history = null, schedule = null,
+export function TradesView({view, loading, error, now, updating = false, selectedId, onSelect, onSync, syncing, syncMsg, canTrack = false, history = null, schedule = null,
   tab = 'today', filter = 'all', onFilter = null, sortByRisk = false, riskDay = null,
   seen = null, session = null}) {
   const all = selectable(view);
@@ -115,14 +115,15 @@ export function TradesView({view, loading, error, now, selectedId, onSelect, onS
       open: rowsOf(parts.open), closed: rowsOf(parts.closed), riskDay, loading: !view && !error, sessionMode: session, scope: viewScope(view)}) : [])]);
   // T-3419: the one Kite account selector (A, B, Both) heads Today and History alike; drawn with two accounts only
   const selector = <AccountSelector choices={view?.choices} />;
-  const top = selector;
+  // T-4056: another account's first read keeps the last view on screen, every card marked Updating, until it answers
+  const top = <>{selector}{updating ? <UpdatingChip title="Reading the chosen account" /> : null}</>;
   const label = tab === 'history' ? 'Trades · History' : view?.parts?.totals?.today?.is_today === false ? `Trades · ${view.parts.totals.today.label}` : 'Trades · Open';
   return <main className={styles.scope} data-testid="trades-page" data-tab={tab} data-view={tab === 'history' ? 'history' : 'trade'}>
     <h1 className="ui-sr">{label}</h1>
     <PageLayout label={label} kpis={kpis} top={(view?.choices || []).length > 1 ? top : null}
       list={<TradesList view={view} error={error} now={now} selectedId={selected?.row.id || null} onSelect={onSelect}
         onSync={onSync} syncing={syncing} syncMsg={syncMsg} tab={tab} filter={filter} onFilter={onFilter} sortByRisk={sortByRisk} seen={seen} riskDay={riskDay} />}
-      cards={view ? tradesCards({view, selected, now, canTrack, history, schedule, tab}) : error ? [{id: 'trade', title: 'Your trades', w: 2,
+      cards={view ? tradesCards({view, selected, now, canTrack, history, schedule, tab}).map(c => markUpdating(c, updating, 'Reading the chosen account')) : error ? [{id: 'trade', title: 'Your trades', w: 2,
         body: <p className="ui-state" data-tone="act" data-testid="view-unreadable">Your trades could not be read: {error}</p>}] : undefined} />
   </main>;
 }
@@ -133,7 +134,7 @@ function OwnerTrades() {
   const tab = params?.get('tab') === 'history' ? 'history' : 'today';
   const now = useNow() ?? Date.now();
   const [account] = useAccountChoice();   // T-3419: the viewer's Kite account choice (default B, the main book)
-  const {view, loading, error, sync, syncing} = useTradesView(account);
+  const {view, loading, error, sync, syncing, updating} = useTradesView(account);
   const history = useTradesHistory(tab === 'history', account);
   const schedule = useServedSchedule();
   const [selectedId, setSelectedId] = useState(null);
@@ -161,7 +162,7 @@ function OwnerTrades() {
     setSyncMsg('');
     try { await sync(); setSyncMsg('Kite read asked for'); } catch (e) { setSyncMsg(`Sync could not run: ${e?.message || 'no answer'}`); }
   }
-  return <TradesView view={view} loading={loading} error={error} now={now} selectedId={selectedId} onSelect={select} tab={tab}
+  return <TradesView view={view} loading={loading} error={error} updating={updating} now={now} selectedId={selectedId} onSelect={select} tab={tab}
     onSync={onSync} syncing={syncing} syncMsg={syncMsg} canTrack history={tab === 'history' ? history : null} schedule={schedule}
     filter={filter} onFilter={setFilter} sortByRisk={sortByRisk} riskDay={riskDay} seen={seen} session={session} />;
 }

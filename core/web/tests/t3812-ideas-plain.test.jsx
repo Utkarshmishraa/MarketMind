@@ -70,12 +70,16 @@ describe('Ideas: the market mood says what it was read from', () => {
 
 describe('Ideas: the selected row fills the case area and its group opens', () => {
   it('a level draws its levels once, then what fires it and its market mood (no repeated "What it watches" card)', async () => {
-    const {caseCards} = await import('../components/desk/DeskView.jsx');
-    const titles = caseCards(LEVEL, {now: NOW, mood: {symbol: 'NIFTY', mood: NIFTY_MOOD, failed: false, loading: false}}).map(c => c.title);
-    expect(titles).toEqual(['What fires it', 'Levels to watch', 'Market mood']);
+    const {caseCards, CASE_IDS} = await import('../components/desk/DeskView.jsx');
+    const level = caseCards(LEVEL, {now: NOW, mood: {symbol: 'NIFTY', mood: NIFTY_MOOD, failed: false, loading: false}});
+    // T-4056: every idea draws the same case cards; the levels are drawn once, the trade card says so in one line
+    expect(level.map(c => c.id)).toEqual(CASE_IDS);
+    expect(level.slice(1).map(c => c.title)).toEqual(['What fires it', 'Levels to watch', 'News at the alert', 'Market mood']);
+    expect(renderToStaticMarkup(<>{level[0].body}</>)).toContain('see Levels to watch');
     // an index with no levels keeps its one card saying why, and a name with no mood says why
     const fpi = caseCards(FPI, {now: NOW, mood: {symbol: 'NIFTYFPI', mood: null, failed: false, loading: false}});
-    expect(fpi.map(c => c.title)).toEqual(['What it watches', 'Market mood']);
+    expect(fpi.map(c => c.id)).toEqual(CASE_IDS);
+    expect(fpi[0].title).toBe('What it watches');
     const html = renderToStaticMarkup(<>{fpi.map(c => <div key={c.id}>{c.body}</div>)}</>);
     expect(html).toContain('do not watch NIFTY FPI 150 yet');
     expect(html).toContain('No market mood for NIFTYFPI');
