@@ -6,13 +6,14 @@
 // the breakpoints of layout.json (1366, 1920, phone), no pixels.
 import {describe, expect, it} from 'vitest';
 import {LAYOUT} from '../lib/ui-layout.js';
-import {gridCols, gridColsFor, levelColumns, placeCards} from '../lib/ui-core/breakpoint.js';
+import {fluidCols, gridColsFor, levelColumns, placeCards} from '../lib/ui-core/breakpoint.js';
 
 const GAP = LAYOUT.gap;
 const RULES = LAYOUT.grid;
 const VIEW = LAYOUT.viewports;
 
-const colsAt = (label, vp) => gridColsFor(gridCols(vp.w, false, LAYOUT, vp.h), label, RULES);
+// T-4030: a page-wide grid (the window less the page padding), its columns from its own width
+const colsAt = (label, vp) => gridColsFor(fluidCols(vp.w - 2 * LAYOUT.pad, RULES.colMinW, GAP), label, RULES);
 
 function level(heights, wants, cols) {
   const placed = placeCards(heights, wants, cols, GAP, RULES).places;

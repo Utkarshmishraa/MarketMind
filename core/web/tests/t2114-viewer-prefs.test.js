@@ -3,7 +3,7 @@
 // existed, so every assertion below fails on it (the module did not exist).
 import {describe, expect, it} from 'vitest';
 import {FOLD_KEY, ORDER_KEY, applyOrder, moveBy, moveTo, newestTime, readFold, readOrder, writeFold, writeOrder} from '../lib/ui-core/viewer-prefs.js';
-import {breakpointFor, gridCols} from '../lib/ui-core/breakpoint.js';
+import {breakpointFor} from '../lib/ui-core/breakpoint.js';
 import {LAYOUT} from '../lib/ui-layout.js';
 
 const memory = () => { const m = new Map(); return {getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), m}; };
@@ -64,7 +64,7 @@ describe('T-2115 card order is saved per viewer and grid', () => {
 describe('T-2115 live check #25: a phone held sideways is a phone', () => {
   it('800 x 384 uses the phone layout (old code: the 1366 desktop layout, 296 px of content beside the rail)', () => {
     expect(breakpointFor(800, LAYOUT, 384)).toBe('phone');
-    expect(gridCols(800, true, LAYOUT, 384)).toBe(1);
+    // T-4030: the card columns of a sideways phone come from its grid's width like every screen (t4030-fluid-layout)
     expect(breakpointFor(800, LAYOUT), 'without a height: the width rule only').not.toBe('phone');
     expect(breakpointFor(1366, LAYOUT, 768)).toBe('1366');
     expect(breakpointFor(450, LAYOUT, 800)).toBe('phone');

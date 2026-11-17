@@ -104,6 +104,6 @@ describe('T-3663 no hole on the Option chain page and no empty KPI slot', () => 
     const strip = n => renderToStaticMarkup(<DrawerProvider><KpiStrip kpis={kpis(n)} /></DrawerProvider>);
     expect(strip(3)).toMatch(/class="ui-kpis"[^>]*style="--kpi-n:3"/);
     expect(strip(LAYOUT.kpiMax + 2)).toMatch(new RegExp(`style="--kpi-n:${LAYOUT.kpiMax}"`));
-    expect(read('lib/ui-core/ui.css')).toMatch(/grid-template-columns: repeat\(round\(up, calc\(var\(--kpi-n, var\(--kpis\)\) \/ var\(--kpi-rows\)\), 1\)/);
+    expect(read('lib/ui-core/ui.css')).toMatch(/grid-template-columns: repeat\(round\(up, calc\(var\(--kpi-shown\) \/ var\(--kpi-rows\)\), 1\)/);
   });
 });

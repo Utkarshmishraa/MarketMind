@@ -1,9 +1,9 @@
 'use client';
 // T-1398 (T-1394 section 3.2): the KPI strip and the KPI card on the shared core (lib/ui-core: ageOf, kpiState,
-// changeTone). A page defines up to LAYOUT.kpiMax KPIs in priority order; the strip shows var(--kpis) of them (5 at
-// 1366, 6 from 1600; generated from core/config/ui/layout.json) and the rest wrap into a clipped second row, so the
-// count follows the screen with no layout shift. A KPI the screen hides is inert and stays one click away in the
-// drawer of the last visible KPI. Click / Enter on a KPI opens the drawer with its basis, source field and rule.
+// changeTone). A page defines up to LAYOUT.kpiMax KPIs in priority order; T-4030: the strip shows them all in one row
+// or in even rows, from the strip's width (lib/ui-core/ui.css .ui-kpis, layout.json kpiMinW), with no layout shift; a
+// phone shows bp.phone.kpiTiles of them and a KPI it hides is inert and stays one click away in the drawer of the last
+// visible KPI. Click / Enter on a KPI opens the drawer with its basis, source field and rule.
 // Presentation only: values arrive formatted (lib/ui-core/money for rupees), the page config owns the colour rules.
 import {memo, useContext, useEffect, useRef, useState, type ReactNode, type RefObject} from 'react';
 import {sameData} from '@/lib/ui-core/same-data.js';
@@ -198,8 +198,8 @@ export default function KpiStrip({kpis, label = 'Key figures'}: {kpis: Kpi[]; la
   );
 }
 
-/** T-3663 / T-3949: the strip says how many tiles it has (--kpi-n); ui.css .ui-kpis draws them in one row, or in the
- *  fewest even rows when a row at this width (--kpis, layout.json bp.*.kpis) holds fewer (6 where 5 fit: 3 + 3). */
+/** T-3663 / T-3949 / T-4030: the strip says how many tiles it has (--kpi-n); ui.css .ui-kpis draws them in one row, or
+ *  in the fewest even rows when the strip's width holds fewer at layout.json kpiMinW each (6 where 5 fit: 3 + 3). */
 export const kpiCountStyle = (n: number) => (n > 0 ? {'--kpi-n': String(n)} as React.CSSProperties : undefined);
 
 /** How many KPI tiles are shown: on the phone (portrait or held sideways: the one phone query) layout.json

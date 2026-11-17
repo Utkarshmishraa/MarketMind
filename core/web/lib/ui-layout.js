@@ -16,6 +16,7 @@ export const LAYOUT = deepFreeze({
   "drawerPct": 45,
   "drawerWidePct": 80,
   "kpiMax": 6,
+  "kpiMinW": 240,
   "glanceWords": 6,
   "cardMinW": 250,
   "grid": {
@@ -27,7 +28,7 @@ export const LAYOUT = deepFreeze({
       "option-chart",
       "heat"
     ],
-    "_cols": "Owner 16 Nov 2026: 3 card columns per screen, 4 at most on a page whose cards hold less detail; rows grow as needed; a phone is 1 column (bp.phone.cols). The breakpoint's columns (bp.*.cols) are capped at cols.default, or at cols.light for a page whose label starts with one of cols.lightPages; never more than the breakpoint gives (beside a list it gives fewer) and never a card narrower than cardMinW (fitCols). Rule: lib/ui-core/breakpoint.js pageColsCap, components/ui/CardGrid.",
+    "_cols": "Owner 16 Nov 2026: 3 card columns per screen, 4 at most on a page whose cards hold less detail; rows grow as needed. T-4030 (owner 17 Nov 2026 14:20: 'All pages ui must be dynamic so it can adjust to any screen size need not to hardcode at every width'): no table of screen widths. A grid draws as many columns as its OWN width holds at colMinW px each (one gap between), never more than cols.default, or cols.light for a page whose label starts with one of cols.lightPages; a phone, a narrow window and a grid beside a side menu get fewer columns from the same rule. colMinW is chosen so today's screens keep their columns (1366: 3, 1600 and wider: 4 on a light page, 3 elsewhere; beside a side menu at 1366: 2). Rule: lib/ui-core/breakpoint.js fluidCols / pageColsCap, components/ui/CardGrid, the first-paint CSS flow (lib/ui-core/ui.css .ui-grid[data-grid-flow]).",
     "cols": {
       "default": 3,
       "light": 4,
@@ -37,6 +38,7 @@ export const LAYOUT = deepFreeze({
         "System · Health"
       ]
     },
+    "colMinW": 340,
     "spanMax": {
       "1": 1,
       "2": 1,
@@ -158,37 +160,21 @@ export const LAYOUT = deepFreeze({
   "bp": {
     "1366": {
       "box": 280,
-      "side": 320,
-      "cols": {
-        "full": 3,
-        "list": 2
-      },
-      "kpis": 5
+      "side": 320
     },
     "1600": {
       "box": 320,
-      "side": 360,
-      "cols": {
-        "full": 4,
-        "list": 3
-      },
-      "kpis": 6
+      "side": 360
     },
     "1920": {
       "box": 320,
-      "side": 400,
-      "cols": {
-        "full": 4,
-        "list": 3
-      },
-      "kpis": 6
+      "side": 400
     },
     "phone": {
       "maxWidth": 599,
       "landscapeMaxHeight": 500,
       "landscapeMaxWidth": 1023,
       "kpiWidth": 150,
-      "cols": 1,
       "gap": 6,
       "pad": 6,
       "kpiTiles": 4
