@@ -60,7 +60,8 @@ describe('Trades: each thing at its old place', () => {
   it('History: one view at a time, Performance (the default) or the journal, as the old page', () => {
     const perf = tradesCards({view, selected: open, now: NOW, history, tab: 'history'}).map(c => c.id);
     // T-3420 (13 Nov): the system's shadow GTT plan vs your own exits, beside the last 30 days
-    expect(perf).toEqual(['results', 'gtt-vs', 'performance','gave-back', 'fix', 'checks', 'day-review', 'charges', 'range', 'notes', 'journal', 'import']);   // UI spec TH8: one grid   // owner 11 Nov: Trades in a range (the old From / To); T-3397 (owner 12 Nov): Kite's charges check on History
+    // T-3760 (18 Nov): your record per kind of trade, right after the last 30 days
+    expect(perf).toEqual(['results', 'record-by-kind', 'gtt-vs', 'performance','gave-back', 'fix', 'checks', 'day-review', 'charges', 'range', 'notes', 'journal', 'import']);   // UI spec TH8: one grid   // owner 11 Nov: Trades in a range (the old From / To); T-3397 (owner 12 Nov): Kite's charges check on History
   });
   it('the header has the History tab again', () => {
     expect(PAGE_TABS.trades.map(t => t.label)).toEqual(['Open', 'History', 'Strategies', 'Holdings']);   // T-3527: + Strategies

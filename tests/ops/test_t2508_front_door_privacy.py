@@ -166,6 +166,7 @@ def test_the_personal_reads_are_private_at_their_new_addresses():
     must_refuse = ["/api/trades/personal/positions", "/api/trades/personal/closed",
                    "/api/trades/personal/day", "/api/trades/personal/prices",
                    "/api/trades/personal/view",   # T-3271: the Trades page's one prepared read (analytics went with the old page)
+                   "/api/trades/personal/record",   # T-3760: your record per kind of trade (your own figures)
                    "/api/trades/manual-trades",
                    "/api/trades/personal/strategies",   # T-3525
                    "/api/trades/personal/strategy-workbench",   # T-3527: your strategies' payoff, Greeks, stress, margin
