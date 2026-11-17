@@ -163,8 +163,9 @@ function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: numbe
       if (kept && kept.some((p: Flow['places'][number], i: number) => p.w !== planned[i].w)) kept = null;
       if (!kept) flow.current = null;   // a new column count or card set: the one flow from now on
       // UI refinement X1: the columns levelled and every column's last card stretched to the common end (no hole above
-      // a full row); a kept CSS flow keeps every card in its column (fill only)
-      const places = levelColumns(kept || planned, heights, cols, gap, {move: !kept}).places;
+      // a full row); a kept CSS flow keeps every card in its column (fill only). T-3948: a card is stretched by at most
+      // layout.json grid.fillMax, never into a mostly empty box
+      const places = levelColumns(kept || planned, heights, cols, gap, {move: !kept, fillMax: LAYOUT.grid.fillMax}).places;
       els.forEach((el, i) => {
         const p = places[i];
         const fill = Math.max(0, Math.round(p.fill || 0));

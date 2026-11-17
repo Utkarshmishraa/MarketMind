@@ -44,6 +44,8 @@ export const LAYOUT = deepFreeze({
       "4": 2
     },
     "holeMax": 48,
+    "_fillMax": "T-3948 / T-3936 (17 Nov 2026 click audit: News 'Economy' with 4 stories 1,906 px tall and 1,470 px empty; the last card of each Ideas and Trades detail column a tall empty box): the most px the levelling (_level) may stretch a column's last card past its own content. A column further short than this keeps its last card at its content's height and the space under it stays empty. Rule: lib/ui-core/breakpoint.js levelColumns (opts.fillMax), components/ui/CardGrid.",
+    "fillMax": 48,
     "_openOnLoad": "Owner 16 Nov 2026: every card opens with its details shown on every load; the fold button folds it for this visit only and nothing is remembered, so no saved state hides a card face on load (components/ui/CardGrid; the old per-viewer card fold memory, T-2114 useFoldMap, is retired). Fold-outs inside a card may start closed.",
     "openOnLoad": true,
     "bodyMaxVh": 70

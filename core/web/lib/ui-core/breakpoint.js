@@ -112,6 +112,10 @@ export function gridColsFor(breakCols, label, rules) {
 //     makes the spread between the highest and the lowest column end smaller, it moves there;
 //  2. (fill) the last card of every column gets `fill` = px it is stretched so its column ends where the tallest ends
 //     (a wide card only when it is the last card of every column it spans), so the grid ends flush.
+//     T-3948 / T-3936 (17 Nov 2026: News "Economy", 4 stories, was 1,906 px tall with 1,470 px empty; the last card of
+//     each Ideas and Trades detail column a tall empty box): a card is stretched only when its column is at most
+//     `opts.fillMax` (layout.json grid.fillMax) short of the common end; a column further short keeps its last card at
+//     its own height and the space under it stays empty (never a mostly empty card). Without fillMax: no limit.
 // `places` = placeCards' places (or keepFlow's); `opts.move` false keeps every card in its column (fill only). Returns
 // {places: [{col, top, w, fill}], ends} with `ends` = the columns' ends after the fill (all equal when every column's
 // last card could be stretched). Pure; heights and gap in the same unit.
@@ -142,10 +146,12 @@ export function levelColumns(places, heights, cols, gap = 0, opts = {}) {
   }
   const ends = endsOf();
   const end = ends.length ? Math.max(...ends) : 0;
+  const fillMax = opts.fillMax != null && Number.isFinite(Number(opts.fillMax)) ? Math.max(0, Number(opts.fillMax)) : Infinity;
   ps.forEach((p, i) => {
     let lastEverywhere = true;
     for (let k = p.col; k < p.col + p.w && k < c; k += 1) if (ends[k] !== bottom(i)) lastEverywhere = false;
-    p.fill = lastEverywhere ? end - bottom(i) : 0;
+    const short = end - bottom(i);
+    p.fill = lastEverywhere && short <= fillMax ? short : 0;
   });
   const filled = ends.slice();
   ps.forEach((p, i) => { if (p.fill > 0) for (let k = p.col; k < p.col + p.w && k < c; k += 1) filled[k] = bottom(i) + p.fill; });
