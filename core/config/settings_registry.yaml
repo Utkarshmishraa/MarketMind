@@ -12386,6 +12386,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/loop_lag.py, class: OPERATIONS, names: ["LIMIT_MS", "SAMPLE_S", "WINDOW_S"],
      reason: "T-2992 event-loop lag gauge: probe interval, p95 window and an UNCALIBRATED report limit; observe-only, no trading value"}
+  - {file: core/collector/loop_slice.py, class: OPERATIONS, names: ["READ_WAIT_S", "SLICE_S"],
+     reason: "T-3864: longest step of a tick drain / quiet flush before the loop answers waiting reads (5 ms), and how long a /bars or /indicators read waits for its stock's ticks a paused drain has spooled but not fed (0.15 s, inside broker's 0.25 s chart budget); UNCALIBRATED plumbing, no trading value"}
   - {file: core/collector/instruments.py, name: KITE_CONNECTIONS_PER_KEY, class: MARKET_FACT, value: 3, status: VALIDATED,
      meaning: "Kite WebSocket connections per API key (MVP-004 capture plan)",
      evidence: [{"url": "https://kite.trade/docs/connect/v3/websocket/", "title": "Kite Connect v3 WebSocket streaming: Single API key can have upto 3 websocket connections", "retrieved": "2026-11-11"}]}
