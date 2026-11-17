@@ -15,5 +15,7 @@ def test_the_deploy_keeps_the_whole_run_docker_output_in_a_log():
 
 
 def test_a_failed_run_docker_prints_the_log_tail():
-    failed = DEPLOY[DEPLOY.index("if ($LASTEXITCODE -ne 0) {"):]
+    # T-3796: a lock wait that timed out (exit $RunDockerLockTimeoutExit) is "never started", printed by its caller, not
+    # a failure with a log tail; every other non-zero exit still prints the tail
+    failed = DEPLOY[DEPLOY.index("if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $RunDockerLockTimeoutExit) {"):]
     assert "Get-Content -LiteralPath $rdLog -Tail" in failed

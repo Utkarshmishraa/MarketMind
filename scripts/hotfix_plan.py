@@ -130,9 +130,13 @@ def select_web(changed: list[str], sources: dict[str, str]) -> tuple[list[str], 
         if f in unit:
             vitest.add(f)
             continue
-        if not f.endswith(SRC_EXT):
+        if not f.endswith(SRC_EXT) or f not in sources:   # 17 Nov gate: a deleted file has nothing left to test
             continue
         v = _reach(f, rev) & unit
+        if not v:
+            # 17 Nov gate (7c2883c2): a file no module imports (server.mjs, the generated architecture.json) is tested by
+            # the unit tests that name it; only a file nothing reaches or names runs every vitest file
+            v = {t for t in unit if _mentions(sources[t], full) or _mentions(sources[t], f)}
         vitest |= v
         if not v:
             uncovered.append(full)
@@ -371,6 +375,27 @@ def _mentions(text: str, path: str) -> bool:
     return bool(re.search(rf"(?<![\w.-]){re.escape(p.name)}(?![\w-])", text))
 
 
+def _naming_deleted(path: str, texts: dict[str, str], tests: set[str], rev: dict[str, set[str]]) -> set[str]:
+    """The tests a deleted ``path`` can still break: tests that name it (path, file name, its import name) and the tests
+    that reach a source file still naming it."""
+    pats = []
+    if path.endswith(".py"):
+        for mod in _module_of(path):
+            pkg, _, last = mod.rpartition(".")
+            pats.append(re.compile(rf"(?<![\w.]){re.escape(mod)}(?![\w])"))
+            if pkg:
+                pats.append(re.compile(rf"from\s+{re.escape(pkg)}\s+import\s[^\n]*\b{re.escape(last)}\b"))
+
+    def names(txt: str) -> bool:
+        return _mentions(txt, path) or any(p.search(txt) for p in pats)
+
+    out = {t for t in tests if names(texts.get(t, ""))}
+    for src, txt in texts.items():
+        if src not in tests and not _is_test(src) and src.startswith(("core/", "ai/")) and names(txt):
+            out |= {t for t in _reach(src, rev) if t in tests}
+    return out
+
+
 def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str, ...] = (), cache: dict | None = None) -> dict:
     """The change-impact plan of one change set. ``read``/``listdir`` as in plan(); ``guards`` = the guard manifest's
     entries (tests/guards.txt, run by the runner first), left out of the selection. Returns
@@ -426,6 +451,12 @@ def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str,
                 ps.add(f)
             continue
         if not area_of(f) or not f.endswith(SRC_EXT + (".ps1", ".sh", ".txt", ".toml", ".sql", ".ini", ".cfg")):
+            continue
+        p = PurePosixPath(f)
+        if f not in listdir(f"{p.parent}/", (p.suffix,)):
+            # 17 Nov gate (7c2883c2): a file the change deleted is never a whole suite; what still names it (a stale
+            # import or path) is what can break: those tests, and the tests that reach a source still naming it, run
+            chosen |= _naming_deleted(f, texts, tests, rev)
             continue
         hits: set[str] = set()
         if f.endswith(".py") and f.startswith(("core/", "ai/")):
@@ -577,6 +608,17 @@ def image_services(path: str, context: str = "") -> set[str]:
     if path.startswith("docs/") and any(re.search(r, path) for r in _doc_res(context)):
         out |= set(PY_SERVICES)
     return out
+
+
+IMAGE_RECIPE = ("deploy/docker/compose.yaml", "deploy/docker/context-paths.txt", "deploy/docker/Run-Docker.ps1")
+
+
+def enters_image(service: str, path: str, context: str = "") -> bool:
+    """Does ``path`` enter ``service``'s image (Get-MmImageInputs: its files, plus the build recipe every image shares)?
+    scripts/settings_overview.py asks it for ideas (T-2587: same code, earlier build); fails closed on the recipe."""
+    if path in IMAGE_RECIPE or path.startswith(EVERY_IMAGE_PREFIX):
+        return True
+    return service in image_services(path, context)
 
 
 def compose_readers(compose: str, needles: tuple[str, ...]) -> set[str]:

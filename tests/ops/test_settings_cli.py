@@ -148,7 +148,10 @@ class _Git:
     (["core/web/components/desk/Desk.jsx", "docs/BOARD.md"], 0, "OK"),       # web-only deploy: same ideas code
     (["core/web/app/page.jsx", "core/ideas/service.py"], 0, "DIFFERS"),      # ideas itself changed
     (["core/shared/session.py"], 0, "DIFFERS"),                              # shared core code enters every image
-    (["deploy/docker/compose.yaml"], 0, "DIFFERS"),                          # unknown: counted as changed
+    (["deploy/docker/compose.yaml"], 0, "DIFFERS"),                          # the build recipe of every image
+    (["core/requirements/base.txt"], 0, "DIFFERS"),                          # every image's dependency layer
+    (["docs/designs/ux-register.json"], 0, "DIFFERS"),                       # a runtime doc the context copies in
+    (["scripts/mm.ps1", "core/ideas/tests/test_x.py", "docs/BOARD.md"], 0, "OK"),   # never in the ideas image
     ([], 128, "DIFFERS"),                                                    # git cannot tell: never assumed
 ])
 def test_t2587_an_earlier_ideas_build_is_ok_only_when_its_code_did_not_change(paths, code, result):
