@@ -136,7 +136,7 @@ cpu:
   threads: 2                  # POLARS_MAX_THREADS / NUMBA_NUM_THREADS / OMP_NUM_THREADS (GPU is never used)
 sessions:                     # each time: "HH:MM" (IST policy literal) or a schedule anchor resolved per day, e.g. "CM_CAS.open-30m", "FO.close"
   watch_from: "08:45"
-  idle_after: "15:40"
+  idle_after: "FO.close"     # T-4121: the F&O continuous close of the day's era (15:40 today, 15:45 from 7 Dec 2026)
   close_grace_seconds: 2
 warmup:
   bars_multiple: 3

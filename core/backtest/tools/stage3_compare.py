@@ -178,6 +178,7 @@ def compare(args) -> dict:
 
 
 def main(argv=None) -> int:
+    from backtest.sandbox import run_day   # lazy, as lane_check: the replay's own window defaults
     parser = argparse.ArgumentParser(description="Stage 3 proof: one recorded day with option bars from Kite history "
                                                  "(A) and from the recorded tick tapes (B), compared (SIMULATED).")
     parser.add_argument("--date", required=True)
@@ -185,8 +186,9 @@ def main(argv=None) -> int:
     parser.add_argument("--source", help="an after-close volume backup (default local-data/volume-backup/<date>)")
     parser.add_argument("--orchestrator-db")
     parser.add_argument("--data-dir")
-    parser.add_argument("--start", default="09:15")
-    parser.add_argument("--end", default="15:45")
+    # T-4121: run_day's window (shared.session anchors resolved for the day's era), never a copied clock time
+    parser.add_argument("--start", default=run_day.DEFAULT_START)
+    parser.add_argument("--end", default=run_day.DEFAULT_END)
     parser.add_argument("--bars-only", action="store_true", help="compare the bars only (no idea runs)")
     parser.add_argument("--allow-during-freeze", action="store_true", help="tests and fixture runs only")
     parser.add_argument("--override", action="append", metavar="KEY=VALUE",

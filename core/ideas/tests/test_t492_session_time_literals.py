@@ -100,7 +100,6 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "deploy/docker/Install-DailyCleanup.ps1": (1, "G9: Windows task times, hold windows and freeze copies (audit G9 items 1-3)"),
     "deploy/docker/Install-ImageScan.ps1": (1, "G9: Windows task times, hold windows and freeze copies (audit G9 items 1-3)"),
     "deploy/docker/Install-MorningCheck.ps1": (1, "G9: Windows task times, hold windows and freeze copies (audit G9 items 1-3)"),
-    "deploy/docker/Mirror-Archive.ps1": (1, "G9: Windows task times, hold windows and freeze copies (audit G9 items 1-3)"),
     "core/config/alerts.yaml": (1, "KEEP: daily summary from 15:45 display policy time (T-3266: the Desk watch block went)"),
     "core/config/batches.yaml": (4, "G8: batch slots, day / retry hold, ban-list slots, recorder window (audit G8 item 3)"),
     "core/config/gift_nifty.yaml": (3, "KEEP: GIFT NIFTY (NSE IX, another exchange) session hours 15:40 / 15:55 / 16:00, which config/session_schedule.yaml (NSE segments) does not hold; measured from Kite minute history and the NSE IX circular cited in the file (T-2786)"),
@@ -111,8 +110,8 @@ ALLOWED: dict[str, tuple[int, str]] = {
                                            "schedule page cited in the file; not NSE session times, so "
                                            "config/session_schedule.yaml cannot hold them"),
     "core/config/picks.yaml": (6, "G6: picks rescore times (policy literals; audit G6 item 4 reschedules picks)"),
-    "core/config/research_strategies.yaml": (10, "G8: research strategy entry / exit windows (offline studies)"),
-    "core/config/signal_engine.yaml": (4, "G4: watch_from / idle_after / rules.window (audit G4 item 2)"),
+    "core/config/research_strategies.yaml": (9, "G8: research strategy entry / exit windows (offline studies)"),
+    "core/config/signal_engine.yaml": (3, "G4: watch_from / rules.window (audit G4 item 2; T-4121: idle_after is the FO.close anchor)"),
     "core/config/signal_variants.yaml": (2, "G4: replay variant time_exit / window_end (research variants of the engine rules)"),
     # T-2607: newly seen by HM_PAIR (the guard got stricter, nothing new was written): a broker fact, not a session time
     "core/jobs/runner.py": (1, "KEEP: (hour, minute) >= KITE_TOKEN_EXPIRY_IST, Kite's daily token expiry at 06:00 IST (a broker fact, Kite Connect docs), not a session time"),
@@ -126,16 +125,11 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "core/ideas/signal_router.py": (2, "G4: observe window 09:30-14:30 fallback of signal_engine.yaml rules.window (audit G4 item 2, coordinate with G7)"),
     "core/ideas/storage_view.py": (2, "G9: safety copy window 10:00-16:00 display default (audit consolidated list)"),
     "core/backtest/core/engine.py": (1, "KEEP: (T-2613) the MODELLED weekly expiry test day.weekday() == expiry_weekday(...) is an expiry-day rule of backtest.yaml, not a session time; SESSION_OPEN is gone (shared.session.grid_open)"),
-    "core/backtest/replay_ideas.py": (3, "G8: replay cut-offs time(9, 15) (audit G8 item 5 / F5)"),
-    "core/backtest/sandbox/run_day.py": (2, "G8: offline replay / study defaults (audit G8; backtest is research, review with G8)"),
-    "core/backtest/tools/locate_alerts.py": (13, "KEEP: recorded reference alert times (30 Sep / 1 Oct 2026 data)"),
-    "core/backtest/tools/stage3_compare.py": (2, "G8: offline replay / study defaults (audit G8; backtest is research, review with G8)"),
-    "core/backtest/tools/target_exit_study.py": (9, "G8: offline replay / study defaults (audit G8; backtest is research, review with G8)"),
+    "core/backtest/tools/locate_alerts.py": (12, "KEEP: recorded reference alert times (30 Sep / 1 Oct 2026 data)"),
+    "core/backtest/tools/target_exit_study.py": (8, "G8: offline replay / study defaults (audit G8; backtest is research, review with G8)"),
     "core/backtest/tools/user_conditions_study.py": (2, "G8: offline replay / study defaults (audit G8; backtest is research, review with G8)"),
-    "core/collector/bars.py": (1, "G4: fixed 09:15 anchor / 09:30 ORB / 14:30 window / (9, 16) rewarm / weekday expiry (audit #24, G4 items 2-3)"),
     "core/collector/replay_report.py": (5, "G4: fixed 09:15 anchor / 09:30 ORB / 14:30 window / (9, 16) rewarm / weekday expiry (audit #24, G4 items 2-3)"),
     "core/collector/validation.py": (1, "G4: fixed 09:15 anchor / 09:30 ORB / 14:30 window / (9, 16) rewarm / weekday expiry (audit #24, G4 items 2-3)"),
-    "core/collector/variants.py": (1, "G4: fixed 09:15 anchor / 09:30 ORB / 14:30 window / (9, 16) rewarm / weekday expiry (audit #24, G4 items 2-3)"),
     "core/web/app/ui-fixture/fixture.js": (2, "KEEP: fixed fixture data for the UI fixture page (not a rule)"),
     "core/web/components/backtesting/MyStrategies.jsx": (3, "G10: web clock literal or own day rule (audit #10 / G10 items 3-4)"),
     "core/web/components/trades/history/history-model.js": (1, "G10: web clock literal or own day rule (audit #10 / G10 items 3-4; T-1664: the calendar reads session_days; owner 9 Nov 2026: moved back from personal/model.js with the trading calendar, the grid column of the month's first day)"),
@@ -147,9 +141,7 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "core/web/lib/chart-history.js": (1, "G10: web clock literal or own day rule (audit #10 / G10 items 3-4)"),
     "core/web/lib/ist-format.js": (3, "KEEP: format examples in comments of the one IST formatter"),
     "core/web/lib/trading-window.js": (1, "KEEP: comment naming the removed literals (the reader is schedule-driven, audit 'already correct')"),
-    "scripts/dev-replay-day.ps1": (2, "G9: replay day start / end defaults 09:15 / 15:45"),
     "scripts/mm_policy.py": (1, "G9: own is_trading_day weekday rule (audit G9 item 1)"),
-    "scripts/t1023_calibration_study.py": (3, "G8: offline calibration study session bounds"),
 }
 
 

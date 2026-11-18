@@ -237,7 +237,7 @@ def test_engine_session_loop_opens_at_watch_from_and_closes_once_at_idle_after()
     service = engine_mod()
     from collector import config as C
     cfg = C.load_config()
-    assert (cfg.sessions.watch_from, cfg.sessions.idle_after) == ("08:45", "15:40")
+    assert (cfg.sessions.watch_from, cfg.sessions.idle_after) == ("08:45", "FO.close")   # T-4121: the F&O close anchor
 
     def simulate(day: date):
         clock = [at(day, 8, 0)]

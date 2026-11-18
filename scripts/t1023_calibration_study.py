@@ -12,12 +12,13 @@ pre-registration; do not change them after looking at a result.
 from __future__ import annotations
 
 import argparse
+import functools
 import gzip
 import json
 import math
 import sqlite3
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -53,6 +54,21 @@ def holm(pvals: list[float], alpha: float = 0.05) -> list[bool]:
     return ok
 
 
+@functools.lru_cache(maxsize=None)
+def session_minutes(day: str) -> tuple[int, int]:
+    """T-4121: (open, close) minutes of the day of ``day``'s regular stock session from the session owner
+    (shared.session, CM_NONCAS continuous window of the date's era: 09:15-15:30 in every era so far), never a copied
+    clock time; the frozen choices of the pre-registration stay as they were."""
+    core = str(Path(__file__).resolve().parents[1] / "core")
+    if core not in sys.path:
+        sys.path.insert(0, core)
+    import shared.session  # noqa: WPS433
+    w = shared.session.load().window(date.fromisoformat(day), "CM_NONCAS", any_day=True)
+    if w is None:
+        raise SystemExit(f"no session schedule era covers {day}")
+    return w[0].hour * 60 + w[0].minute, w[1].hour * 60 + w[1].minute
+
+
 # ---- Study A ---------------------------------------------------------------------------------------------------------
 def load_snapshots(path: str) -> dict[str, list[tuple[datetime, float, float]]]:
     con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
@@ -70,11 +86,12 @@ def load_snapshots(path: str) -> dict[str, list[tuple[datetime, float, float]]]:
 
 
 def a_samples(series, horizon: int):
-    """(pcr, signed-free move in points) every 5th minute from 09:30 with a full same-day forward window."""
+    """(pcr, signed-free move in points) every 5th minute from 15 minutes after the open (09:30) with a full same-day
+    forward window."""
     idx = {t: (s, p) for t, s, p in series}
     out = []
     for t, spot, pcr in series:
-        if t.minute % 5 or (t.hour, t.minute) < (9, 30):
+        if t.minute % 5 or t.hour * 60 + t.minute < session_minutes(t.date().isoformat())[0] + 15:
             continue
         end = idx.get(t + timedelta(minutes=horizon))
         if end is None:
@@ -172,7 +189,8 @@ def proxy_series(days: dict) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarr
     out = {}
     a_e = 2 / (21 + 1)
     for d in sorted(days):
-        bars = [b for b in days[d] if 9 * 60 + 15 <= b[0] <= 15 * 60 + 25]
+        opened, closed = session_minutes(d)
+        bars = [b for b in days[d] if opened <= b[0] <= closed - 5]   # the 5m bars from the open to the last one
         if len(bars) < 70:
             continue
         closes, atrs, sides = [], [], []
@@ -232,7 +250,8 @@ def equivalence_check(series: dict, n_days: int = 6) -> int:
     compared = 0
     for d in sorted(series)[-n_days:]:
         closes, atrs, sides = series[d]
-        base = datetime.fromisoformat(d + "T09:15:00+05:30")
+        opened = session_minutes(d)[0]
+        base = datetime.fromisoformat(f"{d}T{opened // 60:02d}:{opened % 60:02d}:00+05:30")
         reads = [Reading(at=base + timedelta(minutes=5 * (i + 1)), side=names[int(sides[i])], close=float(closes[i]),
                          atr=None if math.isnan(atrs[i]) else float(atrs[i]), ok=True, as_of=base + timedelta(minutes=5 * (i + 1)))
                  for i in range(len(closes))]

@@ -8591,7 +8591,7 @@ settings:
     path: sessions
   default:
     watch_from: 08:45
-    idle_after: '15:40'
+    idle_after: FO.close
     close_grace_seconds: 2
   label: Engine session times
   meaning: When the engine starts watching and goes idle (IST).

@@ -20,8 +20,8 @@ Refused 08:15-15:45 IST on trading days (run_day's own check). Decision support 
 param(
     [Parameter(Mandatory = $true)] [ValidatePattern('^\d{4}-\d{2}-\d{2}$')] [string]$Date,
     [double]$Speed = 0,
-    [string]$Start = '09:15',
-    [string]$End = '15:45',
+    [string]$Start = 'CM_CAS.open',    # T-4121: run_day resolves a session anchor for the day's era (shared.session)
+    [string]$End = 'FO.close+5m',     # 5 minutes after the F&O close (15:45 today, 15:50 from 7 Dec 2026)
     [string]$BackupDir = '',   # the day's after-close backup folder; default local-data\volume-backup\<date> of this checkout
     [switch]$NoWait
 )

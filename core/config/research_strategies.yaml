@@ -14,7 +14,7 @@ strategies:
     products: [OPTION_BUYING, STOCK]
     instruments: [INDEX, STOCK]
     horizon: INTRADAY
-    required_data: [closed 5m bars from 09:15 without a gap, 5m ATR14 warm]
+    required_data: [closed 5m bars from the session open without a gap, 5m ATR14 warm]
     required_features: [opening range high/low, 5m ATR14, 5m volume vs 20-bar mean (stocks)]
     regime_eligibility: [any; regime recorded, not filtered (research)]
     setup: opening range of the first or_minutes is complete and narrower than max_or_atr x ATR

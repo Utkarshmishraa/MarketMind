@@ -35,9 +35,10 @@ import json
 import os
 from array import array
 from collections import defaultdict
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
+import shared.session
 from backtest.core import file_name
 from option_charges import INDEX_CLASSES, load_costs, moneyness_band, option_class
 from jobs.store_move import _read_only
@@ -55,8 +56,10 @@ POPULATION = {"STOCK": "contracts the system made an idea on that session", "NIF
               "BANKNIFTY": "every recorded contract", "FINNIFTY": "chain strikes within 3 % of spot",
               "MIDCPNIFTY": "chain strikes within 3 % of spot"}
 ORDER_QUOTE_S = 45   # an order is measured only with a usable quote this close on each side of it
-# (from minute, to minute of the day, label): the opening minutes apart, the session's own bars after them
-TIME_BANDS = [(555, 560), (560, 570), (570, 600), (600, 690), (690, 810), (810, 900), (900, 930)]
+# band edges in minutes after the continuous open: the opening minutes apart, the session's own bars after them. T-4121:
+# the open is the session owner's (shared.session.grid_open of the build day's era: 09:15 in every era so far), so the
+# written table's minute-of-day bands are 09:15-09:20 ... 15:00-15:30 as before, never a copied 09:15
+BAND_EDGES = (0, 5, 15, 45, 135, 255, 345, 375)
 PREMIUM_BANDS = [[20, "<20"], [50, "20-50"], [150, "50-150"], [400, "150-400"], [None, ">=400"]]
 
 
@@ -64,8 +67,12 @@ def _clock(minute: int) -> str:
     return f"{minute // 60:02d}:{minute % 60:02d}"
 
 
-def time_bands() -> list[list]:
-    return [[start, end, f"{_clock(start)}-{_clock(end)}"] for start, end in TIME_BANDS]
+def time_bands(day: date | None = None) -> list[list]:
+    """[from, to, label] minute-of-day bands on ``day``'s continuous open (default: today's era, IST)."""
+    day = day or shared.session.SYSTEM_CLOCK.now().astimezone(shared.session.IST).date()
+    opened = shared.session.grid_open(day)
+    base = opened.hour * 60 + opened.minute
+    return [[base + a, base + b, f"{_clock(base + a)}-{_clock(base + b)}"] for a, b in zip(BAND_EDGES, BAND_EDGES[1:])]
 
 
 def _time_label(minute: int, bands: list[list]) -> str | None:
