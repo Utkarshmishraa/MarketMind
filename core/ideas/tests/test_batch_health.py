@@ -13,8 +13,8 @@ from fastapi.testclient import TestClient
 
 from jobs import scheduler_view as scheduler_view_writer
 from jobs.runner import FAILED, SUCCESS, Runner, advisory_jobs
-from market_events import cli as events_cli
-from market_events.store import EventStore
+from market_events import service as events_service
+from market_events.repository import EventStore
 from ideas import batch_health
 from ideas.ban_list import BanListStore
 from ideas.operations import BATCH_ALERT_EVENTS, Operations
@@ -60,7 +60,7 @@ def test_unavailable_ban_source_warns_with_manual_route(tmp_path, caplog):
         raise httpx.ReadTimeout("timed out", request=request)
 
     with caplog.at_level(logging.INFO, logger="market_events"):
-        results = events_cli.download(config(tmp_path), only=["nse_fo_ban"], http=http_for(down, tmp_path),
+        results = events_service.download(config(tmp_path), only=["nse_fo_ban"], http=http_for(down, tmp_path),
                                       now=lambda: FETCHED,   # T-396: the attempt record goes to a mock, never a real port
                                       push_transport=httpx.MockTransport(lambda r: httpx.Response(200, json={})))
     assert results["nse_fo_ban"]["status"] == "UNAVAILABLE"
@@ -71,7 +71,7 @@ def test_unavailable_ban_source_warns_with_manual_route(tmp_path, caplog):
 
 def test_push_failure_warns(tmp_path, caplog):
     with caplog.at_level(logging.INFO, logger="market_events"):
-        events_cli.download(config(tmp_path), only=["nse_fo_ban"], http=http_for(Nse(), tmp_path), now=lambda: FETCHED,
+        events_service.download(config(tmp_path), only=["nse_fo_ban"], http=http_for(Nse(), tmp_path), now=lambda: FETCHED,
                             push_transport=httpx.MockTransport(lambda r: httpx.Response(503)),
                             push_sleep=lambda s: None)   # T-1465: the push retries a 5xx
     [record] = [r for r in caplog.records if r.getMessage() == "market_events_ban_push_failed"]
@@ -185,7 +185,7 @@ def test_minute_history_scan_runs_again_only_when_an_archive_file_changes(monkey
 def test_snapshot_uses_the_current_ist_session_day_for_previous_history(monkeypatch, tmp_path):
     """Regression: the archive health join previously referenced an undefined `today` local. T-3004: the previous
     session comes from the scheduler view's days (the jobs container writes them)."""
-    import market_events.store as event_store
+    import market_events.repository as event_store
     from shared.contracts import scheduler_view
 
     days = {date(2026, 10, d): {"trading_day": date(2026, 10, d).weekday() < 5, "hold": None} for d in range(1, 20)}
@@ -259,7 +259,7 @@ def test_endpoint_reads_deployed_files_and_ban_store(tmp_path, monkeypatch):
                                         "jobs": [job("market_events", "market_events.cli")]}))
     events_cfg = config(tmp_path)
     (tmp_path / "events.yaml").write_text(yaml.safe_dump(events_cfg))
-    EventStore(tmp_path / "events").record_failure("nse_fo_ban", "ReadTimeout", attempted_at=FETCHED, source_url="u")
+    events_service.record_failure(EventStore(tmp_path / "events"), "nse_fo_ban", "ReadTimeout", attempted_at=FETCHED, source_url="u")
     monkeypatch.setenv("BATCH_SCHEDULER_CONFIG", str(cfg_path))
     monkeypatch.setenv("MARKET_EVENTS_CONFIG", str(tmp_path / "events.yaml"))
     monkeypatch.delenv("BATCH_SCHEDULER_STATE", raising=False)

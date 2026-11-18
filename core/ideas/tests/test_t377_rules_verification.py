@@ -13,7 +13,7 @@ import yaml
 
 import index_constituents as ic
 import market_rates
-from market_events import cli, sources as src
+from market_events import service, sources as src
 from ideas import option_guide
 from shared.contracts import option_facts
 from ideas.instruments import InstrumentRegistry
@@ -71,17 +71,17 @@ def test_nightly_job_writes_the_dated_file_and_rejects_a_bad_download(tmp_path, 
     cfg = {"data_dir": str(tmp_path / "ev"), "fo_universe_only": False, "kite_catalogue_file": "",
            "sources": {"nifty50_constituents": {"enabled": True, "url": "https://archives.nseindia.com/content/indices/ind_nifty50list.csv",
                                                 "attempts": 1}}}
-    res = cli.download(cfg, http=http, now=lambda: now, push=False)
+    res = service.download(cfg, http=http, now=lambda: now, push=False)
     assert res["nifty50_constituents"]["status"] == "OK" and res["nifty50_constituents"]["constituents"] == 50
     target = tmp_path / "ev" / ic.RUNTIME_FILE_NAME
     stored = json.loads(target.read_text(encoding="utf-8"))
     assert stored["fetched_on"] == "2026-10-07" and len(stored["rows"]) == 50 and stored["source_url"].startswith("https://")
     assert ic.load_nifty50(target, today=date(2026, 10, 8)).status == ic.FRESH
     body["text"] = "<html>blocked</html>"                                  # NSE answers with a block page
-    res = cli.download(cfg, http=http, now=lambda: now, push=False)
+    res = service.download(cfg, http=http, now=lambda: now, push=False)
     assert res["nifty50_constituents"]["status"] == "UNAVAILABLE"
     assert json.loads(target.read_text(encoding="utf-8"))["rows"] == stored["rows"]       # last good copy kept
-    assert cli.exit_code(res, advisory=True) == 0
+    assert service.exit_code(res, advisory=True) == 0
 
 
 def test_the_freshest_valid_copy_wins(tmp_path):

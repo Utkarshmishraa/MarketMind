@@ -159,7 +159,7 @@ def test_the_keeper_holds_the_wal_files_a_read_only_reader_needs(tmp_path):
 
 
 def test_the_readers_find_the_moved_files_by_the_same_variables(tmp_path, monkeypatch):
-    from market_events import store as events_store
+    from market_events import repository as events_store
     from ideas.paper_ledger import ledger_path
     from backtest.sandbox import day_snapshot
 

@@ -19,7 +19,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from market_events import cli, sources as src
+from market_events import service, sources as src
 from ideas import api, ban_list as ban_mod
 from ideas.ban_list import BanListStore
 from ideas.ban_list_router import build_router
@@ -132,7 +132,7 @@ def test_timer_slot_makes_one_request_and_records_the_attempt(tmp_path):
         recorded.append((request.url.path, json.loads(request.content)))
         return httpx.Response(200, json={})
 
-    results = cli.download(slot_config(tmp_path), only=["nse_fo_ban"], http=nse(down, lambda: AT_0805),
+    results = service.download(slot_config(tmp_path), only=["nse_fo_ban"], http=nse(down, lambda: AT_0805),
                            now=lambda: AT_0805, push_transport=httpx.MockTransport(orchestrator), ban_slot=True,
                            trigger="TIMER")
     assert results["nse_fo_ban"]["status"] == "UNAVAILABLE"
@@ -149,7 +149,7 @@ def test_timer_slot_success_reports_file_date_and_names(tmp_path):
         sent.append((request.url.path, json.loads(request.content)))
         return httpx.Response(200, json={})
 
-    cli.download(slot_config(tmp_path), only=["nse_fo_ban"], http=nse(lambda r: httpx.Response(200, text=CSV_TODAY), lambda: AT_0805),
+    service.download(slot_config(tmp_path), only=["nse_fo_ban"], http=nse(lambda r: httpx.Response(200, text=CSV_TODAY), lambda: AT_0805),
                  now=lambda: AT_0805, push_transport=httpx.MockTransport(orchestrator), ban_slot=True, trigger="TIMER")
     paths = [p for p, _ in sent]
     assert paths == ["/api/ideas/ban-list", "/api/ideas/ban-list/attempts"]

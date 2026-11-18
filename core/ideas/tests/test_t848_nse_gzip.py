@@ -17,8 +17,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from market_events import cli, sources as src
-from market_events.store import EventStore
+from market_events import service, sources as src
+from market_events.repository import EventStore
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "t848_nse_corporate_events.json").read_text(encoding="utf-8"))
 FETCHED = datetime(2026, 10, 17, 0, 16, tzinfo=timezone.utc)
@@ -98,7 +98,7 @@ def config(tmp_path):
 
 
 def test_download_stores_both_nse_sources_ok(tmp_path):
-    results = cli.download(config(tmp_path), http=http(nse_edge([])), now=lambda: FETCHED, push=False)
+    results = service.download(config(tmp_path), http=http(nse_edge([])), now=lambda: FETCHED, push=False)
     assert results["nse_event_calendar"]["status"] == "OK" and results["nse_event_calendar"]["rows"] == 3
     assert results["nse_board_meetings"]["status"] == "OK" and results["nse_board_meetings"]["rows"] == 2
     stored = EventStore(tmp_path / "events").read("nse_event_calendar")
@@ -106,7 +106,7 @@ def test_download_stores_both_nse_sources_ok(tmp_path):
 
 
 def test_an_undecodable_body_stays_unavailable_with_its_reason(tmp_path):
-    results = cli.download(config(tmp_path), http=http(nse_edge([], corrupt=True)), now=lambda: FETCHED, push=False)
+    results = service.download(config(tmp_path), http=http(nse_edge([], corrupt=True)), now=lambda: FETCHED, push=False)
     bad = results["nse_event_calendar"]
     assert bad["status"] == "UNAVAILABLE" and bad["reason"].startswith("DecodingError after 4 attempt(s)")
     stored = EventStore(tmp_path / "events").read("nse_event_calendar")

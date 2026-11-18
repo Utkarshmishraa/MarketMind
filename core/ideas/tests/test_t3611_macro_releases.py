@@ -9,9 +9,11 @@ import httpx
 import pytest
 
 from ideas.ideas import event_check as ec
-from market_events import cli, releases as rel
+from market_events import releases as rel
+from market_events import service
 from market_events import sources as src
-from market_events.store import EventStore, events_between
+from market_events.repository import EventStore
+from market_events.service import events_between
 from shared.contracts import option_facts
 
 FETCHED = datetime(2026, 11, 14, 17, 35, tzinfo=timezone.utc)   # 23:05 IST
@@ -84,10 +86,10 @@ def test_download_stores_releases_and_one_failing_source_never_stops_the_others(
     cfg = {"data_dir": str(tmp_path / "ev"), "cache_dir": str(tmp_path / "c"), "fo_universe_only": False,
            "sources": {"bls_schedule": BLS, "bea_schedule": BEA, "eia_wpsr": WPSR,
                        "release_actuals": {"enabled": True, "lookback_days": 60}}}
-    results = cli.download(cfg, http=http, now=lambda: FETCHED, push=False, use_cache=False)
+    results = service.download(cfg, http=http, now=lambda: FETCHED, push=False, use_cache=False)
     assert {n: r["status"] for n, r in results.items()} == {"bls_schedule": "OK", "bea_schedule": "UNAVAILABLE",
                                                             "eia_wpsr": "OK", "release_actuals": "OK"}
-    assert cli.exit_code(results, advisory=True) == 0   # context only: an advisory failure, last good copy kept
+    assert service.exit_code(results, advisory=True) == 0   # context only: an advisory failure, last good copy kept
     rows = events_between(date(2026, 12, 1), date(2026, 12, 31), directory=tmp_path / "ev")
     assert {(r["event_type"], (r.get("details") or {}).get("release")) for r in rows} >= {
         ("MACRO_RELEASE", "US_CPI"), ("MACRO_RELEASE", "US_NFP"), ("RELEASE_PUBLISHED", "US_FOMC")}

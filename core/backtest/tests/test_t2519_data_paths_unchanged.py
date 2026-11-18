@@ -58,7 +58,7 @@ def test_collector_keeps_its_own_root(tmp_path):
 
 def test_store_paths_unchanged(tmp_path):
     from ideas import config as ideas_config, strategy_register
-    from market_events import store
+    from market_events import repository as store
     from strategy_lab import user_store
     import index_constituents
     assert ideas_config.trading_db_path() == CORE / "orchestrator" / "data" / "orchestrator.sqlite3"

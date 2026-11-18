@@ -16,7 +16,7 @@ from typing import Callable
 import httpx
 
 import shared.session
-from market_events.store import IST
+from market_events.dto import IST
 
 
 def target_date(now: datetime, is_trading_day: Callable[[date], bool], cutoff: str = "16:00") -> date | None:
