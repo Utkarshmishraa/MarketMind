@@ -12,11 +12,11 @@ ADVICE = re.compile(r"\b(buy|sell|take|taken|approve[ds]?|should)\b", re.I)
 
 
 def rec(i, *, family="BREAKOUT", symbol="NIFTY", ts="NIFTY26NOV24000CE", kind="OPTION", side="BUY", sent=True,
-        state="TARGET_HIT", net=500.0, t1=True, provenance="REAL_OPTION", session="2026-11-16", filtered=None):
+        state="TARGET_HIT", net=500.0, t1=True, provenance="REAL_OPTION", session="2026-11-16", filtered=None, paper="CLOSED", complete=True):
     path = ["GENERATED", *(["READY_FOR_REVIEW"] if sent else ["WATCH_ONLY"]), "TRIGGERED", "PAPER_OPEN", state]
     stages = [{"type": "ACTIVATED"}, *([{"type": "TARGET_1_HIT"}] if t1 else []), {"type": "STOP_HIT"}]
     return {"idea_id": f"i{i}", "session": session, "family": family, "side": side, "kind": kind, "symbol": symbol,
-            "tradingsymbol": ts, "provenance": provenance, "state": state, "path_json": json.dumps(path),
+            "tradingsymbol": ts, "provenance": provenance, "state": state, "paper_status": paper, "horizon_complete": complete, "path_json": json.dumps(path),
             "filter_reason": filtered, "net_rupees_1_lot": net, "stages_json": json.dumps(stages), "built_at": BUILT}
 
 
@@ -38,7 +38,8 @@ def test_sent_and_paper_never_mixed_and_only_scored_live_results_count():
             rec(3, sent=False, net=-200, t1=False, state="STOP_HIT"),
             rec(4, sent=True, filtered="loss_filter", net=300),            # held back: paper, never sent
             rec(5, provenance="REPLAY"), rec(6, provenance="TEST"),        # never a live record
-            rec(7, state="PAPER_OPEN"), rec(8, state="NEVER_TRIGGERED"),   # no result yet / did not trade
+            rec(7, state="PAPER_OPEN", paper="OPEN"), rec(8, state="NEVER_TRIGGERED", paper="NONE"),   # open / not traded
+            rec(10, complete=False),                                       # horizon not over: never a result yet
             rec(9, net=None)]                                              # not priced after costs: left out
     cells = ar.group(rows)["kinds"][KEY]
     assert cells["sent"] == {"n": 2, "t1": 1, "net_rs": 600.0, "modelled": 0, "last": "2026-11-16"}

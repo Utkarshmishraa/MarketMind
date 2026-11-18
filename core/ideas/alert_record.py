@@ -5,7 +5,8 @@ bought or sold. The record is MarketMind's own measured outcome of each past ide
 records (ideas/outcome_records.py, table ``idea_outcome_records`` in the paper-ledger file, built each night from the
 idea store and the paper ledger). Nothing is re-simulated here and no cost is invented: the result is the ledger's
 ``net_rupees_1_lot`` (one lot, after its costs) and "target 1 before the stop" is a target event on the idea's own
-stored stages (the same event list the confidence label counts, ideas/alert_confidence_job.TARGET_EVENTS).
+stored stages (shared.contracts.event_kinds: TARGET_HIT or any numbered target). A record counts once the ledger has
+closed and priced it (``paper_status`` CLOSED, a net result) and its horizon is complete.
 
 Two lines, never mixed:
 
@@ -31,7 +32,6 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-from ideas.outcome_records import SCORED_STATES
 from shared.contracts.money import rupees
 from shared.contracts.numeric import to_float
 
@@ -44,8 +44,9 @@ SEND_STEP = "READY_FOR_REVIEW"
 LINE_WORDS = {SENT: "Past sent alerts", PAPER: "Past paper alerts"}
 NO_RECORD = "Past alerts of this kind: no record yet"
 NOTE = "What past alerts of this kind did after the fact. Not a prediction."
-COLUMNS = ("session", "family", "side", "kind", "symbol", "tradingsymbol", "provenance", "state", "path_json",
-           "filter_reason", "net_rupees_1_lot", "stages_json", "built_at")
+CLOSED = "CLOSED"   # ideas.paper_ledger status of a priced, finished paper trade
+COLUMNS = ("session", "family", "side", "kind", "symbol", "tradingsymbol", "provenance", "paper_status",
+           "horizon_complete", "path_json", "filter_reason", "net_rupees_1_lot", "stages_json", "built_at")
 
 _cache: dict[str, Any] = {}
 _lock = threading.Lock()
@@ -103,7 +104,7 @@ def _loads(value: Any) -> Any:
 
 def _line_of(rec: Mapping) -> str | None:
     """SENT, PAPER, or None when the record is not a scored result of a live idea after costs."""
-    if str(rec.get("provenance") or "").upper() in NOT_PRICED or rec.get("state") not in SCORED_STATES:
+    if str(rec.get("provenance") or "").upper() in NOT_PRICED or rec.get("paper_status") != CLOSED             or not rec.get("horizon_complete"):
         return None
     if to_float(rec.get("net_rupees_1_lot")) is None:
         return None
@@ -112,9 +113,10 @@ def _line_of(rec: Mapping) -> str | None:
 
 
 def _reached_t1(rec: Mapping) -> bool:
-    from ideas.alert_confidence_job import TARGET_EVENTS
+    from shared.contracts.event_kinds import target_number
     stages = _loads(rec.get("stages_json", rec.get("stages"))) or []
-    return any(isinstance(s, dict) and s.get("type") in TARGET_EVENTS for s in stages)
+    return any(isinstance(s, dict) and (s.get("type") == "TARGET_HIT" or target_number(s.get("type")) is not None)
+               for s in stages)
 
 
 def group(records: Iterable[Mapping]) -> dict:
