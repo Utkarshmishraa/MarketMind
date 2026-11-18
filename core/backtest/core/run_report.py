@@ -340,6 +340,8 @@ def report(stats: dict, symbol: str | None = None) -> str:
             for label, by_layer in sorted(labels.items()):
                 for key, split in sorted(by_layer.items()):
                     lines.append(f"  {group:<26} {label:<11} {key:<18} {_fmt(split.get('development'))}")
+        from backtest.core import metrics_pack   # T-3715: the stored metrics pack in words (`cli report`)
+        lines.extend(metrics_pack.lines(stats.get("metrics")))
     return "\n".join(lines)
 
 
@@ -486,6 +488,7 @@ class RunOutput:
         import time
         stats_file = Path((config.get("data") or {}).get("stats_file", "backtest/stats.json"))
         self.path = Path(root) / stats_file.parent / DETAIL_FILE
+        self.root, self.config = Path(root), config
         self.started, self.parts = started_monotonic, []
         self.clock = clock or time.monotonic
         if now is None:
@@ -498,6 +501,9 @@ class RunOutput:
 
     def finish(self, stats: dict, gaps: dict, trades: int, *, gate: bool, data_as_of: str | None = None,
                grades: Callable[[], dict] | None = None, out: Callable[[str], None] | None = None) -> list[str]:
+        # T-3715: the metrics pack (funnel, trade figures, breakdowns, luck test) from the run's own files, report only
+        from backtest.core import metrics_pack
+        self.parts.extend(metrics_pack.lines(metrics_pack.attach(stats, self.root, self.config)))
         got = (grades or page_grades)() if gate else {
             "state": "UNAVAILABLE", "reason": "this run did not write the results the Research page reads"}
         self.parts.append(grade_table(got))
