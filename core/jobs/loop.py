@@ -466,7 +466,7 @@ def due_actions(now: datetime, state: LoopState, retry=None,
         actions.append("test_day" if test_day_waiting else "setup_test")
     elif (rebuild_requested_at is not None and not rebuild_running and not batch_running and "batch" not in actions
           and (state.rebuild_at is None or (now - state.rebuild_at).total_seconds() >= REBUILD_RETRY_MINUTES * 60)
-          and not shared.session.change_freeze(now)["held"]):
+          and (not shared.session.change_freeze(now)["held"] or shared.session.rebuild_in_session_today(now))):
         start, workers, _ = rebuild_plan(now, rebuild_requested_at)
         if start:
             actions.append("stale_rebuild")   # T-3413 (a Test-a-day / Test-a-setup request goes first)
@@ -481,6 +481,8 @@ def rebuild_plan(now: datetime, requested_at: datetime) -> tuple[bool, int | Non
     starts with the normal pool before the day hold, any other waits for the after-close chain. Otherwise (the night,
     or a day with no session): the quiet rule, once the request is ``quiet_minutes`` old (a new deploy restarts it)."""
     now, requested_at = now.astimezone(IST), requested_at.astimezone(IST)
+    if shared.session.rebuild_in_session_today(now):   # owner 18 Nov 2026: today's dated exception, the full pool now
+        return True, None, "backtest results are from the previous build; the rebuild runs now (the owner's exception for today)"
     today, quiet = now.date(), timedelta(minutes=SCHEDULE.rebuild_quiet_minutes)
     times = SCHEDULE.on(today)
     cut = SCHEDULE.rebuild_cutoff_on(today) if session_day(today) and times.batch_slots else None

@@ -477,13 +477,18 @@ def in_live_window(now: datetime | None = None) -> bool:
     """Inside the change freeze (shared.session.change_freeze: the one hold rule over deploy/ops.conf FREEZE_START /
     FREEZE_END; an unverified or unreadable calendar day holds, fail closed: no heavy job)."""
     import shared.session
-    return bool(shared.session.change_freeze(now or datetime.now(shared.session.IST))["held"])
+    at = now or datetime.now(shared.session.IST)
+    if shared.session.rebuild_in_session_today(at):   # owner's dated exception (deploy/ops.conf REBUILD_IN_SESSION_ON)
+        return False
+    return bool(shared.session.change_freeze(at)["held"])
 
 
 def seconds_until_live_window(now: datetime | None = None) -> float | None:
     """Seconds until today's change freeze starts on a (possible) trading day, or None (it started, or no session)."""
     import shared.session
     local = (now or datetime.now(shared.session.IST)).astimezone(shared.session.IST)
+    if shared.session.rebuild_in_session_today(local):   # owner's dated exception: no stop at the session start
+        return None
     hold = shared.session.change_freeze(local)
     if not hold["session"] or hold["start"] is None:
         return None

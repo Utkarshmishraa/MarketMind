@@ -134,6 +134,7 @@ def module_available(module: str) -> tuple[bool, str | None]:
     return (True, None) if found else (False, f"module {module} not installed yet")
 
 
+REBUILD_JOB_NAME = "backtest_stale_rebuild"   # owner 18 Nov 2026: the one job the dated in-session exception covers
 STDERR_TAIL_LINES = 60
 PROGRESS_EVERY_S = 300.0   # owner 17 Nov 2026: a running job is never silent longer than this (T-4071)
 
@@ -472,7 +473,8 @@ class Runner:
                 "failure_class": prev.get("failure_class") if carry else None}
         # T-1307: a forced run skips the catch-up rules, but a Kite-heavy / CPU-heavy job still keeps the market-hours
         # guard (hold_heavy) unless --allow-market-hours was given.
-        if (guard_live or hold_heavy) and job.kite_heavy and self.in_live_window(started):
+        if ((guard_live or hold_heavy) and job.kite_heavy and self.in_live_window(started)
+                and not (job.name == REBUILD_JOB_NAME and shared.session.rebuild_in_session_today(started))):
             # On-boot / Persistent catch-up during the live session must not compete with warm-up and the ideas
             # worker for Kite REST limits. DEFERRED is not final: the next run after the close picks it up.
             why = (f"live session open ({self.live_opens_text(started)}): "
