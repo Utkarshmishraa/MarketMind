@@ -50,6 +50,7 @@ from ideas.ideas import cash_short, paper_trials
 from ideas.ideas.simulate import contract_payload
 from backtest.core import (FO_LIST_MONTHLY, MODELLED, REAL_OPTION, STORED_DAILY_SURVIVORS, data_root, ema44,
                           history_from, load_config, premium_basis)
+from backtest.core import fo_eligibility
 from backtest.core import stored_universe as stored_universe_build
 from backtest.core.data import (INTERVAL_MINUTES, Cache, FoLots, by_session, exited_fo_stocks,
                                 fo_list_span, fo_lots, fo_monthly_list, intraday_bars,
@@ -1486,6 +1487,8 @@ def equity_universe(ctx: "Context", symbols: list[str] | None = None) -> list[st
     point-in-time liquidity universe that has cached daily bars."""
     if symbols:
         return list(symbols)
+    if ctx.equity.get("universe") == fo_eligibility.UNIVERSE:   # T-4128: stocks with stock futures on a tested day
+        return [s for s in fo_universe_names(ctx) if _has_daily(ctx.cache, s)]
     if ctx.equity.get("universe", "total_market") == "total_market":
         names = total_market_symbols(ctx.cache.root, ctx.config, all_snapshots=True)
         for extra in (liquidity_universe(ctx.cache.root, ctx.config), stored_universe(ctx.cache.root, ctx.config)):
@@ -1495,6 +1498,45 @@ def equity_universe(ctx: "Context", symbols: list[str] | None = None) -> list[st
         if names:
             return names
     return [u for u in ctx.cache.underlyings() if nse_symbol(u, ctx.config) == u]  # stocks only
+
+
+def fo_universe_names(ctx: "Context") -> list[str]:
+    """T-4128: every stock eligible (stock futures listed) on a tested session, from the fo_eod universe; [] unbuilt."""
+    elig = _fo_universe(ctx)
+    return fo_eligibility.tested_names(elig, ctx.history_from) if elig is not None else []
+
+
+def _fo_universe(ctx: "Context"):
+    """T-4128: the built fo_eod eligibility universe (fo_eligibility.FoEligibility); None when not built."""
+    root = getattr(ctx.cache, "root", None)
+    return fo_eligibility.universe(root, ctx.config) if root else None
+
+
+def _record_fo_no_bars(elig, symbol: str, held: set, since: date, sink) -> None:
+    """T-4128: every session from ``since`` ``symbol`` was F&O-eligible that ``held`` (its bar sessions) lacks is
+    NOT_EVALUATED (NO_REPLAY_BARS): counted, never dropped, never given made-up bars."""
+    for a, b in (elig.runs.get(symbol, ()) if elig is not None else ()):
+        for k in range(a, b + 1):
+            if elig.days[k] >= since and elig.days[k] not in held:
+                _record_not_evaluated(sink, EQUITY, symbol, elig.days[k], NO_REPLAY_BARS)
+
+
+def record_fo_universe_excluded(ctx: "Context", stocks: list[str], sink: dict) -> dict:
+    """T-4128: a stock eligible on a tested session that the run cannot replay (no daily bars held) is NOT_EVALUATED
+    (NO_REPLAY_BARS) on each eligible session, never dropped; returns the counts the run summary reports."""
+    elig = _fo_universe(ctx)
+    if elig is None:
+        return {"basis": fo_eligibility.FO_EOD_FUTURES, "state": "NOT_BUILT", "eligible": 0, "replayed": 0,
+                "excluded_no_bars": 0, "excluded": []}
+    names = fo_eligibility.tested_names(elig, ctx.history_from)
+    replayed = set(stocks)
+    excluded = [s for s in names if s not in replayed]
+    for symbol in excluded:
+        _record_fo_no_bars(elig, symbol, set(), ctx.history_from, sink)
+    return {"basis": fo_eligibility.FO_EOD_FUTURES, "state": "BUILT",
+            "from": elig.days[0].isoformat() if elig.days else None,
+            "until": elig.days[-1].isoformat() if elig.days else None, "eligible": len(names),
+            "replayed": len(names) - len(excluded), "excluded_no_bars": len(excluded), "excluded": excluded}
 
 
 def _stored_universe_stocks(ctx: "Context") -> list[str]:
@@ -1620,6 +1662,8 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
     if not raw or len(daily) < int(eq.get("min_daily_sessions", 60)):
         if not raw:   # T-2756: a stored-universe member without replay bars is counted, never dropped
             _record_no_replay_bars(ctx, survivors, symbol, set(), ctx.history_from, not_evaluated)
+        if eq.get("universe") == fo_eligibility.UNIVERSE:   # T-4128: the same for an F&O-eligible stock
+            _record_fo_no_bars(_fo_universe(ctx), symbol, set(), ctx.history_from, not_evaluated)
         return []
     bars = resample(raw, minutes)
     grouped = by_session(bars)
@@ -1631,7 +1675,18 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
     _record_no_replay_bars(ctx, survivors, symbol, set(sessions), first, not_evaluated)
     eligible_sessions = None
     universe_basis: dict[date, str] = {}
-    if eq.get("universe", "total_market") == "total_market":
+    if eq.get("universe") == fo_eligibility.UNIVERSE:   # T-4128: that day's stock-futures set, never today's list
+        eligible_sessions = set()
+        elig = _fo_universe(ctx)
+        for session in run_sessions:
+            if elig is None or not elig.defined(session):
+                _record_not_evaluated(not_evaluated, EQUITY, symbol, session, NO_POINT_IN_TIME_UNIVERSE)
+                continue
+            universe_basis[session] = fo_eligibility.FO_EOD_FUTURES
+            if elig.member(symbol, session):
+                eligible_sessions.add(session)
+        _record_fo_no_bars(elig, symbol, set(sessions), first, not_evaluated)   # eligible, no bars: counted
+    elif eq.get("universe", "total_market") == "total_market":
         eligible_sessions = set()
         liquid = liquidity_universe(ctx.cache.root, ctx.config) if getattr(ctx.cache, "root", None) else None
         for session in run_sessions:
@@ -1936,6 +1991,8 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
     from backtest.core import incremental as inc
     started = clock_monotonic()
     config = config or load_config()
+    from backtest.core.sizing import refuse_martingale
+    refuse_martingale(config, "backtest.yaml")   # T-4129: a run never starts on martingale or doubling sizing
     root = Path(root or data_root(config) or "")
     cache = Cache(root, config)
     ctx = Context(config, cache)
@@ -1956,7 +2013,9 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
         tasks += [("FO", u, tuple(intervals), (MODELLED,)) for u in exited]
     stocks: list[str] = []
     if EQUITY in layers and ctx.families & set(EQUITY_FAMILIES):
-        if ctx.equity.get("universe", "total_market") == "total_market":   # T-2756: before the units and the checkpoint key
+        if ctx.equity.get("universe") == fo_eligibility.UNIVERSE:   # T-4128: before the units and the checkpoint key
+            fo_eligibility.ensure(ctx, progress=progress)
+        elif ctx.equity.get("universe", "total_market") == "total_market":   # T-2756: before the units and the checkpoint key
             stored_universe_build.ensure(ctx, _stored_universe_stocks(ctx), only_if_missing=bool(symbols), progress=progress)
         stocks = equity_universe(ctx, symbols)
         tasks += [("EQ", s) for s in stocks]
@@ -2004,7 +2063,9 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
         counts["checkpoint_reset"] = checkpoint.reset_reason
     if checkpoint is not None:
         checkpoint.clear()   # every unit is merged: the next run starts fresh (and resumes from the store as before)
-    if stocks and not symbols:
+    if EQUITY in layers and ctx.equity.get("universe") == fo_eligibility.UNIVERSE and not symbols:
+        counts["equity_universe"] = record_fo_universe_excluded(ctx, stocks, gaps)   # T-4128: excluded, with a count
+    elif stocks and not symbols:
         record_unreplayed_members(ctx, stocks, gaps)   # T-1582: liquidity members without replay bars are counted
     if MODELLED in layers and not symbols:
         record_unreplayed_fo_members(ctx, list(universe) + exited, gaps)   # T-2756 / T-3127: left, and not replayed

@@ -639,6 +639,9 @@ def run(root: Path, certify_cells: bool = True, repeat: set | None = None) -> di
             report["certification"]["recorded"] = len(result["records"])
             report["certification"]["trial_budget"] = trial_ledger.budget(
                 prior + result["trial_ledger"], vgate.get("trial_budget_per_family_year"))
+        # T-4129: every family at fixed-fraction risk, Kelly information only (0 without a proven edge); refuses martingale
+        from backtest.core import sizing
+        report["sizing"] = sizing.family_sizing(trades, bt, (report.get("certification") or {}).get("dsr_families"))
         split = validation.get("split") or {}
         report["cells"] = cell_report(store, version, gate, library)
         report["track_record"] = track_record(trades, bt, gate, library, int(vgate.get("track_record_months", 0)),
@@ -694,6 +697,9 @@ def format_report(report: dict) -> str:
                      f"{c['thresholds']:<4} cert {c['certification'] or '-':<9} "
                      f"DSR {(c.get('dsr_family') or {}).get('dsr', '-')} {(c.get('dsr_family') or {}).get('grade', '')} "
                      f"{','.join(c['reasons'])}")
+    if report.get("sizing"):
+        from backtest.core.sizing import format_lines
+        lines += format_lines(report["sizing"])
     tr = report.get("track_record") or {}
     total = tr.get("total") or {}
     lines.append(f"  as-of track record ({len(tr.get('months') or [])} months): "

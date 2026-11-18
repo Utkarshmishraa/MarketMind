@@ -7819,7 +7819,10 @@ settings:
     enabled: true
     source_interval: 5minute
     bar_minutes: 15
-    universe: total_market
+    universe: fo_history
+    fo_eligibility:
+      file: catalogue/fo_eod_eligibility.json.gz
+      store: fo_eod/fo_eod.sqlite3
     min_daily_sessions: 60
     notional_rupees: 100000
     point_in_time_universe:
@@ -7832,7 +7835,8 @@ settings:
       until: '2026-10-13'
       lookback_days: 60
   label: Backtest equity
-  meaning: 'Equity backtest bar size, notional and universe. T-2756: stored_universe = the house liquidity rule on stored
+  meaning: 'Equity backtest bar size, notional and universe. T-4128: fo_history = each session''s own F&O-eligible set
+    (stock futures listed that day in the NSE F&O bhavcopy store, removed names included), never today''s list. T-2756: stored_universe = the house liquidity rule on stored
     daily bars for 1 Oct 2025 to 13 Oct 2026, labelled STORED_DAILY_SURVIVORS: it cannot see delisted stocks, so its trades
     never count toward a certification.'
   unit: block
@@ -7842,6 +7846,27 @@ settings:
   note: 'T-1023 (6 Nov 2026): design or operations value: backtest plumbing (bar size, notional, universe files); not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
   enforcement: ENFORCED
   decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: ops.backtest_sizing
+  group: ops
+  source:
+    kind: yaml
+    file: core/config/backtest.yaml
+    path: sizing
+  default:
+    equity_rupees: 1000000
+    risk_fractions: [0.0025, 0.005]
+    kelly_cap: 0.25
+  label: Backtest sizing in reports
+  meaning: 'The gate report shows every family''s backtest at a fixed share of this equity risked per trade (0.25 % and 0.5 %), so a drawdown reads in rupees and percent. Kelly is shown for information only, at most a quarter of it, and 0 while the deflated Sharpe test says no proven edge. Doubling the stake after a loss (martingale) is refused. A report only: it never sizes an alert or a trade.'
+  unit: block
+  range: 'equity_rupees > 0; risk_fractions 0-0.01; kelly_cap above 0, at most 0.25'
+  risk_class: DISPLAY
+  status: OWNER_CHOICE
+  choice: 'T-4129 (19 Nov 2026): owner preference from the 20 Nov 2026 backtest quant study (v2 archive research-docs/2026-11-20-backtest-quant.md: 0.25-0.5 % fixed fraction, no Kelly until a real-premium edge passes the deflated Sharpe test, martingale refused). The Rs 10 lakh equity figure is a placeholder for the owner to set; it scales rupees only, never the percentages.'
+  enforcement: ADVISORY
+  enforcement_evidence: 'backtest/core/sizing.py family_sizing (gate report "sizing" block) and refuse_martingale (engine run and gate report): labels only; no gate, alert or approval reads it.'
+  decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.backtest_blackout
   group: ops

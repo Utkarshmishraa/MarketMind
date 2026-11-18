@@ -423,6 +423,7 @@ def _modelled(underlying: str, interval: str) -> dict:
 
 def _equity(symbol: str) -> dict:
     from backtest.core import engine
+    from backtest.core import fo_eligibility
     from backtest.core.data import liquidity_universe, snapshot_entries, stored_universe
     ctx, regime, config = _W["ctx"], _W["regime"], _W["config"]
     rel = (config.get("fetch") or {}).get("total_market_catalogue")
@@ -449,6 +450,8 @@ def _equity(symbol: str) -> dict:
     # T-1582, T-2756: a universe enters as what this stock read from it before the resume point, not as the whole file:
     # one night's new session inside a universe's window changed the file's digest and recomputed every stock in full
     universes = (liquidity_universe(ctx.cache.root, config), stored_universe(ctx.cache.root, config))
+    if fo_eligibility.selected(config):   # T-4128: what this stock read from the fo_eod universe enters the same way
+        universes += (fo_eligibility.universe(ctx.cache.root, config),)
     return _incremental(_W["store"], _W["full"], engine.EQUITY, interval, symbol, compute,
                         lambda before: {"universe": universe(before),
                                         "liquidity": [u.as_of(symbol, before) if u is not None else None for u in universes],

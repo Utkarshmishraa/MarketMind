@@ -347,7 +347,15 @@ engine:
     enabled: true
     source_interval: 5minute             # cached interval read (1-minute archive sessions join, resampled)
     bar_minutes: 15                      # the live scanner's interval (ideas/ideas/service.py)
-    universe: total_market               # total_market (fetch.total_market_catalogue) or fo
+    # T-4128 (20 Nov 2026 backtest quant study: the equity families read a survivor-only universe): fo_history = each
+    # session's own F&O-eligible set from the NSE F&O bhavcopy store (a stock with stock futures that day; names since
+    # removed included), built before the run (backtest.core.fo_eligibility) into fo_eligibility.file; trades say
+    # universe_basis FO_EOD_FUTURES; an eligible stock without candle data is NOT_EVALUATED (NO_REPLAY_BARS) and counted
+    # (run summary equity_universe). Other values: total_market (fetch.total_market_catalogue) or fo (today's list).
+    universe: fo_history
+    fo_eligibility:
+      file: catalogue/fo_eod_eligibility.json.gz
+      store: fo_eod/fo_eod.sqlite3       # under the data root (backtest.tools.fo_bhavcopy load)
     min_daily_sessions: 60               # fewer cached daily bars -> symbol skipped
     notional_rupees: 100000              # quantity = floor(notional / entry), at least 1 (UNCALIBRATED sizing)
     # Labelling horizon (T-1581): each idea's own holding period, the live time limit (ideas.yaml equity.flash /
@@ -370,6 +378,16 @@ engine:
       from: "2025-10-01"
       until: "2026-10-13"                # the day before the first NIFTY Total Market snapshot
       lookback_days: 60                  # calendar days of bars read before ``from`` for the 20-session average
+
+# T-4129 (20 Nov 2026 backtest quant study: quarter Kelly tripled the drawdown of fixed 1 %; doubling after a loss ruined
+# 2-100 % of one-year paths): the gate report shows every family at fixed-fraction risk per trade on this equity figure
+# (owner preference, settings registry ops.backtest_sizing), Kelly as information only (at most this cap of f*, and 0
+# while the deflated Sharpe test says no proven edge). Martingale or doubling sizing anywhere in this file is refused
+# (backtest.core.sizing). Reports only: no alert or quantity reads it.
+sizing:
+  equity_rupees: 1000000
+  risk_fractions: [0.0025, 0.005]
+  kelly_cap: 0.25
 
 stats:
   # Statistics are computed per (symbol, family, side), per (family, side) across the universe and per

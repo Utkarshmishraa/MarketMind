@@ -80,6 +80,8 @@ def _root(root: Path, sessions: list[date]) -> None:
 def _config(**parallel) -> dict:
     config = copy.deepcopy(load_config())
     config["engine"]["underlying_intervals"] = ["5minute"]
+    # the fixture's equity universe is its total-market catalogue (it holds no fo_eod store; T-4128 tests that one)
+    config["engine"]["equity"]["universe"] = "total_market"
     config["parallel"] = {**(config.get("parallel") or {}), **parallel}
     return config
 
