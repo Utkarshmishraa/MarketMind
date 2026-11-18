@@ -177,9 +177,10 @@ def view(table: Mapping | None, key: str | None, min_n: int) -> dict:
     parts = [line_words(w, cells[w], min_n) for w in (SENT, PAPER) if cells.get(w)]
     stamp = f"As of {_clock(as_of)}." if _clock(as_of) else "Build time unknown."
     if not parts:
-        return {"chips": [{"text": NO_RECORD, "tone": "mute", "title": f"{NO_RECORD}. {stamp} {NOTE}"}], "as_of": as_of}
+        return {"chips": [{"text": NO_RECORD, "tone": "mute", "title": f"{NO_RECORD}. {stamp} {NOTE}"}], "as_of": as_of,
+                "empty": True}
     title = " ".join([*(full for _, full in parts), stamp, NOTE])
-    return {"chips": [{"text": text, "tone": "mute", "title": title} for text, _ in parts], "as_of": as_of}
+    return {"chips": [{"text": text, "tone": "mute", "title": title} for text, _ in parts], "as_of": as_of, "empty": False}
 
 
 # ── the store read (cached on the ledger file's change) ──────────────────────────────────────────────────────────

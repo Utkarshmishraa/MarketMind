@@ -119,7 +119,7 @@ function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, onOpen = nu
               {item.number ? <div className={styles.line} data-testid="alert-number">{item.number}</div> : null}
               {/* how past alerts of this kind did after the fact: a label, never the alert's word, tier or sound */}
               {record.length ? <div className={styles.line} data-testid="alert-record">{record.map((c) =>
-                <Chip key={c.text} tone={c.tone} title={c.title || undefined}>{c.text}</Chip>)}</div> : null}
+                <Chip key={c.text} tone={c.tone}>{c.text}</Chip>)}</div> : null}
               {item.service ? <ServiceRestartControl service={item.service} readOnly={readOnly} /> : null}
               {item.snoozedUntil ? <div className={styles.line} data-testid="alert-snoozed-until">Snoozed until {hm(item.snoozedUntil)} IST</div> : null}
               {seeable || snoozable.length || dismissable ? <div className={styles.actions}>

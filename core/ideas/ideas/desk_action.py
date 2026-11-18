@@ -889,11 +889,12 @@ def _alert_card(row: dict) -> dict:
 
 
 def _record_of(row: dict) -> dict:
-    """How past alerts of the idea's kind did (ideas/alert_record.py): the chips' words only (the full sentences are the
-    Ideas card's chip title; the /monitor body keeps its size). Never the alert's tier, rank or sound."""
+    """How past alerts of the idea's kind did (ideas/alert_record.py): the chips' words only, [] for "no record yet" (the
+    full sentences are the Ideas card's chip title; the /monitor body keeps its T-566 size budget with 180 alerts).
+    Nothing when the record could not be read. Never the alert's tier, rank or sound."""
     from ideas import alert_record
     got = alert_record.current_view(row)
-    return {"record": {"chips": [{"text": c["text"], "tone": c["tone"]} for c in got["chips"]]}} if got else {}
+    return {"record": [] if got["empty"] else [c["text"] for c in got["chips"]]} if got else {}
 
 
 def stamp_idea_flow(alerts: list[dict], lanes: dict[str, list[dict]], exposure: dict[str, dict], flow: dict | None,

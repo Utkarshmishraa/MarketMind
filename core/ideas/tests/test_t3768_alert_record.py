@@ -156,5 +156,6 @@ def test_ideas_card_and_alert_card_carry_the_chips_and_nothing_else_changes(monk
     assert row["chips"][-1]["text"] == "Past sent alerts: not enough of this kind yet (1 of 30, to 16 Nov)"
     assert "As of 17 Nov 20:10 IST" in row["chips"][-1]["title"]
     assert (row["status"], row["band"], row.get("rank")) == (bare["status"], bare["band"], bare.get("rank"))
-    assert desk_action._alert_card(item)["record"] == {
-        "chips": [{"text": "Past sent alerts: not enough of this kind yet (1 of 30, to 16 Nov)", "tone": "mute"}]}
+    assert desk_action._alert_card(item)["record"] == ["Past sent alerts: not enough of this kind yet (1 of 30, to 16 Nov)"]
+    other = {**item, "payload": {**item["payload"], "family": "PULLBACK"}}
+    assert desk_action._alert_card(other)["record"] == []   # read, no record of this kind: the face says "no record yet"

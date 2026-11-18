@@ -105,12 +105,14 @@ export function cardPlan(card) {
   return {plan: {entry: lv.entry, stop: lv.stop, t1}, nowPrice: fin(card.ltp ?? card.payload?.ltp ?? card.quote?.ltp)};
 }
 /** How past alerts of an idea's kind did after the fact, as served on its card (core ideas/alert_record.py): its chips
- *  record {chips: [{text, tone, title}]} (a sent line and a paper line apart, or "no record yet"); [] when the card
- *  carries none. A label only: it never changes the alert's tier, word or sound. */
+ *  record: its lines' words (a sent line and a paper line apart, each with the last session it covers); an empty list
+ *  when the record was read and holds no alert of this kind ("no record yet"); no chip when the card carries no record
+ *  (not read). A label only: it never changes the alert's tier, word or sound. */
+export const NO_RECORD = 'Past alerts of this kind: no record yet';
 export function recordChips(card) {
-  return (Array.isArray(card?.record?.chips) ? card.record.chips : [])
-    .filter((c) => c && typeof c.text === 'string' && c.text)
-    .map((c) => ({text: c.text, tone: typeof c.tone === 'string' && c.tone ? c.tone : 'mute', title: typeof c.title === 'string' ? c.title : ''}));
+  if (!Array.isArray(card?.record)) return [];
+  const lines = card.record.filter((t) => typeof t === 'string' && t);
+  return (card.record.length ? lines : [NO_RECORD]).map((text) => ({text, tone: 'mute'}));
 }
 /** An open position's plan {entry: average price, stop in force, t1} and its now price (the Tracker's row). */
 function positionPlan(row) {
