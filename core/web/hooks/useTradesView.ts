@@ -1,5 +1,5 @@
 'use client';
-// Owner 8 Nov 2026 (Trades rebuild): the Trades page's one read (lib/trades-view.js) on React Query. The first read is the
+// Owner 8 Nov 2026 (Trades rebuild): the Trades page's one read (lib/trades-view.ts) on React Query. The first read is the
 // whole view; every later read asks only for the parts changed since the rev it holds. When re-read: at once on the
 // browser's one event stream's change or resync frame (lib/data-hub.js), every second in session while a position is
 // open (the price changes), every 15 s in session otherwise, and off-market at the slow off-market period (lib/poll-cadence).

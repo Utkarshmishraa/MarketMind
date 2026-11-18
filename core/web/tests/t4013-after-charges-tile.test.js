@@ -2,7 +2,7 @@
 // service's figure) right after the M2M tile, for each account choice: A or B one tile, Both each account's own tile,
 // named. A part not known shows the service's reason, never a number. Fails on the old code (no such tile).
 import {describe, expect, it} from 'vitest';
-import {AFTER_LABEL, afterSource, totalsKpis, TRADES_KPI_HELP} from '../lib/trade-totals.js';
+import {AFTER_LABEL, afterSource, totalsKpis, TRADES_KPI_HELP} from '../lib/trade-totals';
 import {shortKpiLabels} from '../components/trades/trades-extras.js';
 
 const WEEK = {net: 900, trades: 5};

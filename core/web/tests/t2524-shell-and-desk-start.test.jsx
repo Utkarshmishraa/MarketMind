@@ -10,7 +10,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {installMiniDom} from './support/mini-dom.js';
 
 const reads = vi.hoisted(() => []);
-vi.mock('../lib/get-json.js', () => ({getJson: async (url) => { reads.push(String(url)); return {items: []}; }}));
+vi.mock('../lib/get-json', () => ({getJson: async (url) => { reads.push(String(url)); return {items: []}; }}));
 
 let createRoot;
 beforeAll(async () => {

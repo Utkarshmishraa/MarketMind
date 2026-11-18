@@ -2,8 +2,8 @@
 // on Personal trades and the header (T-2507 B2: the Desk shows no open trade). Fixtures: live 9 Oct 09:24 IST bodies (trimmed), on the T-882
 // facts-only shapes (T-885: no 1R or daily budget).
 import { describe, expect, it } from 'vitest';
-// T-2507: the header total and each Trades row read the one module lib/open-risk.js
-import { openRiskTotal, tradeRisk } from '../lib/open-risk.js';
+// T-2507: the header total and each Trades row read the one module lib/open-risk.ts
+import { openRiskTotal, tradeRisk } from '../lib/open-risk';
 
 const item = { tradingsymbol: 'NIFTY26O1322200CE', quantity: 390, side: 'BUY', ltp: 229.2,
   risk: { rupees_to_stop: 3155.75, one_r: null },

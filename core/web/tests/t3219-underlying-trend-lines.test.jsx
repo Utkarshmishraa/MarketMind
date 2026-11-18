@@ -18,7 +18,7 @@ const ZIGZAG = Array.from({length: 24}, (_, i) => {
   return {time: T0 + i * BAR, open: v, high: v + 5, low: v - 5, close: v, volume: 0};
 });
 const charts = vi.hoisted(() => []);
-vi.mock('../lib/get-json.js', () => ({getJson: async () => ({candles: ZIGZAG, source: 'kite', is_index: true})}));
+vi.mock('../lib/get-json', () => ({getJson: async () => ({candles: ZIGZAG, source: 'kite', is_index: true})}));
 vi.mock('../lib/api-client.js', () => ({subscribeLivePricesStream: () => ({close() {}})}));
 vi.mock('../components/market-insight/CandlesChart', () => ({default: props => { charts.push(props); return null; }}));
 

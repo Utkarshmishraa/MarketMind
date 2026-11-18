@@ -3,7 +3,7 @@
 // list is a grid of compact tiles (PickRow: name and side chip, numbers as chips, one short line); the long
 // sentences sit in each card's detail popup. Words from lib/tomorrow-watchlist.js; RESEARCH only.
 import {DetailPanel, Loading} from '@/components/ui';
-import {CLOSED_CHIP} from '@/lib/data-freshness.js';
+import {CLOSED_CHIP} from '@/lib/data-freshness';
 import PickRow, {PickGrid} from './PickRow';
 import {WatchlistItems, WatchlistResults} from './TomorrowWatchlist';
 import {watchlistView} from '@/lib/tomorrow-watchlist.js';

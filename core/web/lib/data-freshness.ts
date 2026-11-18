@@ -1,4 +1,3 @@
-// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-2509 W (design 8.1: "Data freshness covers prices and capture in one header chip"): the web READER of the one
 // data-freshness answer. The server computes it once (core/ideas/header_facts.py data_freshness, served on
 // GET /api/ideas/operations/board as header.data: {prices_age_seconds, budget_seconds, capture OK|GAP|RESTING|DOWN,
@@ -10,24 +9,29 @@ import {ageOf, coarseDuration, durationText} from './ui-core/age.js';
 import {offMarketMode} from './ui-core/session-mode.js';
 import {dayWords, istDateKey} from './ist-format.js';
 
-const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
+// A served JSON body: its fields are read as the server sends them.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Served = Record<string, any>;
+const obj = (v: unknown): Served | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Served) : null);
 const NOT_SERVED = 'the decisions service did not send its data answer (an older version may be answering during a deploy)';
 /** capture -> [word, tone in session, tone off-market] */
-const CAPTURE = Object.freeze({OK: ['capture OK', 'ok', 'ok'], GAP: ['capture gap', 'act', 'act'], RESTING: ['capture resting', 'info', 'info'],
+const CAPTURE: Readonly<Record<string, readonly [string, string, string]>> = Object.freeze({OK: ['capture OK', 'ok', 'ok'], GAP: ['capture gap', 'act', 'act'], RESTING: ['capture resting', 'info', 'info'],
   DOWN: ['capture down', 'crit', 'act']});
 
 /**
  * The Data chip: {text, tone, title}. `lean` = the shell's lean board view (lib/shell-health.ts; its header.data),
  * `pending` / `failed` = the read state, `at` = when the strip last read the status, `now` = the clock.
  */
-export function dataFreshness({lean, pending = false, failed = false, at = null, now}) {
-  const statusAge = Number.isFinite(at) && Number.isFinite(now) ? Math.max(0, Math.round((now - at) / 1000)) : null;
+export type Chip = {text: string; tone: string; title: string};
+export function dataFreshness({lean, pending = false, failed = false, at = null, now}: {lean: Served | null | undefined; pending?: boolean;
+  failed?: boolean; at?: number | null; now?: number}): Chip {
+  const statusAge = Number.isFinite(at) && Number.isFinite(now) ? Math.max(0, Math.round(((now as number) - (at as number)) / 1000)) : null;
   const readLine = statusAge === null ? 'status not read yet' : `status read ${durationText(statusAge)} ago`;
   if (!obj(lean?.header)) {
     if (pending && !failed) return {text: 'Data …', tone: 'info', title: `Reading the data status · ${readLine}`};
     return {text: 'Data: not known', tone: 'act', title: `The system status could not be read · ${readLine}`};
   }
-  const d = obj(lean.header.data);
+  const d = obj(lean?.header.data);
   const capture = d && CAPTURE[d.capture];
   if (!capture) return {text: 'Data: not checked', tone: 'act', title: `Not checked: ${NOT_SERVED} · ${readLine}`};
   const open = d.market_open === true;
@@ -51,7 +55,7 @@ export const CLOSED_CHIP = 'Closed · as of close';
 export const NOT_RECORDED = 'Not recorded';
 
 /** true when the shell's session answer says the market is closed (CLOSED / HOLIDAY). `session` = useShellSession(). */
-export const marketClosed = session => offMarketMode(session);
+export const marketClosed = (session: unknown): boolean => offMarketMode(session);
 
 /**
  * One value's freshness: {state, chip, tone, value, closed}.
@@ -63,8 +67,11 @@ export const marketClosed = session => offMarketMode(session);
  *   state 'live'    in session and fresh: no chip
  * `value` = the current value (null when not known), `lastGood` = the last good one, `asOf` = when it was true.
  */
-export function valueFreshness({session, value = null, lastGood = null, loading = false, asOf = null, now = null, staleAfterS, lastSession = null} = {}) {
-  const has = v => v !== null && v !== undefined && v !== '';
+export type ValueFreshness = {state: string; chip: string; tone: string; value: unknown; closed: boolean};
+export function valueFreshness({session, value = null, lastGood = null, loading = false, asOf = null, now = null, staleAfterS, lastSession = null}: {
+  session?: unknown; value?: unknown; lastGood?: unknown; loading?: boolean; asOf?: unknown; now?: unknown; staleAfterS?: unknown;
+  lastSession?: string | null} = {}): ValueFreshness {
+  const has = (v: unknown): boolean => v !== null && v !== undefined && v !== '';
   const shown = has(value) ? value : has(lastGood) ? lastGood : null;
   if (marketClosed(session)) {
     if (!has(shown)) return {state: 'none', chip: '', tone: 'info', value: NOT_RECORDED, closed: true};
@@ -73,7 +80,8 @@ export function valueFreshness({session, value = null, lastGood = null, loading 
     return {state: 'closed', chip: CLOSED_CHIP, tone: 'info', value: shown, closed: true};
   }
   if (loading && !has(shown)) return {state: 'loading', chip: '', tone: 'info', value: null, closed: false};
-  const age = ageOf({asOf, now, staleAfterS});
+  // age.js infers its option shape from the defaults only (closed, stale): the read fields are passed as they are
+  const age = ageOf({asOf, now, staleAfterS} as Parameters<typeof ageOf>[0]);
   if (has(shown) && age.state === 'stale') return {state: 'stale', chip: `STALE · ${coarseDuration(age.seconds)}`, tone: age.tone, value: shown, closed: false};
   return {state: has(shown) ? 'live' : 'none', chip: '', tone: 'info', value: has(shown) ? shown : NOT_RECORDED, closed: false};
 }

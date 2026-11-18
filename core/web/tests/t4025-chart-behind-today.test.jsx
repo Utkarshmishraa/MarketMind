@@ -12,7 +12,7 @@ import {resolveView} from '../components/chart/model.js';
 import {railSections} from '../components/chart/rail-model.js';
 import {CHART_INDICATORS_DEFAULT} from '../components/chart/catalogue.js';
 import {LEVEL_GROUPS_DEFAULT} from '../lib/chart-history.js';
-import {behindToday} from '../lib/market-day.js';
+import {behindToday} from '../lib/market-day';
 import {phaseAt} from '../lib/session-phase.js';
 import {configContext} from './support/config-context.js';
 

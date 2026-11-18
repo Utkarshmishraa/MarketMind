@@ -1,4 +1,3 @@
-// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 'use client';
 // 6 Oct (layered header): ONE refresh control for the whole app, in the header status strip.
 //
@@ -14,28 +13,28 @@ import {useEffect, useRef} from 'react';
 export const MIA_REFRESH_EVENT = 'mia-refresh';
 export const MIA_REFRESHED_EVENT = 'mia-refreshed';
 
-const fire = (name, detail) => {
+const fire = (name: string, detail: unknown): void => {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent(name, {detail}));
 };
 
 /** Ask every mounted page to reload its data (the header refresh button calls this). */
-export function requestRefresh(source = 'header') {
+export function requestRefresh(source: string = 'header'): void {
   fire(MIA_REFRESH_EVENT, {source, at: Date.now()});
 }
 
 /** Report that the page now shows data fetched at `at` (default now). */
-export function markRefreshed(at = Date.now()) {
+export function markRefreshed(at: Date | number | string = Date.now()): void {
   const value = at instanceof Date ? at.getTime() : Number(at);
   fire(MIA_REFRESHED_EVENT, {at: Number.isFinite(value) ? value : Date.now()});
 }
 
 /** Run `callback` whenever the header refresh fires. The latest callback is used; no re-subscription per render. */
-export function useMiaRefresh(callback) {
+export function useMiaRefresh(callback: ((detail: unknown) => void) | null | undefined): void {
   const ref = useRef(callback);
   ref.current = callback;
   useEffect(() => {
-    const onRefresh = (event) => { if (typeof ref.current === 'function') ref.current(event?.detail); };
+    const onRefresh = (event: Event) => { if (typeof ref.current === 'function') ref.current((event as CustomEvent)?.detail); };
     window.addEventListener(MIA_REFRESH_EVENT, onRefresh);
     return () => window.removeEventListener(MIA_REFRESH_EVENT, onRefresh);
   }, []);

@@ -340,17 +340,17 @@ export const RETIRED_COPIES: Array<[string, string, string]> = [
   ['components/market-insight/model.js', 'expiryInfo', 'M3: lib/market-calendar.js expiryInfo'],
   ['components/market-insight/model.js', 'frozenInfo', 'M4: lib/session-phase.js closingAuctionNote'],
   ['components/dashboard/model.js', 'freezeNote', 'M4: lib/session-phase.js closingAuctionNote'],
-  ['components/dashboard/model.js', 'gapFor', 'M13: lib/market-day.js gapFor'],
-  ['components/dashboard/model.js', 'breadthView', 'M13: lib/market-day.js breadthView'],
-  ['components/dashboard/model.js', 'fromOpen', 'M13: lib/market-day.js fromOpen'],
-  ['components/chart/chart-kpis.js', 'sessionOf', 'M13: lib/market-day.js candleSession'],
-  ['components/chart/ChartsView.jsx', 'sessionFacts', 'M13: lib/market-day.js candleSession'],
+  ['components/dashboard/model.js', 'gapFor', 'M13: lib/market-day.ts gapFor'],
+  ['components/dashboard/model.js', 'breadthView', 'M13: lib/market-day.ts breadthView'],
+  ['components/dashboard/model.js', 'fromOpen', 'M13: lib/market-day.ts fromOpen'],
+  ['components/chart/chart-kpis.js', 'sessionOf', 'M13: lib/market-day.ts candleSession'],
+  ['components/chart/ChartsView.jsx', 'sessionFacts', 'M13: lib/market-day.ts candleSession'],
   ['lib/desk-logic/desk-rows.js', 'positionLevels', 'M7: lib/position-levels.js positionLevels'],
   ['lib/item-levels.js', 'levelsOfItem', 'M7: lib/position-levels.js levelsOfItem'],
   ['components/market-insight/model.js', 'wallsSummary', 'M9: lib/option-context.js wallsSummary on chainWalls'],
-  ['components/dashboard/template.js', 'mySymbols', 'M10: lib/story-match.js'],
-  ['components/dashboard/template.js', 'tickersOf', 'M10: lib/story-match.js storySymbols'],
-  ['components/portfolio/holdings-view.js', 'newsBySymbol', 'M10: lib/story-match.js storiesAbout'],
+  ['components/dashboard/template.js', 'mySymbols', 'M10: lib/story-match.ts'],
+  ['components/dashboard/template.js', 'tickersOf', 'M10: lib/story-match.ts storySymbols'],
+  ['components/portfolio/holdings-view.js', 'newsBySymbol', 'M10: lib/story-match.ts storiesAbout'],
   ['components/system/model.js', 'jobRow', 'M11: components/system/jobs-model.js jobRows'],
   ['components/system/model.js', 'afterCloseChainView', 'M11: components/system/jobs-model.js'],
   ['components/system/model.js', 'overviewView', 'M11: dead (no caller)'],
@@ -364,8 +364,8 @@ export const RETIRED_COPIES: Array<[string, string, string]> = [
   ['lib/readiness.ts', 'sessionChecks', 'T-2509 W: ideas/header_facts.py services_item'],
   ['lib/readiness.ts', 'routineAt', 'T-2509 W: no web readiness routine; the server answers per item'],
   ['lib/readiness.ts', 'readiness', 'T-2509 W: the verdict is ideas/header_facts.py readiness, worded by readinessWords'],
-  ['lib/data-freshness.js', 'pricesPart', 'T-2509 W: ideas/header_facts.py data_freshness'],
-  ['lib/data-freshness.js', 'capturePart', 'T-2509 W: ideas/header_facts.py data_freshness'],
+  ['lib/data-freshness.ts', 'pricesPart', 'T-2509 W: ideas/header_facts.py data_freshness'],
+  ['lib/data-freshness.ts', 'capturePart', 'T-2509 W: ideas/header_facts.py data_freshness'],
   ['lib/shell-health.ts', 'CAPTURE_CARDS', 'T-2509 W: the lean view passes header.data through; no capture cards'],
   ['components/system/health-summary.js', 'kiteItem', 'T-2509 W: the server\'s kite item (ideas/header_facts.py kite_item)'],
   ['components/system/health-summary.js', 'servicesItem', 'T-2509 W: ideas/header_facts.py services_item'],
@@ -374,12 +374,12 @@ export const RETIRED_COPIES: Array<[string, string, string]> = [
   ['lib/kite-state.ts', 'kiteState', 'T-2514: the Kite state is the server kite item (ideas/header_facts.py kite_item, lib/readiness.ts kiteItem)'],
   ['lib/use-shell-status.js', 'kiteBooleans', 'T-2514: the Kite chip reads the server kite item; the shell reads no Kite status of its own'],
   ['components/system/health-summary.js', 'banItem', 'T-2509 W: ideas/header_facts.py ban_item'],
-  ['components/shell/model.js', 'kiteView', 'T-2507: the Kite chip is market-panel.js kiteChip; the quote age is lib/data-freshness.js'],
-  ['components/shell/market-panel.js', 'statusView', 'T-2507: lib/data-freshness.js dataFreshness (prices and capture) and kiteChip'],
+  ['components/shell/model.js', 'kiteView', 'T-2507: the Kite chip is market-panel.js kiteChip; the quote age is lib/data-freshness.ts'],
+  ['components/shell/market-panel.js', 'statusView', 'T-2507: lib/data-freshness.ts dataFreshness (prices and capture) and kiteChip'],
   ['components/settings/model.js', 'liveCashLine', 'T-2507 8.1: cash is the Ideas Size card\'s (lib/account-cash.js)'],
   ['components/settings/model.js', 'baseLine', 'T-2507 8.1: cash is the Ideas Size card\'s (lib/account-cash.js)'],
   ['components/settings/model.js', 'keyRows', 'T-2507: one Every setting list (components/system/model.js settingsGroups)'],
-  ['lib/batch-health.ts', 'banListHint', 'M12: lib/ban-list.js banListState'],
+  ['lib/batch-health.ts', 'banListHint', 'M12: lib/ban-list.ts banListState'],
   ['lib/desk-logic/desk-model.js', 'dayLine', 'M6: renamed deskDayLine (two different functions had one name)'],
   ['components/dashboard/model.js', 'signedPct', 'M5: lib/ui-core/money.js moveText'],
   ['components/dashboard/model.js', 'signedPts', 'M5: lib/ui-core/money.js signedNumber'],
@@ -461,7 +461,7 @@ async function kpiStrips(): Promise<Record<string, Array<{label: string}>>> {
   const out: Record<string, Array<{label: string}>> = {};
   const {dashboardKpis} = await import('../components/dashboard/template.js');
   out['/home'] = dashboardKpis({});
-  const {totalsKpis} = await import('../lib/trade-totals.js');
+  const {totalsKpis} = await import('../lib/trade-totals');
   out['/trades'] = totalsKpis(null, {loading: true});
   const {holdingsKpis} = await import('../components/portfolio/holdings-template.jsx');
   out['/trades?tab=holdings'] = holdingsKpis({});

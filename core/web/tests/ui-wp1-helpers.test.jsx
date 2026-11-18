@@ -5,7 +5,7 @@
 // provenanceChip, ProvenanceChip and DataTable face did not exist, and a KPI off-market went STALE by the clock.
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {CLOSED_CHIP, NOT_RECORDED, marketClosed, valueFreshness} from '../lib/data-freshness.js';
+import {CLOSED_CHIP, NOT_RECORDED, marketClosed, valueFreshness} from '../lib/data-freshness';
 import {kpiLabel, kpiView, showChange} from '../components/ui/KpiStrip';
 import {provenanceChip, PROVENANCE} from '../lib/ui-core/provenance.js';
 import ProvenanceChip from '../components/ui/ProvenanceChip';

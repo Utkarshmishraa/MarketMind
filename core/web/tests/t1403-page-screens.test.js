@@ -5,7 +5,7 @@ import {kiteUsageRows} from '../components/system/kite-usage';
 import {paperKpi} from '../components/paper-ledger/paper-board';
 import {newsKpis} from '../components/ai/news/news-screens';
 import {chartKpis} from '../components/chart/chart-kpis';
-import {candleSession} from '../lib/market-day.js';
+import {candleSession} from '../lib/market-day';
 import {BOARD_AI_ON} from './e2e/support/ops-board-fixture';
 import LIVE_BOARD from './fixtures/t1623-board-live-24-oct.json';
 

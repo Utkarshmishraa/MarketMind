@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import BanListPanel from '../components/BanListPanel.jsx';
 import { loadFnoBanList } from '../lib/api-client.js';
-import { buildBanPayload, defaultBanDate, loadedMessage, parseBanListText } from '../lib/ban-list.js';
+import { buildBanPayload, defaultBanDate, loadedMessage, parseBanListText } from '../lib/ban-list';
 import { configContext } from './support/config-context.js';
 
 // T-216: manual F&O ban-list load. NSE fixture shape measured 5 Oct 2026 (header names the NEXT trading day).

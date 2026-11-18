@@ -11,7 +11,7 @@ import Shell, {pageViewportBounds} from '../components/shell/Shell.jsx';
 import Strip, { clockView, istHeaderClock } from '../components/shell/Strip.jsx';
 import { indicesView, kiteChip, marketPanelView, sessionView } from '../components/shell/market-panel.js';
 import { INDEX_LIST } from '../lib/indices.js';
-import { openRiskTotal as openRiskView } from '../lib/open-risk.js';
+import { openRiskTotal as openRiskView } from '../lib/open-risk';
 import { documentTitleFor, isTypingTarget, PAGES, pageFor, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
 import { NO_ORDERS_LINE, countdown, phaseShort } from '../components/shell/model.js';
 import { shellPhase } from '../lib/session-phase.js';

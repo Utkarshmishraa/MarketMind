@@ -248,7 +248,7 @@ LOCAL_COPY_NEWS = "Stored news, not refreshed on the local copy"
 
 def _tags(item: dict) -> set[str]:
     """The stocks a stored story is tagged with (strings or {symbol | ticker}), upper case. T-3583: the one story-symbol
-    rule (web lib/story-match.js, aiad.news.collector): a stock is matched by its tags, never by a word of the headline,
+    rule (web lib/story-match.ts, aiad.news.collector): a stock is matched by its tags, never by a word of the headline,
     so the exchange in "Live NSE/BSE Updates" is not BSE Ltd."""
     return {str(t if isinstance(t, str) else (t or {}).get("symbol") or (t or {}).get("ticker") or "").strip().upper()
             for t in item.get("tickers") or []} - {""}

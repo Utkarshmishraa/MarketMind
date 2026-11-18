@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { breadthView, fromOpen, gapFor } from '../lib/market-day.js';
+import { breadthView, fromOpen, gapFor } from '../lib/market-day';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';

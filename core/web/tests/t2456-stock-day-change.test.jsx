@@ -1,9 +1,9 @@
 // T-2456 part 2: a stock on the Options page shows its day change. Old code: a stock's page showed no price or change at
-// all (lib/market-day.js had no stock reading and the market-data relay refused /market/quotes). Now ONE quote read
+// all (lib/market-day.ts had no stock reading and the market-data relay refused /market/quotes). Now ONE quote read
 // (market-data's NSE batch, stream first) through the read-only relay, worded by the shared move format with the price's
 // own time. SIMULATED quote bodies; no network.
 import {describe, expect, it} from 'vitest';
-import {stockDayChange} from '../lib/market-day.js';
+import {stockDayChange} from '../lib/market-day';
 import {insightRelayPath} from '../components/market-insight/lib/relay-paths.js';
 import {stockQuoteUrl} from '../components/market-insight/research-model.js';
 

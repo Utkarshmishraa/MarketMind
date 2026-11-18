@@ -12,7 +12,7 @@ const TEXT_FIELDS = ['source', 'reason', 'change', 'help', 'unit'];
 
 async function strips() {
   const {dashboardKpis} = await import('../components/dashboard/template.js');
-  const {totalsKpis} = await import('../lib/trade-totals.js');
+  const {totalsKpis} = await import('../lib/trade-totals');
   const {holdingsKpis} = await import('../components/portfolio/holdings-template.jsx');
   const {optionsKpis} = await import('../components/market-insight/options-model.js');
   const {chartKpis} = await import('../components/chart/chart-kpis.js');

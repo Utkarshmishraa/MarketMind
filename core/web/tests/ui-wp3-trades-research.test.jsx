@@ -10,7 +10,7 @@ import {shortContract} from '../components/trades/trades-words.js';
 import {LEG_COLUMNS, StrategyBody, aheadLines, strategyCards} from '../components/trades/strategies/StrategyCard.jsx';
 import {PortfolioRiskBody, eventGroups, faceLines} from '../components/trades/PortfolioRisk.jsx';
 import {tradesCards} from '../components/trades/TradesPage.jsx';
-import {totalsKpis} from '../lib/trade-totals.js';
+import {totalsKpis} from '../lib/trade-totals';
 import {FamiliesTable, recordText, untestedLine} from '../components/backtesting/FamiliesTab.jsx';
 import {DrawerProvider} from '../components/ui/Drawer.tsx';
 import {familyName, scenarioName} from '../components/backtesting/model.js';

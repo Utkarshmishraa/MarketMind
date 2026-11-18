@@ -45,7 +45,7 @@ const CANDLES = vi.hoisted(() => {
   return out;
 });
 // the one chart view read (components/chart/use-chart-view.js) answers the candles and an empty ideas part
-vi.mock('../lib/get-json.js', () => ({getJson: async () => ({chart: {symbol: 'NIFTY', candles: CANDLES, source: 'kite', levels: {}, is_index: true},
+vi.mock('../lib/get-json', () => ({getJson: async () => ({chart: {symbol: 'NIFTY', candles: CANDLES, source: 'kite', levels: {}, is_index: true},
   underlying: null, alerts: {status: 'AVAILABLE', reason: '', items: []}, journal: null, oi: null})}));
 
 let createRoot, LiveChart, QueryClient, QueryClientProvider, chartNow, deriveChart, resolveView;

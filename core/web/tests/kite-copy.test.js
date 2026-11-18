@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
-import { cleanCopyText, copyPlainText, execCommandCopy } from '../lib/clipboard.js';
+import { cleanCopyText, copyPlainText, execCommandCopy } from '../lib/clipboard';
 import { kiteDisplayName, kiteSymbol, parseTradingsymbol } from '../lib/personal-trades.js';
 import CopyKiteSymbol, { COPY_LABEL } from '../components/personal/CopyKiteSymbol.jsx';
 

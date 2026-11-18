@@ -2,7 +2,7 @@
 // decisions, mm.operations_board.v1). The whole board is ~57 KB (10 KB gzip) of cards, sparklines and the AI section and
 // was read by every page every 15 s; the web server's GET /api/shell/health (app/api/shell/health/route.js) answers only
 // this lean view of it. T-2509 W: the view is the board's two server-built header facts, passed through as they come:
-// header.readiness (the Ready chip, lib/readiness.ts) and header.data (the Data chip, lib/data-freshness.js). Nothing is
+// header.readiness (the Ready chip, lib/readiness.ts) and header.data (the Data chip, lib/data-freshness.ts). Nothing is
 // computed here or in the chips. Pure, no imports (the shell loads it everywhere).
 
 export const OPS_BOARD_SCHEMA = 'mm.operations_board.v1';

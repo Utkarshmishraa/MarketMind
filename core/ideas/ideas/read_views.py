@@ -486,7 +486,7 @@ ALERTS_VIEW_DERIVED_DETAIL = ("quote_age_seconds", "level")
 # position_id / key / name / tradingsymbol / link.idea_id: alert to position match; current_stop / stop / ltp: the banner
 # line; closing / quote_stale / quote_age_seconds / avg_price / side / targets: alerts-fx's fallback checks, which run
 # only when alerts_derived is not a list (the alert service unreadable)
-# underlying / symbol (T-2592): the Dashboard's news match of your open trades (core/web/lib/story-match.js monitorSymbols)
+# underlying / symbol (T-2592): the Dashboard's news match of your open trades (core/web/lib/story-match.ts monitorSymbols)
 ALERTS_VIEW_ACTIVE_KEYS = ("position_id", "key", "name", "tradingsymbol", "current_stop", "stop", "ltp", "closing",
                            "quote_stale", "quote_age_seconds", "avg_price", "side", "targets", "underlying", "symbol", "exit_read")
 # T-2592 (target architecture view 03, one /monitor read per tab): the Dashboard reads this view too (its own

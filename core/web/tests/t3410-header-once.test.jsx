@@ -20,7 +20,7 @@ import {KiteDetails} from '../components/shell/StatusChips.jsx';
 vi.mock('next/navigation', () => ({usePathname: () => '/research', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams('')}));
 vi.mock('next/link', () => ({default: ({href, prefetch: _prefetch, children, ...rest}) => <a href={href} {...rest}>{children}</a>}));
 vi.mock('../components/CardGuide', () => ({default: () => null, PageAbout: () => null}));
-vi.mock('../lib/get-json.js', () => ({getJson: () => new Promise(() => {})}));
+vi.mock('../lib/get-json', () => ({getJson: () => new Promise(() => {})}));
 
 const NOW = Date.parse('2026-11-12T21:10:00+05:30');
 const IN_SESSION = Date.parse('2026-11-12T11:00:00+05:30');

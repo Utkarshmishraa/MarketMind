@@ -3,7 +3,7 @@
 Old code: a Desk tab polled view=alerts (the shell's rail) and view=desk every 15 s, a Dashboard tab view=alerts and
 view=dashboard. Now the Dashboard reads the shell's view=alerts answer (view=dashboard is deleted) and a Desk tab reads
 only view=desk, which the rail evaluates too. These tests pin that view=alerts carries every field the Dashboard reads
-(core/web/components/dashboard/model.js deskWaiting, lib/story-match.js monitorSymbols), that view=desk carries every
+(core/web/components/dashboard/model.js deskWaiting, lib/story-match.ts monitorSymbols), that view=desk carries every
 field of view=alerts, and that view=dashboard is refused. Rows are SIMULATED; no Kite, no network, no orders."""
 from __future__ import annotations
 

@@ -1,4 +1,3 @@
-// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-386: copy plain text on every page, including browsers without the secure-context Clipboard API.
 // navigator.clipboard exists only in secure contexts (HTTPS or localhost), like crypto.randomUUID (lib/uuid.ts, commit
 // 5b3d17e). On the LAN page it is undefined, and the old Copy button then only SELECTED a visually hidden <code> and
@@ -11,17 +10,16 @@ const INVISIBLE = /[­؜᠎​-‏‪-‮⁠-⁤⁦-⁩﻿]/g;
 const NBSP = /[   ]/g;
 
 /** The plain text that goes on the clipboard: invisible/formatting characters removed, NBSP as space, edges trimmed. */
-export function cleanCopyText(text) {
+export function cleanCopyText(text: unknown): string {
   return String(text ?? '').replace(INVISIBLE, '').replace(NBSP, ' ').trim();
 }
 
 /**
  * Copy `text` to the clipboard as plain text (cleaned by cleanCopyText first).
- * @param {string} text
- * @param {{win?: any, doc?: any}} [env] injectable window/document (tests)
- * @returns {Promise<'clipboard'|'execCommand'>} which path copied it; rejects when neither could.
+ * `env`: injectable window/document (tests). -> which path copied it; rejects when neither could.
  */
-export async function copyPlainText(text, env = {}) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function copyPlainText(text: unknown, env: {win?: any; doc?: any} = {}): Promise<'clipboard' | 'execCommand'> {
   const win = env.win !== undefined ? env.win : (typeof window !== 'undefined' ? window : undefined);
   const doc = env.doc !== undefined ? env.doc : (typeof document !== 'undefined' ? document : undefined);
   const value = cleanCopyText(text);
@@ -44,7 +42,8 @@ export async function copyPlainText(text, env = {}) {
 }
 
 /** Synchronous textarea + execCommand('copy'). Restores the previous selection and focus. true when it copied. */
-export function execCommandCopy(value, doc = typeof document !== 'undefined' ? document : undefined) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function execCommandCopy(value: string, doc: any = typeof document !== 'undefined' ? document : undefined): boolean {
   if (!doc || typeof doc.createElement !== 'function' || typeof doc.execCommand !== 'function' || !doc.body) return false;
   const area = doc.createElement('textarea');
   area.value = value;
@@ -55,7 +54,7 @@ export function execCommandCopy(value, doc = typeof document !== 'undefined' ? d
   area.style.cssText = 'position:fixed;top:0;left:-9999px;width:1px;height:1px;padding:0;border:0;opacity:0;font-size:16px;';
   const active = doc.activeElement;
   const selection = typeof doc.getSelection === 'function' ? doc.getSelection() : null;
-  const ranges = [];
+  const ranges: Range[] = [];
   if (selection) for (let i = 0; i < selection.rangeCount; i += 1) ranges.push(selection.getRangeAt(i));
   doc.body.appendChild(area);
   let ok = false;

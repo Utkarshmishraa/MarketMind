@@ -1,4 +1,3 @@
-// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-2507 (owner 31 Oct 2026, design 8.1 / 8.2): the ONE reader of the money at risk at your stops.
 //   openRiskTotal: the header's "3 open · ₹16,394 at stops" (GET /api/ideas/risk-day open_risk and its open legs;
 //                  the server sums, nothing is added here). Its link opens Trades sorted by risk.
@@ -9,16 +8,21 @@
 // reason, never ₹0. Decision support only: nothing here places, modifies or cancels an order.
 import {kpiMoney, sentenceMoney} from './ui-core/money.js';
 
-const num = v => (v === null || v === undefined || v === '' || typeof v === 'boolean' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
+// A served JSON body: its fields are read as the server sends them.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Served = Record<string, any>;
+const num = (v: unknown): number | null => (v === null || v === undefined || v === '' || typeof v === 'boolean' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 
 /** The Trades page sorted by the money at risk (the header total links here). */
 export const OPEN_RISK_HREF = '/trades?sort=risk';
 
 /** The header total from /risk-day: {text, open, risk, tone, state, title, href}. */
-export function openRiskTotal(riskDay, {loading = false, error = ''} = {}) {
+export type OpenRiskTotal = {text: string; tone: string; state: string; href?: string; title?: string; open?: number | null; risk?: number;
+  unknown?: unknown[]};
+export function openRiskTotal(riskDay: Served | null | undefined, {loading = false, error = ''}: {loading?: boolean; error?: unknown} = {}): OpenRiskTotal {
   const href = OPEN_RISK_HREF;
   if (loading && !riskDay) return {text: 'Open risk …', tone: 'info', state: 'loading', href};
-  const why = String(error?.message ?? error ?? '');
+  const why = String((error as {message?: unknown} | null)?.message ?? error ?? '');
   // T-1981: the front door refused the owner's risk read (not the owner): private, not a fault
   if (!riskDay && /private to the account owner/i.test(why)) return {text: 'Trades private', title: why, tone: 'info', state: 'private'};
   if (!riskDay || typeof riskDay !== 'object') return {text: 'Open risk not known', title: why || 'risk-day unreadable', tone: 'act', state: 'unavailable', href};
@@ -30,7 +34,7 @@ export function openRiskTotal(riskDay, {loading = false, error = ''} = {}) {
   if (open === 0) return {text: who ? `${who}: no open trades` : 'No open trades', tone: 'info', state: 'none', open: 0, href};
   const count = `${who ? `${who}: ` : ''}${open ?? '?'} open`;
   // a leg without a stop has no loss at its stop: the total is not known, whatever the server summed (T-885 rule)
-  const noStop = (legs || []).find(l => l && 'current_stop' in l && num(l.current_stop) === null);
+  const noStop = (legs || []).find((l: Served) => l && 'current_stop' in l && num(l.current_stop) === null);
   // committee review 13 Nov 2026 (action 2): never a blank. The server's floor (the legs it could measure) is shown as
   // "at least", and the legs it could not measure are named; it is never shown as the whole total.
   const floor = num(riskDay.open_risk_at_least);
@@ -54,7 +58,7 @@ export function openRiskTotal(riskDay, {loading = false, error = ''} = {}) {
     title: 'If every open stop fills, from your entry, charges and slippage included. Open risk only, never P&L. Click: Trades by risk'};
 }
 
-const isSell = p => String(p?.side || '').toUpperCase() === 'SELL' || num(p?.quantity) < 0;
+const isSell = (p: Served | null | undefined): boolean => String(p?.side || '').toUpperCase() === 'SELL' || (num(p?.quantity) as number) < 0;
 
 /**
  * One open trade's money at risk at its stop in force, from the Tracker's risk_now (works for option buy and sell,
@@ -62,7 +66,10 @@ const isSell = p => String(p?.side || '').toUpperCase() === 'SELL' || num(p?.qua
  * is past the entry: it keeps a gain, value ≤ 0) | 'unknown' (charges or an input unknown; `gross` = the Tracker's
  * before-charges figure when it sent one) | 'nostop'. `passed` = the price is already beyond the stop.
  */
-export function tradeRisk(p = {}) {
+export type TradeRisk = {state: 'ok' | 'locked' | 'unknown' | 'nostop'; value: number | null; stop: number | null; source: unknown;
+  passed: boolean; text: string; title: string; gross?: number | null; reason?: unknown; entryCharges?: number | null;
+  exitCharges?: number | null; exitSlippage?: number | null};
+export function tradeRisk(p: Served = {}): TradeRisk {
   const r = p?.risk_now && typeof p.risk_now === 'object' ? p.risk_now : {};
   const stop = num(r.stop);
   const source = r.stop_source || null;
@@ -87,12 +94,12 @@ export function tradeRisk(p = {}) {
     title: 'Lost if the stop in force fills, from your average entry, charges and slippage included'};
 }
 
-const RISK_RANK = {nostop: 0, unknown: 1, ok: 2, locked: 3};
+const RISK_RANK: Record<TradeRisk['state'], number> = {nostop: 0, unknown: 1, ok: 2, locked: 3};
 /** Rows (or positions; `leg` picks the position from a row) by money at risk: no stop, not known, then the biggest. */
-export function byRiskAtStop(rows, leg = x => x) {
-  const risk = new Map((rows || []).map(r => [r, tradeRisk(leg(r))]));
+export function byRiskAtStop<R>(rows: readonly R[] | null | undefined, leg: (row: R) => Served = x => x as Served): R[] {
+  const risk = new Map<R, TradeRisk>((rows || []).map(r => [r, tradeRisk(leg(r))]));
   return [...(rows || [])].sort((a, b) => {
-    const x = risk.get(a), y = risk.get(b);
+    const x = risk.get(a) as TradeRisk, y = risk.get(b) as TradeRisk;
     return (RISK_RANK[x.state] - RISK_RANK[y.state]) || ((y.value ?? 0) - (x.value ?? 0));
   });
 }

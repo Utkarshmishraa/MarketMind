@@ -42,7 +42,7 @@ const readOf = q => ({data: q?.data ?? null, loading: Boolean(q?.isPending ?? q?
 
 // T-2456 part 2: a stock's day change, from ONE cheap quote read (market-data's NSE quote batch, stream first, through
 // the read-only relay): every minute in session, at the slow off-market cadence otherwise (lib/poll-cadence); worded by
-// lib/market-day.js stockDayChange (the shared move format, the price's own time).
+// lib/market-day.ts stockDayChange (the shared move format, the price's own time).
 const STOCK_QUOTE_MS = 60_000;
 function StockDay({subject}) {
   const q = useQuery({queryKey: ['research-stock-quote', subject.symbol],
