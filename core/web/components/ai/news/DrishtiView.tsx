@@ -49,8 +49,8 @@ export function drishtiCards(body: DrishtiBody): GridCard[] {
     ...(Object.keys(HORIZON_WORD) as Array<keyof typeof HORIZON_WORD>).map((h) => ({
       id: `drishti-${h}`, title: `${HORIZON_WORD[h]} vs market, by label`, urgency: 'info' as const, calm: true,
       body: <KeyValueRows label={`${HORIZON_WORD[h]} by label`} rows={labelRows(body, h)} />,
-      footer: <p className="ui-state">Company return minus the equal-weight return of the traded companies. Random days:
-        the same companies on other sessions of the window, for comparison.</p>})),
+      footer: <><p className="ui-state">Company return minus the equal-weight return of all traded companies.</p>
+        <p className="ui-state">Random days: the same companies on other sessions, for comparison.</p></>})),
     {id: 'drishti-fit', title: 'Label score vs return', urgency: 'info' as const, calm: true,
       body: <KeyValueRows label="Label score vs return" rows={fitRows(body)} />,
       footer: <p className="ui-state">Straight-line fit of the return on the label (+1 positive, 0 neutral, −1 negative).</p>},
