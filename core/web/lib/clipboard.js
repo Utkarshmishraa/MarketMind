@@ -1,5 +1,6 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-386: copy plain text on every page, including browsers without the secure-context Clipboard API.
-// navigator.clipboard exists only in secure contexts (HTTPS or localhost), like crypto.randomUUID (lib/uuid.js, commit
+// navigator.clipboard exists only in secure contexts (HTTPS or localhost), like crypto.randomUUID (lib/uuid.ts, commit
 // 5b3d17e). On the LAN page it is undefined, and the old Copy button then only SELECTED a visually hidden <code> and
 // asked for Ctrl+C: nothing was written to the clipboard by the click, so a paste gave whatever was there before, or the
 // rich-HTML flavour of a clipped, styled element. The fallback below writes the exact string through an off-screen

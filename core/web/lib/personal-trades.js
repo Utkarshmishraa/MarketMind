@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // Personal trades (user, 5 Oct 2026): the user's own Kite positions and closed trades, tracked by the Trade Tracker.
 // Read-only towards the broker: the browser only talks to MIA services through the same-origin proxy, never to Kite,
 // and nothing here places, modifies or cancels an order. Unknown values render as "—", never 0.

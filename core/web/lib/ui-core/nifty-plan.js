@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-1528: NIFTY level and market-trend words, one home for the Dashboard and the Backtest. Pure: no DOM, no fetch.
 // Display only: never a signal, an approval or an order. (The 09:30 NIFTY plan these once worded is retired.)
 import {ageOf, coarseDuration} from './age.js';

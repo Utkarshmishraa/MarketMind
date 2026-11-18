@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-3512 (P0 security, 13 Nov 2026): who may be the owner is decided from the TCP connection, never from a header alone.
 // Before, a loopback Host header with no Tailscale login made a request the owner. The web container listens on
 // 0.0.0.0:3000 and is also on the backend network, so any backend container could send `Host: localhost` to web:3000

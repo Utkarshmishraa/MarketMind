@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 "use strict";
 
 // T-2050 (live 26 Oct, NIFTY 22600 CE: the Desk said 150.60, Trades 120 and the Chart "to your stop" ~107.3 for ONE

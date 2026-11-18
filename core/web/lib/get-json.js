@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // The ONE JSON read of the web app (owner 24 Oct: one fetch helper, no copies). In a browser every read goes through
 // this tab's data hub (lib/data-hub.js): one leader tab per browser fetches, with the Desk's conditional GET (ETag 304s,
 // T-1565 list deltas), and broadcasts the answer to the other tabs. On the server (SSR, route handlers) it is a plain

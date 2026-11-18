@@ -1,7 +1,8 @@
 // crypto.randomUUID exists only in secure contexts (HTTPS or localhost). An arbitrary remote HTTP host is not secure, where
 // calling it throws "crypto.randomUUID is not a function" and breaks every caller. Same value shape either way.
-export function randomId() {
-  const c = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;
+export function randomId(): string {
+  // Partial: outside a secure context (or in an old browser) either method can be missing.
+  const c: Partial<Crypto> | undefined = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;
   if (c && typeof c.randomUUID === 'function') return c.randomUUID();
   const bytes = new Uint8Array(16);
   if (c && typeof c.getRandomValues === 'function') c.getRandomValues(bytes);

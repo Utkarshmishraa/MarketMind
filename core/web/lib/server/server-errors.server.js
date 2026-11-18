@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 import { randomUUID } from 'node:crypto';
 import { serviceTokenHeaders } from '@/lib/server/service-token.server.js';
 

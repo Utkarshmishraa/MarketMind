@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 "use strict";
 // T-2507 / T-2509 W (design 8.1 / 8.4.3 / 8.2 Desk, owner 31 Oct 2026): the Desk's Size card, "Money needed per lot":
 // what 1 lot needs, what it risks to the stop, how many lots your cash (or margin) covers and how many today's room

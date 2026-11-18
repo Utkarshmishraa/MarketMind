@@ -6,7 +6,7 @@ import {istClock, istDateWeekday, istDateTime} from '../../lib/ist-format.js';
 import {plainText} from '../../lib/plain-words.js';
 import rFormat from '../../lib/r-format.js';
 import {familyName} from './model';
-import {nearbyText} from '../../lib/idea-match-words.js';
+import {nearbyText} from '../../lib/idea-match-words';
 
 const list = v => (Array.isArray(v) ? v : []);
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);

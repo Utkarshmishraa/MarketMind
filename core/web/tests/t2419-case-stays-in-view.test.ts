@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {caseRevealDelta} from '../lib/case-reveal.js';
+import {caseRevealDelta} from '../lib/case-reveal';
 
 // T-2419 (owner 30 Oct 16:35, reproduced live: a card picked at list scroll 5,000 px jumped the Desk to 384 px)
 // T-3380: the sticky case column is measured by the browser spec t2086-page-scroll (a Desk row below the fold reveals

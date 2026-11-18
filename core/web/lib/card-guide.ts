@@ -1,5 +1,5 @@
 // F6-08: card tooltips are specific or absent; never a generic page sentence and never an internal file name.
-export const TERMS=[
+export const TERMS: ReadonlyArray<readonly [RegExp, string]> = [
   [/vwap/i,'Volume-weighted average price · above or below it is context, not an entry'],
   [/\bema\b/i,'Moving average weighted to recent prices · period in candles, so the timeframe matters'],
   [/\brsi\b/i,'A 0–100 momentum measure. High or low values do not guarantee a reversal.'],
@@ -17,7 +17,7 @@ export const TERMS=[
   [/stop|invalidation/i,'Where a trade is reviewed or ended · a stop does not guarantee a fill at that price'],
 ];
 
-export function cardTooltip(label, original=''){
+export function cardTooltip(label: string | null | undefined, original = ''): string {
   const specific=TERMS.find(([pattern])=>pattern.test(label||''))?.[1];
   if(!specific)return original||'';
   return [original,`What it means for you: ${specific}`].filter(Boolean).join('\n\n');

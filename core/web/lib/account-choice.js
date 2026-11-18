@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-3419 (owner 12 Nov 2026 23:00: "both users' data managed properly with an A/B option"): the ONE Kite account choice
 // of every money read (Trades Today, History and Performance, Holdings). A = Account A, B = Account B (the main book),
 // Both = each account's own figures side by side, never one mixed total. Remembered per viewer in this browser only (a

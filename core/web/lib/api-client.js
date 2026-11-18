@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 import { serverBaseUrl, backendUrl, createReadTransport, ideasBaseUrl } from './backend-transport';
 import { recordRequest } from './telemetry';
 import { createReadScheduler, laneOf } from './read-order';
@@ -32,7 +33,7 @@ function _pageName() {
   return window.location?.pathname || 'unknown';
 }
 
-// T-2795: the browser's GETs go out in the one read order (lib/read-order.js: header facts first, low-priority panels
+// T-2795: the browser's GETs go out in the one read order (lib/read-order.ts: header facts first, low-priority panels
 // after the first reads settled); writes, streams and the server's own reads go straight out
 let readOrder = null;
 /** Tests: forget the read order's queue (the next browser GET makes a fresh one). */

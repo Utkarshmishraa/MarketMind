@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-2592 (target architecture view 03): THE alert view-model of the web app. The alert rail, the header's Alerts chip, the
 // Desk (lanes, rows, case file, the Alerts-button focus) and Trades ("Alerts on your trades", the Needs you section) take
 // these rules from here; no component keeps a copy. Inputs are the tab's one /monitor answer (alerts-global/monitor-feed,

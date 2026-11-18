@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-1405 slice c: the ONE equality used by memoised cards and rows (React.memo comparators). Two values are the same
 // when they hold the same plain data: plain objects and arrays compare key by key (a poll that rebuilds unchanged
 // rows gives new objects with equal content), everything else (functions, React elements, Dates, class instances) by

@@ -3,10 +3,10 @@ import {describe, expect, it} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {demoPolicy} from '../lib/test-mode.js';
+import {demoPolicy} from '../lib/test-mode';
 import F from '../lib/desk-logic/fmt-core.js';
 
-// T-1607: ONE test-mode gate for both Desks and every page; lib/test-mode.js has none of its own. T-1724: it lives in
+// T-1607: ONE test-mode gate for both Desks and every page; lib/test-mode.ts has none of its own. T-1724: it lives in
 // fmt-core.js
 const {testGate, TEST_LABEL} = F;
 
@@ -52,8 +52,8 @@ describe('demoPolicy', () => {
 
 describe('screens use the shared gate (no ad-hoc demo rendering)', () => {
   const read = rel => fs.readFileSync(path.join(HERE, '..', rel), 'utf8');
-  it('one gate: lib/test-mode.js defines none; useTestMode reads fmt-core.js testGate', () => {
-    expect(read('lib/test-mode.js')).not.toMatch(/function testGate|TEST_LABEL/);
+  it('one gate: lib/test-mode.ts defines none; useTestMode reads fmt-core.js testGate', () => {
+    expect(read('lib/test-mode.ts')).not.toMatch(/function testGate|TEST_LABEL/);
     expect(read('hooks/useTestMode.js')).toMatch(/fmtCore\.testGate\(status\)/);
   });
   it('Market insight v2 renders through demoPolicy', () => {

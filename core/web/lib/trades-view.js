@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // Owner 8 Nov 2026 (Trades rebuild): the Trades page's ONE read, GET /api/trades/personal/view (core/trades/trades_view.py).
 // The trades service builds the whole first view when its data changes and serves it from memory; after the first read
 // the page asks `?since=<rev>` and gets only the parts that changed (an unchanged view is a few bytes). Pure helpers:

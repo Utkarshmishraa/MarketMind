@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // 6 Oct (UI review): Session control is the "control manager": one row per feature/service with its current state,
 // who/what it affects and where it is changed. Pure helpers (tested without rendering).
 //

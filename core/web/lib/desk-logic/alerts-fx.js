@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 "use strict";
 // T-341 (user 6 Oct 2026): urgent-event effects for trades the user HAS TAKEN (open positions from /monitor): stop hit / approaching,
 // early-exit warning, target approaching / hit, daily limit. The row pulses, a banner may stay until acknowledged and a short

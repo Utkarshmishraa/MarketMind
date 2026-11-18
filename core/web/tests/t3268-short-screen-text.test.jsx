@@ -27,7 +27,7 @@ const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PAGES = {
   Options: ['components/market-insight'], Dashboard: ['components/dashboard'], News: ['components/ai/news'],
   Portfolio: ['components/portfolio'], 'Paper ledger': ['components/paper-ledger'], shell: ['components/shell'],
-  settings: ['components/settings'], 'page help': ['components/CardGuide.jsx', 'lib/card-guide.js'],
+  settings: ['components/settings'], 'page help': ['components/CardGuide.jsx', 'lib/card-guide.ts'],
 };
 const noop = () => {};
 const R = node => render(<EmptySessionContext.Provider value={{mode: 'CLOSED', trading_day: false, as_of: '2026-10-31T11:00:00+05:30'}}>{node}</EmptySessionContext.Provider>);

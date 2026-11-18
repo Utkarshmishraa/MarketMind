@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 import {useEffect, useState} from 'react';
 import {isLoopbackHostname, isTrustedAppHostname} from './backend-transport';
 

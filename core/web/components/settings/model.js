@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // Settings: pure functions (no I/O; unit-tested). Every value comes from the settings registry
 // (/api/ideas/settings-overview), the server's Kite status or the session schedule. A missing input is UNAVAILABLE
 // with its reason, never a default figure. used by System › Kite and accounts (the Kite connection) and System ›

@@ -15,16 +15,17 @@ export const SHARED_LANE_LIMIT = MAX_IN_FLIGHT - 1;   // normal reads in flight:
 
 // The shell's header facts (lib/use-shell-status.js, the AI switch, the TEST banner); tests/t2795-read-order.test.js
 // checks each against the constant its reader uses.
-export const FIRST_PATHS = Object.freeze([
+export const FIRST_PATHS: readonly string[] = Object.freeze([
   '/api/ideas/ui-prefs/switches', '/api/ideas/session/mode', '/api/ideas/config-context', '/api/shell/machine',
   '/api/broker/session/today', '/api/shell/health', '/api/ideas/market/indices', '/api/ideas/test-mode',
 ]);
 
-const LANES = Object.freeze(['first', 'normal']);
+export type Lane = 'first' | 'normal';
+const LANES: readonly string[] = Object.freeze(['first', 'normal']);
 const first = new Set(FIRST_PATHS);
 
 /** The lane of a GET: by its same-origin path (query and origin ignored). */
-export function laneOf(url) {
+export function laneOf(url: unknown): Lane {
   let path = String(url || '');
   const scheme = path.indexOf('://');
   if (scheme >= 0) { const slash = path.indexOf('/', scheme + 3); path = slash < 0 ? '/' : path.slice(slash); }
@@ -32,40 +33,52 @@ export function laneOf(url) {
   return first.has(path) ? 'first' : 'normal';
 }
 
-function abortError() {
+function abortError(): Error {
   const e = new Error('aborted');
   e.name = 'AbortError';
   return e;
 }
 
+type Job = {
+  start: () => unknown;
+  resolve: (value: unknown) => void;
+  reject: (reason: unknown) => void;
+  off: (() => void) | null;
+};
+
+export type ReadScheduler = {
+  run: <T>(lane: string, start: () => T | PromiseLike<T>, signal?: AbortSignal | null) => Promise<Awaited<T>>;
+  stats: () => {inFlight: Record<Lane, number>; queued: Record<Lane, number>};
+};
+
 /**
  * run(lane, start, signal?) -> start()'s promise, started when the lane's turn comes (at once when a connection is free
  * for it). A queued read whose signal aborts leaves the queue with AbortError.
  */
-export function createReadScheduler() {
-  const queues = {first: [], normal: []};
-  const busy = {first: 0, normal: 0};
+export function createReadScheduler(): ReadScheduler {
+  const queues: Record<Lane, Job[]> = {first: [], normal: []};
+  const busy: Record<Lane, number> = {first: 0, normal: 0};
 
   const total = () => busy.first + busy.normal;
 
-  function launch(lane, job) {
+  function launch(lane: Lane, job: Job) {
     if (job.off) job.off();
     busy[lane] += 1;
-    let p;
+    let p: Promise<unknown>;
     try { p = Promise.resolve(job.start()); } catch (e) { p = Promise.reject(e); }
     const done = () => { busy[lane] -= 1; pump(); };
     p.then(done, done);
     p.then(job.resolve, job.reject);
   }
   function pump() {
-    while (queues.first.length && total() < MAX_IN_FLIGHT) launch('first', queues.first.shift());
-    while (queues.normal.length && total() < MAX_IN_FLIGHT && busy.normal < SHARED_LANE_LIMIT) launch('normal', queues.normal.shift());
+    while (queues.first.length && total() < MAX_IN_FLIGHT) launch('first', queues.first.shift()!);
+    while (queues.normal.length && total() < MAX_IN_FLIGHT && busy.normal < SHARED_LANE_LIMIT) launch('normal', queues.normal.shift()!);
   }
-  function run(lane, start, signal = null) {
-    const name = LANES.includes(lane) ? lane : 'normal';
+  function run<T>(lane: string, start: () => T | PromiseLike<T>, signal: AbortSignal | null = null): Promise<Awaited<T>> {
+    const name: Lane = LANES.includes(lane) ? lane as Lane : 'normal';
     if (signal && signal.aborted) return Promise.reject(abortError());
-    return new Promise((resolve, reject) => {
-      const job = {start, resolve, reject, off: null};
+    return new Promise<Awaited<T>>((resolve, reject) => {
+      const job: Job = {start, resolve: resolve as (value: unknown) => void, reject, off: null};
       if (signal && typeof signal.addEventListener === 'function') {
         const onAbort = () => {
           const q = queues[name], i = q.indexOf(job);

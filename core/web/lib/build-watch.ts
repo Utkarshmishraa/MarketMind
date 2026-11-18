@@ -5,21 +5,24 @@
 /** How often the tab asks which build the server runs, also while hidden: a stale hidden tab is the one nobody looks at. */
 export const BUILD_WATCH_MS = 60000;
 
-const known = (build) => {
+const known = (build: unknown): string => {
   const text = String(build ?? '').trim();
   return text && !/^(unknown|not read yet)$/i.test(text) ? text : '';
 };
 
 /** The build this tab loaded with: kept once read; an unreadable answer never sets it. */
-export const loadedBuild = (kept, read) => kept || known(read);
+export const loadedBuild = (kept: string | null | undefined, read: unknown): string => kept || known(read);
 
 /** The server runs another build than this tab loaded with. An unreadable read says nothing. */
-export const buildChanged = (loaded, read) => Boolean(loaded && known(read) && known(read) !== loaded);
+export const buildChanged = (loaded: string | null | undefined, read: unknown): boolean =>
+  Boolean(loaded && known(read) && known(read) !== loaded);
+
+export type BuildPlan = 'none' | 'reload' | 'notice';
 
 /** What to do about it. 'reload': a hidden tab with no audio running loses nothing. 'notice': the person decides when: the tab
  *  may be mid-typing, and a reload would lock the audio of a tab that can sound now (a browser unlocks audio only on a
  *  click in that page), which would silence the next stop for the sake of newer rules. 'none': this tab is current. */
-export function buildPlan({changed, hidden, audioRunning}) {
+export function buildPlan({changed, hidden, audioRunning}: {changed: boolean; hidden: boolean; audioRunning: boolean}): BuildPlan {
   if (!changed) return 'none';
   return hidden && !audioRunning ? 'reload' : 'notice';
 }

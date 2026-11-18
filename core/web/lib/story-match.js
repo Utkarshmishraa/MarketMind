@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-2507 wave 1 (audit M10): the ONE matcher of news stories to NSE symbols. The News page groups by it (home of the
 // stories) and filters to one symbol (/news?symbol=, the link the Options and other pages give), Holdings lists the stories
 // on what you hold and the Dashboard counts the stories on your trades and ideas. Pure; no fetch.
