@@ -1017,12 +1017,8 @@ A refused row names the containers that blocked it; the same containers blocking
 alert naming them. Every switch moment writes one line (`mm-start.log`, the rest row's `vm_switch`): switching ON/OFF,
 what this process sees and what the user environment holds (a mismatch means: restart the watchdog task).
 
-T-3804 EXCEPTION to the T-3379 limits rule (lead, 17 Nov 2026; owner to review; `tests/ops/test_memory_budget.py`
-T3804_SESSION_LIMITS_EXCEPTION_MB): in session the live containers' limits (web 512, broker 1024, ideas 4096, trades
-352, market-data 640, jobs 4608 at its session limit, ai 1024, collector 1024 = 13,280 MB) plus the 1,024 MB Docker
-reserve are 14,304 MB in the 12,288 MB session VM, 2,016 MB over (992 without ai). Limits are ceilings no service reaches
-together; the measured peaks, 4,722 + 4,608 + 1,024 + 1,536 test headroom = 11,890 MB, fit. No limit is lowered; the test
-fails if the gap grows and when it closes (then the exception is deleted). The size warning compares the VM with the
+Session size 16 GB / 16 CPUs (owner 18 Nov 2026): the live containers' limits with jobs at its session limit plus the
+Docker reserve (14,304 MB) fit it, so the T-3804 exception of 17 Nov (12 GB session VM, 2,016 MB over) is deleted. The size warning compares the VM with the
 part of the day's size only, so this gap raises no warning. The heavy jobs profile asks for at most the VM's CPUs and
 its memory minus the Docker reserve: the owner's JOBS_CPUS_HEAVY 18 in the 16-CPU night VM gives 16, said in one plain
 line (`config` and `clamped` in the watchdog's jobs note and the rest-log row); the owner decides the value.

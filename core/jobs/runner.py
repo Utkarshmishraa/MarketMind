@@ -134,6 +134,8 @@ def module_available(module: str) -> tuple[bool, str | None]:
     return (True, None) if found else (False, f"module {module} not installed yet")
 
 
+REBUILD_JOB_NAME = "backtest_stale_rebuild"   # owner 18 Nov 2026: the one job the dated in-session exception covers
+REBUILD_IN_SESSION_TIMEOUT_S = 8 * 3600   # owner 18 Nov 2026: a whole rebuild on the dated exception, never cut at the 90-min night timeout
 STDERR_TAIL_LINES = 60
 PROGRESS_EVERY_S = 300.0   # owner 17 Nov 2026: a running job is never silent longer than this (T-4071)
 
@@ -472,7 +474,8 @@ class Runner:
                 "failure_class": prev.get("failure_class") if carry else None}
         # T-1307: a forced run skips the catch-up rules, but a Kite-heavy / CPU-heavy job still keeps the market-hours
         # guard (hold_heavy) unless --allow-market-hours was given.
-        if (guard_live or hold_heavy) and job.kite_heavy and self.in_live_window(started):
+        if ((guard_live or hold_heavy) and job.kite_heavy and self.in_live_window(started)
+                and not (job.name == REBUILD_JOB_NAME and shared.session.rebuild_in_session_today(started))):
             # On-boot / Persistent catch-up during the live session must not compete with warm-up and the ideas
             # worker for Kite REST limits. DEFERRED is not final: the next run after the close picks it up.
             why = (f"live session open ({self.live_opens_text(started)}): "
@@ -543,7 +546,12 @@ class Runner:
             previous_env = os.environ.get(job_result.ENV)
             os.environ[job_result.ENV] = str(result_file)
             timeout, capped, night_capped = float(job.timeout_seconds), False, False
-            if guard_live and job.night_hold:
+            # owner 18 Nov 2026 ("make sure backtest finishes even if it takes some time in market hours today"): on the
+            # dated exception the rebuild is neither capped at the session start nor at its night timeout
+            in_session_rebuild = job.name == REBUILD_JOB_NAME and shared.session.rebuild_in_session_today(self.clock())
+            if in_session_rebuild:
+                timeout = max(timeout, REBUILD_IN_SESSION_TIMEOUT_S)
+            if guard_live and job.night_hold and not in_session_rebuild:
                 # T-978: a night-hold job yields at the next market-day hold (08:45 on a weekday), DEFERRED, never into it.
                 to_hold = self.seconds_to_night_hold(self.clock())
                 if to_hold is not None and to_hold < timeout:
@@ -551,7 +559,7 @@ class Runner:
                         status, reason = DEFERRED, f"heavy job: market-day hold started; {NEXT_CHAIN}"
                         break
                     timeout, night_capped = to_hold, True
-            if (guard_live or hold_heavy) and job.kite_heavy:
+            if (guard_live or hold_heavy) and job.kite_heavy and not in_session_rebuild:
                 # M-007: a heavy job must yield at the window start. It is stopped when the window opens (DEFERRED,
                 # not final); a job that cannot even finish a start-up before the open is not started.
                 to_open = self.seconds_to_live_window(self.clock())

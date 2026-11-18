@@ -53,7 +53,7 @@ def _switch_on(monkeypatch):
 
 
 def test_the_two_sizes_are_the_owners_values_and_the_switch_is_opt_in():
-    assert (SESSION, NIGHT) == ({"memory_mb": 12288, "cpus": 12}, {"memory_mb": 22528, "cpus": 20})   # owner 17 Nov 22:30: 20 CPUs at night
+    assert (SESSION, NIGHT) == ({"memory_mb": 16384, "cpus": 16}, {"memory_mb": 22528, "cpus": 20})   # owner 18 Nov 2026: 16 GB / 16 in session   # owner 17 Nov 22:30: 20 CPUs at night
     assert rc.vm_sizes(CONF) == {"session": SESSION, "night": NIGHT} and "WSL_VM_SWITCH_ENABLED" not in CONF
     assert rc.vm_sizes({**CONF, "WSL_VM_NIGHT_CPUS": "x"}) is None   # a broken value switches nothing
     assert rc.vm_switch_on(ON) and not rc.vm_switch_on({}) and not rc.vm_switch_on({"MM_WSL_VM_SWITCH": "0"})
@@ -225,10 +225,10 @@ def test_the_morning_start_switches_to_the_session_size_before_the_stack_starts(
     assert start(m, box) == 0
     order = [m.index(WSL_DOWN), m.index(["docker", "desktop", "stop"]), m.index(["docker", "desktop", "start"]),
              m.index(DESIRED)]
-    assert order == sorted(order) and m.size == (12288, 12), "WSL restarts first, then the stack starts"
+    assert order == sorted(order) and m.size == (16384, 16), "WSL restarts first, then the stack starts"
     assert m.index(["docker", "ps", "--format"]) < m.index(WSL_DOWN) and m.has(["wsl.exe", "-d"])   # the busy checks first
     text = box["cfg"].read_text(encoding="utf-8")
-    assert "memory=12GB" in text and "processors=12" in text and "sparseVhd=true" in text and "# swap stays" in text
+    assert "memory=16GB" in text and "processors=16" in text and "sparseVhd=true" in text and "# swap stays" in text
     first = list(box["cfg"].parent.glob(".wslconfig.mm-backup-*"))
     assert [p.name for p in first] == [".wslconfig.mm-backup-20261019"]
     assert first[0].read_bytes() == OWNER_WSLCONFIG.encode("utf-8")
@@ -237,7 +237,7 @@ def test_the_morning_start_switches_to_the_session_size_before_the_stack_starts(
     assert row["result"] == "switched" and row["part"] == "session" and row["by"] == "mm start"
     assert not (box["state"] / "maintenance").exists()
     # the night rest switches back; the FIRST backup is never overwritten and no second one is written
-    night = Machine(at(MON, 19, 0), box["cfg"], size=(12288, 12))
+    night = Machine(at(MON, 19, 0), box["cfg"], size=(16384, 16))
     assert switch(night, box) == 0 and night.size == (22528, 20)
     assert [p.read_bytes() for p in box["cfg"].parent.glob(".wslconfig.mm-backup-*")] == [OWNER_WSLCONFIG.encode("utf-8")]
 
@@ -284,7 +284,7 @@ def test_the_start_and_rest_log_say_whether_switching_is_on_and_where_from(box, 
     log = (box["state"] / rc.START_LOG).read_text(encoding="utf-8")
     assert "WSL size switching ON: this process sees MM_WSL_VM_SWITCH=1" in log
     monkeypatch.setattr(rc, "nightly_decision", lambda *a, **k: {"action": "skip", "reason": "no room"})
-    rc.do_rest(Machine(at(FRI, 19, 0), box["cfg"], size=(12288, 12)), "2026-10-16", state_dir=box["state"],
+    rc.do_rest(Machine(at(FRI, 19, 0), box["cfg"], size=(16384, 16)), "2026-10-16", state_dir=box["state"],
                freeze_held=False, conf=CONF, schedule=SCHEDULE, wslconfig=box["cfg"], mutex=lambda n: False)
     rows = [json.loads(x) for x in (box["state"] / rc.REST_LOG).read_text(encoding="utf-8").splitlines()]
     assert next(r for r in reversed(rows) if r.get("event") == "rest")["vm_switch"].startswith("WSL size switching ON")
@@ -305,7 +305,7 @@ def test_compact_disks_refusals_hold_the_switch(box, busy, why):
 def test_lock_contention_with_the_rest_is_a_refusal(box):
     def held(*a, **k):
         raise rc.DeployLockBusy("rest 2026-10-16")
-    m = Machine(at(MON, 7, 30), box["cfg"], size=(12288, 12))
+    m = Machine(at(MON, 7, 30), box["cfg"], size=(16384, 16))
     assert switch(m, box, locker=held) == 2 and not m.has(WSL_DOWN)
     assert "deploy lock (rest 2026-10-16)" in vm_rows(box["state"])[-1]["reason"]
 
@@ -335,11 +335,11 @@ def test_at_0804_a_slow_restart_with_a_silent_engine_gives_up_before_the_window(
 
 
 def test_a_hanging_wsl_shutdown_times_out_and_the_vm_keeps_its_size(box):
-    m = Machine(at(MON, 7, 0), box["cfg"], size=(12288, 12), slow={"wsl.exe --shutdown": 9999})   # night: wants 22 GB
-    assert switch(m, box) == 1 and m.size == (12288, 12)
+    m = Machine(at(MON, 7, 0), box["cfg"], size=(16384, 16), slow={"wsl.exe --shutdown": 9999})   # night: wants 22 GB
+    assert switch(m, box) == 1 and m.size == (16384, 16)
     assert m.last_at() <= at(MON, 7, 10)
     reason = vm_rows(box["state"])[-1]["reason"]
-    assert "wsl --shutdown failed" in reason and "the VM keeps 11.7 GB / 12 CPUs" in reason
+    assert "wsl --shutdown failed" in reason and "the VM keeps 15.7 GB / 16 CPUs" in reason
 
 
 def test_a_failed_docker_desktop_start_says_which_size_boots_next(box):
@@ -369,7 +369,7 @@ def test_a_partial_write_leaves_the_owners_file_whole_and_nothing_restarts(box, 
 # ── the night and other days ─────────────────────────────────────────────────────────────────────────────────────
 def test_the_night_rest_switches_after_the_stack_stopped_and_before_the_nightly_suite(box, monkeypatch):
     monkeypatch.setattr(rc, "nightly_decision", lambda *a, **k: {"action": "start", "reason": "room tonight"})
-    m = Machine(at(FRI, 19, 0), box["cfg"], size=(12288, 12), app=True)
+    m = Machine(at(FRI, 19, 0), box["cfg"], size=(16384, 16), app=True)
     assert rc.do_rest(m, "2026-10-16", state_dir=box["state"], freeze_held=False, conf=CONF, schedule=SCHEDULE,
                       wslconfig=box["cfg"], mutex=lambda n: False) == 0
     assert m.index(WSL_DOWN) < m.index(["START", *[str(a) for a in rc.NIGHTLY]])

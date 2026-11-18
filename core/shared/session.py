@@ -1477,6 +1477,26 @@ def freeze_anchors(env: dict | None = None) -> tuple[str | None, str | None]:
     return conf.get("FREEZE_START"), conf.get("FREEZE_END")
 
 
+REBUILD_IN_SESSION_ENV = "MIA_REBUILD_IN_SESSION_ON"   # deploy/ops.conf REBUILD_IN_SESSION_ON, passed by the deploy
+
+
+def rebuild_in_session_today(now: datetime, env: dict | None = None) -> bool:
+    """Owner 18 Nov 2026 07:20 ("keep the backtest running ... the setting for the entire day today"): on the one IST date
+    named by deploy/ops.conf REBUILD_IN_SESSION_ON (containers: MIA_REBUILD_IN_SESSION_ON, passed by the deploy) the
+    backtest stale-cache rebuild may start and keep running inside the session. Any other date, or an empty value: the
+    session hold holds it as always. Only the rebuild: no other heavy job, no Kite-heavy read, no deploy rule changes."""
+    env = os.environ if env is None else env
+    named = (env.get(REBUILD_IN_SESSION_ENV) or "").strip()
+    if not named:
+        policy = Path(__file__).resolve().parents[2] / "scripts" / "mm_policy.py"
+        if policy.is_file():
+            freeze_anchors(env)   # loads the one ops.conf parser module
+            import sys
+            mod = sys.modules.get("_market_schedule_mm_policy")
+            named = str((mod.load_conf() if mod else {}).get("REBUILD_IN_SESSION_ON") or "").strip()
+    return bool(named) and named == now.astimezone(IST).date().isoformat()
+
+
 def change_freeze(now: datetime, schedule: Schedule | None = None, anchors: tuple | None = None) -> dict:
     """The change freeze at the instant ``now`` (aware): ``hold_window`` over ``freeze_anchors`` plus held / day / clock
     (IST). Heavy in-app work (a Test-a-day run) refuses while ``held``."""

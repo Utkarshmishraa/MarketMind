@@ -107,21 +107,13 @@ def _limits_over_budget(limits_mb: dict, vm_mb: int, reserve_mb: int) -> int:
     return max(0, round(sum(limits_mb.values()) + reserve_mb - vm_mb))
 
 
-# T-3804 EXCEPTION to the T-3379 limits rule, reasoned and ticketed (lead 17 Nov 2026; OWNER TO REVIEW): in session the
-# live containers' limits with jobs at its session limit (13,280 MB) plus the Docker reserve are 14,304 MB in the
-# 12,288 MB session VM. Limits are ceilings no service reaches together: their measured peaks with jobs, the reserve and
-# test headroom are 11,890 MB and fit (the test above). No limit is lowered (a session must never be starved). The
-# exception is the exact gap: a change that widens it fails here, and once the limits fit it must be deleted.
-T3804_SESSION_LIMITS_EXCEPTION_MB = 2016
-
-
-def test_t3379_the_session_size_applies_the_limits_rule_with_one_ticketed_exception():
+def test_t3379_the_session_size_holds_every_container_limit():
+    # Owner 18 Nov 2026: session size 16 GB / 16 CPUs. The live containers' limits with jobs at its session limit plus the
+    # Docker reserve fit it, so the T-3804 exception of 17 Nov (2,016 MB over the 12 GB session VM) is deleted.
     svc = stack_services()
     limits = {name: _mb(s["mem_limit"]) for name, s in svc.items()}
     assert limits["jobs"] == float(_conf("JOBS_MEMORY_MB"))   # in session jobs is at its session limit (compose)
-    over = _limits_over_budget(limits, SESSION_VM_MB, DOCKER_RESERVE_MB)
-    assert over <= T3804_SESSION_LIMITS_EXCEPTION_MB, f"the session gap grew to {over} MB (T-3804 exception: 2016)"
-    assert over > 0, "the session limits fit now: delete the T-3804 exception (here and in docs/OPERATIONS.md)"
+    assert _limits_over_budget(limits, SESSION_VM_MB, DOCKER_RESERVE_MB) == 0
 
 
 def test_t3379_every_container_limit_together_fits_the_vm_with_the_docker_reserve():
@@ -166,7 +158,7 @@ def test_t3804_the_size_warning_reads_the_size_of_the_part_of_the_day():
     assert "size_warning" not in WD.vm_memory_state(8000.0, SESSION_VM_MB * 0.975, conf, session)
     # ... and the night size in session means the morning switch did not happen (Windows lacks its room)
     big = WD.vm_memory_state(8000.0, VM_MB * 0.975, conf, session)["size_warning"]
-    assert "WSL_VM_SESSION_MEMORY_MB=12288" in big and "vm-size" in big
+    assert "WSL_VM_SESSION_MEMORY_MB=16384" in big and "vm-size" in big
     # at night the session size is too small for the night jobs: a warning, never an incident
     small = WD.vm_memory_state(8000.0, SESSION_VM_MB * 0.975, conf, night)
     assert "WSL_VM_NIGHT_MEMORY_MB=22528" in small["size_warning"] and not WD.vm_low({"heavy_work": {"vm": small}})
