@@ -104,6 +104,14 @@ export function cardPlan(card) {
   const t1 = Array.isArray(lv.targets) ? fin(lv.targets[0]) : null;
   return {plan: {entry: lv.entry, stop: lv.stop, t1}, nowPrice: fin(card.ltp ?? card.payload?.ltp ?? card.quote?.ltp)};
 }
+/** How past alerts of an idea's kind did after the fact, as served on its card (core ideas/alert_record.py): its chips
+ *  record {chips: [{text, tone, title}]} (a sent line and a paper line apart, or "no record yet"); [] when the card
+ *  carries none. A label only: it never changes the alert's tier, word or sound. */
+export function recordChips(card) {
+  return (Array.isArray(card?.record?.chips) ? card.record.chips : [])
+    .filter((c) => c && typeof c.text === 'string' && c.text)
+    .map((c) => ({text: c.text, tone: typeof c.tone === 'string' && c.tone ? c.tone : 'mute', title: typeof c.title === 'string' ? c.title : ''}));
+}
 /** An open position's plan {entry: average price, stop in force, t1} and its now price (the Tracker's row). */
 function positionPlan(row) {
   if (!row) return {plan: null, nowPrice: null};
@@ -188,7 +196,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
         put({id: e.id, tier: e.verified ? 'dec' : e.lapsed ? 'act' : TIER[e.severity], word: e.lapsed ? 'NO LONGER READY' : e.verified ? WORD.READY_VERIFIED : WORD[e.event], event: e.event, severity: e.severity, source: e.source,
           kind: 'idea', ideaId: str(e.ideaId), actNow: ideaNeedsYou(e, served), lapsed: Boolean(e.lapsed), life: lives.get(str(e.ideaId)) || null, ...cardPlan(card),
           segment: alertSegment({tradingsymbol: e.tradingsymbol, symbol: e.symbol, category: e.category || e.alert?.category}), symbol: e.symbol, contract: str(e.symbol || e.tradingsymbol), quick: {symbol: str(e.tradingsymbol || e.symbol)},
-          line: `${[str(plans.get(str(e.ideaId))).replace(/\.$/, ''), str(e.detail) || str(e.label), str(e.exposure).replace(/\.$/, ''), str(e.orderNote)].filter(Boolean).join('. ')}. ${DECIDE}${str(e.parts?.late)}`, levels: card ? ideaLevelsLine(card) : '', news: e.news || null,   // T-3611: the news warning, apart from the line
+          line: `${[str(plans.get(str(e.ideaId))).replace(/\.$/, ''), str(e.detail) || str(e.label), str(e.exposure).replace(/\.$/, ''), str(e.orderNote)].filter(Boolean).join('. ')}. ${DECIDE}${str(e.parts?.late)}`, levels: card ? ideaLevelsLine(card) : '', news: e.news || null, record: recordChips(card),   // T-3611: the news warning, apart from the line
           at: Number.isFinite(e.at) ? e.at : null, desk: true, focus: str(card?.event_id || e.id)});
         continue;
       }

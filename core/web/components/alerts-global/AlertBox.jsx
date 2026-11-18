@@ -31,6 +31,7 @@ import {alertsHref, ALERT_FOCUS_EVENT, deskFocusOf, NO_ACTIVE_ALERTS} from './al
 import {useSoundToggle} from './sound-toggle';
 import fx from './fx';
 import Icon from '../ui/Icon';
+import {Chip} from '../ui/StateLine';
 import {useNow} from '../ui/use-now';
 import styles from './AlertBox.module.css';
 
@@ -100,7 +101,8 @@ function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, onOpen = nu
     <b>{item.word}{item.count > 1 ? <small data-testid="alert-repeat-count">{` ×${item.count}`}</small> : null}</b>
     <span className={styles.when} title={item.at ? timestampAge(item.at, now).title || undefined : undefined}>{view.time}</span>
   </>;
-  const extra = item.number || item.service || item.snoozedUntil;
+  const record = Array.isArray(item.record) ? item.record : [];
+  const extra = item.number || item.service || item.snoozedUntil || record.length;
   return (
     <li className={styles.item} data-tier={item.tier} data-alert={item.id} data-event={item.event}>
       {/* owner 17 Nov 2026: one line per alert: the contract's name, its state word and the time; the line itself opens
@@ -115,6 +117,9 @@ function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, onOpen = nu
             <div className={styles.moreBody} data-testid="alert-more-actions">
               {/* owner 16 Nov 2026: the one number that changed; the sentence, levels and news stay on the idea's card */}
               {item.number ? <div className={styles.line} data-testid="alert-number">{item.number}</div> : null}
+              {/* how past alerts of this kind did after the fact: a label, never the alert's word, tier or sound */}
+              {record.length ? <div className={styles.line} data-testid="alert-record">{record.map((c) =>
+                <Chip key={c.text} tone={c.tone} title={c.title || undefined}>{c.text}</Chip>)}</div> : null}
               {item.service ? <ServiceRestartControl service={item.service} readOnly={readOnly} /> : null}
               {item.snoozedUntil ? <div className={styles.line} data-testid="alert-snoozed-until">Snoozed until {hm(item.snoozedUntil)} IST</div> : null}
               {seeable || snoozable.length || dismissable ? <div className={styles.actions}>

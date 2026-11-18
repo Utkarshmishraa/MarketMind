@@ -884,7 +884,9 @@ def _alert_card(row: dict) -> dict:
     plan = next((str(x) for x in row.get("idea_lines") or [] if str(x).startswith(EXIT_PLAN_PREFIX)), None)   # owner 7 Nov: the alert states its exit and levels
     return {"event_id": row.get("event_id"), **({"plan_line": plan} if plan else {}),
             "payload": {"event_type": pay.get("event_type"), "price": pay.get("price"), "detail": {"stop": detail.get("stop")}},
-            **({"risk_1_lot": {"text": risk["text"]}} if isinstance(risk, dict) and isinstance(risk.get("text"), str) else {})}
+            **({"risk_1_lot": {"text": risk["text"]}} if isinstance(risk, dict) and isinstance(risk.get("text"), str) else {}),
+            # how past alerts of its kind did (ideas/alert_record.py): its chips only; never the alert's tier or sound
+            **({"record": {"chips": row["record"]["chips"]}} if isinstance(row.get("record"), dict) and row["record"].get("chips") else {})}
 
 
 def stamp_idea_flow(alerts: list[dict], lanes: dict[str, list[dict]], exposure: dict[str, dict], flow: dict | None,
