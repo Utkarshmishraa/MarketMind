@@ -4008,6 +4008,24 @@ settings:
   decided_by: USER
   how_to_change: A new date is a new owner decision; empty it at the next change after the date (T-3247).
   note: 'Owner, 8 Nov 2026: "16 all day" (Muhurat Sun 8 Nov). An operating decision, not a market fact, so NOT_APPLICABLE. Read only by deploy/docker/watchdog.py jobs_cpu_target.'
+- id: ops.rebuild_in_session_on
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: REBUILD_IN_SESSION_ON
+  default: ''
+  label: The one session day the backtest rebuild may run in market hours
+  meaning: On exactly this IST date the backtest stale-cache rebuild may start and keep running inside the session (jobs loop, rebuild plan with the full pool, no stop at the open, an 8-hour timeout). Any other date, or empty, the session hold holds it as always. Only the rebuild; no other heavy job, no Kite read, no deploy rule changes.
+  unit: date
+  range: empty or 2026-11-18
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/shared/session.py rebuild_in_session_today; core/jobs/tests/test_owner_18nov_rebuild_in_session.py.'
+  decided_by: USER
+  how_to_change: A new date is a new owner decision; empty it at the next change after the date.
+  note: 'Owner, 18 Nov 2026 07:20-07:30: "keep the backtest running ... the setting for the entire day today ... make sure backtest finishes even if it takes some time in market hours today". An operating decision, not a market fact, so NOT_APPLICABLE. Passed to jobs as MIA_REBUILD_IN_SESSION_ON by deploy/docker/Run-Docker.ps1.'
 - id: ops.collector_session_deploy_why
   group: ops
   source:
