@@ -12270,9 +12270,9 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/levels.py, class: OPERATIONS, names: ["ENTRY_SPOTS_KEPT"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ideas/liquidity.py, class: OPERATIONS, names: ["EQUITY_QUOTE_TIMEOUT_S", "MARKET_DATA_SERVE_WINDOW_S", "MAX_BATCH", "NO_WAIT_MS", "QUOTE_FEED_TTL_SECONDS", "REASK_S", "TAPE_LOOKBACK_SESSIONS", "WARM_HOLD_S", "WARM_TICK_S", "WS_NOWAIT_TIMEOUT"],
+  - {file: core/ideas/ideas/liquidity.py, class: OPERATIONS, names: ["EQUITY_QUOTE_TIMEOUT_S", "MARKET_DATA_SERVE_WINDOW_S", "MAX_BATCH", "NO_WAIT_MS", "QUOTE_FEED_WAIT_S", "QUOTE_FEED_TTL_SECONDS", "REASK_S", "TAPE_LOOKBACK_SESSIONS", "WARM_HOLD_S", "WARM_TICK_S", "WS_NOWAIT_TIMEOUT"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ideas/monitor.py, class: OPERATIONS, names: ["FEED_REUSE_MAX_SECONDS", "HELD_QUOTE_BUDGET_S", "QUALITY_TTL_SECONDS"],
+  - {file: core/ideas/ideas/monitor.py, class: OPERATIONS, names: ["FEED_REUSE_MAX_SECONDS", "HELD_QUOTE_BUDGET_S", "QUALITY_TTL_SECONDS", "TRACKER_WAIT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/monitor.py, class: OPERATIONS, names: ["SEND_FAILED_PASSES", "LANE_FAILED_CLOSES"],
      reason: "T-3740 (review A F-12, F-19): how many worker passes in a row with a ready alert not sent, and how many options lane closes in a row that failed, raise the Ideas monitoring alert; health counts with no trading value"}
