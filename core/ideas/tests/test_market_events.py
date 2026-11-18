@@ -8,8 +8,10 @@ from datetime import date, datetime, timedelta, timezone
 import httpx
 import pytest
 
-from market_events import cli, sources as src
-from market_events.store import IST, EventStore, events_between, merge_events
+from market_events import service, sources as src
+from market_events.dto import IST
+from market_events.repository import EventStore
+from market_events.service import events_between, merge_events
 
 FETCHED = datetime(2026, 10, 4, 21, 15, tzinfo=timezone.utc)  # 02:45 IST 5 Oct
 
@@ -166,22 +168,22 @@ def test_download_stores_pushes_ban_and_keeps_last_good_on_failure(tmp_path):
         pushed.append(json.loads(request.content))
         return httpx.Response(200, json={"set": 3})
 
-    results = cli.download(cfg, http=http_for(Nse(), tmp_path), now=lambda: FETCHED,
+    results = service.download(cfg, http=http_for(Nse(), tmp_path), now=lambda: FETCHED,
                            push_transport=httpx.MockTransport(orchestrator))
     # the T-377 constituent source and the T-3611 release sources are not in this test config (covered by
     # test_t377_rules_verification.py and test_t3611_macro_releases.py)
     assert {k: v["status"] for k, v in results.items()} == dict.fromkeys(
-        [n for n in cli.SOURCE_ORDER if n != "nifty50_constituents" and n not in cli.rel.RELEASE_SOURCES], "OK")
-    assert cli.exit_code(results) == 0
+        [n for n in service.SOURCE_ORDER if n != "nifty50_constituents" and n not in service.rel.RELEASE_SOURCES], "OK")
+    assert service.exit_code(results) == 0
     assert pushed == [{"symbols": ["AMBUJACEM", "BANDHANBNK", "SAIL"], "as_of": "2026-10-05", "source": "NSE"}]
     store = EventStore(tmp_path / "events")
     first = store.read("nse_board_meetings")
     assert first["status"] == "OK" and len(first["events"]) == 2
 
     later = FETCHED + timedelta(days=1)
-    results = cli.download(cfg, only=["nse_board_meetings"], http=http_for(Nse(block_api=True), tmp_path / "x"),
+    results = service.download(cfg, only=["nse_board_meetings"], http=http_for(Nse(block_api=True), tmp_path / "x"),
                            now=lambda: later)
-    assert results["nse_board_meetings"]["status"] == "UNAVAILABLE" and cli.exit_code(results) == 2
+    assert results["nse_board_meetings"]["status"] == "UNAVAILABLE" and service.exit_code(results) == 2
     kept = store.read("nse_board_meetings")
     assert kept["status"] == "UNAVAILABLE" and kept["events"] == first["events"]
     assert kept["last_success_at"] == first["last_success_at"]
@@ -189,11 +191,11 @@ def test_download_stores_pushes_ban_and_keeps_last_good_on_failure(tmp_path):
 
 
 def test_push_failure_is_reported(tmp_path):
-    results = cli.download(config(tmp_path), only=["nse_fo_ban"], http=http_for(Nse(), tmp_path),
+    results = service.download(config(tmp_path), only=["nse_fo_ban"], http=http_for(Nse(), tmp_path),
                            now=lambda: FETCHED, push_transport=httpx.MockTransport(lambda r: httpx.Response(503)),
                            push_sleep=lambda s: None)   # T-1465: the push retries a 5xx
     assert results["nse_fo_ban"]["status"] == "OK" and results["nse_fo_ban"]["push_error"]
-    assert cli.exit_code(results) == 2
+    assert service.exit_code(results) == 2
 
 
 def test_merge_keeps_earliest_known_at():
@@ -208,7 +210,7 @@ def test_merge_keeps_earliest_known_at():
 
 def test_events_between_as_of_symbols_and_dedupe(tmp_path):
     cfg = config(tmp_path)
-    cli.download(cfg, http=http_for(Nse(), tmp_path), now=lambda: FETCHED, push=False)
+    service.download(cfg, http=http_for(Nse(), tmp_path), now=lambda: FETCHED, push=False)
     directory = tmp_path / "events"
     rows = events_between("2026-10-05", "2026-10-31", directory=directory)
     tcs = [r for r in rows if r["symbol"] == "TCS" and r["event_type"] == "BOARD_MEETING"]
@@ -230,15 +232,15 @@ def test_events_between_as_of_symbols_and_dedupe(tmp_path):
 def test_universe_missing_keeps_everything(tmp_path):
     cfg = config(tmp_path, kite_catalogue_file=str(tmp_path / "missing.json"))
     cfg["sources"]["kite_expiries"]["enabled"] = False
-    results = cli.download(cfg, only=["nse_event_calendar"], http=http_for(Nse(), tmp_path), now=lambda: FETCHED)
+    results = service.download(cfg, only=["nse_event_calendar"], http=http_for(Nse(), tmp_path), now=lambda: FETCHED)
     assert results["nse_event_calendar"]["universe"] == "UNFILTERED" and results["nse_event_calendar"]["fetched"] == 3
 
 
 def test_shipped_config_is_complete():
-    from market_events.store import load_config
+    from market_events.repository import load_config
     shipped = load_config()
     # T-2284: nse_combined_oi is its own job (market_events.combined_oi), not part of `download`
-    assert set(shipped["sources"]) == set(cli.SOURCE_ORDER) | {"nse_combined_oi"}
+    assert set(shipped["sources"]) == set(service.SOURCE_ORDER) | {"nse_combined_oi"}
     assert all(s.get("url") or s.get("source_url") or s.get("url_template") for s in shipped["sources"].values())
     assert shipped["sources"]["rbi_mpc"]["meetings"] and shipped["sources"]["rbi_mpc"]["published_on"]
 
@@ -361,9 +363,9 @@ def test_timeout_and_failed_handshake_are_retried_and_reported(tmp_path):
 
 def test_last_good_copy_is_kept_with_age_and_last_success(tmp_path):
     cfg = config(tmp_path)
-    cli.download(cfg, only=["nse_board_meetings"], http=http_for(Nse(), tmp_path), now=lambda: FETCHED)
+    service.download(cfg, only=["nse_board_meetings"], http=http_for(Nse(), tmp_path), now=lambda: FETCHED)
     later = FETCHED + timedelta(days=2, hours=1)
-    results = cli.download(cfg, only=["nse_board_meetings"], http=http_for(Nse(block_api=True), tmp_path / "x"),
+    results = service.download(cfg, only=["nse_board_meetings"], http=http_for(Nse(block_api=True), tmp_path / "x"),
                            now=lambda: later)
     row = results["nse_board_meetings"]
     assert row["status"] == "UNAVAILABLE" and row["age_days"] == 2 and "HTTP 403" in row["reason"]
@@ -371,7 +373,7 @@ def test_last_good_copy_is_kept_with_age_and_last_success(tmp_path):
     stored = EventStore(tmp_path / "events").read("nse_board_meetings")
     assert len(stored["events"]) == 2 and stored["last_success_at"] == FETCHED.isoformat()
     (tmp_path / "n").mkdir()
-    never = cli.download(config(tmp_path / "n"), only=["nse_event_calendar"],
+    never = service.download(config(tmp_path / "n"), only=["nse_event_calendar"],
                          http=http_for(Nse(block_api=True), tmp_path / "y"), now=lambda: later)
     assert never["nse_event_calendar"]["age_days"] is None and "no earlier good copy" in never["nse_event_calendar"]["error"]
 
@@ -379,6 +381,6 @@ def test_last_good_copy_is_kept_with_age_and_last_success(tmp_path):
 def test_exit_code_advisory_only_nse_failures_exit_zero():
     nse_down = {"nse_fo_ban": {"status": "UNAVAILABLE"}, "nse_board_meetings": {"status": "UNAVAILABLE"},
                 "rbi_mpc": {"status": "OK"}}
-    assert cli.exit_code(nse_down) == 2                       # non-advisory job: still a failure
-    assert cli.exit_code(nse_down, advisory=True) == 0        # advisory: warning only
-    assert cli.exit_code({"kite_expiries": {"status": "UNAVAILABLE"}}, advisory=True) == 2   # not an NSE source
+    assert service.exit_code(nse_down) == 2                       # non-advisory job: still a failure
+    assert service.exit_code(nse_down, advisory=True) == 0        # advisory: warning only
+    assert service.exit_code({"kite_expiries": {"status": "UNAVAILABLE"}}, advisory=True) == 2   # not an NSE source

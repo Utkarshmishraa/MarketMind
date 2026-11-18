@@ -428,7 +428,7 @@ def ban_fallback(ban_store, day: date) -> dict | None:
 def snapshot(ban_store, operations=None, *, now: datetime | None = None, idea_connect=None, steps=None) -> dict:
     """Live snapshot from the deployed config and state files. ``steps`` (a StepTimer) times each input (T-2693)."""
     lap = steps.lap if steps is not None else (lambda _name: None)
-    from market_events.store import EventStore, data_dir, load_config
+    from market_events.repository import EventStore, data_dir, load_config
 
     now = now or datetime.now(timezone.utc)
     view = scheduler_view.read(now)   # T-3004: fail closed: the route then says the batch state could not be read

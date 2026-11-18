@@ -1,4 +1,5 @@
-"""Event sources: a polite HTTP client plus pure parsers (tested with fixtures, no network in tests).
+"""Event sources: a polite HTTP client plus pure parsers (tested with fixtures, no network in tests). T-4131: the
+adapter layer of market_events (NSE, RBI reviewed data, the Kite catalogue); the service decides what to do with them.
 
 Etiquette (see docs/BATCHES_AND_CALENDAR.md): clear User-Agent, one request per host every
 `min_interval_seconds`, cached bodies re-used within `cache_ttl_minutes`, a home-page cookie handshake
@@ -19,7 +20,7 @@ from urllib.parse import urlsplit
 import httpx
 
 import shared.session
-from market_events.store import IST
+from market_events.dto import IST
 
 
 def _expiry_hhmm(day: str, *, index: bool) -> str:
@@ -53,6 +54,7 @@ NSE_DOMAIN = "nseindia.com"
 
 
 def is_nse_host(host: str) -> bool:
+    """True for nseindia.com and its subdomains (they need the cookie handshake), port ignored."""
     host = host.split(":", 1)[0].lower()
     return host == NSE_DOMAIN or host.endswith("." + NSE_DOMAIN)
 
@@ -66,11 +68,15 @@ class _PayloadTooLarge(SourceUnavailable):
 
 
 class PoliteHttp:
+    """The one HTTP client of the downloads: a spaced request per host, bounded retries, an optional body cache."""
+
     def __init__(self, http_config: dict, cache_dir: Path | None, cache_ttl_minutes: float = 0, *,
                  transport: httpx.BaseTransport | None = None, sleep: Callable[[float], None] = _time.sleep,
                  monotonic: Callable[[], float] = _time.monotonic,
                  now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
                  rand: Callable[[], float] = random.random):
+        """Read the etiquette numbers from ``http_config`` (market_events.yaml ``http``); clock, sleep and transport
+        are injectable for tests."""
         self.cache_dir = Path(cache_dir) if cache_dir else None
         self.cache_ttl = float(cache_ttl_minutes or 0) * 60
         self.min_interval = float(http_config.get("min_interval_seconds", 3))
@@ -93,6 +99,7 @@ class PoliteHttp:
             timeout=float(http_config.get("timeout_seconds", self.request_timeout)), follow_redirects=True, transport=transport)
 
     def close(self) -> None:
+        """Close the underlying HTTP connections."""
         self.client.close()
 
     def _cache_paths(self, url: str) -> tuple[Path, Path] | None:
@@ -468,6 +475,8 @@ def kite_expiry_events(catalogue: dict, underlyings: Iterable[str], *, source_ur
 
 
 def load_universe(catalogue_path: Path) -> set[str] | None:
+    """The F&O underlyings named in the cached Kite NFO catalogue; None when it is missing, unreadable or empty (then
+    the NSE sources are not filtered)."""
     try:
         payload = json.loads(Path(catalogue_path).read_text(encoding="utf-8"))
     except (OSError, ValueError):

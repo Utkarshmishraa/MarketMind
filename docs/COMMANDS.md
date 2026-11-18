@@ -396,6 +396,8 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && ARROW_D
 ```powershell
 # One Python test file or folder (core services); add -k NAME to pick tests
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t911_alert_service.py'
+# T-4131 one HTTP chain (shared.observability.http_chain) and market_events in layers; the layer guard is in tests/ops/architecture (mm guards)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider shared/observability/tests/test_t4131_http_chain.py ideas/tests/test_t4131_market_events_layers.py ideas/tests/test_market_events.py market_data/tests/test_t827_replay_service.py'
 # Ops / Docker / policy tests (repository root)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops'
 # T-1515 page speed: endpoint budgets (core/config/ui/perf-budget.json apiP95Ms / pages.desk.refreshP95Ms), the list

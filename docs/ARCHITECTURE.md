@@ -835,3 +835,49 @@ The migration remains incomplete: waves 3–6 are still open (portfolio and trad
 remaining pages, the Python routers).
 The migration is complete only when all 15 pages and all 365 declared HTTP handlers are accounted for in their target
 layers.
+
+## 13. Target map: one role per module and service (T-4131, owner 19 Nov 2026)
+Owner, 19 Nov 2026 night: every module and service has one role, and the v2 POC standards (request and response
+logs, timings with budgets, one error shape, security middleware; v2 ADR-0002 and ADR-0003) apply to every service.
+Ownership stays `docs/architecture/owners.yaml` (section 2); this map says how each owner's code is layered and in
+which order the services move. Guard: `tests/ops/architecture/test_t4131_layers.py` (in the guard manifest).
+
+**Layers inside a service** (the v2 rule, kept to the existing package names; never a move only to match the picture):
+
+| Layer | Holds | Never holds |
+|---|---|---|
+| controller (a FastAPI router or a command line) | parse the request or the arguments, call ONE service function, map the answer to a DTO and a status (or a printed line) | SQL, file reads and writes, HTTP calls to providers, business rules |
+| service | the business rules, one named action per function; plain Python, tested without HTTP | SQL, direct file I/O, FastAPI request objects, another service's private package |
+| repository | every read and write of the service's store (SQLite through `connect_db()` / `Repository.connect()`, or files), returning DTOs | rules, HTTP |
+| DTO | the shapes (TypedDict / pydantic) and the rules that belong to a shape (conversion, identity) | I/O of any kind, the clock |
+| adapter | one outside system (NSE, Kite, the release calendars, another service's HTTP API) | rules about what to do with its answer |
+
+Every public function, class and module has a docstring that says what it does for the user, what it reads and
+writes, and what makes it fail.
+
+**One HTTP chain for every FastAPI app** (`shared.observability.http_chain.install_http_chain`, extending what
+existed; logging stays in `shared.observability`), outermost first: `RequestTelemetry` (request and correlation id,
+the `http_request` row), `RequestLog` (one plain console line per request and answer with the correlation id, the
+route time and its budget from `core/config/ui/perf-budget.json` through `page_timing.api_budget`; secrets and the
+portfolio and account bodies hidden; colour only on a terminal), `SecurityHeaders`, `BodyLimit` (1 MiB unless the
+service sets its own; 413), the existing cross-site guard, and the one error shape (`shared.observability.errors`:
+`{action, outcome, reason, hint, detail}`; `detail` keeps FastAPI's old field while callers move to `reason`). Each
+service keeps its own auth (service tokens, the web proxy's session).
+
+**Per service: its one role, its layers today, its migration order** (the moves: T-4132). Order rule: smallest blast
+radius first, the protected capture last, nothing that another agent holds that night, each service in its own release.
+
+| # | Service (owners.yaml) | One role | Layers today | Chain | Next step |
+|---|---|---|---|---|---|
+| 1 | jobs: `core/market_events` | download the scheduled market events, keep the last good copy, answer as-of queries | controllers `cli`, `combined_oi`; services `service`, `mwpl_service`, `ban_retry`; repository `repository`; DTOs `dto`; adapters `sources`, `releases` (T-4131 done) | no HTTP app | stays the reference slice |
+| 1 | market-data: `market_data/replay.py` (REPLAY app) | serve one recorded session's option quotes off-hours | one module (routes + tape reads) | installed (T-4131, first app) | split controller / service with the market-data API |
+| 2 | jobs: `fundamentals`, `data_quality`, `strategy_lab` | company facts; data checks; strategy configs | mixed modules | no HTTP app | the same split as market_events, one package per ticket |
+| 3 | market-data (`market_data/api.py`) | Kite REST market data: quotes, instruments, history, option chain | routes in `api.py` call domain modules; SQL in `snapshots` / `history_days` modules | exception | chain, then routes to controller modules; a deploy in session needs the owner's reason, so off-market |
+| 4 | trades (`trades/api.py`) | the owner's positions, fills, P&L, strategies (monitor only, never decide) | routers + `fills_basis`, `strategies` | exception | after the P0 P&L work of 19 Nov lands (another agent holds `core/trades` that night) |
+| 5 | broker (`broker/src/app_factory.py`) | Kite session, login and account reads; chart cache | already `controllers/`, `services/`, `dto/` | exception | chain; the controller SQL left in services moves to repositories |
+| 6 | ideas (`ideas/api.py`) | decisions, gates, alerts, the approval inbox | routers under `ideas/ideas/router`; giant modules (`store.py`, alerts service) | exception | chain first (one change, every route), then one router at a time with its repository |
+| 7 | ai (`ai/src/aiad/api/app.py`) | local AI: models, news ingestion, RAG, AI APIs | its own folder rules (`ai/AGENTS.md`) | exception | chain through the shared package once ai's image carries it |
+| 8 | collector (`collector/service.py`) | the one Kite WebSocket, observe-only | engine + its HTTP face | exception | last, off-market only (`mm deploy collector`), never in the session hold |
+
+The web app (`core/web`) keeps section 12's page / feature-client / controller rules; its own chain is the Next.js
+server's and is not part of this map.

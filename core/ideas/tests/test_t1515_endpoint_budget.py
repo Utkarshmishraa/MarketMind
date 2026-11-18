@@ -103,7 +103,7 @@ def test_heavy_list_reads_encode_their_body_off_the_event_loop(realistic, monkey
 # implementation fingerprint (backtest.core.gate_store.IMPLEMENTATION_FILES: ideas.yaml in params.py, costs.yaml,
 # backtest.yaml, the gate version itself): an edit there changes the gate cache version and every stored backtest
 # figure reads stale until the night recompute, so they move only in a release that plans that recompute.
-UNCACHED_READERS = {"jobs/jobs.py", "market_events/store.py", "shared/contracts/ideas_params.py",
+UNCACHED_READERS = {"jobs/jobs.py", "market_events/repository.py", "shared/contracts/ideas_params.py",
                     "backtest/outcomes.py", "backtest/core/__init__.py", "backtest/core/gate_store.py"}
 
 

@@ -14,7 +14,7 @@ import logging
 
 import httpx
 
-from market_events import cli
+from market_events import service
 from shared.observability.console_text import text_line
 from ideas.tests.test_market_events import FETCHED, Nse, config, http_for
 
@@ -38,13 +38,13 @@ def test_t1465_push_during_a_decisions_restart_is_retried_and_lands(tmp_path, ca
     handler, calls = _orchestrator(fail_first=1, error=httpx.ConnectError)
     sleeps = []
     with caplog.at_level(logging.INFO, logger="market_events"):
-        results = cli.download(config(tmp_path), only=["nse_fo_ban"], http=http_for(Nse(), tmp_path),
+        results = service.download(config(tmp_path), only=["nse_fo_ban"], http=http_for(Nse(), tmp_path),
                                now=lambda: FETCHED, push_transport=httpx.MockTransport(handler),
                                push_sleep=sleeps.append)
     ban = results["nse_fo_ban"]
     assert ban["pushed"] is True and "push_error" not in ban and ban["push_attempts"] == 2   # old code: 1 try, failed
-    assert calls["push"] == 2 and sleeps == [cli.PUSH_RETRY_GAPS_SECONDS[0]]
-    assert cli.exit_code(results) == 0
+    assert calls["push"] == 2 and sleeps == [service.PUSH_RETRY_GAPS_SECONDS[0]]
+    assert service.exit_code(results) == 0
     assert not [r for r in caplog.records if r.getMessage() == "market_events_ban_push_failed"]
     [retry] = [r for r in caplog.records if r.getMessage() == "market_events_ban_push_retry"]
     assert retry.levelno == logging.INFO and retry.log_fields["error"] == "ConnectError"
@@ -53,12 +53,12 @@ def test_t1465_push_during_a_decisions_restart_is_retried_and_lands(tmp_path, ca
 def test_t1465_push_that_keeps_failing_warns_once_with_error_and_attempts_first(tmp_path, caplog):
     handler, calls = _orchestrator(fail_first=99, error=httpx.ConnectError)
     with caplog.at_level(logging.INFO, logger="market_events"):
-        results = cli.download(config(tmp_path), only=["nse_fo_ban"], http=http_for(Nse(), tmp_path),
+        results = service.download(config(tmp_path), only=["nse_fo_ban"], http=http_for(Nse(), tmp_path),
                                now=lambda: FETCHED, push_transport=httpx.MockTransport(handler),
                                push_sleep=lambda s: None)
-    attempts = len(cli.PUSH_RETRY_GAPS_SECONDS) + 1
+    attempts = len(service.PUSH_RETRY_GAPS_SECONDS) + 1
     assert results["nse_fo_ban"]["push_error"] == "ConnectError" and results["nse_fo_ban"]["push_attempts"] == attempts
-    assert calls["push"] == attempts and cli.exit_code(results) == 2
+    assert calls["push"] == attempts and service.exit_code(results) == 2
     [record] = [r for r in caplog.records if r.getMessage() == "market_events_ban_push_failed"]
     assert record.levelno == logging.WARNING
     line = text_line({"level": "WARNING", "message": record.getMessage(), "event": record.log_event,
@@ -69,6 +69,6 @@ def test_t1465_push_that_keeps_failing_warns_once_with_error_and_attempts_first(
 
 def test_t1465_a_rejected_push_is_not_retried(tmp_path):
     handler, calls = _orchestrator(fail_first=99, status=401)
-    results = cli.download(config(tmp_path), only=["nse_fo_ban"], http=http_for(Nse(), tmp_path), now=lambda: FETCHED,
+    results = service.download(config(tmp_path), only=["nse_fo_ban"], http=http_for(Nse(), tmp_path), now=lambda: FETCHED,
                            push_transport=httpx.MockTransport(handler), push_sleep=lambda s: None)
     assert calls["push"] == 1 and results["nse_fo_ban"]["push_error"] == "HTTPStatusError"

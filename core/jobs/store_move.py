@@ -73,7 +73,7 @@ def planned_moves(env=None) -> list[Move]:
         ]
     else:
         candidates = []
-    from market_events.store import load_config, resolve   # the configured place, before MARKET_EVENTS_DIR moved it
+    from market_events.repository import load_config, resolve   # the configured place, before MARKET_EVENTS_DIR moved it
     events = resolve(load_config().get("data_dir") or IDEAS_DATA_DIR / "market_events")
     candidates.append(("market-events", TREE, events, _env(env, "MARKET_EVENTS_DIR")))
     if _env(env, "INSIGHT_DATA_CACHE"):   # market_data.archive default: <INSIGHT_DATA_CACHE>/archive

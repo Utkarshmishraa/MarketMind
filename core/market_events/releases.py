@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from market_events.store import IST
+from market_events.dto import IST
 _TZ = {"US-Eastern": "America/New_York", "America/New_York": "America/New_York"}
 RELEASE_SOURCES = ("bls_schedule", "bea_schedule", "eia_wpsr", "release_actuals")
 TOKEN_FILE_ENV = "SCHEDULER_AIAD_TOKEN_FILE"

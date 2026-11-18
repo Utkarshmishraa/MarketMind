@@ -32,7 +32,7 @@ TIMER_TRIGGERS = ("TIMER", "BATCH")   # RETRY is recorded only by POST /fetch it
 
 
 def _events_config() -> dict:
-    from market_events.store import load_config
+    from market_events.repository import load_config
     try:
         return load_config()
     except (OSError, ValueError):
