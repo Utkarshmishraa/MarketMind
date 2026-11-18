@@ -13,7 +13,7 @@ const iv = leg => (Number.isFinite(leg?.impliedVolatility) ? leg.impliedVolatili
 
 /** What the IV smile draws, or {empty} when the chain has no model IV. */
 /** T-2858 (live 5 Nov 09:05: the 'Volatility by strike' card showed a contract and a premium, no smile and no reason):
- *  the card's volatility fact. `waiting` = the shared before-the-open line (lib/ui-core/empty-words.js beforeOpenLine, the
+ *  the card's volatility fact. `waiting` = the shared before-the-open line (lib/ui-core/empty-words.ts beforeOpenLine, the
  *  open from the session answer) or ''. -> {value, sub}: the nearest strike's model volatility, or why there is none and
  *  when it fills. */
 export function ivCardFact(chain, waiting = '') {

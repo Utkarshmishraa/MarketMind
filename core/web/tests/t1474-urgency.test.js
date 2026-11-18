@@ -5,7 +5,7 @@ import {describe, expect, it} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import {byUrgency, orderSections, orderedSections, pageOrder, topUrgency, urgencyOf} from '../lib/urgency';
-import {URGENCY, URGENCY_WORDS} from '../lib/ui-core/urgency-words.js';
+import {URGENCY, URGENCY_WORDS} from '../lib/ui-core/urgency-words';
 import {layoutPhase} from '../lib/poll-cadence';
 import ORDER from '../../config/ui/order.json';
 

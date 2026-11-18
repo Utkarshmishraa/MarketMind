@@ -1,4 +1,3 @@
-// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 
@@ -9,7 +8,8 @@ import { gzip } from 'node:zlib';
 const MIN_BYTES = 1024;
 const gzipAsync = promisify(gzip);
 
-export async function jsonResponse(request, body, { status = 200, headers = {} } = {}) {
+export async function jsonResponse(request: {headers?: Headers} | null | undefined, body: unknown,
+  { status = 200, headers = {} }: {status?: number; headers?: HeadersInit} = {}): Promise<Response> {
   const text = JSON.stringify(body);
   const out = new Headers(headers);
   out.set('Content-Type', 'application/json');
@@ -17,5 +17,5 @@ export async function jsonResponse(request, body, { status = 200, headers = {} }
   const accepts = /\bgzip\b/i.test(request?.headers?.get('accept-encoding') || '');
   if (!accepts || Buffer.byteLength(text) < MIN_BYTES) return new Response(text, { status, headers: out });
   out.set('Content-Encoding', 'gzip');
-  return new Response(await gzipAsync(text), { status, headers: out });
+  return new Response((await gzipAsync(text)) as unknown as BodyInit, { status, headers: out });
 }

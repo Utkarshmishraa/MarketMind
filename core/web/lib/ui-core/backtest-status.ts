@@ -6,14 +6,17 @@
 // Pure ES module (no DOM, no fetch); display only: it never changes a verdict.
 import {isoText} from './fact-format.js';
 
+// A served JSON body: its fields are read as the server sends them.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Served = Record<string, any>;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const day = d => {
+const day = (d: unknown): string | null => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || ''));
   return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]}` : null;
 };
-const hhmm = (iso, now) => (/(\d{2}:\d{2}) IST$/.exec(isoText(iso, now)) || [])[1] || null;   // IST HH:MM
+const hhmm = (iso: unknown, now: number): string | null => (/(\d{2}:\d{2}) IST$/.exec(isoText(iso, now)) || [])[1] || null;   // IST HH:MM
 /** "COROMANDEL, CUB, DATAPATTNS and 4 more" */
-export function seriesText(symbols, show = 3) {
+export function seriesText(symbols: unknown, show: number = 3): string {
   const list = Array.isArray(symbols) ? symbols.filter(Boolean) : [];
   if (!list.length) return '';
   const head = list.slice(0, show).join(', ');
@@ -26,8 +29,9 @@ export function seriesText(symbols, show = 3) {
  * `olderRules`: the Backtest families read says the shown results were built for older rules (state OLDER_VERSION),
  * when the verdict carries no rules block.
  */
-export function backtestStatus(fresh, {now = Date.now(), olderRules = false} = {}) {
-  const f = fresh || {};
+export type BacktestStatus = {kind: string; short: string; tone: string; text: string};
+export function backtestStatus(fresh: Served | null | undefined, {now = Date.now(), olderRules = false}: {now?: number; olderRules?: boolean} = {}): BacktestStatus {
+  const f: Served = fresh || {};
   const through = day(f.covered_through);
   if (!fresh || f.state === 'UNAVAILABLE') {
     return {kind: 'unavailable', short: 'not known', tone: 'act',

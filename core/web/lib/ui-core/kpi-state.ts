@@ -1,4 +1,3 @@
-// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-1397 (T-1394 section 3.2, T-1361 R6): the ONE KPI colour-state rule for web and Desk. Pure ES module (no DOM, no
 // fetch, no imports; the Desk loads it as /ui-core/kpi-state.js, wired in B3).
 //
@@ -14,15 +13,16 @@
 // changeTone(change, kind): 'price' -> 'up' / 'down' (blue / orange, with a sign), 'money' -> 'ok' / 'crit'.
 
 export const STATES = Object.freeze(['ok', 'act', 'crit', 'dec', 'info']);
-export const STATE_WORDS = Object.freeze({ok: 'Fine', act: 'Careful', crit: 'At risk', dec: 'To decide', info: 'Info'});
+export const STATE_WORDS: Readonly<Record<string, string>> = Object.freeze({ok: 'Fine', act: 'Careful', crit: 'At risk', dec: 'To decide', info: 'Info'});
 
-const OPS = {
-  '>': (a, b) => a > b, '>=': (a, b) => a >= b, '<': (a, b) => a < b, '<=': (a, b) => a <= b,
+const OPS: Record<string, (a: number, b: unknown) => boolean> = {
+  '>': (a, b) => a > (b as number), '>=': (a, b) => a >= (b as number), '<': (a, b) => a < (b as number), '<=': (a, b) => a <= (b as number),
   '==': (a, b) => a === b, '!=': (a, b) => a !== b,
 };
-const isNum = v => typeof v === 'number' && Number.isFinite(v);
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-export function kpiState({value, age, rules = []} = {}) {
+export type KpiRule = {op: string; value: unknown; state: string; word?: string};
+export function kpiState({value, age, rules = []}: {value?: unknown; age?: {state?: string} | null; rules?: readonly KpiRule[]} = {}): {state: string; word: string; greyed: boolean} {
   if (age && age.state === 'unavailable') return {state: 'info', word: 'Not available', greyed: true};
   if (age && age.state === 'stale') return {state: 'act', word: 'STALE', greyed: true};
   if (isNum(value)) {
@@ -36,7 +36,7 @@ export function kpiState({value, age, rules = []} = {}) {
   return {state: 'info', word: STATE_WORDS.info, greyed: false};
 }
 
-export function changeTone(change, kind = 'price') {
+export function changeTone(change: unknown, kind: string = 'price'): string {
   if (!isNum(change) || change === 0) return 'info';
   if (kind === 'money') return change > 0 ? 'ok' : 'crit';
   return change > 0 ? 'up' : 'down';

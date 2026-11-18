@@ -9,12 +9,15 @@
 // yet adds no session words (never a guessed "closed").
 import {ist} from './age.js';
 
+// A served JSON body: its fields are read as the server sends them.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Served = Record<string, any>;
 const HM = /^\d{2}:\d{2}$/;
-const hmOf = ms => (Number.isFinite(ms) ? ist(ms) : '');
+const hmOf = (ms: number): string => (Number.isFinite(ms) ? ist(ms) : '');
 
 /** The day's first continuous open ('HH:MM') from the schedule block the session answer carries, or null. */
-function scheduleOpen(session) {
-  const segs = session?.schedule?.segments && typeof session.schedule.segments === 'object' ? Object.values(session.schedule.segments) : [];
+function scheduleOpen(session: Served | null | undefined): string | null {
+  const segs: Served[] = session?.schedule?.segments && typeof session.schedule.segments === 'object' ? Object.values(session.schedule.segments) : [];
   const opens = segs.map(s => (Array.isArray(s?.continuous) ? s.continuous[0] : null)).filter(t => HM.test(String(t || '')));
   return opens.length ? opens.sort()[0] : null;
 }
@@ -26,7 +29,8 @@ function scheduleOpen(session) {
  * @param {any} session
  * @returns {{phase: 'before' | 'closed' | 'holiday' | null, opensAt: string | null}}
  */
-export function sessionWords(session) {
+export type SessionWords = {phase: 'before' | 'holiday' | 'closed' | null; opensAt: string | null};
+export function sessionWords(session: Served | null | undefined): SessionWords {
   const mode = String(session?.mode || '');
   const asOf = session?.as_of ? Date.parse(session.as_of) : NaN;
   if (mode === 'PRE_OPEN') {
@@ -44,9 +48,9 @@ export function sessionWords(session) {
   return {phase: 'closed', opensAt: null};
 }
 
-const WAIT_WHEN = {before: t => (t ? `Expected from ${t}` : 'Expected when the market opens'),
+const WAIT_WHEN: Record<string, (t: string | null) => string> = {before: t => (t ? `Expected from ${t}` : 'Expected when the market opens'),
   holiday: () => 'Exchange holiday: expected at the next session', closed: () => 'Market closed: expected at the next session'};
-const NONE_WHEN = {before: t => (t ? `Market opens at ${t}` : 'Market opens shortly'),
+const NONE_WHEN: Record<string, (t: string | null) => string> = {before: t => (t ? `Market opens at ${t}` : 'Market opens shortly'),
   holiday: () => 'Exchange holiday: no session today', closed: () => 'Market closed'};
 
 /**
@@ -55,7 +59,11 @@ const NONE_WHEN = {before: t => (t ? `Market opens at ${t}` : 'Market opens shor
  * @param {{state?: string, title?: any, what?: any, since?: string | number | null, reason?: any, session?: any, today?: boolean}} [o]
  * @returns {{title: any, reason: any, when: string}}
  */
-export function emptyWords({state = 'none', title, what, since, reason, session, today = false} = {}) {
+/** `title` and `reason` come back as given (a page may pass a drawn node); `T` and `R` are their types. */
+export type EmptyOptions<T = string, R = unknown> = {state?: string; title?: T | null; what?: unknown; since?: number | string | null;
+  reason?: R; session?: Served | null; today?: boolean};
+export type EmptyText<T = string, R = unknown> = {title: T | string | null; reason: R | string | undefined; when: string};
+export function emptyWords<T = string, R = unknown>({state = 'none', title, what, since, reason, session, today = false}: EmptyOptions<T, R> = {}): EmptyText<T, R> {
   const sw = sessionWords(session);
   if (state === 'waiting') {
     const sinceText = since ? hmOf(typeof since === 'number' ? since : Date.parse(since)) : '';
@@ -68,7 +76,7 @@ export function emptyWords({state = 'none', title, what, since, reason, session,
 
 /** The same words as one plain line ("Waiting for Kite fills · Expected from 09:15"), for a KPI reason or a title.
  * @param {{state?: string, title?: string, what?: string, since?: string | number | null, reason?: string, session?: any, today?: boolean}} [o] */
-export function emptyLine(o = {}) {
+export function emptyLine<T, R>(o: EmptyOptions<T, R> = {}): string {
   const w = emptyWords(o);
   return [w.title, typeof w.reason === 'string' ? w.reason : '', w.when].filter(Boolean).join(' · ');
 }
@@ -78,6 +86,6 @@ export function emptyLine(o = {}) {
  *  open from the session answer. '' when the session is not before today's open (the figure is shown as it is).
  * @param {any} session
  * @param {string} what */
-export function beforeOpenLine(session, what) {
+export function beforeOpenLine(session: Served | null | undefined, what: unknown): string {
   return sessionWords(session).phase === 'before' ? emptyLine({state: 'waiting', what, session}) : '';
 }

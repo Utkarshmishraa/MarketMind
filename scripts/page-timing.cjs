@@ -7,7 +7,7 @@
 // text), a Desk list row or the drawn chart, in the page or its Desk frame.
 const QUIET_MS = 500;
 const CAP_MS = 15000;
-// T-2110: the one stream rule, shared with the in-app beacon (core/web/lib/page-timing.js)
+// T-2110: the one stream rule, shared with the in-app beacon (core/web/lib/page-timing.ts)
 const {isStreamPath} = require('../core/web/lib/stream-paths.cjs');
 // T-2008: the one poll-repeat rule, shared with the in-app beacon (a path polling again after its answer is not loading)
 const {pollRepeats} = require('../core/web/lib/poll-repeat.cjs');

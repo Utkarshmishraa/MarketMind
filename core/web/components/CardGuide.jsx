@@ -41,7 +41,7 @@ const FALLBACK=['Check the source, time and units first.','The service behind th
 const pageText=(pathname)=>PAGE[pathname] || FALLBACK;
 
 /** The page's explanation: what it means for you, its cards, the card guide (owner 10 Nov 2026: each card's and
- *  control's one short line, which no longer sits behind a "?" of its own; lib/ui-core/page-help.js) and where it comes from
+ *  control's one short line, which no longer sits behind a "?" of its own; lib/ui-core/page-help.ts) and where it comes from
  *  (the shell's "About this page"). */
 export function PageAbout({pathname}){
   const [meaning,owner]=pageText(pathname);

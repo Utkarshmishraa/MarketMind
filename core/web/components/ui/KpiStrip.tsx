@@ -6,17 +6,17 @@
 // visible KPI. Click / Enter on a KPI opens the drawer with its basis, source field and rule.
 // Presentation only: values arrive formatted (lib/ui-core/money for rupees), the page config owns the colour rules.
 import {memo, useContext, useEffect, useRef, useState, type ReactNode, type RefObject} from 'react';
-import {sameData} from '@/lib/ui-core/same-data.js';
+import {sameData} from '@/lib/ui-core/same-data';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {phoneMediaQuery} from '@/lib/ui-core/breakpoint.js';
 import {ageOf as ageOfJs} from '@/lib/ui-core/age.js';
-import {changeTone, kpiState as kpiStateJs} from '@/lib/ui-core/kpi-state.js';
+import {changeTone, kpiState as kpiStateJs} from '@/lib/ui-core/kpi-state';
 import {useDrawer} from './Drawer';
 import {useAgeNow} from './use-now';
 import {ageChip as ageChipJs} from '@/lib/ui-core/age.js';
 import {kpiBasisFacts} from '@/lib/ui-core/fact-format.js';
 import FactRows, {type FactRow} from './FactRows';
-import {offMarketMode} from '@/lib/ui-core/session-mode.js';
+import {offMarketMode} from '@/lib/ui-core/session-mode';
 import {EmptySessionContext} from './EmptyState';
 // T-1473 / T-1512: help, reason and source read in words (lib/ui-core/fact-format.js on plain-words); the raw source field
 // stays in the tooltip

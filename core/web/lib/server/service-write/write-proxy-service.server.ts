@@ -1,6 +1,5 @@
-// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 import { PROXIES, serverBackend, servicePath } from '@/lib/front-door.cjs';
-import { SERVICE_TOKEN_HEADER, serviceTokenHeaders } from '@/lib/server/service-token.server.js';
+import { SERVICE_TOKEN_HEADER, serviceTokenHeaders } from '@/lib/server/service-token.server';
 import { accessRole, trustedWriter, LOOPBACK_WRITE_HEADER } from '@/lib/host-guard.mjs';
 import { OWNER_READ_HEADER, seesOwnerTrades } from '@/lib/owner-private.mjs';
 import { PEER_HEADER } from '@/lib/peer-trust.mjs';
@@ -9,19 +8,20 @@ import { PEER_HEADER } from '@/lib/peer-trust.mjs';
 // token attached server-side. middleware.js routes every proxied write here; reads keep the plain next.config.js
 // rewrites. Nothing here decides anything: method, path, query, body and the reply pass through unchanged.
 // T-1575: the services behind the three proxy prefixes of the one route table (lib/front-door-routes.json)
-export const WRITE_BACKENDS = Object.freeze(Object.fromEntries(PROXIES.map(({service}) => [service, service])));
-const DROP_REQUEST = new Set(['host', 'connection', 'content-length', 'transfer-encoding', 'keep-alive', 'upgrade',
+type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+export const WRITE_BACKENDS: Readonly<Record<string, string>> = Object.freeze(Object.fromEntries((PROXIES as Array<{service: string}>).map(({service}) => [service, service])));
+const DROP_REQUEST = new Set<string>(['host', 'connection', 'content-length', 'transfer-encoding', 'keep-alive', 'upgrade',
   'expect', SERVICE_TOKEN_HEADER.toLowerCase(), LOOPBACK_WRITE_HEADER, OWNER_READ_HEADER, PEER_HEADER]);   // T-3512: the stamp is this server's
 const DROP_RESPONSE = new Set(['content-encoding', 'content-length', 'transfer-encoding', 'connection', 'keep-alive']);
 
 export function createWriteProxyService({
-  backendUrl = (name) => serverBackend(name),
-  request = (...args) => fetch(...args),
-  tokenHeaders = () => serviceTokenHeaders(),
+  backendUrl = (name: string) => serverBackend(name),
+  request = ((input, init) => fetch(input, init)) as Fetch,
+  tokenHeaders = () => serviceTokenHeaders() as Record<string, string>,
   timeoutMs = () => Number(process.env.MIA_PROXY_TIMEOUT_MS || 120000),
-} = {}) {
+}: {backendUrl?: (name: string) => string; request?: Fetch; tokenHeaders?: () => Record<string, string>; timeoutMs?: () => number} = {}) {
   return {
-    async forward(backend, path, search, method, incomingHeaders, body) {
+    async forward(backend: string, path: string, search: string | null | undefined, method: string, incomingHeaders: Headers, body: ArrayBuffer | null | undefined): Promise<Response> {
       const name = WRITE_BACKENDS[backend];
       if (!name) return new Response(JSON.stringify({ detail: 'Not found' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
       const headers = new Headers();

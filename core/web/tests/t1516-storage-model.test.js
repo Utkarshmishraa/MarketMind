@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {backupRows, dayText, diskRows, headline, spanText, storageKpis, storeFacts, storeRows} from '../components/system/storage-model';
-import {sizeText} from '../lib/ui-core/size.js';
+import {sizeText} from '../lib/ui-core/size';
 import {internalTokens} from '../lib/ui-core/plain-words.js';
 import STORAGE from './fixtures/t1516-storage-view.json';
 

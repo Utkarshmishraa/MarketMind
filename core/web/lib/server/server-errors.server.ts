@@ -1,6 +1,9 @@
-// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 import { randomUUID } from 'node:crypto';
-import { serviceTokenHeaders } from '@/lib/server/service-token.server.js';
+import { serviceTokenHeaders } from '@/lib/server/service-token.server';
+
+type Env = Record<string, string | undefined>;
+type RequestFacts = {path?: unknown; method?: string | null} | null | undefined;
+type RouteContext = {routePath?: string; routeType?: string; routerKind?: string} | null | undefined;
 
 // T-3416 (from T-3414): the web server's OWN errors (a page, layout, route handler or server action that throws on the
 // Next.js server) reach the central log store, the Logs page, as service WEB_SERVER. Before only the browser's reports
@@ -18,8 +21,8 @@ const QUERY = /\?.*$/;
 const sent = { minute: 0, count: 0, dropped: 0 };
 
 /** The row for one server error (pure): {event_id, timestamp, service, event, data}. */
-export function errorRow(error, request = {}, context = {}, now = new Date(), id = randomUUID()) {
-  const err = error instanceof Error ? error : new Error(String(error));
+export function errorRow(error: unknown, request: RequestFacts = {}, context: RouteContext = {}, now: Date = new Date(), id: string = randomUUID()) {
+  const err: Error & {digest?: unknown} = error instanceof Error ? error : new Error(String(error));
   const path = String(request?.path || '').replace(QUERY, '') || null;
   return {
     event_id: id, timestamp: now.toISOString(), service: SERVICE, event: EVENT,
@@ -37,7 +40,7 @@ export function errorRow(error, request = {}, context = {}, now = new Date(), id
 }
 
 /** True while this minute's budget lasts (a storm of the same failure is not a storm of posts). */
-export function withinBudget(now = Date.now()) {
+export function withinBudget(now: number = Date.now()): boolean {
   const minute = Math.floor(now / 60000);
   if (minute !== sent.minute) Object.assign(sent, { minute, count: 0 });
   if (sent.count >= MAX_PER_MINUTE) { sent.dropped += 1; return false; }
@@ -46,9 +49,9 @@ export function withinBudget(now = Date.now()) {
 }
 
 /** Post one server error to the events intake; resolves to true when it was accepted, never rejects. */
-export async function reportServerError(error, request, context, {
-  env = process.env, fetchImpl = fetch, tokenHeaders = () => serviceTokenHeaders(env), now = new Date(),
-} = {}) {
+export async function reportServerError(error: unknown, request: RequestFacts, context: RouteContext, {
+  env = process.env as Env, fetchImpl = fetch as Fetch, tokenHeaders = () => serviceTokenHeaders(env as NodeJS.ProcessEnv) as Record<string, string>, now = new Date(),
+}: {env?: Env; fetchImpl?: Fetch; tokenHeaders?: () => Record<string, string>; now?: Date} = {}): Promise<boolean> {
   try {
     const base = String(env.ORCHESTRATOR_INTERNAL_URL || '').replace(/\/+$/, '');
     if (!base || !withinBudget(now.getTime())) return false;
@@ -63,4 +66,5 @@ export async function reportServerError(error, request, context, {
 }
 
 /** Test seam: forget this minute's count. */
-export function resetBudget() { Object.assign(sent, { minute: 0, count: 0, dropped: 0 }); }
+type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+export function resetBudget(): void { Object.assign(sent, { minute: 0, count: 0, dropped: 0 }); }

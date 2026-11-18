@@ -7,7 +7,7 @@ import s from './InsightScreen.module.css';
 import { plainLabel } from '@/lib/plain-words';
 import { OiTable, QUESTION_VIEWS } from './Questions';
 import { LEAD_LINES, LEAD_NOTE, changeLead, costLead, crowdingWords, nearPriceLead, nearPriceSignals, optionsKpis, roomLead } from './options-model';
-import { beforeOpenLine } from '@/lib/ui-core/empty-words.js';
+import { beforeOpenLine } from '@/lib/ui-core/empty-words';
 import { DASH, isNum, lakhs, strike as fmtStrike } from './lib/format';
 import { fixed, signedNumber } from '@/lib/ui-core/money.js';
 import OiLadder from './OiLadder';

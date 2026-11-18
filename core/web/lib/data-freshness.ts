@@ -6,7 +6,7 @@
 // older decisions service during a rolling deploy) is "Data: not checked" with that reason, never an answer of our own.
 // The status read age is the tooltip, never the chip. Details: System › Health (Data collection). Pure.
 import {ageOf, coarseDuration, durationText} from './ui-core/age.js';
-import {offMarketMode} from './ui-core/session-mode.js';
+import {offMarketMode} from './ui-core/session-mode';
 import {dayWords, istDateKey} from './ist-format.js';
 
 // A served JSON body: its fields are read as the server sends them.
@@ -47,7 +47,7 @@ export function dataFreshness({lean, pending = false, failed = false, at = null,
 
 // UI refinement X5 (review of 16 Nov 2026, market closed: Home "STALE · 1 min", Paper "STALE · 3 d", Charts "Loading
 // levels", Option chain "OI change: LOADING", Strategies "No price"): the ONE off-market rule for a value on any page.
-// When the market is closed (the shell's one session answer, lib/ui-core/session-mode.js; never a clock of its own)
+// When the market is closed (the shell's one session answer, lib/ui-core/session-mode.ts; never a clock of its own)
 // a value shows the last good value with "Closed · as of close", never STALE and never an endless loader. A value older
 // than the last session is measured against that session ("From Fri 13 Nov"), never against the clock. In session (or
 // while the session is not known) the usual age rule applies (lib/ui-core/age.js).

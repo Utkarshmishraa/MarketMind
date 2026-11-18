@@ -6,11 +6,12 @@
 // Pure: the shell's useReducer and the header icon read it; tests/t2116-rail.test.js checks it.
 /** The state a page starts with (never open: owner 29 Oct). The shell passes layout.json alertsRail.openOnLoad, so this
  * core file stays pure (it imports nothing outside ui-core). */
-export const railInitial = (openOnLoad = false) => ({open: openOnLoad === true});
+export type RailState = {open: boolean; going?: boolean};
+export const railInitial = (openOnLoad: unknown = false): RailState => ({open: openOnLoad === true});
 
 /** toggle (the header icon) | open | go (the icon opens it AND takes you to the alerted Desk card, T-1261: the page
  *  change that follows keeps it open) | close | escape | outside (a pointer press outside the rail and the icon) | route. */
-export function railReducer(state, action) {
+export function railReducer(state: RailState, action: string | {type?: string} | null | undefined): RailState {
   const type = typeof action === 'string' ? action : action?.type;
   if (type === 'toggle') return {open: !state.open};
   if (type === 'open') return state.open && !state.going ? state : {open: true};
@@ -26,7 +27,7 @@ export function railReducer(state, action) {
  * unreadable}. tone: crit (a critical alert: highlighted), watch (alerts need you), info (none); `count` is the visible
  * number ('' at zero), `label` the full words for screen readers and the tooltip.
  */
-export function alertButtonView(summary, expanded = false) {
+export function alertButtonView(summary: {open?: unknown; critical?: unknown; state?: string} | null | undefined, expanded: boolean = false) {
   const open = Math.max(0, Number(summary?.open) || 0);
   const critical = Math.min(open, Math.max(0, Number(summary?.critical) || 0));
   const state = summary?.state || 'loading';

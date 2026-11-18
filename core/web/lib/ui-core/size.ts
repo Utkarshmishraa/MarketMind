@@ -3,10 +3,10 @@
 //   {sign: true} puts "+" or the true minus sign "−" in front ("+31.0 MB", "−1.2 GB"). Not a number -> "—".
 import {MINUS, NO_VALUE} from './money.js';
 
-const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const unitText = (v, unit) => `${v >= 100 ? Math.round(v) : v.toFixed(1).replace(/\.0$/, '')} ${unit}`;
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const unitText = (v: number, unit: string): string => `${v >= 100 ? Math.round(v) : v.toFixed(1).replace(/\.0$/, '')} ${unit}`;
 
-export function sizeText(bytes, {sign = false} = {}) {
+export function sizeText(bytes: unknown, {sign = false}: {sign?: boolean} = {}): string {
   const n = num(bytes);
   if (n === null) return NO_VALUE;
   const abs = Math.abs(n);
@@ -18,4 +18,4 @@ export function sizeText(bytes, {sign = false} = {}) {
 }
 
 /** Megabytes (docker stats) in the same format: 463 -> "463 MB", 4096 -> "4 GB". */
-export const sizeFromMb = (mb, opts) => (num(mb) === null ? NO_VALUE : sizeText(mb * 2 ** 20, opts));
+export const sizeFromMb = (mb: unknown, opts?: {sign?: boolean}): string => (num(mb) === null ? NO_VALUE : sizeText((mb as number) * 2 ** 20, opts));

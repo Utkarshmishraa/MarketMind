@@ -9,7 +9,7 @@
 import {ageOf, quoteStaleLimit} from '../../lib/ui-core/age.js';
 import {ageText, istClock, timestampAge} from '../../lib/ist-format';
 import {openRiskTotal} from '../../lib/open-risk';
-import {changeTone} from '../../lib/ui-core/kpi-state.js';
+import {changeTone} from '../../lib/ui-core/kpi-state';
 import {countdown, phaseShort} from './model';
 import {shellPhase} from '../../lib/session-phase';
 import {KITE_TOKEN, kiteValidUntil} from '../../lib/kite-state';

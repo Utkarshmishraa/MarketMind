@@ -4,7 +4,7 @@
 // are URGENCY_WORDS, the same on every page. Quiet is the default: nothing urgent reads info, never red.
 // Section order per market phase is core/config/ui/order.json (pageOrder); a section holding an act item moves ahead.
 import ORDER from '../../config/ui/order.json';
-import {URGENCY} from './ui-core/urgency-words.js';   // the levels and words (URGENCY_WORDS) live in the shared core
+import {URGENCY} from './ui-core/urgency-words';   // the levels and words (URGENCY_WORDS) live in the shared core
 export type Urgency = 'act' | 'watch' | 'info';
 const LEVELS: readonly string[] = URGENCY;
 const isUrgency = (value: unknown): boolean => LEVELS.includes(String(value || '').toLowerCase());

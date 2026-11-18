@@ -11,9 +11,9 @@ export function insightRelayUnavailableDto() {
   return { ...unavailableBody('market-data'), provider: 'KITE' };
 }
 
-export function insightRelayUpstreamErrorDto(body, status) {
+export function insightRelayUpstreamErrorDto(body: {detail?: unknown; status?: unknown; provider?: unknown} | null | undefined, status: number) {
   const detail = body && typeof body.detail === 'string'
-    ? body.detail
+    ? (body.detail as string)
     : `Insight data service returned HTTP ${status}`;
   return { detail, status: body?.status, provider: body?.provider };
 }

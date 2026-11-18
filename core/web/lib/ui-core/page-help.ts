@@ -4,9 +4,10 @@
 // (components/ui/use-page-help.ts); the About dialog lists them under "Card guide". One store for the whole app, pure
 // (no React, no DOM).
 
-const parts = new Map();   // part key -> [{title, help}]
-const subs = new Set();
-let snapshot = [];
+export type HelpLine = {title: string; help: string};
+const parts = new Map<string, HelpLine[]>();   // part key -> [{title, help}]
+const subs = new Set<() => void>();
+let snapshot: HelpLine[] = [];
 
 function publish() {
   const seen = new Set();
@@ -20,8 +21,8 @@ function publish() {
 }
 
 /** Set (or with an empty list, clear) the help lines of one page part. Lines without a title or help are dropped. */
-export function setPageHelp(key, lines) {
-  const clean = (lines || []).filter(l => l && typeof l.title === 'string' && l.title && typeof l.help === 'string' && l.help)
+export function setPageHelp(key: string, lines: ReadonlyArray<Partial<HelpLine> | null | undefined> | null | undefined): void {
+  const clean = (lines || []).filter((l): l is HelpLine => Boolean(l && typeof l.title === 'string' && l.title && typeof l.help === 'string' && l.help))
     .map(({title, help}) => ({title, help}));
   if (!clean.length) { if (parts.delete(key)) publish(); return; }
   parts.set(key, clean);
@@ -29,7 +30,7 @@ export function setPageHelp(key, lines) {
 }
 
 /** The help lines of the page parts drawn now, in the order the parts were drawn, a repeated line once. */
-export function pageHelpLines() { return snapshot; }
+export function pageHelpLines(): HelpLine[] { return snapshot; }
 
 /** Called after every change of the lines; returns the unsubscribe. */
-export function subscribePageHelp(fn) { subs.add(fn); return () => { subs.delete(fn); }; }
+export function subscribePageHelp(fn: () => void): () => void { subs.add(fn); return () => { subs.delete(fn); }; }

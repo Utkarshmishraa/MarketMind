@@ -5,7 +5,7 @@
 // after-exit card's words. Pure: no DOM, fetch or clock of its own. Advisory only: nothing here blocks or orders.
 import {kpiMoney, sentenceMoney} from '@/lib/ui-core/money.js';
 import {roomToday} from '@/lib/room-today';
-import {beforeOpenLine} from '@/lib/ui-core/empty-words.js';
+import {beforeOpenLine} from '@/lib/ui-core/empty-words';
 import {price as fmt} from './trades-words';
 
 const isNum = v => typeof v === 'number' && Number.isFinite(v);

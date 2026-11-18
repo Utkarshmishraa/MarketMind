@@ -10,7 +10,7 @@
 import {dayLabel, isIsoDay} from '@/lib/market-calendar';
 import {istClock, istDate, istDateKey} from '@/lib/ist-format';
 import {signedNumber} from '@/lib/ui-core/money.js';
-import {planLevel} from '@/lib/ui-core/nifty-plan.js';
+import {planLevel} from '@/lib/ui-core/nifty-plan';
 import {marketTrend, yesterdayLine} from './model';
 import {briefLine} from '@/lib/tomorrow-watchlist';
 import {EVENING_NOTES_HREF} from '@/components/trades/evening-notes';

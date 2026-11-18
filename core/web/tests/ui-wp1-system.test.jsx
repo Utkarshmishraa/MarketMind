@@ -91,7 +91,7 @@ describe('ST4: each storage problem is listed once', () => {
 
 describe('OC2: an untracked read in words', () => {
   it('says "Not tracked for this index", no internal phrase', async () => {
-    const {insightRelayInvalidDto} = await import('../lib/server/market-insight/relay-dto.js');
+    const {insightRelayInvalidDto} = await import('../lib/server/market-insight/relay-dto');
     expect(insightRelayInvalidDto().detail).toBe('Not tracked for this index');
   });
 });

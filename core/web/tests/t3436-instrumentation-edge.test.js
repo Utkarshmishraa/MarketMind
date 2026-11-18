@@ -13,7 +13,7 @@ describe('T-3436 instrumentation stays out of the edge bundle', () => {
   it('the dynamic import is guarded by a positive nodejs branch, not an early return', () => {
     expect(SRC).not.toMatch(/NEXT_RUNTIME\s*!==\s*'nodejs'/);
     const guard = SRC.indexOf("process.env.NEXT_RUNTIME === 'nodejs'");
-    const imp = SRC.indexOf("import('./lib/server/server-errors.server.js')");
+    const imp = SRC.indexOf("import('./lib/server/server-errors.server')");
     expect(guard).toBeGreaterThan(-1);
     expect(imp).toBeGreaterThan(guard);
   });

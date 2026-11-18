@@ -1,12 +1,12 @@
 'use client';
 import {createContext, useContext, type ReactNode} from 'react';
-import {emptyWords} from '@/lib/ui-core/empty-words.js';
+import {emptyWords} from '@/lib/ui-core/empty-words';
 import Icon from './Icon';
 import styles from './ui.module.css';
 
 // T-1098 (owner 19 Oct: "empty and waiting states differ page to page"): THE empty / waiting state of every page, in three
 // plain states, so a blank panel never has to be guessed at: waiting (what for, since when, when it can arrive),
-// none (an honest empty) and unavailable (the plain reason). The words are lib/ui-core/empty-words.js (one-line callers
+// none (an honest empty) and unavailable (the plain reason). The words are lib/ui-core/empty-words.ts (one-line callers
 // such as a KPI reason use its emptyLine). The session words follow the shell's session/mode answer, handed down once by
 // the shell through EmptySessionContext (components/shell/Shell.jsx; null before it is read = no session words).
 // T-1212 + T-1098: the one empty state (the PageHeader re-export and the Insight `Empty` copy are deleted).

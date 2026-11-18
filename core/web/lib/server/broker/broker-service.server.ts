@@ -1,23 +1,24 @@
-// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 import { serverBackend } from '@/lib/front-door.cjs';
-import { serviceTokenHeaders } from '@/lib/server/service-token.server.js';
+import { serviceTokenHeaders } from '@/lib/server/service-token.server';
 import { LOOPBACK_WRITE_HEADER } from '@/lib/host-guard.mjs';
 
+type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+export type BrokerService = ReturnType<typeof createBrokerService>;
 export function createBrokerService({
   backendUrl = () => serverBackend('broker'),
-  request = (...args) => fetch(...args),
-  timeout = seconds => AbortSignal.timeout(seconds),
-  tokenHeaders = () => serviceTokenHeaders(),   // T-1190: the server's write routes need the service token
-} = {}) {
+  request = ((input, init) => fetch(input, init)) as Fetch,
+  timeout = (ms: number) => AbortSignal.timeout(ms),
+  tokenHeaders = () => serviceTokenHeaders() as Record<string, string>,   // T-1190: the server's write routes need the service token
+}: {backendUrl?: () => string; request?: Fetch; timeout?: (ms: number) => AbortSignal; tokenHeaders?: () => Record<string, string>} = {}) {
   return {
     // only called after brokerController's owner check: the owner's mark (T-1768) goes with it, the broker refuses without
-    saveKiteCredentials: async (body) => {
+    saveKiteCredentials: async (body: unknown) => {
       const response = await request(`${backendUrl()}/kite/credentials`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', ...tokenHeaders(), [LOOPBACK_WRITE_HEADER]: '1' },
         body: JSON.stringify(body),
         cache: 'no-store', signal: timeout(10000),
       });
-      const data = await response.json().catch(() => ({}));
+      const data: Record<string, unknown> = await response.json().catch(() => ({}));
       return { status: response.status, ok: response.ok, data };
     },
     getKiteLogin: async (account = '') => {

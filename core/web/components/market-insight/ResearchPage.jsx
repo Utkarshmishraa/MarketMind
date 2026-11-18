@@ -17,7 +17,7 @@ import {stockDayChange} from '@/lib/market-day';
 import {UNAVAILABLE_VALUE as NOT_AVAILABLE} from '@/lib/missing-words';
 import {layoutPhase, marketPhase, sessionPeriod} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
-import {URGENCY_WORDS} from '@/lib/ui-core/urgency-words.js';
+import {URGENCY_WORDS} from '@/lib/ui-core/urgency-words';
 import {openAsk} from '@/lib/ask-open';
 import {parseDeepLink} from './model';
 import {MeaningLine} from './parts';

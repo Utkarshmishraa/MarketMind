@@ -1,7 +1,7 @@
 import { serverBackend } from '@/lib/front-door.cjs';
 import { NextResponse } from 'next/server';
 import { leanItem, searchText } from '@/lib/dev-board-view';
-import { jsonResponse } from '@/lib/server/json-response.server.js';
+import { jsonResponse } from '@/lib/server/json-response.server';
 import { backendUnavailable } from '@/lib/server/backend-unavailable.cjs';
 
 // T-1283: the Development page's board read. The server's GET /development/board (the task database's rows, read-only,

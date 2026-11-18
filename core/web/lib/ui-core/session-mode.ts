@@ -5,7 +5,7 @@
 const OFF_MARKET = new Set(['CLOSED', 'HOLIDAY']);
 
 /** true when the session answer's mode says the market is closed (CLOSED / HOLIDAY). */
-export function offMarketMode(session) {
-  const mode = session && typeof session === 'object' ? String(session.mode || '') : '';
+export function offMarketMode(session: unknown): boolean {
+  const mode = session && typeof session === 'object' ? String((session as {mode?: unknown}).mode || '') : '';
   return OFF_MARKET.has(mode);
 }

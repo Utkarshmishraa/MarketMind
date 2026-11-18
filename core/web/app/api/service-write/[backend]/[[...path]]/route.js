@@ -1,4 +1,4 @@
-import { writeProxyController } from '@/lib/server/service-write/write-proxy-controller.js';
+import { writeProxyController } from '@/lib/server/service-write/write-proxy-controller';
 
 // T-1190: browser writes to decisions, trades and server, forwarded with the service token attached server-side.
 export const dynamic = 'force-dynamic';

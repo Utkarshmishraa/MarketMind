@@ -1,6 +1,6 @@
 // T-1137: on the dev stack's read-only live mirror every market-data answer says it came from production.
 import { afterEach, describe, expect, it } from 'vitest';
-import { createMarketInsightRelayService } from '../lib/server/market-insight/relay-service.server.js';
+import { createMarketInsightRelayService } from '../lib/server/market-insight/relay-service.server';
 
 const ok = () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ spot: 25184.3 }) });
 const relay = () => createMarketInsightRelayService({ backendUrl: () => 'http://marketmind-prod-market-data:8004', request: ok });

@@ -1,4 +1,3 @@
-// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 import { serverBackend } from '@/lib/front-door.cjs';
 import { RETRY_AFTER_S } from '@/lib/server/backend-unavailable.cjs';
 import { insightRelayPath } from '@/components/market-insight/lib/relay-paths.js';
@@ -7,15 +6,17 @@ import {
   insightRelayInvalidDto,
   insightRelayUnavailableDto,
   insightRelayUpstreamErrorDto,
-} from './relay-dto.js';
+} from './relay-dto';
 
-export function createMarketInsightRelayService({ backendUrl = () => serverBackend('market-data'), request = (...args) => fetch(...args) } = {}) {
+type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+export type RelayAnswer = {status: number; body: unknown; headers?: Record<string, string>};
+export function createMarketInsightRelayService({ backendUrl = () => serverBackend('market-data'), request = ((input, init) => fetch(input, init)) as Fetch }: {backendUrl?: () => string; request?: Fetch} = {}) {
   return {
-    async get(segments, query) {
+    async get(segments: readonly string[], query: string): Promise<RelayAnswer> {
       const target = insightRelayPath(segments, query);
       if (!target) return { status: 404, body: insightRelayInvalidDto() };
 
-      let response;
+      let response: Response;
       try {
         response = await request(`${backendUrl()}${target}`, {
           cache: 'no-store', signal: AbortSignal.timeout(20000), headers: { accept: 'application/json' },

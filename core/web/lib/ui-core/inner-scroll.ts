@@ -4,7 +4,7 @@
 // The chain matrix ([data-chain-scroll], its mirrored layout) is the one allowed inner scroll. Pure.
 
 /** How many rule blocks of a stylesheet's source scroll inside a fixed height (the chain matrix's left out). */
-export function innerScrollCount(src) {
+export function innerScrollCount(src: unknown): number {
   let n = 0;
   for (const [, selector, body] of String(src).matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
     if (/data-chain-scroll/.test(selector)) continue;

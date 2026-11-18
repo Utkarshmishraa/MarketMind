@@ -1,7 +1,7 @@
-// Owner 10 Nov 2026 (too many "?"): the React side of the page's one help store (lib/ui-core/page-help.js): a page part
+// Owner 10 Nov 2026 (too many "?"): the React side of the page's one help store (lib/ui-core/page-help.ts): a page part
 // says its one-line explanations while it is drawn; About this page lists them.
 import {useEffect, useSyncExternalStore} from 'react';
-import {pageHelpLines, setPageHelp, subscribePageHelp} from '@/lib/ui-core/page-help.js';
+import {pageHelpLines, setPageHelp, subscribePageHelp} from '@/lib/ui-core/page-help';
 
 export type PageHelpLine = {title: string; help: string};
 

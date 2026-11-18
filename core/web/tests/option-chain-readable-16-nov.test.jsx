@@ -11,7 +11,7 @@ import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {LAYOUT} from '../lib/ui-layout.js';
-import {innerScrollCount} from '../lib/ui-core/inner-scroll.js';
+import {innerScrollCount} from '../lib/ui-core/inner-scroll';
 import {ChartPair} from '../components/market-insight/OiAnalyticsTab.jsx';
 import {nearStrikes} from '../components/market-insight/PriceVsOiTab.jsx';
 
