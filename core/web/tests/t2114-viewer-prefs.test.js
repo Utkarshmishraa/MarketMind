@@ -1,9 +1,9 @@
-// T-2114 / T-2115: the one store of a viewer's fold and card-order choices (lib/ui-core/viewer-prefs.js). Old code: no
+// T-2114 / T-2115: the one store of a viewer's fold and card-order choices (lib/ui-core/viewer-prefs.ts). Old code: no
 // fold was remembered (the Desk's Finished fold lived in component state and reset on every reload) and no card order
 // existed, so every assertion below fails on it (the module did not exist).
 import {describe, expect, it} from 'vitest';
-import {FOLD_KEY, ORDER_KEY, applyOrder, moveBy, moveTo, newestTime, readFold, readOrder, writeFold, writeOrder} from '../lib/ui-core/viewer-prefs.js';
-import {breakpointFor} from '../lib/ui-core/breakpoint.js';
+import {FOLD_KEY, ORDER_KEY, applyOrder, moveBy, moveTo, newestTime, readFold, readOrder, writeFold, writeOrder} from '../lib/ui-core/viewer-prefs';
+import {breakpointFor} from '../lib/ui-core/breakpoint';
 import {LAYOUT} from '../lib/ui-layout.js';
 
 const memory = () => { const m = new Map(); return {getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), m}; };

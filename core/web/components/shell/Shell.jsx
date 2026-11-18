@@ -4,7 +4,7 @@
 // to the clock), the thin Market strip directly under it (the index prices: always visible, every width), then the page at the
 // full width. The right alerts rail (the one Alert box; its foot: "Checked HH:MM") is
 // CLOSED on load on every page and width and opens over the page only from the header's alert icon (count of open
-// alerts, critical highlighted); the icon again, Esc, a click outside or a page change close it (lib/ui-core/rail.js).
+// alerts, critical highlighted); the icon again, Esc, a click outside or a page change close it (lib/ui-core/rail.ts).
 // It stays mounted while closed, so alerts are still read and sounded; a waiting CRITICAL shows the critical notice
 // under the strip and is announced to screen readers from here. No footer: every footer item has a home (owner 22 Oct
 // 19:05): the status chips are in the header next to the clock (owner 4 Nov 2026, StatusChips); the clock, Refresh + refreshed time, Help, Tour, Learn, Density and
@@ -28,7 +28,7 @@ import MarketPanel from './MarketPanel';
 import StatusChips from './StatusChips';
 import {CLOSED_PHASES, sessionView} from './market-panel';
 import {decisionsDownNotice} from './system-health';
-import {railInitial, railReducer} from '@/lib/ui-core/rail.js';
+import {railInitial, railReducer} from '@/lib/ui-core/rail';
 import {BUILD_NOTICE, buildChanged, buildPlan, loadedBuild} from '@/lib/build-watch';
 import {clearChunkFlagWhenHealthy, noteBuilds} from '@/lib/page-crash';
 import {soundToggle} from '@/components/alerts-global/sound-toggle';

@@ -104,7 +104,7 @@ describe('card help and the matrix legend', () => {
     const {default: CardGrid} = await import('../components/ui/CardGrid.tsx');
     const {DrawerProvider} = await import('../components/ui/Drawer.tsx');
     const {PageAbout} = await import('../components/CardGuide.jsx');
-    const {setPageHelp, pageHelpLines} = await import('../lib/ui-core/page-help.js');
+    const {setPageHelp, pageHelpLines} = await import('../lib/ui-core/page-help');
     const html = renderToStaticMarkup(<DrawerProvider><CardGrid cards={[{id: 'a', title: 'A', help: 'What A is and how it works.', body: <p>b</p>}]} /></DrawerProvider>);
     expect(html).not.toMatch(/>\?<\/button>/);
     expect(html).not.toContain('data-card-help=""');   // never on the card's face

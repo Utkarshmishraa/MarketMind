@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { refreshedAgo } from '../lib/ist-format.js';
-import { MIA_REFRESH_EVENT, requestRefresh } from '../lib/mia-refresh.js';
-import { buildControls } from '../lib/session-controls.js';
+import { MIA_REFRESH_EVENT, requestRefresh } from '../lib/mia-refresh';
+import { buildControls } from '../lib/session-controls';
 import PageHeader from '../components/ui/PageHeader.jsx';
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/session' }));

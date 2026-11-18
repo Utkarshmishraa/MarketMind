@@ -84,7 +84,7 @@ const IN_MARKET = new Set(['SESSION', 'AUCTION', 'POSTAUCTION']);
  *   primary: the login is the page's main action (false while connected: a healthy session looks calm and the
  *     page never invites a login that could log the live machine out)
  *   code: LOADING | UNREADABLE | DEV_PC | NOT_CONFIGURED | CONNECTED | UNVERIFIED | ENDED_IN_SESSION | BEFORE_OPEN | EXPIRED
- * `item` = the server's kite item (lib/readiness.js kiteItem); undefined/null = not answered (`loading`) or not read
+ * `item` = the server's kite item (lib/readiness.ts kiteItem); undefined/null = not answered (`loading`) or not read
  * (`error` says why); `status` = the broker's Kite status body (hasApiKey, connectedSince) or null.
  */
 export function kiteTabView({item, status = null, error = '', phase = null, now = Date.now(), loading = false}) {

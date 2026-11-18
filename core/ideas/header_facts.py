@@ -11,7 +11,7 @@ calendar (with the coming expiries, the holidays ahead and a special session's c
 figure), services, nightly jobs, the session recorder and the machine's memory (T-3202). Each item is {id, title, level act|watch|info, words, fix_href}
 plus ``lines`` (detail for the Health drawer) where it has them; ``act`` items are "to fix" (state FIX), ``watch`` items
 do not stop READY. T-2514: the market, cash, recorder and calendar-detail rules are the ones the web computed until
-T-2509 W (core/web/lib/readiness.js marketItem, cashCheck, sessionChecks, calendarCheck, banCheck before a86e0eb92),
+T-2509 W (core/web/lib/readiness.ts marketItem, cashCheck, sessionChecks, calendarCheck, banCheck before a86e0eb92),
 with the same pass rules, levels and words. Nothing here approves, sizes, sends or orders anything.
 
 ``data_freshness(...)`` -> {prices_age_seconds, budget_seconds, capture OK|GAP|RESTING|DOWN, capture_reason, as_of,

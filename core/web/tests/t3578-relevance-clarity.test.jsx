@@ -8,7 +8,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {buildHoldingsView} from '../components/portfolio/holdings-view.js';
 import {holdingsFactsLines, holdingsViewCards, sectorCoverageText} from '../components/portfolio/holdings-cards.jsx';
 import {breadthRestWords, dashboardKpis, newsView} from '../components/dashboard/template.js';
-import {breadthView} from '../lib/market-day.js';
+import {breadthView} from '../lib/market-day';
 import {chartUnderlying, positionsOnUnderlying} from '../components/chart/rail-model.js';
 import {TradeCard} from '../components/chart/ChartCards.jsx';
 import {groupByReason, waitReason} from '../components/desk/desk-view-model.js';

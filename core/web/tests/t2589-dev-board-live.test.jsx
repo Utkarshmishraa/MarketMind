@@ -7,7 +7,7 @@ import {afterAll, beforeAll, describe, expect, it, vi} from 'vitest';
 import {act} from 'react';
 import {installMiniDom} from './support/mini-dom.js';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
-import {releaseRows, todayLine, todayTickets, sectionUrl, stateWords, boardView, filterRows, VIEW} from '../lib/dev-board-view.js';
+import {releaseRows, todayLine, todayTickets, sectionUrl, stateWords, boardView, filterRows, VIEW} from '../lib/dev-board-view';
 
 const NOW = Date.parse('2026-11-01T10:00:00+05:30');
 const row = (id, state, title, extra = {}) => ({id, state, title, category: 'TASK', owner: 'Claude', reviewer: 'Codex',

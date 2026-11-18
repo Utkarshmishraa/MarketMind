@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {memoryLines, reliabilityCard} from '../components/system/reliability-model';
-import {sizeFromMb} from '../lib/ui-core/size.js';
+import {sizeFromMb} from '../lib/ui-core/size';
 import {internalTokens} from '../lib/ui-core/plain-words.js';
 
 // T-2603: System › Services shows one memory line per service card from the reliability read's memory measure (the

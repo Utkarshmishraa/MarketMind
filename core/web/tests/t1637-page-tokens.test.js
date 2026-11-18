@@ -1,7 +1,7 @@
 // T-1637 (finishes T-1486; design review #15): outside the chart files too, a page holds no colour value of its own. The
 // Dashboard, Options (market-insight) and the Holdings candle chart, and the Desk stylesheets, take their colours from
 // the UI tokens (core/config/ui/tokens.json: app/ui-tokens.css as CSS variables, or
-// lib/chart-palette.js for canvas colours). Fails on the old code: Dashboard.module.css and InsightScreen.module.css each
+// lib/chart-palette.ts for canvas colours). Fails on the old code: Dashboard.module.css and InsightScreen.module.css each
 // held a hex copy of the palette, CandleChart.jsx its own EMA / Bollinger colours, the Desk CSS ~600 hex values and an
 // olive :root palette that overrode the token names.
 import { readFileSync } from 'node:fs';

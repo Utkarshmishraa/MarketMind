@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {plainBasis, withoutIds} from '../lib/plain-basis.js';
+import {plainBasis, withoutIds} from '../lib/plain-basis';
 import {NOT_AVAILABLE, withoutUnavailable} from '../components/dashboard/model.js';
 
 // T-1506: the Trades and Dashboard words for a missing figure, and the Tracker's own texts (raw status words, decision

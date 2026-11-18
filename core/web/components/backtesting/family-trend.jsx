@@ -3,7 +3,7 @@
 // prices, moved back from backtest-screens.js familyCards and BacktestScreens.jsx FamilyDetail (deleted in the 9 Nov
 // Backtest rebuild) onto the new family detail. Every figure is the server's (the Families tab row: by_regime, and its
 // recent block: loss_filter, real_option; core/ideas/backtest_summary.py); this file only words and draws them.
-import {trendWord} from '@/lib/ui-core/nifty-plan.js';
+import {trendWord} from '@/lib/ui-core/nifty-plan';
 import {moneyOrUnknown} from './model';
 import own from './BacktestScreens.module.css';
 

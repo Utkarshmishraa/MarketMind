@@ -6,7 +6,7 @@ import {dayWords, istClock, isoDaysInWords} from '@/lib/ist-format';
 import {runTitle, scenarioName} from '@/lib/plain-words';
 
 // UI refinement ST1 / ST2 / ST7 (review of 16 Nov 2026: scenario codes S1 / B2 / T1, run ids and registry words on
-// screen): scenarios and runs by their plain names (lib/plain-words.js, the one display-name map); the settings hash and
+// screen): scenarios and runs by their plain names (lib/plain-words.ts, the one display-name map); the settings hash and
 // the code stay in the scenario's drawer; maturity and validation in words.
 const MATURITY = {experimental: 'Experimental', approved: 'Approved', 'shadow validated': 'Checked on past data',
   'shadow-validated': 'Checked on past data', shadow_validated: 'Checked on past data', retired: 'Retired', research: 'Research'};

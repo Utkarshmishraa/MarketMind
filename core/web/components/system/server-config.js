@@ -1,7 +1,7 @@
 // which machine this is. It comes from
 // the web server's environment (MARKETMIND_ROLE, /etc/mia/mia.conf MIA_ROLE, local-data/live-machines.txt), not from
 // core/config, so it stays here; every core/config value comes from the Orchestrator's config/context read (
-// lib/config-context.js). Nothing secret is read: mia.conf is scanned for MIA_ROLE only.
+// lib/config-context.ts). Nothing secret is read: mia.conf is scanned for MIA_ROLE only.
 import {readFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';

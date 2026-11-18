@@ -2,9 +2,9 @@
 // horizon): a family's facts say how long its backtest trades are held, from the server's horizon, also before any
 // backtest result. Fixture rows (SIMULATED).
 import {describe, expect, it} from 'vitest';
-import {backtestView} from '../lib/strategy-register.js';
+import {backtestView} from '../lib/strategy-register';
 import {strategyRows} from '../components/backtesting/FamilyRules.jsx';
-import {registerView} from '../lib/strategy-register.js';
+import {registerView} from '../lib/strategy-register';
 
 const flash = {state: 'OK', label: '3_SESSIONS', sessions: 3, idea_horizon: 'FLASH', follow_up: {idea_horizon: 'SHORT_TERM', sessions: 10}};
 

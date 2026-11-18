@@ -11,7 +11,7 @@ import {installMiniDom} from './support/mini-dom.js';
 const NOW = Date.parse('2026-10-30T21:00:00+05:30');
 const reads = vi.hoisted(() => []);
 const board = vi.hoisted(() => ({health: {}}));   // the lean board view /api/shell/health answers
-vi.mock('../lib/get-json.js', () => ({getJson: async (url) => {
+vi.mock('../lib/get-json', () => ({getJson: async (url) => {
   reads.push(String(url));
   if (String(url).endsWith('/api/shell/health')) return board.health;
   return String(url).endsWith('/api/shell/stream') ? {state: 'unreadable', reason: 'signal engine did not answer in 3 s'} : {};

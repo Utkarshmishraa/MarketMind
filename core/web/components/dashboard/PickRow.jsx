@@ -3,12 +3,12 @@
 // compact tiles (as many columns as fit, one on a phone): the name (a link to the heatmap focused on it and its sector)
 // and its CE / PE chip on top, the key numbers as small chips (price, change %, distance to the level, or the result's
 // verdict), then one short line at most. The full sentences sit in the card's detail popup. Words from
-// lib/tomorrow-watchlist.js (pickRow / resultsView); nothing is decided here. RESEARCH only.
+// lib/tomorrow-watchlist.ts (pickRow / resultsView); nothing is decided here. RESEARCH only.
 import styles from './TomorrowWatchlist.module.css';
 
 /** UI WP-2 (spec H4, owner review 16 Nov: a "PE" badge on every stock row, "0.5 % to PE", "PE passed"): a pick's side is
  *  "Up pick" / "Down pick" (CE / PE in the tooltip). T-3799: the distance chip says where the price is against its
- *  trigger ("0.5% below its trigger 608.55", lib/tomorrow-watchlist.js pickRow). Words only. */
+ *  trigger ("0.5% below its trigger 608.55", lib/tomorrow-watchlist.ts pickRow). Words only. */
 export function pickSideWord(side) {
   const parts = String(side || '').split('·').map(s => s.trim().toUpperCase()).filter(Boolean);
   if (parts.includes('CE') && parts.includes('PE')) return 'Up or down pick';

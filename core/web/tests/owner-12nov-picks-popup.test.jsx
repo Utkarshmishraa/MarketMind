@@ -14,7 +14,7 @@ import PickRow from '../components/dashboard/PickRow';
 import {deskCard, watchlistCards} from '../components/dashboard/pickCards';
 import {heatFocus, focusFromSearch} from '../components/dashboard/heatFocus';
 import {HeatBody} from '../components/dashboard/parts';
-import {heatmapHref, pickRow} from '../lib/tomorrow-watchlist.js';
+import {heatmapHref, pickRow} from '../lib/tomorrow-watchlist';
 import {sectorMapOf} from '../components/dashboard/useDashboardData';
 
 const SECTORS = sectorMapOf({members: [{symbol: 'INFY', sector: 'Information Technology'}, {symbol: 'PNB', sector: 'Financial Services'}, {symbol: 'X'}]});

@@ -7,7 +7,7 @@ import path from 'node:path';
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {LAYOUT} from '../lib/ui-layout.js';
-import {breakpointFor} from '../lib/ui-core/breakpoint.js';
+import {breakpointFor} from '../lib/ui-core/breakpoint';
 import {kpisShown} from '../components/ui/KpiStrip.tsx';
 import {dashboardKpis} from '../components/dashboard/template.js';
 

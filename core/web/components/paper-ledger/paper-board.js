@@ -23,7 +23,7 @@ export const splitWord = s => SPLIT[s] || (s ? String(s).replace(/_/g, ' ') : 'S
 // UI spec RP4 (16 Nov, Monday evening: "STALE · 3 d" on scores built after Friday's close, beside the card of Monday's
 // session): the scores are built after each session's close, so outside the session the last build is the newest one
 // there can be; the tile then shows no stale chip and says when it was built. In session the 36 h budget stands.
-// `closed` = lib/data-freshness.js marketClosed (the one off-market rule, X5).
+// `closed` = lib/data-freshness.ts marketClosed (the one off-market rule, X5).
 export function paperKpi(paper, errors = {}, {closed = false} = {}) {
   const help = 'Live paper ideas scored by the server, against the minimum sample before a result means anything.';
   const source = 'paper-ledger live_rows; cells[].n summed as scored observations vs min_n';

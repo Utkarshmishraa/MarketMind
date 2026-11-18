@@ -1,5 +1,5 @@
 // Owner 12 Nov 2026 ("make sure the user wins money"): System › Health's one answer at the top, "Safe to trade?", with
-// its reasons. T-3509: a readiness stage that needs fixing now (the staged view) answers No first. The answer is the server's readiness verdict (header.readiness through lib/readiness.js readinessWords,
+// its reasons. T-3509: a readiness stage that needs fixing now (the staged view) answers No first. The answer is the server's readiness verdict (header.readiness through lib/readiness.ts readinessWords,
 // the header chip's own words); the reasons are the Health items that are not fine (./health-summary.js), act-now first,
 // then the trading-readiness items to watch. Nothing is re-judged here. Advisory: it never blocks a trade. Pure.
 import {readinessWords} from '@/lib/readiness';

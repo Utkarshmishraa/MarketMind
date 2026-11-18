@@ -8,7 +8,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 import {LAYOUT} from '../lib/ui-layout.js';
-import {fluidCols, gridColsFor, pageColsCap, placeCards} from '../lib/ui-core/breakpoint.js';
+import {fluidCols, gridColsFor, pageColsCap, placeCards} from '../lib/ui-core/breakpoint';
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RULES = LAYOUT.grid;

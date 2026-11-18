@@ -11,13 +11,13 @@ import Shell, {pageViewportBounds} from '../components/shell/Shell.jsx';
 import Strip, { clockView, istHeaderClock } from '../components/shell/Strip.jsx';
 import { indicesView, kiteChip, marketPanelView, sessionView } from '../components/shell/market-panel.js';
 import { INDEX_LIST } from '../lib/indices.js';
-import { openRiskTotal as openRiskView } from '../lib/open-risk.js';
+import { openRiskTotal as openRiskView } from '../lib/open-risk';
 import { documentTitleFor, isTypingTarget, PAGES, pageFor, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
 import { NO_ORDERS_LINE, countdown, phaseShort } from '../components/shell/model.js';
-import { shellPhase } from '../lib/session-phase.js';
+import { shellPhase } from '../lib/session-phase';
 import { INDICES_SESSION_MS, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
 import { servedReadiness } from './support/served-readiness.js';
-import { OFF_MARKET_POLL_MS } from '../lib/poll-cadence.js';
+import { OFF_MARKET_POLL_MS } from '../lib/poll-cadence';
 import {datasetQuery, QUERY_KEYS} from '../hooks/query-core';
 import { configContext } from './support/config-context.js';
 

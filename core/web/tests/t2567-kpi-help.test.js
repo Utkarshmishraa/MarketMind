@@ -28,7 +28,7 @@ function problems(text) {
 
 async function strips() {
   const {dashboardKpis, DASHBOARD_KPI_HELP} = await import('../components/dashboard/template.js');
-  const {totalsKpis, TRADES_KPI_HELP} = await import('../lib/trade-totals.js');
+  const {totalsKpis, TRADES_KPI_HELP} = await import('../lib/trade-totals');
   const {holdingsKpis, HOLDINGS_KPI_HELP} = await import('../components/portfolio/holdings-template.jsx');
   const {optionsKpis, OPTIONS_KPI_HELP} = await import('../components/market-insight/options-model.js');
   const {chartKpis, CHART_KPI_HELP} = await import('../components/chart/chart-kpis.js');

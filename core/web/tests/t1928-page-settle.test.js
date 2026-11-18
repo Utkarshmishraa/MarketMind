@@ -1,5 +1,5 @@
 // T-1928 (live 25 Oct: Desk 5.1 s, Dev board 6.1 s, Backtest 7.9 s "to finish" while every read took < 0.5 s). Root
-// cause: lib/page-timing.js busyEnd let the FIRST read of a view join the loading period however late it started, and
+// cause: lib/page-timing.ts busyEnd let the FIRST read of a view join the loading period however late it started, and
 // the reads the shared data hub answered (another tab's fetch, a kept answer) were not seen at all; so in a tab whose
 // data came from the hub, the first shell poll or click seconds later was timed as loading. Now the busy period begins
 // at the view's start and hub answers, chunks and long tasks count. Genuinely serial or late-after-busy reads still

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 import KeyValueRows from '../components/ui/KeyValueRows.jsx';
-import { ALERT_CAP_PATH, alertCapBody, alertCapChoices, buildControls } from '../lib/session-controls.js';
+import { ALERT_CAP_PATH, alertCapBody, alertCapChoices, buildControls } from '../lib/session-controls';
 
 // T-385: the user's UI list of 7 Oct. SIMULATED fixtures; nothing here reaches a service. T-1198: the v1 shell strip,
 // Rules & limits, Session control and Personal trades pages are retired; their checks moved to the v2 components or went.

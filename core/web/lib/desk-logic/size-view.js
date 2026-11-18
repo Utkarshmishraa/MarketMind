@@ -10,7 +10,7 @@
 // SELECTED idea only (POST /api/ideas/risk-budget/size with exchange, tradingsymbol, kind and side:
 // margin_per_lot, margin_as_of, lots_that_fit_by_margin, or null with unavailable.margin); a list row's block never
 // carries it, so it says "margin read for the selected idea". Today's room is the server's room_today
-// (lib/room-today.js). Segment-generic: the kind and side come from the idea, never an option-buy default. Pure.
+// (lib/room-today.ts). Segment-generic: the kind and side come from the idea, never an option-buy default. Pure.
 (function () {
   const {accountCash} = require('../account-cash.js');
   const {sentenceMoney} = require('../ui-core/money.js');

@@ -45,8 +45,8 @@ describe('T-913 one session check for the whole client', () => {
 });
 
 describe('T-913 retired alert types come from the Tracker, not a client list', () => {
-  it('lib/personal-trades.js names no retired type', () => {
-    const src = readFileSync(path.join(CLIENT, 'lib/personal-trades.js'), 'utf8');
+  it('lib/personal-trades.ts names no retired type', () => {
+    const src = readFileSync(path.join(CLIENT, 'lib/personal-trades.ts'), 'utf8');
     expect(src).not.toMatch(/['"`](LIMIT_STOP_ADVISED|LIMIT_LOSS_EXIT|DAILY_LIMIT_\w+|DAILY_BUDGET_\w+)['"`]/);
   });
 });

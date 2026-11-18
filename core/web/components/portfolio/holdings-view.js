@@ -4,7 +4,7 @@
 // No limit is invented (D-006: personal limits are advisory, and config has no holdings limit): "act now" is a holding that
 // is down today AND below what you paid, not a percentage cut-off; concentration is shown as shares, never as "above a limit".
 import {mapKiteHoldings} from './model.js';
-import {storiesAbout} from '../../lib/story-match.js';
+import {storiesAbout} from '../../lib/story-match';
 
 // T-2454: the server's own words (holdings_sync_service.SECTOR_NOT_KNOWN) for a stock outside the NSE industry list
 export const SECTOR_UNAVAILABLE = 'Sector not known';
@@ -30,7 +30,7 @@ export function buildHoldingsView({rows = [], stories = [], closed = false} = {}
   const {valued, total} = mapKiteHoldings(rows);
   const held = valued.filter((r) => r.marketValue !== null || (isNum(r.displayQuantity) && r.displayQuantity > 0));
   const base = total > 0 ? total : 0;
-  // T-2507 audit M10: the one story-to-symbol matcher (lib/story-match.js)
+  // T-2507 audit M10: the one story-to-symbol matcher (lib/story-match.ts)
   const news = storiesAbout(stories, held.map((r) => r.symbol || r.tradingsymbol).filter(Boolean));
   const holdings = held.map((r) => {
     const symbol = r.symbol || r.tradingsymbol || '';

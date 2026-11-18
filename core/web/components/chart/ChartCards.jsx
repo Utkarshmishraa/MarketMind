@@ -7,7 +7,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import {ideaContractWords} from '@/lib/chart-history';
 import {positionPriceStatus} from '@/lib/live-prices';
 import {levelName} from './display';
-import {CLOSED_CHIP} from '@/lib/data-freshness.js';
+import {CLOSED_CHIP} from '@/lib/data-freshness';
 import {INTERVAL_SECONDS, contractLabel, fmtQty, istHM, lastCandlesRows, readoutText, timeframeLabel} from './model';
 import styles from './LiveChart.module.css';
 

@@ -2,9 +2,9 @@ import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {GoLive, pressGoLive} from '../components/backtesting/FamilyRules.jsx';
 import {FamilyRules} from '../components/backtesting/FamilyRules.jsx';
-import {backtestView, goLivePath, goLiveView, NOT_CERTIFIED_REASON} from '../lib/strategy-register.js';
+import {backtestView, goLivePath, goLiveView, NOT_CERTIFIED_REASON} from '../lib/strategy-register';
 import {REGISTER} from './e2e/support/strategy-register-fixture';
-import {registerView} from '../lib/strategy-register.js';
+import {registerView} from '../lib/strategy-register';
 import StatusChip from '../components/ui/StatusChip';
 const registerCards = ({data, owner = false}) => registerView(data).rows.map(r => ({id: `register-${r.id}`, title: r.label,
   chip: <StatusChip {...r.chip} />, body: <FamilyRules row={r} owner={owner} />}));   // T-3273: the register block of a family's detail

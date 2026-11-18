@@ -14,7 +14,7 @@ import {companiesCards, companyCard} from '../components/research/CompaniesTab';
 import {measuredRows, modelBlock, tableRows} from '../components/research/jump-risk-model';
 import {listRows, orderRows, ratioRows, setupLines, sourceOf} from '../components/research/companies-model';
 import {lastRunWords, nextRunWords} from '../components/research/job-words';
-import {screenGuardHits} from '../lib/plain-words.js';
+import {screenGuardHits} from '../lib/plain-words';
 
 const F = JSON.parse(readFileSync(new URL('./fixtures/t3801-research.json', import.meta.url), 'utf8'));
 const html = cards => cards.map(c => renderToStaticMarkup(<>{c.body}{c.footer}</>)).join(' ');

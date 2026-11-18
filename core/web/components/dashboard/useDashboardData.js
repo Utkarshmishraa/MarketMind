@@ -157,7 +157,7 @@ export function useIndexUniverse(providerSymbol, interval = 60_000) {
   const refetch = read.refetch;
   const waiting = universeWaiting(read.data, read.error);
   // T-1017 / T-4056: the last list WITH companies stays drawn, under its own name and marked updating, until the picked
-  // index answers (lib/held-choice.js); an index with no list (UNSUPPORTED) is drawn at once but never held, so the next
+  // index answers (lib/held-choice.ts); an index with no list (UNSUPPORTED) is drawn at once but never held, so the next
   // switch still has a list to show
   const held = useHeldChoice(providerSymbol, read.data, Boolean(read.data), Boolean(read.data?.items?.length));
   if (retry.current.key !== providerSymbol) retry.current = {key: providerSymbol, tries: 0};

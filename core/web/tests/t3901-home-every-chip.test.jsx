@@ -18,7 +18,7 @@ import {heatProvider} from '../components/dashboard/home-index.js';
 import {watchlistCards} from '../components/dashboard/pickCards.jsx';
 import {INDEX_LIST, INDEX_ROOTS} from '../lib/indices.js';
 import {LAYOUT} from '../lib/ui-layout.js';
-import {spanLimit} from '../lib/ui-core/breakpoint.js';
+import {spanLimit} from '../lib/ui-core/breakpoint';
 import {configContext} from './support/config-context.js';
 
 const D = '2026-10-08';

@@ -10,7 +10,7 @@ import {installMiniDom} from './support/mini-dom.js';
 import {FIXTURE_RENDERERS, SCREEN_DATA} from './market-insight-screen-fixtures.jsx';
 import AtmSignalsTable, {barsWords, noneLine, topOttWords} from '../components/market-insight/AtmSignalsTable.jsx';
 import {InsightScreenView, oiAnswered, shownWords} from '../components/market-insight/InsightScreen.jsx';
-import {heldChoice} from '../lib/held-choice.js';
+import {heldChoice} from '../lib/held-choice';
 import {BIG_TABLES, DRAWERS, TOOL_ROWS} from '../components/market-insight/model.js';
 import {checkNow} from '../components/market-insight/check-now.js';
 import {LAYOUT} from '../lib/ui-layout.js';

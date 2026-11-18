@@ -8,7 +8,7 @@ vi.mock('../components/CardGuide', () => ({default: () => null, PageAbout: () =>
 import Shell from '../components/shell/Shell.jsx';
 import Strip, {AlertsButton} from '../components/shell/Strip.jsx';
 import {PAGES} from '../components/shell/nav.js';
-import {alertButtonView, railInitial, railReducer} from '../lib/ui-core/rail.js';
+import {alertButtonView, railInitial, railReducer} from '../lib/ui-core/rail';
 import {LAYOUT} from '../lib/ui-layout.js';
 
 // T-2116 / T-2117 (owner 29 Oct 2026): the alerts rail is closed on every load and opens only from the header's alert
@@ -20,7 +20,7 @@ const renderShell = (props = {}) => {
   return renderToStaticMarkup(<QueryClientProvider client={client}><Shell {...props}>content</Shell></QueryClientProvider>);
 };
 
-describe('T-2116 the alerts rail rule (lib/ui-core/rail.js)', () => {
+describe('T-2116 the alerts rail rule (lib/ui-core/rail.ts)', () => {
   it('starts closed on every load and nothing in the config opens it', () => {
     expect(LAYOUT.alertsRail.openOnLoad).toBe(false);
     expect(railInitial()).toEqual({open: false});

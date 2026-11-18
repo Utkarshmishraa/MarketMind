@@ -1,4 +1,4 @@
-// T-2322 (owner 29 Oct): option context on every page where it helps, from ONE shared module (lib/option-context.js).
+// T-2322 (owner 29 Oct): option context on every page where it helps, from ONE shared module (lib/option-context.ts).
 // The chart's OI lines and the Desk's option-card line read it (T-2507: the Dashboard's "Option chain · all indices" card
 // left; option positions are the Options page's);
 // each says "context, not a signal · not yet tested" (study T-2323) and carries the chart's Learn words. The chains below
@@ -8,10 +8,10 @@
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {describe, expect, it} from 'vitest';
-import {CONTEXT_NOTE, OI_LEARN, chainContext, wallPlacement} from '../lib/option-context.js';
+import {CONTEXT_NOTE, OI_LEARN, chainContext, wallPlacement} from '../lib/option-context';
 import {OI_TOGGLES, oiOverlay} from '../components/chart/oi-levels.js';
 import {INSIGHT_QUERIES} from '../hooks/useMarketInsight';
-import {pageOrder} from '../lib/urgency.js';
+import {pageOrder} from '../lib/urgency';
 
 const web = path.join(__dirname, '..');
 const read = rel => readFileSync(path.join(web, rel), 'utf8');

@@ -5,7 +5,7 @@
 // latest end of continuous trading or of a closing auction over all segments of the day's era (closing-auction era:
 // F&O trades to its own close, after the cash close). No clock literal: a missing schedule or era gives null.
 import {eraFor, hm, hmText, nearestSession} from './market-calendar.js';
-import {phaseAt} from './session-phase.js';
+import {phaseAt} from './session-phase';
 import {istDateWeekday} from './ist-format.js';   // R11-30: the one IST weekday date ("Mon 19 Oct")
 
 /** {open, close} minutes after midnight IST plus 'HH:MM' texts, or null when the schedule cannot say. */

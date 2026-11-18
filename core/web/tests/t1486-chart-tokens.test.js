@@ -1,5 +1,5 @@
 // T-1486 (design review #15, dataviz review 23 Oct section 0 / 8): every chart colour comes from the UI tokens
-// (core/config/ui/tokens.json through lib/chart-palette.js), and the chart palette passes a validator run in both
+// (core/config/ui/tokens.json through lib/chart-palette.ts), and the chart palette passes a validator run in both
 // themes. Fails on the old code: ~25 hex values lived in the chart files, the default indicators failed light contrast
 // (VWAP 1.87:1, EMA 20 2.14:1) and the six market-level hues could not be told apart under deuteranopia.
 import { readFileSync, readdirSync } from 'node:fs';
@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { INDICATORS, buildLevelLines } from '../lib/chart-history.js';
 import { CHART_INDICATORS } from '../components/chart/catalogue.js';
 import { MINE_STYLES } from '../components/chart/trade-marks.js';
-import { chartPalette, themeTokens } from '../lib/chart-palette.js';
+import { chartPalette, themeTokens } from '../lib/chart-palette';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const web = path.resolve(here, '..');
@@ -18,7 +18,7 @@ const tokens = JSON.parse(readFileSync(path.resolve(web, '../config/ui/tokens.js
 describe('T-1486 no chart file holds a colour value of its own', () => {
   const chartDir = path.join(web, 'components/chart');
   const files = [...readdirSync(chartDir).filter(f => /\.(js|jsx|css)$/.test(f)).map(f => path.join(chartDir, f)),
-    path.join(web, 'lib/chart-history.js'), path.join(web, 'lib/chart-palette.js')];
+    path.join(web, 'lib/chart-history.js'), path.join(web, 'lib/chart-palette.ts')];
   // a colour literal: #rgb / #rrggbb / #rrggbbaa, or rgb()/rgba()/hsl() with numbers; plain transparent black (no colour,
   // used for invisible series and shadows) is allowed
   const literal = /#[0-9a-f]{3}(?:[0-9a-f]{3}(?:[0-9a-f]{2})?)?\b|\b(?:rgba?|hsla?)\(\s*(?!0\s*,\s*0\s*,\s*0\s*[,)])\d/gi;

@@ -7,7 +7,7 @@ import {readFileSync, readdirSync, statSync} from 'node:fs';
 import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {sourceWords} from '../lib/ui-core/fact-format.js';
+import {sourceWords} from '../lib/ui-core/fact-format';
 
 const WEB = path.join(__dirname, '..');
 const read = rel => readFileSync(path.join(WEB, rel), 'utf8');

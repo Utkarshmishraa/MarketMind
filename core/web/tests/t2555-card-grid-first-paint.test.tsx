@@ -12,7 +12,7 @@ import {renderToString} from 'react-dom/server';
 import CardGrid from '../components/ui/CardGrid';
 import {DrawerProvider} from '../components/ui/Drawer';
 import Loading from '../components/ui/Loading';
-import {flowPlaces, keepFlow, placeCards} from '../lib/ui-core/breakpoint.js';
+import {flowPlaces, keepFlow, placeCards} from '../lib/ui-core/breakpoint';
 
 const GAP = 8;
 const TRACK = 300;
@@ -78,7 +78,7 @@ describe('T-2555 flowPlaces / keepFlow', () => {
 });
 
 // T-2875 (live 5 Nov: no act now / watch words on any page): every card says its urgency in the one word set
-// (lib/urgency.js URGENCY_WORDS) from the first paint; an info card says nothing. Old code: no word was drawn.
+// (lib/urgency.ts URGENCY_WORDS) from the first paint; an info card says nothing. Old code: no word was drawn.
 describe('T-2875 the urgency word on every card', () => {
   it('act and watch cards say Act now / Watch; an info card says nothing', () => {
     const cards = [{id: 'a', title: 'A', urgency: 'act' as const, body: 'x'}, {id: 'w', title: 'W', urgency: 'watch' as const, body: 'x'},

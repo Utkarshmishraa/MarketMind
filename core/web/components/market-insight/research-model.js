@@ -12,7 +12,7 @@ import {INDICES, isIndexSymbol} from '@/components/chart/quick-contract';
 import {stockChoices} from '@/components/chart/stock-search';
 import {istDate} from '@/lib/ist-format';
 import {signedNumber} from '@/lib/ui-core/money.js';
-import {numberText} from '@/lib/ui-core/fact-format.js';
+import {numberText} from '@/lib/ui-core/fact-format';
 import {plainLabel} from '@/lib/ui-core/plain-words.js';
 import {orderedSections} from '@/lib/urgency';
 import {RELAY} from './lib/api';

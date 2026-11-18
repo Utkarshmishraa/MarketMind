@@ -6,12 +6,12 @@ import {dayLabel, hmText, istNow} from '@/lib/market-calendar';
 import {isAfterClose, isBeforeOpen} from '@/lib/session-phase';
 import {OPEN_PHASES} from '@/lib/market-day';
 import {fixed, moveText} from '@/lib/ui-core/money.js';
-import {biasStale, trendWord} from '@/lib/ui-core/nifty-plan.js';
+import {biasStale, trendWord} from '@/lib/ui-core/nifty-plan';
 import rFormat from '@/lib/r-format.js';
 import {UNAVAILABLE as UNAVAILABLE_WORDS, UNAVAILABLE_VALUE} from '@/lib/missing-words';
 import {INDEX_LIST, NOT_RECORDED, everyIndex, hasPrice, indexEntry, kiteQuoteName} from '@/lib/indices';
 
-// T-1506: the one wording of a missing figure (lib/missing-words.js), as a value or the start of a line
+// T-1506: the one wording of a missing figure (lib/missing-words.ts), as a value or the start of a line
 export const NOT_AVAILABLE = UNAVAILABLE_VALUE;
 /** A missing-figure text without its leading "Not available" word (the KPI shows the word itself). */
 export const withoutUnavailable = s => { const t = String(s); return t.startsWith(NOT_AVAILABLE) ? t.slice(NOT_AVAILABLE.length).replace(/^\s*[:·]?\s*/, '') : t; };
@@ -276,7 +276,7 @@ export function nextEvent(events) {
 }
 
 /** The market trend (the regime owner's word, design 8.3 "Market trend") from the morning brief's bias, in plain words;
- *  `stale` is the shared "STALE · 3 min" words (lib/ui-core/nifty-plan.js biasStale). */
+ *  `stale` is the shared "STALE · 3 min" words (lib/ui-core/nifty-plan.ts biasStale). */
 export function marketTrend(plan, now = null) {
   const bias = plan?.morning_brief?.bias || null;
   if (!bias) return {value: null, reason: 'the pre-market plan has no market trend reading'};

@@ -4,7 +4,7 @@
 // strategies table (tests/t3635-results-page.test.jsx); these are the switch's own rules. SIMULATED rows.
 import {describe, expect, it} from 'vitest';
 import {changedLine, flipSwitch} from '../components/backtesting/StrategySwitches.jsx';
-import {STRATEGY_PREFIX, switchBody} from '../lib/session-controls.js';
+import {STRATEGY_PREFIX, switchBody} from '../lib/session-controls';
 
 const sw = (family, value, over = {}) => ({name: `${STRATEGY_PREFIX}${family}`, value, set_at: null, set_by: null, previous: null, ...over});
 const ROWS = [

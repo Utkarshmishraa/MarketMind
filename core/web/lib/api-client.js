@@ -1,4 +1,3 @@
-// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 import { serverBaseUrl, backendUrl, createReadTransport, ideasBaseUrl } from './backend-transport';
 import { recordRequest } from './telemetry';
 import { createReadScheduler, laneOf } from './read-order';
@@ -86,6 +85,7 @@ async function aiFetch(path) {
 
 // T-3099: region, linkedOnly and about are filtered by the server before it cuts the page (the page of a tab is a page of
 // that tab's stories, not of everything); the News page's India tab asks for Indian stories only.
+/** @param {{[key: string]: any, signal?: AbortSignal}} [opts] */
 export async function getMarketNews({ offset = 0, limit = 60, refresh = false, windowHours = 72, region = 'ALL', linkedOnly = false, about = '',
   category = '', severity = '', officialOnly = false, source = '', sector = '', signal } = {}) {
   const params = new URLSearchParams({
@@ -151,6 +151,7 @@ const BACKTEST_VIEW = Object.freeze({
   'research-rules': base => `${base}/api/ideas/backtest/view/research-rules`,
   run: base => `${base}/api/ideas/backtest/view/run`,
 });
+/** @param {string} tab @param {{signal?: AbortSignal}} [opts] */
 export async function getBacktestView(tab, {signal} = {}) {
   const path = BACKTEST_VIEW[tab];
   if (!path) throw new Error(`No Research tab ${tab}`);

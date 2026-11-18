@@ -8,7 +8,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 import {LAYOUT} from '../lib/ui-layout.js';
-import {levelColumns, placeCards} from '../lib/ui-core/breakpoint.js';
+import {levelColumns, placeCards} from '../lib/ui-core/breakpoint';
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const GAP = LAYOUT.gap;

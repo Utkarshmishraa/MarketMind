@@ -19,8 +19,8 @@ const {default: AlertBox} = await import('../components/alerts-global/AlertBox.j
 const {evaluate, soundsToPlay, isBannerEffect} = await import('../components/alerts-global/model.js');
 const {alertBox} = await import('../components/alerts-global/alert-box.js');
 const {captureLossText} = await import('../components/alerts-global/service-alerts.js');
-const {urgencyOf} = await import('../lib/urgency.js');
-const {glossaryEntry} = await import('../lib/glossary.js');
+const {urgencyOf} = await import('../lib/urgency');
+const {glossaryEntry} = await import('../lib/glossary');
 
 const iso = (secAgo) => new Date(NOW - secAgo * 1000).toISOString();
 const capture = (over = {}) => ({session: '2026-11-06', symbols: ['SIMA', 'SIMB', 'NIFTY 50', 'SIMC'], symbol_count: 4,

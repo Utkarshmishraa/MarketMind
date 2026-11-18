@@ -1,5 +1,5 @@
 // T-2110 (live 28 Oct: "Stream read takes 15.4 s (budget 500 ms)", "Charts takes 60.6 s to finish, slowest read:
-// Stream 15.4 s"). Root cause: lib/page-timing.js timed every /api resource entry as a data read, so
+// Stream 15.4 s"). Root cause: lib/page-timing.ts timed every /api resource entry as a data read, so
 // the price stream's EventSource entry (as long as the connection lasted) became a 15.4 s "read" and stretched the
 // view's busy period, and a stream read with fetch stayed "in flight" for good, so the page never settled. Now the one
 // stream rule (lib/stream-paths.cjs, perf-budget.json capture.streams) keeps streams out of reads and settled time and

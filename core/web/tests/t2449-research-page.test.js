@@ -14,7 +14,7 @@ import {
   ASK_SLOT_TEXT, ideaResult, researchFromParams, researchHref, researchPageModel, researchSymbol, symbolPicks,
   chartHref, contractChartHref, looksLikeContract, newsHref,
 } from '../components/market-insight/research-model.js';
-import {pageOrder} from '../lib/urgency.js';
+import {pageOrder} from '../lib/urgency';
 import {coverageLine} from '../components/market-insight/lib/index-list.js';
 
 vi.mock('next/navigation', () => ({useSearchParams: () => new URLSearchParams('')}));

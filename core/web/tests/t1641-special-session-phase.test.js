@@ -9,7 +9,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 import {dayLabel, dayStatus, eraFor, hmText, nearestSession} from '../lib/market-calendar.js';
-import {phaseAt} from '../lib/session-phase.js';
+import {phaseAt} from '../lib/session-phase';
 import {configContext} from './support/config-context.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));

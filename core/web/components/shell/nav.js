@@ -77,7 +77,7 @@ const TESTER_HIDDEN_PAGE_IDS = Object.freeze(['system']);
 export const testerPageAllowed = (pathname) => !TESTER_HIDDEN_PAGE_IDS.includes(pageFor(pathname)?.id);
 
 /** The header pages for a role: everything for the owner, all but System for a tester; the AI page is left
- *  out while the owner's T-1082 demo switch hides AI (lib/ai-visibility.js). */
+ *  out while the owner's T-1082 demo switch hides AI (lib/ai-visibility.ts). */
 export const pagesFor = (role, aiHidden = false) => (role === 'tester' ? PAGES.filter((p) => !TESTER_HIDDEN_PAGE_IDS.includes(p.id)) : PAGES)
   .filter((p) => !(aiHidden && p.id === 'ai'));
 

@@ -15,7 +15,7 @@ import {LAYOUT} from '@/lib/ui-layout.js';
 import PageBar from '../ui/PageBar';
 import Icon from '../ui/Icon';
 import Popover, {useDismiss} from '../ui/Popover';
-import {alertButtonView} from '@/lib/ui-core/rail.js';
+import {alertButtonView} from '@/lib/ui-core/rail';
 import {alertsChipView, alertsHref} from '../alerts-global/alert-count';
 import {actNowWords} from '@/lib/alert-view.js';
 import {useSoundToggle} from '../alerts-global/sound-toggle';

@@ -1,7 +1,7 @@
-// T-2507 C: lib/open-risk.js is the one reader of the money at risk at the stops: the header total (openRiskTotal) and
+// T-2507 C: lib/open-risk.ts is the one reader of the money at risk at the stops: the header total (openRiskTotal) and
 // each open trade's "₹x to stop" (tradeRisk), segment-generic (option buy and sell, futures, stocks).
 import {describe, expect, it} from 'vitest';
-import {OPEN_RISK_HREF, byRiskAtStop, openRiskTotal, tradeRisk} from '../lib/open-risk.js';
+import {OPEN_RISK_HREF, byRiskAtStop, openRiskTotal, tradeRisk} from '../lib/open-risk';
 
 const riskDay = {open_risk: 16394, realised_net: -42264, legs: [{name: 'A', current_stop: 1}, {name: 'B', current_stop: 2}, {name: 'C', current_stop: 3}], unavailable: {}};
 

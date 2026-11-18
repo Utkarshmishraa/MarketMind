@@ -1,8 +1,8 @@
 // T-2507 (design 8.3): the plain words for what option positions at a strike are doing come from ONE place,
-// lib/option-context.js, so the Options page's near-price signals and the Desk's strike line say the same thing.
+// lib/option-context.ts, so the Options page's near-price signals and the Desk's strike line say the same thing.
 // Fails on the old code: option-context.js had no positionWords / strikeSignalText (the page said "long build-up").
 import {describe, expect, it} from 'vitest';
-import {positionWords, strikeSignalText} from '../lib/option-context.js';
+import {positionWords, strikeSignalText} from '../lib/option-context';
 
 describe('T-2507 option position words', () => {
   it('names each build-up class per leg in plain words', () => {

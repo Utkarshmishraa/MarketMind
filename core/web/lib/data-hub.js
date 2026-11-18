@@ -300,7 +300,7 @@ export function getDataHub() {
       EventSource: window.EventSource, document, window, origin: window.location.origin, now: hubClock(window),
       setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window),
       setInterval: window.setInterval.bind(window), clearInterval: window.clearInterval.bind(window)});
-    // the header's Refresh (lib/mia-refresh.js) reads fresh: registered first, so the kept answers are gone before any
+    // the header's Refresh (lib/mia-refresh.ts) reads fresh: registered first, so the kept answers are gone before any
     // page's own refresh listener re-reads
     window.addEventListener(MIA_REFRESH_EVENT, () => browserHub && browserHub.dropAll());
     // a write this tab made (api-client's BACKEND_WRITE_EVENT) can change any read: the next read of each is a request,

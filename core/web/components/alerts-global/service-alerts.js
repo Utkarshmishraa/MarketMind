@@ -9,7 +9,7 @@
 // T-3190: a session's lost live data is its own kind, CAPTURE_LOSS (it was a SERVICE_DOWN), with a `capture` block
 // (which symbols, how many minutes, whether tonight's archive read repairs it) and never a `service` block, so the alert
 // box never offers a Restart for it (owner rule: a capture problem is an alert, never an automatic restart). Its urgency is
-// its own alerts-fx effect (warn: watch on lib/urgency.js), unit-tested in tests/t3190-capture-loss-alert.test.jsx.
+// its own alerts-fx effect (warn: watch on lib/urgency.ts), unit-tested in tests/t3190-capture-loss-alert.test.jsx.
 import fx from './fx';
 import {marketPhase} from '@/lib/poll-cadence';
 
