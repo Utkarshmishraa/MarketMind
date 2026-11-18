@@ -8,6 +8,7 @@
 # is listed twice. One repo-relative file, directory or glob pattern per line (each must match); '#' starts a comment.
 
 # the code index guards (ownership, imports, UI maths, citations, clock seam, store mounts; T-1233..T-1241, T-1706)
+# (T-4121: test_t4121_session_times_from_owner.py, zero-tolerance exchange session times outside shared.session, runs here)
 tests/ops/architecture
 
 # settings registry and test-limit keys (T-1241 lane, T-400)

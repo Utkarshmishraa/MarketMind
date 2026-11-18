@@ -66,7 +66,6 @@ def strict_split(sessions: Sequence[str], validation: dict, n_hold: int) -> tupl
 MIN_VERDICT_N = 30                     # below this a held-out cell cannot support any verdict beyond "no edge"
 DEFAULT_OUT = "docs/reviews/2026-10/16-variant-replay.md"
 DEFAULT_CONFIG_PATH = CONFIG_DIR / "signal_variants.yaml"
-SESSION_FIVE_ANCHOR = 9 * 60 + 15
 
 
 def load_variants(path: Optional[Path] = None) -> dict:
@@ -105,8 +104,10 @@ class FiveMin:
 
 
 def _closes_five_minute_bar(b: Bar) -> bool:
+    """The 1m bar is the last minute of its 5m bucket (T-4121: on the collector's grid of its date, bars.tf_open,
+    which reads the session owner; was a copied 09:15 minute count)."""
     t = to_ist(b.ts_open)
-    return (t.hour * 60 + t.minute - SESSION_FIVE_ANCHOR) % 5 == 4
+    return t == bars_mod.tf_open(t, "5m") + timedelta(minutes=4)
 
 
 # --- the trade simulator (pure) ---------------------------------------------------------------------------------------------

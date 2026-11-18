@@ -71,7 +71,9 @@ from ideas.clock import IST, ManualClock
 UTC = timezone.utc
 SCHEMA = "run_day/1"
 LABEL = "SIMULATED"
-DEFAULT_START, DEFAULT_END = "09:15", "15:45"
+# T-4121: the replay window by default is the session owner's, resolved for the replayed date's era: from the
+# continuous open to 5 minutes after the F&O close (09:15-15:45 today; 09:15-15:50 from 7 Dec 2026, F&O to 15:45)
+DEFAULT_START, DEFAULT_END = "CM_CAS.open", "FO.close+5m"
 DEFAULT_BUDGET_MB = 1200.0      # a run shares the WSL VM with the live stack (23 Oct: two runs filled its swap)
 REPO = Path(__file__).resolve().parents[3]
 SANDBOX_DB = "sandbox/orchestrator.sqlite3"
@@ -176,6 +178,13 @@ class SimClock(ManualClock):
 
 
 def ist_at(text: str, day: date) -> datetime:
+    """An IST instant of ``day``: 'HH:MM', or a session anchor such as 'CM_CAS.open' / 'FO.close+5m' (T-4121: read
+    from shared.session for the era of ``day``; no era covers the date: refused, never a guessed time)."""
+    if shared.session.is_anchor(text):
+        at = shared.session.resolve_time(text, day)
+        if at is None:
+            raise SystemExit(f"no session schedule era covers {day.isoformat()}: {text} has no time")
+        return datetime.combine(day, at, IST)
     hour, minute = (int(x) for x in text.split(":"))
     return datetime(day.year, day.month, day.day, hour, minute, tzinfo=IST)
 
@@ -796,8 +805,8 @@ def main(argv=None) -> int:
     parser.add_argument("--source", help="an after-close volume backup (default local-data/volume-backup/<date>)")
     parser.add_argument("--orchestrator-db", help="the decisions database to copy (default from --source)")
     parser.add_argument("--data-dir", help="the recorded market data folder (default from --source)")
-    parser.add_argument("--start", default=DEFAULT_START, help="IST start, HH:MM (default 09:15)")
-    parser.add_argument("--end", default=DEFAULT_END, help="IST end, HH:MM (default 15:45)")
+    parser.add_argument("--start", default=DEFAULT_START, help="IST start, HH:MM or a session anchor (default: the session open, CM_CAS.open)")
+    parser.add_argument("--end", default=DEFAULT_END, help="IST end, HH:MM or a session anchor (default: 5 minutes after the F&O close, FO.close+5m)")
     parser.add_argument("--speed", type=float, default=0, help="simulated seconds per wall second (0 = flat out)")
     parser.add_argument("--memory-budget-mb", type=float, default=DEFAULT_BUDGET_MB,
                         help=f"stop after the pass that takes resident memory past this (default {DEFAULT_BUDGET_MB:.0f})")

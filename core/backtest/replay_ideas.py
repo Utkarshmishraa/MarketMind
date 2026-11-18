@@ -12,7 +12,7 @@ import asyncio
 import errno
 import json
 from collections import Counter
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its folder (core/replay_lab/data)
 
@@ -21,7 +21,7 @@ from ideas.ideas.equity import daily_contexts, find_setups
 from shared.contracts.ideas_params import load_params
 from ideas.ideas.policy import apply_notification_budget
 from ideas.ideas.scan import rank_universe
-from shared.session import IST
+from shared.session import IST, grid_open
 from shared.contracts.bar import Bar, bars_from_kite
 from ideas.ideas.simulate import Note, by_session, prior_context, simulate_equity
 from ideas.ideas.store import IdeaStore
@@ -121,6 +121,12 @@ def compare_reference(ideas, reference: dict | None = None) -> list[dict] | dict
     return rows
 
 
+def _open_cutoff(session: date) -> datetime:
+    """T-4121: the "as of the open" cut-off of a replayed session (catalogue and universe snapshots): the session
+    owner's continuous open of that date (shared.session.grid_open, 09:15 in every era so far), never a literal."""
+    return datetime.combine(session, grid_open(session), IST)
+
+
 def require_universe_bars(daily: dict, intraday: dict, sessions: list[date]) -> None:
     """F9-6 (T-219): refuse a replay whose universe bars are missing before anything is fetched, cleared or written.
 
@@ -157,7 +163,7 @@ async def run(sessions: list[date], warmup_sessions: int = 5, database: Path | N
     simulated = warm + sessions
     universe_by_session = {}
     for session in simulated:
-        cutoff = datetime.combine(session, time(9, 15), IST)
+        cutoff = _open_cutoff(session)
         universe_by_session[session] = members(as_of=cutoff)
         if not universe_by_session[session]:
             raise ValueError(f"No NIFTY Total Market catalogue snapshot was available by {cutoff.isoformat()}; "
@@ -169,7 +175,7 @@ async def run(sessions: list[date], warmup_sessions: int = 5, database: Path | N
     contexts = {symbol: contexts[symbol] for symbol in daily}
     fno_by_session = {}
     for session in simulated:
-        cutoff = datetime.combine(session, time(9, 15), IST)
+        cutoff = _open_cutoff(session)
         fno_by_session[session] = option_underlyings(as_of=cutoff)
         if not fno_by_session[session]:
             raise ValueError(f"No NFO catalogue snapshot was available by {cutoff.isoformat()}; "
@@ -209,7 +215,7 @@ async def run(sessions: list[date], warmup_sessions: int = 5, database: Path | N
     for session in sessions:
         at_close = {s: rows[session] for s, rows in indexed.items()
                     if session in rows and s in universe_by_session[session]}
-        cutoff = datetime.combine(session, time(9, 15), IST)
+        cutoff = _open_cutoff(session)
         ranked = rank_universe(at_close, universe, params,
                                lambda s: load_contracts(s, as_of=cutoff) if s in fno else [])
         report["top_ranked_at_each_close"][session.isoformat()] = {

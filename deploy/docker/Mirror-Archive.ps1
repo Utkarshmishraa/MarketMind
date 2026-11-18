@@ -177,7 +177,7 @@ date=YYYY-MM-DD\   one IST trading session: <dataset>.parquet (zstd) or .csv.gz,
                    snapshots), quotes_tape (recorded bid / ask), instruments_<EXCHANGE> (Kite instrument list),
                    account_positions / account_orders / account_order_events / account_position_events (your trades).
 base\              the history held before the archive started (5-minute bars by year, daily bars, 1-minute bars by
-                   month), sanitized: duplicates dropped, sorted, outside 09:15-15:30 dropped, flat zero-volume bars
+                   month), sanitized: duplicates dropped, sorted, outside the regular session dropped, flat zero-volume bars
                    flagged 'suspect'; prices never changed.
 test-day=<run>\    one SIMULATED Test a day run: files\<path>.gz (report, events, its sandbox copy of the decisions store)
 setup-run=<run>\   one Test a setup run (RESEARCH): files\<path>.gz (its result and charts)

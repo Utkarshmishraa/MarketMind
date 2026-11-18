@@ -995,6 +995,23 @@ def grid_open(day: date, segment: str = "CM_CAS", schedule: Schedule | None = No
     return opened
 
 
+def bar_grid_anchor(day: date, segment: str = "CM_CAS", schedule: Schedule | None = None) -> time:
+    """T-4121: the anchor of Kite's intraday 5m / 15m / 60m candle grid on ``day``: the continuous open of the REGULAR
+    era covering the date (09:15 in every era so far), a special session left out. Unlike ``grid_open`` a served
+    special session does not move it: whether Kite anchors a special session's candles (Muhurat 8 Nov 2026, open
+    14:20) on its own open or on the regular grid is unverified (audit F5), so the collector keeps the regular grid
+    and reports an off-grid open (collector.bars.grid_note). A date no era covers takes the nearest era's open (a grid,
+    not a session claim); no schedule at all fails closed (ValueError)."""
+    sched = schedule or load()
+    era = next((e for e in sched.eras if e.covers(day)), None)
+    if era is None and sched.eras:
+        era = min(sched.eras, key=lambda e: abs((e.valid_from - day).days))
+    window = (era.segments.get(segment) or {}).get("continuous") if era is not None else None
+    if window is None:
+        raise ValueError("no session schedule: the intraday candle grid of this day is unknown")
+    return window[0]
+
+
 def fetch_start(day: date, segment: str = "CM_CAS", schedule: Schedule | None = None) -> datetime:
     """T-492: lower bound for a history fetch of ``day``: the era's open of the segment, or 00:00 IST when no era
     covers the date (a wider fetch bound never invents an open; nothing trades before the real open). A bound, not a

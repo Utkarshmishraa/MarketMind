@@ -80,8 +80,11 @@ HISTORY_FROM = date.fromisoformat(research_history_from())
 FIRST_YEAR = HISTORY_FROM.year - 1
 TEST_YEARS = tuple(range(HISTORY_FROM.year + 2, 2025))
 EMBARGO_DAYS = 5
-OPEN_MIN, CLOSE_MIN = 555, 930     # the regular session's 5-minute grid in these bars; short sessions are left out below
-FIRST_TOUCH_MIN, LAST_TOUCH_MIN = 585, 900
+# T-4121: the studied years' regular session from the session owner (the era of HISTORY_FROM: every tested year is
+# before 2025, era NSE-PRE-CAS, F&O continuous 09:15-15:30), as minutes of the day; short sessions are left out below
+_STUDIED = shared.session.load().window(HISTORY_FROM, "FO", any_day=True)
+OPEN_MIN, CLOSE_MIN = (t.hour * 60 + t.minute for t in _STUDIED)
+FIRST_TOUCH_MIN, LAST_TOUCH_MIN = OPEN_MIN + 30, CLOSE_MIN - 30   # touches from 30 min after the open to 30 min before the close
 SHORT_SESSION_BARS = 50
 BAND_ATR = 0.5                     # config/pullback_read.yaml band_atr, the study's value
 ENTRY_DAILY_ATR = 0.44             # ideas.yaml staged.stop_atr, the review's "back to entry"
