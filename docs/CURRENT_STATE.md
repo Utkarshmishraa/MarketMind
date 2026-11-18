@@ -23,10 +23,10 @@
 - 18 Nov 06:49 IST · `d2ecb501` · collector deployed, check passed · collector at d2ecb501; no ticket names this commit
 - 18 Nov 06:48 IST · `d2ecb501` · deployed, check passed · T-3773, T-3780
 - 18 Nov 04:19 IST · `34e7e346` · collector deployed, check passed · collector at 34e7e346; no ticket names this commit
-- 18 Nov 04:18 IST · `34e7e346` · deployed, check passed · T-3647, T-3738, T-3745, T-3824, T-3837, T-3847, T-3849, T-3877, T-3889, T-3942, T-3944, T-3976, T-4037, T-4043, T-4045, T-4050, T-4051, T-4052, T-4054, T-4058, T-4059, T-4064, T-4065, T-4071, T-4079, T-4096
+- 18 Nov 04:18 IST · `34e7e346` · deployed, check passed · T-3647, T-3738, T-3745, T-3824, T-3837, T-3847, T-3849, T-3877, T-3889, T-3942, T-3944, T-3976, T-4037, T-4043, T-4045, T-4050, T-4051, T-4052, T-4054, T-4058, T-4059, T-4064, T-4065, T-4079, T-4096
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (139):
+**Open P0/P1 tickets** (138):
 
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
@@ -36,7 +36,6 @@
 - T-3797 P0 (in review): a deploy no longer starts the backtest rebuild at once: one rebuild a night, after deploys go quiet, with a s…
 - T-3802 P0 (in review): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
 - T-3844 P0 (in review): Trades stops reading the main account (B) whenever Account A's Kite read fails
-- T-4071 P0 (in review): No job runs silent: every running job logs progress at least every 5 minutes (owner, repeated)
 - T-4094 P0 (in review): Backtest replay and the settled-close reread never overlap; a run whose inputs changed is invalidated
 - T-3394 P1 (todo): OWNER DECISION next week: separate, switched-off order service for live tests (per-trade owner approval, hard…
 - T-3647 P1 (in review): Training and job logs in plain words (owner 15 Nov: logs must always be user-understandable)
@@ -53,7 +52,8 @@
 - T-3735 P1 (in review): Performance program: every slow read and page back under its budget for 5 sessions in a row
 - T-3737 P1 (todo): Data and capture correctness program: repairs, BSE as a first-class market, capture capacity on two keys, col…
 - T-3738 P1 (in review): News facts honest on screen: one symbol rule from the resolver, and an alert when an official source goes emp…
-- … and 114 more (Development page)
+- T-3740 P1 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
+- … and 113 more (Development page)
 
 **Waits on the owner** (7; the Development page's Needs you rule):
 
@@ -65,7 +65,7 @@
 - T-3721 (in review): WORKSTREAM B · ideas in every market condition: coverage matrix, then calibrated rules (owner 16 Nov)
 - T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
 
-**In-session checks pending** (184; open tickets whose notes say Monday or in session):
+**In-session checks pending** (183; open tickets whose notes say Monday or in session):
 
 - T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
 - T-3734 (todo): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
@@ -92,7 +92,7 @@
 - T-3845 (in progress): Order book and order history read only Account A, so the main account's orders are never seen
 - T-3846 (in review): Broker GTT triggers read only from Account A and matched to both accounts' legs by symbol
 - T-3847 (in review): Hedges for holdings and the holding carry use Account A's holdings, not the main account's
-- … and 159 more (Development page)
+- … and 158 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
