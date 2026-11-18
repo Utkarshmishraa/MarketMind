@@ -16,7 +16,7 @@ import json
 import logging
 import sqlite3
 import sys
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from aiad.providers.drishti import store
@@ -47,7 +47,7 @@ def run(source: Path = DEFAULT_SOURCE, target: Path | None = None, *, now: datet
     src.row_factory = sqlite3.Row
     con = store.connect(target)
     con.executescript(MARKS)
-    at = store.utc(now or datetime.now().astimezone())
+    at = store.utc(now or datetime.now(UTC))
     counts = {"credit_ledger": 0, "credit_reservations": 0, "answers": 0}
     try:
         con.execute("BEGIN IMMEDIATE")
