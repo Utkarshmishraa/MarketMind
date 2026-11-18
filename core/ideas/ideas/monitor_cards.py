@@ -412,7 +412,10 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
         # T-3651: the sent alerts' second opinion (fact log + ai score) in the background, after the alert is out
         from ideas.alerts import second_opinion
         second_opinion.kick(store, now)
-    why = desk_action.why_none(seen, now, _lane_setups(store, session))
+        # T-3741: the sent alerts' order book at fire time and +10 / +30 / +60 s, in the background from held quotes only
+        from ideas.alerts import book_tape
+        book_tape.kick(store)
+    why =desk_action.why_none(seen, now, _lane_setups(store, session))
     if (ended := _stamp_lifecycle(store, lanes, session)):
         why["lifecycle_rows"] = ended
     if (agree := _lane_agree(store, session)):   # T-4054: the rules that agree on each lane alert (the card names them)

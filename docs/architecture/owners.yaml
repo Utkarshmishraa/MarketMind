@@ -508,6 +508,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/tools/kite_archive.py, imports: collector, reason: "the archive adds a raw day's reduced copy and retires its D: originals with the retention module's own names and reader (collector.raw_retention)", ticket: T-3302}
     - {path: core/ideas/backtest_freshness.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/backtest_summary.py, imports: backtest, reason: *RL, ticket: T-3004}
+    - {path: core/ideas/alerts/book_tape.py, imports: market_data, reason: "per-alert book tape: walks the held book with market-data's one pure depth-walk function (market_data.depth_cost: arithmetic only, no I/O, no Kite), never a copy of it", ticket: T-3741}
     - {path: core/ideas/ban_list.py, imports: market_events, reason: *ME, ticket: T-2994}
     - {path: core/ideas/ban_list_router.py, imports: market_events, reason: *ME, ticket: T-2994}
     - {path: core/ideas/batch_health.py, imports: market_events, reason: *ME, ticket: T-2994}

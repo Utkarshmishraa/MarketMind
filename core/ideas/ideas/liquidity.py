@@ -423,6 +423,20 @@ def _older(quote: dict, than: dict) -> bool:
     return other is not None and (mine is None or mine < other)
 
 
+def held_quote(tradingsymbol: str) -> tuple[dict | None, float | None]:
+    """T-3741: the newest quote this process already holds for one contract (the cache's last answer or its last live
+    quote, whichever has the newer exchange timestamp) and how long ago this process got it, or (None, None). Memory only:
+    never a network call, so a reader off the hot path (the per-alert book tape) adds no Kite or Insight request."""
+    name = str(tradingsymbol or "").upper()
+    answer, age = _cached(name)
+    cached = answer[0] if answer is not None and isinstance(answer[0], dict) else None
+    entry = CACHE.get(_live_key(name))
+    live = entry[1] if entry and isinstance(entry[1], dict) else None
+    if live is not None and (cached is None or _older(cached, live)):
+        return live, clk.monotonic() - entry[0]
+    return (cached, age) if cached is not None else (None, None)
+
+
 async def fetch_contract_quote(tradingsymbol: str, client_factory=None) -> tuple[dict | None, str | None]:
     """T-526: the single-contract quote for one card, read ONLY from what prefetch_contract_quotes stored for this read
     cycle. Never a network call (the per-card path of the first deploy queued ~50 requests on Insight). A miss is
