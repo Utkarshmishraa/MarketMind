@@ -26,7 +26,7 @@
 - 18 Nov 11:17 IST · `9b2ac748` · never started: refused in session (collector would keep running the old code of core/backtest/core/cli.py, core/backtest/core/data.py,  · every service at 9b2ac748; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (142):
+**Open P0/P1 tickets** (147):
 
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
@@ -53,7 +53,7 @@
 - T-3733 P1 (in progress): every file has one role: remove unused files, dead routes, duplicates and old names (MIA, AIAD); split the si…
 - T-3735 P1 (in review): Performance program: every slow read and page back under its budget for 5 sessions in a row
 - T-3737 P1 (todo): Data and capture correctness program: repairs, BSE as a first-class market, capture capacity on two keys, col…
-- … and 117 more (Development page)
+- … and 122 more (Development page)
 
 **Waits on the owner** (9; the Development page's Needs you rule):
 
