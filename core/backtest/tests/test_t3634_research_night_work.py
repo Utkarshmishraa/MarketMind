@@ -176,7 +176,14 @@ def test_a_cut_night_keeps_its_symbols_and_the_next_night_runs_only_the_rest(tmp
     assert body["rules"][0]["state"] == "OK" and developed == ["BBB", "NIFTY 50"] and kept == ["AAA.json"]
 
 
-def test_parallel_workers_give_the_same_figures_as_one(tmp_path, data):
+def test_parallel_workers_give_the_same_figures_as_one(tmp_path, data, monkeypatch):
+    # T-4058 root cause (17 Nov 2026, failed in every gate and precheck, passed alone): run_units works inline when the process
+    # has another thread (fork safety), and the gate's per-test time limit (scripts/pytest_plugins/mm_test_timeout.py, T-4049)
+    # runs one idle timer thread per test; so under the gate the 'parallel' night was inline. Not machine load. The timer thread
+    # waits on an event and holds nothing a fork could copy locked, so it is not counted here.
+    import threading
+    monkeypatch.setattr(threading, "active_count",
+                        lambda: sum(1 for t in threading.enumerate() if t.name != "mm-test-timeout"))
     rows = [_row("A_RULE"), _row("B_RULE", params={"x": 1}, universe=["FNO_STOCKS", "BANKNIFTY"])]
     one, _ = _night(tmp_path / "one", data, _registry(tmp_path, rows, workers=1))
     two, _ = _night(tmp_path / "two", data, _registry(tmp_path, rows, workers=2))

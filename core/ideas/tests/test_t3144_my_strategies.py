@@ -242,6 +242,18 @@ def test_a_running_trend_says_it_once_a_day(tmp_path):
     assert my.signal_id("MY_TEST", "AAA", "CE", cross, DAY) != my.signal_id("MY_TEST", "AAA", "CE", cross, date(2026, 11, 4))
 
 
+def test_a_running_trend_setup_gives_its_signal_from_the_candle_the_trend_began_once_a_day(tmp_path):
+    """Mode running has no crossover to count from (17 Nov 2026: the one research setup on it raised KeyError 'candles_since_cross'
+    on every candle that qualified, so its research run counted nothing): its start is the candle the trend began on."""
+    raw = strategy_raw(config={"ema": {"average": "EMA", "fast": 3, "slow": 5, "mode": "running", "min_age_bars": 1}})
+    loaded = settings(tmp_path, raw)
+    seen: dict = {}
+    first, a = my.scan(loaded, [cross_row(count=30)], None, at(DAY, "09:46"), seen)
+    again, b = my.scan(loaded, [cross_row(count=45)], None, at(DAY, "10:01"), seen)
+    assert a["failed"] == 0 and b["failed"] == 0
+    assert len(first) == 1 and len(again) == 1 and first[0]["signal_id"] == again[0]["signal_id"]
+
+
 def test_a_series_without_bars_today_is_counted_and_never_read_as_today(tmp_path):
     row = my.Row("AAA", False, history(-1), "2026-11-24", 1)
     signals, stats = my.scan(settings(tmp_path), [row], None, at(DAY, "09:31"), {})

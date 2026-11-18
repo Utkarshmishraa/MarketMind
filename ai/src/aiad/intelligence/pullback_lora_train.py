@@ -27,6 +27,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import train_words  # noqa: E402  T-3647: the run's lines in plain words (standard library only, beside this file)
+
 TARGETS = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
 THINK_OFF = "<think>\n\n</think>\n\n"
 NO_THINK = " /no_think"
@@ -73,12 +76,16 @@ def train(a: argparse.Namespace) -> dict[str, Any]:
     from datasets import Dataset
     from peft import LoraConfig, get_peft_model
     from transformers import (AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig, DataCollatorForSeq2Seq,
-                              EarlyStoppingCallback, Trainer, TrainerCallback, TrainingArguments, set_seed)
+                              EarlyStoppingCallback, PrinterCallback, ProgressCallback, Trainer, TrainerCallback,
+                              TrainingArguments, set_seed)
 
     out = Path(a.out)
     if out.exists() and not a.resume:
         raise FileExistsError(f"{out} exists: a run folder is written once (use --resume to continue a stopped run)")
     out.mkdir(parents=True, exist_ok=True)
+    # T-3647: plain lines on the console and progress.txt; every raw number in debug.log
+    say = train_words.Progress(out / "progress.txt", out / "debug.log", out.name)
+    words = train_words.TrainerWords(say, every=a.eval_every, check_every=a.eval_every)
     random.seed(a.seed)
     set_seed(a.seed)
     stop_before = datetime.fromisoformat(a.stop_before) if a.stop_before else None
@@ -94,7 +101,9 @@ def train(a: argparse.Namespace) -> dict[str, Any]:
            for s, lim in (("train", a.limit_train), ("validation", a.limit_validation))}
     lengths = {s: {"n": len(v), "max_tokens": max(len(e["input_ids"]) for e in v),
                    "mean_tokens": round(sum(len(e["input_ids"]) for e in v) / len(v))} for s, v in enc.items()}
-    print(json.dumps({"tokens": lengths}), flush=True)
+    say.raw({"tokens": lengths})
+    say.line(f"{lengths['train']['n']} practice examples and {lengths['validation']['n']} check examples read "
+             f"(longest {max(v['max_tokens'] for v in lengths.values())} tokens)")
     model = AutoModelForCausalLM.from_pretrained(
         a.base, trust_remote_code=False, use_safetensors=True, dtype=torch.bfloat16, device_map={"": 0},
         quantization_config=BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True,
@@ -104,7 +113,9 @@ def train(a: argparse.Namespace) -> dict[str, Any]:
     model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     model.enable_input_require_grads()
     model.config.use_cache = False
-    print(json.dumps({"vram_after_load_gib": round(torch.cuda.memory_allocated() / 2**30, 2)}), flush=True)
+    loaded = round(torch.cuda.memory_allocated() / 2**30, 2)
+    say.raw({"vram_after_load_gib": loaded})
+    say.line(f"model loaded, {loaded:g} GB of graphics memory in use")
     lora = LoraConfig(r=a.r, lora_alpha=a.alpha, lora_dropout=a.dropout, target_modules=TARGETS, bias="none", task_type="CAUSAL_LM")
     model = get_peft_model(model, lora)
     timing: dict[str, Any] = {"steps": [], "stopped_for_clock": False}
@@ -120,8 +131,11 @@ def train(a: argparse.Namespace) -> dict[str, Any]:
                 control.should_save = True
                 control.should_training_stop = True
             if state.global_step % 5 == 0:
-                print(json.dumps({"step": state.global_step, "step_s": round(timing["steps"][-1], 2),
-                                  "vram_peak_gib": round(torch.cuda.max_memory_allocated() / 2**30, 2)}), flush=True)
+                say.raw({"step": state.global_step, "step_s": round(timing["steps"][-1], 2),
+                         "vram_peak_gib": round(torch.cuda.max_memory_allocated() / 2**30, 2)})
+
+        def on_log(self, args, state, control, logs=None, **kw):
+            words.on_log(state.global_step, state.max_steps, dict(logs or {}), time.monotonic() - started)
 
     args = TrainingArguments(
         output_dir=str(out / "checkpoints"), seed=a.seed, data_seed=a.seed, num_train_epochs=a.epochs, max_steps=a.max_steps or -1,
@@ -130,15 +144,18 @@ def train(a: argparse.Namespace) -> dict[str, Any]:
         bf16=True, optim="paged_adamw_8bit", gradient_checkpointing=True, gradient_checkpointing_kwargs={"use_reentrant": False},
         eval_strategy="steps", eval_steps=a.eval_every, save_strategy="steps", save_steps=a.eval_every, save_total_limit=3,
         load_best_model_at_end=True, metric_for_best_model="eval_loss", greater_is_better=False,
-        logging_steps=1, report_to=[], dataloader_num_workers=0, remove_unused_columns=False)
+        logging_steps=1, report_to=[], dataloader_num_workers=0, remove_unused_columns=False, disable_tqdm=True)
     callbacks = [Clock()] + ([EarlyStoppingCallback(early_stopping_patience=a.patience)] if a.patience else [])
     trainer = Trainer(model=model, args=args, train_dataset=Dataset.from_list(enc["train"]),
                       eval_dataset=Dataset.from_list(enc["validation"]),
                       data_collator=DataCollatorForSeq2Seq(tok, label_pad_token_id=-100, padding=True), callbacks=callbacks)
+    for raw_printer in (PrinterCallback, ProgressCallback):   # T-3647: their dicts and bars were the owner's log
+        trainer.remove_callback(raw_printer)
     torch.cuda.reset_peak_memory_stats()
     started = time.monotonic()
     trainer.train(resume_from_checkpoint=True if a.resume else None)
     seconds = time.monotonic() - started
+    words.finished(trainer.state.global_step, trainer.state.max_steps, seconds, clock=timing["stopped_for_clock"])
     history = trainer.state.log_history
     manifest = {
         "label": "EXPERIMENTAL tuned adapter (T-3623), not in production use", "created_utc": datetime.now(timezone.utc).isoformat(),
@@ -229,14 +246,26 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--vram-cap-gib", type=float, default=10.5, help="the most GPU memory this run may reserve")
     a = p.parse_args(argv)
     if a.merge:
-        print(json.dumps(merge(a), indent=1))
+        info = merge(a)   # its numbers are in merge.json beside the weights
+        print(f"merged {info['merged_weights']} adapted weights into the base model (scale {info['scale']:g}); "
+              f"written to {a.out}", flush=True)
         return 0
     if not (a.data and a.revision):
         p.error("--data and --revision are needed to train")
-    m = train(a)
-    print(json.dumps({k: m[k] for k in ("vram_peak_gib", "step_seconds_mean", "optimizer_steps", "train_seconds",
-                                        "best_validation_loss", "stopped_for_clock")}), flush=True)
+    m = train(a)   # the run's own plain lines are already said; its numbers are in manifest.json
+    print(summary_line(m, a.out), flush=True)
     return 0 if math.isfinite(m["best_validation_loss"] or float("nan")) else 1
+
+
+def summary_line(m: dict[str, Any], out: str) -> str:
+    """T-3647: the run's closing line in words (manifest.json keeps every number)."""
+    best = m.get("best_validation_loss")
+    best_text = f"best check error {train_words.error_text(best)}" if best is not None else "no practice check made"
+    step_s = m.get("step_seconds_mean")
+    return (f"training run {Path(out).name}: {m['optimizer_steps']} steps in {round(m['train_seconds'] / 60)} min"
+            f"{f' ({step_s:g} s a step)' if step_s is not None else ''}, {best_text}, peak graphics memory "
+            f"{m['vram_peak_gib']:g} GB{', stopped before the change freeze' if m.get('stopped_for_clock') else ''}; "
+            f"details in {Path(out) / 'manifest.json'}")
 
 
 if __name__ == "__main__":  # pragma: no cover

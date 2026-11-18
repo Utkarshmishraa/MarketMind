@@ -40,4 +40,16 @@ describe('official news source health', () => {
     expect(rows[0].errors).toEqual(['timed out', 'HTTP 503']);
     expect([rows[1].line, rows[1].about]).toEqual(['not checked yet', 'aggregator']);
   });
+
+  // T-4051: a feed that answered with an empty list (SEBI, 17 Nov 2026) is not failing; the Google News searches are
+  // one aggregator row with their last good answer
+  it('says an empty feed answered and lists the Google searches row', () => {
+    const rows = officialSourceHealth({sources: [
+      {sourceId: 'sebi-updates', name: 'SEBI updates', tier: 'OFFICIAL', health: 'EMPTY', lastOkAt: '2026-11-17T14:32:53+00:00'},
+      {sourceId: 'google-news', name: 'Google News searches (55 feeds read)', tier: 'AGGREGATOR', health: 'DEGRADED',
+        lastOkAt: '2026-11-17T14:32:53+00:00', lastError: '2 of 55 searches failing; newest: no answer within 4 s'}]});
+    expect(rows.map((r) => [r.id, r.line, r.lastOkAt])).toEqual([
+      ['sebi-updates', 'answering, lists nothing now', '2026-11-17T14:32:53+00:00'],
+      ['google-news', 'degraded: 2 of 55 searches failing; newest: no answer within 4 s', '2026-11-17T14:32:53+00:00']]);
+  });
 });

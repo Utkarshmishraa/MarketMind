@@ -38,7 +38,7 @@ describe('your trades and holdings: a line per symbol, from one read', () => {
     expect(by.HEROMOTOCO.stories.map((s) => s.key)).toEqual(['hero']);
     expect(by.FORCEMOT.stories).toEqual([]);
     expect(by.FORCEMOT.note).toBe(NO_STORY_LINE);
-    expect(by.TORNTPHARM.note).toBe('No story in the last 3 days');
+    expect(by.TORNTPHARM.note).toBe('No story in this window');   // T-3952: the read covers the chosen window
     expect(by['M&M'].note).toBeUndefined();
     expect(rows.findIndex((r) => r.symbol === 'FORCEMOT')).toBeGreaterThan(rows.findIndex((r) => r.symbol === 'HEROMOTOCO'));
   });

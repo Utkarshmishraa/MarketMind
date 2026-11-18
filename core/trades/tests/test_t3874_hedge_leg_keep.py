@@ -15,7 +15,7 @@ PUT = {"id": "p1", "tradingsymbol": "NIFTY27JAN25000PE", "side": "BUY", "quantit
        "ltp": 290.0, "pnl": -12584.0, "price": {"ltp": 290.0, "state": "live", "stale": False, "label": "live"},
        "levels": {"stop": 424.85, "current_stop": 501.9, "trailing_stop": 501.9},
        "risk_now": {"stop": 501.9, "stop_source": "MIA_RULE", "risk_at_stop": -941.11, "gross_at_stop": 1189.5},
-       "hedge": {"group": "hedge:NIFTY:LONG", "role": "PROTECTION", "label": "NIFTY hedged pair"},
+       "hedge": {"group": "hedge:NIFTY:LONG", "role": "PROTECTION", "label": "NIFTY protective put"},
        "verdict": {"action": "HOLD", "stop": 24810.0, "reason": "HEDGE_LEG", "headline": "Protection for NIFTY JAN FUT"}}
 
 

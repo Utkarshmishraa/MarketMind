@@ -52,6 +52,8 @@ export interface StoryView {
   outlets: string;
   /** T-1475: the NSE symbols the story is matched to (each chip opens the Contract quick view) */
   symbols: string[];
+  /** T-3738: why a story carries no stock, in words, from the AI service's one resolver ("" when it has one or names none) */
+  subjectNote: string;
   /** the feed's own text; "" when it gave only the headline (`headlineOnly`, the story says so in plain words) */
   summary: string;
   headlineOnly: boolean;
@@ -74,7 +76,25 @@ type Item = NewsStory & {region?: string; publishedAt?: string; description?: st
   detail?: string | null; ingestedAt?: string | null; firstReportedAt?: string | null; reportCount?: number;
   reports?: Array<{id?: string | null; title?: string; publisher?: string; url?: string | null; publishedAt?: string; summary?: string}>;
   verification?: {sourceCount?: number};
-  indiaImpact?: Array<{channel?: string; interpretation?: string}>};
+  indiaImpact?: Array<{channel?: string; interpretation?: string}>;
+  entity?: StoryEntity | null};
+
+/** T-3738: which company a story is about, the AI service's one resolver (aiad.news.entities), as the server relays it. */
+export interface StoryEntity {status?: string; symbol?: string | null; companies?: number; list_article?: boolean}
+
+/** T-3738: the words for a story that carries no stock, from the resolver's answer only (never a guessed symbol and no
+ *  matching of names here): a list or several companies, or a name two companies share. '' for a story about one company,
+ *  only a market, or no company at all. Pure. */
+export function subjectNote(entity: StoryEntity | null | undefined): string {
+  const status = String(entity?.status || '');
+  const n = Math.max(0, Math.floor(Number(entity?.companies) || 0));
+  if (status === 'MULTIPLE') {
+    const what = n ? `${n} ${n === 1 ? 'company' : 'companies'}` : 'several companies';
+    return entity?.list_article ? `In a list of ${what}: not about one company` : `Names ${what}: not about one of them alone`;
+  }
+  if (status === 'AMBIGUOUS') return 'Company not identified: the name fits more than one listed company';
+  return '';
+}
 
 /** A story row's time (IST): "14:05 IST" today, "29 Oct" before, "time n/a" when the source gave none. */
 export function rowTime(value: string | null | undefined, now = Date.now()): string {
@@ -121,6 +141,7 @@ export function mapStory(raw: NewsStory, now = Date.now()): StoryView {
     symbols: storySymbols({tickers: item.tickers}).slice(0, 4),   // T-3583: the one story-symbol rule
     // owner 16 Nov 2026: stocks only mentioned in a list article: "also mentioned in", never this story's subject
     mentions: (storyMentions as (s: unknown) => string[])({tickers: item.tickers, mentions: (item as {mentions?: unknown[]}).mentions}).slice(0, 8),
+    subjectNote: subjectNote(item.entity),
 
     summary,
     headlineOnly: !summary,
@@ -154,7 +175,7 @@ export interface FeedView {
   noSources: string;
 }
 
-type Body = NewsPageBody & {reportsTotal?: number; hiddenNotNews?: number; fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: unknown[]; sources?: unknown[]}};
+type Body = NewsPageBody & {reportsTotal?: number; hiddenNotNews?: number; fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: unknown[]; sources?: unknown[]; namesNote?: string | null}};
 
 export interface SourceHealthView { id: string; name: string; state: string; line: string; lastItemAt: string | null; lastOkAt: string | null;
   about: string; errors: string[] }
@@ -171,7 +192,8 @@ function aboutLine(o: Record<string, unknown>): string {
   if (typeof o.attribution === 'string' && o.attribution) parts.push(o.attribution);
   return parts.join(' · ');
 }
-const HEALTH_WORD: Record<string, string> = {OK: 'answering', FAILING: 'failing', STALE: 'no fresh answer', NEVER_READ: 'not read yet',
+const HEALTH_WORD: Record<string, string> = {OK: 'answering', EMPTY: 'answering, lists nothing now', FAILING: 'failing',
+  STALE: 'no fresh answer', NEVER_READ: 'not read yet',
   DISABLED: 'switched off', DEGRADED: 'degraded', LICENSING_REVIEW: 'licence under review', DISCOVERED: 'not checked yet',
   VERIFIED: 'checked, not on yet', APPROVED: 'approved, not on yet'};
 /**
@@ -183,7 +205,7 @@ export function officialSourceHealth(ingestion: {sources?: unknown[]} | null | u
   return list.filter((s) => s && typeof s === 'object' && ['OFFICIAL', 'AGGREGATOR'].includes(String((s as Record<string, unknown>).tier))).map((s) => {
     const o = s as Record<string, unknown>;
     const state = String(o.health || 'NEVER_READ');
-    const error = state === 'FAILING' && typeof o.lastError === 'string' && o.lastError ? `: ${o.lastError}` : '';
+    const error = (state === 'FAILING' || state === 'DEGRADED') && typeof o.lastError === 'string' && o.lastError ? `: ${o.lastError}` : '';
     const history = Array.isArray(o.errorHistory) ? o.errorHistory : [];
     return {id: String(o.sourceId || ''), name: String(o.name || o.sourceId || 'Official source'), state,
       line: `${HEALTH_WORD[state] || state.toLowerCase()}${error}`,
@@ -262,6 +284,8 @@ export function mapFeed(pages: ReadonlyArray<NewsPageBody | undefined>, {region 
   const last = bodies[bodies.length - 1];
   const ingestion = first?.ingestion || null;
   const refreshing = Boolean(ingestion?.refreshing);
+  // T-3837: the AI service says so when the company names stories are matched with are not current
+  const namesNote = typeof ingestion?.namesNote === 'string' && ingestion.namesNote ? ` · ${ingestion.namesNote}` : '';
   return {
     stories: sortStoriesByPublication(filtered).map((s: NewsStory) => mapStory(s, now)),
     loaded: items.length,
@@ -274,7 +298,7 @@ export function mapFeed(pages: ReadonlyArray<NewsPageBody | undefined>, {region 
     // back to 0 re-requested the first page, so 'Load more stories' did nothing.
     nextOffset: Number(last?.page?.nextOffset ?? bodies.reduce((n, body) => n + (Array.isArray(body.items) ? body.items.length : 0), 0)),
     status: refreshing ? 'Checking configured news sources…'
-      : first?.fetchedAt ? `Feed updated ${formatPublishedAt(first.fetchedAt, now)} · ${feedResponseText(ingestion)}`
+      : first?.fetchedAt ? `Feed updated ${formatPublishedAt(first.fetchedAt, now)} · ${feedResponseText(ingestion)}${namesNote}`
         : 'Waiting for the first source response',
     refreshing,
     errors: failedSources(ingestion, first?.fetchedAt),

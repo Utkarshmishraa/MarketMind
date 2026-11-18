@@ -115,7 +115,7 @@ def symbol_entry(model: dict, cfg: dict) -> dict:
     base = {"symbol": model["symbol"], "spot_price": model.get("spot"), "atm_strike": model.get("atm"),
             "lot_size": model.get("lot_size"), "technical_indicators": {"ott_state": "INSUFFICIENT_DATA"},
             "atm_corridor_summary": {}, "strikes_matrix": [], "best_buyer_trade": None, "best_seller_trade": None,
-            "top_recommendation": {}, "bot_status": "NOT_APPLICABLE: signals only, no trading bot in this build",
+            "top_recommendation": {},
             "excluded_strikes": [], **{k: head[k] for k in ("provider", "source", "computed", "status", "reason", "note",
                                                               "snapshot_first", "snapshot_last", "snapshots_used", "timestamp",
                                                               "window_start", "change_basis", "change_window")},
@@ -174,8 +174,10 @@ def symbol_entry(model: dict, cfg: dict) -> dict:
             # T-898: what the rule saw at that strike; no target, stop, credit or theta (no strategy suggestion)
             base[key] = {"strike": r["strike"], "strike_label": f"{r['strike']:g} {'CE' if ce else 'PE'}", "option_type": "CE" if ce else "PE",
                          "oi_formatted": leg["oi_formatted"], "oi_chg": leg["oi_chg"], "oi_chg_formatted": leg["oi_chg_formatted"],
-                         "option_ott_confirmed": bool(leg["opt_above_ott"]),
-                         "rule_match": "Option price above its OTT line (rule match, unvalidated; not a confirmation)",
+                         # T-4052: the leg's OTT fact (above / under / None = not enough option bars) and a rule-match
+                         # label that states nothing about the OTT (it said 'above its OTT line' on every match)
+                         "option_ott_confirmed": leg["opt_above_ott"] is True, "option_above_ott": leg["opt_above_ott"],
+                         "rule_match": "Rule match (unvalidated; not a confirmation)",
                          "ltp": leg["ltp"], "pattern_label": r["signal"]["pattern_label"], "tqs_score": r["signal"]["tqs_score"]}
     picks = [t for t in (base["best_buyer_trade"], base["best_seller_trade"]) if t]
     if picks:

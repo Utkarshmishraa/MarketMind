@@ -205,7 +205,15 @@ def log_at_startup(connect: Callable | None) -> dict:
     """Startup line (api.py lifespan): a warning when the running code's version has no backtest results."""
     watch = current(connect)
     if watch["state"] in (BLIND, BLIND_EARLIER, UNKNOWN):
-        log.warning("backtest_version_mismatch", extra={"log_event": "backtest_version_mismatch", "log_fields": {
-            k: watch.get(k) for k in ("state", "mode", "running_version", "cache_built_for", "checked", "blind",
-                                      "blind_share")}})
+        # T-4065 (live 17 Nov 2026: "Backtest version mismatch (state BLIND ...)" while the rebuild for the new code ran):
+        # the line says it in words; a rebuild already running for this code is expected after a deploy (info)
+        rebuild = watch.get("rebuild") or {}
+        running = watch["state"] == BLIND and rebuild.get("state") == "RUNNING"
+        words = (f"Backtest results are being rebuilt for this code version, as expected after a deploy "
+                 f"({watch.get('plain_reason')}); until it finishes new entry checks carry no backtest figure"
+                 if running else watch.get("message") or "Backtest results: state unknown")
+        (log.info if running else log.warning)("%s", words)
+        log.debug("backtest_version_mismatch %s", " ".join(
+            f"{k}={watch.get(k)}" for k in ("state", "mode", "running_version", "cache_built_for", "checked", "blind",
+                                            "blind_share")))
     return watch

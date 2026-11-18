@@ -68,7 +68,7 @@ def search_env(tmp_path, monkeypatch):
     prepared: list[str] = []
     mono = Mono()
 
-    def fake_prepare(rows, load_bars, rate, minutes=5, dev_sessions=None):
+    def fake_prepare(rows, load_bars, rate, minutes=5, dev_sessions=None, workers=1):
         prepared.extend(r["session"] for r in rows)
         mono.t += 60.0 * float(fake_prepare.minutes)   # preparation time counts against the night budget
         return [{"key": f"{r['family']}|{r['session']}", "row": r, "bars": []} for r in rows]

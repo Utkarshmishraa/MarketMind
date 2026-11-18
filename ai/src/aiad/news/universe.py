@@ -20,6 +20,7 @@ import json
 import logging
 import os
 import re
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -164,12 +165,62 @@ def _has_other_names(target: Path) -> bool:
         return False
 
 
-def refresh(now: datetime | None = None, *, fetch: Fetch | None = None, force: bool = False) -> dict:
-    """Rebuild the file when it is missing or older than REFRESH_AFTER. Never raises: a failure keeps the last file."""
+# T-3837: the last rebuild attempt of this process (the news job and the API share it): the News page says when the list
+# is due and the last try failed, so a wrong-company tag is never unexplained.
+_last_failure: dict = {}
+
+
+def _due(target: Path, built: datetime | None, now: datetime) -> bool:
+    return built is None or now - built >= REFRESH_AFTER or not _has_other_names(target)
+
+
+def _failure_reason(exc: Exception) -> str:
+    """The cause in a word the log phrases know: a URLError wraps the real one (connection refused, a timeout)."""
+    inner = getattr(exc, "reason", None)
+    if isinstance(exc, urllib.error.URLError) and isinstance(inner, BaseException):
+        return type(inner).__name__
+    return type(exc).__name__
+
+
+def _age_words(built: datetime | None, now: datetime) -> str:
+    if built is None:
+        return "no earlier list (the built-in names are used)"
+    minutes = max(0, int((now - built).total_seconds() // 60))
+    return f"the list built {minutes} min ago" if minutes < 120 else f"the list built {minutes // 60} h ago"
+
+
+def freshness(now: datetime | None = None) -> dict:
+    """T-3837: whether the tagger's company names are current, for the News page. FRESH (built within REFRESH_AFTER),
+    DUE (older, rebuilt by the next news run), STALE (due and the last rebuild failed) or BUILT_IN (no file: the
+    built-in list of about 50 stocks). ``note`` is a plain sentence when the page should say something, else None."""
     now = now or datetime.now(UTC)
     target = path()
     built = _built_at(target)
-    if not force and built is not None and now - built < REFRESH_AFTER and _has_other_names(target):
+    failed = dict(_last_failure)
+    out = {"built_at": built.isoformat() if built else None,
+           "age_hours": round((now - built).total_seconds() / 3600, 1) if built else None,
+           "last_failure_at": failed.get("at"), "status": "FRESH", "note": None}
+    if not _due(target, built, now):
+        return out
+    if built is None:
+        out.update(status="BUILT_IN", note="Stories are matched to stocks with the built-in list of about 50 company"
+                                           " names: the full list from the instrument list has not been built yet.")
+    elif failed:
+        out.update(status="STALE", note=f"Company names for matching stories are {out['age_hours']:g} h old: the"
+                                        " rebuild failed at the last news run and is tried again at the next one.")
+    else:
+        out["status"] = "DUE"
+    return out
+
+
+def refresh(now: datetime | None = None, *, fetch: Fetch | None = None, force: bool = False) -> dict:
+    """Rebuild the file when it is missing or older than REFRESH_AFTER. Never raises: a failure keeps the last file and
+    is tried again at the next news run (T-3837: on 17 Nov the first run after a deploy asked market-data 0.3 s before it
+    answered; one plain line says so, and one says when the list is rebuilt)."""
+    now = now or datetime.now(UTC)
+    target = path()
+    built = _built_at(target)
+    if not force and not _due(target, built, now):
         return {"status": "FRESH", "built_at": built.isoformat()}
     base = os.environ.get(URL_ENV, "").strip()
     if fetch is None and not base:
@@ -190,7 +241,10 @@ def refresh(now: datetime | None = None, *, fetch: Fetch | None = None, force: b
         tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, target)
     except Exception as exc:  # noqa: BLE001 - the last good list stays; reported, never a crash of the news run
-        log.warning("news_universe_refresh_failed error=%s", type(exc).__name__)
+        _last_failure.update(at=now.isoformat(), error=type(exc).__name__)
+        log.warning("news_names_not_rebuilt error=%s held=%s", _failure_reason(exc), _age_words(built, now))
         return {"status": "ERROR", "error": f"{type(exc).__name__}: {str(exc)[:160]}"}
+    _last_failure.clear()
+    log.info("news_names_rebuilt stocks=%s names=%s", len(stocks), len(keyword_map))
     return {"status": "OK", "built_at": payload["built_at"], "traded_stocks": len(stocks),
             "keywords": len(keyword_map)}

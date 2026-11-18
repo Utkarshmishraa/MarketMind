@@ -29,22 +29,20 @@ SIZING_SOURCE = "Sizing comes from Ideas (ideas service), the only risk and sizi
 
 
 def _fetch_live_price_atr(symbol: str) -> tuple[float, float]:
+    """The last final close and the Wilder ATR(14) of Kite's day bars (``data_fetcher``, the only candle source,
+    T-3745); (0.0, 0.0) when they cannot be read or are too few for an ATR."""
     try:
-        from src.services.market_data import suppress_yf_output
-        import yfinance as yf
+        from src.services import wilder_indicators as _wi
+        from src.services.data_fetcher import fetch_candles
+        from src.services.market_data_service import _dataframe_from_candles
 
-        for suffix in (".NS", ".BO", ""):
-            ts = symbol + suffix if suffix else symbol
-            with suppress_yf_output():
-                df = yf.Ticker(ts).history(period="30d", auto_adjust=True)
-            if df is not None and not df.empty and len(df) >= 5:
-                from src.services import wilder_indicators as _wi
-                close = df["Close"]
-                atr = float(_wi.atr(df["High"], df["Low"], close, 14).iloc[-1])  # Wilder ATR (C-003)
-                if atr != atr:
-                    continue
-                price = float(close.iloc[-1])
-                return price, atr
+        df = _dataframe_from_candles(fetch_candles(symbol))
+        if len(df) >= 15:
+            close = df["Close"]
+            atr = float(_wi.atr(df["High"], df["Low"], close, 14).iloc[-1])  # Wilder ATR (C-003)
+            if atr == atr and atr > 0:
+                return float(close.iloc[-1]), atr
+        _log.info("recommendation: too few Kite day bars for %s to give a price and ATR", symbol)
     except Exception as exc:   # R11-23: said, not swallowed; the caller treats 0.0 as "no live price"
         _log.warning("recommendation: live price / ATR read failed: %s", type(exc).__name__)
     return 0.0, 0.0
@@ -81,7 +79,7 @@ def generate_recommendation(
             atr = live_atr
 
     if current_price <= 0:
-        return {"error": "Price data unavailable", "symbol": symbol}
+        return {"error": "No price: Kite's day bars could not be read for this symbol", "symbol": symbol}
 
     atr = atr if atr > 0 else current_price * 0.02  # fallback 2 %
 

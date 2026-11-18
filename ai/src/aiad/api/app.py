@@ -12,6 +12,7 @@ import time
 from collections import defaultdict, deque
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
@@ -79,8 +80,15 @@ class AskMarketMindRequest(BaseModel):
 ASK_WAIT_SECONDS = 110.0      # under the web write proxy's 120 s; a slower answer says so instead of hanging
 
 
+class NewsWatchKept(BaseModel):
+    """T-4079: a part of the watch list the broker could not read this time and kept from an earlier read."""
+    part: Literal["holdings", "positions", "ideas"]
+    as_of: datetime
+
+
 class NewsWatchRequest(BaseModel):
     symbols: list[str] = Field(max_length=500)
+    kept: list[NewsWatchKept] = Field(default_factory=list, max_length=3)
 
 
 class ModelWarmRequest(BaseModel):
@@ -406,6 +414,28 @@ def create_app(
             return {"symbols": {}, "window_hours": window_hours, "as_of": None, "status": "UNAVAILABLE",
                     "reason": f"the AI news store could not be read ({type(exc).__name__})"}
 
+    @app.get("/v1/news/sources")
+    def news_sources(client: str = Depends(client_guard)) -> dict:
+        """T-3738: each feed's health (aiad.news.health.view: state, last good read, last error), for core's alert
+        on an official source with no good read in session (ideas/alerts/news_sources.py). Read-only; never fetches."""
+        import sqlite3
+        from datetime import UTC, datetime
+
+        from aiad.news import health as news_health
+        from aiad.news import store as news_store
+
+        require_capability(client, "news/read")
+        now = datetime.now(UTC)
+        try:
+            conn = news_store.connect()
+            try:
+                return {"as_of": now.isoformat(), "status": "OK", "sources": news_health.view(conn, now)}
+            finally:
+                conn.close()
+        except sqlite3.Error as exc:
+            return {"as_of": now.isoformat(), "status": "UNAVAILABLE", "sources": [],
+                    "reason": f"the AI news store could not be read ({type(exc).__name__})"}
+
     @app.get("/v1/news/filings")
     def news_filings(symbol: str, days: int = 30, client: str = Depends(client_guard)) -> dict:
         """The stored exchange filings that name ``symbol`` (link = the filing document), for core's company research
@@ -632,7 +662,8 @@ def create_app(
         require_capability(client, "knowledge/intake")
         conn = news_store.connect()
         try:
-            return {"status": "OK", "symbols": news_briefing_module.save_watch(conn, body.symbols, datetime.now(UTC))}
+            kept = [{"part": k.part, "as_of": k.as_of.astimezone(UTC).isoformat()} for k in body.kept]
+            return {"status": "OK", "symbols": news_briefing_module.save_watch(conn, body.symbols, datetime.now(UTC), kept=kept)}
         finally:
             conn.close()
 
@@ -646,7 +677,8 @@ def create_app(
         require_capability(client, "news/read")
         conn = news_store.connect()
         try:
-            return {"status": "OK", "symbols": sorted(news_briefing_module.watch_symbols(conn))}
+            return {"status": "OK", "symbols": sorted(news_briefing_module.watch_symbols(conn)),
+                    **news_briefing_module.watch_freshness(conn, datetime.now(UTC))}
         finally:
             conn.close()
 

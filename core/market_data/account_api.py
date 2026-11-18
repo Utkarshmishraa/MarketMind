@@ -57,13 +57,17 @@ def install(app: FastAPI, data) -> None:
                 "as_of": datetime.now(timezone.utc).isoformat(timespec="seconds")}
 
     @app.get("/api/account/alerts/{uuid}/history", dependencies=TOKEN)
-    async def alert_history(uuid: str):
-        """T-3393: Kite GET /alerts/{uuid}/history (the trigger history of one of the owner's Kite alerts), read only."""
+    async def alert_history(uuid: str, account: str | None = Query(default=None, max_length=16)):
+        """T-3393: Kite GET /alerts/{uuid}/history (the trigger history of one of the owner's Kite alerts), read only.
+        T-3849: ``account`` = an alert of that registered account, read on its own key."""
         if not ALERT_UUID.fullmatch(uuid):
             raise HTTPException(status_code=422, detail="not a Kite alert id")
+        if account is not None and account_of(account) is None:
+            raise HTTPException(status_code=404, detail="unknown Kite account")
         if await kite_switches.off("alerts"):   # T-3418: switched with the alerts read
             return kite_switches.switched_off_answer()
-        body = await data.kite._get(f"/alerts/{uuid}/history")
+        path = f"/alerts/{uuid}/history"
+        body = await (data.kite._get(path) if account is None else data.kite._get(path, account=account))
         return {"provider": "KITE", "read": "alert_history", "data": body,
                 "as_of": datetime.now(timezone.utc).isoformat(timespec="seconds")}
 

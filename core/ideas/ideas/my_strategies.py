@@ -375,7 +375,8 @@ def _signal(strategy: Strategy, row: Row, at_close: datetime, verdict: dict, mem
     if atr is None or atr <= 0:
         return None
     side = SIDES[strategy.direction]
-    since = verdict["conditions"][0]["value"]["candles_since_cross"]
+    start = verdict["conditions"][0]["value"]   # a crossover counts from its cross; mode running from the candle the trend began on
+    since = start["candles_since_cross"] if "candles_since_cross" in start else start["age_candles"]
     cross_at = candles[-1 - since].ts
     held = sum(1 for b in view.bars if last.ts <= b.ts < last.ts + timedelta(minutes=minutes))
     day = at_close.astimezone(IST).date()

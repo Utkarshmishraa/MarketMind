@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
-| broker | `66f89fb4` | 17 Nov 12:38 IST | deploy-in-session/gate of 66f89fb4, check passed |
-| collector | `d1f2acbf` | 17 Nov 03:41 IST | deploy collector d1f2acbf, check passed |
-| ideas | `c29781a3` | 17 Nov 14:47 IST | deploy-in-session/gate of c29781a3, check passed |
-| jobs | `c29781a3` | 17 Nov 14:47 IST | deploy-in-session/gate of c29781a3, check passed |
-| market-data | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
-| trades | `aaaedec2` | 17 Nov 15:03 IST | deploy-in-session/gate of aaaedec2, check passed |
-| web | `aaaedec2` | 17 Nov 15:03 IST | deploy-in-session/gate of aaaedec2, check passed |
+| ai | `34e7e346` | 18 Nov 04:18 IST | deploy/gate of 34e7e346, check passed |
+| broker | `34e7e346` | 18 Nov 04:18 IST | deploy/gate of 34e7e346, check passed |
+| collector | `34e7e346` | 18 Nov 04:19 IST | deploy collector 34e7e346, check passed |
+| ideas | `34e7e346` | 18 Nov 04:18 IST | deploy/gate of 34e7e346, check passed |
+| jobs | `34e7e346` | 18 Nov 04:18 IST | deploy/gate of 34e7e346, check passed |
+| market-data | `34e7e346` | 18 Nov 04:18 IST | deploy/gate of 34e7e346, check passed |
+| trades | `34e7e346` | 18 Nov 04:18 IST | deploy/gate of 34e7e346, check passed |
+| web | `34e7e346` | 18 Nov 04:18 IST | deploy/gate of 34e7e346, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 17 Nov 15:03 IST · `aaaedec2` · partial: deployed web, trades; waiting for after the session: broker, market-data · broker,market-data at aaaedec2; no ticket names this commit
-- 17 Nov 15:03 IST · `aaaedec2` · deployed in session (web,trades), check passed · T-3883, T-3885, T-3907, T-3911, T-3943, T-4013, T-4014
-- 17 Nov 14:47 IST · `c29781a3` · partial: deployed web, ideas, jobs; waiting for after the session: broker, collector, market-data, trades · broker,collector,market-data,trades at c29781a3; no ticket names this commit
-- 17 Nov 14:47 IST · `c29781a3` · deployed in session (web,ideas,jobs), check passed · T-3921, T-3929, T-4020, T-4024, T-4026, T-4028, T-4029
-- 17 Nov 14:25 IST · `6f4493b4` · partial: deployed ideas, jobs; waiting for after the session: broker, collector, market-data, trades, web · broker,collector,market-data,trades,web at 6f4493b4; no ticket names this commit
+- 18 Nov 04:19 IST · `34e7e346` · collector deployed, check passed · collector at 34e7e346; no ticket names this commit
+- 18 Nov 04:18 IST · `34e7e346` · deployed, check passed · T-3647, T-3738, T-3745, T-3824, T-3837, T-3847, T-3849, T-3877, T-3889, T-3942, T-3944, T-3976, T-4037, T-4043, T-4045, T-4050, T-4051, T-4052, T-4054, T-4058, T-4059, T-4064, T-4065, T-4071, T-4079
+- 17 Nov 22:32 IST · `5eea7cac` · deployed (jobs), check passed · jobs at 5eea7cac; no ticket names this commit
+- 17 Nov 22:03 IST · `400a7377` · deployed (jobs), check passed · T-4031, T-4049, T-4063, T-4066
+- 17 Nov 16:21 IST · `be5f25bf` · collector deployed, check passed · collector at be5f25bf; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (113):
+**Open P0/P1 tickets** (134):
 
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
@@ -36,8 +36,9 @@
 - T-3797 P0 (in review): a deploy no longer starts the backtest rebuild at once: one rebuild a night, after deploys go quiet, with a s…
 - T-3802 P0 (in review): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
 - T-3844 P0 (in review): Trades stops reading the main account (B) whenever Account A's Kite read fails
+- T-4071 P0 (in review): No job runs silent: every running job logs progress at least every 5 minutes (owner, repeated)
 - T-3394 P1 (todo): OWNER DECISION next week: separate, switched-off order service for live tests (per-trade owner approval, hard…
-- T-3647 P1 (todo): Training and job logs in plain words (owner 15 Nov: logs must always be user-understandable)
+- T-3647 P1 (in review): Training and job logs in plain words (owner 15 Nov: logs must always be user-understandable)
 - T-3673 P1 (in progress): FABLE FULL REVIEW + FUTURE ROADMAP: one ticket holding every future requirement (owner 16 Nov)
 - T-3714 P1 (in review): WORKSTREAM A · backtest correctness before any optimisation (owner 16 Nov)
 - T-3715 P1 (in progress): WORKSTREAM B · research for option buying: target-before-stop, implied vs forecast volatility, time-of-day, j…
@@ -50,25 +51,26 @@
 - T-3733 P1 (in progress): every file has one role: remove unused files, dead routes, duplicates and old names (MIA, AIAD); split the si…
 - T-3735 P1 (in review): Performance program: every slow read and page back under its budget for 5 sessions in a row
 - T-3737 P1 (todo): Data and capture correctness program: repairs, BSE as a first-class market, capture capacity on two keys, col…
-- T-3738 P1 (todo): News facts honest on screen: one symbol rule from the resolver, and an alert when an official source goes emp…
+- T-3738 P1 (in review): News facts honest on screen: one symbol rule from the resolver, and an alert when an official source goes emp…
 - T-3740 P1 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
-- T-3741 P1 (todo): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
-- … and 88 more (Development page)
+- … and 109 more (Development page)
 
-**Waits on the owner** (6; the Development page's Needs you rule):
+**Waits on the owner** (7; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - D-39 (todo): D Owner decision: should a My-strategy alert end when the underlying closes back under its signal candle's cl…
 - D-40 (todo): D Owner decision: per-index liquidity floors for index option alerts, or one line 'this index's options are t…
 - D-41 (todo): D Owner decision: when a signal was live before your entry, is the trade's stop-at-entry the signal's stop or…
+- D-42 (todo): D Owner decision: after you add to a position, do its targets stay on the first entry's ladder or move to the…
 - T-3721 (in review): WORKSTREAM B · ideas in every market condition: coverage matrix, then calibrated rules (owner 16 Nov)
 - T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
 
-**In-session checks pending** (168; open tickets whose notes say Monday or in session):
+**In-session checks pending** (182; open tickets whose notes say Monday or in session):
 
 - T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
 - T-3734 (todo): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
 - T-3735 (in review): Performance program: every slow read and page back under its budget for 5 sessions in a row
+- T-3738 (in review): News facts honest on screen: one symbol rule from the resolver, and an alert when an official source goes emp…
 - T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3743 (todo): Automate the lead's manual steps: in-session live checks, DONE proposals, perf auto-close, night cleanup, bac…
 - T-3754 (todo): Production gate record: two clean weeks of sessions, the readiness checklist all PASS, a final outside review
@@ -85,13 +87,12 @@
 - T-3828 (in progress): An idea card tells one story at a time: one status, a late entry said as a fact, mood words that carry their…
 - T-3832 (in review): Alerts you can tell apart by ear: a short spoken line and a distinct tone per kind of alert, grouped when sev…
 - T-3834 (in review): Market mood says what it read, when, and about what: no 'Live' on an old read, no 'Strongly' on a middling sc…
-- T-3837 (todo): AI news: the name list for story matching could not be refreshed after the deploy (no route from the AI conta…
+- T-3837 (in review): AI news: the name list for story matching could not be refreshed after the deploy (no route from the AI conta…
 - T-3844 (in review): Trades stops reading the main account (B) whenever Account A's Kite read fails
 - T-3845 (in progress): Order book and order history read only Account A, so the main account's orders are never seen
 - T-3846 (in review): Broker GTT triggers read only from Account A and matched to both accounts' legs by symbol
-- T-3847 (todo): Hedges for holdings and the holding carry use Account A's holdings, not the main account's
-- T-3848 (in progress): 'Check against Kite · match' is one combined check shown identically under A, B and Both
-- … and 143 more (Development page)
+- T-3847 (in review): Hedges for holdings and the holding carry use Account A's holdings, not the main account's
+- … and 157 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in

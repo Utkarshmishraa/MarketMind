@@ -15,7 +15,7 @@ def tags(text: str) -> list[str]:
 
 def test_a_different_company_that_starts_with_sbi_is_not_state_bank_of_india():
     assert tags("SBI Holdings Chairman Says He Still Trusts XRP") == []
-    assert collector.tag_story(False, "SBI Holdings Chairman Says He Still Trusts XRP", "", NAMES)[0] == []
+    assert collector.story_tags(False, "SBI Holdings Chairman Says He Still Trusts XRP", "", NAMES)["symbols"] == []
 
 
 def test_state_bank_of_india_by_its_name_or_alias_still_tags_sbin():
@@ -35,7 +35,7 @@ def test_the_exchange_named_bse_is_not_bse_ltd():
 def test_bse_ltd_the_company_still_tags_bse():
     assert tags("BSE shares jump 8% after record Q2 profit") == ["BSE"]
     assert tags("BSE Ltd Q2 results: net profit doubles") == ["BSE"]
-    assert collector.tag_story(False, "BSE shares jump 8% after record Q2 profit", "", NAMES)[0] == ["BSE"]
+    assert collector.story_tags(False, "BSE shares jump 8% after record Q2 profit", "", NAMES)["symbols"] == ["BSE"]
 
 
 def test_the_headline_word_about_search_skips_the_exchange_name():

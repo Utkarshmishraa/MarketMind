@@ -26,7 +26,8 @@ const decision = (direction, score, votes) => ({data: {...F.DECISION, direction,
 const blank = () => ({LONG_BUILDUP: [], SHORT_BUILDUP: [], SHORT_COVERING: [], LONG_UNWINDING: [], UNCLASSIFIED: []});
 const near = (ce = {}, pe = {}) => nearPriceLead({strikes: 5, lines: [], counts: {ce: {...blank(), ...ce}, pe: {...blank(), ...pe}}});
 const EXPIRY = {known: true, isExpiryDay: false, sessionsLeft: 5, todayOpen: true, label: 'Tue 13 Oct'};
-const LEVELS = 'Most calls open at 25,200 (190 pts up), most puts at 24,900 (110 pts down), max pain 24,950. Crowded strikes, not proven price barriers.';
+// T-4052: which strikes to watch, how far, as of when, and what a close beyond each means for the options open there
+const LEVELS = 'Watch 25,200 (most calls, 190 pts above) and 24,900 (most puts, 110 pts below), as of 10:04 IST; at expiry a close above 25,200 puts the calls open there in the money; a close below 24,900 puts the puts open there in the money. Max pain 24,950. Crowded strikes, not tested as price barriers.';
 const BUYING = 'Expires in 4 sessions · Tue 13 Oct. Straddle premium at the nearest strike · 215.4 pts (volatility 10.0%): approximate breakeven distance at expiry before costs; a call and a put bought at 25,000 together gain at expiry only beyond that.';
 const lineOf = (out, id) => out.lines.find(l => l.id === id)?.text;
 
@@ -69,7 +70,7 @@ describe('T-3403 What to check now: four plain lines from the served facts', () 
     const out = checkNow({...base, near: near({}, {LONG_BUILDUP: [25000]}), spot: null});
     expect(out.lean).toBe('down');
     expect(lineOf(out, 'lean')).toBe('NIFTY leans down near the price; the direction score is not read yet.');
-    expect(lineOf(out, 'levels')).toBe('Most calls open at 25,200, most puts at 24,900, max pain 24,950. Crowded strikes, not proven price barriers.');
+    expect(lineOf(out, 'levels')).toBe('Watch 25,200 (most calls) and 24,900 (most puts), as of 10:04 IST; at expiry a close above 25,200 puts the calls open there in the money; a close below 24,900 puts the puts open there in the money. Max pain 24,950. Crowded strikes, not tested as price barriers.');
     const none = checkNow({name: 'NIFTY'});
     expect(none.lean).toBeNull();
     expect(lineOf(none, 'levels')).toBe('The option positions are not read yet.');
@@ -104,7 +105,7 @@ describe('T-3403 the page: summary first, a meaning line on every card, no term 
     expect(cards[0].calm).toBe(true);   // first, but no "Act now" word: nothing to act on of its own
     const f = face(cards[0]);
     expect(f).toContain('NIFTY 50 leans up: direction score 66 of 100');   // T-3813: the one display name
-    expect(f).toContain('Most calls open at 25,200 (190 pts up), most puts at 24,900 (110 pts down), max pain 24,950.');
+    expect(f).toContain('Watch 25,200 (most calls, 190 pts above) and 24,900 (most puts, 110 pts below), as of 10:04 IST');
     expect(f).toMatch(/Straddle premium at the nearest strike · 215\.4 pts/);
     expect(text(renderWithQuery(<>{cards[0].detail}</>))).toMatch(/not yet tested on past data/);
   });

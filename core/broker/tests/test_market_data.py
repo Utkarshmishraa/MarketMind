@@ -12,22 +12,6 @@ from src.services import data_fetcher, market_data_service  # noqa: E402
 import pandas as pd  # noqa: E402
 
 
-class _FakeSearch:
-    """Stand-in for yfinance.Search returning a fixed quote list."""
-
-    def __init__(self, quotes):
-        self._quotes = quotes
-
-    def __call__(self, query, max_results=10, news_count=0):
-        self.quotes = self._quotes
-        return self
-
-
-class _FakeYF:
-    def __init__(self, quotes):
-        self.Search = _FakeSearch(quotes)
-
-
 class _FakeTicker:
     def __init__(self, info=None, history_df=None):
         self._info = info or {}
@@ -51,37 +35,6 @@ def test_clean_ticker_normalises():
 def test_base_symbol_strips_exchange():
     assert symbols.base_symbol("TATAPOWER.NS") == "TATAPOWER"
     assert symbols.base_symbol("HAL.BO") == "HAL"
-
-
-def test_resolve_symbol_prefers_nse():
-    yf = _FakeYF([
-        {"symbol": "TATAPOWER.BO"},
-        {"symbol": "TATAPOWER.NS"},
-    ])
-    assert symbols.resolve_symbol("TATA POWER", yf) == "TATAPOWER.NS"
-
-
-def test_resolve_name_to_bare_caches(monkeypatch):
-    symbols._NAME_CACHE.clear()
-    calls = {"n": 0}
-
-    def fake_resolve(query, yf, *, exact=False):
-        calls["n"] += 1
-        return "ETERNAL.NS"
-
-    monkeypatch.setattr(symbols, "resolve_symbol", fake_resolve)
-    yf = _FakeYF([])
-    assert symbols.resolve_name_to_bare("ZOMATO LTD", yf) == "ETERNAL"
-    assert symbols.resolve_name_to_bare("ZOMATO LTD", yf) == "ETERNAL"
-    assert calls["n"] == 1  # second call served from cache
-
-
-def test_resolve_name_to_bare_caches_negative(monkeypatch):
-    symbols._NAME_CACHE.clear()
-    monkeypatch.setattr(symbols, "resolve_symbol", lambda *a, **k: "")
-    yf = _FakeYF([])
-    assert symbols.resolve_name_to_bare("NONEXISTENT CO", yf) is None
-    assert symbols._NAME_CACHE["NONEXISTENT CO"] == ""
 
 
 def test_active_levels_reclassify_broken_resistance_into_support():
@@ -137,34 +90,6 @@ def _sample_candles(days: int = 40, start: date | None = None) -> list[dict]:
     return candles
 
 
-def test_fetch_candles_prefers_kite_when_configured(monkeypatch):
-    order: list[str] = []
-
-    monkeypatch.setattr(data_fetcher, "_has_kite_credentials", lambda: True)
-    monkeypatch.setattr(data_fetcher, "_load_cached", lambda _symbol: [])
-    monkeypatch.setattr(data_fetcher, "_is_fresh", lambda _candles: False)
-    monkeypatch.setattr(data_fetcher, "_is_nodata_cached", lambda _symbol: False)
-    monkeypatch.setattr(data_fetcher, "_save_candles", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(data_fetcher, "_merge", lambda existing, fresh: fresh)
-
-    def _record(name, result):
-        def _inner(symbol, start=None, end=None, **kwargs):
-            order.append(name)
-            return result
-        return _inner
-
-    monkeypatch.setattr(data_fetcher, "_fetch_kite", _record("kite", _sample_candles()))
-    monkeypatch.setattr(data_fetcher, "_fetch_nse", _record("nse", []))
-    monkeypatch.setattr(data_fetcher, "_fetch_yahoo", _record("yahoo", []))
-    monkeypatch.setattr(data_fetcher, "_fetch_stooq", _record("stooq", []))
-    monkeypatch.setattr(data_fetcher, "_fetch_bse", _record("bse", []))
-
-    candles = data_fetcher.fetch_candles("RELIANCE")
-
-    assert len(candles) == 40
-    assert order == ["kite"]
-
-
 def test_fetch_candles_uses_incremental_window_for_stale_cache(monkeypatch):
     # Start existing data BEFORE the lookback floor to prevent the backfill path.
     existing = _sample_candles(
@@ -172,27 +97,18 @@ def test_fetch_candles_uses_incremental_window_for_stale_cache(monkeypatch):
     )
     captured: dict[str, date] = {}
 
-    monkeypatch.setattr(data_fetcher, "_has_kite_credentials", lambda: False)
     monkeypatch.setattr(data_fetcher, "_load_cached", lambda _symbol: existing)
     monkeypatch.setattr(data_fetcher, "_is_fresh", lambda _candles: False)
     monkeypatch.setattr(data_fetcher, "_is_nodata_cached", lambda _symbol: False)
     monkeypatch.setattr(data_fetcher, "_save_candles", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(data_fetcher, "_merge", lambda existing_rows, fresh_rows: existing_rows + fresh_rows)
 
-    def _merge(existing_rows, fresh_rows):
-        return existing_rows + fresh_rows
-
-    monkeypatch.setattr(data_fetcher, "_merge", _merge)
-
-    def _fetch_nse(symbol, days=365, start=None, end=None):
+    def _fetch_kite(symbol, start=None, end=None, **_kwargs):
         captured["start"] = start
         captured["end"] = end
         return _sample_candles(days=8, start=start)
 
-    monkeypatch.setattr(data_fetcher, "_fetch_nse", _fetch_nse)
-    monkeypatch.setattr(data_fetcher, "_fetch_yahoo", lambda *args, **kwargs: [])
-    monkeypatch.setattr(data_fetcher, "_fetch_stooq", lambda *args, **kwargs: [])
-    monkeypatch.setattr(data_fetcher, "_fetch_bse", lambda *args, **kwargs: [])
-    monkeypatch.setattr(data_fetcher, "_fetch_kite", lambda *args, **kwargs: [])
+    monkeypatch.setattr(data_fetcher, "_fetch_kite", _fetch_kite)
 
     result = data_fetcher.fetch_candles("SBIN")
 
@@ -231,7 +147,7 @@ def test_fetch_candles_uses_recent_stale_cache_when_sources_are_temporarily_offl
     existing = _sample_candles(days=1, start=data_fetcher._today() - timedelta(days=3))
     monkeypatch.setattr(data_fetcher, "_load_cached", lambda _symbol: existing)
     monkeypatch.setattr(data_fetcher, "_is_nodata_cached", lambda _symbol: False)
-    monkeypatch.setattr(data_fetcher, "_source_chain", lambda: (lambda *_args, **_kwargs: [],))
+    monkeypatch.setattr(data_fetcher, "_fetch_kite", lambda *_args, **_kwargs: [])
     monkeypatch.setattr(data_fetcher, "_mark_backfill_attempted", lambda _symbol: None)
 
     with caplog.at_level("INFO"):
@@ -245,7 +161,7 @@ def test_fetch_candles_withholds_expired_cache_when_sources_are_offline(monkeypa
     existing = _sample_candles(days=1, start=data_fetcher._today() - timedelta(days=16))
     monkeypatch.setattr(data_fetcher, "_load_cached", lambda _symbol: existing)
     monkeypatch.setattr(data_fetcher, "_is_nodata_cached", lambda _symbol: False)
-    monkeypatch.setattr(data_fetcher, "_source_chain", lambda: (lambda *_args, **_kwargs: [],))
+    monkeypatch.setattr(data_fetcher, "_fetch_kite", lambda *_args, **_kwargs: [])
     monkeypatch.setattr(data_fetcher, "_mark_backfill_attempted", lambda _symbol: None)
 
     with caplog.at_level("WARNING"):
@@ -254,10 +170,6 @@ def test_fetch_candles_withholds_expired_cache_when_sources_are_offline(monkeypa
     assert result == []
     assert "withholding cache" in caplog.text
     assert "age=16 days" in caplog.text
-
-
-def test_resolve_bse_scrip_code_accepts_numeric_symbol():
-    assert data_fetcher._resolve_bse_scrip_code("500325", {}) == "500325"
 
 
 def test_analyze_ticker_uses_cached_multi_source_candles(monkeypatch):

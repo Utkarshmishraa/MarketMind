@@ -9,7 +9,7 @@
 // The index answer is the shell's one /api/market/indices read (hooks/useMarketIndices, no timer of this page).
 // Decides nothing: no Approve/Reject, no buy/sell words; the research drawer opens on demand only.
 import {useEffect, useMemo, useState} from 'react';
-import {PageLayout, useDrawer, AgeChip, useAgeNow, useNow, DetailPanel, ReadError, Loading, ChoiceChips, FactRows} from '@/components/ui';
+import {PageLayout, useDrawer, AgeChip, useAgeNow, useNow, DetailPanel, ReadError, Loading, ChoiceChips, FactRows, markUpdating} from '@/components/ui';
 import {INDEX_ROOTS, NOT_RECORDED, everyIndex, indexEntry} from '@/lib/indices';
 import {PanelCard, useGridCols} from '@/components/ui/CardGrid';
 import {gridColsFor, spanLimit} from '@/lib/ui-core/breakpoint.js';
@@ -143,8 +143,9 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
     indexAsOf: indexStamp, indexError: insight?.error || '', indexLoading: !insight?.data && !insight?.error,
     staleSeconds, groups, selectable, heatRecorded, heatFresh, heatAsOf: heatStamp, heatError: universe?.error || '',
     sectors, sectorsOf, breadth, desk: deskWaiting(monitor?.data),
-    // which cards exist depends on the monitor (Trade ideas) and the plan (phase card): place them once both answered
-    cardsPending: (!ideasPrivate && isLoading(monitor)) || planLoading || universe?.status === 'LOADING', ideasPrivate,
+    // which cards exist depends on the monitor (Trade ideas) and the plan (phase card): place them once both answered.
+    // T-4056: never the company list: an index choice changes no card of the page (its cards say loading in place)
+    cardsPending: (!ideasPrivate && isLoading(monitor)) || planLoading, ideasPrivate,
     news: newsView(news, monitor?.data), gap: gapFor(nifty, phase), closedUntil: closedUntil(config, phase), prevRanges,
     events: eventsView(plan?.data, plan?.error, phase, phase.next || (isAfterClose(phase.id) ? nearestSession(config?.schedule, phase.date, 1) : null)), trend: marketTrend(plan?.data, now),
     phaseCard: phaseCardView(phase, plan?.data || (plan?.error || ideasPrivate ? {} : null), insight?.data?.gift_nifty),
@@ -203,7 +204,8 @@ export function indexBlockCards({view, ui, set, universe, sparks = {}, now = Dat
   // figures come from, and say which one is loading while the previous list is still shown
   // T-3799 (owner 17 Nov 2026: "BSE:SNSX50" in the titles): every index is named by the one list's display name
   const picked = indexDisplayName(ui.selected) || indexDisplayName(universe.name) || 'Index';
-  const dataIndex = universe.status === 'SWITCHING' ? `${indexDisplayName(universe.name)} (loading ${indexDisplayName(universe.switchingTo)})` : indexDisplayName(universe.name) || 'index';
+  // T-4056: while another index is read the cards keep the shown list's name; their Updating chip names the one read
+  const dataIndex = indexDisplayName(universe.name) || 'index';
   const index = view.chosen || indexEntry(HOME_INDEX_DEFAULT);
   const row = view.chosenRow || null;
   const prev = view.prevRanges?.[index.symbol] || null;
@@ -223,33 +225,32 @@ export function indexBlockCards({view, ui, set, universe, sparks = {}, now = Dat
   // before the company list is modelled the company cards hold their places with a loading line (T-2555); the heatmap
   // itself says which companies are still loading
   const pending = !view.moverLists || !view.groups || !view.heatFresh;
-  // T-3799 (owner 17 Nov 2026: SENSEX 50's heatmap was a 1114 x 569 card, 93% empty, beside "Movers not available"): an
-  // index with no recorded member list has no heatmap, sectors or movers; one short note says so and the day card keeps
-  // the space
-  const noCompanies = !pending && (view.heatRecorded === false || universe.status === 'UNSUPPORTED'
-    || (!universe.items?.length && !['LOADING', 'SWITCHING', 'DEGRADED', 'UNAVAILABLE'].includes(universe.status)));
-  // T-3901 (owner 17 Nov 2026: Midcap NIFTY's day card and a second "companies" card each took the full width): the
-  // missing list is said once, in one short line inside the day card, and that one card joins the page's card grid
-  // (`grid`), first, one column wide beside the other cards: the block keeps only the switcher
-  if (noCompanies) {
-    const name = ui.index === ALL ? picked : index.label;
-    const note = <p className={styles.dim} data-testid="heat-no-members">{`No company list recorded for ${name} yet: no heatmap, movers or sectors.`}</p>;
-    return [withReadFailure({...today, grid: true, body: <>{today.body}{note}</>}, view.readFailures?.[READS[today.id]])];
-  }
+  // T-4056 (owner 17 Nov 2026: "on home select each indices tab and check how ui flickers because cards show and hide"):
+  // every index chip draws the same cards in the same places (INDEX_BLOCK). An index with no recorded company list keeps
+  // its Biggest moves, Sectors and heatmap cards, each saying why in one line (it dropped all three: 14 -> 6 cards); an
+  // index of one sector keeps its Sectors card, which names the one sector; while a picked index's companies are read
+  // the last list stays, under its own name, each company card marked Updating (lib/held-choice.js)
+  const noList = view.heatRecorded === false || universe.status === 'UNSUPPORTED'
+    || (!pending && !universe.items?.length && !['LOADING', 'SWITCHING', 'DEGRADED', 'UNAVAILABLE'].includes(universe.status));
+  const missing = noList ? {state: 'na', reason: noListReason(ui.index === ALL ? picked : index.label)} : null;
+  const updating = !noList && universe.status === 'SWITCHING' ? `Reading ${indexDisplayName(universe.switchingTo)}` : '';
+  const sectors = view.sectors || [];
   const cards = [today,
-    {id: 'moves', title: `Biggest moves · ${dataIndex}`, urgency: 'info', ...heatAge,
+    markUpdating({id: 'moves', title: noList ? 'Biggest moves' : `Biggest moves · ${dataIndex}`, urgency: 'info', ...(missing || heatAge),
       body: pending ? <Loading label="Reading the company prices" lines={3} />
-        : <MoversBody lists={view.moverLists} basis={ui.moversBasis} onBasis={set.moversBasis} onOpen={set.research} frozen={view.frozen} />}];
-  if (!pending && (view.sectors || []).length > 1) cards.push({id: 'sectors', title: `Sectors · ${dataIndex}`, urgency: 'info', ...heatAge, body: <SectorBars sectors={view.sectors} frozen={view.frozen} />});
+        : <MoversBody lists={view.moverLists} basis={ui.moversBasis} onBasis={set.moversBasis} onOpen={set.research} frozen={view.frozen} />}, updating, updating),
+    markUpdating({id: 'sectors', title: noList ? 'Sectors' : `Sectors · ${dataIndex}`, urgency: 'info', ...(missing || heatAge),
+      body: pending || !sectors.length ? <Loading label="Reading the company prices" lines={3} />
+        : sectors.length > 1 ? <SectorBars sectors={sectors} frozen={view.frozen} />
+          : <p className="ui-state" data-testid="one-sector">{`Every ${dataIndex} company is in one sector: ${sectors[0].label}.`}</p>}, updating, updating)];
   // the heatmap's age sits in its footer: its head holds the order, which must not move when an age arrives
-  cards.push({id: 'heat', title: `${picked} heatmap`, urgency: 'info',
-    chip: <HeatControls mode={ui.heatMode} onMode={set.heatMode} />,
-    ...(view.heatRecorded === false ? {state: 'na', reason: `${picked}: ${NOT_RECORDED}: no member list for its companies yet`} : {}),
+  cards.push(markUpdating({id: 'heat', title: `${picked} heatmap`, urgency: 'info',
+    ...(missing ? missing : {chip: <HeatControls mode={ui.heatMode} onMode={set.heatMode} />}),
     body: pending ? <Loading label="Reading the company prices" lines={4} />
       : <HeatBody universe={universe} groups={view.groups} mode={ui.heatMode} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} focus={heatFocus(view.groups, ui.focus)} compact />,
     // T-1076: last-close values carry their session date ("last close · Fri 16 Oct"), not just "close"
     footer: <><span className={styles.footText} title="Price moves only, not a recommendation · never an order"><span data-testid="heat-age" title={view.heatFresh?.title || undefined}>{view.heatFresh?.closed && /^last close/.test(view.heatFresh.text || '')
-      ? view.heatFresh.text : heatAge.asOf ? <CardAge {...heatAge} /> : null}</span>{view.heatFresh?.closed || heatAge.asOf ? ' · ' : null}Price moves only, not a recommendation · never an order</span><GlossaryLink /></>});
+      ? view.heatFresh.text : heatAge.asOf ? <CardAge {...heatAge} /> : null}</span>{view.heatFresh?.closed || heatAge.asOf ? ' · ' : null}Price moves only, not a recommendation · never an order</span><GlossaryLink /></>}, updating, updating));
   // T-3799 (owner 17 Nov 2026, "split these cards and use the space"): with the moves and sectors in two short columns
   // the block's middle column has room, so Events (the next card to read: what is scheduled today) moves up beside the
   // sectors, and the three columns end at about the same height; the grid below no longer draws it
@@ -257,6 +258,9 @@ export function indexBlockCards({view, ui, set, universe, sparks = {}, now = Dat
   const reads = {...READS, heat: universe.error ? 'companies' : 'catalogue'};
   return cards.map(card => withReadFailure(card, view.readFailures?.[reads[card.id]]));
 }
+
+/** T-4056: the one line a company card of an index with no recorded company list says (the KPI tile's words). */
+export const noListReason = name => `${name} has no company list recorded yet`;
 
 /** The Events card (today's, and the next session's once the market has closed), wherever the page places it. */
 export function eventsCard(view) {
@@ -311,14 +315,14 @@ export function dashboardCards({view, ui, set, sparks = {}, pagePhase = 'session
 /** T-3799: the index block: the one switcher and, under it, the chosen index's cards (indexBlockCards) in three equal
  *  columns (owner 17 Nov 2026: "too much space to the heatmap, reduce it to half"): the day chart and the biggest moves,
  *  then the sectors and the events, then the heatmap (no wider than the others); one column on a phone (chart, map,
- *  moves, sectors, events). An index with no company list has no block cards: its day card, with the missing list said
- *  in one line, is the first card of the page grid (T-3901). */
+ *  moves, sectors, events). T-4056: the same cards for every index chip (an index with no company list: each company
+ *  card says so in one line). */
 export function IndexBlock({value, onChoose, cards, cols = null}) {
   // T-3901 (owner 17 Nov 2026: 3 columns per screen, 4 at most; the System page is the reference): the block draws the
   // page grid's own column count (layout.json grid through breakpoint.js, the CardGrid's count), so its columns line up
   // with the cards under it and no block card is wider than one column (the map at most grid.spanMax)
   const n = Math.max(1, cols || LAYOUT.grid.cols.default);   // before the width is known: the default count
-  const columns = homeBlockColumns(cards.filter(c => !c.grid).map(c => c.id), n);
+  const columns = homeBlockColumns(cards.map(c => c.id), n);
   const byId = new Map(cards.map(c => [c.id, c]));
   return <section className={styles.focus} data-testid="home-index-block" aria-label="The chosen index">
     <HomeIndexBar value={value} onChoose={onChoose} />
@@ -332,17 +336,13 @@ export function IndexBlock({value, onChoose, cards, cols = null}) {
 
 /** T-3901: the index block's columns at `cols` grid columns, pure: [{ids, span}] in reading order, the spans adding to
  *  at most `cols`. The day chart with the biggest moves under it, the sectors with the events, then the map (one column;
- *  where the grid has a fourth column the map takes the rest, never more than layout.json grid.spanMax). An index of one
- *  sector (no Sectors card): the day chart alone, then the moves with the events. One column (a phone): every card in
- *  the phone's order. */
+ *  where the grid has a fourth column the map takes the rest, never more than layout.json grid.spanMax). One column (a
+ *  phone): every card in the phone's order. T-4056: every index draws these columns (no layout of its own). */
 export function homeBlockColumns(ids, cols, rules = LAYOUT.grid) {
   const has = new Set(ids);
   const pick = list => list.filter(id => has.has(id));
   if (cols <= 1) return ids.length ? [{ids: pick(['index-today', 'heat', 'moves', 'sectors', 'events']), span: 1}] : [];
-  let groups = has.has('sectors') ? [pick(['index-today', 'moves']), pick(['sectors', 'events'])]
-    : [pick(['index-today']), pick(['moves', 'events'])];
-  groups = groups.filter(g => g.length);
-  if (groups.length === 1 && groups[0].length > 1) groups = groups[0].map(id => [id]);
+  const groups = [pick(['index-today', 'moves']), pick(['sectors', 'events'])].filter(g => g.length);
   const out = groups.map(g => ({ids: g, span: 1}));
   if (has.has('heat')) {
     if (out.length >= cols) out[cols - 1] = {ids: [...out[cols - 1].ids, 'heat'], span: 1};
@@ -402,17 +402,15 @@ export function DashboardView({view, ui, set, universe, now, sparks = {}, aiHidd
   // without a card the block already draws (Events moves up beside the sectors when the block has room)
   const block = view.cardsPending && !drawPending ? [] : indexBlockCards({view, ui, set, universe, sparks, now: now ?? Date.now()});
   const inBlock = new Set(block.map(c => c.id));
-  // T-3901: a card the block hands to the grid (the day card of an index with no company list) leads the grid's cards
-  const lead = block.filter(c => c.grid);
-  const cards = view.cardsPending && !drawPending ? [] : [...lead, ...dashboardCards({view, ui, set, sparks, pagePhase, now: now ?? Date.now(), pending: Boolean(view.cardsPending)})
-    .filter(c => !inBlock.has(c.id))];
+  const cards = view.cardsPending && !drawPending ? [] : dashboardCards({view, ui, set, sparks, pagePhase, now: now ?? Date.now(), pending: Boolean(view.cardsPending)})
+    .filter(c => !inBlock.has(c.id));
   const cols = gridColsFor(useGridCols(false), 'Home', Infinity, LAYOUT.grid);
   return (
     <main className={`${styles.scope} ${styles.screen}`} data-page="dashboard" data-phase={view.phase.id}>
       <h1 className="ui-sr">Home</h1>
       {/* phone only (inventory DASH-30): jump to a section of the stacked cards */}
       <nav className={styles.phoneTabs} aria-label="Home sections">
-        {[['index-today', 'Index'], ['heat', 'Heatmap'], ['events', 'Events']].filter(([id]) => id !== 'heat' || inBlock.has('heat') && !lead.length).map(([id, label]) => (
+        {[['index-today', 'Index'], ['heat', 'Heatmap'], ['events', 'Events']].filter(([id]) => id !== 'heat' || inBlock.has('heat')).map(([id, label]) => (
           <button key={id} type="button" onClick={() => document.querySelector(`[data-card="${id}"]`)?.scrollIntoView({block: 'start'})}>{label}</button>))}
       </nav>
       <PageLayout label="Home" kpis={kpis} cards={cards} top={<IndexBlock value={ui.index} onChoose={set.index} cards={block} cols={cols} />} drawers={ui.research ? <ResearchDrawer symbol={ui.research}

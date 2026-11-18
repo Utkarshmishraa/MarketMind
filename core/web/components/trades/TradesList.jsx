@@ -107,6 +107,7 @@ function HedgeCard({g, legs, selectedId, onSelect, fold, act}) {
           <b className={styles.num} data-tone={tone(g.pnl)} data-testid="hedge-pnl" title={g.pnl_basis || undefined}>{g.pnl == null ? DASH : amount(g.pnl)}</b>
         </span>
         <span className={styles.facts}>{g.what}</span>
+        {g.like ? <small className={styles.facts} data-testid="hedge-like">{g.like}</small> : null}
         <span className={styles.facts} data-testid="hedge-levels">
           <span title="The pair's price per unit: the future plus the put (minus the call for a short)">Pair entry <b className={styles.num} data-testid="hedge-pair-entry">{price(g.pair_entry)}</b></span>
           <span>Pair now <b className={styles.num} data-testid="hedge-pair-now">{price(g.pair_now)}</b></span>

@@ -173,7 +173,7 @@ def test_a_step_one_store_gains_the_label_columns(tmp_path):
     ("Infosys Limited: Analysts/Institutional Investor Meet mentions TCS", "", True, "RESOLVED", "INFY"),
     ("Infosys and TCS shares rise", "", False, "MULTIPLE", None),
     ("Sensex ends 300 points higher", "", False, "MARKET", None),
-    ("Stocks to watch today", "Infosys signed a deal.", False, "RESOLVED", "INFY"),
+    ("Stocks to watch today", "Infosys signed a deal.", False, "MULTIPLE", None),   # T-3738: a list article (one rule)
     ("SBI Holdings chairman speaks on XRP", "", False, "UNRESOLVED", None),
     ("Nothing named here", "", False, "UNRESOLVED", None),
 ])

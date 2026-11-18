@@ -41,6 +41,7 @@ core/broker/tests/test_t957_regime_from_orchestrator.py
 core/broker/tests/test_t963_instrument_list_policy.py
 core/broker/tests/test_t965_index_data_owner.py
 core/broker/tests/test_t1811_one_settled_answer.py
+core/broker/tests/test_t3745_no_website_price_reads.py
 
 # repo-walking guards in tests/ops
 tests/ops/test_app_mvc_migration_inventory.py
@@ -85,3 +86,5 @@ core/backtest/tests/test_t1358_fingerprint.py
 core/backtest/tests/test_t3481_family_fingerprint.py
 # 16 Nov 2026: every ai data file is declared as package data (the installed image missed exposure_relations.json)
 tests/ops/test_ai_package_data_files.py
+# T-3890: the release's collector skip rule covers every file the collector is built from (walks core/)
+tests/ops/test_t3890_collector_drift.py

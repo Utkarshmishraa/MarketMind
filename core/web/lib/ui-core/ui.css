@@ -167,6 +167,9 @@
    face at the top and its column ends flush with the others. */
 .ui-grid > .ui-card > .ui-card-body { overflow-x: auto; }
 .ui-grid > .ui-card[data-scroll] > .ui-card-body { max-height: var(--card-body-max, none); overflow: auto; }
+/* T-4050 (layout.json grid._bodyMinVh): an elastic scroll card is as tall as the grid's levelling sets it (CardGrid);
+   its body takes the room under the head and scrolls inside it */
+.ui-grid > .ui-card[data-scroll][data-elastic] > .ui-card-body { max-height: none; flex: 1 1 auto; min-height: 0; overflow: auto; }
 /* UI refinement X20: the cards with nothing to show yet, gathered into one muted line after the grid */
 .ui-grid-empty { margin: var(--gap) 0 0; font-size: var(--f12); color: var(--muted); overflow-wrap: break-word; }
 /* T-3663: the fullRow items (layout.json grid.fullRow) under the grid, each the full width, as tall as its content */

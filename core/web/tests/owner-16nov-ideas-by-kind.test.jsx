@@ -97,7 +97,7 @@ describe('the kind switcher (drawn)', () => {
 describe('the selected idea as cards in the main column', () => {
   it('an option idea: its trade facts card first, then why it fired and the levels, open by default', () => {
     const html = render(<DeskCase row={OPT} now={NOW} />);
-    expect([...html.matchAll(/data-card="([a-z-]+)"/g)].map(m => m[1])).toEqual(['row-trade', 'row-why', 'row-levels']);
+    expect([...html.matchAll(/data-card="([a-z-]+)"/g)].map(m => m[1])).toEqual(['row-trade', 'row-why', 'row-levels', 'row-news', 'row-mood']);   // T-4056: every idea's case cards
     expect(html).not.toContain('data-folded');
     const t = text(html);
     for (const s of ['The option trade', 'Contract', 'Targets 140.00 · 160.00', 'Risk per lot ₹1,444', 'Cancelled if NIFTY below 25,120.00',

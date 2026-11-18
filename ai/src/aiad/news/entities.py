@@ -5,14 +5,20 @@ the same keyword map the tagger uses) and are matched by the one name rule (aiad
 name first, "SBI Holdings"/"SBI Securities" another company, "NSE/BSE" the exchange; T-1485/T-1882/T-3571). A story is
 tied to a stock only through this resolver's answer, never through a headline word search (T-3583).
 
+T-3738 (one symbol rule): this is also the tagger. collector.story_tags, every stored story's ``symbols`` and the
+served ``entity`` all come from ``resolve``; there is no second rule. Owner 16 Nov 2026 (list articles): a list or
+roundup headline ("PNB among 4 stocks", "Stocks to watch") is about the company it starts with, or about none.
+
 Answers, never a guess:
-  RESOLVED    one company named (in the headline; or, with no company in the headline, one in a publisher's lede)
-  MULTIPLE    two or more companies named: the article is about several, so it is tied to none of them
+  RESOLVED    one company named (in the headline; or, with no company in the headline, one in a publisher's lede);
+              a list headline only when it starts with that company
+  MULTIPLE    two or more companies named, or a list article that does not start with one: tied to none of them
   AMBIGUOUS   no company named, but a name two traded companies share is (universe.ambiguous_names): left unresolved
   MARKET      only an index or asset (Nifty, Sensex, gold) is named
   UNRESOLVED  nothing named
 A filing names its company before the subject ("Reliance Industries Limited: Outcome of Board Meeting"), so a filing is
-resolved from that part only.
+resolved from that part only. Besides the answer: ``markets`` (the index and asset tags with their evidence),
+``mentions`` (every other company named, "also mentioned in") and ``list_article``.
 """
 from __future__ import annotations
 
@@ -21,6 +27,7 @@ import re
 from aiad.news import collector
 
 STATUSES = ("RESOLVED", "MULTIPLE", "AMBIGUOUS", "MARKET", "UNRESOLVED")
+MENTIONS_MAX = 8
 
 
 def _asset_symbols() -> frozenset[str]:
@@ -28,11 +35,10 @@ def _asset_symbols() -> frozenset[str]:
     return frozenset(symbol for _, symbol in universe._asset_names())
 
 
-def _named(text: str, keyword_map: list[tuple[str, str]]) -> tuple[list[str], list[str]]:
-    """(companies, markets) named in `text`, in reading order."""
-    assets = _asset_symbols()
-    symbols = collector.symbols_named(text, keyword_map)
-    return [s for s in symbols if s not in assets], [s for s in symbols if s in assets]
+def _first_each(text: str, keyword_map: list[tuple[str, str]]) -> list[tuple[int, str, str]]:
+    """(position, symbol, name) of every symbol `text` names, each once at its first position, in reading order."""
+    found = collector._matches(text, keyword_map)
+    return sorted({t: (pos, t, name) for pos, t, name in reversed(found)}.values())
 
 
 def _shared(text: str, ambiguous: list[str] | None) -> list[str]:
@@ -40,27 +46,52 @@ def _shared(text: str, ambiguous: list[str] | None) -> list[str]:
     return [n for n in ambiguous or [] if re.search(rf"(?<![a-z0-9]){re.escape(n)}(?![a-z0-9])", low)]
 
 
+def _answer(status: str, symbol: str | None, candidates: list[str], where: str | None, confidence: str | None) -> dict:
+    return {"status": status, "symbol": symbol, "candidates": candidates, "where": where, "confidence": confidence}
+
+
 def resolve(headline: str, lede: str, keyword_map: list[tuple[str, str]], *, ambiguous: list[str] | None = None,
             filing: bool = False, google: bool = False) -> dict:
-    """{status, symbol, candidates, where, confidence} for one article version. Deterministic."""
+    """{status, symbol, candidates, where, confidence, markets, mentions, list_article} for one article version.
+    Deterministic."""
     if filing:
         headline, lede = (headline.split(":", 1)[0] if ":" in headline else headline), ""
-    texts = [("headline", headline, "high")]
-    if not google and lede:   # a Google item's description is other outlets' headlines (T-1882), never its lede
-        texts.append(("summary", lede, "medium"))
-    markets: list[str] = []
-    for where, text, confidence in texts:
-        companies, named_markets = _named(text, keyword_map)
-        markets += [m for m in named_markets if m not in markets]
-        if len(companies) == 1:
-            return {"status": "RESOLVED", "symbol": companies[0], "candidates": companies, "where": where,
-                    "confidence": confidence}
-        if len(companies) > 1:
-            return {"status": "MULTIPLE", "symbol": None, "candidates": companies, "where": where, "confidence": None}
-    shared = [n for _, text, _ in texts for n in _shared(text, ambiguous)]
-    if shared:
-        return {"status": "AMBIGUOUS", "symbol": None, "candidates": list(dict.fromkeys(shared)), "where": None,
-                "confidence": None}
-    if markets:
-        return {"status": "MARKET", "symbol": None, "candidates": markets, "where": None, "confidence": None}
-    return {"status": "UNRESOLVED", "symbol": None, "candidates": [], "where": None, "confidence": None}
+    if google:   # a Google item's description is other outlets' headlines (T-1882), never its lede
+        lede = ""
+    assets = _asset_symbols()
+    head = _first_each(headline, keyword_map)
+    rest = [m for m in _first_each(lede, keyword_map) if m[1] not in {h[1] for h in head}] if lede else []
+    markets = ([{"symbol": t, "name": n, "where": "headline", "confidence": "high"} for _, t, n in head if t in assets]
+               + [{"symbol": t, "name": n, "where": "summary", "confidence": "medium"} for _, t, n in rest if t in assets])
+    head, rest = [h for h in head if h[1] not in assets], [m for m in rest if m[1] not in assets]
+    is_list = bool(collector._LIST_HEADLINE.search(collector._normalize(headline)))
+    named = [t for _, t, _ in head + rest]
+    if len(head) == 1 and (not is_list or head[0][0] <= collector.SUBJECT_AT_MAX):
+        answer = _answer("RESOLVED", head[0][1], [head[0][1]], "headline", "high")
+    elif head:
+        answer = _answer("MULTIPLE", None, [t for _, t, _ in head], "headline", None)
+    elif len(rest) == 1 and not is_list:
+        answer = _answer("RESOLVED", rest[0][1], [rest[0][1]], "summary", "medium")
+    elif rest:
+        answer = _answer("MULTIPLE", None, [t for _, t, _ in rest], "summary", None)
+    else:
+        shared = list(dict.fromkeys(n for text in (headline, lede) if text for n in _shared(text, ambiguous)))
+        if shared:
+            answer = _answer("AMBIGUOUS", None, shared, None, None)
+        elif markets:
+            answer = _answer("MARKET", None, [m["symbol"] for m in markets], None, None)
+        else:
+            answer = _answer("UNRESOLVED", None, [], None, None)
+    answer["markets"] = markets
+    answer["mentions"] = [t for t in named if t != answer["symbol"]][:MENTIONS_MAX]
+    answer["list_article"] = is_list or len(named) > 1
+    return answer
+
+
+def served(answer: dict) -> dict:
+    """The resolver's answer as a story carries it (contracts.StoryEntity): status, symbol and how many companies it
+    names (MULTIPLE: every company named, the list's size up to MENTIONS_MAX)."""
+    status = answer["status"]
+    count = 1 if status == "RESOLVED" else len(answer["mentions"]) if status == "MULTIPLE" else 0
+    return {"status": status, "symbol": answer["symbol"], "companies": count,
+            "list_article": bool(answer["list_article"])}

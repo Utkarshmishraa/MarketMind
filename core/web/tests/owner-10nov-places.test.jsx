@@ -38,8 +38,9 @@ describe('the Desk shows ideas still to take', () => {
     expect(defaultRow(deskSections({rows: []}))).toBeNull();
     const html = page(BODY);
     expect(html).toMatch(/data-testid="desk-case"[^>]*data-key="idea:O1"/);
-    expect(html).not.toContain('Select a row');
-    expect(page({...BODY, rows: []})).toContain('Select a row');
+    expect(html).not.toContain('No idea under this choice right now.');
+    // T-4056: an empty choice keeps the case cards in place, each saying so (was one 'Select a row' line)
+    expect(page({...BODY, rows: []})).toContain('No idea under this choice right now.');
   });
   it('the tour pops up by itself only for someone who never saw any tour', () => {
     expect(TOUR.decide({seenVersion: 'desk-v2-tour-1', phaseId: 'closed'})).toBe('none');   // the old page's version
@@ -59,7 +60,8 @@ describe('Trades: each thing at its old place', () => {
   it('History: one view at a time, Performance (the default) or the journal, as the old page', () => {
     const perf = tradesCards({view, selected: open, now: NOW, history, tab: 'history'}).map(c => c.id);
     // T-3420 (13 Nov): the system's shadow GTT plan vs your own exits, beside the last 30 days
-    expect(perf).toEqual(['results', 'gtt-vs', 'performance','gave-back', 'fix', 'checks', 'day-review', 'charges', 'range', 'notes', 'journal', 'import']);   // UI spec TH8: one grid   // owner 11 Nov: Trades in a range (the old From / To); T-3397 (owner 12 Nov): Kite's charges check on History
+    // T-3760 (18 Nov): your record per kind of trade, right after the last 30 days
+    expect(perf).toEqual(['results', 'record-by-kind', 'gtt-vs', 'performance','gave-back', 'fix', 'checks', 'day-review', 'charges', 'range', 'notes', 'journal', 'import']);   // UI spec TH8: one grid   // owner 11 Nov: Trades in a range (the old From / To); T-3397 (owner 12 Nov): Kite's charges check on History
   });
   it('the header has the History tab again', () => {
     expect(PAGE_TABS.trades.map(t => t.label)).toEqual(['Open', 'History', 'Strategies', 'Holdings']);   // T-3527: + Strategies

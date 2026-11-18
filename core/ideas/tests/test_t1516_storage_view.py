@@ -34,6 +34,8 @@ def body(**kw) -> dict:
                     "nightly": {"state": "ok", "at": "2026-10-22T23:00:01Z", "ok": True, "last_ok_at": "2026-10-22T23:00:01Z"},
                     "external": {"state": "ok", "at": "2026-10-22T23:21:50Z", "detail": "copied"}},
         "backup_disk": {"free_bytes": 300 * GB, "total_bytes": 900 * GB},
+        "host_drive": {"drive": "D:", "free_bytes": 200 * GB, "total_bytes": 1000 * GB, "measured_at": NOW.isoformat(),
+                       "folders": {}, "folders_day": None, "folders_growth_bytes_per_day": None, "folders_trend_days": 0},
         "policy": {"after_close_keep_days": 5, "snapshot_keep": 1, "disk_warn_gb": 20},
         "history": [{"day": "2026-10-20", "stores": {"tapes": 4 * 2 ** 20}}, {"day": "2026-10-23", "stores": {"tapes": 10 * 2 ** 20}}],
     }
@@ -45,8 +47,8 @@ def test_storage_view_calm_when_copies_current_and_disks_have_room():
     assert view["level"] == "ok" and view["headline"] == "All copies are current and the disks have room."
     tapes = next(s for s in view["stores"] if s["id"] == "tapes")
     assert tapes["growth_bytes_per_day"] == 2 * 2 ** 20 and tapes["growth_basis"].startswith("measured: 6.0 MB in 3 days")
-    docker = next(d for d in view["disks"] if d["id"] == "docker")
-    assert docker["headroom_days"] == round(200 * GB / (2 * 2 ** 20), 1) and docker["level"] == "ok"
+    drive = next(d for d in view["disks"] if d["id"] == "drive")
+    assert drive["headroom_days"] == round(200 * GB / (2 * 2 ** 20), 1) and drive["level"] == "ok"
     backup = next(d for d in view["disks"] if d["id"] == "backup")
     assert backup["growth_bytes_per_day"] == 6 * 2 * 2 ** 20               # 5 after-close days + 1 snapshot grow with it
     assert view["total_bytes"] == 20 * 2 ** 20 and view["read_only"] is True
@@ -155,12 +157,12 @@ def test_t2597_an_unverified_calendar_day_reads_cannot_tell():
 
 def test_storage_view_low_headroom_is_act_now():
     raw = body()
-    raw["survey"]["disk"] = {"free_bytes": 20 * 2 ** 20 + 30 * GB, "total_bytes": 100 * GB}
+    raw["host_drive"].update(free_bytes=20 * 2 ** 20 + 30 * GB, total_bytes=100 * GB)
     raw["history"] = [{"day": "2026-10-22", "stores": {"tapes": 0}}, {"day": "2026-10-23", "stores": {"tapes": 3 * GB}}]
     view = sv.build_view(raw, NOW)
-    assert view["disks"][0]["id"] == "docker" and view["disks"][0]["level"] == "act"
+    assert view["disks"][0]["id"] == "drive" and view["disks"][0]["level"] == "act"
     assert "full in about 10 days" in view["disks"][0]["why"] and view["level"] == "act"
-    raw["survey"]["disk"]["free_bytes"] = 5 * GB                                 # under the disk guard's 20 GB
+    raw["host_drive"]["free_bytes"] = 5 * GB                                     # under the disk guard's 20 GB
     assert "only 5.0 GB free" in sv.build_view(raw, NOW)["disks"][0]["why"]
 
 
@@ -448,9 +450,73 @@ def test_t3340_wsl_disk_file_shows_size_data_and_reclaimable_gap_in_short_lines(
                          "file_gb": 72.04, "data_gb": 16.31, "slack_gb": 55.73})
     view = sv.build_view(body(disk_files=raw), NOW)
     wsl = next(r for r in view["disk_files"] if r["id"] == "wsl_file")
+    # T-3889: 55.7 GB held over its data is a check that names the gap and its one step
     assert (wsl["name"], wsl["level"], wsl["file_gb"], wsl["data_gb"], wsl["slack_gb"]) == \
-        ("WSL Ubuntu disk file", "ok", 72.04, 16.31, 55.73)
-    assert wsl["why"] == "72.0 GB on the drive for 16.3 GB of data; 55.7 GB a compact gives back (23 Oct 07:51)"
+        ("WSL Ubuntu disk file", "check", 72.04, 16.31, 55.73)
+    assert wsl["why"] == "56 GB can be given back by the compaction: it needs the stack at rest (23 Oct 07:51)"
     old = sv.build_view(body(disk_files=disk_files(measured_at="2026-10-11T07:51:36+05:30")), NOW)
     for row in (r for r in view["disk_files"] + old["disk_files"] if r["id"].endswith("_file")):
         assert len(row["why"]) < 100, row["why"]
+
+
+# ── T-3889: the data drive's own free space (D:), never the VM's virtual disk; its consumers and the compaction's gap ─
+def t3889_body(**host) -> dict:
+    """17 Nov 2026 in figures: D: 109 GB free; the survey container sees the VM's disk (951.7 GB free); Docker's file
+    106.8 GB for 62.6 GB, WSL's 56.2 GB for 21.0 GB; local-data's folders grew 1.68 GB a day."""
+    files = {"files": [
+        {"id": "docker", "name": "Docker disk file", "state": "ok", "measured_at": "2026-10-23T11:14:00+05:30",
+         "file_gb": 106.8, "data_gb": 62.6, "slack_gb": 44.2},
+        {"id": "wsl", "name": "WSL Ubuntu disk file", "state": "ok", "measured_at": "2026-10-23T11:14:00+05:30",
+         "file_gb": 56.2, "data_gb": 21.0, "slack_gb": 35.2}],
+        "compact": {"last_ok_at": "2026-10-17T05:00:00+00:00", "every_days": 7}}
+    raw = body(disk_files=files)
+    raw["survey"]["disk"] = {"free_bytes": int(951.7 * GB), "total_bytes": 1000 * GB}
+    raw["history"] = []
+    raw["host_drive"] = {"drive": "D:", "free_bytes": 109 * GB, "total_bytes": 476 * GB, "measured_at": NOW.isoformat(),
+                         "folders": {"server-state": 9_000_000_000, "watchdog": 200_000_000, "ai": 3_500_000_000},
+                         "folders_day": "2026-10-23", "folders_growth_bytes_per_day": int(1.68 * GB),
+                         "folders_trend_days": 7, **host}
+    return raw
+
+
+def test_t3889_drive_row_is_the_host_drive_not_the_vm_disk():
+    view = sv.build_view(t3889_body(), NOW)
+    drive = next(d for d in view["disks"] if d["id"] == "drive")
+    assert (drive["name"], drive["free_bytes"], drive["total_bytes"]) == ("Data drive D:", 109 * GB, 476 * GB)
+    assert drive["why"].startswith("109.0 GB free")
+    assert drive["why"].endswith("; 79 GB can be given back by the compaction: it needs the stack at rest")
+    assert drive["slack_gb"] == 79.4 and drive["measured_at"] == NOW.isoformat()
+    # the trend: the folders' measured 1.68 GB a day (no store has a measured growth here): about 65 days left
+    assert drive["growth_bytes_per_day"] == int(1.68 * GB) and drive["headroom_days"] == round(109 * GB / int(1.68 * GB), 1)
+    assert "local-data's folders over the last 7 days" in drive["basis"]
+    assert all("951" not in r["why"] for r in view["disks"]) and "951" not in view["headline"]
+
+
+def test_t3889_drive_consumers_are_named_biggest_first():
+    drive = next(d for d in sv.build_view(t3889_body(), NOW)["disks"] if d["id"] == "drive")
+    assert [(c["name"], c["gb"]) for c in drive["consumers"]] == [
+        ("Docker disk file", 106.8), ("WSL Ubuntu disk file", 56.2), ("server-state folder", 9.0), ("ai folder", 3.5),
+        ("watchdog folder", 0.2)]
+    many = {f"f{i}": (i + 1) * 10**9 for i in range(10)}
+    names = [c["name"] for c in sv.drive_consumers({"folders": many, "folders_day": "2026-10-23"}, None, shown=4)]
+    assert names == ["f9 folder", "f8 folder", "f7 folder", "7 other folders"]
+    assert sv.drive_consumers(None, None) == []
+
+
+def test_t3889_disk_file_slack_warns_with_the_one_step():
+    rows = {r["id"]: r for r in sv.build_view(t3889_body(), NOW)["disk_files"]}
+    assert rows["docker_file"]["level"] == "check"
+    assert rows["docker_file"]["why"] == "44 GB can be given back by the compaction: it needs the stack at rest (23 Oct 11:14)"
+    assert rows["wsl_file"]["level"] == "check" and rows["wsl_file"]["why"].startswith("35 GB can be given back")
+
+
+def test_t3889_older_storage_file_reads_the_backup_copies_free_space_labelled():
+    raw = t3889_body()
+    del raw["host_drive"]
+    drive = next(d for d in sv.build_view(raw, NOW)["disks"] if d["id"] == "drive")
+    assert drive["free_bytes"] == 300 * GB and drive["name"] == "Data drive" and drive["measured_at"] is None
+    assert "the watchdog has not written the drive's own reading yet" in drive["basis"]
+    assert "trend not measured yet" in drive["basis"]
+    raw["backup_disk"] = None
+    drive = next(d for d in sv.build_view(raw, NOW)["disks"] if d["id"] == "drive")
+    assert drive["level"] == "check" and drive["why"] == "free space unknown"

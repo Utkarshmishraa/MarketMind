@@ -107,3 +107,31 @@ def test_the_news_run_refreshes_the_names_first(tmp_path, monkeypatch):
     monkeypatch.setattr(universe, "refresh", lambda now: seen.append(now) or {"status": "SKIPPED"})
     out = job.run_once(fetch=lambda source, timeout: b"<rss><channel></channel></rss>", now=NOW)
     assert seen == [NOW] and out["universe"] == {"status": "SKIPPED"}
+
+
+def test_t3837_a_failed_rebuild_is_said_in_words_and_marks_the_list_stale(tmp_path, monkeypatch, caplog):
+    """T-3837 (17 Nov 11:02: the first news run after a deploy asked market-data 0.3 s before it answered): the log line
+    names the cause and what is kept; the News page's note says the list is old until a rebuild works."""
+    import urllib.error
+
+    target = tmp_path / "news_universe.json"
+    monkeypatch.setenv("AIAD_NEWS_UNIVERSE_FILE", str(target))
+    assert universe.freshness(NOW)["status"] == "BUILT_IN" and "about 50" in universe.freshness(NOW)["note"]
+    universe.refresh(NOW, fetch=lambda ex: NFO if ex == "NFO" else NSE)
+    assert universe.freshness(NOW + timedelta(hours=3)) | {"built_at": None} == {
+        "built_at": None, "age_hours": 3.0, "last_failure_at": None, "status": "FRESH", "note": None}
+    assert universe.freshness(NOW + timedelta(hours=21))["status"] == "DUE"   # the next run rebuilds it; nothing to say
+
+    def refused(exchange):
+        raise urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
+
+    later = NOW + timedelta(hours=23)
+    with caplog.at_level("INFO", logger="aiad.news.universe"):
+        assert universe.refresh(later, fetch=refused)["status"] == "ERROR"
+    assert "news_names_not_rebuilt error=ConnectionRefusedError held=the list built 23 h ago" in caplog.text
+    stale = universe.freshness(later)
+    assert stale["status"] == "STALE" and stale["note"].startswith("Company names for matching stories are 23 h old")
+    with caplog.at_level("INFO", logger="aiad.news.universe"):
+        assert universe.refresh(later, fetch=lambda ex: NFO if ex == "NFO" else NSE)["status"] == "OK"   # the next run
+    assert "news_names_rebuilt stocks=8 names=" in caplog.text
+    assert universe.freshness(later)["status"] == "FRESH" and universe.freshness(later)["note"] is None

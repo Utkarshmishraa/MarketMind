@@ -1,11 +1,9 @@
-"""Unified yfinance access — quiet wrappers + logger suppression.
+"""The quiet wrapper of the one remaining yfinance read: company fundamentals (``ticker.info``).
 
-Single owner of the yfinance noise-suppression logic that was previously copy
--pasted into ``data_fetcher``, ``holding_analysis_service`` and
-``news_controller`` (DEBT-01). yfinance emits "possibly delisted" / HTTP 404
-messages both through its own logger *and* directly to stdout/stderr for every
-suffix tried, which is legitimate when a stock is unlisted/delisted but pollutes
-the application log. Every yfinance call in the app should go through here.
+yfinance emits "possibly delisted" / HTTP 404 messages both through its own logger *and* directly to stdout/stderr
+for every suffix tried, which is legitimate when a stock is unlisted/delisted but pollutes the application log.
+Candles and prices never come from Yahoo (T-3745: Kite only); this module serves only
+``holding_analysis_service._load_fundamentals``, which Kite cannot replace.
 """
 
 from __future__ import annotations
@@ -30,18 +28,6 @@ def suppress_yf_output():
             yield
     finally:
         yf_logger.setLevel(prev_level)
-
-
-def quiet_history(ticker, *, start: str, end: str, interval: str = "1d", auto_adjust: bool = True):
-    """Fetch ``ticker.history(...)`` with yfinance output suppressed."""
-    with suppress_yf_output():
-        return ticker.history(
-            start=start,
-            end=end,
-            interval=interval,
-            auto_adjust=auto_adjust,
-            actions=True,
-        )
 
 
 def quiet_info(ticker) -> dict:

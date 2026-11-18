@@ -74,7 +74,7 @@ describe('T-552 visuals from the data already on the page', () => {
     expect(dashboardKpis(view()).map(k => k.id)).not.toContain('day');
     const html = render();
     expect(text(html)).not.toMatch(/My day|−₹332|critical · \d+ to decide/);
-    expect(text(region(html, 'desk-waiting'))).toMatch(/^data-testid="desk-waiting"> None verified · 3 on watch ›/);
+    expect(text(region(html, 'desk-waiting'))).toMatch(/^data-testid="desk-waiting"> Nothing qualifies right now · 3 on watch · what would change it ›/);
   });
   it('honest states stay: the reason in words when the index feed is down', () => {
     const kpi = dashboardKpis(view({ insight: { data: null, error: 'Kite session expired' } })).find(k => k.id === 'stocks');

@@ -11,7 +11,7 @@ import httpx
 import json
 import shared.session
 from datetime import date, datetime, time, timedelta, timezone
-from shared.contracts.kite_session import KITE_LOGIN_TAG, PRIMARY_ACCOUNT, UNAVAILABLE_HEADER, key_order
+from shared.contracts.kite_session import KITE_LOGIN_TAG, PRIMARY_ACCOUNT, UNAVAILABLE_HEADER, account_of_key, key_order
 from shared.contracts.session_date import IST
 from shared.observability.service_token import service_headers
 from trades import account_reads, delivery, fills_basis, holdings_sale_repair, trade_advice
@@ -395,10 +395,11 @@ class SyncMixin:
         """T-2389: per contract key, the delivery quantity sold from holdings priced at the holding's average
         (delivery.holding_carry). The server's holdings read (GET /zerodha/holdings) is made only when a row sold
         from holdings, and a priced answer is kept for the process (a holding's average does not change with a sale);
-        an unpriced one is asked again after HOLDINGS_RETRY_SECONDS."""
-        # T-3313: holdings are read for the primary account only, so only its rows are matched against them
-        wanted = {position_key(r): r for r in body.get("net") or []
-                  if delivery.sold_from_holdings(r) and not r.get("account_id")}
+        an unpriced one is asked again after HOLDINGS_RETRY_SECONDS.
+        T-3847 (17 Nov 2026: Account B's sale from holdings got no carry, only rows without an account were priced,
+        against Account A's holdings): every account's row is priced from ITS OWN account's holdings (one read per
+        account that sold from holdings, on that account's own key), never another account's."""
+        wanted = {position_key(r): r for r in body.get("net") or [] if delivery.sold_from_holdings(r)}
         if not wanted:
             return {}
         cache = self._holding_carry_cache
@@ -409,20 +410,23 @@ class SyncMixin:
             if kept and (kept[1]["price"] is not None or clock - kept[0] < self.HOLDINGS_RETRY_SECONDS):
                 out[key] = kept[1]
             else:
-                missing[key] = row
-        if missing:
-            holdings, error = await self._read_holdings(client)
-            for key, row in missing.items():
+                missing.setdefault(row.get("account_id") or PRIMARY_ACCOUNT, {})[key] = row
+        for account, rows in missing.items():
+            holdings, error = await self._read_holdings(client, account)
+            for key, row in rows.items():
                 carry = delivery.holding_carry(row, holdings, error)
                 cache[(key, carry["quantity"])] = (clock, carry)
                 out[key] = carry
         return out
 
-    async def _read_holdings(self, client: httpx.AsyncClient) -> tuple[list[dict] | None, str | None]:
-        """(the server's holdings rows, None) or (None, why the read failed): GET /zerodha/holdings, read-only."""
+    async def _read_holdings(self, client: httpx.AsyncClient,
+                             account: str | None = None) -> tuple[list[dict] | None, str | None]:
+        """(the server's holdings rows, None) or (None, why the read failed): GET /zerodha/holdings, read-only.
+        T-3847: ``account`` reads that account's own holdings (``?account=``, on its own key); the primary's without."""
+        params = {"account": account} if account and account != PRIMARY_ACCOUNT else None
         try:
             _local(self.cfg.server_base)
-            response = await client.get(self.cfg.server_base + delivery.HOLDINGS_PATH)
+            response = await client.get(self.cfg.server_base + delivery.HOLDINGS_PATH, params=params)
             holdings = response.json() if response.status_code == 200 else None
         except (httpx.HTTPError, ValueError) as exc:
             return None, type(exc).__name__
@@ -446,11 +450,15 @@ class SyncMixin:
         found = await asyncio.to_thread(self._stored_sale_candidates, now)   # T-3485: off the event loop
         if not found:
             return 0
-        holdings, error = await self._read_holdings(client)
-        if error:
-            return 0
-        converted = 0
+        converted, read = 0, {}
         for pos in found:
+            # T-3847: a stored sale is priced from its own account's holdings and fills (never the primary's for B's)
+            account = account_of_key(pos.get("position_key") or "")
+            if account not in read:
+                read[account] = await self._read_holdings(client, account)
+            holdings, error = read[account]
+            if error:
+                continue
             session = self._session_day(pos)
             row = {"kind": pos.get("kind"), "product": pos.get("product"), "tradingsymbol": pos.get("tradingsymbol"),
                    "exchange": pos.get("exchange"), "overnight_quantity": abs(int(pos.get("quantity") or 0)),
@@ -458,7 +466,7 @@ class SyncMixin:
             carry = delivery.holding_carry(row, holdings)
             leg, reason = None, carry["reason"]
             if carry["price"] is not None:
-                fills = await self._stored_fills(client, session)
+                fills = await self._stored_fills(client, session, None if account == PRIMARY_ACCOUNT else account)
                 if fills is None:
                     continue   # the store could not be read: asked again at the next read
                 if any(f is None for f in fills):

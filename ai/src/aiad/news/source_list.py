@@ -71,13 +71,20 @@ OFFICIAL_SOURCES: list[dict] = [
     # ---- company research intake (audit 2026-11-16 section 3: BSE and company IR missing; owner 16 Nov "scraping
     # allowed", politely). Both are read by core's filing intake (core/fundamentals/intake.py: its own switch, daily
     # request cap, robots check; a refusal disables the source). Held here: this collector never fetches them. ----
+    # T-4051 (17 Nov 2026 ~20:00 IST, one plain read with this collector's client name): BSE publishes its own RSS of
+    # every corporate announcement, https://www.bseindia.com/data/xml/announcements.xml (channel "BSE - Latest Corporate
+    # Announcements", channel link https://www.bseindia.com/corporates/ann.html): HTTP 200, application/rss+xml, 2.9 MB,
+    # 8,618 items of the day. The JSON list core's filing intake asked (api.bseindia.com) answers HTTP 403 "Access
+    # Denied" even to robots.txt: a refusal, never worked around. Held VERIFIED, not read: the items need the BSE reader
+    # (subject in <description>, "(scripcode)" after the company, pubDate with no zone, lastBuildDate labelled GMT but in
+    # IST) and a same-filing match with NSE's feed, or every dual-listed company's filing shows twice (ticket proposed).
     _source("bse-announcements", "BSE corporate announcements", "EXCHANGE_FILING", "IN",
-            "https://www.bseindia.com/corporates/ann.html", state="DISCOVERED", cadence=86400, max_items=50,
+            "https://www.bseindia.com/data/xml/announcements.xml", state="VERIFIED", cadence=1800, max_items=400,
             licence=_licence("UNREVIEWED", "Source: BSE (bseindia.com)",
                              "BSE website terms not yet reviewed. Metadata, link and facts with short quotes only."),
-            verified={"checked_at": "2026-11-16T12:00:00+05:30", "http": 403, "returned": "HTTP 403 to an automated "
-                      "read on the audit's one check (2026-11-16 Phase 0 section 10). Held; core's intake disables "
-                      "itself on the same answer and never works around it"}),
+            verified={"checked_at": "2026-11-17T20:00:00+05:30", "http": 200, "returned": "RSS 2.0, 8,618 items "
+                      "(2.9 MB): title 'JSW Energy Ltd (732335)', link = the filing PDF (xml-data/corpfiling/AttachLive),"
+                      " scripcode, description = the subject, pubDate '17-Nov-2026 19:52:52' with no time zone"}),
     _source("company-ir", "Company investor-relations pages (one per company)", "COMPANY_DISCLOSURE", "IN",
             "https://per-company.invalid/", state="DISCOVERED", cadence=86400, max_items=20, per_company=True,
             licence=_licence("UNREVIEWED", "Source: the company's own website",

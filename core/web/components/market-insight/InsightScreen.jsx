@@ -18,7 +18,7 @@ import { CARD_MEANINGS, firstUses } from './page-words';
 import { ivCardFact } from './lib/charts';
 import { researchHref, symbolPicks } from './research-model';
 import { indexName } from '@/lib/indices';
-import { BIG_TABLES, CHART_AREA, CHART_ROWS, CHARTS, DEFAULT_CHARTS, DRAWERS, TOOLS, expiriesOf, servedExpiries, packSpans, toggleChart, countsWords, lotsText, pcrWindows, requestPlan, shortDate } from './model';
+import { BIG_TABLES, CHART_AREA, CHART_ROWS, CHARTS, DEFAULT_CHARTS, DRAWERS, TOOLS, TOOL_ROWS, expiriesOf, servedExpiries, toggleChart, countsWords, lotsText, pcrWindows, requestPlan, shortDate, istClock } from './model';
 import { insightScreenModel } from './screen-model';
 import { OiSymbolBlock } from './OiAnalyticsTab';
 import { INSIGHT_QUERIES, useDirectionReads, useInsight, useMarketInsight } from '@/hooks/useMarketInsight';
@@ -33,6 +33,7 @@ import Loading from '@/components/ui/Loading';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
 import {istDateTimeLong} from '@/lib/ist-format';
+import {useHeldChoice} from '@/lib/held-choice';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {byUrgency, orderedSections} from '@/lib/urgency';
 import {useShellSession} from '@/lib/shell-session';
@@ -70,8 +71,8 @@ export const DEFAULT_RENDERERS = {
   optionChart: ({ request, atm, session, now, onOpenChart }) => <OptionChartTab request={request} atm={atm} session={session} now={now} onOpenChart={onOpenChart} />,
   confluence: ({ symbol, session, now, onOpenChart, compact = true, nearest = null }) => <OptionConfluenceTab key={symbol} initialSymbol={symbol} session={session} now={now} onOpenChart={onOpenChart} compact={compact} nearest={nearest} />,
   // T-1655: the page's own reads, drawn by panels whose code comes when their drawer opens
-  // T-3979: keyed on the page's index, so the card follows the page (its own index state starts at the page's index)
-  matrix: ({ symbol, atm, session, now, onOpenChart }) => <AtmSignalsTable key={symbol} {...(atm || {})} session={session} now={now} onOpenChart={onOpenChart} initialSymbol={symbol} compact />,
+  // T-3979 / T-4052: the card shows the page's index (no index picker of its own); its tab choice stays when the index changes
+  matrix: ({ symbol, atm, session, now, onOpenChart, indices = null }) => <AtmSignalsTable {...(atm || {})} session={session} now={now} onOpenChart={onOpenChart} symbol={symbol} indices={indices} compact />,
   chain: ({ symbol, symbols, setSymbol, chain, atm, session, now }) => <ChainView symbols={symbols} active={symbol} setActive={setSymbol} chain={chain || {}} atm={atm} session={session} now={now} compact />,
 };
 
@@ -82,16 +83,26 @@ const WALLS_WHY = 'Most open positions and the runner-up: crowding, not support 
 const BUILDUP_WHY = 'Counts per side, ATM ±2, since the day’s first snapshot.';
 const MAXPAIN_WHY = 'Max pain (◇): least total option value at expiry, ATM ±20. No evidence it pulls price.';
 
+/**
+ * T-4052 (owner 17 Nov 2026: choosing an index tab made the cards show and hide, so the page flickered): the reads the
+ * page draws. A newly picked index's reads start empty (T-1145: never another index's rows under its name), so while its
+ * option positions (the read every card waits for) have not answered, the page keeps drawing the last index that had an
+ * answer, under that index's own name and marked updating; the moment the picked index answers (data or an error) its
+ * reads are drawn. T-4056: the one rule of every page with a choice (lib/held-choice.js); answered = the option
+ * positions read has data or an error. Pure.
+ */
+export const oiAnswered = reads => Boolean(reads?.oi?.data || reads?.oi?.error);
+
 const LEARN_KEY = 'marketmind.mi.v2.learn';
 const {readLearn, writeLearn} = createLearnPreference(LEARN_KEY, {enabledValue: '1', disabledValue: '0'});
 
-export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDERERS, layoutToggle = null, find = null, extraCards = null, indices = null }) {
+export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDERERS, layoutToggle = null, find = null, extraCards = null, indices = null, index = null }) {
   const [symbol, setSymbol] = useState(initial.index || 'NIFTY');
   const [q, setQ] = useState(initial.q || (initial.strike ? 'q3' : 'q1'));
   const [strike, setStrike] = useState(initial.strike || null);
   // T-1666: the open chart drawers, oldest first (the app's one drawer shows the last; Back closes it). The drawer
   // stack decides: one opened from the page replaces the others (they are closed through onClose).
-  const [drawers, setDrawers] = useState(initial.pvo ? ['pvo'] : []);   // T-1062: an alert link opens Price vs OI
+  const [drawers, setDrawers] = useState([]);
   const [chartRequest, setChartRequest] = useState(null);
   const [ui, setUi] = useState({ bandWhy: '', aWhy: false, term: '', learn: false, charts: DEFAULT_CHARTS });
   const [now, setNow] = useState(() => Date.now());
@@ -103,8 +114,6 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   const [drawPending, setDrawPending] = useState(false);
   useEffect(() => { const id = requestAnimationFrame(() => setDrawPending(true)); return () => cancelAnimationFrame(id); }, []);
 
-  const pair = pairOf(symbol);
-  const symbols = pairSymbols(symbol);
   const plan = requestPlan({ q, drawers });
   const on = k => plan.has(k);
 
@@ -116,11 +125,21 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   // only the OI read; the chain, the rule decision and the OI-change flow (cards' drawers, not the first screen) start once
   // OI has answered, and each card says "loading" until its own read lands (the grid keeps its place: CLS 0).
   const [later, setLater] = useState(false);
-  const reads = useMarketInsight({ symbol, chainOn: on('market/option-chain') && later, decisionOn: on('signals/decision') && later, smartMoneyOn: later });
+  const fresh = useMarketInsight({ symbol, chainOn: on('market/option-chain') && later, decisionOn: on('signals/decision') && later, smartMoneyOn: later });
+  // T-4052 (owner 17 Nov 2026: choosing an index made the cards show and hide, the page flickered): while the picked
+  // index's first answer is on its way, the page keeps the last index it drew, marked as updating (lib/held-choice.js)
+  const view = useHeldChoice(symbol, fresh, oiAnswered(fresh));
+  const reads = view.value, shownSymbol = view.choice;
   const { config, catalogue, session, oi, atm } = reads;
   const waiting = x => (later ? x : { ...x, loading: true });
   const smartMoney = waiting(reads.smartMoney), chain = waiting(reads.chain), decision = waiting(reads.decision);
   useEffect(() => { if (!later && (oi.data || oi.error)) setLater(true); }, [later, oi.data, oi.error]);
+  const pvoShown = useRef(!initial.pvo);
+  useEffect(() => {   // T-1062 / T-4052: an alert link brings the Price vs OI card into view once it is drawn
+    if (pvoShown.current) return;
+    const el = document.querySelector(`[data-card="${TOOL_ROWS.pvo}"]`);
+    if (el) { pvoShown.current = true; el.scrollIntoView({ block: 'start' }); }
+  });
   // T-996: the Direction by index card reads the four indices' rule decisions once the OI read has answered (T-1439)
   // owner 16 Nov 2026: every recorded index of the shared list (the four NSE ones while it is unread)
   const meterSymbols = indices ? recordedSymbols(indices) : SYMBOLS;
@@ -129,13 +148,14 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   // T-3813: an index market-data answers "Not tracked" is not recorded on this page, whatever the config list says
   const served = useMemo(() => withServiceCoverage(indices, directionReads), [indices, directionReads]);
   // the header tabs (NIFTY · BANKNIFTY) and the other-index buttons both set ?index=; the page follows the URL
+  // T-4052: the research page names its index (`index`, its ?symbol=); the tool follows it without being remounted
   const urlIndex = useSearchParams()?.get('index')?.toUpperCase() || null;
   const firstUrl = useRef(true);
   useEffect(() => {
     if (firstUrl.current) { firstUrl.current = false; return; }   // the first render already used `initial`
-    const want = urlIndex || 'NIFTY';
+    const want = index || urlIndex || 'NIFTY';
     if (want !== symbol) { setSymbol(want); setStrike(null); setChartRequest(null); }
-  }, [urlIndex]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [urlIndex, index]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const pickSymbol = useCallback(v => { setSymbol(v); setStrike(null); setChartRequest(null); setUi(u => ({ ...u, bandWhy: '' })); window.history.replaceState(null, '', v === 'NIFTY' ? '/option-chain' : `/option-chain?index=${v}`); }, []);
   const actions = useMemo(() => ({
@@ -143,9 +163,11 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
     setSymbol: pickSymbol,
     setStrike: v => { setStrike(v); setChartRequest(null); },
     // T-3663 / T-3681: a chart (CHART_ROWS) is never a popup: asking for it picks it in the chart area and brings the area into view
+    // T-4052: Price vs OI and the Strike build-up lab are always-open cards (TOOL_ROWS): their buttons bring the card into view
     openDrawer: id => (CHART_ROWS[id] ? (setUi(u => ({ ...u, charts: toggleChart(u.charts, id, { only: true }) })),
       document.querySelector(`[data-card="${CHART_AREA}"]`)?.scrollIntoView({ block: 'start' }))
-      : setDrawers(cur => [...cur.filter(x => x !== id), id])),
+      : TOOL_ROWS[id] ? document.querySelector(`[data-card="${TOOL_ROWS[id]}"]`)?.scrollIntoView({ block: 'start' })
+        : setDrawers(cur => [...cur.filter(x => x !== id), id])),
     toggleChart: id => setUi(u => ({ ...u, charts: toggleChart(u.charts, id) })),
     closeDrawer: id => setDrawers(cur => (id ? cur.filter(x => x !== id) : [])),
     // T-3663: the option chart is its own full-width row (no popup): a strike's chart button loads it there and brings it into view
@@ -182,7 +204,8 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   [chartRequest, symbol, strikeKey]);
   return (
     <StaleAfterContext.Provider value={staleAfter}>
-      <InsightScreenView {...{ symbol, symbols, pair, q, strike, drawers, indices: served, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter, layoutToggle, find, extraCards }} placed={placed.current} drawPending={drawPending} pvoLink={initial.pvo ? { ...initial.pvo, symbol: initial.index } : null}
+      <InsightScreenView {...{ q, strike, drawers, indices: served, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter, layoutToggle, find, extraCards }} symbol={shownSymbol} symbols={pairSymbols(shownSymbol)} pair={pairOf(shownSymbol)}
+        updating={shownSymbol !== symbol ? symbol : null} placed={placed.current} drawPending={drawPending} pvoLink={initial.pvo ? { ...initial.pvo, symbol: initial.index } : null}
         data={{ config, catalogue, session, oi, atm, smartMoney, chain, decision, direction }} testStatus={testStatus} />
     </StaleAfterContext.Provider>
   );
@@ -225,7 +248,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   const { sess, cfg, entry, lotSize, frozen, baselineText, useLastSessionOi, windowText, expiry, walls, source, demoView, optionDated } =
     insightScreenModel({ data, symbol, testStatus });
   const mainQuery = id => ({ q1: data.oi, q2: data.atm, q3: data.chain, q4: data.atm, ref: data.decision }[id]);
-  const ctx = { symbol, symbols, pair, session: sess, now, staleAfter, config: cfg, data, entry, lotSize, walls, pvoLink,
+  const ctx = { symbol, symbols, pair, session: sess, now, staleAfter, config: cfg, data, entry, lotSize, walls, pvoLink, indices,
     frozen, expiry, baselineText, useLastSessionOi, windowText, strike, learn: ui.learn, aWhy: ui.aWhy, actions, renderers, mainQuery };
   const oi = data.oi?.data || null;
   const closed = Boolean(sess && sess.is_market_open === false);
@@ -436,7 +459,7 @@ export function keepCardOrder(placedIds, cards) {
 
 /** Pure render of the page from the polled queries. */
 export function InsightScreenView(props) {
-  const { symbol, drawer = null, drawers = null, chartRequest = null, ui, actions, layoutToggle = null, extraCards = null, indices = null } = props;
+  const { symbol, drawer = null, drawers = null, chartRequest = null, ui, actions, layoutToggle = null, extraCards = null, indices = null, updating = null } = props;
   const openDrawers = drawers || (drawer ? [drawer] : []);
   const shellSession = useShellSession();
   const { ctx, kpis, cards, demoView, untracked } = optionsScreen({ ...props, shellSession });
@@ -445,14 +468,18 @@ export function InsightScreenView(props) {
   if (kept.cards.length) drawnOrder.current = kept.ids;
   // T-3663 / T-3681: the chart area follows every card as a full-width row (layout.json grid.fullRow), once the grid is placed
   const tablesOn = kept.cards.length > 0 && !untracked;   // T-3984: an index market-data does not record has no tables or charts
-  const orderedCards = [...withTermNotes(kept.cards), ...(tablesOn ? chartRows(ctx, chartRequest, ui.charts, actions.toggleChart) : [])];
+  // T-4052: Price vs OI and the Strike build-up lab follow the chart area as always-open full-width cards
+  const orderedCards = [...withTermNotes(kept.cards), ...(tablesOn ? [...chartRows(ctx, chartRequest, ui.charts, actions.toggleChart), ...toolRows(ctx)] : [])];
   return (
-    <main className={`${s.scope} ${s.optionsPage}`} data-layout="market-insight" data-testid="market-insight-screen" data-symbol={symbol}>
+    <main className={`${s.scope} ${s.optionsPage}`} data-layout="market-insight" data-testid="market-insight-screen" data-symbol={symbol}
+      data-updating={updating || undefined} aria-busy={updating ? 'true' : undefined}>
       <h1 className="ui-sr">Option chain · {indexName(symbol)}</h1>
       {layoutToggle}
       {demoView.label ? <span className="ui-sr">{demoView.label}</span> : null}
       {/* T-1666: the chart drawers are drawn in the page's one drawer: a chart opened from a card's drawer stacks on it */}
-      <PageLayout label={`Option chain · ${indexName(symbol)}`} kpis={kpis} cards={orderedCards} drawers={Object.keys(DRAWERS).filter(id => !CHART_ROWS[id]).map(id => (
+      {/* T-4052: one label for every index, so the cards keep one order and one place whichever index is shown */}
+      <PageLayout label="Option chain" kpis={kpis} cards={orderedCards} top={<ShownLine symbol={symbol} updating={updating} oi={ctx.data.oi?.data} />}
+        drawers={Object.keys(DRAWERS).filter(id => !CHART_ROWS[id] && !TOOL_ROWS[id]).map(id => (
         <ChartDrawer key={id} id={id} open={openDrawers.includes(id)} onClose={() => actions.closeDrawer(id)}>
           {() => drawerBody(id, ctx, chartRequest)}
         </ChartDrawer>
@@ -468,7 +495,7 @@ export function InsightScreenView(props) {
 export function bigTableBody(id, ctx) {
   const { symbol, symbols, session, now, data, renderers, actions } = ctx;
   if (id === 'chain') return renderers.chain({ symbol, symbols, setSymbol: actions.setSymbol, chain: data.chain, atm: data.atm, session, now });
-  if (id === 'matrix') return renderers.matrix({ symbol, atm: data.atm, session, now, onOpenChart: actions.openChart });
+  if (id === 'matrix') return renderers.matrix({ symbol, atm: data.atm, session, now, onOpenChart: actions.openChart, indices: ctx.indices || null });
   if (id === 'confluence') return renderers.confluence({ symbol, session, now, onOpenChart: actions.openChart, compact: true, nearest: ctx.nearest || null });
   return null;
 }
@@ -487,7 +514,8 @@ function ExpiryChain({ ctx, expiry }) {
  * LAYOUT EXCEPTION (owner 16 Nov 2026, asked for by the owner themself): this section spans the full page width, an
  * explicit exception to the card grid; it is marked data-full-width for the layout. Do not fold it into the grid. Shared
  * card classes only (ui-card, ui-card-head, ui-card-title, ui-card-body, ui-btn, ui-state); its CSS module holds only the
- * sticky header, the scroll boxes and the half / full width of each table (T-3681: packSpans by the table's shape).
+ * sticky header and the scroll boxes. T-4052: each table is a full-width row of the section, one under the other (two
+ * side by side left the shorter one's half empty).
  */
 export function TablesSection({ ctx, indices = null }) {
   const { symbol, data } = ctx;
@@ -499,7 +527,6 @@ export function TablesSection({ ctx, indices = null }) {
   const [picked, setPicked] = useState(null);
   const expiry = picked && picked !== nearest && expiries.includes(picked) ? picked : null;   // null: the nearest
   const picks = symbolPicks({ indices }).indices.filter(i => i.recorded);
-  const spans = packSpans(BIG_TABLES.map(tb => tb.shape));
   return (
     <section id="option-tables" className={`ui-card ${s.tablesSection}`} data-full-width="" data-testid="option-tables-section" aria-label={`Option tables · ${symbol}`}>
       <header className={`ui-card-head ${s.tablesHead}`} data-tables-head="">
@@ -520,9 +547,9 @@ export function TablesSection({ ctx, indices = null }) {
         </div>
         <span className="ui-state">Reference only. Kite-derived.</span>
       </header>
-      <div className={s.spanGrid}>
-      {BIG_TABLES.map((tb, i) => (
-        <div key={tb.id} className={`ui-card-body ${s.tablesPart}`} data-big-table={tb.id} data-span={spans[i]}>
+      <div className={s.rowStack}>
+      {BIG_TABLES.map(tb => (
+        <div key={tb.id} className={`ui-card-body ${s.tablesPart}`} data-big-table={tb.id}>
           <h3 className="ui-card-title">{tb.title}</h3>
           <p className="ui-state" title={`from ${tb.from}`}>{tb.desc}{tb.id !== 'chain' && expiry ? ' Nearest expiry.' : ''}</p>
           <div className={s.tablesBody}>{tb.id === 'chain' && expiry ? <ExpiryChain ctx={ctx} expiry={expiry} /> : bigTableBody(tb.id, { ...ctx, nearest })}</div>
@@ -535,12 +562,11 @@ export function TablesSection({ ctx, indices = null }) {
 
 /**
  * T-3681 (owner 16 Nov 2026: the charts were stacked, 3300 px of page): ONE chart area, a full-width row after every
- * card (layout.json grid.fullRow), with a picker. The viewer shows one chart or several; picked charts that fit half sit
- * side by side, a wide one takes the full width (packSpans). Only the picked charts are drawn (and read).
+ * card (layout.json grid.fullRow), with a picker. The viewer shows one chart or several, each the full width, one under
+ * the other (T-4052: no half left empty). Only the picked charts are drawn (and read).
  */
 export function chartRows(ctx, chartRequest, picked = DEFAULT_CHARTS, onToggle = null) {
   const shown = CHARTS.filter(c => (picked || DEFAULT_CHARTS).includes(c.id));
-  const spans = packSpans(shown);
   const picker = (
     <div role="group" aria-label="Charts" className={s.tablesPicks} data-chart-picker="">
       {CHARTS.map(c => (
@@ -555,11 +581,30 @@ export function chartRows(ctx, chartRequest, picked = DEFAULT_CHARTS, onToggle =
     body: (
       <div className={s.chartArea}>
         {picker}
-        <div className={s.spanGrid}>
-          {shown.map((c, i) => <div key={c.id} data-chart-row={c.id} data-span={spans[i]} className={s.tablesPart}>
+        <div className={s.rowStack}>
+          {shown.map(c => <div key={c.id} data-chart-row={c.id} className={s.tablesPart}>
             {shown.length > 1 ? <h3 className="ui-card-title">{DRAWERS[c.id].short}</h3> : null}{drawerBody(c.id, ctx, chartRequest)}</div>)}
         </div>
       </div>) }];
+}
+
+/** T-4052 (owner 17 Nov 2026: 'Price vs OI for a strike, Strike buildup lab - should be shown in the page always open
+ *  not in model'): the two tools as full-width cards after the chart area (layout.json grid.fullRow), always open, never
+ *  a popup; each draws for the page's index. */
+export function toolRows(ctx) {
+  return Object.entries(TOOL_ROWS).map(([id, card]) => ({ id: card, title: DRAWERS[id].title, urgency: 'info', help: DRAWERS[id].desc,
+    body: <div data-tool-row={id}>{drawerBody(id, ctx, null)}</div> }));
+}
+
+/** T-4052: the one line over the cards naming the index they show and its time; while a newly picked index loads it says
+ *  the cards still show the last one (lib/held-choice.js), so nothing is hidden and nothing is drawn under the wrong name. */
+export function shownWords(symbol, updating = null, oi = null) {
+  const at = istClock(oi?.timestamp);
+  const asOf = at ? ` as of ${at} IST` : '';
+  return updating ? `Loading ${indexName(updating)}… the cards still show ${indexName(symbol)}${asOf}.` : `${indexName(symbol)} options${asOf}.`;
+}
+function ShownLine({ symbol, updating, oi }) {
+  return <p className="ui-state" data-testid="shown-index" data-updating={updating ? '' : undefined} role="status">{shownWords(symbol, updating, oi)}</p>;
 }
 
 /** UI WP-2 (spec OC13): where the charts' numbers come from, in plain words; off-market they are the close's. */

@@ -115,6 +115,18 @@ def sign_of(item: dict) -> int:
     return -1 if short else 1
 
 
+def contract_key(item: dict) -> str | None:
+    """T-4054 (owner 17 Nov 2026: one contract = one card and one alert): the key of an idea row's contract and side,
+    'SAGILITY26NOV45CE:BUY' (a cash idea: its symbol). None when the row names no contract (nothing is merged on a guess)."""
+    pay = _pay(item)
+    contract = pay.get("contract") if isinstance(pay.get("contract"), dict) else {}
+    top = item.get("contract") if isinstance(item.get("contract"), dict) else {}
+    name = contract.get("tradingsymbol") or top.get("tradingsymbol")
+    if not name and kind_of(item) == "EQUITY":
+        name = pay.get("symbol") or item.get("symbol")
+    return f"{str(name).upper()}:{'SELL' if sign_of(item) < 0 else 'BUY'}" if name else None
+
+
 def _quote(item: dict) -> dict | None:
     q = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else None
     return q if q and q.get("verdict") in ("OK", "THIN") else None
@@ -872,7 +884,17 @@ def _alert_card(row: dict) -> dict:
     plan = next((str(x) for x in row.get("idea_lines") or [] if str(x).startswith(EXIT_PLAN_PREFIX)), None)   # owner 7 Nov: the alert states its exit and levels
     return {"event_id": row.get("event_id"), **({"plan_line": plan} if plan else {}),
             "payload": {"event_type": pay.get("event_type"), "price": pay.get("price"), "detail": {"stop": detail.get("stop")}},
-            **({"risk_1_lot": {"text": risk["text"]}} if isinstance(risk, dict) and isinstance(risk.get("text"), str) else {})}
+            **({"risk_1_lot": {"text": risk["text"]}} if isinstance(risk, dict) and isinstance(risk.get("text"), str) else {}),
+            **_record_of(row)}
+
+
+def _record_of(row: dict) -> dict:
+    """How past alerts of the idea's kind did (ideas/alert_record.py): the chips' words only, [] for "no record yet" (the
+    full sentences are the Ideas card's chip title; the /monitor body keeps its T-566 size budget with 180 alerts).
+    Nothing when the record could not be read. Never the alert's tier, rank or sound."""
+    from ideas import alert_record
+    got = alert_record.current_view(row)
+    return {"record": [] if got["empty"] else [c["text"] for c in got["chips"]]} if got else {}
 
 
 def stamp_idea_flow(alerts: list[dict], lanes: dict[str, list[dict]], exposure: dict[str, dict], flow: dict | None,
@@ -1114,9 +1136,13 @@ def _lane_row(t: dict) -> dict:
         words = f"Alerted; the idea has ended. {words}".strip()
     elif t.get("failed_check") == "paper":   # 17 Nov 2026: a lane source in paper mode: recorded, never alerted
         status = "Paper"
+    from ideas.ideas.option_lane.agree import MY_STRATEGY, rule_name, strategy_names
+    mine = t.get("source") == MY_STRATEGY
     return {"trigger_id": t.get("trigger_id"), "symbol": t.get("symbol"), "tradingsymbol": t.get("tradingsymbol"),
             "side": t.get("side"), "status": status, "words": words,
-            "at": t.get("bar_close_at"), "idea_id": t.get("idea_id")}
+            "at": t.get("bar_close_at"), "idea_id": t.get("idea_id"),
+            # T-4054: the rule's plain name: one card per contract names the rules that fired on it
+            "rule": rule_name(t.get("source"), t.get("family"), strategy_names() if mine else None)}
 
 
 def _row_day(item: dict):

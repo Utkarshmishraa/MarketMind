@@ -115,6 +115,8 @@ def parse_feed(source: dict, content: bytes, keyword_map: list[tuple[str, str]],
         raise ValueError("Official source returned invalid RSS XML (possibly HTML)") from exc
     entries = root.findall(".//item")
     if not entries:
+        if collector.is_feed_root(root):   # T-4051: a well-formed feed listing nothing right now answered
+            raise collector.EmptyFeed("the feed answered with no items")
         raise ValueError("Official source returned XML with no RSS items")
     filing = source.get("kind") == "EXCHANGE_FILING"
     entries = entries[: int(source.get("max_items") or 60)]
@@ -139,12 +141,13 @@ def parse_feed(source: dict, content: bytes, keyword_map: list[tuple[str, str]],
         raw_time = _text(entry, "pubDate")
         published, precision = parse_time(raw_time, source.get("naive_time_zone"))
         topic = taxonomy.classify(subject or (name if not filing else ""), source.get("default_topic"))
-        tickers, evidence = collector.tag_story(False, item.title, "", keyword_map)
+        tags = collector.story_tags(False, item.title, "", keyword_map, filing=filing)   # T-3738: the one resolver
         out.append({
             "title": item.title, "description": item.body or "No summary provided by source.", "link": item.url,
             "source": source["name"], "publisher": source["name"], "supportingSources": [source["name"]],
             "sourceEvidence": [source["name"]], "sourceId": source["id"], "publishedAt": published or "",
-            "region": source.get("region", "IN"), "tickers": tickers, "symbolEvidence": evidence, "macroFactors": [],
+            "region": source.get("region", "IN"), "tickers": tags["symbols"], "symbolEvidence": tags["symbol_evidence"],
+            "mentions": tags["mentions"], "entity": tags["entity"], "macroFactors": [],
             "marketCapBucket": "LARGE", "official": True, "subject": subject, "topic": topic,
             "publishedRaw": raw_time[:60], "timePrecision": precision,
             "release": releases.match(source["id"], item.title),   # T-3611: a scheduled release's own announcement
@@ -191,13 +194,13 @@ def parse_gdelt(source: dict, content: bytes, keyword_map: list[tuple[str, str]]
         except ValueError:
             seen = ""
         tone, themes = a.get("tone"), a.get("themes")
-        tickers, evidence = collector.tag_story(False, item.title, "", keyword_map)
+        tags = collector.story_tags(False, item.title, "", keyword_map)   # T-3738: the one resolver
         out.append({
             "title": item.title, "description": "No summary provided by source.", "link": item.url,
             "source": domain, "publisher": domain, "supportingSources": [domain], "sourceEvidence": [domain],
             "sourceId": source["id"], "publishedAt": seen, "region": str(a.get("sourcecountry") or "")[:40] or "GLOBAL",
-            "tickers": tickers, "symbolEvidence": evidence, "macroFactors": [], "marketCapBucket": "LARGE",
-            "official": False, "aggregator": source["name"], "timePrecision": "SEEN" if seen else "MISSING",
+            "tickers": tags["symbols"], "symbolEvidence": tags["symbol_evidence"], "mentions": tags["mentions"],
+            "entity": tags["entity"], "macroFactors": [], "marketCapBucket": "LARGE", "official": False, "aggregator": source["name"], "timePrecision": "SEEN" if seen else "MISSING",
             "language": str(a.get("language") or "")[:40],
             "tone": float(tone) if isinstance(tone, (int, float)) and not isinstance(tone, bool) else None,
             "themes": [str(t)[:60] for t in themes][:20] if isinstance(themes, list) else None,

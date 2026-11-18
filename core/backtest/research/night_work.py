@@ -178,6 +178,44 @@ def _unit(job: tuple[str, str]) -> dict:
     return got
 
 
+PROGRESS_EVERY_S = 30.0   # DISPLAY: the most seconds between two progress lines while a step's units finish
+
+
+class Progress:
+    """Owner 17 Nov 2026 ("no container runs without logs ... logs should be printed as and when it arrives"; the night's research
+    run worked an hour on 12 CPUs with no line): one line when a step starts, a line as units finish (at most one per
+    PROGRESS_EVERY_S, so 761 symbols are not 761 lines), and one when it ends. Plain words; flushed at once."""
+
+    def __init__(self, step: str, total: int, workers: int, *, clock=time.monotonic, write=None):
+        self.step, self.total, self.clock = step, total, clock
+        self.write = write or (lambda line: print(line, flush=True))
+        self.count, self.started = 0, clock()
+        self.said_at = self.started
+        self.write(f"research rules: {self._words()} step started: {total} symbols on {workers} workers")
+
+    def _words(self) -> str:
+        return {"forward": "tonight's signals", "development": "past-data", "digest": "data check"}.get(self.step, self.step)
+
+    def _ran(self) -> str:
+        minutes = (self.clock() - self.started) / 60
+        return f"{minutes:.0f} min" if minutes >= 1 else f"{(self.clock() - self.started):.0f} s"
+
+    def done(self, symbol) -> None:
+        self.count += 1
+        if self.count < self.total and self.clock() - self.said_at < PROGRESS_EVERY_S:
+            return
+        self.said_at = self.clock()
+        left = ""
+        if 0 < self.count < self.total:
+            per = (self.clock() - self.started) / self.count
+            left = f", about {per * (self.total - self.count) / 60:.0f} min left"
+        self.write(f"research rules: {self._words()} step, {self.count} of {self.total} symbols done "
+                   f"(last {symbol or '?'}), {self._ran()} so far{left}")
+
+    def end(self) -> None:
+        self.write(f"research rules: {self._words()} step finished: {self.count} of {self.total} symbols in {self._ran()}")
+
+
 def run_units(step: str, symbols: list[str], workers: int) -> list[dict]:
     """``_unit`` over ``symbols``: inline with one worker, else in a forked pool (fork: the night's data and bars memo are shared, nothing
     pickled in). A unit's HoldoutReadError stops the night."""
@@ -188,11 +226,22 @@ def run_units(step: str, symbols: list[str], workers: int) -> list[dict]:
     jobs = [(step, s) for s in symbols]
     if workers <= 1 or len(jobs) == 1 or threading.active_count() > 1:
         _CTX["forked"] = False
-        return [_unit(j) for j in jobs]
+        said = Progress(step, len(jobs), 1)
+        out = []
+        for j in jobs:
+            out.append(_unit(j))
+            said.done(j[1])
+        said.end()
+        return out
     from concurrent.futures import ProcessPoolExecutor
     _CTX["forked"] = _CTX["used_pool"] = True
+    said = Progress(step, len(jobs), min(workers, len(jobs)))
     with ProcessPoolExecutor(max_workers=min(workers, len(jobs)), mp_context=multiprocessing.get_context("fork")) as pool:
-        out = list(pool.map(_unit, jobs))
+        out = []
+        for got in pool.map(_unit, jobs):   # owner 17 Nov 2026: progress is printed as the units finish, never only at the end
+            out.append(got)
+            said.done(got.get("symbol"))
+    said.end()
     data = _CTX["data"]
     for got in out:
         for k, v in (got.get("fo_counts") or {}).items():

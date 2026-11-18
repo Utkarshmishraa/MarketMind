@@ -50,6 +50,10 @@ SESSIONS_MARGIN = 2
 # T-2494: a failed gap refill is asked again after these waits (then every last one) until it succeeds or the day ends.
 # Technical bound, no trading value: each try is one or two history reads through market-data's shared Kite limiter.
 REFILL_RETRY_S = (30.0, 60.0, 120.0, 300.0)
+# T-4045: a one-minute socket break is refilled once from Kite's settled candle of that minute (one pass, no retry);
+# at most this many such passes a day. Technical bound, no trading value: a pass is one or two history reads per symbol
+# through the shared Kite limiter (warmup.rest_calls_per_second, at most 3/s).
+MINUTE_REFILL_DAY_CAP = 20
 log = logging.getLogger("collector.service")
 # T-850: index runtimes are keyed by their Kite spot name ("NIFTY 50", "NIFTY BANK"): single inner spaces are valid
 _SYMBOL_RE = re.compile(r"(?=.{1,40}$)[A-Z0-9&-]+(?: [A-Z0-9&-]+)*")
@@ -234,6 +238,11 @@ class Engine:
         self._refill_locks: dict[str, asyncio.Lock] = {}
         self._gap_seq: dict[str, int] = {}
         self.refill_counts = {"deferred": 0, "due": 0, "retried": 0}
+        # T-4045: one-minute break refills waiting for their minute to settle, the pass in flight, today's pass count
+        self._minute_refills: list[dict] = []
+        self._minute_refill_running = False
+        self._minute_refill_error: str | None = None
+        self.minute_refill_counts = {"day": None, "passes": 0, "capped": 0, "refilled": 0, "failed": 0}
         # T-3593: each stock's first bar from Kite's settled candle (collector/first_bar.py): the day, its records by
         # symbol, the read in flight, and the stock signals sent today (the no-retract note counts them)
         self.first_bar: dict = {"day": None, "by_symbol": {}, "running": False}
@@ -578,6 +587,8 @@ class Engine:
             await self._maybe_rewarm(today, minute, past_idle)
         if getattr(self, "_refill_due", None) and self.auto_backfill and self.warmup["state"] == "done":
             self._run_due_refills(now)          # T-2494: retries and settled gap ends (never during the start-up replay)
+        if getattr(self, "_minute_refills", None) and self.auto_backfill and self.warmup["state"] == "done":
+            self._run_minute_refills(now)       # T-4045: a one-minute break's minute once Kite's candle has settled
         if getattr(self, "first_bar", None) is not None and self.session_day == today and self.auto_backfill \
                 and self.warmup["state"] == "done":
             self._first_bar_due(now)            # T-3593: the stocks' first bar from Kite's settled candle
@@ -931,6 +942,78 @@ class Engine:
             self._spawn_refill(self._backfill(syms, today, gap_start=start, gap_end=end, attempt=attempts))
         return len(groups)
 
+    # -- T-4045: a one-minute socket break is refilled once, after its minute has settled at Kite ---------------------
+    def _want_minute_refill(self, symbols, minute: datetime) -> None:
+        """Queue one refill pass of ``minute`` for ``symbols`` (in session only; at most MINUTE_REFILL_DAY_CAP a day).
+        It runs from the session loop once Kite's candle of that minute has settled."""
+        if not self.auto_backfill or not symbols:
+            return
+        now = self.now().astimezone(IST)
+        minute = minute.astimezone(IST).replace(second=0, microsecond=0)
+        if not session_open(now, self.calendar):
+            return
+        counts = self.minute_refill_counts
+        if counts["day"] != minute.date():
+            counts.update(day=minute.date(), passes=0, capped=0, refilled=0, failed=0)
+        if counts["passes"] >= MINUTE_REFILL_DAY_CAP:
+            counts["capped"] += 1
+            if counts["capped"] == 1:          # one line a day: later breaks of the day stay holes as before
+                log.warning("gap_minute_refill_capped", extra={"log_event": "gap_minute_refill_capped", "log_fields": {
+                    "cap": MINUTE_REFILL_DAY_CAP, "minute": minute.strftime("%H:%M")}})
+            return
+        counts["passes"] += 1
+        self._minute_refills.append({"day": minute.date(), "minute": minute, "symbols": list(symbols),
+                                     "at": minute + timedelta(minutes=1, seconds=HISTORY_COMPLETE_GRACE_SECONDS)})
+
+    def _run_minute_refills(self, now: datetime) -> int:
+        """Session loop: start the next settled one-minute refill (one pass in flight at a time). Out of session nothing
+        runs; a pass of an earlier day is dropped. Returns the passes started (0 or 1)."""
+        now = now.astimezone(IST)
+        self._minute_refills = [e for e in self._minute_refills if e["day"] == now.date()]
+        if self._minute_refill_running or not session_open(now, self.calendar):
+            return 0
+        due = next((e for e in self._minute_refills if e["at"] <= now), None)
+        if due is None:
+            return 0
+        self._minute_refills.remove(due)
+        self._minute_refill_running = True
+        self._spawn_refill(self._refill_minute(due["day"], due["minute"], due["symbols"]))
+        return 1
+
+    async def _refill_minute(self, day: date, minute: datetime, symbols: list[str]) -> None:
+        """One pass over ``symbols`` for ``minute`` only (no retry). Merged minutes carry Kite's label (HIST /
+        HIST_BACKFILL, bars.reconcile) and their hole is healed; a stream minute that agrees with Kite is kept. A pass
+        with failures is one plain line; the failed symbols keep their hole (readers use Kite history for it)."""
+        refilled = failed = 0
+        self._minute_refill_error = None
+        try:
+            limiter = self._mods["warmup"].RateLimiter(self.cfg.warmup.rest_calls_per_second)
+            sessions = self._sessions_needed()
+            for i, sym in enumerate(symbols):
+                ok = await self._backfill_one(sym, day, minute, minute, limiter, sessions, single_minute=True)
+                if ok is None:
+                    continue
+                refilled, failed = refilled + bool(ok), failed + (not ok)
+                if ok is False and self._session_invalid:     # Kite refused the session: the rest would fail too
+                    failed += sum(1 for s in symbols[i + 1:] if hasattr(self.runtimes.get(s), "stack"))
+                    break
+        except Exception as exc:
+            self._minute_refill_error = type(exc).__name__
+            failed = failed or 1
+        finally:
+            self._minute_refill_running = False
+            counts = self.minute_refill_counts
+            counts["refilled"] += refilled
+            counts["failed"] += failed
+            emit("gap_minute_refilled", symbols=len(symbols), refilled=refilled, failed=failed,
+                 minute=minute.strftime("%H:%M"))
+            if failed:
+                log.error("gap_minute_refill_failed", extra={"log_event": "gap_minute_refill_failed", "log_fields": {
+                    "minute": minute.strftime("%H:%M"), "failed": failed, "symbols": len(symbols),
+                    "error": self._minute_refill_error or "unknown",
+                    "owner_action": "check the Kite login on System; the collector is not restarted and charts use "
+                                    "Kite history for that minute"}})
+
     async def _backfill(self, symbols: list[str], day: date, full_day: bool = False,
                         gap_start: datetime | None = None, gap_end: datetime | None = None, attempt: int = 0) -> None:
         """Merge Kite 1m candles of ``day`` into each symbol's series. A symbol stays gap_open (no signals) until its
@@ -984,7 +1067,7 @@ class Engine:
                                   attempt + 1, now + timedelta(seconds=wait))
 
     async def _backfill_one(self, sym: str, day: date, start: datetime, end: datetime, limiter, sessions,
-                            seq: int | None = None) -> bool | None:
+                            seq: int | None = None, single_minute: bool = False) -> bool | None:
         """One symbol of a refill: True merged, False failed (stays gap_open), None not a runtime. T-2494: one refill of
         a symbol at a time. Two refills of one symbol used to overlap (a second gap, a retry, the startup fill): each
         built its series from the same earlier ``rt.today``, so the later install dropped the minutes the other had
@@ -995,16 +1078,21 @@ class Engine:
             lock = self._refill_locks[sym] = asyncio.Lock()
         async with lock:
             return await self._backfill_one_locked(sym, day, start, end, limiter, sessions,
-                                                   self._gap_seq.get(sym, 0) if seq is None else seq)
+                                                   self._gap_seq.get(sym, 0) if seq is None else seq, single_minute)
 
     async def _backfill_one_locked(self, sym: str, day: date, start: datetime, end: datetime, limiter, sessions,
-                                   seq: int) -> bool | None:
+                                   seq: int, single_minute: bool = False) -> bool | None:
+        """``single_minute`` (T-4045): a one-minute break's refill. The symbol's signal gate is the single-bar rule's
+        (gap_bar5_open), so it is neither closed nor opened here, and a failure is the pass's one line, not one per
+        symbol."""
+        from .bars import to_ist
         m = self._mods
         self._session_invalid = False
         rt = self.runtimes.get(sym)
         if rt is None or not hasattr(rt, "stack"):
             return None
-        rt.gap_pending = True
+        if not single_minute:
+            rt.gap_pending = True
         try:
             hist = await self._fetch(rt.token, sym, start, end, limiter)
             if rt.has_fut:
@@ -1012,13 +1100,17 @@ class Engine:
                 vols = {b.ts_open: b.v for b in futs}
                 hist = [Bar(b.symbol, b.tf, b.ts_open, b.o, b.h, b.l, b.c, vols.get(b.ts_open, 0), b.source, b.n_ticks)
                         for b in hist]
+            # T-4045: only the asked minutes are judged; a minute outside them that the stream built whole is never
+            # replaced by a candle Kite happened to return with them
+            lo, hi = to_ist(start), to_ist(end)
+            hist = [b for b in hist if lo <= to_ist(b.ts_open) <= hi]
             self.warmup["rest_calls"] = getattr(limiter, "calls", 0)
             rec = m["bars"].reconcile(rt.today, hist, self.cfg.reconcile.tolerance_pct,
                                       self.cfg.reconcile.volume_tolerance_pct, upto=end + timedelta(minutes=1))
             await self._merge_reconciled(rt, sym, day, rec, limiter, sessions)
             from . import bars_read
             bars_read.heal_holes(rt, start, end + timedelta(minutes=1))   # T-1176: this range now agrees with Kite
-            if self._gap_seq.get(sym, 0) == seq and sym not in self._refill_due:   # T-2494: no newer gap waiting
+            if not single_minute and self._gap_seq.get(sym, 0) == seq and sym not in self._refill_due:   # T-2494
                 rt.gap_pending = False
                 if self.collector is not None:
                     self.collector.clear_gap([sym])
@@ -1026,7 +1118,10 @@ class Engine:
             return True
         except Exception as exc:                              # stays gap_open
             self.warmup["failed"] += 1
-            emit("backfill_failed", symbol=sym, error=type(exc).__name__)
+            if single_minute:
+                self._minute_refill_error = type(exc).__name__
+            else:
+                emit("backfill_failed", symbol=sym, error=type(exc).__name__)
             if getattr(exc, "session_invalid", False):       # Kite 401/403 or gateway TOKEN_EXPIRED (T-763)
                 emit("kite_session_invalid", where="backfill")
                 self._session_invalid = True
@@ -1153,12 +1248,12 @@ class Engine:
         event = self._gap_contracts(event)
         if event is None:
             return
+        # T-1176: until a refill makes them whole, these minutes are missing or partial in the served 1m series. A
+        # socket outage hits every subscribed symbol (event.symbols lists only those that had ticked); a queue
+        # overflow only the listed ones.
+        hit = list(event.symbols) if getattr(event, "cause", "ws_outage") == "queue_overflow" else list(self.runtimes)
         if event.minutes:
             from . import bars_read
-            # T-1176: until a refill makes them whole, these minutes are missing or partial in the served 1m series. A
-            # socket outage hits every subscribed symbol (event.symbols lists only those that had ticked); a queue
-            # overflow only the listed ones.
-            hit = event.symbols if getattr(event, "cause", "ws_outage") == "queue_overflow" else list(self.runtimes)
             first, last = min(event.minutes), max(event.minutes) + timedelta(minutes=1)
             for sym in hit:
                 rt = self.runtimes.get(sym)
@@ -1186,6 +1281,9 @@ class Engine:
                 self.collector.clear_gap(list(event.symbols))
             emit("gap_refill_skipped_single_bar", symbols=len(event.symbols), minute=minute.isoformat(),
                  resume_after=(gap_bar5_open + timedelta(minutes=5)).isoformat())
+            # T-4045: the minute itself is still partial on every symbol the hole was marked on; it used to stay a
+            # hole all day (covers_from past it, readers falling to Kite history). Refill it once Kite has settled it.
+            self._want_minute_refill(hit, minute)
             return
         if self.auto_backfill:
             gap_start = min(event.minutes) if event.minutes else None

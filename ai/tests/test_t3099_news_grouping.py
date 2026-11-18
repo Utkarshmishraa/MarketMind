@@ -31,7 +31,7 @@ def report(title: str, publisher: str = "Mint Markets", hours: float = 1, summar
 @pytest.fixture
 def conn(tmp_path, monkeypatch):
     monkeypatch.setenv("AIAD_NEWS_DB", str(tmp_path / "news.sqlite3"))
-    monkeypatch.setattr(sources, "_universe", lambda: (list(sources.STATIC_KEYWORD_MAP), []))
+    monkeypatch.setattr(sources, "_universe", lambda: (list(sources.STATIC_KEYWORD_MAP), [], []))
     store._WINDOWS.clear()
     db = store.connect()
     yield db

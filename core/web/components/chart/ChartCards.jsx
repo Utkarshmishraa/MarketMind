@@ -88,9 +88,9 @@ export function IdeasCard({ideas, loading = false, problem = ''}) {
   );
 }
 
-/** Your leg on this chart: contract, side, quantity, its price word, and whether its fills could be read. */
-export function TradeCard({trade: t, nowMs, fills = [], journalProblem = '', samePositions = null, onSelect = null}) {
-  if (!t) return samePositions ? <NoPositionCard rows={samePositions} onSelect={onSelect} /> : null;
+/** Your leg on this chart: contract, side, quantity, its price word, whether its fills could be read. T-4056: always drawn. */
+export function TradeCard({trade: t, nowMs, fills = [], journalProblem = '', samePositions = null, onSelect = null, positionsProblem = ''}) {
+  if (!t) return <NoPositionCard rows={samePositions} onSelect={onSelect} problem={positionsProblem} />;
   const price = t.status === 'OPEN' && t.price && Number.isFinite(Number(t.price.ltp)) ? positionPriceStatus(t, null, Number.isFinite(nowMs) ? nowMs : Date.now()) : null;
   return (
     <section className={styles.card} aria-labelledby="live-chart-on" data-testid="live-chart-your-trade">
@@ -105,13 +105,13 @@ export function TradeCard({trade: t, nowMs, fills = [], journalProblem = '', sam
 }
 
 /** No leg is linked to the chart shown: said plainly, with your open legs on the same underlying (a click opens that
- *  contract's chart). Shown once the positions answered (`rows` an array). */
-function NoPositionCard({rows, onSelect}) {
+ *  contract's chart). Before the positions answer (`rows` null): reading them, or why they could not be read. */
+function NoPositionCard({rows, onSelect, problem}) {
   return (
     <section className={styles.card} aria-labelledby="live-chart-none" data-testid="live-chart-no-position">
       <h2 id="live-chart-none" className={styles.cardHead}>Your trade</h2>
-      <p className={styles.strong}>No position linked to this chart</p>
-      {rows.length ? <>
+      {!rows ? (problem ? <ReadProblem text={`Your positions could not be read (${problem})`} testid="live-chart-positions-problem" /> : <Loading label="Reading your positions" lines={1} />) : <p className={styles.strong}>No position linked to this chart</p>}
+      {!rows ? null : rows.length ? <>
         <p className={styles.dim}>Open on the same underlying:</p>
         <ul className={styles.fillList} data-testid="live-chart-same-underlying">{rows.map(r => <li key={r.key}>
           <button type="button" className="ui-chip" onClick={() => onSelect?.(r)} data-key={r.key}>{r.label}</button> <span className={styles.dim}>{r.sub}</span></li>)}</ul>

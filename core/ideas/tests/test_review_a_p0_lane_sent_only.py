@@ -37,10 +37,15 @@ def _trigger(family: str, source: str = fire.MY_STRATEGY, at: datetime = CLOSE, 
                         "No edge")
 
 
-def _alerted(trigger) -> record.Decision:
+def _alerted(trigger, contract: Contract = TATA) -> record.Decision:
     verdict = check.Verdict(True, None, True, "Alert sent", {"ask": 9.6, "oi_lots": 2300, "half_spread_pct": 0.26})
     return record.Decision(trigger, record.ALERTED, "Alert sent", trigger.bar_close_at + timedelta(seconds=10), 0.1,
-                           contract=TATA, verdict=verdict, entry=9.6, stop=7.9, targets=(11.3,))
+                           contract=contract, verdict=verdict, entry=9.6, stop=7.9, targets=(11.3,))
+
+
+def _strike(strike: float) -> Contract:
+    return Contract(f"TATAPOWER26NOV{strike:g}CE", 4242 + int(strike), "TATAPOWER", date(2026, 11, 24), strike, "CE", 1350,
+                    0.05, "NFO")
 
 
 def _end_unsent(store, idea_id: str, at: datetime = CLOSE + timedelta(minutes=30)) -> None:
@@ -87,11 +92,13 @@ def test_a_held_alert_that_ended_unsent_is_not_sent_and_its_level_is_tried_again
 
 
 def test_budgets_and_caps_count_only_alerts_sent_or_confirming(store):
+    # T-4054: one alert per contract, so each decision here is on its own strike (a second on one contract joins it)
     sent = record.record(store, _alerted(_trigger("SCENARIO_S3", source=record.SCENARIO, tid="s-1",
                                                   at=CLOSE - timedelta(minutes=60))))
     unsent = record.record(store, _alerted(_trigger("SCENARIO_S3", source=record.SCENARIO, tid="s-2",
-                                                    at=CLOSE - timedelta(minutes=30))))
-    confirming = record.record(store, _alerted(_trigger("SCENARIO_S3", source=record.SCENARIO, tid="s-3")))
+                                                    at=CLOSE - timedelta(minutes=30)), contract=_strike(370.0)))
+    confirming = record.record(store, _alerted(_trigger("SCENARIO_S3", source=record.SCENARIO, tid="s-3"),
+                                               contract=_strike(380.0)))
     assert {sent["state"], unsent["state"], confirming["state"]} == {record.ALERTED}
     _mark_sent(store, sent["idea_id"])
     _end_unsent(store, unsent["idea_id"])

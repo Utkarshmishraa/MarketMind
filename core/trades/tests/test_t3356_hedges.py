@@ -85,6 +85,20 @@ def test_the_pair_break_even_cover_and_premium_in_one_look():
     assert g["breakeven"] == 25800.0 and g["covered_at"] == 26500 and g["covered_side"] == "above"
 
 
+def test_the_group_carries_the_markets_name_not_hedged_pair():
+    """Owner 17 Nov 2026: 'hedged pair' is not the market's name. A long base with a bought put is a protective put, a short
+    base with a bought call a protective call (Options Industry Council, 'Protective Put (Married Put)': 'adding a long put
+    position to a long stock position', optionseducation.org, read 17 Nov 2026)."""
+    long = {g["underlying"]: g for g in hedges.annotate(_book())}["NIFTY"]
+    assert long["label"] == "NIFTY protective put" and long["headline"].startswith("Protective put: net ")
+    assert long["like"].startswith("behaves like a bought call")
+    short = hedges.annotate([_fut("sf", "NIFTY", 75, 26000.0, 25900.0, 26400.0, side="SELL"),
+                             _opt("sce", "NIFTY", 26500, "CE", 75, 200.0, 150.0, 120.0)])[0]
+    assert short["label"] == "NIFTY protective call" and short["headline"].startswith("Protective call: net ")
+    assert short["like"].startswith("behaves like a bought put")
+    assert "hedged pair" not in json.dumps([long, short]).lower()
+
+
 def test_a_short_future_with_a_long_call_is_a_hedge_and_partial_or_wrong_side_is_not():
     short = [_fut("sf", "NIFTY", 75, 26000.0, 25900.0, 26300.0, side="SELL"),
              _opt("ce", "NIFTY", 26500, "CE", 75, 200.0, 150.0, 120.0)]

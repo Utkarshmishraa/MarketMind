@@ -70,6 +70,15 @@ _FP = re.compile(r"^[0-9a-f]{16}$")
 _log = logging.getLogger(__name__)
 
 
+
+def _search_workers(config: dict) -> int:
+    """Owner 17 Nov 2026 22:35: the search's variants run on the backtest's own worker count (container CPUs, memory)."""
+    try:
+        from backtest.core.incremental import worker_count
+        return worker_count(config) if config else 1
+    except Exception:  # noqa: BLE001 - no backtest config (a test's data): inline
+        return 1
+
 def _hash(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
@@ -243,7 +252,8 @@ def search_step(*, session: str, families: list[tuple[str, str]], trades: Path, 
             left = max_minutes - (monotonic() - started) / 60.0
             got = ps.run_search(items, meta, out, family=family, side=side, seed=seed, max_trials=max_trials,
                                 max_minutes=max(left, 0.0), fold_sessions=fold_sessions, costs=costs,
-                                ambiguous_rule=rule, root=Path(root), now=now, held=held)
+                                ambiguous_rule=rule, root=Path(root), now=now, held=held,
+                                workers=_search_workers(config))
             rep = ps.report(out, family, side, min_trades, min_fold_trades, validation)
             (out / f"report_{family}_{side}.json").write_text(json.dumps(rep, indent=1, default=str), encoding="utf-8")
         except ps.Refused as exc:

@@ -586,8 +586,10 @@ def main(argv: list[str] | None = None) -> int:
         days = [date.fromisoformat(args.date).isoformat()]
     else:
         days = trading_days(today - timedelta(days=10), today)[-1:]
-    if not args.date:   # the off-session tick days the trading-day walk never reaches (each once: then it has a manifest)
-        days = sorted(set(days) | set(off_session_tick_days(DATA / "market_minds", args.outbox, today)))
+    # the off-session tick days the trading-day walk never reaches (each once: then it has a manifest). T-3824: also on
+    # the nightly batch's --date {session} run (the only production path), up to that day, never a later one
+    until = min(date.fromisoformat(args.date), today) if args.date else today
+    days = sorted(set(days) | set(off_session_tick_days(DATA / "market_minds", args.outbox, until)))
     failed, lost, unavailable = [], [], []
     for day in days:
         # Batch 2 review: an unreadable idea database never stops the day's archive from being written

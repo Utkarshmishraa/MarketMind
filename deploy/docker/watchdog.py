@@ -734,6 +734,40 @@ def storage_budget(samples: list[dict], free_bytes: int, *, days: int = 7, safet
             "dropped_spikes": spikes}
 
 
+SIZE_TREND_DAYS = 7   # T-3889: the window of the local-data folders' growth trend (daily sizes.jsonl samples)
+
+
+def size_trend(samples: list[dict], *, days: int = SIZE_TREND_DAYS) -> dict:
+    """T-3889: the local-data folders' growth in bytes per day over the newest ``days`` days of the daily samples
+    (sizes.jsonl, {"day", "total"}): the newest total minus the oldest one inside the window, per elapsed day. It may
+    be negative (a clean-up). Fewer than two days inside the window: None (never a guess). Pure."""
+    from datetime import date as _d
+    pts = sorted((s["day"], s["total"]) for s in samples
+                 if isinstance(s, dict) and isinstance(s.get("total"), int) and isinstance(s.get("day"), str))
+    if not pts:
+        return {"bytes_per_day": None, "days": 0, "samples": 0}
+    newest = _d.fromisoformat(pts[-1][0])
+    inside = [p for p in pts if (newest - _d.fromisoformat(p[0])).days <= days]
+    span = (newest - _d.fromisoformat(inside[0][0])).days
+    if len(inside) < 2 or span <= 0:
+        return {"bytes_per_day": None, "days": span, "samples": len(inside)}
+    return {"bytes_per_day": round((inside[-1][1] - inside[0][1]) / span), "days": span, "samples": len(inside)}
+
+
+def host_drive_facts(usage, drive: str, samples: list[dict], now: datetime) -> dict:
+    """T-3889 (17 Nov 2026: System > Storage read "Docker data disk 951.7 GB free" while D: had 109 GB): the free
+    space of the host drive that holds local-data and the Docker and WSL disk files, measured on the host, with the
+    newest daily folder sizes (bytes per folder of local-data/docker, sizes.jsonl) and their trend. Pure."""
+    newest = max((s for s in samples if isinstance(s, dict) and isinstance(s.get("folders"), dict)),
+                 key=lambda s: str(s.get("day")), default=None)
+    trend = size_trend(samples)
+    return {"drive": str(drive or "").rstrip("\\/") or str(drive or ""), "free_bytes": int(usage.free),
+            "total_bytes": int(getattr(usage, "total", 0)) or None, "measured_at": now.astimezone(timezone.utc).isoformat(),
+            "folders": {k: v for k, v in (newest or {}).get("folders", {}).items() if isinstance(v, int)},
+            "folders_day": (newest or {}).get("day"), "folders_growth_bytes_per_day": trend["bytes_per_day"],
+            "folders_trend_days": trend["days"]}
+
+
 def kernel_state(paged_bytes: int | None, handles: int | None, top: dict | None = None, *,
                  paged_warn_gb: float = 3.0, handles_warn: int = 2_000_000) -> dict:
     """20 Oct 2026 (owner: RAM 82% off market): a runaway process (a background `find /`) held 8.88 M handles and
@@ -1442,6 +1476,38 @@ def warm_step(rows: list[dict], state: dict, new_state: dict, conf: dict, now: f
     return decision
 
 
+def ai_unload_decision(rows: list[dict], models: list[dict] | None, heavy_why: str) -> dict:
+    """Pure (owner 17 Nov 2026 night: the night configuration; the release gate was refused at 4.4 GB free Windows
+    memory while the local AI model held ~7 GB beside a heavy night job): while a heavy job RUNS in the jobs container
+    (heavy_why 'running: ...', jobs_heavy_why), a model loaded in Ollama is unloaded, so the jobs and the tests have the
+    memory. The next question loads it again (ai-router, on use). {"action": "unload" | "none", "reason", "name"?}."""
+    if not str(heavy_why or "").startswith("running:"):
+        return {"action": "none", "reason": "no heavy job running"}
+    ai = next((r for r in rows if r.get("service") in ON_DEMAND and r.get("status") == "running"), None)
+    if ai is None:
+        return {"action": "none", "reason": "ai container not running"}
+    if models is None:
+        return {"action": "none", "reason": "Ollama not answering on this host"}
+    if not models:
+        return {"action": "none", "reason": "no model loaded"}
+    names = ", ".join(str(m.get("name") or "?") for m in models)
+    return {"action": "unload", "name": ai["name"],
+            "reason": f"a heavy job is {heavy_why}: the local AI model ({names}) is unloaded for its memory; the next question loads it"}
+
+
+def ai_unload_step(rows: list[dict], conf: dict, *, heavy_fn=None, models_fn=None, docker=None, dry_run: bool) -> dict:
+    """Side effects around ai_unload_decision: the same unload as `mm ai off` (ai-router warm --unload in the ai container)."""
+    if heavy_fn is None:
+        return {"action": "none", "reason": "not the live machine"}
+    models_fn = models_fn or (lambda: ollama_models(conf.get("OLLAMA_HOST_URL", "http://127.0.0.1:11434")))
+    decision = ai_unload_decision(rows, models_fn(), heavy_fn() or "")
+    if decision["action"] != "unload" or dry_run:
+        return decision if decision["action"] != "unload" else {**decision, "skipped": "dry run or maintenance"}
+    result = (docker or _docker)("exec", decision["name"], "ai-router", "warm", "--unload", timeout=120)
+    decision["result"] = "unloaded" if result.returncode == 0 else f"unload failed: {redact(result.stderr.strip()[:200])}"
+    return decision
+
+
 # ── T-1665: the dev memory guard (owner 24 Oct 2026: "again memory is throttling ... cleanup this automatically") ──
 # Development tooling, one switch (deploy/ops.conf DEV_MEMORY_GUARD; retirement: docs/OPERATIONS.md "Dev memory guard").
 # Below MEMORY_GUARD_FREE_PCT Windows free memory (owner: "make it 20%") the watchdog sets the heavy-run hold in WSL
@@ -1742,10 +1808,12 @@ def deploys_step(state_dir: Path, *, log: Path = DEPLOY_LOG, dry_run: bool = Fal
 
 def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, allow_survey: bool = True, docker=None,
                  survey_mod=None, schedule_fn=_load_schedule, volumes_file: Path = VOLUMES_FILE,
-                 day_logs: dict | None = None, drive_exists=None) -> dict:
+                 day_logs: dict | None = None, drive_exists=None, sizes: list[dict] | None = None) -> dict:
     """Refresh <state>/storage.json: the backups and backup drive every run, the volume survey when due.
     T-3477: ``day_logs`` (log_copy.storage_body) is the whole-day log copy's time and size. T-3353: ``external_drive``
-    (external_drive_state; ``drive_exists`` replaces the drive check in tests)."""
+    (external_drive_state; ``drive_exists`` replaces the drive check in tests). T-3889: ``host_drive`` is the free
+    space of the host drive that holds local-data and both disk files (D:), never the VM's own view, with the
+    folders' newest daily sizes and their trend from ``sizes`` (the sizes.jsonl samples)."""
     docker = docker or _docker
     mod = survey_mod or _load_survey()
     path = data_root / "watchdog" / "storage.json"
@@ -1786,6 +1854,10 @@ def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, a
     disk_file_rows = mod.disk_files(local / "cleanup" / "cleanup.jsonl", local / "compact-disks-last.txt",
                                     local / "compact-disks.log", volumes.get("compact"))
     body = mod.host_body(previous, survey_body, error, rows, host_disk, policy, now, disk_file_rows)
+    try:   # T-3889: the data drive itself (the survey's own disk is the VM's virtual disk, hundreds of GB free)
+        body["host_drive"] = host_drive_facts(shutil.disk_usage(local), local.drive or local.anchor, sizes or [], now)
+    except OSError:
+        body["host_drive"] = None
     drive = external_drive_state((volumes.get("after_close") or {}).get("external_copy"), previous.get("external_drive"),
                                  now, exists=drive_exists or os.path.isdir)
     if drive is not None:
@@ -2804,6 +2876,12 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     storage = storage_budget(samples, usage.free)
     model_load = warm_step(rows, state, new_state, conf, now, dry_run=dry_run or paused or bool(resting),
                            data_root=data_root)
+    try:   # owner 17 Nov night configuration: no AI model held in memory while a heavy night job runs
+        live_host = os.name == "nt" and data_root == DATA_ROOT
+        model_unload = ai_unload_step(rows, conf, heavy_fn=(lambda: jobs_heavy_why(conf)) if live_host else None,
+                                      dry_run=dry_run or paused or bool(resting))
+    except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
+        model_unload = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     try:   # T-1665: never breaks a watchdog run; WSL is only called by the real run on Windows
         real = os.name == "nt" and data_root == DATA_ROOT
         memory = memory_step(conf, state, new_state, now, dry_run=dry_run, runner=wsl_script if real else None,
@@ -2814,7 +2892,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         storage_note = storage_step(data_root, conf, datetime.now(timezone.utc), dry_run=dry_run,
                                     allow_survey=not (paused or stalled or resting) and data_root == DATA_ROOT,
                                     day_logs=None if day_logs.get("skipped") or day_logs.get("error")
-                                    else LOGCOPY.storage_body(day_logs))
+                                    else LOGCOPY.storage_body(day_logs), sizes=samples)
     except Exception as exc:   # noqa: BLE001
         storage_note = {"surveyed": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
     try:   # T-3809: the deploy record for System > Daily reliability; never breaks a watchdog run
@@ -2920,7 +2998,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
               "resting": bool(resting), "rest": rest_note, "nightly": nightly_note, "vm_size": vm_size_note, "start": start_note, "ai_firewall": ai_firewall,
               "deploying": deploying,
               "ai_mode": ai_host["mode"], "ai_mode_error": ai_host["error"],
-              "ai_warm": model_load, "actions": actions,
+              "ai_warm": model_load, "ai_unload": model_unload, "actions": actions,
               "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note, "deploy_record": deploys_note,
               "memory": memory, "memory_series": memory_series, "heavy_work": heavy_work,
               "day_logs": {k: v for k, v in day_logs.items() if k != "services"}, "ai_demand": ai_demand,

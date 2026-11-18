@@ -10,7 +10,7 @@ import {installMiniDom} from './support/mini-dom.js';
 import {FIXTURE_RENDERERS, SCREEN_DATA} from './market-insight-screen-fixtures.jsx';
 import {chartRows, InsightScreenView} from '../components/market-insight/InsightScreen.jsx';
 import {ChainView, GroupedChainTable, atmSignalIndex} from '../components/market-insight/OptionChainTab.jsx';
-import {BIG_TABLES, CHART_AREA, CHARTS, COLUMN_GROUPS, DEFAULT_CHARTS, DEFAULT_STRIKE_WINDOW, HALF_FIT, packSpans, toggleChart} from '../components/market-insight/model.js';
+import {BIG_TABLES, CHART_AREA, CHARTS, COLUMN_GROUPS, DEFAULT_CHARTS, DEFAULT_STRIKE_WINDOW, toggleChart} from '../components/market-insight/model.js';
 import {LAYOUT} from '../lib/ui-layout.js';
 import * as F from './market-insight-fixtures.js';
 
@@ -52,7 +52,7 @@ describe('charts: one chart area with a picker, never stacked', () => {
   });
 });
 
-describe('tables: ATM ± 2 by default, grouped columns, half width when the content fits', () => {
+describe('tables: ATM ± 2 by default, grouped columns, each a full-width row', () => {
   const chain = () => { const h = page(); const at = h.indexOf('data-big-table="chain"'); return h.slice(at, h.indexOf('data-big-table="matrix"')); };
 
   it('the chain opens on ATM ± 2 strikes (five rows around the ATM strike) with the wider choices offered', () => {
@@ -79,14 +79,10 @@ describe('tables: ATM ± 2 by default, grouped columns, half width when the cont
     expect(COLUMN_GROUPS.map(g => g.label)).toEqual(['Prices', 'Positions (OI)', 'Flow']);
   });
 
-  it('half or full width by content: the chain and the agreement table side by side, the text-heavy matrix full', () => {
-    expect(packSpans(BIG_TABLES.map(t => t.shape))).toEqual(['half', 'full', 'half']);
-    expect(packSpans([{cols: HALF_FIT.cols}, {cols: HALF_FIT.cols + 1}])).toEqual(['full', 'full']);   // a lone half takes the row
-    expect(packSpans([{cols: 3}, {cols: 3, wide: true}, {cols: 4}])).toEqual(['half', 'full', 'half']);
-    expect(packSpans(CHARTS)).toEqual(['full', 'full']);   // the option chart needs the room
+  it('T-4052 (owner 17 Nov 2026: holes): every table is a full-width row of the section, one under the other', () => {
     const h = page();
-    const spans = Object.fromEntries([...h.matchAll(/data-big-table="(\w+)" data-span="(\w+)"/g)].map(m => [m[1], m[2]]));
-    expect(spans).toEqual({chain: 'half', matrix: 'full', confluence: 'half'});
+    expect(h).not.toMatch(/data-span=/);
+    expect([...h.matchAll(/data-big-table="(\w+)"/g)].map(m => m[1])).toEqual(BIG_TABLES.map(t => t.id));
   });
 });
 

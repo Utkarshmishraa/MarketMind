@@ -135,6 +135,16 @@ function useFluidCols(gridRef: React.RefObject<HTMLDivElement | null>, label: st
  *  Every other card asks for its own columns, capped by the packing rule. */
 export const isFullRow = (id: string) => (LAYOUT.grid.fullRow as readonly string[]).includes(id);
 const wantOf = (el: HTMLElement): number => Number(el.dataset.cols) || 1;
+/** T-4050: a scroll card's whole list (its body's content, however tall the body is drawn) and the rest of the card (head,
+ *  foot, border), so an elastic card's own size never feeds back into what it measures. */
+function listParts(el: HTMLElement): {list: number; rest: number} | null {
+  const body = el.querySelector<HTMLElement>(':scope > [data-card-body]');
+  if (!body) return null;
+  const box = rectOf(body);
+  const bottom = Array.from(body.children).reduce((m, k) => { const r = rectOf(k); return Math.max(m, r.top + r.height - box.top + body.scrollTop); }, 0);
+  const rest = Array.from(el.children).reduce((s, k) => (k === body ? s : s + rectOf(k).height), 0) + (el.offsetHeight - el.clientHeight);
+  return {list: Math.ceil(bottom + (parseFloat(getComputedStyle(body).paddingBottom) || 0)), rest: Math.ceil(rest)};
+}
 
 interface Flow { cols: number; ids: string[]; heights: number[]; places: {col: number; top: number; w: number}[] }
 
@@ -162,7 +172,14 @@ function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: numbe
     const place = () => {
       const gap = parseFloat(getComputedStyle(grid).columnGap) || LAYOUT.gap;
       const els = cards();
-      const heights = heightsOf(els);
+      // T-4050 (layout.json grid._bodyMinVh): outside the phone (its body bound is not 'none') a scroll card is elastic:
+      // from its head and foot plus bodyMinVh of the window (or its whole list) up to its whole list; until the levelling
+      // says otherwise it is as tall as its list at bodyMaxVh
+      const bounded = cols > 1 && getComputedStyle(grid).getPropertyValue('--card-body-max').trim() !== 'none';
+      const vh = (pct: number) => (window.innerHeight * pct) / 100;
+      const parts = els.map((el) => (bounded && el.hasAttribute('data-scroll') ? listParts(el) : null));
+      const elastic = parts.map((p) => (p ? {min: p.rest + Math.min(p.list, vh(LAYOUT.grid.bodyMinVh)), max: p.rest + p.list} : null));
+      const heights = heightsOf(els).map((h, i) => { const p = parts[i]; return p ? Math.ceil(p.rest + Math.min(p.list, vh(LAYOUT.grid.bodyMaxVh))) : h; });
       // T-3663: the one packing rule (layout.json grid: no full-width row, no hole under a wide card); the CSS flow's
       // places are kept only while they draw every card at the width the rule gives it
       const planned: Flow['places'] = placeCards(heights, els.map(wantOf), cols, gap, LAYOUT.grid).places;
@@ -172,16 +189,20 @@ function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: numbe
       // UI refinement X1: the columns levelled and every column's last card stretched to the common end (no hole above
       // a full row); a kept CSS flow keeps every card in its column (fill only). T-3948: a card is stretched by at most
       // layout.json grid.fillMax, never into a mostly empty box
-      const places = levelColumns(kept || planned, heights, cols, gap, {move: !kept, fillMax: LAYOUT.grid.fillMax}).places;
+      const places = levelColumns(kept || planned, heights, cols, gap, {move: !kept, fillMax: LAYOUT.grid.fillMax, elastic}).places;
       els.forEach((el, i) => {
         const p = places[i];
+        const h = Math.ceil(p.h ?? heights[i]);
         const fill = Math.max(0, Math.round(p.fill || 0));
         const column = `${p.col + 1} / span ${p.w}`;
-        const row = `${Math.round(p.top) + 1} / span ${Math.max(1, Math.ceil(heights[i] + gap) + fill)}`;
-        const minHeight = fill ? `${heights[i] + fill}px` : '';
+        const row = `${Math.round(p.top) + 1} / span ${Math.max(1, Math.ceil(h + gap) + fill)}`;
+        const minHeight = fill ? `${h + fill}px` : '';
+        const height = elastic[i] ? `${h}px` : '';
         if (el.style.gridColumn !== column) el.style.gridColumn = column;
         if (el.style.gridRow !== row) el.style.gridRow = row;
         if (el.style.minHeight !== minHeight) el.style.minHeight = minHeight;
+        if (el.style.height !== height) el.style.height = height;
+        if (elastic[i]) el.dataset.elastic = ''; else delete el.dataset.elastic;
         if (el.dataset.span !== String(p.w)) el.dataset.span = String(p.w);
         const filled = fill ? 'true' : '';
         if ((el.dataset.fill || '') !== filled) { if (filled) el.dataset.fill = filled; else delete el.dataset.fill; }

@@ -376,6 +376,7 @@ class ContractFactsStore:
         through fresh()), and the error is reported in status()."""
         config_for = config_for or (lambda s: get_registry().config_for_root(s))
         results: dict[str, str] = {}
+        failed: dict[str, list[str]] = {}   # T-4065: error class -> symbols; one line per cause after the loop
         for symbol in [s.upper() for s in symbols]:
             stamp = _aware(now or clk.now())
             self._attempted[symbol] = stamp
@@ -387,13 +388,18 @@ class ContractFactsStore:
             except Exception as exc:  # provider/HTTP/validation: record, never substitute config values
                 self._errors[symbol] = f"{type(exc).__name__}: {exc}"[:300]
                 results[symbol] = "ERROR"
-                _log.warning("contract facts refresh failed", extra={"symbol": symbol, "error": self._errors[symbol]})
+                failed.setdefault(type(exc).__name__, []).append(symbol)
+                _log.debug("contract facts refresh failed", extra={"symbol": symbol, "error": self._errors[symbol]})
                 continue
             self.put(facts)
             results[symbol] = "OK"
             if facts.config_drift:
                 _log.warning("config drift from Kite contract facts",
                              extra={"symbol": symbol, "config_drift": facts.config_drift})
+        for error, names in failed.items():   # T-4065 (17 Nov restart: one line per symbol): one line per cause
+            shown = ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
+            _log.warning("Contract facts of %s could not be read from Kite (%s); the old facts stay until they age out "
+                         "and the next refresh tries again", shown, error)
         return results
 
     def status(self, symbols: Iterable[str] | None = None, *, now: datetime | None = None) -> dict[str, Any]:

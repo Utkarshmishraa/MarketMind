@@ -270,6 +270,16 @@ def plain_stretched(pick: Mapping) -> str:
     return f"Stretched: already {abs(ema):.1f}% {'above' if ema >= 0 else 'below'} EMA 20"
 
 
+def plain_runner(pick: Mapping) -> str:
+    """T-3780: the plain flag of a strong runner kept on the list ('' otherwise, and for a list made before the flag)."""
+    r = pick.get("strong_runner")
+    if not isinstance(r, Mapping) or r.get("move_pct") is None:
+        return ""
+    move = float(r["move_pct"])
+    head = f"Strong runner: {'up' if move > 0 else 'down'} {abs(move):.1f}% today, top {float(r.get('top_pct') or 0):g}% of the day's moves"
+    return head + (f"; kept although {r['filtered_by']}" if r.get("filtered_by") else "")
+
+
 def _per(n: int, unit: str, value, tail: str = "") -> str:
     each = "made" if value >= 0 else "lost"
     return f"{n:,} {unit}{'' if n == 1 else 's'} {each} {rupees(abs(float(value)))} each{tail}"
@@ -310,7 +320,7 @@ def plain_pick(pick: Mapping, provisional: bool = False) -> dict:
     reasons = [plain_reason(r) for r in pick.get("reasons") or []]
     shown, rest = reasons[:REASONS_SHOWN], len(reasons) - REASONS_SHOWN
     note = f"{pick['direction_note']}. " if pick.get("direction_note") else ""   # T-3104: a mixed day says so
-    return {"direction": result.call_words(pick), "stretched": plain_stretched(pick), "stretch": plain_stretch(pick), "why": ". ".join(shown) + ("." if shown else "") + (f" And {rest} more." if rest > 0 else ""),
+    return {"direction": result.call_words(pick), "stretched": plain_stretched(pick), "runner": plain_runner(pick), "stretch": plain_stretch(pick), "why": ". ".join(shown) + ("." if shown else "") + (f" And {rest} more." if rest > 0 else ""),
             "why_all": ". ".join(reasons) + ("." if reasons else ""),
             "trigger": note + plain_trigger(types[0]) if types else "", "also": [plain_trigger(t) for t in types[1:]],
             "record": plain_record(types[0].get("evidence")) if types else "",

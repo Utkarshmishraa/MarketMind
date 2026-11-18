@@ -26,7 +26,8 @@ import {chartHref, stockQuoteUrl, contractChartHref, contractSearchUrl, looksLik
 import s from './ResearchPage.module.css';
 import {useIndexList} from '@/hooks/useMarketInsight';
 import {NOT_RECORDED, coverageLine, notRecordedLine} from './lib/index-list';
-import MoodLine from '@/components/mood/MoodLine';   // T-3747: the chosen underlying's market mood (information only)
+import MoodLine from '@/components/mood/MoodLine';
+import PretradeCheck from './PretradeCheck';   // T-3757: the check before you trade on a found contract (information only)   // T-3747: the chosen underlying's market mood (information only)
 
 // owner 30 Oct 23:40: "i want the old tool as before ... why we need charts on this page again": the Options tool is
 // the page's main screen for an index (always shown, first); no chart here, a button opens Charts.
@@ -99,7 +100,10 @@ function ContractSearch() {
   const contractHits = wantsContract && contracts.q === query.trim() ? contracts.items : [];
   // a plain link per symbol (the URL is the page's state; Back returns to the previous symbol)
   const go = sym => { setQuery(''); window.location.assign(researchHref(sym)); };
+  // T-3757: a found contract's check before you trade, under the search (kept while a new search is typed)
+  const [checking, setChecking] = useState('');
   return (
+    <>
     <form role="search" className={s.search} data-testid="research-search" onSubmit={e => { e.preventDefault(); const first = picks.stocks[0]?.symbol || researchSymbol(query)?.symbol; if (first) go(first); }}>
       <label className="ui-sr" htmlFor="research-search">Find a stock or option contract</label>
       <input id="research-search" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Find a stock or option (e.g. NIFTY NOV 23000 CE)" autoComplete="off" />
@@ -111,7 +115,8 @@ function ContractSearch() {
             <li key={m.symbol}><Link href={researchHref(m.symbol)} scroll={false} onClick={() => setQuery('')}><b>{m.symbol}</b> {m.companyName}</Link></li>
           ))}
           {contractHits.map(c => (
-            <li key={c.tradingsymbol}><Link href={contractChartHref(c)}><b>{c.label}</b> · open on Charts</Link></li>
+            <li key={c.tradingsymbol}><Link href={contractChartHref(c)}><b>{c.label}</b> · open on Charts</Link>{' '}
+              <button type="button" data-testid="pretrade-open" onClick={() => setChecking(c.tradingsymbol)}>Check before you trade</button></li>
           ))}
           {wantsContract && contracts.error && contracts.q === query.trim() ? <li className={s.dim}>Contract search unavailable: {contracts.error}</li> : null}
           {!universe.isLoading && !universe.error && !picks.stocks.length && !contractHits.length
@@ -119,6 +124,8 @@ function ContractSearch() {
         </ul>
       ) : null}
     </form>
+    {checking ? <PretradeCheck contract={checking} /> : null}
+    </>
   );
 }
 
@@ -191,7 +198,9 @@ export default function ResearchPage({initialParams = {}}) {
           <IndexRow subject={subject} indices={indices} />
           <MoodLine symbol={subject.symbol} />
           <section aria-label={`Option chain · ${subject.label}`} data-testid="research-options-detail">
-            <InsightScreen key={subject.symbol} find={<ContractSearch />} extraCards={cards} indices={indices} initial={{...parseDeepLink(urlParams || initialParams), index: subject.symbol}} />
+            {/* T-4052 (owner 17 Nov 2026: choosing an index made the cards show and hide): one options tool for every
+                index; it follows the URL's index and keeps the last index's cards, marked updating, until the new one answers */}
+            <InsightScreen index={subject.symbol} find={<ContractSearch />} extraCards={cards} indices={indices} initial={{...parseDeepLink(urlParams || initialParams), index: subject.symbol}} />
           </section>
         </DrawerProvider>
       ) : (

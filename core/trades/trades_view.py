@@ -42,8 +42,10 @@ def _unreadable(part: str, exc: BaseException) -> dict:
 
 class TradesView:
     def __init__(self, tracker, clock: Callable[[], datetime] | None = None,
-                 monotonic: Callable[[], float] = time.monotonic, margins: BasketMargins | None = None):
+                 monotonic: Callable[[], float] = time.monotonic, margins: BasketMargins | None = None,
+                 carry=None):
         self.tracker = tracker
+        self.carry = carry   # T-3772: trades.carry_check.CarryCheck (None: no carry check served)
         # T-3397: each hedged pair's Kite basket margin, read in the background; its answer rebuilds the view
         self.margins = margins or BasketMargins(on_new=lambda: self.on_change("basket_margin"))
         self.clock = clock or (lambda: datetime.now(timezone.utc))
@@ -73,8 +75,10 @@ class TradesView:
             positions = None
             try:
                 positions = self.tracker.positions(now, "all")
-                new["open"] = {"state": "ok", "rows": [view_parts.open_row(i) for i in positions.get("items") or []
-                                                       if str(i.get("status")).upper() == "OPEN"],
+                held = [i for i in positions.get("items") or [] if str(i.get("status")).upper() == "OPEN"]
+                carry = self._carry(held, now)
+                new["open"] = {"state": "ok", "rows": [view_parts.open_row({**i, "carry_check": carry.get(str(i.get("id")))})
+                                                       for i in held],
                                # T-3356: protective hedges, one net each; T-3397: + each pair's Kite margin
                                "groups": self.margins.annotate(positions.get("hedges") or [], positions.get("items") or [])}
                 new["sync"] = view_parts.sync_line(positions)
@@ -125,6 +129,18 @@ class TradesView:
                 new["kite"] = _unreadable("The check against Kite", exc)
             self._commit(new, now)
             return self.version
+
+    def _carry(self, held: list[dict], now: datetime) -> dict[str, dict]:
+        """T-3772: each open position's newest stored carry read; starts the session's build when it is due (in the
+        background: its end rebuilds the view). A failed read leaves the rows without one, logged."""
+        if self.carry is None:
+            return {}
+        try:
+            self.carry.tick(now)
+            return self.carry.latest([str(i.get("id")) for i in held], now)
+        except Exception:  # noqa: BLE001 - information only: the rows still show
+            log.warning("trades_view_carry_failed", exc_info=True)
+            return {}
 
     def _closed(self, now: datetime) -> list[dict]:
         """The closed legs' rows of the last 30 days and the results part, rebuilt only when the store's change marker

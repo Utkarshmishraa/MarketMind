@@ -27,7 +27,8 @@ def test_two_triggers_of_one_setup_are_one_row():
     rows = [r for r in _rows([_lane("facde051"), _lane("e258f854"), _lane("aa", at="2026-11-09T11:45:00+05:30"),
                               _lane("bb", words="spread 1.18% (max 1%)"), _lane("cc", ts="HYUNDAI26DEC2140CE")])
             if r["key"].startswith("lane:")]
-    assert len(rows) == 4   # old: 5 (the INDIGO 11:30 pair twice)
-    assert rows[0]["key"] == "lane:aa"   # newest first
+    # old: 5 (the INDIGO 11:30 pair twice); T-4054 (owner 17 Nov 2026): one card per contract, newest speaks for it
+    assert [r["key"] for r in rows] == ["lane:aa", "lane:cc"]
+    assert {"name": "Signals today", "value": "3"} in rows[0]["facts"]   # the 11:30 twin already dropped
     content = [json.dumps({k: v for k, v in r.items() if k != "key"}, sort_keys=True) for r in rows]
     assert len(set(content)) == len(content)   # never two rows that read the same

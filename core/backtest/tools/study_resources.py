@@ -23,7 +23,7 @@ _READ = object()
 
 
 def study_workers(requested: int, *, per_worker_mb: float = PER_WORKER_MB, reserve_mb: float = RESERVE_MB,
-                  cpus: int | None = None, free_mb=_READ) -> tuple[int, str]:
+                  cpus: int | None = None, free_mb=_READ, limit_mb=_READ) -> tuple[int, str]:
     """(workers, one line saying how they were chosen)."""
     from backtest.core.incremental import effective_cpus
     from backtest.core.stale_check import vm_available_mb
@@ -37,6 +37,16 @@ def study_workers(requested: int, *, per_worker_mb: float = PER_WORKER_MB, reser
             n = fits
             why = f"{n} worker(s): asked {requested}, {cpus} CPUs"
         why += f", {free:.0f} MB free (keep {reserve_mb:g} MB, ~{per_worker_mb:g} MB a worker)"
+    # T-4059: inside a container the free memory of the VM is not what the study may use: its memory limit is
+    # (the backtest pool's own rule, incremental.memory_worker_cap).
+    from backtest.core.incremental import container_memory_limit_mb, memory_worker_cap
+    limit = container_memory_limit_mb() if limit_mb is _READ else limit_mb
+    cap = memory_worker_cap({"parallel": {"worker_memory_mb": per_worker_mb}}, limit)
+    if cap is not None and cap < n:
+        n = cap
+        why = f"{n} worker(s): asked {requested}, {cpus} CPUs" + why[why.index(" CPUs") + 5:]
+    if limit:
+        why += f", container memory limit {limit:.0f} MB"
     return n, why
 
 

@@ -47,6 +47,7 @@ def test_edge_rank_orders_the_grade_words():
 def _graded(eid: str, hm: str, grade: str | None) -> dict:
     row = idea(eid, "TATAMOTORS", hm)
     row["payload"]["detail"]["my_strategy"] = True
+    row["payload"]["contract"]["tradingsymbol"] += eid   # T-4054: one card per contract, so each row is its own contract
     if grade is not None:
         row["payload"]["option_lane"] = {"grade": grade}
     return row

@@ -489,6 +489,24 @@ def test_t3747_the_watch_names_are_readable_with_news_read(api, news):
     """T-3747: core's extraction over the stored news stream reads the watch names (symbols only)."""
     client, tokens = api
     assert client.get("/v1/news/briefings/watch").status_code == 401
-    assert client.get("/v1/news/briefings/watch", headers=auth(tokens["reader"])).json() == {"status": "OK", "symbols": []}
+    assert client.get("/v1/news/briefings/watch", headers=auth(tokens["reader"])).json() == {
+        "status": "OK", "symbols": [], "updated_at": None, "age_minutes": None, "kept": []}
     client.post("/v1/news/briefings/watch", json={"symbols": ["SBIN", "RELIANCE"]}, headers=auth(tokens["all"]))
-    assert client.get("/v1/news/briefings/watch", headers=auth(tokens["reader"])).json()["symbols"] == ["RELIANCE", "SBIN"]
+    body = client.get("/v1/news/briefings/watch", headers=auth(tokens["reader"])).json()
+    assert body["symbols"] == ["RELIANCE", "SBIN"] and body["kept"] == [] and body["age_minutes"] == 0
+
+
+def test_t4079_a_kept_part_is_served_with_its_age(api, news):
+    """T-4079: the broker kept a part it could not read; the watch read says which part and how old its names are."""
+    client, tokens = api
+    as_of = (datetime.now(UTC) - timedelta(minutes=47)).isoformat()
+    sent = client.post("/v1/news/briefings/watch", json={"symbols": ["SBIN"], "kept": [{"part": "positions", "as_of": as_of}]},
+                       headers=auth(tokens["all"]))
+    assert sent.status_code == 200
+    kept = client.get("/v1/news/briefings/watch", headers=auth(tokens["reader"])).json()["kept"]
+    assert [(k["part"], k["age_minutes"]) for k in kept] == [("positions", 47)]
+    assert "47 min ago" in kept[0]["note"]
+    assert client.post("/v1/news/briefings/watch", json={"symbols": [], "kept": [{"part": "orders", "as_of": as_of}]},
+                       headers=auth(tokens["all"])).status_code == 422
+    client.post("/v1/news/briefings/watch", json={"symbols": ["SBIN"]}, headers=auth(tokens["all"]))
+    assert client.get("/v1/news/briefings/watch", headers=auth(tokens["reader"])).json()["kept"] == []

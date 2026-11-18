@@ -11,6 +11,16 @@ def no_kept_contract_checks():
 
 
 @pytest.fixture(autouse=True)
+def no_kept_alert_record():
+    """T-3768: the record of past alerts by kind is kept process-wide (a monitor build refreshes it); one test's never
+    reaches the next."""
+    from ideas import alert_record
+    alert_record._cache.clear()
+    yield
+    alert_record._cache.clear()
+
+
+@pytest.fixture(autouse=True)
 def ai_not_known_off():
     """T-3040: "the model runtime is down" is remembered process-wide; one test's answer never reaches the next test."""
     from ideas import ai_text

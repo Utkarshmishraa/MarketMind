@@ -76,5 +76,5 @@ def test_a_new_story_is_stored_with_its_tag_version_and_mentions():
            "tickers": ["PNB"], "symbolEvidence": tags(PNB_HEAD, PNB_LEDE)["symbol_evidence"],
            "mentions": ["FEDERALBNK", "KOTAKBANK"], "description": PNB_LEDE, "sourceEvidence": ["MC"]}
     story = collector.build_story([raw])
-    assert story["tag_version"] == collector.TAG_VERSION == 2
+    assert story["tag_version"] == collector.TAG_VERSION == 3
     assert story["symbols"] == ["PNB"] and story["mentions"] == ["FEDERALBNK", "KOTAKBANK"]

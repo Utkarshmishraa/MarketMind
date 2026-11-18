@@ -151,7 +151,6 @@ domains:
           - {path: core/broker/src/services/candle_sync.py, reason: "Kite MCP day-candle fallback (follow-up: retire onto market_data)", ticket: T-1176}
           - {path: core/broker/src/services/mcp_sse_client.py, reason: "read-only MCP tool allowlist (a name, not a call)", ticket: T-1176}
           - {path: core/broker/src/services/chart_history_service.py, reason: "comment citing the Kite docs URL; reads via market_data", ticket: T-1176}
-          - {path: core/broker/src/services/data_fetcher.py, reason: "docstring naming the source; reads via market_data", ticket: T-1176}
 
   - id: indicators
     domain: "Indicators"

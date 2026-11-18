@@ -13,7 +13,7 @@ const CODE = /\bT-\d|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/;
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
 const PUT = {id: 'bpe', name: 'BANKNIFTY JAN 60000 PE', word: 'protection', stop: 56000, stop_of: 'pair', target: null,
   chips: [], keep: null, file: {time: {}}, now: {price: 852}, pnl: -23584};
-const GROUP = {id: 'hedge:BANKNIFTY:LONG', label: 'BANKNIFTY hedged pair', what: 'long BANKNIFTY JAN FUT protected by BANKNIFTY JAN 60000 PE',
+const GROUP = {id: 'hedge:BANKNIFTY:LONG', label: 'BANKNIFTY protective put', like: 'behaves like a bought call: the loss is limited, the gain is not', what: 'long BANKNIFTY JAN FUT protected by BANKNIFTY JAN 60000 PE',
   pnl: 48068, stop: 56000, stop_of: 'BANKNIFTY JAN FUT stop', at_stop: -23000, floor: -18424,
   legs: ['bf', 'bpe'], base_ids: ['bf'], breakeven: 58526.4, covered_at: 60000, covered_side: 'below',
   premium_paid: 53424, protection_now: 29820, base_now: 59047.2, pair_entry: 58526.4, pair_now: 59899.2};
@@ -31,7 +31,8 @@ describe('Trades: a hedged pair is one position', () => {
     const html = render(<HedgeGroup group={GROUP} />);
     expect(html).toContain('data-testid="hedge-group"');
     const words = text(html);
-    expect(words).toMatch(/BANKNIFTY hedged pair/);
+    expect(words).toMatch(/BANKNIFTY protective put/);   // owner 17 Nov 2026: the market's name, not 'hedged pair'
+    expect(words).toMatch(/behaves like a bought call/);
     expect(words).toMatch(/Pair stop 56,000\.00/);
     expect(words).toMatch(/At the stop/);
     expect(words).toMatch(/Most it can lose/);

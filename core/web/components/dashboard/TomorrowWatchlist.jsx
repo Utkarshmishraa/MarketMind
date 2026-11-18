@@ -19,6 +19,7 @@ export function WatchlistItems({items}) {
       {i.hold ? <div data-testid="watchlist-hold">{i.hold}</div> : null}
       {i.live?.line ? <div data-testid="watchlist-live" data-state={i.live.state}><b>{i.live.line}</b></div> : null}
       {i.live?.triggers.map(t => <div key={t} data-testid="watchlist-live-level">{t}</div>)}
+      {i.runner ? <div data-testid="watchlist-runner"><b>{i.runner}</b></div> : null}
       {i.stretched ? <div data-testid="watchlist-stretched"><b>{i.stretched}</b></div> : null}
       {i.stretch ? <div data-testid="watchlist-stretch">{i.stretch}</div> : null}
       {i.why ? <div title={i.whyAll || undefined}>{i.why}</div> : null}

@@ -1,4 +1,4 @@
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel
 
@@ -67,6 +67,9 @@ class NewsItem(BaseModel):
     reports: List[NewsReport] = []
     # T-3611 step 8: the story's marks from ai (None: from the old server store, or ai gave none)
     marks: Dict[str, Any] | None = None
+    # T-3738: which company the story is about, ai's one resolver (aiad.news.entities): {status, symbol, companies,
+    # list_article}; None from the old server store
+    entity: Dict[str, Any] | None = None
 
 
 class NewsPage(BaseModel):
@@ -97,6 +100,7 @@ class Ingestion(BaseModel):
     sourcesCompleted: int = 0
     refreshElapsedSeconds: float = 0
     sources: List[Dict[str, Any]] = []   # T-3609: each official / publisher feed's health (news_reader.source_health)
+    namesNote: Optional[str] = None      # T-3837: the company names for story matching are not current (ai's note)
 
 
 class NewsFreshness(BaseModel):

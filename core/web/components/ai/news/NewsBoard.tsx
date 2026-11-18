@@ -17,8 +17,8 @@
 // Container only: useNews pages (GET /api/news), the reads of your positions / holdings / ideas other pages
 // already make (one React Query key each), and one batched price read of your stocks in the news.
 import {useEffect, useState, type ReactNode} from 'react';
-import {useQueries, useQuery, useQueryClient} from '@tanstack/react-query';
-import {PageLayout, useDrawer, type GridCard} from '@/components/ui';
+import {keepPreviousData, useQueries, useQuery, useQueryClient} from '@tanstack/react-query';
+import {markUpdating, PageLayout, useDrawer, type GridCard} from '@/components/ui';
 import {getMarketNews} from '@/lib/api-client';
 import {istDateTime, istDateTimeLong} from '@/lib/ist-format';
 import {safeHttpUrl} from '@/lib/safe-url';
@@ -38,7 +38,7 @@ import {plain, plainText} from '@/lib/plain-words';
 import {ContractLink} from '@/components/chart/quick-view-context';
 import {useAiStatus} from '../useAiStatus';
 import {ACCEPTED_LAG, countLine, failureCounts, FIRST_OFFSETS, FIRST_PAGE_SIZE, mapFeed, pageLimit, rowTime, WINDOWS, type StoryView} from './model';
-import {groupBySymbol, holdingLines, holdingsAbout, HOLDINGS_NEWS_HOURS, HOLDINGS_NEWS_LIMIT, leadStories, movePct, moveFacts, MOVE_UNAVAILABLE, symbolsNeedingPrice, TIE_WORD, widelyReported, type HoldingsRead, type SymbolRow} from './priority';
+import {groupBySymbol, holdingLines, holdingsAbout, HOLDINGS_NEWS_LIMIT, leadStories, movePct, moveFacts, MOVE_UNAVAILABLE, symbolsNeedingPrice, TIE_WORD, widelyReported, type HoldingsRead, type SymbolRow} from './priority';
 import StoryBriefing from './StoryBriefing';
 import {useNewsMine} from './useNewsMine';
 import {newsCardPlan, newsKpis, ROWS_IN_CARD, worldCardPlan, worldKpis, type CardPlan} from './news-screens';
@@ -72,7 +72,8 @@ export function StoryFull({story, briefing = null}: {story: StoryView; briefing?
     {/* T-3611 step 8: published vs first seen, the official / reported mark, category, impact, tone, its event */}
     <StoryMarks times={story.times} marks={story.marks} />
     {story.symbols.length ? <p className={own.meta}>{story.symbols.map((sym) => <ContractLink key={sym} contract={{symbol: sym, exchange: 'NSE', kind: 'EQUITY'}} className="ui-chip"
-      data-testid="news-symbol-chip" title={`${sym}: quick view (chart, price, levels)`}>{sym}</ContractLink>)}</p> : null}
+      data-testid="news-symbol-chip" title={`${sym}: quick view (chart, price, levels)`}>{sym}</ContractLink>)}</p>
+      : story.subjectNote ? <p className={own.note} data-testid="news-subject-note">{story.subjectNote}</p> : null}
     {story.summary ? <p className={own.text}><span className={own.label}>From the source:</span> {story.summary}</p>
       : <p className={own.note} data-testid="news-headline-only">{HEADLINE_ONLY_NOTE}</p>}
     {briefing ? <StoryBriefing id={story.id} open={briefing === 'open'} /> : null}
@@ -124,17 +125,11 @@ export function AlsoMentioned({row}: {row: SymbolRow}) {
     {safeHttpUrl(s.url) ? <a href={safeHttpUrl(s.url) as string} target="_blank" rel="noopener noreferrer">{s.title}</a> : s.title}</span>)}</p>;
 }
 
-/** UI WP-2 (spec N4, until the story-to-stock matcher is fixed on the server): a story naming several stocks whose
- *  headline does not name this one is "In a list", never presented as news about it. */
-export const inAList = (symbol: string, story: StoryView | undefined) => Boolean(story && story.symbols.length >= 3
-  && !new RegExp(`\\b${symbol.replace(/[^A-Za-z0-9]/g, '')}\\b`, 'i').test(story.title));
-
 /** A symbol row's chips in order (kind first, then impact); RowChips draws two and names the rest in a tooltip. */
 export function symbolChips(row: SymbolRow): RowChip[] {
   const top = row.stories[0];
   return [
     row.tie !== 'other' ? {key: 'tie', text: TIE_WORD[row.tie], tone: row.tie === 'position' || row.tie === 'holding' ? 'act' : 'dec', title: chipTitle(row.tie)} : null,
-    inAList(row.symbol, top) ? {key: 'list', text: 'In a list', tone: 'info', testid: 'news-in-list', title: `In a list: ${top?.symbols.length} stocks named, not ${row.symbol} in the headline. Not about it.`} : null,
     ...markChips(top?.marks ?? null),
     row.india ? {key: 'india', text: 'India effect', tone: 'info', title: chipTitle('india')} : null,
   ].filter(Boolean) as RowChip[];
@@ -188,6 +183,7 @@ export function StoryRows({stories, now}: {stories: StoryView[]; now: number}) {
             ...(s.outletCount > 1 ? [{key: 'outlets', text: `${s.outletCount} outlets`, tone: widelyReported(s) ? 'act' : 'info', testid: 'news-outlets', title: `${chipTitle('outlets')} ${s.outlets}`}] : []),
             ...(s.india ? [{key: 'india', text: 'India effect', tone: 'info', title: chipTitle('india')}] : [])]} />
         </span>
+        {!s.symbols.length && s.subjectNote ? <span className={own.note} data-testid="news-subject-note">{s.subjectNote}</span> : null}
         {s.summary ? <span className={own.lede} data-testid="news-lede"><span className={own.label}>From {s.outlet || 'the source'}:</span> {s.summary}</span> : null}
       </button>
     </li>)}
@@ -264,8 +260,10 @@ export function holdingsAgeNote(data: HoldingsAnswer): string | null {
   return `Your holdings ${at ? `as of ${at} IST` : 'from the last good read'}${data.loggedIn === false ? ' · Kite login needed for a fresh read' : ''}`;
 }
 
-export function toCard(plan: CardPlan, now: number, failures: NewsReadFailure[] = [], note: string | null = null): GridCard {
-  const plain = plainNewsCard(plan, now);
+export function toCard(plan: CardPlan, now: number, failures: NewsReadFailure[] = [], note: string | null = null, updating = false): GridCard {
+  const shown = plainNewsCard(plan, now);
+  // T-4056: while a new choice's answer is read, every card keeps the last answer, marked so (the one Updating mark)
+  const plain = markUpdating(shown, updating);
   const card = note ? {...plain, body: <><p className="ui-small" data-testid="news-holdings-age">{note}</p>{plain.body}</>} : plain;
   if (!failures.length) return card;
   return {...card, state: undefined, reason: undefined, urgency: 'act',
@@ -274,7 +272,10 @@ export function toCard(plan: CardPlan, now: number, failures: NewsReadFailure[] 
 
 /** A card plan (./news-screens newsCardPlan) as a grid card: the first rows in the body, the rest under "more". */
 function plainNewsCard(plan: CardPlan, now: number): GridCard {
-  const head = {id: plan.id, title: plan.title, urgency: plan.urgency, count: plan.count};
+  // T-4050: a list card scrolls inside its body (layout.json grid.bodyMaxVh, elastic down to bodyMinVh) so no list card
+  // stretches its column past the others; a card with nothing for this choice keeps its place, calm (no urgency word)
+  const head = {id: plan.id, title: plan.title, urgency: plan.urgency, count: plan.count, calm: !plan.count,
+    scroll: Boolean(plan.rows?.length || plan.stories?.length)};
   if (plan.state === 'na') return {...head, state: 'na', reason: plan.line};
   const extra = plan.footer ? <span data-testid="news-unread">{plan.footer}</span> : undefined;
   if (plan.rows?.length) {
@@ -290,7 +291,23 @@ function plainNewsCard(plan: CardPlan, now: number): GridCard {
   return {...head, footer: extra, body: <div data-testid="news-line"><EmptyState
     state={plan.line?.startsWith('Reading ') ? 'waiting' : plan.line?.includes('could not be read') ? 'unavailable' : 'none'}
     title={plan.line || 'No stories have been recorded yet.'}
-    reason={plan.id === 'yours' ? 'Matching stories appear when the feed names one of your stocks.' : 'Stories appear as news sources publish and the feed records them.'} today /></div>};
+    reason={plan.id === 'mine' ? 'Matching stories appear when the feed names one of your stocks.' : 'Stories appear as news sources publish and the feed records them.'} today /></div>};
+}
+
+/** T-4056: a news read that keeps the last answer on screen (marked Updating by the board) while a new window, filter or
+ *  search is read, so no card empties or moves on a choice. */
+export function keptNewsQuery(params: Parameters<typeof newsQuery>[0]) {
+  return {...newsQuery(params), placeholderData: keepPreviousData};
+}
+
+/** T-4050 (owner 17 Nov 2026: 'few cards just appeared after long time'): the board's first answer. Today's ideas and the
+ *  rows of your stocks come from reads that answer after the feed (positions, holdings, ideas, then the stories on your
+ *  stocks), so those cards popped in and pushed the others across columns; the board stays one loading card until every
+ *  read it draws from has answered (or failed), then draws every card at once. World draws from the feed only. */
+export function firstAnswerStatus({feedPending, feedError, world = false, minePending = false, heldPending = false}: {feedPending: boolean;
+  feedError: boolean; world?: boolean; minePending?: boolean; heldPending?: boolean}): 'loading' | 'error' | 'ok' {
+  if (feedError) return 'error';
+  return feedPending || (!world && (minePending || heldPending)) ? 'loading' : 'ok';
 }
 
 export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' | 'world'; symbol?: string}) {
@@ -318,7 +335,8 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   const about = focus ? [focus, ...aliases].join(',') : '';
   const marked = {category: filters.category, severity: filters.severity, officialOnly: filters.officialOnly,
     source: filters.source.trim(), sector: filters.sector.trim()};
-  const pages = useQueries({queries: offsets.map((offset) => newsQuery({windowHours, offset, limit: pageLimit(offset), region, linkedOnly, about, ...marked}))});
+  // T-4056: a new window, filter or search keeps the last answer on screen (marked Updating) until the new one is in
+  const pages = useQueries({queries: offsets.map((offset) => keptNewsQuery({windowHours, offset, limit: pageLimit(offset), region, linkedOnly, about, ...marked}))});
   const shellPhase = layoutPhase(useShellSession());
   const closed = shellPhase === 'closed';
   const ai = useOpsBoard(selectAi);
@@ -356,13 +374,15 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   const mineState = reads.every(([, bad, pending]) => bad || pending) && reads.some(([, , pending]) => pending) ? 'loading' as const
     : unread.length === reads.length ? 'none' as const : 'ok' as const;
   // Owner, 7 Nov 2026: one read of every symbol you hold or trade, whatever pages of the feed are loaded; its key does not
-  // depend on the read order, the render or the page's window. A viewer who is not the owner has no such symbols (T-1981:
-  // those reads are refused), so nothing is asked. A search or ?symbol= narrows the page to its own stories.
-  const heldAbout = focus || search.trim() ? '' : holdingsAbout(mine);
-  const heldRead = useQuery({...newsQuery({windowHours: HOLDINGS_NEWS_HOURS, offset: 0, limit: HOLDINGS_NEWS_LIMIT, region: 'ALL', about: heldAbout}), enabled: Boolean(heldAbout)});
+  // depend on the read order or the render. A viewer who is not the owner has no such symbols (T-1981: those reads are
+  // refused), so nothing is asked. T-3945: a search or ?symbol= narrows these stories the same way as the feed (the card
+  // used to vanish); T-3952: the read covers the page's chosen window.
+  const heldAbout = holdingsAbout(mine);
+  const heldRead = useQuery({...keptNewsQuery({windowHours, offset: 0, limit: HOLDINGS_NEWS_LIMIT, region: 'ALL', about: heldAbout}), enabled: Boolean(heldAbout)});
   const heldBody = heldRead.data as NewsPageBody | undefined;
-  const heldFed = mapFeed([heldBody], {}, now);
-  const heldStories = [...(aiHidden ? withoutAiSummaries(heldFed) as typeof heldFed : heldFed).stories, ...feed.stories];
+  const heldFed = mapFeed([heldBody], {search}, now);
+  const heldOwn = (aiHidden ? withoutAiSummaries(heldFed) as typeof heldFed : heldFed).stories;
+  const heldStories = [...(focus ? storiesOn(heldOwn, focus, aliases) as StoryView[] : heldOwn), ...feed.stories];
   const held: HoldingsRead = heldBody ? (heldBody.page?.hasMore ? 'cut' : 'ok') : heldRead.isError ? 'failed' : 'loading';
   // the move: Kite's holdings, the batched price read and the shell's index read (no read of its own), labelled off-market
   const indexRead = useMarketIndices(0, true);
@@ -396,9 +416,12 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   // UI WP-2 (spec N2): News › World is the world feed by where it matters (India effect, US, rest of the world), with
   // its own figures; your trades, today's ideas and India's index chips are India's (./news-screens worldCardPlan)
   const world = tab === 'world';
-  const planInput = {status: first.isError ? 'error' as const : first.isPending ? 'loading' as const : 'ok' as const,
+  const updating = pages.some((p) => p.isPlaceholderData) || heldRead.isPlaceholderData;
+  const planInput = {status: firstAnswerStatus({feedPending: first.isPending, feedError: first.isError, world,
+      minePending: reads.some(([, , pending]) => pending), heldPending: Boolean(heldAbout) && heldRead.isPending}),
     error: first.error instanceof Error ? first.error.message : '', loaded: feed.loaded, matching: feed.matching,
-    refreshing: feed.refreshing, noSources: feed.noSources, mineState, unread};
+    refreshing: feed.refreshing, noSources: feed.noSources, mineState, unread,
+    narrowed: filtersOn(filters) || Boolean(search.trim()) || Boolean(focus) || linkedOnly};
   const plans = world ? worldCardPlan(feed.stories, planInput) : newsCardPlan(view, planInput);
   const busy = refreshing || feed.refreshing;
   const setFilter = (v: FilterValues) => { setFilters(v); setOffsets([...FIRST_OFFSETS]); };
@@ -420,7 +443,7 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   ];
   const failuresFor = (plan: CardPlan) => [
     ...feedFailures,
-    ...personalFailures.filter(failure => plan.id === 'yours' || plan.id === 'other'
+    ...personalFailures.filter(failure => plan.id === 'other'
       || (plan.id === 'mine' && ['positions', 'holdings'].includes(failure.id))
       || (plan.id === 'watch' && failure.id === 'ideas')),
     ...(priceRead.isError && plan.rows?.some(row => need.includes(row.symbol)) ? [failedRead('prices', 'stock prices', priceRead)] : []),
@@ -436,7 +459,7 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   return (
     <main className={own.screen} data-page="news" data-tab={tab}>
       <h1 className="ui-sr">{label}</h1>
-      <PageLayout label={label} kpis={world ? worldKpis(kpis, bodies, kpiInput) : kpis} top={top} cards={plans.map((p) => toCard(p, now, failuresFor(p), ['yours', 'other', 'mine'].includes(p.id) ? holdingsNote : null))} />
+      <PageLayout label={label} kpis={world ? worldKpis(kpis, bodies, kpiInput) : kpis} top={top} cards={plans.map((p) => toCard(p, now, failuresFor(p), ['other', 'mine'].includes(p.id) ? holdingsNote : null, updating))} />
     </main>
   );
 }

@@ -268,12 +268,19 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
     _fold_and_label(row, item, lv)
     news_row(row, item.get("news_context"))
     opinion_row(row, item.get("second_opinion"))
+    from ideas import alert_record
+    record_row(row, alert_record.current_view(item))
     if detail.get("my_strategy") or item.get("my_strategy"):
         row["my_strategy"] = True   # the owner's own setup: the front door refuses this read to anyone else (T-3383)
         row["edge_rank"] = my_strategies.edge_rank(desk_view_facts.my_grade(item))   # T-3358: orders rows, never hides
     from ideas.ideas.priority_list import entry_for, family_of
     # T-3590: the idea's family code, the key the Desk joins to your Trades results by idea type (never shown as a code)
     row["family"] = family_of(item) or None
+    # T-4054: one card per contract (internal, never served): its key and, for an idea the options lane did not make, its
+    # rule in plain words (a lane idea's rules come from the lane log, option_lane.agree.agreeing)
+    row["contract_key"] = desk_action.contract_key(item)
+    if not lane_facts and row["family"]:
+        row["rule"] = plain(row["family"].lower().replace("_", " "))
     if (listed := entry_for(item, priority)):
         evidence = plain(listed["evidence"], 400)
         row["priority"] = {"label": plain(listed["label"]), "evidence": evidence}
@@ -311,6 +318,17 @@ def news_row(row: dict, news: Any) -> None:
         row["lines"] = [*row.get("lines", []), row["news"]["later"][-1]][:desk_view_facts.LINES_MAX]
 
 
+def record_row(row: dict, record: Any) -> None:
+    """How past alerts of this idea's kind did after the fact (ideas/alert_record.py): its chips, after the others, each
+    with its full sentences and build time as the title. A label only: never the status, the band, the rank or the alert."""
+    if not isinstance(record, dict):
+        return
+    chips = [{"text": plain(c["text"]), "tone": c.get("tone") or "mute", "title": plain(c.get("title"))}   # whole: no cut
+             for c in record.get("chips") or [] if isinstance(c, dict) and c.get("text")]
+    if chips:
+        row["chips"] = [*row.get("chips", []), *chips]
+
+
 def opinion_row(row: dict, opinion: Any) -> None:
     """T-3651: a sent alert's second opinion on its row: one chip ("Numbers + market data agree / disagree / measuring",
     precomputed: the read never waits for a score), ``second_opinion`` for the case, and ``agreement`` for the Act now
@@ -336,8 +354,61 @@ def lane_row(entry: dict) -> dict:
                                       "no contract picked") if x))
     row = {"key": f"lane:{entry.get('trigger_id')}", "band": INFO, "group": group, "label": plain(f"Buy {name}"),
            "status": plain(entry.get("status")) or "Not alerted", "numbers": [], "why": plain(entry.get("words"), WHY_MAX) or None,
-           "at": entry.get("at"), "idea_id": entry.get("idea_id"), "kind": "setup"}   # its idea's alert row is not repeated
+           "at": entry.get("at"), "idea_id": entry.get("idea_id"), "kind": "setup",   # its idea's alert row is not repeated
+           "contract_key": lane_key(entry), "rule": entry.get("rule")}   # T-4054: one card per contract (internal)
     return desk_view_kinds.classify(row, plain=plain, underlying=symbol)
+
+
+AGREE_FACT = "Rules that agree"
+SIGNALS_FACT = "Signals today"
+
+
+def lane_key(entry: dict) -> str | None:
+    """T-4054: an options lane setup's contract key (desk_action.contract_key's form: a lane setup is always a buy)."""
+    ts = str(entry.get("tradingsymbol") or "").strip().upper()
+    return f"{ts}:BUY" if ts else None
+
+
+def _lead_order(row: dict) -> tuple:
+    """The card that speaks for a contract: the most urgent band and part (Take now before Sent, still running), an idea
+    before a lane setup, then the newest."""
+    at = _parse(row.get("changed_at") or row.get("at"))
+    parts = (needs_you.TAKE, needs_you.RUNNING, None)
+    return (BANDS.index(row["band"]), parts.index(row.get("part")) if row.get("part") in parts else len(parts),
+            row.get("kind") != "idea", -(at.timestamp() if at is not None else float("-inf")))
+
+
+def one_per_contract(rows: list[dict], agree: dict | None = None) -> list[dict]:
+    """T-4054 (owner 17 Nov 2026: "Buy SAGILITY NOV 45 CE- multiple such alerts"; live 17 Nov: 'Buy FINNIFTY DEC 28300
+    CE' six times in Info, one row per candle the lane tried it on): one contract and side = one card. The rows that
+    share a ``contract_key`` fold into the most urgent one (_lead_order); it keeps its place, band and status, and says
+    how many rules agree (a chip on its face) and names them in its details (fact "Rules that agree"; ``agree``: {idea id:
+    names} of the lane's joined signals, option_lane.agree.agreeing), and how many signals the contract had today. A row
+    without a key is never merged. The served order of the kept rows is unchanged (rank sorts later)."""
+    agree = agree or {}
+    groups: dict[str, list[dict]] = {}
+    for row in rows:
+        if row.get("contract_key"):
+            groups.setdefault(row["contract_key"], []).append(row)
+    drop = set()
+    for group in groups.values():
+        lead = min(group, key=_lead_order)
+        names: list[str] = []
+        for row in sorted(group, key=lambda r: str(r.get("at") or "")):
+            for name in [*agree.get(str(row.get("idea_id") or ""), []), *([row["rule"]] if row.get("rule") else [])]:
+                if (name := plain(name)) and name not in names:
+                    names.append(name)
+        facts = list(lead.get("facts") or lead.get("numbers") or [])
+        if len(names) > 1:
+            lead["chips"] = [*lead.get("chips", []), {"text": f"{len(names)} rules agree", "tone": "info",
+                                                      "title": ", ".join(names)}]
+            facts.append({"name": AGREE_FACT, "value": ", ".join(names)})
+        if len(group) > 1:
+            facts.append({"name": SIGNALS_FACT, "value": str(len(group))})
+        if facts != list(lead.get("facts") or lead.get("numbers") or []):
+            lead["facts"] = facts
+        drop |= {id(r) for r in group if r is not lead}
+    return [r for r in rows if id(r) not in drop]
 
 
 def one_per_setup(rows: list[dict]) -> list[dict]:
@@ -832,6 +903,7 @@ def _ideas(result: dict, priority: dict | None = None) -> list[dict]:
     rows += one_per_setup([lane_row({**e, "status": ended[str(e["idea_id"])]["status"],
                                       "words": ended[str(e["idea_id"])]["words"]}
                                      if str(e.get("idea_id") or "") in ended else e) for e in lanes])   # T-3472
+    rows = one_per_contract(rows, why.get("agree") if isinstance(why.get("agree"), dict) else None)   # T-4054
     in_lane = {str(e.get("idea_id")) for e in lanes if e.get("idea_id")}
     rows += [lifecycle_row(e) for idea_id, e in ended.items() if idea_id not in in_lane]
     choices = link_choices(result.get("active"))
@@ -871,12 +943,16 @@ def act_rows(result: dict) -> list[dict]:
             if band == ACT:
                 rows.append({"key": f"idea:{item.get('event_id')}", "band": band, "group": _LANE_GROUP.get(
                     desk_action.asset_lane(item), "other"), "label": idea_label(item), "status": status, "part": part,
-                    "at": _time(item), "changed_at": changed_at(item), "idea_id": pay.get("idea_id"), "kind": "idea"})
+                    "at": _time(item), "changed_at": changed_at(item), "idea_id": pay.get("idea_id"), "kind": "idea",
+                    "contract_key": desk_action.contract_key(item)})
     why = queue.get("why_none") if isinstance(queue.get("why_none"), dict) else {}
     listed |= {str(e["idea_id"]) for e in why.get("lifecycle_rows") or [] if isinstance(e, dict) and e.get("idea_id")}
     listed |= {str(e["idea_id"]) for e in why.get("lane_rows") or [] if isinstance(e, dict) and e.get("idea_id")}
     listed |= {r["idea_id"] for r in (waiting_row(w, []) for w in result.get("waiting") or [] if isinstance(w, dict))
                if r.get("idea_id")}
+    rows = one_per_contract(rows)   # T-4054: the same one card per contract as the full view's Act now
+    for r in rows:
+        r.pop("contract_key", None)
     rows +=[r for r in _alerts(result, listed) if r["band"] == ACT]
     return rank(rows)
 
@@ -932,18 +1008,26 @@ def build(result: dict | None, meta: dict | None = None, error: str | None = Non
     listed = {r["idea_id"] for r in ideas if r.get("idea_id")}
     alerts, p_alerts = _part(_alerts, result, listed)
     rows = rank([*ideas, *alerts, *watching, *experimental])
-    return _body(rows, {"ideas": p_ideas, "alerts": p_alerts, "watch": p_watch, "experimental": p_exp}, meta,
-                 desk_view_kpis.kpis(result, rows), scanner)
+    parts = {"ideas": p_ideas, "alerts": p_alerts, "watch": p_watch, "experimental": p_exp}
+    # T-3773: nothing to take now: the silence card says so, with its time and what would change it
+    from ideas import desk_view_silence
+    quiet = desk_view_silence.silence(rows, parts, result.get("as_of"),
+                                      watch.get("scanner") if isinstance(watch, dict) else None,
+                                      watch.get("clock") if isinstance(watch, dict) else None, plain)
+    return _body(rows, parts, meta, desk_view_kpis.kpis(result, rows), scanner, quiet)
 
 
-def _body(rows: list[dict], parts: dict, meta: dict | None, kpis: list[dict], scanner: dict | None = None) -> dict:
+def _body(rows: list[dict], parts: dict, meta: dict | None, kpis: list[dict], scanner: dict | None = None,
+          silence: dict | None = None) -> dict:
     for row in rows:
-        row.pop("idea_id", None)
+        for key in ("idea_id", "contract_key", "rule"):   # internal: the merge keys (T-4054)
+            row.pop(key, None)
         if "idea_kind" not in row:   # owner 16 Nov 2026: every row says its kind (levels, picks, alerts, lifecycle rows)
             desk_view_kinds.classify(row, plain=plain)
     # no row counts here: the page counts the rows it is served (a stripped read must not count the owner's own rows);
     # owner 16 Nov 2026: ``kinds`` is the page's kind switcher (what each kind watches, its sides, what is not produced)
-    core = {"rows": rows, "parts": parts, "kpis": kpis, "scanner": scanner, "kinds": desk_view_kinds.catalogue_safe()}
+    core = {"rows": rows, "parts": parts, "kpis": kpis, "scanner": scanner, "silence": silence,
+            "kinds": desk_view_kinds.catalogue_safe()}
     version = hashlib.sha1(json.dumps(core, sort_keys=True, default=str).encode()).hexdigest()[:16]
     return {"view": "desk", **core, "version": version,
             "source": {"monitor_version": (meta or {}).get("version"), "monitor_built_at": (meta or {}).get("built_at")},

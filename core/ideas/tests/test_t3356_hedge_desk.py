@@ -12,7 +12,7 @@ from ideas.alerts import facts
 
 T0 = datetime(2026, 11, 12, 7, 40, tzinfo=timezone.utc)   # 13:10 IST, SIMULATED
 CFG = {"approach": {"stop_fraction": 0.25, "target_fraction": 0.15, "min_denominator_pct": 0.03, "clear_margin": 0.0}}
-HEDGE = {"group": "hedge:BANKNIFTY:LONG", "role": "PROTECTION", "label": "BANKNIFTY hedged pair"}
+HEDGE = {"group": "hedge:BANKNIFTY:LONG", "role": "PROTECTION", "label": "BANKNIFTY protective put"}
 
 
 def _put(**over) -> dict:

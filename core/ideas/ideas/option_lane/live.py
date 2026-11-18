@@ -6,6 +6,14 @@ Reads: the catalogue and the bar cache (``service.catalogue`` / ``service._prefe
 F&O underlying, a gap one history read), the evening list (the paper-ledger file, read only), the stored day candles
 (the previous session's high and low), the waiting option-quote read (liquidity.prefetch_contract_quotes: the stream
 first, REST for the rest) and the My strategies rows (option_lane.mine_read). Writes: record.StoreRecorder.
+
+T-4064 (live 17 Nov 2026, an ideas restart at 19:32 IST off-market): the lane ran every minute all night: the My
+strategies scan judged the 15:15 candle ("15 My strategy setups arrived 270 min after their candle"), the re-check of
+sent alerts announced a 14:30 change, and the warm-up and re-check reads made 1,410 history reads in an hour. Now
+``start`` does nothing while the lane rests (fire.resting, the session owner's times: after the F&O close's last final
+candle, overnight, weekends and holidays, until the next pre-open): no lane pass, no My strategies scan or warm-up, no
+re-check, no quote tape. One plain line says so once per rest; the Desk serves the session's last re-checks, kept on
+disk (signal_hold.keep / restore) so a restart serves them too.
 """
 from __future__ import annotations
 
@@ -19,7 +27,7 @@ from ideas import clock as clk
 from ideas.clock import IST
 from ideas.ideas import ban_gate, liquidity, my_strategies, pacing
 from ideas.ideas.index_targets import index_targets
-from ideas.ideas.option_lane import record, runner, signal_hold
+from ideas.ideas.option_lane import fire, record, runner, signal_hold
 from ideas.ideas.option_lane.mine_read import MineReads
 from ideas.ideas.option_lane.types import LaneDeps
 from ideas.ideas.strategy_ideas.live import LiveStrategyIdeas
@@ -60,6 +68,7 @@ def source_unreachable(exc: BaseException) -> BaseException | None:
 
 def _hm(at: datetime) -> str:
     return f"{at.astimezone(IST):%H:%M}"
+
 
 
 class BarsLate(Exception):
@@ -113,6 +122,10 @@ class LiveLane:
         self.strategy_ideas = LiveStrategyIdeas(service)   # T-3612: the Desk's multi-leg Strategy ideas
         self.confirms: set = set()         # T-3701: the confirm wakes still waiting (held until done)
         self.task_at: datetime | None = None   # review A F-12: the close the running task started for
+        self.rest_said: tuple | None = None     # T-4064: the rest already said in the log (session, rests from)
+        self.kept = signal_hold.kept_for(getattr(service, "store", None))   # T-4064: the re-checks on disk
+        if self.kept is not None:
+            signal_hold.restore(signal_hold.HOLDS, self.kept)
 
     def follow(self, contracts: list[dict]) -> None:
         """T-3291 (owner 10 Nov 2026: "never miss storing those details"): remember every contract the lane picked or
@@ -141,9 +154,40 @@ class LiveLane:
         self.tape_task = asyncio.ensure_future(read())
         return self.tape_task
 
+    def rests(self, at: datetime) -> bool:
+        """T-4064: True while the lane rests (fire.resting); the first close of each rest says so in one plain line and
+        in the service state."""
+        rest = fire.resting(at, self._schedule())
+        if rest is None:
+            return False
+        if self.rest_said != rest:
+            self.rest_said = rest
+            words = self._rest_words(at, *rest)
+            _log.info("%s", words)
+            self.service.state["option_lane_rest"] = {"at": at.isoformat(), "words": words,
+                                                      "session": rest[0].isoformat() if rest[0] else None}
+        return True
+
+    def _rest_words(self, at: datetime, day: date | None, since: datetime | None) -> str:
+        if day is None:
+            return ("Market calendar does not confirm today's session: the options lane, its My strategies scan and the "
+                    "re-check of sent alerts wait, with no reads, until it does")
+        nxt = shared.session.next_session(day, schedule=self._schedule())   # the one after the session it rests after (at 04:15 on a session day that is today, not tomorrow)
+        run = signal_hold.HOLDS.get(signal_hold.RUN_KEY) or {}
+        sent = sum(1 for key, row in signal_hold.HOLDS.items()
+                   if key != signal_hold.RUN_KEY and row.get("session") == day.isoformat())
+        checked = run.get("checked_at") if run.get("session") == day.isoformat() else None
+        served = (f"the Desk shows the last re-check of {sent} sent alerts ({_hm(datetime.fromisoformat(checked))})"
+                  if sent and checked else "no sent alert of that session to re-check")
+        over = f" at {_hm(since)}" if since is not None else ""
+        return (f"Market closed (the {day:%d %b} session's options lane ended{over}): no setup scan, lane pass, alert "
+                f"re-check or history read until the next session ({nxt:%a %d %b}); {served}")
+
     def start(self, at: datetime) -> asyncio.Future | None:
         """Run the lane for the close before ``at``; a run still going is left to finish (the next close carries on).
-        A failure is logged and shown in the service state; it never stops the worker."""
+        A failure is logged and shown in the service state; it never stops the worker. T-4064: nothing while it rests."""
+        if self.rests(at):
+            return None
         self.keep_taped()
         store = self.service.store
         if self.task is not None and not self.task.done():
@@ -173,6 +217,8 @@ class LiveLane:
             self.strategy_ideas.start(at, deps)   # T-3612: its own task, on its own grid closes only
             results = await runner.run_bar_close(at, deps)
             await signal_hold.refresh(at, deps, signal_hold.HOLDS)   # T-3842: each sent alert's own signal, again
+            if self.kept is not None:   # T-4064: a restart serves the session's last re-checks (written off the loop)
+                await asyncio.to_thread(signal_hold.keep, signal_hold.HOLDS, self.kept)
             self.service.state["option_lane"] = {**runner.summary(at, results), **await self._alert_counts(deps, at)}
             store.option_lane_failed_closes = 0
             if tries > 1:

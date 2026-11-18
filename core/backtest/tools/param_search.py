@@ -137,12 +137,41 @@ def cache_loader(root: Path, config: dict) -> Callable[[str], dict]:
     return load
 
 
+_PREP: dict = {}   # the fork pool's shared inputs (fork: nothing pickled in)
+
+
+def _prepare_symbol(symbol: str) -> list[dict]:
+    """One underlying's prepared trades (see ``prepare``); runs inline or in a forked worker."""
+    from backtest.core.engine import expiry_week_cut, premium_bars
+    items, load_bars, rate, minutes = _PREP["by_symbol"][symbol], _PREP["load"], _PREP["rate"], _PREP["minutes"]
+    sessions = load_bars(symbol)
+    out = []
+    for r in items:
+        day = date.fromisoformat(r["session"])
+        bars = sessions.get(day) or []
+        if not bars:
+            continue
+        c = contract_of(r)
+        prem = premium_bars(bars, c, float(r["iv"]), rate, minutes)
+        if r["family"].startswith("INTRADAY"):
+            prem, _ = expiry_week_cut(prem, c, day, minutes)
+        entry_at = datetime.fromisoformat(r["entry_at"])
+        plan_exit = datetime.fromisoformat(r["managed_exit"]["plan_exit_at"])
+        keep = [[int(b.ts.timestamp()), b.open, b.high, b.low, b.close] for b in prem
+                if b.ts + timedelta(minutes=minutes) >= entry_at and b.ts < plan_exit]
+        if keep:
+            out.append({"key": f"{r['symbol']}|{r['entry_at']}|{r['contract']}", "row": slim(r), "bars": keep})
+    return out
+
+
 def prepare(rows: list[dict], load_bars: Callable[[str], dict], rate: float, minutes: int = 5,
-            dev_sessions: Iterable[str] | None = None) -> list[dict]:
+            dev_sessions: Iterable[str] | None = None, workers: int = 1) -> list[dict]:
     """Per development trade: its entry session's premium path (engine model) up to its own plan exit, as compact
     [epoch, o, h, l, c] rows. Refuses a row outside ``dev_sessions`` (defence in depth: the reader already dropped
-    them) and loads bars per symbol only for development trades."""
-    from backtest.core.engine import expiry_week_cut, premium_bars
+    them) and loads bars per symbol only for development trades. Owner 17 Nov 2026 22:25 (the research loop ran on one
+    CPU of 16 for an hour): with ``workers`` > 1 the underlyings are prepared in a forked pool; the result is the same,
+    in the same symbol order, and progress is printed as underlyings finish."""
+    import multiprocessing
     allowed = set(dev_sessions) if dev_sessions is not None else None
     by_symbol: dict[str, list[dict]] = defaultdict(list)
     for r in rows:
@@ -150,26 +179,27 @@ def prepare(rows: list[dict], load_bars: Callable[[str], dict], rate: float, min
             raise ValueError(f"prepare: {r['session']} is not a development session")
         if (r.get("managed_exit") or {}).get("plan_exit_at") and r.get("planned_entry") is not None:
             by_symbol[r["symbol"]].append(r)
-    out = []
-    for k, (symbol, items) in enumerate(sorted(by_symbol.items())):
-        if k % 25 == 0:
-            print(f"prepare {k}/{len(by_symbol)} underlyings", file=sys.stderr, flush=True)
-        sessions = load_bars(symbol)
-        for r in items:
-            day = date.fromisoformat(r["session"])
-            bars = sessions.get(day) or []
-            if not bars:
-                continue
-            c = contract_of(r)
-            prem = premium_bars(bars, c, float(r["iv"]), rate, minutes)
-            if r["family"].startswith("INTRADAY"):
-                prem, _ = expiry_week_cut(prem, c, day, minutes)
-            entry_at = datetime.fromisoformat(r["entry_at"])
-            plan_exit = datetime.fromisoformat(r["managed_exit"]["plan_exit_at"])
-            keep = [[int(b.ts.timestamp()), b.open, b.high, b.low, b.close] for b in prem
-                    if b.ts + timedelta(minutes=minutes) >= entry_at and b.ts < plan_exit]
-            if keep:
-                out.append({"key": f"{r['symbol']}|{r['entry_at']}|{r['contract']}", "row": slim(r), "bars": keep})
+    symbols = sorted(by_symbol)
+    _PREP.update(by_symbol=by_symbol, load=load_bars, rate=rate, minutes=minutes)
+    total, out = len(symbols), []
+    use = max(1, min(int(workers or 1), total)) if "fork" in multiprocessing.get_all_start_methods() else 1
+    print(f"prepare: {total} underlyings on {use} worker(s)", file=sys.stderr, flush=True)
+    try:
+        if use <= 1:
+            parts = map(_prepare_symbol, symbols)
+            pool = None
+        else:
+            from concurrent.futures import ProcessPoolExecutor
+            pool = ProcessPoolExecutor(max_workers=use, mp_context=multiprocessing.get_context("fork"))
+            parts = pool.map(_prepare_symbol, symbols, chunksize=4)
+        for k, part in enumerate(parts, start=1):
+            out.extend(part)
+            if k % 25 == 0 or k == total:
+                print(f"prepare {k}/{total} underlyings", file=sys.stderr, flush=True)
+        if pool is not None:
+            pool.shutdown()
+    finally:
+        _PREP.clear()
     return out
 
 
@@ -364,8 +394,11 @@ def freeze_held(now: datetime) -> bool:
 def run_search(items: list[dict], meta: dict, out: Path, *, family: str, side: str, seed: int, max_trials: int,
                max_minutes: float, fold_sessions: int, costs: dict, ambiguous_rule: str, root: Path | None = None,
                now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
-               held: Callable[[datetime], bool] = freeze_held, min_free_mb: int = 512) -> dict:
-    """Run up to ``max_trials`` new DONE variants (resuming the ledger); returns counts. Every attempt is a row."""
+               held: Callable[[datetime], bool] = freeze_held, min_free_mb: int = 512, workers: int = 1) -> dict:
+    """Run up to ``max_trials`` new DONE variants (resuming the ledger); returns counts. Every attempt is a row.
+    Owner 17 Nov 2026 22:35 ("restart it with required power"): with ``workers`` > 1 the variants are evaluated a batch
+    of ``workers`` at a time in a forked pool; the ledger gets the same rows in the same order (the stop checks run
+    before each batch, so a time budget may be passed by at most one batch)."""
     check_out_dir(out, root)
     out.mkdir(parents=True, exist_ok=True)
     if held(now()):
@@ -383,36 +416,79 @@ def run_search(items: list[dict], meta: dict, out: Path, *, family: str, side: s
                    if r.get("experiment_id") == exp["experiment_id"] and r.get("status") in ("DONE", "FAILED")}
         (out / f"experiment_{exp['experiment_id']}.json").write_text(json.dumps(exp, indent=1), encoding="utf-8")
         started = wallclock.monotonic()
-        for v in variants(seed):
-            t = manifest.trial(exp, v, "DONE")
-            if t["trial_id"] in settled:
-                counts["skipped_resume"] += 1
-                continue
-            reason = None
-            if counts["done"] + counts["failed"] >= max_trials:
-                break
-            if (wallclock.monotonic() - started) / 60.0 > max_minutes:
-                reason = f"time budget {max_minutes} min used"
-            elif shutil.disk_usage(out).free < min_free_mb * 1024 * 1024:
-                reason = f"less than {min_free_mb} MB free in {out}"
-            elif held(now()):
-                reason = "change freeze began (shared.session.change_freeze)"
-            elif (out / "STOP").exists():
-                reason = "STOP file in the out folder"
-            base = {"family": family, "side": side, "evaluated_at": now().astimezone(IST).isoformat(),
-                    "source": "PARAM_SEARCH", "scope": "RESEARCH", "ticket": "T-1154"}
-            if reason:
-                append_jsonl(ledger, [{**manifest.trial(exp, v, "CANCELLED", reason), **base}])
-                counts["cancelled"] += 1
-                break
-            try:
-                result = evaluate(items, v, block, costs, ambiguous_rule)
-                append_jsonl(ledger, [{**t, **base, "result": result}])
-                counts["done"] += 1
-            except Exception as exc:   # recorded, never silent: a FAILED trial still counts towards the trial count
-                append_jsonl(ledger, [{**manifest.trial(exp, v, "FAILED", f"{type(exc).__name__}: {exc}"), **base}])
-                counts["failed"] += 1
+        pending = list(variants(seed))
+        use = _search_workers(workers)
+        pool = None
+        if use > 1:
+            import multiprocessing
+            from concurrent.futures import ProcessPoolExecutor
+            _SEARCH.update(items=items, block=block, costs=costs, rule=ambiguous_rule)
+            pool = ProcessPoolExecutor(max_workers=use, mp_context=multiprocessing.get_context("fork"))
+        try:
+            i, full = 0, False
+            while i < len(pending) and not full:
+                batch = []
+                while i < len(pending) and len(batch) < use:
+                    v = pending[i]
+                    if manifest.trial(exp, v, "DONE")["trial_id"] in settled:
+                        counts["skipped_resume"] += 1
+                        i += 1
+                        continue
+                    if counts["done"] + counts["failed"] + len(batch) >= max_trials:
+                        full = True
+                        break
+                    batch.append(v)
+                    i += 1
+                if not batch:
+                    break
+                reason = None
+                if (wallclock.monotonic() - started) / 60.0 > max_minutes:
+                    reason = f"time budget {max_minutes} min used"
+                elif shutil.disk_usage(out).free < min_free_mb * 1024 * 1024:
+                    reason = f"less than {min_free_mb} MB free in {out}"
+                elif held(now()):
+                    reason = "change freeze began (shared.session.change_freeze)"
+                elif (out / "STOP").exists():
+                    reason = "STOP file in the out folder"
+                base = {"family": family, "side": side, "evaluated_at": now().astimezone(IST).isoformat(),
+                        "source": "PARAM_SEARCH", "scope": "RESEARCH", "ticket": "T-1154"}
+                if reason:
+                    append_jsonl(ledger, [{**manifest.trial(exp, batch[0], "CANCELLED", reason), **base}])
+                    counts["cancelled"] += 1
+                    break
+                results = (list(pool.map(_evaluate_one, batch)) if pool is not None
+                           else [_evaluate_inline(items, v, block, costs, ambiguous_rule) for v in batch])
+                for v, (result, error) in zip(batch, results):
+                    if error is None:
+                        append_jsonl(ledger, [{**manifest.trial(exp, v, "DONE"), **base, "result": result}])
+                        counts["done"] += 1
+                    else:   # recorded, never silent: a FAILED trial still counts towards the trial count
+                        append_jsonl(ledger, [{**manifest.trial(exp, v, "FAILED", error), **base}])
+                        counts["failed"] += 1
+        finally:
+            if pool is not None:
+                pool.shutdown()
+            _SEARCH.clear()
     return {**counts, "experiment_id": exp["experiment_id"]}
+
+
+_SEARCH: dict = {}   # the fork pool's shared inputs of run_search (nothing is pickled in but the variant)
+
+
+def _search_workers(workers: int) -> int:
+    import multiprocessing
+    return max(1, int(workers or 1)) if "fork" in multiprocessing.get_all_start_methods() else 1
+
+
+def _evaluate_inline(items, v, block, costs, rule) -> tuple[dict | None, str | None]:
+    try:
+        return evaluate(items, v, block, costs, rule), None
+    except Exception as exc:  # noqa: BLE001 - recorded as a FAILED trial, never silent
+        return None, f"{type(exc).__name__}: {exc}"
+
+
+def _evaluate_one(v: dict) -> tuple[dict | None, str | None]:
+    return _evaluate_inline(_SEARCH["items"], v, _SEARCH["block"], _SEARCH["costs"], _SEARCH["rule"])
 
 
 # ── report ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -539,7 +615,10 @@ def prepare_search(args, config: dict) -> tuple[list[dict], dict]:
     import market_rates
     split = read_split_trades(args.trades, args.family, args.side)
     rate = float(modelled_settings(config).get("risk_free_rate", market_rates.risk_free_rate()))
-    items = prepare(split["rows"], cache_loader(args.root, config), rate, dev_sessions=split["dev_sessions"])
+    from backtest.core.incremental import worker_count
+    workers = worker_count(config) if config else 1   # the backtest's own count: container CPUs and memory (owner 17 Nov)
+    items = prepare(split["rows"], cache_loader(args.root, config), rate, dev_sessions=split["dev_sessions"],
+                    workers=workers)
     meta = {"dev_sessions": split["dev_sessions"], "embargo": split["embargo"], "holdout_from": split["holdout_from"],
             "dropped_not_development": split["dropped_not_development"], "rate": rate,
             "trades_digest": _hash(sorted(i["key"] for i in items))}

@@ -15,7 +15,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from ideas.alerts import service
-from shared.contracts.alert_types import BACKUP_DRIVE_MISSING, CAPTURE_LOSS, STRATEGY_PRODUCER
+from shared.contracts.alert_types import BACKUP_DRIVE_MISSING, CAPTURE_LOSS, NEWS_SOURCE_SILENT, STRATEGY_PRODUCER
 
 FEED_FIELDS = ("alert_id", "alert_key", "fire_no", "fired_at", "data_as_of", "data_age_s", "data_source", "expires_at",
                "acked", "reports", "severity")
@@ -61,7 +61,8 @@ def annotate(conn, alerts: list[dict], now: datetime) -> list[dict]:
 # T-3092: an idea's notification has its row here too: its inbox card (pending or held) is a queue row, not a feed row.
 # T-3612: a Strategy idea (producer strategy_ideas) has no inbox row either; its card rides in alert_detail
 SERVICE_ONLY_PRODUCERS = (service.MONITOR, "LIQUIDITY_WATCH", service.LINKS, "watchdog", "capture_check", STRATEGY_PRODUCER,
-                          "backup_drive")   # T-3353: the external backup drive not attached, with its compact ``drive`` block
+                          "backup_drive",   # T-3353: the external backup drive not attached, with its compact ``drive`` block
+                          "news_sources")   # T-3738: an official news source silent in session, with its ``feed`` block
 SERVICE_ONLY_KINDS = (service.READY_TO_TAKE, *service.ENTRY_KINDS)
 SERVICE_ONLY_READ = 500   # T-3092: every open alert of a busy day, not capped to hide ideas (the service's own bound)
 
@@ -88,6 +89,9 @@ def service_only(conn, now: datetime, skip: set[str] | None = None) -> list[dict
         elif view["kind"] == BACKUP_DRIVE_MISSING:   # T-3353: which drive, since when
             from ideas.alerts import backup_drive
             rows[-1]["drive"] = backup_drive.drive_view(view.get("detail") or {})
+        elif view["kind"] == NEWS_SOURCE_SILENT:   # T-3738: which official source, its last good read
+            from ideas.alerts import news_sources
+            rows[-1]["feed"] = news_sources.feed_view(view.get("detail") or {})
     return rows
 
 

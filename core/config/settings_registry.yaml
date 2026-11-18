@@ -3031,6 +3031,23 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: trades.carry_check_at
+  group: alerts
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.carry_check.at
+  default: CM_CAS.close-30m
+  label: When the carry check of open positions is built
+  meaning: 'T-3772: the trades service builds the carry check (gap risk tonight, events before the next open, decay to the next open, your own hold rule) once a session for every open position at this session anchor (14:45 on a normal day: the cash session ends 15:15), resolved per day by core/shared/session.py; before it, and outside the session, the last stored read is shown with its time. Facts only: no advice, no order.'
+  unit: session anchor
+  range: a shared.session anchor
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/carry_check.py reads it through shared.session; core/trades/tests/test_t3772_carry_check.py (the time rule).'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant; needs a Tracker restart outside market hours.'
 - id: alerts.personal_account_reads
   group: alerts
   source:
@@ -7637,6 +7654,23 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: ops.gate_test_timeout_s
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: GATE_TEST_TIMEOUT_S
+  default: 300
+  label: How long one test may run in the gate
+  meaning: In the change-impact gate and `mm impact` a pytest test that runs longer than this many seconds fails by name ("TIMEOUT - <test> ran over <n> s") instead of holding the gate. 0 = no limit.
+  unit: seconds
+  range: 0-1800
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: Development tooling; it never stops a live service. Read only by scripts/heavy-run.sh heavy_test_timeout.
 - id: backtest.modelled_premium_benchmark
   group: ops
   source:
@@ -11822,6 +11856,8 @@ code_constants:
      reason: "T-3747 (review 17 Nov): how long the mood recorder waits before reading an unreadable mood.yaml again (it cannot come from that file); plumbing, no trading value"}
   - {file: core/backtest/sandbox/replay_vs_live.py, class: PROTOCOL, names: ["CLOSE_S"],
      reason: "Review C workstream A8 (17 Nov 2026): a replay alert matches a live one when it fires within one 1-minute close (60 s) of it; a report's matching tolerance, never a gate or a trading value"}
+  - {file: core/ideas/alerts/news_sources.py, class: OPERATIONS, names: ["CHECK_SECONDS", "FETCH_TIMEOUT_S", "POLLS_SILENT", "SILENT_AFTER_MINUTES"],
+     reason: "T-3738 (18 Nov 2026): the silent alert when an official news feed has no good read: UNCALIBRATED house bounds (60 min or 3 polls, whichever is longer, from the cash open; polled every 300 s, 2 s read timeout); the alert is silent and gates nothing, no trading value"}
   - {file: core/ideas/alerts/second_opinion.py, class: OPERATIONS, names: ["FETCH_TIMEOUT_S", "MAX_READS_PER_RUN", "NEWS_WAIT_SECONDS", "RETRY_SECONDS", "EXPLAIN_TIMEOUT_S", "DEDUP_MINUTES"],
      reason: "T-3651: the second opinion's background reads (timeout, reads per run, how long the facts wait for the at-send news read, score retry pacing): plumbing after the alert is out, no trading value. T-3656: the explainer read's timeout and the window that folds alerts of one symbol, side and family into one opportunity for the research figures (counting only, never a gate)"}
   - {file: core/ideas/desk_view.py, class: DISPLAY, names: ["AGREEMENT_NONE"],
@@ -11866,6 +11902,22 @@ code_constants:
      reason: "Owner 11 Nov 2026: the bound of one local read (collector bars, market-data instrument list) of the provisional list; plumbing, no trading value"}
   - {file: core/ideas/tomorrow_watchlist.py, name: NIFTY_DAY_MIN_PCT, class: TRADING_VALUE, value: 0.5, status: UNCALIBRATED,
      meaning: "T-3215: Tomorrow's watchlist (RESEARCH, display only) lists a pick against NIFTY's day move after the picks with it once NIFTY moved this % or more; pre-registered before the study (backtest/tools/tomorrow_watchlist_side_study.py: +0.029 % a slot, t 2.21, did not pass the t 3 bar); no exchange source"}
+  - {file: core/ideas/tomorrow_watchlist.py, name: STRONG_RUNNER_TOP_PCT, class: TRADING_VALUE, value: 5.0, status: UNCALIBRATED,
+     meaning: "T-3780 (owner design): a name whose day move is in the top this % of the ranked names is a strong runner: it is flagged on tomorrow's watchlist (RESEARCH, display only) and never dropped by the top-N cap, the market-order drop or the score filter; house value, no exchange source, not tested on past data"}
+  - {file: core/ideas/desk_view_silence.py, class: DISPLAY, names: ["IDEAS_SHOWN", "PRICE_SHOWN"],
+     reason: "T-3773: how many nearest price levels and watch ideas the silence card names; display counts, no trading value"}
+  - {file: core/trades/record_by_kind.py, name: FIRST_HOUR_MINUTES, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
+     meaning: "T-3760: entries in the first this many minutes after the session open count as the first hour; a reporting bucket for the owner's own record (display only, nothing is decided on it); house value, no exchange source"}
+  - {file: core/trades/record_by_kind.py, name: MIDDAY_END_MINUTES, class: TRADING_VALUE, value: 225, status: UNCALIBRATED,
+     meaning: "T-3760: entries up to this many minutes after the open count as midday (after it: afternoon); a reporting bucket for the owner's own record (display only, nothing is decided on it); house value, no exchange source"}
+  - {file: core/trades/record_by_kind.py, name: EXPIRY_NEAR_DAYS, class: TRADING_VALUE, value: 4, status: UNCALIBRATED,
+     meaning: "T-3760: calendar days from entry to expiry under this count as near expiry; a reporting bucket for the owner's own record (display only, nothing is decided on it); house value, no exchange source"}
+  - {file: core/trades/record_by_kind.py, name: EXPIRY_FAR_DAYS, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
+     meaning: "T-3760: calendar days from entry to expiry over this count as far from expiry (between: mid); a reporting bucket for the owner's own record (display only, nothing is decided on it); house value, no exchange source"}
+  - {file: core/trades/record_by_kind.py, name: HOLD_SHORT_MINUTES, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
+     meaning: "T-3760: a hold under this many minutes is a short hold; a reporting bucket for the owner's own record (display only, nothing is decided on it); house value, no exchange source"}
+  - {file: core/trades/record_by_kind.py, name: HOLD_LONG_MINUTES, class: TRADING_VALUE, value: 120, status: UNCALIBRATED,
+     meaning: "T-3760: a hold of this many minutes or more (not overnight) is a long hold; a reporting bucket for the owner's own record (display only, nothing is decided on it); house value, no exchange source"}
   - {file: core/ideas/backtest_freshness.py, name: PARTIAL_CURRENT_MAX_SHORT_SERIES, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
      meaning: "T-2079: up to this many series a few bars short in the newest session, backtest results read current with a note"}
   - {file: core/ideas/alert_review.py, name: TAPE_WINDOW_S, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
@@ -12104,7 +12156,7 @@ code_constants:
      reason: "T-3809 (review 17 Nov): how close a deploy must finish to a service restart for the System page to count that restart as the deploy's (the probe interval before it, the deploy's smoke and checks after it); information only, no trading value, no gate reads them"}
   - {file: core/ideas/batch_health.py, class: OPERATIONS, names: ["REDEPLOY_WAIT_HOURS", "NIGHT_AFTER_SLOT_HOURS"],
      reason: "T-3809 (review 17 Nov): how long a job failure fixed by a jobs deploy is a warning before it is an incident again (24 h, or the night after its next after-close slot); operations wording of the System page, no trading value"}
-  - {file: core/ideas/storage_view.py, class: DISPLAY, names: ["CAP_CEILING"],
+  - {file: core/ideas/storage_view.py, class: DISPLAY, names: ["CAP_CEILING", "DRIVE_CONSUMERS_SHOWN"],
      reason: "T-3809 (review 17 Nov, UNCALIBRATED): a size-capped store's file may exceed its cap by index and free pages up to this multiple before System > Storage says check; information only, no trading value"}
   - {file: core/ideas/reliability_day.py, class: DISPLAY, names: ["WITHDRAWN_WITHIN_S", "AFTER_RESTART_S", "MIN_READS", "MEMORY_WARM_UP_S"],
      reason: "T-2443: the windows the System > Health daily reliability numbers count in (reliability review 30 Oct: alerts withdrawn within 60 s, first reads in the 5 minutes after a restart, at least 5 reads before a restart is judged); information only, no trading value, no gate reads them"}
@@ -12348,7 +12400,9 @@ code_constants:
      reason: "the lock-busy exit code (cli run's, TRANSIENT for the scheduler) and how often a waiting chain step checks the backtest run lock: plumbing with no trading value"}
   - {file: core/backtest/core/stale_check.py, class: OPERATIONS, names: ["PROGRESS_STALE_MINUTES"],
      reason: "a rebuild progress file not updated for this many minutes is considered stale (the rebuild was killed): plumbing with no trading value"}
-  - {file: core/backtest/core/incremental.py, class: OPERATIONS, names: ["MEMORY_HEADROOM_MB", "WORKER_MEMORY_MB"],
+  - {file: core/backtest/core/run_report.py, class: DISPLAY, names: ["CERTIFY_TOP_REASONS"],
+     reason: "T-3647: how many hold reasons the certification summary line names in the owner's log (5); display only, no trading value"}
+  - {file: core/backtest/core/incremental.py, class: OPERATIONS, names: ["MAX_POOL_RESTARTS", "MEMORY_CHECK_SECONDS", "MEMORY_HEADROOM_MB", "POOL_POLL_SECONDS", "QUEUE_PER_WORKER", "STALL_MINUTES", "WORKER_MEMORY_MB"],
      reason: "T-3255: the backtest pool is sized from the container memory limit, (limit - headroom) / per-worker MB; these are the conservative fallbacks (the 8 Nov 2026 rebuild log: ~1.5 GB a worker on 10-year data) used only when backtest.yaml parallel.worker_memory_mb / memory_headroom_mb are missing; T-3480: the yaml value is measured by backtest.tools.worker_memory; how the backtest computes, never a trade or a statistic"}
   - {file: core/backtest/core/stats.py, class: PROTOCOL, names: ["SCHEMA"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
@@ -12419,7 +12473,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/spool.py, class: OPERATIONS, names: ["MINUTES_WRITE_EVERY_S"],
      reason: "T-2457: how often the day spool's per-minute tick and bar counts (minutes.json) are written; bookkeeping only"}
-  - {file: core/collector/service.py, class: OPERATIONS, names: ["FIFTEEN_MIN_EMAS", "IDLE_RETRY_DEFAULT_S", "INDEX_JOIN_WAIT_S", "REFILL_RETRY_S", "RETRY_WINDOW", "SESSIONS_MARGIN", "SKEW_SAMPLES", "TICK_LOOP_S"],
+  - {file: core/collector/service.py, class: OPERATIONS, names: ["FIFTEEN_MIN_EMAS", "IDLE_RETRY_DEFAULT_S", "INDEX_JOIN_WAIT_S", "MINUTE_REFILL_DAY_CAP", "REFILL_RETRY_S", "RETRY_WINDOW", "SESSIONS_MARGIN", "SKEW_SAMPLES", "TICK_LOOP_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/validation.py, class: MATH, names: ["_PER_UNIT_SCALE"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
@@ -12477,7 +12531,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/market_data/settle_reconcile.py, class: DISPLAY, names: ["MAX_EXAMPLES"],
      reason: "how much is shown on screen (rows, characters): no trading value"}
-  - {file: core/market_data/snapshots.py, class: OPERATIONS, names: ["DAY_READ_MAX_ROWS", "MISSED_GAP_MAX", "MISSED_KEEP", "PASS_OFFSET_S"],
+  - {file: core/market_data/snapshots.py, class: OPERATIONS, names: ["DAY_READ_MAX_ROWS", "DAY_READ_RANGES_KEPT", "MISSED_GAP_MAX", "MISSED_KEEP", "PASS_OFFSET_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/trades/api.py, class: OPERATIONS, names: ["_LOOP_SILENCE", "_PERSONAL_SILENCE_MIN"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}

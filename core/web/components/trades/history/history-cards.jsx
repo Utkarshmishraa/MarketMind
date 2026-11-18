@@ -6,8 +6,9 @@
 // is read, or when it fails, the Performance card shows the Trades view's last-30-days figures, labelled so.
 import Loading from '@/components/ui/Loading';
 import {useState} from 'react';
-import {useQuery} from '@tanstack/react-query';
+import {keepPreviousData, useQuery} from '@tanstack/react-query';
 import ReadError from '@/components/ui/ReadError';
+import {UpdatingChip} from '@/components/ui/Updating';
 import {getJson} from '@/lib/get-json';
 import {trackerBaseUrl} from '@/lib/backend-transport';
 import {lastGoodText} from '@/lib/read-failure';
@@ -25,10 +26,12 @@ import styles from './History.module.css';
 /** The chosen period and its analytics read (kept a minute per period). */
 export function useTradesHistory(active = true, account = DEFAULT_ACCOUNT) {   // read only while History shows (owner 10 Nov 2026)
   const [period, setPeriod] = useState(DEFAULT_PERIOD);
+  // T-4056: a new period or account keeps the last answer on screen, marked Updating, until its own answer is in
   const q = useQuery({queryKey: ['trades', 'analytics', period, account], enabled: active, retry: false, refetchOnWindowFocus: false, staleTime: 60_000,
+    placeholderData: keepPreviousData,
     queryFn: () => getJson(`${trackerBaseUrl()}${ANALYTICS_PATH(period, account)}`, {maxAgeMs: 30_000})});
   return {period, setPeriod, account, data: q.data ?? null, error: q.error ? q.error.message || 'no answer' : '', at: q.dataUpdatedAt || null,
-    retry: () => q.refetch()};
+    updating: q.isPlaceholderData, retry: () => q.refetch()};
 }
 
 export function PeriodButtons({period, onPeriod}) {
@@ -41,6 +44,7 @@ function PerformanceBody({history, fallback}) {
   const perf = periodPerf(history.data);
   return <div>
     <PeriodButtons period={history.period} onPeriod={history.setPeriod} />
+    {history.updating ? <UpdatingChip title="Reading this period" /> : null}
     {history.error ? <ReadError what="your results for this period" lastGood={lastGoodText(history.at)} onRetry={history.retry} /> : null}
     {perf ? <p className={styles.dim} data-testid="coverage">{coverageLine(history.data)}</p>
       : fallback ? <p className={styles.dim} data-testid="coverage-fallback">{history.error ? 'Showing the last 30 days.' : 'Reading this period… showing the last 30 days.'}</p> : null}
@@ -72,8 +76,8 @@ export function historyCards({history, fallback = null, schedule = null}) {
 function sharedCards(account) {
   return [
     {id: 'day-review', title: 'Your day vs the ideas', body: <DayVsIdeas account={account} />},
-    // T-3397 (owner 12 Nov 2026): Kite's charges of today's fills against our charges model
-    {id: 'charges', title: 'Charges check · today', body: <ChargesCheck />},
+    // T-3397 (owner 12 Nov 2026): Kite's charges of today's fills against our charges model; T-3849: of the chosen account
+    {id: 'charges', title: 'Charges check · today', body: <ChargesCheck account={account} />},
     // owner 11 Nov 2026 (the old History range): any span of closed trades, older than Today's 30 days too
     {id: 'range', title: 'Trades in a range', w: 2, body: <RangeTrades account={account} />},
   ];

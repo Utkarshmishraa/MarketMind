@@ -26,7 +26,9 @@ from shared.observability.levels import ALERT, INFO, owner_level
 # The frequent events (live logs, 20 Oct) in plain words; {name} is filled from the message's key=value pairs.
 PHRASES = {
     'monitor_build_slow': 'Ideas refresh took {total_s} s (target under 1 s)',
-    'premarket_plan_source_unavailable': 'Pre-market plan: a source is unavailable',
+    # T-4065: one line per cause, naming the sources it took out of that build
+    'premarket_plan_sources_unavailable': 'Pre-market plan built without {sources}: {error}; the next read builds it'
+                                          ' again',
     'side_store_migration': 'Database: side store migrated',
     'schema_bootstrap_started': 'Database: checking tables',
     'schema_bootstrap_completed': 'Database: tables ready',
@@ -34,7 +36,14 @@ PHRASES = {
     # T-3476: the ai service's one state line per news turn (aiad.news.job.tick)
     'news_state': 'News: run {run}, {new} new of {stored} stories, {sources} feeds answered, briefing {briefing},'
                   ' next run in {next_in_s} s',
+    # T-4051: the feeds of that run that did not answer, each named with its reason (aiad.news.job.failed_feeds_words)
+    'news_feeds_not_answering': 'News: {count} feeds did not answer: {feeds}',
     'news_scheduler_starting': 'News: starting', 'news_scheduler_started': 'News: running',
+    # T-3837: the company names stories are matched with, rebuilt from the instrument list (aiad.news.universe)
+    'news_names_rebuilt': 'News: company names for matching stories rebuilt from the instrument list: {stocks} traded'
+                          ' stocks, {names} names',
+    'news_names_not_rebuilt': 'News: company names for matching stories could not be rebuilt ({error}); {held} is'
+                              ' used and the next news run tries again',
     # T-1467: the error says which (a ConnectError / ReadTimeout is the network or the server, not the Kite login)
     'personal_positions_unavailable': 'Your Kite positions could not be read: {error}',
     'personal_positions_unavailable_recovered': 'Your Kite positions are read again ({failures} failed reads over {over_s} s)',
@@ -64,6 +73,12 @@ PHRASES = {
     'ws_stale': 'Kite live feed silent for {age_s} s (reconnecting)',
     'gap_refilled': 'Market data gap refilled: {refilled} of {symbols} symbols',
     'gap_backfilled': 'Market data gap refilled: {symbols} symbols',
+    # T-4045: a one-minute feed break's minute, refilled once from Kite's settled candle
+    'gap_minute_refilled': 'Market data minute {minute} refilled from Kite: {refilled} of {symbols} symbols',
+    'gap_minute_refill_failed': 'Market data minute {minute} could not be refilled from Kite for {failed} of {symbols}'
+                                ' symbols ({error}); it stays marked missing',
+    'gap_minute_refill_capped': 'Market data: {cap} one-minute refills today already; later one-minute breaks'
+                                ' (from {minute}) stay marked missing',
     'watch_subscription_changed': 'Live price watch changed: {added} added, {dropped} dropped ({watching} watched)',
     'tick_persist_failed': 'Market data could not be saved: {error}',
     'queue_overflow': 'Market data queue full: {dropped} ticks dropped (refill follows)',
@@ -93,10 +108,17 @@ PHRASES = {
     'kite_basket_margin': 'Kite margin of an order basket read ({status})',
     'kite_charges_legs': 'Kite charges of an order basket read ({status})',
     'engine_bars_unavailable': 'Live bars from the collector not available: {reason}; trying again in {retry_s} s',
+    # T-4065: the collector's night rest said once (shared.collector_state), and one line per failed history read
+    'collector_resting': 'The collector is at its night rest after the {session} session: nothing asks it until the'
+                         ' morning start',
+    'collector_rest_over': 'The collector was started again: its live bars are read again',
+    'idea_history_failed': 'Price history of {instrument} ({interval} bars) could not be read: {error}; this pass'
+                           ' skips it and the next pass reads it again',
     'batch_plan': 'Jobs: this pass ({cause}) runs {selected}',
     'batch_no_work': 'Jobs: nothing due in this pass ({cause}, {skipped} not due)',
     'batch_job_start': 'Job {job} started for {session} (attempt {attempt})',
     'batch_job_result': 'Job {job} for {session}: {status} in {duration_s} s',
+    'batch_job_progress': 'Job {job} for {session} still running: {minutes} min so far of its {limit_min} min limit; {last}',
     'batch_job_failed': 'Job {job} for {session}: {status}, {plain_reason}',
     'batch_pass_finished': 'Jobs: pass finished ({cause}): {jobs} run, {failed} failed, in {duration_s} s',
 }

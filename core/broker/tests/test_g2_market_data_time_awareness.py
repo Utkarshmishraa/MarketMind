@@ -53,7 +53,7 @@ def test_final_day_follows_the_schedule_not_calendar_days():
 
 def test_monday_and_post_holiday_reads_are_served_from_the_cache(clock):
     """Old: fresh = newest bar at most 2 calendar days old, so Monday (3 days after Friday) and the day after a
-    holiday refetched Kite then Yahoo on every read."""
+    holiday refetched Kite on every read."""
     friday = [bar("2026-10-22"), bar("2026-10-23")]
     clock["now"] = ist(2026, 10, 26, 11)
     assert data_fetcher._is_fresh(friday) is True
@@ -69,7 +69,7 @@ def test_a_mid_session_read_never_saves_the_forming_day_bar(clock, monkeypatch, 
     monkeypatch.setattr(data_fetcher, "_CANDLE_DIR", tmp_path)
     clock["now"] = ist(2026, 10, 26, 11)
     served = [bar("2026-10-22"), bar("2026-10-23"), bar("2026-10-26", 150.0)]
-    monkeypatch.setattr(data_fetcher, "_source_chain", lambda: (lambda *_a, **_k: list(served),))
+    monkeypatch.setattr(data_fetcher, "_fetch_kite", lambda *_a, **_k: list(served))
     out = data_fetcher.fetch_candles("TESTSYM")
     assert [c["date"] for c in out] == ["2026-10-22", "2026-10-23"]
     stored = json.loads((tmp_path / "candles_TESTSYM_day.json").read_text(encoding="utf-8"))

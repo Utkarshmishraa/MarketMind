@@ -91,7 +91,7 @@ const backupWhen = row => {
   return `${row.last_ok_at ? 'last good' : 'last run'} ${istDate(at)} ${istClock(at)}`;
 };
 
-/** The KPI strip, urgency first: copies, the Docker disk, the backup drive, what is stored (with the measured age). */
+/** The KPI strip, urgency first: copies, the data drive, the backup drive, what is stored (with the measured age). */
 export function storageKpis(view, {now = Date.now(), failed = false, loading = false} = {}) {
   const source = 'operations/storage';
   if (!view) {
@@ -99,7 +99,7 @@ export function storageKpis(view, {now = Date.now(), failed = false, loading = f
     const reason = failed ? 'the storage view did not answer' : undefined;
     return [
       {id: 'backups', label: 'Backups', ...base, loading: !failed && loading, reason},
-      {id: 'docker', label: 'Docker data disk', ...base, loading: !failed && loading, reason},
+      {id: 'drive', label: 'Data drive', ...base, loading: !failed && loading, reason},
       {id: 'backupdrive', label: 'Backup drive', ...base, loading: !failed && loading, reason},
       {id: 'stored', label: 'Stored', ...base, loading: !failed && loading, reason},
     ];
@@ -121,6 +121,7 @@ export function storageKpis(view, {now = Date.now(), failed = false, loading = f
     const days = num(d.headroom_days);
     return {id: id === 'backup' ? 'backupdrive' : id, label, value: sizeText(d.free_bytes),
       change: days === null ? 'growth unknown yet' : days > 365 ? 'over a year left' : `~${Math.round(days)} days left`,
+      ...(d.measured_at ? {asOf: d.measured_at} : {}),
       state: TONE[d.level] || 'act', help: `${help} Days left = free space / growth a day (${plainText(d.basis || '')}).`, source: `${source} disks[]`};
   };
   const stores = list(view.stores);
@@ -131,7 +132,9 @@ export function storageKpis(view, {now = Date.now(), failed = false, loading = f
     state: stores.some(s => s.level !== 'ok') ? 'act' : 'ok',
     help: 'Everything the stores below hold, measured by the host every 6 hours (sizes, days, growth).', source: `${source} total_bytes`,
   };
-  return [kBackups, diskKpi('docker', 'Docker data disk', 'The disk the data volumes live on.'),
+  // T-3889: the drive's own free space (D:), never the virtual disk inside Docker (hundreds of GB free while D: fills)
+  return [kBackups, diskKpi('drive', disk('drive')?.name || 'Data drive',
+    'The drive that holds the data folders and the Docker and WSL disk files: its own free space.'),
     diskKpi('backup', 'Backup drive', 'The drive that holds the after-close copies and the nightly snapshot.'), kStored];
 }
 
@@ -142,17 +145,27 @@ export function backupRows(view) {
     what: b.what || '', when: backupWhen(b), detail: b.level === 'ok' ? '' : plainText(b.detail || ''),
   }));
 }
+/**
+ * The disks in the service's order. T-3889: the data drive also names what fills it, biggest first (the disk files and
+ * the data folders, in decimal GB as measured), its days left and what the compaction can give back; '' when unmeasured.
+ */
 export function diskRows(view) {
-  return list(view?.disks).map(d => ({id: d.id, name: d.name, tone: TONE[d.level] || 'act', why: plainText(d.why || ''),
-    free: sizeText(d.free_bytes), total: sizeText(d.total_bytes), growth: num(d.growth_bytes_per_day) === null ? 'unknown yet' : `${sizeText(d.growth_bytes_per_day)} a day`,
-    basis: plainText(d.basis || '')}));
+  return list(view?.disks).map(d => {
+    const days = num(d.headroom_days);
+    return {id: d.id, name: d.name, tone: TONE[d.level] || 'act', why: plainText(d.why || ''),
+      free: sizeText(d.free_bytes), total: sizeText(d.total_bytes), growth: num(d.growth_bytes_per_day) === null ? 'unknown yet' : `${sizeText(d.growth_bytes_per_day)} a day`,
+      basis: plainText(d.basis || ''),
+      left: days === null ? '' : days > 365 ? 'over a year left' : `about ${Math.round(days)} days left`,
+      consumers: list(d.consumers).map(c => ({name: plainText(c.name || ''), size: gbText(c.gb)})),
+      giveBack: num(d.slack_gb) ? `${Math.round(d.slack_gb)} GB to give back` : ''};
+  });
 }
 
 /** "74.2 GB" from a size the host measured in decimal GB (DockerFootprint.ps1), '—' when it was not measured */
 const gbText = v => (num(v) === null ? '—' : `${v.toFixed(1)} GB`);
 /**
  * Docker's disk file on the drive against the data it holds, and its weekly compact (the service's disk_files rows):
- * the Docker data disk above is the VM's view (~1 TB); this is the real file and the gap only a compact gives back.
+ * the real file on the data drive and the gap only a compact gives back.
  */
 export function diskFileRows(view) {
   return list(view?.disk_files).map(f => {

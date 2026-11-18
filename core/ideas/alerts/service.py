@@ -1497,6 +1497,35 @@ def _send(conn: sqlite3.Connection, row: dict, track: dict, now: datetime, bus) 
     return out.get("alert_id") if out.get("decision") in (*NOTIFYING, REFRESH, DUPLICATE) else None
 
 
+AGREES = "Another rule agrees"   # T-4054: the words of a second idea's READY folded into its contract's running alert
+
+
+def contract_alert(conn: sqlite3.Connection, session: str, row: dict, before: dict | None) -> dict | None:
+    """T-4054 (owner 17 Nov 2026: "Buy SAGILITY NOV 45 CE- multiple such alerts"; live 17 Nov: READY_TO_TAKE ADANIGREEN
+    NOV 1420 CE nine times, each a new alert and a new sound): one contract = one alert. {alert_id, kind, own} of the
+    alert this session already sent for the row's contract and side that has not reached its own exit (owner 16 Nov "Keep
+    until exit": a track still READY, STILL_VALID, NO_LONGER_TAKEABLE or DATA_UNAVAILABLE), else None. ``own``: it is this
+    idea's own earlier episode. A READY that finds one is an update on that alert, never a new alert or sound."""
+    from ideas.alerts import lifecycle
+    from ideas.ideas.desk_action import contract_key
+    if before and before.get("alert_id") and before.get("state") in lifecycle.SENT:
+        got = get(conn, before["alert_id"])
+        if got is not None:
+            return {"alert_id": got["alert_id"], "kind": got["kind"], "own": True}
+    key = contract_key(row)
+    if key is None:
+        return None
+    symbol, side = key.rsplit(":", 1)
+    marks = ",".join("?" * len(lifecycle.SENT))
+    rows = conn.execute(f"SELECT a.alert_id, a.kind, a.category FROM alert_lifecycle t JOIN alerts a ON"
+                        f" a.alert_id=t.alert_id WHERE t.session=? AND t.state IN ({marks}) AND UPPER(a.tradingsymbol)=?"
+                        f" ORDER BY t.sent_at, t.idea_id", (session, *lifecycle.SENT, symbol)).fetchall()
+    for alert_id, kind, category in rows:
+        if ("SELL" if category == "OPTION_SELL_IDEA" else "BUY") == side:
+            return {"alert_id": alert_id, "kind": kind, "own": False}
+    return None
+
+
 def _inbox_row(conn: sqlite3.Connection, event_id: str) -> dict | None:
     try:
         rows = _dicts(conn.execute("SELECT * FROM notification_inbox WHERE event_id=?", (event_id,)))
@@ -1588,6 +1617,15 @@ def lifecycle_in(conn: sqlite3.Connection, seen: list[tuple[dict, str | None]], 
         before = dict(track) if track is not None else None
         track, moves = lifecycle.step(track, obs, now, cfg, session, kind)
         for move in moves:
+            if move["send"] and (keep := contract_alert(conn, session, row, before)) is not None:
+                # T-4054: the contract already has its running alert: this READY is an update on it, no new alert, no sound
+                track.update(alert_id=keep["alert_id"], alert_kind=keep["kind"])
+                if not keep["own"]:
+                    track["words"] = f"{AGREES} on this contract, verified at {lifecycle.hhmm(now)}"
+                _write_update(conn, track, {**move, "send": False, "words": track["words"]}, LIFECYCLE)
+                counts[move["state"]] = counts.get(move["state"], 0) + 1
+                counts["JOINED_CONTRACT"] = counts.get("JOINED_CONTRACT", 0) + 1
+                continue
             if move["send"]:
                 aid = _send(conn, row, track, now, bus)
                 if aid is None:   # not sent (the fact could not be built): stay as before, try on the next pass

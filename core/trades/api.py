@@ -137,7 +137,11 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     from trades.pullback_read import pullback_router
     _personal = PersonalTracker(_repo)  # personal trades: the user's own positions, evidence only (PERSONAL)
     from trades.trades_view import TradesView, trades_view_router
-    _view = TradesView(_personal)   # owner 8 Nov 2026: the Trades page's one prepared read, rebuilt on change
+    from trades.carry_check import CarryCheck
+    from trades.strategy_workbench import ideas_event_risk as _event_read
+    _carry = CarryCheck(_personal, events=_event_read)   # T-3772: the carry check, once a session at the carry time
+    _view = TradesView(_personal, carry=_carry)   # owner 8 Nov 2026: the Trades page's one prepared read, rebuilt on change
+    _carry.on_built = lambda: _view.on_change("carry_check")
     from trades.analytics_router import PreparedAnalytics, analytics_router
     _analytics = PreparedAnalytics(_personal)   # owner 10 Nov 2026: Performance by period, prepared when trades change
     # T-261 (ADR-2): the Tracker's loops run under the same supervisor as the Orchestrator's: a crash is logged with its
@@ -249,6 +253,8 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     app.include_router(personal_router(_personal))  # personal trades: never a decision, never in risk_day
     app.include_router(trades_view_router(_view))  # owner 8 Nov 2026: the Trades page's one read, from memory
     app.include_router(analytics_router(_analytics))  # owner 9 Nov (restored): Performance by period, calendar, R buckets, rule adherence, what to fix; read-only
+    from trades.record_by_kind import RecordByKind, record_router
+    app.include_router(record_router(RecordByKind(_personal)))  # T-3760: your record per kind of trade (your own, not advice)
     app.include_router(pullback_router(_personal))  # owner 7 Nov: the Pullback read panel, stored reads only
     from trades.at_open import holdings_router
     app.include_router(holdings_router(_personal))  # T-2959: the holdings at the GIFT NIFTY implied open (RESEARCH)

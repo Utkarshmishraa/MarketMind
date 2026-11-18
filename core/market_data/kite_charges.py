@@ -20,7 +20,12 @@ calculation" (https://kite.trade/docs/connect/v3/margins/, retrieved 2026-11-14)
 to calculate charges for an imaginary order" and ``average_price`` "should be non-zero". Each leg is priced ONCE (the
 entry side; the exit is charged again when it happens). The modelled charges (option_charges) are always beside Kite's;
 when Kite cannot answer (switched off, not logged in, refused) the answer says so with its fixed code and the costs are
-the MODELLED ones, labelled; a leg neither can price is UNMODELLED, never a 0."""
+the MODELLED ones, labelled; a leg neither can price is UNMODELLED, never a 0.
+
+T-3849 (17 Nov 2026: the trades service's charges check showed Account B's answer under Account A too): ``?account=``
+(a registered Kite account id) prices THAT account's own fills, read and calculated on its own key only (never another
+logged-in key in its place: that account not logged in is SESSION_INVALID / KITE_NOT_CONFIGURED); the answer names
+the ``account``. Without it: the main book's key, as before."""
 from __future__ import annotations
 
 import hashlib
@@ -39,7 +44,7 @@ from market_data.kite_calculations import CHARGES_ORDERS, calculate
 # one outcome vocabulary and one cache window for the account calculations (order_margin's)
 from market_data.order_margin import _CODES, CACHE_MAX, CACHE_SECONDS, OK, SESSION_INVALID, UNCONFIGURED, order_of
 from shared.contracts.kite_api_catalogue import CALCULATION_LEGS, SWITCHED_OFF
-from shared.contracts.kite_session import kite_login_headers
+from shared.contracts.kite_session import account_of, kite_login_headers
 from shared.observability.service_token import require_service_token
 
 log = logging.getLogger(__name__)
@@ -182,12 +187,12 @@ def compare(orders: list[dict], kite_rows: list, costs: dict) -> dict:
         "diff_pct": round(100.0 * gap / kite_total, 2) if kite_total else None}}
 
 
-async def contract_note(kite, orders: list[dict]) -> list:
-    """Kite's charges calculation for ``orders`` (Kite's body shape; private ``_`` keys are dropped). Raises
-    ChargesError(code)."""
+async def contract_note(kite, orders: list[dict], account: str | None = None) -> list:
+    """Kite's charges calculation for ``orders`` (Kite's body shape; private ``_`` keys are dropped), on ``account``'s
+    own key when named. Raises ChargesError(code)."""
     body = [{k: v for k, v in o.items() if not k.startswith("_")} for o in orders]
     try:
-        data = await calculate(kite, CHARGES_ORDERS, body)
+        data = await calculate(kite, CHARGES_ORDERS, body, account=account)
     except KiteError as error:
         raise ChargesError(_CODES.get(error.status, UNAVAILABLE)) from None
     if not isinstance(data, list):
@@ -203,28 +208,30 @@ def clear_cache() -> None:
     _legs_cache.clear()
 
 
-async def today_report(kite, now=time.monotonic) -> dict:
-    """The day's fills priced by Kite and by the model (cached CACHE_SECONDS, errors included). Raises ChargesError."""
-    hit = _cache.get("today")
+async def today_report(kite, now=time.monotonic, account: str | None = None) -> dict:
+    """The day's fills priced by Kite and by the model (cached CACHE_SECONDS per account, errors included). Raises
+    ChargesError. T-3849: ``account`` reads that account's fills and calculation on its own key only."""
+    slot = "today" if account is None else f"today|{account}"
+    hit = _cache.get(slot)
     if hit and now() - hit["at"] < CACHE_SECONDS:
         if "error" in hit:
             raise ChargesError(hit["error"])
         return dict(hit["value"])
     try:
         try:
-            fills = await kite._get("/trades")
+            fills = await (kite._get("/trades") if account is None else kite._get("/trades", account=account))
         except KiteError as error:
             raise ChargesError(_CODES.get(error.status, UNAVAILABLE)) from None
         orders = orders_from_fills(fills if isinstance(fills, list) else [])
-        kite_rows = await contract_note(kite, orders) if orders else []
-        value = {**compare(orders, kite_rows, option_charges.load_costs()), "source": SOURCE,
+        kite_rows = await contract_note(kite, orders, account) if orders else []
+        value = {**compare(orders, kite_rows, option_charges.load_costs()), "source": SOURCE, "account": account,
                  "fetched_at": datetime.now(IST).isoformat(),
                  "basis": "Kite's charges calculation of the account's own fills today vs the modelled charges"}
     except ChargesError as error:
-        _cache["today"] = {"at": now(), "error": error.code}
+        _cache[slot] = {"at": now(), "error": error.code}
         log.warning("kite_charges status=%s", error.code)
         raise
-    _cache["today"] = {"at": now(), "value": value}
+    _cache[slot] = {"at": now(), "value": value}
     log.info("kite_charges status=%s", OK)
     return dict(value)
 
@@ -309,14 +316,17 @@ async def legs_report(kite, orders: list[dict], *, switched_off: bool = False, n
 
 def install(app: FastAPI, data) -> None:
     @app.get(ROUTE, dependencies=[Depends(require_service_token())])   # T-3511: the stack's services only
-    async def kite_charges_today():
+    async def kite_charges_today(account: str | None = Query(default=None, max_length=16)):
         """The day's fills: Kite's contract-note charges against the modelled ones; 503 with a fixed code when Kite
-        cannot answer. No order is placed, modified or cancelled."""
+        cannot answer. T-3849: ``account`` = that registered account's own fills on its own key. No order is placed,
+        modified or cancelled."""
         no_store = {"Cache-Control": "no-store"}
+        if account is not None and account_of(account) is None:
+            raise HTTPException(status_code=404, detail="unknown Kite account")
         if await kite_switches.off("charges"):   # T-3418: the owner switched this reader off; Kite is not called
             return kite_switches.switched_off_answer()
         try:
-            return JSONResponse(await today_report(data.kite), headers=no_store)
+            return JSONResponse(await today_report(data.kite, account=account), headers=no_store)
         except ChargesError as error:
             login = kite_login_headers() if error.code in (SESSION_INVALID, UNCONFIGURED) else {}
             return JSONResponse({"detail": error.code}, status_code=503, headers={**no_store, **login})

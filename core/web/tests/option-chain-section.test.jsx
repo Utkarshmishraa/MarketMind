@@ -110,7 +110,8 @@ describe('Option chain big tables: picking another expiry', () => {
     const root = createRoot(box);
     const {QueryClient, QueryClientProvider} = await import('@tanstack/react-query');
     const client = new QueryClient({defaultOptions: {queries: {retry: false, enabled: false}}});
-    act(() => root.render(<QueryClientProvider client={client}><InsightScreenView {...props()} /></QueryClientProvider>));
+    // T-4052: the always-open Price vs OI and Strike build-up lab cards hold date pickers (<select>) this mini DOM cannot draw; not under test here
+    act(() => root.render(<QueryClientProvider client={client}><InsightScreenView {...props({renderers: {...FIXTURE_RENDERERS, lab: () => null, pvo: () => null}})} /></QueryClientProvider>));
     const pick = box.querySelector('[data-expiry="2026-10-20"]');
     expect(pick).not.toBeNull();
     await act(async () => { reactProps(pick).onClick({preventDefault: noop}); });

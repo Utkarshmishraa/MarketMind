@@ -240,6 +240,7 @@ def _service_feed(store, alerts: list[dict], active: list[dict] | None, now: dat
 def _stamp_idea_alerts(store, alerts: list[dict], lanes: dict[str, list[dict]], active: list[dict] | None, now: datetime) -> None:
     """T-3092 / T-3093: every idea alert states its verification status and direction exposure now and carries its rank."""
     from ideas.ideas import desk_action, direction_arbiter
+    _refresh_records(store)
     try:
         desk_action.stamp_alert_verification(alerts, lanes)
     except Exception:  # noqa: BLE001 - T-3114: a stamping failure never takes down the feed; no alert then says Ready
@@ -260,6 +261,17 @@ def _stamp_idea_alerts(store, alerts: list[dict], lanes: dict[str, list[dict]], 
                                     priority_list.current(now.astimezone(IST).date().isoformat()))
     except Exception:  # noqa: BLE001 - T-3114: no rank, no exposure line; every alert stays in the feed
         _log.warning("idea_alert_flow_failed", exc_info=True)
+
+
+def _refresh_records(store) -> None:
+    """The record of past alerts by kind (ideas/alert_record.py), read again only when the outcome store changed; the
+    alert cards and the Ideas rows are worded from it. A label only: it never changes a lane, a tier, a rank or a sound."""
+    from ideas import alert_record
+    from ideas.paper_ledger import ledger_path
+    try:
+        alert_record.refresh(ledger_path(store.database_path))
+    except Exception:  # noqa: BLE001 - the record is a label: its failure never touches the feed or the queue
+        _log.warning("alert_record_stamp_failed", exc_info=True)
 
 
 def _alert_load(store, cfg: dict, alerts: list[dict], lifecycle: list[dict], now: datetime,
@@ -347,6 +359,17 @@ def _lane_setups(store, session: str) -> list[dict]:
         return []
 
 
+def _lane_agree(store, session: str) -> dict[str, list[str]]:
+    """T-4054: {idea id: the plain names of the lane rules that agree on its alert} (option_lane.agree.agreeing); empty
+    when the lane log cannot be read (the cards then name no agreeing rules, nothing else changes)."""
+    try:
+        from ideas.ideas.option_lane import agree
+        return agree.agreeing(store, session)
+    except Exception:  # noqa: BLE001 - names on a card only
+        _log.warning("lane_agree_unreadable", exc_info=True)
+        return {}
+
+
 def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool) -> dict:
     """T-2111: stamp every queue row with its desk_action (ideas/ideas/desk_action.py, the one rule). A TAKE row's
     ready_since is the first firing of its READY_TO_TAKE alert (read here on every build); the worker pass (``writes``,
@@ -383,12 +406,17 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
         # T-3611 step 5: the sent alerts' news context in the background (never waits for the AI service)
         from ideas.alerts import news_context
         news_context.kick(store, now)
+        # T-3738: an official news source with no good read in session, one silent alert (never waits for the AI service)
+        from ideas.alerts import news_sources
+        news_sources.kick(store, now)
         # T-3651: the sent alerts' second opinion (fact log + ai score) in the background, after the alert is out
         from ideas.alerts import second_opinion
         second_opinion.kick(store, now)
     why = desk_action.why_none(seen, now, _lane_setups(store, session))
     if (ended := _stamp_lifecycle(store, lanes, session)):
         why["lifecycle_rows"] = ended
+    if (agree := _lane_agree(store, session)):   # T-4054: the rules that agree on each lane alert (the card names them)
+        why["agree"] = agree
     if live_pass:   # T-3111: why_none lived only in this read; the verdict and failing check are kept when they change
         from ideas.ideas import quiet_log
         session = now.astimezone(IST).date()

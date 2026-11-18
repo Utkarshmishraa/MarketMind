@@ -224,7 +224,8 @@ CORE = Path(__file__).resolve().parents[2]
 
 
 def test_nothing_that_gates_or_orders_imports_the_portfolio_risk_read():
-    """Information only (D-006): the only importer outside tests is the trades app that serves the read."""
+    """Information only (D-006): the only importers outside tests are the trades app that serves the read and the carry
+    check (T-3772, information only too: the leg and underlying-price rules, guarded the same way in its own test)."""
     importers = []
     for path in CORE.rglob("*.py"):
         if "tests" in path.parts or "node_modules" in path.parts or path.name == "portfolio_risk.py":
@@ -237,7 +238,7 @@ def test_nothing_that_gates_or_orders_imports_the_portfolio_risk_read():
                 [node.module or ""] if isinstance(node, ast.ImportFrom) else []
             if any("portfolio_risk" in n for n in names):
                 importers.append(path.relative_to(CORE).as_posix())
-    assert importers == ["trades/api.py"]
+    assert sorted(importers) == ["trades/api.py", "trades/carry_check.py"]
     tree = ast.parse((CORE / "trades" / "portfolio_risk.py").read_text(encoding="utf-8"))
     imported = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
     assert not [m for m in imported if m and ("gate" in m or "order" in m or m.startswith("ideas"))]
