@@ -58,6 +58,15 @@ def horizon_closed(trade: dict) -> bool:
     return bool(trade.get("horizon_complete", True))
 
 
+def day_rupees(trade: dict) -> list[tuple[str, float]]:
+    """T-4126: a trade's net P&L by the session it is marked or exited (engine.daily_pnl, the row's ``daily_pnl``); a row
+    written before it (no ``daily_pnl``) books its net on its ``exit_session``, else on its entry session."""
+    days = trade.get("daily_pnl")
+    if days:
+        return [(str(d["session"]), float(d["rupees"])) for d in days]
+    return [(str(trade.get("exit_session") or trade["session"]), float(trade["net_rupees"]))]
+
+
 def summarise(rows: Iterable[dict]) -> dict:
     """Verdict figures over the labelled trades whose horizon closed; ``still_open`` counts labelled trades whose
     holding window has not closed yet (shown separately, never in n, rates, rupees or drawdown)."""
@@ -72,7 +81,8 @@ def summarise(rows: Iterable[dict]) -> dict:
     stops = sum(r["outcome"] == "STOP_FIRST" for r in labelled)
     days: dict[str, float] = defaultdict(float)
     for r in labelled:
-        days[r["session"]] += float(r["net_rupees"])
+        for day, rupees in day_rupees(r):   # T-4126: the day it is marked or exited, never all on the entry day
+            days[day] += rupees
     peak = equity = drawdown = 0.0
     for value in nets:
         equity += value

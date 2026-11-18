@@ -123,7 +123,8 @@ def _group_contracts(rows: list[dict], pool: dict | None = None) -> dict[str, li
     grouped: dict[str, list[Contract]] = {}
     for r in rows:
         fields = (r["tradingsymbol"], int(r["instrument_token"]), r["name"], date.fromisoformat(r["expiry"]),
-                  float(r["strike"]), r["option_type"], int(r["lot_size"]))
+                  float(r["strike"]), r["option_type"], int(r["lot_size"]),
+                  float(r["tick_size"]) if r.get("tick_size") else None)   # T-4125: the master's tick, when kept
         if pool is None:
             contract = Contract(*fields)
         else:

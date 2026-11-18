@@ -109,7 +109,7 @@ def test_modelled_layer_tests_no_2017_session_but_reads_2017_bars_for_warm_up(mo
         def daily(self, symbol):
             return daily
 
-        def contracts(self):
+        def contracts(self, as_of=None):   # T-4125: the snapshot at the open gives the tick
             return {"NIFTY": [engine.Contract("NIFTY18JAN10000CE", 7, "NIFTY", date(2018, 1, 25), 10000, "CE", 75)]}
 
     def signals(symbol, raw, minutes):

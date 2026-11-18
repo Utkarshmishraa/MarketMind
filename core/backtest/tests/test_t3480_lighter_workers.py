@@ -149,7 +149,7 @@ def test_cache_series_and_catalogue_equal_the_old_read_path(root):
     first = new.contracts(as_of=datetime(2026, 10, 16, 12, 0, tzinfo=timezone.utc))
     second = new.contracts(as_of=datetime(2026, 10, 15, 12, 0, tzinfo=timezone.utc))
     plain = {k: [Contract(c.tradingsymbol, c.instrument_token, c.underlying, c.expiry, c.strike, c.option_type,
-                               c.lot_size) for c in v] for k, v in first.items()}
+                               c.lot_size, c.tick_size) for c in v] for k, v in first.items()}   # T-4125: the master's tick is kept
     assert first == plain and first is not second
     shared_objects = {id(c) for v in second.values() for c in v}
     assert sum(id(c) in shared_objects for v in first.values() for c in v) > 0   # one object per contract
