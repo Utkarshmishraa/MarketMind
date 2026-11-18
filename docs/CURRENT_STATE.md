@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `34e7e346` | 18 Nov 04:18 IST | deploy/gate of 34e7e346, check passed |
-| broker | `34e7e346` | 18 Nov 04:18 IST | deploy/gate of 34e7e346, check passed |
-| collector | `34e7e346` | 18 Nov 04:19 IST | deploy collector 34e7e346, check passed |
-| ideas | `34e7e346` | 18 Nov 04:18 IST | deploy/gate of 34e7e346, check passed |
-| jobs | `34e7e346` | 18 Nov 04:18 IST | deploy/gate of 34e7e346, check passed |
-| market-data | `34e7e346` | 18 Nov 04:18 IST | deploy/gate of 34e7e346, check passed |
-| trades | `34e7e346` | 18 Nov 04:18 IST | deploy/gate of 34e7e346, check passed |
-| web | `34e7e346` | 18 Nov 04:18 IST | deploy/gate of 34e7e346, check passed |
+| ai | `d2ecb501` | 18 Nov 06:48 IST | deploy/gate of d2ecb501, check passed |
+| broker | `d2ecb501` | 18 Nov 06:48 IST | deploy/gate of d2ecb501, check passed |
+| collector | `d2ecb501` | 18 Nov 06:48 IST | deploy collector d2ecb501 (record says deploying) |
+| ideas | `d2ecb501` | 18 Nov 06:48 IST | deploy/gate of d2ecb501, check passed |
+| jobs | `d2ecb501` | 18 Nov 06:48 IST | deploy/gate of d2ecb501, check passed |
+| market-data | `d2ecb501` | 18 Nov 06:48 IST | deploy/gate of d2ecb501, check passed |
+| trades | `d2ecb501` | 18 Nov 06:48 IST | deploy/gate of d2ecb501, check passed |
+| web | `d2ecb501` | 18 Nov 06:48 IST | deploy/gate of d2ecb501, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 18 Nov 06:48 IST · `d2ecb501` · deployed, check passed · T-3773, T-3780
 - 18 Nov 04:19 IST · `34e7e346` · collector deployed, check passed · collector at 34e7e346; no ticket names this commit
 - 18 Nov 04:18 IST · `34e7e346` · deployed, check passed · T-3647, T-3738, T-3745, T-3824, T-3837, T-3847, T-3849, T-3877, T-3889, T-3942, T-3944, T-3976, T-4037, T-4043, T-4045, T-4050, T-4051, T-4052, T-4054, T-4058, T-4059, T-4064, T-4065, T-4071, T-4079
 - 17 Nov 22:32 IST · `5eea7cac` · deployed (jobs), check passed · jobs at 5eea7cac; no ticket names this commit
 - 17 Nov 22:03 IST · `400a7377` · deployed (jobs), check passed · T-4031, T-4049, T-4063, T-4066
-- 17 Nov 16:21 IST · `be5f25bf` · collector deployed, check passed · collector at be5f25bf; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (134):
