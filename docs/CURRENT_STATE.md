@@ -12,21 +12,21 @@
 | broker | `d2ecb501` | 18 Nov 06:48 IST | deploy/gate of d2ecb501, check passed |
 | collector | `d2ecb501` | 18 Nov 06:49 IST | deploy collector d2ecb501, check passed |
 | ideas | `d2ecb501` | 18 Nov 06:48 IST | deploy/gate of d2ecb501, check passed |
-| jobs | `d2ecb501` | 18 Nov 06:48 IST | deploy/gate of d2ecb501, check passed |
+| jobs | `0b32a61d` | 18 Nov 07:44 IST | deploy/gate of 0b32a61d, check passed |
 | market-data | `d2ecb501` | 18 Nov 06:48 IST | deploy/gate of d2ecb501, check passed |
 | trades | `d2ecb501` | 18 Nov 06:48 IST | deploy/gate of d2ecb501, check passed |
 | web | `d2ecb501` | 18 Nov 06:48 IST | deploy/gate of d2ecb501, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 18 Nov 07:44 IST · `0b32a61d` · deployed (jobs), check passed · jobs at 0b32a61d; no ticket names this commit
 - 18 Nov 06:49 IST · `d2ecb501` · collector deployed, check passed · collector at d2ecb501; no ticket names this commit
 - 18 Nov 06:48 IST · `d2ecb501` · deployed, check passed · T-3773, T-3780
 - 18 Nov 04:19 IST · `34e7e346` · collector deployed, check passed · collector at 34e7e346; no ticket names this commit
 - 18 Nov 04:18 IST · `34e7e346` · deployed, check passed · T-3647, T-3738, T-3745, T-3824, T-3837, T-3847, T-3849, T-3877, T-3889, T-3942, T-3944, T-3976, T-4037, T-4043, T-4045, T-4050, T-4051, T-4052, T-4054, T-4058, T-4059, T-4064, T-4065, T-4071, T-4079
-- 17 Nov 22:32 IST · `5eea7cac` · deployed (jobs), check passed · jobs at 5eea7cac; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (134):
+**Open P0/P1 tickets** (135):
 
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
@@ -53,7 +53,7 @@
 - T-3737 P1 (todo): Data and capture correctness program: repairs, BSE as a first-class market, capture capacity on two keys, col…
 - T-3738 P1 (in review): News facts honest on screen: one symbol rule from the resolver, and an alert when an official source goes emp…
 - T-3740 P1 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
-- … and 109 more (Development page)
+- … and 110 more (Development page)
 
 **Waits on the owner** (7; the Development page's Needs you rule):
 
@@ -65,7 +65,7 @@
 - T-3721 (in review): WORKSTREAM B · ideas in every market condition: coverage matrix, then calibrated rules (owner 16 Nov)
 - T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
 
-**In-session checks pending** (182; open tickets whose notes say Monday or in session):
+**In-session checks pending** (183; open tickets whose notes say Monday or in session):
 
 - T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
 - T-3734 (todo): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
@@ -92,7 +92,7 @@
 - T-3845 (in progress): Order book and order history read only Account A, so the main account's orders are never seen
 - T-3846 (in review): Broker GTT triggers read only from Account A and matched to both accounts' legs by symbol
 - T-3847 (in review): Hedges for holdings and the holding carry use Account A's holdings, not the main account's
-- … and 157 more (Development page)
+- … and 158 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
