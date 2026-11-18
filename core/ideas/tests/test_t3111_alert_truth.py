@@ -98,7 +98,7 @@ def test_a_real_no_bid_with_a_good_lookup_still_fires(store):
         "openInterest": 900000, "timestamp": T0.isoformat()}}]}
     limits = {"max_bid_ask_spread_percent": 2.0, "min_option_volume": 100, "min_option_oi": 500}
     real = liquidity.build_quote(chain, {"tradingsymbol": "X26NOV100CE", "lot_size": 1000}, limits, T0)
-    assert real["verdict"] == "NO_QUOTE", "the words facts.NO_BID_REASON recognises must stay liquidity._judge's own"
+    assert real["verdict"] == "NO_QUOTE", "the words facts.NO_BID_REASON recognises must stay quote_rules._judge's own"
     with store.connect() as conn:
         service.report_liquidity_in(conn, [_leg(real)], T0)
         assert _alerts(conn)[LIQUIDITY_WORSENED]["state"] == "FIRING"

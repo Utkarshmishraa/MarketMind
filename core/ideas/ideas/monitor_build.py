@@ -83,6 +83,7 @@ async def _exit_values(state: dict, quotes, now: datetime, watch: bool = False) 
     from the SAME answers (no other quote request), for the worker pass's liquidity alerts. ``watch`` (the worker pass)
     also reads the cards when no leg is open: the annotation that follows then finds them in the cache."""
     from ideas.ideas import liquidity
+    from ideas.ideas import quote_rules
     rows = [r for r in state.get("active") or [] if _option_leg(r)]
     cards = [(item, (item.get("payload") or {}).get("contract")) for item in state.get("pending") or []]
     cards = [(item, c) for item, c in cards if isinstance(c, dict) and c.get("tradingsymbol")
@@ -120,7 +121,7 @@ async def _exit_values(state: dict, quotes, now: datetime, watch: bool = False) 
                                       limits, now)
         if quote is None:
             built["reasons"] = [answer[1] if isinstance(answer, tuple) and answer[1] else "no live quote"]
-            built["facts"] = liquidity.quote_facts(built)
+            built["facts"] = quote_rules.quote_facts(built)
         row["exit_liquidity"] = {"facts": built["facts"], "as_of": built.get("as_of"), "source": built.get("source"),
                                  "verdict": built.get("verdict")}
         row["exit_read"] = alert_facts.exit_read(built if quote else None, hard_factor)   # T-3201: a field of the position's state line

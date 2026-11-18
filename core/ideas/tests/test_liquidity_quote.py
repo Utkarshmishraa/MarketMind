@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from ideas import clock as clk
 from ideas.api import create_app
 from ideas.ideas import liquidity, ws_quotes
+from ideas.ideas import quote_rules
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_runtime import make_settings
 from shared.observability.service_token import service_headers
@@ -57,7 +58,7 @@ def test_t3535_a_future_stamped_contract_quote_is_no_quote_like_the_gate():
     ahead = (NOW + timedelta(seconds=30)).isoformat()
     q = liquidity.build_quote(chain(ce={**leg(), "timestamp": ahead}, ts=ahead), CONTRACT, LIMITS, NOW)
     assert q["verdict"] == "NO_QUOTE" and "stamped 30s in the future" in q["reasons"][0]
-    assert liquidity.block_reason(q).startswith("Liquidity NO_QUOTE")
+    assert quote_rules.block_reason(q).startswith("Liquidity NO_QUOTE")
     # inside the 5 s tolerance the quote is still judged (a small skew is not a refusal)
     near = (NOW + timedelta(seconds=3)).isoformat()
     skewed = liquidity.build_quote(chain(ce={**leg(), "timestamp": near}, ts=near), CONTRACT, LIMITS, NOW)
@@ -78,7 +79,7 @@ def test_units_are_converted_to_lots_before_comparing():
 def test_wide_spread_and_low_oi_are_thin_with_reasons():
     q = liquidity.build_quote(chain(ce=leg(bid=9.0, ask=10.0, oi=100_000)), CONTRACT, LIMITS, NOW)
     assert q["verdict"] == "THIN" and len(q["reasons"]) == 2
-    assert liquidity.block_reason(q).startswith("Liquidity THIN: spread 10.53% above maximum 2%")
+    assert quote_rules.block_reason(q).startswith("Liquidity THIN: spread 10.53% above maximum 2%")
 
 
 @pytest.mark.parametrize("bad", [
@@ -93,7 +94,7 @@ def test_wide_spread_and_low_oi_are_thin_with_reasons():
 ])
 def test_unusable_quote_is_no_quote_and_blocks(bad):
     q = liquidity.build_quote(bad["chain"], bad.get("contract", CONTRACT), LIMITS, NOW)
-    assert q["verdict"] == "NO_QUOTE" and q["reasons"] and liquidity.block_reason(q).startswith("Liquidity NO_QUOTE")
+    assert q["verdict"] == "NO_QUOTE" and q["reasons"] and quote_rules.block_reason(q).startswith("Liquidity NO_QUOTE")
 
 
 def test_chain_lot_size_is_used_when_the_contract_has_none():
@@ -102,7 +103,7 @@ def test_chain_lot_size_is_used_when_the_contract_has_none():
 
 
 def test_ok_quote_has_no_block_reason():
-    assert liquidity.block_reason(liquidity.build_quote(chain(), CONTRACT, LIMITS, NOW)) is None
+    assert quote_rules.block_reason(liquidity.build_quote(chain(), CONTRACT, LIMITS, NOW)) is None
 
 
 class FakeClient:

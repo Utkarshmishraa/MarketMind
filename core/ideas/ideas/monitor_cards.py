@@ -636,14 +636,14 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     newest = lambda i: (monitor._event_time(i).timestamp() if monitor._event_time(i) else 0.0, i["event_id"])  # noqa: E731
     # Owner 22 Oct 2026 (docs/DECISIONS.md, replaces the T-976 watch-only lane): a THIN option entry is an entry card
     # like any other; its spread / volume / OI checks BLOCK in the gate (approvable with a written reason) and it keeps
-    # its "hard to exit" line (router: liquidity.hard_to_exit).
-    # T-1334 / T-1348: a card blocked ONLY by thin liquidity (liquidity.thin_only) is stamped hard_to_exit.entry_alert and
+    # its "hard to exit" line (router: quote_rules.hard_to_exit).
+    # T-1334 / T-1348: a card blocked ONLY by thin liquidity (quote_rules.thin_only) is stamped hard_to_exit.entry_alert and
     # listed in its own queue.hard_to_exit. Owner 22 Oct ~15:15 (reverses T-1334's "flow into the main alerts"): "lets skip
     # hard to exit trades as those are risky, keep on left menu but folded at the footer bar": never in items or the
     # counts, so it never chimes; approving it still needs the written reason (approval OVERRIDE, server check).
-    from ideas.ideas import liquidity
+    from ideas.ideas import quote_rules
     for item in pending:
-        if (item.get("risk_gate") or {}).get("verdict") == "BLOCK" and liquidity.thin_only(item):
+        if (item.get("risk_gate") or {}).get("verdict") == "BLOCK" and quote_rules.thin_only(item):
             item["hard_to_exit"] = {**item["hard_to_exit"], "entry_alert": True}
     thin = lambda i: (i.get("hard_to_exit") or {}).get("entry_alert") is True  # noqa: E731
     in_items = lambda i: (i.get("risk_gate") or {}).get("verdict") != "BLOCK"  # noqa: E731
