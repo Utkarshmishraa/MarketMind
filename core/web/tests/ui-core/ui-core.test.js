@@ -9,7 +9,7 @@ import {ageChip, quoteStaleLimit, coarseDuration} from '@/lib/ui-core/age.js';
 import {kpiQty, kpiMoney, sentenceMoney, MINUS, NO_VALUE} from '@/lib/ui-core/money.js';
 import {ageOf, durationText} from '@/lib/ui-core/age.js';
 import {kpiState, changeTone} from '@/lib/ui-core/kpi-state';
-import {breakpointFor, fluidCols} from '@/lib/ui-core/breakpoint.js';
+import {breakpointFor, fluidCols} from '@/lib/ui-core/breakpoint';
 
 const CORE = fileURLToPath(new URL('../../lib/ui-core/', import.meta.url));
 describe('money', () => {
@@ -148,7 +148,7 @@ describe('the core is self-contained: plain ES modules, a sibling core file its 
     // T-2642 Part 8: + provenance.js (the one provenance vocabulary, no import)
     // T-2875: + urgency-words.js (the one urgency levels and words, no import: the card grid says them)
     // T-3290: + page-help.js (the page's one help store: card and control lines for About this page, no import)
-    expect(files.sort()).toEqual(['age.js', 'backtest-status.ts', 'breakpoint.js', 'empty-words.ts', 'fact-format.js', 'inner-scroll.ts', 'intl-cache.js', 'kpi-state.ts', 'money.js', 'nifty-plan.ts', 'page-frame.ts', 'page-help.ts', 'plain-words.js', 'provenance.js', 'rail.ts', 'same-data.ts', 'session-mode.ts', 'size.ts', 'urgency-words.ts', 'viewer-prefs.js']);
+    expect(files.sort()).toEqual(['age.js', 'backtest-status.ts', 'breakpoint.ts', 'empty-words.ts', 'fact-format.ts', 'inner-scroll.ts', 'intl-cache.js', 'kpi-state.ts', 'money.js', 'nifty-plan.ts', 'page-frame.ts', 'page-help.ts', 'plain-words.js', 'provenance.js', 'rail.ts', 'same-data.ts', 'session-mode.ts', 'size.ts', 'urgency-words.ts', 'viewer-prefs.ts']);
     const SIBLING = /^\s*import \{[^}]+\} from '\.\/([a-z-]+)(\.js)?';$/;
     for (const f of files) {
       const src = readFileSync(join(CORE, f), 'utf8');

@@ -6,7 +6,7 @@
 import {SideNav, sideActive} from '@/components/ui/SideNav';
 import SideSection from '@/components/ui/SideSection';
 import {useFold} from '@/components/ui/use-viewer-prefs';
-import {newestTime} from '@/lib/ui-core/viewer-prefs.js';
+import {newestTime} from '@/lib/ui-core/viewer-prefs';
 import {rowsOf} from '@/lib/trades-view';
 import {Word} from './Help';
 import KiteCheck from './KiteCheck';

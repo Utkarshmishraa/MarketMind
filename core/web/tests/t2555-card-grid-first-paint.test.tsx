@@ -12,7 +12,7 @@ import {renderToString} from 'react-dom/server';
 import CardGrid from '../components/ui/CardGrid';
 import {DrawerProvider} from '../components/ui/Drawer';
 import Loading from '../components/ui/Loading';
-import {flowPlaces, keepFlow, placeCards} from '../lib/ui-core/breakpoint.js';
+import {flowPlaces, keepFlow, placeCards} from '../lib/ui-core/breakpoint';
 
 const GAP = 8;
 const TRACK = 300;

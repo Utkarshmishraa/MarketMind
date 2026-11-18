@@ -21,7 +21,7 @@
 // - Max pain: market-data's definition (insight_data/options.py MAX_PAIN_DEFINITION, with its caveat: descriptive only).
 // Pure: no DOM, no fetch.
 import {ageOf, durationText, ist} from './ui-core/age.js';
-import {numberText} from './ui-core/fact-format.js';
+import {numberText} from './ui-core/fact-format';
 import {istDate as dayText} from './ist-format.js';   // R11-30: the one IST day ("4 Nov")
 
 // T-2323 (30 Oct study, docs/reviews/2026-10-30-oi-wall-study.md): on our first 10 recorded sessions a wall held no more

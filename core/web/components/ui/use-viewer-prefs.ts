@@ -1,9 +1,9 @@
 'use client';
-// T-2114 / T-2115: the React side of the one viewer-preference store (lib/ui-core/viewer-prefs.js): a fold that
+// T-2114 / T-2115: the React side of the one viewer-preference store (lib/ui-core/viewer-prefs.ts): a fold that
 // remembers open / folded per viewer, and a grid's saved card order. Before mount (server render) the defaults apply;
 // every write tells the other mounted folds and grids of the same key (PREFS_EVENT), so two views never disagree.
 import {useCallback, useSyncExternalStore} from 'react';
-import {PREFS_EVENT, readFold, readOrder, writeFold, writeOrder} from '@/lib/ui-core/viewer-prefs.js';
+import {PREFS_EVENT, readFold, readOrder, writeFold, writeOrder} from '@/lib/ui-core/viewer-prefs';
 
 function storage(): Storage | null {
   try { return typeof window === 'undefined' ? null : window.localStorage; } catch { return null; }

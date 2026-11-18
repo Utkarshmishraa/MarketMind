@@ -11,9 +11,9 @@
 // "more" shows a card's extra detail in place; the title opens the drawer. Presentation only.
 import {useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {LAYOUT} from '@/lib/ui-layout.js';
-import {flowPlaces, fluidCols, gridColsFor, keepFlow, levelColumns, pageColsCap, placeCards} from '@/lib/ui-core/breakpoint.js';
+import {flowPlaces, fluidCols, gridColsFor, keepFlow, levelColumns, pageColsCap, placeCards} from '@/lib/ui-core/breakpoint';
 import {ageChip} from '@/lib/ui-core/age.js';
-import {applyOrder, foldSummary, moveBy, moveTo} from '@/lib/ui-core/viewer-prefs.js';
+import {applyOrder, foldSummary, moveBy, moveTo} from '@/lib/ui-core/viewer-prefs';
 import {useDrawer} from './Drawer';
 import {useAgeNow} from './use-now';
 import {UnavailableState} from './StateLine';

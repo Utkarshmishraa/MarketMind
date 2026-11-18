@@ -4,7 +4,7 @@
 // server's freshness verdict (GET /desk/day-policy backtest_results = GET /backtest/families freshness, from
 // orchestrator/backtest_freshness.py: state, stale, covered_through, partial_series, rules {state, rebuild {eta}}).
 // Pure ES module (no DOM, no fetch); display only: it never changes a verdict.
-import {isoText} from './fact-format.js';
+import {isoText} from './fact-format';
 
 // A served JSON body: its fields are read as the server sends them.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -4,7 +4,7 @@
 // newest (IST), so folding never hides that something new arrived. State lives in the caller (useFold: a fold-out,
 // remembered per viewer; a card's own fold is CardGrid's, for the visit only). Styles: lib/ui-core/ui.css .ui-fold-*.
 import type {ReactNode} from 'react';
-import {foldSummary} from '@/lib/ui-core/viewer-prefs.js';
+import {foldSummary} from '@/lib/ui-core/viewer-prefs';
 
 export interface FoldHeadProps {
   open: boolean;

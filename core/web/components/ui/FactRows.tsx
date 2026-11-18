@@ -1,8 +1,8 @@
 // T-1512: the ONE fact-row view of the web (label | value, normal font, aligned columns, tone colours) on the shared
-// card-detail formatter lib/ui-core/fact-format.js, the same model and class names the Desk renders (ui-kpi.js, desk-v2.js).
+// card-detail formatter lib/ui-core/fact-format.ts, the same model and class names the Desk renders (ui-kpi.js, desk-v2.js).
 // Give it ready rows ({label, value, tone, hint}) or raw facts / key-value data: raw input goes through fact() / factsFrom()
 // so codes read in words, numbers are grouped and status words are in sentence case. Presentation only.
-import {fact as toFact, factsFrom} from '@/lib/ui-core/fact-format.js';
+import {fact as toFact, factsFrom} from '@/lib/ui-core/fact-format';
 
 export interface FactRow { key?: string; label: string; value: string; unit?: string; tone?: string; hint?: string }
 type RawFact = {key?: string; label: unknown; value: unknown; unit?: string; tone?: string; hint?: string};

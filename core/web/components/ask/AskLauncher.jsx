@@ -1,6 +1,6 @@
 'use client';
 // T-2524 (next build 31 Oct: the shell every page loads was 186.5 KB gzip): the shell mounts this launcher, not the Ask
-// panel. It draws the same floating button and loads the panel with its model (lib/ask-marketmind.js and the fact
+// panel. It draws the same floating button and loads the panel with its model (lib/ask-marketmind.ts and the fact
 // formats) on the first press or the first page "Ask about this" (the mm:ask event), then hands over to it with that
 // first request, so nothing the owner asked for is lost. A failed download leaves the button; the next press tries again.
 import {useCallback, useEffect, useState} from 'react';

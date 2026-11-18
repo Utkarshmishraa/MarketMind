@@ -8,7 +8,7 @@
 import {fixed} from '@/lib/ui-core/money.js';   // T-2507: the one price format (was chart/model.js fmtPrice)
 import {ideaIsLive, ideaLevelsFor} from '@/lib/chart-history';
 import {ageChip} from '@/lib/ui-core/age.js';
-import {isoText} from '@/lib/ui-core/fact-format.js';
+import {isoText} from '@/lib/ui-core/fact-format';
 import {istDateKey, istDateWeekday} from '@/lib/ist-format.js';
 import { contractLabel, HISTORY_EXCHANGES } from './model';
 import { tradeLines } from './trade-marks';

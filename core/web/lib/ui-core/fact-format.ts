@@ -1,4 +1,3 @@
-// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-1512 (owner, 23 Oct 22:20: "data in the card details seems like a dump with no proper display format and plain text
 // all across"): the ONE card-detail formatter for the Desk and the web. A card shows facts as rows of
 // {label, value, unit, tone, hint} in the normal proportional font: the label in words, the value as a short phrase or
@@ -14,7 +13,13 @@ import {CODES, plainText} from './plain-words.js';
 // Status words a server or the Desk model writes in capitals, said in sentence case. Only these words change: tickers,
 // contract names, SHADOW, SIMULATED / TEST labels, CE / PE, BUY / SELL, OI, LTP, GTT, ATR, VIX and other acronyms keep
 // their capitals (they are names, not shouting).
-export const STATUS_WORDS = Object.freeze({
+type Words = Record<string, string>;
+const CODE_WORDS = CODES as Words;
+export type Fact = {label: string; value: string; unit: string; tone: string; hint: unknown};
+export type Part = {text: string; bold: boolean};
+export type Block = {type: string; parts?: Part[]; items?: Part[][]};
+
+export const STATUS_WORDS: Readonly<Words> = Object.freeze({
   UNAVAILABLE: 'not available', UNKNOWN: 'unknown', UNPROVEN: 'not proven', MODELLED: 'modelled', HOLD: 'held back',
   HELD: 'held', PASS: 'passed', PASSED: 'passed', FAIL: 'failed', FAILED: 'failed', BLOCK: 'blocked', BLOCKED: 'blocked',
   INCOMPLETE: 'incomplete', NONE: 'none', SHOWN: 'shown', LOSES: 'loses', MONEY: 'money', CHASE: 'chasing', THIN: 'thin',
@@ -36,22 +41,22 @@ const SPACED_CODE_RX = /^[A-Z][A-Z0-9]*(?: [A-Z0-9]+)+$/;
 const NF_WHOLE = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 0});
 const NF_2 = new Intl.NumberFormat('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const NF_MAX2 = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 2});
-const finite = v => typeof v === 'number' && Number.isFinite(v);
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 /** Capital letter at the start of a phrase that begins with a lower-case word (a ticker or a number stays as it is). */
-function sentenceCase(s) {
+function sentenceCase(s: unknown): string {
   const t = String(s ?? '');
   // a word, not an identifier: 'fixture positions' -> 'Fixture positions', 'ai.knowledge.documents' stays as it is
   return /^[a-z]+(?=[\s,:;)\-]|$)/.test(t) ? t.charAt(0).toUpperCase() + t.slice(1) : t;
 }
 /** Status words in capitals -> words ('HOLD' -> 'held back', 'edge NONE SHOWN' -> 'edge none shown'). */
-export function statusText(s) {
+export function statusText(s: unknown): string {
   return String(s ?? '').replace(STATUS_RX, w => STATUS_WORDS[w] ?? w);
 }
 /** Numbers a trader reads at a glance: bare counts of 5+ digits and rupee amounts grouped en-IN (29279 -> 29,279,
  *  ₹12500 -> ₹12,500), a minus sign before ₹, '/lot' as 'per lot', '1.5 %' as '1.5%'. Strikes before CE / PE, times,
  *  dates and contract symbols are left alone. */
-export function groupNumbers(s) {
+export function groupNumbers(s: unknown): string {
   return String(s ?? '')
     .replace(/(^|[\s(=:,])-₹/g, '$1−₹')
     .replace(/₹(\d{4,})(\.\d+)?(?![\d,])/g, (_, a, b) => `₹${NF_WHOLE.format(Number(a))}${b || ''}`)
@@ -63,13 +68,13 @@ const DT_HM = new Intl.DateTimeFormat('en-IN', {timeZone: 'Asia/Kolkata', hour: 
 const DT_DAY = new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'});
 const DT_DM = new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short'});
 /** An ISO time as the trader's clock: "15:14 IST" today, "22 Oct 15:14 IST" on another day (IST). */
-export function isoText(iso, now = Date.now()) {
-  const d = new Date(iso);
+export function isoText(iso: unknown, now: number = Date.now()): string {
+  const d = new Date(iso as string);
   if (!Number.isFinite(d.getTime())) return String(iso);
   return DT_DAY.format(d) === DT_DAY.format(new Date(now)) ? `${DT_HM.format(d)} IST` : `${DT_DM.format(d)} ${DT_HM.format(d)} IST`;
 }
 /** A duration in seconds in words: 45 s, 12 min, 6 h 45 min, 3 d 2 h. */
-export function durationWords(seconds) {
+export function durationWords(seconds: unknown): string {
   const s = Math.max(0, Math.round(Number(seconds)));
   if (s < 60) return `${s} s`;
   const m = Math.round(s / 60);
@@ -81,7 +86,7 @@ export function durationWords(seconds) {
 const ISO_RX = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?\b/g;
 /** Machine text a trader should never read: ISO times, '24327 s old', rule ids 'equity-breakout-v1@3f2a…', log
  *  truncation markers and long container / hash ids. */
-export function machineText(s, now) {
+export function machineText(s: unknown, now?: number): string {
   return String(s ?? '')
     .replace(ISO_RX, m => isoText(m, now))
     .replace(/\b(\d{3,}) ?s (old|ago|late)\b/g, (_, n, w) => `${durationWords(n)} ${w}`)
@@ -90,7 +95,7 @@ export function machineText(s, now) {
     .replace(/\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{12,64}\b/g, 'a container');
 }
 /** A sentence for a '·'-joined dump: the parts become one phrase list ("a · b · c" -> "a, b, c"). */
-export function joinParts(s) {
+export function joinParts(s: unknown): string {
   return String(s ?? '').replace(/\s*·\s*/g, ', ').replace(/,\s*,/g, ',').replace(/^,\s*|,\s*$/g, '');
 }
 /**
@@ -98,11 +103,11 @@ export function joinParts(s) {
  * numbers grouped, '·' dumps as a phrase list and a capital at the start. "UNAVAILABLE (no server sizing)" ->
  * "Not available: no server sizing". A number is formatted with its unit (₹ amounts grouped, 2 decimals for prices).
  */
-export function factValue(raw, unit, now) {
+export function factValue(raw: unknown, unit?: string, now?: number): string {
   if (raw === null || raw === undefined || raw === '') return 'Not available';
   if (finite(raw)) return numberText(raw, unit);
   let s = machineText(String(raw).trim(), now);
-  if (SPACED_CODE_RX.test(s) && CODES[s.replace(/ /g, '_')]) s = CODES[s.replace(/ /g, '_')];
+  if (SPACED_CODE_RX.test(s) && CODE_WORDS[s.replace(/ /g, '_')]) s = CODE_WORDS[s.replace(/ /g, '_')];
   s = plainText(s);
   s = statusText(s);
   s = groupNumbers(s);
@@ -112,7 +117,7 @@ export function factValue(raw, unit, now) {
   return sentenceCase(s.replace(/\s{2,}/g, ' ').trim());
 }
 /** A number with its unit: '₹' (grouped, whole rupees from 100 up), '%' (one decimal), 'price' (2 decimals), else as is. */
-export function numberText(v, unit) {
+export function numberText(v: unknown, unit?: string): string {
   if (!finite(v)) return 'Not available';
   const sign = v < 0 ? '−' : '';
   const a = Math.abs(v);
@@ -122,23 +127,23 @@ export function numberText(v, unit) {
   return `${sign}${NF_MAX2.format(a)}${unit ? ` ${unit}` : ''}`;
 }
 /** A label in words with a capital first letter ('stop_atr' -> 'Stop distance (ATR multiple)', 'Quality checks' as is). */
-export function factLabel(raw) {
+export function factLabel(raw: unknown): string {
   return sentenceCase(statusText(plainText(String(raw ?? '').trim())).replace(/_/g, ' '));
 }
 const TONES = new Set(['crit', 'act', 'info', 'calm', 'up', 'down', 'ok', 'dec', 'stale']);
 /** The fact-row model: {label, value, unit, tone, hint}. tone '' / unknown -> 'calm'; hint = the raw text when it changed. */
-export function fact({label, value, unit, tone, hint} = {}) {
+export function fact({label, value, unit, tone, hint}: {label?: unknown; value?: unknown; unit?: string; tone?: string; hint?: unknown} = {}): Fact {
   const v = factValue(value, unit);
   const raw = typeof value === 'string' ? value : '';
   return {label: factLabel(label), value: v, unit: unit || '',
-    tone: TONES.has(tone) ? tone : 'calm', hint: hint !== undefined ? hint : raw && raw !== v ? raw : ''};
+    tone: TONES.has(tone as string) ? (tone as string) : 'calm', hint: hint !== undefined ? hint : raw && raw !== v ? raw : ''};
 }
 /** Key-value data (an object or [key, value] pairs) as fact rows: words for keys, numbers grouped, booleans as yes / no,
  *  nested objects flattened one level ("Limits: minimum OI"). `skip` drops keys (ids, raw blobs). */
-export function factsFrom(data, {skip = [], labels = {}} = {}) {
-  const pairs = Array.isArray(data) ? data : Object.entries(data || {});
-  const out = [];
-  const one = (k, v, prefix) => {
+export function factsFrom(data: unknown, {skip = [], labels = {}}: {skip?: readonly string[]; labels?: Words} = {}): Fact[] {
+  const pairs: Array<[string, unknown]> = Array.isArray(data) ? data : Object.entries((data || {}) as Record<string, unknown>);
+  const out: Fact[] = [];
+  const one = (k: string, v: unknown, prefix: string): void => {
     if (skip.includes(k) || v === undefined || typeof v === 'function') return;
     const label = labels[k] || (prefix ? `${factLabel(prefix)}: ${plainText(String(k)).replace(/_/g, ' ')}` : k);
     if (v && typeof v === 'object' && !Array.isArray(v)) {
@@ -153,9 +158,10 @@ export function factsFrom(data, {skip = [], labels = {}} = {}) {
 }
 /** The facts of a KPI's drawer (web KpiStrip and Desk ui-kpi.js render the same rows): change, why it is not available,
  *  what it is, its source and when it was true. `view` = kpiView() of the KPI ({tone, exact, ageText}). */
-export function kpiBasisFacts(kpi, view = {}) {
-  const k = kpi || {}, rows = [];
-  const add = (key, label, value, tone, hint) => { if (value !== undefined && value !== null && value !== '') rows.push({key, ...fact({label, value, tone, hint})}); };
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function kpiBasisFacts(kpi: Record<string, any> | null | undefined, view: Record<string, any> = {}): Array<Fact & {key: string}> {
+  const k = kpi || {}, rows: Array<Fact & {key: string}> = [];
+  const add = (key: string, label: string, value: unknown, tone?: string, hint?: unknown) => { if (value !== undefined && value !== null && value !== '') rows.push({key, ...fact({label, value, tone, hint})}); };
   add('change', 'Change', k.change, view.tone && view.tone !== 'info' ? view.tone : 'calm');
   add('reason', 'Why', k.reason, 'act');
   add('help', 'What it is', k.help);
@@ -166,11 +172,11 @@ export function kpiBasisFacts(kpi, view = {}) {
 }
 /** T-2357 (owner screenshot 30 Oct: "https://archives.nseindia.com/content/indices/csv" as a source line): a source
  *  that is a web address reads as its publisher's file in words; the caller keeps the address in a title. */
-const SOURCE_URLS = [
+const SOURCE_URLS: Array<[RegExp, string]> = [
   [/^https?:\/\/(?:www\.|archives\.)?nseindia\.com\/content\/indices\//i, 'NSE indices file'],
   [/^https?:\/\/(?:www\.|archives\.)?nseindia\.com(?:\/|$)/i, 'NSE website'],
 ];
-function urlWords(s) {
+function urlWords(s: string): string | null {
   if (!/^https?:\/\//i.test(s)) return null;
   const hit = SOURCE_URLS.find(([rx]) => rx.test(s));
   if (hit) return hit[1];
@@ -178,17 +184,17 @@ function urlWords(s) {
 }
 /** T-1943: where a fact came from, in words ("KITE_CLOSED" -> "Kite, last values at the close"; a config file in
  *  words; a web address as its publisher, T-2357); never empty. */
-export function sourceWords(source) {
+export function sourceWords(source: unknown): string {
   const s = String(source ?? '').trim();
   if (!s) return 'source not stated';
   const url = urlWords(s);
   if (url) return url;
-  return CODES[s] ?? plainText(s.replace(/\s*\(([^)]*)\)\s*$/, (m, inner) => (CODES[inner] ? ` (${CODES[inner]})` : m)));
+  return CODE_WORDS[s] ?? plainText(s.replace(/\s*\(([^)]*)\)\s*$/, (m, inner) => (CODE_WORDS[inner] ? ` (${CODE_WORDS[inner]})` : m)));
 }
 const SESSION_DATE_RX = /session date (\d{4}-\d{2}-\d{2})/;
 /** T-1943: when a fact was true, as the trader's clock ("15:14 IST", "28 Oct 15:14 IST"); a stored daily value with no
  *  time is "close of 28 Oct"; anything else (missing, "UNAVAILABLE (...)") is "not read yet". Never a raw code. */
-export function stampWords(asOf, now = Date.now()) {
+export function stampWords(asOf: unknown, now: number = Date.now()): string {
   if (asOf === null || asOf === undefined || asOf === '') return 'not read yet';
   const s = String(asOf);
   const iso = s.match(ISO_RX);
@@ -202,7 +208,9 @@ export function stampWords(asOf, now = Date.now()) {
  * {key, label, value, unit, foot, tone}: the value in words (null = not available, the reason goes in the foot), the
  * foot "source · as of time" in words. The web's StatTile grid (components/ui/FactTiles) renders it.
  */
-export function factTile({key, label, value, unit, source, asOf, stale, reason, tone} = {}, now = Date.now()) {
+export type FactTileInput = {key?: string; label?: unknown; value?: unknown; unit?: string; source?: unknown; asOf?: unknown; stale?: unknown;
+  reason?: unknown; tone?: string};
+export function factTile({key, label, value, unit, source, asOf, stale, reason, tone}: FactTileInput = {}, now: number = Date.now()) {
   const missing = value === null || value === undefined || value === '';
   const shown = missing ? null : finite(value) ? numberText(value, unit === 'price' ? 'price' : undefined) : factValue(value);
   const why = missing ? `Not available: ${factValue(reason || 'not sent').replace(/^Not available:?\s*/i, '').replace(/^./, c => c.toLowerCase())}` : '';
@@ -210,14 +218,16 @@ export function factTile({key, label, value, unit, source, asOf, stale, reason, 
   const foot = [why, source !== undefined ? sourceWords(source) : '', asOf !== undefined ? when : '', stale ? 'older than the session' : '']
     .filter(Boolean).join(' · ');
   return {key: key || String(label), label: factLabel(label), value: shown, unit: !missing && unit && unit !== 'price' ? unit : '',
-    foot, tone: TONES.has(tone) ? tone : stale ? 'stale' : 'calm'};
+    foot, tone: TONES.has(tone as string) ? (tone as string) : stale ? 'stale' : 'calm'};
 }
 /** The 2-4 facts a collapsed card shows and the rest under small headings: groupOf(row) names a row's heading. */
-export function splitFacts(rows, {face = [], max = 4, groupOf = () => 'More facts'} = {}) {
+type Keyed = {key?: unknown; label?: unknown};
+export function splitFacts<R extends Keyed>(rows: readonly R[] | null | undefined, {face = [], max = 4, groupOf = () => 'More facts'}: {face?: readonly R[]; max?: number;
+  groupOf?: (row: R) => string | null | undefined} = {}): {face: R[]; groups: Array<{title: string; rows: R[]}>} {
   const list = rows || [];
   const front = (face.length ? face : list).slice(0, max);
   const inFront = new Set(front.map(r => r.key ?? r.label));
-  const groups = [];
+  const groups: Array<{title: string; rows: R[]}> = [];
   for (const r of list) {
     if (inFront.has(r.key ?? r.label)) continue;
     const title = groupOf(r) || 'More facts';
@@ -232,8 +242,8 @@ export function splitFacts(rows, {face = [], max = 4, groupOf = () => 'More fact
 // Paragraphs, **bold** / __bold__, "- " / "* " / "• " lists, "1. " lists and "#" headings (bold lines). Emphasis
 // markers, inline code ticks and link syntax are dropped to their text. Nothing is HTML: the caller makes text nodes,
 // so a "<script>" in the text shows as those characters.
-function inline(text) {
-  const parts = [];
+function inline(text: unknown): Part[] {
+  const parts: Part[] = [];
   const s = String(text).replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/`([^`]*)`/g, '$1');
   const rx = /\*\*([^*]+?)\*\*|__([^_]+?)__/g;
   let at = 0;
@@ -248,9 +258,9 @@ function inline(text) {
     .filter(p => p.text);
 }
 /** AI text -> blocks: [{type: 'p' | 'h', parts}, {type: 'ul' | 'ol', items: [parts]}]; parts = [{text, bold}]. */
-export function markdownBlocks(text) {
-  const blocks = [];
-  let para = [];
+export function markdownBlocks(text: unknown): Block[] {
+  const blocks: Block[] = [];
+  let para: string[] = [];
   const flush = () => { if (para.length) { blocks.push({type: 'p', parts: inline(para.join(' '))}); para = []; } };
   for (const line of String(text ?? '').replace(/\r\n?/g, '\n').split('\n')) {
     const t = line.trim();
@@ -263,16 +273,16 @@ export function markdownBlocks(text) {
       flush();
       const type = ul ? 'ul' : 'ol';
       const last = blocks[blocks.length - 1];
-      const item = inline((ul || ol)[1]);
-      if (last && last.type === type) last.items.push(item); else blocks.push({type, items: [item]});
+      const item = inline((ul || ol)?.[1]);
+      if (last && last.type === type) (last.items as Part[][]).push(item); else blocks.push({type, items: [item]});
       continue;
     }
     para.push(t);
   }
   flush();
-  return blocks.filter(b => (b.parts ? b.parts.length : b.items.length));
+  return blocks.filter(b => (b.parts ? b.parts.length : (b.items as Part[][]).length));
 }
 /** The same text with no markdown symbols (a tooltip, a one-line status). */
-export function markdownPlain(text) {
-  return markdownBlocks(text).map(b => (b.parts ? b.parts.map(p => p.text).join('') : b.items.map(i => i.map(p => p.text).join('')).join('; '))).join(' ');
+export function markdownPlain(text: unknown): string {
+  return markdownBlocks(text).map(b => (b.parts ? b.parts.map(p => p.text).join('') : (b.items as Part[][]).map(i => i.map(p => p.text).join('')).join('; '))).join(' ');
 }

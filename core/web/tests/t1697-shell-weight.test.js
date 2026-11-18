@@ -135,7 +135,7 @@ describe('T-2524 what the shell and the Desk page load first', () => {
     const closure = staticClosure('app/layout.jsx');
     for (const light of ['components/ask/AskLauncher.jsx', 'components/shell/MarketPanel.jsx', 'components/shell/StatusChips.jsx', 'components/shell/learn.js',
       'components/alerts-global/GlobalAlerts.jsx']) expect(closure, light).toContain(light);
-    for (const heavy of ['components/ask/AskMarketMind.jsx', 'lib/ask-marketmind.js', 'lib/ui-core/fact-format.js',
+    for (const heavy of ['components/ask/AskMarketMind.jsx', 'lib/ask-marketmind.ts', 'lib/ui-core/fact-format.ts',
       'lib/ui-core/plain-words.js', 'components/shell/MarketWhy.jsx', 'components/shell/ws-view.js', 'components/shell/teaching.js',
       'components/shell/HelpMenuBody.jsx', 'components/shell/ShellTour.jsx',
       // the alerts rail: its box, hook and rules load after the first paint (T-1655)

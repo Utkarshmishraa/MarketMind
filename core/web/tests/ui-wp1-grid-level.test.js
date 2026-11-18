@@ -6,7 +6,7 @@
 // the breakpoints of layout.json (1366, 1920, phone), no pixels.
 import {describe, expect, it} from 'vitest';
 import {LAYOUT} from '../lib/ui-layout.js';
-import {fluidCols, gridColsFor, levelColumns, placeCards} from '../lib/ui-core/breakpoint.js';
+import {fluidCols, gridColsFor, levelColumns, placeCards} from '../lib/ui-core/breakpoint';
 
 const GAP = LAYOUT.gap;
 const RULES = LAYOUT.grid;

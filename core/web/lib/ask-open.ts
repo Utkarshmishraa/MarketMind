@@ -1,4 +1,4 @@
-// T-2450 / T-2524: what opens the one Ask MarketMind panel, apart from its model (lib/ask-marketmind.js): the event a
+// T-2450 / T-2524: what opens the one Ask MarketMind panel, apart from its model (lib/ask-marketmind.ts): the event a
 // page sends, the page's subject from the query and the symbol shape. The shell's launcher (components/ask/AskLauncher)
 // reads only this file on every page; the panel and its model load on the first use. Pure, no imports.
 

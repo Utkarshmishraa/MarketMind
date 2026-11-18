@@ -3,9 +3,9 @@
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
-import {istTime} from '../lib/ask-marketmind.js';
+import {istTime} from '../lib/ask-marketmind';
 
-const FILES = ['../lib/ask-marketmind.js', '../lib/option-context.ts', '../lib/trading-window.js'];
+const FILES = ['../lib/ask-marketmind.ts', '../lib/option-context.ts', '../lib/trading-window.js'];
 const OWN = /toLocale(?:Time|Date)?String\s*\(|Intl\.DateTimeFormat|timeZone\s*:/;
 
 describe('R11-30 one IST format in the shared libs', () => {

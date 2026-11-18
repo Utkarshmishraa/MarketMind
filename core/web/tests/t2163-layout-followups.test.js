@@ -5,7 +5,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 import {LAYOUT} from '../lib/ui-layout.js';
-import {breakpointFor, phoneMediaQuery} from '../lib/ui-core/breakpoint.js';
+import {breakpointFor, phoneMediaQuery} from '../lib/ui-core/breakpoint';
 import {touchPhone} from '../components/alerts-global/useGlobalAlerts.js';
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

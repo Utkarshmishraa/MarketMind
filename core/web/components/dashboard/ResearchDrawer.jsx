@@ -13,7 +13,7 @@ import styles from './Dashboard.module.css';
 import {isNum} from './model';
 import {istClock} from '@/lib/ist-format';
 import {exactMoney, moveText} from '@/lib/ui-core/money.js';
-import {factValue} from '@/lib/ui-core/fact-format.js';
+import {factValue} from '@/lib/ui-core/fact-format';
 
 export const liveChartHref = symbol => `/charts?symbol=${encodeURIComponent(symbol)}`;
 const quoteStatusText = status => status === 'LAST_CLOSE' ? 'last close' : factValue(status);

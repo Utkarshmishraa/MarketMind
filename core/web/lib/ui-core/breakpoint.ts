@@ -1,4 +1,3 @@
-// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-1397 (T-1394 section 3.6): which layout breakpoint a screen width uses, and the KPI / grid counts there. Pure ES
 // module (no DOM, no fetch, no imports; the Desk loads it as /ui-core/breakpoint.js, wired in B3). `layout` is LAYOUT
 // from core/web/lib/ui-layout.js.
@@ -6,7 +5,14 @@
 // T-2115 live check #25 (a phone held sideways, 800 x 384, kept the desktop layout: 296 px of content beside the rail):
 // a landscape screen no taller than bp.phone.landscapeMaxHeight and no wider than landscapeMaxWidth is a phone too (the
 // same rule as the CSS phone query); a short desktop window (1366 x 420) keeps the desktop layout.
-export function breakpointFor(width, layout, height) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Layout = {bp: Record<string, any>};
+export type Place = {col: number; top: number; w: number; fill?: number; h?: number};
+export type GridRules = {cols?: {lightPages?: string[]; light?: unknown; default?: unknown}; spanMax?: Record<string, unknown>; holeMax?: unknown} | null | undefined;
+type Elastic = ReadonlyArray<{min?: unknown; max?: unknown} | null | undefined | false>;
+type Band = {lo: number; hi: number};
+
+export function breakpointFor(width: number, layout: Layout, height?: number): string {
   const bp = layout.bp;
   if (bp.phone && width <= bp.phone.maxWidth) return 'phone';
   if (bp.phone && bp.phone.landscapeMaxHeight && typeof height === 'number' && height <= bp.phone.landscapeMaxHeight && width > height
@@ -20,7 +26,7 @@ export function breakpointFor(width, layout, height) {
 // T-2163: the one phone media query (portrait up to bp.phone.maxWidth, or a short landscape screen), built from the layout
 // so JS matchMedia and the CSS phone blocks use the same rule as breakpointFor (the CSS copies are checked against this
 // string by tests/t2163-phone-query.test.js; app/ui-tokens.css is generated with it by scripts/ui_tokens.py).
-export function phoneMediaQuery(layout) {
+export function phoneMediaQuery(layout: Layout): string {
   const p = layout.bp.phone;
   return `(max-width: ${p.maxWidth}px), (max-width: ${p.landscapeMaxWidth}px) and (max-height: ${p.landscapeMaxHeight}px) and (orientation: landscape)`;
 }
@@ -32,7 +38,7 @@ export function phoneMediaQuery(layout) {
 // cap (pageColsCap) is applied by gridColsFor. Null while the width is not known (the CSS flow draws the first paint:
 // ui.css .ui-grid[data-grid-flow], the same rule in CSS). Replaces the old breakpoint table (bp.*.cols, gridCols) and
 // fitCols (T-1643: no card narrower than the minimum is the same rule).
-export function fluidCols(gridWidth, minColW, gap = 0) {
+export function fluidCols(gridWidth: unknown, minColW: unknown, gap: unknown = 0): number | null {
   const w = Number(gridWidth), m = Number(minColW), g = Math.max(0, Number(gap) || 0);
   if (!(w > 0) || !(m > 0)) return null;
   return Math.max(1, Math.floor((w + g) / (m + g)));
@@ -55,7 +61,7 @@ export function fluidCols(gridWidth, minColW, gap = 0) {
 // wanted width is kept (up to the grid).
 // Owner 16 Nov 2026: 3 card columns per screen, 4 at most where cards hold less detail (layout.json grid.cols). The
 // most columns a page's grid draws, by its label; Infinity for a page that keeps the breakpoint's columns (no rules).
-export function pageColsCap(label, rules) {
+export function pageColsCap(label: unknown, rules: GridRules): number {
   const c = rules && rules.cols;
   if (!c) return Infinity;
   const light = (c.lightPages || []).some(page => String(label || '').startsWith(page));
@@ -63,21 +69,22 @@ export function pageColsCap(label, rules) {
   return Number.isFinite(cap) && cap >= 1 ? Math.floor(cap) : Infinity;
 }
 
-export function spanLimit(cols, rules) {
+export function spanLimit(cols: unknown, rules: GridRules): number {
   const c = Math.max(1, Math.floor(Number(cols)) || 1);
   const max = rules && rules.spanMax ? Number(rules.spanMax[String(c)]) : NaN;
   return Number.isFinite(max) && max >= 1 ? Math.min(c, Math.floor(max)) : c;
 }
 
-export function placeCards(heights, wants, cols, gap = 0, rules = null) {
+export function placeCards(heights: readonly unknown[] | null | undefined, wants: readonly unknown[] | null | undefined, cols: unknown, gap: unknown = 0,
+  rules: GridRules = null): {places: Place[]; ends: number[]} {
   const c = Math.max(1, Math.floor(Number(cols)) || 1);
   const g = Math.max(0, Number(gap) || 0);
   const limit = spanLimit(c, rules);
   const holeMax = rules && Number.isFinite(Number(rules.holeMax)) ? Math.max(0, Number(rules.holeMax)) : Infinity;
-  const ends = new Array(c).fill(0);
+  const ends: number[] = new Array(c).fill(0);
   // a run qualifies when it starts at most maxHole below the column that ends highest (so no column, its own or another,
   // is left more than maxHole short above it, the way one-column cards always pack)
-  const best = (w, maxHole) => {
+  const best = (w: number, maxHole: number): {col: number; top: number} | null => {
     const low = Math.min(...ends);
     let col = -1, top = Infinity;
     for (let start = 0; start + w <= c; start += 1) {
@@ -90,7 +97,7 @@ export function placeCards(heights, wants, cols, gap = 0, rules = null) {
     const h = Math.max(0, Number(raw) || 0);
     let w = Math.min(limit,Math.max(1, Math.floor(Number((wants || [])[i])) || 1));
     let at = best(w, holeMax);
-    if (!at) { w = 1; at = best(1, Infinity); }
+    if (!at) { w = 1; at = best(1, Infinity) as {col: number; top: number}; }
     for (let k = at.col; k < at.col + w; k += 1) ends[k] = at.top + h + g;
     return {col: at.col, top: at.top, w};
   });
@@ -101,7 +108,7 @@ export function placeCards(heights, wants, cols, gap = 0, rules = null) {
 // one card was one full-width card, two cards two half-width cards at 1920): the number of cards never changes the
 // columns, so a card is always one column of the page wide (or the columns it asks for, placeCards); a grid with fewer
 // cards than columns leaves the rest of its row empty.
-export function gridColsFor(breakCols, label, rules) {
+export function gridColsFor<C extends number | null | undefined>(breakCols: C, label: unknown, rules: GridRules): C | number {
   if (!breakCols) return breakCols;
   return Math.max(1, Math.min(breakCols, pageColsCap(label, rules)));
 }
@@ -122,18 +129,19 @@ export function gridColsFor(breakCols, label, rules) {
 // together (stretchColumns, before the fill). Returns {places: [{col, top, w, fill, h}], ends} with `h` = the card's
 // height after it and `ends` = the columns' ends after the fill (all equal when every column's
 // last card could be stretched). Pure; heights and gap in the same unit.
-export function levelColumns(places, heights, cols, gap = 0, opts = {}) {
+export function levelColumns(places: ReadonlyArray<{col: number; top: number; w?: number}> | null | undefined, heights: readonly unknown[] | null | undefined,
+  cols: unknown, gap: unknown = 0, opts: {move?: boolean; elastic?: Elastic; fillMax?: unknown} = {}): {places: Place[]; ends: number[]} {
   const c = Math.max(1, Math.floor(Number(cols)) || 1);
   const g = Math.max(0, Number(gap) || 0);
   const hs = (heights || []).map(h => Math.max(0, Number(h) || 0));
-  const ps = (places || []).map(p => ({col: p.col, top: p.top, w: p.w || 1}));
-  const bottom = i => ps[i].top + hs[i] + g;
-  const endsOf = () => {
-    const ends = new Array(c).fill(0);
+  const ps: Place[] = (places || []).map(p => ({col: p.col, top: p.top, w: p.w || 1}));
+  const bottom = (i: number): number => ps[i].top + hs[i] + g;
+  const endsOf = (): number[] => {
+    const ends: number[] = new Array(c).fill(0);
     ps.forEach((p, i) => { for (let k = p.col; k < p.col + p.w && k < c; k += 1) ends[k] = Math.max(ends[k], bottom(i)); });
     return ends;
   };
-  const spread = ends => Math.max(...ends) - Math.min(...ends);
+  const spread = (ends: number[]): number => Math.max(...ends) - Math.min(...ends);
   if (opts.move !== false && c > 1) {
     for (let step = 0; step < ps.length; step += 1) {
       const ends = endsOf();
@@ -162,7 +170,7 @@ export function levelColumns(places, heights, cols, gap = 0, opts = {}) {
     p.fill = lastEverywhere && short <= fillMax ? short : 0;
   });
   const filled = ends.slice();
-  ps.forEach((p, i) => { if (p.fill > 0) for (let k = p.col; k < p.col + p.w && k < c; k += 1) filled[k] = bottom(i) + p.fill; });
+  ps.forEach((p, i) => { if ((p.fill as number) > 0) for (let k = p.col; k < p.col + p.w && k < c; k += 1) filled[k] = bottom(i) + (p.fill as number); });
   ps.forEach((p, i) => { p.h = hs[i]; });
   return {places: ps, ends: filled};
 }
@@ -177,10 +185,11 @@ export function levelColumns(places, heights, cols, gap = 0, opts = {}) {
 // card that is not the top card of its column to the end of another column, and keeps a move only when the columns
 // then end closer together (stretchColumns after each try); the top card of every column stays where the reading order
 // put it. Returns the best {ps, hs} (copies).
-function packElastic(ps0, hs0, c, g, elastic) {
-  const fixed = new Set();
+type Packed = {ps: Place[]; hs: number[]; spread: number};
+function packElastic(ps0: Place[], hs0: number[], c: number, g: number, elastic: Elastic): Packed {
+  const fixed = new Set<number>();
   ps0.forEach(p => { if (p.w > 1) for (let k = p.col; k < p.col + p.w && k < c; k += 1) fixed.add(k); });
-  const settle = places => {
+  const settle = (places: Place[]): Packed => {
     const ps = places.map(p => ({...p})), hs = hs0.slice();
     for (let k = 0; k < c; k += 1) {   // each column's cards stacked one gap apart from its top card (no gap left by a move)
       if (fixed.has(k)) continue;
@@ -189,16 +198,16 @@ function packElastic(ps0, hs0, c, g, elastic) {
       for (const i of ids) { ps[i].top = top; top += hs[i] + g; }
     }
     stretchColumns(ps, hs, c, g, elastic);
-    const ends = new Array(c).fill(null);
+    const ends: Array<number | null> = new Array(c).fill(null);
     ps.forEach((p, i) => { for (let k = p.col; k < p.col + p.w && k < c; k += 1) ends[k] = Math.max(ends[k] ?? 0, p.top + hs[i] + g); });
-    const used = ends.filter(e => e !== null);
+    const used = ends.filter((e): e is number => e !== null);
     return {ps, hs, spread: used.length ? Math.max(...used) - Math.min(...used) : 0};
   };
   let cur = settle(ps0);
-  const tops = places => Array.from({length: c}, (_, k) => Math.min(...places.filter(p => p.col === k).map(p => p.top)));
+  const tops = (places: Place[]): number[] => Array.from({length: c}, (_, k) => Math.min(...places.filter(p => p.col === k).map(p => p.top)));
   for (let step = 0; step < ps0.length && cur.spread > 0; step += 1) {
     const first = tops(cur.ps);
-    let best = null;
+    let best: Packed | null = null;
     cur.ps.forEach((p, i) => {
       if (p.w !== 1 || fixed.has(p.col) || p.top === first[p.col]) return;
       for (let k = 0; k < c; k += 1) {
@@ -206,25 +215,28 @@ function packElastic(ps0, hs0, c, g, elastic) {
         const trial = cur.ps.map(q => ({...q}));
         trial[i].col = k; trial[i].top = Number.MAX_SAFE_INTEGER;
         const r = settle(trial);
-        if (r.spread < (best ? best.spread : cur.spread) - 0.5) best = r;
+        if (r.spread < (best ? (best as Packed).spread : cur.spread) - 0.5) best = r;
       }
     });
     if (!best) break;
-    cur = best;
+    cur = best as Packed;
   }
   return cur;
 }
 
-function stretchColumns(ps, hs, c, g, elastic) {
-  const fixed = new Set();
+function stretchColumns(ps: Place[], hs: number[], c: number, g: number, elastic: Elastic): void {
+  const fixed = new Set<number>();
   ps.forEach(p => { if (p.w > 1) for (let k = p.col; k < p.col + p.w && k < c; k += 1) fixed.add(k); });
-  const cols = [];
+  const cols: Array<{k: number; ids: number[]; end: number; lo: number; hi: number; band: (i: number) => Band}> = [];
   for (let k = 0; k < c; k += 1) {
     const ids = ps.map((p, i) => i).filter(i => ps[i].col <= k && k < ps[i].col + ps[i].w).sort((a, b) => ps[a].top - ps[b].top);
     if (!ids.length) continue;   // an empty column (fewer cards than columns) is not levelled
     const end = Math.max(...ids.map(i => ps[i].top + hs[i] + g));
-    const band = i => (fixed.has(k) || !elastic[i] ? {lo: hs[i], hi: hs[i]}
-      : {lo: Math.min(hs[i], Math.max(0, Number(elastic[i].min) || 0)), hi: Math.max(hs[i], Number(elastic[i].max) || 0)});
+    const band = (i: number): Band => {
+      const e = elastic[i];
+      return fixed.has(k) || !e ? {lo: hs[i], hi: hs[i]}
+        : {lo: Math.min(hs[i], Math.max(0, Number(e.min) || 0)), hi: Math.max(hs[i], Number(e.max) || 0)};
+    };
     const lo = end + ids.reduce((s, i) => s + band(i).lo - hs[i], 0);
     const hi = end + ids.reduce((s, i) => s + band(i).hi - hs[i], 0);
     cols.push({k, ids, end, lo, hi, band});
@@ -254,11 +266,12 @@ function stretchColumns(ps, hs, c, g, elastic) {
 // fluidCols, rows as tall as their tallest card). flowPlaces reads where that flow drew each card: `boxes` = each card's
 // {left, top} inside the grid, `tracks` = the drawn column widths, `gap` = the column gap. Returns {col, top, w} per card
 // (placeCards' shape; `wants` as there) and the column count, or null when the tracks are not known.
-export function flowPlaces(boxes, wants, tracks, gap = 0) {
+export function flowPlaces(boxes: ReadonlyArray<{left?: unknown; top?: unknown} | null | undefined> | null | undefined, wants: readonly unknown[] | null | undefined,
+  tracks: readonly unknown[] | null | undefined, gap: unknown = 0): {cols: number; places: Place[]} | null {
   const ws = (tracks || []).map(Number);
   if (!ws.length || ws.some(w => !(w >= 0))) return null;
   const g = Math.max(0, Number(gap) || 0);
-  const starts = [];
+  const starts: number[] = [];
   ws.forEach((w, i) => starts.push(i ? starts[i - 1] + ws[i - 1] + g : 0));
   const places = (boxes || []).map((box, i) => {
     const left = Number(box?.left) || 0;
@@ -275,12 +288,13 @@ export function flowPlaces(boxes, wants, tracks, gap = 0) {
 // places exactly; once a height changes (its data arrived, a fold) each card stays in its column and sits one gap under
 // the card above it there (a wide card under the lowest of its columns), so a card only moves down or up its own
 // column, never across. A new column count or card set ends it (placeCards from then on). Returns the places or null.
-export function keepFlow(flow, cols, ids, heights, gap = 0) {
+export function keepFlow(flow: {cols: number; ids: readonly unknown[]; heights: readonly unknown[]; places: Place[]} | null | undefined, cols: number,
+  ids: readonly unknown[], heights: readonly unknown[], gap: unknown = 0): Place[] | null {
   if (!flow || flow.cols !== cols || flow.ids.length !== ids.length) return null;
   for (let i = 0; i < ids.length; i += 1) if (flow.ids[i] !== ids[i]) return null;
   if (heights.every((h, i) => flow.heights[i] === h)) return flow.places;
   const g = Math.max(0, Number(gap) || 0);
-  const ends = new Array(cols).fill(0);
+  const ends: number[] = new Array(cols).fill(0);
   return flow.places.map((p, i) => {
     const top = Math.max(...ends.slice(p.col, p.col + p.w));
     for (let k = p.col; k < p.col + p.w; k += 1) ends[k] = top + Math.max(0, Number(heights[i]) || 0) + g;

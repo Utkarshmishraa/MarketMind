@@ -12,7 +12,7 @@ import {useEffect, useMemo, useState} from 'react';
 import {PageLayout, useDrawer, AgeChip, useAgeNow, useNow, DetailPanel, ReadError, Loading, ChoiceChips, FactRows, markUpdating} from '@/components/ui';
 import {INDEX_ROOTS, NOT_RECORDED, everyIndex, indexEntry} from '@/lib/indices';
 import {PanelCard, useGridCols} from '@/components/ui/CardGrid';
-import {gridColsFor, spanLimit} from '@/lib/ui-core/breakpoint.js';
+import {gridColsFor, spanLimit} from '@/lib/ui-core/breakpoint';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import IndexSpark from './IndexSpark';
 import {ALL, HOME_INDEX_DEFAULT, heatProvider, homeIndexChoices, indexLinks, knownIndex, readHomeIndex, resolveHomeIndex, searchWithIndex, writeHomeIndex} from './home-index';

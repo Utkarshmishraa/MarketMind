@@ -13,7 +13,7 @@ import {INSIGHT_QUERIES} from '@/hooks/useMarketInsight';
 import ReadError from '@/components/ui/ReadError';
 import {lastGoodText} from '@/lib/read-failure';
 import {CONTEXT_NOTE, OI_LEARN, OI_NO_CHAIN, chainContext, num, strikeSignalText, wallPlacement} from '@/lib/option-context';
-import {numberText} from '@/lib/ui-core/fact-format.js';
+import {numberText} from '@/lib/ui-core/fact-format';
 import {isChainIndex} from '@/components/chart/quick-contract';   // T-3660: only an index whose chain is served has OI
 import styles from './Case.module.css';
 
