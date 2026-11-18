@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-1612 (owner 24 Oct 2026: "see if you can redesign the dev board to make it more meaningful than to just look like
 // jira"; 30 Oct 2026: "can we simplify the dev board, it's too complex to understand right now", "no pending list?"):
 // the ONE place that turns task-database rows (GET /development/board, parsed from docs/BOARD.md, which scripts/tasks.py

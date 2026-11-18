@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-2110: the ONE stream rule of the page timing (core/config/ui/perf-budget.json capture.streams). A long-lived stream
 // (the price stream, the decisions event stream: an EventSource, a WebSocket or a text/event-stream answer) stays open
 // by design, so it is never a data read and never part of a page's settled time; the beacon (lib/page-timing.js) reports

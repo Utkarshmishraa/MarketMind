@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-2322 (owner 29 Oct): the ONE option-chain context module. It reads market-data's own /api/oi/analytics/{symbol}
 // answer (through the web app's read-only Insight relay, hooks/useMarketInsight INSIGHT_QUERIES.oi; insight_data/options.py
 // computes every figure: walls = wall_summary, max_pain, pcr = the ALL_RECORDED window) and derives, once, what the pages

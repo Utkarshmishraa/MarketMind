@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-2507 wave 1 (audit M3): the ONE web calendar of exchange days. Pure ES module, no imports, so the Desk's CommonJS
 // logic (lib/desk-logic) can require it too. Whether a day is a session is never decided here: it is the server's one
 // schedule reader's answer (core/market_schedule.py), served with the schedule in the Orchestrator's config/context payload

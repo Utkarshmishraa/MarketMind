@@ -1,7 +1,7 @@
 // @vitest-environment node
 // T-2498 (security audit 31 Oct): a link address that comes from outside (news feeds, library documents, citations)
 // becomes an href only when it is an absolute http(s) address; React 18 still renders a `javascript:` href. One rule
-// (lib/safe-url.js) for every screen; fixture data only.
+// (lib/safe-url.ts) for every screen; fixture data only.
 import {readFileSync, readdirSync} from 'node:fs';
 import path from 'node:path';
 import {describe, expect, it} from 'vitest';

@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // A-12 (T-343): the ONE time format of the client: 24-hour IST ("15:25", "5 Oct, 15:25"), never 12-hour am/pm and never
 // the browser's locale or time zone. Every component imports from here instead of calling toLocale*String itself.
 import {dateFormat, formatDate} from './ui-core/intl-cache.js';

@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-2507 (owner 31 Oct 2026, design 8.1 / 8.2): the ONE reader of the money at risk at your stops.
 //   openRiskTotal: the header's "3 open · ₹16,394 at stops" (GET /api/ideas/risk-day open_risk and its open legs;
 //                  the server sums, nothing is added here). Its link opens Trades sorted by risk.

@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-586 follow-up + T-1565 (owner 24 Oct, data-architecture review steps 2, 4, 5): ONE reader of the backends per
 // browser, not per tab. Every MIA tab of this origin runs a hub; the hubs elect ONE leader over a BroadcastChannel with
 // a heartbeat (the oldest VISIBLE tab; with every tab hidden, the oldest tab). The leader alone fetches (through the one

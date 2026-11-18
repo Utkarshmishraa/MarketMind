@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crossSiteRefusal } from '../lib/cross-site.js';
+import { crossSiteRefusal } from '../lib/cross-site';
 
 const allowed = new Set(['http://localhost:3000', 'http://127.0.0.1:3000']);
 describe('T-214 cross-site guard for /api/* route handlers', () => {

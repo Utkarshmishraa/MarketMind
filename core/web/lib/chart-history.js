@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // Live chart history helpers (6 Oct 2026 feedback): range / timeframe combinations, key-level groups and scroll-back
 // paging. Pure functions (no DOM, no network) so they are unit-tested. Display only: nothing here approves a trade.
 

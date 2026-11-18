@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-1397 (T-1394 section 3.6): which layout breakpoint a screen width uses, and the KPI / grid counts there. Pure ES
 // module (no DOM, no fetch, no imports; the Desk loads it as /ui-core/breakpoint.js, wired in B3). `layout` is LAYOUT
 // from core/web/lib/ui-layout.js.

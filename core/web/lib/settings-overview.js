@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // R-091: "Rules & limits" helpers. The Orchestrator's GET /api/ideas/settings-overview is READ-ONLY: it lists every
 // setting that matters with its meaning and effective value. Nothing here edits a setting; nothing is stored in the
 // browser. Secrets arrive as "set" / "not set" only and are shown as such.

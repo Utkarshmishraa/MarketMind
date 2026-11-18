@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-216: manual F&O ban-list load (Batch page). Pure helpers so parsing and validation are tested without rendering.
 // Accepted input: (a) NSE's csv text ("Securities in Ban For Trade Date 06-OCT-2026:" then "1,SYMBOL" rows),
 // (b) one symbol per line, (c) comma/space separated symbols.

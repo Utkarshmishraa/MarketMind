@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // Owner 22 Oct 2026: Settings lists every rule and strategy with how well it is doing and how it is being improved.
 // View model for GET /api/ideas/strategy-register (orchestrator/strategy_register.py). MAPPING ONLY: every stage,
 // interval, verdict and trend arrives from the server; this file turns them into words and formatted numbers and never

@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 import { serverBackend } from '@/lib/front-door.cjs';
 import { RETRY_AFTER_S } from '@/lib/server/backend-unavailable.cjs';
 import { insightRelayPath } from '@/components/market-insight/lib/relay-paths.js';

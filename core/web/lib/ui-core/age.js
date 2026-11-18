@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-1397 (T-1394 sections 2.1, 3.2 and 5): the ONE "how old is this number" rule for web and Desk. Pure ES module (no
 // DOM, no fetch, no imports; the Desk loads it as /ui-core/age.js, wired in B3). Every live number has an age.
 //

@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "checkJs": true,
+    "noImplicitAny": false,
+    "incremental": false
+  },
+  "include": [
+    "next-env.d.ts",
+    "lib/**/*"
+  ],
+  "exclude": [
+    "node_modules"
+  ]
+}

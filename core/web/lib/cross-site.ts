@@ -5,12 +5,17 @@
 // (curl, server-side code) are not browser cross-site requests and pass, as at the backend guard.
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-export function allowedOrigins(env = process.env) {
+export function allowedOrigins(env: Record<string, string | undefined> = process.env): Set<string> {
   const extra = String(env.MIA_ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
   return new Set(['http://localhost:3000', 'http://127.0.0.1:3000', ...extra]);
 }
 
-export function crossSiteRefusal({ method, origin, secFetchSite, host }, allowed = allowedOrigins()) {
+/** The request's own headers; a missing header is null or undefined. */
+export type CrossSiteRequest = {method?: string | null; origin?: string | null; secFetchSite?: string | null; host?: string | null};
+
+/** Why the request is refused, or null when it may pass. */
+export function crossSiteRefusal({ method, origin, secFetchSite, host }: CrossSiteRequest,
+  allowed: ReadonlySet<string> = allowedOrigins()): string | null {
   if (SAFE.has(String(method || 'GET').toUpperCase())) return null;
   if (secFetchSite && !['same-origin', 'none'].includes(secFetchSite)) return `cross-site request (${secFetchSite})`;
   if (origin) {

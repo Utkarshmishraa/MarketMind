@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-2114 / T-2115 (owner 28-29 Oct 2026, docs/reviews/2026-10-28-ui-rethink.md B5, B6): the ONE store of a viewer's
 // layout choices: which lanes, sections and cards are folded, and the order of the cards they dragged. Kept per viewer in
 // the browser (its local storage) under versioned keys; a blocked or full storage (private window, an embedded preview) never

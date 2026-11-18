@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-2507 wave 1 (audit M2, M4): the ONE web reader of the session state. CLAUDE.md "every process is time-aware": the
 // owner of session rules is core/market_schedule.py; the web never holds a clock rule of its own. Every boundary here is
 // read from the schedule the Orchestrator serves (config/context payload: session_schedule.yaml eras with their segments,

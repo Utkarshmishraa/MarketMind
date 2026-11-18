@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-2507 wave 1 (audit M13): the ONE reading of a market day's shape: the gap at the open and the breadth from the index
 // feed (the shell's one /api/market/indices row, Dashboard home), and the shown session of a chart's closed candles
 // (open, high, low, close, range, volume; Charts home). Pure; the caller passes the phase from lib/session-phase.js, so no

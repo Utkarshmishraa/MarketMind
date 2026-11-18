@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-2509 W (design 8.1: "Data freshness covers prices and capture in one header chip"): the web READER of the one
 // data-freshness answer. The server computes it once (core/ideas/header_facts.py data_freshness, served on
 // GET /api/ideas/operations/board as header.data: {prices_age_seconds, budget_seconds, capture OK|GAP|RESTING|DOWN,

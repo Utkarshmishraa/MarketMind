@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-1473 (owner, 23 Oct 21:00: "on UI we still have no understandable text, can we get them removed and put meaningful
 // context instead"): the ONE place that turns internal codes, config file names and field names into words a trader
 // reads. Web and Desk share this file: the web imports it (lib/plain-words.js); the Desk loads it as /ui-core/plain-words.js

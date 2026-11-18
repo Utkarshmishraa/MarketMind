@@ -9,11 +9,14 @@ export const TEST_MODE_PATH = '/api/ideas/test-mode';
 // T-1607: the gate itself (available / reason / label) is desk-format.js testGate, the ONE gate both Desks and every
 // page use (hooks/useTestMode).
 
+export type DemoPolicy = {show: boolean; label: string; empty: string};
+
 /**
  * What a screen does with a payload its source flagged DEMO / SIMULATED / REPLAY.
- * @returns {{show: boolean, label: string, empty: string}} show=false: render nothing from it and say `empty` instead.
+ * show=false: render nothing from it and say `empty` instead. `status` (the test-mode answer) is not read: simulated
+ * data stays off on every screen.
  */
-export function demoPolicy(isDemo, status) {
+export function demoPolicy(isDemo: unknown, status?: unknown): DemoPolicy {
   if (!isDemo) return {show: true, label: '', empty: ''};
   return {show: false, label: '', empty: 'No live data: the source returned simulated data, which is disabled in the application.'};
 }

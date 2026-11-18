@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 'use client';
 // 6 Oct (layered header): ONE refresh control for the whole app, in the header status strip.
 //

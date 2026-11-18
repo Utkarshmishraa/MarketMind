@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-1627 (22 Oct 12:18:44, live: a read through the front door answered 500 while the decisions service restarted): the
 // ONE "backend not answering" answer of the web server. When a service cannot be reached (connection refused, reset,
 // timed out: it is restarting or down), the front door answers 503 Service Unavailable with a Retry-After header and a

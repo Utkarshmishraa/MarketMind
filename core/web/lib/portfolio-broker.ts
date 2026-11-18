@@ -6,8 +6,19 @@
 // session, so holdings fail with 503 even though the session is connected. The state below shows both facts plainly.
 // No numbers are invented: "unavailable" never becomes an empty portfolio.
 
-// result = { ok, status, detail, rows } from getKiteHoldingsResult; kite = /kite/status body or null when unreadable.
-export function brokerHoldingsState(kite, result) {
+/** The /kite/status body (null when it could not be read). */
+export type KiteStatus = {connected?: unknown} | null | undefined;
+/** What getKiteHoldingsResult answers. */
+export type HoldingsResult = {ok?: boolean; status?: number | string | null; detail?: unknown; rows?: unknown} | null | undefined;
+export type BrokerHoldingsState = {
+  tone: 'good' | 'warn' | 'neutral';
+  state: 'holdings-ok' | 'holdings-unavailable' | 'not-connected' | 'unknown';
+  connected: boolean | null;
+  title: string;
+  detail: string;
+};
+
+export function brokerHoldingsState(kite: KiteStatus, result: HoldingsResult): BrokerHoldingsState {
   const connected = kite ? kite.connected === true : null;
   if (result?.ok) {
     const count = Array.isArray(result.rows) ? result.rows.length : 0;

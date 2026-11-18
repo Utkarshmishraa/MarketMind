@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-3807 (owner 17 Nov 2026: "web is not showing any logs"; docker logs web had one line in total): what the web server
 // says in docker logs, in the same shape as every Python service (shared/observability console_text): a level of three
 // (INFO normal work, WARN degraded and carrying on, ALERT the owner must act) and one plain sentence.

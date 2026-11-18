@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-1512 (owner, 23 Oct 22:20: "data in the card details seems like a dump with no proper display format and plain text
 // all across"): the ONE card-detail formatter for the Desk and the web. A card shows facts as rows of
 // {label, value, unit, tone, hint} in the normal proportional font: the label in words, the value as a short phrase or

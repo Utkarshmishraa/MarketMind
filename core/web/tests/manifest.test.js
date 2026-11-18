@@ -16,7 +16,7 @@ describe('web app manifest', () => {
   });
   it('registers no service worker', () => {
     const files = ['app', 'components', 'lib'].flatMap(d => fs.readdirSync(path.join(root, d), { recursive: true })
-      .filter(f => /\.(js|jsx|mjs)$/.test(String(f))).map(f => path.join(root, d, String(f))));
+      .filter(f => /\.(jsx?|mjs|tsx?)$/.test(String(f))).map(f => path.join(root, d, String(f))));
     expect(files.filter(f => /serviceWorker\.register/.test(fs.readFileSync(f, 'utf8')))).toEqual([]);
   });
 });

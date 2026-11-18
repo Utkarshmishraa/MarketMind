@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 'use client';
 // T-394.2: ONE shared status hook for the App shell strip. Its reads are the query-core datasets (one leader tab per
 // browser reads each and every tab shares the answer; paused while the tab is hidden, re-read when it comes back):
@@ -76,7 +77,7 @@ export function useShellStatus() {
   // T-1431: the config/context read THROWS when it fails, so the last good answer is kept and re-read every 10 s
   const contextQuery = useQuery({queryKey: QUERY_KEYS.configContext, queryFn: () => fetchConfigContext(),
     staleTime: 15_000, refetchOnWindowFocus: false, retry: false, refetchInterval: shellContextRefetch});
-  // T-3111: read on a timer too, also while hidden: the tab must learn that a new build went live (Shell, lib/build-watch.js)
+  // T-3111: read on a timer too, also while hidden: the tab must learn that a new build went live (Shell, lib/build-watch.ts)
   const machineQuery = useQuery({queryKey: QUERY_KEYS.shellMachine, queryFn: fetchShellMachine,
     staleTime: 15_000, refetchOnWindowFocus: false, retry: false, refetchInterval: BUILD_WATCH_MS, refetchIntervalInBackground: true});
   const operationsQuery = useDataset('shellHealth', {select: shellHealthOf});   // T-1697 / T-2509: the board's header facts
