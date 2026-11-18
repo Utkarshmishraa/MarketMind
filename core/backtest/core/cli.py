@@ -42,7 +42,9 @@ from pathlib import Path
 # T-3805: the money formatter moved with the report text to run_report (not fingerprinted); this import keeps the
 # fingerprint's file list (gate_store.IMPLEMENTATION_FILES names shared/contracts/money.py) as it is until the lead drops it
 from shared.contracts.money import rupees  # noqa: F401
-from backtest.core import data_root, load_config, run_report   # T-3805: what a run prints (report only)
+from backtest.core import data_root, input_guard, load_config, run_report   # T-3805: what a run prints (report only)
+# P0 data consistency (18 Nov 2026): why the last replay published nothing (its inputs changed while it ran)
+INVALIDATED_FILE = "backtest/run_invalidated.json"
 
 
 def backfill_progress(plan_result: dict, budget_minutes: float) -> dict:
@@ -223,6 +225,57 @@ def single_run_lock(root):
     return handle
 
 
+def replay_inputs(root, config: dict, now=None):
+    """P0 data consistency (owner review brief 18 Nov 2026): (input lock handle, refusal in words or None, the input
+    manifest at the start). Refused while the settled-close re-read writes the stores (its exclusive input lock) or while
+    that session's re-read is due and not complete (input_guard.replay_wait). The handle is kept for the whole run."""
+    from backtest.core import incremental
+    at = now or input_guard.wall_now()
+    wait = input_guard.replay_wait(root, at)
+    if wait:
+        return None, wait, None
+    handle = input_guard.take(root, exclusive=False, role=input_guard.READER)
+    if handle is None:
+        return None, ("the settled-close re-read is writing the stores now ("
+                      f"{input_guard.holder_line(input_guard.holder(root), at)}); asked again later"), None
+    return handle, None, incremental.input_manifest(root, config)
+
+
+def invalidated(root, config: dict, changed: list[str], gate: bool) -> str:
+    """P0: a replay whose inputs changed while it ran publishes nothing (no trades file, statistics, gate cache or
+    coverage record) and records why in backtest/run_invalidated.json; a gate run queues a clean rebuild for the jobs
+    loop (stale_check.request_rebuild). The finished units stay in the unit store, each under its own input digest, so
+    the recompute reuses every unit whose inputs did not change. Returns the plain line."""
+    import json
+    import logging
+    from datetime import datetime
+    from pathlib import Path
+    import shared.session
+    line = ("backtest run INVALIDATED: its input files changed while it ran (" + "; ".join(changed)
+            + "), so it read a mixed set; nothing was published"
+            + (" and a clean rebuild is queued" if gate else "") + "; the current results stay as they were")
+    record = {"at": datetime.now(shared.session.IST).isoformat(timespec="seconds"), "changed": changed,
+              "gate": bool(gate), "line": line}
+    path = Path(root) / INVALIDATED_FILE
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(record), encoding="utf-8")
+        tmp.replace(path)
+    except OSError as exc:
+        line += f" (the record could not be written: {type(exc).__name__})"
+    if gate:
+        try:
+            from backtest.core import stale_check
+            stale_check.request_rebuild(root, stale_check.status(), by="inputs changed during the run")
+        except Exception as exc:  # noqa: BLE001 - the chain's own retry still runs it again; the line says so
+            line += f" (the rebuild could not be queued: {type(exc).__name__}; the next chain recomputes it)"
+    logging.getLogger("backtest.core").warning("backtest_run_invalidated", extra={
+        "log_event": "backtest_run_invalidated", "log_fields": {"changed": changed[:10], "gate": bool(gate),
+                                                                 "line": line}})
+    return line
+
+
 def _session_date(text: str):
     from datetime import date
     return date.fromisoformat(text)
@@ -338,6 +391,11 @@ def main(argv: list[str] | None = None) -> int:
                   f"{root / '.backtest-run.lock'}; it writes the same cache, this run did nothing",
                   file=sys.stderr, flush=True)
             return 1
+        # P0 data consistency (18 Nov 2026): never beside the settled-close re-read, never before it on its morning
+        inputs_lock, refused, manifest = replay_inputs(root, config)   # noqa: F841 - the lock is held for the whole run
+        if refused:
+            print(f"backtest run not started: {refused}; this run did nothing", file=sys.stderr, flush=True)
+            return 1
         started = clock.monotonic()
         out = run_report.RunOutput(root, config, started)   # T-3805: owner log + the run's detail file
         # T-1738: which session each data layer holds, read BEFORE the replay (the data this run uses); written for
@@ -355,6 +413,12 @@ def main(argv: list[str] | None = None) -> int:
                                 rejected_candidates=rows, not_evaluated=not_evaluated, workers=args.workers,
                                 incremental=False if args.no_store else None, full=args.full, summary=summary)
         out.detail(compute_line(summary))
+        # the inputs the replay keyed its checkpoint on (after its own stored-universe build), else those at the start
+        manifest = summary.pop("input_manifest", None) or manifest
+        changed = input_guard.changed_inputs(manifest, root, config) if manifest is not None else []
+        if changed:   # the replay read a mixed set of inputs: nothing published, a clean recompute queued
+            print(invalidated(root, config, changed, args.gate), file=sys.stderr, flush=True)
+            return 1
         engine.write_trades(trades, root / data.get("trades_file", "backtest/trades.jsonl"))
         validation = load_validation()
         params = load_params()

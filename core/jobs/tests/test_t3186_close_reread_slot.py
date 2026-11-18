@@ -45,6 +45,8 @@ def loop_no_login() -> int:
 def test_t3190_the_watchlist_rebuild_is_retried_until_its_scan_is_saved_then_rests():
     from ideas.tomorrow_watchlist import MORNING_WAIT
     action, state = "watchlist_settled", LoopState()
+    assert action not in due_actions(MORNING, state)   # P0 18 Nov 2026: not before the backtest re-read of 6 Nov is done
+    close_reread_finished(state, 0)
     assert action in due_actions(MORNING, state)
     assert action not in due_actions(MORNING + timedelta(minutes=1), state)
     loop.watchlist_settled_finished(state, MORNING_WAIT)

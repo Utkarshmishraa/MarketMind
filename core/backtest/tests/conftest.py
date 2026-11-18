@@ -19,3 +19,19 @@ def _holdout_ledger_copy(tmp_path_factory):
         yield
     finally:
         holdout_once.LEDGER = real
+
+
+@pytest.fixture(autouse=True)
+def _neutral_replay_clock():
+    """P0 (18 Nov 2026): a replay's start check (backtest.core.input_guard.replay_wait) reads the hour; every backtest
+    test runs at a fixed midday of a session day, away from the morning settled-close re-read, unless it sets its own."""
+    from datetime import datetime
+
+    import shared.session
+    from backtest.core import input_guard
+    real = input_guard.wall_now
+    input_guard.wall_now = lambda: datetime(2026, 11, 18, 12, 0, tzinfo=shared.session.IST)
+    try:
+        yield
+    finally:
+        input_guard.wall_now = real
