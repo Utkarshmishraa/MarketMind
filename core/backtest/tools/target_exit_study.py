@@ -285,7 +285,7 @@ def _idea(c: Candidate, stop: float, targets: list[float]) -> Idea:
 
 
 def run_lifecycle(c: Candidate, stop: float, targets: list[float], params: dict) -> tuple[float, str, list]:
-    """(exit price, reason, events) of step_option over the window; open at SESSION_EXIT -> last close."""
+    """(exit price, reason, events) of step_option over the window; open at session_exit -> last close."""
     idea = _idea(c, stop, targets)
     for bar in c.premium:
         step_option(idea, bar, 1, params)

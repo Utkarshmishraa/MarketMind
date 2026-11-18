@@ -36,7 +36,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from backtest.tools import study_common
-from backtest.tools.target_exit_study import SESSION_EXIT, study_config, trade_row
+from backtest.tools.target_exit_study import session_exit, study_config, trade_row
 
 CONFLUENCE_ATR = 0.5     # to calibrate: "where the daily EMAs sit" read as within this many ATR of the level
 EMA_SPANS = (100, 200)
@@ -73,7 +73,7 @@ def confirmed(c):
     """The candidate as entered under H1, or a skip reason. Live trade when an hour closed beyond the level by the
     activation; otherwise the first later hour that closes beyond it (entry = the premium close at that hour end)."""
     beyond = (lambda x: x > c.level) if c.contract.option_type == "CE" else (lambda x: x < c.level)
-    end = datetime.combine(c.session, SESSION_EXIT, c.activated_at.tzinfo)   # the candidate's own IST stamps
+    end = datetime.combine(c.session, session_exit(c.session), c.activated_at.tzinfo)   # the candidate's own IST stamps; T-4121: the day's INDEX.close
     if any(at <= c.activated_at and beyond(close) for at, close in c.hours):
         return c
     at = next((at for at, close in c.hours if c.activated_at < at <= end and beyond(close)), None)
