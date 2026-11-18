@@ -204,6 +204,24 @@ _MIGRATIONS = [Migration(1, "journal and alert history", sql=(
         """CREATE TRIGGER IF NOT EXISTS alert_fact_log_no_delete BEFORE DELETE ON alert_fact_log
           BEGIN SELECT RAISE(ABORT, 'alert_fact_log is append-only (T-3651)'); END""",
     )),
+    # T-3741: each sent alert's order book at fire time and +10 / +30 / +60 s (best bid and ask, spread, and the cost of
+    # walking the book for the lots the alert shows), one row per alert and moment. Append-only, written only by
+    # ideas/alerts/book_tape.py off the alert path; information only, never a gate
+    Migration(16, "per-alert book tape (T-3741)", sql=(
+        """CREATE TABLE IF NOT EXISTS alert_book_tape (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, alert_id TEXT NOT NULL, session TEXT NOT NULL, idea_id TEXT NOT NULL,
+          tradingsymbol TEXT NOT NULL, offset_s INTEGER NOT NULL, due_at TEXT NOT NULL, sampled_at TEXT NOT NULL,
+          lag_s REAL, status TEXT NOT NULL CHECK (status IN ('OK','STALE','NO_QUOTE','MISSED','MARKET_CLOSED')),
+          book_basis TEXT NOT NULL CHECK (book_basis IN ('DEPTH_5','TOP_ONLY','NONE')), quote_as_of TEXT,
+          quote_age_s REAL, quote_source TEXT, bid REAL, ask REAL, mid REAL, spread REAL, spread_ticks REAL, tick REAL,
+          lots INTEGER, lot_size REAL, quantity REAL, buy_json TEXT NOT NULL DEFAULT '{}',
+          sell_json TEXT NOT NULL DEFAULT '{}', words TEXT NOT NULL DEFAULT '', UNIQUE (alert_id, offset_s))""",
+        "CREATE INDEX IF NOT EXISTS alert_book_tape_session ON alert_book_tape(session, alert_id)",
+        """CREATE TRIGGER IF NOT EXISTS alert_book_tape_no_update BEFORE UPDATE ON alert_book_tape
+          BEGIN SELECT RAISE(ABORT, 'alert_book_tape is append-only (T-3741)'); END""",
+        """CREATE TRIGGER IF NOT EXISTS alert_book_tape_no_delete BEFORE DELETE ON alert_book_tape
+          BEGIN SELECT RAISE(ABORT, 'alert_book_tape is append-only (T-3741)'); END""",
+    )),
 ]
 
 _LIFECYCLE_V13 = """CREATE TABLE alert_lifecycle_v13 (
