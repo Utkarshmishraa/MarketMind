@@ -215,24 +215,25 @@ def test_wait_settled_returns_when_the_warm_pass_ends():
     asyncio.run(off.wait_settled())
 
 
-def test_a_slow_database_block_names_its_table_and_wait_never_its_values(tmp_path, monkeypatch, caplog):
+def _read_the_feed(sqlite_pool, path):
+    with sqlite_pool.pooled_connection(path) as conn:
+        conn.execute("SELECT k FROM idea_feed WHERE k = 'secret-value-123'").fetchall()
+
+
+def test_a_slow_database_block_names_its_caller_and_wait_never_its_values(tmp_path, monkeypatch, caplog):
     from shared.observability import sqlite_pool
-    monkeypatch.setattr(sqlite_pool, "SLOW_WARN_S", 0.0)   # every block counts as slow
     path = tmp_path / "t.sqlite3"
     with sqlite_pool.pooled_connection(path) as conn:
         conn.execute("CREATE TABLE idea_feed (k TEXT)")
+    monkeypatch.setattr(sqlite_pool, "SLOW_WARN_S", 0.0)   # every block counts as slow
     with caplog.at_level(logging.WARNING, logger=sqlite_pool.__name__):
-        with sqlite_pool.pooled_connection(path) as conn:
-            conn.execute("SELECT k FROM idea_feed WHERE k = 'secret-value-123'").fetchall()
-    lines = [r.getMessage() for r in caplog.records
-             if r.getMessage().startswith("sqlite_slow") and "statement=select" in r.getMessage()]
+        _read_the_feed(sqlite_pool, path)
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("sqlite_slow")]
     assert len(lines) == 1, lines                 # old code: nothing below a 5 s held write
     line = lines[0]
-    for part in ("database=t.sqlite3", "statement=select", "table=idea_feed", "statement_s=", "working_s=",
+    for part in ("database=t.sqlite3", "caller=test_t4077_refresh_no_wait.py:", ":_read_the_feed", "working_s=",
                  "waiting_s=", "in_write=no", "wal_mb="):
         assert part in line, line
-    assert "secret-value-123" not in line
-    assert sqlite_pool.slow_fields('INSERT INTO "bar_cache_bars" VALUES (1)') == ("insert", "bar_cache_bars")
-    assert sqlite_pool.slow_fields("") == ("?", "?")
+    assert "secret-value-123" not in line and "SELECT" not in line
     from shared.observability import console_text
     assert "sqlite_slow" in console_text.PHRASES
