@@ -55,15 +55,17 @@
 - T-3740 P1 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - … and 112 more (Development page)
 
-**Waits on the owner** (7; the Development page's Needs you rule):
+**Waits on the owner** (9; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - D-39 (todo): D Owner decision: should a My-strategy alert end when the underlying closes back under its signal candle's cl…
 - D-40 (todo): D Owner decision: per-index liquidity floors for index option alerts, or one line 'this index's options are t…
 - D-41 (todo): D Owner decision: when a signal was live before your entry, is the trade's stop-at-entry the signal's stop or…
 - D-42 (todo): D Owner decision: after you add to a position, do its targets stay on the first entry's ladder or move to the…
+- D-43 (todo): OWNER DECISION: NSE file downloads and NSE's terms of use (automated collection is prohibited)
 - T-3721 (in review): WORKSTREAM B · ideas in every market condition: coverage matrix, then calibrated rules (owner 16 Nov)
 - T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
+- T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 
 **In-session checks pending** (183; open tickets whose notes say Monday or in session):
 
