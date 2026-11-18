@@ -16,7 +16,7 @@ from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its fo
 import httpx
 
 from shared.contracts.kite_history import moved_closes
-from shared.contracts.market_data_client import historical, instruments
+from shared.contracts.market_data_client import historical, history_run, instruments, note_history_skipped
 from shared.contracts.session_date import ist_today
 from backtest.kite_session import KiteSessionInvalid, exit_session_invalid, raise_if_session_invalid
 from backtest.tools.catalogue import option_underlyings
@@ -114,6 +114,15 @@ def outcome(summary: dict) -> tuple[int, str]:
 
 async def main(intraday_from: str, end_date: str, daily_days: int, minute_from: str | None = None, *,
                settings=None, client_factory=None, data_dir: Path | None = None, now: datetime | None = None) -> dict:
+    """``_main`` counted (owner review brief): ``history_reads`` in the result and one plain line in the jobs log."""
+    with history_run("replay universe") as run:
+        result = await _main(intraday_from, end_date, daily_days, minute_from, settings=settings,
+                             client_factory=client_factory, data_dir=data_dir, now=now)
+    return {**result, "history_reads": run.result()}
+
+
+async def _main(intraday_from: str, end_date: str, daily_days: int, minute_from: str | None = None, *,
+                settings=None, client_factory=None, data_dir: Path | None = None, now: datetime | None = None) -> dict:
     """Download what is missing (``tail_to_ask``): one read per file from its first missing session to ``end_date``, in
     whole days (midnight to 23:59:59 IST: the same candles, and market-data serves days it already holds without a Kite
     call); every answer is recorded per final session in the file's ``asked`` (history_gaps.note_answers). Raises
@@ -161,6 +170,7 @@ async def main(intraday_from: str, end_date: str, daily_days: int, minute_from: 
             stored = _stored(path)
             ask, overlap = to_ask(interval, stored, start, end_date, now)
             if ask is None:
+                note_history_skipped()
                 continue
             due += 1
             readjusted = None

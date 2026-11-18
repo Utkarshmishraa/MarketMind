@@ -79,7 +79,8 @@ def test_historical_route_uses_shared_kite_client_and_rejects_invalid_range(tmp_
         "from": "2026-10-09 09:15:00", "to": "2026-10-09 15:30:00"})
     assert response.status_code == 200
     assert response.json() == {"candles": [["2026-10-09T09:15:00+05:30", 100, 105, 99, 104, 2000]],
-                               "provider": "KITE", "mode": "MONITOR_ONLY"}
+                               "provider": "KITE", "mode": "MONITOR_ONLY",
+                               "read": {"outcome": "unknown", "partial": False, "kite_calls": 0}}   # a fake: no cache
     assert kite.historical_calls[0][0:2] == (123, "day")
     assert kite.historical_calls[0][-1] is False
     assert client.get("/api/market/historical/123/orders", params={
@@ -99,7 +100,8 @@ def test_t2273_historical_body_is_encoded_without_walking_every_candle(tmp_path,
         "from": "2026-10-09 09:15:00", "to": "2026-10-09 15:30:00"})
     assert response.status_code == 200 and response.headers["content-type"] == "application/json"
     assert response.json() == {"candles": [["2026-10-09T09:15:00+05:30", 100, 105, 99, 104, 2000]],
-                               "provider": "KITE", "mode": "MONITOR_ONLY"}
+                               "provider": "KITE", "mode": "MONITOR_ONLY",
+                               "read": {"outcome": "unknown", "partial": False, "kite_calls": 0}}   # a fake: no cache
     assert not [obj for obj in walked if isinstance(obj, dict) and "candles" in obj]
 
 

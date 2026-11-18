@@ -38,7 +38,8 @@ from backtest.kite_session import KiteSessionInvalid, exit_session_invalid, rais
 from backtest.tools.catalogue import option_underlyings
 from backtest.tools.fetch_universe import IST
 from shared.contracts.history_gaps import KITE_EMPTY   # a session Kite answered with no minute (the ledger's why)
-from shared.contracts.market_data_client import historical, instruments
+from shared.contracts.market_data_client import (historical, history_run, history_stage, instruments,
+                                                 note_history_retry, note_history_skipped)
 from shared.contracts.kite_history import READJUST_OVERLAP_DAYS, history_reads_per_second, moved_closes
 from shared.contracts.minute_universe import NON_FNO_KIND, SECTOR_INDICES  # T-2262: the one universe (minute_history_symbols)
 from shared.contracts.minute_universe import recorded_non_fno_stocks
@@ -86,6 +87,7 @@ async def fetch(client, settings, headers, limiter, token: int, interval: str, s
             except httpx.TransportError:
                 if attempt == ATTEMPTS - 1:
                     raise
+            note_history_retry()
             await sleep(BACKOFF_S * 2 ** attempt)
         cursor = chunk_end + timedelta(seconds=1)
     unique = {row[0]: row for row in rows}
@@ -190,6 +192,16 @@ def empty_answers(first: date, last: date, minute: list, now: datetime) -> dict[
 
 async def main(first: date, last: date, daily_days: int, *, settings=None, client_factory=None,
                out: Path | None = None, force: set[str] | frozenset[str] = frozenset()) -> dict:
+    """``_main`` counted (owner review brief): the result's ``history_reads`` and one plain line in the jobs log say what
+    the run's history reads cost (market_data_client.history_run)."""
+    with history_run("minute history") as run:
+        result = await _main(first, last, daily_days, settings=settings, client_factory=client_factory, out=out,
+                             force=force)
+    return {**result, "history_reads": run.result()}
+
+
+async def _main(first: date, last: date, daily_days: int, *, settings=None, client_factory=None,
+                out: Path | None = None, force: set[str] | frozenset[str] = frozenset()) -> dict:
     """Raises KiteSessionInvalid on the first HTTP 401/403. Returns {"written", "skipped", "failed", "symbols", "forced"}.
     ``force``: names read whatever their file says (the capture recovery's lost names), a stock outside today's F&O
     list or an NSE index included. ``forced`` is Kite's answer for each of them (T-3407): READ (the history read
@@ -225,6 +237,7 @@ async def main(first: date, last: date, daily_days: int, *, settings=None, clien
                 meta = json.loads(path.read_text(encoding="utf-8"))
                 if covers(meta, first, last, kind):   # DF-3 + every trading session held (missing-period detection)
                     skipped += 1
+                    note_history_skipped()
                     continue
             old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
             old_candles = (old or {}).get("candles") or []
@@ -622,6 +635,17 @@ async def live_tokens(client, jobs: list[BackfillJob]) -> dict[str, int]:
 async def backfill(data: Path, which: str, first: date, last: date, *, only: set[str] | None = None,
                    runs: Path | None = None, client_factory=None, settings=None, clock=None,
                    max_reads: int | None = None) -> dict:
+    """``_backfill`` counted (owner review brief): every read is backfill-triggered; ``history_reads`` in the result and
+    one plain line in the jobs log."""
+    with history_run("minute backfill") as run, history_stage("backfill"):
+        result = await _backfill(data, which, first, last, only=only, runs=runs, client_factory=client_factory,
+                                 settings=settings, clock=clock, max_reads=max_reads)
+    return {**result, "history_reads": run.result()}
+
+
+async def _backfill(data: Path, which: str, first: date, last: date, *, only: set[str] | None = None,
+                    runs: Path | None = None, client_factory=None, settings=None, clock=None,
+                    max_reads: int | None = None) -> dict:
     """The real run. Returns {"asked", "read", "failed", "settled", "full", "stream", "nightly", "stopped"}; ``stopped``
     names the change freeze (at the start: nothing is read; on the way: the next run carries on) or the spent ``max_reads``.
     Raises KiteSessionInvalid on the first 401/403 and httpx's connection errors, with the ledger saved."""
@@ -630,6 +654,7 @@ async def backfill(data: Path, which: str, first: date, last: date, *, only: set
     plan = backfill_plan(data, which, first, last, only=only, runs=runs, now=started)
     summary = {"asked": len(plan["jobs"]), "read": 0, "failed": 0, "settled": len(plan["settled"]), "full": len(plan["full"]),
                "stream": len(plan["stream"]), "nightly": len(plan["nightly"]), "stopped": freeze_note(started)}
+    note_history_skipped(summary["settled"] + summary["full"] + summary["stream"] + summary["nightly"])
     if summary["stopped"]:
         return summary
     ledger_path = data / "minute_history" / LEDGER_FILE

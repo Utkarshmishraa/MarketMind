@@ -22,7 +22,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse, Response
 
 from market_data.chain import SOURCE_LAST_SESSION, VIX, InsightData, market_session
-from market_data.kite import CALLER, CALLER_HEADER, KiteClient, KiteError, caller_tag
+from market_data.kite import CALLER, CALLER_HEADER, KiteClient, KiteError, caller_tag, read_cost as kite_read_cost
 from shared.contracts.kite_session import active_session_file, logged_in_keys, read_session_credentials
 from market_data.options import IST
 from market_data.providers import KITE, KiteSource
@@ -61,6 +61,25 @@ class _CallerTag:
             await self.app(scope, receive, send)
         finally:
             CALLER.reset(token)
+
+
+def history_cache_stats(kite) -> dict | None:
+    """/health ``historical_cache``: the cache's LOGICAL counts (history_days, per caller in ``by_caller``) and, beside
+    each caller's row, ``kite_http``: the Kite history requests the transport actually sent for it and how Kite answered
+    (market_data.kite HTTP_COUNTS). ``kite_http`` (all callers) is the only count of real Kite history calls."""
+    cache = getattr(kite, "candle_cache", None)
+    if cache is None:
+        return None
+    stats = cache.stats()
+    http = getattr(kite, "history_http", None) or {}
+    for caller, row in http.items():
+        stats["by_caller"].setdefault(caller, {})["kite_http"] = dict(row)
+    total: dict[str, int] = {}
+    for row in http.values():
+        for name, n in row.items():
+            total[name] = total.get(name, 0) + n
+    stats["kite_http"] = total
+    return stats
 
 
 def _limiter_usage(kite=None) -> dict:
@@ -161,8 +180,11 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
 
     @app.exception_handler(KiteError)
     async def kite_error(_request, exc: KiteError):
+        content = {"detail": str(exc), "status": exc.status, "provider": "KITE"}
+        if getattr(exc, "read", None) is not None:      # a history read: what it cost before it failed
+            content["read"] = exc.read
         return JSONResponse(status_code=_STATUS_HTTP.get(exc.status, 502), headers=_error_headers(exc.status, getattr(exc, "retry_after", None)),
-                            content={"detail": str(exc), "status": exc.status, "provider": "KITE"})
+                            content=content)
 
     verify_lock, verified = asyncio.Lock(), {"key": None}
 
@@ -187,7 +209,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 "kite_logged_in": state == "VALID", "kite_token_present": bool(api_key and token),
                 "kite_token_state": state, "kite_token_detail": detail, "last_error": data.kite.last_error,
                 "kite_login_timing": login_timing(session_saved_at()) if token else None,   # T-826
-                "historical_cache": cache.stats() if (cache := getattr(data.kite, "candle_cache", None)) else None,
+                "historical_cache": history_cache_stats(data.kite),
                 "history_stream_tail": tail.counters if (tail := getattr(data.kite, "stream_tail", None)) else None,
                 # T-1520: Kite calls this process was granted per endpoint class (one queue each, shared limiter)
                 "kite_calls_by_family": dict(getattr(data.kite, "queue_granted", {}) or {}),
@@ -366,10 +388,31 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         T-3393 ``continuous=true``: Kite's continuous futures DAY candles for a live future's token (its expired
         contracts stitched by Kite), never from or into the held days; the body is labelled KITE_CONTINUOUS with the
         roll basis and the docs source (shared.contracts.kite_history.continuous_label)."""
-        from datetime import datetime
-        from market_data.kite import SERVED
+        from market_data.kite import READ, SERVED
         served: list[str] = []
         SERVED.set(served)      # owner decision D2: the account ids whose keys made this read's Kite calls
+        read: dict = {}
+        READ.set(read)          # owner review brief: the answer says what this read cost (kite.read_cost)
+        try:
+            body = await _history_body(instrument_token, interval, from_, to, oi, recheck, close_reread, continuous)
+        except KiteError as exc:
+            exc.read = kite_read_cost(read)
+            raise
+        if isinstance(body, Response):
+            return body
+        body["read"] = kite_read_cost(read)
+        # T-2273 (the busiest read: 45,806 a day): returned as a dict, FastAPI walked every candle value through
+        # jsonable_encoder on the event loop before encoding it (375 bars ~1.1 ms, 7,500 bars ~24 ms; json.dumps
+        # ~5x less). Candles are Kite JSON values (str / number), so they are encoded directly, same body.
+        body.update(provider="KITE", mode="MONITOR_ONLY")
+        if served:
+            body["kite_accounts"] = sorted(set(served))
+        return Response(json.dumps(body,
+                                   separators=(",", ":")), media_type="application/json")
+
+    async def _history_body(instrument_token: int, interval: str, from_: str, to: str, oi: bool, recheck: bool,
+                            close_reread: bool, continuous: bool):
+        from datetime import datetime
         if interval not in {"minute", "3minute", "5minute", "10minute", "15minute", "30minute", "60minute", "day"}:
             raise KiteError("Unsupported historical interval", "INVALID")
         try:
@@ -393,14 +436,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
             body = {"candles": candles, "readjusted": readjusted}
         else:
             body = {"candles": await data.kite.historical(instrument_token, interval, start, end, oi=oi)}
-        # T-2273 (the busiest read: 45,806 a day): returned as a dict, FastAPI walked every candle value through
-        # jsonable_encoder on the event loop before encoding it (375 bars ~1.1 ms, 7,500 bars ~24 ms; json.dumps
-        # ~5x less). Candles are Kite JSON values (str / number), so they are encoded directly, same body.
-        body.update(provider="KITE", mode="MONITOR_ONLY")
-        if served:
-            body["kite_accounts"] = sorted(set(served))
-        return Response(json.dumps(body,
-                                   separators=(",", ":")), media_type="application/json")
+        return body
 
     @app.get("/api/market/recorded")
     async def market_recorded(symbol: str = Query(min_length=1, max_length=40),
