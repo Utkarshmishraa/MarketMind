@@ -26,8 +26,10 @@ import hashlib
 import math
 from datetime import date
 
+from backtest.core.certify import dsr_threshold
+
 CLUSTER_CUT = 0.5          # UNCALIBRATED project convention: two groups of tries merge while their average daily correlation is >= 0.5
-DSR_MIN = 0.95             # C1(a): the Deflated Sharpe probability a PROVEN line must reach (the paper's 95 % level)
+DSR_MIN = dsr_threshold()  # C1(a): the Deflated Sharpe probability a PROVEN line must reach (T-4127: validation.yaml dsr_min)
 OOS_T, OOS_DAYS = 2.0, 365  # C1(b): one untouched confirmation: forward t >= 2 with the development sign, over at least 12 months
 COST_MULTIPLE = 1.5        # C1(c): net mean per trade >= 1.5 x the round trip of the instrument traded (audit C: 1.5-2x)
 SHARDS = 7                 # C2: the library is cut into 7 shards, one run first each night, so every rule is scored within a week
@@ -52,17 +54,11 @@ OPTION_BASIS = ("option round trip (the instrument alerted): charges on the trad
 def moments(per_day: list[float]) -> dict:
     """Per-day Sharpe (mean / sd, ddof 1), skew and raw kurtosis (population moment ratios, as in the paper's PSR) of a line's per-day
     means; {} with fewer than 3 days or no spread."""
-    n = len(per_day)
-    if n < 3:
+    from strategy_lab.stats import return_moments
+    got = return_moments(per_day)
+    if got is None:
         return {}
-    mu = sum(per_day) / n
-    m2 = sum((x - mu) ** 2 for x in per_day) / n
-    if m2 <= 0:
-        return {}
-    sd = math.sqrt(m2 * n / (n - 1))
-    m3 = sum((x - mu) ** 3 for x in per_day) / n
-    m4 = sum((x - mu) ** 4 for x in per_day) / n
-    return {"sr": round(mu / sd, 6), "skew": round(m3 / m2 ** 1.5, 4), "kurt": round(m4 / m2 ** 2, 4)}
+    return {"sr": round(got["sharpe"], 6), "skew": round(got["skew"], 4), "kurt": round(got["kurtosis"], 4)}
 
 
 # ------------------------------------------------------------------------------------------------- C1(a): effective trials

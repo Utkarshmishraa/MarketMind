@@ -173,7 +173,11 @@ CELL_COLUMNS = ("scope", "symbol", "family", "side", "regime_key", "layer", "con
                 "t_stat", "t_stat_sessions", "wf_positive_share",
                 "wf_folds", "break_even_t1_rate", "median_reward_risk", "from_session", "to_session", "sessions",
                 "symbols", "peer_source", "peer_n", "peer_expectancy", "peer_ci_low", "shrunk_expectancy", "as_of",
-                "run_id", "generated_at")
+                "run_id", "generated_at",
+                # T-4127: the Deflated Sharpe inputs of the cell (session-level P&L) and the trials of its family
+                "sr_session", "sr_n", "sr_skew", "sr_kurtosis", "family_trials")
+DSR_CELL_COLUMNS = {"sr_session": "REAL", "sr_n": "INTEGER", "sr_skew": "REAL", "sr_kurtosis": "REAL",
+                    "family_trials": "INTEGER"}
 REGIME_COLUMNS = ("session", "nifty_trend", "adx", "ema_slope_atr", "vix_level", "vix_percentile", "vix_state",
                   "breadth")
 
@@ -186,6 +190,7 @@ CREATE TABLE IF NOT EXISTS cells (
     wf_folds INTEGER, break_even_t1_rate REAL, median_reward_risk REAL, from_session TEXT, to_session TEXT,
     sessions INTEGER, symbols INTEGER, peer_source TEXT, peer_n INTEGER, peer_expectancy REAL, peer_ci_low REAL,
     shrunk_expectancy REAL, as_of TEXT, run_id TEXT NOT NULL, generated_at TEXT NOT NULL,
+    sr_session REAL, sr_n INTEGER, sr_skew REAL, sr_kurtosis REAL, family_trials INTEGER,
     PRIMARY KEY (symbol, family, side, regime_key, layer, config_version));
 CREATE INDEX IF NOT EXISTS cells_version_scope ON cells (config_version, scope);
 CREATE TABLE IF NOT EXISTS certifications (
@@ -649,6 +654,9 @@ class GateStore:
                 conn.execute("ALTER TABLE cells ADD COLUMN t_stat_sessions INTEGER")
             if "max_dd_r" not in columns:   # T-878: drawdown in R; old rows stay NULL -> MISSING_STAT -> HOLD
                 conn.execute("ALTER TABLE cells ADD COLUMN max_dd_r REAL")
+            for name, kind in DSR_CELL_COLUMNS.items():   # T-4127: NULL on older rows (their DSR is UNAVAILABLE)
+                if name not in columns:
+                    conn.execute(f"ALTER TABLE cells ADD COLUMN {name} {kind}")
             # T-1155: the exact holdout sessions an evaluation looked at (NULL on older rows: their sessions_range is
             # used). T-1152: the owner's approval reference of a CERTIFIED cell (NULL = not approved -> HOLD
             # NOT_APPROVED). Nullable additions only; no row is rewritten.
@@ -725,6 +733,13 @@ class GateStore:
         with self.connect() as conn:
             rows = conn.execute(sql, tuple(v for _, v in where)).fetchall()
         return [dict(r) for r in rows]
+
+    def family_trials(self, config_version: str) -> dict[str, int]:
+        """T-4127: {family: trials} of one config version, as finish_run stored them on its cells."""
+        with self.connect() as conn:
+            rows = conn.execute("SELECT family, MAX(family_trials) FROM cells WHERE config_version = ? "
+                                "AND family_trials IS NOT NULL GROUP BY family", (config_version,)).fetchall()
+        return {r[0]: int(r[1]) for r in rows}
 
     def regime(self, session: str) -> dict | None:
         with self.connect() as conn:
