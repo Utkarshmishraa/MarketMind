@@ -98,6 +98,25 @@ UPSTREAM: contextvars.ContextVar[dict | None] = contextvars.ContextVar("marketmi
 # Owner decision D2: set by the history route, gets the account id (never a key or token) of every key whose Kite call
 # backed the read; empty when held days answered it or it shared another read's call.
 SERVED: contextvars.ContextVar[list | None] = contextvars.ContextVar("marketmind_kite_served", default=None)
+# Owner review brief (Phase 4): set by the history route; gets the read's upstream record, so the answer (and an error
+# answer) says what this read cost (``read_cost``). The record of a read that joined another's call shows no Kite call.
+READ: contextvars.ContextVar[dict | None] = contextvars.ContextVar("marketmind_history_read", default=None)
+# What the transport counts per history read and per caller, where each request is actually sent (``_note_http``):
+# kite_calls = Kite HTTP requests sent (after the limiter's grant); http_429 = Kite answered "too many requests";
+# refused = the bounded Kite queue refused the read before any request (full / waited too long: BUSY);
+# resent = a request sent again on another key after its key's session ended (403 TokenException);
+# no_answer = the request got no HTTP answer (network); http_errors = any other non-200 answer;
+# empty = a 200 answer with no candles. Logical reads / cache outcomes are history_days' counters, never these.
+HTTP_COUNTS = ("kite_calls", "http_429", "refused", "resent", "no_answer", "http_errors", "empty")
+
+
+def read_cost(record: dict) -> dict:
+    """What one history read cost, for its answer: the cache's outcome (hit, hit_closed, partial miss, coalesced,
+    stream, miss, error; unknown when no cache decided it), ``kite_calls`` (Kite requests this read sent; 0 when held days answered it or it joined
+    another read's call) and any other HTTP_COUNTS event. Counts only, no candle, token or account data."""
+    return {"outcome": record.get("outcome", "unknown"), "partial": bool(record.get("partial")),
+            "kite_calls": int(record.get("kite_calls", 0)),
+            **{name: int(record[name]) for name in HTTP_COUNTS[1:] if record.get(name)}}
 MAX_WAIT_CALLERS = 32          # distinct caller tags counted separately per family in queue_waits (the rest: "other")
 _CALLER_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,39}")
 
@@ -203,6 +222,9 @@ class KiteClient:
         self.queue_waits: dict[str, dict[str, dict]] = {}
         # T-3506: per family, the reads refused by the bounded queue (full / waited past the lane's limit), on /health
         self.queue_refused: dict[str, dict[str, int]] = {}
+        # Owner review brief (Phase 4): per caller, the Kite HISTORY requests actually sent and how Kite answered them
+        # (HTTP_COUNTS), the transport's own count; on /health beside each caller's history cache row (``kite_http``)
+        self.history_http: dict[str, dict[str, int]] = {}
         self._quote_lock = asyncio.Lock()
         self._quote_cache: dict[str, tuple[float, dict]] = {}
         # T-1716: the quote batch in flight or queued per instrument, and the batch still collecting names behind it
@@ -268,6 +290,20 @@ class KiteClient:
         except Exception:
             # Telemetry must never make a read-only market-data request fail.
             pass
+
+    def _note_http(self, family: str, name: str) -> None:
+        """One transport event of a history request (HTTP_COUNTS), for the caller and the read in progress (UPSTREAM:
+        a coalesced reader's own record never gets the call it joined). Other endpoint families are not counted here."""
+        if family != "historical":
+            return
+        rows = self.history_http
+        caller = CALLER.get()
+        if caller not in rows and len(rows) >= MAX_WAIT_CALLERS:
+            caller = "other"
+        row = rows.setdefault(caller, dict.fromkeys(HTTP_COUNTS, 0))
+        row[name] += 1
+        if (record := UPSTREAM.get()) is not None:
+            record[name] = record.get(name, 0) + 1
 
     def _count_wait(self, family: str, lane: str, wait_ms: float) -> None:
         rows = self.queue_waits.setdefault(family, {})
@@ -432,6 +468,7 @@ class KiteClient:
             r = await self._send_on(account, api_key, token, fingerprint, path, params, family, lane, send)
             others = [k for k in keys if k[0] != account]
             if r.status_code == 429:                     # T-3408: every 429 counted on its key
+                self._note_http(family, "http_429")
                 self.rate_limited_by_account[account] = self.rate_limited_by_account.get(account, 0) + 1
                 self._note("http_429", account)
                 if spread:
@@ -443,6 +480,7 @@ class KiteClient:
             if r.status_code == 403 and _error_type(r) == "TokenException" and others:
                 self._set_rejected(fingerprint, True)    # T-3391: this key's session ended; the other key reads it
                 self._count_spill(account)
+                self._note_http(family, "resent")
                 keys = others
                 continue
             return r, fingerprint
@@ -501,6 +539,7 @@ class KiteClient:
             kind = "full" if isinstance(exc, kite_limiter.KiteQueueFull) else "timed_out"
             row = self.queue_refused.setdefault(family, {"full": 0, "timed_out": 0})
             row[kind] += 1
+            self._note_http(family, "refused")
             self._count_wait(family, lane, (time.perf_counter() - asked) * 1000)
             self.last_error = f"Kite queue busy ({family}, {lane} lane): {exc}"
             raise KiteError(self.last_error, BUSY) from exc
@@ -512,15 +551,19 @@ class KiteClient:
         if (served := SERVED.get()) is not None:
             served.append(account)          # owner decision D2: which key served the read (an id, never a key)
         url, headers = f"{KITE_BASE}{path}", {"X-Kite-Version": "3", "Authorization": f"token {api_key}:{token}"}
+        self._note_http(family, "kite_calls")       # the request is sent now: the one count of Kite history calls
         try:
             r = await (self.client.get(url, params=params, headers=headers) if send is None
                        else send(self.client, url, headers))
         except httpx.HTTPError as exc:
+            self._note_http(family, "no_answer")
             self._observe_request(family, 0, (time.perf_counter() - started) * 1000, queued=queued)
             self.last_error = f"Kite request failed: {type(exc).__name__}"
             raise KiteError(self.last_error, "DISCONNECTED") from exc
         self._observe_request(family, r.status_code, (time.perf_counter() - started) * 1000,
                               _error_type(r) if r.status_code != 200 else None, queued=queued)
+        if r.status_code not in (200, 429):         # 429 is counted once, by _send
+            self._note_http(family, "http_errors")
         return r
 
     async def _get(self, path: str, params=None, *, raw: bool = False, account: str | None = None):
@@ -792,13 +835,21 @@ class KiteClient:
         basis undocumented). Never through the day-piece cache: the stitched series is not this token's own bars and
         must not mix with them. Always the bulk lane (a backfill; the tracked key first, the shared limiter)."""
         lane = LANE.set("bulk")
+        record = READ.get()
+        context = UPSTREAM.set(record)              # never held: every continuous read is a Kite call (read_cost)
+        if record is not None:
+            record["outcome"] = "miss"
         try:
             data = await self._get(f"/instruments/historical/{int(token)}/day",
                                    params={"from": start.strftime("%Y-%m-%d %H:%M:%S"),
                                            "to": end.strftime("%Y-%m-%d %H:%M:%S"), "continuous": 1, "oi": 1})
         finally:
+            UPSTREAM.reset(context)
             LANE.reset(lane)
-        return (data or {}).get("candles") or []
+        candles = (data or {}).get("candles") or []
+        if not candles:
+            self._note_http("historical", "empty")
+        return candles
 
     async def historical_read(self, token: int | str, interval: str, start: datetime, end: datetime, oi: bool = True,
                               *, recheck: bool = False, close_reread: bool = False) -> tuple[list[list], bool]:
@@ -809,8 +860,12 @@ class KiteClient:
             params = {"from": span_from.strftime("%Y-%m-%d %H:%M:%S"), "to": span_to.strftime("%Y-%m-%d %H:%M:%S"),
                       "oi": int(oi)}
             data = await self._get(f"/instruments/historical/{token}/{interval}", params=params)
-            return (data or {}).get("candles") or []
-        record, started = {}, time.perf_counter()
+            candles = (data or {}).get("candles") or []
+            if not candles:
+                self._note_http("historical", "empty")
+            return candles
+        record, started = READ.get(), time.perf_counter()
+        record = {} if record is None else record
         context = UPSTREAM.set(record)
         candles: list = []
         readjusted = False

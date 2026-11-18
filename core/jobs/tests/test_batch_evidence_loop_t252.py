@@ -220,6 +220,7 @@ def test_session_option_bars_are_archived_and_a_rerun_asks_for_nothing(tmp_path)
     out = tmp_path / "options_minute"
     first = asyncio.run(tool.main(date(2026, 10, 6), db, settings=settings(), client_factory=lambda: client, out=out,
                                   limiter=FastLimiter()))
+    assert first.pop("history_reads")["asked"] == 2                       # the run's history reads (history_run)
     assert first == {"contracts": 2, "index_chain": 0, "written": 2, "already": 0, "empty": 0, "failed": 0}
     saved = json.loads((out / "X26OCT105CE.json").read_text())
     assert saved["kind"] == "OPTION" and len(saved["candles"]) == 3

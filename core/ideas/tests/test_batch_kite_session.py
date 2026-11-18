@@ -82,6 +82,7 @@ def test_universe_nothing_written_is_a_failure_not_success():
 
 def test_universe_refreshes_stale_files_and_skips_current_ones(universe_data):
     first = run_universe(universe_data, FakeKite(last_day="2026-10-01"), end="2026-10-01")
+    assert first.pop("history_reads")["asked"] == 7                       # the run's history reads (history_run)
     assert first == {"written": 7, "failed": 0, "due": 7, "jobs": 7}     # 3 day + 3 15minute + 1 5minute (F&O)
     again = run_universe(universe_data, FakeKite(last_day="2026-10-01"), end="2026-10-01")
     assert again["due"] == 0                                            # current files are not re-fetched

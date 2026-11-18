@@ -29,6 +29,8 @@ from statistics import median
 from typing import Any, Callable
 
 from shared.contracts.market_data_client import base_url, instruments as gateway_instruments
+from shared.contracts.market_data_client import (history_mark, history_run, note_history_answer, note_history_no_answer,
+                                                 note_history_retry, note_history_sent)
 import shared.session
 from shared.contracts import engine_bars
 from shared.contracts.kite_session import LoginBackoff
@@ -862,27 +864,37 @@ async def _historical(client, base: str, headers: dict, pacer: Pacer, token: int
     the 7th column per bar as Kite sent it (rows are Kite lists; readers take the first six)."""
     fetch = config.get("fetch") or {}
     rows = []
+    retries = int(fetch.get("retries", 3))
     for cursor, chunk_end in request_spans(interval, start, end, chunk_days):
         response = None
-        for attempt in range(int(fetch.get("retries", 3)) + 1):
+        for attempt in range(retries + 1):
             await pacer.wait()
-            response = await _get(client, f"{base_url()}/api/market/historical/{token}/{interval}",
-                                  params={"from": cursor.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S"),
-                                          "to": chunk_end.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S"),
-                                          **({"continuous": "true"} if continuous else {}),
-                                          **({"recheck": "true"} if recheck else {}),
-                                          **({"oi": "true"} if oi else {})},
-                                  headers={"X-MarketMind-Caller": "backtest"})   # T-1313 caller tag
+            note_history_sent(token, interval, recheck)     # owner review brief: the run's history reads (history_run)
+            try:
+                response = await _get(client, f"{base_url()}/api/market/historical/{token}/{interval}",
+                                      params={"from": cursor.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S"),
+                                              "to": chunk_end.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S"),
+                                              **({"continuous": "true"} if continuous else {}),
+                                              **({"recheck": "true"} if recheck else {}),
+                                              **({"oi": "true"} if oi else {})},
+                                      headers={"X-MarketMind-Caller": "backtest"})   # T-1313 caller tag
+            except Exception:
+                note_history_no_answer()
+                raise
             if response.status_code != 200:
+                note_history_answer(response)
                 check_answer(response)   # T-1739: a dead login stops the run at once, never retried per symbol
             if response.status_code not in (429, 500, 502, 503, 504):
                 break
+            if attempt < retries:
+                note_history_retry()
             await asyncio.sleep(float(fetch.get("retry_backoff_seconds", 2.0)) * (attempt + 1))
         if response.status_code in (502, 503, 504):   # the gateway (or its Kite link) is down for every symbol
             raise SourceDown(f"MarketDataUnavailableError: market-data answered HTTP {response.status_code} "
                              f"{_status_word(response)}after {int(fetch.get('retries', 3)) + 1} tries")
         response.raise_for_status()
         payload = response.json()
+        note_history_answer(response, payload)
         if payload.get("provider") != "KITE" or not isinstance(payload.get("candles"), list):
             raise ValueError("Insight data returned an invalid historical response")
         if continuous and payload.get("series") != CONTINUOUS_SOURCE:
@@ -1986,6 +1998,19 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                 only: list[str] | None = None, now: Callable[[], datetime] | None = None,
                 client_factory: Callable[[], Any] | None = None, settings: Any = None,
                 session: str | None = None, since: date | None = None) -> dict:
+    """``_fetch`` counted (owner review brief): the summary's ``history_reads`` and one plain line in the jobs log say
+    what the night's history reads cost; series already complete count as skipped."""
+    with history_run("backtest night fetch") as run:
+        summary = await _fetch(config, root, symbols, only, now, client_factory, settings, session, since)
+        run.skip(sum(summary.get("skipped", {}).values())
+                 + sum(((summary.get("backfill") or {}).get("skipped") or {}).values()))
+    return {**summary, "history_reads": run.result()}
+
+
+async def _fetch(config: dict | None = None, root: Path | None = None, symbols: list[str] | None = None,
+                 only: list[str] | None = None, now: Callable[[], datetime] | None = None,
+                 client_factory: Callable[[], Any] | None = None, settings: Any = None,
+                 session: str | None = None, since: date | None = None) -> dict:
     """Incremental fetch for the F&O universe. Returns a summary; stops cleanly at the blackout / runtime cap, and at
     once (T-1739) with SESSION_EXPIRED for a dead Kite login or SOURCE_DOWN when market-data cannot serve history.
     ``session`` (the batch session, YYYY-MM-DD) is recorded as missed when the run stops for either reason.
@@ -2025,12 +2050,14 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
     try:
         async with factory() as client:
             await pacer.wait()
+            history_mark("catalogue")
             catalogue_rows = await _catalogue(client)
             tokens: dict[str, int] = {}
             for r in catalogue_rows:
                 if r.get("segment") in {"NSE", "INDICES"}:
                     tokens.setdefault(r["tradingsymbol"], int(r["instrument_token"]))
             for kind in order:
+                history_mark(kind)
                 written = skipped = failed = 0
                 cap = coverage_end(end, kind, provisional)
                 if kind == "options":
@@ -2151,6 +2178,7 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
             # T-3806 review B1: the backfill lane runs only here, after every regular kind (option contracts included)
             # finished; a regular pass stopped by its budget never reaches it
             if storage_format(config) == "gzip_yearly" and (not only or BACKFILL_KIND in only):
+                history_mark("backfill")
                 summary["backfill"] = await _backfill(client, base, headers, pacer, cache, config, root, ordered, symbols,
                                                       tokens, end, provisional, since)
     except BlackoutReached as exc:

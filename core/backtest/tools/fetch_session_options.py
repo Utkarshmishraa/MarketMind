@@ -200,6 +200,17 @@ async def archive_contracts(client, jobs: list[tuple[str, dict, Path, str]], ses
     Shared with the traded-contracts job (T-1454).
     Raises KiteSessionInvalid on the first 401/403. A rate-limited ``label: contract n of N`` line goes to the jobs log
     (``shared.observability.progress``)."""
+    from shared.contracts.market_data_client import history_run
+    with history_run(label) as run:
+        await _archive(client, jobs, session, summary, settings=settings, limiter=limiter, capture=capture,
+                       label=label, now=now)
+    summary["history_reads"] = run.result()
+
+
+async def _archive(client, jobs: list[tuple[str, dict, Path, str]], session: date, summary: dict, *,
+                   settings=None, limiter=None, capture: str = AFTER_SESSION,
+                   label: str = "session options", now: datetime | None = None) -> None:
+    from shared.contracts.market_data_client import note_history_skipped
     from shared.observability.progress import Progress
     progress = Progress(label, len(jobs), unit="contract")
     progress.start(f"session {session.isoformat()}")
@@ -211,6 +222,7 @@ async def archive_contracts(client, jobs: list[tuple[str, dict, Path, str]], ses
             if state is not None:
                 key = "already" if state == "held" else "known_empty"
                 summary[key] = summary.get(key, 0) + 1
+                note_history_skipped()
                 continue
             try:
                 rows = await fetch(client, settings, None, limiter, int(contract["instrument_token"]), "minute",

@@ -35,7 +35,7 @@ from backtest.core.data import (Cache, _read_candles, file_name, merge_candles, 
 from backtest.kite_session import KiteSessionInvalid, raise_if_session_invalid
 from shared.contracts import history_gaps
 from shared.contracts.kite_history import READJUST_OVERLAP_DAYS, candle_readjusted
-from shared.contracts.market_data_client import historical, instruments
+from shared.contracts.market_data_client import historical, history_run, instruments, note_history_skipped
 
 DOWN = 3
 NO_LOGIN = 4
@@ -148,7 +148,9 @@ async def run(root: Path, config: dict, *, now: Callable[[], datetime] | None = 
         found = input_guard.holder(root)
         return INPUTS_BUSY, {"status": "INPUTS_BUSY", "holder": input_guard.holder_line(found, clock())}
     try:
-        return await _run_locked(root, config, session, path, progress, clock, client_factory)
+        with history_run("day close re-read") as reads:
+            code, result = await _run_locked(root, config, session, path, progress, clock, client_factory)
+        return code, {**result, "history_reads": reads.result()}
     finally:
         lock.close()
 
@@ -172,6 +174,7 @@ async def _run_locked(root: Path, config: dict, session: date, path: Path, progr
                     tokens.setdefault(row["tradingsymbol"], int(row["instrument_token"]))
             first = [s for s in cache.underlyings() if s in tokens]   # the names ideas act on first
             wanted = [s for s in dict.fromkeys(first + sorted(tokens)) if s not in done and _stores(root, cache, s)]
+            note_history_skipped(len(done))          # re-read earlier in this session's window
             reads = 0
             for symbol in wanted:
                 if shared.session.day_close_reread_due(clock()) != session:
