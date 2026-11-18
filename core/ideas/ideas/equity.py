@@ -6,8 +6,7 @@ from dataclasses import dataclass, field
 from datetime import date, time as dtime, timedelta
 from functools import lru_cache
 
-from shared.contracts.indicators import ema, macd, rsi
-from ideas.ideas.series import atr
+from shared.contracts.indicators import atr, ema, macd, rsi
 from shared.session import IST
 from shared.contracts.bar import Bar
 from shared.contracts.daily_context import LONG_HIGH_SESSIONS, DailyContext
@@ -99,7 +98,7 @@ def _contexts(symbol: str, bars: tuple[Bar, ...], lookback: int, tick_size: floa
     closes = [b.close for b in bars]
     highs, lows = [b.high for b in bars], [b.low for b in bars]
     e9, e20, e50, e200 = (ema(closes, n) for n in (9, 20, 50, 200))
-    rsis, atrs, hist = rsi(closes), atr(bars), macd(closes)[2]
+    rsis, atrs, hist = rsi(closes), atr(highs, lows, closes), macd(closes)[2]
     hh20, hh50, hh252, high3 = (rolling_extreme(highs, n, True) for n in (20, 50, LONG_HIGH_SESSIONS, 3))
     ll20, ll50, low3 = (rolling_extreme(lows, n, False) for n in (20, 50, 3))
     hhn = hh20 if lookback == 20 else rolling_extreme(highs, lookback, True)

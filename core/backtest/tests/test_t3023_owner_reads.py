@@ -44,13 +44,13 @@ def _bars(n: int):
     return out
 
 
-def test_regime_atr_matches_ideas_series():
+def test_regime_atr_is_the_shared_atr():
     from backtest.selection import regime
-    from ideas.ideas.series import atr as ideas_atr
+    from shared.contracts.indicators import atr
     bars = _bars(120)
-    expected = ideas_atr(bars, 14)
-    assert regime.atr(*regime._hlc(bars), 14) == expected
-    ratios = [a / b.close for a, b in zip(ideas_atr(bars, 10), bars) if a is not None and b.close > 0][-60:]
+    hlc = [b.high for b in bars], [b.low for b in bars], [b.close for b in bars]
+    assert regime.atr(*regime._hlc(bars), 14) == atr(*hlc, 14)
+    ratios = [a / b.close for a, b in zip(atr(*hlc, 10), bars) if a is not None and b.close > 0][-60:]
     from bisect import bisect_left
     window = sorted(ratios)
     assert regime.atr_percentile(bars, 60, 10) == bisect_left(window, ratios[-1]) / max(len(window) - 1, 1)

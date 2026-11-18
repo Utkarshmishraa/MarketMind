@@ -70,7 +70,7 @@ IMPLEMENTATION_FILES = (
     "shared/session.py", "option_charges.py", "quote_tape.py", "ideas/ideas/cash_short.py", "ideas/ideas/equity.py",
     "ideas/ideas/evidence.py", "ideas/ideas/lifecycle.py",
     "ideas/ideas/options.py", "shared/contracts/ideas_params.py",
-    "ideas/ideas/series.py", "ideas/ideas/simulate.py",
+    "ideas/ideas/simulate.py",   # T-4122: ideas/ideas/series.py deleted (its two Bar adapters; callers call shared)
     "shared/contracts/bar.py", "shared/contracts/option_contract.py",   # T-3022: the Bar and Contract types (moved from ideas)
     "shared/contracts/ambiguous_bar.py",   # review C A6: the one ambiguous_bar_rule reader (lifecycle, outcomes)
     "shared/contracts/daily_context.py",   # T-3023: the DailyContext type (moved from ideas/ideas/equity.py)

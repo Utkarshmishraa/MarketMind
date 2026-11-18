@@ -28,10 +28,9 @@ from ideas.ideas.equity import daily_contexts
 from ideas.ideas.options import premium_levels
 from shared.contracts.option_contract import Contract
 from shared.contracts.ideas_params import load_params
-from ideas.ideas.series import atr, session_vwap
 from shared.session import IST
 from shared.contracts.bar import Bar
-from shared.contracts.indicators import ema
+from shared.contracts.indicators import atr, ema, session_vwap
 from shared.contracts.option_facts import bs_price, implied_vol
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "abb_2026-11-04_trace.json").read_text(encoding="utf-8"))
@@ -82,19 +81,24 @@ def test_five_minute_candles_from_the_minutes_equal_kites_own_five_minute_candle
     assert early[-1].open_time == _ts("09:55").astimezone(UTC)
 
 
+def _vwap(bars):
+    return session_vwap([b.high for b in bars], [b.low for b in bars], [b.close for b in bars],
+                        [b.volume for b in bars], [b.session for b in bars])
+
+
 # ── 2. indicators ───────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_session_vwap_atr_and_ema_equal_a_naive_recomputation_on_the_recorded_bars():
     bars = KITE_5M
     pv = vol = 0.0
-    for b, got in zip(bars, session_vwap(bars)):
+    for b, got in zip(bars, _vwap(bars)):
         pv += (b.high + b.low + b.close) / 3 * b.volume
         vol += b.volume
         assert got == pytest.approx(pv / vol, rel=1e-12)
     trs = [bars[0].high - bars[0].low] + [max(b.high - b.low, abs(b.high - p.close), abs(b.low - p.close))
                                           for p, b in zip(bars, bars[1:])]
     want = sum(trs[:14]) / 14
-    got = atr(bars, 14)
+    got = atr([b.high for b in bars], [b.low for b in bars], [b.close for b in bars], 14)
     assert got[:13] == [None] * 13 and got[13] == pytest.approx(want)
     for tr, value in zip(trs[14:], got[14:]):
         want = (want * 13 + tr) / 14
@@ -116,7 +120,7 @@ def _breakout():
     range_end = shared.session.session_open_at(DAY) + timedelta(minutes=30)
     or_high = max(b.high for b in KITE_5M if b.ts < range_end)
     index = next(i for i, b in enumerate(KITE_5M) if b.ts == _ts("09:55"))
-    vwap = session_vwap(KITE_5M)[index]
+    vwap = _vwap(KITE_5M)[index]
     bar = KITE_5M[index]
     return bar.ts + timedelta(minutes=5), bar.close, round(min(prev.high, vwap, or_high), 2)
 
