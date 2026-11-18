@@ -32,7 +32,7 @@ vi.mock('../lib/get-json.js', () => ({getJson: async (url) => {
   return {items: []};
 }}));
 vi.mock('../hooks/query-core', async (original) => ({...(await original()), useDataset: () => ({data: undefined, isSuccess: false})}));
-vi.mock('../lib/shell-session.js', async (original) => ({...(await original()), useShellSession: () => null}));
+vi.mock('../lib/shell-session', async (original) => ({...(await original()), useShellSession: () => null}));
 vi.mock('../lib/api-client.js', () => ({subscribeLivePricesStream: () => ({close() {}})}));
 
 const NOW = Date.parse('2026-11-06T15:27:30+05:30');

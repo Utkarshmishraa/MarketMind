@@ -13,7 +13,7 @@ import {readFileSync} from 'node:fs';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {servedData, servedReadiness} from './support/served-readiness.js';
-import {shellHealth} from '../lib/shell-health.js';
+import {shellHealth} from '../lib/shell-health';
 import {accountName, kiteAccountRows, kiteChip, marketPanelView, statusSummary} from '../components/shell/market-panel.js';
 import {KiteDetails} from '../components/shell/StatusChips.jsx';
 

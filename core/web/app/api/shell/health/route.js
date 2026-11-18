@@ -3,7 +3,7 @@ import { serverBackend } from '@/lib/front-door.cjs';
 import { backendUnavailable } from '@/lib/server/backend-unavailable.cjs';
 import { shellHealth } from '@/lib/shell-health';
 
-// T-1697 / T-2507: the header strip's Ready and Data chips on every page: the lean view (lib/shell-health.js) of decisions' operations
+// T-1697 / T-2507: the header strip's Ready and Data chips on every page: the lean view (lib/shell-health.ts) of decisions' operations
 // board (cached there 10 s, single flight), so a page no longer moves the whole 10 KB gzip board every 15 s for its two header
 // facts (T-2509: header.readiness and header.data). Read-only GET; the board itself carries nothing secret.
 export const dynamic = 'force-dynamic';

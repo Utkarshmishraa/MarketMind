@@ -4,7 +4,7 @@ import {FamilyRules} from '../components/backtesting/FamilyRules.jsx';
 import {cellFigures} from '../components/paper-ledger/paper-board.js';
 import {timeframeRow} from '../components/backtesting/tuning-progress.js';
 import {registerView} from '../lib/strategy-register.js';
-import {REVIEW} from '../lib/desk-shared.js';
+import {REVIEW} from '../lib/desk-shared';
 import StatusChip from '../components/ui/StatusChip';
 const registerCards = ({data, owner = false}) => registerView(data).rows.map(r => ({id: `register-${r.id}`, title: r.label,
   chip: <StatusChip {...r.chip} />, body: <FamilyRules row={r} owner={owner} />}));   // T-3273: the register block of a family's detail

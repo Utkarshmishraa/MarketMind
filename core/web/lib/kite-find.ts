@@ -28,7 +28,10 @@ export const KITE_URL = 'https://kite.zerodha.com/';
  *   expiry   "Expiry Mon 23 Nov" from the served expiry date, '' when not served
  * `c` = {tradingsymbol, exchange, expiry (ISO date), strike, optionType, underlying} (the idea's served chart block).
  */
-export function kiteFind(c = {}) {
+export type KiteFindInput = {tradingsymbol?: string; contract?: string; exchange?: string; expiry?: string | null;
+  strike?: number | string | null; optionType?: string; underlying?: string};
+export type KiteFind = {search: string; code: string; name: string; segment: string; expiry: string};
+export function kiteFind(c: KiteFindInput = {}): KiteFind | null {
   const code = kiteSymbol(c.tradingsymbol || c.contract);
   if (!code) return null;
   const parsed = parseTradingsymbol(code, c.underlying);

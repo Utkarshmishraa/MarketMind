@@ -154,7 +154,7 @@ def test_the_kite_token_works_until_the_next_0600_ist(now, until):
     assert token_day(datetime(2026, 10, 5, 5, 59, tzinfo=shared.session.IST)) == "2026-10-04"
 
 
-# T-2509 W: the per-check rules the web computed itself until now (core/web/lib/readiness.js banCheck, calendarCheck,
+# T-2509 W: the per-check rules the web computed itself until now (core/web/lib/readiness.ts banCheck, calendarCheck,
 # dataCheck, sessionChecks; the Health services and jobs items) are the server's alone; one test per served item rule.
 @pytest.mark.parametrize("state, level", [("connected", "info"), ("expired", "act"), ("unconfigured", "act"),
                                           ("unverified", "watch"), (None, "watch")])
@@ -216,7 +216,7 @@ def test_jobs_item_rule(jobs, level):
 
 
 # ── T-2514: the checks that left System > Health with T-2509 W, restored as server items (one rule test each). The
-# rules are the web's until a86e0eb92 (core/web/lib/readiness.js cashCheck, sessionChecks, calendarCheck, banCheck;
+# rules are the web's until a86e0eb92 (core/web/lib/readiness.ts cashCheck, sessionChecks, calendarCheck, banCheck;
 # components/system/health-summary.js marketItem, kiteItem): same pass rule, levels and words. Old code: none of these
 # items was served (AttributeError / missing ids), and the kite item said "not set up" (act) on the dev PC.
 @pytest.mark.parametrize("machine, state, level, words", [

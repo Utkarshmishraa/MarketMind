@@ -7,10 +7,9 @@
 // found outside this file. System's chip words (components/settings/teaching.js) name the settings registry's
 // enforcement chips, which no page here shows. Facts and definitions only: nothing here advises, ranks or sizes.
 
-/** @typedef {{id: string, term: string, text: string, pages: string[], seen: string[], short?: string}} GlossaryEntry */
+export type GlossaryEntry = {id: string; term: string; text: string; pages: string[]; seen: string[]; short?: string};
 
-/** @type {ReadonlyArray<GlossaryEntry>} */
-export const GLOSSARY = Object.freeze([
+export const GLOSSARY: ReadonlyArray<GlossaryEntry> = Object.freeze<GlossaryEntry[]>([
   // Dashboard
   {id: 'stocks-up-down', term: 'Stocks up / down', pages: ['dashboard'], seen: ['Stocks up / down'],
     text: 'How many NIFTY 50 companies are up and how many are down, out of those with a price. A count from 20 prices says less than one from 50.'},
@@ -76,11 +75,11 @@ export const GLOSSARY = Object.freeze([
 const BY_ID = new Map(GLOSSARY.map(g => [g.id, g]));
 
 /** The entries a page shows, in the glossary's order. */
-export function glossaryFor(page) {
+export function glossaryFor(page: string): GlossaryEntry[] {
   return GLOSSARY.filter(g => g.pages.includes(page));
 }
 
 /** One entry by id, or null. */
-export function glossaryEntry(id) {
+export function glossaryEntry(id: string): GlossaryEntry | null {
   return BY_ID.get(id) || null;
 }

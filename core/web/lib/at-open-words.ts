@@ -6,8 +6,11 @@ import {plainText} from '@/lib/plain-basis';
 import {fixed, sentenceMoney, signedNumber} from '@/lib/ui-core/money.js';
 import {istDate} from '@/lib/ist-format';
 
-const num = v => (isNum(v) ? Number(v) : null);
-const isOption = (p = {}) => String(p.kind || '').toUpperCase() === 'OPTION' || ['CE', 'PE'].includes(String(p.option_type || '').toUpperCase());
+// A served JSON body: its fields are read as the server sends them.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Served = Record<string, any>;
+const num = (v: unknown): number | null => (isNum(v) ? Number(v) : null);
+const isOption = (p: Served = {}): boolean => String(p.kind || '').toUpperCase() === 'OPTION' || ['CE', 'PE'].includes(String(p.option_type || '').toUpperCase());
 
 /**
  * T-2764 (owner 4 Nov; few words 5 Nov 02:00): a held leg's expected change at the GIFT NIFTY implied open, as the
@@ -18,10 +21,11 @@ const isOption = (p = {}) => String(p.kind || '').toUpperCase() === 'OPTION' || 
  * the underlying and the kind); a beta-1 leg adds that it assumes the move of NIFTY. Not valued: {valued: false, text
  * "At open —"} with the reason as the tooltip (the list card then shows nothing). No estimate = null. Advisory only.
  */
-const IV_WORDS = {'entry IV of the rule levels': 'from entry', 'IV from last option price': "from the option's last price"};
-const gapWords = gap => (isNum(gap) ? `~${signedNumber(gap, 1, '%')}` : 'as GIFT NIFTY implies');
-const researchEnd = label => `Research estimate${/APPROXIMATE/i.test(label || '') ? ' (approximate basis)' : ''}; advisory only.`;
-export function atOpenText(a, p = {}) {
+const IV_WORDS: Record<string, string> = {'entry IV of the rule levels': 'from entry', 'IV from last option price': "from the option's last price"};
+const gapWords = (gap: unknown): string => (isNum(gap) ? `~${signedNumber(gap, 1, '%')}` : 'as GIFT NIFTY implies');
+const researchEnd = (label: unknown): string => `Research estimate${/APPROXIMATE/i.test(String(label || '')) ? ' (approximate basis)' : ''}; advisory only.`;
+export type AtOpenText = {valued: boolean; text: string; label: string; title: string; tone?: 'up' | 'down'};
+export function atOpenText(a: Served | null | undefined, p: Served = {}): AtOpenText | null {
   if (!a || typeof a !== 'object') return null;
   const label = a.label || 'RESEARCH';
   if (!isNum(a.rupees)) {
@@ -55,7 +59,7 @@ export function atOpenText(a, p = {}) {
  * block): "If NIFTY opens ~+1.7% (GIFT NIFTY, approximate): your 4 held legs change by about +₹1,03,424, likely between
  * +₹35,993 and +₹1,85,751. Research estimate, not scored yet; advisory only." No estimate: its reason. */
 // T-2959: `noun` names what the block values: the Trades book's "held leg" or the Holdings page's "holding"
-export function atOpenBookTitle(g, {noun = 'held leg'} = {}) {
+export function atOpenBookTitle(g: Served | null | undefined, {noun = 'held leg'}: {noun?: string} = {}): string {
   if (!g || typeof g !== 'object') return '';
   if (g.status !== 'OK' || !isNum(g.implied_gap_pct)) return plainText(g.reason || g.line || '');
   const approx = /APPROXIMATE/i.test(`${g.basis_source || ''} ${g.label || ''}`);

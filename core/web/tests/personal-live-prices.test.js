@@ -1,11 +1,11 @@
-// 8 Oct 2026 ("position prices lag"): an open position's price word (lib/live-prices.js positionPriceStatus, Charts and
+// 8 Oct 2026 ("position prices lag"): an open position's price word (lib/live-prices.ts positionPriceStatus, Charts and
 // the contract quick view): the Tracker's live price (Kite stream tick) or the REST snapshot labelled delayed, with its age.
 import {describe, expect, it} from 'vitest';
 import priceWords from '../lib/position-price-word.js';
 
 describe('T-799 future source clocks', () => {
   it('explains a future exchange timestamp beside the row price', async () => {
-    const {positionPriceStatus} = await import('../lib/live-prices.js');
+    const {positionPriceStatus} = await import('../lib/live-prices');
     const {sourceClockSkewTitle} = await import('../lib/ist-format.js');
     const now = Date.parse('2026-10-15T07:00:00Z');
     expect(positionPriceStatus({price_source: 'KITE_WS_TICK', price_state: 'live', price_at: '2026-10-15T07:00:06Z'}, {stream: {connected: true}}, now))
@@ -25,7 +25,7 @@ describe('T-1720 the position price word is the Tracker word', () => {
   const ago = s => new Date(now - s * 1000).toISOString();
   const connected = {state: 'LIVE', stream: {connected: true}};
   it('one word per Tracker state, the age when not live, the full label as the title', async () => {
-    const {positionPriceStatus} = await import('../lib/live-prices.js');
+    const {positionPriceStatus} = await import('../lib/live-prices');
     const {trackerPriceWord} = priceWords;
     const old = {price_source: 'KITE_WS_TICK_OLD', price_state: 'delayed', price_at: ago(300), price_stale: false,
       price_label: 'delayed · last Kite stream tick 10:25:00 (contract not held on the stream)'};
@@ -42,7 +42,7 @@ describe('T-1720 the position price word is the Tracker word', () => {
     expect(trackerPriceWord({price: {state: 'delayed'}})).toBe('delayed');
   });
   it('the server stale flag wins over the word', async () => {
-    const {positionPriceStatus} = await import('../lib/live-prices.js');
+    const {positionPriceStatus} = await import('../lib/live-prices');
     expect(positionPriceStatus({price_source: 'KITE_WS_TICK_LAST', price_state: 'last trade', price_at: ago(200), price_stale: true}, connected, now))
       .toEqual({text: 'STALE · 3 min old', delayed: true, stale: true});
     // the positions read's own price block is read when the 1 s feed has not merged yet
@@ -50,7 +50,7 @@ describe('T-1720 the position price word is the Tracker word', () => {
       .toBe('STALE · 1 min old');   // T-2507 C: the shared age format floors (lib/ui-core/age.js durationText)
   });
   it('after the close the word is market closed with the time the stream tick traded', async () => {
-    const {positionPriceStatus} = await import('../lib/live-prices.js');
+    const {positionPriceStatus} = await import('../lib/live-prices');
     const closedAt = '2026-10-23T09:59:58Z';   // 15:29:58 IST
     const later = Date.parse('2026-10-23T14:00:00Z');
     const out = positionPriceStatus({price_source: 'KITE_WS_TICK_OLD', price_state: 'market closed', price_at: closedAt,
@@ -70,7 +70,7 @@ describe('a frozen price feed never reads live', () => {
   const rowAt = answeredAt => ({id: 'p1', status: 'OPEN', quantity: 75, ltp: 161, price_source: 'KITE_WS_TICK', price_state: 'live',
     price_at: new Date(t0 - 1000).toISOString(), price_stale: false, price_answered_at: answeredAt});
   it('live while the answer is fresh, last trade with its age once the feed stops answering', async () => {
-    const {positionPriceStatus} = await import('../lib/live-prices.js');
+    const {positionPriceStatus} = await import('../lib/live-prices');
     const {trackerPriceWord, LIVE_WORD_MAX_S} = priceWords;
     const row = rowAt(t0);
     expect(positionPriceStatus(row, frozen.quote, t0).text).toBe('live');
@@ -79,7 +79,7 @@ describe('a frozen price feed never reads live', () => {
     expect(positionPriceStatus(row, frozen.quote, t0 + 119_000)).toMatchObject({text: 'last trade · 2 min old', delayed: false});
   });
   it('a live price whose exchange time is old still reads live while the 1 s feed keeps answering', async () => {
-    const {positionPriceStatus} = await import('../lib/live-prices.js');
+    const {positionPriceStatus} = await import('../lib/live-prices');
     const later = t0 + 30_000;   // the poll answered at `later`; the contract's own tick is 31 s old
     const row = rowAt(later);
     expect(positionPriceStatus(row, frozen.quote, later + 1000).text).toBe('live');
@@ -92,7 +92,7 @@ describe('a frozen price feed never reads live', () => {
     expect(trackerPriceWord({price: {state: 'live'}}, t0)).toBe('last trade');   // no time at all: not vouched for
   });
   it('T-1311: the chart position price uses its Tracker source word and 40 s exchange age', async () => {
-    const {positionPriceStatus} = await import('../lib/live-prices.js');
+    const {positionPriceStatus} = await import('../lib/live-prices');
     const now = Date.parse('2026-10-08T11:41:58+05:30');
     const row = {price_source: 'KITE_WS_TICK_LAST', price_state: 'last trade',
       price_at: new Date(now - 40_000).toISOString(), price_stale: false, price_delayed: false};

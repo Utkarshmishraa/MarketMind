@@ -10,15 +10,19 @@ const {trackerPriceWord} = priceWords;
 
 /** The price word of one open position: the Tracker's state word; in session the server's `stale` flag wins (STALE with
  *  its age), and a price that is not live carries its age. The Tracker's full label (source, time, reason) is the title. */
-export function positionPriceStatus(position, quote, now = Date.now()) {
-  const block = position?.price && typeof position.price === 'object' ? position.price : {};
+type PriceBlock = {label?: unknown; price_at?: unknown; source?: unknown; stale?: unknown};
+export type PricedPosition = {price?: unknown; price_label?: unknown; price_at?: unknown; price_source?: unknown; price_stale?: unknown;
+  [key: string]: unknown};
+export type PriceStatus = {text: string; delayed: boolean; closed?: boolean; stale?: boolean; title?: string};
+export function positionPriceStatus(position: PricedPosition | null | undefined, quote?: {state?: unknown} | null, now: number = Date.now()): PriceStatus {
+  const block: PriceBlock = position?.price && typeof position.price === 'object' ? (position.price as PriceBlock) : {};
   const word = trackerPriceWord(position, now);
   const label = String(position?.price_label || block.label || '');
-  const at = Date.parse(position?.price_at || block.price_at || '');
+  const at = Date.parse(String(position?.price_at || block.price_at || ''));
   const raw = Number.isFinite(at) && Number.isFinite(now) ? (now - at) / 1000 : null;
   const age = raw === null ? null : clampAge(Math.floor(raw));
   const title = [label, raw === null ? '' : sourceClockSkewTitle(raw)].filter(Boolean).join(' · ') || undefined;
-  const withTitle = out => (title ? {...out, title} : out);
+  const withTitle = (out: PriceStatus): PriceStatus => (title ? {...out, title} : out);
   if (word === 'market closed' || quote?.state === 'MARKET_CLOSED') {
     // owner 5 Nov 03:08: a stream tick's time is when it traded; a REST snapshot's time is when it was READ (options do
     // not trade at night), so it is never called the last price time

@@ -6,7 +6,7 @@ import {istDateWeekday} from './ist-format';
 export const LAST_SESSION_SOURCE = 'KITE_LAST_SESSION';
 
 /** "last session · Fri 23 Oct" for a session day (YYYY-MM-DD, IST, or an ISO stamp); that session's figure, never live. */
-export function lastSessionLabel(day) {
+export function lastSessionLabel(day: unknown): string {
   const key = day ? String(day).slice(0, 10) : '';
   const text = key ? istDateWeekday(`${key}T12:00:00+05:30`) : '';
   return `last session · ${text || key || 'day not given'}`;

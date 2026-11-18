@@ -11,7 +11,7 @@ import rFormat from '@/lib/r-format.js';
 import {UNAVAILABLE as UNAVAILABLE_WORDS, UNAVAILABLE_VALUE} from '@/lib/missing-words';
 import {INDEX_LIST, NOT_RECORDED, everyIndex, hasPrice, indexEntry, kiteQuoteName} from '@/lib/indices';
 
-// T-1506: the one wording of a missing figure (lib/missing-words.js), as a value or the start of a line
+// T-1506: the one wording of a missing figure (lib/missing-words.ts), as a value or the start of a line
 export const NOT_AVAILABLE = UNAVAILABLE_VALUE;
 /** A missing-figure text without its leading "Not available" word (the KPI shows the word itself). */
 export const withoutUnavailable = s => { const t = String(s); return t.startsWith(NOT_AVAILABLE) ? t.slice(NOT_AVAILABLE.length).replace(/^\s*[:·]?\s*/, '') : t; };

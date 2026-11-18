@@ -7,30 +7,32 @@
 // plot token and is frozen (T-1395), so it is derived rather than added.
 import tokens from '../../config/ui/tokens.json';
 
-const hex2 = n => Math.round(n).toString(16).padStart(2, '0');
-const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
-const mix = (a, b, w = 0.5) => `#${rgb(a).map((v, i) => hex2(v * (1 - w) + rgb(b)[i] * w)).join('')}`;
+type Tokens = Record<string, string>;
+const hex2 = (n: number): string => Math.round(n).toString(16).padStart(2, '0');
+const rgb = (hex: string): number[] => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+const mix = (a: string, b: string, w = 0.5): string => `#${rgb(a).map((v, i) => hex2(v * (1 - w) + rgb(b)[i] * w)).join('')}`;
 /** A token colour at an opacity, as rgba(). */
-export const withAlpha = (hex, alpha) => `rgba(${rgb(hex).join(',')},${alpha})`;
+export const withAlpha = (hex: string, alpha: number): string => `rgba(${rgb(hex).join(',')},${alpha})`;
 
-export const themeOf = (doc = typeof document === 'undefined' ? null : document) =>
+export const themeOf = (doc: Document | null = typeof document === 'undefined' ? null : document): 'light' | 'dark' =>
   (doc?.documentElement?.dataset?.theme === 'light' ? 'light' : 'dark');
 
 /** The token colours of one theme ('dark' | 'light'), plus the derived plot surface. */
-export function themeTokens(theme = themeOf()) {
-  const t = tokens.color[theme === 'light' ? 'light' : 'dark'];
+export function themeTokens(theme: string = themeOf()): Tokens & {plot: string} {
+  const t: Tokens = tokens.color[theme === 'light' ? 'light' : 'dark'];
   return { ...t, plot: mix(t.bg, t.panel) };
 }
 
 /** One tone (a token name) in the current theme, optionally at an opacity. An unknown tone is `muted`. */
-export function chartColor(tone, { alpha = 1, theme = themeOf() } = {}) {
+export function chartColor(tone: string, { alpha = 1, theme = themeOf() }: {alpha?: number; theme?: string} = {}): string {
   const t = themeTokens(theme);
   const hex = t[tone] || t.muted;
   return alpha === 1 ? hex : withAlpha(hex, alpha);
 }
 
 /** The palette every candle chart uses, for the current theme. */
-export function chartPalette(doc = typeof document === 'undefined' ? null : document) {
+export type ChartPalette = ReturnType<typeof chartPalette>;
+export function chartPalette(doc: Document | null = typeof document === 'undefined' ? null : document) {
   const t = themeTokens(themeOf(doc));
   const light = themeOf(doc) === 'light';
   // T-2517: `font` is the one monospace stack (tokens.json font.mono): a canvas cannot read var(--font-mono)
@@ -41,6 +43,6 @@ export function chartPalette(doc = typeof document === 'undefined' ? null : docu
 }
 
 /** Candle series options in the house colours. */
-export function candleColors(p = chartPalette()) {
+export function candleColors(p: {up: string; down: string} = chartPalette()) {
   return {upColor: p.up, downColor: p.down, borderUpColor: p.up, borderDownColor: p.down, wickUpColor: p.up, wickDownColor: p.down};
 }

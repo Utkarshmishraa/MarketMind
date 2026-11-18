@@ -7,31 +7,39 @@
 
 export const READINESS_LEVELS = Object.freeze(['act', 'watch', 'info']);
 const NOT_SERVED = 'the decisions service did not send its readiness answer (an older version may be answering during a deploy)';
-const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
-const str = v => (typeof v === 'string' ? v : '');
+// A served JSON body: its fields are read as the server sends them.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Served = Record<string, any>;
+const obj = (v: unknown): Served | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Served) : null);
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+export type ReadinessItem = {id: string; title: string; level: string; words: string; glance: string; fix_href: string;
+  valid_until: string | null; lines: string[]; state: string | null};
+export type ReadinessView = {state: string; word: string; tone: string; count: number; watch: number; items: ReadinessItem[];
+  worst: ReadinessItem | null; title: string; stale?: boolean};
 
 /**
  * The served items, each {id, title, level, words, glance, fix_href, valid_until, lines, state}; an item of an unknown
  * level is watch. `glance` = the short card-face state (T-2532; '' from an older server). `lines` = the drawer's detail (T-2514: ban fetch attempts, coming expiries, a special session's MIS time);
  * `state` = the kite item's one Kite reading (connected / expired / unconfigured / unverified / unknown / dev).
  */
-export function readinessItems(served) {
+export function readinessItems(served: unknown): ReadinessItem[] {
   const s = obj(served);
-  return (Array.isArray(s?.items) ? s.items : []).filter(obj).map(i => ({id: str(i.id), title: str(i.title) || str(i.id),
+  return (Array.isArray(s?.items) ? (s.items as unknown[]) : []).filter((v): v is Served => obj(v) !== null).map((i: Served) => ({id: str(i.id), title: str(i.title) || str(i.id),
     level: READINESS_LEVELS.includes(i.level) ? i.level : 'watch', words: str(i.words), glance: str(i.glance), fix_href: str(i.fix_href) || '/system',
-    valid_until: str(i.valid_until) || null, lines: Array.isArray(i.lines) ? i.lines.filter(l => typeof l === 'string') : [],
+    valid_until: str(i.valid_until) || null, lines: Array.isArray(i.lines) ? i.lines.filter((l: unknown) => typeof l === 'string') : [],
     state: str(i.state) || null}));
 }
 
 /** T-2514: the server's kite item from a board header (or its lean view): the one Kite reading; null when not served. */
-export const kiteItem = header => readinessItems(obj(header)?.readiness).find(i => i.id === 'kite') || null;
+export const kiteItem = (header: unknown): ReadinessItem | null => readinessItems(obj(header)?.readiness).find(i => i.id === 'kite') || null;
 
 /**
  * The verdict in words from a served header.readiness.
  * -> {state: 'ready' | 'fix' | 'unknown', word, tone, count, watch, items, worst, title}
  * `served` undefined/null = the board carried no readiness block: "Not checked" with the reason (tone act, never ready).
  */
-export function readinessWords(served) {
+export function readinessWords(served: unknown): ReadinessView {
   const s = obj(served);
   if (!s || (s.state !== 'READY' && s.state !== 'FIX')) {
     return {state: 'unknown', word: 'Not checked', tone: 'act', count: 0, watch: 0, items: [], worst: null,
@@ -53,15 +61,15 @@ export function readinessWords(served) {
 }
 
 /**
- * The header's Ready chip from the shell's lean board view (lib/shell-health.js). `pending` = not answered yet;
+ * The header's Ready chip from the shell's lean board view (lib/shell-health.ts). `pending` = not answered yet;
  * `failed` = the latest read did not answer (a kept answer is said as the last known status, never a fresh "Ready").
  */
-export function headerReadiness(lean, {pending = false, failed = false} = {}) {
+export function headerReadiness(lean: Served | null | undefined, {pending = false, failed = false}: {pending?: boolean; failed?: boolean} = {}): ReadinessView {
   if (!obj(lean?.header)) {
     if (pending && !failed) return {state: 'pending', word: 'Checking…', tone: 'info', count: 0, watch: 0, items: [], worst: null, title: 'Reading the checks'};
     return {state: 'unknown', word: 'Ready: not known', tone: 'act', count: 0, watch: 0, items: [], worst: null,
       title: 'The system status could not be read. Opens System › Health.'};
   }
-  const out = readinessWords(lean.header.readiness);
+  const out = readinessWords(lean?.header.readiness);
   return failed ? {...out, stale: true, tone: out.tone === 'ok' ? 'act' : out.tone, title: `Last known status (the latest check failed). ${out.title}`} : out;
 }

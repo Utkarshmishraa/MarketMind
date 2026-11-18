@@ -4,26 +4,29 @@
 import {istClock, istDateTimeLong} from './ist-format';
 import {plainCode} from './plain-words';
 
-const istTime = value => {
+// A served JSON body: its fields are read as the server sends them.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Served = Record<string, any>;
+const istTime = (value: unknown): string => {
   if (!value) return 'time not recorded';
-  const parsed = new Date(value);
+  const parsed = new Date(value as string | number);
   return Number.isNaN(parsed.getTime()) ? String(value) : `${istDateTimeLong(parsed)} IST`;
 };
 
-const JOB_LABELS = {
+const JOB_LABELS: Record<string, string> = {
   market_events: 'Market-data archive',
   ban_list: 'F&O ban-list import',
   scoreboard: 'Replay scoreboard',
   nse_fo_ban: 'NSE F&O ban list',
 };
 
-function jobLabel(value) {
+function jobLabel(value: unknown): string {
   if (!value) return 'Background job';
-  if (JOB_LABELS[value]) return JOB_LABELS[value];
+  if (JOB_LABELS[String(value)]) return JOB_LABELS[String(value)];
   return String(value).replace(/[_-]+/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
 }
 
-function incidentReason(alert, health) {
+function incidentReason(alert: Served, health: Served | null | undefined): string {
   // T-1659: the service's plain cause when it knows one (a service that was not running, a missing study file, the
   // backtest rebuild's progress or the files that changed), before any exit code or alert kind
   const plain = String(alert.plain_reason || '').trim();
@@ -44,8 +47,8 @@ function incidentReason(alert, health) {
 }
 
 // One plain sentence per incident, with retry timing when the service provides it.
-export function batchAlertLines(health) {
-  return (health?.alerts || []).map(alert => {
+export function batchAlertLines(health: Served | null | undefined) {
+  return (health?.alerts || []).map((alert: Served) => {
     const name = jobLabel(alert.job || alert.source || alert.kind);
     const parts = [`${name}: ${incidentReason(alert, health)}`];
     if (alert.sources_unavailable?.length && !/source unavailable/i.test(parts[0])) {
@@ -61,8 +64,8 @@ export function batchAlertLines(health) {
 }
 
 // Scheduler jobs in the Batch page's job-card shape.
-export function schedulerJobCards(health) {
-  return (health?.jobs || []).map(job => {
+export function schedulerJobCards(health: Served | null | undefined) {
+  return (health?.jobs || []).map((job: Served) => {
     const started = job.started_at ? Date.parse(job.started_at) : NaN;
     const finished = job.finished_at ? Date.parse(job.finished_at) : NaN;
     const failed = job.status === 'FAILED' || job.status === 'TIMEOUT';

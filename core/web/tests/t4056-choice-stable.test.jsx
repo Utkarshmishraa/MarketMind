@@ -1,7 +1,7 @@
 // T-4056 (owner 17 Nov 2026: "on home select each indices tab and check how ui flickers because cards show and hide.
 // same issue across other pages and sometime data for particular index is not loading when clicked -- verify across"):
 // on every page with a choice the same cards stay in the same order for every choice, the last answer stays on screen
-// marked Updating while the new one is read (lib/held-choice.js, components/ui/Updating), and a choice with nothing
+// marked Updating while the new one is read (lib/held-choice.ts, components/ui/Updating), and a choice with nothing
 // says so in one line inside its card. Behaviour on SIMULATED rows with a fixed clock; never pixels.
 // Fails on the old code: Home drew 5 / 4 / 1 index cards by chip (an index with no company list: the day card alone;
 // one sector: no Sectors card); a switch after an index with no list showed LOADING (the empty answer was held); a
@@ -11,7 +11,7 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryObserver} from '@tanstack/react-query';
-import {heldChoice} from '../lib/held-choice.js';
+import {heldChoice} from '../lib/held-choice';
 import {UPDATING_WORD, markUpdating} from '../components/ui/Updating';
 import {buildView, indexBlockCards, IndexBlock} from '../components/dashboard/Dashboard.jsx';
 import {universeShown, universeWaiting} from '../components/dashboard/useDashboardData.js';

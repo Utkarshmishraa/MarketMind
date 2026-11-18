@@ -13,7 +13,7 @@ import {
   freshness, movers, indexName, eventsView, deskWaiting,
 } from '../components/dashboard/model.js';
 import { ageText } from '../lib/ist-format.js';
-import { glossaryFor } from '../lib/glossary.js';
+import { glossaryFor } from '../lib/glossary';
 import { DASHBOARD_KPI_HELP } from '../components/dashboard/template.js';
 import { buildView, DashboardView, dashboardCards, indexBlockCards, INDEX_BLOCK } from '../components/dashboard/Dashboard.jsx';
 import { LAYOUT } from '../lib/ui-layout.js';

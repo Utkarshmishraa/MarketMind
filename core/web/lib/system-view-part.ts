@@ -9,18 +9,24 @@ import {istClock} from './ist-format.js';
  * so -> null while the newest read answered (or none ever did), else {at, clock, reason}: the time of the answer still
  * on screen (ISO, and HH:MM IST) and why the newest read failed.
  */
-export function heldRead(q) {
+// A served JSON body: its fields are read as the server sends them.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Served = Record<string, any>;
+type Read = {isError?: boolean; isPending?: boolean; data?: Served | null; error?: {message?: string} | null};
+export type HeldRead = {at: string | null; clock: string; reason: string};
+export function heldRead(q: Read | null | undefined): HeldRead | null {
   if (!q || !q.isError || !q.data) return null;
   const at = q.data.served_at || null;
   return {at, clock: at ? istClock(at) : '', reason: q.error?.message || 'no answer'};
 }
 
 /** The words of a held answer, one rule for every System card and line: "could not be read, as of 11:41". */
-export function heldWords(held) {
+export function heldWords(held: HeldRead | null | undefined): string {
   return held ? `could not be read${held.clock ? `, as of ${held.clock}` : ''}` : '';
 }
 
-export function partOf(q, name) {
+export type Part = {body: unknown; failed: boolean; reason: string; at: string | null; loading: boolean; held?: true};
+export function partOf(q: Read, name: string): Part {
   if (q.isPending) return {body: undefined, failed: false, reason: '', at: null, loading: true};
   const held = heldRead(q);
   if ((q.isError && !held) || !q.data) {

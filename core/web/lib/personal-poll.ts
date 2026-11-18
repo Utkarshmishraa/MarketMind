@@ -8,11 +8,12 @@
 // known an open position still polls at 5 s. The readers (the Charts rail, the contract quick view: the positions
 // dataset) pause while the tab is hidden. Owner 8 Nov 2026: Trades reads its own prepared view (hooks/useTradesView.ts).
 import {marketPhase} from './poll-cadence';
-import {shellSessionSnapshot} from './shell-session';
+import {shellSessionSnapshot, type ShellSession} from './shell-session';
 
 export const PERSONAL_POLL_ACTIVE_MS = 5000;
 export const PERSONAL_POLL_IDLE_MS = 15000;
-export function personalPollMs(body, session = shellSessionSnapshot()) {
+type PollPosition = {status?: unknown; quantity?: unknown} | null | undefined;
+export function personalPollMs(body: {items?: PollPosition[]} | null | undefined, session: ShellSession | null = shellSessionSnapshot()): number {
   const phase = marketPhase(session);
   if (phase !== 'unknown') return PERSONAL_POLL_IDLE_MS;   // in session 15 s; off-market query-core slows it further
   const open = (body?.items || []).some(p => p && String(p.status || 'OPEN').toUpperCase() === 'OPEN' && Number(p.quantity));

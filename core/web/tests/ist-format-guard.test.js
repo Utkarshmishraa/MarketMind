@@ -7,7 +7,7 @@ const TARGETS = [
   '../components/market-insight/model.js',
   '../components/trades/trades-words.js',
   '../components/shell/model.js',
-  '../lib/batch-health.js',
+  '../lib/batch-health.ts',
   '../components/market-insight/lib/format.js',
   '../components/alerts-global/alert-box.js',
   '../components/alerts-global/AlertBox.jsx',

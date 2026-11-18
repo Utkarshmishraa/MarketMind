@@ -9,7 +9,7 @@ import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {dataFreshness} from '../lib/data-freshness.js';
 import {alertsChipView, ALERT_HISTORY_HREF} from '../components/alerts-global/alert-count.js';
 import {dayLine, marketPanelView} from '../components/shell/market-panel.js';
-import {shellHealth} from '../lib/shell-health.js';
+import {shellHealth} from '../lib/shell-health';
 import {configContext} from './support/config-context.js';
 import {servedData, servedReadiness} from './support/served-readiness.js';
 

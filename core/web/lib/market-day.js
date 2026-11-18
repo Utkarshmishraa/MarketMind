@@ -8,7 +8,7 @@ import {istClock, istDateKey} from './ist-format.js';
 import {dayLabel, eraFor, hmText, istNow} from './market-calendar.js';
 import {sessionTimes} from './session-phase.js';
 import {fixed, moveText, signedNumber} from './ui-core/money.js';
-import {UNAVAILABLE_VALUE as NOT_AVAILABLE} from './missing-words.js';
+import {UNAVAILABLE_VALUE as NOT_AVAILABLE} from './missing-words';
 
 const isNum = v => v !== null && v !== undefined && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v));
 const n = v => Number(v);

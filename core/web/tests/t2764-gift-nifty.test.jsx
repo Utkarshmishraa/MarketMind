@@ -11,7 +11,7 @@ vi.mock('next/navigation', () => ({usePathname: () => '/home', useRouter: () => 
 import MarketPanel from '../components/shell/MarketPanel.jsx';
 import {giftView, indicesView, openWords} from '../components/shell/market-panel.js';
 import {phaseCardView} from '../components/dashboard/PhaseCard.jsx';
-import {atOpenText} from '../lib/at-open-words.js';
+import {atOpenText} from '../lib/at-open-words';
 
 const OK = {status: 'OK', label: 'RESEARCH', gift_change_pct: 0.4, implied_gap_pct: 0.4,
   line: 'GIFT NIFTY implies open ~+0.4% (range +0.1..+0.7%, error ±0.3% from 6 sessions) · RESEARCH',

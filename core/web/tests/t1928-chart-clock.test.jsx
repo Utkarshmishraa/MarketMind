@@ -34,7 +34,7 @@ vi.mock('lightweight-charts', () => {
 });
 const DATA = vi.hoisted(() => ({personalPositions: {data: {items: []}, isSuccess: true}, other: {data: undefined, isSuccess: true}}));
 vi.mock('../hooks/query-core', async (original) => ({...(await original()), useDataset: (name) => DATA[name] || DATA.other}));   // T-2320: the Insight query keys stay real
-vi.mock('../lib/shell-session.js', async (original) => ({...(await original()), useShellSession: () => null}));
+vi.mock('../lib/shell-session', async (original) => ({...(await original()), useShellSession: () => null}));
 vi.mock('../lib/api-client.js', () => ({subscribeLivePricesStream: (fn) => { count.onTick = fn; return {close() {}}; }}));
 const CANDLES = vi.hoisted(() => {
   const out = [];

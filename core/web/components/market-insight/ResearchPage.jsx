@@ -14,7 +14,7 @@ import {useQuery} from '@tanstack/react-query';
 import {useDataset} from '@/hooks/query-core';
 import {getJson} from '@/lib/get-json';
 import {stockDayChange} from '@/lib/market-day';
-import {UNAVAILABLE_VALUE as NOT_AVAILABLE} from '@/lib/missing-words.js';
+import {UNAVAILABLE_VALUE as NOT_AVAILABLE} from '@/lib/missing-words';
 import {layoutPhase, marketPhase, sessionPeriod} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
 import {URGENCY_WORDS} from '@/lib/ui-core/urgency-words.js';

@@ -1,6 +1,6 @@
 'use client';
 // Owner 9 Nov 2026 ("refactor, not change"): two old Trades cards moved back (deleted in the 9 Nov Trades rebuild):
-// "Your day vs the ideas" (T-1323 / T-1923: GET /api/ideas/personal/day-review, worded by lib/desk-shared.js DAY
+// "Your day vs the ideas" (T-1323 / T-1923: GET /api/ideas/personal/day-review, worded by lib/desk-shared.ts DAY
 // dayReviewView: your trades | the paper ideas, facts only) and "Alerts on your trades" (T-1184: today's whole list from
 // the shell's one alerts feed, lib/alert-view.js tradeAlertLines; acknowledge in the Alert box). Read-only.
 import Loading from '@/components/ui/Loading';

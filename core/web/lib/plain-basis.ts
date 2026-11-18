@@ -10,24 +10,24 @@ const FORMULAS = [
   ['net_since_entry = gross_since_entry - charges_since_entry', 'Net is gross minus charges'],
   ['net_today = pnl_today - charges_today', "Net today is today's profit or loss minus today's charges"],
 ];
-const sentence = s => s.charAt(0).toUpperCase() + s.slice(1);
+const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 // T-1506: decision and ticket ids in a Tracker text ("(D-001)", "; T-400", "T-391.BE4:") are for developers; the trader's
 // line drops them and the tooltip keeps the raw text. Raw status words ("UNKNOWN: no stop set") are said in words by the
 // shared plainText (T-1728).
 const IDS_RX = new RegExp(String.raw`\s*\((?:${ID}(?:[,;/]\s*)?)+\)|\s*[;,]?\s*${ID}:?`, 'g');
-export const withoutIds = s => String(s).replace(IDS_RX, '').trim();
+export const withoutIds = (s: unknown): string => String(s).replace(IDS_RX, '').trim();
 
 /** {text, title}: a plain sentence for a basis or reason string; title keeps the raw label when it was rewritten. */
-export function plainBasis(raw) {
+export function plainBasis(raw: unknown): {text: string; title: string | undefined} {
   const s = raw == null ? '' : String(raw).trim();
   if (!s) return {text: '', title: undefined};
   const code = BASIS_CODES.find(c => s.startsWith(c));
   const formula = FORMULAS.find(([f]) => s.startsWith(f));
-  let text = code ? sentence(CODES[code]) : formula ? formula[1] : s;
+  let text = code ? sentence((CODES as Record<string, string>)[code]) : formula ? formula[1] : s;
   text = withoutIds(wordsOf(text.replace(/risk_inputs\.entry_charges\s*\/\s*partial_exit_charges/g, 'entry and part-exit charges')));
-  if (STATUS_WORDS[(/^[A-Z]+\b/.exec(s) || [''])[0]]) text = sentence(text);   // a Tracker line that starts with a status word
+  if ((STATUS_WORDS as Record<string, string>)[(/^[A-Z]+\b/.exec(s) || [''])[0]]) text = sentence(text);   // a Tracker line that starts with a status word
   return {text, title: text === s ? undefined : s};
 }
 
 /** Plain text only, for sentences built into longer strings. */
-export const plainText = raw => plainBasis(raw).text;
+export const plainText = (raw: unknown): string => plainBasis(raw).text;

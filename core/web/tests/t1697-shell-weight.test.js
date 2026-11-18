@@ -73,7 +73,7 @@ describe('T-1697 the shell loads only what every page needs', () => {
       expect(trades, heavy).not.toContain(heavy);
     }
     const dashboard = staticClosure('app/home/page.jsx');
-    expect(dashboard).toContain('lib/missing-words.js');
+    expect(dashboard).toContain('lib/missing-words.ts');
     expect(dashboard).not.toContain('components/trades/TradesPage.jsx');
   });
 
@@ -86,7 +86,7 @@ describe('T-1697 the shell loads only what every page needs', () => {
     expect(tabs).toMatch(/import\('[./]+TestTab'\)/);
     const closure = staticClosure('app/research/page.jsx');
     for (const lazy of ['components/backtesting/TestTab.jsx', 'components/backtesting/BacktestTestDayRuns.jsx', 'components/backtesting/SetupTest.jsx',
-      'components/backtesting/DetailsDrawer.jsx', 'lib/desk-shared.js']) expect(closure, lazy).not.toContain(lazy);
+      'components/backtesting/DetailsDrawer.jsx', 'lib/desk-shared.ts']) expect(closure, lazy).not.toContain(lazy);
   });
 
   it("the production build keeps each page's CSS modules to that page (no cross-page CSS chunking)", async () => {
@@ -155,6 +155,6 @@ describe('T-2524 what the shell and the Desk page load first', () => {
   it("the Desk page reaches its own small view, not the Desk brain", async () => {
     const closure = staticClosure('app/ideas/page.jsx');
     expect(closure).toContain('components/desk/DeskView.jsx');
-    for (const heavy of ['lib/desk-shared.js', 'lib/desk-logic/']) expect(closure, heavy).not.toContain(heavy);
+    for (const heavy of ['lib/desk-shared.ts', 'lib/desk-logic/']) expect(closure, heavy).not.toContain(heavy);
   });
 });

@@ -17,7 +17,7 @@ import { stepCrosshairIndex } from '../lib/chart-interaction.js';
 import { pairForTrade, resolvePair } from '../components/chart/pairing.js';
 import { LEVEL_GROUPS_DEFAULT, ideaLevelsFor } from '../lib/chart-history.js';
 import { CHART_INDICATORS_DEFAULT } from '../components/chart/catalogue.js';
-import { themeTokens } from '../lib/chart-palette.js';
+import { themeTokens } from '../lib/chart-palette';
 import { configContext } from './support/config-context.js';
 import { LAYOUT } from '../lib/ui-layout.js';
 

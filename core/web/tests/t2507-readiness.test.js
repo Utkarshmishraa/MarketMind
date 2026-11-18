@@ -1,18 +1,18 @@
 // T-2507 (design 8.1 Readiness) / T-2509 W: the readiness answer is computed ONCE, on the server
 // (core/ideas/header_facts.py; its per-check rules are tested in core/ideas/tests/test_t2509_header_facts.py). The web only
-// reads it: lib/readiness.js turns the served header.readiness into the chip's words and tone, and System › Health shows
+// reads it: lib/readiness.ts turns the served header.readiness into the chip's words and tone, and System › Health shows
 // each served item with its level and words as served and its fix. Each test fails on the old code: the web computed its
-// own checks (lib/readiness.js banCheck, calendarCheck, dataCheck ...) and read only `causes` and a {word, tone} block the
+// own checks (lib/readiness.ts banCheck, calendarCheck, dataCheck ...) and read only `causes` and a {word, tone} block the
 // server never sent. SIMULATED served bodies.
 import {describe, expect, it} from 'vitest';
-import {headerReadiness, kiteItem, readinessItems, readinessWords} from '../lib/readiness.js';
+import {headerReadiness, kiteItem, readinessItems, readinessWords} from '../lib/readiness';
 import {HEALTH_AREAS, healthAreas, healthSummary} from '../components/system/health-summary.js';
 import {SERVED_IDS, servedItem, servedReadiness} from './support/served-readiness.js';
 
 const byId = items => Object.fromEntries(items.map(x => [x.id, x]));
 const board = readiness => ({schema: 'mm.operations_board.v1', header: readiness === undefined ? {} : {readiness}, cards: []});
 
-describe('the one verdict, read from the server (lib/readiness.js readinessWords)', () => {
+describe('the one verdict, read from the server (lib/readiness.ts readinessWords)', () => {
   it('READY with nothing to watch is "Ready"; a watch item keeps Ready and names it', () => {
     expect(readinessWords(servedReadiness())).toMatchObject({state: 'ready', word: 'Ready', tone: 'ok', count: 0, watch: 0});
     const w = readinessWords(servedReadiness({jobs: {level: 'watch', words: 'A nightly job failed'}}));
@@ -79,7 +79,7 @@ describe('System › Health shows the served items as they are, each with its fi
 });
 
 // T-2514: the checks T-2509 W dropped from Health are server items again (rules: test_t2509_header_facts.py). Old code:
-// Health had no market, cash or rec item, dropped the served `lines`, and lib/readiness.js had no kiteItem reader.
+// Health had no market, cash or rec item, dropped the served `lines`, and lib/readiness.ts had no kiteItem reader.
 describe('T-2514 the restored server items on Health', () => {
   it('market data and the cash read sit in Trading readiness, the recorder in Automation', () => {
     const areas = Object.fromEntries(HEALTH_AREAS.map(a => [a.id, a.items]));

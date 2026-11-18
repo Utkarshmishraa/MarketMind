@@ -1,12 +1,12 @@
-// T-1474 slice 1: the one urgency scale (lib/urgency.js), the page order config (core/config/ui/order.json) and the
-// layout phase from the session answer (lib/poll-cadence.js layoutPhase). Fails on the old code: none of them existed
+// T-1474 slice 1: the one urgency scale (lib/urgency.ts), the page order config (core/config/ui/order.json) and the
+// layout phase from the session answer (lib/poll-cadence.ts layoutPhase). Fails on the old code: none of them existed
 // (Trades ranked by its own TIER_RANK copy; the phone alert bar was critBg at 0 alerts).
 import {describe, expect, it} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import {byUrgency, orderSections, orderedSections, pageOrder, topUrgency, urgencyOf} from '../lib/urgency.js';
+import {byUrgency, orderSections, orderedSections, pageOrder, topUrgency, urgencyOf} from '../lib/urgency';
 import {URGENCY, URGENCY_WORDS} from '../lib/ui-core/urgency-words.js';
-import {layoutPhase} from '../lib/poll-cadence.js';
+import {layoutPhase} from '../lib/poll-cadence';
 import ORDER from '../../config/ui/order.json';
 
 describe('T-1474 one urgency scale', () => {

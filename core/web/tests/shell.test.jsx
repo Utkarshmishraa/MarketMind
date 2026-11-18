@@ -17,7 +17,7 @@ import { NO_ORDERS_LINE, countdown, phaseShort } from '../components/shell/model
 import { shellPhase } from '../lib/session-phase.js';
 import { INDICES_SESSION_MS, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
 import { servedReadiness } from './support/served-readiness.js';
-import { OFF_MARKET_POLL_MS } from '../lib/poll-cadence.js';
+import { OFF_MARKET_POLL_MS } from '../lib/poll-cadence';
 import {datasetQuery, QUERY_KEYS} from '../hooks/query-core';
 import { configContext } from './support/config-context.js';
 

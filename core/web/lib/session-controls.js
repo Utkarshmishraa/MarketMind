@@ -89,7 +89,7 @@ export const SWITCH_CONTROLS = [
     labels: {on: 'On', off: 'Off'},
     affects: 'Whether the option contracts the fast pass is checking are added to the live price stream, so their prices can come from it (with Option bars from Measure or Live stream). Off: their prices come from Kite. Positions keep their place in the stream either way. Applies at once (within a minute), no deploy.',
   },
-  // T-1082 (owner 1 Nov 2026): one switch hides every AI element of the trader's pages for a client demo (lib/ai-visibility.js)
+  // T-1082 (owner 1 Nov 2026): one switch hides every AI element of the trader's pages for a client demo (lib/ai-visibility.ts)
   {
     name: 'ai_hidden', id: 'ai-hidden', title: 'Hide AI for a demo',
     labels: {on: 'On (AI hidden)', off: 'Off (AI shown)'},

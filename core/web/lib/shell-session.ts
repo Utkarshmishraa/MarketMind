@@ -4,17 +4,18 @@
 // a page subscribes. null = not read yet or unreadable.
 import {useSyncExternalStore} from 'react';
 
-let session = null;
-const listeners = new Set();
+export type ShellSession = Record<string, unknown>;
+let session: ShellSession | null = null;
+const listeners = new Set<() => void>();
 
-export function publishShellSession(next) {
-  session = next && typeof next === 'object' ? next : null;
+export function publishShellSession(next: unknown): void {
+  session = next && typeof next === 'object' ? (next as ShellSession) : null;
   listeners.forEach((l) => l());
 }
-export const shellSessionSnapshot = () => session;
+export const shellSessionSnapshot = (): ShellSession | null => session;
 /** Calls `l` after every published answer; returns the unsubscribe (hooks/query-core: a phase change re-reads at once). */
-export const onShellSession = (l) => { listeners.add(l); return () => { listeners.delete(l); }; };
+export const onShellSession = (l: () => void): (() => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 const subscribe = onShellSession;
-export function useShellSession() {
+export function useShellSession(): ShellSession | null {
   return useSyncExternalStore(subscribe, shellSessionSnapshot, () => null);
 }

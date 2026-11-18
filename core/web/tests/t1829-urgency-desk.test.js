@@ -1,9 +1,9 @@
 // T-1829 (T-1474 Desk slice): the Desk's sections come from core/config/ui/order.json `desk` per phase, a section holding
 // an act row moves first, and a section the config does not name is kept after them (never lost). Fails on the old code:
-// order.json had no desk entry and lib/urgency.js had no orderedSections.
+// order.json had no desk entry and lib/urgency.ts had no orderedSections.
 import {describe, expect, it} from 'vitest';
 import {createRequire} from 'node:module';
-import {orderedSections, pageOrder, topUrgency, urgencyOf} from '../lib/urgency.js';
+import {orderedSections, pageOrder, topUrgency, urgencyOf} from '../lib/urgency';
 import ORDER from '../../config/ui/order.json';
 import position from './fixtures/t2085-oct27-position.json';
 

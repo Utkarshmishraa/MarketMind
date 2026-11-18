@@ -4,12 +4,12 @@
 // (wording guard + figure check) before it reached the browser, with the sources and the provider label. A missing fact
 // reads "not available" with its reason; nothing is invented. The conversation id is kept in memory only (the history
 // itself is in AIAD's database on the PC, never in browser storage). The AI never approves, sizes or places a trade.
-// T-2524: the event, the page subject and openAsk are in lib/ask-open.js (the shell's launcher reads only that file).
+// T-2524: the event, the page subject and openAsk are in lib/ask-open.ts (the shell's launcher reads only that file).
 // T-2458: the answer is STREAMED (POST /api/ideas/ask/stream, server-sent events): each sentence is shown as soon as
 // AIAD has checked it, with what it rests on; readAskStream turns the stream into the panel's actions.
 import {numberText} from './ui-core/fact-format.js';   // T-2507: the one number format (was a local fmt)
 import {sentenceMoney} from './ui-core/money.js';   // the one money format (fact-homes rule 4)
-import {SYMBOL} from './ask-open.js';
+import {SYMBOL} from './ask-open';
 import {istClockLabel, istDate} from './ist-format.js';   // R11-30: the one IST format
 
 export const EVIDENCE_PATH = '/api/ideas/ask/evidence';

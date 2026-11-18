@@ -21,7 +21,7 @@
 //               long as the connection did). Each stream opened during the view is reported here as connection health:
 //               {path, first_event_ms (from opening to its first event, null while none came), errors}, never judged
 //               against a read budget.
-// and queues ONE page_timing event through lib/telemetry.js (POST /api/ideas/operations/events, its T-586 rule: nothing is
+// and queues ONE page_timing event through lib/telemetry.ts (POST /api/ideas/operations/events, its T-586 rule: nothing is
 // sent while the tab is hidden). Every view is kept (one trader: a few hundred small events a day). A view the tab spent
 // hidden is dropped (background timers make its timing meaningless). No cookie, token, query value or body is read or
 // sent. The Desk (/ideas) is a framed page: its reads happen inside the frame and are not seen here.

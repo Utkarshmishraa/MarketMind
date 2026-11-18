@@ -9,7 +9,7 @@
 //                      the server reports as one (was shell/model.js shellPhase)
 //   closingAuctionNote the one closing-auction note (was dashboard freezeNote and market-insight frozenInfo)
 import {dayLabel, dayStatus, hm, hmText, istNow, nearestSession} from './market-calendar.js';
-import {KITE_TOKEN} from './kite-state.js';
+import {KITE_TOKEN} from './kite-state';
 
 const win = (segments, seg, key) => {
   const w = segments?.[seg]?.[key];

@@ -1,7 +1,7 @@
 // Owner 11 Nov 2026 ("Trades used to show more information"): the old Trades page's list tools and figures, over the
 // trades service's one view (core/trades/view_parts.py, view_file.py, view_lines.py serve every figure): the two red
 // chips Rule broken / No stop with their counts, ?sort=risk (open positions by the money at their stop), the KPI tiles
-// Won / lost, Given back and Rules broken, Room today (the header's shared risk-day read, lib/room-today.js) and the
+// Won / lost, Given back and Rules broken, Room today (the header's shared risk-day read, lib/room-today.ts) and the
 // after-exit card's words. Pure: no DOM, fetch or clock of its own. Advisory only: nothing here blocks or orders.
 import {kpiMoney, sentenceMoney} from '@/lib/ui-core/money.js';
 import {roomToday} from '@/lib/room-today';

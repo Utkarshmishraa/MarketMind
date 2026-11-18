@@ -89,7 +89,7 @@ def set_limit(repo, value: Any, source: str = "System") -> dict:
 
 def room(limit: dict, day: dict, pattern: dict | None) -> dict:
     """The served ``room_today`` block, in rupees: {limit, used, left, losses_in_a_row, warn_at, state, source, ...}
-    (the names the Desk reader lib/room-today.js already reads). ``day`` = the risk-day day block (``used`` or
+    (the names the Desk reader lib/room-today.ts already reads). ``day`` = the risk-day day block (``used`` or
     ``unavailable.used``); ``pattern`` = guardrails.day_pattern (``facts.losses_in_a_row``)."""
     value = _limit_value((limit or {}).get("value"))
     used = _num((day or {}).get("used"))

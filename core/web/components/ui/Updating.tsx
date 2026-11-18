@@ -1,6 +1,6 @@
 // T-4056 (owner 17 Nov 2026: choosing an index, a filter or an account made cards show and hide, the page flickered):
 // the ONE "Updating" mark of every page. While a new choice's answer is on its way the page keeps the last answer on
-// screen (lib/held-choice.js, or React Query's keepPreviousData) and every card that still shows the old answer carries
+// screen (lib/held-choice.ts, or React Query's keepPreviousData) and every card that still shows the old answer carries
 // this chip beside its title. Presentation only.
 import type {ReactNode} from 'react';
 import {Chip} from './StateLine';
@@ -20,7 +20,7 @@ export function markUpdating<T extends {chip?: ReactNode}>(card: T, updating: bo
 
 /** T-3944 (one failed refresh blanked System › Health): the same rule after a failed read. The card keeps the last good
  *  answer and says on its face that the newest read failed and how old what it shows is ("Could not be read, as of
- *  11:41"); the reason is the tooltip. `held`: lib/system-view-part.js heldRead (null = the newest read answered). */
+ *  11:41"); the reason is the tooltip. `held`: lib/system-view-part.ts heldRead (null = the newest read answered). */
 export function markHeld<T extends {chip?: ReactNode}>(card: T, held: {clock?: string; reason?: string} | null | undefined): T {
   if (!held) return card;
   const words = `Could not be read${held.clock ? `, as of ${held.clock}` : ''}`;

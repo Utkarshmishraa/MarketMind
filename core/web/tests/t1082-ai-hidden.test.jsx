@@ -2,13 +2,13 @@
 // T-1082 (owner 1 Nov 2026): one owner-only switch (the ideas service's runtime switch `ai_hidden`, default off) hides
 // every AI element of the trader's pages for a client demo: the AI note in Ideas card, the Dashboard research drawer's AI
 // answer and AI library link, the News AI summaries (with their chip and label), and the AI links in the menu. Off, every
-// page is as before. Fails on the old code: lib/ai-visibility.js, the switch row and the hiding did not exist.
+// page is as before. Fails on the old code: lib/ai-visibility.ts, the switch row and the hiding did not exist.
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 
 vi.mock('next/navigation', () => ({useSearchParams: () => new URLSearchParams(''), useRouter: () => ({push() {}, replace() {}}), usePathname: () => '/'}));
 
-const {aiHiddenFrom, withoutAiSummaries, AI_HIDDEN_SWITCH} = await import('../lib/ai-visibility.js');
+const {aiHiddenFrom, withoutAiSummaries, AI_HIDDEN_SWITCH} = await import('../lib/ai-visibility');
 const switches = value => ({switches: {[AI_HIDDEN_SWITCH]: {value, default: false, source: 'core/config/ideas.yaml'}}});
 const FIXED_NOW = Date.parse('2026-11-16T10:00:00+05:30');   // a fixed clock, never the wall clock
 

@@ -17,7 +17,7 @@ const CAPTURE = Object.freeze({OK: ['capture OK', 'ok', 'ok'], GAP: ['capture ga
   DOWN: ['capture down', 'crit', 'act']});
 
 /**
- * The Data chip: {text, tone, title}. `lean` = the shell's lean board view (lib/shell-health.js; its header.data),
+ * The Data chip: {text, tone, title}. `lean` = the shell's lean board view (lib/shell-health.ts; its header.data),
  * `pending` / `failed` = the read state, `at` = when the strip last read the status, `now` = the clock.
  */
 export function dataFreshness({lean, pending = false, failed = false, at = null, now}) {

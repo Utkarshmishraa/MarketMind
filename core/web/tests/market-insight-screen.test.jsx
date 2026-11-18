@@ -17,7 +17,7 @@ import {
 import * as insightModel from '../components/market-insight/model.js';
 import * as insightQuestions from '../components/market-insight/Questions.jsx';
 import { TEACH } from '../components/market-insight/teach.js';
-import { glossaryEntry, glossaryFor } from '../lib/glossary.js';
+import { glossaryEntry, glossaryFor } from '../lib/glossary';
 import { insightContext } from '../hooks/useMarketInsight';
 import { configContext } from './support/config-context.js';
 import { DataStateBar, StaleAfterContext } from '../components/market-insight/ui.jsx';

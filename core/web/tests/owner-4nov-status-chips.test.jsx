@@ -13,7 +13,7 @@ import {fileURLToPath} from 'node:url';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {servedData, servedReadiness} from './support/served-readiness.js';
-import {shellHealth} from '../lib/shell-health.js';
+import {shellHealth} from '../lib/shell-health';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/home', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams('')}));
 vi.mock('../components/CardGuide', () => ({default: () => null, PageAbout: () => null}));

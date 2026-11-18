@@ -5,7 +5,7 @@
 //   on-screen string stays under 100 characters.
 // - the jargon helper: the option terms a card face may say (FACE_TERMS), and which of them each card explains because
 //   it is the first card, in the page's reading order, to say them (firstUses). The explanation itself is the one
-//   glossary's `short` line (lib/glossary.js), so a term is worded in one place.
+//   glossary's `short` line (lib/glossary.ts), so a term is worded in one place.
 // Pure: no fetch, no React. Words only: nothing here is counted by a gate, an approval or a size.
 import { glossaryEntry } from '@/lib/glossary';
 
@@ -56,7 +56,7 @@ export const CARD_MEANINGS = Object.freeze({
   },
 });
 
-/** The option terms a card face may say, in the order they are explained (ids of lib/glossary.js entries). */
+/** The option terms a card face may say, in the order they are explained (ids of lib/glossary.ts entries). */
 export const FACE_TERMS = Object.freeze([
   { id: 'direction', rx: /\bdirection score\b/i },
   { id: 'pcr', rx: /\bputs vs calls\b/i },

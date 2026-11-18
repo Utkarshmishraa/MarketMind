@@ -10,7 +10,7 @@ import {getJson} from './get-json';
 export const CONFIG_CONTEXT_PATH = '/api/ideas/config-context';
 
 /** The payload; THROWS when it cannot be read (T-1431: a failed read keeps the last good answer and is read again). */
-export async function fetchConfigContext({timeoutMs = 15000} = {}) {
+export async function fetchConfigContext({timeoutMs = 15000}: {timeoutMs?: number} = {}): Promise<Record<string, unknown>> {
   // a kept answer at most 0.8 of the shell's 10 s re-read period old (the SHARE_OF_PERIOD rule)
   const body = await getJson(`${ideasBaseUrl()}${CONFIG_CONTEXT_PATH}`, {timeoutMs, maxAgeMs: 8_000});
   if (!body || typeof body !== 'object') throw new Error('config context unreadable');
@@ -22,6 +22,6 @@ export const UNREAD_CONFIG = Object.freeze({schedule: null, calendar: null, rule
   staleSeconds: null, facts: {}, insight: null, problems: ['config/context unreadable (ideas service)'], loadedAt: null});
 
 /** Server render: the payload, or UNREAD_CONFIG when the Orchestrator does not answer within 5 s. */
-export async function loadConfigContext() {
+export async function loadConfigContext(): Promise<Record<string, unknown>> {
   try { return await fetchConfigContext({timeoutMs: 5000}); } catch { return UNREAD_CONFIG; }
 }

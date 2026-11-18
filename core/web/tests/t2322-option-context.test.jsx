@@ -11,7 +11,7 @@ import {describe, expect, it} from 'vitest';
 import {CONTEXT_NOTE, OI_LEARN, chainContext, wallPlacement} from '../lib/option-context.js';
 import {OI_TOGGLES, oiOverlay} from '../components/chart/oi-levels.js';
 import {INSIGHT_QUERIES} from '../hooks/useMarketInsight';
-import {pageOrder} from '../lib/urgency.js';
+import {pageOrder} from '../lib/urgency';
 
 const web = path.join(__dirname, '..');
 const read = rel => readFileSync(path.join(web, rel), 'utf8');

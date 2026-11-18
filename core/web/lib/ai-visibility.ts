@@ -14,7 +14,8 @@ export const AI_HIDDEN_SWITCH = 'ai_hidden';
 export const AI_SWITCH_KEY = ['orchestrator', SWITCHES_PATH];
 
 /** True only when the switches answer says the owner hid AI. `body` = the GET ui-prefs/switches answer. */
-export function aiHiddenFrom(body) {
+type SwitchesBody = {switches?: Record<string, {value?: unknown} | undefined>} | null | undefined;
+export function aiHiddenFrom(body: SwitchesBody): boolean {
   return body?.switches?.[AI_HIDDEN_SWITCH]?.value === true;
 }
 
@@ -22,10 +23,10 @@ export function aiHiddenFrom(body) {
 export function useAiHidden() {
   const q = useQuery({queryKey: AI_SWITCH_KEY, queryFn: () => getJson(`${ideasBaseUrl()}${SWITCHES_PATH}`, 8000),
     staleTime: 60_000, refetchInterval: 60_000, refetchIntervalInBackground: false, refetchOnWindowFocus: true, retry: false});
-  return aiHiddenFrom(q.data);
+  return aiHiddenFrom(q.data as SwitchesBody);
 }
 
 /** News (T-1082): the feed with no story carrying its AI summary (the summary, its chip and its label go together). */
-export function withoutAiSummaries(feed) {
-  return {...feed, stories: (feed?.stories || []).map((s) => ({...s, ai: null}))};
+export function withoutAiSummaries<F extends {stories?: readonly object[] | null}>(feed: F | null | undefined): F {
+  return {...feed, stories: (feed?.stories || []).map((s) => ({...s, ai: null}))} as unknown as F;
 }

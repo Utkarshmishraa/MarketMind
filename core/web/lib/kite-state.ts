@@ -1,6 +1,6 @@
 // T-2507 wave 1 (audit M1); T-2514: the Kite login WORDS of the web app: the Kite Connect docs fact (a login ends at
 // 06:00 IST the next day) and "06:00 today / tomorrow". The Kite login STATE is computed once, on the server
-// (core/ideas/header_facts.py kite_item, served in the board's header.readiness and read by lib/readiness.js kiteItem):
+// (core/ideas/header_facts.py kite_item, served in the board's header.readiness and read by lib/readiness.ts kiteItem):
 // the header chip (shell/market-panel.js), System › Health and the Kite tab (settings kiteTabView) only word it.
 // Kite Connect: "The access token ... expires at 6 AM on the next day" (https://kite.trade/docs/connect/v3/user/, read
 // 8 Oct 2026). A broker fact, not an exchange timing, so it is not in session_schedule.yaml. Pure; no imports beyond the
@@ -15,7 +15,7 @@ export const KITE_TOKEN = Object.freeze({
 });
 
 /** "06:00 tomorrow", or "06:00 today" before 06:00 IST (a login from yesterday still runs until 06:00 today). */
-export function kiteValidUntil(now) {
+export function kiteValidUntil(now?: unknown): string {
   const clock = istNow(now);
   const end = hm(KITE_TOKEN.expiresAt);
   if (!clock || end === null) return `${KITE_TOKEN.expiresAt} the next day`;

@@ -14,8 +14,8 @@ export const F = deskFormat;
 export const REVIEW = deskReview;
 
 const API_BASE = '/api/ideas';
-export const deskUrl = path => `${ideasBaseUrl()}${path}`;
+export const deskUrl = (path: string): string => `${ideasBaseUrl()}${path}`;
 /** An ideas API path through the proxy: deskApi('/picks'); deskApi() is the base itself. */
-export const deskApi = (path = '') => deskUrl(`${API_BASE}${path}`);
+export const deskApi = (path = ''): string => deskUrl(`${API_BASE}${path}`);
 /** the React Query key prefix of the ideas reads these pages make (Backtest's review re-reads under it) */
 export const DESK_KEY = 'react-desk';

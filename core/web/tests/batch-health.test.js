@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { batchAlertLines, schedulerJobCards } from '../lib/batch-health.js';
+import { batchAlertLines, schedulerJobCards } from '../lib/batch-health';
 import { banListState } from '../lib/ban-list.js';
 
 // T-216: shape of /api/ideas/batch-health after the 5 Oct 03:11 IST failure.

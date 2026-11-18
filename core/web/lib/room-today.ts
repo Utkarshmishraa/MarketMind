@@ -14,10 +14,13 @@
 import {sentenceMoney} from './ui-core/money.js';
 import {dayState, istNow} from './market-calendar.js';
 
-const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
+// A served JSON body: its fields are read as the server sends them.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Served = Record<string, any>;
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const obj = (v: unknown): Served | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Served) : null);
 /** The served state -> the KPI tone (advisory colours only). */
-const TONE = Object.freeze({OK: 'ok', NEAR: 'act', OVER: 'crit', NO_LIMIT: 'info', UNKNOWN: 'act'});
+const TONE: Readonly<Record<string, string>> = Object.freeze({OK: 'ok', NEAR: 'act', OVER: 'crit', NO_LIMIT: 'info', UNKNOWN: 'act'});
 
 /**
  * -> {state, limit, used, left, streak, value, change, tone, reason}
@@ -25,7 +28,9 @@ const TONE = Object.freeze({OK: 'ok', NEAR: 'act', OVER: 'crit', NO_LIMIT: 'info
  *   line, tone: 'ok' | 'act' | 'crit' | 'info', reason: why there is no value (UNKNOWN, unreadable, not served).
  *   session = sessionToday(...) (null when not known: then nothing is called today's loss either).
  */
-export function roomToday(riskDay, {session = null} = {}) {
+export type RoomToday = {state: string; limit: number | null; used: number | null; left: number | null; streak: number | null;
+  value: string | null; change: string; tone: string; reason: string; account?: string | null};
+export function roomToday(riskDay: unknown, {session = null}: {session?: string | null} = {}): RoomToday {
   const d = obj(riskDay);
   if (!d) return {state: 'UNKNOWN', limit: null, used: null, left: null, streak: null, value: null, change: '', tone: 'info', reason: 'the trades service did not answer with today’s loss'};
   const r = obj(d.room_today);
@@ -44,7 +49,7 @@ export function roomToday(riskDay, {session = null} = {}) {
   const unknown = (Array.isArray(d.open_risk_unknown) ? d.open_risk_unknown : []).filter(Boolean);
   const riskText = atRisk !== null ? (atRisk > 0 ? `${sentenceMoney(atRisk)} at risk if the stop is hit` : null)
     : floor !== null ? `at least ${sentenceMoney(floor)} at risk if the stops are hit${unknown.length ? ` (not counted: ${unknown.join(', ')})` : ''}` : null;
-  let value = null, change = '', reason = '', tone = TONE[r.state];
+  let value: string | null = null, change = '', reason = '', tone = TONE[r.state];
   if (closedDay) {
     value = session === 'HOLIDAY' ? 'No session today (holiday)' : 'No session today';
     change = [riskText, limit !== null ? `limit ${sentenceMoney(limit)}` : null].filter(Boolean).join(' · ');
@@ -66,7 +71,7 @@ export function roomToday(riskDay, {session = null} = {}) {
 }
 
 /** The served calendar's answer for the IST day of `now` (OPEN | WEEKEND | HOLIDAY | SPECIAL_PENDING), or null. */
-export function sessionToday(sessionDays, now) {
+export function sessionToday(sessionDays: unknown, now?: unknown): string | null {
   const ist = istNow(now);
   return ist ? dayState(sessionDays, ist.date) : null;
 }
