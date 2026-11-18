@@ -26,7 +26,7 @@
 - 18 Nov 04:18 IST · `34e7e346` · deployed, check passed · T-3647, T-3738, T-3745, T-3824, T-3837, T-3847, T-3849, T-3877, T-3889, T-3942, T-3944, T-3976, T-4037, T-4043, T-4045, T-4050, T-4051, T-4052, T-4054, T-4058, T-4059, T-4064, T-4065, T-4071, T-4079, T-4096
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (137):
+**Open P0/P1 tickets** (138):
 
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
@@ -53,7 +53,7 @@
 - T-3735 P1 (in review): Performance program: every slow read and page back under its budget for 5 sessions in a row
 - T-3737 P1 (todo): Data and capture correctness program: repairs, BSE as a first-class market, capture capacity on two keys, col…
 - T-3738 P1 (in review): News facts honest on screen: one symbol rule from the resolver, and an alert when an official source goes emp…
-- … and 112 more (Development page)
+- … and 113 more (Development page)
 
 **Waits on the owner** (7; the Development page's Needs you rule):
 
