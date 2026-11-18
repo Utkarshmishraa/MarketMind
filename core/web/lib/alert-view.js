@@ -1,4 +1,3 @@
-// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-2592 (target architecture view 03): THE alert view-model of the web app. The alert rail, the header's Alerts chip, the
 // Desk (lanes, rows, case file, the Alerts-button focus) and Trades ("Alerts on your trades", the Needs you section) take
 // these rules from here; no component keeps a copy. Inputs are the tab's one /monitor answer (alerts-global/monitor-feed,
@@ -113,7 +112,7 @@ export function alertsToday(stats) {
  *  on an earlier IST day names its day ("since Mon 12:34"); a last look later than now counts nothing. */
 export function newSince(times, since, now = null) {
   if (!Number.isFinite(since)) return {count: 0, at: '', text: ''};
-  if (Number.isFinite(now) && since > now) return {count: 0, at: '', text: ''};
+  if (Number.isFinite(now) && since > /** @type {any} */ (now)) return {count: 0, at: '', text: ''};
   const count = (Array.isArray(times) ? times : []).filter(t => Number.isFinite(t) && t > since).length;
   const earlier = Number.isFinite(now) && istDateKey(since) !== istDateKey(now);
   const at = earlier ? `${istDateWeekday(since).split(' ')[0]} ${istClock(since)}` : istClock(since);

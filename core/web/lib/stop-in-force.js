@@ -1,4 +1,3 @@
-// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 "use strict";
 
 // T-2050 (live 26 Oct, NIFTY 22600 CE: the Desk said 150.60, Trades 120 and the Chart "to your stop" ~107.3 for ONE
@@ -50,6 +49,7 @@ const HIT_TYPES = new Set(['STOP_HIT', 'TRAILING_STOP_HIT']);
 const STOP_CHANGE_TYPES = new Set(['TRAIL_MOVED', 'STOP_TRAILED', 'STOP_TO_COST', 'USER_STOP_MOVED']);
 const eventType = e => String((e && (e.type || e.event_type)) || '').toUpperCase();
 const eventAt = e => Date.parse((e && (e.at || e.event_at)) || '');
+/** @param {unknown} row @param {{sameSession?: (at: unknown) => boolean}} [opts] */
 function stopReachedNow(row, {sameSession} = {}) {
   const r = obj(row) || {};
   const stop = stopInForce(r).stop;

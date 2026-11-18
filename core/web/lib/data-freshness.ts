@@ -80,8 +80,7 @@ export function valueFreshness({session, value = null, lastGood = null, loading 
     return {state: 'closed', chip: CLOSED_CHIP, tone: 'info', value: shown, closed: true};
   }
   if (loading && !has(shown)) return {state: 'loading', chip: '', tone: 'info', value: null, closed: false};
-  // age.js infers its option shape from the defaults only (closed, stale): the read fields are passed as they are
-  const age = ageOf({asOf, now, staleAfterS} as Parameters<typeof ageOf>[0]);
+  const age = ageOf({asOf, now, staleAfterS});
   if (has(shown) && age.state === 'stale') return {state: 'stale', chip: `STALE · ${coarseDuration(age.seconds)}`, tone: age.tone, value: shown, closed: false};
   return {state: has(shown) ? 'live' : 'none', chip: '', tone: 'info', value: has(shown) ? shown : NOT_RECORDED, closed: false};
 }

@@ -1,4 +1,3 @@
-// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 'use client';
 // T-394.2: ONE shared status hook for the App shell strip. Its reads are the query-core datasets (one leader tab per
 // browser reads each and every tab shares the answer; paused while the tab is hidden, re-read when it comes back):
@@ -132,6 +131,6 @@ export function useShellStatus() {
     operations: operationsQuery.data, operationsPending: operationsQuery.isPending, operationsError: operationsQuery.isError,
     // T-2132: what the failed health read answered (the front door's 503 names a service that is not answering)
     operationsErrorInfo: operationsQuery.isError && operationsQuery.error
-      ? {status: operationsQuery.error.status ?? null, message: String(operationsQuery.error.message || '')} : null,
+      ? {status: /** @type {any} */ (operationsQuery.error).status ?? null, message: String(operationsQuery.error.message || '')} : null,
     busy, reload};
 }

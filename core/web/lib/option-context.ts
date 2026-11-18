@@ -129,7 +129,7 @@ export function chainContext(body: Served | null | undefined, {nowMs = Date.now(
   const closed = CLOSED_SOURCES.has(source);
   const at = Date.parse(body.timestamp || '');
   const known = Number.isFinite(at);
-  const age = ageOf({asOf: known ? at : null, now: nowMs, staleAfterS, closed, stale: source === 'KITE_STALE'} as Parameters<typeof ageOf>[0]);
+  const age = ageOf({asOf: known ? at : null, now: nowMs, staleAfterS, closed, stale: source === 'KITE_STALE'});
   const stale = age.state === 'stale';
   const asOfText = known ? ist(at) : 'an unknown time';
   const when = closed ? `last session, as of ${asOfText} on ${known ? dayText(at) : '?'}`

@@ -1,4 +1,3 @@
-// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-1473 (owner, 23 Oct 21:00: "on UI we still have no understandable text, can we get them removed and put meaningful
 // context instead"): the ONE place that turns internal codes, config file names and field names into words a trader
 // reads. Web and Desk share this file: the web imports it (lib/plain-words.ts); the Desk loads it as /ui-core/plain-words.js
@@ -253,7 +252,7 @@ export function plainText(raw) {
   if (raw === null || raw === undefined) return raw;
   if (typeof raw !== 'string') return raw;
   let s = raw;
-  for (const [rx, words] of PHRASES) s = s.replace(rx, words);
+  for (const [rx, words] of PHRASES) s = s.replace(/** @type {any} */ (rx), /** @type {any} */ (words));
   if (!/[_.]|UNCALIBRATED|UNVALIDATED|not measured|name match|unversioned/.test(s) && !s.match(STATUS_RX)) return s;
   s = s.replace(FILE_RX, (m, path) => {
     const file = path ? m.slice(0, m.length - path.length).trim() : m;

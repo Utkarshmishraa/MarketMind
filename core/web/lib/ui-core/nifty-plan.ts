@@ -22,6 +22,6 @@ export function trendWord(code: unknown): {text: string; known: boolean} {
 /** "STALE · 3 min" (whole minutes, T-1445) only when the service marks the bias stale; '' otherwise. */
 export function biasStale(bias: {stale?: unknown; as_of?: unknown} | null | undefined, now?: unknown): string {
   if (!bias || !bias.stale) return '';
-  const age = bias.as_of ? ageOf({asOf: bias.as_of, now, staleAfterS: 1} as Parameters<typeof ageOf>[0]) : null;
+  const age = bias.as_of ? ageOf({asOf: bias.as_of, now, staleAfterS: 1}) : null;
   return age && age.state === 'stale' ? `STALE · ${coarseDuration(age.seconds)}` : 'STALE';
 }
