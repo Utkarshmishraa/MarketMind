@@ -146,7 +146,8 @@ def merged_story(group: list[dict]) -> dict:
     evidence = list(rep.get("symbol_evidence") or [])
     for other in group:
         for row in other.get("symbol_evidence") or []:
-            if row.get("where") == "headline" and row["symbol"] not in symbols:
+            # T-4118: a news provider's company link counts like a headline tag (Drishti names every company)
+            if row.get("where") in ("headline", "provider") and row["symbol"] not in symbols:
                 symbols.append(row["symbol"])
                 evidence.append(row)
     text = own_text(rep)

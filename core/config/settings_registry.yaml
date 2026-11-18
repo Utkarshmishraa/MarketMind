@@ -11205,6 +11205,167 @@ settings:
   enforcement_evidence: ai/src/aiad/news/extract.py daily_cap, _take_call; ai/tests/test_news_extract.py
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.drishti_news_switch
+  group: data
+  source:
+    kind: env
+    name: AIAD_NEWS_DRISHTI
+    service: ai
+  default: '0'
+  label: Drishti news (paid provider switch)
+  meaning: 'T-4118: 1 = the one news writer also asks Drishti /v1/news for the traded universe, next to the scraped feeds (which stay). 0 (default) = nothing is read, no key is touched and no request is sent. Every call goes through the Drishti credit guard.'
+  unit: switch
+  range: 0 or 1
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'Owner 19 Nov 2026: off until the owner switches it on; a paid source, no market value.'
+  enforcement: ENFORCED
+  enforcement_evidence: ai/src/aiad/news/drishti.py enabled, run_if_due; ai/tests/test_t4118_drishti_news.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.drishti_news_every_days
+  group: data
+  source:
+    kind: env
+    name: AIAD_NEWS_DRISHTI_EVERY_DAYS
+    service: ai
+  default: '3'
+  label: Drishti news cadence (days)
+  meaning: 'T-4118: one Drishti news pass every this many days, for the IST days since the last cadence (the `to` date sent is the day after the last wanted day: Drishti reads a bare date as 00:00 IST, measured 19 Nov 2026).'
+  unit: days
+  range: 1-30
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'Owner 19 Nov 2026 (every 3-4 days within the credit plan): a credit budget choice, no market value.'
+  enforcement: ENFORCED
+  enforcement_evidence: ai/src/aiad/news/drishti.py every_days, due; ai/tests/test_t4118_drishti_news.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.drishti_news_pages
+  group: data
+  source:
+    kind: env
+    name: AIAD_NEWS_DRISHTI_PAGES
+    service: ai
+  default: '1'
+  label: Drishti news pages per 20-symbol group
+  meaning: 'T-4118: pages of up to 50 items asked per group of 20 symbols (Drishti takes at most 20 symbols a request); 1 credit per page with results, an empty page is free.'
+  unit: pages
+  range: 1-5
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'A credit budget choice (the capability matrix: one page held a day of news for 20 names); no market value.'
+  enforcement: ENFORCED
+  enforcement_evidence: ai/src/aiad/news/drishti.py pages_per_group; ai/tests/test_t4118_drishti_news.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Provider facts (retrieved 18 Nov 2026): at most 20 symbols a request, https://drishti.manasija.in/docs/guides/pagination-filtering; news 1 credit per page with results, https://drishti.manasija.in/docs/pricing.'
+- id: data.drishti_news_run_credits
+  group: data
+  source:
+    kind: env
+    name: AIAD_NEWS_DRISHTI_RUN_CREDITS
+    service: ai
+  default: '20'
+  label: Drishti news credits per run (hard cap)
+  meaning: 'T-4118: the most one Drishti news pass may spend (estimates reserved before sending); a group past it is not asked and is recorded NOT_CHECKED.'
+  unit: credits
+  range: 0-300
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'Owner preference (about 11 groups of 20 x 1 page for the traded universe today); no market value.'
+  enforcement: ENFORCED
+  enforcement_evidence: ai/src/aiad/providers/drishti/reserve.py refusal; ai/tests/test_t4117_drishti_guard.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.drishti_grant_credits
+  group: data
+  source:
+    kind: env
+    name: AIAD_DRISHTI_GRANT_CREDITS
+    service: ai
+  default: '1000'
+  label: Drishti credit grant (Sandbox plan)
+  meaning: 'T-4117: the credits of the plan; our own balance is this grant less our ledger, and the lower of it and the balance Drishti reports is the one used.'
+  unit: credits
+  range: 0-1000000
+  risk_class: OPERATIONS
+  status: VALIDATED
+  enforcement: ENFORCED
+  enforcement_evidence: ai/src/aiad/providers/drishti/client.py open_balance; ai/tests/test_t4117_drishti_guard.py
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Provider fact: the Sandbox plan credits, https://drishti.manasija.in/docs/pricing (retrieved 18 Nov 2026); the account balance read 1,000 before the first run (19 Nov 2026).'
+- id: data.drishti_reserve_credits
+  group: data
+  source:
+    kind: env
+    name: AIAD_DRISHTI_RESERVE_CREDITS
+    service: ai
+  default: '700'
+  label: Drishti reserve floor (credits never spent)
+  meaning: 'T-4117: no billable call is sent when it could take the balance below this; with the 1,000 grant the first phase spends at most 300 (the v2 spend is counted). A balance not read refuses every billable call.'
+  unit: credits
+  range: 0-1000000
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'Owner decision 19 Nov 2026 (owner preference): first phase at most 300 of the 1,000 Sandbox grant; a spend budget, no market value.'
+  enforcement: ENFORCED
+  enforcement_evidence: ai/src/aiad/providers/drishti/reserve.py refusal; ai/tests/test_t4117_drishti_guard.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.drishti_daily_credits
+  group: data
+  source:
+    kind: env
+    name: AIAD_DRISHTI_DAILY_CREDITS
+    service: ai
+  default: '300'
+  label: Drishti daily credit cap (all runs, per UTC day)
+  meaning: 'T-4117: estimates sent plus open reservations of every run and process in one UTC day never pass this.'
+  unit: credits
+  range: 0-1000000
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'Owner preference 19 Nov 2026 (v2 D-008): never more than the phase in one day; a spend budget, no market value.'
+  enforcement: ENFORCED
+  enforcement_evidence: ai/src/aiad/providers/drishti/reserve.py refusal; ai/tests/test_t4117_drishti_guard.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.drishti_warn_spent
+  group: data
+  source:
+    kind: env
+    name: AIAD_DRISHTI_WARN_SPENT
+    service: ai
+  default: '200,250'
+  label: Drishti spend warnings (credits spent of the grant)
+  meaning: 'T-4117: a warning line in the ai log when the grant spent passes each level.'
+  unit: credits
+  range: comma-separated numbers
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'Owner preference 19 Nov 2026: early warnings before the 300-credit phase stops; no market value.'
+  enforcement: ADVISORY
+  enforcement_evidence: ai/src/aiad/providers/drishti/client.py warn_spent; ai/tests/test_t4117_drishti_guard.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.drishti_key_file
+  group: data
+  source:
+    kind: env
+    name: AIAD_DRISHTI_ENV_FILE
+    service: ai
+    secret: true
+  label: Drishti API key (env file path)
+  meaning: 'Secret. The path of a KEY=VALUE env file holding DRISHTI_API_KEY; only whether it is set is shown. The key is never read from the process environment, never logged, stored or returned. Not set = nothing is sent.'
+  unit: secret
+  range: set / not set
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Owner decision pending: which machine-only file the ai service reads (none is mounted into ai today).'
 - id: data.jump_risk_measure
   group: data
   source:

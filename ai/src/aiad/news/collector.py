@@ -517,6 +517,7 @@ def build_story(cluster: list[dict]) -> dict:
         "india_impact": cfg.india_channels(rep["title"], rep.get("description", "")),
         "rank_score": compute_rank(len(counted), rep.get("publishedAt")),
         "topic": (rep.get("topic") or {}).get("topic"),   # T-3609: an official item's filing topic (aiad.news.taxonomy)
+        "provider_sentiment": rep.get("providerSentiment"),   # T-4118: a provider's own label, as given
     }
 
 

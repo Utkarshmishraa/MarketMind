@@ -15,7 +15,7 @@ import socket
 import threading
 from datetime import UTC, datetime
 
-from aiad.news import collector, health, history, official, releases, sources, store, universe
+from aiad.news import collector, drishti, health, history, official, releases, sources, store, universe
 
 _run_lock = threading.Lock()
 _rotation = collector.Rotation(active=int(os.environ.get("AIAD_NEWS_ACTIVE_SOURCES", "24") or 24))
@@ -84,10 +84,15 @@ def run_once(*, fetch: collector.Fetch | None = None, now: datetime | None = Non
                                         workers=int(os.environ.get("AIAD_NEWS_FETCH_WORKERS", "6") or 6),
                                         timeout=int(os.environ.get("AIAD_NEWS_SOURCE_TIMEOUT_SECONDS", "4") or 4))
                 stories = [(collector.build_story(c), collector.member_keys(c)) for c in got["clusters"] if c]
+                # T-4118: Drishti news next to the feeds (OFF by default; its cadence and the credit guard decide), each
+                # item a story of its own after the feeds' stories, so the same link from a feed is stored once
+                paid = drishti.run_if_due(conn, now)
+                stories += [(collector.build_story([r]), collector.member_keys([r])) for r in paid["reports"]]
+                reports = got.get("reports", []) + paid["reports"]
                 new_keys = store.upsert(conn, stories, now)
                 health.record(conn, got["stats"], now)
-                kept = history.record(conn, got.get("reports", []), now)   # T-3609: every report as first seen
-                kept["releases"] = releases.record(conn, got.get("reports", []), now)   # T-3611: actual release times
+                kept = history.record(conn, reports, now)   # T-3609: every report as first seen
+                kept["releases"] = releases.record(conn, reports, now)   # T-3611: actual release times
                 indexed, index_error = _index_into_knowledge(conn)
                 ok = sum(1 for s in got["stats"] if s["ok"])
                 errors = got["errors"] + ([{"source": "knowledge", "error": index_error}] if index_error else [])
@@ -96,7 +101,8 @@ def run_once(*, fetch: collector.Fetch | None = None, now: datetime | None = Non
                           "failed": [s for s in got["stats"] if not s["ok"]],   # T-4051: named in the run's log line
                           "stored": len(stories), "new": len(new_keys), "indexed": indexed, "errors": errors,
                           "universe": names, "dropped": got.get("dropped", {}),   # T-3220: by the sanitiser, by reason
-                          "history": kept}
+                          "history": kept, "drishti": {"status": paid["status"], "checks": len(paid["checks"]),
+                                                       "items": len(paid["reports"])}}
                 # A partly failed batch still counts as fresh data: OK in the run table means "stories arrived".
                 store.record_run(conn, now, {**result, "status": "OK" if ok else "ERROR"})
                 retention = store.prune(conn, now)   # T-1067: counted, never silent

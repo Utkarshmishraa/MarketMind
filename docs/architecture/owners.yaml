@@ -414,7 +414,7 @@ domains:
     domain: "AI analysis"
     owner: {service: ai, label: "ai, optional", modules: [ai/src/aiad/]}
     store: "ai stores"
-    db_files: [aiad.sqlite3, knowledge.sqlite3, eval.sqlite3, repository-index.sqlite3]
+    db_files: [aiad.sqlite3, knowledge.sqlite3, eval.sqlite3, repository-index.sqlite3, drishti.sqlite3]   # T-4117: the Drishti credit ledger, reservations and answer cache (aiad.providers.drishti)
     writers: [ai/src/]
     readers: "server and ideas adapters (degrade when off)"
     gap: "AI-off wording: T-1195"
