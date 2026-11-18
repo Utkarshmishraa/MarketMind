@@ -86,7 +86,12 @@ ONE_S = timedelta(seconds=1)
 # A bar fetched less than this long after its end is served for this long, then re-read from Kite: the one settle value
 # shared.session.BAR_SETTLE_SECONDS (UNCALIBRATED, the T-1173 bound), shared with the server chart's closed-market tail.
 TODAY_TTL_SECONDS = shared.session.BAR_SETTLE_SECONDS
-MAX_MEMORY_CANDLES = 300_000    # ~100 MB worst case as Python lists; least recently used pieces leave memory first
+# Least recently used pieces leave memory first past this many held candles. T-4076 (18 Nov 2026): a held candle weighs
+# ~380 bytes (tracemalloc, Python 3.11: Kite's JSON list, its parsed open, the piece's share; memory_budget), so the old
+# 300,000 took ~120 MB, and every cap together with the baseline no longer fitted 85 % of the 640 MiB container
+# (test_t4076_memory_budget). 200,000 (~80 MB) still holds ideas' ~750 names x their day pieces' hot set; an evicted
+# piece is read back from disk unchanged. UNCALIBRATED technical bound, no trading value.
+MAX_MEMORY_CANDLES = 200_000
 MAX_EXACT_ENTRIES = 1024        # ambiguous-edge windows kept whole (T-1173 rules)
 # Review 17 Nov (finding 6, second review A): an empty piece (a day Kite had nothing for) weighs no candle, so the
 # candle bound never evicted it; EMPTY pieces are bounded by count (least recently stored first). Pieces with candles
@@ -114,6 +119,11 @@ MAX_EXACT_CANDLES = 100_000
 # disk' set either (it held up to 200,000 keys, ~25 MB). UNCALIBRATED technical bound (~7 MB), no trading value.
 BATCH_CALLERS = frozenset({"replay-lab", "jobs", "backtest"})
 MAX_BATCH_MEMORY_CANDLES = 20_000
+# At most this many 'already looked up on disk' keys (token, interval, oi, day) are remembered; past it the set is
+# emptied (a forgotten key only costs one disk read). T-4076: one key weighs ~374 bytes (tracemalloc, Python 3.11), so
+# the old 200,000 held up to ~75 MB, the fourth largest share of the budget; 100,000 (~40 MB). UNCALIBRATED technical
+# bound, no trading value.
+MAX_LOADED_KEYS = 100_000
 OUTCOME_WORD = {"hits": "hit", "coalesced": "coalesced", "misses": "miss"}   # T-1976: a read's upstream record
 MAX_CALLERS = 32                # distinct caller tags counted separately (the rest count as "other")
 # Owner review brief (Phase 4): what the cache decided, per caller. These are LOGICAL counts (reads and the cache's
@@ -619,6 +629,27 @@ class HistoryDays:
         self._rechecked: dict[tuple, date] = {}                     # (token, interval, oi) -> session re-read (T-2636)
         self._close_reread: dict[tuple, date] = {}                  # (token, interval, oi) -> session close read (T-3186)
         self.by_caller: dict[str, dict[str, int]] = {}
+        self._evict_logged: dict[str, date] = {}                    # T-4076: cache -> IST day its eviction was logged
+
+    def memory_entries(self) -> dict[str, int]:
+        """T-4076: what this cache holds now, in the units of its caps (memory_budget)."""
+        return {"history_candles": self._candles, "history_exact_candles": self._exact_candles,
+                "history_empty_pieces": len(self._empties), "history_loaded_keys": len(self._loaded)}
+
+    def _evicted(self, cache: str, message: str, *args) -> None:
+        from market_data.memory_budget import note_eviction
+        note_eviction(self._evict_logged, cache, self._now().date(), message, *args)
+
+    @staticmethod
+    def _mark_session(marks: dict, base: tuple, session: date) -> None:
+        """T-4076: ``marks`` (base -> the session it was read in) keeps the current session's marks only. A mark is
+        compared with the CURRENT session (recheck / reread_close), so an earlier session's mark is never used again;
+        before, one stayed for every (token, interval, oi) ever re-read, for the life of the process."""
+        if marks and next(iter(marks.values())) != session:
+            stale = [k for k, held in marks.items() if held != session]
+            for k in stale:
+                del marks[k]
+        marks[base] = session
 
     # -- counters ---------------------------------------------------------------------------------------------------
     def _count(self, caller: str, name: str, n: int = 1) -> None:
@@ -688,6 +719,8 @@ class HistoryDays:
             self._unbatch(gone_key)
             self._loaded.discard(gone_key)          # still on disk: the next read loads it back
             self.counters["memory_evicted"] += 1
+            self._evicted("history_candles", "The history cache reached its memory bound (%d candles): the least "
+                          "recently used days leave memory and are read back from disk when asked", self.max_memory_candles)
         while len(self._empties) > MAX_EMPTY_PIECES:
             gone_key = next(iter(self._empties))
             self._empties.pop(gone_key)
@@ -695,6 +728,8 @@ class HistoryDays:
             self._unbatch(gone_key)
             self._loaded.discard(gone_key)
             self.counters["memory_evicted"] += 1
+            self._evicted("history_empty_pieces", "The history cache holds its most empty days (%d): the oldest "
+                          "leave memory and are read back from disk when asked", MAX_EMPTY_PIECES)
 
     def _touch(self, key: tuple, batch: bool) -> None:
         """Record that the piece ``key`` was read (its disk ``used_at``), written in batches (``_flush_touches``)."""
@@ -723,8 +758,10 @@ class HistoryDays:
         except Exception:
             self.counters["disk_errors"] += 1
             return
-        if len(self._loaded) > 200_000:             # bound the 'already looked up' set; a miss only costs a disk read
+        if len(self._loaded) > MAX_LOADED_KEYS:     # bound the 'already looked up' set; a miss only costs a disk read
             self._loaded.clear()
+            self._evicted("history_loaded_keys", "The history cache's list of days looked up on disk reached %d "
+                          "keys and was emptied: the next read of a day looks on disk again", MAX_LOADED_KEYS)
         if not batch:                               # T-2983: a batch lookup is not remembered (read once)
             for d in wanted:
                 self._loaded.add(base + (d,))
@@ -945,7 +982,7 @@ class HistoryDays:
         except BaseException:
             self._count(caller, "upstream_errors")
             raise                                   # nothing marked: the next read re-reads again
-        self._rechecked[base] = session
+        self._mark_session(self._rechecked, base, session)
         held: dict[datetime, list] = {}
         for d in days:
             piece = self._pieces.get(base + (d,))
@@ -1009,7 +1046,7 @@ class HistoryDays:
         except BaseException:
             self._count(caller, "upstream_errors")
             raise                                   # nothing marked: the next read tries again
-        self._close_reread[base] = session
+        self._mark_session(self._close_reread, base, session)
         held: dict[datetime, list] = {}
         for d in days:
             piece = self._pieces.get(base + (d,))
@@ -1275,6 +1312,9 @@ class HistoryDays:
                or self._exact_candles - self._batch_exact_candles > self.max_exact_candles):
             self._exact_drop(next(k for k in self._exact if k not in self._batch_exact))
             self.counters["exact_evicted"] += 1
+            self._evicted("history_exact_candles", "The history cache's exact windows reached their memory bound (%d "
+                          "candles): the least recently used leave memory and are asked again when read",
+                          self.max_exact_candles)
 
     async def _exact_get(self, key: tuple, interval: str, end: datetime, fetch, caller: str,
                          record: dict | None = None) -> list:

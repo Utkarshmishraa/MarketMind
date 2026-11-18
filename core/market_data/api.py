@@ -82,6 +82,15 @@ def history_cache_stats(kite) -> dict | None:
     return stats
 
 
+def memory_report(data, store) -> dict:
+    """/health ``memory`` (T-4076, memory_budget.report); the reason instead when it cannot be read."""
+    from market_data import memory_budget
+    try:
+        return memory_budget.report(data, store)
+    except Exception as exc:   # the card shows the reason, the health answer still comes
+        return {"status": "UNREADABLE", "reason": type(exc).__name__}
+
+
 def _limiter_usage(kite=None) -> dict:
     """The shared Kite limiter's usage; the reason instead of numbers when it cannot be read. T-3408: every account
     key's own use (kite_limiter.usage_by_key), each with this process's per-key counters (``key_counters``)."""
@@ -229,7 +238,9 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 # T-1973: atm-signals reads answered from memory (cached / previous batch) vs computed, refreshes run
                 "atm_signals_board": dict(board.counters) if (board := getattr(app.state, "atm_board", None)) else None,
                 # T-1148: /quotes instruments answered by the stream (live / quiet) vs Kite REST vs still pending
-                "quotes_answered_by": dict(getattr(data, "quote_counts", {}) or {})}
+                "quotes_answered_by": dict(getattr(data, "quote_counts", {}) or {}),
+                # T-4076: each cache's entries and estimated MB (measured weights), the caps' budget, resident memory
+                "memory": memory_report(data, store)}
 
     @app.get("/api/market/session")
     async def session():
