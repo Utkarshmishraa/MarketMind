@@ -26,6 +26,9 @@ from shared.observability.request_context import CORRELATION_HEADER, correlation
 OUTCOMES = ("failed", "refused")
 SCOPE_IDS = "marketmind.ids"   # the scope key http_chain.RequestLog stores the request's ids under
 REASON_MAX = 300
+# a request cancelled before its answer started (the server is stopping): RequestTelemetry's and the chain's
+# CancelledAnswer's 503 say these words
+CANCELLED_DETAIL, CANCELLED_REASON = "request_cancelled", "server_shutting_down"
 _log = logging.getLogger("http")
 
 # a hint per status for the errors that carry none (what the user can do; '' = nothing useful to say)
