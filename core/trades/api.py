@@ -256,14 +256,16 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         description="Paper trade log and P&L for MarketMind.",
         lifespan=lifespan,
     )
-    from shared.observability.client import RequestTelemetry
-    app.add_middleware(RequestTelemetry, client=telemetry)
     app.state.supervisor = supervisor   # T-261: readiness/tests read the loop states
     app.state.startup_warm = warm       # T-3020: readiness/tests read the warm pass
-    from shared.observability.web_guard import install_cross_site_guard
-    install_cross_site_guard(app)
     from shared.observability.service_token import install_service_token_guard
     install_service_token_guard(app, 'trades')  # T-1190: every write needs the machine's service token
+    # T-4132: the one HTTP chain (shared.observability.http_chain: the request id and http_request row, one console
+    # line per answer with its perf-budget.json budget, every /api/trades body hidden, security headers, the 1 MiB
+    # body limit, the cross-site guard, the one error shape). Installed after the token guard, so the guard's 401 also
+    # passes through the chain (the chain's layers are outermost).
+    from shared.observability.http_chain import install_http_chain
+    install_http_chain(app, service="trades", telemetry=telemetry)
     from shared.observability.version import install_version_route
     install_version_route(app, 'tracker')
     @app.get("/api/trades/version", include_in_schema=False)

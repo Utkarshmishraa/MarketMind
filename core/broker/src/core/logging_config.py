@@ -69,7 +69,7 @@ from pathlib import Path
 _workspace = Path(__file__).resolve().parents[3]
 if str(_workspace) not in sys.path:
     sys.path.insert(0, str(_workspace))
-from shared.observability.client import configure, RequestTelemetry, sanitize
+from shared.observability.client import configure
 
 
 def get_logger(name, *, component=None):
@@ -78,9 +78,3 @@ def get_logger(name, *, component=None):
 
 def configure_logging():
     return configure("SERVER")
-
-
-def install_request_logging(app):
-    app.add_middleware(RequestTelemetry, client=configure_logging())
-
-

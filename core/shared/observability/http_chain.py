@@ -13,7 +13,8 @@ Outermost first, what every request passes:
 2. ``RequestLog``: one plain console line per request and its answer, with the correlation id, the route's time and
    its budget (shared.observability.route_timing), coloured when the console shows colour. Secrets never reach it:
    secret-named query parameters and JSON fields are hidden, the bodies of the portfolio and account routes
-   (PRIVATE_BODY_PATHS: positions, holdings, P&L, funds, orders, the trades journal) are never shown, bodies are cut.
+   (PRIVATE_BODY_PATHS: positions, holdings, P&L, funds, orders, GTTs, the trades journal, accounts, the Kite
+   session) are never shown, bodies are cut.
 3. ``SecurityHeaders``: no-sniff, frame deny, no referrer, a strict Content-Security-Policy, same-site resources.
 4. ``BodyLimit``: a request body over ``max_body_bytes`` (DEFAULT_MAX_BODY_BYTES unless the service sets its own) is
    refused with 413 in the error shape, before the handler reads it.
@@ -47,8 +48,13 @@ CAPTURE_BYTES = 4096                   # body bytes kept per request and per ans
 CONSOLE_BODY = 160                     # body characters shown on the console line
 HIDDEN = "[hidden]"
 EVENT = "http_answer"                  # the console line's event (console only: RequestTelemetry keeps the row)
+# T-4132: every trades route (/api/trades/...) and every broker route that carries the owner's positions, holdings,
+# margins, orders, GTTs, fills, portfolios, accounts or the Kite session (all of /kite/ but the index dashboard reads);
+# the routes are listed in core/trades/tests/test_t4132_http_chain.py and core/broker/tests/test_t4132_http_chain.py
 PRIVATE_BODY_PATHS = re.compile(
-    r"/(trades|tracker|journal|portfolio|positions|holdings|funds|margins|orders|pnl|account|personal)(/|$)", re.I)
+    r"/(trades|tracker|journal|trade-journal|tradebook|portfolios?|portfolio-analysis|positions|holdings|funds|"
+    r"margins|orders|gtts?|pnl|accounts?|active|credentials|personal|mine|notes|screenshots)(/|$)"
+    r"|/kite/(?!dashboard/)", re.I)
 SECURITY_HEADERS = (
     (b"x-content-type-options", b"nosniff"),
     (b"x-frame-options", b"DENY"),

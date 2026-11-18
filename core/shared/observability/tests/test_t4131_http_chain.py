@@ -177,6 +177,17 @@ def test_an_unexpected_exception_is_answered_in_words_not_internal_server_error(
     assert lines(caplog)[-1].log_fields["line"].startswith("GET /api/market/broken answered 500 ")
 
 
+def test_an_unexpected_exception_answer_carries_the_security_headers_and_the_ids():
+    # T-4132: Starlette answers an unhandled exception outside the chain's middleware; the answer still carries them
+    response = TestClient(make_app(), raise_server_exceptions=False).get("/api/market/broken",
+                                                                          headers={"x-correlation-id": "web-hop-5"})
+    assert response.status_code == 500
+    for name, value in SECURITY_HEADERS:
+        assert response.headers[name.decode()] == value.decode()
+    assert response.headers["x-correlation-id"] == "web-hop-5"
+    assert response.headers["x-request-id"] in response.json()["hint"]
+
+
 def test_a_declared_body_over_the_limit_is_refused_before_the_handler():
     client = TestClient(make_app(max_body_bytes=10))
     response = client.post("/api/market/raw", content=b"x" * 11)
