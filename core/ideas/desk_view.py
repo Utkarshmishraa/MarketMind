@@ -34,6 +34,7 @@ from ideas import desk_view_kinds
 from ideas.clock import ist_hhmm
 from ideas.alerts import lifecycle, needs_you
 from ideas.ideas import desk_action, my_strategies
+from ideas.ideas import desk_row_kinds
 from shared.session import IST
 from ideas.ideas.strategy_ideas.card import LINE_MAX
 from shared.contracts.alert_types import STRATEGY_IDEA
@@ -45,8 +46,8 @@ BANDS = (ACT, WATCH, INFO)
 AGREEMENT_NONE = 1   # T-3651: a row without a second opinion sorts with "measuring" (ideas/alerts/second_opinion.TILT)
 # the Desk's group order inside a band (owner 8 Nov: option alerts first, index then stock)
 GROUPS = ("index_option", "stock_option", "stock", "index_level", "strategy", "pick", "alert", "other")
-_LANE_GROUP = {desk_action.INDEX_OPTION: "index_option", desk_action.STOCK_OPTION: "stock_option",
-               desk_action.STOCK: "stock", desk_action.OTHER: "other"}
+_LANE_GROUP = {desk_row_kinds.INDEX_OPTION: "index_option", desk_row_kinds.STOCK_OPTION: "stock_option",
+               desk_row_kinds.STOCK: "stock", desk_row_kinds.OTHER: "other"}
 # the queue lane of a row -> (status word, band) when the desk action does not make it Ready
 _LANE_WORD = {"items": ("Watch", WATCH), "blocked": ("Blocked", WATCH), "hard_to_exit": ("Thin", WATCH),
               "notices": ("Soon", WATCH), "watch": ("Watch", WATCH), "held": ("Held", INFO)}
@@ -244,10 +245,10 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
     from ideas import desk_view_case, desk_view_facts
     pay = _pay(item)
     lv = desk_action.levels_of(item)
-    group = _LANE_GROUP.get(desk_action.asset_lane(item), "other")
+    group = _LANE_GROUP.get(desk_row_kinds.asset_lane(item), "other")
     status, band, why, ready, part = idea_state(item, lane, held)
     liq = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else {}
-    option = desk_action.kind_of(item) == "OPTION"
+    option = desk_row_kinds.kind_of(item) == "OPTION"
     oi, spread = _num(liq.get("oi_lots")), _num(liq.get("spread_pct"))
     numbers = _numbers(("Entry", price(lv["entry"])), ("Stop", price(lv["stop"])), ("T1", price(lv["t1"])),
                        ("Now", idea_now(item)), ("R:R", desk_view_facts.rr(lv, item)),
@@ -278,7 +279,7 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
     row["family"] = family_of(item) or None
     # T-4054: one card per contract (internal, never served): its key and, for an idea the options lane did not make, its
     # rule in plain words (a lane idea's rules come from the lane log, option_lane.agree.agreeing)
-    row["contract_key"] = desk_action.contract_key(item)
+    row["contract_key"] = desk_row_kinds.contract_key(item)
     if not lane_facts and row["family"]:
         row["rule"] = plain(row["family"].lower().replace("_", " "))
     if (listed := entry_for(item, priority)):
@@ -347,7 +348,7 @@ def lane_row(entry: dict) -> dict:
     """T-3472 (owner 13 Nov 2026: "index and stock options shows 0 since long time"): an options lane setup of today with
     no queue row (alerted and ended, missed, not alerted) as an info row under its option button, with the lane's words."""
     symbol = str(entry.get("symbol") or "")
-    group = _LANE_GROUP.get(desk_action.asset_lane({"category": "OPTION_IDEA", "symbol": symbol}), "stock_option")
+    group = _LANE_GROUP.get(desk_row_kinds.asset_lane({"category": "OPTION_IDEA", "symbol": symbol}), "stock_option")
     # T-3915: the display name; a setup the lane found no contract for says so ('Buy IREDA CE · no contract picked')
     name = (contract_name(entry.get("tradingsymbol"), symbol)
             or " · ".join(x for x in (" ".join(x for x in (symbol, str(entry.get("side") or "")) if x),
@@ -364,7 +365,7 @@ SIGNALS_FACT = "Signals today"
 
 
 def lane_key(entry: dict) -> str | None:
-    """T-4054: an options lane setup's contract key (desk_action.contract_key's form: a lane setup is always a buy)."""
+    """T-4054: an options lane setup's contract key (desk_row_kinds.contract_key's form: a lane setup is always a buy)."""
     ts = str(entry.get("tradingsymbol") or "").strip().upper()
     return f"{ts}:BUY" if ts else None
 
@@ -942,9 +943,9 @@ def act_rows(result: dict) -> list[dict]:
             status, band, _why, _ready, part = idea_state(item, lane, held)
             if band == ACT:
                 rows.append({"key": f"idea:{item.get('event_id')}", "band": band, "group": _LANE_GROUP.get(
-                    desk_action.asset_lane(item), "other"), "label": idea_label(item), "status": status, "part": part,
+                    desk_row_kinds.asset_lane(item), "other"), "label": idea_label(item), "status": status, "part": part,
                     "at": _time(item), "changed_at": changed_at(item), "idea_id": pay.get("idea_id"), "kind": "idea",
-                    "contract_key": desk_action.contract_key(item)})
+                    "contract_key": desk_row_kinds.contract_key(item)})
     why = queue.get("why_none") if isinstance(queue.get("why_none"), dict) else {}
     listed |= {str(e["idea_id"]) for e in why.get("lifecycle_rows") or [] if isinstance(e, dict) and e.get("idea_id")}
     listed |= {str(e["idea_id"]) for e in why.get("lane_rows") or [] if isinstance(e, dict) and e.get("idea_id")}

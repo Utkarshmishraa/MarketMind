@@ -6,7 +6,8 @@ from datetime import datetime
 
 import pytest
 
-from ideas.ideas import desk_action, monitor_cards
+from ideas.ideas import monitor_cards
+from ideas.ideas import desk_why_none
 from ideas.ideas.option_lane import record
 from shared.session import IST
 from ideas.ideas.store import IdeaStore
@@ -43,18 +44,18 @@ def test_lane_alerts_that_left_the_queue_and_refused_triggers_are_setups(store):
     _log(store, 9, "ALERTED", event_id="e9", session="2026-11-11")   # another session
     triggers = record.session_setups(store, SESSION)
     assert sorted(t["trigger_id"] for t in triggers) == ["t0", "t1", "t2", "t3", "t4", "t5"]
-    why = desk_action.why_none([], NOW, triggers)
+    why = desk_why_none.why_none([], NOW, triggers)
     assert why["setups"] == 6 and why["ready"] == 0
     assert why["text"] == "6 setups today: 4 alerted and already ended, 1 failed liquidity, 1 missed (arrived late)"
     assert why["by_lane"]["STOCK_OPTION"]["setups"] == 6
-    assert desk_action.why_none([], NOW)["text"] == "No setups today yet."   # the queue alone, as before
+    assert desk_why_none.why_none([], NOW)["text"] == "No setups today yet."   # the queue alone, as before
 
 
 def test_a_lane_alert_still_in_the_queue_is_counted_once(store):
     _log(store, 0, "ALERTED", event_id="e0", symbol="NIFTY")
     row = {"event_id": "e0", "event_at": f"{SESSION}T10:00:00+05:30", "category": "OPTION_IDEA",
            "payload": {"kind": "OPTION", "symbol": "NIFTY"}}
-    why = desk_action.why_none([(row, "take")], NOW, record.session_setups(store, SESSION))
+    why = desk_why_none.why_none([(row, "take")], NOW, record.session_setups(store, SESSION))
     assert (why["setups"], why["ready"]) == (1, 1) and why["by_lane"]["INDEX_OPTION"]["ready"] == 1
 
 
@@ -71,7 +72,7 @@ def test_t3472_todays_lane_setups_with_no_queue_row_are_desk_info_rows_under_the
     _log(store, 1, "MISSED")
     _log(store, 2, "ALERTED", event_id="e2", symbol="NIFTY")
     _log(store, 3, "REFUSED", "spread", event_id="e3")
-    why = desk_action.why_none([], NOW, record.session_setups(store, SESSION))
+    why = desk_why_none.why_none([], NOW, record.session_setups(store, SESSION))
     assert [r["status"] for r in why["lane_rows"]] == ["Not alerted", "Ended", "Missed"]   # newest first
     result = {"queue": {"why_none": why}, "as_of": NOW.isoformat()}
     rows = {r["key"]: r for r in desk_view.build(result)["rows"]}

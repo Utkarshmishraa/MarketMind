@@ -1453,7 +1453,7 @@ def _adopt(conn: sqlite3.Connection, row: dict, session: str) -> dict | None:
     """A track for an idea whose READY alert already went out this session without one (sent before this rule, or an
     options lane alert sent at intake): READY since its first firing, so a later failure is an update, never silence."""
     from ideas.alerts import lifecycle
-    from ideas.ideas.desk_action import _pay
+    from ideas.ideas.desk_row_kinds import _pay
     pay = _pay(row)
     idea_id, lane = str(pay.get("idea_id")), isinstance(pay.get(LANE_KEY), dict)
     hit = None
@@ -1507,7 +1507,7 @@ def contract_alert(conn: sqlite3.Connection, session: str, row: dict, before: di
     until exit": a track still READY, STILL_VALID, NO_LONGER_TAKEABLE or DATA_UNAVAILABLE), else None. ``own``: it is this
     idea's own earlier episode. A READY that finds one is an update on that alert, never a new alert or sound."""
     from ideas.alerts import lifecycle
-    from ideas.ideas.desk_action import contract_key
+    from ideas.ideas.desk_row_kinds import contract_key
     if before and before.get("alert_id") and before.get("state") in lifecycle.SENT:
         got = get(conn, before["alert_id"])
         if got is not None:
@@ -1586,7 +1586,8 @@ def lifecycle_in(conn: sqlite3.Connection, seen: list[tuple[dict, str | None]], 
     pairs) is one observation of the lifecycle rule; a confirmed idea sounds once (``_send``), and every later change is an update row. An idea with a
     live track and no row this pass ends as its inbox row says (``_absent``). Returns counts by transition."""
     from ideas.alerts import lifecycle
-    from ideas.ideas.desk_action import TAKE, _pay, data_fault, sent_evidence
+    from ideas.ideas.desk_action import TAKE, data_fault, sent_evidence
+    from ideas.ideas.desk_row_kinds import _pay
     now = now or _now()
     cfg = cfg or lifecycle_config()
     session = now.astimezone(IST).date().isoformat()

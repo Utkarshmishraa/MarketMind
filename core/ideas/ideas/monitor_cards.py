@@ -378,6 +378,7 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
     (T-2431: today's setups counted by the step of that rule that stopped them, every segment)."""
     from ideas.alerts import service as alert_service
     from ideas.ideas import desk_action
+    from ideas.ideas import desk_why_none
     session = now.astimezone(IST).date().isoformat()
 
     def ready() -> dict:
@@ -415,7 +416,7 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
         # T-3741: the sent alerts' order book at fire time and +10 / +30 / +60 s, in the background from held quotes only
         from ideas.alerts import book_tape
         book_tape.kick(store)
-    why = desk_action.why_none(seen, now, _lane_setups(store, session))
+    why = desk_why_none.why_none(seen, now, _lane_setups(store, session))
     if (ended := _stamp_lifecycle(store, lanes, session)):
         why["lifecycle_rows"] = ended
     if (agree := _lane_agree(store, session)):   # T-4054: the rules that agree on each lane alert (the card names them)
@@ -423,7 +424,7 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
     if live_pass:   # T-3111: why_none lived only in this read; the verdict and failing check are kept when they change
         from ideas.ideas import quiet_log
         session = now.astimezone(IST).date()
-        quiet_log.record_verdicts(store, [(i, g) for i, g in seen if desk_action._row_day(i) == session], why, now)
+        quiet_log.record_verdicts(store, [(i, g) for i, g in seen if desk_why_none._row_day(i) == session], why, now)
     return why
 
 
@@ -442,6 +443,7 @@ def _stamp_lifecycle(store, lanes: dict[str, list[dict]], session: str) -> list[
     with their last state. Read only; an unreadable store leaves the rows as they are."""
     from ideas.alerts import lifecycle, service as alert_service
     from ideas.ideas import desk_action
+    from ideas.ideas import desk_row_kinds
     from ideas.alerts import news_context
     try:
         with store.connect() as conn:
@@ -457,7 +459,7 @@ def _stamp_lifecycle(store, lanes: dict[str, list[dict]], session: str) -> list[
     listed = set()
     for lane in desk_action.LANES:
         for item in lanes.get(lane) or []:
-            idea_id = str(desk_action._pay(item).get("idea_id") or "") if isinstance(item, dict) else ""
+            idea_id = str(desk_row_kinds._pay(item).get("idea_id") or "") if isinstance(item, dict) else ""
             if idea_id in found:
                 t = found[idea_id]
                 item["lifecycle"] = {"state": t["state"], "words": t["words"], "since": t["since"], "sent_at": t["sent_at"],

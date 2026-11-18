@@ -29,6 +29,7 @@ from ideas import desk_view
 from ideas.desk_view import plain, price
 from ideas.desk_view_case import chart_of, lean_of
 from ideas.ideas import desk_action
+from ideas.ideas import desk_row_kinds
 from shared.contracts import kite_names, strategy_legs
 from shared.contracts.numeric import finite_number as _num
 
@@ -119,7 +120,7 @@ def levels_card(item: dict) -> dict | None:
     targets = [t for t in (_num(x) for x in (_detail(item).get("targets") or [])) if t is not None and t > 0]
     if lv["entry"] is None and lv["stop"] is None and not targets:
         return None
-    lot, entry, sign = lv["lot"], lv["entry"], desk_action.sign_of(item)
+    lot, entry, sign = lv["lot"], lv["entry"], desk_row_kinds.sign_of(item)
 
     def per_lot(level):
         if entry is None or level is None or not lot:
@@ -129,7 +130,7 @@ def levels_card(item: dict) -> dict | None:
     rows += [_row(f"t{i + 1}", f"T{i + 1}", price(t), per_lot(t)) for i, t in enumerate(targets)]
     rows.append(_row("now", "Now", desk_view.idea_now(item)))
     paper = desk_action.paper_block(item, lv)
-    unit = "option premium" if desk_action.kind_of(item) == "OPTION" else "price"
+    unit = "option premium" if desk_row_kinds.kind_of(item) == "OPTION" else "price"
     return {"id": "levels", "title": "Trade levels", "provenance": LIVE, "rows": rows,
             "note": plain(f"{unit} in ₹, per lot where known"), "text": plain(paper) if paper else ""}
 
@@ -137,7 +138,7 @@ def levels_card(item: dict) -> dict | None:
 def exit_card(item: dict, lane: str) -> dict | None:
     """A thin or quoteless contract's exit facts (the old Desk's Exit liquidity card)."""
     q = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else None
-    if desk_action.kind_of(item) not in desk_action.QUOTED_KINDS:
+    if desk_row_kinds.kind_of(item) not in desk_row_kinds.QUOTED_KINDS:
         return None
     if lane != "hard_to_exit" and not item.get("hard_to_exit") and (q or {}).get("verdict") == "OK":
         return None
@@ -228,7 +229,7 @@ def size_subject(item: dict) -> dict | None:
         return None
     lv, c, pay = desk_action.levels_of(item), _contract(item), _pay(item)
     side = str(pay.get("side") or "BUY").upper()
-    return {"sizing": sizing, "option": desk_action.kind_of(item) == "OPTION", "side": "SELL" if side in ("SELL", "SHORT") else "BUY",
+    return {"sizing": sizing, "option": desk_row_kinds.kind_of(item) == "OPTION", "side": "SELL" if side in ("SELL", "SHORT") else "BUY",
             "exchange": c.get("exchange") or pay.get("exchange"), "tradingsymbol": c.get("tradingsymbol") or pay.get("tradingsymbol"),
             "lotSize": _num(c.get("lot_size")) or _num((item.get("liquidity") or {}).get("lot_size")),
             "entry": lv["entry"], "stop": lv["stop"]}
@@ -249,7 +250,7 @@ def strategy_subject(item: dict) -> dict:
     strike gets no strategy and the reason, never a guess."""
     c, pay = _contract(item), _pay(item)
     idea_id = pay.get("idea_id") or item.get("event_id")
-    raw = {"kind": desk_action.kind_of(item), "side": pay.get("side"), "tradingsymbol": c.get("tradingsymbol") or
+    raw = {"kind": desk_row_kinds.kind_of(item), "side": pay.get("side"), "tradingsymbol": c.get("tradingsymbol") or
            pay.get("tradingsymbol") or pay.get("symbol"), "exchange": c.get("exchange") or pay.get("exchange"),
            "underlying": c.get("underlying") or pay.get("symbol"), "option_type": c.get("option_type"),
            "strike": _num(c.get("strike")), "expiry": c.get("expiry"), "lot_size": _num(c.get("lot_size")),
