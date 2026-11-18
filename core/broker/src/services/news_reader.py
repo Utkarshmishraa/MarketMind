@@ -317,13 +317,14 @@ def list_news(region: str, large_only: bool, include_us_macro: bool, min_sources
     return page
 
 
-def _relay(path: str, params: dict | None = None) -> tuple[int, dict]:
+def _relay(path: str, params: dict | None = None, timeout: float | None = None) -> tuple[int, dict]:
     """T-3611 step 8: one bounded read of ai's event / exposure views; (status, body). ai off is a labelled body."""
     if not ai_gateway.configured():
         return 200, {"store_status": "UNAVAILABLE", "reason": "The AI service is not configured on this machine (no client token)"}
-    future = _POOL.submit(ai_gateway.request, "GET", path, params=params or {}, timeout=_timeout())
+    wait = timeout or _timeout()
+    future = _POOL.submit(ai_gateway.request, "GET", path, params=params or {}, timeout=wait)
     try:
-        response = future.result(timeout=_timeout() + 0.5)
+        response = future.result(timeout=wait + 0.5)
     except Exception as exc:  # noqa: BLE001 - ai off / unreachable / timed out: said, never an error page
         why = ai_state.unreachable_reason(exc) if ai_state.is_off(exc) else f"AI service did not answer ({type(exc).__name__})"
         return 200, {"store_status": "UNAVAILABLE", "reason": why}
@@ -345,6 +346,16 @@ def get_event(event_id: str) -> tuple[int, dict]:
 def get_exposure(symbol: str) -> tuple[int, dict]:
     """One instrument's modelled exposure links (DIRECT drivers, its sector's drivers INDIRECT), UNCALIBRATED."""
     return _relay("/v1/news/exposure", {"symbol": symbol})
+
+
+# T-4119: the Drishti view reads the traded universe's recorded day closes from market-data on its first open (a few
+# hundred disk reads there, cached in ai for 10 minutes), so it gets a longer wait than a page read.
+DRISHTI_VIEW_TIMEOUT = 20.0
+
+
+def get_drishti_intelligence(days: int) -> tuple[int, dict]:
+    """T-4119: ai's Drishti view (label shares, abnormal returns, placebo, regression, per company, newest items)."""
+    return _relay("/v1/news/drishti/intelligence", {"days": days}, timeout=DRISHTI_VIEW_TIMEOUT)
 
 
 def get_news_item(item_id: str, force: bool) -> dict | None:

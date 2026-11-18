@@ -134,6 +134,11 @@ export function getNewsExposure(symbol) {
   return readJson(`/api/broker/news/exposure/${encodeURIComponent(symbol)}`, 'the exposure links');
 }
 
+/** T-4119: News › Drishti, every Drishti measure over `days` days (stored data and recorded prices only, 0 credits). */
+export function getDrishtiIntelligence(days) {
+  return readJson(`/api/broker/news/drishti/intelligence?days=${encodeURIComponent(days)}`, 'the Drishti view');
+}
+
 /** T-3611 step 8: the news and macro event studies' last run (RESEARCH, NOT CERTIFIED). */
 export function getEventStudies() {
   return readJson(`${ideasBaseUrl()}/api/ideas/backtest/event-studies`, 'the event studies');

@@ -927,6 +927,11 @@ services:
         COPY --from=core config/logging.yaml /opt/aiad-shared/config/logging.yaml
         # T-3611 step 4: the official NIFTY 50 list (NSE industry column) gives the news exposure table company -> sector
         COPY --from=core config/nifty50_constituents.json /opt/aiad-shared/config/nifty50_constituents.json
+        # T-4119: the session owner (standard library only) and its schedule + holiday list, for the News page's Drishti
+        # view (an item after the close counts on the next session); ai still runs without them (the view says so)
+        COPY --from=core shared/session.py /opt/aiad-shared/shared/session.py
+        COPY --from=core config/session_schedule.yaml /opt/aiad-shared/config/session_schedule.yaml
+        COPY --from=core config/market_calendar.json /opt/aiad-shared/config/market_calendar.json
         RUN rm -rf /opt/aiad-shared/shared/observability/tests
         ENV PYTHONPATH=/opt/aiad-shared
         USER 10001:10001
