@@ -24,6 +24,7 @@ _log = logging.getLogger("ideas.ideas.store")   # the store's one log name (oper
 # and provenance stamps that an UPDATE may set); an idea whose stamp moved is decoded again. Bounded (technical).
 EVENTS_MEMO_MAX = 4000
 
+
 class IdeaReadsMixin:
     """The read-model part of ideas.ideas.store.IdeaStore."""
 

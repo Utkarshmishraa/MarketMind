@@ -16,6 +16,7 @@ from ideas.ideas.store_rows import _ist_day, second_lifecycle_start
 
 _log = logging.getLogger("ideas.ideas.store")   # the store's one log name (operations rows and filters keep it)
 
+
 class IdeaMigrationsMixin:
     """The schema and one-time migrations part of ideas.ideas.store.IdeaStore."""
 

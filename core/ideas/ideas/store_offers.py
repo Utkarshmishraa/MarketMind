@@ -22,6 +22,7 @@ from ideas.ideas.store_rows import _json
 
 _log = logging.getLogger("ideas.ideas.store")   # the store's one log name (operations rows and filters keep it)
 
+
 class OfferChecksMixin:
     """The notify log and pre-offer checks part of ideas.ideas.store.IdeaStore."""
 
