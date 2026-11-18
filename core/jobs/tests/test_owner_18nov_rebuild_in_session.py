@@ -36,3 +36,12 @@ def test_on_any_other_date_the_session_hold_holds_the_rebuild(monkeypatch):
     assert stale_check.in_live_window(SESSION_NOON) is True
     start, _, _ = loop.rebuild_plan(SESSION_NOON, SESSION_NOON - timedelta(minutes=1))
     assert start is False
+
+
+def test_on_that_date_the_runner_neither_caps_the_rebuild_at_the_open_nor_at_its_night_timeout():
+    import inspect
+    from jobs import runner
+    src = inspect.getsource(runner.Runner)
+    assert "in_session_rebuild = job.name == REBUILD_JOB_NAME and shared.session.rebuild_in_session_today" in src
+    assert "job.kite_heavy and not in_session_rebuild" in src and "job.night_hold and not in_session_rebuild" in src
+    assert runner.REBUILD_IN_SESSION_TIMEOUT_S >= 6 * 3600
