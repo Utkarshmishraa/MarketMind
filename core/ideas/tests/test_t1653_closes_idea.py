@@ -9,7 +9,7 @@ import pytest
 
 from shared.contracts.event_kinds import closes_idea
 from ideas import session_outcomes
-from ideas.ideas import messages, review, store
+from ideas.ideas import messages, review, store_rows
 from ideas.ideas.lifecycle import IdeaEvent
 
 AT = datetime(2026, 10, 30, 4, 30, tzinfo=timezone.utc)
@@ -30,7 +30,7 @@ def _readers(kind: str, final: bool) -> dict[str, bool]:
         "messages.is_final": messages.is_final(IdeaEvent("e1", "i1", kind, AT, 100.0, detail)),
         "review._closing_event": review._closing_event({"events": [as_dict]}) is not None,
         # an entry stage after the idea ended starts a second lifecycle; not after a non-closing event
-        "store.second_lifecycle_start": store.second_lifecycle_start([(kind, "e1", final), ("IDEA", "e2", False)]) == 1,
+        "store_rows.second_lifecycle_start": store_rows.second_lifecycle_start([(kind, "e1", final), ("IDEA", "e2", False)]) == 1,
         "session_outcomes._closing_event": session_outcomes._closing_event([as_dict], AT.isoformat()) is not None,
     }
 
