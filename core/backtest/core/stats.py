@@ -313,6 +313,23 @@ def month_folds(dev_sessions: list[str], min_train: int, embargo: int | None = N
     return sorted(month for month, sessions in by_month.items() if sessions and sessions <= eligible)
 
 
+SESSION_MOMENT_KEYS = ("sr_session", "sr_n", "sr_skew", "sr_kurtosis")
+
+
+def session_pnl_moments(session_r: dict[str, list[float]]) -> dict:
+    """T-4127: the Deflated Sharpe inputs of one trial, on its session-level P&L: each session's summed R (net rupees /
+    the trade's own initial risk), sessions with a trade only. ``sr_session`` = mean / sd (ddof 1) per session,
+    ``sr_n`` sessions, ``sr_skew`` and ``sr_kurtosis`` (raw, non-excess) as strategy_lab.stats.return_moments. The
+    figures are None (``sr_n`` still counted) with fewer than 3 sessions, no spread or a trade without its risk."""
+    from strategy_lab.stats import return_moments
+    pnl = [sum(session_r[s]) for s in sorted(session_r)]
+    got = return_moments(pnl)
+    if got is None:
+        return {"sr_session": None, "sr_n": len(pnl), "sr_skew": None, "sr_kurtosis": None}
+    return {"sr_session": round(got["sharpe"], 6), "sr_n": got["n"], "sr_skew": round(got["skew"], 6),
+            "sr_kurtosis": round(got["kurtosis"], 6)}
+
+
 def cell_metrics(rows: list[dict], gate: dict, key: str, folds: list[str]) -> dict:
     """Statistics of one cell (labelled trades only)."""
     rows = sorted((r for r in rows if r.get("outcome") in LABELLED and r.get("net_rupees") is not None),
@@ -345,6 +362,7 @@ def cell_metrics(rows: list[dict], gate: dict, key: str, folds: list[str]) -> di
     else:
         out["t_stat_sessions"] = len(session_r)
         out["t_stat"] = None
+    out.update(session_pnl_moments(session_r))
     # T-878: the gate's drawdown is measured in R, each trade's own initial risk (net_rupees / risk_rupees), on the
     # cumulative R of the trades in entry order. Any trade without a positive risk -> None (same rule as t_stat), so
     # the gate's max_dd_r check reports MISSING_STAT and holds. max_dd (rupees) stays as information only.
@@ -457,6 +475,13 @@ def gate_cells(trades: list[dict], config: dict, as_of: date | str | None = None
                              "shrunk_expectancy": round((m["n"] * m["expectancy"] + k * pm["expectancy"])
                                                         / (m["n"] + k), 2)})
         cells.append(cell)
+    # T-4127: every cell carries the number of trials (SYMBOL cells, the run's ``trials`` unit) tried in its family
+    per_family: dict[str, int] = defaultdict(int)
+    for c in cells:
+        if c["scope"] == "SYMBOL":
+            per_family[c["family"]] += 1
+    for c in cells:
+        c["family_trials"] = per_family.get(c["family"], 0)
     return {"cells": cells, "trials": sum(1 for c in cells if c["scope"] == "SYMBOL"),
             "as_of": day, "folds": folds, "split_rule": split_result["rule"],
             "embargo_sessions": split_result["embargo_sessions"],

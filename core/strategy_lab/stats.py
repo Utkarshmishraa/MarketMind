@@ -51,20 +51,30 @@ def deflated_sharpe(sharpe: float, observations: int, skew: float, kurtosis: flo
             "sharpe_variance": round(sharpe_variance, 6)}
 
 
-def deflated_sharpe_from_returns(returns: list[float], trials: int, sharpe_variance: float) -> dict:
-    """DSR of one return series: SR = mean / sample sd (ddof 1); skew and kurtosis are the population moment ratios
-    m3 / m2^1.5 and m4 / m2^2 (as in the paper's PSR)."""
-    from statistics import mean, stdev
+def return_moments(returns: list[float]) -> dict | None:
+    """The DSR inputs of one return series (the one copy, T-4127): {"sharpe": mean / sample sd (ddof 1), "n",
+    "skew": m3 / m2^1.5, "kurtosis": m4 / m2^2 (raw, non-excess; population moment ratios as in the paper's PSR)}.
+    None with fewer than 3 observations or no spread."""
     n = len(returns)
     if n < 3:
-        return {"state": "UNAVAILABLE", "reason": f"{n} observations (needs 3)", "trials": trials}
-    mu, sd = mean(returns), stdev(returns)
+        return None
+    mu = sum(returns) / n
     m2 = sum((r - mu) ** 2 for r in returns) / n
-    if sd <= 0 or m2 <= 0:
-        return {"state": "UNAVAILABLE", "reason": "returns do not vary", "trials": trials}
+    if m2 <= 0:
+        return None
+    sd = (m2 * n / (n - 1)) ** 0.5
     m3 = sum((r - mu) ** 3 for r in returns) / n
     m4 = sum((r - mu) ** 4 for r in returns) / n
-    return deflated_sharpe(mu / sd, n, m3 / m2 ** 1.5, m4 / m2 ** 2, trials, sharpe_variance)
+    return {"sharpe": mu / sd, "n": n, "skew": m3 / m2 ** 1.5, "kurtosis": m4 / m2 ** 2}
+
+
+def deflated_sharpe_from_returns(returns: list[float], trials: int, sharpe_variance: float) -> dict:
+    """DSR of one return series, its moments from :func:`return_moments`."""
+    got = return_moments(returns)
+    if got is None:
+        return {"state": "UNAVAILABLE", "trials": trials,
+                "reason": f"{len(returns)} observations (needs 3)" if len(returns) < 3 else "returns do not vary"}
+    return deflated_sharpe(got["sharpe"], got["n"], got["skew"], got["kurtosis"], trials, sharpe_variance)
 
 
 def _average_ranks(values: list[float]) -> list[float]:

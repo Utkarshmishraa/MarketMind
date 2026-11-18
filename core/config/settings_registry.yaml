@@ -7603,6 +7603,7 @@ settings:
     track_record_months: 6
     report_file: backtest/gate_report.json
     pbo_max_groups: 8
+    dsr_min: 0.95
     trial_budget_per_family_year: 15
     regime_consistency:
       min_sessions: 20
@@ -7617,6 +7618,24 @@ settings:
   enforcement: ADVISORY
   enforcement_evidence: Gate eligibility thresholds; the backtest gate is advisory (shown, never holding).
   decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: ops.backtest_dsr_min
+  group: ops
+  source:
+    kind: yaml
+    file: core/config/validation.yaml
+    path: backtest_gate.dsr_min
+  default: 0.95
+  label: 'Deflated Sharpe: level for a proven edge'
+  meaning: 'The gate report and the research library grade a family "no proven edge" while its deflated Sharpe ratio (the probability that its Sharpe beats the expected best of the N trials tried in the family) is below this level. A reported grade only: it never holds, gates or sends an alert (D-013).'
+  unit: probability
+  range: 0-1
+  risk_class: DISPLAY
+  status: OWNER_CHOICE
+  choice: 'T-4127 (19 Nov 2026): owner preference. The method is Bailey and Lopez de Prado 2014 ("The Deflated Sharpe Ratio: Correcting for Selection Bias, Backtest Overfitting and Non-Normality", Journal of Portfolio Management 40(5), 94-107, doi:10.3905/jpm.2014.40.5.094); the 95 % level is the usual confidence convention, not a value the paper sets, and was not re-read from the paper in this change.'
+  enforcement: ADVISORY
+  enforcement_evidence: 'backtest/core/certify.py dsr_block (gate report dsr_families and each candidate cell''s dsr_family) and backtest/research/grading.py DSR_MIN (research library PROVEN check): labels only; no gate, alert or approval reads it.'
+  decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.backtest_stats
   group: ops
