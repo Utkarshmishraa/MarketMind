@@ -1,4 +1,3 @@
-// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-1473: the web's door to the ONE plain-words map (lib/ui-core/plain-words.js, shared with the Desk as
 // /ui-core/plain-words.js). plainText(s) for a sentence, plainCode(c) for one code, plain(s) -> {text, title} where title
 // keeps the raw code for the tooltip. Display only: no status value, trading value or rule changes here.
@@ -16,14 +15,15 @@ import {dayWords} from './ist-format.js';
 export {CODES, internalTokens, plain, plainCode, plainLabel, plainText, statusWord} from './ui-core/plain-words.js';
 
 // options-lane scenarios (core/config/ideas.yaml option_lane.scenarios): the code is never on screen
-const SCENARIOS = {
+type Words = Record<string, string>;
+const SCENARIOS: Words = {
   B1: 'Uptrend rule', R: 'Sideways rule', D: 'Downtrend rule', B2: 'Bullish pullback', B3: 'Bullish breakout or reversal',
   S1: 'Bearish trend day', S2A: 'Pullback short in a rising market', S2B: 'Pullback completion', S3: 'Bearish breakdown',
   R1: 'Range mean reversion', R2: 'Consolidation breakout', R3: 'Failed breakout', T1: 'Transition policy',
 };
 
 // after-close and through-the-day job names, as the servers send them (lower case, after "After-close: ")
-const JOBS = {
+const JOBS: Words = {
   'bar parity': 'Price bars check', 'capture recover': 'Capture repair', 'family ladder': 'Idea-type ranking',
   'lane challenger': 'Options lane challenger test', 'second opinion retrain': 'AI second opinion retraining',
   'pullback prompt eval': 'AI pullback read check', 'f&o eod load': 'F&O end-of-day load', 'fo eod load': 'F&O end-of-day load',
@@ -32,14 +32,14 @@ const JOBS = {
 };
 
 // Kite GTT states (the trades service's gtt plan state)
-const GTT = {
+const GTT: Words = {
   no_matching_active_exit: 'No Kite GTT exit found for this position', active: 'GTT set on Kite', triggered: 'GTT triggered',
   cancelled: 'GTT cancelled', expired: 'GTT expired', rejected: 'GTT rejected by Kite', deleted: 'GTT deleted', disabled: 'GTT switched off',
   matching_active_exit: 'GTT exit set on Kite', no_gtt: 'No GTT on Kite',
 };
 
 // AI task ids (the ai service's task registry and request capabilities)
-const TASKS = {
+const TASKS: Words = {
   'market-explain-decision': 'Explaining an idea', 'knowledge-publish': 'Publishing knowledge', 'text-generation': 'Writing text',
   'news-summary': 'News summaries', 'market-debrief': 'Day debrief',
   'market/answer_question': 'Idea answers and explanations', 'market/explain_decision': 'Explaining a decision',
@@ -50,14 +50,14 @@ const TASKS = {
   news_briefing: 'News briefing', 'news-briefing': 'News briefing',
 };
 
-const INDEX = {nifty: 'NIFTY', banknifty: 'BANKNIFTY', finnifty: 'FINNIFTY', midcpnifty: 'MIDCPNIFTY', sensex: 'SENSEX', niftynxt50: 'NIFTYNXT50'};
-const SIDE = {ce: 'call', pe: 'put'};
+const INDEX: Words = {nifty: 'NIFTY', banknifty: 'BANKNIFTY', finnifty: 'FINNIFTY', midcpnifty: 'MIDCPNIFTY', sensex: 'SENSEX', niftynxt50: 'NIFTYNXT50'};
+const SIDE: Words = {ce: 'call', pe: 'put'};
 
-const clean = s => String(s ?? '').trim();
-const cap = s => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+const clean = (s: unknown): string => String(s ?? '').trim();
+const cap = (s: string): string => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
 /** A scenario code -> its plain name (`fallback`: the server's own name, parentheses dropped). */
-export function scenarioName(code, fallback = '') {
+export function scenarioName(code: unknown, fallback: unknown = ''): string {
   const k = clean(code).toUpperCase();
   if (SCENARIOS[k]) return SCENARIOS[k];
   const f = clean(fallback).replace(/\s*\([^)]*\)/g, '');
@@ -66,23 +66,23 @@ export function scenarioName(code, fallback = '') {
 
 /** A family / strategy key ('trial_banknifty_st30_ce', 'Trial nifty orb60', 'S02 trend pullback', 'my_dema_10_20_15')
  *  -> 'BANKNIFTY Supertrend 30 min, call (trial)'. A register id of the core map keeps its words. */
-export function familyName(key) {
+export function familyName(key: unknown): string {
   const raw = clean(key);
   if (!raw) return '';
-  const core = CORE_CODES[raw] ?? CORE_CODES[raw.toUpperCase()];
+  const core = (CORE_CODES as Words)[raw] ?? (CORE_CODES as Words)[raw.toUpperCase()];
   if (core) return cap(core);
   let words = raw.replace(/[·]/g, ' ').split(/[\s_-]+/).filter(Boolean).map(w => w.toLowerCase());
   const trial = words[0] === 'trial';
   if (trial) words = words.slice(1);
   if (/^s\d{2}$/.test(words[0] || '')) words = words.slice(1);   // research family numbers: S02 trend pullback
   if (words[0] === 'scenario' && words[1]) return scenarioName(words[1]);
-  const index = INDEX[words[0]] ? INDEX[words.shift()] : '';
+  const index = INDEX[words[0]] ? INDEX[words.shift() as string] : '';
   let side = '';
-  if (SIDE[words[words.length - 1]]) side = SIDE[words.pop()];
-  const out = [];
+  if (SIDE[words[words.length - 1]]) side = SIDE[words.pop() as string];
+  const out: string[] = [];
   for (let i = 0; i < words.length; i += 1) {
     const w = words[i];
-    let m;
+    let m: RegExpExecArray | null;
     if ((m = /^st(\d+)$/.exec(w))) out.push(`Supertrend ${m[1]} min`);
     else if ((m = /^orb(\d+)$/.exec(w))) out.push(`${m[1]}-min opening range`);
     else if (w === 'gapdown') out.push('gap-down');
@@ -98,7 +98,7 @@ export function familyName(key) {
 }
 
 /** A job name ('After-close: bar parity', 'scheduler-bar_parity') -> 'Price bars check'. */
-export function jobName(name) {
+export function jobName(name: unknown): string {
   const s = clean(name).replace(/^scheduler-/, '');
   const prefix = /^after-close:\s*/i.test(s) ? 'After-close: ' : '';
   const key = s.replace(/^after-close:\s*/i, '').replace(/[_-]+/g, ' ').trim().toLowerCase();
@@ -107,19 +107,19 @@ export function jobName(name) {
 }
 
 /** A GTT state code -> words. */
-export function gttWords(state) {
+export function gttWords(state: unknown): string {
   const k = clean(state).toLowerCase();
   return GTT[k] || cap(k.replace(/_/g, ' '));
 }
 
 /** An AI task id -> words. */
-export function taskName(task) {
+export function taskName(task: unknown): string {
   const k = clean(task);
   return TASKS[k] || TASKS[k.toLowerCase()] || cap(k.replace(/[-_/]+/g, ' '));
 }
 
 /** A model id ('qwen3:8b') -> 'Qwen 3 (8B) · on this PC'. `where` = where it runs ('' for no place words). */
-export function modelName(id, where = 'on this PC') {
+export function modelName(id: unknown, where: string = 'on this PC'): string {
   const k = clean(id);
   const m = /^([a-z]+?)(\d+(?:\.\d+)?)?:(\d+(?:\.\d+)?)b\b/i.exec(k);
   if (!m) return k;
@@ -129,7 +129,7 @@ export function modelName(id, where = 'on this PC') {
 
 /** A run id ('tuning-loop-20261111T195202Z', 'router-parity-2026-11-10', 'lane-qualification-3of4-adx20') -> a plain
  *  title with the day: 'Tuning loop · Wed 11 Nov', 'Router parity · Tue 10 Nov', 'Lane qualification, 3 of 4, ADX 20'. */
-export function runTitle(id) {
+export function runTitle(id: unknown): string {
   let s = clean(id);
   if (!s) return '';
   let day = '';
@@ -138,9 +138,9 @@ export function runTitle(id) {
     day = dayWords(`${stamp[1]}-${stamp[2]}-${stamp[3]}`);
     s = s.replace(stamp[0], '');
   }
-  const words = [];
+  const words: string[] = [];
   for (const w of s.split(/[-_\s]+/).filter(Boolean)) {
-    let m;
+    let m: RegExpExecArray | null;
     if ((m = /^(\d+)of(\d+)$/i.exec(w))) words.push(`, ${m[1]} of ${m[2]}`);
     else if ((m = /^(adx|rsi|ema|vwap)(\d+)$/i.exec(w))) words.push(`, ${m[1].toUpperCase()} ${m[2]}`);
     else if ((m = /^([a-z]+)(\d+)$/i.exec(w))) words.push(words[words.length - 1] === m[1].toLowerCase() ? m[2] : `${m[1].toLowerCase()} ${m[2]}`);
@@ -150,23 +150,23 @@ export function runTitle(id) {
   return day ? `${title} · ${day}` : title;
 }
 
-const KINDS = {scenario: scenarioName, family: familyName, job: jobName, gtt: gttWords, task: taskName, model: modelName, run: runTitle};
+const KINDS: Record<string, (key: unknown, second?: string) => string> = {scenario: scenarioName, family: familyName, job: jobName, gtt: gttWords, task: taskName, model: modelName, run: runTitle};
 /** The one entry: displayName('scenario', 'S1') -> 'Bearish trend day'. An unknown kind returns the fallback or the key. */
-export function displayName(kind, key, fallback = '') {
+export function displayName(kind: string, key: unknown, fallback: unknown = ''): string {
   const fn = KINDS[kind];
   if (!fn) return clean(fallback) || clean(key);
-  return kind === 'scenario' ? fn(key, fallback) : fn(key) || clean(fallback);
+  return kind === 'scenario' ? fn(key, fallback as string) : fn(key) || clean(fallback);
 }
 
 // UI refinement K1 (review of 16 Nov 2026: ticket numbers T-3584 and source paths core/broker/src/services/...py in the
 // Kite API list): a served sentence with its ticket ids dropped and every repository path or source file said as the
 // part of MarketMind it belongs to. The raw text stays the caller's tooltip.
-const PATH_OWNER = [[/^core\/broker\b/, 'the broker service'], [/^core\/market_data\b/, 'the market data service'],
+const PATH_OWNER: Array<[RegExp, string]> = [[/^core\/broker\b/, 'the broker service'], [/^core\/market_data\b/, 'the market data service'],
   [/^core\/ideas\b/, 'the ideas service'], [/^core\/orchestrator\b/, 'the ideas service'], [/^core\/trades\b/, 'the trades service'],
   [/^core\/collector\b/, 'the collector'], [/^core\/web\b/, 'the web app'], [/^core\/jobs\b|^core\/backtest\b/, 'the night jobs'],
   [/^ai\//, 'the AI service'], [/^core\/config\b/, 'the settings'], [/^(?:scripts|deploy)\//, 'the machine scripts']];
-const pathOwner = path => (PATH_OWNER.find(([rx]) => rx.test(path)) || [null, 'MarketMind'])[1];
-export function withoutCodes(text) {
+const pathOwner = (path: string): string => (PATH_OWNER.find(([rx]) => rx.test(path)) || [null, 'MarketMind'])[1];
+export function withoutCodes<T>(text: T): T | string {
   if (typeof text !== 'string') return text;
   let s = text
     .replace(/\s*\((?:[TD]-\d{3,}(?:\.[A-Z0-9]+)?(?:,\s*)?)+\)/g, '')
@@ -190,7 +190,7 @@ export const SCREEN_GUARD = Object.freeze([
   {name: 'family key', source: String.raw`\b(?:orb|st)\d{2,3}\b`},
 ]);
 /** Every guard hit in a rendered text: [{name, token}] (empty when the text reads plainly). */
-export function screenGuardHits(text) {
+export function screenGuardHits(text: unknown): Array<{name: string; token: string}> {
   const s = String(text || '');
   return SCREEN_GUARD.flatMap(g => (s.match(new RegExp(g.source, 'g')) || []).map(token => ({name: g.name, token})));
 }

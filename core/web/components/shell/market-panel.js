@@ -11,7 +11,7 @@ import {ageText, istClock, timestampAge} from '../../lib/ist-format';
 import {openRiskTotal} from '../../lib/open-risk';
 import {changeTone} from '../../lib/ui-core/kpi-state.js';
 import {countdown, phaseShort} from './model';
-import {shellPhase} from '../../lib/session-phase.js';
+import {shellPhase} from '../../lib/session-phase';
 import {KITE_TOKEN, kiteValidUntil} from '../../lib/kite-state';
 import {dayLabel, hmText, specialSession} from '../../lib/market-calendar.js';
 import {dataFreshness} from '../../lib/data-freshness';

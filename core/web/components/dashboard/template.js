@@ -19,7 +19,7 @@ export const DASHBOARD_KPI_HELP = Object.freeze({
 });
 
 const n = v => Number(v);
-// the phases before the open (lib/session-phase.js ids): the market trend is said once, in the Morning brief (T-2860)
+// the phases before the open (lib/session-phase.ts ids): the market trend is said once, in the Morning brief (T-2860)
 const BEFORE_OPEN = new Set(['EARLY', 'PREOPEN']);
 
 /** News on the trader's own trades and waiting ideas: the count of stories that name one of their symbols (the one

@@ -2,7 +2,7 @@
 // Accepted input: (a) NSE's csv text ("Securities in Ban For Trade Date 06-OCT-2026:" then "1,SYMBOL" rows),
 // (b) one symbol per line, (c) comma/space separated symbols.
 import {nearestSession} from './market-calendar.js';
-import {phaseAt} from './session-phase.js';
+import {phaseAt} from './session-phase';
 import {ideasBaseUrl} from './backend-transport.js';
 
 /**

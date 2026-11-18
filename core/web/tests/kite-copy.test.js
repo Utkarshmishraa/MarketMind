@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
 import { cleanCopyText, copyPlainText, execCommandCopy } from '../lib/clipboard';
-import { kiteDisplayName, kiteSymbol, parseTradingsymbol } from '../lib/personal-trades.js';
+import { kiteDisplayName, kiteSymbol, parseTradingsymbol } from '../lib/personal-trades';
 import CopyKiteSymbol, { COPY_LABEL } from '../components/personal/CopyKiteSymbol.jsx';
 
 // T-386 (user 7 Oct): "copy symbol" must paste the exact Kite tradingsymbol, also on the plain-HTTP LAN page

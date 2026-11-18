@@ -5,14 +5,14 @@ import {createRequire} from 'node:module';
 import {describe, expect, it} from 'vitest';
 import {exactMoney, fixed, moveText, percentOf, roundHalfUp, signedNumber} from '../lib/ui-core/money.js';
 import {addDays, dayLabel, expiryWords, sessionStep, tradingSessions} from '../lib/market-calendar.js';
-import {closingAuctionNote, phaseOf} from '../lib/session-phase.js';
+import {closingAuctionNote, phaseOf} from '../lib/session-phase';
 import * as kiteWords from '../lib/kite-state';
 import {kiteItem} from '../lib/readiness';
 import {servedReadiness} from './support/served-readiness.js';
 import {monitorSymbols, storiesAbout, storySymbols} from '../lib/story-match';
 import {banListState} from '../lib/ban-list';
 import {candleSession} from '../lib/market-day';
-import {chainWalls, wallsSummary} from '../lib/option-context.js';
+import {chainWalls, wallsSummary} from '../lib/option-context';
 import {kiteChip} from '../components/shell/market-panel.js';
 import {kiteTabView} from '../components/settings/model.js';
 

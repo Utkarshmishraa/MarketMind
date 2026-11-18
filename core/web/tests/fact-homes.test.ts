@@ -316,9 +316,9 @@ describe('one home per fact: pages other than the home only link', () => {
 // ── 3. one computation: the replaced copies stay deleted ────────────────────────────────────────────────────────────
 // [file, function] pairs the shared modules replaced (audit 31 Oct section 6, M1-M14). A file that no longer exists passes.
 export const RETIRED_COPIES: Array<[string, string, string]> = [
-  ['components/dashboard/schedule.js', 'phaseAt', 'M2: lib/session-phase.js phaseAt'],
-  ['components/shell/model.js', 'shellPhase', 'M2: lib/session-phase.js shellPhase'],
-  ['components/settings/model.js', 'phaseFor', 'M2: lib/session-phase.js phaseOf'],
+  ['components/dashboard/schedule.js', 'phaseAt', 'M2: lib/session-phase.ts phaseAt'],
+  ['components/shell/model.js', 'shellPhase', 'M2: lib/session-phase.ts shellPhase'],
+  ['components/settings/model.js', 'phaseFor', 'M2: lib/session-phase.ts phaseOf'],
   ['lib/kite-token.js', 'KITE_TOKEN', 'M1: lib/kite-state.ts KITE_TOKEN (one Kite docs fact)'],
   ['components/settings/model.js', 'kiteState', 'M1: lib/kite-state.ts kiteState; the Kite tab view is kiteTabView'],
   ['components/settings/model.js', 'sessionValidUntil', 'M1: lib/kite-state.ts kiteValidUntil'],
@@ -338,8 +338,8 @@ export const RETIRED_COPIES: Array<[string, string, string]> = [
   ['components/market-insight/model.js', 'previousTradingDay', 'M3: lib/market-calendar.js previousSessionDay (an alias)'],
   ['components/market-insight/model.js', 'isTradingDay', 'M3: dead (no caller); the calendar answers isTradingDay through dayState'],
   ['components/market-insight/model.js', 'expiryInfo', 'M3: lib/market-calendar.js expiryInfo'],
-  ['components/market-insight/model.js', 'frozenInfo', 'M4: lib/session-phase.js closingAuctionNote'],
-  ['components/dashboard/model.js', 'freezeNote', 'M4: lib/session-phase.js closingAuctionNote'],
+  ['components/market-insight/model.js', 'frozenInfo', 'M4: lib/session-phase.ts closingAuctionNote'],
+  ['components/dashboard/model.js', 'freezeNote', 'M4: lib/session-phase.ts closingAuctionNote'],
   ['components/dashboard/model.js', 'gapFor', 'M13: lib/market-day.ts gapFor'],
   ['components/dashboard/model.js', 'breadthView', 'M13: lib/market-day.ts breadthView'],
   ['components/dashboard/model.js', 'fromOpen', 'M13: lib/market-day.ts fromOpen'],
@@ -347,7 +347,7 @@ export const RETIRED_COPIES: Array<[string, string, string]> = [
   ['components/chart/ChartsView.jsx', 'sessionFacts', 'M13: lib/market-day.ts candleSession'],
   ['lib/desk-logic/desk-rows.js', 'positionLevels', 'M7: lib/position-levels.js positionLevels'],
   ['lib/item-levels.js', 'levelsOfItem', 'M7: lib/position-levels.js levelsOfItem'],
-  ['components/market-insight/model.js', 'wallsSummary', 'M9: lib/option-context.js wallsSummary on chainWalls'],
+  ['components/market-insight/model.js', 'wallsSummary', 'M9: lib/option-context.ts wallsSummary on chainWalls'],
   ['components/dashboard/template.js', 'mySymbols', 'M10: lib/story-match.ts'],
   ['components/dashboard/template.js', 'tickersOf', 'M10: lib/story-match.ts storySymbols'],
   ['components/portfolio/holdings-view.js', 'newsBySymbol', 'M10: lib/story-match.ts storiesAbout'],

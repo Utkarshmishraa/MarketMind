@@ -101,7 +101,7 @@ export function gapRows(row) {
   ];
 }
 
-/** The register row of a family for its rules and go-live (lib/strategy-register.js registerView), or null. */
+/** The register row of a family for its rules and go-live (lib/strategy-register.ts registerView), or null. */
 export function registerRowOf(row) {
   const reg = row.raw?.register;
   return reg ? registerView({families: [reg]}).rows[0] || null : null;

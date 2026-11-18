@@ -4,7 +4,7 @@
 // after the close the final list says what changed. Every word is the ideas service's. Fixed SIMULATED body; no pixels.
 // Old code: nextSetups had no grade / day move / hold / overnight / changes, and the card hid the list while ideas waited.
 import {describe, expect, it} from 'vitest';
-import {watchlistView} from '../lib/tomorrow-watchlist.js';
+import {watchlistView} from '../lib/tomorrow-watchlist';
 
 const PROVISIONAL = {desk_visible: true, state: 'UPCOMING', provisional: true, label: 'RESEARCH',
   title: 'Provisional · for tomorrow · built 15:10', heading: 'Provisional · for tomorrow · built 15:10: 2 picks',

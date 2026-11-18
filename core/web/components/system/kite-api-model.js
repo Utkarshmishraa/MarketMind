@@ -3,7 +3,7 @@
 // core/config/kite_api_catalogue.yaml): the status filter with its counts, each area's rows, and what a row offers
 // (an on / off switch and a Test for the switchable read-only readers; a future row only its locked line).
 // UI refinement K1 (review of 16 Nov 2026: ticket numbers and source paths on screen, 96 elements past the right edge):
-// every served sentence of a row in words (lib/plain-words.js withoutCodes: no ticket id, a path said as its service);
+// every served sentence of a row in words (lib/plain-words.ts withoutCodes: no ticket id, a path said as its service);
 // the card wraps every value (SystemScreens.module.css .group).
 import {withoutCodes} from '@/lib/plain-words';
 import {isoDaysInWords} from '@/lib/ist-format';

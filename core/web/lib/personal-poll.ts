@@ -1,4 +1,4 @@
-// T-1655: the personal panels' poll periods, apart from lib/personal-trades.js (formatters and Tracker calls) so the
+// T-1655: the personal panels' poll periods, apart from lib/personal-trades.ts (formatters and Tracker calls) so the
 // shell's data layer (hooks/query-core) does not ship that module with every page.
 // Live 8 Oct 2026 ("UI shows my trades late"): the personal panels polled every 15-60 s on top of the Tracker's own
 // Kite read. They re-read the Tracker every 15 s, in session too (lead decision 24 Oct 2026, T-1767 G10: the same load as

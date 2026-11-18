@@ -1,4 +1,3 @@
-// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // 6 Oct (UI review): Session control is the "control manager": one row per feature/service with its current state,
 // who/what it affects and where it is changed. Pure helpers (tested without rendering).
 //
@@ -25,20 +24,26 @@
 
 import {sentenceMoney} from './ui-core/money.js';
 
-const yes = (v) => ['true', 'yes', 'on', '1', 'enabled'].includes(String(v ?? '').trim().toLowerCase());
-const no = (v) => ['false', 'no', 'off', '0', 'disabled'].includes(String(v ?? '').trim().toLowerCase());
+// A served JSON body: its fields are read as the server sends them.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Served = Record<string, any>;
+/** One row of System › Settings' controls list (components/settings). */
+export type ControlRow = Served;
+type SwitchSpec = {name: string; id: string; title: string; labels: Record<string, string>; affects: string};
+const yes = (v: unknown): boolean => ['true', 'yes', 'on', '1', 'enabled'].includes(String(v ?? '').trim().toLowerCase());
+const no = (v: unknown): boolean => ['false', 'no', 'off', '0', 'disabled'].includes(String(v ?? '').trim().toLowerCase());
 
-function byId(overview) {
+function byId(overview: Served | null | undefined): Record<string, Served> {
   const rows = Array.isArray(overview?.settings) ? overview.settings : [];
-  return Object.fromEntries(rows.map((r) => [r.id, r]));
+  return Object.fromEntries(rows.map((r: Served) => [r.id, r]));
 }
 
-function checkMap(today) {
-  return Object.fromEntries((today?.checks || []).map((c) => [c.name, c]));
+function checkMap(today: Served | null | undefined): Record<string, Served> {
+  return Object.fromEntries((today?.checks || []).map((c: Served) => [c.name, c]));
 }
 
 /** on | off | unknown from a yes/no-like value. */
-export function switchState(value) {
+export function switchState(value: unknown): 'on' | 'off' | 'unknown' {
   if (yes(value)) return 'on';
   if (no(value)) return 'off';
   return 'unknown';
@@ -48,14 +53,14 @@ export const ALERT_CAP_PATH = '/api/ideas/ui-prefs/alert-cap';
 const SAFETY_ROWS = new Set(['engine']);
 
 /** Choices for the alert-cap select: '' (no cap) first, then the server's choices, plus the stored value if odd. */
-export function alertCapChoices(cap) {
-  const list = Array.isArray(cap?.choices) && cap.choices.length ? cap.choices.map(Number).filter(Number.isFinite) : [];
+export function alertCapChoices(cap: Served | null | undefined): string[] {
+  const list: number[] = Array.isArray(cap?.choices) && cap.choices.length ? cap.choices.map(Number).filter(Number.isFinite) : [];
   if (cap?.value != null && !list.includes(Number(cap.value))) list.push(Number(cap.value));
   return ['', ...list.sort((a, b) => a - b).map(String)];
 }
 
 /** Body for POST ui-prefs/alert-cap from a select value ('' = no cap). Rejects anything that is not a whole number. */
-export function alertCapBody(selected, source = 'web') {
+export function alertCapBody(selected: unknown, source: string = 'web'): {value: number | null; source: string} {
   if (selected === '' || selected == null) return {value: null, source};
   const value = Number(selected);
   if (!Number.isInteger(value) || value <= 0) throw new Error('Alerts per day must be a whole number or "No cap"');
@@ -65,7 +70,7 @@ export function alertCapBody(selected, source = 'web') {
 export const DAY_LOSS_PATH = '/api/ideas/ui-prefs/day-loss';
 
 /** Body for POST ui-prefs/day-loss from the typed rupees ('' = no limit). Rejects anything that is not more than 0. */
-export function dayLossBody(text, source = 'web') {
+export function dayLossBody(text: unknown, source: string = 'web'): {value: number | null; source: string} {
   const raw = String(text ?? '').replace(/[₹,\s]/g, '');
   if (raw === '') return {value: null, source};
   const value = Number(raw);
@@ -77,8 +82,8 @@ export function dayLossBody(text, source = 'web') {
 // /api/ideas/ui-prefs/switches, POST .../switches/<name>; core/ideas/runtime_switches.py). Owner only: a viewer's write is
 // refused by the web proxy and by decisions. They apply on the next pass, within a minute.
 export const SWITCHES_PATH = '/api/ideas/ui-prefs/switches';
-const ON_OFF = {true: 'on', false: 'off'};
-export const SWITCH_CONTROLS = [
+const ON_OFF: Record<string, string> = {true: 'on', false: 'off'};
+export const SWITCH_CONTROLS: SwitchSpec[] = [
   {
     name: 'option_bars_source', id: 'option-bars', title: 'Option bars from',
     labels: {kite_history: 'Kite history', measure: 'Measure', stream: 'Live stream'},
@@ -103,8 +108,8 @@ export const SWITCH_CONTROLS = [
 export const SCENARIO_PREFIX = 'scenario.';
 // T-3426 (owner 13 Nov 2026): one on / off switch per live My strategy (strategy.<FAMILY>), the same rule; flipped on Research › Results
 export const STRATEGY_PREFIX = 'strategy.';
-const SCENARIO_LABELS = {on: 'On', off: 'Off'};
-const scenarioSpec = (name, sw) => ({
+const SCENARIO_LABELS: Record<string, string> = {on: 'On', off: 'Off'};
+const scenarioSpec = (name: string, sw?: Served | null): SwitchSpec => ({
   name, id: `scenario-${name.slice(SCENARIO_PREFIX.length)}`,
   title: `Options scenario ${name.slice(SCENARIO_PREFIX.length)}: ${sw?.label || name.slice(SCENARIO_PREFIX.length)}`,
   labels: SCENARIO_LABELS,
@@ -112,24 +117,24 @@ const scenarioSpec = (name, sw) => ({
 });
 
 /** A switch value as the select holds it ('on' / 'off' for on/off switches). */
-const choiceOf = (value) => (typeof value === 'boolean' ? ON_OFF[value] : String(value ?? ''));
+const choiceOf = (value: unknown): string => (typeof value === 'boolean' ? ON_OFF[String(value)] : String(value ?? ''));
 
 /** Body for POST ui-prefs/switches/<name> from a select value; refuses a value that is not one of the switch's choices. */
-export function switchBody(name, selected, source = 'web') {
-  const spec = String(name).startsWith(SCENARIO_PREFIX) ? scenarioSpec(name)
+export function switchBody(name: string, selected: string, source: string = 'web'): {value: unknown; source: string} {
+  const spec: {labels: Record<string, string>} | undefined = String(name).startsWith(SCENARIO_PREFIX) ? scenarioSpec(name)
     : String(name).startsWith(STRATEGY_PREFIX) ? {labels: SCENARIO_LABELS} : SWITCH_CONTROLS.find(s => s.name === name);
   if (!spec || !(selected in spec.labels)) throw new Error(`Choose one of: ${spec ? Object.values(spec.labels).join(', ') : 'nothing'}`);
   return {value: selected === 'on' ? true : selected === 'off' ? false : selected, source};
 }
 
 /** The switch rows of the controls. switches: undefined = still loading, null = endpoint unreadable (read-only). */
-function switchRows(switches) {
+function switchRows(switches: Served | null | undefined): ControlRow[] {
   const known = Boolean(switches) && typeof switches === 'object';
-  const scenarios = known ? Object.keys(switches).filter(n => n.startsWith(SCENARIO_PREFIX)).map(n => scenarioSpec(n, switches[n])) : [];
+  const scenarios = known ? Object.keys(switches as Served).filter(n => n.startsWith(SCENARIO_PREFIX)).map(n => scenarioSpec(n, (switches as Served)[n])) : [];
   return [...SWITCH_CONTROLS, ...scenarios].map(({name, id, title, labels, affects}) => {
-    const sw = known ? switches[name] : null;
+    const sw = known ? (switches as Served)[name] : null;
     const current = sw ? choiceOf(sw.value) : '';
-    const word = (v) => labels[choiceOf(v)] || 'not set';
+    const word = (v: unknown): string => labels[choiceOf(v)] || 'not set';
     const changed = sw?.set_at
       ? ` · changed ${String(sw.set_at).slice(0, 16).replace('T', ' ')} UTC by ${sw.set_by || 'the owner'}${sw.previous != null ? ` (was ${word(sw.previous)})` : ''}`
       : ' · from the settings file (not changed here yet)';
@@ -143,17 +148,19 @@ function switchRows(switches) {
   });
 }
 
-const how = (row, fallback) => (row?.how_to_change ? String(row.how_to_change) : fallback);
+const how = (row: Served | null | undefined, fallback: string): string => (row?.how_to_change ? String(row.how_to_change) : fallback);
 
 /**
  * @param {{overview?: any, today?: any, testMode?: any, engine?: any, batch?: any, alertCap?: any}} input
  * @returns {Array<{id:string,name:string,state:'on'|'off'|'unknown',value:string,affects:string,change:string,detail:string,writable:boolean,readOnly:'safety'|'no-endpoint'|null,link?:string,choices?:string[],selected?:string}>}
  */
-export function buildControls({overview = null, today = null, testMode = null, engine = null, batch = null, alertCap = undefined, dayLoss = undefined, switches = undefined} = {}) {
+export function buildControls({overview = null, today = null, testMode = null, engine = null, batch = null, alertCap = undefined, dayLoss = undefined, switches = undefined}: {
+  overview?: Served | null; today?: Served | null; testMode?: Served | null; engine?: Served | null; batch?: Served | null;
+  alertCap?: Served | null; dayLoss?: Served | null; switches?: Served | null} = {}): ControlRow[] {
   const s = byId(overview);
   const c = checkMap(today);
-  const out = [];
-  const add = (row) => out.push({writable: false, detail: '', readOnly: SAFETY_ROWS.has(row.id) ? 'safety' : 'no-endpoint', ...row});
+  const out: ControlRow[] = [];
+  const add = (row: ControlRow) => out.push({writable: false, detail: '', readOnly: SAFETY_ROWS.has(row.id) ? 'safety' : 'no-endpoint', ...row});
 
   // Signal engine mode: observe = record only, submit = approvable ideas. "off" when the engine is not running.
   const mode = s['engine.mode']?.display || s['engine.mode']?.value;
@@ -184,24 +191,24 @@ export function buildControls({overview = null, today = null, testMode = null, e
   const capKnown = Boolean(alertCap) && typeof alertCap === 'object';
   out.push({
     id: 'alert-cap', name: 'Alerts shown per day (display cap)',
-    state: capKnown ? (alertCap.value == null ? 'off' : 'on') : 'unknown',
-    value: capKnown ? (alertCap.value == null ? 'No cap' : `${alertCap.value} per day`) + (alertCap.set_at ? ` · set ${String(alertCap.set_at).slice(0, 16).replace('T', ' ')} UTC${alertCap.source ? ` from ${alertCap.source}` : ''}` : '')
+    state: capKnown && alertCap ? (alertCap.value == null ? 'off' : 'on') : 'unknown',
+    value: capKnown && alertCap ? (alertCap.value == null ? 'No cap' : `${alertCap.value} per day`) + (alertCap.set_at ? ` · set ${String(alertCap.set_at).slice(0, 16).replace('T', ' ')} UTC${alertCap.source ? ` from ${alertCap.source}` : ''}` : '')
       : alertCap === null ? 'not reported (ideas service unreachable)' : 'checking…',
     affects: 'Alert feed only: after this many new-idea ACTION / INFO alerts today the rest collapse into one line and stay in the alert history. Alerts about your own taken trades are never capped. Nothing is approved, sent or ordered.',
     change: 'Here, or the Alerts/day selector on the ideas service dashboard (same saved value for every device).',
-    detail: capKnown && alertCap.rule ? String(alertCap.rule) : '',
+    detail: capKnown && alertCap?.rule ? String(alertCap.rule) : '',
     writable: capKnown, readOnly: capKnown ? null : 'no-endpoint',
     choices: capKnown ? alertCapChoices(alertCap) : [],
-    selected: capKnown && alertCap.value != null ? String(alertCap.value) : '',
+    selected: capKnown && alertCap?.value != null ? String(alertCap.value) : '',
   });
 
   // T-2509 W: your own daily-loss limit (warning only). dayLoss: undefined = still loading, null = endpoint unreadable.
   const lossKnown = Boolean(dayLoss) && typeof dayLoss === 'object';
-  const limit = lossKnown && typeof dayLoss.value === 'number' && dayLoss.value > 0 ? dayLoss.value : null;
+  const limit = lossKnown && typeof dayLoss?.value === 'number' && dayLoss.value > 0 ? (dayLoss.value as number) : null;
   out.push({
     id: 'day-loss', name: 'Daily loss limit (warning only)',
     state: lossKnown ? (limit === null ? 'off' : 'on') : 'unknown',
-    value: lossKnown ? (limit === null ? 'No limit' : `${sentenceMoney(limit)} per day`) + (dayLoss.set_at ? ` · set ${String(dayLoss.set_at).slice(0, 16).replace('T', ' ')} UTC${dayLoss.source ? ` from ${dayLoss.source}` : ''}` : '')
+    value: lossKnown ? (limit === null ? 'No limit' : `${sentenceMoney(limit)} per day`) + (dayLoss?.set_at ? ` · set ${String(dayLoss.set_at).slice(0, 16).replace('T', ' ')} UTC${dayLoss.source ? ` from ${dayLoss.source}` : ''}` : '')
       : dayLoss === null ? 'not reported (ideas service unreachable)' : 'checking…',
     affects: 'Ideas › Room today only: amber near this limit, red past it. It only warns: it never blocks, gates or sizes a trade, and nothing is approved, sent or ordered.',
     change: 'Here (one saved value for every device); leave it empty for no limit.',

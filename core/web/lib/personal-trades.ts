@@ -1,38 +1,42 @@
-// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // Personal trades (user, 5 Oct 2026): the user's own Kite positions and closed trades, tracked by the Trade Tracker.
 // Read-only towards the broker: the browser only talks to MIA services through the same-origin proxy, never to Kite,
 // and nothing here places, modifies or cancels an order. Unknown values render as "—", never 0.
 import { ideasBaseUrl, serverBaseUrl, trackerBaseUrl } from './backend-transport';
 import { formatNumber } from './ui-core/intl-cache.js';
 
+// A served JSON body: its fields are read as the server sends them.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Served = Record<string, any>;
+type Fetcher = typeof fetch | null | undefined;
+
 export const DASH = '—';
 
-export const isNum = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
+export const isNum = (v: unknown): boolean => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
 
-export function fmtInt(v) { return isNum(v) ? formatNumber(v, 'en-IN') : DASH; }
+export function fmtInt(v: unknown): string { return isNum(v) ? formatNumber(v, 'en-IN') : DASH; }
 
 // Zerodha Kite names (user, 5 Oct 2026): show contracts the way Kite does and copy the exact Kite tradingsymbol.
 // Same rules as market_contracts/kite_names.py::kite_display_name (Python); tests/personal-trades.test.js checks the
 // same cases as orchestrator/tests/test_kite_names.py. Weekly: NIFTY26O0622400CE -> "NIFTY 6th w OCT 22400 CE";
 // monthly: NIFTY26OCT22400CE -> "NIFTY OCT 22400 CE"; future: NIFTY26OCTFUT -> "NIFTY OCT FUT"; equity unchanged.
 const KITE_MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-const KITE_WEEKLY_CODES = { O: 10, N: 11, D: 12 };
+const KITE_WEEKLY_CODES: Record<string, number> = { O: 10, N: 11, D: 12 };
 const KITE_WEEKLY = String.raw`(\d{2})([1-9OND])(\d{2})(\d+(?:\.\d+)?)(CE|PE)$`;
 const KITE_MONTHLY = String.raw`(\d{2})([A-Z]{3})(\d+(?:\.\d+)?)(CE|PE)$`;
 const KITE_FUTURE = String.raw`(\d{2})([A-Z]{3})FUT$`;
 
-export function ordinal(day) {
+export function ordinal(day: unknown): string {
   const d = Number(day);
-  const suffix = d % 100 >= 11 && d % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[d % 10] || 'th');
+  const suffix = d % 100 >= 11 && d % 100 <= 13 ? 'th' : (({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[d % 10] || 'th');
   return `${d}${suffix}`;
 }
 
-export function formatStrike(strike) {
+export function formatStrike(strike: unknown): string {
   const v = Number(strike);
   return Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
 }
 
-const isoParts = expiry => {
+const isoParts = (expiry: unknown): {month: number; day: number} | null => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(expiry || ''));
   return m ? { month: Number(m[2]), day: Number(m[3]) } : null;
 };
@@ -44,7 +48,7 @@ const isoParts = expiry => {
 // Never invents a symbol: inner spaces are not squeezed out.
 const ZERO_WIDTH = /[\u200b-\u200d\u2060\ufeff]/g;
 const EDGE_SPACE = /^[\s\u00a0\u3000]+|[\s\u00a0\u3000]+$/g;
-export function kiteSymbol(raw) {
+export function kiteSymbol(raw: unknown): string | null {
   if (raw == null) return null;
   let text = String(raw);
   try { text = text.normalize('NFKC'); } catch { /* old engine: keep as is */ }
@@ -53,10 +57,12 @@ export function kiteSymbol(raw) {
   return /^[A-Z0-9][A-Z0-9&._-]*$/.test(text) ? text : null;
 }
 
-export function parseTradingsymbol(tradingsymbol, underlying) {
+export type ParsedSymbol = {style: 'WEEKLY' | 'MONTHLY' | 'FUTURE'; underlying: string; month: number; day: number | null;
+  strike: number | null; option_type: string};
+export function parseTradingsymbol(tradingsymbol: unknown, underlying?: unknown): ParsedSymbol | null {
   const symbol = kiteSymbol(tradingsymbol) || '';
   const root = String(underlying || '').trim().toUpperCase();
-  const tails = root && symbol.startsWith(root) ? [[root, symbol.slice(root.length)]] : [];
+  const tails: Array<[string, string]> = root && symbol.startsWith(root) ? [[root, symbol.slice(root.length)]] : [];
   for (const pattern of [KITE_WEEKLY, KITE_MONTHLY, KITE_FUTURE]) {
     const m = new RegExp(String.raw`^([A-Z0-9&\-]+?)` + pattern).exec(symbol);
     if (m) tails.push([m[1], symbol.slice(m[1].length)]);
@@ -81,7 +87,9 @@ export function parseTradingsymbol(tradingsymbol, underlying) {
   return null;
 }
 
-export function kiteDisplayName({ underlying, expiry, strike, option_type: optionType, tradingsymbol, monthly } = {}) {
+export type DisplayNameInput = {underlying?: unknown; expiry?: unknown; strike?: unknown; option_type?: unknown; tradingsymbol?: unknown;
+  monthly?: unknown; [key: string]: unknown};
+export function kiteDisplayName({ underlying, expiry, strike, option_type: optionType, tradingsymbol, monthly }: DisplayNameInput = {}): string {
   const parsed = tradingsymbol ? parseTradingsymbol(tradingsymbol, underlying) : null;
   const kind = String(optionType || parsed?.option_type || '').toUpperCase();
   const name = String(underlying || parsed?.underlying || tradingsymbol || '').trim().toUpperCase();
@@ -94,7 +102,7 @@ export function kiteDisplayName({ underlying, expiry, strike, option_type: optio
   const isMonthly = parsed && ['WEEKLY', 'MONTHLY'].includes(parsed.style) ? parsed.style === 'MONTHLY'
     : monthly != null ? Boolean(monthly) : false;
   const strikeValue = isNum(strike) ? strike : parsed?.strike;
-  const parts = [name];
+  const parts: string[] = [name];
   if (month) parts.push(isMonthly || !day ? month : `${ordinal(day)} w ${month}`);
   if (isNum(strikeValue)) parts.push(formatStrike(strikeValue));
   parts.push(kind);
@@ -102,7 +110,7 @@ export function kiteDisplayName({ underlying, expiry, strike, option_type: optio
 }
 
 // The name to show for a position or closed trade: the server's display_name, else built here with the same rules.
-export function displayNameOf(p = {}) {
+export function displayNameOf(p: Served = {}): string {
   if (p.display_name) return p.display_name;
   const kind = String(p.kind || '').toUpperCase();
   const optionType = p.option_type || (kind === 'FUTURE' ? 'FUT' : null);
@@ -110,53 +118,53 @@ export function displayNameOf(p = {}) {
 }
 
 // ── Fetchers ─────────────────────────────────────────────────────────────────────────────────────────────
-export function problem(data, status, service) {
+export function problem(data: Served | null | undefined, status: unknown, service: string): string {
   const d = data?.detail;
   if (typeof d === 'string' && d) return d;
-  if (Array.isArray(d)) return d.map(x => x?.msg || String(x)).join('; ');
+  if (Array.isArray(d)) return d.map((x: Served) => x?.msg || String(x)).join('; ');
   return `${service} request failed (${status || 'unreachable'})`;
 }
 
-async function call(fetcher, url, init, service) {
-  let res;
+async function call(fetcher: Fetcher, url: string, init: RequestInit, service: string): Promise<Served> {
+  let res: Response;
   try { res = await (fetcher || globalThis.fetch)(url, { cache: 'no-store', ...init }); }
   catch { throw new Error(`${service} unreachable`); }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) { const e = new Error(problem(data, res.status, service)); e.status = res.status; throw e; }
+  if (!res.ok) { const e = new Error(problem(data, res.status, service)) as Error & {status?: number}; e.status = res.status; throw e; }
   return data || {};
 }
 
 // T-2241: the last ETag + body of each conditional read (memory only, this tab), sent back as If-None-Match; a 304 is
 // that body again, so an unchanged trade file re-read costs no body.
-const VALIDATORS = new Map();
+const VALIDATORS = new Map<string, {etag: string; data: Served}>();
 const VALIDATORS_MAX = 32;
 
-async function conditionalCall(fetcher, url, service) {
+async function conditionalCall(fetcher: Fetcher, url: string, service: string): Promise<Served> {
   const memo = VALIDATORS.get(url);
-  let res;
+  let res: Response;
   try { res = await (fetcher || globalThis.fetch)(url, { cache: 'no-store', headers: memo ? { 'If-None-Match': memo.etag } : {} }); }
   catch { throw new Error(`${service} unreachable`); }
   if (res.status === 304 && memo) return memo.data;
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) { const e = new Error(problem(data, res.status, service)); e.status = res.status; throw e; }
+  if (!res.ok) { const e = new Error(problem(data, res.status, service)) as Error & {status?: number}; e.status = res.status; throw e; }
   const etag = res.headers?.get?.('ETag');
   if (etag) {
     VALIDATORS.delete(url);
     VALIDATORS.set(url, { etag, data: data || {} });
-    while (VALIDATORS.size > VALIDATORS_MAX) VALIDATORS.delete(VALIDATORS.keys().next().value);
+    while (VALIDATORS.size > VALIDATORS_MAX) VALIDATORS.delete(VALIDATORS.keys().next().value as string);
   }
   return data || {};
 }
 
 /** T-2241: one closed leg's whole file from the Tracker (the same leg the full closed-trades read sends). */
-export async function getPersonalTrade(id, fetcher) {
+export async function getPersonalTrade(id: string | number, fetcher?: Fetcher): Promise<Served | null> {
   const data = await conditionalCall(fetcher, `${trackerBaseUrl()}/api/trades/personal/closed/${encodeURIComponent(id)}`, 'Your trade record');
   return data?.item || null;
 }
 
 // T-3285 (restored from e2cc54be4^): the Zerodha Console tradebook CSV goes to the server, which parses it server-side;
 // the file is not kept in the browser. Kite's API gives only today's fills; older history comes from this import.
-export async function importTradebook(file, fetcher) {
+export async function importTradebook(file: File | null | undefined, fetcher?: Fetcher): Promise<Served> {
   if (!file) throw new Error('Choose the Console tradebook CSV first');
   const body = new FormData();
   body.append('file', file, file.name || 'tradebook.csv');
@@ -164,19 +172,19 @@ export async function importTradebook(file, fetcher) {
   return call(fetcher, `${serverBaseUrl()}/kite/tradebook/import`, { method: 'POST', body }, 'MarketMind server');
 }
 
-export async function syncPersonal(fetcher) {
+export async function syncPersonal(fetcher?: Fetcher): Promise<Served> {
   return call(fetcher, `${trackerBaseUrl()}/api/trades/personal/sync`, { method: 'POST' }, 'Your trade record');
 }
 
 // FT-40: event types are enum names; show words ("Personal opened"), never the raw constant.
-export function eventName(type) {
+export function eventName(type: unknown): string {
   if (!type) return DASH;
   const words = String(type).toLowerCase().replace(/_+/g, ' ').trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : DASH;
 }
 
 // T-1048, restored 9 Nov 2026: "Track with this plan": record that an open trade follows one matching idea's plan. No order.
-export async function adoptIdeaPlan({positionId, ideaId, reason = ''}, fetcher) {
+export async function adoptIdeaPlan({positionId, ideaId, reason = ''}: {positionId: unknown; ideaId: unknown; reason?: string}, fetcher?: Fetcher): Promise<Served> {
   return call(fetcher, `${ideasBaseUrl()}/api/ideas/links/adopt?mode=live`,
     { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ idea_id: ideaId, position_id: positionId, ...(reason ? { override_reason: reason } : {}) }) }, 'ideas service');

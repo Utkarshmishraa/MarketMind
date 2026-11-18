@@ -14,7 +14,7 @@ import { INDEX_LIST } from '../lib/indices.js';
 import { openRiskTotal as openRiskView } from '../lib/open-risk';
 import { documentTitleFor, isTypingTarget, PAGES, pageFor, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
 import { NO_ORDERS_LINE, countdown, phaseShort } from '../components/shell/model.js';
-import { shellPhase } from '../lib/session-phase.js';
+import { shellPhase } from '../lib/session-phase';
 import { INDICES_SESSION_MS, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
 import { servedReadiness } from './support/served-readiness.js';
 import { OFF_MARKET_POLL_MS } from '../lib/poll-cadence';

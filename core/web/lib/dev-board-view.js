@@ -9,7 +9,7 @@
 // T-1625: ages come from the day the task database recorded for the ticket's stage (row.dates: created, started,
 // built, done, from scripts/tasks.py); only when that day is unknown is the latest date in the ticket's text used, and
 // the row says so in words ("date unknown").
-import {plainText} from './plain-words.js';
+import {plainText} from './plain-words';
 import {istDateTime} from './ist-format.js';
 
 /** Tunable numbers of the view in one place (the UI tests read behaviour, not these values). */

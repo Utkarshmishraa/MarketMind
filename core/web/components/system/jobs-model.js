@@ -109,7 +109,7 @@ export function jobRows({health, overview, next}) {
     const nextRun = isChain(job)
       ? (level === 'act' && job.next_attempt_at && !job.retry_stopped ? `${istClock(job.next_attempt_at)} (retry)` : next?.word || '—')
       : last !== null && job.interval_seconds > 0 ? short(last + job.interval_seconds * 1000) : '—';
-    // UI refinement S1: the job's plain name from the one display-name map (lib/plain-words.js jobName)
+    // UI refinement S1: the job's plain name from the one display-name map (lib/plain-words.ts jobName)
     return {key: String(job.id ?? i), kind: isChain(job) ? 'chain' : 'other', job, alert, level, name: jobName(String(job.name || job.id || 'Job')),
       state: stateWord(job, alert, stopped), lastRun: short(job.last_run_at), duration: durationOf(job), nextRun,
       sub: alert ? alert.summary : level !== 'info' && job.error ? plainText(String(job.error)) : null, ...todoOf(job, level, nextRun), order: i};

@@ -8,11 +8,11 @@
 //   strike are then listed, and the monthly contract shows only the month name and the strike ("BSE NOV 4000 CE").
 // So the text copied for Kite's search is "<UNDERLYING> <STRIKE> <CE|PE>" and the trader picks the expiry the card
 // names from that list. NOT VERIFIED from a Zerodha source: whether Kite's search takes the full trading code
-// ("BSE26NOV4000CE"), and how Kite names a weekly contract ("17th w NOV" is this app's own rule, lib/personal-trades.js).
+// ("BSE26NOV4000CE"), and how Kite names a weekly contract ("17th w NOV" is this app's own rule, lib/personal-trades.ts).
 // A link that opens one contract in the Kite web app is not documented there either: "Open Kite" opens Kite and the
 // search text is already on the clipboard.
 import {istDateWeekday} from './ist-format.js';
-import {formatStrike, kiteDisplayName, kiteSymbol, parseTradingsymbol} from './personal-trades.js';
+import {formatStrike, kiteDisplayName, kiteSymbol, parseTradingsymbol} from './personal-trades';
 
 export const KITE_SEARCH_SOURCE = Object.freeze({
   url: 'https://support.zerodha.com/category/trading-and-markets/general-kite/kite-mw/articles/how-do-i-add-nifty-and-banknifty-options-to-my-market-watch',

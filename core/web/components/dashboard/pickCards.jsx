@@ -1,12 +1,12 @@
 // The Dashboard's pick cards (moved out of Dashboard.jsx, owner 12 Nov 2026): Trade ideas with the next session's
 // list, Tomorrow's watchlist, the provisional list built in session for the next one, and how the last list did. Every
 // list is a grid of compact tiles (PickRow: name and side chip, numbers as chips, one short line); the long
-// sentences sit in each card's detail popup. Words from lib/tomorrow-watchlist.js; RESEARCH only.
+// sentences sit in each card's detail popup. Words from lib/tomorrow-watchlist.ts; RESEARCH only.
 import {DetailPanel, Loading} from '@/components/ui';
 import {CLOSED_CHIP} from '@/lib/data-freshness';
 import PickRow, {PickGrid} from './PickRow';
 import {WatchlistItems, WatchlistResults} from './TomorrowWatchlist';
-import {watchlistView} from '@/lib/tomorrow-watchlist.js';
+import {watchlistView} from '@/lib/tomorrow-watchlist';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import styles from './Dashboard.module.css';
 

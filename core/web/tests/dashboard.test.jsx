@@ -4,7 +4,7 @@ import { breadthView, fromOpen, gapFor } from '../lib/market-day';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { phaseAt } from '../lib/session-phase.js';
+import { phaseAt } from '../lib/session-phase';
 import { dayLabel, dayStatus, hmText } from '../lib/market-calendar.js';
 // T-1402: open risk (openRiskView), India VIX (vixView), readiness (readinessLine) and the Needs-you counts
 // (criticalAlerts / deskSummary) left the Dashboard: the Market & status panel and the Alert box show them once
@@ -280,7 +280,7 @@ describe('09:16 on a gap day (must-fix 3)', () => {
 describe('closing auction freeze (must-fix 4)', () => {
   it('15:20 greys the heatmap, movers, breadth and sectors with the auction window', () => {
     const { view, html } = page(ist(D, '15:20:00'), { insight: insightAt(`${D}T15:14:58+05:30`) });
-    // T-2507 audit M4: the one closing-auction note (lib/session-phase.js), the same words as Options
+    // T-2507 audit M4: the one closing-auction note (lib/session-phase.ts), the same words as Options
     expect(view.frozen).toBe('Closing auction 15:15–15:35: index and stock prices are frozen, not live. Official close after 15:35. Options trade to 15:40.');
     const t = text(html);
     expect(view.phase.id).toBe('AUCTION');

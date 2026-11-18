@@ -2,7 +2,7 @@
 // T-2322 (owner 29 Oct): one plain line in Ideas' selected option card (an idea to approve, an approved idea waiting
 // for your entry, or a contract waiting for its trigger): where the contract's strike, and the idea's underlying stop,
 // sit against the strikes with the most put and call positions in its index's option chain, and (T-2507 B2, design 8.2 /
-// 8.3) what the positions at that strike are doing, in the words of lib/option-context.js ("Calls being written at
+// 8.3) what the positions at that strike are doing, in the words of lib/option-context.ts ("Calls being written at
 // 25,050"; never "writer" or "buyer", never OI on the face), with the chain's time and "context, not a signal" (the
 // untested-walls note is its tooltip). The chain is read only for the contract on screen, through the Insight relay keys
 // the Options page uses (INSIGHT_QUERIES.oi, and .atm for the near-price build-up). Context only: it never changes a lane,

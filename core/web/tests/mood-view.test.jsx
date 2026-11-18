@@ -11,7 +11,7 @@ import {insightsCards} from '../components/mood/insights-model';
 import DeskRows, {DeskRow, rowUnderlying} from '../components/desk/DeskRows';
 import MoodLine, {MOOD_NOT_AVAILABLE, MoodBadge} from '../components/mood/MoodLine';
 import {MOOD_INDICES_KEY, moodStocksKey} from '../hooks/useMood';
-import {screenGuardHits} from '../lib/plain-words.js';
+import {screenGuardHits} from '../lib/plain-words';
 import {INSIGHTS, NIFTY_MOOD, STOCK_MOOD} from './fixtures/mood-insights.js';
 
 describe('mood model', () => {

@@ -7,7 +7,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {jobRows, jobsCardPlan} from '../components/system/jobs-model';
 import {jobRowsBody} from '../components/system/JobRows';
 import {DrawerProvider} from '../components/ui/Drawer';
-import {screenGuardHits} from '../lib/plain-words.js';
+import {screenGuardHits} from '../lib/plain-words';
 
 const job = (id, status) => ({id: `scheduler-${id}`, name: `After-close: ${id.replace(/_/g, ' ')}`, status, last_run_at: '2026-11-16T12:30:00Z'});
 const HEALTH = {jobs: [], chain: {}, scheduler_jobs: []};

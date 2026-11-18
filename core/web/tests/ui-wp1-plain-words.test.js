@@ -1,9 +1,9 @@
 // UI refinement X9 / X10 (review of 16 Nov 2026): scenario codes, family keys, run ids, job names, GTT states, model ids
-// and ISO dates on screen. One display-name map (lib/plain-words.js displayName and its kinds), one day format
+// and ISO dates on screen. One display-name map (lib/plain-words.ts displayName and its kinds), one day format
 // (lib/ist-format.js dayWords / dayRange / isoDaysInWords) and one guard list (SCREEN_GUARD). Fails on the old code:
 // none of these existed.
 import {describe, expect, it} from 'vitest';
-import {displayName, familyName, gttWords, jobName, modelName, runTitle, scenarioName, screenGuardHits, taskName} from '../lib/plain-words.js';
+import {displayName, familyName, gttWords, jobName, modelName, runTitle, scenarioName, screenGuardHits, taskName} from '../lib/plain-words';
 import {dayRange, dayWords, isoDaysInWords} from '../lib/ist-format.js';
 
 describe('UI refinement X10: one display-name map', () => {

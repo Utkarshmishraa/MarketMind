@@ -21,7 +21,7 @@ describe('T-1082 hide AI for a demo', () => {
   });
 
   it('is an owner switch on Every setting, default off, on / off only', async () => {
-    const {SWITCH_CONTROLS, switchBody, buildControls} = await import('../lib/session-controls.js');
+    const {SWITCH_CONTROLS, switchBody, buildControls} = await import('../lib/session-controls');
     expect(SWITCH_CONTROLS.map(s => s.name)).toContain('ai_hidden');
     expect(switchBody('ai_hidden', 'on')).toEqual({value: true, source: 'web'});
     expect(() => switchBody('ai_hidden', 'maybe')).toThrow();

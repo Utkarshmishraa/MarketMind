@@ -12,7 +12,7 @@ import {istClock, istDate, istDateKey} from '@/lib/ist-format';
 import {signedNumber} from '@/lib/ui-core/money.js';
 import {planLevel} from '@/lib/ui-core/nifty-plan.js';
 import {marketTrend, yesterdayLine} from './model';
-import {briefLine} from '@/lib/tomorrow-watchlist.js';
+import {briefLine} from '@/lib/tomorrow-watchlist';
 import {EVENING_NOTES_HREF} from '@/components/trades/evening-notes';
 import styles from './Dashboard.module.css';
 
@@ -104,7 +104,7 @@ export function heldLine(rows) {
   return `Held overnight ${what}${sides ? `: ${sides}` : ''} · ${shown}`;
 }
 
-/** The phase card for the market phase (lib/session-phase.js ids): {title, lines, links, asOf} or null. */
+/** The phase card for the market phase (lib/session-phase.ts ids): {title, lines, links, asOf} or null. */
 export function phaseCardView(phase, plan, gift = null) {
   const view = phaseCardBase(phase, plan);
   const line = giftLine(gift);

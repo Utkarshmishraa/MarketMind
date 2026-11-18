@@ -16,7 +16,7 @@ const TARGETS = [
   '../components/system/ReadinessCards.jsx',
   '../components/system/accounts/broker-meta.js',
   '../lib/ask-marketmind.js',
-  '../lib/option-context.js',
+  '../lib/option-context.ts',
   '../lib/trading-window.js',
   '../components/backtesting/model.js',
   '../components/chart/display.js',

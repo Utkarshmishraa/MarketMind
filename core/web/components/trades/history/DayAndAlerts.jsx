@@ -27,7 +27,7 @@ export const DAY_REVIEW_PATH = (day, account = DEFAULT_ACCOUNT) => withAccount(`
 
 // UI spec TH7 (16 Nov: "T1 before stop"): the paper row in words. TH3 (21 repeated labels "NIFTY NIFTY … PAGEIND" under
 // the chart): the overlap lines counted once each ("NIFTY ×18 · PAGEIND"). Page-local, over desk-day.js's served words.
-// WP-1: use lib/plain-words.js for the row label once the display-name map has it.
+// WP-1: use lib/plain-words.ts for the row label once the display-name map has it.
 const ROW_WORDS = {'T1 before stop': 'Reached target 1 first'};
 export function countedLines(lines) {
   const by = new Map();

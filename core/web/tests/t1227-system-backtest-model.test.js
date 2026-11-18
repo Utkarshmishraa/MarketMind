@@ -2,7 +2,7 @@
 // groups and formatted numbers only, every state and figure from the server. Fixture bodies only (SIMULATED).
 import {describe, expect, it} from 'vitest';
 import {accountsView, settingsGroups} from '../components/system/model.js';
-import {buildControls} from '../lib/session-controls.js';
+import {buildControls} from '../lib/session-controls';
 import {
   activeLimitReached, chartLink, exampleRows, strategyRuns,
 } from '../components/backtesting/model.js';

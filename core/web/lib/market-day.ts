@@ -1,11 +1,11 @@
 // T-2507 wave 1 (audit M13): the ONE reading of a market day's shape: the gap at the open and the breadth from the index
 // feed (the shell's one /api/market/indices row, Dashboard home), and the shown session of a chart's closed candles
-// (open, high, low, close, range, volume; Charts home). Pure; the caller passes the phase from lib/session-phase.js, so no
+// (open, high, low, close, range, volume; Charts home). Pure; the caller passes the phase from lib/session-phase.ts, so no
 // clock rule lives here (the F&O pre-open end comes from the served schedule). A missing input is "Not available" with
 // its reason, never 0. Was dashboard/model.js gapFor / breadthView and chart-kpis sessionOf + LiveChartView sessionFacts.
 import {istClock, istDateKey} from './ist-format.js';
 import {dayLabel, eraFor, hmText, istNow} from './market-calendar.js';
-import {sessionTimes} from './session-phase.js';
+import {sessionTimes} from './session-phase';
 import {fixed, moveText, signedNumber} from './ui-core/money.js';
 import {UNAVAILABLE_VALUE as NOT_AVAILABLE} from './missing-words';
 
@@ -129,7 +129,7 @@ export function candleSession(closed: readonly (Candle | null | undefined)[] | n
 
 /**
  * T-4025 (owner 17 Nov 14:01: NIFTY drew the previous session at 14:01 with no word): on a session day after its first
- * bar closed (`phase` from lib/session-phase.js), a chart whose newest bar `last` (closed or forming; epoch seconds) is
+ * bar closed (`phase` from lib/session-phase.ts), a chart whose newest bar `last` (closed or forming; epoch seconds) is
  * of an earlier day -> where it ends ("Mon 16 Nov 15:29"; day candles the day only, `stepS` null), else ''.
  */
 export function behindToday(last: {time: number} | null | undefined, phase: Phase, stepS: number | null = null): string {

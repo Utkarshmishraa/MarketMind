@@ -8,7 +8,7 @@ import {describe, expect, it} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {DEFAULT_LEVEL, LEVEL_CHOICES, foldRepeats, plainLogText, rowText, splitFields} from '../components/logs/logs-model.js';
 import {notCollectedHelp} from '../components/logs/LogsPage.jsx';
-import {screenGuardHits} from '../lib/plain-words.js';
+import {screenGuardHits} from '../lib/plain-words';
 
 describe('L1 / L2 / L4: one plain sentence per logged line', () => {
   it('a slow-read warning reads as a sentence; the raw fields are not on its face', () => {

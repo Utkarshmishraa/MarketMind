@@ -1,12 +1,12 @@
 // UI refinement X9 / X10 (review of 16 Nov 2026): internal codes on screen: ticket ids and source paths (Kite API list),
 // snake_case codes (GTT), scenario codes (S1, B2), run ids, job names, family keys (orb60, st30), ISO dates. The rule:
-// the visible text of every page model holds no SCREEN_GUARD hit (lib/plain-words.js, the one pattern list). A builder
+// the visible text of every page model holds no SCREEN_GUARD hit (lib/plain-words.ts, the one pattern list). A builder
 // adds its page here (a fixture body through the page's own model or view); a tooltip may keep the raw code.
 // Fails on the old code: the System › Settings scenarios showed "S1", "B2", runs showed "tuning-loop-2026...".
 import {describe, expect, it, vi} from 'vitest';
 import {renderWithQuery} from './support/render-query';
 import {viewOf} from './support/system-view';
-import {screenGuardHits} from '../lib/plain-words.js';
+import {screenGuardHits} from '../lib/plain-words';
 import STRATEGIES from './fixtures/mvp028-strategy-status.json';
 import KiteApiCard from '../components/system/KiteApiCard';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';

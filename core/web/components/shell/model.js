@@ -1,4 +1,4 @@
-// T-394.2 status strip model (pure; unit-tested). T-2507: the session state is lib/session-phase.js shellPhase and the
+// T-394.2 status strip model (pure; unit-tested). T-2507: the session state is lib/session-phase.ts shellPhase and the
 // Kite login state the server's kite item (T-2514, lib/readiness.ts kiteItem); this file has the strip's small shared words:
 //   - the countdown from the Orchestrator's session mode (GET /api/ideas/session/mode) and the browser clock;
 //   - the phase chip's short form, the tab title, and the "No orders" line of the ? menu (a constant, not a status).

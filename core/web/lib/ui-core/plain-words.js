@@ -1,7 +1,7 @@
 // @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-1473 (owner, 23 Oct 21:00: "on UI we still have no understandable text, can we get them removed and put meaningful
 // context instead"): the ONE place that turns internal codes, config file names and field names into words a trader
-// reads. Web and Desk share this file: the web imports it (lib/plain-words.js); the Desk loads it as /ui-core/plain-words.js
+// reads. Web and Desk share this file: the web imports it (lib/plain-words.ts); the Desk loads it as /ui-core/plain-words.js
 // (ui-kpi.js imports it; a module script in index.html hands it to the classic Desk scripts as MIA_PLAIN). A pure ES
 // module like the rest of lib/ui-core (no DOM, no imports). Display only: it never changes a status value the server
 // sends, a trading value or a rule; callers keep the raw code in a title tooltip (plain(s).title).

@@ -1,7 +1,7 @@
 // T-2320 (owner 29 Oct): option-chain context on the price chart, as toolbar switches (T-2340): the strike with the most
 // put open interest (drawn as "support"), the strike with the most call open interest ("resistance"), each with today's
 // change in its OI, max pain, and the put-call ratio. T-2322: every figure, its age and the teaching words come from the
-// one shared module lib/option-context.js (chainContext, OI_LEARN; its header cites the NSE definitions); this module
+// one shared module lib/option-context.ts (chainContext, OI_LEARN; its header cites the NSE definitions); this module
 // only draws and labels them, it computes nothing. It is context, never a signal: no idea, approval or size reads it,
 // and the lines carry "not yet tested" until the study T-2323 has measured them on our recorded sessions.
 import {CONTEXT_NOTE, OI_LEARN, OI_NO_CHAIN, chainContext} from '@/lib/option-context';

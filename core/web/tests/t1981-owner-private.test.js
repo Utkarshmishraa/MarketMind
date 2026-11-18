@@ -17,7 +17,7 @@ const request = (path, { host = TS, login } = {}) => {
 const TESTER = { login: 'friend@example.com' };
 const VIEWER = {};   // a ts.net request with no signed-in login: not the owner
 
-// every personal read the pages make (lib/personal-trades.js, lib/day-summary.js, components/personal, the alert bar's
+// every personal read the pages make (lib/personal-trades.ts, lib/day-summary.js, components/personal, the alert bar's
 // risk-day, Session's risk-budget, chart trades, Holdings / orders / broker account)
 const REFUSED = [
   '/api/trades/personal/positions?status=open',
