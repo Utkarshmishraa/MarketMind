@@ -13,12 +13,14 @@ Outermost first, what every request passes:
 2. ``RequestLog``: one plain console line per request and its answer, with the correlation id, the route's time and
    its budget (shared.observability.route_timing), coloured when the console shows colour. Secrets never reach it:
    secret-named query parameters and JSON fields are hidden, the bodies of the portfolio and account routes
-   (PRIVATE_BODY_PATHS: positions, holdings, P&L, funds, orders, the trades journal) are never shown, bodies are cut.
+   (PRIVATE_BODY_PATHS: positions, holdings, P&L, funds, orders, GTTs, the trades journal, accounts, the Kite
+   session) are never shown, bodies are cut.
 3. ``SecurityHeaders``: no-sniff, frame deny, no referrer, a strict Content-Security-Policy, same-site resources.
 4. ``BodyLimit``: a request body over ``max_body_bytes`` (DEFAULT_MAX_BODY_BYTES unless the service sets its own) is
    refused with 413 in the error shape, before the handler reads it.
 5. the existing cross-site guard (shared.observability.web_guard.install_cross_site_guard), unchanged.
-6. the one error shape (shared.observability.errors.install_error_shape) for every failed answer.
+6. ``CancelledAnswer``: innermost, a request cancelled before its answer started (the server stopping) answers 503.
+7. the one error shape (shared.observability.errors.install_error_shape) for every failed answer.
 
 Auth is not part of the chain: each service keeps its own (service tokens, the web proxy's session) as it is.
 Guard: tests/ops/architecture/test_t4131_layers.py (every FastAPI app installs this chain, or is a listed, ticketed
@@ -26,6 +28,7 @@ exception until its migration; docs/ARCHITECTURE.md "Target map").
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -38,7 +41,8 @@ from urllib.parse import parse_qsl
 
 from shared.observability import route_timing
 from shared.observability.client import SENSITIVE, sanitize
-from shared.observability.errors import SCOPE_IDS, error_body, install_error_shape
+from shared.observability.errors import (CANCELLED_DETAIL, CANCELLED_REASON, SCOPE_IDS, STATUS_HINTS, error_body,
+                                         install_error_shape, request_action)
 from shared.observability.redact import redact_text
 from shared.observability.request_context import CORRELATION_HEADER, correlation_id, request_id
 
@@ -47,8 +51,13 @@ CAPTURE_BYTES = 4096                   # body bytes kept per request and per ans
 CONSOLE_BODY = 160                     # body characters shown on the console line
 HIDDEN = "[hidden]"
 EVENT = "http_answer"                  # the console line's event (console only: RequestTelemetry keeps the row)
+# T-4132: every trades route (/api/trades/...) and every broker route that carries the owner's positions, holdings,
+# margins, orders, GTTs, fills, portfolios, accounts or the Kite session (all of /kite/ but the index dashboard reads);
+# the routes are listed in core/trades/tests/test_t4132_http_chain.py and core/broker/tests/test_t4132_http_chain.py
 PRIVATE_BODY_PATHS = re.compile(
-    r"/(trades|tracker|journal|portfolio|positions|holdings|funds|margins|orders|pnl|account|personal)(/|$)", re.I)
+    r"/(trades|tracker|journal|trade-journal|tradebook|portfolios?|portfolio-analysis|positions|holdings|funds|"
+    r"margins|orders|gtts?|pnl|accounts?|active|credentials|personal|mine|notes|screenshots)(/|$)"
+    r"|/kite/(?!dashboard/)", re.I)
 SECURITY_HEADERS = (
     (b"x-content-type-options", b"nosniff"),
     (b"x-frame-options", b"DENY"),
@@ -275,6 +284,41 @@ class BodyLimit:
         await send({"type": "http.response.body", "body": body})
 
 
+class CancelledAnswer:
+    """ASGI middleware, the innermost layer of the chain: a request cancelled before its answer started (the server is
+    stopping) is answered 503 in the error shape (detail CANCELLED_DETAIL, reason CANCELLED_REASON). RequestTelemetry
+    answers the same, but only when nothing sits between it and the route: a BaseHTTPMiddleware in between (the
+    cross-site guard, a service-token guard) turns the cancellation into "No response returned" and a 500."""
+
+    def __init__(self, app):
+        """Wrap ``app`` (the router)."""
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        """Pass the request on; answer 503 when it is cancelled before its answer started, re-raise after."""
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        state = {"started": False}
+
+        async def tracked(message):
+            if message["type"] == "http.response.start":
+                state["started"] = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, tracked)
+        except asyncio.CancelledError:
+            if state["started"]:
+                raise
+            body = json.dumps(error_body(request_action(scope["method"], scope["path"]), "failed", CANCELLED_REASON,
+                                         STATUS_HINTS[503], detail=CANCELLED_DETAIL)).encode()
+            await send({"type": "http.response.start", "status": 503,
+                        "headers": [(b"content-type", b"application/json"),
+                                    (b"content-length", str(len(body)).encode())]})
+            await send({"type": "http.response.body", "body": body})
+
+
 def install_http_chain(app, *, service: str, telemetry=None, max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
                        cross_site_origins: Iterable[str] = ()) -> None:
     """Install the chain on ``app`` (once, at creation, before it serves). ``service`` names the route budgets'
@@ -291,4 +335,8 @@ def install_http_chain(app, *, service: str, telemetry=None, max_body_bytes: int
     if telemetry is not None:
         from shared.observability.client import RequestTelemetry
         app.add_middleware(RequestTelemetry, client=telemetry)
+    # innermost of every middleware, also inside a guard the service installed before the chain (Starlette builds
+    # app.user_middleware first to last, outermost to innermost)
+    from starlette.middleware import Middleware
+    app.user_middleware.append(Middleware(CancelledAnswer))
     app.state.http_chain = service

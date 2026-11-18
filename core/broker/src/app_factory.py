@@ -16,7 +16,6 @@ from src.controllers.fno_controller import router as fno_router
 from src.core.logging_config import (
     configure_logging,
     get_logger,
-    install_request_logging,
 )
 
 from src.core.settings import (
@@ -40,6 +39,8 @@ from src.services.wealth_db import (
     ensure_wealth_schema,
 )
 
+
+BODY_FRAME = 64 * 1024   # T-4132: the JSON fields or multipart headers around the largest upload
 
 log = get_logger(
     "server.app",
@@ -159,6 +160,19 @@ def _bootstrap_schema(
 
 
 
+def max_body_bytes() -> int:
+    """T-4132: the broker's request body limit: its largest upload, the session screenshot (``image_base64`` up to
+    session_controller.Screenshot's max_length characters) or the tradebook CSV (TRADEBOOK_IMPORT_MAX_BYTES, 5 MiB
+    unless set), plus BODY_FRAME for the JSON or multipart frame around it; never under the chain's 1 MiB default."""
+    from shared.observability.http_chain import DEFAULT_MAX_BODY_BYTES
+    from src.controllers.session_controller import Screenshot
+    from src.services import broker_positions as bp
+    image = max(m.max_length for m in Screenshot.model_fields["image_base64"].metadata
+                if getattr(m, "max_length", None))
+    tradebook = int(bp._env_float("TRADEBOOK_IMPORT_MAX_BYTES", 5 * 1024 * 1024))
+    return max(DEFAULT_MAX_BODY_BYTES, image + BODY_FRAME, tradebook + BODY_FRAME)
+
+
 async def warm_session_inputs(warm_inputs) -> bool:
     """T-3510: the Session checks' warm (SWRCache.warm: a lock, then a thread) runs off the event loop, so a held
     cache lock never blocks the lifespan and the requests behind it."""
@@ -239,16 +253,20 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    install_request_logging(app)
     from shared.startup_warm import DEFAULT_BOUND_S, StartupWarm, enabled as warm_enabled
     from src.services.startup_reads import BROKER_READS, OPTIONAL_READS
     app.state.startup_warm = StartupWarm(DEFAULT_BOUND_S, BROKER_READS, on=warm_enabled(), service="broker",
                                          optional=OPTIONAL_READS)   # T-3020; T-3508: required reads must succeed
 
-    from shared.observability.web_guard import install_cross_site_guard
-    install_cross_site_guard(app)  # T-089 (its loopback origins include :3000 and :8001)
     from shared.observability.service_token import install_service_token_guard
     install_service_token_guard(app, 'broker')  # T-1190: every write needs the machine's service token
+    # T-4132: the one HTTP chain (shared.observability.http_chain): the request id and http_request row (was
+    # logging_config.install_request_logging), one console line per answer with its perf-budget.json budget, the
+    # portfolio, account and Kite bodies hidden, security headers, the body limit, the cross-site guard (T-089: its
+    # loopback origins include :3000 and :8001) and the one error shape. After the token guard, so its 401 passes
+    # through the chain too.
+    from shared.observability.http_chain import install_http_chain
+    install_http_chain(app, service="broker", telemetry=configure_logging(), max_body_bytes=max_body_bytes())
     from shared.observability.version import install_version_route
     install_version_route(app, 'server')
 
