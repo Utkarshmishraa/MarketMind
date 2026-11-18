@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `30fd7c41` | 18 Nov 12:02 IST | deploy-in-session/gate of 30fd7c41, check passed |
-| broker | `30fd7c41` | 18 Nov 12:02 IST | deploy-in-session/gate of 30fd7c41, check passed |
-| collector | `d2ecb501` | 18 Nov 06:49 IST | deploy collector d2ecb501, check passed |
-| ideas | `30fd7c41` | 18 Nov 12:02 IST | deploy-in-session/gate of 30fd7c41, check passed |
-| jobs | `30fd7c41` | 18 Nov 12:02 IST | deploy-in-session/gate of 30fd7c41, check passed |
-| market-data | `30fd7c41` | 18 Nov 12:02 IST | deploy-in-session/gate of 30fd7c41, check passed |
-| trades | `30fd7c41` | 18 Nov 12:02 IST | deploy-in-session/gate of 30fd7c41, check passed |
-| web | `30fd7c41` | 18 Nov 12:02 IST | deploy-in-session/gate of 30fd7c41, check passed |
+| ai | `3f908438` | 18 Nov 15:56 IST | deploy/gate of 3f908438, check passed |
+| broker | `3f908438` | 18 Nov 15:56 IST | deploy/gate of 3f908438, check passed |
+| collector | `3f908438` | 18 Nov 16:01 IST | deploy collector 3f908438, check passed |
+| ideas | `3f908438` | 18 Nov 15:56 IST | deploy/gate of 3f908438, check passed |
+| jobs | `3f908438` | 18 Nov 15:56 IST | deploy/gate of 3f908438, check passed |
+| market-data | `3f908438` | 18 Nov 15:56 IST | deploy/gate of 3f908438, check passed |
+| trades | `3f908438` | 18 Nov 15:56 IST | deploy/gate of 3f908438, check passed |
+| web | `3f908438` | 18 Nov 15:56 IST | deploy/gate of 3f908438, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 18 Nov 16:01 IST · `3f908438` · collector deployed, check passed · collector at 3f908438; no ticket names this commit
+- 18 Nov 15:56 IST · `3f908438` · deployed, check passed · T-4077
 - 18 Nov 12:02 IST · `30fd7c41` · partial: deployed web, broker, ideas, trades, market-data, jobs, ai; waiting for after the session: collector · collector at 30fd7c41; no ticket names this commit
 - 18 Nov 12:02 IST · `30fd7c41` · deployed in session (web,broker,ideas,trades,market-data,jobs,ai), check passed · T-4094, T-4102, T-4105
 - 18 Nov 11:17 IST · `9b2ac748` · never started: refused in session (collector would keep running the old code of core/backtest/core/cli.py, core/backtest/core/data.py,  · every service at 9b2ac748; no ticket names this commit
-- 18 Nov 07:44 IST · `0b32a61d` · deployed (jobs), check passed · jobs at 0b32a61d; no ticket names this commit
-- 18 Nov 06:49 IST · `d2ecb501` · collector deployed, check passed · collector at d2ecb501; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (137):
