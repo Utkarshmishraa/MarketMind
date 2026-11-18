@@ -41,11 +41,7 @@ def kind_of(item: dict) -> str:
 # the owner's profit came from NIFTY): every Desk row says its asset lane, so index option ideas get their own group in
 # the Ideas list and their own why-none counts and are never buried under stock options.
 INDEX_OPTION, STOCK_OPTION, STOCK, OTHER = "INDEX_OPTION", "STOCK_OPTION", "STOCK", "OTHER"
-
-
 ASSET_LANES = (INDEX_OPTION, STOCK_OPTION, STOCK, OTHER)
-
-
 ASSET_LANE_WORDS = {INDEX_OPTION: "index options", STOCK_OPTION: "stock options", STOCK: "stocks", OTHER: "other"}
 
 

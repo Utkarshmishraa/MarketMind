@@ -18,7 +18,7 @@ the page for the selected idea only, from the ``size``, ``strike``, ``chart`` an
 
 The builders are the server's own card builders (ideas/ideas/desk_action.py), the old Desk's Against the plan rule
 (lib/desk-logic/against-plan.js leanOf / againstPlan) and its past-results wording. Every word goes through
-desk_view.plain (no ticket numbers or internal codes). Pure: no clock, no I/O. Decision support only: nothing here
+desk_view_words.plain (no ticket numbers or internal codes). Pure: no clock, no I/O. Decision support only: nothing here
 approves, sizes or orders anything.
 """
 from __future__ import annotations
@@ -26,7 +26,8 @@ from __future__ import annotations
 from typing import Any
 
 from ideas import desk_view
-from ideas.desk_view import plain, price
+from ideas import desk_view_words
+from ideas.desk_view_words import plain, price
 from ideas.desk_view_case import chart_of, lean_of
 from ideas.ideas import desk_action
 from ideas.ideas import desk_row_kinds
@@ -110,7 +111,7 @@ def decision_card(item: dict, lane: str) -> dict:
         notes.append({"tone": "info", "text": plain(conf["summary"])})
     lapse = item.get("lapse_at") or item.get("expires_at")
     return {"id": "decision", "title": "Decision", "provenance": LIVE, "verdict": verdict,
-            "lapse": plain(f"Lapses {desk_view._stamp(lapse)}") if desk_view._stamp(lapse) else "",
+            "lapse": plain(f"Lapses {desk_view_words._stamp(lapse)}") if desk_view_words._stamp(lapse) else "",
             "answers": plain_answers(item), "notes": notes}
 
 

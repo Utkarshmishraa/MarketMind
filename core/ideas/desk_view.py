@@ -35,14 +35,12 @@ from ideas.clock import ist_hhmm
 from ideas.alerts import lifecycle, needs_you
 from ideas.ideas import desk_action, my_strategies
 from ideas.ideas import desk_row_kinds
-from shared.session import IST
 from ideas.ideas.strategy_ideas.card import LINE_MAX
 from shared.contracts.alert_types import STRATEGY_IDEA
 from shared.contracts.numeric import finite_number as _num
 from shared.contracts.kite_names import INDEX_LABELS, INDEX_SPOT_NAMES
+from ideas.desk_view_words import ACT, BANDS, INFO, WATCH, WHY_MAX, _first, _numbers, _parse, _stamp, plain, price
 
-ACT, WATCH, INFO = "act", "watch", "info"
-BANDS = (ACT, WATCH, INFO)
 AGREEMENT_NONE = 1   # T-3651: a row without a second opinion sorts with "measuring" (ideas/alerts/second_opinion.TILT)
 # the Desk's group order inside a band (owner 8 Nov: option alerts first, index then stock)
 GROUPS = ("index_option", "stock_option", "stock", "index_level", "strategy", "pick", "alert", "other")
@@ -53,62 +51,12 @@ _LANE_WORD = {"items": ("Watch", WATCH), "blocked": ("Blocked", WATCH), "hard_to
               "notices": ("Soon", WATCH), "watch": ("Watch", WATCH), "held": ("Held", INFO)}
 ALERT_TIERS = ("critical", "action")   # an unseen alert of these tiers is act now
 INFO_ALERTS_MAX = 10                   # seen / info alerts shown (newest first); the rest stay in the alert history
-WHY_MAX = 140                          # one short line behind the ?
 NEXT_UP_SHOWN = 3                      # names on the one Next up line (owner 12 Nov 2026)
 # T-3381 (board review 12 Nov 2026: 20 unproven stock rows with R:R 0.5-0.8 among 37 at decision time): a row whose idea
 # type is not proven on paper (card_readiness ``unproven``, T-2688) is labelled, ranked below the proven rows of its band
 # and folded under one line on the page. It is still alerted, counted and one tap away: noise is ordered, never removed.
 UNPROVEN_FOLD = "Idea type not proven on paper"
 LOW_RR_CHIP = {"text": "R:R under 1", "tone": "act"}   # the reward to T1 is smaller than the risk to the stop: a label, never a gate
-
-_TICKET = re.compile(r"\s*\(?\b[TR]-\d+\b\)?")
-_CODE = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b")
-_FILE = re.compile(r"\b[\w./-]+\.(?:py|js|jsx|ts|tsx|yaml|yml|json|md)\b")
-
-
-def plain(text: Any, limit: int | None = None) -> str:
-    """A served word or line in plain words: no ticket numbers, no file names, an UNDER_SCORE code as lower-case words;
-    cut to ``limit`` characters at a word end."""
-    if not isinstance(text, str):
-        return ""
-    out = _FILE.sub("", _TICKET.sub("", text))
-    out = _CODE.sub(lambda m: m.group(0).replace("_", " ").lower(), out)
-    out = re.sub(r"\s+", " ", out).strip(" ·:;,")
-    if limit and len(out) > limit:
-        out = out[:limit].rsplit(" ", 1)[0].rstrip(" ·:;,") + "…"
-    return out
-
-
-def _first(text: Any, parts: int = 1) -> str:
-    """The first sentence (or the first ``parts`` pieces of a " · " list) of a server reason, as one short line."""
-    if not isinstance(text, str):
-        return ""
-    pieces = [p for p in text.split(" · ") if p.strip()]
-    line = " · ".join(pieces[:parts]) if len(pieces) > 1 else text.split(". ")[0]
-    return plain(line, WHY_MAX)
-
-
-def price(value: Any) -> str | None:
-    v = _num(value)
-    return f"{v:,.2f}" if v is not None and v > 0 else None
-
-
-def _parse(value: Any) -> datetime | None:
-    """An aware time of an ISO string (the build's as_of), else None."""
-    try:
-        at = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return None
-    return at if at.tzinfo else None
-
-
-def _stamp(value: Any) -> str | None:
-    """'8 Nov 15:30' (IST) of an ISO time, else None."""
-    try:
-        at = datetime.fromisoformat(str(value).replace("Z", "+00:00")).astimezone(IST)
-    except (TypeError, ValueError):
-        return None
-    return f"{at.day} {at:%b %H:%M}"
 
 
 def now_text(ltp: Any, *, closed: bool, at: Any = None, reason: Any = None) -> str:
@@ -130,10 +78,6 @@ def idea_now(item: dict) -> str:
     state = str(q.get("state") or "").upper()
     return now_text(ltp, closed=state in ("MARKET_CLOSED", "LAST_TRADE"), at=q.get("as_of"),
                     reason=q.get("reason") or (f"quote {state.lower().replace('_', ' ')}" if state else None))
-
-
-def _numbers(*pairs) -> list[dict]:
-    return [{"name": name, "value": value} for name, value in pairs if value not in (None, "")]
 
 
 def _pay(item: dict) -> dict:

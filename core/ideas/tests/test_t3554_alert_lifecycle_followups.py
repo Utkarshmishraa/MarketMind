@@ -17,6 +17,7 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from ideas import desk_view, paper_ledger as pl, paper_scores
+from ideas import desk_view_words
 from ideas.alerts import lifecycle, service
 from ideas.clock import IST
 from ideas.ideas import desk_action, monitor_cards
@@ -185,7 +186,7 @@ def test_ready_again_after_no_longer_takeable_is_a_linked_update_on_its_alert(st
     desk_action.stamp({"items": [item]}, {})
     monitor_cards._stamp_lifecycle(store, {"items": [item]}, SESSION)
     row = desk_view.idea_row(item, "items")   # T-3687: a sent alert stays in Act while it confirms again
-    assert (row["status"], row["band"]) == ("Confirming again", desk_view.ACT)
+    assert (row["status"], row["band"]) == ("Confirming again", desk_view_words.ACT)
     assert _pass(store, ev, 10.5, at("10:30:12")) == {"READY": 1, "JOINED_CONTRACT": 1}, "old code: a silent STILL_VALID"
     assert _alerts(store) == [first], "T-4054: one alert per contract, no second sound"
     with store.connect() as conn:

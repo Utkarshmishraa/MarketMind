@@ -8,6 +8,7 @@ next grid close after its idea was posted."""
 from __future__ import annotations
 
 from ideas import desk_view
+from ideas import desk_view_words
 from ideas.ideas.strategy_ideas import card as card_mod, live
 from ideas.tests import test_t3612_multileg_alert as t3612
 
@@ -46,9 +47,9 @@ def _row(takeable: bool, seen: bool = False) -> dict:
 
 
 def test_a_takeable_strategy_idea_is_act_now_everything_else_watch():
-    assert _row(True)["band"] == desk_view.ACT
-    assert _row(False)["band"] == desk_view.WATCH
-    assert _row(True, seen=True)["band"] == desk_view.INFO
+    assert _row(True)["band"] == desk_view_words.ACT
+    assert _row(False)["band"] == desk_view_words.WATCH
+    assert _row(True, seen=True)["band"] == desk_view_words.INFO
 
 
 def test_every_evaluated_leg_is_followed_from_the_decision_on(tmp_path):

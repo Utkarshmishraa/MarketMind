@@ -16,6 +16,7 @@ import time
 import pytest
 
 from ideas import desk_view, desk_view_router
+from ideas import desk_view_words
 from ideas.tests.test_t566_inbox_diet import seed
 from ideas.tests.test_t602_monitor_diet import realistic  # noqa: F401 - fixture
 
@@ -110,7 +111,7 @@ def test_no_ticket_number_or_internal_code_on_any_served_string():
     body = desk_view.build(monitor_result())
     bad = [s for s in strings(body) if CODE.search(s)]
     assert bad == [], bad
-    assert desk_view.plain("HELD_BACKTEST (T-1234) in ideas/desk_view.py") == "held backtest in"
+    assert desk_view_words.plain("HELD_BACKTEST (T-1234) in ideas/desk_view.py") == "held backtest in"
 
 
 def test_a_part_that_cannot_be_built_says_why_never_empty():

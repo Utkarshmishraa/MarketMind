@@ -34,8 +34,6 @@ NOT_READY_WORDS = {
 
 # T-3405: a lane trigger with no row in the queue now, by its logged decision (an alert's row lapses when its idea ends)
 LANE_STATE_GROUP = {"ALERTED": "ended", "MISSED": "missed", "NO_CONTRACT": "no_contract", "NO_LEVELS": "no_contract"}
-
-
 NOT_SENT_GROUP = "not_sent"   # review A F-1: an ALERTED decision held for confirmation that ended never sent
 
 
@@ -62,8 +60,6 @@ def lane_setups(triggers: list | None, seen: list) -> list:
 
 
 LANE_ROW_KEY = "lane_row"
-
-
 LANE_STATE_WORD = {"ALERTED": "Ended", "MISSED": "Missed", "REFUSED": "Not alerted", "NO_CONTRACT": "Not alerted",
                    "NO_LEVELS": "Not alerted"}
 
