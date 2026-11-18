@@ -13,7 +13,7 @@ import { computeIndicators, ema } from '../components/chart/indicators.js';
 import { ageState, chartAriaLabel, emptyState, historyQuery, historyRequest, inFreeze, isKiteReason, resolveView, timeframeLabel } from '../components/chart/model.js';
 import { fillMarkers, fillsForTrade, tradeLines } from '../components/chart/trade-marks.js';
 import { indexPicks, railSections, railSelection } from '../components/chart/rail-model.js';
-import { stepCrosshairIndex } from '../lib/chart-interaction.js';
+import { stepCrosshairIndex } from '../lib/chart-interaction';
 import { pairForTrade, resolvePair } from '../components/chart/pairing.js';
 import { LEVEL_GROUPS_DEFAULT, ideaLevelsFor } from '../lib/chart-history.js';
 import { CHART_INDICATORS_DEFAULT } from '../components/chart/catalogue.js';

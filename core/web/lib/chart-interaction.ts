@@ -1,4 +1,3 @@
-// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-284 / A-13 / FT-16: one wheel and keyboard policy for every chart in the MIA client, matching the
 // Orchestrator dashboard's MIA_CHART (docs/reviews/2026-10/04-ui-ux.md section 5).
 //   - plain wheel is never consumed: the page scrolls;
@@ -11,6 +10,13 @@
 // finger dragged sideways pans the chart (horzTouchDrag); a vertical swipe still scrolls the page, because the chart box
 // is `touch-action: pan-y` with `overscroll-behavior: contain` (LiveChart.module.css .frame), so no gesture on the chart
 // drags the page sideways or chains into the document.
+// The few chart-library calls used here, written out (the library is imported in one place only: lib/chart-library.js).
+export type LogicalRange = {from: number; to: number};
+type TimeScale = {getVisibleRange?: () => unknown; getVisibleLogicalRange?: () => LogicalRange | null;
+  setVisibleLogicalRange: (range: LogicalRange) => void; coordinateToLogical: (x: number) => number | null; fitContent: () => void};
+export type ChartLike = {timeScale: () => TimeScale};
+type Box = HTMLElement;
+
 export const CHART_SCROLL = { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false };
 export const CHART_SCALE = { mouseWheel: false, pinch: true, axisPressedMouseMove: true };
 export const WHEEL_HINT_KEY = 'mia.chart.wheelHintShown';
@@ -20,7 +26,7 @@ export const PAN_FRACTION = 0.1;
 export const RELEASE_DELAY_MS = 3000;
 
 // Merge the policy over any caller options so no chart can switch the wheel back on.
-export function chartInteractionOptions(options = {}) {
+export function chartInteractionOptions<O extends {handleScroll?: object; handleScale?: object}>(options: O = {} as O) {
   return {
     ...options,
     handleScroll: { ...(options.handleScroll || {}), ...CHART_SCROLL },
@@ -33,37 +39,38 @@ export function chartInteractionOptions(options = {}) {
 // visible window but no bar yet (a pane before its first candles, or right after its data was emptied), and every range
 // call throws on a removed chart. Every range read goes through these: null when the chart has no window to tell.
 /** The visible time range {from, to} of a chart, or null (no chart, no bars yet, removed). Never throws. */
-export function visibleTimeRange(chart) {
+export function visibleTimeRange(chart: ChartLike | null | undefined): unknown {
   try { return chart?.timeScale?.().getVisibleRange?.() ?? null; } catch { return null; }
 }
 /** The visible bar-index range {from, to} of a chart, or null (no chart, no window yet, removed). Never throws. */
-export function visibleLogicalRange(chart) {
+export function visibleLogicalRange(chart: ChartLike | null | undefined): LogicalRange | null {
   try {
     const r = chart?.timeScale?.().getVisibleLogicalRange?.() ?? null;
     return r && Number.isFinite(r.from) && Number.isFinite(r.to) ? r : null;
   } catch { return null; }
 }
 /** Sets a chart's bar-index window; false (nothing thrown) when the range or the chart cannot take it. */
-export function setLogicalRange(chart, range) {
+export function setLogicalRange(chart: ChartLike, range: LogicalRange | null | undefined): boolean {
   if (!range || !Number.isFinite(range.from) || !Number.isFinite(range.to) || range.from > range.to) return false;
   try { chart.timeScale().setVisibleLogicalRange(range); return true; } catch { return false; }
 }
 
-function zoomRange(chart, factor, anchorX, container) {
+function zoomRange(chart: ChartLike, factor: number, anchorX?: number, container?: Box): void {
   const scale = chart.timeScale();
   const range = visibleLogicalRange(chart);
   if (!range) return;
   let at = (range.from + range.to) / 2;
   if (Number.isFinite(anchorX)) {
-    const left = container.getBoundingClientRect ? container.getBoundingClientRect().left : 0;
-    const logical = scale.coordinateToLogical(anchorX - left);
+    const box = container as Box;
+    const left = box.getBoundingClientRect ? box.getBoundingClientRect().left : 0;
+    const logical = scale.coordinateToLogical((anchorX as number) - left);
     if (logical != null) at = logical;
   }
   setLogicalRange(chart, { from: at - (at - range.from) * factor, to: at + (range.to - at) * factor });
 }
 
 /** The zoom buttons: 'in' | 'out', keeping the window's right edge, so the current candle stays where it is. */
-export function zoomChart(chart, direction) {
+export function zoomChart(chart: ChartLike, direction: 'in' | 'out' | string): boolean {
   const range = visibleLogicalRange(chart);
   if (!range) return false;
   const factor = direction === 'in' ? 1 / ZOOM_FACTOR : ZOOM_FACTOR;
@@ -74,13 +81,13 @@ export function zoomChart(chart, direction) {
  * The window of the default view as bar indexes: from the selected range's first bar to the newest bar plus the right
  * offset. Older pages read by scrolling back stay loaded and left of it. Null when it cannot be told. Pure.
  */
-export function defaultWindow(times, rangeStart, rightOffset = 0) {
+export function defaultWindow(times: readonly unknown[] | null | undefined, rangeStart: number, rightOffset: number = 0): LogicalRange | null {
   if (!Array.isArray(times) || !times.length || !Number.isFinite(rangeStart)) return null;
   const from = times.findIndex(t => Number(t) >= rangeStart);
   return from < 0 ? null : { from, to: times.length - 1 + rightOffset };
 }
 
-function panRange(chart, direction) {
+function panRange(chart: ChartLike, direction: number): void {
   const range = visibleLogicalRange(chart);
   if (!range) return;
   const step = (range.to - range.from) * PAN_FRACTION * direction;
@@ -89,10 +96,10 @@ function panRange(chart, direction) {
 
 // T-398 (additive): keyboard crosshair stepping. Returns the new candle index for an arrow / Home / End key, or null
 // when the key is not a stepping key. Clamped to [0, length - 1]; the first press lands on the newest candle.
-export function stepCrosshairIndex(current, key, length) {
+export function stepCrosshairIndex(current: unknown, key: string, length: number): number | null {
   if (!length) return null;
   const last = length - 1;
-  const at = Number.isInteger(current) ? current : null;
+  const at = Number.isInteger(current) ? (current as number) : null;
   if (key === 'ArrowLeft') return at === null ? last : Math.max(0, at - 1);
   if (key === 'ArrowRight') return at === null ? last : Math.min(last, at + 1);
   if (key === 'Home') return 0;
@@ -102,23 +109,23 @@ export function stepCrosshairIndex(current, key, length) {
 
 // T-398 (additive): two-finger horizontal pan on touch (one finger: CHART_SCROLL.horzTouchDrag, T-2118); a long press
 // shows the crosshair (the library's default touch tracking).
-export function wireTouchPan(chart, container) {
+export function wireTouchPan(chart: ChartLike | null | undefined, container: Box | null | undefined): () => void {
   if (!chart || !container?.addEventListener) return () => {};
-  let lastX = null;
-  const mid = e => (e.touches[0].clientX + e.touches[1].clientX) / 2;
-  const onStart = e => { lastX = e.touches?.length === 2 ? mid(e) : null; };
-  const onMove = e => {
+  let lastX: number | null = null;
+  const mid = (e: TouchEvent): number => (e.touches[0].clientX + e.touches[1].clientX) / 2;
+  const onStart = (e: TouchEvent) => { lastX = e.touches?.length === 2 ? mid(e) : null; };
+  const onMove = (e: TouchEvent) => {
     if (e.touches?.length !== 2 || lastX === null) return;
     const x = mid(e);
     const range = visibleLogicalRange(chart);
     const width = container.clientWidth || 1;
     if (range) {
-      const bars = ((x - lastX) / width) * (range.to - range.from);
+      const bars = ((x - (lastX as number)) / width) * (range.to - range.from);
       setLogicalRange(chart, { from: range.from - bars, to: range.to - bars });
     }
     lastX = x;
   };
-  const onEnd = e => { if ((e.touches?.length || 0) < 2) lastX = null; };
+  const onEnd = (e: TouchEvent) => { if ((e.touches?.length || 0) < 2) lastX = null; };
   container.addEventListener('touchstart', onStart, { passive: true });
   container.addEventListener('touchmove', onMove, { passive: true });
   container.addEventListener('touchend', onEnd, { passive: true });
@@ -130,7 +137,10 @@ export function wireTouchPan(chart, container) {
 }
 
 // Returns a cleanup function. `doc` and `storage` are injectable for tests.
-export function wireChartInteraction(chart, container, { doc = globalThis.document, storage, setTimer = setTimeout, clearTimer = clearTimeout, reset = () => chart.timeScale().fitContent() } = {}) {
+type Timer = ReturnType<typeof setTimeout>;
+export function wireChartInteraction(chart: ChartLike, container: Box, { doc = globalThis.document, storage, setTimer = setTimeout, clearTimer = clearTimeout as (timer: Timer | null) => void, reset = () => chart.timeScale().fitContent() }: {
+  doc?: Document; storage?: Pick<Storage, 'getItem' | 'setItem'> | null; setTimer?: (fn: () => void, ms: number) => Timer;
+  clearTimer?: (timer: Timer | null) => void; reset?: () => void} = {}): () => void {
   if (!chart || !container || !container.addEventListener || !doc) return () => {};
   const store = storage ?? (() => { try { return globalThis.localStorage; } catch { return null; } })();
   const hintCount = () => { try { return Number(store?.getItem(WHEEL_HINT_KEY)) || 0; } catch { return 0; } };
@@ -145,15 +155,15 @@ export function wireChartInteraction(chart, container, { doc = globalThis.docume
   chip.hidden = true;
   container.appendChild?.(chip);
 
-  let focused = false, hintTimer = null, leaveTimer = null;
-  const say = (text, ms) => {
+  let focused = false, hintTimer: Timer | null = null, leaveTimer: Timer | null = null;
+  const say = (text: string, ms: number) => {
     chip.textContent = text; chip.hidden = false; clearTimer(hintTimer);
     if (ms) hintTimer = setTimer(() => { chip.hidden = !focused; if (focused) chip.textContent = 'Chart focused · Esc to release'; }, ms);
   };
   const focus = () => { focused = true; container.classList?.add('chart-focused'); say('Chart focused · Esc to release', 0); };
   const release = () => { focused = false; container.classList?.remove('chart-focused'); chip.hidden = true; clearTimer(leaveTimer); };
 
-  const onWheel = event => {
+  const onWheel = (event: WheelEvent) => {
     if (event.ctrlKey || event.metaKey || focused) {
       event.preventDefault();
       zoomRange(chart, event.deltaY > 0 ? ZOOM_FACTOR : 1 / ZOOM_FACTOR, event.clientX, container);
@@ -167,12 +177,12 @@ export function wireChartInteraction(chart, container, { doc = globalThis.docume
     if (hintCount() < WHEEL_HINT_MAX && chip.hidden) { bumpHint(); say('Ctrl + scroll to zoom · or click the chart first', 2000); }
     // plain wheel: neither prevented nor consumed, so the page scrolls
   };
-  const onKey = event => {
+  const onKey = (event: KeyboardEvent) => {
     if (event.key === 'Escape') { if (focused) release(); return; }
     if (!focused) return;
-    const tag = String(event.target?.tagName || '').toUpperCase();
+    const tag = String((event.target as Element | null)?.tagName || '').toUpperCase();
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;   // typing elsewhere never pans the chart
-    const map = { ArrowLeft: () => panRange(chart, -1), ArrowRight: () => panRange(chart, 1),
+    const map: Record<string, () => void> = { ArrowLeft: () => panRange(chart, -1), ArrowRight: () => panRange(chart, 1),
       '+': () => zoomRange(chart, 1 / ZOOM_FACTOR), '=': () => zoomRange(chart, 1 / ZOOM_FACTOR),
       '-': () => zoomRange(chart, ZOOM_FACTOR), r: reset, R: reset };
     const act = map[event.key];
@@ -181,7 +191,7 @@ export function wireChartInteraction(chart, container, { doc = globalThis.docume
   const onDown = () => { if (!focused) focus(); };
   const onLeave = () => { clearTimer(leaveTimer); if (focused) leaveTimer = setTimer(release, RELEASE_DELAY_MS); };
   const onEnter = () => clearTimer(leaveTimer);
-  const onDocDown = event => { if (focused && !container.contains(event.target)) release(); };
+  const onDocDown = (event: MouseEvent) => { if (focused && !container.contains(event.target as Node)) release(); };
 
   container.addEventListener('wheel', onWheel, { passive: false });
   container.addEventListener('mousedown', onDown);

@@ -15,7 +15,7 @@
 // `data-hover-time` on each chart element names the time under the shared crosshair (for the tests and the readout).
 // lightweight-charts spaces bars by the plot width, so both charts of a pair keep the same price-axis width and right
 // offset (dataviz review 23 Oct, section 8: "the same rightPriceScale.minimumWidth on both")
-import { setLogicalRange, visibleLogicalRange, visibleTimeRange } from '../../lib/chart-interaction.js';
+import { setLogicalRange, visibleLogicalRange, visibleTimeRange } from '../../lib/chart-interaction';
 export const PRICE_AXIS_PX = 72;
 export const RIGHT_OFFSET = 4;
 const QUIET_MS = 250, ACTIVE_MS = 2000;   // a scroll or zoom counts as the trader's for 2 s

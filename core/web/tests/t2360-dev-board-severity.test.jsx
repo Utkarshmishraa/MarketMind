@@ -4,7 +4,7 @@
 // Fails on the old page: no severity chip, no Severity filter, the "S2 ·" marker left in the shown title.
 import {describe, expect, it, vi} from 'vitest';
 import {renderWithQuery} from './support/render-query';
-import {boardView, listRows, NO_SEVERITY, plainTitle, severityOptions} from '../lib/dev-board-view.js';
+import {boardView, listRows, NO_SEVERITY, plainTitle, severityOptions} from '../lib/dev-board-view';
 
 const NOW = Date.parse('2026-10-30T06:00:00+05:30');
 const row = (id, title, severity, extra = {}) => ({id, state: 'TODO', title, category: 'TASK', owner: 'Claude', reviewer: 'Codex',

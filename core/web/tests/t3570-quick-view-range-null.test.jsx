@@ -10,7 +10,7 @@ const sent = vi.hoisted(() => ({events: []}));
 vi.mock('../lib/telemetry', () => ({recordEvent: (event, data) => sent.events.push({event, data}), flush: () => {}}));
 
 import {createTimeSync} from '../components/chart/time-sync.js';
-import {setLogicalRange, visibleLogicalRange, visibleTimeRange, zoomChart} from '../lib/chart-interaction.js';
+import {setLogicalRange, visibleLogicalRange, visibleTimeRange, zoomChart} from '../lib/chart-interaction';
 import {QuickViewBoundary} from '../components/chart/quick-view-context.jsx';
 
 const valueIsNull = () => { throw new Error('Value is null'); };

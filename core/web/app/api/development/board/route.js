@@ -7,7 +7,7 @@ import { backendUnavailable } from '@/lib/server/backend-unavailable.cjs';
 // T-1283: the Development page's board read. The server's GET /development/board (the task database's rows, read-only,
 // local-only) is 1.7 MB, 463 KB gzipped, re-read every 30 s; 1.1 MB of it are the tickets' details, which the page shows
 // only in a ticket's drawer and searches only in All tickets. This handler (same origin, web server side) answers:
-//   GET                the board with lean rows (lib/dev-board-view.js leanItem: no details, what they decide derived)
+//   GET                the board with lean rows (lib/dev-board-view.ts leanItem: no details, what they decide derived)
 //   GET ?ticket=<id>   {item}: one ticket's full row (the drawer)
 //   GET ?q=<words>     {ids}: the tickets whose words, details included, contain the words (the search)
 //   GET ?summary=1     the first view (T-2444); its ETag also carries the deploy log's revision (T-2589: a new release

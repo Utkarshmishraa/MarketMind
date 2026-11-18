@@ -1,10 +1,10 @@
 // T-1283 (the Development page moved 463 KB in its first 10 s; 1.1 of the board's 1.7 MB were the tickets' details):
-// the board read sends lean rows (lib/dev-board-view.js leanItem) from app/api/development/board, and the page draws the
+// the board read sends lean rows (lib/dev-board-view.ts leanItem) from app/api/development/board, and the page draws the
 // SAME sections, groups, ages and recommendations from them; a ticket's details come per ticket (?ticket=) and the search
 // over them from ?q=. Fixed clock; SIMULATED rows whose area, goal, recommendation or age come only from their details.
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {gunzipSync} from 'node:zlib';
-import {boardView, leanItem, searchText} from '../lib/dev-board-view.js';
+import {boardView, leanItem, searchText} from '../lib/dev-board-view';
 
 const NOW = Date.parse('2026-10-24T12:00:00+05:30');
 const row = (id, state, title, extra = {}) => ({id, state, title, category: 'TASK', owner: 'Claude', reviewer: 'Codex',
