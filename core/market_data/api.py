@@ -452,10 +452,13 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     @app.get("/api/market/recorded")
     async def market_recorded(symbol: str = Query(min_length=1, max_length=40),
                               from_: str = Query(alias="from", min_length=19, max_length=19),
-                              to: str = Query(min_length=19, max_length=19)):
+                              to: str = Query(min_length=19, max_length=19),
+                              interval: str | None = Query(default=None, pattern="^(minute|5minute|day)$")):
         """T-3109: the bars of one NSE stock or index that this service has ALREADY recorded in [from, to] IST, per
         interval: the held day pieces and the stored instrument master only, with NO Kite call. A News story's price
-        reaction reads it; a stock with nothing held answers empty lists, labelled RECORDED, never a fetched bar."""
+        reaction reads it; a stock with nothing held answers empty lists, labelled RECORDED, never a fetched bar.
+        T-4119 ``interval``: only that interval's bars (the News page's Drishti view reads day closes of the whole traded
+        universe; a month of minute bars per name is not sent for it). Omitted: all three, as before."""
         from datetime import datetime
         from shared.contracts.kite_names import index_root, index_spot_name, INDEX_EXCHANGE
         try:
@@ -472,8 +475,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         if not rows and master is not None:   # T-3792: the list stored before today
             rows = await asyncio.to_thread(master.latest, exchange, name, end.date())
         token = rows[0]["instrument_token"] if rows else None
-        bars = {interval: (await cache.held(token, interval, start, end, False) if token and cache is not None else [])
-                for interval in ("minute", "5minute", "day")}
+        bars = {iv: (await cache.held(token, iv, start, end, False) if token and cache is not None else [])
+                for iv in ((interval,) if interval else ("minute", "5minute", "day"))}
         # T-3792: the reader tells "the instrument list is not loaded yet" (a fresh service with no stored list: retry
         # later) apart from "nothing is recorded" and from a failed read
         state = "NOT_LOADED" if master is None else "NOT_LISTED" if token is None else "RECORDED"

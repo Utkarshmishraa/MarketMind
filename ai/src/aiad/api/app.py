@@ -609,6 +609,30 @@ def create_app(
             return {"store_status": "UNAVAILABLE", "symbol": symbol.upper(), "links": [],
                     "reason": f"the AI news store could not be read ({type(exc).__name__})"}
 
+    @app.get("/v1/news/drishti/intelligence")
+    def news_drishti_intelligence(days: int = 30, client: str = Depends(client_guard)) -> dict:
+        """T-4119: every Drishti measure in one view (aiad.news.drishti_intel): label shares, abnormal next-session and
+        next-3-session returns from market-data's recorded closes, by label with a seeded placebo, the OLS on the label
+        score, the per-company table, the newest 100 items and freshness. Stored data only: 0 credits, no Kite call."""
+        import sqlite3
+        from datetime import UTC, datetime
+
+        from aiad.news import drishti_intel
+        from aiad.news import store as news_store
+
+        require_capability(client, "news/read")
+        if not 1 <= days <= 180:
+            raise HTTPException(status_code=422, detail="days must be 1 to 180")
+        try:
+            conn = news_store.connect()
+            try:
+                return {"store_status": "OK", **drishti_intel.view(conn, datetime.now(UTC), days=days)}
+            finally:
+                conn.close()
+        except sqlite3.Error as exc:
+            return {"store_status": "UNAVAILABLE", "schema": drishti_intel.SCHEMA, "label": drishti_intel.LABEL,
+                    "reason": f"the AI news store could not be read ({type(exc).__name__})"}
+
     @app.get("/v1/news/items/{key}")
     def news_item(key: str, client: str = Depends(client_guard)) -> dict:
         from aiad.news import store as news_store

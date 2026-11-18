@@ -37,6 +37,7 @@ export const QUERY_KEYS = {
   aiModel: ['ai-model'] as const,   // T-1221: GET /ai/model on the server (hooks/useAiModel.ts)
   aiRounds: ['ai-model-rounds'] as const,   // T-3650: GET /ai/model/rounds on the server (hooks/useAiRounds.ts)
   news: (params: Record<string, string | number | boolean>) => ['news', params] as const,
+  drishtiIntel: (days: number) => ['broker', '/api/broker/news/drishti/intelligence', days] as const,   // T-4119
   // Trades (owner 8 Nov 2026: its one view is hooks/useTradesView.ts) and Market insight (hooks/useMarketInsight.ts); the
   // positions are a dataset (DATASET keys below)
   personalTrade: (id: string, rev: string) => ['tracker-personal-trades', 'trade', id, rev] as const,   // T-2241: one closed trade's file

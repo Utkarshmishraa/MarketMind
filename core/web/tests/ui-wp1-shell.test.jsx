@@ -13,9 +13,10 @@ import BeingBuilt, {BEING_BUILT} from '../components/ui/BeingBuilt';
 import {LAYOUT} from '../lib/ui-layout.js';
 
 describe('section 19: the new research and news tabs', () => {
-  it('Research: Results · Test · Paper · Simulations · Jump risk · Companies; News: India · World · Insights', () => {
+  it('Research: Results · Test · Paper · Simulations · Jump risk · Companies; News: India · World · Insights · Drishti', () => {
     expect(PAGE_TABS.research.map(t => t.label)).toEqual(['Results', 'Test', 'Paper', 'Simulations', 'Jump risk', 'Companies']);
-    expect(PAGE_TABS.news.map(t => t.label)).toEqual(['India', 'World', 'Insights']);
+    expect(PAGE_TABS.news.map(t => t.label)).toEqual(['India', 'World', 'Insights', 'Drishti']);   // T-4119
+    expect(foldTabs(pageTabs('/news?tab=drishti')).more).toEqual([]);
     // every tab fits the header row (layout.json header.tabChars): none is folded into More
     expect(foldTabs(pageTabs('/research?tab=companies')).more).toEqual([]);
     expect(pageTabs('/research', '?tab=jump-risk').find(t => t.active).label).toBe('Jump risk');
