@@ -21,6 +21,7 @@ from ideas.inbox import ALERT_ONLY, HELD_BACKTEST, LAPSED
 from ideas import clock as clk
 from ideas.ideas.display_errors import mark_display_error
 from ideas.ideas import monitor
+from ideas.ideas import monitor_settings
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
@@ -36,7 +37,7 @@ def _event_type(item: dict) -> str:
 
 def _notice_events() -> frozenset:
     """risk.yaml idea_gate.not_approvable_events (the approve route's own refusal list), re-read at most every 30 s."""
-    if _NOTICES["events"] is not None and clk.monotonic() - _NOTICES["at"] < monitor.QUALITY_TTL_SECONDS:
+    if _NOTICES["events"] is not None and clk.monotonic() - _NOTICES["at"] < monitor_settings.QUALITY_TTL_SECONDS:
         return _NOTICES["events"]
     try:
         from shared.contracts import risk_rules
@@ -56,7 +57,7 @@ def one_card_per_idea(lanes: dict[str, list[dict]]) -> dict[str, list[dict]]:
     plans) are kept as they are. Order within each lane is unchanged. Display only: no row's status changes."""
     def rank(item: dict) -> tuple:
         at = monitor._event_time(item)
-        return (monitor.EVENT_STAGE.get(_event_type(item), 2), at.timestamp() if at else 0.0, str(item.get("event_id")))
+        return (monitor_settings.EVENT_STAGE.get(_event_type(item), 2), at.timestamp() if at else 0.0, str(item.get("event_id")))
     best: dict[str, tuple[tuple, str, dict]] = {}
     seen: dict[str, list[tuple[str, dict]]] = {}
     for lane in QUEUE_LANES:
@@ -181,7 +182,7 @@ def _feed_reads(store) -> _FeedReads:
             bus._feed_reads_listener = True
         memo, version = _FEED_STATE["memo"], _FEED_STATE["version"]
         if (memo is not None and memo.store is store and memo.version == version
-                and stage_timing.clock() - memo.at < monitor.FEED_REUSE_MAX_SECONDS):
+                and stage_timing.clock() - memo.at < monitor_settings.FEED_REUSE_MAX_SECONDS):
             return memo
         memo = _FEED_STATE["memo"] = _FeedReads(store, version)
         return memo

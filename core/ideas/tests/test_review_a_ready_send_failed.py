@@ -10,7 +10,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from ideas.alerts import service
-from ideas.ideas import desk_action, monitor, monitor_build, monitor_cards
+from ideas.ideas import desk_action, monitor_build, monitor_cards
+from ideas.ideas import monitor_settings
 from ideas.ideas.store import IdeaStore
 
 T0 = datetime(2026, 11, 6, 5, 5, 13, tzinfo=timezone.utc)   # 10:35:13 IST, SIMULATED
@@ -43,18 +44,18 @@ def _monitoring(store) -> dict | None:
 
 def test_two_passes_in_a_row_that_could_not_send_a_ready_alert_raise_the_monitoring_alert(store, monkeypatch):
     _pass(store, monkeypatch, {"SEND_FAILED": 1}, T0)
-    assert monitor.READY_SEND_CAUSE not in monitor_build.monitoring_causes(store, {}, None)   # one pass: not yet
+    assert monitor_settings.READY_SEND_CAUSE not in monitor_build.monitoring_causes(store, {}, None)   # one pass: not yet
     _pass(store, monkeypatch, {"SEND_FAILED": 1}, T0 + timedelta(seconds=30))
-    assert monitor.READY_SEND_CAUSE in monitor_build.monitoring_causes(store, {}, None)
+    assert monitor_settings.READY_SEND_CAUSE in monitor_build.monitoring_causes(store, {}, None)
     monitor_build.report_monitoring(store, {}, None, T0 + timedelta(seconds=31))
     alert = _monitoring(store)
-    assert alert is not None and alert["detail"]["causes"] == [monitor.READY_SEND_CAUSE]
+    assert alert is not None and alert["detail"]["causes"] == [monitor_settings.READY_SEND_CAUSE]
 
 
 def test_a_failing_lifecycle_pass_counts_and_a_clean_pass_clears_the_cause(store, monkeypatch):
     _pass(store, monkeypatch, RuntimeError("store locked"), T0)
     _pass(store, monkeypatch, {"SEND_FAILED": 1}, T0 + timedelta(seconds=30))
-    assert monitor_build.monitoring_causes(store, {}, None) == [monitor.READY_SEND_CAUSE]
+    assert monitor_build.monitoring_causes(store, {}, None) == [monitor_settings.READY_SEND_CAUSE]
     _pass(store, monkeypatch, {"READY": 1}, T0 + timedelta(seconds=60))
     assert monitor_build.monitoring_causes(store, {}, None) == []
 
