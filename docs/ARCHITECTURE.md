@@ -489,6 +489,11 @@ Import exception deleted 12 Nov (T-3004): the batch result file contract moved t
 the paper ledger no longer imports the jobs package. Eleven ideas -> backtest/jobs exceptions remain (gate version,
 lookup, freshness, batch health); they need a jobs-written state file with a fail-closed reader.
 
+Store added 19 Nov (T-4117/T-4118, v2 folded in): ai's `drishti.sqlite3` (aiad.providers.drishti: the Drishti credit
+ledger, reservations and answer cache; domain ai_analysis) and Drishti news as one more source of the one news writer,
+OFF by default (AIAD_NEWS_DRISHTI). Open: the Drishti key file is not mounted into the ai container (owner decision on
+where the machine-only file lives), so nothing is sent until it is.
+
 Exceptions deleted 15 Nov (T-3023): the session-options job and the nightly Kite archive read the option chains from
 market-data's verified nightly archive (`shared.contracts.snapshot_archive`, the read side of `market_data.archive`),
 and the Kite archive and the raw capture retention read the account rows over the trades API
