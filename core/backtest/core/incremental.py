@@ -775,6 +775,10 @@ MAX_POOL_RESTARTS = 3
 QUEUE_PER_WORKER = 2   # units handed to the pool ahead per worker (a finished worker never waits for the parent)
 
 
+GROW_LIMIT_FACTOR = 1.2   # the limit must grow this much over the one the pool was sized for before it grows too
+GROW_MIN_EXTRA = 2        # and the pool grows only for at least this many more workers (a restart costs the running units)
+
+
 class WorkerPoolFailed(RuntimeError):
     """The pool could not finish: workers were lost more often than MAX_POOL_RESTARTS, or nothing finished in time."""
 
@@ -836,6 +840,7 @@ class _PoolRun:
         self.finished: set[int] = set()
         self.next_out = 0
         self.measured = 0.0                   # the peak MB of one worker seen in this run
+        self.start_limit: float | None = None
 
     # memory --------------------------------------------------------------------------------------------------------
     def fit(self, n: int) -> tuple[int, float | None]:
@@ -866,6 +871,7 @@ class _PoolRun:
     # driver ----------------------------------------------------------------------------------------------------------
     def run(self) -> None:
         n, limit = self.fit(self.asked)
+        self.start_limit = limit   # a limit that GROWS later (the watchdog's heavy profile) lets the pool grow too
         self.say(self.sized_line(n, self.asked, limit))
         restarts = 0
         mp = _pool_context()
@@ -943,6 +949,17 @@ class _PoolRun:
                     if fits < n and draining is None:
                         draining = (fits, self.sized_line(fits, n, limit, "the memory limit or the measured worker "
                                                                          "memory holds fewer now"))
+                    elif (draining is None and limit is not None and self.start_limit is not None
+                          and limit > self.start_limit * GROW_LIMIT_FACTOR and len(queue) > n):
+                        # 18 Nov 2026 04:19: the rebuild started in the idle-sized container (3 workers); the watchdog gave
+                        # the heavy profile a minute later and the run stayed at 3 workers for 200 minutes. The limit grew:
+                        # the running units finish, then the rest goes on with the workers the new limit holds.
+                        self.start_limit = limit
+                        ceiling = worker_count(self.config, memory_limit_mb=None)
+                        target = self.fit(ceiling)[0]
+                        if target >= n + GROW_MIN_EXTRA:
+                            draining = (target, f"backtest pool: the memory limit grew to {_gb(limit)}: the units left go on "
+                                                f"with {target} workers (was {n})")
                 if draining is not None and not inflight and queue and ending is None:
                     ending = ("shrink", draining[0], draining[1])
             if ending is None or ending[0] == "shrink":
