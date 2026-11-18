@@ -472,8 +472,19 @@ def _trade(layer: str, interval: str, symbol: str, family: str, side: str, sessi
             "cost_rupees": label["cost_rupees"], "time_to_t1_minutes": label["time_to_t1_minutes"],
             "ambiguous": label["ambiguous"], "exit_reason": label.get("exit_reason"),
             "first_touch_at": label.get("first_touch_at"), "label_horizon": label_horizon(family, labelling), **extra,
+            # T-3715: the path figures of the stop/target label (report only: the metrics pack's MAE / MFE, time held)
+            "mae_r": label.get("mae_r"), "mfe_r": label.get("mfe_r"), "exit_at": path_exit_at(label, bars),
             **managed_fields(entry, stop, targets, contract, bars, entry_at, session, minutes, costs, labelling,
                              entry_order)}
+
+
+def path_exit_at(label: dict, bars: list[Bar]) -> str | None:
+    """T-3715 (report only): when the stop/target label ended: its touch bar (``first_touch_at``), else the end of the
+    last bar it walked (NEITHER walks every bar it was given); None for a trade without a label."""
+    if label.get("first_touch_at") or label.get("net_rupees") is None or not bars:
+        return label.get("first_touch_at")
+    last = max(b.ts for b in bars)
+    return (last + timedelta(minutes=float(label.get("bar_interval_minutes") or 0))).isoformat()
 
 
 def managed_fields(entry: float, stop: float, targets: list[float], contract: Contract, bars: list[Bar],
