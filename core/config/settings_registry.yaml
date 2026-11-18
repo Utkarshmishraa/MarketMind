@@ -12287,7 +12287,7 @@ code_constants:
      meaning: "T-3760: a hold of this many minutes or more (not overnight) is a long hold; a reporting bucket for the owner's own record (display only, nothing is decided on it); house value, no exchange source"}
   - {file: core/ideas/backtest_freshness.py, name: PARTIAL_CURRENT_MAX_SHORT_SERIES, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
      meaning: "T-2079: up to this many series a few bars short in the newest session, backtest results read current with a note"}
-  - {file: core/ideas/alert_review.py, name: TAPE_WINDOW_S, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
+  - {file: core/ideas/alert_review_tags.py, name: TAPE_WINDOW_S, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
      meaning: "seconds around an event a recorded quote may price it"}
   - {file: core/backtest/core/data.py, name: LISTING_GAP_SESSIONS, class: TRADING_VALUE, value: 20, status: UNCALIBRATED,
      meaning: "T-2799: a hole of at least this many exchange sessions followed by a jump beyond LISTING_JUMP ends the bars that are not this instrument's (before a listing / a reused token); the read path drops the bars before it. Evidence heuristic of the 5 Nov coverage report (holes seen: 235-1522 sessions), not a market rule"}
@@ -12703,7 +12703,7 @@ code_constants:
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/observed_signals.py, class: OPERATIONS, names: ["OUTCOME_SESSIONS", "OUTCOME_WORKER_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ops_board.py, class: DISPLAY, names: ["SPARKLINE_HOURS"],
+  - {file: core/ideas/ops_board_history.py, class: DISPLAY, names: ["SPARKLINE_HOURS"],
      reason: "what a chart or report shows; it changes no idea, level or verdict"}
   - {file: core/ideas/ops_board.py, class: OPERATIONS, names: ["RECORDER_TIMEOUT_SECONDS"],
      reason: "T-2514: how long the board waits for the broker's session checks (the recorder item); unanswered is a watch item"}

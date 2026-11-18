@@ -20,6 +20,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ideas import alert_review as ar
+from ideas import alert_review_tags as ar_alert_review_tags
 from ideas import paper_ledger as pl
 from ideas.ideas.lifecycle import stable_id
 from ideas.ideas.store import IdeaStore
@@ -223,7 +224,7 @@ def tags(result, idea_id: str) -> dict[str, dict]:
 # -- one test per tag ------------------------------------------------------------------------------------------------
 def test_wick_activation_hdfcbank_breakdown_closed_back_inside_the_range(fx):
     tag = tags(fx.run(), "750ba83d1f268ef9")["WICK_ACTIVATION"]
-    assert tag["status"] == ar.TAGGED
+    assert tag["status"] == ar_alert_review_tags.TAGGED
     assert tag["value"]["range_level"] == 691.0 and tag["value"]["bar_extreme"] == 689.10
     assert tag["value"]["underlying_reclaim"] is True and tag["value"]["reclaim_close"] == 691.20
     assert tag["value"]["reclaim_at"] == "13:30"
@@ -232,46 +233,46 @@ def test_wick_activation_hdfcbank_breakdown_closed_back_inside_the_range(fx):
 def test_premium_only_trigger_tmpv_activation_bar_made_no_new_low(fx):
     out = fx.run()
     tmpv = tags(out, "098a1bf63fb0b96d")["PREMIUM_ONLY_TRIGGER"]
-    assert tmpv["status"] == ar.TAGGED
+    assert tmpv["status"] == ar_alert_review_tags.TAGGED
     assert tmpv["value"]["bar_extreme"] == 268.90 and tmpv["value"]["session_extreme_before"] == 268.20
     hdfc = tags(out, "750ba83d1f268ef9")["PREMIUM_ONLY_TRIGGER"]
-    assert hdfc["status"] == ar.CLEAR                    # HDFCBANK's bar did make a new session low
-    assert tags(out, "81141d5be4efc713")["PREMIUM_ONLY_TRIGGER"]["status"] == ar.CLEAR   # underlying trigger
+    assert hdfc["status"] == ar_alert_review_tags.CLEAR                    # HDFCBANK's bar did make a new session low
+    assert tags(out, "81141d5be4efc713")["PREMIUM_ONLY_TRIGGER"]["status"] == ar_alert_review_tags.CLEAR   # underlying trigger
 
 
 def test_levels_out_of_scale_stores_the_ratio(fx):
     out = fx.run()
     tag = tags(out, "750ba83d1f268ef9")["LEVELS_OUT_OF_SCALE"]
-    assert tag["status"] == ar.TAGGED
+    assert tag["status"] == ar_alert_review_tags.TAGGED
     assert tag["value"]["atr_5m"] == 1.45 and tag["value"]["ratio"] == pytest.approx(4.63, abs=0.01)
     assert tag["value"]["stop_distance_points"] == round(0.44 * 15.24245631063226, 2)
     radico = tags(out, "81141d5be4efc713")["LEVELS_OUT_OF_SCALE"]
-    assert radico["status"] == ar.UNAVAILABLE and "not ATR-scaled" in radico["reason"]
+    assert radico["status"] == ar_alert_review_tags.UNAVAILABLE and "not ATR-scaled" in radico["reason"]
 
 
 def test_rr_fail_shown_needs_the_stored_verdict_and_shown(fx):
     out = fx.run()
-    assert tags(out, "750ba83d1f268ef9")["RR_FAIL_SHOWN"]["status"] == ar.TAGGED
+    assert tags(out, "750ba83d1f268ef9")["RR_FAIL_SHOWN"]["status"] == ar_alert_review_tags.TAGGED
     assert tags(out, "750ba83d1f268ef9")["RR_FAIL_SHOWN"]["value"]["reward_risk_t1"] == 0.709
-    assert tags(out, "098a1bf63fb0b96d")["RR_FAIL_SHOWN"]["status"] == ar.TAGGED
-    assert tags(out, "81141d5be4efc713")["RR_FAIL_SHOWN"]["status"] == ar.CLEAR    # passed reward:risk
+    assert tags(out, "098a1bf63fb0b96d")["RR_FAIL_SHOWN"]["status"] == ar_alert_review_tags.TAGGED
+    assert tags(out, "81141d5be4efc713")["RR_FAIL_SHOWN"]["status"] == ar_alert_review_tags.CLEAR    # passed reward:risk
 
 
 def test_regime_unmapped(fx):
     out = fx.run()
     assert tags(out, "750ba83d1f268ef9")["REGIME_UNMAPPED"]["value"]["native"] == "BREAKDOWN_FORMING"
-    assert tags(out, "750ba83d1f268ef9")["REGIME_UNMAPPED"]["status"] == ar.TAGGED
-    assert tags(out, "81141d5be4efc713")["REGIME_UNMAPPED"]["status"] == ar.CLEAR
+    assert tags(out, "750ba83d1f268ef9")["REGIME_UNMAPPED"]["status"] == ar_alert_review_tags.TAGGED
+    assert tags(out, "81141d5be4efc713")["REGIME_UNMAPPED"]["status"] == ar_alert_review_tags.CLEAR
 
 
 def test_late_and_very_old_entry_cut_15_minutes(fx):
     out = fx.run()
     chain = prestige_chain()
     old = tags(out, chain[3])
-    assert old["LATE"]["status"] == ar.TAGGED and old["VERY_OLD_ENTRY"]["status"] == ar.TAGGED
+    assert old["LATE"]["status"] == ar_alert_review_tags.TAGGED and old["VERY_OLD_ENTRY"]["status"] == ar_alert_review_tags.TAGGED
     assert old["VERY_OLD_ENTRY"]["value"]["minutes_after_bar"] == pytest.approx(230.3, abs=0.1)
     hdfc = tags(out, "750ba83d1f268ef9")
-    assert hdfc["LATE"]["status"] == ar.CLEAR and hdfc["VERY_OLD_ENTRY"]["status"] == ar.CLEAR
+    assert hdfc["LATE"]["status"] == ar_alert_review_tags.CLEAR and hdfc["VERY_OLD_ENTRY"]["status"] == ar_alert_review_tags.CLEAR
     assert CUTS["very_old_entry_minutes"] == 15
 
 
@@ -279,11 +280,11 @@ def test_repeat_alert_prestige_chain_one_outcome_per_chain(fx):
     out = fx.run()
     chain = prestige_chain()
     states = [tags(out, i)["REPEAT_ALERT"]["status"] for i in chain]
-    assert states == [ar.CLEAR] + [ar.TAGGED] * 6
+    assert states == [ar_alert_review_tags.CLEAR] + [ar_alert_review_tags.TAGGED] * 6
     assert {tags(out, i)["REPEAT_ALERT"]["chain_id"] for i in chain} == {chain[0]}
     view = ar.board_view(fx.ledger, 1, CUTS, CFG)
     repeat = next(b for b in view["tags"] if b["tag"] == "REPEAT_ALERT")
-    assert repeat["chains"][ar.TAGGED] == 1 and repeat["alerts"][ar.TAGGED] == 6
+    assert repeat["chains"][ar_alert_review_tags.TAGGED] == 1 and repeat["alerts"][ar_alert_review_tags.TAGGED] == 6
     assert repeat["tagged"]["entered"] == 1               # 7 ledger rows, ONE outcome for the chain
     rr = next(b for b in view["tags"] if b["tag"] == "RR_FAIL_SHOWN")
     assert rr["tagged"]["entered"] == 3                   # HDFCBANK, TMPV and the PRESTIGE chain once
@@ -292,28 +293,28 @@ def test_repeat_alert_prestige_chain_one_outcome_per_chain(fx):
 def test_stale_input_unavailable_without_the_first_shown_snapshot_and_tagged_when_stale(fx):
     out = fx.run()
     tag = tags(out, "750ba83d1f268ef9")["STALE_INPUT"]
-    assert tag["status"] == ar.UNAVAILABLE and "T-1345" in tag["reason"]
+    assert tag["status"] == ar_alert_review_tags.UNAVAILABLE and "T-1345" in tag["reason"]
     old = dict(CUTS, stale_input_seconds=5)               # the regime snapshot was 16 s old at the activation
     stale = tags(fx.run(cuts=old), "750ba83d1f268ef9")["STALE_INPUT"]
-    assert stale["status"] == ar.TAGGED and "REGIME_SNAPSHOT_OLD" in stale["value"]["stale"]
+    assert stale["status"] == ar_alert_review_tags.TAGGED and "REGIME_SNAPSHOT_OLD" in stale["value"]["stale"]
 
 
 def test_chased_fill_radico_134_against_121_15(fx):
     out = fx.run()
     tag = tags(out, "81141d5be4efc713")["CHASED_FILL"]
-    assert tag["status"] == ar.TAGGED
+    assert tag["status"] == ar_alert_review_tags.TAGGED
     assert tag["value"]["pct_past_entry"] == 10.61 and tag["value"]["reward_risk_from_fill"] == 0.25
     assert "SESSION_MATCH" in tag["value"]["basis"]
-    assert tags(out, "8c073686888f950c")["CHASED_FILL"]["status"] == ar.CLEAR   # entry not shown: not credited
+    assert tags(out, "8c073686888f950c")["CHASED_FILL"]["status"] == ar_alert_review_tags.CLEAR   # entry not shown: not credited
 
 
 def test_exit_detected_late_maxhealth_57_minutes(fx):
     out = fx.run()
     tag = tags(out, "8c073686888f950c")["EXIT_DETECTED_LATE"]
-    assert tag["status"] == ar.TAGGED and tag["value"]["minutes_after_bar"] == pytest.approx(57.3, abs=0.1)
+    assert tag["status"] == ar_alert_review_tags.TAGGED and tag["value"]["minutes_after_bar"] == pytest.approx(57.3, abs=0.1)
     assert tag["value"]["exit"] == "STOP_HIT" and tag["value"]["bar_at"] == "12:50"
     open_one = tags(out, "81141d5be4efc713")["EXIT_DETECTED_LATE"]
-    assert open_one["status"] == ar.UNAVAILABLE and "open" in open_one["reason"]
+    assert open_one["status"] == ar_alert_review_tags.UNAVAILABLE and "open" in open_one["reason"]
 
 
 def test_a_final_staged_target_is_the_exit_and_the_counts_add_up(tmp_path):
@@ -337,15 +338,15 @@ def test_a_final_staged_target_is_the_exit_and_the_counts_add_up(tmp_path):
     staged.build_ledger()
     out = staged.run()
     late = tags(out, "5a9ed00000000001")["EXIT_DETECTED_LATE"]
-    assert late["status"] != ar.UNAVAILABLE, late                       # old code: UNAVAILABLE, "no exit yet"
+    assert late["status"] != ar_alert_review_tags.UNAVAILABLE, late                       # old code: UNAVAILABLE, "no exit yet"
     assert late["value"]["exit"] == "TARGET_2_HIT" and late["value"]["bar_at"] == "11:40"
     assert late["value"]["minutes_after_bar"] == pytest.approx(5.0, abs=0.1)
     assert tags(out, "5a9ed00000000001")["EXIT_ILLIQUID"]["reason"] != "no exit yet (idea open at the review)"
     still_open = tags(out, "5a9ed00000000002")["EXIT_DETECTED_LATE"]
-    assert still_open["status"] == ar.UNAVAILABLE and "open" in still_open["reason"]
+    assert still_open["status"] == ar_alert_review_tags.UNAVAILABLE and "open" in still_open["reason"]
     summary = out["summary"]                                              # the review counts still add up
-    assert summary["ideas"] == 2 and summary["rows"] == 2 * len(ar.TAG_ORDER) == len(out["rows"])
-    clear = sum(r["status"] == ar.CLEAR for r in out["rows"])
+    assert summary["ideas"] == 2 and summary["rows"] == 2 * len(ar_alert_review_tags.TAG_ORDER) == len(out["rows"])
+    clear = sum(r["status"] == ar_alert_review_tags.CLEAR for r in out["rows"])
     assert summary["tagged"] + summary["unavailable"] + clear == summary["rows"]
 
 
@@ -366,11 +367,11 @@ class FakeTape:
 def test_exit_illiquid_from_the_recorded_tape(fx):
     tape = FakeTape(22.0, 24.0, "2026-10-22T08:17:10+00:00")             # 8.7 % of mid at the stop
     tag = tags(fx.run(tape=tape), "8c073686888f950c")["EXIT_ILLIQUID"]
-    assert tag["status"] == ar.TAGGED and tag["value"]["spread_pct"] == 8.7
+    assert tag["status"] == ar_alert_review_tags.TAGGED and tag["value"]["spread_pct"] == 8.7
     tight = tags(fx.run(tape=FakeTape(24.0, 24.55, "2026-10-22T08:16:51+00:00")), "8c073686888f950c")
-    assert tight["EXIT_ILLIQUID"]["status"] == ar.CLEAR
+    assert tight["EXIT_ILLIQUID"]["status"] == ar_alert_review_tags.CLEAR
     none = tags(fx.run(tape=None, tape_reason="no quote tape for this session"), "8c073686888f950c")
-    assert none["EXIT_ILLIQUID"]["status"] == ar.UNAVAILABLE
+    assert none["EXIT_ILLIQUID"]["status"] == ar_alert_review_tags.UNAVAILABLE
 
 
 # -- honesty rules ---------------------------------------------------------------------------------------------------
@@ -378,9 +379,9 @@ def test_missing_inputs_are_unavailable_never_clear(fx, tmp_path):
     out = fx.run(trades=None, minutes=tmp_path / "empty", allow_missing_bars=True)
     hdfc = tags(out, "750ba83d1f268ef9")
     for name in ("WICK_ACTIVATION", "PREMIUM_ONLY_TRIGGER", "LEVELS_OUT_OF_SCALE"):
-        assert hdfc[name]["status"] == ar.UNAVAILABLE and "not archived" in hdfc[name]["reason"]
-    assert hdfc["CHASED_FILL"]["status"] == ar.UNAVAILABLE
-    assert all(r["reason"] for r in out["rows"] if r["status"] == ar.UNAVAILABLE)
+        assert hdfc[name]["status"] == ar_alert_review_tags.UNAVAILABLE and "not archived" in hdfc[name]["reason"]
+    assert hdfc["CHASED_FILL"]["status"] == ar_alert_review_tags.UNAVAILABLE
+    assert all(r["reason"] for r in out["rows"] if r["status"] == ar_alert_review_tags.UNAVAILABLE)
     with sqlite3.connect(fx.ledger.database_path) as conn:
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute("INSERT INTO alert_review_tags (session, idea_id, chain_id, tag, tag_version, status) "
@@ -406,8 +407,8 @@ def test_cli_reports_the_batch_result_shape(fx, tmp_path, monkeypatch):
                     str(fx.minutes)]) == 0
     body = json.loads(result.read_text())
     ideas = len(fx.rows)
-    assert body["deferred"] is False and body["produced"] == ideas * len(ar.TAG_ORDER) == body["present"]
-    assert body["expected"] == ideas * len(ar.TAG_ORDER)
+    assert body["deferred"] is False and body["produced"] == ideas * len(ar_alert_review_tags.TAG_ORDER) == body["present"]
+    assert body["expected"] == ideas * len(ar_alert_review_tags.TAG_ORDER)
     assert ar.main(["--session", ISO, "--db", str(tmp_path / "missing.sqlite3")]) == ar.EXIT_CONFIG_ERROR
 
 
@@ -441,7 +442,7 @@ def test_board_shows_nothing_below_min_n_and_labels_paper(fx):
     fx.run()
     view = ar.board_view(fx.ledger, 1, CUTS, CFG)
     assert view["status"] == "OK" and view["label"] == "PAPER / SIMULATED" and view["simulated"] is True
-    assert len(ar.TAG_ORDER) == 13                                   # flaw_tags/2 (T-1351) added REENTRY_AFTER_STOP
+    assert len(ar_alert_review_tags.TAG_ORDER) == 13                                   # flaw_tags/2 (T-1351) added REENTRY_AFTER_STOP
     assert "13 tags" in view["multiple_comparisons"] and "not adjusted" in view["multiple_comparisons"]
     assert "not its cause" in view["multiple_comparisons"]
     assert "candidates" not in view   # 8 Nov 2026: the candidate search had no producer; its block is gone
@@ -452,7 +453,7 @@ def test_board_shows_nothing_below_min_n_and_labels_paper(fx):
             assert cell["hit_rate"] is None and cell["hit_rate_ci"] is None and cell["net_rupees_1_lot"] is None
             assert cell["expectancy_r"]["mean"] is None
     stale = next(b for b in view["tags"] if b["tag"] == "STALE_INPUT")
-    assert stale["chains"][ar.UNAVAILABLE] == 5 and "T-1345" in stale["unavailable_reasons"][0]["reason"]
+    assert stale["chains"][ar_alert_review_tags.UNAVAILABLE] == 5 and "T-1345" in stale["unavailable_reasons"][0]["reason"]
 
 
 def test_board_get_route_is_read_only(fx, tmp_path):
@@ -467,7 +468,7 @@ def test_board_get_route_is_read_only(fx, tmp_path):
     app.include_router(build_router(fx.db))
     client = TestClient(app)
     body = client.get("/api/ideas/alert-review/board", params={"weeks": 1}).json()
-    assert body["status"] == "OK" and body["sessions"] == [ISO] and len(body["tags"]) == len(ar.TAG_ORDER)
+    assert body["status"] == "OK" and body["sessions"] == [ISO] and len(body["tags"]) == len(ar_alert_review_tags.TAG_ORDER)
     assert client.get("/api/ideas/alert-review/board", params={"weeks": 0}).status_code == 422
 
 
@@ -488,7 +489,7 @@ def test_tagger_is_never_imported_by_gates_policy_or_risk():
                # T-1391: the Test-a-day report reads the flaw tags of a SIMULATED run offline (sandbox guard on, never
                # a gate, policy or risk path)
                "backtest/sandbox/report.py"}
-    pattern = re.compile(r"\balert_review\b")
+    pattern = re.compile(r"\balert_review(_tags)?\b")   # T-4133: the tag rules live in alert_review_tags.py
     users = []
     for path in CORE.rglob("*.py"):
         rel = path.relative_to(CORE).as_posix()

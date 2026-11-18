@@ -127,7 +127,8 @@ def test_system_storage_lists_the_archive_with_its_size_and_last_prune(tmp_path,
 
 def test_no_system_page_reads_raw_events_beyond_the_kept_days():
     """T-2972: the 7-day rule is safe only while every raw-event window of the System pages fits inside it."""
-    from ideas import ops_board, reliability_day
+    from ideas import reliability_day
+    from ideas import ops_board_history
     from shared.observability import page_timing
     keep = int(settings.get('retention', 'operations_events_days'))
-    assert ops_board.BASELINE_DAYS <= keep and page_timing.MAX_DAYS <= keep and reliability_day.MAX_CACHED_DAYS <= keep
+    assert ops_board_history.BASELINE_DAYS <= keep and page_timing.MAX_DAYS <= keep and reliability_day.MAX_CACHED_DAYS <= keep

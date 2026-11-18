@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from ideas import ops_board
+from ideas import ops_board_history
 from ideas.operations import Operations
 from ideas.storage import Repository
 
@@ -63,7 +64,7 @@ def card(board, cid):
 
 def test_baseline_is_the_same_hour_over_seven_days(store):
     with store.connect() as conn:
-        base = ops_board.baseline(conn, NOW)
+        base = ops_board_history.baseline(conn, NOW)
     assert base["ORCHESTRATOR"] == {"sample_size": 280, "p95_ms": 100.0, "rate_5xx": 0.0}
 
 
@@ -73,7 +74,7 @@ def test_sparkline_has_24_hourly_points_with_the_last_hours_traffic(store):
             conn.execute("INSERT INTO operational_events VALUES (?,?,?,?,?)",
                          (f"recent-{i}", (NOW - timedelta(minutes=10)).isoformat(), "SERVER", "http_request",
                           json.dumps({"data": {"duration_ms": ms, "status": 500 if i else 200}})))
-        points = ops_board.sparklines(conn, NOW)["SERVER"]
+        points = ops_board_history.sparklines(conn, NOW)["SERVER"]
     assert len(points) == 24 and points[-1] == {"hour": "2026-10-22T06", "requests": 2, "errors_5xx": 1,
                                                 "mean_ms": 200.0}
     assert all(p["requests"] == 0 and p["mean_ms"] is None for p in points[:-1])
@@ -272,7 +273,7 @@ def test_t1333_a_docker_restart_is_counted_though_the_pid_stays_1(tmp_path):
                               {"service": "TRACKER", "status": "UP", "runtime": {"pid": 1, "cpu_seconds": 10.0 + minutes * -0.1}}]}
             conn.execute("INSERT INTO operational_reports VALUES (?,?)", (r["captured_at"], json.dumps(r)))
     with ops.store.connect() as conn:
-        counts = ops_board.restarts(conn, NOW)
+        counts = ops_board_history.restarts(conn, NOW)
     assert counts == {"ORCHESTRATOR": 1, "TRACKER": 0}
 
 
@@ -295,7 +296,7 @@ def test_t1333_history_sorts_in_memory_not_in_temp_files(store, monkeypatch):
                 return ctx.__exit__(*a)
         return Wrap()
     monkeypatch.setattr(store, "connect", connect)
-    out = ops_board.history(store, NOW)
+    out = ops_board_history.history(store, NOW)
     assert seen["temp_store"] == 2 and "sparklines" in out and "restarts" in out
 
 
@@ -315,11 +316,11 @@ def test_live_23_oct_a_stack_restart_is_not_the_service_restarting(tmp_path):
                               for name, value in zip(("ORCHESTRATOR", "TRACKER", "SERVER"), values)]}
             conn.execute("INSERT INTO operational_reports VALUES (?,?)", (r["captured_at"], json.dumps(r)))
     with ops.store.connect() as conn:
-        own, stack = ops_board.restart_history(conn, NOW)
-        assert ops_board.restarts(conn, NOW) == own
+        own, stack = ops_board_history.restart_history(conn, NOW)
+        assert ops_board_history.restarts(conn, NOW) == own
     assert own == {"ORCHESTRATOR": 1, "TRACKER": 0, "SERVER": 0}
     assert stack == {"ORCHESTRATOR": 1, "TRACKER": 2, "SERVER": 2}
-    out = ops_board.history(ops.store, NOW)
+    out = ops_board_history.history(ops.store, NOW)
     assert out["restarts"]["TRACKER"] == 0 and out["stack_restarts"]["TRACKER"] == 2
 
 
@@ -342,6 +343,6 @@ def test_live_24_oct_a_service_that_starts_one_report_late_is_still_the_stack_re
                               for name, value in values.items()]}
             conn.execute("INSERT INTO operational_reports VALUES (?,?)", (r["captured_at"], json.dumps(r)))
     with ops.store.connect() as conn:
-        own, stack = ops_board.restart_history(conn, NOW)
+        own, stack = ops_board_history.restart_history(conn, NOW)
     assert own == {"ORCHESTRATOR": 0, "TRACKER": 1, "SERVER": 0}
     assert stack == {"ORCHESTRATOR": 1, "TRACKER": 1, "SERVER": 1}

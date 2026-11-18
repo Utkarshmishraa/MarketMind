@@ -4,6 +4,7 @@ alerts' after Holm across the testable flaws; TOO_FEW (no difference shown) when
 Fails on the old code: board tags had no effect block."""
 from backtest.baseline import two_proportion_p
 from ideas import alert_review as ar
+from ideas import alert_review_tags
 
 CFG = {"min_n": 30, "ci_level": 0.95}
 
@@ -19,11 +20,11 @@ def tag(name, tagged, untagged):
 
 
 def test_every_flaw_has_a_short_plain_meaning():
-    assert set(ar.MEANING_SHORT) == set(ar.TAGS)
-    for tag, text in ar.MEANING_SHORT.items():
+    assert set(alert_review_tags.MEANING_SHORT) == set(alert_review_tags.TAGS)
+    for tag, text in alert_review_tags.MEANING_SHORT.items():
         assert 0 < len(text.split()) <= 6, tag            # layout.json glanceWords
     row = ar.board([], {}, {"min_n": 30, "ci_level": 0.95, "bootstrap_samples": 10, "bootstrap_seed": 1})[0]
-    assert row["meaning_short"] == ar.MEANING_SHORT[row["tag"]] and row["meaning"] == ar.TAGS[row["tag"]][2]
+    assert row["meaning_short"] == alert_review_tags.MEANING_SHORT[row["tag"]] and row["meaning"] == alert_review_tags.TAGS[row["tag"]][2]
 
 
 def test_two_proportion_p_matches_a_hand_computation():
