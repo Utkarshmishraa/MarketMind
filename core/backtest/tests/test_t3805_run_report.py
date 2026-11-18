@@ -22,6 +22,17 @@ BY_REASON = {"CONTRACT_NOT_CAPTURED": 311, "FO_MEMBER_NO_BARS": 94771, "LOT_NOT_
              "PREVIOUS_SESSION_MISSING": 2022}
 GAPS = {"symbol_sessions": 2160718, "symbols": 1320, "by_reason": BY_REASON,
         "reasons": {c: engine.NOT_EVALUATED_REASONS[c] for c in BY_REASON}}
+# 18 Nov 2026 review: the 18 Nov rebuild's stats.json not_evaluated rows, per kind and reason (one row each here)
+LAYER_ROWS = {"EQUITY": {"NO_POINT_IN_TIME_UNIVERSE": 1096350, "PREVIOUS_SESSION_MISSING": 1552, "NO_REPLAY_BARS": 229},
+              "MODELLED": {"NOT_LISTED_AT_SESSION": 391001, "FO_MEMBER_NO_BARS": 92090, "NO_VOLUME_HISTORY": 15500,
+                           "NO_POINT_IN_TIME_FO_LIST": 556, "PREVIOUS_SESSION_MISSING": 476, "LOT_NOT_KNOWN": 42},
+              "REAL_OPTION": {"CONTRACT_NOT_CAPTURED": 313, "NO_POINT_IN_TIME_CATALOGUE": 205, "NO_VOLUME_HISTORY": 165,
+                              "NOT_LISTED_AT_SESSION": 7}}
+GAPS_18_NOV = engine.not_evaluated_summary(
+    [{"layer": layer, "symbol": f"S{i}", "reason_code": code, "reason": "", "sessions": n, "from": "2018-01-01",
+      "to": "2026-11-17", "status": "NOT_EVALUATED"}
+     for layer, reasons in LAYER_ROWS.items() for i, (code, n) in enumerate(reasons.items())])
+FO_SPAN = ("2016-06-01", "2026-11-13")
 NONE = {"from": None, "to": None, "sessions": 0}
 STATS = {"horizon_sessions": 2, "split": {"holdout": {"from": "2024-08-27", "to": "2026-11-13", "sessions": 546}},
          "layers": {"EQUITY|15minute": {"trades": 812, "development": NONE, "embargo": NONE,
@@ -86,10 +97,12 @@ def test_owner_log_is_short_plain_words_with_each_reason_once():
     assert not CODE.findall(text), CODE.findall(text)                         # no internal code
     assert "UNPROVEN" not in text and "DEV" not in text and "n=0" not in text
     assert lines[0] == "Backtest run finished 17 Nov 07:54 IST, took 3 h 12 min: 48,210 trades replayed, data up to 2026-11-16."
-    assert "Could not be tested: 2,160,718 stock-days across 1,320 symbols, because:" in lines
+    assert "Could not be tested, data missing: 1,773,779 stock-days:" in lines   # 2,160,718 less the two rule reasons
     for code, n in BY_REASON.items():
-        assert f"  {run_report.REASON_WORDS[code]}: {n:,}" in lines, code
-    assert "  not in F&O on that day: 371,292" in lines and "  lot size not known for that day: 60,890" in lines
+        said = run_report.NOT_A_GAP_WORDS.get(code) or run_report.reason_words(code, run_report.fo_history_span())
+        assert f"  {said}: {n:,}" in lines, code
+    assert "  lot size not known for that day: 60,890" in lines
+    assert "Counted apart, the rule does not apply (not a data gap): 386,939 stock-days:" in lines
     # the holdout-only layer: one line with its count, never a row per family
     holdout = [x for x in lines if "holdout" in x]
     assert holdout == ["Trades only after the holdout start, nothing earlier to test on: 1 layer (stocks, 15-min bars, 812 trades)."]
@@ -100,6 +113,58 @@ def test_every_replay_reason_has_owner_words():
     lines = run_report.not_tested_lines({"symbol_sessions": 5, "symbols": 1, "by_reason": {"NEW_CODE_X": 5}})
     assert lines[1] == f"  {run_report.OTHER_REASON}: 5" and not CODE.findall("\n".join(lines))
     assert not CODE.findall(run_report.not_tested_line(GAPS))   # the job result's line
+
+
+STATS_18_NOV = {"layers": {
+    "EQUITY|15minute": {"development": NONE, "embargo": NONE, "holdout": {"from": "2025-10-01", "to": "2026-11-17"}},
+    "MODELLED|5minute": {"development": {"from": "2018-01-01", "to": "2024-08-23"},
+                         "embargo": {"from": "2024-08-26", "to": "2024-08-27"},
+                         "holdout": {"from": "2024-08-28", "to": "2026-11-17"}},
+    "MODELLED|minute": {"development": {"from": "2018-01-01", "to": "2024-08-23"}, "embargo": NONE,
+                        "holdout": {"from": "2024-08-28", "to": "2026-11-17"}},
+    "REAL_OPTION|minute": {"development": NONE, "embargo": NONE, "holdout": {"from": "2026-10-05", "to": "2026-11-17"}}}}
+
+
+def test_the_untested_days_are_said_per_kind_with_its_period_and_rule_reasons_apart():
+    """18 Nov review: one combined total mixed stocks and options and counted 'not in F&O that day' (no option exists)
+    and 'no index volume' (the 44 EMA rule does not apply) as data gaps. Now per kind, its tested period, rules apart."""
+    lines = run_report.not_tested_lines(GAPS_18_NOV, STATS_18_NOV, FO_SPAN)
+    assert lines == [
+        "Could not be tested, data missing: 1,191,813 stock-days:",
+        "  Stocks (tested 1 Oct 2025 to 17 Nov 2026): 1,098,131 stock-days",
+        "    no list of tradable stocks was saved for that day: 1,096,350",
+        "    the previous day's prices are missing: 1,552",
+        "    the stock's prices for that day were never kept: 229",
+        "  Options on modelled prices (tested 1 Jan 2018 to 17 Nov 2026): 93,164 stock-days",
+        "    in F&O that day, but its prices were never kept: 92,090",
+        "    no F&O list covers that day (the dated NSE F&O list covers 1 Jun 2016 to 13 Nov 2026; a day it has no file "
+        "for, or a stock it marks unsure that day, is not tested): 556",
+        "    the previous day's prices are missing: 476",
+        "    lot size not known for that day: 42",
+        "  Options on recorded prices (tested 5 Oct 2026 to 17 Nov 2026): 518 stock-days",
+        "    the option the rule picked was never recorded: 313",
+        "    no list of option contracts was saved for that day: 205",
+        "Counted apart, the rule does not apply (not a data gap): 406,673 stock-days:",
+        "  not in F&O on that day (outside the F&O list, no option to test): 391,008",
+        "  the 44 EMA rule needs volume, and index prices carry none: 15,665"]
+    assert not CODE.findall("\n".join(lines))
+    # the gap total and the counted-apart total add up to the run's total
+    assert 1191813 + 406673 == GAPS_18_NOV["symbol_sessions"]
+
+
+def test_the_f_and_o_list_span_is_read_from_the_dated_history_file(tmp_path):
+    import json
+    coverage = json.loads(run_report.FO_HISTORY_FILE.read_text(encoding="utf-8"))["history"]["coverage"]
+    assert run_report.fo_history_span() == (min(c["first"] for c in coverage.values()),
+                                            max(c["last"] for c in coverage.values()))
+    moved = tmp_path / "fo.json"
+    moved.write_text(json.dumps({"history": {"coverage": {"A": {"first": "2017-02-01", "last": "2026-12-04"}}}}))
+    said = run_report.reason_words("NO_POINT_IN_TIME_FO_LIST", run_report.fo_history_span(moved))
+    assert "covers 1 Feb 2017 to 4 Dec 2026" in said
+    assert run_report.fo_history_span(tmp_path / "missing.json") is None
+    assert run_report.reason_words("NO_POINT_IN_TIME_FO_LIST", None) == run_report.REASON_WORDS["NO_POINT_IN_TIME_FO_LIST"]
+    # the replay's own explanation names no stale start date (it said "monthly NSE F&O lists 1 Oct 2025")
+    assert "1 Oct 2025" not in engine.NOT_EVALUATED_REASONS["NO_POINT_IN_TIME_FO_LIST"]
 
 
 def test_grades_not_read_are_said_in_words():

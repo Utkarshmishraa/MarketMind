@@ -290,6 +290,35 @@ def test_the_gap_down_trial_row_comes_out_of_the_one_engine_on_modelled_prices(m
     assert rows[0]["managed_exit"]["net_rupees"] == rows[0]["net_rupees"] and rejected == []
 
 
+def test_a_2021_index_trial_row_is_sized_and_labelled_on_the_dated_lot(monkeypatch):
+    """18 Nov 2026 review: the MODELLED trial rows said lot CURRENT_CATALOGUE (3,033 rows) though their contracts were
+    built on the dated index lot. NSE/FAOP/47854 (backtest.yaml lot_sizes, VALIDATED): NIFTY 75 -> 50 from the
+    Jul 2021 monthly, so a Sep 2021 NIFTY trial trade is 50 a lot (today's catalogue lot here is 75), labelled DATED_LOT."""
+    from backtest.core import load_config
+    real_contracts, real_dated = engine.modelled_contracts, engine.dated_lot
+    model = {k: v for k, v in engine.modelled_settings(load_config()).items() if k != "fo_membership"}
+    row = engine.dated_row(model["lot_sizes"]["NIFTY"], date(2021, 9, 30), "from_expiry")
+    assert (row["lot"], row["status"]) == (50, "VALIDATED") and "FAOP47854" in row["source"]["url"]
+    day = sessions(1, date(2021, 9, 8))[0]
+    earlier = [d for d in sessions(31, date(2021, 7, 26)) if d < day]
+    five = five_minute_bars(earlier, lambda i, k: (17800, 17810, 17790, 17800, 0)) + five_minute_bars(
+        [day], lambda i, k: tuple(p - 5200 if n < 4 else p for n, p in enumerate(_gap_down_price(i, k))))
+    ctx, _ = _engine_ctx(monkeypatch, {"TRIAL_NIFTY_GAPDOWN_GO"})
+    today = _contract("PE", date(2026, 11, 24))   # today's catalogue: 75 a lot
+    ctx.cache = _Cache(five, today, [])
+    ctx.cache.contracts = lambda as_of=None: {"NIFTY": [today]}
+    ctx.model = model
+    monkeypatch.setattr(engine, "modelled_contracts", real_contracts)
+    monkeypatch.setattr(engine, "dated_lot", real_dated)
+    rejected: list = []
+    rows = engine.modelled_trades(ctx, "NIFTY", "5minute", lambda s: "RANGE", rejected)
+    trial = [r for r in rows if r["family"] == "TRIAL_NIFTY_GAPDOWN_GO"]
+    assert trial, [r.get("reason") for r in rejected][:3]
+    for r in trial:
+        assert r["session"] == day.isoformat() and r["lot_size"] == 50 and r["quantity"] == 50 * ctx.lots
+        assert r["lot_size_basis"] == "DATED_LOT"
+
+
 def test_the_supertrend_trial_reads_the_seven_days_the_live_pass_reads(monkeypatch):
     days = sessions(20, date(2026, 2, 2))
     five = five_minute_bars(days, lambda i, k: (50000, 50010, 49990, 50000, 0))
