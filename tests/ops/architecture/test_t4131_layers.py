@@ -20,8 +20,6 @@ from .index import index, scan_python
 
 # rel path -> (ticket, reason). Remove an entry when that app installs the chain; never add one to pass.
 NOT_YET_ON_THE_CHAIN = {
-    "core/market_data/api.py": ("T-4132", "migration order 3 (docs/ARCHITECTURE.md section 13): the chain changes every "
-                                "market-data answer; in session a market-data deploy needs the owner's reason, so off-market"),
     "core/ideas/api.py": ("T-4132", "migration order 6: the largest app (167 routes); the chain first, then one router "
                           "at a time"),
     "ai/src/aiad/api/app.py": ("T-4132", "migration order 7: ai follows ai/AGENTS.md; its image must carry the shared "

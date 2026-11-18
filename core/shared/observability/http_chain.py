@@ -49,15 +49,20 @@ from shared.observability.request_context import CORRELATION_HEADER, correlation
 DEFAULT_MAX_BODY_BYTES = 1024 * 1024   # ADR-0003 section 4: 1 MiB unless a service declares a larger upload
 CAPTURE_BYTES = 4096                   # body bytes kept per request and per answer for the console line
 CONSOLE_BODY = 160                     # body characters shown on the console line
+# T-4132: the characters of a body that are redacted before the cut: twice the shown part, so a secret that starts
+# in the shown part is redacted whole; redacting all CAPTURE_BYTES cost ~0.3 ms on every 4 KB market-data quote answer
+REDACT_WINDOW = 2 * CONSOLE_BODY
 HIDDEN = "[hidden]"
 EVENT = "http_answer"                  # the console line's event (console only: RequestTelemetry keeps the row)
 # T-4132: every trades route (/api/trades/...) and every broker route that carries the owner's positions, holdings,
-# margins, orders, GTTs, fills, portfolios, accounts or the Kite session (all of /kite/ but the index dashboard reads);
-# the routes are listed in core/trades/tests/test_t4132_http_chain.py and core/broker/tests/test_t4132_http_chain.py
+# margins, orders, GTTs, fills, portfolios, accounts or the Kite session (all of /kite/ but the index dashboard reads),
+# and market-data's account reads, Kite margin / charges calculations and its Kite diagnostics (the account's profile
+# and margins probe); the routes are listed in core/trades/tests/test_t4132_http_chain.py,
+# core/broker/tests/test_t4132_http_chain.py and core/market_data/tests/test_t4132_http_chain.py
 PRIVATE_BODY_PATHS = re.compile(
     r"/(trades|tracker|journal|trade-journal|tradebook|portfolios?|portfolio-analysis|positions|holdings|funds|"
     r"margins|orders|gtts?|pnl|accounts?|active|credentials|personal|mine|notes|screenshots)(/|$)"
-    r"|/kite/(?!dashboard/)", re.I)
+    r"|/kite/(?!dashboard/)|/diagnostics/kite(/|$)", re.I)
 SECURITY_HEADERS = (
     (b"x-content-type-options", b"nosniff"),
     (b"x-frame-options", b"DENY"),
@@ -95,15 +100,24 @@ def body_text(raw: bytes, path: str, *, total: int | None = None) -> str:
         return ""
     if PRIVATE_BODY_PATHS.search(path):
         return HIDDEN
-    try:
-        text = json.dumps(sanitize(json.loads(raw)), ensure_ascii=False, separators=(",", ":"))
-    except (ValueError, UnicodeDecodeError):
-        text = raw.decode("utf-8", "replace")
-    text = redact_text(text)
     size = total if total is not None else len(raw)
-    if len(text) > CONSOLE_BODY or size > len(raw):
-        return text[:CONSOLE_BODY] + f"... ({size:,} bytes)"
-    return text
+    window = raw[:REDACT_WINDOW].decode("utf-8", "replace")
+    text, more = None, len(raw) > REDACT_WINDOW or size > len(raw)
+    # T-4132 (hot reads): a body is parsed and its secret-named JSON fields hidden by name when it was captured whole
+    # and is short, or when such a name is in the part that is shown; otherwise only the shown window is redacted
+    # (parsing and walking every 4 KB market-data quote answer cost ~0.3 ms per request)
+    if size <= len(raw) and (not more or SENSITIVE.search(window.replace("instrument_token", ""))):
+        try:
+            text = json.dumps(sanitize(json.loads(raw)), ensure_ascii=False, separators=(",", ":"))
+            more = len(text) > REDACT_WINDOW
+        except (ValueError, UnicodeDecodeError):
+            text = None
+    if text is None:
+        text = window
+    shown = redact_text(text[:REDACT_WINDOW])
+    if more or len(shown) > CONSOLE_BODY:
+        return shown[:CONSOLE_BODY] + f"... ({size:,} bytes)"
+    return shown
 
 
 def answer_line(method: str, target: str, status: int, ms: float, budget: float, rid: str, *,
