@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 
-from ideas.ideas import store as store_mod
+from ideas.ideas import store_schema as store_mod
 from ideas.ideas.store import IdeaStore
 from shared.contracts import idea_store_read as reader
 

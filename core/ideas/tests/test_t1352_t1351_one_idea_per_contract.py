@@ -10,7 +10,8 @@ from __future__ import annotations
 import pytest
 
 from ideas import ai_validation, alert_review
-from ideas.ideas.store import REENTRY_KEY, IdeaStore
+from ideas.ideas.store import IdeaStore
+from ideas.ideas.store_schema import REENTRY_KEY
 from ideas.tests.test_monitor_links import at, make_idea
 from ideas.tests.test_t1315_contract_owner import _inbox_types, _pass
 

@@ -22,7 +22,8 @@ from fastapi.testclient import TestClient
 from ideas import alert_review as ar
 from ideas import paper_ledger as pl
 from ideas.ideas.lifecycle import stable_id
-from ideas.ideas.store import IdeaStore, successor_id
+from ideas.ideas.store import IdeaStore
+from ideas.ideas.store_rows import successor_id
 
 DAY = date(2026, 10, 22)
 ISO = DAY.isoformat()

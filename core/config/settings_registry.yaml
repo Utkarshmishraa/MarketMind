@@ -12559,9 +12559,9 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/chain_symbols.py, class: OPERATIONS, names: ["READ_TIMEOUT_SECONDS", "SERVED_TTL_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ideas/store.py, class: OPERATIONS, names: ["EVENTS_MEMO_MAX"],
+  - {file: core/ideas/ideas/store_reads.py, class: OPERATIONS, names: ["EVENTS_MEMO_MAX"],
      reason: "T-2940: how many ideas' compact events a compact read keeps in memory (a cache bound; no trading value)"}
-  - {file: core/ideas/ideas/store.py, class: OPERATIONS, names: ["OWN_LEVELS_OPEN_MAX"],
+  - {file: core/ideas/ideas/store_schema.py, class: OPERATIONS, names: ["OWN_LEVELS_OPEN_MAX"],
      reason: "T-1491: how many open ideas on their own stored levels one slow pass reads (a read bound; no trading value)"}
   - {file: core/ideas/day_review.py, class: OPERATIONS, names: ["BY_MAX", "CACHE_MAX_SESSIONS", "DISK_MAX_SESSIONS", "CACHE_TTL_S", "LOOKBACK_DAYS", "NOTE_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}

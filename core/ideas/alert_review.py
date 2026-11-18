@@ -16,7 +16,7 @@ the ticket that fixes it). A missing input is never CLEAR.
 
 Inputs (read only): the paper ledger's LIVE rows of the session (ideas/paper_ledger.py; which ideas were
 entered and how they ended), idea_events / idea_notify_log / idea_alert_snapshots of the trading database, the
-successor chain (ideas.ideas.store.successor_id), the archived 1-minute bars of the underlying
+successor chain (ideas.ideas.store_rows.successor_id), the archived 1-minute bars of the underlying
 (``<minute dir>/minute/<SYMBOL>.json``, parsed by shared.contracts.bar.bars_from_kite, resampled to 5 minutes by
 ideas.bar_source.resample, ATR from shared.contracts.indicators.atr), the session's quote tape
 (ideas.session_outcomes.session_tape) and the Trade Tracker's closed trades
@@ -518,7 +518,7 @@ def tag_idea(ev: dict, bars5: list | None, bars_reason: str | None, cuts: dict) 
 def chains(idea_ids: set[str], shown_entry: dict[str, bool]) -> dict[str, dict]:
     """{idea_id: {chain_id, position, size, earlier_shown}} over the successor links (store.successor_id) among
     ``idea_ids``; an idea outside any chain is its own chain of size 1."""
-    from ideas.ideas.store import successor_id
+    from ideas.ideas.store_rows import successor_id
     nxt = {i: successor_id(i) for i in idea_ids}
     nxt = {i: s for i, s in nxt.items() if s in idea_ids}
     has_prev = set(nxt.values())

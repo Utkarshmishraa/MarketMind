@@ -15,7 +15,7 @@ from fastapi import APIRouter, HTTPException, Request
 from ideas import clock as clk
 from ideas.http_perf import off_loop_json
 from ideas.ideas import liquidity, paper_today
-from ideas.ideas.store import LATEST_SESSION
+from ideas.ideas.store_schema import LATEST_SESSION
 from shared.contracts.ideas_params import QuoteAgeNotConfigured, quote_max_age_seconds
 from ideas.paper_ledger import cost_base, equity_notional, load_costs_config
 
