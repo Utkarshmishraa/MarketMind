@@ -1801,6 +1801,8 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
               "subunits": {}, "sessions": 0, "computed_sessions": 0, "checkpoint_units": 0}
     # T-1549: a restarted run (same code, settings, tasks and input files) merges the units it already finished
     checkpoint = inc.RunCheckpoint.for_run(root, config, store["key"], tasks, full) if store else None
+    # P0 (18 Nov 2026): the input files this run reads, after its own stored-universe build (cli run compares at the end)
+    manifest = checkpoint.parts["manifest"] if checkpoint is not None else inc.input_manifest(root, config)
     n_fo = sum(1 for t in tasks if t[0] == "FO")
 
     interned: dict = {}   # T-1884: one copy of every key and repeated text across the run's trades (freed with the run)
@@ -1857,7 +1859,8 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
         not_evaluated.extend(gaps.values())
     if summary is not None:
         summary.update(counts, seconds=round(clock_monotonic() - started, 1),
-                       gate_config_version=(store or {}).get("key", {}).get("gate_config_version"))
+                       gate_config_version=(store or {}).get("key", {}).get("gate_config_version"),
+                       input_manifest=manifest)
     return trades
 
 
