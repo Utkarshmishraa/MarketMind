@@ -64,6 +64,19 @@ OPTION_QUOTE_FETCH_MAX = 200
 # 5 Nov 2026: past this many held option-quote bodies, the ones no read can be answered with any more are dropped
 # (_drop_unservable_quotes). Technical bound, no trading value: a few reads' worth of contracts.
 OPTION_QUOTE_HELD_MAX = 1_000
+# T-4076: at most this many option-quote bodies are held whatever their age (after the close every body is held for the
+# quiet spell, so the drop above removed nothing then); past it the least recently fetched leave first and are asked of
+# Kite again when read. UNCALIBRATED technical bound, no trading value (memory_budget has the measured weight).
+OPTION_QUOTE_HARD_MAX = 4_000
+# T-4076 (18 Nov 2026: one chain build was held per (symbol, expiry) ever asked, with its lock, task, read and record
+# marks, for the life of the process): at most this many option chains are held, least recently used first (built, read
+# or recorded); a chain being built or rebuilt is never dropped. A dropped chain is built again from Kite when read.
+# UNCALIBRATED technical bound, no trading value: the Recorder's chains (8 indices) and the stock chains read in a
+# session fit with room (memory_budget has the measured weight).
+MAX_HELD_CHAINS = 64
+# At most this many /quotes REST bodies are held (the newest stay). T-4076: named for the memory budget.
+# UNCALIBRATED technical bound, no trading value.
+REST_BODIES_MAX = 2_000
 # T-1314 (T-1305 live profile 22 Oct: option-quotes waited its full 2.0 s on Kite REST, the quote budget at ~80%): a
 # contract is answered first from the signal engine's live Kite WebSocket ticks (POST /ticks/latest, tier C: the read
 # also keeps the contract subscribed); Kite REST (/quote) is only the fallback for contracts with no fresh, two-sided
@@ -317,6 +330,7 @@ class InsightData:
         self._last_session_failed: dict[str, tuple[float, str]] = {}   # symbol -> (monotonic, reason)
         self._last_session_task: asyncio.Future | None = None
         self._last_session_loaded = False                    # T-2343: a load finished once (readers stop waiting)
+        self._evict_logged: dict[str, date] = {}             # T-4076: cache -> IST day its first eviction was logged
 
     async def _cached(self, key: str, build, serve_stale: float = 0.0, refresh_on_read: bool = True):
         """``build()`` cached for the TTL, one build at a time per key. With ``serve_stale`` (T-951), an expired value
@@ -368,6 +382,47 @@ class InsightData:
         self._cache[key] = (time.monotonic(), value)
         self._built_wall[key] = datetime.now(IST)
         self._refresh_errors.pop(key, None)
+        if key.startswith("chain:"):
+            self._bound_chains(key)
+
+    def _bound_chains(self, keep: str) -> None:
+        """T-4076: at most MAX_HELD_CHAINS chain keys across the build cache and its marks (_cache, _built_wall,
+        _refresh_errors, _recorded, _read_at, _locks, _refresh_tasks), least recently used first (the newest of its
+        build, read and record times). ``keep`` (the chain being stored or read) and a chain whose lock is held or whose
+        rebuild is running are never dropped; a dropped chain is built from Kite again when read."""
+        marks = (self._cache, self._built_wall, self._refresh_errors, self._recorded, self._read_at, self._locks,
+                 self._refresh_tasks)
+        keys = {k for held in marks for k in held if k.startswith("chain:")}
+        if len(keys) <= MAX_HELD_CHAINS:
+            return
+
+        def used(k: str) -> float:
+            return max((self._cache.get(k) or (0.0,))[0], self._read_at.get(k, 0.0), (self._recorded.get(k) or (0.0,))[0])
+
+        def busy(k: str) -> bool:
+            lock, task = self._locks.get(k), self._refresh_tasks.get(k)
+            return k == keep or (lock is not None and lock.locked()) or (task is not None and not task.done())
+        dropped = 0
+        for k in sorted(keys, key=used):
+            if len(keys) - dropped <= MAX_HELD_CHAINS:
+                break
+            if busy(k):
+                continue
+            for held in marks:
+                held.pop(k, None)
+            dropped += 1
+        if dropped:
+            self._evicted("chains", "Held option chains reached their bound (%d): the least recently used leave memory "
+                          "and are built from Kite again when read", MAX_HELD_CHAINS)
+
+    def _evicted(self, cache: str, message: str, *args) -> None:
+        from market_data.memory_budget import note_eviction
+        note_eviction(self._evict_logged, cache, datetime.now(IST).date(), message, *args)
+
+    def memory_entries(self) -> dict[str, int]:
+        """T-4076: the held chains, option-quote bodies and /quotes REST bodies, in the units of memory_budget."""
+        return {"chains": sum(1 for k in self._cache if k.startswith("chain:")),
+                "option_quotes": len(self._optquote_wall), "rest_quotes": len(self._rest_bodies)}
 
     def _serve_window(self, key: str, in_session: float, *, options: bool = False) -> float:
         """How old an expired build may be and still answer a reader at once (one background rebuild replaces it).
@@ -702,7 +757,10 @@ class InsightData:
         key, expiry = await self.chain_key(symbol, expiry)
         build = lambda: self._build_chain(symbol.upper(), expiry)   # noqa: E731 - the one build of this key
         if recorded:
+            new = key not in self._recorded
             self._recorded[key] = (time.monotonic(), build)
+            if new:
+                self._bound_chains(key)
         return await self._cached(key, build)
 
     def _on_record_schedule(self, key: str) -> bool:
@@ -741,7 +799,10 @@ class InsightData:
         background rebuild runs. Freshness stays the reader's judgement from the chain's own Kite quote ``timestamp``
         (unchanged); ``built_at`` / ``cache_age_seconds`` / ``refresh_error`` say how old the build is."""
         key, expiry = await self.chain_key(symbol, expiry)   # 5 Nov: the front expiry asked by date = the front key
+        new = key not in self._read_at
         self._read_at[key] = time.monotonic()   # T-1954: a read chain gets the Recorder's half-minute refresh
+        if new:
+            self._bound_chains(key)   # T-4076: a key read for the first time (its build may fail and never be stored)
         # T-1955 / T-2392 / T-2397 (live 30 Oct: OI analytics FINNIFTY / MIDCPNIFTY 1.4 s in session, every probe): the
         # Recorder's minute pass builds 8 chains through the shared quote budget, so it often ends after the half-minute
         # and skips the refresh; a read 30-90 s after the build then waited for a full inline Kite build. A chain on the
@@ -1302,14 +1363,18 @@ class InsightData:
         since = shared.session.quiet_since(wall)
         if self._rest_file is not None and since is not None and wall >= since:
             await asyncio.to_thread(self._keep_rest_bodies, since)
-        if len(self._rest_bodies) > 2_000:   # bounded: callers asking for a changing set of instruments
+        if len(self._rest_bodies) > REST_BODIES_MAX:   # bounded: callers asking for a changing set of instruments
             since = shared.session.quiet_since(datetime.now(IST))
             self._rest_bodies = {n: hit for n, hit in self._rest_bodies.items()
                                  if stored - hit[0] < serve_window(self._rest_wall.get(n), REST_SERVE_STALE_MAX,
                                                                    since)}
-            if len(self._rest_bodies) > 2_000:   # held after the close: the newest 2 000 stay
-                newest = sorted(self._rest_bodies.items(), key=lambda item: item[1][0], reverse=True)[:2_000]
+            if len(self._rest_bodies) > REST_BODIES_MAX:   # held after the close: the newest REST_BODIES_MAX stay
+                newest = sorted(self._rest_bodies.items(), key=lambda item: item[1][0], reverse=True)[:REST_BODIES_MAX]
                 self._rest_bodies = dict(newest)
+                self._evicted("rest_quotes", "Held /quotes bodies reached their bound (%d): the oldest leave memory "
+                              "and are asked of Kite again when read", REST_BODIES_MAX)
+            # T-4076: the fetch time of a dropped body goes with it (before, one stayed for every name ever asked)
+            self._rest_wall = {n: at for n, at in self._rest_wall.items() if n in self._rest_bodies}
             self._rest_wall = {n: w for n, w in self._rest_wall.items() if n in self._rest_bodies}
 
     def _optquote_batch(self, first: list[str], taken: set[str] = frozenset()) -> list[str]:
@@ -1361,7 +1426,22 @@ class InsightData:
             held[s] = body
         if len(self._optquote_wall) > OPTION_QUOTE_HELD_MAX:
             self._drop_unservable_quotes()
+        if len(self._optquote_wall) > OPTION_QUOTE_HARD_MAX:
+            self._drop_oldest_quotes(keep=held)
         return held
+
+    def _drop_oldest_quotes(self, keep) -> None:
+        """T-4076: past OPTION_QUOTE_HARD_MAX held bodies the least recently fetched leave (never one of ``keep``, the
+        bodies just stored); a dropped body is 'not cached' to every reader, which asks Kite for it again."""
+        extra = len(self._optquote_wall) - OPTION_QUOTE_HARD_MAX
+        oldest = sorted((s for s in self._optquote_wall if s not in keep),
+                        key=lambda s: self._cache.get(f"optquote:{s}", (0.0,))[0])[:extra]
+        for symbol in oldest:
+            self._cache.pop(f"optquote:{symbol}", None)
+            self._optquote_wall.pop(symbol, None)
+        if oldest:
+            self._evicted("option_quotes", "Held option-quote bodies reached their bound (%d): the least recently "
+                          "fetched leave memory and are asked of Kite again when read", OPTION_QUOTE_HARD_MAX)
 
     def _drop_unservable_quotes(self) -> None:
         """5 Nov 2026 (live: market-data 445 of 640 MB, +258 MB in the hour; decisions' liquidity check quotes a changing

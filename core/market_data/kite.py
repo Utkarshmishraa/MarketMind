@@ -31,6 +31,9 @@ from shared.contracts.kite_session import (PRIMARY_ACCOUNT, book_account, logged
 KITE_BASE = os.getenv("ZERODHA_API_BASE_URL", "https://api.kite.trade").rstrip("/")
 QUOTE_BATCH = 400          # Kite allows up to 500 instruments per /quote call
 QUOTE_CACHE_TTL = 1.5      # collapse Dashboard / Insight overlap at the shared quote budget (T-1104)
+# Past this many held /quote bodies the ones older than QUOTE_CACHE_TTL are dropped (T-4076: named for the memory
+# budget, memory_budget). UNCALIBRATED technical bound, no trading value.
+QUOTE_CACHE_PRUNE_AT = 2_000
 IST = timezone(timedelta(hours=5, minutes=30))
 # T-1767 G3 #6 (audit root cause of the 6-12 s catalogue / members hang after a weekend restart): the instrument list
 # belongs to a SESSION day, not a calendar day (``instrument_day``). While Kite cannot give a list (logged out, down)
@@ -170,6 +173,18 @@ def instrument_day(now: datetime) -> date:
     import shared.session
     day = shared.session.instrument_list_day(now)
     return day if day is not None else now.astimezone(IST).date()
+
+
+def instrument_rows(text: str) -> list[dict]:
+    """The rows of a Kite instrument list (CSV), the same dicts csv.DictReader gives, with equal values held once.
+    T-4076 (measured with tracemalloc on Python 3.11, a 90,000-row synthetic NFO list: ~1,080 bytes a row, 97 MB): the
+    exchange, segment, name, expiry, instrument type, tick and lot size, last price and most strikes repeat across rows,
+    and each row held its own copy of every one; now one string per distinct value (~600 bytes a row). Readers get
+    equal dicts (same keys, same values, same order); only the identity of equal strings is shared."""
+    held: dict[str, str] = {}
+    share = held.setdefault
+    return [{name: share(value, value) if isinstance(value, str) else value for name, value in row.items()}
+            for row in csv.DictReader(io.StringIO(text))]
 
 
 def _read_dump(path: Path) -> str:
@@ -716,7 +731,7 @@ class KiteClient:
                 for symbol, value in fetched.items():
                     self._quote_cache[symbol] = (stored_at, value)
                 # Bound memory if callers ask for a changing universe of symbols.
-                if len(self._quote_cache) > 2_000:
+                if len(self._quote_cache) > QUOTE_CACHE_PRUNE_AT:
                     self._quote_cache = {symbol: entry for symbol, entry in self._quote_cache.items()
                                          if stored_at - entry[0] < QUOTE_CACHE_TTL}
         except BaseException as exc:   # noqa: BLE001 - handed to every reader of this batch, never stored
@@ -790,13 +805,18 @@ class KiteClient:
                     # DF-1: complete days are kept (compressed), never deleted: point-in-time contract identity.
                     from market_data.instrument_master import compress_old_dumps
                     compress_old_dumps(self.cache_dir, exchange, final)
-            rows = list(csv.DictReader(io.StringIO(text)))
+            rows = instrument_rows(text)
             if served_day == day:
                 await self._fold_into_master(exchange, date.fromisoformat(day), now, rows)
             self.instruments_fetched_at[exchange] = fetched_at.isoformat()
             self._instruments[exchange] = (day, rows, served_day)
             self.instruments_list[exchange] = {"day": served_day, "fallback_reason": reason}
             return rows
+
+    def memory_entries(self) -> dict[str, int]:
+        """T-4076: the held /quote bodies and instrument-list rows, in the units of memory_budget."""
+        return {"kite_quote_cache": len(self._quote_cache),
+                "instrument_rows": sum(len(held[1]) for held in self._instruments.values())}
 
     def _instrument_retry_due(self, exchange: str) -> bool:
         return time.monotonic() >= self._instruments_retry_at.get(exchange, 0.0)
