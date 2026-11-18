@@ -110,12 +110,42 @@ def _open(path: str, busy_ms: int, foreign_keys: bool) -> sqlite3.Connection:
     return conn
 
 
+def _callers() -> list[str]:
+    """The code that opened the block (file:line function), innermost last; the pool's own frames left out."""
+    return [f"{f.filename.rsplit('/', 2)[-1]}:{f.lineno} {f.name}" for f in traceback.extract_stack(limit=14)[:-3]
+            if "contextlib" not in f.filename and not f.filename.endswith("sqlite_pool.py")]
+
+
+# T-4077 (17 Nov 13:00:47-13:01:05: in the ideas service a feed read took 8.5 s and a 15 ms read 10.6 s at once, the 2 s
+# loop watchdog logged nothing and sqlite_write_lock_held, which needs a write held 5 s, said nothing either): a block on
+# a pooled connection lasting SLOW_WARN_S or more logs ONE line naming the database, the read or write that held it (its
+# caller), the seconds it spent working (this thread's CPU) and waiting (a lock, a WAL checkpoint, the disk, or another
+# busy thread holding the GIL), whether a write was open, and the -wal file size, so the next stall names its cause.
+# No SQL text or values are logged. Technical bound, no trading value (SQLITE_SLOW_WARN_SECONDS).
+SLOW_WARN_S = float(os.getenv("SQLITE_SLOW_WARN_SECONDS", "2"))
+
+
+def _note_slow(conn: sqlite3.Connection, path: str, started: float, cpu: float) -> None:
+    took = time.monotonic() - started
+    if took < SLOW_WARN_S:
+        return
+    working = max(0.0, time.thread_time() - cpu)
+    try:
+        wal_mb = os.stat(f"{path}-wal").st_size / 1048576
+    except OSError:
+        wal_mb = 0.0
+    caller = (_callers() or ["?"])[-1].replace(" ", ":")
+    _log.warning("sqlite_slow database=%s caller=%s seconds=%.1f working_s=%.1f waiting_s=%.1f in_write=%s wal_mb=%.1f "
+                 "thread=%s threads=%d", os.path.basename(path), caller, took, working, max(0.0, took - working),
+                 "yes" if conn.in_transaction else "no", wal_mb, threading.current_thread().name,
+                 threading.active_count())
+
+
 def _note_long_hold(conn: sqlite3.Connection, path: str, started: float) -> None:
     held = time.monotonic() - started
     if held < HOLD_WARN_S or not conn.in_transaction:
         return
-    frames = [f"{f.filename.rsplit('/', 2)[-1]}:{f.lineno} {f.name}" for f in traceback.extract_stack(limit=14)[:-3]
-              if "contextlib" not in f.filename]
+    frames = _callers()
     _log.warning("sqlite_write_lock_held", extra={"log_event": "sqlite_write_lock_held", "log_fields": {
         "database": os.path.basename(path), "held_seconds": round(held, 1), "thread": threading.current_thread().name,
         "caller": frames[-6:]}})
@@ -147,13 +177,14 @@ def pooled_connection(database_path: "str | Path", busy_ms: int = 30000,
         # inner block on the same thread: a separate short-lived connection, exactly as before T-565
         conn = _open(path, busy_ms, foreign_keys)
         conn.row_factory = sqlite3.Row
-        started = time.monotonic()
+        started, cpu = time.monotonic(), time.thread_time()
         try:
             ok = False
             yield conn
             ok = True
         finally:
             try:
+                _note_slow(conn, path, started, cpu)
                 _note_long_hold(conn, path, started)
                 _finish(conn, ok)
             finally:
@@ -190,7 +221,7 @@ def pooled_connection(database_path: "str | Path", busy_ms: int = 30000,
         return
     entry.depth += 1
     ok = False
-    started = time.monotonic()
+    started, cpu = time.monotonic(), time.thread_time()
     try:
         yield conn
         ok = True
@@ -200,6 +231,7 @@ def pooled_connection(database_path: "str | Path", busy_ms: int = 30000,
     finally:
         entry.depth -= 1
         try:
+            _note_slow(conn, path, started, cpu)
             _note_long_hold(conn, path, started)
             _finish(conn, ok)
         except BaseException:

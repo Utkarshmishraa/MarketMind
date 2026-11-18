@@ -40,6 +40,57 @@ class ReadFlights:
         return await asyncio.shield(task)
 
 
+class LastGood:
+    """T-4077: one upstream read that a refresh waits on for at most a short budget. The read runs as ONE task (a
+    caller arriving while it runs joins it); a read that answers inside the budget is the answer, exactly as before (a
+    failure included). A read that does not keeps running in the background, and the caller gets the last good answer
+    with when it was read, or None when there is none yet (the caller then says so; it never shows an empty answer as
+    fact). A good answer (``good(answer)``) replaces the kept one whenever its read ends, waited for or not. ``wall`` is
+    the caller's clock seam (this module reads no clock); one event loop, so no lock."""
+
+    def __init__(self, wall, good=lambda answer: answer is not None) -> None:
+        self.wall, self.good = wall, good
+        self.kept: tuple[Any, Any] | None = None   # (answer, read at)
+        self.task: asyncio.Future | None = None
+        self.stats = {"fresh": 0, "last_good": 0, "none": 0}
+
+    def reset(self) -> None:
+        self.kept, self.task = None, None
+
+    def _start(self, fetch) -> asyncio.Future:
+        if (self.task is not None and not self.task.done()
+                and self.task.get_loop() is asyncio.get_running_loop()):   # a read of an ended loop (tests) is gone
+            return self.task
+
+        async def run():
+            answer = await fetch()
+            if self.good(answer):
+                self.kept = (answer, self.wall())
+            return answer
+        task = self.task = asyncio.ensure_future(run())
+
+        def _done(t):
+            if not t.cancelled():
+                t.exception()   # retrieved: a read nobody waits for never logs "exception never retrieved"
+        task.add_done_callback(_done)
+        return task
+
+    async def read(self, fetch, budget_s: float) -> tuple[str, Any, Any]:
+        """("fresh", answer, None) when the read answered within ``budget_s``; else ("last_good", answer, read at) or
+        ("none", None, None) while the read goes on behind."""
+        task = self._start(fetch)
+        if not task.done():
+            await asyncio.wait({task}, timeout=max(0.0, budget_s))   # never cancels the read: it goes on behind
+        if task.done():
+            self.stats["fresh"] += 1
+            return "fresh", task.result(), None
+        if self.kept is not None:
+            self.stats["last_good"] += 1
+            return "last_good", self.kept[0], self.kept[1]
+        self.stats["none"] += 1
+        return "none", None, None
+
+
 def file_stamp(*paths) -> tuple:
     """(size, mtime_ns) per file, None for a missing one: the ``hard`` version of an answer built from files."""
     out = []

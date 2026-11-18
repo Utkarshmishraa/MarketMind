@@ -117,7 +117,8 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         stages["build"] = round(time.monotonic() - started - stages.get("annotate", 0.0), 4)   # without the annotation
         from ideas.ideas import liquidity
         t = time.monotonic()
-        result = {**result, "quote_feed": await liquidity.quote_feed_state()}   # a copy: the computed body is shared
+        # a copy: the computed body is shared. T-4077: the last known feed state, never a wait on a slow /health read
+        result = {**result, "quote_feed": await liquidity.quote_feed_no_wait()}
         _lap("quote_feed", t)
         from ideas.ideas import paper_only
         for rows in (result.get("queue") or {}).values():   # T-2018: the held, watch and notice rows say PAPER ONLY too

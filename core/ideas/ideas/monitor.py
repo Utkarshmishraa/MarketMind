@@ -26,7 +26,7 @@ from ideas.contract_validity import NOT_LIVE, UNVERIFIED, contract_check
 from shared.session import IST
 from ideas.inbox import ALERT_ONLY, HELD_BACKTEST, LAPSED, lifecycle_note
 from ideas import clock as clk
-from ideas.read_flights import ReadFlights
+from ideas.read_flights import LastGood, ReadFlights
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 PENDING = "PENDING_APPROVAL"
@@ -882,7 +882,8 @@ def shared_tracker_read():
 
 
 async def tracker_positions(url: str | None, timeout: float) -> tuple[dict | None, str | None]:
-    """All of today's personal positions from the Tracker (open and closed today), or (None, reason)."""
+    """All of today's personal positions from the Tracker (open and closed today), or (None, reason). Waits for the
+    read (up to ``timeout``): the worker pass, link-on-open and the user's link / adopt actions use this form."""
     import httpx
     if not url:
         return None, "Trade Tracker URL not configured"
@@ -902,6 +903,40 @@ async def tracker_positions(url: str | None, timeout: float) -> tuple[dict | Non
     if not isinstance(body, dict) or not isinstance(body.get("items"), list):
         return None, "Trade Tracker returned no position list"
     return body, None
+
+
+# T-4077 (16-17 Nov: every Ideas refresh waited the full tracker_timeout_seconds, 5 s, whenever the trades service was
+# slow): a GET build waits for the Tracker read at most TRACKER_WAIT_S. A read that does not answer by then goes on
+# behind (one at a time per Tracker), and the build shows the last good positions labelled with their read time
+# ("positions as of HH:MM, the trades service is slow"), or says the positions are not read yet: never an empty list as
+# fact. Display only: the worker pass (alerts, links, the monitoring alert), link-on-open and the user's link actions
+# always wait for their own fresh read (tracker_positions), so no gate or alert ever reads an old position list.
+# Technical bound (live read 0.2-0.4 s, 16-17 Nov), no trading value.
+TRACKER_WAIT_S = 0.5
+POSITIONS_SLOW_WORDS = "the trades service is slow"
+_TRACKER_KEPT: dict[str, LastGood] = {}
+
+
+def _tracker_kept(url: str) -> LastGood:
+    kept = _TRACKER_KEPT.get(url)
+    if kept is None:
+        kept = _TRACKER_KEPT[url] = LastGood(lambda: clock(), good=lambda answer: answer[0] is not None)
+    return kept
+
+
+async def tracker_positions_no_wait(url: str | None, timeout: float) -> tuple[dict | None, str | None, dict | None]:
+    """(body, reason, read): the GET build's Tracker read (T-4077). A read that answered within TRACKER_WAIT_S gives
+    (body, reason) exactly as tracker_positions and ``read`` None. Else the last good body with ``read`` = {state
+    LAST_GOOD, read_at, words}, or (None, "positions not read yet: ...", None) when none is kept. The body is only
+    read by the build (never changed), so builds may share it."""
+    how, answer, at = await _tracker_kept(str(url)).read(lambda: tracker_positions(url, timeout), TRACKER_WAIT_S)
+    if how == "fresh":
+        return answer[0], answer[1], None
+    if how == "none":
+        return None, f"positions not read yet: {POSITIONS_SLOW_WORDS} to answer", None
+    # read_at, not an age in seconds: the body's version moves when a newer read lands, never on every build
+    return answer[0], None, {"state": "LAST_GOOD", "read_at": _iso(at),
+                             "words": f"positions as of {clk.ist_hhmm(at)}, {POSITIONS_SLOW_WORDS}"}
 
 
 # ── read model ──────────────────────────────────────────────────────────────────────────────────────────────────────
