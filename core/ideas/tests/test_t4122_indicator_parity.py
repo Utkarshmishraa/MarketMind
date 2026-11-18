@@ -1,6 +1,7 @@
 """T-4122: one indicator implementation (shared/contracts/indicators.py). Parity of every remaining copy with the shared
 function on fixed data, edge cases included: empty, one value, shorter than the period, exactly the period, the period
-plus one, a flat series, a NaN inside and a NaN first. The server's numpy/pandas adapter is held in
+plus one, a flat series, a NaN inside and a NaN first (the ideas Bar adapters of ideas/ideas/series.py were held to it
+at 6421d19c4, then deleted). The server's numpy/pandas adapter is held in
 broker/tests/test_t4122_adapter_parity.py. SIMULATED data only."""
 from __future__ import annotations
 
@@ -130,14 +131,10 @@ def test_alphatrend_atr_is_the_shared_sma_of_the_true_range(name, n):
     assert _same(MI.sma(MI.true_range(h, l, c), n), old)
 
 
-# ---- the ideas engine's Bar adapters (ideas/ideas/series.py) ----------------------------------------------------------
+# ---- the ideas engine's Bar adapters (ideas/ideas/series.py): deleted, the callers call the shared functions -------
 
-@pytest.mark.parametrize("name", list(CLOSES))
-def test_ideas_bar_adapters_are_the_shared_functions(name):
-    from ideas.ideas import series
-    from shared.contracts.bar import Bar
-    h, l, c = _hlc(CLOSES[name])
-    v = [float(100 + i) for i in range(len(c))]
-    bars = [Bar(T0 + timedelta(minutes=5 * i), cc, hh, ll, cc, vv) for i, (hh, ll, cc, vv) in enumerate(zip(h, l, c, v))]
-    assert _same(series.atr(bars, PERIOD), MI.atr(h, l, c, PERIOD))
-    assert _same(series.session_vwap(bars), MI.session_vwap(h, l, c, v, [b.session for b in bars]))
+def test_the_ideas_bar_adapters_are_gone_and_their_callers_call_the_shared_functions():
+    import importlib.util
+    from ideas.ideas import early_exit, equity
+    assert importlib.util.find_spec("ideas.ideas.series") is None
+    assert equity.atr is MI.atr and early_exit.session_vwap is MI.session_vwap

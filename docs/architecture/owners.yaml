@@ -165,8 +165,7 @@ domains:
         exceptions:
           - {path: core/collector/indicators.py, reason: *T958_ACCEL, ticket: T-958}
           - {path: core/broker/src/services/wilder_indicators.py, reason: *T958_ADAPTER, ticket: T-958}
-          - {path: core/ideas/ideas/series.py, reason: *T958_ADAPTER, ticket: T-958}
-          - {path: core/market_data/signals.py, reason: *T958, ticket: T-958}
+          - {path: core/market_data/signals.py, reason: *T958_ADAPTER, ticket: T-4122}   # AlphaTrend's SMA-of-TR ATR, composed of the shared sma + true_range
           - {path: core/collector/variants.py, reason: *T958, ticket: T-958}
           - {path: core/backtest/tools/user_conditions_study.py, reason: *T958, ticket: T-958}
           - {path: core/web/components/chart/indicators.js, reason: "browser copy (T-958 extended); one module per language", ticket: T-958}

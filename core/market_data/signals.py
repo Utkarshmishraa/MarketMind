@@ -152,11 +152,9 @@ def make_bars(points, minutes: int) -> list[list[float]]:
 
 
 def atr_series(bars, n: int) -> list:
-    """Average true range as the simple moving average of true range (the AlphaTrend source's ta.sma(ta.tr))."""
-    tr = []
-    for i, (_, h, l, c) in enumerate(bars):
-        tr.append(h - l if i == 0 else max(h - l, abs(h - bars[i - 1][3]), abs(l - bars[i - 1][3])))
-    return [None if i < n - 1 else sum(tr[i - n + 1:i + 1]) / n for i in range(len(tr))]
+    """Average true range as the simple moving average of true range (the AlphaTrend source's ta.sma(ta.tr)): the shared
+    SMA of the shared true range (T-4122: its own copy of both deleted; bit for bit the same values)."""
+    return MI.sma(MI.true_range([b[1] for b in bars], [b[2] for b in bars], [b[3] for b in bars]), n)
 
 
 def alphatrend_line(bars, period: int = 14, mult: float = 1.0) -> list:
