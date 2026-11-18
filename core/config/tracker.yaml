@@ -50,6 +50,29 @@
 #   ('CM_CAS.close-30m' = 14:45 while the cash continuous session ends at 15:15). ARCHITECT choice, UNCALIBRATED (design
 #   V-18: the last hour, before the close auction, with time left to act). Information only: it never decides, blocks
 #   or orders.
+# dry_run_orders (T-4130, owner 19 Nov 2026 night: algo readiness before the static IP; registry trades.dry_run_*): for
+#   every idea the paper ledger entered or exited, the trades service builds the exact Kite Connect order request a live
+#   system would send (trades/dry_run_orders.py, the one owner of order intents), answers it with a Kite-shaped response
+#   labelled SIMULATED (fill from the next recorded quote, else the recorded bar price plus the one slippage model) and
+#   stores both, mode DRY_RUN. NOTHING IS SENT: no live mode exists in the code, no HTTP client and no Kite client is in
+#   that module (tests/ops/test_t2498_no_order_path.py and trades/tests/test_t4130_dry_run_orders.py).
+#   enabled                      build dry-run orders at all (off: nothing is built or stored).
+#   dry_run_only                 THE KILL SWITCH, default true = dry run only. false does NOT turn on a live mode (there is
+#                                none): every order is refused "live mode does not exist" and nothing is built.
+#   min_seconds_between_orders   the order-rate limit: at least this many seconds between two orders (send times are
+#                                spaced, never bunched). Kite allows 10 orders a second
+#                                (https://kite.trade/docs/connect/v3/exceptions/, retrieved 2026-11-12, the catalogue's
+#                                read); SEBI's retail-algo threshold of 10 a second is the owner's brief, NOT re-read from
+#                                SEBI here (UNVALIDATED). A value below 1 s is refused (nothing is built).
+#   max_pacing_seconds           an order whose spaced send time would come this long after its planned time is refused.
+#   max_entry_orders_per_day / max_entry_value_rupees_per_day   OWNER PREFERENCES pending the owner's numbers (DECISION_PENDING):
+#                                entries past either cap are refused; a stop or an exit of an entered position never is.
+#   lots_per_order               lots per entry (the paper ledger prices 1 lot); quantity = lots x the lot size the ledger
+#                                recorded for that idea's date.
+#   limit_buffer_pct             a LIMIT entry / exit sits this far past the planned price toward a fill; a stop-loss
+#                                order's limit sits this far past its trigger (ARCHITECT, UNCALIBRATED).
+#   tick                         the price step every price is rounded to (0.05 is a multiple of every NSE / BSE F&O tick).
+#   poll_seconds                 how often the trades service reads the paper ledger's session for new entries and exits.
 schema_version: 1
 tracker:
   personal_quote_max_age_seconds: 30
@@ -72,3 +95,14 @@ tracker:
     tick: 0.05
   carry_check:
     at: "CM_CAS.close-30m"
+  dry_run_orders:
+    enabled: true
+    dry_run_only: true
+    min_seconds_between_orders: 1
+    max_pacing_seconds: 60
+    max_entry_orders_per_day: 20
+    max_entry_value_rupees_per_day: 500000
+    lots_per_order: 1
+    limit_buffer_pct: 0.5
+    tick: 0.05
+    poll_seconds: 300

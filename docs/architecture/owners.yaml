@@ -260,6 +260,17 @@ domains:
     readers: "web (owner-only), ideas (later phases)"
     gap: "-"
 
+  # T-4130 (owner 19 Nov 2026 night, algo readiness): ONE module owns order intents. It builds the exact Kite order
+  # request a live system would send for each paper entry / exit and a SIMULATED answer; nothing is sent (no live mode,
+  # no HTTP or Kite client in it; tests/ops/test_t2498_no_order_path.py and trades/tests/test_t4130_dry_run_orders.py).
+  - id: order_intents
+    domain: "Order intents (dry run only: the Kite order request built, never sent)"
+    owner: {service: trades, label: "trades (`trades/dry_run_orders.py`)", modules: [core/trades/dry_run_orders.py]}
+    store: "tracker SQLite (dry_run_orders, append-only, mode DRY_RUN)"
+    writers: [core/trades/dry_run_book.py]
+    readers: "web (later), the owner through /api/trades/dry-run"
+    gap: "no live mode by design (CLAUDE.md: no order execution)"
+
   - id: research
     domain: "Strategy configs, research, certification"
     owner: {service: jobs, label: "jobs (`backtest`, `strategy_lab`) + `core/config`", modules: [core/backtest/, core/strategy_lab/]}

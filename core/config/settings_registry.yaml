@@ -3287,6 +3287,192 @@ settings:
   decided_by: ARCHITECT
   note: 'T-3420 (owner 12 Nov 2026 23:00, shadow first). No primary source and no measured GTT fill yet; calibrate from the recorded shadow events against your own exits.'
   how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Plans already built keep their levels.'
+- id: trades.dry_run_enabled
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.dry_run_orders.enabled
+  default: true
+  label: 'Dry-run orders on'
+  meaning: 'Whether the trades service builds the Kite order request a live system would send for each idea the paper ledger entered or exited, with a SIMULATED response, in the dry-run book (Trades API /api/trades/dry-run). Nothing is ever sent.'
+  unit: on/off
+  range: 'true/false'
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'T-1023: an on / off switch of a record that is never sent; a choice, not a market value to fit.'
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
+  decided_by: USER
+  note: 'T-4130 (owner 19 Nov 2026 night: algo readiness before the static IP).'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Orders already in the dry-run book stay as built.'
+- id: trades.dry_run_only
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.dry_run_orders.dry_run_only
+  default: true
+  label: 'Kill switch: dry run only'
+  meaning: 'THE KILL SWITCH. true (the default) = dry run only. false does NOT turn on a live mode (no live mode exists in the code): every order is then refused ("live mode does not exist") and nothing is built.'
+  unit: on/off
+  range: 'true (false refuses everything)'
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
+  decided_by: USER
+  note: 'T-4130. CLAUDE.md: MarketMind never places, modifies or cancels an order; this switch can only stop the dry run, never send.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Orders already in the dry-run book stay as built.'
+- id: trades.dry_run_min_seconds_between_orders
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.dry_run_orders.min_seconds_between_orders
+  default: 1
+  label: 'Dry-run order spacing'
+  meaning: 'At least this many seconds between two dry-run orders (send times are spaced, never bunched); below 1 second the settings are refused and nothing is built. Kite allows 10 order requests a second.'
+  unit: seconds
+  range: '>= 1'
+  risk_class: SAFETY_LIMIT
+  status: UNVALIDATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
+  decided_by: USER
+  evidence:
+  - url: https://kite.trade/docs/connect/v3/exceptions/
+    title: 'Kite Connect v3: Exceptions and errors (API rate limit)'
+    retrieved: '2026-11-12'
+  note: 'T-4130, owner brief: at most 1 order a second, below the 10 a second of SEBI''s retail-algo threshold (the SEBI circular was not re-read here: UNVALIDATED). Kite''s order rate (10 a second, 400 a minute, 5,000 a day) is the evidence below, retrieved for the Kite API list.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Orders already in the dry-run book stay as built.'
+- id: trades.dry_run_max_pacing_seconds
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.dry_run_orders.max_pacing_seconds
+  default: 60
+  label: 'Dry-run entry spacing limit'
+  meaning: 'An entry whose spaced send time would come more than this many seconds after its planned time is refused (RATE_LIMIT); a stop or an exit is only spaced, never refused.'
+  unit: seconds
+  range: '>= 0'
+  risk_class: SAFETY_LIMIT
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
+  decided_by: ARCHITECT
+  note: 'T-4130. An entry a minute late is no longer the idea''s entry. No measured send delay yet.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Orders already in the dry-run book stay as built.'
+- id: trades.dry_run_max_entry_orders_per_day
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.dry_run_orders.max_entry_orders_per_day
+  default: 20
+  label: 'Dry-run entries per day (owner preference)'
+  meaning: 'At most this many dry-run entry orders a session; later entries are refused (ENTRY_COUNT_CAP). A stop or an exit of an entered position is never refused by it.'
+  unit: orders
+  range: '>= 0'
+  risk_class: SAFETY_LIMIT
+  status: DECISION_PENDING
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
+  decided_by: USER
+  note: 'T-4130: an OWNER PREFERENCE, not a market rule; no exchange, SEBI or broker rule sets it. 20 is a placeholder until the owner names his number.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Orders already in the dry-run book stay as built.'
+- id: trades.dry_run_max_entry_value_rupees_per_day
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.dry_run_orders.max_entry_value_rupees_per_day
+  default: 500000
+  label: 'Dry-run entry value per day (owner preference)'
+  meaning: 'At most this much entry-order value (limit price x quantity) a session; an entry that would pass it is refused (ENTRY_VALUE_CAP). Stops and exits are never refused by it.'
+  unit: rupees
+  range: '>= 0'
+  risk_class: SAFETY_LIMIT
+  status: DECISION_PENDING
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
+  decided_by: USER
+  note: 'T-4130: an OWNER PREFERENCE, not a market rule. Rs 5,00,000 is a placeholder until the owner names his number.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Orders already in the dry-run book stay as built.'
+- id: trades.dry_run_lots_per_order
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.dry_run_orders.lots_per_order
+  default: 1
+  label: 'Dry-run lots per entry'
+  meaning: 'Lots in each dry-run entry; quantity = these lots x the lot size the paper ledger recorded for that idea''s date (the paper ledger prices 1 lot).'
+  unit: lots
+  range: 'whole number >= 1'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
+  decided_by: USER
+  note: 'T-4130. Kept at the paper ledger''s 1 lot so the dry run and paper results compare.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Orders already in the dry-run book stay as built.'
+- id: trades.dry_run_limit_buffer_pct
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.dry_run_orders.limit_buffer_pct
+  default: 0.5
+  label: 'Dry-run limit distance'
+  meaning: 'A LIMIT entry or exit sits this far past its planned price toward a fill, and a stop-loss order''s limit this far past its trigger; a fill past the limit stays unfilled in the simulation.'
+  unit: percent
+  range: '0-5'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
+  decided_by: ARCHITECT
+  note: 'T-4130. No measured fill of a limit order yet; the dry-run book''s unfilled count is the data to set it.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Orders already in the dry-run book stay as built.'
+- id: trades.dry_run_tick
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.dry_run_orders.tick
+  default: 0.05
+  label: 'Dry-run price step'
+  meaning: 'Every dry-run price is rounded to this step (a BUY limit up, a SELL limit down, a stop trigger toward the position).'
+  unit: rupees
+  range: '0.01-1'
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
+  decided_by: ARCHITECT
+  note: 'T-4130. 0.05 is a multiple of every NSE / BSE F&O tick (stock options on underlyings below Rs 250 tick 0.01, NSE/FAOP/70382); the contract''s own tick is not on the paper row.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Orders already in the dry-run book stay as built.'
+- id: trades.dry_run_poll_seconds
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.dry_run_orders.poll_seconds
+  default: 300
+  label: 'Dry-run read interval'
+  meaning: 'How often the trades service reads the paper ledger''s session for new entries and exits to build dry-run orders for.'
+  unit: seconds
+  range: '> 0'
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'T-1023: how often a record is read; plumbing, not a market value to fit.'
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
+  decided_by: ARCHITECT
+  note: 'T-4130. Plumbing: the paper ledger is written in the session and at night.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Orders already in the dry-run book stay as built.'
 - id: alerts.personal_quote_age
   group: alerts
   source:
@@ -12026,6 +12212,8 @@ code_constants:
   # GUARD: ideas/tests/test_settings_registry.py (settings_overview.code_constant_problems).
   scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/strategy_math.py", "core/shared/contracts/kite_api_catalogue.py", "core/shared/contracts/nifty_day.py", "core/shared/contracts/slot_volume.py", "core/shared/contracts/forward_events.py", "core/shared/contracts/daily_context.py", "core/broker/src/services/signal_params.py", "core/broker/src/services/news_reader.py"]   # T-3023: DailyContext moved here from core/ideas; T-3552: the forward event calendar; T-3503: slot_volume moved here from core/ideas; T-3210: the news page keeper; T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
   constants:
+  - {file: core/trades/dry_run_orders.py, class: PROTOCOL, names: ["TAG_MAX"],
+     reason: "T-4130: Kite Connect v3 Orders, the order tag is alphanumeric, at most 20 characters (https://kite.trade/docs/connect/v3/orders/, field list retrieved 2026-11-12); a request-format limit of the dry-run order, never a trading value"}
   - {file: core/backtest/core/engine.py, class: OPERATIONS, names: ["LATE_START_DAYS"],
      reason: "T-3806 (review S3, 17 Nov 2026): an underlying whose first real option bar comes more than 30 days after the REAL_OPTION layer's earliest is listed in the run summary (before_layer_data.late_start) as a capture to check; report-only, never a gate, a count or a trading value"}
   - {file: core/ideas/jump_risk/job.py, class: PROTOCOL, names: ["EXIT_CONFIG"], reason: "T-3801: the jump-risk job's exit code for an unreadable config, a missing idea database or no stored day bars, the jobs runner's config_error_exit_codes convention."}

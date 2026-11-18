@@ -139,6 +139,7 @@ The table is generated from `docs/architecture/owners.yaml` (the one ownership f
 | Personal trades (actual fills, P&L) | trades (`trades/fills_basis.py`) | tracker SQLite | Ideas (read-only evidence), web | GAP: link stored 3 ways (T-1044, blocked); notes in server `trade_journal.py` |
 | Desk-to-trade association | target: trades, INFERRED/CONFIRMED | tracker SQLite | Ideas | written by ideas (idea_position_links) and trades (personal_idea_link_events, idea_match): T-1044 (blocked) |
 | Strategies (one parent, its legs, its events; the owner confirms groupings) | trades (`trades/strategies.py`) | tracker SQLite (strategy_instances, strategy_legs, strategy_events) | web (owner-only), ideas (later phases) | - |
+| Order intents (dry run only: the Kite order request built, never sent) | trades (`trades/dry_run_orders.py`) | tracker SQLite (dry_run_orders, append-only, mode DRY_RUN) | web (later), the owner through /api/trades/dry-run | no live mode by design (CLAUDE.md: no order execution) |
 | Strategy configs, research, certification | jobs (`backtest`, `strategy_lab`) + `core/config` | trial and certification ledgers | ideas (backtest gate) | no single registry; CERTIFIED cell needs owner approval: T-1152 |
 | Company research: identity, versioned statements, order books, metric calculators, filing intake | jobs (`core/fundamentals`, after-close job `fundamentals_refresh`) | `fundamentals.sqlite3` in the jobs-state volume (facts and short quotes only, no document bodies) | ideas, read-only (fundamentals.view: GET /api/ideas/companies*, Research > Companies, T-3801); the extraction it stores comes from ai (POST /v1/news/extract) | audit 2026-11-16 Phase 0, owner 16 Nov 'work on missing': replaces the broker research_* store later (retire = delete) |
 | Market mood per index and per F&O stock: its measurable parts, the label and its measured record (information only, never a gate) | ideas (`ideas/mood/`) | `mood.sqlite3` in the ideas data folder (live fixed-time reads, wall and IV marks, news events per class); `mood_history.sqlite3` in jobs-state (reads rebuilt from the chain archive by the after-close job mood_history, run by jobs, read-only in ideas) | ideas (GET /api/ideas/mood*); web (News Insights, Home, Option chain, Charts, the Ideas chip) | home (T-3747/T-3748): ideas owns what is shown with ideas; market-data owns the data. The mood reads market-data, ai and the stored day bars over their routes and owns only the composition and its record |
@@ -225,6 +226,12 @@ Volumes are listed in `deploy/docker/data-volumes.json`, stores in `core/config/
   lifecycle / outbox (migration 4) and first_seen / closed_at (migration 5), snapshot day reads range `captured_at`
   instead of `LIKE 'day%'`, alert acks read the last two sessions on an `acked_at` index, journal idea-id expression
   index. Before/after in the T-2125 / T-2130 index audit docs.
+- **Dry-run order book** (T-4130, owner 19 Nov 2026, algo readiness): `dry_run_orders` in `tracker.sqlite3` (Tracker
+  migration 19), written only by `core/trades/dry_run_book.py`: for each idea the paper ledger entered or exited, the
+  exact Kite order request (or protective GTT) built by `core/trades/dry_run_orders.py` (the one owner of order intents)
+  and its SIMULATED response, mode `DRY_RUN` only (a CHECK), one order per idea and leg (unique index), append-only
+  (triggers). Its input is the ideas service's paper-ledger session read over HTTP. NOTHING IS SENT: no live mode exists,
+  the kill switch `tracker.dry_run_orders.dry_run_only` (default true) can only refuse. Read: `/api/trades/dry-run/*`.
 - **NSE F&O end-of-day prices** (T-3449, research only): `<data root>/fo_eod/fo_eod.sqlite3`, written only by the
   backtest tools run by hand or by the night jobs: `fo_bhavcopy.py` (tables `fo_eod`, `fo_files`, from NSE's published
   F&O bhavcopy files) and `fo_iv.py` (`fo_iv`, `fo_term`: Black-76 implied volatility from those prices). Read by the
@@ -818,7 +825,7 @@ inventory test):
 | Web Next.js API | 0 pages | 11 across 8 route modules | same-origin controllers |
 | Server FastAPI | — | 77 declarations | Server |
 | Orchestrator FastAPI | — | 167 declarations | Orchestrator |
-| Trade Tracker FastAPI | — | 40 declarations | Tracker |
+| Trade Tracker FastAPI | — | 43 declarations | Tracker |
 | Insight Data FastAPI | — | 49 declarations | Insight Data |
 
 Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.
