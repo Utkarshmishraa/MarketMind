@@ -365,10 +365,11 @@ TRIAL_HISTORY_DAYS = 7   # ideas/ideas/service.py FIVE_MINUTE_WINDOW_DAYS: the 5
 
 
 def _walked_trade(layer: str, interval: str, symbol: str, session: date, idea, contract: Contract, costs: dict,
-                  labelling: dict, lots: int, extra: dict) -> dict | None:
+                  labelling: dict, lots: int, extra: dict, *, lot_basis: str | None = None) -> dict | None:
     """T-3021: the row of one closed paper-trial idea (paper_trials.idea_of: its own walk on the index, its own slot
     prices of the option). The same row shape as ``_trade``; ``managed_exit`` is the trial's own exit, so the gate and
-    the study judge what the trial does. None when the idea has not closed (no exit price held)."""
+    the study judge what the trial does. None when the idea has not closed (no exit price held). ``lot_basis``: the
+    basis of the contract's lot (``lot_reader``; DATED_LOT for an index's dated row), as ``_trade`` labels it."""
     final = idea.events[-1]
     first = idea.events[0]
     if idea.status != "CLOSED" or final.price is None:
@@ -379,7 +380,7 @@ def _walked_trade(layer: str, interval: str, symbol: str, session: date, idea, c
                               idea.entry_at, costs, {"symbol": contract.tradingsymbol}, lots=lots)
     qty = int(contract.lot_size) * int(lots)
     side = str(idea.contract["option_type"])
-    return {"quantity": qty, "lot_size_basis": "CONTRACT" if layer == REAL_OPTION else CURRENT_LOT,
+    return {"quantity": qty, "lot_size_basis": "CONTRACT" if layer == REAL_OPTION else (lot_basis or CURRENT_LOT),
             "slippage_rupees": (label["costs"] or {}).get("slippage"),
             "risk_rupees": round((idea.entry - stop) * qty, 2),
             "reward_rupees": round((targets[0] - idea.entry) * qty, 2),
@@ -471,8 +472,19 @@ def _trade(layer: str, interval: str, symbol: str, family: str, side: str, sessi
             "cost_rupees": label["cost_rupees"], "time_to_t1_minutes": label["time_to_t1_minutes"],
             "ambiguous": label["ambiguous"], "exit_reason": label.get("exit_reason"),
             "first_touch_at": label.get("first_touch_at"), "label_horizon": label_horizon(family, labelling), **extra,
+            # T-3715: the path figures of the stop/target label (report only: the metrics pack's MAE / MFE, time held)
+            "mae_r": label.get("mae_r"), "mfe_r": label.get("mfe_r"), "exit_at": path_exit_at(label, bars),
             **managed_fields(entry, stop, targets, contract, bars, entry_at, session, minutes, costs, labelling,
                              entry_order)}
+
+
+def path_exit_at(label: dict, bars: list[Bar]) -> str | None:
+    """T-3715 (report only): when the stop/target label ended: its touch bar (``first_touch_at``), else the end of the
+    last bar it walked (NEITHER walks every bar it was given); None for a trade without a label."""
+    if label.get("first_touch_at") or label.get("net_rupees") is None or not bars:
+        return label.get("first_touch_at")
+    last = max(b.ts for b in bars)
+    return (last + timedelta(minutes=float(label.get("bar_interval_minutes") or 0))).isoformat()
 
 
 def managed_fields(entry: float, stop: float, targets: list[float], contract: Contract, bars: list[Bar],
@@ -752,8 +764,9 @@ NOT_EVALUATED_REASONS = {
                            "captured; another strike is never substituted, so the session is not evaluated",
     NO_REPLAY_BARS: "in the point-in-time liquidity universe that session, but no replay bars are cached for the stock "
                     "(delisted or never fetched); counted so the universe is not survivors only",
-    NO_POINT_IN_TIME_FO_LIST: "no point-in-time F&O list covers the session (NFO catalogue snapshots start 14 Oct 2026, "
-                              "monthly NSE F&O lists 1 Oct 2025), so whether the stock was derivatives-eligible is "
+    NO_POINT_IN_TIME_FO_LIST: "no point-in-time F&O list covers the session: no NFO catalogue snapshot by its open, and "
+                              "the dated NSE F&O history (fo_list_monthly.json history.coverage) has no file for that "
+                              "day or marks the stock uncertain on it, so whether the stock was derivatives-eligible is "
                               "unknown; today's list is never used, so the session is not evaluated",
     FO_MEMBER_NO_BARS: "on the NSE F&O list that session and no longer in today's NFO catalogue, but no replay bars "
                        "(5-minute and daily) are held for it that session (delisted or never fetched); bars are never "
@@ -1031,7 +1044,8 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
         for idea, contract in trial_day_ideas(ctx, underlying, session, bars, sessions_bars, sessions, prev, interval,
                                               contracts, session_premium, trial_rejected):
             row = _walked_trade(MODELLED, interval, underlying, session, idea, contract, ctx.costs, ctx.labelling,
-                                ctx.lots, {**extra, **_horizon_fields([session], 1), **bar_fill(filled, [session])})
+                                ctx.lots, {**extra, **_horizon_fields([session], 1), **bar_fill(filled, [session])},
+                                lot_basis=lot_basis(contract))   # the label of the lot the contract was sized on
             if row is not None:
                 trades.append(row)
     return trades
@@ -1801,6 +1815,8 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
               "subunits": {}, "sessions": 0, "computed_sessions": 0, "checkpoint_units": 0}
     # T-1549: a restarted run (same code, settings, tasks and input files) merges the units it already finished
     checkpoint = inc.RunCheckpoint.for_run(root, config, store["key"], tasks, full) if store else None
+    # P0 (18 Nov 2026): the input files this run reads, after its own stored-universe build (cli run compares at the end)
+    manifest = checkpoint.parts["manifest"] if checkpoint is not None else inc.input_manifest(root, config)
     n_fo = sum(1 for t in tasks if t[0] == "FO")
 
     interned: dict = {}   # T-1884: one copy of every key and repeated text across the run's trades (freed with the run)
@@ -1857,7 +1873,8 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
         not_evaluated.extend(gaps.values())
     if summary is not None:
         summary.update(counts, seconds=round(clock_monotonic() - started, 1),
-                       gate_config_version=(store or {}).get("key", {}).get("gate_config_version"))
+                       gate_config_version=(store or {}).get("key", {}).get("gate_config_version"),
+                       input_manifest=manifest)
     return trades
 
 

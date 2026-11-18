@@ -108,6 +108,9 @@ def parse_members(text: str) -> dict[str, dict]:
 
 
 class IdeasService(BarReads, DailyRefresh, IdeaCommit, StopWatchPass, LeasePass, PaperTrialPass):
+    # T-4077: awaited once before the first slow pass (api.py sets the start-up warm's wait); None: no hold
+    slow_hold = None
+
     def __init__(self, settings, manager, watch_market, store: IdeaStore, session_engine=None,
                  ban_list=None, bar_cache_path=None) -> None:
         from ideas.session import MarketSessionEngine
@@ -866,6 +869,11 @@ class IdeasService(BarReads, DailyRefresh, IdeaCommit, StopWatchPass, LeasePass,
 
     async def _slow_loop(self) -> None:
         minutes = max(1, round(self.tuning.slow_interval_s / 60))
+        # T-4077 (16-17 Nov restarts: 10-17 s Ideas refreshes while the start-up warm, the first slow pass and the
+        # bar-cache restore all ran at once): the first slow pass waits until the start-up warm is over (its own bound,
+        # 20 s); the fast pass's restore runs first meanwhile. None (tests, warm off): no hold.
+        if self.slow_hold is not None:
+            await self.slow_hold()
         while True:
             started = self.clock()
             if self._credentials_ready():

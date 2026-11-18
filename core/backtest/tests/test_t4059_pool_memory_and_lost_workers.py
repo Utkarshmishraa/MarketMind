@@ -197,6 +197,32 @@ def test_a_limit_lowered_while_the_run_goes_shrinks_the_pool(monkeypatch):
     assert [p.workers for p in world.pools] == [11, 5]     # (12288-1024)/1024 = 11, then (6144-1024)/1024 = 5
 
 
+def test_a_limit_raised_while_the_run_goes_grows_the_pool(monkeypatch):
+    # 18 Nov 2026 04:19: the stale rebuild started in the idle-sized 4.5 GB container (3 workers); the watchdog raised the
+    # limit to 12 GB a minute later and the run stayed at 3 workers for 200 minutes. Now the pool grows with the limit.
+    world = World(monkeypatch, lambda pool, res: "ok", limit_mb=4608)
+    monkeypatch.setattr(inc, "worker_count", lambda config, *a, **k: 12)
+    config = {"parallel": {"worker_memory_mb": 1024, "memory_check_seconds": 5}}
+
+    def raise_limit(pool, res):
+        if res.task == ("EQ", "S10"):
+            world.limit_mb = 12288                         # the watchdog's heavy profile, mid-run
+        return "ok"
+    world.plan = raise_limit
+    got, said = run(units=80, workers=12, config=config)
+    assert got == list(range(80))                          # every unit merged once, in task order
+    assert [p.workers for p in world.pools] == [3, 11]     # (4608-1024)/1024 = 3, then (12288-1024)/1024 = 11
+    assert world.pools[0].closed and not world.pools[0].terminated   # drained: the running units finished first
+    assert any("memory limit grew to 12.0 GB: the units left go on with 11 workers (was 3)" in line for line in said)
+
+
+def test_a_limit_that_does_not_grow_never_restarts_the_pool(monkeypatch):
+    world = World(monkeypatch, lambda pool, res: "ok", limit_mb=12288)
+    monkeypatch.setattr(inc, "worker_count", lambda config, *a, **k: 12)
+    got, _ = run(units=60, workers=4, config={"parallel": {"worker_memory_mb": 1024, "memory_check_seconds": 5}})
+    assert got == list(range(60)) and [p.workers for p in world.pools] == [4]
+
+
 def test_memory_cap_counts_the_measured_worker_memory_when_higher():
     cfg = {"parallel": {"worker_memory_mb": 768}}
     assert inc.memory_worker_cap(cfg, 8682) == 9

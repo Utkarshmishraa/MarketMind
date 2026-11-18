@@ -48,6 +48,7 @@ from shared.observability.incidents import IncidentLog
 from ideas.inbox import HELD_BACKTEST
 from shared.observability.supervisor import report_process
 from ideas.loopback_url import caller_headers
+from ideas.read_flights import LastGood
 
 _TAPE = QuoteTape.from_env(DESK_TAPE_FILE)   # T-827: off unless MIA_QUOTE_TAPE_DIR is set
 
@@ -420,6 +421,20 @@ def _last_live(tradingsymbol: str) -> dict | None:
 def _older(quote: dict, than: dict) -> bool:
     mine, other = _stamp(quote.get("timestamp")), _stamp(than.get("timestamp"))
     return other is not None and (mine is None or mine < other)
+
+
+def held_quote(tradingsymbol: str) -> tuple[dict | None, float | None]:
+    """T-3741: the newest quote this process already holds for one contract (the cache's last answer or its last live
+    quote, whichever has the newer exchange timestamp) and how long ago this process got it, or (None, None). Memory only:
+    never a network call, so a reader off the hot path (the per-alert book tape) adds no Kite or Insight request."""
+    name = str(tradingsymbol or "").upper()
+    answer, age = _cached(name)
+    cached = answer[0] if answer is not None and isinstance(answer[0], dict) else None
+    entry = CACHE.get(_live_key(name))
+    live = entry[1] if entry and isinstance(entry[1], dict) else None
+    if live is not None and (cached is None or _older(cached, live)):
+        return live, clk.monotonic() - entry[0]
+    return (cached, age) if cached is not None else (None, None)
 
 
 async def fetch_contract_quote(tradingsymbol: str, client_factory=None) -> tuple[dict | None, str | None]:
@@ -1085,6 +1100,27 @@ async def quote_feed_state(client_factory=None) -> dict:
                           + (f" ({login['detail']})" if (login or {}).get("in_flush_window") else "")}
     return {"state": "UNKNOWN", "token_state": token or None, "detail": body.get("kite_token_detail") or "token not checked yet",
             "login": login}
+
+
+# T-4077 (16-17 Nov: the Ideas refresh waited quote_feed_state's 2 s /health timeout whenever its 30 s copy had expired
+# and Insight was slow): the refresh reads the feed state from its last known answer. The read is made as before (one at
+# a time, the same 30 s copy); the refresh waits for it at most QUOTE_FEED_WAIT_S, then shows the last known state with
+# when it was checked, or UNKNOWN "not checked yet". Display only: the shared-cause banner (T-826); no gate reads it (a
+# card's own quote read still decides its liquidity). Technical bound, no trading value.
+QUOTE_FEED_WAIT_S = 0.25
+QUOTE_FEED = LastGood(lambda: clk.now(), good=lambda state: isinstance(state, dict) and state.get("state") != "UNKNOWN")
+
+
+async def quote_feed_no_wait() -> dict:
+    """The quote-feed state for a refresh (T-4077): quote_feed_state's answer when it comes within QUOTE_FEED_WAIT_S
+    (exactly as before), else the last known OK / UNAVAILABLE state labelled with its check time, else UNKNOWN."""
+    how, state, at = await QUOTE_FEED.read(lambda: quote_feed_state(), QUOTE_FEED_WAIT_S)
+    if how == "fresh":
+        return state
+    if how == "last_good":
+        return {**state, "checked": f"last checked at {clk.ist_hhmm(at)}: the Insight data service is slow to answer"}
+    return {"state": "UNKNOWN", "token_state": None, "login": None,
+            "detail": "Insight data service slow to answer: not checked yet"}
 
 
 def block_reason(quote: dict | None) -> str | None:

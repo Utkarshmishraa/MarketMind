@@ -13,7 +13,11 @@ between the store and Kite's answer is not bridged.
 The progress file ``backtest/day_close_reread.json`` holds the session, what was read and how many closes moved; a stopped
 run goes on from it. Exit: 0 = finished for the session, or outside the window (the window closes at the pre-open, what was
 not reached waits for the next chain); NO_LOGIN = no Kite login yet, nothing written; DOWN = market-data not reachable;
-1 = too many reads failed. The loop tries every other exit again while the window lasts. Reads only; never an order."""
+1 = too many reads failed; INPUTS_BUSY = a backtest replay holds the input lock (backtest.core.input_guard), nothing read.
+The loop tries every other exit again while the window lasts. Only exit 0 with the record's state COMPLETE lets a replay
+start (input_guard.replay_wait): RUNNING, NO_LOGIN, DOWN and WINDOW_ENDED never count. The job holds the input lock
+exclusive for its whole run, from before its first Kite read (one settled read per token and session: a read must not be
+spent when its write would be refused). Reads only; never an order."""
 from __future__ import annotations
 
 import asyncio
@@ -26,17 +30,18 @@ from typing import Any, Callable
 import httpx
 
 import shared.session
-from backtest.core import data_root, load_config
+from backtest.core import data_root, input_guard, load_config
 from backtest.core.data import (Cache, _read_candles, file_name, merge_candles, write_partitioned)
 from backtest.kite_session import KiteSessionInvalid, raise_if_session_invalid
 from shared.contracts import history_gaps
 from shared.contracts.kite_history import READJUST_OVERLAP_DAYS, candle_readjusted
-from shared.contracts.market_data_client import historical, instruments
+from shared.contracts.market_data_client import historical, history_run, instruments, note_history_skipped
 
 DOWN = 3
 NO_LOGIN = 4
+INPUTS_BUSY = 5                   # a backtest replay reads the stores now (input_guard): nothing read, asked again
 MAX_FAILED_SHARE = 0.2            # as backtest.tools.fetch_universe: a technical limit, no trading value
-PROGRESS = "backtest/day_close_reread.json"
+PROGRESS = input_guard.REREAD_PROGRESS
 
 
 def _day(row: list) -> str:
@@ -138,6 +143,20 @@ async def run(root: Path, config: dict, *, now: Callable[[], datetime] | None = 
     progress = _load_progress(path, session)
     if progress["state"] == "COMPLETE":
         return 0, progress
+    lock = input_guard.take(root, exclusive=True, role=input_guard.WRITER, clock=clock)
+    if lock is None:   # a replay reads the stores now: nothing read (no settled read spent), the loop asks again
+        found = input_guard.holder(root)
+        return INPUTS_BUSY, {"status": "INPUTS_BUSY", "holder": input_guard.holder_line(found, clock())}
+    try:
+        with history_run("day close re-read") as reads:
+            code, result = await _run_locked(root, config, session, path, progress, clock, client_factory)
+        return code, {**result, "history_reads": reads.result()}
+    finally:
+        lock.close()
+
+
+async def _run_locked(root: Path, config: dict, session: date, path: Path, progress: dict, clock,
+                      client_factory) -> tuple[int, dict]:
     cache = Cache(root, config)
     factory = client_factory or (lambda: httpx.AsyncClient(timeout=60))
     done, failed = set(progress["done"]), 0
@@ -155,6 +174,7 @@ async def run(root: Path, config: dict, *, now: Callable[[], datetime] | None = 
                     tokens.setdefault(row["tradingsymbol"], int(row["instrument_token"]))
             first = [s for s in cache.underlyings() if s in tokens]   # the names ideas act on first
             wanted = [s for s in dict.fromkeys(first + sorted(tokens)) if s not in done and _stores(root, cache, s)]
+            note_history_skipped(len(done))          # re-read earlier in this session's window
             reads = 0
             for symbol in wanted:
                 if shared.session.day_close_reread_due(clock()) != session:

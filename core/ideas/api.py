@@ -209,6 +209,7 @@ def create_app(
             if os.getenv("IDEAS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
                 # T-261: the fast loop beats per pass and every 30 s while it waits; 900 s covers a stale-day scan (~235
                 # symbols at 2 requests/s) plus one fast pass, so only a hung loop turns stale.
+                ideas_service.slow_hold = warm.wait_settled   # T-4077: the first slow pass waits for the start-up warm
                 sv.spawn("ideas_worker", lambda: ideas_service.worker(beat=lambda: sv.beat("ideas_worker")),
                          max_silence=900)
                 # P4: a worker that beats while every fast pass fails is alive but DEGRADED (/health/ready degraded)

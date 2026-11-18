@@ -3,7 +3,9 @@
 The log the owner reads (`docker logs marketmind-prod-jobs`, the Logs page) is a few plain lines (owner 15 Nov: every
 log the owner reads is user-understandable, raw detail in a debug file): when the run finished and how long it took, how
 many trades it replayed, each family's grade AS THE RESEARCH PAGE SHOWS IT, a layer with trades only in the holdout said
-once, and what could not be tested, one line per reason with its count, in words. Everything else (the per-group DEV /
+once, and what could not be tested: per kind of trade (stocks, options on modelled prices, options on recorded
+prices) with the period it was tested on and one line per reason with its count, in words, and the stock-days a rule
+does not apply to (outside the F&O list, no index volume) counted apart, never as a data gap. Everything else (the per-group DEV /
 HOLD rows, the per-cell gate rows, the raw NOT_EVALUATED codes, the compute line) goes to the run's detail file
 ``<data root>/backtest/run-detail.txt`` beside stats.json and trades.jsonl.
 
@@ -17,6 +19,7 @@ file, so its wording never moves the backtest version).
 """
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime
 from pathlib import Path
@@ -174,17 +177,97 @@ def not_tested_line(summary: dict) -> str:
     return f"{total:,} stock-days could not be tested ({n} reason{'s' if n != 1 else ''}, in the run detail file){extra}"
 
 
-def not_tested_lines(summary: dict) -> list[str]:
-    """Owner log: the total, then one line per reason in words with its count, largest first."""
+# 18 Nov 2026 review (T-3805): reasons that are no data gap. A stock outside the F&O list that day has no option to test,
+# and the 44 EMA rule needs volume an index never has: the rule does not apply, so these are said apart from the gaps.
+NOT_A_GAP = ("NOT_LISTED_AT_SESSION", "NO_VOLUME_HISTORY")
+NOT_A_GAP_WORDS = {"NOT_LISTED_AT_SESSION": "not in F&O on that day (outside the F&O list, no option to test)",
+                   "NO_VOLUME_HISTORY": "the 44 EMA rule needs volume, and index prices carry none"}
+LAYER_ORDER = ("EQUITY", "MODELLED", "REAL_OPTION")
+FO_HISTORY_FILE = Path(__file__).resolve().parents[1] / "data" / "fo_list_monthly.json"   # engine.fo_member's history
+
+
+def fo_history_span(path: Path = FO_HISTORY_FILE) -> tuple[str, str] | None:
+    """(first, last) day the dated NSE F&O history covers, from the file's ``history.coverage`` (never hard-coded);
+    None when the file or its history cannot be read."""
+    try:
+        coverage = (json.loads(Path(path).read_text(encoding="utf-8")).get("history") or {}).get("coverage") or {}
+    except (OSError, ValueError):
+        return None
+    spans = [c for c in coverage.values() if isinstance(c, dict) and c.get("first") and c.get("last")]
+    return (min(str(c["first"]) for c in spans), max(str(c["last"]) for c in spans)) if spans else None
+
+
+def plain_day(iso: str) -> str:
+    """'2016-06-01' -> '1 Jun 2016'."""
+    d = datetime.strptime(str(iso)[:10], "%Y-%m-%d")
+    return f"{d.day} {d:%b %Y}"
+
+
+def reason_words(code: str, fo_span: tuple[str, str] | None) -> str:
+    """The owner's words of a reason; the F&O-list gap names the span the dated F&O history covers (from its file)."""
+    said = REASON_WORDS.get(code, OTHER_REASON)
+    if code == "NO_POINT_IN_TIME_FO_LIST" and fo_span:
+        said += (f" (the dated NSE F&O list covers {plain_day(fo_span[0])} to {plain_day(fo_span[1])}; a day it has "
+                 "no file for, or a stock it marks unsure that day, is not tested)")
+    return said
+
+
+def tested_period(stats: dict | None, layer: str) -> tuple[str, str] | None:
+    """(first, last) session a layer was tested on: its earliest development start to its latest holdout end, over
+    its intervals (stats.json ``layers``)."""
+    days = [str(part[end]) for key, block in ((stats or {}).get("layers") or {}).items()
+            if str(key).partition("|")[0] == layer
+            for part in (block.get(name) or {} for name in ("development", "embargo", "holdout"))
+            for end in ("from", "to") if part.get(end)]
+    return (min(days), max(days)) if days else None
+
+
+def _by_layer(summary: dict) -> dict[str, dict[str, int]]:
+    """{layer: {reason: stock-days}} from the summary's rows; a summary without rows as one unnamed layer."""
+    rows = summary.get("rows")
+    if not rows:
+        return {"": {code: int(n) for code, n in (summary.get("by_reason") or {}).items()}}
+    out: dict[str, dict[str, int]] = {}
+    for r in rows:
+        layer = out.setdefault(str(r.get("layer") or ""), {})
+        layer[r["reason_code"]] = layer.get(r["reason_code"], 0) + int(r.get("sessions") or 0)
+    return out
+
+
+def _layer_order(layer: str) -> tuple:
+    return (LAYER_ORDER.index(layer) if layer in LAYER_ORDER else len(LAYER_ORDER), layer)
+
+
+def not_tested_lines(summary: dict, stats: dict | None = None,
+                     fo_span: "tuple[str, str] | None | Callable[[], tuple[str, str] | None]" = fo_history_span
+                     ) -> list[str]:
+    """Owner log: the stock-days a data gap kept out, per kind (stocks, options on modelled prices, options on recorded
+    prices) with the period that kind was tested on and one line per reason in words, largest first; then the
+    stock-days the rules do not apply to (outside the F&O list, no index volume), counted apart and never as a gap; then
+    the blocks kept apart (before the data starts)."""
     total = int(summary.get("symbol_sessions") or 0)
     if not total:
         return ["Could not be tested: nothing (every stock-day the rules asked for had its data)."] + apart_lines(summary)
-    words: dict[str, int] = {}
-    for code, n in (summary.get("by_reason") or {}).items():
-        said = REASON_WORDS.get(code, OTHER_REASON)
-        words[said] = words.get(said, 0) + int(n)
-    lines = [f"Could not be tested: {total:,} stock-days across {int(summary.get('symbols') or 0):,} symbols, because:"]
-    lines += [f"  {said}: {n:,}" for said, n in sorted(words.items(), key=lambda kv: (-kv[1], kv[0]))]
+    span = fo_span() if callable(fo_span) else fo_span
+    layers = _by_layer(summary)
+    gaps = {layer: {c: n for c, n in reasons.items() if c not in NOT_A_GAP} for layer, reasons in layers.items()}
+    lines = [f"Could not be tested, data missing: {sum(sum(g.values()) for g in gaps.values()):,} stock-days:"]
+    for layer in sorted(layers, key=_layer_order):
+        indent = "    " if layer else "  "   # a summary without rows has no kinds: its reasons only
+        if layer:
+            period = tested_period(stats, layer)
+            when = f" (tested {plain_day(period[0])} to {plain_day(period[1])})" if period else ""
+            lines.append(f"  {_cap(LAYER_WORDS.get(layer, layer.lower().replace('_', ' ')))}{when}: "
+                         f"{sum(gaps[layer].values()):,} stock-days")
+        words: dict[str, int] = {}
+        for code, n in gaps[layer].items():
+            said = reason_words(code, span)
+            words[said] = words.get(said, 0) + n
+        lines += [f"{indent}{said}: {n:,}" for said, n in sorted(words.items(), key=lambda kv: (-kv[1], kv[0]))]
+    apart = {code: sum(reasons.get(code, 0) for reasons in layers.values()) for code in NOT_A_GAP}
+    if any(apart.values()):
+        lines.append(f"Counted apart, the rule does not apply (not a data gap): {sum(apart.values()):,} stock-days:")
+        lines += [f"  {NOT_A_GAP_WORDS[code]}: {n:,}" for code, n in sorted(apart.items(), key=lambda kv: -kv[1]) if n]
     lines += apart_lines(summary)
     return lines
 
@@ -257,6 +340,8 @@ def report(stats: dict, symbol: str | None = None) -> str:
             for label, by_layer in sorted(labels.items()):
                 for key, split in sorted(by_layer.items()):
                     lines.append(f"  {group:<26} {label:<11} {key:<18} {_fmt(split.get('development'))}")
+        from backtest.core import metrics_pack   # T-3715: the stored metrics pack in words (`cli report`)
+        lines.extend(metrics_pack.lines(stats.get("metrics")))
     return "\n".join(lines)
 
 
@@ -389,7 +474,7 @@ def owner_lines(*, finished_at: datetime, seconds: float, trades: int, stats: di
         lines.append(f"Trades only after the holdout start, nothing earlier to test on: {len(holdout)} layer"
                      f"{'s' if len(holdout) != 1 else ''} (" + ", ".join(
                          f"{layer_words(k)}, {int(layers[k]['trades']):,} trades" for k in holdout) + ").")
-    lines += not_tested_lines(gaps)
+    lines += not_tested_lines(gaps, stats)
     if detail_path is not None:
         lines.append(f"Full detail: {detail_path}")
     return lines
@@ -403,6 +488,7 @@ class RunOutput:
         import time
         stats_file = Path((config.get("data") or {}).get("stats_file", "backtest/stats.json"))
         self.path = Path(root) / stats_file.parent / DETAIL_FILE
+        self.root, self.config = Path(root), config
         self.started, self.parts = started_monotonic, []
         self.clock = clock or time.monotonic
         if now is None:
@@ -415,6 +501,9 @@ class RunOutput:
 
     def finish(self, stats: dict, gaps: dict, trades: int, *, gate: bool, data_as_of: str | None = None,
                grades: Callable[[], dict] | None = None, out: Callable[[str], None] | None = None) -> list[str]:
+        # T-3715: the metrics pack (funnel, trade figures, breakdowns, luck test) from the run's own files, report only
+        from backtest.core import metrics_pack
+        self.parts.extend(metrics_pack.lines(metrics_pack.attach(stats, self.root, self.config)))
         got = (grades or page_grades)() if gate else {
             "state": "UNAVAILABLE", "reason": "this run did not write the results the Research page reads"}
         self.parts.append(grade_table(got))

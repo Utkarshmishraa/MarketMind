@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 PROC_FD = "/proc/1/fd"
-RELAYED_ENV = "MM_STDERR_RELAYED"   # set by jobs.runner for a job whose stderr it copies into its own
+RELAYED_ENV = "MM_STDERR_RELAYED"   # set by jobs.runner for a job whose stderr and stdout it copies into its own
 _FD = {"stdout": "1", "stderr": "2"}
 _MIRRORED: dict[str, "_Tee"] = {}   # T-3483: the streams this process already mirrors (one mirror each, ever)
 
@@ -96,7 +96,7 @@ def mirror_to_container(proc_fd: str = PROC_FD, *, pid: int | None = None, envir
         stream = getattr(sys, name)
         if stream is None or isinstance(stream, _Tee) or name in _MIRRORED:
             continue
-        if name == "stderr" and environ.get(RELAYED_ENV) == "1":
+        if environ.get(RELAYED_ENV) == "1":   # 18 Nov 2026: the runner now pipes a job's stdout as well (T-3647), so both streams are relayed
             continue
         target = Path(proc_fd) / fd
         # 16 Nov 2026 (06:47 IST, every jobs line twice in docker logs): a run started as `... > /proc/1/fd/1 2>&1` has

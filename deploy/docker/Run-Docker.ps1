@@ -387,6 +387,7 @@ $env:PERF_CAPTURE_ENABLED = if ($perfCapture -in @('1', 'true', 'yes', 'on')) { 
 $opsConf = Read-MmOpsConf -Path (Join-Path $PSScriptRoot '..\ops.conf')
 $env:MIA_FREEZE_START = "$($opsConf['FREEZE_START'])".Trim()
 $env:MIA_FREEZE_END = "$($opsConf['FREEZE_END'])".Trim()
+$env:MIA_REBUILD_IN_SESSION_ON = "$($opsConf['REBUILD_IN_SESSION_ON'])".Trim()   # owner 18 Nov 2026: a dated in-session rebuild
 if (-not $StackEnv.kite_login) { $env:MARKETMIND_ROLE = 'dev' }   # T-490: the server refuses Kite login, keys and token exchange
 # T-2508: an up with no -Service is of the project's whole set (Get-MmUpArgs: it removes the project's orphans), also on
 # the dev stack, whose whole set is named below

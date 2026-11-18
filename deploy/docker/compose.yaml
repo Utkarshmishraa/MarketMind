@@ -434,6 +434,7 @@ services:
       MIA_SETUP_TEST_RUNS_DIR: &setup-test-runs /var/lib/mia/jobs/setup-test
       MIA_FREEZE_START: ${MIA_FREEZE_START:-}
       MIA_FREEZE_END: ${MIA_FREEZE_END:-}
+      MIA_REBUILD_IN_SESSION_ON: ${MIA_REBUILD_IN_SESSION_ON:-}
       MM_RESEARCH_REGISTRY: /opt/mia/research-registry   # MVP 028: System > Strategies reads the research registry (bind below)
     networks: [backend, kite-egress]
     volumes:
@@ -768,6 +769,7 @@ services:
       MIA_SETUP_TEST_RUNS_DIR: *setup-test-runs
       MIA_FREEZE_START: ${MIA_FREEZE_START:-}
       MIA_FREEZE_END: ${MIA_FREEZE_END:-}
+      MIA_REBUILD_IN_SESSION_ON: ${MIA_REBUILD_IN_SESSION_ON:-}
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind

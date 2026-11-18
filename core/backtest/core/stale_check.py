@@ -421,7 +421,8 @@ class RebuildWatch:
         if free is not None:
             fields["vm_free_mb"] = round(free)
         self.writer.heartbeat(fields)
-        self.log("backtest_rebuild_heartbeat", line=heartbeat_line(self.writer.data, fields, self.workers), **fields)
+        workers = self.workers() if callable(self.workers) else self.workers   # 18 Nov: asked every beat, the pool grows with the limit
+        self.log("backtest_rebuild_heartbeat", line=heartbeat_line(self.writer.data, fields, workers), **fields)
         if not self.writer.claimed:   # still waiting for the run lock (joining another run): nothing of ours to stop
             return None
         self.high = self.high + 1 if mem is not None and mem[0] >= self.stop_ratio * mem[1] else 0
@@ -476,13 +477,18 @@ def in_live_window(now: datetime | None = None) -> bool:
     """Inside the change freeze (shared.session.change_freeze: the one hold rule over deploy/ops.conf FREEZE_START /
     FREEZE_END; an unverified or unreadable calendar day holds, fail closed: no heavy job)."""
     import shared.session
-    return bool(shared.session.change_freeze(now or datetime.now(shared.session.IST))["held"])
+    at = now or datetime.now(shared.session.IST)
+    if shared.session.rebuild_in_session_today(at):   # owner's dated exception (deploy/ops.conf REBUILD_IN_SESSION_ON)
+        return False
+    return bool(shared.session.change_freeze(at)["held"])
 
 
 def seconds_until_live_window(now: datetime | None = None) -> float | None:
     """Seconds until today's change freeze starts on a (possible) trading day, or None (it started, or no session)."""
     import shared.session
     local = (now or datetime.now(shared.session.IST)).astimezone(shared.session.IST)
+    if shared.session.rebuild_in_session_today(local):   # owner's dated exception: no stop at the session start
+        return None
     hold = shared.session.change_freeze(local)
     if not hold["session"] or hold["start"] is None:
         return None
@@ -598,7 +604,7 @@ def _rebuild(root, s: dict, run_args: list[str], *, stop=_stop_own_group, watch_
         live_stop.name, live_stop.daemon = "rebuild-live-window-stop", True
         live_stop.start()
     workers = _workers(run_args)
-    watch = RebuildWatch(writer, stop, vm_free_min_mb=vm_free_floor_mb(), workers=workers)
+    watch = RebuildWatch(writer, stop, vm_free_min_mb=vm_free_floor_mb(), workers=lambda: _workers(run_args))
     if watch_start:
         watch.start()
     rerun = (s.get("rerun") or {}).get("why")   # T-3481: which families' stored replays this rebuild recomputes

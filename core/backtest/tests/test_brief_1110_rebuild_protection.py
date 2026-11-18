@@ -230,3 +230,19 @@ def test_the_jobs_container_has_no_swap_and_the_workers_fit_its_memory(monkeypat
     workers = incremental.worker_count({"parallel": parallel}, now=T0, cpus=16, memory_limit_mb=limit_mb)
     assert workers * parallel["worker_memory_mb"] + parallel["memory_headroom_mb"] <= 0.92 * limit_mb
     assert parallel["worker_memory_mb"] >= 656   # never budgeted below the measured peak
+
+
+def test_the_heartbeat_asks_for_the_worker_count_every_beat(tmp_path):
+    # 18 Nov 2026: the label said "3 workers" for the whole rebuild (counted once, in the idle-sized container) while the
+    # pool had grown to 12: the heartbeat now asks again every beat, so it follows the pool.
+    clock, lines, workers = Clock(), [], [3]
+    writer = stale_check.ProgressWriter(Sink(), tmp_path, "v-new", "v-old", clock=clock)
+    watch = stale_check.RebuildWatch(writer, lambda: None, memory=lambda: None, clock=clock, workers=lambda: workers[0],
+                                     log=lambda e, line=None, **f: lines.append(line))
+    print("1/224 NIFTY: 12 trades", file=writer)
+    watch.beat()
+    workers[0] = 12
+    clock.at += timedelta(minutes=1)
+    print("2/224 BANKNIFTY: 9 trades", file=writer)
+    watch.beat()
+    assert "3 workers" in lines[0] and "12 workers" in lines[1]

@@ -412,6 +412,9 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
         # T-3651: the sent alerts' second opinion (fact log + ai score) in the background, after the alert is out
         from ideas.alerts import second_opinion
         second_opinion.kick(store, now)
+        # T-3741: the sent alerts' order book at fire time and +10 / +30 / +60 s, in the background from held quotes only
+        from ideas.alerts import book_tape
+        book_tape.kick(store)
     why = desk_action.why_none(seen, now, _lane_setups(store, session))
     if (ended := _stamp_lifecycle(store, lanes, session)):
         why["lifecycle_rows"] = ended
@@ -709,6 +712,8 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     result = {
         "mode": "LIVE", "as_of": monitor._iso(now),
         "active": active, "active_reason": tracker_reason,
+        # T-4077: present only when the positions are the last good Tracker read (a GET whose read was slow)
+        **({"active_read": state["active_read"]} if state.get("active_read") else {}),
         "waiting": waiting,
         "queue": {"items": items, "blocked": blocked, "hard_to_exit": hard_to_exit, "held": held, "notices": notices,
                   "watch": watch, "why_none": why_none,   # T-2431: before the segment filter, every segment

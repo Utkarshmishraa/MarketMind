@@ -4008,6 +4008,24 @@ settings:
   decided_by: USER
   how_to_change: A new date is a new owner decision; empty it at the next change after the date (T-3247).
   note: 'Owner, 8 Nov 2026: "16 all day" (Muhurat Sun 8 Nov). An operating decision, not a market fact, so NOT_APPLICABLE. Read only by deploy/docker/watchdog.py jobs_cpu_target.'
+- id: ops.rebuild_in_session_on
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: REBUILD_IN_SESSION_ON
+  default: ''
+  label: The one session day the backtest rebuild may run in market hours
+  meaning: On exactly this IST date the backtest stale-cache rebuild may start and keep running inside the session (jobs loop, rebuild plan with the full pool, no stop at the open, an 8-hour timeout). Any other date, or empty, the session hold holds it as always. Only the rebuild; no other heavy job, no Kite read, no deploy rule changes.
+  unit: date
+  range: empty or 2026-11-18
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/shared/session.py rebuild_in_session_today; core/jobs/tests/test_owner_18nov_rebuild_in_session.py.'
+  decided_by: USER
+  how_to_change: A new date is a new owner decision; empty it at the next change after the date.
+  note: 'Owner, 18 Nov 2026 07:20-07:30: "keep the backtest running ... the setting for the entire day today ... make sure backtest finishes even if it takes some time in market hours today". An operating decision, not a market fact, so NOT_APPLICABLE. Passed to jobs as MIA_REBUILD_IN_SESSION_ON by deploy/docker/Run-Docker.ps1.'
 - id: ops.collector_session_deploy_why
   group: ops
   source:
@@ -12252,9 +12270,9 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/levels.py, class: OPERATIONS, names: ["ENTRY_SPOTS_KEPT"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ideas/liquidity.py, class: OPERATIONS, names: ["EQUITY_QUOTE_TIMEOUT_S", "MARKET_DATA_SERVE_WINDOW_S", "MAX_BATCH", "NO_WAIT_MS", "QUOTE_FEED_TTL_SECONDS", "REASK_S", "TAPE_LOOKBACK_SESSIONS", "WARM_HOLD_S", "WARM_TICK_S", "WS_NOWAIT_TIMEOUT"],
+  - {file: core/ideas/ideas/liquidity.py, class: OPERATIONS, names: ["EQUITY_QUOTE_TIMEOUT_S", "MARKET_DATA_SERVE_WINDOW_S", "MAX_BATCH", "NO_WAIT_MS", "QUOTE_FEED_WAIT_S", "QUOTE_FEED_TTL_SECONDS", "REASK_S", "TAPE_LOOKBACK_SESSIONS", "WARM_HOLD_S", "WARM_TICK_S", "WS_NOWAIT_TIMEOUT"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ideas/monitor.py, class: OPERATIONS, names: ["FEED_REUSE_MAX_SECONDS", "HELD_QUOTE_BUDGET_S", "QUALITY_TTL_SECONDS"],
+  - {file: core/ideas/ideas/monitor.py, class: OPERATIONS, names: ["FEED_REUSE_MAX_SECONDS", "HELD_QUOTE_BUDGET_S", "QUALITY_TTL_SECONDS", "TRACKER_WAIT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/monitor.py, class: OPERATIONS, names: ["SEND_FAILED_PASSES", "LANE_FAILED_CLOSES"],
      reason: "T-3740 (review A F-12, F-19): how many worker passes in a row with a ready alert not sent, and how many options lane closes in a row that failed, raise the Ideas monitoring alert; health counts with no trading value"}
@@ -12402,7 +12420,11 @@ code_constants:
      reason: "a rebuild progress file not updated for this many minutes is considered stale (the rebuild was killed): plumbing with no trading value"}
   - {file: core/backtest/core/run_report.py, class: DISPLAY, names: ["CERTIFY_TOP_REASONS"],
      reason: "T-3647: how many hold reasons the certification summary line names in the owner's log (5); display only, no trading value"}
-  - {file: core/backtest/core/incremental.py, class: OPERATIONS, names: ["MAX_POOL_RESTARTS", "MEMORY_CHECK_SECONDS", "MEMORY_HEADROOM_MB", "POOL_POLL_SECONDS", "QUEUE_PER_WORKER", "STALL_MINUTES", "WORKER_MEMORY_MB"],
+  - {file: core/backtest/core/input_guard.py, class: OPERATIONS, names: ["REREAD_LEAD_MINUTES"],
+     reason: "P0 data consistency (18 Nov 2026): a replay does not start within this many minutes before the settled-close reread window (UNCALIBRATED: the longest rebuilds seen were 59 and 96 min); ordering only, no trading value"}
+  - {file: core/backtest/core/metrics_pack.py, class: DISPLAY, names: ["AFTER_OPEN_EDGES_MIN", "BEFORE_CLOSE_MIN", "IV_MIN_HISTORY", "IV_PERCENTILE_EDGES", "PERMUTATION_REPS", "PERMUTATION_SEED", "SCHEMA"],
+     reason: "T-3715 (18 Nov 2026): report-only buckets of the option-buying metrics pack (time-of-day edges after the F&O open, the last 60 min, IV percentile edges once 20 earlier IVs exist), the permutation test repetitions and fixed seed, the stats block schema; nothing is decided on them"}
+  - {file: core/backtest/core/incremental.py, class: OPERATIONS, names: ["GROW_LIMIT_FACTOR", "GROW_MIN_EXTRA", "MAX_POOL_RESTARTS", "MEMORY_CHECK_SECONDS", "MEMORY_HEADROOM_MB", "POOL_POLL_SECONDS", "QUEUE_PER_WORKER", "STALL_MINUTES", "WORKER_MEMORY_MB"],
      reason: "T-3255: the backtest pool is sized from the container memory limit, (limit - headroom) / per-worker MB; these are the conservative fallbacks (the 8 Nov 2026 rebuild log: ~1.5 GB a worker on 10-year data) used only when backtest.yaml parallel.worker_memory_mb / memory_headroom_mb are missing; T-3480: the yaml value is measured by backtest.tools.worker_memory; how the backtest computes, never a trade or a statistic"}
   - {file: core/backtest/core/stats.py, class: PROTOCOL, names: ["SCHEMA"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
@@ -12507,16 +12529,20 @@ code_constants:
      reason: "T-826: the IST time after which Kite's morning token flush is over, so a login is kept: broker plumbing, no trading value"}
   - {file: core/market_data/api.py, class: PROTOCOL, names: ["_STATUS_HTTP"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
-  - {file: core/market_data/chain.py, class: OPERATIONS, names: ["ENGINE_RETRY", "ENGINE_SLOW_RETRY", "ENGINE_TICKS_MAX", "ENGINE_TICK_TIMEOUT", "LAST_SESSION_LOOKBACK_DAYS", "LAST_SESSION_RETRY", "LAST_SESSION_WAIT", "MAX_OPTION_QUOTES", "OPTION_QUOTE_FETCH_MAX", "OPTION_QUOTE_HELD_MAX", "OPTION_QUOTE_SERVE_STALE", "OPTION_QUOTE_TTL", "OPTION_QUOTE_WAIT", "PREV_OI_DAYS_HELD", "RECORD_EVERY", "REST_SERVE_STALE_MAX"],
+  - {file: core/market_data/chain.py, class: OPERATIONS, names: ["ENGINE_RETRY", "ENGINE_SLOW_RETRY", "ENGINE_TICKS_MAX", "ENGINE_TICK_TIMEOUT", "LAST_SESSION_LOOKBACK_DAYS", "LAST_SESSION_RETRY", "LAST_SESSION_WAIT", "MAX_OPTION_QUOTES", "OPTION_QUOTE_FETCH_MAX", "OPTION_QUOTE_HELD_MAX", "OPTION_QUOTE_SERVE_STALE", "OPTION_QUOTE_TTL", "OPTION_QUOTE_WAIT", "PREV_OI_DAYS_HELD", "RECORD_EVERY", "REST_SERVE_STALE_MAX", "MAX_HELD_CHAINS", "OPTION_QUOTE_HARD_MAX", "REST_BODIES_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/market_data/record_budget.py, class: OPERATIONS, names: ["CHAIN_EXPIRIES", "PINNED", "RECORDER_QUOTE_SHARE"],
      reason: "T-3662: the minute recorder's Kite budget plan: expiries recorded (T-599), indices kept every minute in a rotation, and the share of the quote target the recorder may take (ARCHITECT load control, UNCALIBRATED): request pacing with no trading value"}
   - {file: core/market_data/history_days.py, class: MATH, names: ["BAR_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
-  - {file: core/market_data/history_days.py, class: OPERATIONS, names: ["BATCH_DISK_SHARE", "DEFAULT_MAX_DISK_MB", "MAX_BATCH_EXACT_CANDLES", "MAX_BATCH_EXACT_ENTRIES", "MAX_BATCH_MEMORY_CANDLES", "MAX_CALLERS", "MAX_EXACT_CANDLES", "MAX_EXACT_ENTRIES", "MAX_EMPTY_PIECES", "MAX_MEMORY_CANDLES", "ROW_OVERHEAD_BYTES", "TOUCH_BATCH"],
+  - {file: core/market_data/history_days.py, class: OPERATIONS, names: ["BATCH_DISK_SHARE", "DEFAULT_MAX_DISK_MB", "MAX_BATCH_EXACT_CANDLES", "MAX_BATCH_EXACT_ENTRIES", "MAX_BATCH_MEMORY_CANDLES", "MAX_CALLERS", "MAX_EXACT_CANDLES", "MAX_EXACT_ENTRIES", "MAX_EMPTY_PIECES", "MAX_MEMORY_CANDLES", "ROW_OVERHEAD_BYTES", "TOUCH_BATCH", "MAX_LOADED_KEYS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/market_data/kite.py, class: OPERATIONS, names: ["INSTRUMENTS_RETRY_S", "MAX_WAIT_CALLERS", "QUOTE_CACHE_TTL"],
+  - {file: core/market_data/kite.py, class: OPERATIONS, names: ["INSTRUMENTS_RETRY_S", "MAX_WAIT_CALLERS", "QUOTE_CACHE_TTL", "QUOTE_CACHE_PRUNE_AT"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/alerts/book_tape.py, class: OPERATIONS, names: ["MAX_LAG_S", "OFFSETS_S", "TICK_S"],
+     reason: "T-3741: the moments after a send whose book is recorded (fire, +10, +30, +60 s), how often the background sampler wakes while one is due, and how late a sample may be before it is recorded MISSED; information only, never a gate: plumbing with no trading value"}
+  - {file: core/market_data/memory_budget.py, class: OPERATIONS, names: ["BASELINE_MB", "BYTES_PER_ENTRY", "FIT_SHARE", "INSTRUMENT_ROWS_BUDGET"],
+     reason: "memory accounting for market-data caches on /health (T-4076): measured per-entry weights and the share of the container limit the caches may fill; plumbing with no trading value"}
   - {file: core/market_data/kite.py, class: OPERATIONS, names: ["RATE_LIMIT_WAIT_MAX_S"],
      reason: "committee review 13 Nov 2026: a read waits for a Kite key's 429 rest this short (else it fails labelled; it never moves to another key; the rest itself is kite_limiter.RATE_LIMIT_COOL_S, T-3441): request spacing, no trading value"}
   - {file: core/market_data/kite_switches.py, class: OPERATIONS, names: ["REFRESH_SECONDS"],

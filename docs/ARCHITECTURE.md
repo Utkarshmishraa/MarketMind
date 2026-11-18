@@ -36,6 +36,9 @@ flowchart LR
   market hours (T-3802, owner 17 Nov 2026) the same `mm deploy <sha>` restarts only the app services the change reaches
   (`scripts/hotfix_plan.py session`); market-data only with the owner's written reason (`-OwnerReason`, `services.json`
   `session`; T-2208); the collector never. Every deploy and rollback is a row in `local-data\deploy-smoke\deploy-log.tsv`.
+- **Session window in the containers:** the deploy passes deploy/ops.conf FREEZE_START / FREEZE_END to ideas and jobs as
+  `MIA_FREEZE_*`, and the owner's dated rebuild setting REBUILD_IN_SESSION_ON as `MIA_REBUILD_IN_SESSION_ON` (owner 18 Nov
+  2026: on that one date the backtest stale rebuild may run in session; `shared.session.rebuild_in_session_today`).
 - **Collector isolation (T-2123, *merged, not yet live*):** collector runs in its own compose project
   `<stack>-feed` (`deploy/docker/compose.feed.yaml`) with its own image and build context (`scripts/feed_context.py`:
   the import closure of `collector`, `core/config`, the requirements), on the app project's `backend` network and

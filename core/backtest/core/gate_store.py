@@ -45,6 +45,8 @@ NOT_RESULT_INPUTS = (   # reached by an import, but no cell or certification dep
                                              # mismatched approval; it changes no cell or certification result
     "backtest/core/coverage.py",       # T-1738: the record of which session each data layer holds (read only)
     "backtest/core/run_report.py",     # T-3805: what a run prints (owner log, detail file, the page's grades read)
+    "backtest/core/input_guard.py",    # P0 18 Nov 2026: the input lock, the settled-close wait and the end-of-run
+                                             # input check decide whether a run starts or publishes, never a cell
     "backtest/core/stale_check.py",    # T-3255: incremental reads only the container memory limit through it (cgroup_memory_mb,
                                              # the worker count); its rebuild lock, progress and wait budget change no cell
     "shared/contracts/market_data_client.py",  # HTTP client of the fetch step; the backtest reads the cached files

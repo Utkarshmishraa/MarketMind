@@ -208,6 +208,17 @@ class StartupWarm:
                        "reads": len(self.reads), "not_warmed": snap["not_warmed"],
                        "required_not_warmed": [n for n in snap["not_warmed"] if n not in self.optional]})
 
+    async def wait_settled(self) -> None:
+        """T-4077: return once the warm pass is over (every read answered or its bound passed: ``run`` ends at once
+        then); at once when the warm is off or was never started. A loop that must not compete with the warm (the ideas
+        slow pass at a restart) awaits this before its first run."""
+        if not self.on or self.task is None:
+            return
+        try:
+            await asyncio.shield(self.task)
+        except Exception:  # noqa: BLE001 - the pass logs its own outcome; a waiter only needs it to be over
+            return
+
     def done(self) -> bool:
         """Every read answered (any status)."""
         return len(self.results) == len(self.reads)

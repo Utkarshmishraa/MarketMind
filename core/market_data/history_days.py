@@ -53,7 +53,9 @@ shared anything (22 Oct live: 5,723 misses, 0 hits). Now:
   only once settled, single flight per identical window), counted as ``exact_window``.
 
 Counters (requests, Kite calls, day-piece hits, merged requests, ...) are on market-data ``/health`` ->
-``historical_cache``, per caller too (T-1313).
+``historical_cache``, per caller too (T-1313). The cache's counts are LOGICAL (``CALLER_COUNTS``: reads and what the
+cache decided; ``upstream_calls`` = reads it sent upstream). Kite HTTP calls are counted only where they are sent
+(market_data.kite ``kite_http``), and /health shows them beside each caller's row as ``kite_http``.
 """
 from __future__ import annotations
 
@@ -84,7 +86,12 @@ ONE_S = timedelta(seconds=1)
 # A bar fetched less than this long after its end is served for this long, then re-read from Kite: the one settle value
 # shared.session.BAR_SETTLE_SECONDS (UNCALIBRATED, the T-1173 bound), shared with the server chart's closed-market tail.
 TODAY_TTL_SECONDS = shared.session.BAR_SETTLE_SECONDS
-MAX_MEMORY_CANDLES = 300_000    # ~100 MB worst case as Python lists; least recently used pieces leave memory first
+# Least recently used pieces leave memory first past this many held candles. T-4076 (18 Nov 2026): a held candle weighs
+# ~380 bytes (tracemalloc, Python 3.11: Kite's JSON list, its parsed open, the piece's share; memory_budget), so the old
+# 300,000 took ~120 MB, and every cap together with the baseline no longer fitted 85 % of the 640 MiB container
+# (test_t4076_memory_budget). 200,000 (~80 MB) still holds ideas' ~750 names x their day pieces' hot set; an evicted
+# piece is read back from disk unchanged. UNCALIBRATED technical bound, no trading value.
+MAX_MEMORY_CANDLES = 200_000
 MAX_EXACT_ENTRIES = 1024        # ambiguous-edge windows kept whole (T-1173 rules)
 # Review 17 Nov (finding 6, second review A): an empty piece (a day Kite had nothing for) weighs no candle, so the
 # candle bound never evicted it; EMPTY pieces are bounded by count (least recently stored first). Pieces with candles
@@ -112,8 +119,18 @@ MAX_EXACT_CANDLES = 100_000
 # disk' set either (it held up to 200,000 keys, ~25 MB). UNCALIBRATED technical bound (~7 MB), no trading value.
 BATCH_CALLERS = frozenset({"replay-lab", "jobs", "backtest"})
 MAX_BATCH_MEMORY_CANDLES = 20_000
+# At most this many 'already looked up on disk' keys (token, interval, oi, day) are remembered; past it the set is
+# emptied (a forgotten key only costs one disk read). T-4076: one key weighs ~374 bytes (tracemalloc, Python 3.11), so
+# the old 200,000 held up to ~75 MB, the fourth largest share of the budget; 100,000 (~40 MB). UNCALIBRATED technical
+# bound, no trading value.
+MAX_LOADED_KEYS = 100_000
 OUTCOME_WORD = {"hits": "hit", "coalesced": "coalesced", "misses": "miss"}   # T-1976: a read's upstream record
 MAX_CALLERS = 32                # distinct caller tags counted separately (the rest count as "other")
+# Owner review brief (Phase 4): what the cache decided, per caller. These are LOGICAL counts (reads and the cache's
+# decisions); a read the cache sends upstream is ``upstream_calls`` and is NOT a Kite HTTP call. Real Kite HTTP calls are
+# counted where the request is sent (market_data.kite: ``kite_http`` per caller, merged into ``by_caller`` on /health).
+CALLER_COUNTS = ("requests", "hits", "misses", "coalesced", "upstream_calls", "day_piece_hits", "partial",
+                 "stream_tails", "upstream_errors", "rechecks", "close_rereads", "empty_recorded", "empty_once")
 DEFAULT_MAX_DISK_MB = 256.0     # INSIGHT_HISTORY_DAYS_MAX_MB; 23 Oct replay: ~1.6 MB per 94 session minutes of decisions reads
 
 ROW_OVERHEAD_BYTES = 160        # key columns and SQLite row/index overhead, counted toward the disk bound
@@ -601,7 +618,7 @@ class HistoryDays:
         self._batch_exact: OrderedDict[tuple, int] = OrderedDict()  # keys of _exact held for batch callers -> candles
         self._batch_exact_candles = 0
         self._exact_inflight: dict[tuple, tuple[asyncio.Future, int]] = {}         # key -> (task, lane rank)
-        self.counters = {"requests": 0, "hits": 0, "misses": 0, "coalesced": 0, "upstream_calls": 0,
+        self.counters = {"requests": 0, "hits": 0, "misses": 0, "coalesced": 0, "upstream_calls": 0, "partial": 0,
                          "upstream_errors": 0, "day_piece_hits": 0, "day_pieces_fetched": 0, "stored": 0,
                          "empty_not_stored": 0, "empty_recorded": 0, "empty_once": 0, "exact_window": 0, "exact_hits": 0, "disk_loads": 0,
                          "disk_errors": 0, "memory_evicted": 0, "exact_evicted": 0, "rechecks": 0, "readjusted": 0,
@@ -612,16 +629,36 @@ class HistoryDays:
         self._rechecked: dict[tuple, date] = {}                     # (token, interval, oi) -> session re-read (T-2636)
         self._close_reread: dict[tuple, date] = {}                  # (token, interval, oi) -> session close read (T-3186)
         self.by_caller: dict[str, dict[str, int]] = {}
+        self._evict_logged: dict[str, date] = {}                    # T-4076: cache -> IST day its eviction was logged
+
+    def memory_entries(self) -> dict[str, int]:
+        """T-4076: what this cache holds now, in the units of its caps (memory_budget)."""
+        return {"history_candles": self._candles, "history_exact_candles": self._exact_candles,
+                "history_empty_pieces": len(self._empties), "history_loaded_keys": len(self._loaded)}
+
+    def _evicted(self, cache: str, message: str, *args) -> None:
+        from market_data.memory_budget import note_eviction
+        note_eviction(self._evict_logged, cache, self._now().date(), message, *args)
+
+    @staticmethod
+    def _mark_session(marks: dict, base: tuple, session: date) -> None:
+        """T-4076: ``marks`` (base -> the session it was read in) keeps the current session's marks only. A mark is
+        compared with the CURRENT session (recheck / reread_close), so an earlier session's mark is never used again;
+        before, one stayed for every (token, interval, oi) ever re-read, for the life of the process."""
+        if marks and next(iter(marks.values())) != session:
+            stale = [k for k, held in marks.items() if held != session]
+            for k in stale:
+                del marks[k]
+        marks[base] = session
 
     # -- counters ---------------------------------------------------------------------------------------------------
     def _count(self, caller: str, name: str, n: int = 1) -> None:
         self.counters[name] += n
-        if name not in ("requests", "hits", "misses", "coalesced", "upstream_calls", "day_piece_hits"):
+        if name not in CALLER_COUNTS:
             return
         if caller not in self.by_caller and len(self.by_caller) >= MAX_CALLERS:
             caller = "other"
-        row = self.by_caller.setdefault(caller, {"requests": 0, "hits": 0, "misses": 0, "coalesced": 0,
-                                                 "upstream_calls": 0, "day_piece_hits": 0})
+        row = self.by_caller.setdefault(caller, dict.fromkeys(CALLER_COUNTS, 0))
         row[name] += n
 
     def stats(self) -> dict:
@@ -682,6 +719,8 @@ class HistoryDays:
             self._unbatch(gone_key)
             self._loaded.discard(gone_key)          # still on disk: the next read loads it back
             self.counters["memory_evicted"] += 1
+            self._evicted("history_candles", "The history cache reached its memory bound (%d candles): the least "
+                          "recently used days leave memory and are read back from disk when asked", self.max_memory_candles)
         while len(self._empties) > MAX_EMPTY_PIECES:
             gone_key = next(iter(self._empties))
             self._empties.pop(gone_key)
@@ -689,6 +728,8 @@ class HistoryDays:
             self._unbatch(gone_key)
             self._loaded.discard(gone_key)
             self.counters["memory_evicted"] += 1
+            self._evicted("history_empty_pieces", "The history cache holds its most empty days (%d): the oldest "
+                          "leave memory and are read back from disk when asked", MAX_EMPTY_PIECES)
 
     def _touch(self, key: tuple, batch: bool) -> None:
         """Record that the piece ``key`` was read (its disk ``used_at``), written in batches (``_flush_touches``)."""
@@ -717,8 +758,10 @@ class HistoryDays:
         except Exception:
             self.counters["disk_errors"] += 1
             return
-        if len(self._loaded) > 200_000:             # bound the 'already looked up' set; a miss only costs a disk read
+        if len(self._loaded) > MAX_LOADED_KEYS:     # bound the 'already looked up' set; a miss only costs a disk read
             self._loaded.clear()
+            self._evicted("history_loaded_keys", "The history cache's list of days looked up on disk reached %d "
+                          "keys and was emptied: the next read of a day looks on disk again", MAX_LOADED_KEYS)
         if not batch:                               # T-2983: a batch lookup is not remembered (read once)
             for d in wanted:
                 self._loaded.add(base + (d,))
@@ -853,7 +896,7 @@ class HistoryDays:
             streamed = await stream(token, interval, span[0], span[1], now)
             if streamed is not None:
                 self._count(caller, "day_piece_hits", hit_days)
-                self.counters["stream_tails"] += 1
+                self._count(caller, "stream_tails")
                 if record is not None:
                     record["outcome"] = "stream"
                 fetched = [(bar_open(c[0]), c) for c in streamed]
@@ -873,7 +916,10 @@ class HistoryDays:
             self._outcome(caller, "misses", record)
             self._count(caller, "upstream_calls")
             self._count(caller, "day_piece_hits", hit_days)
-            task = asyncio.ensure_future(self._fetch_span(base, interval, span, fetch, batch))
+            if held:                                # part of the window was held: only the missing range is asked
+                self._count(caller, "partial")
+                record["partial"] = True
+            task = asyncio.ensure_future(self._fetch_span(base, interval, span, fetch, batch, caller))
             entry = (span[0], span[1], task, rank)
             self._inflight.setdefault(base, []).append(entry)
 
@@ -928,15 +974,15 @@ class HistoryDays:
         await self._ensure_loaded(base, days)
         self._count(caller, "requests")
         self._count(caller, "upstream_calls")
-        self.counters["rechecks"] += 1
+        self._count(caller, "rechecks")
         if record is not None:
             record["outcome"] = "miss"
         try:
             fresh = list(await fetch(start, end))
         except BaseException:
-            self.counters["upstream_errors"] += 1
+            self._count(caller, "upstream_errors")
             raise                                   # nothing marked: the next read re-reads again
-        self._rechecked[base] = session
+        self._mark_session(self._rechecked, base, session)
         held: dict[datetime, list] = {}
         for d in days:
             piece = self._pieces.get(base + (d,))
@@ -965,14 +1011,14 @@ class HistoryDays:
             await self.drop_base(base)
         if interval == "day" and opens:   # whole days only, from the first bar Kite gave to the last: no empty day invented
             await self._store(base, interval, (_day_bounds(min(opens).date())[0], _day_bounds(max(opens).date())[1]),
-                              list(zip(opens, fresh)), batch)
+                              list(zip(opens, fresh)), batch, caller)
         elif interval != "day" and edges_are_clear(interval, start, end):
             # Owner 16 Nov 2026 (T-3781): the batch tools re-read their overlap through this read once per session (the
             # minute archive, the replay universe, the backtest night fetch: the same tokens and intervals); the fresh
             # intraday bars were never held, so each later reader of the same days asked Kite again. A window whose
             # edges are clear is stored like any read (completed bars only, never a forming one: _store), so the next
             # reader of those days is served from them.
-            await self._store(base, interval, (start, end), list(zip(opens, fresh)), batch)
+            await self._store(base, interval, (start, end), list(zip(opens, fresh)), batch, caller)
         return [c for o, c in zip(opens, fresh) if start <= o <= end], bool(moved or unverified)
 
     async def reread_close(self, token, interval: str, start: datetime, end: datetime, oi: bool, fetch,
@@ -992,15 +1038,15 @@ class HistoryDays:
         await self._ensure_loaded(base, days)
         self._count(caller, "requests")
         self._count(caller, "upstream_calls")
-        self.counters["close_rereads"] += 1
+        self._count(caller, "close_rereads")
         if record is not None:
             record["outcome"] = "miss"
         try:
             fresh = list(await fetch(start, end))
         except BaseException:
-            self.counters["upstream_errors"] += 1
+            self._count(caller, "upstream_errors")
             raise                                   # nothing marked: the next read tries again
-        self._close_reread[base] = session
+        self._mark_session(self._close_reread, base, session)
         held: dict[datetime, list] = {}
         for d in days:
             piece = self._pieces.get(base + (d,))
@@ -1018,7 +1064,7 @@ class HistoryDays:
                 self._exact_drop(key)
         if opens:   # whole days only, from the first bar Kite gave to the last: no empty day invented
             await self._store(base, interval, (_day_bounds(min(opens).date())[0], _day_bounds(max(opens).date())[1]),
-                              list(zip(opens, fresh)), caller in BATCH_CALLERS)
+                              list(zip(opens, fresh)), caller in BATCH_CALLERS, caller)
         return [c for o, c in zip(opens, fresh) if start <= o <= end], readjusted
 
     async def _holds_token(self, token: str) -> bool:
@@ -1070,15 +1116,15 @@ class HistoryDays:
                 self.counters["disk_errors"] += 1
 
     async def _fetch_span(self, base: tuple, interval: str, span: tuple[datetime, datetime], fetch,
-                          batch: bool = False) -> list:
+                          batch: bool = False, caller: str = "unknown") -> list:
         """The ONE Kite call for ``span``, stored; returns its bars as (open, candle) pairs (parsed once here)."""
         try:
             candles = list(await fetch(span[0], span[1]))
         except BaseException:
-            self.counters["upstream_errors"] += 1
+            self._count(caller, "upstream_errors")
             raise                                   # never stored: the next read asks Kite again
         pairs = [(bar_open(c[0]), c) for c in candles]
-        await self._store(base, interval, span, pairs, batch)
+        await self._store(base, interval, span, pairs, batch, caller)
         return pairs
 
     def _note_session_grid(self, interval: str, pairs: list) -> None:
@@ -1095,9 +1141,9 @@ class HistoryDays:
                          note["session_open"], note["first_bar"], note["verdict"])
 
     async def _store(self, base: tuple, interval: str, span: tuple[datetime, datetime], pairs: list,
-                     batch: bool = False) -> None:
+                     batch: bool = False, caller: str = "unknown") -> None:
         if not pairs and base not in self._known:
-            self._note_empty(base, interval, span, batch)
+            self._note_empty(base, interval, span, batch, caller)
             return
         now, wall = naive_ist(self._now()), self._wall()
         complete = complete_through(interval, now, HISTORY_COMPLETE_GRACE_SECONDS)
@@ -1193,7 +1239,8 @@ class HistoryDays:
         since = midnight if naive_ist(now) >= naive_ist(midnight) else final
         return piece.fetched_at >= since.timestamp()
 
-    def _note_empty(self, base: tuple, interval: str, span: tuple[datetime, datetime], batch: bool) -> None:
+    def _note_empty(self, base: tuple, interval: str, span: tuple[datetime, datetime], batch: bool,
+                    caller: str = "unknown") -> None:
         """Owner 16 Nov 2026 (audit 17 Nov: 56 % of the near-ATM band reads were empty answers asked again on every
         run): an empty answer for a token not seen with bars is recorded for the whole days it covered that are FINAL
         and settled (history_gaps.settled_empty: asked from the next morning on). Second review C: "not seen with bars"
@@ -1214,11 +1261,11 @@ class HistoryDays:
             if (old is not None and not old.candles and old.settled < old.hi
                     and wall - old.fetched_at >= TODAY_TTL_SECONDS):
                 self._put(base + (d,), empty_piece(d, wall), batch)          # the second empty answer: final
-                self.counters["empty_recorded"] += 1
+                self._count(caller, "empty_recorded")
             else:
                 records[day] = {**records[day], "state": EMPTY_ONCE}
                 self._put(base + (d,), provisional_empty_piece(d, wall), batch)
-                self.counters["empty_once"] += 1
+                self._count(caller, "empty_once")
         if self.disk is not None:
             try:
                 self.disk.pool.submit(self.disk._counted, self.disk.save_asked, base, records)
@@ -1265,6 +1312,9 @@ class HistoryDays:
                or self._exact_candles - self._batch_exact_candles > self.max_exact_candles):
             self._exact_drop(next(k for k in self._exact if k not in self._batch_exact))
             self.counters["exact_evicted"] += 1
+            self._evicted("history_exact_candles", "The history cache's exact windows reached their memory bound (%d "
+                          "candles): the least recently used leave memory and are asked again when read",
+                          self.max_exact_candles)
 
     async def _exact_get(self, key: tuple, interval: str, end: datetime, fetch, caller: str,
                          record: dict | None = None) -> list:
@@ -1294,7 +1344,7 @@ class HistoryDays:
                 try:
                     candles = list(await fetch(key[2], key[3]))
                 except BaseException:
-                    self.counters["upstream_errors"] += 1
+                    self._count(caller, "upstream_errors")
                     raise
                 if policy is not False and candles:
                     self._exact_put(key, None if policy is None else self._wall() + policy, candles,

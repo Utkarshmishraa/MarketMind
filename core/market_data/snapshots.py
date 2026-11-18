@@ -169,6 +169,10 @@ class SnapshotStore:
         self.schema_runs = 0
         self.last_prune: dict | None = None   # T-3028: what the last prune removed and kept (with the reasons)
 
+    def memory_entries(self) -> dict[str, int]:
+        """T-4076: the held day-read rows, in the unit of DAY_READ_MAX_ROWS (memory_budget)."""
+        return {"snapshot_day_rows": self._day_rows}
+
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
         """This thread's pooled connection to the store (shared.observability.sqlite_pool: WAL, synchronous=NORMAL,

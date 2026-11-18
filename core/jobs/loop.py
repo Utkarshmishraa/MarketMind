@@ -57,6 +57,13 @@ invalid schedule refuses startup). On any host (the Windows laptop and the Linux
   until it finishes for the session (it waits for the owner's Kite login; ideas does the same for its store by itself);
 - T-3190 the watchlist on the settled closes: ``ideas.tomorrow_watchlist morning`` inside the same window, retried until ideas'
   settled scan is saved and the list for the coming session is rebuilt from it.
+- P0 data consistency (owner review brief 18 Nov 2026; 18 Nov a deploy's rebuild replayed 07:43-08:42 while the re-read
+  rewrote its day stores 08:03-08:09): the re-read goes first. A deploy's rebuild waits while the session's re-read is
+  due and not COMPLETE, from ``input_guard.REREAD_LEAD_MINUTES`` before it is due, and (window ended without it) until the
+  after-close chain; COMPLETE is the re-read's own record on disk (backtest.core.input_guard.reread_complete), so a
+  restart keeps the wait; a replay or the re-read holding the input lock also holds it (no second rebuild after a
+  restart). The watchlist on the settled closes starts only once that re-read is COMPLETE. The re-read never starts
+  beside a Test-a-day, a Test-a-setup or the rebuild, and those never start beside it (one input writer or readers).
 - owner 11 Nov 2026 the provisional watchlist: ``ideas.tomorrow_watchlist provisional`` inside ``loop.provisional_watchlist``
   (build 5 minutes before the F&O stocks' continuous close CM_CAS, ready by that close) on verified trading days, retried until
   built or the window ends.
@@ -78,6 +85,7 @@ import time as time_mod
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from typing import Callable
 
 import shared.session
 from jobs.jobs import load_loop_schedule
@@ -206,6 +214,7 @@ class LoopState:
     rebuild_at: datetime | None = None
     rebuild_workers: int | None = None      # owner 17 Nov 2026: the quiet run's small pool (None = the normal pool)
     rebuild_said: str | None = None         # the waiting line last logged (once per request and plan)
+    rebuild_held_said: str | None = None    # P0: the settled-close wait line last logged (once per reason)
     batch_after_rebuild: bool = False
 
 
@@ -379,7 +388,9 @@ def day_held(now: datetime) -> bool:
 def due_actions(now: datetime, state: LoopState, retry=None,
                 login_ready: bool = False, test_day_waiting: bool = False,
                 setup_test_waiting: bool = False, batch_running: bool = False,
-                rebuild_requested_at: datetime | None = None, rebuild_running: bool = False) -> list[str]:
+                rebuild_requested_at: datetime | None = None, rebuild_running: bool = False,
+                reread_complete: Callable[[date], bool] | None = None, rebuild_held: str | None = None,
+                reread_blocked: bool = False) -> list[str]:
     """Names of the actions to start at ``now`` (IST-aware), and record them in ``state``. ``retry`` is the earliest
     back-off retry the runner would run (jobs.eligibility.RetryWake, from ``earliest_retry``): one pass when its time
     has come, once per RetryWake.key (kept across restarts). Why a batch pass starts is left in ``state.batch_cause``.
@@ -391,7 +402,11 @@ def due_actions(now: datetime, state: LoopState, retry=None,
     ``stale_rebuild`` outside the change freeze, never with a batch pass (running or due now), at most once every
     REBUILD_RETRY_MINUTES, and only when ``rebuild_plan`` says start (owner 17 Nov 2026; its pool in
     ``state.rebuild_workers``).
-    ``rebuild_running``: that run goes; a batch pass refused meanwhile (``state.batch_after_rebuild``) waits for it."""
+    ``rebuild_running``: that run goes; a batch pass refused meanwhile (``state.batch_after_rebuild``) waits for it.
+    P0 (18 Nov 2026): ``reread_complete(session)`` says the session's settled-close re-read is COMPLETE (its record on
+    disk; default: this loop saw it exit 0); ``rebuild_held`` is why a replay may not start now (``rebuild_hold``);
+    ``reread_blocked``: a Test-a-day, Test-a-setup or rebuild runs, so the re-read waits (its retry is not spent). A
+    re-read due now goes first: no rebuild, Test-a-day or Test-a-setup starts in the same tick."""
     now = now.astimezone(IST)
     today, clock = now.date(), now.time()
     times = SCHEDULE.on(today)
@@ -450,9 +465,10 @@ def due_actions(now: datetime, state: LoopState, retry=None,
         state.aiad_intake_at = now
     if gift_due(now, state) is not None:
         actions.append("gift_nifty")             # T-2764: a fixed GIFT NIFTY read (state.gift_running names it)
-    if close_reread_due(now, state):
+    done = reread_complete or (lambda session: state.close_reread_done == session)
+    if not reread_blocked and close_reread_due(now, state):
         actions.append("day_close_reread")       # T-3186
-    if watchlist_settled_due(now, state):
+    if watchlist_settled_due(now, state, done):
         actions.append("watchlist_settled")      # T-3190
     if provisional_due(now, state):
         actions.append("watchlist_provisional")  # owner 11 Nov 2026
@@ -462,11 +478,14 @@ def due_actions(now: datetime, state: LoopState, retry=None,
         if start <= clock < stop and not state.recorder_running and starts < RECORDER_MAX_STARTS:
             actions.append("recorder")
             state.recorder_starts[today], state.recorder_running = starts + 1, True
-    if (test_day_waiting or setup_test_waiting) and not shared.session.change_freeze(now)["held"]:
+    if "day_close_reread" in actions:   # P0: the settled closes go in before anything reads them
+        pass
+    elif (test_day_waiting or setup_test_waiting) and not shared.session.change_freeze(now)["held"]:
         actions.append("test_day" if test_day_waiting else "setup_test")
-    elif (rebuild_requested_at is not None and not rebuild_running and not batch_running and "batch" not in actions
+    elif (rebuild_requested_at is not None and rebuild_held is None and not rebuild_running and not batch_running
+          and "batch" not in actions
           and (state.rebuild_at is None or (now - state.rebuild_at).total_seconds() >= REBUILD_RETRY_MINUTES * 60)
-          and not shared.session.change_freeze(now)["held"]):
+          and (not shared.session.change_freeze(now)["held"] or shared.session.rebuild_in_session_today(now))):
         start, workers, _ = rebuild_plan(now, rebuild_requested_at)
         if start:
             actions.append("stale_rebuild")   # T-3413 (a Test-a-day / Test-a-setup request goes first)
@@ -481,6 +500,8 @@ def rebuild_plan(now: datetime, requested_at: datetime) -> tuple[bool, int | Non
     starts with the normal pool before the day hold, any other waits for the after-close chain. Otherwise (the night,
     or a day with no session): the quiet rule, once the request is ``quiet_minutes`` old (a new deploy restarts it)."""
     now, requested_at = now.astimezone(IST), requested_at.astimezone(IST)
+    if shared.session.rebuild_in_session_today(now):   # owner 18 Nov 2026: today's dated exception, the full pool now
+        return True, None, "backtest results are from the previous build; the rebuild runs now (the owner's exception for today)"
     today, quiet = now.date(), timedelta(minutes=SCHEDULE.rebuild_quiet_minutes)
     times = SCHEDULE.on(today)
     cut = SCHEDULE.rebuild_cutoff_on(today) if session_day(today) and times.batch_slots else None
@@ -497,6 +518,39 @@ def rebuild_plan(now: datetime, requested_at: datetime) -> tuple[bool, int | Non
     hours = f"{SCHEDULE.rebuild_quiet_minutes / 60:g} hour" + ("s" if SCHEDULE.rebuild_quiet_minutes != 60 else "")
     return False, None, (old + f"the rebuild starts at about {requested_at + quiet:%H:%M} (no deploy for {hours})"
                          + (f" or at {nxt_cut:%H:%M} at the latest" if nxt_cut is not None else ""))
+
+
+def rebuild_hold(root, now: datetime) -> str | None:
+    """P0 (owner review brief 18 Nov 2026): why a deploy's rebuild may not start at ``now``, in plain words, else None.
+    The settled-close dependency (backtest.core.input_guard.replay_wait: the re-read's own COMPLETE record on disk), with
+    a window that ended without it holding until today's first after-close slot (the chain's fetch reads that session
+    again before its own replay), and the input lock: a replay or the re-read holding it (a rebuild left running across a
+    loop restart never gets a twin). No data root: None (the rebuild reports that itself)."""
+    if root is None:
+        return None
+    from backtest.core import input_guard
+    now = now.astimezone(IST)
+    times = SCHEDULE.on(now.date())
+    until = (datetime.combine(now.date(), times.batch_slots[0], IST)
+             if session_day(now.date()) and times.batch_slots else None)
+    try:
+        wait = input_guard.replay_wait(root, now, expired_until=until)
+        found = None if wait else input_guard.holder(root)
+    except OSError as exc:   # unreadable stores: never a start on a guess
+        return f"the backtest input stores cannot be read now ({type(exc).__name__})"
+    if wait:
+        return wait
+    if found:
+        return f"the backtest input stores are in use by {input_guard.holder_line(found, now)}"
+    return None
+
+
+def rebuild_hold_said(state: LoopState, held: str | None) -> str | None:
+    """P0: the rebuild's settled-close wait for the jobs log, once per reason (None: unchanged or not held)."""
+    if held == state.rebuild_held_said:
+        return None
+    state.rebuild_held_said = held
+    return f"backtest rebuild waits: {held}" if held else None
 
 
 def rebuild_said(state: LoopState, now: datetime, request: dict | None) -> str | None:
@@ -600,10 +654,15 @@ def close_reread_finished(state: LoopState, code: int) -> None:
         state.close_reread_done = state.close_reread_session
 
 
-def watchlist_settled_due(now: datetime, state: LoopState) -> bool:
-    """T-3190: the same window and retry as the re-read; the job says when ideas' settled scan is not saved yet."""
+def watchlist_settled_due(now: datetime, state: LoopState, reread_complete: Callable[[date], bool] | None = None) -> bool:
+    """T-3190: the same window and retry as the re-read; the job says when ideas' settled scan is not saved yet. P0
+    (18 Nov 2026): only once the backtest re-read of that session is COMPLETE (``reread_complete``; default: this loop
+    saw it exit 0), so the list never ranks names on stores still being corrected (the retry is not spent)."""
     session = shared.session.day_close_reread_due(now)
     if session is None or session == state.watchlist_settled_done:
+        return False
+    done = reread_complete or (lambda day: state.close_reread_done == day)
+    if not done(session):
         return False
     if state.watchlist_settled_at is not None and (now - state.watchlist_settled_at).total_seconds() < CLOSE_REREAD_RETRY_MINUTES * 60:
         return False
@@ -768,9 +827,16 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
     retry = earliest_retry(state_file, planner, now) if state_file else None
     # T-3568: market-data's Kite state is read only while a job waits for the login
     login_ready = bool(state_file) and login_waiting(state_file, now, planner) and login_verified() is True
-    # T-3103 / T-3413: one heavy run at a time (a Test-a-day, a Test-a-setup, or the deploy's rebuild)
-    heavy = "test_day" in running or "setup_test" in running or "stale_rebuild" in running
+    # T-3103 / T-3413: one heavy run at a time (a Test-a-day, a Test-a-setup, or the deploy's rebuild); P0 (18 Nov 2026):
+    # never beside the settled-close re-read, in either direction
+    readers = "test_day" in running or "setup_test" in running or "stale_rebuild" in running
+    heavy = readers or "day_close_reread" in running
     request = rebuild_waiting() if not heavy and "batch" not in running else None
+    root = data_root_or_none()
+    held = rebuild_hold(root, now) if request is not None else None
+    held_line = rebuild_hold_said(state, held) if request is not None else None
+    if held_line:
+        _emit("backtest_rebuild_waiting", requested_at=request.get("requested_at"), line=held_line)
     said = rebuild_said(state, now, request)
     if said:
         _emit("backtest_rebuild_waiting", requested_at=request.get("requested_at"), line=said)
@@ -780,7 +846,8 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
     remembered = dict(state.retries_done)
     for name in due_actions(now, state, retry, login_ready, not heavy and test_day_waiting(),
                             not heavy and setup_test_waiting(), batch_running="batch" in running,
-                            rebuild_requested_at=at, rebuild_running="stale_rebuild" in running):
+                            rebuild_requested_at=at, rebuild_running="stale_rebuild" in running,
+                            reread_complete=reread_record_check(root), rebuild_held=held, reread_blocked=readers):
         if name in running:                  # a long batch is still going: the next tick catches up
             _emit("scheduler_action_skipped", action=name, reason="still_running",
                   **({"cause": state.batch_cause} if name == "batch" else {}))
@@ -817,6 +884,30 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
         except Exception as exc:  # noqa: BLE001 - the readers then say the backtest is not available, never a figure
             _emit("backtest_lookup_view_unwritten", level="WARNING", reason=type(exc).__name__)
     HEARTBEAT.write_text(datetime.now(IST).isoformat(timespec="seconds"))
+
+
+def data_root_or_none():
+    """This container's replay data root (the request's own), else None; never breaks a tick."""
+    from backtest.core import stale_check
+    try:
+        return stale_check.request_root()
+    except Exception:  # noqa: BLE001 - no root: the re-read and the rebuild report it themselves
+        return None
+
+
+def reread_record_check(root) -> Callable[[date], bool]:
+    """P0: the settled-close re-read is COMPLETE for a session by its own record on disk (survives a loop or container
+    restart); no data root = never complete."""
+    from backtest.core import input_guard
+    if root is None:
+        return lambda _session: False
+
+    def done(session: date) -> bool:
+        try:
+            return input_guard.reread_complete(root, session)
+        except OSError:
+            return False
+    return done
 
 
 def batch_command(command: list[str], cause: str | None) -> list[str]:
