@@ -11906,6 +11906,18 @@ code_constants:
      meaning: "T-3780 (owner design): a name whose day move is in the top this % of the ranked names is a strong runner: it is flagged on tomorrow's watchlist (RESEARCH, display only) and never dropped by the top-N cap, the market-order drop or the score filter; house value, no exchange source, not tested on past data"}
   - {file: core/ideas/desk_view_silence.py, class: DISPLAY, names: ["IDEAS_SHOWN", "PRICE_SHOWN"],
      reason: "T-3773: how many nearest price levels and watch ideas the silence card names; display counts, no trading value"}
+  - {file: core/trades/record_by_kind.py, name: FIRST_HOUR_MINUTES, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
+     meaning: "T-3760: entries in the first this many minutes after the session open count as the first hour; a reporting bucket for the owner's own record (display only, nothing is decided on it); house value, no exchange source"}
+  - {file: core/trades/record_by_kind.py, name: MIDDAY_END_MINUTES, class: TRADING_VALUE, value: 225, status: UNCALIBRATED,
+     meaning: "T-3760: entries up to this many minutes after the open count as midday (after it: afternoon); a reporting bucket for the owner's own record (display only, nothing is decided on it); house value, no exchange source"}
+  - {file: core/trades/record_by_kind.py, name: EXPIRY_NEAR_DAYS, class: TRADING_VALUE, value: 4, status: UNCALIBRATED,
+     meaning: "T-3760: calendar days from entry to expiry under this count as near expiry; a reporting bucket for the owner's own record (display only, nothing is decided on it); house value, no exchange source"}
+  - {file: core/trades/record_by_kind.py, name: EXPIRY_FAR_DAYS, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
+     meaning: "T-3760: calendar days from entry to expiry over this count as far from expiry (between: mid); a reporting bucket for the owner's own record (display only, nothing is decided on it); house value, no exchange source"}
+  - {file: core/trades/record_by_kind.py, name: HOLD_SHORT_MINUTES, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
+     meaning: "T-3760: a hold under this many minutes is a short hold; a reporting bucket for the owner's own record (display only, nothing is decided on it); house value, no exchange source"}
+  - {file: core/trades/record_by_kind.py, name: HOLD_LONG_MINUTES, class: TRADING_VALUE, value: 120, status: UNCALIBRATED,
+     meaning: "T-3760: a hold of this many minutes or more (not overnight) is a long hold; a reporting bucket for the owner's own record (display only, nothing is decided on it); house value, no exchange source"}
   - {file: core/ideas/backtest_freshness.py, name: PARTIAL_CURRENT_MAX_SHORT_SERIES, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
      meaning: "T-2079: up to this many series a few bars short in the newest session, backtest results read current with a note"}
   - {file: core/ideas/alert_review.py, name: TAPE_WINDOW_S, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
