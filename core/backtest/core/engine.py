@@ -365,10 +365,11 @@ TRIAL_HISTORY_DAYS = 7   # ideas/ideas/service.py FIVE_MINUTE_WINDOW_DAYS: the 5
 
 
 def _walked_trade(layer: str, interval: str, symbol: str, session: date, idea, contract: Contract, costs: dict,
-                  labelling: dict, lots: int, extra: dict) -> dict | None:
+                  labelling: dict, lots: int, extra: dict, *, lot_basis: str | None = None) -> dict | None:
     """T-3021: the row of one closed paper-trial idea (paper_trials.idea_of: its own walk on the index, its own slot
     prices of the option). The same row shape as ``_trade``; ``managed_exit`` is the trial's own exit, so the gate and
-    the study judge what the trial does. None when the idea has not closed (no exit price held)."""
+    the study judge what the trial does. None when the idea has not closed (no exit price held). ``lot_basis``: the
+    basis of the contract's lot (``lot_reader``; DATED_LOT for an index's dated row), as ``_trade`` labels it."""
     final = idea.events[-1]
     first = idea.events[0]
     if idea.status != "CLOSED" or final.price is None:
@@ -379,7 +380,7 @@ def _walked_trade(layer: str, interval: str, symbol: str, session: date, idea, c
                               idea.entry_at, costs, {"symbol": contract.tradingsymbol}, lots=lots)
     qty = int(contract.lot_size) * int(lots)
     side = str(idea.contract["option_type"])
-    return {"quantity": qty, "lot_size_basis": "CONTRACT" if layer == REAL_OPTION else CURRENT_LOT,
+    return {"quantity": qty, "lot_size_basis": "CONTRACT" if layer == REAL_OPTION else (lot_basis or CURRENT_LOT),
             "slippage_rupees": (label["costs"] or {}).get("slippage"),
             "risk_rupees": round((idea.entry - stop) * qty, 2),
             "reward_rupees": round((targets[0] - idea.entry) * qty, 2),
@@ -752,8 +753,9 @@ NOT_EVALUATED_REASONS = {
                            "captured; another strike is never substituted, so the session is not evaluated",
     NO_REPLAY_BARS: "in the point-in-time liquidity universe that session, but no replay bars are cached for the stock "
                     "(delisted or never fetched); counted so the universe is not survivors only",
-    NO_POINT_IN_TIME_FO_LIST: "no point-in-time F&O list covers the session (NFO catalogue snapshots start 14 Oct 2026, "
-                              "monthly NSE F&O lists 1 Oct 2025), so whether the stock was derivatives-eligible is "
+    NO_POINT_IN_TIME_FO_LIST: "no point-in-time F&O list covers the session: no NFO catalogue snapshot by its open, and "
+                              "the dated NSE F&O history (fo_list_monthly.json history.coverage) has no file for that "
+                              "day or marks the stock uncertain on it, so whether the stock was derivatives-eligible is "
                               "unknown; today's list is never used, so the session is not evaluated",
     FO_MEMBER_NO_BARS: "on the NSE F&O list that session and no longer in today's NFO catalogue, but no replay bars "
                        "(5-minute and daily) are held for it that session (delisted or never fetched); bars are never "
@@ -1031,7 +1033,8 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
         for idea, contract in trial_day_ideas(ctx, underlying, session, bars, sessions_bars, sessions, prev, interval,
                                               contracts, session_premium, trial_rejected):
             row = _walked_trade(MODELLED, interval, underlying, session, idea, contract, ctx.costs, ctx.labelling,
-                                ctx.lots, {**extra, **_horizon_fields([session], 1), **bar_fill(filled, [session])})
+                                ctx.lots, {**extra, **_horizon_fields([session], 1), **bar_fill(filled, [session])},
+                                lot_basis=lot_basis(contract))   # the label of the lot the contract was sized on
             if row is not None:
                 trades.append(row)
     return trades
