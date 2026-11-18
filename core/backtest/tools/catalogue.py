@@ -74,7 +74,9 @@ async def download() -> Path:
         source_rows = await instruments(client, "NFO")
     rows = [{"tradingsymbol": r["tradingsymbol"], "instrument_token": int(r["instrument_token"]), "name": r["name"],
              "expiry": r["expiry"], "strike": float(r["strike"]), "option_type": r["instrument_type"],
-             "lot_size": int(r["lot_size"])}
+             "lot_size": int(r["lot_size"]),
+             # T-4125: the instrument master's price tick, so a replay prices on the contract's own tick
+             "tick_size": float(r["tick_size"]) if r.get("tick_size") else None}
             for r in source_rows if r["segment"] == "NFO-OPT"]
     CATALOGUE_DIR.mkdir(parents=True, exist_ok=True)
     payload = {"fetched_at": datetime.now(timezone.utc).isoformat(), "rows": rows}

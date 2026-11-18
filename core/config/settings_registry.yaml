@@ -7936,6 +7936,24 @@ settings:
   decided_by: USER
   how_to_change: 'Edit history_from in core/config/backtest.yaml; the next nightly rebuild recomputes every stored backtest result from the new date. Ask your developer or assistant.'
   note: 'Owner 13 Nov 2026 (~08:40 IST): "to cut short our time we should backtest only from 2018-2026". An owner choice to shorten the nightly rebuild and research runs, not a market fact, so NOT_APPLICABLE. The 13 Nov research run read development 2016-06..2021-12 and confirmation 2022-01..2024-04-29; development is now 2018-01-01..2021-12-31, the confirmation window and the research holdout (2024-04-30) are unchanged.'
+- id: backtest.booking
+  group: ops
+  source:
+    kind: yaml
+    file: core/config/backtest.yaml
+    path: engine.booking
+  default: {min_entry_premium_ticks: 20}
+  label: Backtest trade booking floor
+  meaning: 'What a labelled backtest trade needs before it is stored (T-4125). A trade whose fill is not above its stop has no risk and no R, and is never booked. An option trade (MODELLED or REAL_OPTION layer) whose entry premium is under this many price ticks of its contract (the instrument master tick, else Rs 0.05) is never booked either: on such a premium the stop cannot sit on the tick grid, and stop fills reached -11 R. A refused trade is written to the rejected candidates with its reason, never counted in a result.'
+  unit: ticks
+  range: 1-1000 ticks
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'backtest/core/engine.py booking_refusal / book: every MODELLED, REAL_OPTION and EQUITY trade row passes it before it is stored; Context.booking reads engine.booking.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit engine.booking in core/config/backtest.yaml; the next backtest rebuild recomputes every stored result. Ask your developer or assistant.'
+  note: 'Quant study 20 Nov 2026 (v2 archive research-docs/2026-11-20-backtest-quant.md): sub-tick premiums (0.16 entry, 0.15 stop) gave -11 R stop fills and dominated the 44 EMA family''s tail; 14 trades had risk <= 0. 20 ticks (Rs 1.00 at 0.05) is the lead''s choice so that the 17.5 % premium floor of the option rule still spans 3-4 ticks; no market data was fitted to it, so UNCALIBRATED.'
 - id: safety.host_guard
   group: safety
   source:

@@ -258,7 +258,7 @@ def test_index_44_ema_cells_are_reported_not_testable_instead_of_zero_rows(monke
         def daily(self, symbol):
             return daily
 
-        def contracts(self):
+        def contracts(self, as_of=None):   # T-4125: the snapshot at the open gives the tick
             return {"NIFTY": [Contract("NIFTY26OCT25000CE", 7, "NIFTY", date(2026, 10, 27), 25000, "CE", 65)]}
 
     monkeypatch.setattr(engine, "daily_contexts", lambda symbol, rows: [SimpleNamespace(session=daily[-1].session,
