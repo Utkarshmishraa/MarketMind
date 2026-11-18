@@ -122,7 +122,7 @@ def test_the_book_is_recorded_at_fire_time_and_after_10_30_and_60_seconds_with_t
     assert buy["cost_vs_mid_rs"] == pytest.approx(0.09 * 750) and buy["cost_vs_mid_ticks"] == pytest.approx(1.8)
     assert buy["cost_vs_touch_rs"] == pytest.approx(0.04 * 750)
     assert sell["avg_price"] == pytest.approx(9.96) and sell["cost_vs_mid_rs"] == pytest.approx(0.09 * 750)
-    assert "buying 1 lot (750) costs Rs 67.50 over the middle" in first["words"]
+    assert "buying 1 lot (750) costs ₹67.5 over the middle" in first["words"]
 
 
 def test_a_moment_the_sampler_was_not_running_for_is_missed_never_a_late_book_under_its_time(store):

@@ -29,6 +29,7 @@ from datetime import datetime, timedelta
 from typing import Callable
 
 from market_data import depth_cost
+from shared.contracts.money import rupees
 
 log = logging.getLogger(__name__)   # routed through shared.observability by the service setup
 
@@ -149,7 +150,7 @@ def _words(offset: int, row: dict, buy: dict) -> str:
     ticks = f", {buy['cost_vs_mid_ticks']:g} ticks a unit" if buy.get("cost_vs_mid_ticks") is not None else ""
     lots = row["lots"]
     tail = "; the known levels do not hold it" if buy.get("depth_exhausted") else ""
-    return (f"{head}; buying {lots} lot{'s' if lots != 1 else ''} ({row['quantity']:g}) costs Rs {buy['cost_vs_mid_rs']:.2f}"
+    return (f"{head}; buying {lots} lot{'s' if lots != 1 else ''} ({row['quantity']:g}) costs {rupees(buy['cost_vs_mid_rs'])}"
             f" over the middle{ticks}{tail}")
 
 
