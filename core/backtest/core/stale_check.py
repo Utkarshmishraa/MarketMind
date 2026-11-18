@@ -421,7 +421,8 @@ class RebuildWatch:
         if free is not None:
             fields["vm_free_mb"] = round(free)
         self.writer.heartbeat(fields)
-        self.log("backtest_rebuild_heartbeat", line=heartbeat_line(self.writer.data, fields, self.workers), **fields)
+        workers = self.workers() if callable(self.workers) else self.workers   # 18 Nov: asked every beat, the pool grows with the limit
+        self.log("backtest_rebuild_heartbeat", line=heartbeat_line(self.writer.data, fields, workers), **fields)
         if not self.writer.claimed:   # still waiting for the run lock (joining another run): nothing of ours to stop
             return None
         self.high = self.high + 1 if mem is not None and mem[0] >= self.stop_ratio * mem[1] else 0
@@ -598,7 +599,7 @@ def _rebuild(root, s: dict, run_args: list[str], *, stop=_stop_own_group, watch_
         live_stop.name, live_stop.daemon = "rebuild-live-window-stop", True
         live_stop.start()
     workers = _workers(run_args)
-    watch = RebuildWatch(writer, stop, vm_free_min_mb=vm_free_floor_mb(), workers=workers)
+    watch = RebuildWatch(writer, stop, vm_free_min_mb=vm_free_floor_mb(), workers=lambda: _workers(run_args))
     if watch_start:
         watch.start()
     rerun = (s.get("rerun") or {}).get("why")   # T-3481: which families' stored replays this rebuild recomputes

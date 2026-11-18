@@ -109,10 +109,12 @@ def test_a_run_redirected_into_pid_1s_stdout_writes_each_line_once(tmp_path, mon
     assert (fd / "1").read_text(encoding="utf-8") == "INFO  Batch plan\n" and (fd / "2").read_bytes() == b""
 
 
-def test_a_relayed_stderr_is_left_to_the_parent(proc, monkeypatch):
+def test_a_relayed_job_is_left_to_the_parent_on_both_streams(proc, monkeypatch):
+    # 18 Nov 2026 07:05: every progress line of the rebuild ("72/319 GLENMARK: 321 trades") twice in docker logs: the runner
+    # pipes a job's stdout as well since T-3647, but the child still mirrored its stdout to PID 1 beside the relay.
     fd, _ = proc, _terminal(monkeypatch)
     env = {container_stream.RELAYED_ENV: "1"}
-    assert container_stream.mirror_to_container(str(fd), pid=4242, environ=env) == ["stdout"]
+    assert container_stream.mirror_to_container(str(fd), pid=4242, environ=env) == []
 
 
 def test_an_unwritable_target_is_silent(tmp_path, monkeypatch):
