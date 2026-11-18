@@ -26,6 +26,7 @@ import CarryCheck from './CarryCheck';   // T-3772: the carry check of the selec
 import Results from './Results';
 import {GttDays} from './GttPlan';
 import Performance from './Performance';
+import RecordByKind, {RECORD_TITLE} from './RecordByKind';   // T-3760: your record per kind of trade
 import {historyCards, journalCards, useTradesHistory} from './history/history-cards';
 import {useDataset, useServedSchedule} from '@/hooks/query-core';
 import {extraKpis, oneCountTotals, shortKpiLabels} from './trades-extras';
@@ -78,7 +79,9 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
       : results ? [{id: 'performance', title: 'Performance · last 30 days', w: 2, body: <Performance perf={results} />}] : [];   // T-3284
     // T-3420: the system's shadow GTT plan vs your own exits, per day of closed trades
     const gtt = {id: 'gtt-vs', title: 'System GTT plan vs you', body: <GttDays part={parts.gtt} />};
-    return [{id: 'results', title: 'Last 30 days', body: <Results part={parts.results} />}, gtt, ...perf, ...journal];
+    // T-3760: your own closed trades grouped by kind (every day the Tracker has), after charges; your record, not advice
+    const record = {id: 'record-by-kind', title: RECORD_TITLE, w: 2, body: <RecordByKind />};
+    return [{id: 'results', title: 'Last 30 days', body: <Results part={parts.results} />}, record, gtt, ...perf, ...journal];
   }
   // UI spec TO6 (16 Nov: one card held the position, the ladder, the tiles and the events, 795 px in 538): an open
   // position is two cards, "Position now" and "Targets and stop" (the ladder)
