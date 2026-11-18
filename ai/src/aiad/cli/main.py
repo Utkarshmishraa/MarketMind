@@ -728,6 +728,24 @@ def news_archive_import(
     raise typer.Exit({"PASSED": 0, "BUSY": 3}.get(out["status"], 2))
 
 
+@news_app.command("drishti-saved")
+def news_drishti_saved(folder: str = typer.Argument(..., help="A saved Drishti discovery run folder (<UTC stamp>)")) -> None:
+    """T-4117/T-4118: load the news of a saved, already-paid Drishti run into the news store (0 credits, no request).
+    Idempotent; exit 0 = LOADED, 3 = BUSY (the news writer lease is held; run again)."""
+    import json
+    from pathlib import Path
+
+    from aiad.news import drishti, store
+
+    conn = store.connect(timeout=10.0)
+    try:
+        out = drishti.load_saved(conn, Path(folder))
+    finally:
+        conn.close()
+    typer.echo(json.dumps(out))
+    raise typer.Exit(0 if out["status"] == "LOADED" else 3)
+
+
 providers_app = typer.Typer(help="Analysis providers: local Qwen and (opt-in per machine) Claude/Codex CLIs")
 app.add_typer(providers_app, name="providers")
 
