@@ -12,6 +12,7 @@ import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {trackerBaseUrl} from '@/lib/backend-transport';
 import {istDateTime} from '@/lib/ist-format';
+import {percentOf} from '@/lib/ui-core/money.js';
 import {useAccountChoice, withAccount} from '@/lib/account-choice';
 import {DASH, amount, tone} from './trades-words';
 import styles from './Trades.module.css';
@@ -19,15 +20,14 @@ import styles from './Trades.module.css';
 export const RECORD_PATH = '/api/trades/personal/record';
 export const RECORD_TITLE = 'Your record by kind';
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
-const pct = v => `${Math.round(v * 100)}%`;
 const hold = m => (!isNum(m) ? DASH : m < 60 ? `${Math.round(m)} min` : `${Math.floor(m / 60)} h ${Math.round(m % 60)} min`);
 const BY_WORDS = {entry: 'Entry time', expiry: 'Days to expiry', hold: 'Hold'};
 
 /** The win rate in words: with its interval from the minimum on, else why there is none. */
 export function rateWords(row) {
   if (!row?.enough || !isNum(row.win_rate)) return 'not enough trades yet to read a rate';
-  const iv = Array.isArray(row.win_rate_interval) ? ` (likely ${pct(row.win_rate_interval[0])} to ${pct(row.win_rate_interval[1])})` : '';
-  return `${pct(row.win_rate)} won${iv}`;
+  const iv = Array.isArray(row.win_rate_interval) ? ` (likely ${percentOf(row.win_rate_interval[0])} to ${percentOf(row.win_rate_interval[1])})` : '';
+  return `${percentOf(row.win_rate)} won${iv}`;
 }
 
 function averageWords(row) {
