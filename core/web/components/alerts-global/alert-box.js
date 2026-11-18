@@ -104,6 +104,16 @@ export function cardPlan(card) {
   const t1 = Array.isArray(lv.targets) ? fin(lv.targets[0]) : null;
   return {plan: {entry: lv.entry, stop: lv.stop, t1}, nowPrice: fin(card.ltp ?? card.payload?.ltp ?? card.quote?.ltp)};
 }
+/** How past alerts of an idea's kind did after the fact, as served on its card (core ideas/alert_record.py): its chips
+ *  record: its lines' words (a sent line and a paper line apart, each with the last session it covers); an empty list
+ *  when the record was read and holds no alert of this kind ("no record yet"); no chip when the card carries no record
+ *  (not read). A label only: it never changes the alert's tier, word or sound. */
+export const NO_RECORD = 'Past alerts of this kind: no record yet';
+export function recordChips(card) {
+  if (!Array.isArray(card?.record)) return [];
+  const lines = card.record.filter((t) => typeof t === 'string' && t);
+  return (card.record.length ? lines : [NO_RECORD]).map((text) => ({text, tone: 'mute'}));
+}
 /** An open position's plan {entry: average price, stop in force, t1} and its now price (the Tracker's row). */
 function positionPlan(row) {
   if (!row) return {plan: null, nowPrice: null};
@@ -141,6 +151,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
     const lives = new Map((monitor.alerts || []).filter(a => a?.lifecycle?.state && a.idea_id).map(a => [str(a.idea_id), str(a.lifecycle.state)]));
     const rows = new Map((Array.isArray(monitor.active) ? monitor.active : []).filter(Boolean).map(r => [str(r.position_id || r.key), r]));
     const plans = new Map((monitor.alerts || []).filter(a => a?.card?.plan_line && a.idea_id).map(a => [str(a.idea_id), a.card.plan_line]));   // owner 7 Nov: levels are the plan
+    const records = new Map((monitor.alerts || []).filter(a => a?.card?.record && a.idea_id).map(a => [str(a.idea_id), recordChips(a.card)]));   // its kind's record
     // T-3459 part 2 (owner 13 Nov: "i took it and now its gone"): an idea with an open position linked to it is taken
     const taken = new Map((Array.isArray(monitor.active) ? monitor.active : [])
       .filter((r) => r?.link?.idea_id && r.status !== 'CLOSED').map((r) => [str(r.link.idea_id), r]));
@@ -188,7 +199,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
         put({id: e.id, tier: e.verified ? 'dec' : e.lapsed ? 'act' : TIER[e.severity], word: e.lapsed ? 'NO LONGER READY' : e.verified ? WORD.READY_VERIFIED : WORD[e.event], event: e.event, severity: e.severity, source: e.source,
           kind: 'idea', ideaId: str(e.ideaId), actNow: ideaNeedsYou(e, served), lapsed: Boolean(e.lapsed), life: lives.get(str(e.ideaId)) || null, ...cardPlan(card),
           segment: alertSegment({tradingsymbol: e.tradingsymbol, symbol: e.symbol, category: e.category || e.alert?.category}), symbol: e.symbol, contract: str(e.symbol || e.tradingsymbol), quick: {symbol: str(e.tradingsymbol || e.symbol)},
-          line: `${[str(plans.get(str(e.ideaId))).replace(/\.$/, ''), str(e.detail) || str(e.label), str(e.exposure).replace(/\.$/, ''), str(e.orderNote)].filter(Boolean).join('. ')}. ${DECIDE}${str(e.parts?.late)}`, levels: card ? ideaLevelsLine(card) : '', news: e.news || null,   // T-3611: the news warning, apart from the line
+          line: `${[str(plans.get(str(e.ideaId))).replace(/\.$/, ''), str(e.detail) || str(e.label), str(e.exposure).replace(/\.$/, ''), str(e.orderNote)].filter(Boolean).join('. ')}. ${DECIDE}${str(e.parts?.late)}`, levels: card ? ideaLevelsLine(card) : '', news: e.news || null, record: records.get(str(e.ideaId)) || [],   // T-3611: the news warning, apart from the line
           at: Number.isFinite(e.at) ? e.at : null, desk: true, focus: str(card?.event_id || e.id)});
         continue;
       }

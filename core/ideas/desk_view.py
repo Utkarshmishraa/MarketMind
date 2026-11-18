@@ -268,6 +268,8 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
     _fold_and_label(row, item, lv)
     news_row(row, item.get("news_context"))
     opinion_row(row, item.get("second_opinion"))
+    from ideas import alert_record
+    record_row(row, alert_record.current_view(item))
     if detail.get("my_strategy") or item.get("my_strategy"):
         row["my_strategy"] = True   # the owner's own setup: the front door refuses this read to anyone else (T-3383)
         row["edge_rank"] = my_strategies.edge_rank(desk_view_facts.my_grade(item))   # T-3358: orders rows, never hides
@@ -314,6 +316,17 @@ def news_row(row: dict, news: Any) -> None:
                                             "title": row["news"]["note"]}]
     if row["news"]["later"]:
         row["lines"] = [*row.get("lines", []), row["news"]["later"][-1]][:desk_view_facts.LINES_MAX]
+
+
+def record_row(row: dict, record: Any) -> None:
+    """How past alerts of this idea's kind did after the fact (ideas/alert_record.py): its chips, after the others, each
+    with its full sentences and build time as the title. A label only: never the status, the band, the rank or the alert."""
+    if not isinstance(record, dict):
+        return
+    chips = [{"text": plain(c["text"]), "tone": c.get("tone") or "mute", "title": plain(c.get("title"))}   # whole: no cut
+             for c in record.get("chips") or [] if isinstance(c, dict) and c.get("text")]
+    if chips:
+        row["chips"] = [*row.get("chips", []), *chips]
 
 
 def opinion_row(row: dict, opinion: Any) -> None:
