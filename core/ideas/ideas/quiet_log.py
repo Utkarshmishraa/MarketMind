@@ -90,7 +90,7 @@ def day_story(store, ledger, session: date, now: datetime | None = None) -> dict
     screening lane. Read-only. An idea with neither an alert nor a verdict is in why_quiet's family counts, not here."""
     from ideas.alerts import service
     from ideas.day_review import _ledger_rows
-    from ideas.ideas.desk_action import NOT_READY_WORDS
+    from ideas.ideas.desk_why_none import NOT_READY_WORDS
     day = session.isoformat()
     with store.connect() as conn:
         alerts = [a for a in service.read(conn, open_only=False, day=day, limit=5000, now=now) if a.get("idea_id")]

@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 import pytest
 
 from ideas.ideas import desk_action, monitor, monitor_cards
+from ideas.ideas import desk_why_none
 
 T0 = datetime(2026, 10, 30, 6, 0, tzinfo=timezone.utc)   # 11:30 IST, SIMULATED
 TODAY = "2026-10-30T05:30:00+00:00"                       # 11:00 IST
@@ -73,7 +74,7 @@ def test_counts_today_by_the_rule_step_in_plain_words():
     seen: list = []
     takes = desk_action.stamp(lanes_of_the_day(), {}, seen=seen)
     assert takes == []
-    out = desk_action.why_none(seen, T0)
+    out = desk_why_none.why_none(seen, T0)
     # yesterday's held card, the index plan and the test card are no setups of today
     assert out["setups"] == 7 and out["ready"] == 0
     assert out["counts"] == [{"reason": "held by the backtest", "count": 2},
@@ -91,16 +92,16 @@ def test_short_sides_are_judged_with_their_own_signs():
     seen: list = []
     desk_action.stamp({"items": [equity_short("S1", ltp=525.0), equity_short("S2", ltp=499.0)]}, {},
                       seen=seen)
-    out = desk_action.why_none(seen, T0)
+    out = desk_why_none.why_none(seen, T0)
     assert out["text"] == "2 setups today: 1 ready to take, 1 already through the stop"
 
 
 def test_no_setups_today_is_said_plainly():
     seen: list = []
     desk_action.stamp({"held": [option("OLD", status="HELD_BACKTEST", event_at=YESTERDAY)]}, {}, seen=seen)
-    assert desk_action.why_none(seen, T0) == {"setups": 0, "ready": 0, "counts": [], "text": "No setups today yet.",
+    assert desk_why_none.why_none(seen, T0) == {"setups": 0, "ready": 0, "counts": [], "text": "No setups today yet.",
                                               "by_lane": {}}   # T-2951: no lane has a setup
-    assert desk_action.why_none([], T0)["text"] == "No setups today yet."
+    assert desk_why_none.why_none([], T0)["text"] == "No setups today yet."
 
 
 def test_why_groups_do_not_change_the_row_verdict():

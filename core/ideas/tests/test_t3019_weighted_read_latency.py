@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 from datetime import date, datetime, timedelta, timezone
 
-from ideas import ops_board
+from ideas import ops_board_history
 from ideas import reliability_day as rd
 from ideas.operations import Operations
 from ideas.storage import Repository
@@ -41,7 +41,7 @@ def test_the_board_baseline_reads_p95_the_same_way(tmp_path):
         for i, (ms, sampled) in enumerate(ROWS):
             conn.execute("INSERT INTO operational_events VALUES (?,?,?,?,?)",
                          (f"b{i}", at, "INSIGHT_DATA", "http_request", json.dumps(_payload(ms, sampled))))
-        base = ops_board.baseline(conn, now)
+        base = ops_board_history.baseline(conn, now)
     assert base["INSIGHT_DATA"]["p95_ms"] == FAST and base["INSIGHT_DATA"]["sample_size"] == 101
 
 

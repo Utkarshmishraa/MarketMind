@@ -22,7 +22,8 @@ import yaml
 from ideas import ai_validation, regime_vocab
 from ideas.ideas import backtest_gate, direction_arbiter, intraday_regime
 from shared.contracts import ideas_params
-from ideas.ideas.store import WITHDRAWN, IdeaStore
+from ideas.ideas.store import IdeaStore
+from ideas.ideas.store_schema import WITHDRAWN
 from ideas.tests.test_monitor_links import at, make_idea
 
 STATUSES = ["PENDING_APPROVAL", "ALERT_ONLY", "HELD_BACKTEST", "LAPSED"]

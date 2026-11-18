@@ -20,7 +20,9 @@ from ideas.ideas.ranking import idea_segment, top_view
 from ideas.ideas.router import shared
 from shared.session import IST
 from shared.contracts.bar import Bar
-from ideas.ideas.store import CARRY_ENDED, LATEST_SESSION, IdeaStore, ended_in_session
+from ideas.ideas.store import IdeaStore
+from ideas.ideas.store_rows import ended_in_session
+from ideas.ideas.store_schema import CARRY_ENDED, LATEST_SESSION
 from ideas.inbox import SEGMENTS
 from ideas.read_flights import KeptAnswers, ReadFlights
 from shared.observability.step_timing import SERVER_TIMING, StepTimer

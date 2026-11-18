@@ -52,7 +52,8 @@ from ideas.ideas.simulate import simulate_equity
 from ideas.ideas.equity import set_instrument_ticks
 from ideas.ideas.untracked import UNTRACKED_SWEEP_S, ended_untracked_ideas
 from ideas.watch_market import OPTION_EXCHANGES
-from ideas.ideas.store import WITHDRAWN, IdeaStore
+from ideas.ideas.store import IdeaStore
+from ideas.ideas.store_schema import WITHDRAWN
 from ideas import clock as clk
 from ideas import stage_timing
 from ideas.ideas import pass_record

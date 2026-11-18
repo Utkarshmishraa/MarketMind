@@ -15,6 +15,7 @@ answer) and Sent, still running. Fixed rows, no clock, no store. Each test fails
 from __future__ import annotations
 
 from ideas import desk_view, desk_view_kpis
+from ideas import desk_view_words
 from ideas.alerts import needs_you
 from ideas.ideas import read_views
 
@@ -48,7 +49,7 @@ def _result(*items, active=None) -> dict:
 
 def test_a_sent_idea_past_the_chase_limit_keeps_its_act_place_as_running_and_says_it_was_missed():
     status, band, why, ready, part = desk_view.idea_state(MISSED, "items")
-    assert (band, status) == (desk_view.ACT, "No longer takeable"), "T-3687: a sent alert stays in Act until its exit"
+    assert (band, status) == (desk_view_words.ACT, "No longer takeable"), "T-3687: a sent alert stays in Act until its exit"
     assert part == needs_you.RUNNING and not ready, "old code: one Act now group with the takeable ideas"
     assert why == "Missed: price ran 7.1% past the alert price 134.80 (chase limit 5%)"
 
@@ -56,7 +57,7 @@ def test_a_sent_idea_past_the_chase_limit_keeps_its_act_place_as_running_and_say
 def test_an_idea_you_already_hold_says_so_as_a_fact_and_runs_without_a_new_entry():
     held = needs_you.held_positions([OWN])
     status, band, why, _, part = desk_view.idea_state(HELD, "items", held)
-    assert (status, band, part) == ("You hold this", desk_view.ACT, needs_you.RUNNING), "old code: 'Ready again' to take"
+    assert (status, band, part) == ("You hold this", desk_view_words.ACT, needs_you.RUNNING), "old code: 'Ready again' to take"
     assert why == "You hold this: bought at 143.28, 6.3% above the alert price (chase limit 5%)"
 
 
@@ -69,7 +70,7 @@ def test_a_watch_or_paper_row_on_a_held_contract_stays_out_of_act_now_with_the_h
              "paper_only": {"reason": "measured on paper"}}
     for row, word in ((watch, "Watch"), (paper, "Paper")):
         status, band, why, _, part = desk_view.idea_state(row, "items", held)
-        assert (status, band, part) == (word, desk_view.WATCH, None), row["event_id"]
+        assert (status, band, part) == (word, desk_view_words.WATCH, None), row["event_id"]
         assert why.startswith("You hold this: bought at 143.28")
 
 
@@ -81,7 +82,7 @@ def test_held_words_below_or_without_prices():
 def test_what_needs_you_now_is_the_take_now_part_item_for_item():
     result = _result(MISSED, READY, HELD, active=[OWN])
     body = desk_view.build(result)
-    act = [(r["key"], r["part"]) for r in body["rows"] if r["band"] == desk_view.ACT]
+    act = [(r["key"], r["part"]) for r in body["rows"] if r["band"] == desk_view_words.ACT]
     # T-4054 (owner 17 Nov 2026: one contract = one card): MISSED and HELD are two ideas on MIDCPNIFTY NOV 14375 CE: one
     # running card speaks for the contract (the earlier sent one), never two
     assert act == [("idea:e-ready", "take"), ("idea:e-missed", "running")]
@@ -140,7 +141,7 @@ def test_under_every_filter_the_newest_card_is_first():
         for part in ("take", "running"):
             shown = [r for r in rows if r.get("part") == part and r["key"].startswith("idea:")
                      and (field == "all" or r.get({"kind": "idea_kind", "side": "side", "under": "underlying"}[field]) == value)]
-            times = [desk_view._parse(r["changed_at"]) for r in shown]
+            times = [desk_view_words._parse(r["changed_at"]) for r in shown]
             assert times == sorted(times, reverse=True), (field, value, part, [r["key"] for r in shown])
 
 

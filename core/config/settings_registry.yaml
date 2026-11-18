@@ -12324,7 +12324,7 @@ code_constants:
      meaning: "T-3760: a hold of this many minutes or more (not overnight) is a long hold; a reporting bucket for the owner's own record (display only, nothing is decided on it); house value, no exchange source"}
   - {file: core/ideas/backtest_freshness.py, name: PARTIAL_CURRENT_MAX_SHORT_SERIES, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
      meaning: "T-2079: up to this many series a few bars short in the newest session, backtest results read current with a note"}
-  - {file: core/ideas/alert_review.py, name: TAPE_WINDOW_S, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
+  - {file: core/ideas/alert_review_tags.py, name: TAPE_WINDOW_S, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
      meaning: "seconds around an event a recorded quote may price it"}
   - {file: core/backtest/core/data.py, name: LISTING_GAP_SESSIONS, class: TRADING_VALUE, value: 20, status: UNCALIBRATED,
      meaning: "T-2799: a hole of at least this many exchange sessions followed by a jump beyond LISTING_JUMP ends the bars that are not this instrument's (before a listing / a reused token); the read path drops the bars before it. Evidence heuristic of the 5 Nov coverage report (holes seen: 235-1522 sessions), not a market rule"}
@@ -12596,9 +12596,9 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/chain_symbols.py, class: OPERATIONS, names: ["READ_TIMEOUT_SECONDS", "SERVED_TTL_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ideas/store.py, class: OPERATIONS, names: ["EVENTS_MEMO_MAX"],
+  - {file: core/ideas/ideas/store_reads.py, class: OPERATIONS, names: ["EVENTS_MEMO_MAX"],
      reason: "T-2940: how many ideas' compact events a compact read keeps in memory (a cache bound; no trading value)"}
-  - {file: core/ideas/ideas/store.py, class: OPERATIONS, names: ["OWN_LEVELS_OPEN_MAX"],
+  - {file: core/ideas/ideas/store_schema.py, class: OPERATIONS, names: ["OWN_LEVELS_OPEN_MAX"],
      reason: "T-1491: how many open ideas on their own stored levels one slow pass reads (a read bound; no trading value)"}
   - {file: core/ideas/day_review.py, class: OPERATIONS, names: ["BY_MAX", "CACHE_MAX_SESSIONS", "DISK_MAX_SESSIONS", "CACHE_TTL_S", "LOOKBACK_DAYS", "NOTE_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -12634,7 +12634,9 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/strategy_ideas/card.py, class: DISPLAY, names: ["LINE_MAX"],
      reason: "T-3612: the owner's line length of a Strategy idea's Desk card (under 100 characters): presentation, no trading value"}
-  - {file: core/ideas/desk_view.py, class: OPERATIONS, names: ["INFO_ALERTS_MAX", "WHY_MAX"],
+  - {file: core/ideas/desk_view.py, class: OPERATIONS, names: ["INFO_ALERTS_MAX"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/desk_view_words.py, class: OPERATIONS, names: ["WHY_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/desk_view_days.py, class: OPERATIONS, names: ["DAYS_KEPT", "REVIEW_TODAY_SECONDS"],
      reason: "T-3293: how many replayed runs and reviewed sessions the Desk keeps in memory, and how often the session in hand is read again: plumbing with no trading value"}
@@ -12658,11 +12660,13 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/liquidity.py, class: OPERATIONS, names: ["EQUITY_QUOTE_TIMEOUT_S", "MARKET_DATA_SERVE_WINDOW_S", "MAX_BATCH", "NO_WAIT_MS", "QUOTE_FEED_WAIT_S", "QUOTE_FEED_TTL_SECONDS", "REASK_S", "TAPE_LOOKBACK_SESSIONS", "WARM_HOLD_S", "WARM_TICK_S", "WS_NOWAIT_TIMEOUT"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ideas/monitor.py, class: OPERATIONS, names: ["FEED_REUSE_MAX_SECONDS", "HELD_QUOTE_BUDGET_S", "QUALITY_TTL_SECONDS", "TRACKER_WAIT_S"],
+  - {file: core/ideas/ideas/monitor.py, class: OPERATIONS, names: ["TRACKER_WAIT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ideas/monitor.py, class: OPERATIONS, names: ["SEND_FAILED_PASSES", "LANE_FAILED_CLOSES"],
+  - {file: core/ideas/ideas/monitor_settings.py, class: OPERATIONS, names: ["FEED_REUSE_MAX_SECONDS", "HELD_QUOTE_BUDGET_S", "QUALITY_TTL_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/ideas/monitor_settings.py, class: OPERATIONS, names: ["SEND_FAILED_PASSES", "LANE_FAILED_CLOSES"],
      reason: "T-3740 (review A F-12, F-19): how many worker passes in a row with a ready alert not sent, and how many options lane closes in a row that failed, raise the Ideas monitoring alert; health counts with no trading value"}
-  - {file: core/ideas/ideas/monitor.py, class: PROTOCOL, names: ["EVENT_STAGE"],
+  - {file: core/ideas/ideas/monitor_settings.py, class: PROTOCOL, names: ["EVENT_STAGE"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/ideas/pass_record.py, class: OPERATIONS, names: ["KEEP_DAYS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -12738,7 +12742,7 @@ code_constants:
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/observed_signals.py, class: OPERATIONS, names: ["OUTCOME_SESSIONS", "OUTCOME_WORKER_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ops_board.py, class: DISPLAY, names: ["SPARKLINE_HOURS"],
+  - {file: core/ideas/ops_board_history.py, class: DISPLAY, names: ["SPARKLINE_HOURS"],
      reason: "what a chart or report shows; it changes no idea, level or verdict"}
   - {file: core/ideas/ops_board.py, class: OPERATIONS, names: ["RECORDER_TIMEOUT_SECONDS"],
      reason: "T-2514: how long the board waits for the broker's session checks (the recorder item); unanswered is a watch item"}

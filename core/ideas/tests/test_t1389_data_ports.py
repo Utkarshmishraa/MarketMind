@@ -15,6 +15,7 @@ import pytest
 from ideas import bar_source, clock as clk
 from ideas.candles import KiteHistoryError
 from ideas.ideas import liquidity, ports
+from ideas.ideas import quote_rules
 from ideas.ideas.barcache import BarCache
 from ideas.ideas.service import IdeasService
 from ideas.ideas.pacing import PassTuning
@@ -188,8 +189,8 @@ def test_data_ports_liquidity_gate_reads_the_port_and_never_the_network(recorded
             liquidity.CACHE.pop(liquidity._live_key(symbol), None)
     assert snapshot[CONTRACT][1] is None, snapshot
     assert snapshot[CONTRACT][0]["leg"]["lastPrice"] == 21.5
-    assert judged["verdict"] == liquidity.OK and judged["ltp"] == 21.5     # judged as live judged the recorded quote
-    assert missing["verdict"] == liquidity.NO_QUOTE and "DATA_GAP" in "; ".join(missing["reasons"])
+    assert judged["verdict"] == quote_rules.OK and judged["ltp"] == 21.5     # judged as live judged the recorded quote
+    assert missing["verdict"] == quote_rules.NO_QUOTE and "DATA_GAP" in "; ".join(missing["reasons"])
 
 
 def test_data_ports_service_history_reads_the_port_and_skips_a_gap(recorded, manual):

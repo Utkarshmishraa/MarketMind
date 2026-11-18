@@ -7,6 +7,8 @@ Kite, no network, no orders."""
 from __future__ import annotations
 
 from ideas.ideas import desk_action
+from ideas.ideas import desk_why_none
+from ideas.ideas import desk_row_kinds
 from ideas.tests.test_t2431_why_none import T0, equity_short, option, too_late
 
 
@@ -26,7 +28,7 @@ def test_each_row_says_its_asset_lane():
     # only the index rows carry the field (the Desk body budget, test_t566); every row's lane is asset_lane(row)
     assert {k: r.get("asset_lane") for k, r in rows.items()} == {
         "NIFTY": "INDEX_OPTION", "BANK": "INDEX_OPTION", "STOCK": None, "EQ": None, "PLAN": None}
-    assert {k: desk_action.asset_lane(r) for k, r in rows.items()} == {
+    assert {k: desk_row_kinds.asset_lane(r) for k, r in rows.items()} == {
         "NIFTY": "INDEX_OPTION", "BANK": "INDEX_OPTION", "STOCK": "STOCK_OPTION", "EQ": "STOCK", "PLAN": "OTHER"}
 
 
@@ -34,7 +36,7 @@ def test_why_none_counts_the_index_lane_on_its_own():
     seen: list = []
     stock_rows = [too_late(option(f"S{i}")) for i in range(5)]
     desk_action.stamp({"items": [*stock_rows, too_late(index_option("N1"))]}, {}, seen=seen)
-    out = desk_action.why_none(seen, T0)
+    out = desk_why_none.why_none(seen, T0)
     assert out["setups"] == 6
     assert list(out["by_lane"]) == ["INDEX_OPTION", "STOCK_OPTION"]
     assert out["by_lane"]["INDEX_OPTION"] == {"setups": 1, "ready": 0, "label": "index options",

@@ -13,7 +13,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from ideas.api import create_app
-from ideas.ideas import store as store_mod
+from ideas.ideas import store_schema as store_mod
 from ideas.tests import test_t1723_session_ideas_and_history_view as t1723
 from ideas.tests.test_runtime import make_settings
 from ideas.tests.test_t1723_session_ideas_and_history_view import FRI, THU, saturday  # noqa: F401 (fixture)

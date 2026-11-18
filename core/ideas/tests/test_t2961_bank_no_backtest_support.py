@@ -10,6 +10,7 @@ from datetime import datetime
 import pytest
 
 from ideas.ideas import card_readiness, desk_action
+from ideas.ideas import desk_why_none
 from shared.contracts.ideas_params import load_params
 from shared.session import IST
 
@@ -50,5 +51,5 @@ def test_other_cards_carry_nothing(rcfg, symbol, family):
 
 
 def test_it_is_no_longer_a_why_none_reason():
-    assert "no_backtest_support" not in desk_action.NOT_READY_WORDS
+    assert "no_backtest_support" not in desk_why_none.NOT_READY_WORDS
     assert "no_backtest_support" not in desk_action.NOT_ACTIONABLE

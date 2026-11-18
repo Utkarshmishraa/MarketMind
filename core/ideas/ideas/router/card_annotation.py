@@ -224,7 +224,7 @@ def build(ctx: SimpleNamespace) -> None:
     def approval_decision(item: dict, gate: dict, mode: str, config_ok: bool) -> dict:
         """T-362 (fail closed): what approving this card needs, shown on the card (item["approval"]) and applied by the
         approve endpoint. state OK | OVERRIDE (a written reason of min_override_chars) | REFUSED (never approvable)."""
-        from ideas.ideas import liquidity
+        from ideas.ideas import quote_rules
         pay = item.get("payload") or {}
         never: list[str] = []
         override: list[str] = []
@@ -262,13 +262,13 @@ def build(ctx: SimpleNamespace) -> None:
                 if not isinstance(quote, dict):
                     never.append("no live option quote was fetched for this card (the gate could not run): approval "
                                  "needs a live quote")
-                elif quote.get("verdict") == liquidity.THIN:
+                elif quote.get("verdict") == quote_rules.THIN:
                     # owner 22 Oct 2026 (docs/DECISIONS.md): a thin contract is approvable with a written reason, like
                     # any other gate BLOCK; the card keeps its 'hard to exit' line. No usable quote stays REFUSED.
-                    override.append(liquidity.block_reason(quote)
+                    override.append(quote_rules.block_reason(quote)
                                     + " (hard to exit: approve only with a written reason)")
-                elif liquidity.block_reason(quote):
-                    never.append(liquidity.block_reason(quote) + " (approval needs a live quote that meets the "
+                elif quote_rules.block_reason(quote):
+                    never.append(quote_rules.block_reason(quote) + " (approval needs a live quote that meets the "
                                  "option_quality limits)")
             if (price_line := _equity_price_line(item, gate, mode)) is not None:
                 never.append(price_line)   # T-501: the stock's live price vs card, in plain words
@@ -690,17 +690,18 @@ def build(ctx: SimpleNamespace) -> None:
                         # T-278/T-318 (R-092) + T-362 (Q-002): the live quote is fetched at approval AND compared with
                         # the card (quote_vs_levels, premium_chase, spread/volume/OI checks in the gate).
                         from ideas.ideas import liquidity
+                        from ideas.ideas import quote_rules
                         contract = subject.get("contract") if isinstance(subject.get("contract"), dict) else None
                         t = time.monotonic()
                         item["liquidity"] = await liquidity.option_quote(
                             (idea or {}).get("symbol") or item.get("symbol"), contract, risk.get("option_quality") or {})
                         _lap("annotate.row.option_quote", t)
-                        if item["liquidity"].get("verdict") not in (liquidity.OK, liquidity.THIN):   # NO_QUOTE: never
+                        if item["liquidity"].get("verdict") not in (quote_rules.OK, quote_rules.THIN):   # NO_QUOTE: never
                             item["blocked_by"] = ["LIQUIDITY_" + str(item["liquidity"].get("verdict"))]   # approvable
                         # owner 22 Oct 2026 (docs/DECISIONS.md): a THIN contract is an entry card again (it alerts and
                         # is approvable with a written reason through the gate's spread/volume/OI checks); it keeps
                         # its plain warning line "hard to exit: ...".
-                        if (thin := liquidity.hard_to_exit(item["liquidity"])) is not None:
+                        if (thin := quote_rules.hard_to_exit(item["liquidity"])) is not None:
                             item["hard_to_exit"] = thin
                         q = item["liquidity"]
                         context["quote_required"] = True
@@ -711,6 +712,7 @@ def build(ctx: SimpleNamespace) -> None:
                         # T-501 (audit K4): a stock card is approved only on its live price checked against the card
                         # (risk.yaml idea_gate.checks.EQUITY quote_vs_levels, non-overridable: no price refuses)
                         from ideas.ideas import liquidity
+                        from ideas.ideas import quote_rules
                         t = time.monotonic()
                         symbol = _equity_row_symbol(item, idea)
                         held = equity_prices.get(liquidity.equity_symbol(symbol))

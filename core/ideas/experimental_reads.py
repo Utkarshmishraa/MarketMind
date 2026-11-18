@@ -68,10 +68,11 @@ class LiveReads:
     def liquidity(self, payload: dict, limits: dict) -> dict:
         """The lane's liquidity verdict (OK | THIN | NO_QUOTE) of one quoted contract (liquidity.build_quote)."""
         from ideas.ideas import liquidity
+        from ideas.ideas import quote_rules
         pair = self.answers.get(str(payload.get("tradingsymbol") or "").upper())
         quote = pair[0] if isinstance(pair, (tuple, list)) else None
         if not isinstance(quote, dict) or not isinstance(quote.get("leg"), dict):
-            return {"verdict": liquidity.NO_QUOTE, "reasons": ["no quote read for it"]}
+            return {"verdict": quote_rules.NO_QUOTE, "reasons": ["no quote read for it"]}
         chain = liquidity.chain_from_contract_quote({**quote, "option_type": payload.get("option_type"),
                                                      "strike": payload.get("strike"),
                                                      "lot_size": payload.get("lot_size")}, payload.get("underlying"))

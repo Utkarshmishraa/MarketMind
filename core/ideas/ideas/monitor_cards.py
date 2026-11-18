@@ -21,6 +21,7 @@ from ideas.inbox import ALERT_ONLY, HELD_BACKTEST, LAPSED
 from ideas import clock as clk
 from ideas.ideas.display_errors import mark_display_error
 from ideas.ideas import monitor
+from ideas.ideas import monitor_settings
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
@@ -36,7 +37,7 @@ def _event_type(item: dict) -> str:
 
 def _notice_events() -> frozenset:
     """risk.yaml idea_gate.not_approvable_events (the approve route's own refusal list), re-read at most every 30 s."""
-    if _NOTICES["events"] is not None and clk.monotonic() - _NOTICES["at"] < monitor.QUALITY_TTL_SECONDS:
+    if _NOTICES["events"] is not None and clk.monotonic() - _NOTICES["at"] < monitor_settings.QUALITY_TTL_SECONDS:
         return _NOTICES["events"]
     try:
         from shared.contracts import risk_rules
@@ -56,7 +57,7 @@ def one_card_per_idea(lanes: dict[str, list[dict]]) -> dict[str, list[dict]]:
     plans) are kept as they are. Order within each lane is unchanged. Display only: no row's status changes."""
     def rank(item: dict) -> tuple:
         at = monitor._event_time(item)
-        return (monitor.EVENT_STAGE.get(_event_type(item), 2), at.timestamp() if at else 0.0, str(item.get("event_id")))
+        return (monitor_settings.EVENT_STAGE.get(_event_type(item), 2), at.timestamp() if at else 0.0, str(item.get("event_id")))
     best: dict[str, tuple[tuple, str, dict]] = {}
     seen: dict[str, list[tuple[str, dict]]] = {}
     for lane in QUEUE_LANES:
@@ -181,7 +182,7 @@ def _feed_reads(store) -> _FeedReads:
             bus._feed_reads_listener = True
         memo, version = _FEED_STATE["memo"], _FEED_STATE["version"]
         if (memo is not None and memo.store is store and memo.version == version
-                and stage_timing.clock() - memo.at < monitor.FEED_REUSE_MAX_SECONDS):
+                and stage_timing.clock() - memo.at < monitor_settings.FEED_REUSE_MAX_SECONDS):
             return memo
         memo = _FEED_STATE["memo"] = _FeedReads(store, version)
         return memo
@@ -378,6 +379,7 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
     (T-2431: today's setups counted by the step of that rule that stopped them, every segment)."""
     from ideas.alerts import service as alert_service
     from ideas.ideas import desk_action
+    from ideas.ideas import desk_why_none
     session = now.astimezone(IST).date().isoformat()
 
     def ready() -> dict:
@@ -415,7 +417,7 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
         # T-3741: the sent alerts' order book at fire time and +10 / +30 / +60 s, in the background from held quotes only
         from ideas.alerts import book_tape
         book_tape.kick(store)
-    why = desk_action.why_none(seen, now, _lane_setups(store, session))
+    why = desk_why_none.why_none(seen, now, _lane_setups(store, session))
     if (ended := _stamp_lifecycle(store, lanes, session)):
         why["lifecycle_rows"] = ended
     if (agree := _lane_agree(store, session)):   # T-4054: the rules that agree on each lane alert (the card names them)
@@ -423,7 +425,7 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
     if live_pass:   # T-3111: why_none lived only in this read; the verdict and failing check are kept when they change
         from ideas.ideas import quiet_log
         session = now.astimezone(IST).date()
-        quiet_log.record_verdicts(store, [(i, g) for i, g in seen if desk_action._row_day(i) == session], why, now)
+        quiet_log.record_verdicts(store, [(i, g) for i, g in seen if desk_why_none._row_day(i) == session], why, now)
     return why
 
 
@@ -442,6 +444,7 @@ def _stamp_lifecycle(store, lanes: dict[str, list[dict]], session: str) -> list[
     with their last state. Read only; an unreadable store leaves the rows as they are."""
     from ideas.alerts import lifecycle, service as alert_service
     from ideas.ideas import desk_action
+    from ideas.ideas import desk_row_kinds
     from ideas.alerts import news_context
     try:
         with store.connect() as conn:
@@ -457,7 +460,7 @@ def _stamp_lifecycle(store, lanes: dict[str, list[dict]], session: str) -> list[
     listed = set()
     for lane in desk_action.LANES:
         for item in lanes.get(lane) or []:
-            idea_id = str(desk_action._pay(item).get("idea_id") or "") if isinstance(item, dict) else ""
+            idea_id = str(desk_row_kinds._pay(item).get("idea_id") or "") if isinstance(item, dict) else ""
             if idea_id in found:
                 t = found[idea_id]
                 item["lifecycle"] = {"state": t["state"], "words": t["words"], "since": t["since"], "sent_at": t["sent_at"],
@@ -633,14 +636,14 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     newest = lambda i: (monitor._event_time(i).timestamp() if monitor._event_time(i) else 0.0, i["event_id"])  # noqa: E731
     # Owner 22 Oct 2026 (docs/DECISIONS.md, replaces the T-976 watch-only lane): a THIN option entry is an entry card
     # like any other; its spread / volume / OI checks BLOCK in the gate (approvable with a written reason) and it keeps
-    # its "hard to exit" line (router: liquidity.hard_to_exit).
-    # T-1334 / T-1348: a card blocked ONLY by thin liquidity (liquidity.thin_only) is stamped hard_to_exit.entry_alert and
+    # its "hard to exit" line (router: quote_rules.hard_to_exit).
+    # T-1334 / T-1348: a card blocked ONLY by thin liquidity (quote_rules.thin_only) is stamped hard_to_exit.entry_alert and
     # listed in its own queue.hard_to_exit. Owner 22 Oct ~15:15 (reverses T-1334's "flow into the main alerts"): "lets skip
     # hard to exit trades as those are risky, keep on left menu but folded at the footer bar": never in items or the
     # counts, so it never chimes; approving it still needs the written reason (approval OVERRIDE, server check).
-    from ideas.ideas import liquidity
+    from ideas.ideas import quote_rules
     for item in pending:
-        if (item.get("risk_gate") or {}).get("verdict") == "BLOCK" and liquidity.thin_only(item):
+        if (item.get("risk_gate") or {}).get("verdict") == "BLOCK" and quote_rules.thin_only(item):
             item["hard_to_exit"] = {**item["hard_to_exit"], "entry_alert": True}
     thin = lambda i: (i.get("hard_to_exit") or {}).get("entry_alert") is True  # noqa: E731
     in_items = lambda i: (i.get("risk_gate") or {}).get("verdict") != "BLOCK"  # noqa: E731

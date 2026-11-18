@@ -17,7 +17,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 from ideas import stage_timing
 from ideas.inbox import Inbox
-from ideas.ideas import monitor, monitor_build, monitor_cards
+from ideas.ideas import monitor_build, monitor_cards
+from ideas.ideas import monitor_settings
 from ideas.ideas.router import shared as router_shared
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_t566_monitor_desk_diet import seed_desk
@@ -186,7 +187,7 @@ def test_the_feed_reads_are_read_fresh_without_a_change_bus_and_after_the_time_b
     store.change_bus.fn({"type": "idea_state_changed", "ids": ["i1"]})   # a link changed: held marking may change
     second = monitor_cards._feed_reads(store)
     assert second is not first
-    monkeypatch.setattr(monitor, "FEED_REUSE_MAX_SECONDS", 0.0)
+    monkeypatch.setattr(monitor_settings, "FEED_REUSE_MAX_SECONDS", 0.0)
     assert monitor_cards._feed_reads(store) is not second
 
 

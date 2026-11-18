@@ -10,7 +10,8 @@ from ideas.ideas.lifecycle import Idea
 from shared.contracts.option_contract import Contract
 from shared.session import IST
 from ideas.ideas.simulate import contract_payload
-from ideas.ideas.store import IdeaStore, with_display_name
+from ideas.ideas.store import IdeaStore
+from ideas.ideas.store_rows import with_display_name
 
 SESSION = date(2026, 10, 5)
 MONTHLY = Contract("HDFCBANK26OCT730CE", 101, "HDFCBANK", date(2026, 10, 27), 730.0, "CE", 550)

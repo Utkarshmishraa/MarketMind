@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from ideas import desk_view
+from ideas import desk_view_words
 from ideas.alerts import feed, ops_facts, service
 from ideas.ideas.store import IdeaStore
 
@@ -41,30 +42,30 @@ def store(tmp_path):
 
 def test_a_past_sessions_loss_is_info_with_its_reason_not_act_now():
     row = desk_view.alert_row(LIVE_ROW, NEXT_MORNING.isoformat())
-    assert row["band"] == desk_view.INFO   # old: act (an unseen action alert)
+    assert row["band"] == desk_view_words.INFO   # old: act (an unseen action alert)
     assert row["why"].startswith("Wed 11 Nov: SIMIDX lost 360 minutes")   # old: None
     assert "Cannot be repaired" in row["why"] and "Nothing was restarted" in row["why"]
     rows = desk_view._alerts({"alerts": [LIVE_ROW], "as_of": NEXT_MORNING.isoformat()}, set())
-    assert [r["band"] for r in rows] == [desk_view.INFO]
+    assert [r["band"] for r in rows] == [desk_view_words.INFO]
 
 
 def test_raised_off_market_at_the_night_deploy_is_info():
-    assert desk_view.alert_row(LIVE_ROW, NIGHT_DEPLOY.isoformat())["band"] == desk_view.INFO
+    assert desk_view.alert_row(LIVE_ROW, NIGHT_DEPLOY.isoformat())["band"] == desk_view_words.INFO
 
 
 def test_in_session_with_real_minutes_is_act_and_a_planned_deploy_makes_it_info():
-    assert desk_view.alert_row(LIVE_ROW, IN_SESSION.isoformat())["band"] == desk_view.ACT
+    assert desk_view.alert_row(LIVE_ROW, IN_SESSION.isoformat())["band"] == desk_view_words.ACT
     planned = {**LIVE_ROW, "capture": {**LIVE_ROW["capture"], "deploying": True}}
-    assert desk_view.alert_row(planned, IN_SESSION.isoformat())["band"] == desk_view.INFO
+    assert desk_view.alert_row(planned, IN_SESSION.isoformat())["band"] == desk_view_words.INFO
     none_lost = {**LIVE_ROW, "capture": {**LIVE_ROW["capture"], "minutes": 0}}
-    assert desk_view.alert_row(none_lost, IN_SESSION.isoformat())["band"] == desk_view.INFO
+    assert desk_view.alert_row(none_lost, IN_SESSION.isoformat())["band"] == desk_view_words.INFO
     seen = {**LIVE_ROW, "acked": True}
-    assert desk_view.alert_row(seen, IN_SESSION.isoformat())["band"] == desk_view.INFO
+    assert desk_view.alert_row(seen, IN_SESSION.isoformat())["band"] == desk_view_words.INFO
 
 
 def test_other_alerts_keep_their_tier_band():
     other = {"alert_id": "x", "kind": "SERVICE_DOWN", "severity": "critical", "acked": False}
-    assert desk_view.alert_row(other, NEXT_MORNING.isoformat())["band"] == desk_view.ACT
+    assert desk_view.alert_row(other, NEXT_MORNING.isoformat())["band"] == desk_view_words.ACT
 
 
 def test_the_alert_carries_which_minutes_the_source_and_the_planned_deploy(store, tmp_path):
@@ -84,4 +85,4 @@ def test_the_alert_carries_which_minutes_the_source_and_the_planned_deploy(store
     assert "planned deploy" in why and "Nothing was restarted" in why
     assert row["capture"]["why"] == why and "service" not in row   # never a restart offer
     desk = desk_view.alert_row(row, at.isoformat())
-    assert desk["why"] == desk_view.plain(why, desk_view.WHY_MAX * 3) and desk["band"] == desk_view.INFO
+    assert desk["why"] == desk_view_words.plain(why, desk_view_words.WHY_MAX * 3) and desk["band"] == desk_view_words.INFO

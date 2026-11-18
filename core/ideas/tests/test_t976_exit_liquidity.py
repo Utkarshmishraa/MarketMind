@@ -17,6 +17,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from ideas.ideas import liquidity, monitor, monitor_positions, ws_quotes
+from ideas.ideas import quote_rules
 from ideas.tests.test_monitor_links import at, position
 from ideas.tests.test_t566_monitor_desk_diet import seed_desk
 from ideas.tests.test_t602_monitor_diet import realistic  # noqa: F401  (pytest fixture)
@@ -42,7 +43,7 @@ def test_iex_like_quote_is_thin_with_every_exit_fact_and_its_as_of():
     """Old code: no `facts`, no minutes since the last trade, no hard-to-exit line."""
     quoted = at("10:54:41")
     q = liquidity.build_quote(_chain("IEX26OCT107PE", quoted, 4350), IEX, LIMITS, now=at("10:55"))
-    assert q["verdict"] == liquidity.THIN
+    assert q["verdict"] == quote_rules.THIN
     facts = {f["key"]: f for f in q["facts"]}
     assert list(facts) == ["bid", "ask", "spread_pct", "volume_lots", "oi_lots", "minutes_since_last_trade"]
     assert all(f["state"] == "OK" and f["as_of"] == quoted.isoformat() for f in facts.values()), facts
@@ -51,20 +52,20 @@ def test_iex_like_quote_is_thin_with_every_exit_fact_and_its_as_of():
     assert facts["spread_pct"]["value"] == pytest.approx(3.49, abs=0.01)
     assert facts["minutes_since_last_trade"]["value"] == 10.5
     assert facts["minutes_since_last_trade"]["last_trade_at"] == (quoted - timedelta(minutes=10, seconds=29)).isoformat()
-    w = liquidity.hard_to_exit(q)
+    w = quote_rules.hard_to_exit(q)
     assert w["code"] == "LIQUIDITY_THIN" and w["line"].startswith("hard to exit: ")
     for words in ("spread", "volume 2 lots below minimum 100", "open interest 48 lots below minimum 500"):
         assert words in w["line"], w["line"]
-    assert liquidity.hard_to_exit(liquidity.build_quote(
+    assert quote_rules.hard_to_exit(liquidity.build_quote(
         _chain("IEX26OCT107PE", quoted, 4350, bidprice=2.30, askPrice=2.31, totalTradedVolume=500 * 4350,
                openInterest=900 * 4350), IEX, LIMITS, now=at("10:55"))) is None   # an OK quote is an entry
 
 
 def test_missing_facts_are_unavailable_with_the_reason_never_a_stale_number():
     stale = liquidity.build_quote(_chain("IEX26OCT107PE", at("10:50"), 4350), IEX, LIMITS, now=at("10:55"))
-    assert stale["verdict"] == liquidity.NO_QUOTE
+    assert stale["verdict"] == quote_rules.NO_QUOTE
     assert all(f["state"] == "UNAVAILABLE" and f["value"] is None and "stale" in f["reason"] for f in stale["facts"])
-    assert liquidity.hard_to_exit(stale) is None   # NO_QUOTE stays never approvable (block_reason), no warning line
+    assert quote_rules.hard_to_exit(stale) is None   # NO_QUOTE stays never approvable (block_reason), no warning line
     nolt = liquidity.build_quote(_chain("IEX26OCT107PE", at("10:54:41"), 4350, lastTradeTime=None), IEX, LIMITS,
                                  now=at("10:55"))
     fact = {f["key"]: f for f in nolt["facts"]}["minutes_since_last_trade"]

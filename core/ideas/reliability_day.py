@@ -20,7 +20,7 @@ belongs to), each computed only from what is ALREADY recorded. A measure that is
    with a bar, and the first quiet runs (information only: a quiet minute can be a quiet market).
 4. ``deploys`` - the deploy record (local-data/deploy-smoke/deploy-log.tsv) is written on the host and no container
    mounts it: not available here. What the stack does see is said instead: whole-stack restarts that day (probe
-   reports, ops_board.restart_events) and the watchdog folder's ``last-deploy`` line.
+   reports, ops_board_history.restart_events) and the watchdog folder's ``last-deploy`` line.
 5. ``restart_latency`` - per service, the read times (operational_events http_request, GET/HEAD, no stream, no
    expected-unavailable answer, no /health) in the AFTER_RESTART_S after each restart that day vs the rest of the
    day (T-3025: that rest also split in session / off session and user-facing / batch); over its perf-budget.json
@@ -534,7 +534,7 @@ def http_rows(conn: sqlite3.Connection, lo: datetime, hi: datetime) -> list[tupl
     expected-unavailable answer, no /health probe, no start-up warm read (T-2985: the same rows page_timing.api_rows_since
     judges). T-3019: weight = the requests the row stands for; every slow read is kept but a fast one only at the sampling
     rate, so unweighted the slow tail read as p95 (market-data 6 Nov: 1239 ms against 272 ms over all its reads)."""
-    from ideas.ops_board import _stamp
+    from ideas.ops_board_history import _stamp
     from shared.observability.client import STARTUP_WARM_CALLER
     from shared.observability.ops_minutes import request_weight
     sql = ("SELECT timestamp, service, json_extract(payload,'$.data.duration_ms'), "
@@ -581,14 +581,14 @@ def _session_span(lo: datetime) -> tuple[datetime, datetime] | None:
 def restart_latency(conn: sqlite3.Connection, lo: datetime, hi: datetime, budgets: dict[str, float],
                     after_s: float = AFTER_RESTART_S) -> tuple[dict[str, Any], int]:
     """(the measure, how many whole-stack restart events the day had)."""
-    from ideas import ops_board
-    _names, events = ops_board.restart_events(conn, lo - timedelta(minutes=10), hi)
+    from ideas import ops_board_history
+    _names, events = ops_board_history.restart_events(conn, lo - timedelta(minutes=10), hi)
     events = [e for e in events if e["at"] is not None and lo <= e["at"] < hi]
     stack_events = 0
     last_stack: datetime | None = None
     windows: dict[str, list[tuple[datetime, datetime]]] = defaultdict(list)
     for e in events:
-        if e["stack"] and (last_stack is None or (e["at"] - last_stack).total_seconds() > ops_board.STACK_RESTART_WINDOW_S):
+        if e["stack"] and (last_stack is None or (e["at"] - last_stack).total_seconds() > ops_board_history.STACK_RESTART_WINDOW_S):
             stack_events += 1
         if e["stack"]:
             last_stack = e["at"]

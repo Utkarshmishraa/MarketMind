@@ -13,6 +13,7 @@ from __future__ import annotations
 import pytest
 
 from ideas import desk_view
+from ideas import desk_view_words
 from ideas.ideas import desk_action, monitor, monitor_cards
 from ideas.tests.test_t3554_alert_lifecycle_followups import (SESSION, _lane_alert, _pass, _row, at,
                                                                lifecycle_cfg, store)  # noqa: F401 - pytest fixtures
@@ -46,7 +47,7 @@ def test_a_sent_alert_that_is_no_longer_takeable_stays_in_act_with_its_words(sto
     _ready(store, ev)
     assert _pass(store, ev, 7.5, at("10:08:00")) == {"NO_LONGER_TAKEABLE": 1}
     row = _desk_row(store, ev, 7.5, at("10:08:10"))
-    assert row["band"] == desk_view.ACT, "old code: a sent alert that failed its re-check moved to Watch"
+    assert row["band"] == desk_view_words.ACT, "old code: a sent alert that failed its re-check moved to Watch"
     assert row["status"] == "No longer takeable"
     assert "No longer takeable since 10:08" in row["why"], "the line still says not to enter fresh"
 
@@ -56,7 +57,7 @@ def test_a_sent_alert_with_data_unavailable_stays_in_act_labelled(store):
     _ready(store, ev)
     _pass(store, ev, None, at("10:05:00"))
     row = _desk_row(store, ev, None, at("10:05:10"))
-    assert row["band"] == desk_view.ACT and row["status"] == "Data unavailable"
+    assert row["band"] == desk_view_words.ACT and row["status"] == "Data unavailable"
 
 
 def test_a_never_sent_idea_stays_out_of_act():
@@ -64,7 +65,7 @@ def test_a_never_sent_idea_stays_out_of_act():
             "payload": {"idea_id": "I-1", "event_type": "NEW_IDEA"},
             "lifecycle": {"state": "NOT_CONFIRMED", "words": "Never became ready", "sent_at": None}}
     row = desk_view.idea_row(item, "items")
-    assert row["band"] == desk_view.WATCH and row["status"] == "Not alerted"
+    assert row["band"] == desk_view_words.WATCH and row["status"] == "Not alerted"
 
 
 def test_a_sent_alert_does_not_lapse_by_age_only_at_its_own_exit_or_the_session_end(store):

@@ -17,6 +17,7 @@ import sqlite3
 import pytest
 
 from ideas import alert_review as ar
+from ideas import alert_review_tags
 from ideas import paper_ledger as pl
 from ideas.ideas import journal
 from ideas.tests.test_t1343_alert_review import (CUTS, DAY, ISO, Fixture, evidence, ledger_row, tags,
@@ -58,7 +59,7 @@ def coal(tmp_path):
 
 def test_a_held_card_bought_in_kite_is_reviewed_from_its_recorded_link(coal):
     tag = tags(coal.run(), COAL)["CHASED_FILL"]
-    assert tag["status"] == ar.TAGGED, "old code: the unshown (held) alert was CLEAR 'the entry alert was not shown'"
+    assert tag["status"] == alert_review_tags.TAGGED, "old code: the unshown (held) alert was CLEAR 'the entry alert was not shown'"
     assert tag["value"]["basis"] == "RECORDED_LINK (AUTO_ALERT)" and tag["value"]["position_id"] == "f2dd8790b9bc61ea"
     assert tag["value"]["fill"] == 12.30 and tag["value"]["pct_past_entry"] == 7.42
 
@@ -73,7 +74,7 @@ def test_without_a_tracker_read_the_linked_idea_names_its_position_and_the_failu
     coal.build_ledger()
     out = coal.run(trades=None)
     linked = tags(out, COAL)["CHASED_FILL"]
-    assert linked["status"] == ar.UNAVAILABLE
+    assert linked["status"] == alert_review_tags.UNAVAILABLE
     assert "f2dd8790b9bc61ea" in linked["reason"] and "Trade Tracker URL not configured" in linked["reason"]
     assert tags(out, other)["CHASED_FILL"]["reason"] == "Trade Tracker URL not configured"
 
@@ -91,11 +92,11 @@ def test_a_recorded_link_resolves_the_ambiguous_session_match(tmp_path):
     fx.trades.append({"id": "p1", "tradingsymbol": "COALINDIA26NOV395PE", "side": "BUY",
                       "entry_at": "2026-10-22T07:00:00+00:00", "entry_price": 11.60})
     before = tags(fx.run(), COAL)["CHASED_FILL"]
-    assert before["status"] == ar.UNAVAILABLE and "ambiguous" in before["reason"]   # no link: never guessed
+    assert before["status"] == alert_review_tags.UNAVAILABLE and "ambiguous" in before["reason"]   # no link: never guessed
     link(fx, HAVELLS, "p1", state="ENTERED", basis="MANUAL")
     out = fx.run()
     assert tags(out, HAVELLS)["CHASED_FILL"]["value"]["basis"] == "RECORDED_LINK (MANUAL)"
-    assert tags(out, COAL)["CHASED_FILL"]["status"] == ar.CLEAR   # the linked position is not credited twice
+    assert tags(out, COAL)["CHASED_FILL"]["status"] == alert_review_tags.CLEAR   # the linked position is not credited twice
     assert tags(out, COAL)["CHASED_FILL"]["value"]["match"] == "NONE"
 
 
@@ -105,7 +106,7 @@ def test_a_lapsed_approval_link_falls_back_to_the_session_match(coal):
     with coal.store.connect() as conn:
         conn.execute("UPDATE idea_notify_log SET shown=1")
     tag = tags(coal.run(), COAL)["CHASED_FILL"]
-    assert tag["status"] == ar.TAGGED and "SESSION_MATCH" in tag["value"]["basis"]
+    assert tag["status"] == alert_review_tags.TAGGED and "SESSION_MATCH" in tag["value"]["basis"]
 
 
 def test_the_journal_link_carries_the_position_and_its_basis(coal):

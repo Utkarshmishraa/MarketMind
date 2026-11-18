@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from ideas import desk_view, desk_view_kinds, experimental_ideas as ex, hedge_ideas, option_sells
+from ideas import desk_view_words
 from shared.contracts import fo_settlement as fo
 from shared.contracts import strategy_math as sm
 from shared.contracts.bar import Bar
@@ -266,7 +267,7 @@ def test_every_idea_and_row_is_experimental_not_certified_and_not_takeable():
         row = desk_view.experimental_row(idea)
         chips = {c["text"] for c in row["chips"]}
         assert {"Experimental", "Not certified", "Not takeable"} <= chips
-        assert row["band"] == desk_view.WATCH and row["takeable"] is False
+        assert row["band"] == desk_view_words.WATCH and row["takeable"] is False
         assert row["idea_kind"] in ("strategies", "index_options", "stock_options") and row["side"] in ("hedge", "sell")
     body = desk_view.build(None, error="x", watch={"levels": {}, "live": {}, "experimental": {"ideas": ideas,
                                                                                             "reviews": []}})

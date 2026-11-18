@@ -457,7 +457,7 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
         return contract, parts
 
     async def ideas() -> list[dict]:
-        from ideas.ideas.store import LATEST_SESSION
+        from ideas.ideas.store_schema import LATEST_SESSION
         return await asyncio.to_thread(idea_store.ideas, None, IDEAS_MAX, LATEST_SESSION, events="compact")
 
     async def family_table() -> dict:

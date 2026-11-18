@@ -19,6 +19,7 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from ideas import desk_view
+from ideas import desk_view_words
 from ideas.alerts import lifecycle, service
 from ideas.clock import IST
 from ideas.ideas import desk_action, monitor_cards
@@ -190,5 +191,5 @@ def test_an_idea_card_absorbs_the_info_rows_of_its_contract_and_names_the_joined
                                    "held": [], "notices": [], "watch": [], "why_none": {"text": ""}},
                             alerts=[], waiting=[], active=[])
     act = [r for r in desk_view.act_rows(result) if r.get("kind") == "idea"]
-    full = [r for r in desk_view.build(result, {"version": "m"})["rows"] if r["band"] == desk_view.ACT and r["kind"] == "idea"]
+    full = [r for r in desk_view.build(result, {"version": "m"})["rows"] if r["band"] == desk_view_words.ACT and r["kind"] == "idea"]
     assert [r["key"] for r in act] == [r["key"] for r in full] == ["idea:O8"], "two ideas on one contract: one card"

@@ -34,80 +34,29 @@ from ideas import desk_view_kinds
 from ideas.clock import ist_hhmm
 from ideas.alerts import lifecycle, needs_you
 from ideas.ideas import desk_action, my_strategies
-from shared.session import IST
+from ideas.ideas import desk_row_kinds
 from ideas.ideas.strategy_ideas.card import LINE_MAX
 from shared.contracts.alert_types import STRATEGY_IDEA
 from shared.contracts.numeric import finite_number as _num
 from shared.contracts.kite_names import INDEX_LABELS, INDEX_SPOT_NAMES
+from ideas.desk_view_words import ACT, BANDS, INFO, WATCH, WHY_MAX, _first, _numbers, _parse, _stamp, plain, price
 
-ACT, WATCH, INFO = "act", "watch", "info"
-BANDS = (ACT, WATCH, INFO)
 AGREEMENT_NONE = 1   # T-3651: a row without a second opinion sorts with "measuring" (ideas/alerts/second_opinion.TILT)
 # the Desk's group order inside a band (owner 8 Nov: option alerts first, index then stock)
 GROUPS = ("index_option", "stock_option", "stock", "index_level", "strategy", "pick", "alert", "other")
-_LANE_GROUP = {desk_action.INDEX_OPTION: "index_option", desk_action.STOCK_OPTION: "stock_option",
-               desk_action.STOCK: "stock", desk_action.OTHER: "other"}
+_LANE_GROUP = {desk_row_kinds.INDEX_OPTION: "index_option", desk_row_kinds.STOCK_OPTION: "stock_option",
+               desk_row_kinds.STOCK: "stock", desk_row_kinds.OTHER: "other"}
 # the queue lane of a row -> (status word, band) when the desk action does not make it Ready
 _LANE_WORD = {"items": ("Watch", WATCH), "blocked": ("Blocked", WATCH), "hard_to_exit": ("Thin", WATCH),
               "notices": ("Soon", WATCH), "watch": ("Watch", WATCH), "held": ("Held", INFO)}
 ALERT_TIERS = ("critical", "action")   # an unseen alert of these tiers is act now
 INFO_ALERTS_MAX = 10                   # seen / info alerts shown (newest first); the rest stay in the alert history
-WHY_MAX = 140                          # one short line behind the ?
 NEXT_UP_SHOWN = 3                      # names on the one Next up line (owner 12 Nov 2026)
 # T-3381 (board review 12 Nov 2026: 20 unproven stock rows with R:R 0.5-0.8 among 37 at decision time): a row whose idea
 # type is not proven on paper (card_readiness ``unproven``, T-2688) is labelled, ranked below the proven rows of its band
 # and folded under one line on the page. It is still alerted, counted and one tap away: noise is ordered, never removed.
 UNPROVEN_FOLD = "Idea type not proven on paper"
 LOW_RR_CHIP = {"text": "R:R under 1", "tone": "act"}   # the reward to T1 is smaller than the risk to the stop: a label, never a gate
-
-_TICKET = re.compile(r"\s*\(?\b[TR]-\d+\b\)?")
-_CODE = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b")
-_FILE = re.compile(r"\b[\w./-]+\.(?:py|js|jsx|ts|tsx|yaml|yml|json|md)\b")
-
-
-def plain(text: Any, limit: int | None = None) -> str:
-    """A served word or line in plain words: no ticket numbers, no file names, an UNDER_SCORE code as lower-case words;
-    cut to ``limit`` characters at a word end."""
-    if not isinstance(text, str):
-        return ""
-    out = _FILE.sub("", _TICKET.sub("", text))
-    out = _CODE.sub(lambda m: m.group(0).replace("_", " ").lower(), out)
-    out = re.sub(r"\s+", " ", out).strip(" ·:;,")
-    if limit and len(out) > limit:
-        out = out[:limit].rsplit(" ", 1)[0].rstrip(" ·:;,") + "…"
-    return out
-
-
-def _first(text: Any, parts: int = 1) -> str:
-    """The first sentence (or the first ``parts`` pieces of a " · " list) of a server reason, as one short line."""
-    if not isinstance(text, str):
-        return ""
-    pieces = [p for p in text.split(" · ") if p.strip()]
-    line = " · ".join(pieces[:parts]) if len(pieces) > 1 else text.split(". ")[0]
-    return plain(line, WHY_MAX)
-
-
-def price(value: Any) -> str | None:
-    v = _num(value)
-    return f"{v:,.2f}" if v is not None and v > 0 else None
-
-
-def _parse(value: Any) -> datetime | None:
-    """An aware time of an ISO string (the build's as_of), else None."""
-    try:
-        at = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return None
-    return at if at.tzinfo else None
-
-
-def _stamp(value: Any) -> str | None:
-    """'8 Nov 15:30' (IST) of an ISO time, else None."""
-    try:
-        at = datetime.fromisoformat(str(value).replace("Z", "+00:00")).astimezone(IST)
-    except (TypeError, ValueError):
-        return None
-    return f"{at.day} {at:%b %H:%M}"
 
 
 def now_text(ltp: Any, *, closed: bool, at: Any = None, reason: Any = None) -> str:
@@ -129,10 +78,6 @@ def idea_now(item: dict) -> str:
     state = str(q.get("state") or "").upper()
     return now_text(ltp, closed=state in ("MARKET_CLOSED", "LAST_TRADE"), at=q.get("as_of"),
                     reason=q.get("reason") or (f"quote {state.lower().replace('_', ' ')}" if state else None))
-
-
-def _numbers(*pairs) -> list[dict]:
-    return [{"name": name, "value": value} for name, value in pairs if value not in (None, "")]
 
 
 def _pay(item: dict) -> dict:
@@ -244,10 +189,10 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
     from ideas import desk_view_case, desk_view_facts
     pay = _pay(item)
     lv = desk_action.levels_of(item)
-    group = _LANE_GROUP.get(desk_action.asset_lane(item), "other")
+    group = _LANE_GROUP.get(desk_row_kinds.asset_lane(item), "other")
     status, band, why, ready, part = idea_state(item, lane, held)
     liq = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else {}
-    option = desk_action.kind_of(item) == "OPTION"
+    option = desk_row_kinds.kind_of(item) == "OPTION"
     oi, spread = _num(liq.get("oi_lots")), _num(liq.get("spread_pct"))
     numbers = _numbers(("Entry", price(lv["entry"])), ("Stop", price(lv["stop"])), ("T1", price(lv["t1"])),
                        ("Now", idea_now(item)), ("R:R", desk_view_facts.rr(lv, item)),
@@ -278,7 +223,7 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
     row["family"] = family_of(item) or None
     # T-4054: one card per contract (internal, never served): its key and, for an idea the options lane did not make, its
     # rule in plain words (a lane idea's rules come from the lane log, option_lane.agree.agreeing)
-    row["contract_key"] = desk_action.contract_key(item)
+    row["contract_key"] = desk_row_kinds.contract_key(item)
     if not lane_facts and row["family"]:
         row["rule"] = plain(row["family"].lower().replace("_", " "))
     if (listed := entry_for(item, priority)):
@@ -347,7 +292,7 @@ def lane_row(entry: dict) -> dict:
     """T-3472 (owner 13 Nov 2026: "index and stock options shows 0 since long time"): an options lane setup of today with
     no queue row (alerted and ended, missed, not alerted) as an info row under its option button, with the lane's words."""
     symbol = str(entry.get("symbol") or "")
-    group = _LANE_GROUP.get(desk_action.asset_lane({"category": "OPTION_IDEA", "symbol": symbol}), "stock_option")
+    group = _LANE_GROUP.get(desk_row_kinds.asset_lane({"category": "OPTION_IDEA", "symbol": symbol}), "stock_option")
     # T-3915: the display name; a setup the lane found no contract for says so ('Buy IREDA CE · no contract picked')
     name = (contract_name(entry.get("tradingsymbol"), symbol)
             or " · ".join(x for x in (" ".join(x for x in (symbol, str(entry.get("side") or "")) if x),
@@ -364,7 +309,7 @@ SIGNALS_FACT = "Signals today"
 
 
 def lane_key(entry: dict) -> str | None:
-    """T-4054: an options lane setup's contract key (desk_action.contract_key's form: a lane setup is always a buy)."""
+    """T-4054: an options lane setup's contract key (desk_row_kinds.contract_key's form: a lane setup is always a buy)."""
     ts = str(entry.get("tradingsymbol") or "").strip().upper()
     return f"{ts}:BUY" if ts else None
 
@@ -942,9 +887,9 @@ def act_rows(result: dict) -> list[dict]:
             status, band, _why, _ready, part = idea_state(item, lane, held)
             if band == ACT:
                 rows.append({"key": f"idea:{item.get('event_id')}", "band": band, "group": _LANE_GROUP.get(
-                    desk_action.asset_lane(item), "other"), "label": idea_label(item), "status": status, "part": part,
+                    desk_row_kinds.asset_lane(item), "other"), "label": idea_label(item), "status": status, "part": part,
                     "at": _time(item), "changed_at": changed_at(item), "idea_id": pay.get("idea_id"), "kind": "idea",
-                    "contract_key": desk_action.contract_key(item)})
+                    "contract_key": desk_row_kinds.contract_key(item)})
     why = queue.get("why_none") if isinstance(queue.get("why_none"), dict) else {}
     listed |= {str(e["idea_id"]) for e in why.get("lifecycle_rows") or [] if isinstance(e, dict) and e.get("idea_id")}
     listed |= {str(e["idea_id"]) for e in why.get("lane_rows") or [] if isinstance(e, dict) and e.get("idea_id")}

@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Any
 
 from ideas.ideas import desk_action
+from ideas.ideas import desk_row_kinds
 from shared.contracts.numeric import finite_number as _num
 from ideas.clock import hhmm_of
 
@@ -144,7 +145,7 @@ def idea_levels(item: dict, plain) -> list[dict]:
     """Entry, stop, every target (the premium for an option, the price for a stock), then the trigger and the
     invalidation on the underlying."""
     lv, detail = desk_action.levels_of(item), _detail(item)
-    option = desk_action.kind_of(item) == "OPTION"
+    option = desk_row_kinds.kind_of(item) == "OPTION"
     unit = "premium" if option else ""
     targets = [t for t in (_num(x) for x in (detail.get("targets") or [])) if t is not None and t > 0]
     out = [_level("entry", "Entry", lv["entry"], unit), _level("stop", "Stop", lv["stop"], unit)]

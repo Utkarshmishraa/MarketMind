@@ -13,6 +13,7 @@ import pytest
 from ideas.alerts import feed, service
 from ideas.alerts.kinds import spec_kind_of
 from ideas import desk_view
+from ideas import desk_view_words
 from shared.contracts.option_contract import Contract
 from ideas.ideas.store import IdeaStore
 from ideas.ideas.strategy_ideas import card as card_mod, live, post, propose as pp
@@ -197,7 +198,7 @@ def test_the_desk_shows_a_strategy_idea_as_a_watch_row_with_its_lines_and_what_c
     ideas = [r for r in served if r["kind"] == "strategy"]
     assert len(ideas) == 2
     condor = next(r for r in ideas if "iron condor" in r["label"])
-    assert condor["band"] == desk_view.WATCH and condor["group"] == "strategy" and condor["status"] == "Not certified"
+    assert condor["band"] == desk_view_words.WATCH and condor["group"] == "strategy" and condor["status"] == "Not certified"
     assert [n["name"] for n in condor["numbers"]] == ["Credit", "Max loss"]
     assert any(line.startswith("Fits your budget: Yes") for line in condor["lines"])
     assert all(len(line) < 100 for line in condor["lines"] + condor["case"]["why"])

@@ -24,7 +24,7 @@ from ideas.ideas.lifecycle import STAGED_FAMILIES, Idea, IdeaEvent
 from shared.contracts.ideas_params import QuoteAgeNotConfigured, quote_max_age_seconds
 from ideas.ideas.policy import apply_notification_budget
 from shared.session import IST
-from ideas.ideas.store import WITHDRAWN
+from ideas.ideas.store_schema import WITHDRAWN
 
 _log = logging.getLogger(__name__)
 

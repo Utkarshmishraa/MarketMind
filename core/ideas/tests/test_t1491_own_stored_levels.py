@@ -21,7 +21,8 @@ from ideas.ideas.lifecycle import open_idea
 from shared.contracts.ideas_params import load_params
 from shared.contracts.bar import Bar
 from ideas.ideas.idea_rows import idea_from_stored
-from ideas.ideas.store import OWN_LEVELS_KEY, IdeaStore
+from ideas.ideas.store import IdeaStore
+from ideas.ideas.store_schema import OWN_LEVELS_KEY
 from ideas.tests.fake_kite import at_ist, build_service
 from ideas.tests.test_t2014_side_cap_and_direction import _config, _screen, store  # noqa: F401
 
