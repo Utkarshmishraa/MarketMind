@@ -3,6 +3,7 @@ secrets and private bodies hidden, route timings against the one budget rule, on
 a body limit. Each test fails on the old code (no chain: FastAPI's {"detail": ...}, no headers, no limit, no line)."""
 from __future__ import annotations
 
+import json
 import logging
 
 import pytest
@@ -115,6 +116,25 @@ def test_private_bodies_are_never_shown():
     assert body_text(b'{"password": "x", "symbol": "NIFTY"}', "/api/login") == '{"password":"[REDACTED]","symbol":"NIFTY"}'
     assert body_text(b"x" * 500, "/api/market/indices").endswith("... (500 bytes)")
     assert hidden_query("api_key=1&access_token=2&ts=NIFTY") == "api_key=[hidden]&access_token=[hidden]&ts=NIFTY"
+
+
+def test_a_long_body_is_cut_before_it_is_redacted_and_a_secret_in_the_shown_part_stays_hidden():
+    """T-4132: only REDACT_WINDOW characters of a body are redacted (the whole 4 KB capture cost ~0.3 ms on every
+    market-data quote answer); a secret that starts in the shown part is still redacted whole."""
+    from shared.observability.http_chain import CONSOLE_BODY, REDACT_WINDOW
+    raw = (b'{"quotes": "' + b"y" * 120 + b'", "access_token": "SIMSECRET1234567890", "rest": "' + b"z" * 4000)[:4096]
+    shown = body_text(raw, "/api/market/option-quotes", total=9000)
+    assert "SIMSECRET" not in shown and "[REDACTE" in shown and shown.endswith("... (9,000 bytes)")
+    assert len(shown) <= CONSOLE_BODY + len("... (9,000 bytes)") and REDACT_WINDOW >= 2 * CONSOLE_BODY
+    assert body_text(b'{"checks": [{"name": "margins"}]}', "/api/diagnostics/kite") == HIDDEN
+    # a whole body with a secret-named field in the shown part is still walked and hidden by name
+    named = json.dumps({"email": "sim@example.invalid", "rows": ["r" * 50] * 20}).encode()
+    assert len(named) > REDACT_WINDOW
+    shown = body_text(named, "/api/market/indices")
+    assert "sim@example" not in shown and shown.startswith('{"email":"[REDACTED]"')
+    # a long quote answer without such a name is shown from its raw start (instrument_token is no secret)
+    quote = json.dumps({"instrument_token": 12345, "last_price": 101.5, "rows": ["q" * 50] * 20}).encode()
+    assert body_text(quote, "/api/market/quotes").startswith('{"instrument_token": 12345, "last_price": 101.5')
 
 
 def test_a_trades_answer_line_hides_its_body(caplog):
