@@ -116,7 +116,7 @@ def test_t3804_with_the_switch_off_the_heavy_profile_is_never_held_for_the_vm_si
     rows = container(N["JOBS_CPUS_OFF_MARKET"], N["JOBS_MEMORY_MB"])
     session_vm = float(CONF["WSL_VM_SESSION_MEMORY_MB"]) * 0.975
     note, calls, _ = step(tmp_path, NIGHT, rows, heavy="running: backtest_run", vm=(session_vm, 12))
-    room = int(session_vm - float(CONF["VM_DOCKER_RESERVE_MB"]) - LIVE_MB)
+    room = min(int(CONF["JOBS_MEMORY_HEAVY_MB"]), int(session_vm - float(CONF["VM_DOCKER_RESERVE_MB"]) - LIVE_MB))   # 16 GB session VM: the heavy ask is the bound
     assert note["profile"] == "OFF_HEAVY" and "held" not in note and calls == update(10, room)
     note, calls, _ = step(tmp_path, NIGHT, rows, heavy="running: backtest_run", vm=None)
     assert note["profile"] == "OFF_IDLE" and "size is unknown" in note["held"] and calls == []
