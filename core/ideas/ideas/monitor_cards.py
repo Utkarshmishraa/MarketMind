@@ -240,7 +240,7 @@ def _service_feed(store, alerts: list[dict], active: list[dict] | None, now: dat
 def _stamp_idea_alerts(store, alerts: list[dict], lanes: dict[str, list[dict]], active: list[dict] | None, now: datetime) -> None:
     """T-3092 / T-3093: every idea alert states its verification status and direction exposure now and carries its rank."""
     from ideas.ideas import desk_action, direction_arbiter
-    _stamp_records(store, lanes, desk_action.LANES)
+    _refresh_records(store)
     try:
         desk_action.stamp_alert_verification(alerts, lanes)
     except Exception:  # noqa: BLE001 - T-3114: a stamping failure never takes down the feed; no alert then says Ready
@@ -263,13 +263,13 @@ def _stamp_idea_alerts(store, alerts: list[dict], lanes: dict[str, list[dict]], 
         _log.warning("idea_alert_flow_failed", exc_info=True)
 
 
-def _stamp_records(store, lanes: dict[str, list[dict]], names: tuple[str, ...]) -> None:
-    """Each idea row's record of past alerts of its kind (ideas/alert_record.py), read once per change of the outcome
-    store. A label only: it never changes a lane, a tier, a rank or a sound; an unreadable store leaves the rows bare."""
+def _refresh_records(store) -> None:
+    """The record of past alerts by kind (ideas/alert_record.py), read again only when the outcome store changed; the
+    alert cards and the Ideas rows are worded from it. A label only: it never changes a lane, a tier, a rank or a sound."""
     from ideas import alert_record
     from ideas.paper_ledger import ledger_path
     try:
-        alert_record.stamp_items([i for lane in names for i in lanes.get(lane) or []], ledger_path(store.database_path))
+        alert_record.refresh(ledger_path(store.database_path))
     except Exception:  # noqa: BLE001 - the record is a label: its failure never touches the feed or the queue
         _log.warning("alert_record_stamp_failed", exc_info=True)
 

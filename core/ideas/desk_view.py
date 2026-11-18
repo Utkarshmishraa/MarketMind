@@ -268,7 +268,8 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
     _fold_and_label(row, item, lv)
     news_row(row, item.get("news_context"))
     opinion_row(row, item.get("second_opinion"))
-    record_row(row, item.get("record"))
+    from ideas import alert_record
+    record_row(row, alert_record.current_view(item))
     if detail.get("my_strategy") or item.get("my_strategy"):
         row["my_strategy"] = True   # the owner's own setup: the front door refuses this read to anyone else (T-3383)
         row["edge_rank"] = my_strategies.edge_rank(desk_view_facts.my_grade(item))   # T-3358: orders rows, never hides

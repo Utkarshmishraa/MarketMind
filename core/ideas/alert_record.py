@@ -162,7 +162,7 @@ def line_words(which: str, cell: Mapping, min_n: int) -> tuple[str, str]:
     modelled = int(cell.get("modelled") or 0)
     priced = f" {modelled} of them on a modelled premium." if modelled else ""
     if n < min_n:
-        return (f"{head}: not enough of this kind yet ({n} of {min_n})",
+        return (f"{head}: not enough of this kind yet ({n} of {min_n}{when})",
                 f"{head}: not enough alerts of this kind yet ({n} of {min_n}){when}.{priced}")
     avg = rupees(cell["net_rs"] / n, signed=True)
     return (f"{head}: target 1 first {cell['t1']} of {n}, {avg} a lot{when}",
@@ -241,14 +241,22 @@ def min_n() -> int:
     return value
 
 
-def stamp_items(items: Iterable[dict], path: str | Path) -> int:
-    """Each idea item gets ``record`` (view()); returns how many. An unreadable store stamps nothing."""
+def refresh(path: str | Path) -> bool:
+    """Called once per monitor build: reads the store again only when it changed (a stat otherwise) and keeps it as
+    the current table the Ideas rows and alert cards are worded from. False when the store is unreadable (then no
+    record is drawn, never a stale one)."""
     got = table(path)
-    if got is None:
-        return 0
-    floor, count = min_n(), 0
-    for item in items:
-        if isinstance(item, dict) and isinstance(item.get("payload"), dict) and item["payload"].get("idea_id"):
-            item["record"] = view(got, item_kind(item), floor)
-            count += 1
-    return count
+    floor = min_n() if got is not None else None
+    with _lock:
+        _cache.update(current=got, current_min_n=floor)
+    return got is not None
+
+
+def current_view(item: Mapping) -> dict | None:
+    """view() of an Ideas queue item from the current table; None before the first refresh or when unreadable. The
+    rows carry nothing extra: the served /monitor body keeps its size (each row is worded where it is drawn)."""
+    with _lock:
+        got, floor = _cache.get("current"), _cache.get("current_min_n")
+    if got is None or floor is None or not isinstance(item, Mapping):
+        return None
+    return view(got, item_kind(item), floor)

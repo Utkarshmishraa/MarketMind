@@ -49,7 +49,7 @@ def test_sent_and_paper_never_mixed_and_only_scored_live_results_count():
 def test_under_the_minimum_no_rate_and_no_average():
     table = ar.group([rec(i) for i in range(12)])
     v = ar.view(table, KEY, 30)
-    assert [c["text"] for c in v["chips"]] == ["Past sent alerts: not enough of this kind yet (12 of 30)"]
+    assert [c["text"] for c in v["chips"]] == ["Past sent alerts: not enough of this kind yet (12 of 30, to 16 Nov)"]
     words = v["chips"][0]["text"] + v["chips"][0]["title"]
     assert "not enough alerts of this kind yet (12 of 30)" in words
     assert "₹" not in words and "%" not in words and "target 1" not in words
@@ -62,7 +62,7 @@ def test_from_the_minimum_counts_and_average_after_costs_with_as_of():
     v = ar.view(ar.group(rows), KEY, 30)
     sent, paper = v["chips"]
     assert sent["text"] == "Past sent alerts: target 1 first 14 of 40, −₹300 a lot, to 16 Nov"
-    assert paper["text"] == "Past paper alerts: not enough of this kind yet (3 of 30)"
+    assert paper["text"] == "Past paper alerts: not enough of this kind yet (3 of 30, to 16 Nov)"
     assert "after costs" in sent["title"] and "As of 17 Nov 20:10 IST." in sent["title"]
     assert "3 of them on a modelled premium" in sent["title"] and "Not a prediction" in sent["title"]
     assert v["as_of"] == BUILT
@@ -116,38 +116,45 @@ def _write(path, rows):
             conn.commit()
 
 
-def test_store_read_is_cached_on_the_store_change_and_stamps_items(tmp_path, monkeypatch):
+def test_store_read_is_cached_on_the_store_change(tmp_path, monkeypatch):
+    monkeypatch.setattr(ar, "_cache", {})
     path = tmp_path / "t-paper-ledger.sqlite3"
     assert ar.table(path) == {"kinds": {}, "as_of": None}   # no store yet: every alert says no record yet
     _write(path, [rec(1)])
     reads = []
     real = ar.read_rows
     monkeypatch.setattr(ar, "read_rows", lambda p: reads.append(p) or real(p))
-    first = ar.table(path)
-    assert ar.table(path) is first and len(reads) == 1          # unchanged store: no second read
+    assert ar.refresh(path) and ar.refresh(path) and len(reads) == 1   # unchanged store: one read, then a stat
     _write(path, [rec(2)])
-    assert ar.table(path)["kinds"][KEY]["sent"]["n"] == 2 and len(reads) == 2
+    assert ar.refresh(path) and len(reads) == 2
     item = {"category": "OPTION_IDEA", "payload": {"idea_id": "x", "family": "BREAKOUT", "kind": "OPTION", "symbol": "NIFTY",
                                                     "contract": {"tradingsymbol": "NIFTY26NOV24000CE"}}}
-    other = {"category": "TRADE", "payload": {}}
-    assert ar.stamp_items([item, other], path) == 1
-    assert item["record"]["chips"][0]["text"] == "Past sent alerts: not enough of this kind yet (2 of 30)"
-    assert "record" not in other
+    assert ar.current_view(item)["chips"][0]["text"] == "Past sent alerts: not enough of this kind yet (2 of 30, to 16 Nov)"
+    monkeypatch.setattr(ar, "read_rows", lambda p: (_ for _ in ()).throw(OSError("locked")))
+    _write(path, [rec(3)])
+    assert not ar.refresh(path) and ar.current_view(item) is None    # unreadable: no chip, never a stale one
 
 
-def test_ideas_card_and_alert_card_carry_the_chips_and_nothing_else_changes():
+def test_before_any_refresh_no_chip_is_drawn(monkeypatch):
+    monkeypatch.setattr(ar, "_cache", {})
+    assert ar.current_view({"payload": {"idea_id": "x"}}) is None
+
+
+def test_ideas_card_and_alert_card_carry_the_chips_and_nothing_else_changes(monkeypatch):
     from ideas import desk_view
     from ideas.ideas import desk_action
+    monkeypatch.setattr(ar, "_cache", {})
     item = {"event_id": "e1", "category": "OPTION_IDEA", "status": "PENDING_APPROVAL",
             "payload": {"idea_id": "x", "family": "BREAKOUT", "kind": "OPTION", "symbol": "NIFTY", "event_type": "NEW_IDEA",
                         "contract": {"underlying": "NIFTY", "tradingsymbol": "NIFTY26NOV24000CE", "option_type": "CE"}}}
     bare = desk_view.idea_row(dict(item), "items")
-    item["record"] = ar.view(ar.group([rec(1)]), KEY, 30)
-    row = desk_view.idea_row(item, "items")
+    assert "record" not in desk_action._alert_card(item)
+    monkeypatch.setitem(ar._cache, "current", ar.group([rec(1)]))
+    monkeypatch.setitem(ar._cache, "current_min_n", 30)
+    row = desk_view.idea_row(dict(item), "items")
     assert row["chips"][:len(bare["chips"])] == bare["chips"]
-    assert row["chips"][-1]["text"] == "Past sent alerts: not enough of this kind yet (1 of 30)"
+    assert row["chips"][-1]["text"] == "Past sent alerts: not enough of this kind yet (1 of 30, to 16 Nov)"
     assert "As of 17 Nov 20:10 IST" in row["chips"][-1]["title"]
-    assert (row["status"], row["band"]) == (bare["status"], bare["band"])
-    card = desk_action._alert_card(item)
-    assert card["record"] == {"chips": item["record"]["chips"]}
-    assert "record" not in desk_action._alert_card({"event_id": "e2", "payload": {}})
+    assert (row["status"], row["band"], row.get("rank")) == (bare["status"], bare["band"], bare.get("rank"))
+    assert desk_action._alert_card(item)["record"] == {
+        "chips": [{"text": "Past sent alerts: not enough of this kind yet (1 of 30, to 16 Nov)", "tone": "mute"}]}

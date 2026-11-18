@@ -885,8 +885,15 @@ def _alert_card(row: dict) -> dict:
     return {"event_id": row.get("event_id"), **({"plan_line": plan} if plan else {}),
             "payload": {"event_type": pay.get("event_type"), "price": pay.get("price"), "detail": {"stop": detail.get("stop")}},
             **({"risk_1_lot": {"text": risk["text"]}} if isinstance(risk, dict) and isinstance(risk.get("text"), str) else {}),
-            # how past alerts of its kind did (ideas/alert_record.py): its chips only; never the alert's tier or sound
-            **({"record": {"chips": row["record"]["chips"]}} if isinstance(row.get("record"), dict) and row["record"].get("chips") else {})}
+            **_record_of(row)}
+
+
+def _record_of(row: dict) -> dict:
+    """How past alerts of the idea's kind did (ideas/alert_record.py): the chips' words only (the full sentences are the
+    Ideas card's chip title; the /monitor body keeps its size). Never the alert's tier, rank or sound."""
+    from ideas import alert_record
+    got = alert_record.current_view(row)
+    return {"record": {"chips": [{"text": c["text"], "tone": c["tone"]} for c in got["chips"]]}} if got else {}
 
 
 def stamp_idea_flow(alerts: list[dict], lanes: dict[str, list[dict]], exposure: dict[str, dict], flow: dict | None,
