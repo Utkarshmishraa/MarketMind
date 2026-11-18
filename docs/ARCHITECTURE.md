@@ -857,8 +857,8 @@ service sets its own; 413), the existing cross-site guard, and the one error sha
 `{action, outcome, reason, hint, detail}`; `detail` keeps FastAPI's old field while callers move to `reason`). Each
 service keeps its own auth (service tokens, the web proxy's session).
 
-**Per service: its one role, its layers today, its migration order.** Order rule: smallest blast radius first, the
-protected capture last, nothing that another agent holds that night, each service in its own release.
+**Per service: its one role, its layers today, its migration order** (the moves: T-4132). Order rule: smallest blast
+radius first, the protected capture last, nothing that another agent holds that night, each service in its own release.
 
 | # | Service (owners.yaml) | One role | Layers today | Chain | Next step |
 |---|---|---|---|---|---|
