@@ -2,7 +2,7 @@
 // storiesOn also matched a stock's symbol as a word of the headline. A stock is matched by its tags only (the AI
 // service's one name matcher); an index, rarely tagged, still by its names. SIMULATED stories; fails on the old code.
 import {describe, expect, it} from 'vitest';
-import {storiesOn} from '../lib/story-match.js';
+import {storiesOn} from '../lib/story-match';
 import {mapStory} from '../components/ai/news/model';
 
 const story = (key, title, symbols) => ({key, title, symbols});

@@ -4,7 +4,7 @@
 import {kpiMoney, signedNumber} from '@/lib/ui-core/money.js';
 import {NEEDS_A_LOOK_RULE} from './holdings-view';
 import {mapKiteHoldings} from './model';
-import {beforeOpenLine} from '@/lib/ui-core/empty-words.js';
+import {beforeOpenLine} from '@/lib/ui-core/empty-words';
 import {dayLabel as isoDayLabel} from '@/lib/market-calendar.js';
 
 const isNum = v => typeof v === 'number' && Number.isFinite(v);

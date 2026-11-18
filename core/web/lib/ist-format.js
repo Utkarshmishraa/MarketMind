@@ -131,7 +131,7 @@ export function timestampAge(stamp, now = Date.now()) {
 // UI refinement X9 (review of 16 Nov 2026: ISO dates on 10+ screens: "2026-11-13", "expiry 2026-11-17", "SESSION
 // 2026-11-11", "refreshed 2026-11-07"): the ONE day format of every screen, "Fri 13 Nov". A bare 'YYYY-MM-DD' (a
 // session day) is read as that IST calendar day, never shifted by the browser's zone. The guard SCREEN_GUARD
-// (lib/plain-words.js) fails a page model whose text still carries an ISO date.
+// (lib/plain-words.ts) fails a page model whose text still carries an ISO date.
 const DAY_KEY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const asDay = value => (typeof value === 'string' && DAY_KEY.test(value.trim()) ? `${value.trim()}T12:00:00+05:30` : value);
 /** "Fri 13 Nov" for a session day ('2026-11-13'), a stamp or epoch ms; '' when unreadable. */

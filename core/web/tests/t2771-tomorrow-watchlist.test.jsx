@@ -5,7 +5,7 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
 import TomorrowWatchlist, {WatchlistResults} from '../components/dashboard/TomorrowWatchlist';
-import {briefLine, resultsView, watchlistView} from '../lib/tomorrow-watchlist.js';
+import {briefLine, resultsView, watchlistView} from '../lib/tomorrow-watchlist';
 import {phaseCardView} from '../components/dashboard/PhaseCard';
 import {buildView, dashboardCards} from '../components/dashboard/Dashboard';
 import {configContext} from './support/config-context';

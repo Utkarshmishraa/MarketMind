@@ -7,7 +7,7 @@
 import {useContext} from 'react';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {EmptySessionContext} from '@/components/ui/EmptyState';
-import {offMarketMode} from '@/lib/ui-core/session-mode.js';
+import {offMarketMode} from '@/lib/ui-core/session-mode';
 import styles from './SystemScreens.module.css';
 
 /** UI refinement S7 (review of 16 Nov 2026, off-market: 8 rows "0 of N captured", 6 indices "Not recorded" and an empty

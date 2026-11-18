@@ -1,7 +1,7 @@
 // T-3582 (review 14 Nov 2026): Trades shows Today's M2M (before charges) as its own labelled tile beside the positions
 // P&L from entry; an unknown figure shows its reason, never 0; off-market the label names the session date.
 import {describe, expect, it} from 'vitest';
-import {totalsKpis, M2M_LABEL, TODAY_LABEL, TRADES_KPI_HELP} from '../lib/trade-totals.js';
+import {totalsKpis, M2M_LABEL, TODAY_LABEL, TRADES_KPI_HELP} from '../lib/trade-totals';
 
 const WEEK = {net: 900, trades: 5};
 

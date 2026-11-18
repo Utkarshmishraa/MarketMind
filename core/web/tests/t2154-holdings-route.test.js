@@ -5,7 +5,7 @@ import {existsSync, readFileSync, readdirSync} from 'node:fs';
 import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 import nextConfig from '../next.config.js';
-import {PAGE_NAMES} from '../lib/page-names.js';
+import {PAGE_NAMES} from '../lib/page-names';
 
 const WEB = path.resolve(__dirname, '..');
 const files = dir => readdirSync(dir, {withFileTypes: true}).flatMap(e => {

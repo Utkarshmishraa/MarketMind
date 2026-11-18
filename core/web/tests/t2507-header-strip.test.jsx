@@ -6,10 +6,10 @@
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
-import {dataFreshness} from '../lib/data-freshness.js';
+import {dataFreshness} from '../lib/data-freshness';
 import {alertsChipView, ALERT_HISTORY_HREF} from '../components/alerts-global/alert-count.js';
 import {dayLine, marketPanelView} from '../components/shell/market-panel.js';
-import {shellHealth} from '../lib/shell-health.js';
+import {shellHealth} from '../lib/shell-health';
 import {configContext} from './support/config-context.js';
 import {servedData, servedReadiness} from './support/served-readiness.js';
 
@@ -23,7 +23,7 @@ const lean = (header) => shellHealth({schema: 'mm.operations_board.v1', computed
 // T-2509 W: the Data chip only words the server's header.data (core/ideas/header_facts.py data_freshness). Old code: it
 // computed prices from the index stamps and capture from the board cards, and read a {prices, capture} block the server
 // never sends.
-describe('the Data chip: prices and capture in one, read from the server (lib/data-freshness.js)', () => {
+describe('the Data chip: prices and capture in one, read from the server (lib/data-freshness.ts)', () => {
   it('"Prices 2 s · capture OK"; the status read age is only the tooltip', () => {
     const d = dataFreshness({lean: lean({data: servedData()}), at: NOW - 4000, now: NOW});
     expect(d).toMatchObject({text: 'Prices 2 s · capture OK', tone: 'ok'});

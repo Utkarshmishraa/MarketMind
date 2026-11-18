@@ -5,9 +5,9 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {backendFetch, resetReadOrder} from '../lib/api-client.js';
 import {FIRST_PATHS, MAX_IN_FLIGHT, createReadScheduler, laneOf} from '../lib/read-order';
-import {SWITCHES_PATH} from '../lib/session-controls.js';
-import {CONFIG_CONTEXT_PATH} from '../lib/config-context.js';
-import {SHELL_HEALTH_PATH} from '../lib/shell-health.js';
+import {SWITCHES_PATH} from '../lib/session-controls';
+import {CONFIG_CONTEXT_PATH} from '../lib/config-context';
+import {SHELL_HEALTH_PATH} from '../lib/shell-health';
 import {TEST_MODE_PATH} from '../lib/test-mode';
 import {DATASETS, QUERY_KEYS, SHELL_MACHINE_PATH} from '../hooks/query-core';
 

@@ -10,8 +10,8 @@ import {fileURLToPath} from 'node:url';
 import {describe, expect, it, vi} from 'vitest';
 import {renderWithQuery} from './support/render-query.jsx';
 import {CAPS_CODE, CAPS_OK} from './support/plain-words-guard';
-import {mergeView, hasOpen, rowsOf} from '../lib/trades-view.js';
-import {totalsKpis, tradesWords, TRADES_KPI_HELP, TODAY_LABEL} from '../lib/trade-totals.js';
+import {mergeView, hasOpen, rowsOf} from '../lib/trades-view';
+import {totalsKpis, tradesWords, TRADES_KPI_HELP, TODAY_LABEL} from '../lib/trade-totals';
 import {changeType, OPEN_PERIOD_MS} from '../hooks/useTradesView';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/trades', useRouter: () => ({push: () => {}}),
@@ -188,7 +188,7 @@ describe('small, separate, no Desk logic', () => {
   // owner 9 Nov 2026: the restored history cards sit in components/trades/history (every file of the folder tree counts)
   const files = fs.readdirSync(path.join(ROOT, 'components/trades'), {recursive: true}).filter(f => /\.(jsx?|tsx?|css)$/.test(f))
     .map(f => `components/trades/${String(f).replace(/\\/g, '/')}`)
-    .concat(['lib/trades-view.js', 'lib/trade-totals.js', 'hooks/useTradesView.ts', 'app/trades/page.jsx']);
+    .concat(['lib/trades-view.ts', 'lib/trade-totals.ts', 'hooks/useTradesView.ts', 'app/trades/page.jsx']);
   it('no Trades file imports the Desk\'s shared logic, and none is over 400 lines', () => {
     for (const f of files) {
       const src = fs.readFileSync(path.join(ROOT, f), 'utf8');

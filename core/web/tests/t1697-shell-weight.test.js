@@ -67,13 +67,13 @@ describe('T-1697 the shell loads only what every page needs', () => {
   // next/dynamic, which did not split its client tabs, so Idea families downloaded Alert review's Desk logic.
   it('Trades and the Dashboard read small shared rules, not another page\'s model', () => {
     const trades = staticClosure('app/trades/page.jsx');
-    expect(trades).toContain('lib/trades-view.js');   // owner 8 Nov 2026: the page reads its one view, worked out by the service
+    expect(trades).toContain('lib/trades-view.ts');   // owner 8 Nov 2026: the page reads its one view, worked out by the service
     for (const heavy of ['lib/desk-logic/desk-rows.js', 'lib/desk-logic/desk-format.js', 'lib/desk-logic/desk-model.js',
       'components/chart/model.js', 'lib/chart-history.js']) {
       expect(trades, heavy).not.toContain(heavy);
     }
     const dashboard = staticClosure('app/home/page.jsx');
-    expect(dashboard).toContain('lib/missing-words.js');
+    expect(dashboard).toContain('lib/missing-words.ts');
     expect(dashboard).not.toContain('components/trades/TradesPage.jsx');
   });
 
@@ -86,7 +86,7 @@ describe('T-1697 the shell loads only what every page needs', () => {
     expect(tabs).toMatch(/import\('[./]+TestTab'\)/);
     const closure = staticClosure('app/research/page.jsx');
     for (const lazy of ['components/backtesting/TestTab.jsx', 'components/backtesting/BacktestTestDayRuns.jsx', 'components/backtesting/SetupTest.jsx',
-      'components/backtesting/DetailsDrawer.jsx', 'lib/desk-shared.js']) expect(closure, lazy).not.toContain(lazy);
+      'components/backtesting/DetailsDrawer.jsx', 'lib/desk-shared.ts']) expect(closure, lazy).not.toContain(lazy);
   });
 
   it("the production build keeps each page's CSS modules to that page (no cross-page CSS chunking)", async () => {
@@ -135,7 +135,7 @@ describe('T-2524 what the shell and the Desk page load first', () => {
     const closure = staticClosure('app/layout.jsx');
     for (const light of ['components/ask/AskLauncher.jsx', 'components/shell/MarketPanel.jsx', 'components/shell/StatusChips.jsx', 'components/shell/learn.js',
       'components/alerts-global/GlobalAlerts.jsx']) expect(closure, light).toContain(light);
-    for (const heavy of ['components/ask/AskMarketMind.jsx', 'lib/ask-marketmind.js', 'lib/ui-core/fact-format.js',
+    for (const heavy of ['components/ask/AskMarketMind.jsx', 'lib/ask-marketmind.ts', 'lib/ui-core/fact-format.ts',
       'lib/ui-core/plain-words.js', 'components/shell/MarketWhy.jsx', 'components/shell/ws-view.js', 'components/shell/teaching.js',
       'components/shell/HelpMenuBody.jsx', 'components/shell/ShellTour.jsx',
       // the alerts rail: its box, hook and rules load after the first paint (T-1655)
@@ -155,6 +155,6 @@ describe('T-2524 what the shell and the Desk page load first', () => {
   it("the Desk page reaches its own small view, not the Desk brain", async () => {
     const closure = staticClosure('app/ideas/page.jsx');
     expect(closure).toContain('components/desk/DeskView.jsx');
-    for (const heavy of ['lib/desk-shared.js', 'lib/desk-logic/']) expect(closure, heavy).not.toContain(heavy);
+    for (const heavy of ['lib/desk-shared.ts', 'lib/desk-logic/']) expect(closure, heavy).not.toContain(heavy);
   });
 });

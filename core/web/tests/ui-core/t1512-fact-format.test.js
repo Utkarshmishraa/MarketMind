@@ -1,7 +1,7 @@
-// T-1512: the one card-detail formatter (lib/ui-core/fact-format.js) shared by the Desk and the web. Fails on the old
+// T-1512: the one card-detail formatter (lib/ui-core/fact-format.ts) shared by the Desk and the web. Fails on the old
 // code: the module did not exist, and the Desk printed the owner's examples as raw dumps.
 import {describe, expect, it} from 'vitest';
-import {durationWords, fact, factValue, factsFrom, isoText, kpiBasisFacts, markdownBlocks, markdownPlain, splitFacts} from '../../lib/ui-core/fact-format.js';
+import {durationWords, fact, factValue, factsFrom, isoText, kpiBasisFacts, markdownBlocks, markdownPlain, splitFacts} from '../../lib/ui-core/fact-format';
 import {internalTokens} from '../../lib/ui-core/plain-words.js';
 
 const NOW = Date.parse('2026-10-23T09:50:00Z');   // 15:20 IST

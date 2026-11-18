@@ -4,7 +4,7 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
 import {WatchlistItems, WatchlistResults} from '../components/dashboard/TomorrowWatchlist';
-import {liveView, watchlistView} from '../lib/tomorrow-watchlist.js';
+import {liveView, watchlistView} from '../lib/tomorrow-watchlist';
 import {dayLines, signalMoveLine} from '../components/backtesting/MyStrategyCards';
 
 const LIVE = {state: 'LIVE', call: 'PE, bearish', pct: -1.2, since: 'since Fri close', word: 'with the call', price: 1747.5, at: 'at 10:20',

@@ -4,7 +4,7 @@
 // readiness (Kite login, F&O ban list, session calendar, today's data, market data, the start-of-day cash read),
 // Automation (nightly jobs, services, the session recorder; restored the checks had dropped), Safety
 // (backups, incidents). The AI is its own page (/ai, T-3409). The readiness items are the server's (core/ideas/header_facts.py, served on the operations
-// board as header.readiness, read through lib/readiness.js): their level and words are shown as served, never re-judged
+// board as header.readiness, read through lib/readiness.ts): their level and words are shown as served, never re-judged
 // here; a board without them (an older decisions service during a deploy) gives one "Not checked" item. Backups and
 // incidents are not readiness checks and come from the storage view and the board's own sections. Every item has
 // a level (act now / watch / info), a short `state` for the glance row, the full
@@ -84,7 +84,7 @@ const FIXES = Object.freeze({
 const TAB_NAMES = Object.freeze({'/system?view=kite': 'Kite and accounts', '/system#jobs-chain': 'Jobs', '/system#ban': 'F&O ban list',
   '/system?view=setup': 'Settings', '/system#storage-act': 'Storage', '/system': 'Health'});
 
-/** One served readiness item (lib/readiness.js readinessItems) as a Health item: its level, glance (the row's short
+/** One served readiness item (lib/readiness.ts readinessItems) as a Health item: its level, glance (the row's short
  *  state) and words (the drawer's sentence) as served; a server without a glance gives the level word, never the
  *  sentence on the card face. */
 export function readinessItem(x, figure = null) {

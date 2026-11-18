@@ -126,8 +126,17 @@ engine:
   # the three forward paper trials on their own rule code (ideas/ideas/paper_trials.py). Evidence rows only.
   families: [BREAKOUT, PULLBACK, INTRADAY_44EMA_PULLBACK, TRIAL_NIFTY_ORB60, TRIAL_NIFTY_GAPDOWN_GO,
              TRIAL_BANKNIFTY_ST30]
-  # MODELLED layer intervals. 5minute = the long period; minute = the finer, shorter period.
-  underlying_intervals: [5minute, minute]
+  # MODELLED layer bar basis: ONE interval per run (T-4124, quant study 20 Nov 2026: [5minute, minute] stored every
+  # signal of the 1-minute span twice, 22,994 second rows). The 5-minute series already holds the sessions only in the
+  # 1-minute archive, resampled (data.intraday_bars); engine.run refuses two intervals.
+  underlying_intervals: [5minute]
+  # T-4125: what a labelled trade needs to be booked (engine.booking_refusal); settings registry backtest.booking.
+  # A trade whose fill is not above its stop (no risk, no R) is never booked. An option entry under this many ticks of
+  # its contract (Rs 0.05 when the instrument master gives none) is never booked: on a 0.16 premium a 0.15 stop sat
+  # one paisa away and stop fills reached -11 R. UNCALIBRATED: 20 ticks = Rs 1.00, where the 17.5 % premium floor
+  # (ideas.yaml options.min_risk_pct) still spans 3-4 ticks.
+  booking:
+    min_entry_premium_ticks: 20
   # REAL_OPTION layer: the option families on recorded 1-minute premiums.
   real_option: true
   # Outcome horizon and ambiguous-bar rule come from config/validation.yaml `labelling` (one source of truth);

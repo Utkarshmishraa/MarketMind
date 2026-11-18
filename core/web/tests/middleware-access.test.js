@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server';
 import { middleware } from '../middleware.js';
 import { hostRefusal, LOOPBACK_WRITE_HEADER } from '../lib/host-guard.mjs';
 import { OWNER_READ_HEADER } from '../lib/owner-private.mjs';
-import { createWriteProxyService } from '../lib/server/service-write/write-proxy-service.server.js';
+import { createWriteProxyService } from '../lib/server/service-write/write-proxy-service.server';
 
 const request = (pathname, {method = 'GET', host = 'localhost:3000', origin, site = 'same-origin'} = {}) => {
   const headers = new Headers({host, 'sec-fetch-site': site, 'x-marketmind-peer': 'local'});   // T-3512: the web server's stamp for a connection from this PC

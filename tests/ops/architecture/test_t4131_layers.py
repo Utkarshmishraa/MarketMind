@@ -22,9 +22,6 @@ from .index import index, scan_python
 NOT_YET_ON_THE_CHAIN = {
     "core/market_data/api.py": ("T-4132", "migration order 3 (docs/ARCHITECTURE.md section 13): the chain changes every "
                                 "market-data answer; in session a market-data deploy needs the owner's reason, so off-market"),
-    "core/trades/api.py": ("T-4132", "migration order 4: core/trades is held by the P0 P&L work of 19 Nov 2026"),
-    "core/broker/src/app_factory.py": ("T-4132", "migration order 5: the broker's own controllers / services / DTOs "
-                                       "move behind the chain in one change"),
     "core/ideas/api.py": ("T-4132", "migration order 6: the largest app (167 routes); the chain first, then one router "
                           "at a time"),
     "ai/src/aiad/api/app.py": ("T-4132", "migration order 7: ai follows ai/AGENTS.md; its image must carry the shared "

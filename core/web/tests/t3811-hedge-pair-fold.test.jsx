@@ -2,7 +2,7 @@
 // accounts) the two hedged pairs filled the top of the list and pushed the other trades down; on Strategies the two
 // suggested pairs filled the first row. Each hedged pair now closes to one line (name and net P&L; an act-now word
 // stays on it), opens again, and the choice is remembered in this browser through the page's one fold store
-// (lib/ui-core/viewer-prefs.js). Fails on the old code: a pair had no Close control and always drew its whole card.
+// (lib/ui-core/viewer-prefs.ts). Fails on the old code: a pair had no Close control and always drew its whole card.
 // Fixed SIMULATED data, the client renderer on the small test DOM, no clock, no network, no pixels.
 import {afterAll, beforeAll, describe, expect, it, vi} from 'vitest';
 import {act} from 'react';
@@ -25,7 +25,7 @@ beforeAll(async () => {
   ({createRoot} = await import('react-dom/client'));
   ({HedgeGroup} = await import('../components/trades/TradesList.jsx'));
   ({StrategyBody} = await import('../components/trades/strategies/StrategyCard.jsx'));
-  ({FOLD_KEY} = await import('../lib/ui-core/viewer-prefs.js'));
+  ({FOLD_KEY} = await import('../lib/ui-core/viewer-prefs'));
 });
 afterAll(() => { delete globalThis.IS_REACT_ACT_ENVIRONMENT; delete globalThis.localStorage; });
 

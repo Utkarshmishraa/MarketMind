@@ -1,6 +1,6 @@
 """T-913: a closed trade names which of its events are retired alert types, read from config/alerts.yaml
 retired.events (shared.contracts.alert_types, the one list), so the client labels them "retired rule" without a
-list of its own (lib/personal-trades.js kept LIMIT_STOP_ADVISED / LIMIT_LOSS_EXIT and missed the DAILY_* types).
+list of its own (lib/personal-trades.ts kept LIMIT_STOP_ADVISED / LIMIT_LOSS_EXIT and missed the DAILY_* types).
 
 Old code: closed-trade rows carried only the event type names (no retired_events), so this fails on it. SIMULATED."""
 import json

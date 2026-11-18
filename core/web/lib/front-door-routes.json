@@ -54,7 +54,7 @@
     {"sources": ["/settings", "/session", "/batches", "/audit", "/ledger-maintenance"], "destination": "/system", "why": "their screens are tabs of System"},
     {"sources": ["/ai/news"], "destination": "/news", "why": "T-1403: News is /news again"},
     {"sources": ["/chat"], "destination": "/ai", "why": "T-1225: the old AI web app is retired; T-3409: its home is the AI page"},
-    {"sources": ["/holdings"], "destination": "/trades?tab=holdings", "why": "live check 29 Oct: /holdings was a 404; Holdings is Trades > Holdings (/trades?tab=holdings, lib/page-names.js)"}
+    {"sources": ["/holdings"], "destination": "/trades?tab=holdings", "why": "live check 29 Oct: /holdings was a 404; Holdings is Trades > Holdings (/trades?tab=holdings, lib/page-names.ts)"}
   ],
   "removed": [
     {"path": "/api/private-read/[...path]", "why": "T-3383 (compliance, 14 Nov 2026): every mixed ideas read it served stripped to a tester or viewer (monitor, inbox, alerts, day review, the Desk view and an idea's case) is an idea read, so it is refused whole to a viewer (private.refused); the strip handler and its strip rule are deleted, not aliased"},

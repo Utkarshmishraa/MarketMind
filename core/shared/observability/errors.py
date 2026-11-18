@@ -21,11 +21,14 @@ from http import HTTPStatus
 from typing import Any
 
 from shared.observability.redact import redact_text
-from shared.observability.request_context import correlation_id, request_id
+from shared.observability.request_context import CORRELATION_HEADER, correlation_id, request_id
 
 OUTCOMES = ("failed", "refused")
 SCOPE_IDS = "marketmind.ids"   # the scope key http_chain.RequestLog stores the request's ids under
 REASON_MAX = 300
+# a request cancelled before its answer started (the server is stopping): RequestTelemetry's and the chain's
+# CancelledAnswer's 503 say these words
+CANCELLED_DETAIL, CANCELLED_REASON = "request_cancelled", "server_shutting_down"
 _log = logging.getLogger("http")
 
 # a hint per status for the errors that carry none (what the user can do; '' = nothing useful to say)
@@ -146,8 +149,16 @@ def install_error_shape(app) -> None:
         _log.error("http_unhandled", exc_info=exc,
                    extra={"log_event": "http_unhandled", "log_fields": {"action": action, **ids}})
         hint = f"the error is logged with request id {ids['request_id']}" if ids["request_id"] else None
+        # T-4132: Starlette answers this one outside the chain's middleware (ServerErrorMiddleware is outermost), so
+        # the answer carries the chain's headers and ids itself
+        from shared.observability.http_chain import SECURITY_HEADERS
+        headers = {k.decode(): v.decode() for k, v in SECURITY_HEADERS}
+        if ids["request_id"]:
+            headers["x-request-id"] = ids["request_id"]
+        if ids["correlation_id"]:
+            headers[CORRELATION_HEADER] = ids["correlation_id"]
         return JSONResponse(error_body(action, "failed", reason, hint, detail="Internal Server Error"),
-                            status_code=500)
+                            status_code=500, headers=headers)
 
     app.add_exception_handler(AppError, app_error)
     app.add_exception_handler(StarletteHTTPException, http_error)

@@ -8,7 +8,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import {useDrawer} from '@/components/ui';
 import {alertChartHref} from '@/lib/alert-chart-link.js';
 import {istDateWeekday} from '@/lib/ist-format';
-import {valueFreshness} from '@/lib/data-freshness.js';
+import {valueFreshness} from '@/lib/data-freshness';
 import {Chip, DataTable} from '@/components/ui';
 import styles from './portfolio.module.css';
 import {plainCode} from '@/lib/plain-words';
@@ -101,7 +101,7 @@ export function afterExitCard(after) {
 // UI spec HO1 (16 Nov: 14 "<stock> · review · Account B (main)" cards and two empty ones made a long wall): ONE "Holding
 // review" table card (Stock · Verdict · Stop · Target · Odds), riskiest first; a row opens the drawer with that holding's
 // full review card. HO4: the head line in plain words, "Settings not tested yet · built Fri 13 Nov close".
-// The chip is lib/data-freshness.js valueFreshness (X5): "From Fri 13 Nov" when the build is older than the last session.
+// The chip is lib/data-freshness.ts valueFreshness (X5): "From Fri 13 Nov" when the build is older than the last session.
 export const REVIEW_COLUMNS = Object.freeze(['Stock', 'Verdict', 'Stop', 'Target', 'Reached the target before']);
 
 /** The head line: when it was built, that its rules are not back-tested yet, and the research label. */

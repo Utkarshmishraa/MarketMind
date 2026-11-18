@@ -88,7 +88,7 @@ OTHER_REASON = "another reason (named in the detail file)"
 LAYER_WORDS = {"REAL_OPTION": "options on recorded prices", "MODELLED": "options on modelled prices", "EQUITY": "stocks"}
 INTERVAL_WORDS = {"minute": "1-min bars", "day": "daily bars"}
 
-# The Research page's display names (core/web/lib/plain-words.js familyName over ui-core/plain-words.js CODES); the
+# The Research page's display names (core/web/lib/plain-words.ts familyName over ui-core/plain-words.js CODES); the
 # Python images carry no web folder, so the family entries of CODES are kept here and
 # backtest/tests/test_t3805_run_report.py fails when they differ from the web map.
 FAMILY_WORDS = {
@@ -108,7 +108,7 @@ def _cap(s: str) -> str:
 
 
 def family_name(key: Any) -> str:
-    """The Research page's name of a family key (familyName in core/web/lib/plain-words.js, the same steps)."""
+    """The Research page's name of a family key (familyName in core/web/lib/plain-words.ts, the same steps)."""
     raw = str(key or "").strip()
     if not raw:
         return ""

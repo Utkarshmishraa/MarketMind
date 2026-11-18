@@ -1,6 +1,6 @@
 'use client';
 // Every setting, the ONE settings list (System › Settings and, for the AI's, the AI page). Each registry row carries its enforcement chip (never
-// overridable, override with a written reason, advisory, not enforced); the controls (lib/session-controls.js
+// overridable, override with a written reason, advisory, not enforced); the controls (lib/session-controls.ts
 // buildControls) are the first group. The owner's writable controls change here: the alerts-per-day display cap (it
 // collapses extra new-idea alerts in the feed; nothing is approved, sent or ordered), the daily-loss limit (it only
 // colours the Desk's Room today; it never blocks, gates or sizes a trade) and the live switches (owner only; they apply

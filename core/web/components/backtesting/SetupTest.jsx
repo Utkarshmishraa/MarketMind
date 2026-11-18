@@ -70,7 +70,7 @@ const extraOn = (group, config) => group.fields.some(f => f.kind === 'switch' &&
  *  or has a problem. */
 // UI spec RT3 (16 Nov: "Starting values: the owner's sentence and house values, not tuned or validated." from
 // core/backtest/setup_runs.py): the line in plain words; any other served line is shown as sent.
-// WP-1: use lib/plain-words.js once the display-name map carries served sentences.
+// WP-1: use lib/plain-words.ts once the display-name map carries served sentences.
 const STARTING_WORDS = {"Starting values: the owner's sentence and house values, not tuned or validated.": 'Starting values: your defaults, not tested.'};
 export const startingWords = text => STARTING_WORDS[String(text || '').trim()] || text || '';
 

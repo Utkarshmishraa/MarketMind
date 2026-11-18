@@ -3,14 +3,14 @@
 //  - the shell's Ask launcher draws the same button as the panel and loads the panel on the first page "Ask about this"
 //    (mm:ask), which then opens with that page's symbol: nothing asked is lost;
 //  (T-3266: the Desk page's head start of its ~15 reads went with the old Desk; the Desk is one prepared read.)
-// Mocked reads (getJson), mini DOM, no network. Old code: lib/ask-open.js, AskLauncher and desk-reads.js did not exist.
+// Mocked reads (getJson), mini DOM, no network. Old code: lib/ask-open.ts, AskLauncher and desk-reads.js did not exist.
 import {afterAll, beforeAll, describe, expect, it, vi} from 'vitest';
 import {act} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {installMiniDom} from './support/mini-dom.js';
 
 const reads = vi.hoisted(() => []);
-vi.mock('../lib/get-json.js', () => ({getJson: async (url) => { reads.push(String(url)); return {items: []}; }}));
+vi.mock('../lib/get-json', () => ({getJson: async (url) => { reads.push(String(url)); return {items: []}; }}));
 
 let createRoot;
 beforeAll(async () => {
@@ -39,7 +39,7 @@ describe('T-2524 the Ask launcher', () => {
 
   it("a page's Ask about this before the panel is loaded opens it with that symbol", async () => {
     const {default: AskLauncher} = await import('../components/ask/AskLauncher.jsx');
-    const {openAsk} = await import('../lib/ask-open.js');
+    const {openAsk} = await import('../lib/ask-open');
     const host = document.createElement('div');
     const root = createRoot(host);
     act(() => root.render(<AskLauncher search="" />));

@@ -20,7 +20,7 @@
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
 - 18 Nov 16:01 IST · `3f908438` · collector deployed, check passed · collector at 3f908438; no ticket names this commit
-- 18 Nov 15:56 IST · `3f908438` · deployed, check passed · T-4077
+- 18 Nov 15:56 IST · `3f908438` · deployed, check passed · T-4077, T-4123
 - 18 Nov 12:02 IST · `30fd7c41` · partial: deployed web, broker, ideas, trades, market-data, jobs, ai; waiting for after the session: collector · collector at 30fd7c41; no ticket names this commit
 - 18 Nov 12:02 IST · `30fd7c41` · deployed in session (web,broker,ideas,trades,market-data,jobs,ai), check passed · T-4094, T-4102, T-4105
 - 18 Nov 11:17 IST · `9b2ac748` · never started: refused in session (collector would keep running the old code of core/backtest/core/cli.py, core/backtest/core/data.py,  · every service at 9b2ac748; no ticket names this commit

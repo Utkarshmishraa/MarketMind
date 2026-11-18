@@ -1,6 +1,6 @@
 "use strict";
 // T-2288 / T-3266: the two formatters the Backtest review and Trades' day card still read (words, todayIst; through
-// lib/desk-shared.js and desk-review.js). The rest went with the old Desk. Pure: no DOM, fetch or storage.
+// lib/desk-shared.ts and desk-review.js). The rest went with the old Desk. Pure: no DOM, fetch or storage.
 (function () {
   const {num} = require('./fmt-core.js');   // T-1724
   const DT_DAY = new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'});

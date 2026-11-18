@@ -8,8 +8,8 @@ import {LAYOUT} from '@/lib/ui-layout.js';
 import {ageChip, quoteStaleLimit, coarseDuration} from '@/lib/ui-core/age.js';
 import {kpiQty, kpiMoney, sentenceMoney, MINUS, NO_VALUE} from '@/lib/ui-core/money.js';
 import {ageOf, durationText} from '@/lib/ui-core/age.js';
-import {kpiState, changeTone} from '@/lib/ui-core/kpi-state.js';
-import {breakpointFor, fluidCols} from '@/lib/ui-core/breakpoint.js';
+import {kpiState, changeTone} from '@/lib/ui-core/kpi-state';
+import {breakpointFor, fluidCols} from '@/lib/ui-core/breakpoint';
 
 const CORE = fileURLToPath(new URL('../../lib/ui-core/', import.meta.url));
 describe('money', () => {
@@ -132,9 +132,12 @@ describe('breakpoints from the one layout config', () => {
   });
 });
 
-describe('the core is loadable by the Desk as plain static ES modules', () => {
+describe('the core is self-contained: plain ES modules, a sibling core file its only import', () => {
   it('has no imports (but a sibling core file), no DOM, no network and no bundler-only syntax', () => {
-    const files = readdirSync(CORE).filter(f => f.endsWith('.js'));
+    // T-4123 part 2: the files plain Node also loads stay JavaScript (age, intl-cache, money, plain-words: the CommonJS
+    // desk logic requires them) and a sibling JavaScript file is imported by its .js name; the rest are strict
+    // TypeScript, imported by the bare sibling name (no suffix, as the bundler and Vitest resolve it)
+    const files = readdirSync(CORE).filter(f => /\.(js|ts)$/.test(f));
     // T-1473: + the shared plain words; T-1513: + the no-inner-scroll rule; T-1512: + the card-detail formatter (it imports
     // its sibling plain-words.js)
     // T-1528: + the NIFTY plan words (it imports its sibling age.js); T-1405 c: + the memo comparators' one equality
@@ -145,12 +148,17 @@ describe('the core is loadable by the Desk as plain static ES modules', () => {
     // T-2642 Part 8: + provenance.js (the one provenance vocabulary, no import)
     // T-2875: + urgency-words.js (the one urgency levels and words, no import: the card grid says them)
     // T-3290: + page-help.js (the page's one help store: card and control lines for About this page, no import)
-    expect(files.sort()).toEqual(['age.js', 'backtest-status.js', 'breakpoint.js', 'empty-words.js', 'fact-format.js', 'inner-scroll.js', 'intl-cache.js', 'kpi-state.js', 'money.js', 'nifty-plan.js', 'page-frame.js', 'page-help.js', 'plain-words.js', 'provenance.js', 'rail.js', 'same-data.js', 'session-mode.js', 'size.js', 'urgency-words.js', 'viewer-prefs.js']);
+    expect(files.sort()).toEqual(['age.js', 'backtest-status.ts', 'breakpoint.ts', 'empty-words.ts', 'fact-format.ts', 'inner-scroll.ts', 'intl-cache.js', 'kpi-state.ts', 'money.js', 'nifty-plan.ts', 'page-frame.ts', 'page-help.ts', 'plain-words.js', 'provenance.js', 'rail.ts', 'same-data.ts', 'session-mode.ts', 'size.ts', 'urgency-words.ts', 'viewer-prefs.ts']);
+    const SIBLING = /^\s*import \{[^}]+\} from '\.\/([a-z-]+)(\.js)?';$/;
     for (const f of files) {
       const src = readFileSync(join(CORE, f), 'utf8');
-      // the one import form a static Desk page can load: a sibling file of this folder by its relative path
-      for (const m of src.matchAll(/^\s*import\b.*$/gm)) expect(m[0], f).toMatch(/^\s*import \{[^}]+\} from '\.\/[a-z-]+\.js';$/);
-      expect(src.replace(/^\s*import \{[^}]+\} from '\.\/[a-z-]+\.js';$/gm, ''), f).not.toMatch(/^\s*import\b|require\(|\bdocument\.|\bwindow\.|\bfetch\(|localStorage|process\.env|@\//m);
+      // the one import form: a sibling file of this folder by its relative path (.js for a JavaScript sibling, none for TS)
+      for (const m of src.matchAll(/^\s*import\b.*$/gm)) {
+        expect(m[0], f).toMatch(SIBLING);
+        const [, name, js] = SIBLING.exec(m[0]);
+        expect(files, `${f}: ${m[0]}`).toContain(`${name}.${js ? 'js' : 'ts'}`);
+      }
+      expect(src.replace(/^\s*import \{[^}]+\} from '\.\/[a-z-]+(\.js)?';$/gm, ''), f).not.toMatch(/^\s*import\b|require\(|\bdocument\.|\bwindow\.|\bfetch\(|localStorage|process\.env|@\//m);
       expect(src, f).toMatch(/^export (function|const) /m);
     }
   });

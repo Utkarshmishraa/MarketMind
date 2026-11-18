@@ -66,7 +66,7 @@ export function startSideReads({base, ids}, read = readOrNull) {
 
 
 // T-2163: a touch phone never plays alert sounds; a phone is the one phone rule (portrait, or held sideways: 800 x 384),
-// the same media query as the CSS phone blocks (lib/ui-core/breakpoint.js phoneMediaQuery from layout.json bp.phone)
+// the same media query as the CSS phone blocks (lib/ui-core/breakpoint.ts phoneMediaQuery from layout.json bp.phone)
 export function touchPhone(win) {
   try { return win.matchMedia('(pointer: coarse)').matches && win.matchMedia(phoneMediaQuery(LAYOUT)).matches; } catch { return false; }
 }

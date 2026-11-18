@@ -4,7 +4,7 @@
 // over the card grid), and the one drawer over the content. Every page ticket (P1-P8) fills these zones; the zones
 // themselves are the same on every page. Presentation only.
 import {useContext, useEffect, useRef, type ReactNode} from 'react';
-import {frameState, rankCards} from '@/lib/ui-core/page-frame.js';
+import {frameState, rankCards} from '@/lib/ui-core/page-frame';
 import {EmptySessionContext} from './EmptyState';
 import {DrawerProvider} from './Drawer';
 import KpiStrip, {type Kpi} from './KpiStrip';
@@ -32,7 +32,7 @@ export interface PageLayoutProps {
 
 /** Owner 16 Nov 2026 ("no two UI pages should look completely different"): THE page frame of every page: the KPI strip,
  *  the one state line, an optional left menu, the top block and the card grid in the act-now / watch / info order
- *  (lib/ui-core/page-frame.js rankCards), and the one drawer. System is the reference look. */
+ *  (lib/ui-core/page-frame.ts rankCards), and the one drawer. System is the reference look. */
 export default function PageLayout({kpis, cards, list, top, children, drawers, label, state = null, stateReason = '', keepOrder = false}: PageLayoutProps) {
   const session = useContext(EmptySessionContext);
   const line = (frameState as (o: object) => {kind: string; text: string; tone: string} | null)({state, reason: stateReason, session});

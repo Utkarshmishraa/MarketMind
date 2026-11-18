@@ -63,7 +63,7 @@ export type {DrawerContent, DrawerEntryProps} from './Drawer';
 export {default as PageBar} from './PageBar';
 export type {PageTab} from './PageBar';
 export {UnavailableState, StaleState, EmptyLine, AgeChip, Chip} from './StateLine';
-// T-4056: the one Updating mark while a new choice is read (the last answer stays on screen: lib/held-choice.js)
+// T-4056: the one Updating mark while a new choice is read (the last answer stays on screen: lib/held-choice.ts)
 export {UPDATING_WORD, UpdatingChip, markUpdating, markHeld} from './Updating';
 // T-1445: the clock for ages is the minute clock (an age can change at most once a minute); useAgeNow is the same hook
 export {useAgeNow, useNow} from './use-now';

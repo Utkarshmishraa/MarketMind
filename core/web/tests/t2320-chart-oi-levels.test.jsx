@@ -9,7 +9,7 @@ import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {renderWithQuery as render} from './support/render-query';
 import {OI_DEFAULT, OI_TOGGLES, oiAsked, oiOverlay, oiSymbol} from '../components/chart/oi-levels.js';
-import {NOT_TESTED, OI_LEARN, OI_NO_CHAIN} from '../lib/option-context.js';   // T-2322: the one shared option-context module
+import {NOT_TESTED, OI_LEARN, OI_NO_CHAIN} from '../lib/option-context';   // T-2322: the one shared option-context module
 import {chartToggleDefaults, flipToggle, learnNotes, readChartToggles, toolbarButtons, writeChartToggles} from '../components/chart/toolbar-model.js';
 import {ChartsView} from '../components/chart/ChartsView.jsx';
 import {deriveChart} from '../components/chart/derive.js';
@@ -124,7 +124,7 @@ describe('T-2320 the Option chain switches of the toolbar', () => {
     for (const k of ['support', 'resist']) expect(OI_LEARN[k]).toContain(NOT_TESTED);
     for (const t of Object.values(OI_LEARN)) expect(t).toMatch(/not a signal/);
     expect(notes.some(n => n.key.startsWith('oi:'))).toBe(true);
-    const src = read('lib/option-context.js');   // T-2322: the definitions moved with the derivation
+    const src = read('lib/option-context.ts');   // T-2322: the definitions moved with the derivation
     expect(src).toContain('https://nsearchives.nseindia.com/global/content/regulations/NSEFOregulations.pdf');
     expect(src).toContain('https://www.nseindia.com/market-data/oi-spurts');
     expect(src).toMatch(/Retrieved 29 Oct 2026/);

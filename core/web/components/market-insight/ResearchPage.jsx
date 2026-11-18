@@ -14,10 +14,10 @@ import {useQuery} from '@tanstack/react-query';
 import {useDataset} from '@/hooks/query-core';
 import {getJson} from '@/lib/get-json';
 import {stockDayChange} from '@/lib/market-day';
-import {UNAVAILABLE_VALUE as NOT_AVAILABLE} from '@/lib/missing-words.js';
+import {UNAVAILABLE_VALUE as NOT_AVAILABLE} from '@/lib/missing-words';
 import {layoutPhase, marketPhase, sessionPeriod} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
-import {URGENCY_WORDS} from '@/lib/ui-core/urgency-words.js';
+import {URGENCY_WORDS} from '@/lib/ui-core/urgency-words';
 import {openAsk} from '@/lib/ask-open';
 import {parseDeepLink} from './model';
 import {MeaningLine} from './parts';
@@ -42,7 +42,7 @@ const readOf = q => ({data: q?.data ?? null, loading: Boolean(q?.isPending ?? q?
 
 // T-2456 part 2: a stock's day change, from ONE cheap quote read (market-data's NSE quote batch, stream first, through
 // the read-only relay): every minute in session, at the slow off-market cadence otherwise (lib/poll-cadence); worded by
-// lib/market-day.js stockDayChange (the shared move format, the price's own time).
+// lib/market-day.ts stockDayChange (the shared move format, the price's own time).
 const STOCK_QUOTE_MS = 60_000;
 function StockDay({subject}) {
   const q = useQuery({queryKey: ['research-stock-quote', subject.symbol],

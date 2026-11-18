@@ -11,7 +11,7 @@ import styles from './CopyKiteSymbol.module.css';
 // compact: the code stays in the DOM (screen readers) but only the Copy button is visible.
 // T-386 (user 7 Oct): the symbol is normalised first (kiteSymbol: no "NFO:" prefix, no hidden or non-breaking
 // characters), and the copy writes PLAIN TEXT on every page, including the plain-HTTP LAN page where
-// navigator.clipboard does not exist (lib/clipboard.js: textarea + execCommand fallback). Button labels are plain
+// navigator.clipboard does not exist (lib/clipboard.ts: textarea + execCommand fallback). Button labels are plain
 // ASCII words ("Copy", "Copied", "Copy failed - select and copy").
 // T-386 follow-up: bidi marks, soft hyphens and the like are removed before the symbol check too (cleanCopyText).
 const CODE = { fontFamily: 'var(--font-mono)', fontSize: 'var(--f14)', userSelect: 'all' };

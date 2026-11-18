@@ -8,7 +8,7 @@ import {useQuery} from '@tanstack/react-query';
 import AiLabel from '@/components/ui/AiLabel';
 import {getJson} from '@/lib/get-json';
 import {ideasBaseUrl} from '@/lib/backend-transport';
-import {markdownBlocks} from '@/lib/ui-core/fact-format.js';
+import {markdownBlocks} from '@/lib/ui-core/fact-format';
 import {useShellAccess} from '@/lib/use-shell-status';
 import {AI_PATH} from './case-model';
 import styles from './Case.module.css';

@@ -50,7 +50,7 @@ export function settingRow(row, index, group, gate = null) {
   };
 }
 
-/** a control (lib/session-controls.js buildControls: the alerts-per-day cap, the signal engine...) as a row of
+/** a control (lib/session-controls.ts buildControls: the alerts-per-day cap, the signal engine...) as a row of
  *  Every setting; a writable control carries its choices (the alerts-per-day cap) or its input kind (the
  *  daily-loss limit in rupees). */
 export function controlRow(c) {

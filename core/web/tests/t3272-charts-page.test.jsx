@@ -15,7 +15,7 @@ const CANDLES = vi.hoisted(() => Array.from({length: 30}, (_, i) => {
   const time = Math.floor(Date.parse('2026-11-06T09:15:00+05:30') / 1000) + i * 900;
   return {time, open: 100 + i, high: 101 + i, low: 99 + i, close: 100.5 + i, volume: 10};
 }));
-vi.mock('../lib/get-json.js', () => ({getJson: async (url) => { reads.push(String(url)); return {items: []}; }}));
+vi.mock('../lib/get-json', () => ({getJson: async (url) => { reads.push(String(url)); return {items: []}; }}));
 
 const {ChartsView} = await import('../components/chart/ChartsView.jsx');
 const {default: PairedChart} = await import('../components/chart/PairedChart.jsx');

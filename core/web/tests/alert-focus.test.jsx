@@ -12,7 +12,7 @@ vi.mock('next/navigation', () => ({ usePathname: () => '/home', useRouter: () =>
 const { alertsHref, focusFromSearch, deskFocusOf, alertsClick, tradeLinkOf, NO_ACTIVE_ALERTS } = await import('../components/alerts-global/alert-count');
 const { AlertRow } = await import('../components/alerts-global/AlertBox.jsx');
 const { alertBox } = await import('../components/alerts-global/alert-box');
-const { alertButtonView } = await import('../lib/ui-core/rail.js');
+const { alertButtonView } = await import('../lib/ui-core/rail');
 const { AlertsButton } = await import('../components/shell/Strip');
 const require = createRequire(import.meta.url);
 

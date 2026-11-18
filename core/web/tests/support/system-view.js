@@ -1,6 +1,6 @@
 // The System tabs' one read, faked for component tests: `viewOf(parts)` is what useSystemView returns for a prepared
 // answer whose parts are the given bodies (a part given as {failed: 'reason'} could not be read).
-import {partOf} from '../../lib/system-view-part.js';
+import {partOf} from '../../lib/system-view-part';
 
 export function answerOf(parts) {
   return {schema: 'mm.system_view.v1', view: 'test', served_at: '2026-11-09T04:00:00Z', parts: Object.fromEntries(Object.entries(parts)

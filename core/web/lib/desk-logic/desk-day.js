@@ -1,5 +1,5 @@
 "use strict";
-// T-1323 / T-1833: the Day Review view (Trades' day-vs-ideas card reads dayReviewView through lib/desk-shared.js).
+// T-1323 / T-1833: the Day Review view (Trades' day-vs-ideas card reads dayReviewView through lib/desk-shared.ts).
 // T-3266: the old Desk's carry, NIFTY card and warning facts and desk-model.js, which re-exported them, are deleted with
 // the old Desk. Pure.
 (function () {

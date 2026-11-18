@@ -2,7 +2,7 @@
 // pick with why it was picked, what could trigger and at what level, and that trade type's record in short sentences;
 // T-3098: and how the last closed list did on its day. From GET /premarket-plan `tomorrow_watchlist`; the service decides when it shows. RESEARCH, advisory only:
 // nothing here is an alert, an idea or an order.
-import {watchlistView} from '@/lib/tomorrow-watchlist.js';
+import {watchlistView} from '@/lib/tomorrow-watchlist';
 import styles from './TomorrowWatchlist.module.css';
 
 /** A folded list says how to open it. */

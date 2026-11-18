@@ -3,7 +3,7 @@
 // error (service WEB_SERVER) to the ideas events intake with the service token; bounded; never throws; no query string.
 // Fake fetch and token; no network. Fails on the old code (no instrumentation, no module).
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {EVENT, MAX_PER_MINUTE, SERVICE, errorRow, reportServerError, resetBudget} from '../lib/server/server-errors.server.js';
+import {EVENT, MAX_PER_MINUTE, SERVICE, errorRow, reportServerError, resetBudget} from '../lib/server/server-errors.server';
 
 afterEach(() => { resetBudget(); vi.unstubAllEnvs(); });
 const NOW = new Date('2026-11-13T01:00:00Z');
@@ -45,7 +45,7 @@ describe('T-3416 web server errors to the central log store', () => {
   });
   it('instrumentation hands every Node server error to it and skips the edge runtime', async () => {
     const seen = [];
-    vi.doMock('../lib/server/server-errors.server.js', () => ({reportServerError: (...a) => { seen.push(a); return Promise.resolve(true); }}));
+    vi.doMock('../lib/server/server-errors.server', () => ({reportServerError: (...a) => { seen.push(a); return Promise.resolve(true); }}));
     const {onRequestError} = await import('../instrumentation.js');
     vi.stubEnv('NEXT_RUNTIME', 'edge');
     await onRequestError(boom(), {path: '/a'}, {});
@@ -53,6 +53,6 @@ describe('T-3416 web server errors to the central log store', () => {
     vi.stubEnv('NEXT_RUNTIME', 'nodejs');
     await onRequestError(boom(), {path: '/a'}, {routePath: '/a'});
     expect(seen).toHaveLength(1);
-    vi.doUnmock('../lib/server/server-errors.server.js');
+    vi.doUnmock('../lib/server/server-errors.server.ts');
   });
 });

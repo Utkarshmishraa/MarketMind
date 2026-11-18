@@ -3,7 +3,7 @@
 // first on every page that orders its list: Trades and the Charts rail. T-2507 B2: the Desk has no My trades lane (your
 // trades live on Trades), so it has no own-trades section and its urgency order is the plain rule. Mocked data only.
 import {describe, expect, it} from 'vitest';
-import {OWN_TRADES_FIRST, orderSections, orderedSections, ownTradesFirst, pageOrder} from '../lib/urgency.js';
+import {OWN_TRADES_FIRST, orderSections, orderedSections, ownTradesFirst, pageOrder} from '../lib/urgency';
 import {railSections} from '../components/chart/rail-model.js';
 
 describe('T-2196: My trades leads every list', () => {

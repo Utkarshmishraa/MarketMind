@@ -1,7 +1,7 @@
 import ErrorState from './ErrorState';
 
 // T-2558 (owner 31 Oct): THE failed-read face of a card, shared by every page (Dashboard T-2556, Desk T-2558). It names
-// what could not be read in plain words, the time of the last good data (the caller formats it: lib/read-failure.js
+// what could not be read in plain words, the time of the last good data (the caller formats it: lib/read-failure.ts
 // lastGoodText) and a Retry that re-runs that one read. Never an HTTP code, exception name or JSON: the raw reason, when
 // shown at all, belongs in the card's drawer.
 export interface ReadErrorProps {

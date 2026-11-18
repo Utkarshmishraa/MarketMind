@@ -13,7 +13,7 @@
 import { chainWalls } from '@/lib/option-context';
 import { expiryWords } from '@/lib/market-calendar';
 import { fixed } from '@/lib/ui-core/money.js';
-import { numberText } from '@/lib/ui-core/fact-format.js';
+import { numberText } from '@/lib/ui-core/fact-format';
 import { PCR_ALL_WORDS, STRADDLE_DETAIL, pcrWords } from './options-model';
 import { scoreWords } from './direction-meter';
 import { istClock } from '@/lib/ist-format';

@@ -12,8 +12,8 @@ import {resolveView} from '../components/chart/model.js';
 import {railSections} from '../components/chart/rail-model.js';
 import {CHART_INDICATORS_DEFAULT} from '../components/chart/catalogue.js';
 import {LEVEL_GROUPS_DEFAULT} from '../lib/chart-history.js';
-import {behindToday} from '../lib/market-day.js';
-import {phaseAt} from '../lib/session-phase.js';
+import {behindToday} from '../lib/market-day';
+import {phaseAt} from '../lib/session-phase';
 import {configContext} from './support/config-context.js';
 
 vi.mock('../components/chart/quick-view-context', async (orig) => ({...(await orig()), useContractQuickView: () => ({open() {}, staleSeconds: 60, closed: false})}));

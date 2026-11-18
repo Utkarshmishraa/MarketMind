@@ -2,7 +2,7 @@
 
 Three kinds of item, one answer (GET /api/ideas/operations/slow, contract docs/ARCHITECTURE.md section 11):
 
-* ``page``  the settled time of a page view (from the web app's beacon, core/web/lib/page-timing.js: one
+* ``page``  the settled time of a page view (from the web app's beacon, core/web/lib/page-timing.ts: one
             ``page_timing`` event per view, service CLIENT, through POST /api/ideas/operations/events):
                 data = {page: '/option-chain', view: load | route, settled, settled_ms, reads_total,
                         reads: [{path, duration_ms, size_bytes, count}]}   (slowest first, at most maxReadsPerView)

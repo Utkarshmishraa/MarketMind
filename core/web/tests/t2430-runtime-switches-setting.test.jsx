@@ -4,7 +4,7 @@
 // controls, path or body existed. SIMULATED answers; fetch is a stub; nothing reaches a service.
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {SWITCHES_PATH, buildControls, switchBody} from '../lib/session-controls.js';
+import {SWITCHES_PATH, buildControls, switchBody} from '../lib/session-controls';
 import {settingsGroups} from '../components/system/model.js';
 import {SettingsList, saveSwitch} from '../components/system/EverySetting.jsx';
 

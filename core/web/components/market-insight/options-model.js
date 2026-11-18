@@ -11,7 +11,7 @@ import { chainWalls, positionWords } from '@/lib/option-context';
 import { expiryWords } from '@/lib/market-calendar';
 import { exactMoney, fixed } from '@/lib/ui-core/money.js';
 import { istDate } from '@/lib/ist-format.js';
-import { numberText } from '@/lib/ui-core/fact-format.js';
+import { numberText } from '@/lib/ui-core/fact-format';
 import { isNum, strike as fmtStrike } from './lib/format';
 import { LAST_SESSION_SOURCE, lastSessionLabel } from '@/lib/last-session';
 

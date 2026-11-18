@@ -182,8 +182,8 @@ def board_snapshot() -> dict:
 
 # T-2444 (owner 30 Oct 2026: a fast summary first on the Dev board): the few rows the first view draws, picked from the
 # SAME parsed board (_board, no second parser), so the page does not read the whole 1.7 MB list to show them. The page
-# runs its own view rules (lib/dev-board-view.js boardView) over these rows; here only WHICH rows and the true counts.
-SUMMARY = {'week_days': 7,       # the page's "finished this week" window (lib/dev-board-view.js VIEW.recentDays); its true count is counts.finished_week
+# runs its own view rules (lib/dev-board-view.ts boardView) over these rows; here only WHICH rows and the true counts.
+SUMMARY = {'week_days': 7,       # the page's "finished this week" window (lib/dev-board-view.ts VIEW.recentDays); its true count is counts.finished_week
            'recent_days': 14,    # finished tickets sent (the page shows the last 7)
            'todo_rows': 12,      # still-to-do rows sent (the true count is in `counts`)
            'releases': 10}       # T-2589: the newest releases (deploy-log rows) the summary sends

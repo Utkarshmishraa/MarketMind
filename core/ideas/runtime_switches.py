@@ -9,7 +9,7 @@ daily-loss limit (the same ``ui_prefs`` store, newest row wins, shared by every 
 * ``option_bars_lease_picks`` (on / off): whether the fast pass subscribes the contracts it picks
   (``ideas.ideas.stream_leases.pick_lease_max``, the one reader);
 * ``ai_hidden`` (on / off; T-1082, owner 1 Nov 2026): hide every AI element of the trader's pages for a client demo.
-  Read only by the web app (``core/web/lib/ai-visibility.js``); decisions ignore it. Default off: AI shows as usual.
+  Read only by the web app (``core/web/lib/ai-visibility.ts``); decisions ignore it. Default off: AI shows as usual.
 
 * ``scenario.<ID>`` (on / off; T-3299 MM-MVP-003 + 029): one per entry of ``option_lane.scenarios.entries`` (B1, R, B2,
   ..., T1), laid over that entry's ``enabled`` before ``option_lane.scenarios.registry.load`` reads it (every reader of

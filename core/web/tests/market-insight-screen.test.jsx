@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { expiryInfo, previousSessionDay as previousTradingDay, tradingSessions } from '../lib/market-calendar.js';
-import { wallsSummary } from '../lib/option-context.js';
+import { wallsSummary } from '../lib/option-context';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
@@ -17,7 +17,7 @@ import {
 import * as insightModel from '../components/market-insight/model.js';
 import * as insightQuestions from '../components/market-insight/Questions.jsx';
 import { TEACH } from '../components/market-insight/teach.js';
-import { glossaryEntry, glossaryFor } from '../lib/glossary.js';
+import { glossaryEntry, glossaryFor } from '../lib/glossary';
 import { insightContext } from '../hooks/useMarketInsight';
 import { configContext } from './support/config-context.js';
 import { DataStateBar, StaleAfterContext } from '../components/market-insight/ui.jsx';
@@ -300,7 +300,7 @@ describe('spot frozen from 15:15', () => {
   it('spot-based values and the futures proxy are explained in plain words while the spot is frozen', () => {
     const t = T({ data: frozen });
     expect(t).toContain('Spot frozen');
-    // T-2507 audit M4: the one closing-auction note (lib/session-phase.js), then this page's expiry fact
+    // T-2507 audit M4: the one closing-auction note (lib/session-phase.ts), then this page's expiry fact
     expect(t).toContain('Closing auction 15:15–15:35: index and stock prices are frozen, not live. Options trade to 15:40. Spot values n/a now. The expiring series settles on the 15:30 index close.');
     expect(t).toContain('No live NIFTY futures proxy.');
     expect(t).not.toContain('FROZEN 25,010.5');                            // T-1402: the spot is the Market panel's

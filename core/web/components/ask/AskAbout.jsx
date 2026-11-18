@@ -1,6 +1,6 @@
 'use client';
 // T-2458: a page's "Ask about <symbol>" button: opens the one Ask MarketMind panel (mounted by the shell) with that
-// subject through the mm:ask event (lib/ask-open.js openAsk). Nothing when the subject is not a symbol.
+// subject through the mm:ask event (lib/ask-open.ts openAsk). Nothing when the subject is not a symbol.
 import {SYMBOL, openAsk} from '@/lib/ask-open';
 
 /** The subject an "Ask about" button asks about: upper-cased, or null when it is not a symbol. */

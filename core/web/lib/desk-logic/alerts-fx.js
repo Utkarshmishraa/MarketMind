@@ -98,7 +98,7 @@
       // T-2126 / T-2132 (alerts.yaml tiers.system): a service is down. CRITICAL whatever you hold: siren, banner, kept until
       // Seen. classify() never picks it (not about a held position); components/alerts-global/service-alerts.js plans it.
       SERVICE_DOWN:       {severity: 'critical', sound: 'siren',    banner: true,  hold: true,  stopRelated: true, label: 'A service is down'},
-      // T-3190 (alerts.yaml tiers.data): live data the collector lost. Its own urgency, watch (lib/urgency.js: warn -> the
+      // T-3190 (alerts.yaml tiers.data): live data the collector lost. Its own urgency, watch (lib/urgency.ts: warn -> the
       // alert box's act tier -> watch): one soft sound, no banner, kept until Seen; never a siren, never a restart. classify()
       // never picks it (not about a held position); components/alerts-global/service-alerts.js plans it.
       CAPTURE_LOSS:       {severity: 'warn',     sound: 'consider', banner: false, hold: true,  label: 'Live data lost'},

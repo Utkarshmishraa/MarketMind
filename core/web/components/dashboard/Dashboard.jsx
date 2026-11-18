@@ -12,7 +12,7 @@ import {useEffect, useMemo, useState} from 'react';
 import {PageLayout, useDrawer, AgeChip, useAgeNow, useNow, DetailPanel, ReadError, Loading, ChoiceChips, FactRows, markUpdating} from '@/components/ui';
 import {INDEX_ROOTS, NOT_RECORDED, everyIndex, indexEntry} from '@/lib/indices';
 import {PanelCard, useGridCols} from '@/components/ui/CardGrid';
-import {gridColsFor, spanLimit} from '@/lib/ui-core/breakpoint.js';
+import {gridColsFor, spanLimit} from '@/lib/ui-core/breakpoint';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import IndexSpark from './IndexSpark';
 import {ALL, HOME_INDEX_DEFAULT, heatProvider, homeIndexChoices, indexLinks, knownIndex, readHomeIndex, resolveHomeIndex, searchWithIndex, writeHomeIndex} from './home-index';
@@ -162,7 +162,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
 }
 
 export function DashboardReadError({failure}) {
-  // T-2558: the one failed-read face (components/ui/ReadError, lib/read-failure.js), shared with the Desk
+  // T-2558: the one failed-read face (components/ui/ReadError, lib/read-failure.ts), shared with the Desk
   return <ReadError what={failure.what} lastGood={lastGoodText(failure.at)} onRetry={() => failure.retry?.()} />;
 }
 export function withReadFailure(card, failure) {
@@ -229,7 +229,7 @@ export function indexBlockCards({view, ui, set, universe, sparks = {}, now = Dat
   // every index chip draws the same cards in the same places (INDEX_BLOCK). An index with no recorded company list keeps
   // its Biggest moves, Sectors and heatmap cards, each saying why in one line (it dropped all three: 14 -> 6 cards); an
   // index of one sector keeps its Sectors card, which names the one sector; while a picked index's companies are read
-  // the last list stays, under its own name, each company card marked Updating (lib/held-choice.js)
+  // the last list stays, under its own name, each company card marked Updating (lib/held-choice.ts)
   const noList = view.heatRecorded === false || universe.status === 'UNSUPPORTED'
     || (!pending && !universe.items?.length && !['LOADING', 'SWITCHING', 'DEGRADED', 'UNAVAILABLE'].includes(universe.status));
   const missing = noList ? {state: 'na', reason: noListReason(ui.index === ALL ? picked : index.label)} : null;

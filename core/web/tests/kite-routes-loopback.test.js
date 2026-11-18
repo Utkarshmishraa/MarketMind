@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const dir = path.join(__dirname, '..', 'app', 'api', 'kite');   // T-2508 R2: outside the /api/broker proxy
-const service = path.join(__dirname, '..', 'lib', 'server', 'broker', 'broker-service.server.js');
+const service = path.join(__dirname, '..', 'lib', 'server', 'broker', 'broker-service.server.ts');
 
 describe('Kite broker routes delegate to the configured broker feature service', () => {
   // Every Kite route that exists (T-1207 deleted the unreachable connect / status / disconnect / diagnostics routes).

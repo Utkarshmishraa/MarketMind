@@ -13,11 +13,11 @@ import {fileURLToPath} from 'node:url';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {servedData, servedReadiness} from './support/served-readiness.js';
-import {shellHealth} from '../lib/shell-health.js';
+import {shellHealth} from '../lib/shell-health';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/home', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams('')}));
 vi.mock('../components/CardGuide', () => ({default: () => null, PageAbout: () => null}));
-vi.mock('../lib/get-json.js', () => ({getJson: () => new Promise(() => {})}));
+vi.mock('../lib/get-json', () => ({getJson: () => new Promise(() => {})}));
 
 const NOW = Date.parse('2026-11-04T23:20:00+05:30');
 const ago = s => new Date(NOW - s * 1000).toISOString();

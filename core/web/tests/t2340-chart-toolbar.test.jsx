@@ -1,7 +1,7 @@
 // T-2340 (owner 29 Oct 23:05): the Charts layout redesign. The index picker and the stock / option search sit in ONE bar
 // above the charts (out of the left menu); each pane of a paired chart names its contract and underlying in a title that
 // wraps and is never cut; every line, pane and level is its own on / off switch in one toolbar, kept per viewer
-// (lib/ui-core/viewer-prefs.js); the old More menu is gone. Behaviour and CSS rules only, never pixels. Every candle,
+// (lib/ui-core/viewer-prefs.ts); the old More menu is gone. Behaviour and CSS rules only, never pixels. Every candle,
 // idea and contract below is SIMULATED. Fails on the old code: the rail held the indices and the search, the switches sat
 // in a More popover, the toolbar title was cut with an ellipsis, and the switches were stored in three loose keys.
 import {readFileSync} from 'node:fs';
@@ -19,7 +19,7 @@ import {SHOW_DEFAULT} from '../components/chart/display.js';
 import {
   TOOLBAR_GROUPS, chartToggleDefaults, flipToggle, learnNotes, readChartToggles, toolbarButtons, writeChartToggles,
 } from '../components/chart/toolbar-model.js';
-import {TOGGLE_KEY} from '../lib/ui-core/viewer-prefs.js';
+import {TOGGLE_KEY} from '../lib/ui-core/viewer-prefs';
 import {whyTexts} from '../components/chart/teaching.js';
 import {configContext} from './support/config-context.js';
 

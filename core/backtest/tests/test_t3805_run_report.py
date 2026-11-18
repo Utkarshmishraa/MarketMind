@@ -204,7 +204,7 @@ def test_family_names_are_the_research_page_names():
         assert re.search(rf"\b{key}: '{re.escape(words)}'", text), key     # the web map's own entry
     assert run_report.family_name("STAGED_BREAKOUT") == "Staged breakout"
     assert run_report.family_name("INTRADAY_44EMA_PULLBACK") == "44 EMA pullback (intraday)"
-    # familyName's steps (core/web/lib/plain-words.js), its own doc example included
+    # familyName's steps (core/web/lib/plain-words.ts), its own doc example included
     assert run_report.family_name("trial_banknifty_st30_ce") == "BANKNIFTY Supertrend 30 min, call (trial)"
     assert run_report.family_name("TRIAL_NIFTY_ORB60") == "NIFTY 60-min opening range (trial)"
     assert run_report.family_name("TRIAL_NIFTY_GAPDOWN_GO") == "NIFTY Gap-down follow-through (trial)"

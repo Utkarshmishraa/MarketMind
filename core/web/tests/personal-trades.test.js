@@ -3,7 +3,7 @@ import {
   DASH, displayNameOf, eventName, formatStrike, getPersonalTrade, kiteDisplayName, ordinal, parseTradingsymbol,
   syncPersonal,
 } from '../lib/personal-trades';
-import { tradeRisk } from '../lib/open-risk.js';
+import { tradeRisk } from '../lib/open-risk';
 
 const json = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body, headers: {get: () => null} });
 
@@ -109,7 +109,7 @@ const DAY_93 = { entries_today: 3, minutes_since_last_loss: 12.4, last_loss_clos
   budget: { daily_budget: null, realised_net: -2399.65, open_risk: 1653.89, used: 4053.54, remaining: null, used_pct: null,
     one_r: null, one_r_available: null, unavailable: { daily_budget: 'removed (T-882): no personal rule' } } };
 
-describe('T-400 risk now (design 9.2, T-885 facts only; T-2507: lib/open-risk.js tradeRisk)', () => {
+describe('T-400 risk now (design 9.2, T-885 facts only; T-2507: lib/open-risk.ts tradeRisk)', () => {
   it('shows the money to the current stop in rupees only, incl. charges and slippage (no 1R unit, T-885)', () => {
     const r = tradeRisk(OPEN_93);
     expect(r).toMatchObject({ state: 'ok', value: 1653.89, text: '₹1,654 to stop', stop: 96, exitSlippage: 32.5 });

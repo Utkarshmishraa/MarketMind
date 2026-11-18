@@ -1,11 +1,11 @@
 // T-2079 (live 29 Oct 03:20): the Desk banner read "⚠ Backtest results from 28 Oct · not current" with no reason while
-// 28 Oct was the last session, and the Backtest page said "older rules". Now ONE wording (lib/ui-core/backtest-status.js):
+// 28 Oct was the last session, and the Backtest page said "older rules". Now ONE wording (lib/ui-core/backtest-status.ts):
 // current / rules changed (rebuild running, done ~HH:MM) / partial (which series). T-2507 (design 8.1): the Desk's banner
 // is gone; T-3266: so is the old Desk's Past results chip, so the wording is checked on the status and the page
 // (T-3273: the Backtest page's header line).
 // SIMULATED verdicts, fixed clock.
 import {describe, expect, it} from 'vitest';
-import {backtestStatus} from '../lib/ui-core/backtest-status.js';
+import {backtestStatus} from '../lib/ui-core/backtest-status';
 import {runLine} from '../components/backtesting/view-model.js';
 
 const NOW = Date.parse('2026-10-29T03:35:00+05:30');

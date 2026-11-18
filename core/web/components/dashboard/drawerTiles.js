@@ -1,8 +1,8 @@
 // T-1943 (owner 26 Oct; live 29 Oct: the NIFTY 50 today drawers showed raw rows, "KITE_CLOSED" and "as of
 // UNAVAILABLE"): each Dashboard card's drawer as KPI tiles. Pure: the read-model fields in,
-// tiles out through the ONE tile formatter (lib/ui-core/fact-format.js factTile: codes in words, real times or "not
+// tiles out through the ONE tile formatter (lib/ui-core/fact-format.ts factTile: codes in words, real times or "not
 // read yet"). Display only: nothing here is a signal, a level of its own or an order.
-import {factTile} from '@/lib/ui-core/fact-format.js';
+import {factTile} from '@/lib/ui-core/fact-format';
 import {isNum, price} from './model';
 
 const tile = (now, t) => factTile(t, now);

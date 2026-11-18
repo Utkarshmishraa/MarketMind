@@ -17,7 +17,7 @@ import {heldRead, heldWords} from '@/lib/system-view-part';
 import {useServedSchedule} from '@/hooks/query-core';
 import {useShellSession} from '@/lib/shell-session';
 import {layoutPhase} from '@/lib/poll-cadence';
-import {offMarketMode} from '@/lib/ui-core/session-mode.js';
+import {offMarketMode} from '@/lib/ui-core/session-mode';
 import {orderedSections} from '@/lib/urgency';
 import {ChromeNotifyBody} from './ChromeNotify';
 import {useJobsCards} from './JobsCards';

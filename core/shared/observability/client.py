@@ -557,7 +557,8 @@ class RequestTelemetry:
             if response_started:
                 raise
             from starlette.responses import JSONResponse
-            response = JSONResponse({'detail': 'request_cancelled', 'reason': 'server_shutting_down'}, status_code=503)
+            from shared.observability.errors import CANCELLED_DETAIL, CANCELLED_REASON
+            response = JSONResponse({'detail': CANCELLED_DETAIL, 'reason': CANCELLED_REASON}, status_code=503)
             await response(scope, receive, observed_send)
         finally:
             def decoded(sample, count):

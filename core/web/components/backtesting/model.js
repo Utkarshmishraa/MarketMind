@@ -8,7 +8,7 @@ import {istDateTimeLong} from '@/lib/ist-format';
 
 // ── nightly results per idea type (T-1021, T-1056, T-1063) ─────────────────────────────────────────────────────────
 // UI spec RR2 / RP1 (16 Nov: "Trial banknifty st30", "Scenario s2a" on Research): every family and scenario name comes from
-// the ONE display-name map (lib/plain-words.js, X10); this module re-exports it for the Research and Paper pages.
+// the ONE display-name map (lib/plain-words.ts, X10); this module re-exports it for the Research and Paper pages.
 export {familyName, scenarioName} from '@/lib/plain-words';
 // T-2507 audit M5: the shared formats (lib/ui-core/money.js); a missing figure reads "unknown" on this page
 export const moneyOrUnknown = v => (v == null ? 'unknown' : sentenceMoney(v, {sign: true}));

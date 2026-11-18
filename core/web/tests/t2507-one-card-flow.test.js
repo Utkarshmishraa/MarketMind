@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {describe, expect, it} from 'vitest';
-import {placeCards} from '../lib/ui-core/breakpoint.js';
+import {placeCards} from '../lib/ui-core/breakpoint';
 
 const WEB = path.join(__dirname, '..');
 const GAP = 8;

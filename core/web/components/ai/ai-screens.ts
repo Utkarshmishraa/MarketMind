@@ -173,7 +173,7 @@ export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelChec
 const byTaskRows = (rows: unknown[], value: (r: Rec) => string, tone?: (r: Rec) => Row['tone']): Row[] =>
   rows.map((r) => rec(r)).map((r) => ({label: plainTask(String(r.task ?? '')), value: value(r), ...(tone ? {tone: tone(r)} : {})}));
 
-// task ids in plain words: the one display-name map (lib/plain-words.js taskName; UI refinement A5 / X10)
+// task ids in plain words: the one display-name map (lib/plain-words.ts taskName; UI refinement A5 / X10)
 export const plainTask = (task: string): string => taskName(task);
 
 /** T-2142: "What it does" from AIAD's own 7-day request record (ai.requests.by_task: {task, count, by_status}). It read

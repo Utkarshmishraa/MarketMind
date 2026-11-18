@@ -1,4 +1,3 @@
-// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-1397 (T-1394 sections 2.1, 3.2 and 5): the ONE "how old is this number" rule for web and Desk. Pure ES module (no
 // DOM, no fetch, no imports; the Desk loads it as /ui-core/age.js, wired in B3). Every live number has an age.
 //
@@ -28,6 +27,7 @@ export function durationOrNull(seconds) {
 
 // T-2113: `stale` = the source's own verdict (e.g. the Tracker day net: a price older than its quote age in the session);
 // true marks the value STALE whatever its age here, so a page never calls a figure fresh that its source calls stale.
+/** @param {{asOf?: any, now?: any, staleAfterS?: any, closed?: boolean, stale?: boolean}} [opts] */
 export function ageOf({asOf, now, staleAfterS, closed = false, stale = false} = {}) {
   const at = toMs(asOf);
   const clock = toMs(now);

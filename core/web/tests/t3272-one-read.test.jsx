@@ -23,7 +23,7 @@ const CANDLES = vi.hoisted(() => Array.from({length: 30}, (_, i) => {
   const time = Math.floor(Date.parse('2026-11-06T09:15:00+05:30') / 1000) + i * 900;
   return {time, open: 100 + i, high: 101 + i, low: 99 + i, close: 100.5 + i, volume: 10};
 }));
-vi.mock('../lib/get-json.js', () => ({getJson: async (url) => {
+vi.mock('../lib/get-json', () => ({getJson: async (url) => {
   reads.push(String(url));
   if (String(url).includes('/zerodha/chart/view')) {
     return {chart: {symbol: 'NIFTY', candles: CANDLES, source: 'kite', levels: {}, is_index: true, range_start: CANDLES[0].time},
@@ -32,7 +32,7 @@ vi.mock('../lib/get-json.js', () => ({getJson: async (url) => {
   return {items: []};
 }}));
 vi.mock('../hooks/query-core', async (original) => ({...(await original()), useDataset: () => ({data: undefined, isSuccess: false})}));
-vi.mock('../lib/shell-session.js', async (original) => ({...(await original()), useShellSession: () => null}));
+vi.mock('../lib/shell-session', async (original) => ({...(await original()), useShellSession: () => null}));
 vi.mock('../lib/api-client.js', () => ({subscribeLivePricesStream: () => ({close() {}})}));
 
 const NOW = Date.parse('2026-11-06T15:27:30+05:30');

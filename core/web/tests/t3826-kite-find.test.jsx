@@ -1,6 +1,6 @@
 // T-3826 (owner 17 Nov 2026: "bse nov 4000 ce no able to find on kite app"): an idea card names its contract the way the
 // Kite app lists it, with its segment and expiry date, and its Copy gives the text Kite's search takes (Zerodha Support,
-// "How to add instruments to the marketwatch?", retrieved 2026-11-17: symbol, space, strike, CE or PE; lib/kite-find.js).
+// "How to add instruments to the marketwatch?", retrieved 2026-11-17: symbol, space, strike, CE or PE; lib/kite-find.ts).
 // Old card: one Copy of the trading code "BSE26NOV4000CE", no segment, no expiry date. Fixed SIMULATED contracts.
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';

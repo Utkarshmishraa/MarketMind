@@ -11,13 +11,13 @@
 //     Refresh after lowering debt: UPDATE_ONE_DESIGN=1 on this file rewrites `debt` (never to raise a number by hand).
 //  2. One page frame: every route's page component renders through components/ui PageLayout (KPI strip, state line,
 //     card grid in act-now / watch / info order, drawer), except the reasoned `frameExempt` routes.
-// Fails on the old code: core/config/ui/one-design.json and lib/ui-core/page-frame.js did not exist.
+// Fails on the old code: core/config/ui/one-design.json and lib/ui-core/page-frame.ts did not exist.
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
-import {rankCards, frameState} from '../lib/ui-core/page-frame.js';
-import {innerScrollCount} from '../lib/ui-core/inner-scroll.js';
+import {rankCards, frameState} from '../lib/ui-core/page-frame';
+import {innerScrollCount} from '../lib/ui-core/inner-scroll';
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG = path.resolve(WEB, '../config/ui/one-design.json');

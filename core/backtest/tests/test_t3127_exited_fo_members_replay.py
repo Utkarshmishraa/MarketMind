@@ -122,7 +122,7 @@ def test_an_exited_stock_replays_on_its_dated_lots_and_counts_every_other_member
 
     chains: list = []
 
-    def contracts(underlying, session, spot, step, model, lot_of):
+    def contracts(underlying, session, spot, step, model, lot_of, tick=None):   # T-4125: the contract tick
         chains.append((session, lot_of(date(2024, 7, 25))))
         return []
 

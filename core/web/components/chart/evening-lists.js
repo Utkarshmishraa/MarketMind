@@ -12,7 +12,7 @@
 // (listLevelLines). "Next up": the scanner's shortlist (GET /api/ideas/next-up) with the same fields.
 import {fixed} from '@/lib/ui-core/money.js';
 import {chartColor} from '@/lib/chart-palette';
-import {pickRow as pickFacts} from '@/lib/tomorrow-watchlist.js';
+import {pickRow as pickFacts} from '@/lib/tomorrow-watchlist';
 import {istClock, istDateWeekday} from '@/lib/ist-format';
 import {tierWords} from '../backtesting/research-rules.js';
 import deskRows from '../../lib/desk-logic/desk-rows.js';

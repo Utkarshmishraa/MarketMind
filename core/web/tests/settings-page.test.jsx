@@ -4,7 +4,7 @@
 // account facts, key-rule table and section list are gone (T-2507: cash is the Ideas Size card's, every setting is one list).
 // Every figure below is a FIXTURE (SIMULATED), not live data.
 import { readFileSync } from 'node:fs';
-import { kiteValidUntil } from '../lib/kite-state.js';
+import { kiteValidUntil } from '../lib/kite-state';
 import { servedItem } from './support/served-readiness.js';
 import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';

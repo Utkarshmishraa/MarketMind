@@ -1,5 +1,5 @@
 // T-392 teaching layer for Options: per question the "why these readings?" line, the Learn line and the glossary
-// terms it names (lib/glossary.js, T-2551). T-2609: the five-step tour is deleted (nothing started it any more and its
+// terms it names (lib/glossary.ts, T-2551). T-2609: the five-step tour is deleted (nothing started it any more and its
 // targets were gone) and the words are plain (tests/t2609-options-teach-words.test.js guards them). No threshold is
 // taught as a signal; build-up is "fits", never proof; the most crowded strike carries its caveat.
 

@@ -104,6 +104,11 @@ backtest_gate:
   # many contiguous groups (even; C(8, 4) = 70 splits). Bailey, Borwein, Lopez de Prado, Zhu 2017 use S = 16; 8 keeps
   # at least one month per group on a short history. UNCALIBRATED.
   pbo_max_groups: 8
+  # T-4127: the Deflated Sharpe probability (Bailey and Lopez de Prado 2014, J. Portfolio Management 40(5), 94-107,
+  # doi:10.3905/jpm.2014.40.5.094) a family must reach before its grade is anything but "no proven edge"; the one value
+  # for the gate report and the research library's PROVEN check. A reported grade only, never a gate (D-013). The 95 %
+  # level is a convention (owner preference, settings registry ops.backtest_dsr_min), not a value the paper sets.
+  dsr_min: 0.95
   # T-1585: independent variants per family per year before the certification report warns (never a gate). The
   # quant review (24 Oct 2026) puts the bar at about 10-15 per family per year of real data from the minimum
   # backtest length of Bailey, Borwein, Lopez de Prado, Zhu 2014 ("Pseudo-mathematics and financial charlatanism",

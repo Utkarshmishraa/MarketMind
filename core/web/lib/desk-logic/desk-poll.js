@@ -1,4 +1,3 @@
-// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 "use strict";
 // T-389.1 / T-586 / T-1564 / T-1565: the browser's read plumbing the web app's data hub (core/web/lib/data-hub.js, the one
 // leader tab, T-1745) runs. Read-only GETs only: nothing here approves, orders, writes or hides anything.
@@ -77,7 +76,7 @@
       const r = await fetchFn(target, init);
       if (r.status === 304 && memo) { memo.notModified += 1; return memo.data; }
       if (!r.ok) {
-        const err = new Error(`HTTP ${r.status}`);
+        const err = /** @type {Error & {status?: number, detail?: string}} */ (new Error(`HTTP ${r.status}`));
         err.status = r.status;
         try { const b = await r.json(); if (b && b.detail) err.detail = String(b.detail); } catch { /* no JSON body */ }
         throw err;
