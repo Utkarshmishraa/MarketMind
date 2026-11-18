@@ -144,29 +144,44 @@ def test_warnings_at_200_and_250_spent(tmp_path, caplog, monkeypatch):
 # ---- atomic reservations ------------------------------------------------------------------------------------------
 
 def test_two_threads_race_for_the_last_credits_and_only_one_sends(tmp_path):
-    path, seen, out = tmp_path / "d.sqlite3", [], []
+    """T-4135: each claimant asks a DIFFERENT page (same 5 credits), so the answer cache can never serve the later one.
+    Under load one thread used to finish before the other began; the repeat then came from the cache at 0 credits
+    (nothing sent) and read as a second "sent". The winner's request is held inside the fake Drishti until the other
+    claimant has been refused, so the refusal always meets the winner's OPEN reservation: real overlap, no timing."""
+    path, seen, out = tmp_path / "d.sqlite3", [], {}
     store.connect(path).close()
-    barrier = threading.Barrier(2)
+    barrier, refused = threading.Barrier(2), threading.Event()
 
-    def go() -> None:
-        c = make(path, fake(seen, balance=705.0), floor=700)
+    def held(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        assert refused.wait(60), "the other claimant was never refused while this one held its reservation"
+        return httpx.Response(200, json={"data": [{"id": "a1"}]})
+
+    def go(page: int) -> None:
+        c = make(path, httpx.Client(base_url=dc.BASE, transport=httpx.MockTransport(held)), floor=700)
         c.balance, c.balance_row = 705.0, 0
         barrier.wait()
         try:
-            c.get("/v1/alerts", purpose="race")
-            out.append("sent")
+            c.get("/v1/alerts", {"page": page}, purpose="race")
+            out[page] = "sent"
         except dc.Refused as exc:
-            out.append(str(exc))
+            out[page] = str(exc)
+            refused.set()
         finally:
             c.close()
 
-    threads = [threading.Thread(target=go) for _ in range(2)]
+    threads = [threading.Thread(target=go, args=(page,)) for page in (1, 2)]
     for t in threads:
         t.start()
     for t in threads:
-        t.join(60)
-    assert len(billable(seen)) == 1 and sorted(out)[-1] == "sent", out
-    assert "below the reserve of 700" in sorted(out)[0]
+        t.join(120)
+    assert not any(t.is_alive() for t in threads)
+    results = sorted(out.values())
+    assert len(seen) == 1 and results[-1] == "sent", out
+    assert "below the reserve of 700" in results[0], out
+    con = store.connect(path)
+    assert con.execute("SELECT COUNT(*) FROM credit_ledger WHERE endpoint = '/v1/alerts'").fetchone()[0] == 1
+    assert con.execute("SELECT status FROM credit_reservations").fetchall() == [("settled",)]
 
 
 WORKER = """
@@ -176,6 +191,8 @@ from aiad.providers.drishti import client as dc
 sent = []
 def handler(request):
     sent.append(request.url.path)
+    print("holding", flush=True)   # inside the request: this worker's reservation is open
+    sys.stdin.readline()           # held until the parent has seen the other worker refused
     return httpx.Response(200, json={"data": [{"id": "a1"}]})
 http = httpx.Client(base_url=dc.BASE, transport=httpx.MockTransport(handler))
 c = dc.DrishtiClient(dc.Budget(100, 1000, 700, "T-4117"), http=http, db=__import__("pathlib").Path(sys.argv[1]))
@@ -183,7 +200,7 @@ c.balance, c.balance_row = 705.0, 0
 print("ready", flush=True)
 sys.stdin.readline()   # both workers start together
 try:
-    c.get("/v1/alerts", purpose="race")
+    c.get("/v1/alerts", {"page": int(sys.argv[2])}, purpose="race")
     print(json.dumps(["sent", len(sent)]), flush=True)
 except dc.Refused as exc:
     print(json.dumps(["refused", str(exc), len(sent)]), flush=True)
@@ -191,24 +208,33 @@ except dc.Refused as exc:
 
 
 def test_two_processes_race_for_the_last_credits_and_only_one_sends(tmp_path):
+    """T-4135: two processes, each asking a different page (the cache cannot answer either), started together. After
+    "go" each prints one line: the winner "holding" from inside its request (its reservation open), the loser its
+    refusal. The winner is let go only after the loser's line, so the loser always met the open reservation."""
     path = tmp_path / "d.sqlite3"
     store.connect(path).close()
     env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(SRC), os.environ.get("PYTHONPATH", "")])}
-    procs = [subprocess.Popen([sys.executable, "-c", WORKER, str(path)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              text=True, env=env) for _ in range(2)]
+    procs = [subprocess.Popen([sys.executable, "-c", WORKER, str(path), str(page)], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, text=True, env=env) for page in (1, 2)]
     try:
         for p in procs:
             assert p.stdout.readline().strip() == "ready"
         for p in procs:
             p.stdin.write("go\n")
             p.stdin.flush()
-        got = sorted(json.loads(p.communicate(timeout=120)[0].strip().splitlines()[-1]) for p in procs)
+        first = [p.stdout.readline().strip() for p in procs]   # one line each, in whichever order they ran
+        assert sorted(first)[-1] == "holding" and sorted(first)[0].startswith("["), first   # never two holding
+        loser = json.loads(sorted(first)[0])
+        winner = procs[first.index("holding")]
+        winner.stdin.write("release\n")
+        winner.stdin.flush()
+        won = json.loads(winner.communicate(timeout=120)[0].strip().splitlines()[-1])
     finally:
         for p in procs:
             if p.poll() is None:
                 p.kill()
-    assert [g[0] for g in got] == ["refused", "sent"], got
-    assert "below the reserve of 700" in got[0][1] and got[0][2] == 0
+    assert (loser[0], won) == ("refused", ["sent", 1]), (loser, won)
+    assert "below the reserve of 700" in loser[1] and loser[2] == 0
     con = store.connect(path)
     assert con.execute("SELECT COUNT(*) FROM credit_ledger WHERE endpoint = '/v1/alerts'").fetchone()[0] == 1
     assert con.execute("SELECT status FROM credit_reservations").fetchall() == [("settled",)]
