@@ -21,6 +21,18 @@ def no_kept_alert_record():
 
 
 @pytest.fixture(autouse=True)
+def no_kept_upstream_states():
+    """T-4077: the GET build's last good positions and the quote feed's last known state are kept process-wide; one
+    test's never reaches the next."""
+    from ideas.ideas import liquidity, monitor
+    monitor._TRACKER_KEPT.clear()
+    liquidity.QUOTE_FEED.reset()
+    yield
+    monitor._TRACKER_KEPT.clear()
+    liquidity.QUOTE_FEED.reset()
+
+
+@pytest.fixture(autouse=True)
 def ai_not_known_off():
     """T-3040: "the model runtime is down" is remembered process-wide; one test's answer never reaches the next test."""
     from ideas import ai_text

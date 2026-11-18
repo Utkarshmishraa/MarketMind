@@ -8,7 +8,6 @@ or calls Kite.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 from datetime import datetime
 from typing import Awaitable, Callable
@@ -206,11 +205,19 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
     # T-866: each step is timed (stage_timing; a no-op unless the caller started a build's stage dict)
     cfg = await asyncio.to_thread(stage_timing.timed, "build.config", monitor.load_monitoring)
 
+    positions_read: dict | None = None
+
     async def tracker():
+        nonlocal positions_read
         t = stage_timing.clock()
-        try:   # T-2263: a GET build (no writes) joins an identical Tracker read in flight
-            with monitor.shared_tracker_read() if not writes else contextlib.nullcontext():
+        try:
+            if writes:   # the worker pass: links, alerts and the monitoring alert always wait for a fresh read
                 return await monitor.tracker_positions(tracker_url, cfg["tracker_timeout_seconds"])
+            # T-2263: a GET build joins an identical Tracker read in flight; T-4077: and never waits for a slow one
+            with monitor.shared_tracker_read():
+                body, reason, positions_read = await monitor.tracker_positions_no_wait(
+                    tracker_url, cfg["tracker_timeout_seconds"])
+                return body, reason
         finally:
             stage_timing.lap("build.tracker", t)
     (cfg, now), (body, tracker_reason) = await asyncio.gather(
@@ -240,6 +247,8 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
         with liquidity.build_read():
             await annotate(state["pending"])
             state["held_quotes"] = await held_display_quotes(store, cfg, now)
+    if positions_read is not None:   # T-4077: the positions shown are the last good read, labelled with its time
+        state["active_read"] = positions_read
     return await asyncio.to_thread(stage_timing.timed, "build.finish", monitor_cards._monitor_finish, store, cfg, now, rows, loaded_at,
                                    segment, tracker_reason, state)
 

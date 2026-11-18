@@ -709,6 +709,8 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     result = {
         "mode": "LIVE", "as_of": monitor._iso(now),
         "active": active, "active_reason": tracker_reason,
+        # T-4077: present only when the positions are the last good Tracker read (a GET whose read was slow)
+        **({"active_read": state["active_read"]} if state.get("active_read") else {}),
         "waiting": waiting,
         "queue": {"items": items, "blocked": blocked, "hard_to_exit": hard_to_exit, "held": held, "notices": notices,
                   "watch": watch, "why_none": why_none,   # T-2431: before the segment filter, every segment

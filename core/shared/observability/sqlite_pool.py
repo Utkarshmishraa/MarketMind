@@ -24,6 +24,7 @@ from __future__ import annotations
 import atexit
 import logging
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -48,11 +49,73 @@ CACHED_STATEMENTS = 32
 
 
 class _Entry:
-    __slots__ = ("conn", "ident", "pid", "busy_ms", "foreign_keys", "depth")
+    __slots__ = ("conn", "ident", "pid", "busy_ms", "foreign_keys", "depth", "trace")
 
-    def __init__(self, conn: sqlite3.Connection, ident: tuple[int, int] | None, busy_ms: int, foreign_keys: bool) -> None:
+    def __init__(self, conn: sqlite3.Connection, ident: tuple[int, int] | None, busy_ms: int, foreign_keys: bool,
+                 trace: "_LastStatement | None" = None) -> None:
         self.conn, self.ident, self.pid, self.busy_ms = conn, ident, os.getpid(), busy_ms
-        self.foreign_keys, self.depth = foreign_keys, 0
+        self.foreign_keys, self.depth, self.trace = foreign_keys, 0, trace
+
+
+# T-4077 (17 Nov 13:00:47-13:01:05: in the ideas service a feed read took 8.5 s and a 15 ms read 10.6 s at once, the 2 s
+# loop watchdog logged nothing and sqlite_write_lock_held, which needs a write held 5 s, said nothing either): any block
+# on a pooled connection lasting SLOW_WARN_S or more logs ONE line naming the database, the table and statement kind of its
+# last statement, the seconds it spent working (this thread's CPU) and waiting (a lock, a WAL checkpoint, the disk or
+# another busy thread holding the GIL), and the -wal file size, so the next stall names its cause. The SQL text and its
+# values are never logged: only the table name is taken from it. Technical bound, no trading value.
+SLOW_WARN_S = float(os.getenv("SQLITE_SLOW_WARN_SECONDS", "2"))
+_TABLE = re.compile(r"\b(?:FROM|INTO|UPDATE|JOIN)\s+[\"`\[]?(\w+)", re.IGNORECASE)
+
+
+class _LastStatement:
+    """The connection's trace callback (SQLite calls it as each statement starts): per block, the statement that ran
+    longest, measured to the next statement's start or the block's end (read by _note_slow, never logged)."""
+    __slots__ = ("sql", "at", "slow_sql", "slow_s")
+
+    def __init__(self) -> None:
+        self.begin(0.0)
+
+    def begin(self, at: float) -> None:
+        self.sql, self.at, self.slow_sql, self.slow_s = "", at, "", -1.0
+
+    def _close(self, at: float) -> None:
+        if self.sql and at - self.at > self.slow_s:
+            self.slow_sql, self.slow_s = self.sql, at - self.at
+
+    def __call__(self, sql: str) -> None:
+        at = time.monotonic()
+        self._close(at)
+        self.sql, self.at = sql, at
+
+    def slowest(self, at: float) -> tuple[str, float]:
+        self._close(at)
+        return self.slow_sql, max(0.0, self.slow_s)
+
+
+def slow_fields(sql: str) -> tuple[str, str]:
+    """(statement kind, table) of one SQL text: ('select', 'ideas'); '?' for what it does not name."""
+    words = sql.split(None, 1)
+    kind = words[0].lower() if words else "?"
+    match = _TABLE.search(sql)
+    return kind, match.group(1) if match else "?"
+
+
+def _note_slow(conn: sqlite3.Connection, path: str, started: float, cpu: float, trace: "_LastStatement | None") -> None:
+    ended = time.monotonic()
+    took = ended - started
+    if took < SLOW_WARN_S:
+        return
+    working = max(0.0, time.thread_time() - cpu)
+    sql, statement_s = trace.slowest(ended) if trace is not None else ("", 0.0)
+    kind, table = slow_fields(sql)
+    try:
+        wal_mb = os.stat(f"{path}-wal").st_size / 1048576
+    except OSError:
+        wal_mb = 0.0
+    _log.warning("sqlite_slow database=%s statement=%s table=%s statement_s=%.1f seconds=%.1f working_s=%.1f "
+                 "waiting_s=%.1f in_write=%s wal_mb=%.1f thread=%s threads=%d", os.path.basename(path), kind, table,
+                 statement_s, took, working, max(0.0, took - working), "yes" if conn.in_transaction else "no", wal_mb,
+                 threading.current_thread().name, threading.active_count())
 
 
 class _Holder:
@@ -93,7 +156,7 @@ def _close(conn: sqlite3.Connection) -> None:
         pass
 
 
-def _open(path: str, busy_ms: int, foreign_keys: bool) -> sqlite3.Connection:
+def _open(path: str, busy_ms: int, foreign_keys: bool, trace: "_LastStatement | None" = None) -> sqlite3.Connection:
     # check_same_thread=False only so close_all() (atexit) can close it from the main thread; the pool itself never
     # hands a connection to any thread other than the one that opened it.
     conn = sqlite3.connect(path, timeout=min(10, busy_ms / 1000), check_same_thread=False,
@@ -104,6 +167,8 @@ def _open(path: str, busy_ms: int, foreign_keys: bool) -> sqlite3.Connection:
         conn.execute("PRAGMA synchronous = NORMAL")
         conn.execute(f"PRAGMA foreign_keys = {'ON' if foreign_keys else 'OFF'}")
         conn.execute(f"PRAGMA journal_size_limit = {JOURNAL_SIZE_LIMIT}")
+        if trace is not None:
+            conn.set_trace_callback(trace)   # T-4077: the slowest statement of a slow block (_note_slow)
     except Exception:
         _close(conn)
         raise
@@ -145,15 +210,18 @@ def pooled_connection(database_path: "str | Path", busy_ms: int = 30000,
         nested = entry is not None and entry.depth > 0
     if nested:
         # inner block on the same thread: a separate short-lived connection, exactly as before T-565
-        conn = _open(path, busy_ms, foreign_keys)
+        trace = _LastStatement()
+        conn = _open(path, busy_ms, foreign_keys, trace)
         conn.row_factory = sqlite3.Row
-        started = time.monotonic()
+        started, cpu = time.monotonic(), time.thread_time()
+        trace.begin(started)
         try:
             ok = False
             yield conn
             ok = True
         finally:
             try:
+                _note_slow(conn, path, started, cpu, trace)
                 _note_long_hold(conn, path, started)
                 _finish(conn, ok)
             finally:
@@ -161,8 +229,9 @@ def pooled_connection(database_path: "str | Path", busy_ms: int = 30000,
         return
 
     if entry is None:
-        conn = _open(path, busy_ms, foreign_keys)
-        entry = _Entry(conn, _ident(path), busy_ms, foreign_keys)
+        trace = _LastStatement()
+        conn = _open(path, busy_ms, foreign_keys, trace)
+        entry = _Entry(conn, _ident(path), busy_ms, foreign_keys, trace)
         with holder.lock:
             holder.entries[path] = entry
             while len(holder.entries) > MAX_PER_THREAD:
@@ -190,7 +259,9 @@ def pooled_connection(database_path: "str | Path", busy_ms: int = 30000,
         return
     entry.depth += 1
     ok = False
-    started = time.monotonic()
+    started, cpu = time.monotonic(), time.thread_time()
+    if entry.trace is not None:
+        entry.trace.begin(started)
     try:
         yield conn
         ok = True
@@ -200,6 +271,7 @@ def pooled_connection(database_path: "str | Path", busy_ms: int = 30000,
     finally:
         entry.depth -= 1
         try:
+            _note_slow(conn, path, started, cpu, entry.trace)
             _note_long_hold(conn, path, started)
             _finish(conn, ok)
         except BaseException:
