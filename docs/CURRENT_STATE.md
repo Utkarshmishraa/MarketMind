@@ -38,7 +38,7 @@
 - T-3844 P0 (in review): Trades stops reading the main account (B) whenever Account A's Kite read fails
 - T-4094 P0 (in review): Backtest replay and the settled-close reread never overlap; a run whose inputs changed is invalidated
 - T-4116 P0 (todo): Fold v2 into this app (owner 19 Nov night): v2 work moves here by planned slices; v2 repo frozen as reference
-- T-4117 P0 (todo): Drishti provider in ai: credit guard (300-credit phase, 700 reserve, live balance first), atomic reservations…
+- T-4117 P0 (in review): Drishti provider in ai: credit guard (300-credit phase, 700 reserve, live balance first), atomic reservations…
 - T-3394 P1 (todo): OWNER DECISION next week: separate, switched-off order service for live tests (per-trade owner approval, hard…
 - T-3647 P1 (in review): Training and job logs in plain words (owner 15 Nov: logs must always be user-understandable)
 - T-3673 P1 (in progress): FABLE FULL REVIEW + FUTURE ROADMAP: one ticket holding every future requirement (owner 16 Nov)
@@ -55,7 +55,7 @@
 - T-3737 P1 (todo): Data and capture correctness program: repairs, BSE as a first-class market, capture capacity on two keys, col…
 - … and 117 more (Development page)
 
-**Waits on the owner** (9; the Development page's Needs you rule):
+**Waits on the owner** (10; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - D-39 (todo): D Owner decision: should a My-strategy alert end when the underlying closes back under its signal candle's cl…
@@ -66,6 +66,7 @@
 - T-3721 (in review): WORKSTREAM B · ideas in every market condition: coverage matrix, then calibrated rules (owner 16 Nov)
 - T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
+- T-4117 (in review): Drishti provider in ai: credit guard (300-credit phase, 700 reserve, live balance first), atomic reservations…
 
 **In-session checks pending** (184; open tickets whose notes say Monday or in session):
 
