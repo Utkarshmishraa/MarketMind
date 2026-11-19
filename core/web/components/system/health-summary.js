@@ -108,7 +108,10 @@ export function servicesFigure(board) {
   // the board marks a service that does not answer yet inside its start window after a restart `starting`
   const starting = cards.filter(c => c.resting !== true && c.starting === true).length;
   const down = cards.filter(c => c.resting !== true && c.starting !== true && ['FAULT', 'UNAVAILABLE'].includes(up(c.health))).length;
-  const change = [down && `${down} down`, starting && `${starting} starting`].filter(Boolean).join(' · ');
+  // T-3961 (System 17 Nov: tile '7 of 7 all up' beside the Services card 'Watch · 6 of 7 fine'): a service that answers
+  // with a warning is up but not fine, so the tile says how many to check instead of 'all up'
+  const warn = cards.filter(c => c.resting !== true && c.starting !== true && up(c.health) === 'WARN').length;
+  const change = [down && `${down} down`, starting && `${starting} starting`, warn && `${warn} to check`].filter(Boolean).join(' · ');
   return {value: `${cards.length - resting - starting - down} of ${cards.length}`, change: change || (resting ? `${resting} resting` : 'all up')};
 }
 
@@ -252,6 +255,14 @@ export function healthAreas(summary) {
   });
 }
 
+/** T-3961: the Trading readiness items that are not fine ({name, state}), for the one Ready to trade verdict
+ *  (readiness-stages.js sessionVerdict `cautions`): a served stage list can be all ready while an item says a gap. */
+export function tradingCautions(summary) {
+  const ids = HEALTH_AREAS.find(a => a.id === 'trading').items;
+  return list(summary?.items).filter(x => ids.includes(x.id) && (x.level === 'act' || x.level === 'watch'))
+    .map(x => ({name: x.short || x.title, state: x.state || ''}));
+}
+
 /** the Needs fixing card's items (every act-now item, HEALTH_ITEMS order), each with its fix in the drawer. */
 export const needsFixing = summary => summary.items.filter(x => x.urgency === 'act');
 
@@ -267,9 +278,10 @@ export function healthKpis(summary, ready = true, stages = null) {
   const ids = [['ready', 'Ready to trade'], ['kite', 'Kite'], ['services', 'Services'], ['jobs', 'Tonight’s jobs'], ['backups', 'Backups']];
   if (!ready) return ids.map(([id, label]) => ({id, label, value: null, loading: true, source}));
   const byId = Object.fromEntries(summary.items.map(x => [x.id, x]));
-  const verdict = sessionVerdict(stages?.body || null, {reason: stages?.reason || ''});
+  const verdict = sessionVerdict(stages?.body || null, {reason: stages?.reason || '', cautions: tradingCautions(summary)});
+  // T-3961: the tile's popup said 'As of: Time not known'; the staged readiness carries its own time
   const readyKpi = {id: 'ready', label: 'Ready to trade', state: verdict.tone, value: verdict.value, change: verdict.change,
-    help: verdict.help, source: 'System › Health › Session stages'};
+    help: verdict.help, source: 'System › Health › Session stages', ...(stages?.body?.as_of ? {asOf: stages.body.as_of} : {})};
   const tile = (id, label) => {
     const x = byId[id];
     if (!x) return {id, label, value: null, loading: !summary.board, reason: summary.board ? 'not in the server\'s readiness answer' : undefined, source};

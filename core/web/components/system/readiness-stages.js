@@ -59,7 +59,7 @@ const LEVEL_TONE = {act: 'crit', watch: 'act', info: 'ok'};
  * can never disagree. `body` = the readiness part body (null when not served or not read): then "Not checked", never a
  * verdict of the browser's own. -> {state: 'ready' | 'not-ready' | 'unknown', value, change, tone, stage, help}
  */
-export function sessionVerdict(body, {reason = ''} = {}) {
+export function sessionVerdict(body, {reason = '', cautions = []} = {}) {
   const o = body?.overall;
   if (!o || typeof o.ready !== 'boolean') {
     return {state: 'unknown', value: 'Not checked', change: '', tone: 'act', stage: null,
@@ -68,6 +68,15 @@ export function sessionVerdict(body, {reason = ''} = {}) {
   const stages = Array.isArray(body.stages) ? body.stages : [];
   if (o.ready) {
     const watch = stages.filter(s => !s.ok).length;
+    // T-3961 (System 17 Nov: 'Ready · every stage ready' beside Trading readiness 'Market data: Collection gap'): a
+    // Trading readiness item that is not fine (`cautions`, health-summary.js tradingCautions) makes it "Ready, with care"
+    // and names the item, on the tile and the Session stages card alike
+    const care = (Array.isArray(cautions) ? cautions : []).filter(c => c && c.name);
+    if (care.length) {
+      const names = care.map(c => (c.state ? `${c.name} (${c.state})` : c.name)).join(', ');
+      return {state: 'ready', value: 'Ready, with care', change: `${care[0].name}${care.length > 1 ? ` +${care.length - 1}` : ''}`, tone: 'act',
+        stage: null, help: `${String(o.words || 'Every stage is ready.')} To watch: ${names}.`};
+    }
     return {state: 'ready', value: 'Ready', change: watch ? `${watch} to watch` : 'every stage ready', tone: watch ? 'act' : 'ok',
       stage: null, help: String(o.words || 'Every stage is ready.')};
   }

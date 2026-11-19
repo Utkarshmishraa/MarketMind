@@ -165,17 +165,20 @@ export function mapSystemCard(card: OpsSystemCard, computedAt: string | null = n
     {key: 'p50', label: 'Typical reply', value: fmtMs(card.p50_ms)},
     {key: 'p95', label: 'Slow replies', value: fmtMs(card.p95_ms)},
     ai ? {key: 'errors', label: 'Errors', value: percentOrNull(card.error_rate, 1)}
-      : {key: '5xx', label: '5xx', value: percentOrNull(card.rate_5xx, 2)},
-    {key: 'throughput', label: 'Throughput', value: fmtCount(card.throughput_per_min), unit: '/min'},
+      : {key: '5xx', label: 'Server errors', value: percentOrNull(card.rate_5xx, 2)},
+    // T-3960: plain labels in the drawer (it prints "label (unit)"): no '5xx', 'Throughput', 'RSS' or 'one core'
+    {key: 'throughput', label: 'Requests a minute', value: fmtCount(card.throughput_per_min)},
   ];
   if (!ai) {
-    stats.push({key: 'cpu', label: 'CPU', value: num(card.cpu_percent) === null ? null : `${card.cpu_percent} %`, unit: 'one core'});
-    stats.push({key: 'rss', label: 'Memory', value: fmtBytes(card.rss_bytes), unit: 'RSS'});
+    stats.push({key: 'cpu', label: 'Processor use', value: num(card.cpu_percent) === null ? null : `${card.cpu_percent} % of one core`});
+    stats.push({key: 'rss', label: 'Memory', value: fmtBytes(card.rss_bytes)});
     stats.push({key: 'restarts', label: 'Restarts', value: fmtCount(card.restarts_24h), unit: '24 h'});
   } else {
     stats.push({key: 'requests', label: 'Requests', value: fmtCount(card.requests_24h), unit: '24 h'});
   }
-  if (card.id === 'jobs') stats.push({key: 'failures', label: 'Failed jobs', value: fmtCount(card.batch_failures_24h), unit: '24 h'});
+  // T-3960: the server counts every failed RUN in 24 h (a retried or re-run job counts each time), not the jobs whose
+  // latest run failed ("1 job failed"), so the figure is named for what it counts
+  if (card.id === 'jobs') stats.push({key: 'failures', label: 'Failed runs, retries included', value: fmtCount(card.batch_failures_24h), unit: '24 h'});
   return {
     id: card.id,
     title: card.label || card.id,

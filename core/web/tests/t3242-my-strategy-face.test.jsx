@@ -105,8 +105,8 @@ describe('the day card', () => {
     expect(card.title).toBe('The day against your trades, Fri 6 Nov');
     expect(card.chip).toBeUndefined();   // UI spec RR11: no "Owner only" chip
     const html = text(card.body);
-    expect(face(html)).toContain('50 trades, +₹18,251');
-    expect(face(html)).toContain('10 trades, +₹24,328');
+    expect(face(html)).toContain('50 trades, +\u2060₹18,251');   // T-3969: the sign joined to its amount
+    expect(face(html)).toContain('10 trades, +\u2060₹24,328');
     expect(face(html)).toContain('2, you took 1');
     for (const contract of ['AAA26NOV100CE', 'CCC26NOV300CE', 'SIMCO · PE']) {
       expect(face(html)).not.toContain(contract);

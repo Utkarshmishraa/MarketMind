@@ -198,6 +198,13 @@ export function countRows(counts) {
 }
 
 /** The KPI strip: alerts (needs you), incidents, warnings, services needing you, lines in the window. */
+/** T-3966: the server counts the whole window before the search (core/ideas/operations_logs.py `counts`), so while a
+ *  search is set the count tiles and By service say they are not filtered, and the matches get their own tile. */
+export function searchWord(body) {
+  const q = String(body?.filters?.q || '').trim();
+  return q ? `Whole window, not filtered by the search “${q}”` : '';
+}
+
 export function logKpis(body) {
   if (!body) return [];
   const rows = countRows(body.counts);
@@ -205,12 +212,17 @@ export function logKpis(body) {
   const alerts = sum('alerts'), warnings = sum('warnings');
   const incidents = Number(body.pinned?.incidents_total) || 0;
   const needing = rows.filter((r) => r.alerts > 0);
+  const searched = searchWord(body);
+  const tag = (label) => (searched ? `${label} (not filtered)` : label);
+  const say = (help) => (searched ? `${searched}. ${help}` : help);
+  const matched = Number(body.matched ?? (Array.isArray(body.items) ? body.items.length : 0)) || 0;
   return [
-    {id: 'alerts', label: 'Needs you', value: String(alerts), state: alerts ? 'crit' : 'ok', help: 'Alert lines in the window: something you must do, every service'},
-    {id: 'incidents', label: 'Incidents', value: String(incidents), state: incidents ? 'crit' : 'ok', help: 'Problems the host watchdog found in the window'},
-    {id: 'warnings', label: 'Warnings', value: String(warnings), state: warnings ? 'act' : 'ok', help: 'Warning lines in the window: degraded, carrying on, every service'},
-    {id: 'needing', label: 'Services needing you', value: String(needing.length), state: needing.length ? 'act' : 'ok', help: needing.map((r) => r.name).join(', ') || 'none'},
-    {id: 'lines', label: 'Lines', value: String(Number(body.scanned) || 0), state: 'info', help: body.truncated ? 'Only the newest lines of a busy window were read: narrow the window' : 'Every line in the window'},
+    ...(searched ? [{id: 'matched', label: 'Search matches', value: String(matched), state: 'info', help: `Lines in the window that match “${String(body.filters.q).trim()}” at the level shown`}] : []),
+    {id: 'alerts', label: tag('Needs you'), value: String(alerts), state: alerts ? 'crit' : 'ok', help: say('Alert lines in the window: something you must do, every service')},
+    {id: 'incidents', label: tag('Incidents'), value: String(incidents), state: incidents ? 'crit' : 'ok', help: say('Problems the host watchdog found in the window')},
+    {id: 'warnings', label: tag('Warnings'), value: String(warnings), state: warnings ? 'act' : 'ok', help: say('Warning lines in the window: degraded, carrying on, every service')},
+    {id: 'needing', label: tag('Services needing you'), value: String(needing.length), state: needing.length ? 'act' : 'ok', help: say(needing.map((r) => r.name).join(', ') || 'none')},
+    {id: 'lines', label: tag('Lines'), value: String(Number(body.scanned) || 0), state: 'info', help: say(body.truncated ? 'Only the newest lines of a busy window were read: narrow the window' : 'Every line in the window')},
   ];
 }
 
