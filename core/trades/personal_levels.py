@@ -25,8 +25,6 @@ from trades.personal_rules import (_fmt_rupees, _iso, _parse, advisory_limits, e
 from shared.contracts.numeric import parse_number
 from urllib.parse import quote
 
-PROFIT_STEP_TARGETS = 3   # shared.contracts.option_facts.profit_steps words three targets a call (T1-T3)
-
 
 class LevelsMixin:
     def _quote_ok(self, quote_at: datetime | None, now: datetime) -> bool:
@@ -997,13 +995,17 @@ class LevelsMixin:
                     costs=costs_cfg or {}, cfg=type(self)._tf_cfg, now=now, side=pos.get("side"),
                     option_type=g["side"], strike=g["strike"], expiry=expiry, spot=g["spot"], iv_pct=g["iv_pct"],
                     symbol=pos.get("underlying"), exchange=pos.get("exchange"), tick=parse_number(pos.get("tick_size")))
-            out = steps(targets[:PROFIT_STEP_TARGETS])
-            # the one builder words three targets a call (T1-T3): the later ones are asked the same way, three at a
-            # time, and numbered on (same charges, same delta read; no second arithmetic here)
-            for start in range(PROFIT_STEP_TARGETS, len(targets), PROFIT_STEP_TARGETS):
-                out["steps"] += [{**s, "label": f"T{start + int(s['label'][1:])}"}
-                                 for s in steps(targets[start:start + PROFIT_STEP_TARGETS])["steps"]
-                                 if s.get("kind") == "TARGET"]
+            out = steps(targets)
+            # the one builder words only the first targets of a call (T1-T3): the ones after them are asked the same
+            # way, from where the last answer ended, and numbered on (same charges, same delta read; no second
+            # arithmetic here, and no copy of the builder's own limit)
+            done = sum(1 for s in out["steps"] if s.get("kind") == "TARGET")
+            while 0 < done < len(targets):
+                more = [s for s in steps(targets[done:])["steps"] if s.get("kind") == "TARGET"]
+                if not more:
+                    break
+                out["steps"] += [{**s, "label": f"T{done + int(s['label'][1:])}"} for s in more]
+                done += len(more)
             return out
         except Exception:  # noqa: BLE001 - information only: a failed build leaves the card without steps
             log.warning("profit_steps_failed id=%s", pos.get("id"), exc_info=True)
