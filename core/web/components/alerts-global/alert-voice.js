@@ -20,7 +20,6 @@ import {parseTradingsymbol, formatStrike} from '@/lib/personal-trades';
 import {indexEntry, indexShortName} from '@/lib/indices';
 import {soundsToPlay, shellSounds} from './model';
 import fx from './fx';
-import {sessionOpenNow, sessionWindow} from './alert-session';
 
 export const FAMILY_ORDER = Object.freeze(['trade', 'system', 'idea', 'watch']);
 export const FAMILY_NAMES = Object.freeze({trade: 'Your trades', idea: 'New ideas ready', watch: 'Watch changes', system: 'System health'});
@@ -202,30 +201,20 @@ export function pickVoice(voices, name = '') {
 }
 
 // ── time-aware: when an alert may ring (owner 19 Nov 2026: "plan exit alert is ringing even now", 19:08, market closed since 15:30) ──
-// The one session owner is core/shared/session.py; this browser reads its answer as the shell serves it (GET /api/ideas/session/mode,
-// published by lib/use-shell-status.js through lib/shell-session.ts): the phase `mode` and today's trading window from its
-// `schedule.segments`. No clock rule or time of day is written here. Rules (system health alerts are exempt, owner 17 Nov):
-//   - a trade or idea alert repeats only while the market is open now (sessionOpenNow), never on a stale phase kept by a paused tab;
-//   - an alert raised outside the session (a server alert after the close, before the open, on a holiday) is never spoken: banner only;
-//   - a state the shell cannot say (not read yet, unverified day) fails closed: silent, and the alert waits unhandled for the answer.
-export {sessionOpenNow, sessionWindow};   // the served market state's one module: ./alert-session.js
-/** Was the alert raised inside today's trading window? true | false | null (the shell has not said: unknown). A system health
- *  alert counts as raised in session whenever it came (it always sounds). `at` = when it was raised (ms). Pure. */
-export function raisedInSession(e, session, at) {
-  if (familyOf(e) === 'system') return true;
-  const w = sessionWindow(session);
-  if (!w || !Number.isFinite(at)) return null;
-  return fx.istDayOf(at) === w.date && at >= w.open && at <= w.close;
-}
-/** When an alert was raised: its own event time (an idea's fired time), else the time this browser first received it, else `now`. */
-export const raisedAtOf = (e, receivedAt, now) => [e?.firedAt, e?.at, receivedAt].find((t) => Number.isFinite(t)) ?? now;
-/** Speaker effects split by when they were raised: {ring} may sound, {wait} must wait for the shell's answer (state unknown), the
- *  rest were raised outside the session: banner only. `received` = id -> ms first received. Pure. */
-export function splitBySession(effects, session, received, now) {
+// `market` = 'open' | 'closed' | 'unknown' from the web's one session check (./alert-session.js marketState: the served session
+// schedule from core/shared/session.py on the clock; no time of day is written here). Rules (system health alerts are exempt, owner 17 Nov):
+//   - a trade or idea alert sounds, and repeats, only while the market is open;
+//   - an alert that reaches this browser while the market is closed (raised after the close, before the open, on a holiday, or left
+//     unacknowledged since the session) is banner and panel only: never spoken, never re-said when the app is opened or reloaded;
+//   - a state not known yet (schedule unread, unverified day) is silent too, and the alert waits unhandled for the answer.
+/** Does this alert sound now? system health: always; anything else only while the market is open. Pure. */
+export const soundsInMarket = (e, market) => familyOf(e) === 'system' || market === 'open';
+/** Speaker effects split by the market now: {ring} may sound, {wait} must wait for the market state (unknown: kept unhandled); the
+ *  rest are not spoken at all (market closed): banner only. Pure. */
+export function splitByMarket(effects, market) {
   const ring = [], wait = [];
   for (const e of effects || []) {
-    const raised = raisedInSession(e, session, raisedAtOf(e, received?.get?.(e.id), now));
-    if (raised === true) ring.push(e); else if (raised === null) wait.push(e);
+    if (soundsInMarket(e, market)) ring.push(e); else if (market === 'unknown') wait.push(e);
   }
   return {ring, wait};
 }
@@ -292,15 +281,15 @@ export function noteRepeat(repeats, utt, now) {
   for (const e of utt.effects) if (repeatsWhileOpen(e) && !repeats.has(e.id)) repeats.set(e.id, {eff: e, plays: 0, next: now + REPEAT_MS, day: fx.istDayOf(now)});
 }
 /** The alerts due to be said again now, one family per line (trade first; each alert at most REPEAT_MAX times);
- *  acknowledged or closed ones are dropped. `isOpen(id)` = still listed and not acknowledged. `session` = the shell's served
- *  market state (GET /session/mode): a trade alert is due only while the market is open (sessionOpenNow; owner 19 Nov 2026), paused
- *  outside it and dropped when its day is over; a system health alert is due at any hour. No `session` = closed. The line or null.
+ *  acknowledged or closed ones are dropped. `isOpen(id)` = still listed and not acknowledged. `market` = 'open' | 'closed' |
+ *  'unknown' (./alert-session.js marketState): a trade alert is due only while the market is open (owner 19 Nov 2026), paused
+ *  otherwise and dropped when its day is over; a system health alert is due at any hour. No `market` = not open. The line or null.
  *  Pure on `repeats`. */
-export function dueRepeat(repeats, now, isOpen, held = [], session = null) {
-  const due = [], open = sessionOpenNow(session, now), day = fx.istDayOf(now);
+export function dueRepeat(repeats, now, isOpen, held = [], market = 'unknown') {
+  const due = [], day = fx.istDayOf(now);
   for (const [id, r] of [...repeats]) {
     if (!isOpen(id) || r.plays >= REPEAT_MAX || (familyOf(r.eff) !== 'system' && r.day && r.day !== day)) { repeats.delete(id); continue; }
-    if (now >= r.next && (open || familyOf(r.eff) === 'system')) due.push(r);
+    if (now >= r.next && soundsInMarket(r.eff, market)) due.push(r);
   }
   const family = REPEAT_FAMILIES.find((f) => due.some((r) => familyOf(r.eff) === f));
   if (!family) return null;

@@ -1,120 +1,110 @@
-// Owner report 19 Nov 2026, 19:08 IST, market closed since 15:30: "plan exit alert is ringing even now". Root cause: the spoken
-// repeat (REPEAT_MS, REPEAT_MAX) and the first sound of a trade alert never asked whether the market was open. Now they follow
-// the market state the shell serves (GET /api/ideas/session/mode, from core/shared/session.py): a trade alert repeats only inside
-// the session, an alert raised outside it is banner only, system health alerts still sound (owner 17 Nov), a reload never replays.
-// Fixed clock and fixed served state; no real audio, no sleeps.
+// Owner reports 19 Nov 2026, 19:08 and 19:31 IST, market closed since 15:30: "plan exit alert is ringing even now", and a Critical
+// line "BAJAJFINSV DEC 1880 CE · Still holding after your plan ended ... 3 h 20 min". Root cause: the spoken repeat (REPEAT_MS,
+// REPEAT_MAX), the first sound, the Critical styling, the announcement and the age counter never asked whether the market was open.
+// Now they follow the web's one session check (lib/trading-window marketSession over the served session schedule, on the clock):
+// a trade alert sounds and repeats only while the market is open; once it is closed the alert is a calm row in the panel (no flash,
+// no sound, no counter, no Chrome notice); system health alerts still sound and stay critical (owner 17 Nov); a state not known yet
+// calms nothing and sounds nothing; a reload never replays. Fixed clock and the real session schedule; no real audio, no sleeps.
 import {describe, expect, it} from 'vitest';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {createElement} from 'react';
 import {
-  REPEAT_MAX, REPEAT_MS, dueRepeat, drainVoice, noteRepeat, raisedInSession, sessionOpenNow, sessionWindow, splitBySession,
+  REPEAT_MAX, REPEAT_MS, dueRepeat, drainVoice, noteRepeat, soundsInMarket, splitByMarket,
 } from '../components/alerts-global/alert-voice';
 import {FIRED_KEY, bannerItems, bannerLine, evaluate, readDaySet, soundsToPlay, writeDaySet} from '../components/alerts-global/model';
 import {chromePlan} from '../components/alerts-global/chrome-notify';
-import {afterCloseText, calmAfterClose} from '../components/alerts-global/alert-session';
+import {afterCloseText, calmAfterClose, marketState} from '../components/alerts-global/alert-session';
 import {alertBox} from '../components/alerts-global/alert-box';
 import {AlertRow} from '../components/alerts-global/AlertBox';
 import {railRows} from '../components/alerts-global/surfaces';
-import {renderToStaticMarkup} from 'react-dom/server';
-import {createElement} from 'react';
+import {configContext} from './support/config-context.js';
 
+const {schedule} = configContext();   // the Orchestrator's config/context answer: MIA's real session schedule and calendar
 const at = (iso) => Date.parse(iso);
 const OPEN_AT = at('2026-11-19T05:00:00Z');     // 10:30 IST, in session
 const CLOSE_NEAR = at('2026-11-19T10:09:00Z');  // 15:39 IST, the last minute of the derivatives session
-const AFTER = at('2026-11-19T13:38:00Z');       // 19:08 IST, the owner's report
-const DAY = {date: '2026-11-19', state: 'OPEN', verified: true, segments: {CM_CAS: {continuous: ['09:15', '15:15']}, FO: {continuous: ['09:15', '15:40']}}};
-const LIVE = {mode: 'LIVE', schedule: DAY};
-const CLOSED = {mode: 'CLOSED', schedule: DAY};
-const HOLIDAY = {mode: 'HOLIDAY', schedule: {...DAY, state: 'HOLIDAY'}};
+const AFTER = at('2026-11-19T13:38:00Z');       // 19:08 IST, the owner's first report
 const planExit = {id: 'pe', event: 'PLAN_EXIT_REACHED', severity: 'critical', tradingsymbol: 'NIFTY26NOV25200CE', at: OPEN_AT, isNew: true, sound: 'siren'};
 const stop = {id: 'st', event: 'STOP_HIT', severity: 'critical', tradingsymbol: 'BANKNIFTY26NOV61800PE', at: OPEN_AT, isNew: true, sound: 'siren'};
 const down = {id: 'svc', event: 'SERVICE_DOWN', severity: 'critical', service: {service: 'market-data', label: 'Market data'}, at: AFTER, isNew: true, sound: 'siren'};
 const trade = (effects, now) => { const m = new Map(); noteRepeat(m, {family: 'trade', effects}, now); return m; };
-const rounds = (repeats, from, session, isOpen = () => true) => {
+const rounds = (repeats, from, market, isOpen = () => true) => {
   let n = 0;
-  for (let k = 1; k <= REPEAT_MAX + 4; k += 1) if (dueRepeat(repeats, from + k * REPEAT_MS, isOpen, [], session)) n += 1;
+  for (let k = 1; k <= REPEAT_MAX + 4; k += 1) if (dueRepeat(repeats, from + k * REPEAT_MS, isOpen, [], market)) n += 1;
   return n;
 };
+
+describe('the market state the alerts follow is the served session schedule on the clock', () => {
+  it('open in the session (the closing auction and F&O to the close included), closed after it, on a holiday, a weekend, before the open', () => {
+    expect(marketState(schedule, OPEN_AT)).toBe('open');
+    expect(marketState(schedule, CLOSE_NEAR)).toBe('open');
+    expect(marketState(schedule, AFTER)).toBe('closed');
+    expect(marketState(schedule, at('2026-11-21T05:00:00Z'))).toBe('closed');    // Saturday
+    expect(marketState(schedule, at('2026-11-19T02:30:00Z'))).toBe('closed');    // 08:00 IST
+  });
+  it('a schedule not read yet is unknown, never closed', () => {
+    expect(marketState(null, AFTER)).toBe('unknown');
+    expect(marketState(undefined, OPEN_AT)).toBe('unknown');
+  });
+});
 
 describe('a trade alert repeats only while the market is open', () => {
   it('PLAN_EXIT_REACHED still unacknowledged after the close is never due, at any minute of the evening', () => {
     const repeats = trade([planExit], OPEN_AT);
-    for (let k = 0; k < 40; k += 1) expect(dueRepeat(repeats, AFTER + k * REPEAT_MS, () => true, [], CLOSED)).toBeNull();
+    for (let k = 0; k < 40; k += 1) expect(dueRepeat(repeats, AFTER + k * REPEAT_MS, () => true, [], 'closed')).toBeNull();
     expect(repeats.has('pe')).toBe(true);   // paused, not lost: it is still the same open alert
   });
   it('inside the session it is due, at most REPEAT_MAX times, for plan exit (reached and overdue), time exit and stop', () => {
     for (const e of [planExit, {...planExit, id: 'po', event: 'PLAN_EXIT_OVERDUE'}, {...planExit, id: 'te', event: 'TIME_EXIT'}, stop]) {
-      expect(rounds(trade([e], OPEN_AT), OPEN_AT, LIVE), e.event).toBe(REPEAT_MAX);
+      expect(rounds(trade([e], OPEN_AT), OPEN_AT, 'open'), e.event).toBe(REPEAT_MAX);
     }
   });
-  it('STOP_HIT after the close is not due either, and on a holiday or an unreadable state nothing repeats', () => {
-    expect(rounds(trade([stop], OPEN_AT), AFTER, CLOSED)).toBe(0);
-    expect(rounds(trade([stop], OPEN_AT), OPEN_AT, HOLIDAY)).toBe(0);
-    expect(rounds(trade([stop], OPEN_AT), OPEN_AT, null)).toBe(0);                 // the shell has not said: fail closed
-    expect(rounds(trade([stop], OPEN_AT), OPEN_AT, {mode: 'LIVE'})).toBe(0);       // no verified schedule served: fail closed
-    expect(rounds(trade([stop], OPEN_AT), OPEN_AT, {mode: 'PRE_OPEN', schedule: DAY})).toBe(0);
+  it('STOP_HIT after the close is not due either; an unknown state repeats nothing', () => {
+    expect(rounds(trade([stop], OPEN_AT), AFTER, 'closed')).toBe(0);
+    expect(rounds(trade([stop], OPEN_AT), OPEN_AT, 'unknown')).toBe(0);
+    expect(dueRepeat(trade([stop], OPEN_AT), OPEN_AT + REPEAT_MS, () => true)).toBeNull();   // no state given: not open
   });
-  it('a paused tab keeps the last phase LIVE: past the served close it still does not ring', () => {
-    expect(sessionOpenNow(LIVE, CLOSE_NEAR)).toBe(true);
-    expect(sessionOpenNow(LIVE, AFTER)).toBe(false);
-    expect(sessionOpenNow(LIVE, at('2026-11-20T05:00:00Z'))).toBe(false);          // the next day's morning on yesterday's answer
-    expect(rounds(trade([stop], OPEN_AT), AFTER, LIVE)).toBe(0);
-  });
-  it('repeats resume when the session is open again the same day, and are dropped once the day is over', () => {
+  it('repeats resume when the market is open again the same day, and are dropped once the day is over', () => {
     const repeats = trade([planExit], OPEN_AT);
-    expect(dueRepeat(repeats, AFTER, () => true, [], CLOSED)).toBeNull();
-    expect(dueRepeat(repeats, OPEN_AT + 2 * REPEAT_MS, () => true, [], LIVE)).not.toBeNull();
+    expect(dueRepeat(repeats, AFTER, () => true, [], 'closed')).toBeNull();
+    expect(dueRepeat(repeats, OPEN_AT + 2 * REPEAT_MS, () => true, [], 'open')).not.toBeNull();
     const kept = trade([planExit], OPEN_AT);
-    expect(dueRepeat(kept, at('2026-11-20T05:00:00Z'), () => true, [], {mode: 'LIVE', schedule: {...DAY, date: '2026-11-20'}})).toBeNull();
+    expect(dueRepeat(kept, at('2026-11-20T05:00:00Z'), () => true, [], 'open')).toBeNull();
     expect(kept.size).toBe(0);   // yesterday's alert never rings in tomorrow's session
   });
   it('a system alert (service down, capture loss) still sounds and repeats after the close', () => {
     const repeats = new Map();
     noteRepeat(repeats, {family: 'system', effects: [down]}, AFTER);
-    expect(dueRepeat(repeats, AFTER + REPEAT_MS, () => true, [], CLOSED).text).toBe('Service down. Market data.');
-    expect(dueRepeat(repeats, AFTER + 2 * REPEAT_MS, () => true, [], null)).not.toBeNull();   // even when the shell has said nothing
+    expect(dueRepeat(repeats, AFTER + REPEAT_MS, () => true, [], 'closed').text).toBe('Service down. Market data.');
+    expect(dueRepeat(repeats, AFTER + 2 * REPEAT_MS, () => true, [], 'unknown')).not.toBeNull();
   });
 });
 
-describe('an alert raised outside the session is banner only', () => {
-  const received = new Map();
-  it('the window comes from the served schedule, never from a time written here', () => {
-    expect(sessionWindow(LIVE)).toEqual({date: '2026-11-19', open: at('2026-11-19T03:45:00Z'), close: at('2026-11-19T10:10:00Z')});
-    expect(sessionWindow({mode: 'LIVE'})).toBeNull();
-    expect(sessionWindow({mode: 'LIVE', schedule: {...DAY, verified: false}})).toBeNull();
+describe('what may sound: only an open market, or system health', () => {
+  it('closed: nothing but system health; open: everything; unknown: system now, the rest wait for the state', () => {
+    const all = [planExit, stop, down];
+    expect(splitByMarket(all, 'closed')).toEqual({ring: [down], wait: []});
+    expect(splitByMarket(all, 'open')).toEqual({ring: all, wait: []});
+    expect(splitByMarket(all, 'unknown')).toEqual({ring: [down], wait: [planExit, stop]});
+    expect(soundsInMarket({event: 'KITE_LOGIN'}, 'closed')).toBe(true);
+    expect(soundsInMarket(planExit, 'closed')).toBe(false);
   });
-  it('after-close server alert: not spoken; in-session alert: spoken; system alert: spoken whenever it came', () => {
-    const late = {...planExit, id: 'late', at: AFTER}, early = {...planExit, id: 'early', at: at('2026-11-19T03:00:00Z')};   // 08:30 IST, before the open
-    const {ring, wait} = splitBySession([planExit, late, early, stop, down], CLOSED, received, AFTER);
-    expect(ring.map((e) => e.id)).toEqual(['pe', 'st', 'svc']);   // raised 10:30 (said once on opening later), the stop, the system alert
-    expect(wait).toEqual([]);
-    expect(raisedInSession(late, CLOSED, late.at)).toBe(false);
-    expect(raisedInSession(early, CLOSED, early.at)).toBe(false);
-  });
-  it('a state the shell has not said waits unhandled instead of ringing or being lost', () => {
-    const {ring, wait} = splitBySession([planExit, down], null, received, AFTER);
-    expect(ring.map((e) => e.id)).toEqual(['svc']);
-    expect(wait.map((e) => e.id)).toEqual(['pe']);
-  });
-  it('an alert with no event time is judged by when this browser first received it', () => {
-    const bare = {id: 'b', event: 'STOP_HIT', tradingsymbol: 'NIFTY26NOV25200CE'};
-    expect(splitBySession([bare], LIVE, new Map([['b', AFTER]]), AFTER).ring).toEqual([]);
-    expect(splitBySession([bare], LIVE, new Map([['b', OPEN_AT]]), AFTER).ring.map((e) => e.id)).toEqual(['b']);
-  });
-  it('no Chrome notice for it either, with the reason recorded', () => {
-    const plan = chromePlan([planExit, down], AFTER, 3_600_000 * 24, {outside: new Set(['pe'])});
+  it('no Chrome notice for a trade alert while the market is closed, with the reason recorded', () => {
+    const plan = chromePlan([planExit, down], AFTER, 86_400_000, {outside: new Set(['pe'])});
     expect(plan.show.map((e) => e.id)).toEqual(['svc']);
-    expect(plan.quiet).toEqual([{id: 'pe', reason: 'raised outside the market session'}]);
+    expect(plan.quiet).toEqual([{id: 'pe', reason: 'market closed: listed in the panel only'}]);
   });
 });
 
 describe('opening or reloading a tab does not replay a sound', () => {
   const mem = () => { const m = new Map(); return {getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v)}; };
-  const queue = () => ({pending: new Map([['pe', {eff: planExit, at: AFTER}]]), rings: new Map()});
+  const queue = () => ({pending: new Map([['pe', {eff: planExit, at: OPEN_AT}]]), rings: new Map()});
   const drain = (q, fired) => {
     const said = [];
-    drainVoice(q, {fired, now: AFTER, freshMs: 3_600_000, isAcked: () => false, muted: false, say: (u) => { said.push(u.text); return true; }});
+    drainVoice(q, {fired, now: OPEN_AT, freshMs: 3_600_000, isAcked: () => false, muted: false, say: (u) => { said.push(u.text); return true; }});
     return said;
   };
-  it('said once on the first open, remembered per day in this browser, silent on every reload after', () => {
+  it('said once while the market is open, remembered per day in this browser, silent on every reload after', () => {
     const store = mem();
     const first = readDaySet(store, FIRED_KEY, '2026-11-19');
     expect(drain(queue(), first)).toEqual(['Exit time reached. NIFTY 25200 call.']);
@@ -127,8 +117,6 @@ describe('the settings card says it plainly', () => {
   it('plan-exit and stop alerts repeat only while the market is open', async () => {
     const {REPEAT_NOTE} = await import('../components/alerts-global/SoundSettings.jsx');
     expect(REPEAT_NOTE).toBe('Plan-exit and stop alerts repeat only while the market is open.');
-    const {renderToStaticMarkup} = await import('react-dom/server');
-    const {createElement} = await import('react');
     const {SoundSettings} = await import('../components/alerts-global/SoundSettings.jsx');
     expect(renderToStaticMarkup(createElement(SoundSettings))).toContain(REPEAT_NOTE);
   });
@@ -144,21 +132,21 @@ describe('after the close a trade alert is a calm row, not a Critical banner wit
   const monitor = {alerts: [overdue], active: [held]};
   const sentence = 'Open after the close: BAJAJFINSV DEC 1880 CE was held past its plan exit (for your next session).';
 
-  it('the old behaviour (no served state): a Critical banner line with the counter, a siren, a critical row', () => {
+  it('the old behaviour (no market state given): a Critical banner line with the counter, a siren, a critical row', () => {
     const {effects} = evaluate({monitor, now: SEEN});
     expect(bannerLine(bannerItems(effects, monitor, SEEN)[0])).toMatch(/3 h .*your decision/);
     expect(soundsToPlay(effects).map((e) => e.id)).toEqual(['E-OD-1']);
     expect(alertBox({monitor, now: SEEN}).items[0]).toMatchObject({tier: 'crit'});
   });
   it('market closed: no banner item (so no announcement, no title flash, no counter), no sound, no Chrome notice', () => {
-    const {effects} = evaluate({monitor, now: SEEN, session: CLOSED});
+    const {effects} = evaluate({monitor, now: SEEN, market: marketState(schedule, SEEN)});
     expect(bannerItems(effects, monitor, SEEN)).toEqual([]);
     expect(soundsToPlay(effects)).toEqual([]);
     expect(effects[0]).toMatchObject({severity: 'warn', afterClose: true, text: sentence});
     expect(chromePlan(effects, SEEN, 86_400_000).show).toEqual([]);
   });
   it('the panel lists it calmly: its own sentence, warn tier, not critical, not act-now, no "N h M min"', () => {
-    const box = alertBox({monitor, now: SEEN, session: CLOSED});
+    const box = alertBox({monitor, now: SEEN, market: 'closed'});
     const row = box.items.find((i) => i.id === 'E-OD-1');
     expect(row).toMatchObject({tier: 'act', severity: 'warn', afterClose: true, actNow: false, word: 'OPEN AFTER CLOSE', line: sentence});
     expect([box.critical, box.actNow.count]).toEqual([0, 0]);
@@ -167,21 +155,18 @@ describe('after the close a trade alert is a calm row, not a Critical banner wit
     expect(html).toContain('data-tier="act"');
     expect(html).not.toMatch(/\d+ h \d+ min|your decision|crit/);
   });
-  it('the same closed state on a holiday or before the open; a stale live phase past the close', () => {
-    for (const session of [HOLIDAY, {mode: 'PRE_OPEN', schedule: DAY}, LIVE]) {
-      expect(alertBox({monitor, now: SEEN, session}).items[0], session.mode).toMatchObject({tier: 'act', afterClose: true});
-    }
-  });
-  it('while the market is open it is Critical as before, and an unread state changes nothing', () => {
+  it('while the market is open it is Critical as before, and a state not known yet calms nothing', () => {
     const during = at('2026-11-19T07:00:00Z');   // 12:30 IST
-    for (const session of [LIVE, null, undefined, {mode: 'UNKNOWN'}, {mode: 'LIVE'}]) {
-      expect(alertBox({monitor, now: during, session}).items[0], String(session?.mode)).toMatchObject({tier: 'crit'});
+    expect(marketState(schedule, during)).toBe('open');
+    for (const market of ['open', 'unknown', undefined]) {
+      expect(alertBox({monitor, now: during, market}).items[0], String(market)).toMatchObject({tier: 'crit'});
     }
-    expect(alertBox({monitor, now: SEEN, session: null}).items[0]).toMatchObject({tier: 'crit'});   // nothing is calmed on a guess
+    expect(alertBox({monitor, now: SEEN, market: 'unknown'}).items[0]).toMatchObject({tier: 'crit'});   // nothing is calmed on a guess
   });
   it('a system health alert stays Critical and sounding after the close; a trade alert goes calm', () => {
-    expect(calmAfterClose([down, {...down, id: 'k', event: 'KITE_LOGIN'}], CLOSED, AFTER).map((e) => [e.severity, e.sound])).toEqual([['critical', 'siren'], ['critical', 'siren']]);
-    expect(calmAfterClose([planExit, stop], CLOSED, AFTER).map((e) => [e.severity, e.sound, e.afterClose])).toEqual([['warn', null, true], ['warn', null, true]]);
+    expect(calmAfterClose([down, {...down, id: 'k', event: 'KITE_LOGIN'}], 'closed').map((e) => [e.severity, e.sound])).toEqual([['critical', 'siren'], ['critical', 'siren']]);
+    expect(calmAfterClose([planExit, stop], 'closed').map((e) => [e.severity, e.sound, e.afterClose])).toEqual([['warn', null, true], ['warn', null, true]]);
+    expect(calmAfterClose([planExit], 'open')[0]).toMatchObject({severity: 'critical', sound: 'siren'});
     expect(afterCloseText(stop)).toBe('Open after the close: BANKNIFTY NOV 61800 PE reached your stop (for your next session).');
   });
 });

@@ -131,7 +131,7 @@ function positionPlan(row) {
  * first received each alert (model.js readReceipts, T-2404: LATE is measured to that receipt, not to now).
  */
 export function alertBox({monitor, error = '', feedAt = null, isAcked = () => false, now, firstSeen = new Map(),
-  snoozedUntil = () => null, isDismissed = () => false, received = null, session = null}) {
+  snoozedUntil = () => null, isDismissed = () => false, received = null, market = 'unknown'}) {
   const live = [], seen = [], info = [], snoozed = [];
   const put = (item) => {
     if (isDismissed(item.id)) return;   // T-2037: cleared here; the server keeps it in history and the next read drops it
@@ -145,8 +145,8 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
     else live.push(full);
   };
   if (monitor) {
-    // owner 19 Nov 2026: `session` = the shell's served market state; after the close a critical trade alert is a calm row (afterClose)
-    const {effects} = evaluate({monitor, now, fired: new Set(), acked: () => false, received, session});
+    // owner 19 Nov 2026: `market` = 'open' | 'closed' | 'unknown' (./alert-session.js); once closed a critical trade alert is a calm row (afterClose)
+    const {effects} = evaluate({monitor, now, fired: new Set(), acked: () => false, received, market});
     const groups = [];
     const cards = new Map((Array.isArray(monitor.queue?.items) ? monitor.queue.items : [])
       .filter((i) => i && i.payload?.idea_id).map((i) => [str(i.payload.idea_id), i]));

@@ -26,8 +26,9 @@ import {offerToChrome} from './chrome-notify';   // T-3102
 import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, alertsPollMs, DISMISS_PATH, handledIds, isAlertRaised, pruneSoundQueue, rollSoundQueues, shellPollMs, FIRED_KEY, PREFS_KEY,
   SNOOZE_PATH, ackBody, activeSnoozes, announceLine, bannerItems, clearAllPlan, criticalAlertKeys, dismissBody, evaluate,
   isServerAlert, newClientRef, postClick, readDaySet, readPrefs, readReceipts, snoozeBody, stampReceipts, writeDaySet, writePrefs} from './model';
-import {boundIdeas, createAlertVoice, drainVoice, dueRepeat, loadVoicePrefs, noteRepeat, speakerEffects, speechAllowed, splitBySession} from './alert-voice';
-import {onShellSession, shellSessionSnapshot} from '@/lib/shell-session';   // owner 19 Nov 2026: what rings follows the market state the shell serves
+import {boundIdeas, createAlertVoice, drainVoice, dueRepeat, loadVoicePrefs, noteRepeat, speakerEffects, speechAllowed, splitByMarket} from './alert-voice';
+import {marketState} from './alert-session';   // owner 19 Nov 2026: what rings follows the market state (the served session schedule, on the clock)
+import {useServedSchedule} from '@/hooks/query-core';
 import {isSoundToggleEvent, soundToggle} from './sound-toggle';
 import {LAYOUT} from '@/lib/ui-layout';
 import {phoneMediaQuery} from '@/lib/ui-core/breakpoint';
@@ -87,6 +88,8 @@ export function useGlobalAlerts(pathname, readOnly) {
   }
   const s = r.current;
   s.readOnly = readOnly;   // T-3102: read in ingest; a dependency would restart the coordinator
+  const schedule = useServedSchedule();   // the shell's one config read (the served session schedule); null until it arrives
+  s.schedule = schedule;
   // T-3832: the browser blocks both until one click or key on the page: WebAudio (the tone) and speechSynthesis (the words)
   const soundReady = () => Boolean(s.audio && s.audio.state === 'running') && (!loadVoicePrefs(storage()).voice || speechAllowed(globalThis.navigator));
   if (s.voice === null && typeof window !== 'undefined') {
@@ -133,15 +136,15 @@ export function useGlobalAlerts(pathname, readOnly) {
     const acked = (id) => ackedLocal.has(id) || s.serverAcked.has(id) || (s.snoozes.get(id) || 0) > now || s.dismissed.has(id);
     const prefs = readPrefs(store);
     const received = readReceipts(store, day);   // T-2404: LATE is the delay to this browser's receipt, never to now
-    const session = shellSessionSnapshot();   // the shell's served market state (lib/use-shell-status.js publishes it)
-    const {effects, ctx} = evaluate({monitor, now, fired, acked, prefs, soundReady: soundReady(), received, session});
+    const market = marketState(s.schedule, now);   // 'open' | 'closed' | 'unknown': the shell's served schedule on the clock
+    const {effects, ctx} = evaluate({monitor, now, fired, acked, prefs, soundReady: soundReady(), received, market});
     const plays = Boolean(s.coord && s.coord.shellPlays());
     // T-3102: what rings by the same rules, before the sound step marks it handled. Not behind drainRings' audio guard: a
     // background tab nobody clicked has no audio, and sound off only silences the sound
-    offerToChrome(prefs.muted ? evaluate({monitor, now, fired, acked, prefs: {muted: false}, soundReady: soundReady(), received, session}).effects : effects, {plays, readOnly: s.readOnly, monitor, now, session, received});
-    // owner 19 Nov 2026 ("plan exit alert is ringing even now", market closed): an alert raised outside the session is banner only; one
-    // raised while the shell has not said what the market is waits (unhandled) for its answer; system health alerts always sound
-    const {ring, wait} = splitBySession(plays ? speakerEffects(effects) : [], session, received, now);
+    offerToChrome(prefs.muted ? evaluate({monitor, now, fired, acked, prefs: {muted: false}, soundReady: soundReady(), received, market}).effects : effects, {plays, readOnly: s.readOnly, monitor, now, market});
+    // owner 19 Nov 2026 ("plan exit alert is ringing even now", market closed): while the market is closed an alert is banner and panel
+    // only; while the state is unknown it waits (unhandled) for the schedule; system health alerts always sound
+    const {ring, wait} = splitByMarket(plays ? speakerEffects(effects) : [], market);
     const deferred = new Set(wait.map((e) => e.id));
     if (plays) {
       for (const e of ring) {   // every sound waits its turn (drainRings); owner 16 Nov act now, 17 Nov + system
@@ -315,8 +318,6 @@ export function useGlobalAlerts(pathname, readOnly) {
     // Unlock after the target's click handler: unlocking on pointerdown can rerender the rail before its first button click.
     const unlock = (ev) => { if (ev.isTrusted && !isSoundToggleEvent(ev)) enableSound(); };
     const detach = soundToggle.attach(toggleSound, playSample);
-    // the shell's market state arrived or changed: alerts that waited for it are judged now, not at the next poll
-    const offSession = onShellSession(() => { if (s.monitor) ingest(s.monitor); });
     publish();
     const onHide = () => coord.leave();
     window.addEventListener('focus', onFocus);
@@ -346,7 +347,7 @@ export function useGlobalAlerts(pathname, readOnly) {
       else if (s.repeats.size && soundReady() && s.voice && s.voice.playing() !== 'trade') {
         const local = readDaySet(storage(), ACKED_KEY, today());
         const again = dueRepeat(s.repeats, now, (id) => s.listed.has(id) && !local.has(id) && !s.serverAcked.has(id) && !s.dismissed.has(id)
-          && !((s.snoozes.get(id) || 0) > now), heldSymbols(s.monitor), shellSessionSnapshot());
+          && !((s.snoozes.get(id) || 0) > now), heldSymbols(s.monitor), marketState(s.schedule, now));
         if (again && !readPrefs(storage()).muted) s.voice.say(again, Boolean(s.voice.playing()));   // a muted repeat is still spent
       }
       // Hidden-tab title for a CRITICAL alert, only in the tab that owns sound (alerts-fx does the same on the desk).
@@ -354,7 +355,7 @@ export function useGlobalAlerts(pathname, readOnly) {
       setTitleFlash(crit.length ? criticalTitle(crit[0]) : null);   // T-1607: the one title writer (tab-title.js)
     }, 1000);
     return () => {
-      clearInterval(tick); offEvents?.(); offSession();
+      clearInterval(tick); offEvents?.();
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('storage', onStorage);
       window.removeEventListener('pagehide', onHide);
@@ -368,6 +369,8 @@ export function useGlobalAlerts(pathname, readOnly) {
   }, [s, poll, ingest, show, enableSound, drainRings, publish, toggleSound, playSample]);
 
   useEffect(() => { s.coord?.setPath(pathname); }, [s, pathname]);
+  // the served schedule arrived: alerts that waited for the market state are judged now, not at the next poll
+  useEffect(() => { if (schedule && s.monitor) ingest(s.monitor); }, [s, schedule, ingest]);
 
   return {items, readOnly, soundBlocked, announce, ack, snooze, dismiss};
 }
