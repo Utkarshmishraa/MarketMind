@@ -5,6 +5,7 @@ import DayReview from '@/components/backtesting/DayReview';
 import {backtestProps, oldTabHome} from '@/components/backtesting/backtest-routes';
 import BeingBuilt from '@/components/ui/BeingBuilt';
 import {BEING_BUILT} from '@/components/ui/being-built-tabs';
+import ChannelReportLine from '@/components/desk/ChannelReportLine';
 import CompaniesTab from '@/components/research/CompaniesTab';
 import JumpRiskTab from '@/components/research/JumpRiskTab';
 
@@ -26,7 +27,9 @@ export default async function ResearchPage({searchParams}) {
   const {tab, family, card} = backtestProps(params);
   if (tab === 'paper') {
     if (params.view === 'day-review') {
-      return <DayReview session={/^\d{4}-\d{2}-\d{2}$/.test(String(params.session || '')) ? params.session : null} />;
+      const session = /^\d{4}-\d{2}-\d{2}$/.test(String(params.session || '')) ? params.session : null;
+      // T-4238: the studied channel's one line for that day (owner only; draws nothing without a report row)
+      return <><ChannelReportLine day={session} /><DayReview session={session} /></>;
     }
     return <BacktestPaper />;
   }

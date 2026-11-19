@@ -11,7 +11,8 @@ underlying has no premium to judge):
 - ``booked_up``: they booked or exited at a price above their entry at some point (the audit's "63 % wins" looked like this).
 Each with its Wilson 95 % interval and the sample size; below ``min_sample`` the figure says "small sample".
 
-Built by ``python -m aiad.channel_watch.base_rates build <audit dir>`` into <ai data dir>/channel_base_rates.json.
+Built by ``python -m aiad.channel_watch.base_rates build <audit dir> --out local-data/models/eval/channel_base_rates.json`` (the
+folder the AI container already reads); without ``--out`` it is written where ``table_paths`` looks first.
 """
 from __future__ import annotations
 
@@ -164,22 +165,36 @@ def lookup(table: dict[str, Any] | None, b: dict[str, str]) -> dict[str, Any]:
             "words": f"measured on the channel's own posts, not a forecast; {BAND_NOTE}"}
 
 
-def table_path() -> Path:
-    """Where the built table lives: AIAD_CHANNEL_BASE_RATES, else <ai data dir>/channel_base_rates.json."""
+def table_paths() -> list[Path]:
+    """Where a built table may live, first found wins: AIAD_CHANNEL_BASE_RATES, then the host-written read-only eval folder the AI
+    container already mounts (AIAD_MODEL_EVAL_DIR: local-data/models/eval on the host, aggregates only), then the ai data folder."""
+    out: list[Path] = []
     override = os.environ.get("AIAD_CHANNEL_BASE_RATES", "").strip()
     if override:
-        return Path(override)
+        out.append(Path(override))
+    eval_dir = os.environ.get("AIAD_MODEL_EVAL_DIR", "").strip()
+    if eval_dir:
+        out.append(Path(eval_dir) / "channel_base_rates.json")
     from aiad.storage.db import default_data_dir
-    return default_data_dir() / "channel_base_rates.json"
+    out.append(default_data_dir() / "channel_base_rates.json")
+    return out
+
+
+def table_path() -> Path:
+    """The file a build writes by default: the first place of ``table_paths``."""
+    return table_paths()[0]
 
 
 def load_table(path: Path | None = None) -> dict[str, Any] | None:
     """The built table, or None (not built, unreadable or another schema)."""
-    try:
-        table = json.loads((path or table_path()).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return table if isinstance(table, dict) and table.get("schema") == SCHEMA else None
+    for candidate in [path] if path else table_paths():
+        try:
+            table = json.loads(candidate.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(table, dict) and table.get("schema") == SCHEMA:
+            return table
+    return None
 
 
 def build_from_audit(audit_dir: Path, clock: Any, out: Path | None = None) -> dict[str, Any]:
