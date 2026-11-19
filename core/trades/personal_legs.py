@@ -14,12 +14,13 @@ from datetime import date, datetime, time, timedelta
 from shared.contracts.kite_names import index_root
 from shared.contracts.kite_session import PRIMARY_ACCOUNT
 from shared.contracts.session_date import IST
-from trades import day_range, delivery, expiry_settlement, fills_basis, trade_advice
+from trades import awareness, day_range, delivery, expiry_settlement, fills_basis, trade_advice
 from trades.personal_config import (
     account_of_key,
     add_price,
     carry_still_open,
     contract_expired,
+    _provenance,
     EXIT_FILLS,
     NOT_IN_ACCOUNT,
     position_key,
@@ -739,6 +740,7 @@ class LegsMixin:
             exits = exits_today_of(row, pos.get("side"))   # T-2794: a blended Kite average is said as one
             self._emit(conn, pos, OPENED, "", pos["ltp"], now, opened_text(pos, exits),
                        {"avg_basis": pos.get("avg_basis"), "exits_today": exits})
+            awareness.record_safely(conn, pos, "ENTRY", now, provenance=_provenance())   # T-3775: what was on show
 
     @staticmethod
     def _parked(stored: dict[str, dict], body: dict) -> set[str]:
@@ -795,6 +797,8 @@ class LegsMixin:
             self._emit(conn, pos, "POSITION_ADDED", str(int(new_qty)), price, now, text,
                        {"add_price": price, "added_quantity": added, "open_risk_at_stop": open_risk,
                         "stop_in_force": stop})
+            awareness.record_safely(conn, pos, "ADD", now, discriminator=str(int(new_qty)),
+                                    events=awareness.events_of(conn, pos["id"]), provenance=_provenance())   # T-3775
 
     EXPIRY_CLOSE_RETRY_SECONDS = 300   # how often an expiry close market-data does not hold yet is asked again (a load bound)
 
@@ -874,3 +878,5 @@ class LegsMixin:
         with self.repo.connect() as conn:
             self._save(conn, pos, now)
             self._emit(conn, pos, "PERSONAL_CLOSED", "", exit_price, now, text)
+            awareness.record_safely(conn, pos, "EXIT", now, events=awareness.events_of(conn, pos["id"]),
+                                    provenance=_provenance())   # T-3775: the plan and alerts on show at the exit

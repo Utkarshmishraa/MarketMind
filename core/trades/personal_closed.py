@@ -11,7 +11,7 @@ import sqlite3
 from datetime import date, datetime, timezone
 from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.session_date import IST
-from trades import expiry_settlement, fills_basis, gtt_plan, trade_advice
+from trades import awareness, expiry_settlement, fills_basis, gtt_plan, trade_advice
 from trades.personal_config import close_kind_of, contract_expired, position_key, retired_event_types, SOURCE
 from trades.personal_rules import (_parse, _superseded_carry_close, closed_r, entry_stop_of, exit_slip, no_stop_reason_of)
 from shared.contracts.numeric import parse_number
@@ -77,7 +77,9 @@ class ClosedMixin:
             orders = order_history.load_orders(conn, {item["tradingsymbol"]})
         item["execution"] = order_history.execution(item, orders, order_history.thin_lots_limit())
         item["rev"] = leg_rev(item)
-        return {"source": SOURCE, "view": "detail", "item": item,
+        with self.repo.connect() as conn:   # T-3775: what MarketMind showed at his entry, adds and exit (evidence, read only)
+            shown = awareness.read(conn, position_id)
+        return {"source": SOURCE, "view": "detail", "item": item, "awareness": shown,
                 "costs_config_version": (costs_cfg or {}).get("config_version")}
 
     def _closed_trades(self, start: date, end: date) -> dict:
