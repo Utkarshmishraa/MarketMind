@@ -736,6 +736,23 @@ def _research_rules() -> dict:
         return {"state": "UNAVAILABLE", "reason": f"the research rules could not be read ({type(exc).__name__})"}
 
 
+def input_files(ledger: PaperLedger) -> list[Path]:
+    """The files ``view`` is built from (T-3794: the route keeps its encoded answer while none of them moved): the
+    paper ledger and its write-ahead log (the stored nights, the paper outcomes), the research rule library's night and
+    decay files, the forward trial ledger. The owner's decisions are rows of the ideas store, not files: the route
+    counts its own writes. A path that cannot be named is left out (its part of the view then says so itself)."""
+    db = Path(ledger.database_path)
+    out = [db, db.with_name(db.name + "-wal")]
+    try:
+        from backtest import research_rules
+        from backtest.tools import forward_paper_trial as fpt
+        out += [research_rules.out_dir() / "latest.json", research_rules.out_dir() / "decay.json",
+                fpt.default_root() / "forward_trials" / "ledger.jsonl"]
+    except Exception as exc:  # noqa: BLE001 - as _research_rules: the view states what it could not read
+        _log.warning("research_loop_input_files_unreadable error=%s", type(exc).__name__)
+    return out
+
+
 def view(repo, ledger: PaperLedger, cfg: dict | None = None) -> dict:
     base = {"schema": SCHEMA, "label": LABEL, "orders": ORDERS, "live_cards": LIVE_CARDS,
             "owner_only": "Approve, reject and roll back work only for the owner on this PC; every other device reads."}
