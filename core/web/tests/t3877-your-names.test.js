@@ -31,6 +31,14 @@ describe('T-3877 News › Insights "Your names"', () => {
     expect(JSON.stringify(c)).not.toMatch(/No open position/);
   });
 
+  // T-4050 reopened (live 19 Nov 2026: 'Not in this read' was a wall of 60 to 91 symbols, most of them today's ideas)
+  it('names every stock you hold or trade that the read misses; the ideas past the first few are a count', () => {
+    const ideas = Array.from({length: 12}, (_, i) => `IDEA${i + 1}`);
+    const c = yours({stocks: [stock('TCS')], watch_names: 'OK'}, {positions: ['RELIANCE'], holdings: ['SBIN', 'ITC'], ideas: ['TCS', ...ideas]});
+    // old: 'RELIANCE, SBIN, ITC, IDEA1, ... IDEA12' (every one of them)
+    expect(rows(c)['Not in this read']).toBe('RELIANCE, SBIN, ITC, IDEA1, IDEA2, IDEA3, IDEA4, IDEA5, IDEA6, IDEA7, IDEA8 and 4 more of today’s ideas');
+  });
+
   it('an empty or failed watch answer with no names read elsewhere still says it could not read them', () => {
     expect(yours({stocks: [], watch_names: 'OK'}, {}).na).toBe('Could not read your names: the watch list came back empty.');
     expect(yours({stocks: [], watch_names: 'UNAVAILABLE'}, {}).na).toBe('Could not read your names: the watch list did not answer.');
