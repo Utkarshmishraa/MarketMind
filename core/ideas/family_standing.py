@@ -29,6 +29,7 @@ from pathlib import Path
 import yaml
 
 from config_cache import load_yaml
+from ideas import clock as clk
 from shared.contracts.money import rupees
 
 _log = logging.getLogger(__name__)
@@ -95,7 +96,7 @@ def load(path: Path | str | None = None) -> Config:
 def record_of(rows: list[dict], family: str, since: str | None = None, validation: dict | None = None) -> dict | None:
     """The measured record of ``family`` over the LIVE, CLOSED, priced ``rows`` (paper_ledger columns) of sessions from
     ``since`` on: {n, sessions, mean_net, t1_share, ci (low, high) | None, by_session}. None without a priced idea. The
-    interval is the session-clustered bootstrap of the mean net rupees per lot (backtest.baseline.expectancy_interval:
+    interval is the session-clustered bootstrap of the mean net rupees per lot (paper_scores.session_interval:
     whole sessions resampled), at validation.yaml reporting ci_level."""
     from ideas.paper_ledger import LIVE as LIVE_ROWS
     mine = [r for r in rows if r.get("family") == family and r.get("provenance", LIVE_ROWS) == LIVE_ROWS
@@ -103,12 +104,10 @@ def record_of(rows: list[dict], family: str, since: str | None = None, validatio
             and (since is None or str(r.get("session") or "") >= since)]
     if not mine:
         return None
-    from backtest.baseline import expectancy_interval, settings
-    cfg = {**settings(), **(validation or {})}
+    from ideas import paper_scores
     values = [float(r["net_rupees_1_lot"]) for r in mine]
     labels = [str(r.get("session") or "") for r in mine]
-    ci = expectancy_interval(values, labels, int(cfg["bootstrap_samples"]), float(cfg["ci_level"]),
-                             int(cfg["bootstrap_seed"])).get("ci")
+    ci = paper_scores.session_interval(values, labels, paper_scores.reporting_settings(validation))
     by_session: dict[str, list[float]] = {}
     for v, s in zip(values, labels):
         by_session.setdefault(s, []).append(v)
@@ -148,8 +147,8 @@ def gate_passed(record: dict | None, proof: dict) -> bool:
 def need_of(proof: dict, validation: dict | None = None) -> tuple[int, int]:
     """(priced ideas, sessions) the demotion rule and the promotion gate need: validation.yaml reporting.min_n and the
     proof rule's session minimum (no value of its own)."""
-    from backtest.baseline import settings
-    return int({**settings(), **(validation or {})}["min_n"]), int(proof["type_proof_min_sessions"])
+    from ideas import paper_scores
+    return int(paper_scores.reporting_settings(validation)["min_n"]), int(proof["type_proof_min_sessions"])
 
 
 # -- words -----------------------------------------------------------------------------------------------------------
@@ -223,7 +222,7 @@ def refresh(ledger, proof: dict, cfg: Config | None = None, now: datetime | None
     if not cfg.auto or not ledger.exists():
         return []
     need_n, need_sessions = need_of(proof, validation)
-    now = now or datetime.now().astimezone()
+    now = now or clk.now()
     with ledger.read() as conn:
         rows = [dict(r) for r in conn.execute(
             "SELECT provenance, status, session, family, outcome, net_rupees_1_lot FROM paper_ledger "
