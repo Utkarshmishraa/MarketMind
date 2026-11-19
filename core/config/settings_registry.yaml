@@ -12988,7 +12988,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/http_perf.py, class: MATH, names: ["_BAR_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
-  - {file: core/ideas/http_perf.py, class: OPERATIONS, names: ["DELTA_KEEP", "READ_REVALIDATE_SECONDS", "_ANSWER_MEMO_MAX", "_DELTA_QUERIES_MAX", "_READ_MEMO_MAX"],
+  - {file: core/ideas/http_perf.py, class: OPERATIONS, names: ["DELTA_KEEP", "GZIP_KEEP_ENTRIES", "GZIP_KEEP_MAX_BYTES", "GZIP_KEEP_MIN_BYTES", "READ_REVALIDATE_SECONDS", "_ANSWER_MEMO_MAX", "_DELTA_QUERIES_MAX", "_READ_MEMO_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/backtest/core/live_verdict.py, class: PROTOCOL, names: ["DIRECTION"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
