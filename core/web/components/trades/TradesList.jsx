@@ -110,7 +110,7 @@ function HedgeCard({g, legs, selectedId, onSelect, fold, act}) {
         {g.like ? <small className={styles.facts} data-testid="hedge-like">{g.like}</small> : null}
         <span className={styles.facts} data-testid="hedge-levels">
           <span title="The pair's price per unit: the future plus the put (minus the call for a short)">Pair entry <b className={styles.num} data-testid="hedge-pair-entry">{price(g.pair_entry)}</b></span>
-          <span>Pair now <b className={styles.num} data-testid="hedge-pair-now">{price(g.pair_now)}</b></span>
+          <span title="The pair's price per unit now: the future plus the put's premium (minus the call's for a short); Future now is the future alone">Pair now <b className={styles.num} data-testid="hedge-pair-now">{price(g.pair_now)}</b></span>
           <span>Future now <b className={styles.num}>{price(g.base_now)}</b></span>
           <span title="At expiry the pair is flat here: the future at the pair's entry price">Break-even <b className={styles.num} data-testid="hedge-breakeven">{price(g.breakeven)}</b></span>
           <span>Pair stop <b className={styles.num}>{price(g.stop)}</b></span>
