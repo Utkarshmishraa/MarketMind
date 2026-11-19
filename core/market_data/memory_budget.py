@@ -60,7 +60,6 @@ WORKER_THREADS = 16
 SHED_SHARE = 0.80
 RELAX_SHARE = 0.65   # under this share the caches may fill to their caps again
 SHED_KEEP = 0.5
-SHED_EVERY_S = 60.0
 SHED_COOLDOWN_S = 180.0
 CGROUP_LIMIT_FILES = ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes")
 # What the governor did since start, for /health ``memory.governor`` (keys starting with _ are private).
@@ -151,23 +150,22 @@ def relieve(data, store, rss_mb: float | None, limit_mb: float | None, state: di
     return {"candles": candles, "rows": rows, "released_mb": released}
 
 
-async def govern(data, store, *, rss=lambda: memory_trim.rss_kb().get("rss"), limit=container_limit_mb,
-                 sleep=asyncio.sleep, clock=time.monotonic, every: float = SHED_EVERY_S) -> None:
-    """The service's upkeep loop (api lifespan), every ``every`` seconds: the history file's one-time conversion off
-    market, the memory governor, and free glibc memory back to the system after a shed. Never stops on an error."""
-    while True:
-        await sleep(every)
-        try:
-            days = getattr(getattr(data, "kite", None), "candle_cache", None)
-            if days is not None:
-                await days.upkeep()
-            rss_kb = rss()
-            if relieve(data, store, rss_kb / 1024 if rss_kb else None, limit(), GOVERNOR, clock()) is not None:
-                await asyncio.to_thread(memory_trim.trim)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:   # noqa: BLE001 - an upkeep failure never stops the service; the next minute tries again
-            _log.warning("market_data_upkeep_failed error=%s", type(exc).__name__)
+async def govern_once(data, store, *, rss=lambda: memory_trim.rss_kb().get("rss"), limit=container_limit_mb,
+                      clock=time.monotonic) -> None:
+    """One upkeep step on the event loop, every PERIODIC_SECONDS (the service's one periodic thread, shared.memory_trim,
+    hands it over: api lifespan): the history file's one-time conversion off market, the memory governor, and free glibc
+    memory back to the system after a shed. Never raises: an upkeep failure never stops the service."""
+    try:
+        days = getattr(getattr(data, "kite", None), "candle_cache", None)
+        if days is not None:
+            await days.upkeep()
+        rss_kb = rss()
+        if relieve(data, store, rss_kb / 1024 if rss_kb else None, limit(), GOVERNOR, clock()) is not None:
+            await asyncio.to_thread(memory_trim.trim)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:   # noqa: BLE001
+        _log.warning("market_data_upkeep_failed error=%s", type(exc).__name__)
 
 
 def _entries(data, store) -> dict[str, int]:

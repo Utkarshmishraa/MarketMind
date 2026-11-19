@@ -105,12 +105,19 @@ def sqlite_soft_heap_limit(limit_bytes: int | None = None) -> int | None:
     return int(fn(-1))
 
 
-def start_periodic(seconds: float, name: str) -> threading.Event:
-    """A service with no pass of its own: one daemon thread trims every ``seconds`` until the returned event is set."""
+def start_periodic(seconds: float, name: str, after=None) -> threading.Event:
+    """A service with no pass of its own: one daemon thread trims every ``seconds`` until the returned event is set.
+    T-4043: ``after`` (optional, no arguments) is called once after each trim, on that thread; an error in it is logged
+    and never stops the thread. A service whose follow-up work belongs on its event loop hands it over there."""
     stop = threading.Event()
 
     def run() -> None:
         while not stop.wait(seconds):
             trim()
+            if after is not None:
+                try:
+                    after()
+                except Exception as exc:  # noqa: BLE001 - the periodic thread never stops on a follow-up's error
+                    _log.warning("memory_trim_follow_up_failed error=%s", type(exc).__name__)
     threading.Thread(target=run, name=f"{name}-memory-trim", daemon=True).start()
     return stop

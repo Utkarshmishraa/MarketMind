@@ -103,6 +103,39 @@ def test_the_container_limit_is_read_from_the_cgroup_file(tmp_path):
     assert memory_budget.container_limit_mb((str(v2), str(v1), str(tmp_path / "none"))) is None
 
 
+def test_the_one_periodic_thread_hands_each_minutes_upkeep_to_the_event_loop(monkeypatch):
+    """The upkeep (governor, history file) is not a second scheduler: the service's one periodic thread calls it after each trim."""
+    ran = threading.Event()
+    monkeypatch.setattr(memory_trim, "trim", lambda: {})
+
+    def boom():
+        ran.set()
+        raise RuntimeError("follow-up failed")                  # never stops the thread
+    stop = memory_trim.start_periodic(0.01, "test", after=boom)
+    try:
+        assert ran.wait(10)
+    finally:
+        stop.set()
+
+
+def test_one_upkeep_step_converts_the_history_file_when_quiet_and_sheds_when_over_the_share(tmp_path):
+    days = hd.HistoryDays(tmp_path / "h.sqlite3", max_memory_candles=1000, quiet=lambda _now: datetime(2026, 10, 1, 15, 30))
+    for k in range(10):
+        days._put((str(k), "minute", 0, datetime(2026, 10, 1).date()), _piece(100))
+    state = {"sheds": 0, "last_shed": None, "released_mb": 0.0, "last_rss_mb": None, "limit_mb": None, "_at": None}
+    saved = dict(memory_budget.GOVERNOR)
+    memory_budget.GOVERNOR.update(state)
+    try:
+        asyncio.run(memory_budget.govern_once(_Data(days), None, rss=lambda: 600 * 1024, limit=lambda: 640.0, clock=lambda: 5.0))
+        assert memory_budget.GOVERNOR["sheds"] == 1 and days._candles == 500
+        assert days.disk.auto_vacuum == hd.INCREMENTAL_VACUUM       # the file's one-time step ran in the same pass
+        asyncio.run(memory_budget.govern_once(_Data(days), None, rss=lambda: (_ for _ in ()).throw(OSError("no /proc")),
+                                              limit=lambda: 640.0, clock=lambda: 9.0))   # a failing step raises nothing
+    finally:
+        memory_budget.GOVERNOR.clear()
+        memory_budget.GOVERNOR.update(saved)
+
+
 def test_the_budget_counts_the_sqlite_heap_and_the_health_answer_says_what_the_caps_do_not_see():
     plan = memory_budget.budget_mb()
     assert plan["sqlite_heap_mb"] == memory_budget.SQLITE_HEAP_MB
