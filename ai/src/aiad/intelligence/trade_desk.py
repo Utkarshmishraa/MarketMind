@@ -327,7 +327,7 @@ def card_state_check(answer: str, evidence: Any, *, whole: bool = True) -> tuple
         hit = _CLAIMS_ENTRY.search(text)
         if hit:
             errors.append(f"the idea has NOT entered ({state.get('entry') or 'no entry yet'}), but the answer says "
-                          f"'{hit.group(0)}'; say it has not entered and has no entry yet")
+                          f"'{hit.group(0)}'; say it has not entered, for the reason card_state.entry gives")
     quote = str(state.get("quote") or "").lower()
     words = state.get("quote_words") or quote
     if quote in NOT_LIVE_QUOTES:
