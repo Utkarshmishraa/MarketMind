@@ -112,6 +112,8 @@ def report_in(conn, silent: dict, problem: str | None, now: datetime, bus=None) 
 
 
 def collector_health() -> tuple[dict | None, str | None]:
-    """The collector's /health read (the same bounded read the System page makes); (None, why) when it does not answer."""
-    from ideas import data_collection
-    return data_collection._engine_health()
+    """The collector's /health read (ideas.collector_health, the reader the System page uses), bounded by the alert
+    producers' one read timeout; (None, why) when it does not answer."""
+    from ideas import collector_health as reader
+    from ideas.alerts.second_opinion import FETCH_TIMEOUT_S
+    return reader.read(FETCH_TIMEOUT_S)
