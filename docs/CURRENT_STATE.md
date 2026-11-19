@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `a85f0aa3` | 19 Nov 09:01 IST | deploy-in-session/gate of a85f0aa3 (record says deploying) |
-| broker | `a85f0aa3` | 19 Nov 09:01 IST | deploy-in-session/gate of a85f0aa3 (record says deploying) |
+| ai | `a85f0aa3` | 19 Nov 09:08 IST | deploy-in-session/gate of a85f0aa3, check passed |
+| broker | `a85f0aa3` | 19 Nov 09:08 IST | deploy-in-session/gate of a85f0aa3, check passed |
 | collector | `215603b3` | 19 Nov 06:28 IST | deploy collector 215603b3, check passed |
-| ideas | `a85f0aa3` | 19 Nov 09:01 IST | deploy-in-session/gate of a85f0aa3 (record says deploying) |
-| jobs | `a85f0aa3` | 19 Nov 09:01 IST | deploy-in-session/gate of a85f0aa3 (record says deploying) |
-| market-data | `a85f0aa3` | 19 Nov 09:01 IST | deploy-in-session/gate of a85f0aa3 (record says deploying) |
-| trades | `a85f0aa3` | 19 Nov 09:01 IST | deploy-in-session/gate of a85f0aa3 (record says deploying) |
-| web | `a85f0aa3` | 19 Nov 09:01 IST | deploy-in-session/gate of a85f0aa3 (record says deploying) |
+| ideas | `a85f0aa3` | 19 Nov 09:08 IST | deploy-in-session/gate of a85f0aa3, check passed |
+| jobs | `a85f0aa3` | 19 Nov 09:08 IST | deploy-in-session/gate of a85f0aa3, check passed |
+| market-data | `a85f0aa3` | 19 Nov 09:08 IST | deploy-in-session/gate of a85f0aa3, check passed |
+| trades | `a85f0aa3` | 19 Nov 09:08 IST | deploy-in-session/gate of a85f0aa3, check passed |
+| web | `a85f0aa3` | 19 Nov 09:08 IST | deploy-in-session/gate of a85f0aa3, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 19 Nov 09:09 IST · `a85f0aa3` · partial: deployed web, broker, ideas, trades, market-data, jobs, ai; waiting for after the session: collector; collector drift (2): core/config/mood.yaml, core/config/ui · collector at a85f0aa3; no ticket names this commit
+- 19 Nov 09:08 IST · `a85f0aa3` · deployed in session (web,broker,ideas,trades,market-data,jobs,ai), check passed · T-3783, T-3791, T-3794, T-3795, T-3803, T-3810, T-3821, T-3823, T-3829, T-3853, T-3854, T-3868, T-3881, T-3887, T-3894, T-3899, T-3900, T-3920, T-3922, T-3923, T-3924, T-3926, T-3931, T-3932, T-3933, T-3934, T-3935, T-3939, T-3940, T-3946, T-3947, T-3968, T-4033, T-4035, T-4036, T-4060, T-4061, T-4072, T-4082, T-4088, T-4103
 - 19 Nov 08:43 IST · `6a8272ae` · never started: refused in session (collector would keep running the old code of core/ideas/alerts/news_context.py, core/ideas/research_ · every service at 6a8272ae; no ticket names this commit
 - 19 Nov 08:14 IST · `66cda2d3` · deployed, check passed · T-3937, T-3953, T-3960, T-3961, T-3964, T-3965, T-3969, T-3987, T-3990, T-4000, T-4022
 - 19 Nov 06:28 IST · `215603b3` · collector deployed, check passed · collector at 215603b3; no ticket names this commit
-- 19 Nov 06:27 IST · `215603b3` · deployed, check passed · T-3741, T-3860, T-4058, T-4076, T-4117, T-4121, T-4122, T-4124, T-4125, T-4126, T-4127, T-4128, T-4129, T-4131, T-4133, T-4135, T-4136, T-4137
-- 19 Nov 06:22 IST · `215603b3` · never started: the nightly snapshot (since 04:30, 112 min ago, process 25728) still holds the Docker lock after 30 min; 'up' was never  · every service at 215603b3; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (127):
