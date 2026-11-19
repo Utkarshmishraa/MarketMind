@@ -14,7 +14,7 @@ deploy/docker/environments.json, or MARKETMIND_WEB_ORIGIN), no write, no Kite ca
 is the page's own GET, answered by the broker from its cache or the one Kite history read the Charts page would make), no
 credential. It never logs in, restarts, starts or changes anything.
 
-    .\\.venv-win\\Scripts\\python.exe scripts\\late_login_check.py [--wait 12] [--base http://127.0.0.1:4000]
+    .\\.venv-win\\Scripts\\python.exe scripts\\late_login_check.py [--wait 12] [--base <web origin>]
 
 Exit 0 = no FAIL (WAIT lines are normal until 16:00), 1 = at least one FAIL, 2 = the web app does not answer at all.
 Command list: docs/COMMANDS.md (the Kite login block).
