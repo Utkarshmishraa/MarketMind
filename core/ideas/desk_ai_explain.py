@@ -87,7 +87,8 @@ _GUARD = [
 PLAIN_KEYS = {"personal_trades": "your own trades",
               "your_trades": "your own trades", "open_legs": "open trades", "day_totals": "today's totals",
               "r_multiple_now": "trade R now", "ideas_by_status": "ideas by status", "initial_stop": "stop at entry",
-              "current_stop": "current stop", "closed_legs_latest": "latest closed trades",
+              "current_stop": "current stop", "stop_at_entry": "stop at entry", "stop_moved_at": "when the stop last moved",
+              "stop_ended_at": "when it ended", "closed_legs_latest": "latest closed trades",
               "day_ideas": "today's ideas", "ideas_list": "the idea list", "ideas_total": "ideas in total",
               "alert_events_by_type": "alerts by type", "data_mode": "data mode", "risk_today": "today's risk facts",
               "used_basis": "how used is counted", "is_today": "today", "ideas_listed_note": "listed ideas note"}
@@ -113,10 +114,11 @@ FINGERPRINT_FIELDS = ("status", "kind", "side", "entry", "stop", "targets", "tar
 
 
 def idea_fingerprint(idea: dict[str, Any]) -> str:
-    from ideas.explain import idea_direction, idea_entered, initial_stop
+    from ideas.explain import idea_direction, idea_entered
+    from ideas.ideas.level_check import stop_pair
     contract = idea.get("contract") if isinstance(idea.get("contract"), dict) else {}
     card = {k: idea.get(k) for k in FINGERPRINT_FIELDS}
-    card.update(entered=idea_entered(idea), initial_stop=initial_stop(idea), direction=idea_direction(idea),
+    card.update(entered=idea_entered(idea), initial_stop=stop_pair(idea)["stop_initial"], direction=idea_direction(idea),
                 contract=contract.get("tradingsymbol"), realised=len(idea.get("realised_legs") or []))
     return hashlib.sha1(json.dumps(card, sort_keys=True, default=str).encode()).hexdigest()[:16]
 

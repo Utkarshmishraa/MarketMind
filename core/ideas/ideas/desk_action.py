@@ -132,6 +132,21 @@ def levels_of(item: dict) -> dict:
             "t1": pos(_num(targets[0])) if targets else None, "lot": lot}
 
 
+def stop_shown(item: dict) -> tuple[float | None, str, str]:
+    """(stop in force now, its plain words, the note under it) of an idea card: the ONE stop the card, its case and its facts show (owner 19
+    Nov 2026). The row's ``stop_pair`` (monitor_cards._stamp_stops: level_check.stop_pair of the idea as stored) says it:
+    the trailed stop with where it started ("1,359.30 (trailed up from 1,167.30 at 10:42)"), the stop alone for an idea that
+    never trailed, "final stop ... ended at HH:MM" for an ended one. A row without the pair shows its own event's stop.
+    Display only: R:R, risk for one lot and the take check stay on ``levels_of`` (the stop at entry is the idea's risk)."""
+    from ideas.ideas.level_check import stop_note, stop_words
+    pair = item.get("stop_pair") if isinstance(item.get("stop_pair"), dict) else None
+    now = _num(pair.get("stop_now")) if pair else None
+    if pair and now is not None and now > 0:
+        return now, stop_words(pair), stop_note(pair)
+    own = levels_of(item)["stop"]
+    return own, (f"{own:,.2f}" if own is not None else ""), ""
+
+
 def _check(item: dict, name: str) -> dict | None:
     gate = item.get("risk_gate") if isinstance(item.get("risk_gate"), dict) else {}
     return next((c for c in gate.get("checks") or [] if isinstance(c, dict) and c.get("name") == name), None)
@@ -819,8 +834,10 @@ def _alert_card(row: dict) -> dict:
     risk = row.get("risk_1_lot")
     from ideas.ideas.messages import EXIT_PLAN_PREFIX
     plan = next((str(x) for x in row.get("idea_lines") or [] if str(x).startswith(EXIT_PLAN_PREFIX)), None)   # owner 7 Nov: the alert states its exit and levels
+    stop, _, note = stop_shown(row)   # the rail's "Entry · Stop" line reads the stop in force now, like the card
     return {"event_id": row.get("event_id"), **({"plan_line": plan} if plan else {}),
-            "payload": {"event_type": pay.get("event_type"), "price": pay.get("price"), "detail": {"stop": detail.get("stop")}},
+            **({"stop_note": note} if note else {}),
+            "payload": {"event_type": pay.get("event_type"), "price": pay.get("price"), "detail": {"stop": stop}},
             **({"risk_1_lot": {"text": risk["text"]}} if isinstance(risk, dict) and isinstance(risk.get("text"), str) else {}),
             **_record_of(row)}
 

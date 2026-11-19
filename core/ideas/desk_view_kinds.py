@@ -150,6 +150,11 @@ def hold_words(item: dict, params: dict | None = None, tenures: list[dict] | Non
 
 
 # ------------------------------------------------------------------------------------------------ fact rows per kind
+def _stop_text(item: dict) -> str | None:
+    """The stop fact: the stop in force now with where it started (desk_action.stop_shown), plain words."""
+    return desk_action.stop_shown(item)[1] or None
+
+
 def option_facts(row: dict, item: dict, plain: Callable[..., str]) -> list[dict]:
     """Contract, entry, stop, targets, now, R:R, risk per lot, spread, OI and what cancels the setup, in plain words."""
     from ideas.desk_view_case import lean_of, underlying_of
@@ -166,7 +171,7 @@ def option_facts(row: dict, item: dict, plain: Callable[..., str]) -> list[dict]
     inval = _price(d.get("underlying_invalidation"))
     cancel = (plain(f"{under} {'below' if lean == 'up' else 'above'} {inval}") if inval and lean and under else None)
     return _facts(("Contract", plain(c.get("display_name") or c.get("name") or c.get("tradingsymbol")) or None),
-                  ("Entry", _price(lv["entry"])), ("Stop", _price(lv["stop"])), ("Targets", _targets(item)),
+                  ("Entry", _price(lv["entry"])), ("Stop", _stop_text(item)), ("Targets", _targets(item)),
                   ("Now", _number(row, "Now")), ("R:R", _number(row, "R:R")),
                   ("Risk per lot", plain(risk.get("text"), 60) or per_lot),
                   ("Spread", _number(row, "Spread")), ("OI", _number(row, "OI")), ("Cancelled if", cancel))
@@ -182,7 +187,7 @@ def stock_facts(row: dict, item: dict, plain: Callable[..., str]) -> list[dict]:
             else _price(entry))
     risk = item.get("risk_1_lot") if isinstance(item.get("risk_1_lot"), dict) else {}
     per_share = f"{entry - stop:,.2f}" if entry and stop and entry > stop else None
-    return _facts(("Buy zone", zone), ("Stop", _price(stop)), ("Targets", _targets(item)), ("Now", _number(row, "Now")),
+    return _facts(("Buy zone", zone), ("Stop", _stop_text(item)), ("Targets", _targets(item)), ("Now", _number(row, "Now")),
                   ("R:R", _number(row, "R:R")), ("Hold", row.get("hold")), ("Risk per share", per_share),
                   ("Your sizing", plain(risk.get("text"), 60) or None))
 

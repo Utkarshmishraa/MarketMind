@@ -10,6 +10,8 @@ import json
 import re
 from typing import Any
 
+from ideas.ideas.level_check import stop_pair
+
 MAX_CHARS = 9000
 # Credential-looking keys are never sent; harmless keys that merely contain "session" are renamed so ai's
 # credential filter (which must stay strict) does not reject the whole question.
@@ -76,20 +78,6 @@ PRICE_MEANING = {"NEW_IDEA": "entry level", "IDEA": "entry level", "ACTIVATED": 
 def price_basis(idea: dict[str, Any]) -> str:
     return ("option premium (rupees per unit of the contract), not the underlying's price"
             if str(idea.get("kind") or "").upper() == "OPTION" else "stock price (Rs)")
-
-
-def initial_stop(idea: dict[str, Any]) -> Any:
-    """The stop in force at entry: the read-time annotation, else exit_state, else the first trail's previous stop,
-    else (never trailed) the current stop."""
-    if idea.get("initial_stop") is not None:
-        return idea["initial_stop"]
-    state = idea.get("exit_state") if isinstance(idea.get("exit_state"), dict) else {}
-    if state.get("initial_stop") is not None:
-        return state["initial_stop"]
-    for e in idea.get("events") or []:
-        if e.get("type") == "STOP_TRAILED" and (e.get("detail") or {}).get("previous_stop") is not None:
-            return e["detail"]["previous_stop"]
-    return idea.get("stop")
 
 
 def idea_event(e: dict[str, Any]) -> dict[str, Any]:
@@ -252,9 +240,11 @@ def idea_evidence(idea: dict[str, Any], review: dict[str, Any], quote: dict[str,
     slim = {k: idea.get(k) for k in ("idea_id", "symbol", "kind", "segment", "family", "horizon", "status",
                                      "opened_session", "entry_at", "entry", "targets", "targets_hit", "score",
                                      "reasons", "contract")}
-    slim.update(price_basis=price_basis(idea), initial_stop=initial_stop(idea), current_stop=idea.get("stop"),
-                stop_note="initial_stop = the stop at entry (the idea's risk); current_stop = the stop now, after "
-                          "any trailing", realised_legs=realised_legs(idea),
+    pair = stop_pair(idea)   # the one reading of an idea's two stops (ideas/level_check.py): Ask, the card and this note agree
+    slim.update(price_basis=price_basis(idea), initial_stop=pair["stop_initial"], current_stop=pair["stop_now"],
+                stop_moved_at=pair["stop_moved_at"], stop_ended_at=pair["ended_at"],
+                stop_note="initial_stop = the stop at entry (the idea's risk); current_stop = the stop in force now, after "
+                          "any trailing; stop_moved_at = when it last moved", realised_legs=realised_legs(idea),
                 events=[idea_event(e) for e in (idea.get("events") or [])[-10:]])
     test = str(idea.get("mode") or review.get("mode") or "").upper() in ("TEST", "REPLAY") \
         or idea.get("provenance") == "REPLAYED_INTO_LIVE"
