@@ -52,12 +52,20 @@ def _answer(status: str, symbol: str | None, candidates: list[str], where: str |
     return {"status": status, "symbol": symbol, "candidates": candidates, "where": where, "confidence": confidence}
 
 
+# T-3946 (live 19 Nov 2026, BSE's announcements feed: 190 "SBI ... Fund - Direct Plan - IDCW Payout: SBIMF FORTNIGHTLY
+# PORTFOLIO" rows under State Bank of India): a filing whose filer is a mutual fund scheme or an ETF is the fund's, not
+# its fund house's parent company or the index's it follows.
+_FUND_SCHEME = re.compile(r"(?<![a-z0-9])(funds?|etfs?|fof|nfo|idcw|plans?|schemes?)(?![a-z0-9])", re.IGNORECASE)
+
+
 def resolve(headline: str, lede: str, keyword_map: list[tuple[str, str]], *, ambiguous: list[str] | None = None,
             filing: bool = False, google: bool = False) -> dict:
     """{status, symbol, candidates, where, confidence, markets, mentions, list_article} for one article version.
     Deterministic."""
     if filing:
         headline, lede = (headline.split(":", 1)[0] if ":" in headline else headline), ""
+        if _FUND_SCHEME.search(headline):
+            return {**_answer("UNRESOLVED", None, [], None, None), "markets": [], "mentions": [], "list_article": False}
     if google:   # a Google item's description is other outlets' headlines (T-1882), never its lede
         lede = ""
     assets = _asset_symbols()

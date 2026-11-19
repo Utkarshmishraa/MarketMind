@@ -302,7 +302,9 @@ async def _refresh(at: datetime, deps, holds: dict, day: date, win, lane_cfg: di
         entry = _entry(day, kind, HOLDS_STATE if walked["holds"] else FAILED, at, walked["reason"], walked)
         holds[idea_id] = entry
         done += 1
-        if entry["state"] != before.get("state") and before:
+        # T-4074: only a change between two real judgements is news; the first judgement after a restart or after a read
+        # that could not run (UNKNOWN, or no re-check defined) is the state coming back, not the signal changing
+        if before.get("state") in (HOLDS_STATE, FAILED) and entry["state"] != before["state"]:
             _log.info("option_lane_signal_recheck_changed idea_id=%s root=%s side=%s now=%s reason=%s", idea_id,
                       row.get("symbol"), row.get("side"), "still holds" if walked["holds"] else "no longer holds",
                       walked["reason"] or "-")

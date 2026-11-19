@@ -2179,6 +2179,138 @@ def session_wait_actions(smoke_dir: Path, freeze_held: bool) -> list[dict]:
                        f"older commit; the session is over: {' and '.join(cmds)}"}]
 
 
+# ── T-4083 (2) (18 Nov 2026: the WSL and Docker disk files grew by test copies and never shrink; one daily clean-up record
+# was the only measure): one size sample of each disk file and the drive's free space per hour, so a file that grows fast
+# is a warning in the session and not a surprise at night. UNCALIBRATED (no measured growth yet): the window and the
+# warning size are first values, set in deploy/ops.conf (DISK_FILE_SAMPLE_MINUTES / DISK_FILE_GROWTH_WINDOW_H /
+# DISK_FILE_GROWTH_WARN_GB) from the first week of samples.
+DISK_FILE_SAMPLES = "disk-file-sizes.jsonl"
+DISK_FILE_DEFAULTS = {"DISK_FILE_SAMPLE_MINUTES": 60, "DISK_FILE_GROWTH_WINDOW_H": 6, "DISK_FILE_GROWTH_WARN_GB": 15}
+DISK_FILE_KEEP_DAYS = 14
+DISK_FILE_NAMES = {"docker_gb": "Docker's disk file", "wsl_gb": "the WSL disk file"}
+
+
+def _disk_file_conf(conf: dict) -> tuple[int, int, float]:
+    def number(key, kind):
+        try:
+            return kind(str(conf.get(key, DISK_FILE_DEFAULTS[key])).strip())
+        except ValueError:
+            return kind(DISK_FILE_DEFAULTS[key])
+    return (max(1, number("DISK_FILE_SAMPLE_MINUTES", int)), max(1, number("DISK_FILE_GROWTH_WINDOW_H", int)),
+            number("DISK_FILE_GROWTH_WARN_GB", float))
+
+
+def _wsl_base_path(distro: str = "Ubuntu-22.04") -> str:  # pragma: no cover - the Windows registry
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Lxss") as root:
+            for i in range(winreg.QueryInfoKey(root)[0]):
+                with winreg.OpenKey(root, winreg.EnumKey(root, i)) as key:
+                    if winreg.QueryValueEx(key, "DistributionName")[0] == distro:
+                        return winreg.QueryValueEx(key, "BasePath")[0]
+    except (ImportError, OSError):
+        pass
+    return str(PureWindowsPath("D:/WSL") / distro)
+
+
+def disk_file_paths(env: dict | None = None, *, read_text=None, wsl_base=None) -> dict:
+    """Docker Desktop's data disk and the WSL distro's disk file, found the way DockerFootprint.ps1 finds them (Docker's
+    settings-store.json CustomWslDistroDir, else %LOCALAPPDATA%\\Docker\\wsl; the distro's Lxss BasePath, else
+    D:\\WSL\\Ubuntu-22.04). A file that is not there is None. Read-only."""
+    env = os.environ if env is None else env
+    read_text = read_text or (lambda path: Path(path).read_text(encoding="utf-8-sig"))
+    folder = None
+    try:
+        folder = json.loads(read_text(Path(env.get("APPDATA", "")) / "Docker" / "settings-store.json")).get("CustomWslDistroDir")
+    except (OSError, ValueError, AttributeError):
+        folder = None
+    folder = folder or str(Path(env.get("LOCALAPPDATA", "")) / "Docker" / "wsl")
+    base = str((wsl_base or _wsl_base_path)()).removeprefix("\\\\?\\")
+    found = {"docker": Path(folder) / "disk" / "docker_data.vhdx", "wsl": Path(base) / "ext4.vhdx"}
+    return {key: path if path.is_file() else None for key, path in found.items()}
+
+
+def size_on_disk(path: Path) -> int | None:  # pragma: no cover - the drive
+    """Bytes the file takes on the drive (a sparse disk file's Length is its logical size, T-3086), or None."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            from ctypes import wintypes
+            high = wintypes.DWORD(0)
+            fn = ctypes.windll.kernel32.GetCompressedFileSizeW
+            fn.restype = wintypes.DWORD
+            low = fn(wintypes.LPCWSTR(str(path)), ctypes.byref(high))
+            if low == 0xFFFFFFFF and ctypes.GetLastError() != 0:
+                return path.stat().st_size
+            return (high.value << 32) + low
+        return path.stat().st_blocks * 512
+    except OSError:
+        return None
+
+
+def disk_file_growth(samples: list[dict], now: float, window_h: int, warn_gb: float) -> dict:
+    """Growth in GB of each disk file and the fall of the drive's free space over the newest ``window_h`` hours of the
+    samples ({"at", "docker_gb", "wsl_gb", "free_gb"}): the newest minus the oldest sample inside the window; fewer than
+    two samples inside it: no figure (never a guess). ``warn`` names the files that grew by ``warn_gb`` or more. Pure."""
+    cutoff = now - window_h * 3600
+    inside = sorted((s for s in samples if isinstance(s, dict) and isinstance(s.get("at"), (int, float)) and s["at"] >= cutoff),
+                    key=lambda s: s["at"])
+    out: dict = {"window_h": window_h, "samples": len(inside), "growth_gb": {}, "free_fell_gb": None, "warn": []}
+    if len(inside) < 2:
+        return out
+    first, last = inside[0], inside[-1]
+    for key in DISK_FILE_NAMES:
+        if isinstance(first.get(key), (int, float)) and isinstance(last.get(key), (int, float)):
+            grew = round(last[key] - first[key], 2)
+            out["growth_gb"][key] = grew
+            if grew >= warn_gb:
+                out["warn"].append(key)
+    if isinstance(first.get("free_gb"), (int, float)) and isinstance(last.get("free_gb"), (int, float)):
+        out["free_fell_gb"] = round(first["free_gb"] - last["free_gb"], 2)
+    return out
+
+
+def disk_file_step(state_dir: Path, free_bytes: int | None, now: float, conf: dict, *, dry_run: bool,
+                   paths: dict | None = None, size_of=size_on_disk) -> dict:
+    """One watchdog run's disk-file sample: when the newest sample is DISK_FILE_SAMPLE_MINUTES old (or none), the two
+    files' size on the drive and the drive's free GB are appended to disk-file-sizes.jsonl (kept DISK_FILE_KEEP_DAYS
+    days; the file is written whole through a temp file), then the growth over the window is judged."""
+    every, window_h, warn_gb = _disk_file_conf(conf)
+    path = Path(state_dir) / DISK_FILE_SAMPLES
+    try:
+        samples = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+    except (OSError, ValueError):
+        samples = []
+    samples = [x for x in samples if isinstance(x, dict) and isinstance(x.get("at"), (int, float))]
+    note: dict = {"sampled": False}
+    if (not samples or now - max(x["at"] for x in samples) >= every * 60) and not dry_run:
+        found = paths if paths is not None else disk_file_paths()
+        row = {"at": now, "free_gb": None if free_bytes is None else round(free_bytes / GIB, 2)}
+        for key in ("docker", "wsl"):
+            size = size_of(found[key]) if found.get(key) else None
+            row[f"{key}_gb"] = None if size is None else round(size / GIB, 2)
+        samples = [x for x in [*samples, row] if x["at"] >= now - DISK_FILE_KEEP_DAYS * 86400]
+        try:
+            Path(state_dir).mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".jsonl.tmp")
+            tmp.write_text("".join(json.dumps(x) + "\n" for x in samples), encoding="utf-8")
+            os.replace(tmp, path)
+            note = {"sampled": True}
+        except OSError as exc:
+            note = {"sampled": False, "error": f"{type(exc).__name__}: {exc}"[:160]}
+    return {**note, **disk_file_growth(samples, now, window_h, warn_gb), "warn_gb": warn_gb}
+
+
+def disk_file_actions(note: dict) -> list[dict]:
+    """One plain report row when a disk file grew by the warning size inside the window (it never shrinks by itself)."""
+    if not note.get("warn"):
+        return []
+    parts = ", ".join(f"{DISK_FILE_NAMES[k]} grew {note['growth_gb'][k]:g} GB" for k in note["warn"])
+    return [{"service": "disk", "action": "report",
+             "reason": f"in the last {note['window_h']} h {parts} (a warning from {note['warn_gb']:g} GB); a disk file only "
+                       "shrinks by a compaction with Docker stopped: find what writes the data (test copies, a rebuild)"}]
+
+
 ROLLBACK_FAILED_FILE = "rollback-failed.json"   # second review 17 Nov: written by scripts/mm.ps1 RollbackAlert
 
 
@@ -3018,6 +3150,12 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     actions += stale_lock_actions(lock)
     actions += session_wait_actions(data_root.parent / "deploy-smoke", freeze_held)   # T-3802 review S5
     actions += rollback_failed_actions(data_root.parent / "deploy-smoke")             # second review: at once
+    try:   # T-4083 (2): the hourly disk-file sample; never breaks a watchdog run, tests (another data root) only judge
+        disk_file_note = disk_file_step(state_dir, shutil.disk_usage(data_root if data_root.exists() else ROOT).free, now, conf,
+                                        dry_run=dry_run or data_root != DATA_ROOT)
+        actions += disk_file_actions(disk_file_note)
+    except Exception as exc:   # noqa: BLE001
+        disk_file_note = {"sampled": False, "error": f"{type(exc).__name__}: {exc}"[:160]}
     if state_problem:
         actions.append(state_problem)
     if left_over:
@@ -3137,7 +3275,10 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                                       paused=("a deploy is running (maintenance flag)" if paused
                                               else "Docker is not answering" if stalled
                                               else "the stack is resting for the night" if resting else ""),
-                                      port=PUBLISHED["web"])
+                                      port=PUBLISHED["web"],
+                                      # T-3743: a perf ticket closes after N session days within budget; "in session" is
+                                      # the one hold rule (shared.session through scripts/mm_policy.py), not a clock here
+                                      in_session=lambda moment: bool(freeze_now(moment, conf)["held"]))
     except Exception as exc:   # noqa: BLE001
         perf_note = {"error": f"{type(exc).__name__}: {exc}"[:200]}
     try:   # T-2685: never breaks a watchdog run; tests (another data root) only decide, nothing starts
@@ -3242,7 +3383,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
               "deploying": deploying,
               "ai_mode": ai_host["mode"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "ai_unload": model_unload, "actions": actions,
-              "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note, "deploy_record": deploys_note,
+              "disk": disk, "disk_file_samples": disk_file_note, "storage": storage, "kernel": kernel,
+              "storage_survey": storage_note, "deploy_record": deploys_note,
               "memory": memory, "memory_series": memory_series, "heavy_work": heavy_work,
               "day_logs": {k: v for k, v in day_logs.items() if k != "services"}, "ai_demand": ai_demand,
               "memory_series_limits": {k: v for k, v in memory_series_conf(conf).items() if k != "keep_days"}}

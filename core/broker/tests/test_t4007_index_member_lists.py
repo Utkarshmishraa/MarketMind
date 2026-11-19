@@ -78,7 +78,7 @@ def test_midcap_select_and_fpi_150_name_their_official_nse_files_and_the_catalog
     monkeypatch.setattr(market, '_catalogue_path', lambda: market._members_dir() / 'index_catalogue.json')
     monkeypatch.setitem(market._catalogue_state, 'version', None)   # this test's catalogue never outlives it
     monkeypatch.setitem(market._catalogue_state, 'result', None)
-    rows = {r['symbol']: r['has_members'] for r in market._build_catalogue(listing)['indices']}
+    rows = {r['symbol']: r['has_members'] for r in market._build_catalogue(listing)['indices'] if r.get('exchange')!='BSE'}
     assert rows == {'NIFTY MID SELECT': True, 'NIFTY FPI 150': True, 'NIFTY MICROCAP250': False}
 
 

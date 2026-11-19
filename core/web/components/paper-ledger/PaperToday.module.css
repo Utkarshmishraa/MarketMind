@@ -1,11 +1,11 @@
 /* Owner 12 Nov 2026: Backtest > Paper's "Paper trades" card, result first: tiles, then one foldable table per idea type.
    App tokens only (app/ui-tokens.css). */
-.line { margin: 0 0 6px; font-size: var(--f12); line-height: 16px; display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: center; }
+.line { margin: 0 0 var(--sp3); font-size: var(--f12); line-height: 16px; display: flex; flex-wrap: wrap; gap: var(--sp1) var(--sp3); align-items: center; }
 .dim { color: var(--muted); }
-.group { margin-top: var(--gap); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 6px; overflow-x: auto; max-width: 100%; }
-.group summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; font-size: var(--f14); }
-.table { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: var(--f12); line-height: 16px; font-variant-numeric: tabular-nums; }
-.table th, .table td { padding: 3px 6px; border-top: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.group { margin-top: var(--gap); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--sp2) var(--sp3); overflow-x: auto; max-width: 100%; }
+.group summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: var(--sp1) var(--sp4); align-items: baseline; font-size: var(--f14); }
+.table { width: 100%; border-collapse: collapse; margin-top: var(--sp2); font-size: var(--f12); line-height: 16px; font-variant-numeric: tabular-nums; }
+.table th, .table td { padding: 3px var(--sp3); border-top: 1px solid var(--line); text-align: left; white-space: nowrap; }
 .table thead th { color: var(--muted); font-weight: 400; border-top: 0; }
 .table td:nth-child(5), .table td:nth-child(6) { text-align: right; }
 /* owner 16 Nov: in the narrow Open card the Exit text ("Last close ₹324.05 · Fri 13 Nov") pushed R, ₹ and Why out over the next card: it wraps, and the group scrolls inside its own card */
@@ -15,7 +15,7 @@
 .group [data-tone="loss"] { color: var(--down); }
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   .table thead { display: none; }
-  .table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line); padding: 2px 0; }
+  .table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line); padding: var(--sp1) 0; }
   .table th, .table td { border-top: 0; white-space: normal; }
   .table th { grid-column: 1 / -1; }
 }

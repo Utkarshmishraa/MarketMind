@@ -418,7 +418,7 @@ def _backtest_rate(backtest: Any) -> tuple[float | None, int | None]:
 
 
 def entry_facts(out: dict, budget: dict, *, kind: str, side: str, entry: float | None, stop: float | None,
-                lot: int | None, costs: dict | None = None) -> dict:
+                lot: int | None, costs: dict | None = None, horizon: str | None = None) -> dict:
     """T-1120 (owner 23 Oct 23:10): the account FACTS of one entry card for sizing, never a recommendation (D-006, T-882):
     what one lot (option) or one share (stock) costs, its loss at the stop, the Kite cash and how many lots / shares it
     covers, the modelled charges and the worst case. Every missing fact is in ``unknown`` with its reason; ``text`` is
@@ -458,17 +458,23 @@ def entry_facts(out: dict, budget: dict, *, kind: str, side: str, entry: float |
             else:
                 unknown["worst_case_per_lot"] = "a short option has no premium ceiling"
         else:
-            # a stock card: one share, charges on the intraday (MIS) basis of config/costs.yaml (equity_intraday)
-            block = (costs if costs is not None else load_costs()).get("equity_intraday")
-            to_stop = option_charges.tariff_round_trip(entry, stop, 1, side, block, "equity_intraday")
+            # a stock card: one share, charges on the basis the idea is held on (config/costs.yaml). T-4155 (19 Nov 2026: a
+            # multi-session stock idea, FLASH or SHORT_TERM, was sized with intraday MIS charges): a multi-day horizon is
+            # carried over the close, so its charges are the delivery (CNC) block; the backtest takes the same basis for
+            # a trade that exits on a later day (engine.py: overnight -> equity_delivery)
+            from ideas.ideas.lifecycle import MULTI_DAY_HORIZONS
+            basis = "equity_delivery" if str(horizon or "").upper() in MULTI_DAY_HORIZONS else "equity_intraday"
+            held = "delivery (CNC)" if basis == "equity_delivery" else "intraday (MIS)"
+            block = (costs if costs is not None else load_costs()).get(basis)
+            to_stop = option_charges.tariff_round_trip(entry, stop, 1, side, block, basis)
             if not isinstance(block, dict):
-                unknown["charges_per_lot"] = "equity charges unknown (config/costs.yaml has no equity_intraday block)"
+                unknown["charges_per_lot"] = f"equity charges unknown (config/costs.yaml has no {basis} block)"
             elif to_stop is None:
-                unknown["charges_per_lot"] = "equity charges unknown (config/costs.yaml equity_intraday misses a rate)"
+                unknown["charges_per_lot"] = f"equity charges unknown (config/costs.yaml {basis} misses a rate)"
             else:
                 facts["charges_per_lot"] = to_stop["statutory_and_broker"]
-                facts["charges_basis"] = "round trip, entry to stop, intraday (MIS) basis (config/costs.yaml)"
-                buy_only = option_charges.tariff_round_trip(entry, 0.0, 1, "BUY", block, "equity_intraday") if buy else None
+                facts["charges_basis"] = f"round trip, entry to stop, {held} basis (config/costs.yaml)"
+                buy_only = option_charges.tariff_round_trip(entry, 0.0, 1, "BUY", block, basis) if buy else None
                 if buy_only is not None:
                     facts["worst_case_per_lot"] = round(entry + buy_only["statutory_and_broker"], 2)
             if not buy:
@@ -544,7 +550,8 @@ def item_sizing(budget: dict, cfg: dict, subject: dict, backtest: Any = None, da
     out["unit"] = "lots" if kind == "OPTION" else "shares"
     try:   # T-1120: the one plain facts line (never a size; information only)
         out["entry_facts"] = entry_facts(out, budget, kind=kind, side=side, entry=_num(subject.get("entry")),
-                                         stop=_num(subject.get("stop")), lot=int(lot) if lot else None, costs=costs)
+                                         stop=_num(subject.get("stop")), lot=int(lot) if lot else None, costs=costs,
+                                         horizon=subject.get("horizon"))
     except Exception as exc:  # noqa: BLE001 - a display block must never break the inbox
         out["entry_facts"] = {"text": f"sizing facts unknown: not computed ({type(exc).__name__})",
                               "unknown": {"facts": type(exc).__name__}, "information_only": True}

@@ -901,10 +901,10 @@ class InsightData:
         # T-2995 (first hour 6 Nov: option-quotes 1,657 ms): the strikes this build just quoted are held as option-quote
         # bodies too, so a liquidity read of one of them is answered from this Kite call instead of waiting on a /quote
         # call of its own on the 1/s budget. Same Kite answer, same freshness rules (_held_quote), no extra Kite call.
-        # T-3662: the option-quote store serves NFO contracts only (_option_index), so a BFO chain's bodies are not held
-        if exchange == "NFO":
-            self._hold_option_bodies(quotes, {r["tradingsymbol"]: r for r in by_key.values()
-                                              if quotes.get(f"NFO:{r['tradingsymbol']}")})
+        # T-3665 (T-3737 BSE slice): the store serves BSE index contracts too (_bse_option_index, _quote_exchange keys the
+        # body by the contract's own exchange), so a SENSEX / BANKEX chain's strikes are held like an NSE chain's
+        self._hold_option_bodies(quotes, {r["tradingsymbol"]: r for r in by_key.values()
+                                          if quotes.get(f"{exchange}:{r['tradingsymbol']}")})
         stamps = [kite_time(q.get("timestamp") or q.get("last_trade_time")) for q in quotes.values()]
         stamps = [s for s in stamps if s]
         as_of = max(stamps) if stamps else None

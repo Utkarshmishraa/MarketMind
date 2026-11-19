@@ -48,6 +48,45 @@ POSITION_FIELDS = ("name", "symbol", "underlying", "side", "product", "qty", "lo
                    "target", "word", "keep", "risk", "plan_exit", "expired", "help", "opened_at", "stop_of")
 
 
+# T-3778: a question about the owner's OWN record (what their closed trades did, by kind): the numbers come from the
+# trades service's record read, never from the model
+_RECORD = re.compile(r"\b(?:(?:my|your)\s+(?:track\s+)?(?:record|results?|win\s*rates?|hit\s*rates?|history|performance|stats|numbers)"
+                     r"|how\s+(?:have|did|am)\s+i\s+(?:do|done|doing|perform|performed|performing)"
+                     r"|win\s*rates?|hit\s*rates?|track\s+record|my\s+(?:wins|losses|winners|losers))\b", re.IGNORECASE)
+RECORD_SOURCE = "Trades service: your own closed trades by kind (the Trades page's record card)"
+RECORD_FIELDS = ("words", "trades", "wins", "losses", "net_total", "avg_net", "win_rate", "worst_loss", "avg_hold_min",
+                 "enough", "note")
+
+
+def asks_about_record(question: str | None) -> bool:
+    return bool(_RECORD.search(str(question or "")))
+
+
+def record_part(body: Any) -> tuple[dict | None, str | None]:
+    """(the record part of an Ask card from ``GET /api/trades/personal/record``: per account its trades and its kinds'
+    rows as served, picked to the figures an answer needs; the reason when the read gave nothing). A kind under the
+    reporting minimum carries counts and rupees and its own 'not enough trades' note, never a rate (that is the
+    record read's rule; nothing here computes a figure)."""
+    accounts = body.get("accounts") if isinstance(body, dict) else None
+    if not isinstance(accounts, list) or not accounts:
+        return None, "the trades service sent no record"
+    out = []
+    for block in accounts:
+        if not isinstance(block, dict):
+            continue
+        meta = block.get("account") if isinstance(block.get("account"), dict) else {}
+        rows = [{k: r[k] for k in RECORD_FIELDS if r.get(k) is not None}
+                for r in block.get("rows") or [] if isinstance(r, dict)]
+        entry = {"trades": block.get("trades"), "rows": rows}
+        if len(accounts) > 1 and (meta.get("label") or meta.get("letter")):   # two accounts: each its own record, named
+            entry["account"] = str(meta.get("label") or f"Account {meta.get('letter')}")
+        out.append(entry)
+    if not out:
+        return None, "the trades service sent no record"
+    return {"available": True, "source": RECORD_SOURCE, "as_of": body.get("as_of"), "label": body.get("label"),
+            "min_n": body.get("min_n"), "accounts": out}, None
+
+
 def asks_about_own(question: str | None) -> bool:
     text = str(question or "")
     return bool(_OWN.search(text) or _R.search(text))
@@ -102,7 +141,8 @@ def position_rows(view: Any) -> tuple[list[dict] | None, str | None]:
 def idea_rows(ideas: list[dict] | None) -> list[dict]:
     """The open (entered, not ended) ideas of the latest session, newest first, with their own levels as stored."""
     from ideas.explain import idea_direction
-    from ideas.ideas.level_check import stop_pair, stop_words
+    from ideas.ideas.level_check import stop_pair
+    from shared.contracts.stop_words import stop_words
     out, seen = [], set()
     for i in ideas or []:
         if not isinstance(i, dict) or str(i.get("status") or "").upper() not in OPEN_IDEA_STATUSES:

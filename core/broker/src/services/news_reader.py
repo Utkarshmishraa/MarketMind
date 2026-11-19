@@ -141,6 +141,7 @@ AIAD_RETRY_SECONDS = 60.0
 # sources responded"): a 429 is ai's budget per calling service, not a failure of its news; the page says so in these words
 SLOW_DOWN = "the AI service asked us to slow down"
 _DOWN: dict[str, Any] = {}          # {"until": monotonic deadline, "why": reason}
+_SLOW_LONG: dict[str, Any] = {}     # T-4174: the same for a long-window read that timed out (it holds only long reads)
 _POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="aiad-news")
 
 
@@ -164,10 +165,18 @@ def _from_aiad(params: dict) -> tuple[dict | None, str]:
         return None, "The AI service is not configured on this machine (no client token)"
     if _DOWN and time.monotonic() < _DOWN["until"]:
         return None, _DOWN["why"]
+    long_read = int(params.get("window_hours") or DEFAULT_WINDOW_HOURS) > DEFAULT_WINDOW_HOURS
+    if long_read and _SLOW_LONG and time.monotonic() < _SLOW_LONG["until"]:
+        return None, _SLOW_LONG["why"]
     try:
         response = _aiad_get(params)
     except Exception as exc:  # noqa: BLE001 - ai off / unreachable / timed out: fall back, never fail the page
         why = ai_state.unreachable_reason(exc) if ai_state.is_off(exc) else f"AI service did not answer ({type(exc).__name__})"
+        if long_read and isinstance(exc, TimeoutError) and not ai_state.is_off(exc):
+            # T-4174: a 30-day window is grouped on its first read (about 3 s, up to LONG_WINDOW_TIMEOUT_SECONDS): its
+            # timeout says that read is slow, not that ai is down, so only long reads wait out the hold
+            _SLOW_LONG.update(until=time.monotonic() + AIAD_RETRY_SECONDS, why=why)
+            return None, why
         _DOWN.update(until=time.monotonic() + AIAD_RETRY_SECONDS, why=why)
         return None, why
     _DOWN.clear()
@@ -359,9 +368,10 @@ def _relay(path: str, params: dict | None = None, timeout: float | None = None) 
         return 200, {"store_status": "UNAVAILABLE", "reason": "AI service answered a malformed body"}
 
 
-def get_event(event_id: str) -> tuple[int, dict]:
-    """One news event with its articles (corrections apart), published vs first-seen, what it reaches."""
-    return _relay(f"/v1/news/events/{event_id}")
+def get_event(event_id: str, owner: bool = False) -> tuple[int, dict]:
+    """One news event with its articles (corrections apart), published vs first-seen, what it reaches.
+    T-4234: ``owner`` lets ai list an owner-only source's articles (BSE); without it ai leaves them out."""
+    return _relay(f"/v1/news/events/{event_id}", {"owner": "true"} if owner else None)
 
 
 def get_exposure(symbol: str) -> tuple[int, dict]:
@@ -377,6 +387,13 @@ DRISHTI_VIEW_TIMEOUT = 20.0
 def get_drishti_intelligence(days: int) -> tuple[int, dict]:
     """T-4119: ai's Drishti view (label shares, abnormal returns, placebo, regression, per company, newest items)."""
     return _relay("/v1/news/drishti/intelligence", {"days": days}, timeout=DRISHTI_VIEW_TIMEOUT)
+
+
+def get_event_classes(days: int, symbol: str = "") -> tuple[int, dict]:
+    """T-3749: ai's measured past effect of each kind of official filing (or, with ``symbol``, that name's filings of the
+    last 24 hours with their kind's effect). Stored filings and recorded closes: 0 credits, no Kite call."""
+    return _relay("/v1/news/event_classes", {"days": days, **({"symbol": symbol} if symbol else {})},
+                  timeout=DRISHTI_VIEW_TIMEOUT)
 
 
 def get_news_item(item_id: str, force: bool, owner: bool = False) -> dict | None:

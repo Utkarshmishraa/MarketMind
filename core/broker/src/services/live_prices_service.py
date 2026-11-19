@@ -122,12 +122,34 @@ def _recorded_day_quote(symbol: str, final: datetime) -> dict[str, Any] | None:
     body = response.json()
     if body.get("provider") != "RECORDED":
         raise ValueError("not a recorded answer")
-    days = (body.get("bars") or {}).get("day") or []
-    if len(days) < 2 or str(days[-1][0])[:10] != final.strftime("%Y-%m-%d"):
+    bars = body.get("bars") or {}
+    days = bars.get("day") or []
+    day = final.strftime("%Y-%m-%d")
+    if len(days) >= 2 and str(days[-1][0])[:10] == day:
+        last, before = days[-1], days[-2]
+        return {"last_price": float(last[4]), "ohlc": {"open": last[1], "high": last[2], "low": last[3], "close": float(before[4])},
+                "volume": last[5] if len(last) > 5 else 0, "net_change": 0, "change": 0, "as_of": final.isoformat()}
+    return _day_quote_from_minutes(bars.get("minute") or [], day, final)
+
+
+def _day_quote_from_minutes(minutes: list, day: str, final: datetime) -> dict[str, Any] | None:
+    """T-3881 (live 19 Nov 2026 16:2x: RELIANCE, ITC, M&M and most ideas' stocks said "move n/a" while Home showed their
+    move): a stock whose day bar was never held (day bars are held only where something asked for them) still has the
+    session's minute bars. Its close is the last minute bar of the session, the close before it the last minute bar of
+    the session before; the quote says it was made from minute bars (``close_from``) so it is never shown as the
+    exchange's own closing price. None when either session has no minute bars held."""
+    by_day: dict[str, list] = {}
+    for row in minutes:
+        by_day.setdefault(str(row[0])[:10], []).append(row)
+    earlier = sorted(d for d in by_day if d < day)
+    if day not in by_day or not earlier:
         return None
-    last, before = days[-1], days[-2]
-    return {"last_price": float(last[4]), "ohlc": {"open": last[1], "high": last[2], "low": last[3], "close": float(before[4])},
-            "volume": last[5] if len(last) > 5 else 0, "net_change": 0, "change": 0, "as_of": final.isoformat()}
+    today, before = by_day[day], by_day[earlier[-1]][-1]
+    return {"last_price": float(today[-1][4]),
+            "ohlc": {"open": today[0][1], "high": max(r[2] for r in today), "low": min(r[3] for r in today),
+                     "close": float(before[4])},
+            "volume": sum(r[5] for r in today if len(r) > 5), "net_change": 0, "change": 0,
+            "as_of": final.isoformat(), "close_from": "MINUTE_BARS"}
 
 
 def _recorded_quotes(candidates: dict[str, list[str]], quotes: dict[str, Any], final: datetime) -> tuple[dict[str, Any], list[str]]:
@@ -451,6 +473,8 @@ def get_live_prices(symbols: list[str] | None = None) -> dict[str, Any]:
                 # G1: which price this is and when it was made (labelled last good data, never shown as live)
                 "priceBasis": basis,
                 "priceAsOf": as_of,
+                # T-3881: "MINUTE_BARS" when the close is the session's last recorded minute bar, not a day bar or quote
+                "closeFrom": q.get("close_from") if basis == "DAY_CLOSE" else None,
                 "netChange": float(q.get("net_change", 0) or 0),
                 "changePercent": float(q.get("change", 0) or 0),
             }

@@ -97,8 +97,8 @@ export const INSIGHT_QUERIES = {
   buildupDates: (s: string) => insightQuery('buildup-lab/dates', {symbol: sym(s)}, () => insightApi.buildupDates(s), {intervalMs: 0}),
   buildupStrikes: (s: string, range: number, enabled: boolean) =>
     insightQuery('buildup-lab/strikes', {symbol: sym(s), range}, () => insightApi.buildupStrikes(s, range), {intervalMs: 10_000, enabled}),
-  buildupTimeline: (s: string, range: number, date: string | null, intervalMs: number) =>
-    insightQuery('buildup-lab/timeline', {symbol: sym(s), range, date}, () => insightApi.buildupTimeline(s, range, date), {intervalMs}),
+  buildupTimeline: (s: string, range: number, date: string | null, intervalMs: number, enabled = true) =>
+    insightQuery('buildup-lab/timeline', {symbol: sym(s), range, date}, () => insightApi.buildupTimeline(s, range, date), {intervalMs, enabled}),
   activeStrikes: (s: string) => insightQuery('option-chart/active-strikes', {symbol: sym(s)}, () => insightApi.activeStrikes(s)),
   optionCandles: (s: string, strike: number | null, optionType: string) =>
     insightQuery('option-chart/candles', {symbol: sym(s), strike, optionType}, () => insightApi.optionCandles(s, strike, optionType), {enabled: strike != null}),

@@ -41,9 +41,10 @@
     "bodyMinVh": 30
   },
   "alerts": {
-    "_about": "Owner 10 Nov 2026 ('make sure the window is not flooded with alerts'; 9 Nov peak: 67 alerts in one minute, 33 new ideas and 34 ready). boxVisible: the most rows the Alert box shows at once (every critical row always; the rest behind 'Show N more'); notifyMax: the most Chrome notifications one read pops, the others share one summary notice. Repeats of one contract fold into one row with a count. Rules: components/alerts-global/alert-box.js visibleRows, chrome-notify.js chromePlan.",
+    "_about": "Owner 10 Nov 2026 ('make sure the window is not flooded with alerts'; 9 Nov peak: 67 alerts in one minute, 33 new ideas and 34 ready). boxVisible: the most rows the Alert box shows at once (every critical row always; the rest behind 'Show N more'); notifyMax: the most Chrome notifications one read pops, the others share one summary notice; notifyPerMinute (T-4239): the most Chrome notifications one tab shows in any minute, every critical one always. Repeats of one contract fold into one row with a count. Rules: components/alerts-global/alert-box.js visibleRows, chrome-notify.js chromePlan.",
     "boxVisible": 5,
-    "notifyMax": 3
+    "notifyMax": 3,
+    "notifyPerMinute": 6
   },
   "touchTarget": 44,
   "_touchTarget": "T-1951: the smallest tap target on a touch screen (pointer: coarse), px, both ways (WCAG 2.5.5 target size 44 x 44 CSS px, https://www.w3.org/WAI/WCAG21/Understanding/target-size.html, retrieved 26 Oct 2026). One rule draws it for every control: lib/ui-core/ui.css.",
@@ -119,6 +120,14 @@
     "paneMinH": 320,
     "singleMinH": 360,
     "belowH": 56
+  },
+  "snippet": {
+    "_about": "T-4237 (owner 19 Nov 2026: an idea shows its details but not where and when the breakout happened): the signal chart snippet on an idea's case card and its alert row (components/chart/TriggerSnippet). candles = the candles of the underlying it shows (the last ones, ending at now); lead = the candles drawn before the signal candle when the signal is older than that window (the window then starts lead candles before it, never longer than maxCandles); paneH = the height of one pane in px (the underlying on top, the option below when it has candles), compactPaneH = the same in the alert row.",
+    "candles": 40,
+    "lead": 8,
+    "maxCandles": 90,
+    "paneH": 128,
+    "compactPaneH": 96
   },
   "chartSearch": {
     "_about": "T-2170 (owner 29 Oct: one scroll area per page, the shell's main content container): the Charts page's stock search list never scrolls inside. shown = the matches listed at first (the list is as tall as its rows); step = how many more each 'Show more' press adds; typing narrows the list and starts again at shown.",

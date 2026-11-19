@@ -154,6 +154,24 @@ def test_t2057_an_empty_kite_list_stays_a_list_on_the_direct_read(monkeypatch):
     assert got["result"] == "EQUAL" and got["direct_count"] == 0 and got["gateway_count"] == 0
 
 
+def test_t3870_a_failed_sample_says_what_and_where_in_the_debug_detail():
+    """17 Nov 2026 08:02: 'Kite gateway shadow failed (error class AttributeError)' and nothing to find it by."""
+    try:
+        {}.nothing_here   # noqa: B018
+    except AttributeError as exc:
+        text = gs.failure_detail(exc)
+    assert text.startswith("AttributeError: 'dict' object has no attribute 'nothing_here' at test_t1830_gateway_shadow.py:")
+
+
+def test_t3870_a_start_up_state_samples_without_an_attribute_error(tmp_path, monkeypatch):
+    """The loop's first run_once has only its lock in the state; nothing in a sample may need anything else."""
+    monkeypatch.setattr(mss, "scan_phase", lambda now=None: "session")
+    state = {"lock": object()}
+    out = gs.run_once(state, datetime(2026, 11, 17, 8, 2, tzinfo=IST), 1000.0, direct_read=_reads(), gateway_read=_reads(),
+                      out=tmp_path)
+    assert out["verdict"] == "EQUAL" and state["last"] == 1000.0
+
+
 def test_never_samples_while_the_gateway_switch_is_on(tmp_path, monkeypatch):
     monkeypatch.setenv(gateway_reads.SWITCH, "1")
     monkeypatch.setattr(mss, "scan_phase", lambda now=None: "session")

@@ -7,19 +7,19 @@
 
 .root { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
 .name { margin: 0; font-weight: 700; font-size: var(--f14); overflow-wrap: break-word; }
-.price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.price { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp4); }
 .ltp { font-size: var(--f16); font-variant-numeric: tabular-nums; }
 .source { font-size: var(--f12); color: var(--muted); }
-.chart { display: flex; flex-direction: column; gap: 4px; min-height: 300px; }
+.chart { display: flex; flex-direction: column; gap: var(--sp2); min-height: 300px; }
 .dim { margin: 0; font-size: var(--f12); color: var(--faint); }
 .levels { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); }
-.levels h3 { margin: 0 0 2px; font-size: var(--f12); color: var(--muted); font-weight: 700; }
+.levels h3 { margin: 0 0 var(--sp1); font-size: var(--f12); color: var(--muted); font-weight: 700; }
 .levels > p { grid-column: 1 / -1; }
-.levelList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--f12); }
-.levelList li { display: flex; align-items: center; gap: 6px; }
+.levelList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp1); font-size: var(--f12); }
+.levelList li { display: flex; align-items: center; gap: var(--sp3); }
 .levelList i { display: inline-block; width: 16px; border-top-width: 2px; }
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 4px var(--gap); margin: 0; }
 .facts dt { font-size: var(--f12); color: var(--muted); }
 .facts dd { margin: 0; font-variant-numeric: tabular-nums; }
-.links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: var(--f12); }
+.links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp2); font-size: var(--f12); }
 .actions { margin: 0; }

@@ -271,7 +271,7 @@ def search_step(*, session: str, families: list[tuple[str, str]], trades: Path, 
                      "dropped_not_development": meta.get("dropped_not_development"),
                      "baseline": rep.get("baseline"), "best": (rep.get("top") or [None])[0],
                      "walk_forward_selection": {k: (rep.get("walk_forward_selection") or {}).get(k)
-                                                for k in ("mean_oos_r", "baseline_mean_oos_r")},
+                                                for k in ("mean_oos_r", "baseline_mean_oos_r", "degenerate_folds")},
                      "pbo": (rep.get("pbo") or {}).get("pbo"), "candidates": len(found)})
     return {"families": rows, "candidates": candidates, "trades_fingerprint": fp, "pruned": pruned,
             "budget": {"max_minutes": max_minutes, "max_trials_per_family": max_trials,
@@ -734,6 +734,18 @@ def _research_rules() -> dict:
     except Exception as exc:  # noqa: BLE001 - the card says the library is unreadable, never "no edge"
         _log.warning("research_rules_view_unreadable error=%s", type(exc).__name__)
         return {"state": "UNAVAILABLE", "reason": f"the research rules could not be read ({type(exc).__name__})"}
+
+
+FIRED_KEYS = ("state", "reason", "label", "status", "session", "built_at", "title", "heading", "fired", "orders")
+
+
+def fired_view() -> dict:
+    """T-4147 (19 Nov 2026 triage: Charts downloaded the whole 4.9 MB research-loop answer for one list): the slim read of
+    the Charts rail's "Research signals", the ``research_rules`` block cut to what that list uses (state, session and the
+    fired signals; never the rules' tiers, lines or market cells), under the same ``research_rules`` key so the rail reads
+    it as it read the whole answer. Same source and same UNAVAILABLE wording as ``view``."""
+    block = _research_rules()
+    return {"research_rules": {k: block[k] for k in FIRED_KEYS if k in block}}
 
 
 def input_files(ledger: PaperLedger) -> list[Path]:

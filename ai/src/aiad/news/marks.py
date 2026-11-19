@@ -116,13 +116,18 @@ def apply_filters(conn: sqlite3.Connection, groups: list, now: datetime, *, cate
     return groups
 
 
-def event_view(conn: sqlite3.Connection, event_id: str, now: datetime) -> dict | None:
+def event_view(conn: sqlite3.Connection, event_id: str, now: datetime, *, owner: bool = False) -> dict | None:
+    """T-4234: an owner-only source's article (BSE) is listed for the owner only; an event with nothing else to show a
+    reader is not served to them at all (None)."""
     upto = _stamp(now)
     state = events.state(conn, event_id, upto)
     if state is None:
         return None
+    shown = [e for e in state["evidence"] if owner or not official.owner_only(e["source_id"])]
+    if state["evidence"] and not shown:
+        return None
     rows = []
-    for e in state["evidence"]:
+    for e in shown:
         o = conn.execute("SELECT title, url, published_at, first_seen_at, time_precision FROM news_observations WHERE "
                          "article_id = ? AND revision = ?", (e["article_id"], e["revision"])).fetchone()
         rows.append({**e, "title": o[0] if o else None, "url": o[1] if o else None, "published_at": o[2] if o else None,

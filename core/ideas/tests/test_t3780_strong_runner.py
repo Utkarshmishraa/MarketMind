@@ -64,3 +64,25 @@ def test_without_a_cut_runner_the_lists_own_picks_are_unchanged():
     assert [p["symbol"] for p in out["picks"]] == ["MOVER", "MOVER2"]
     assert out["picks"][0]["strong_runner"]["filtered_by"] is None and "strong_runner" not in out["picks"][1]
     assert twr.plain_pick(out["picks"][1])["runner"] == ""
+
+
+def test_t4086_candidates_count_scored_names_not_an_unscored_runner_kept_by_the_flag(monkeypatch):
+    """T-4086 (5): 'candidates' is the number of names that scored a listing reason. An unscored strong runner is kept on
+    the list by its flag only (keep=True gives it a score-0 pick), so it is not a candidate: the old count included it.
+    A runner's own move normally scores (it beats NIFTY), so its listing reasons are zeroed here to reach the case."""
+    real = tw.score_close
+
+    def unscored_runner(key, *a, **k):
+        pick = real(key, *a, **k)
+        if key == "RUNNER":
+            pick["score"], pick["reasons"] = 0.0, []
+        return pick
+
+    base = tw.rank(_universe(), SESSION, events_by_name={}, params=PARAMS, cfg=tw.Settings(top_n=12), market_mode=None)
+    monkeypatch.setattr(tw, "score_close", unscored_runner)
+    out = tw.rank(_universe(RUNNER=RUNNER_DOWN), SESSION, events_by_name={}, params=PARAMS, cfg=tw.Settings(top_n=12),
+                  market_mode=None)
+    runner = next(p for p in out["picks"] if p["symbol"] == "RUNNER")
+    assert runner["score"] <= 0 and runner["strong_runner"]["filtered_by"] == "no listing reason scored"
+    assert out["candidates"] == base["candidates"]   # old: one more
+    assert out["candidates"] == sum(1 for p in out["picks"] if p["score"] > 0)

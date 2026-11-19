@@ -77,6 +77,25 @@ def test_the_card_counts_each_outcome_and_splits_by_scenario_regime_and_family()
     assert set(card["splits"]["family"]) == {"LANE", "MY_X"}
 
 
+def test_t3746_the_card_splits_index_options_from_stock_options_and_reads_an_old_card_the_same_way():
+    """T-3746 (2): the track record by kind of option. ABB is a stock; NIFTY and BANKNIFTY are indices. A card written
+    before the split has no kind on its rows: the split reads it from each row's underlying. Fails on the old code: no
+    such split."""
+    def row(tid, idea, symbol):
+        base = lane_row(tid, idea)
+        return base[:2] + (symbol,) + base[3:]
+    alerts = sc.lane_alerts(FakeStore([row("t1", "i1", "ABB"), row("t2", "i2", "NIFTY"), row("t3", "i3", "BANKNIFTY")]), "2026-11-11")
+    paper = {"i1": (sc.T1, 300.0), "i2": (sc.STOPPED, -310.0), "i3": (sc.STOPPED, -120.0)}
+    card = sc.build(alerts, paper, {}, "2026-11-11")
+    kinds = card["splits"]["kind"]
+    assert set(kinds) == {sc.INDEX_OPTIONS, sc.STOCK_OPTIONS}
+    assert (kinds[sc.INDEX_OPTIONS]["alerts"], kinds[sc.INDEX_OPTIONS][sc.STOPPED], kinds[sc.INDEX_OPTIONS]["paper_net"]) == (2, 2, -430.0)
+    assert (kinds[sc.STOCK_OPTIONS]["alerts"], kinds[sc.STOCK_OPTIONS][sc.T1], kinds[sc.STOCK_OPTIONS]["paper_net"]) == (1, 1, 300.0)
+    old_rows = [{k: v for k, v in r.items() if k != "kind"} for r in card["rows"]]   # a stored card of before this split
+    assert sc.summarise(old_rows)["splits"]["kind"].keys() == kinds.keys()
+    assert sc.kind_of("") is None and sc.summarise([{"outcome": sc.OPEN}])["splits"]["kind"].keys() == {"unknown"}
+
+
 def test_the_ledger_is_read_live_rows_of_the_session_only(tmp_path):
     from shared.observability.sqlite_pool import pooled_connection
     path = tmp_path / "ledger.sqlite3"

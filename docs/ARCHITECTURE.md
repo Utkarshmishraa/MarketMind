@@ -364,7 +364,7 @@ Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests che
   recorded day from the button.
 - **Automatic tuning with one-click approval** (T-1346): nightly candidate search, holdout scored once, forward paper
   track; only proven winners reach the owner, whose click is the only switch.
-- **Option alerts** are on (`OPTION_PAPER_ONLY` default OFF, owner 27 Oct, live).
+- **Option alerts** are on (the global `OPTION_PAPER_ONLY` switch was deleted, T-3744; a lane source in paper mode alone is labelled "Paper").
 
 ## 9a. Alert lifecycle: never alerted and then untold; looking forward (T-3549, owner 14 Nov 2026)
 Owner rule: the user is never alerted and then has the alert removed; an alert sounds only after its checks held, and
@@ -829,9 +829,9 @@ inventory test):
 | --- | ---: | ---: | --- |
 | Web Next.js pages | 14 | — | web client views |
 | Web Next.js API | 0 pages | 11 across 8 route modules | same-origin controllers |
-| Server FastAPI | — | 78 declarations | Server |
-| Orchestrator FastAPI | — | 171 declarations | Orchestrator |
-| Trade Tracker FastAPI | — | 43 declarations | Tracker |
+| Server FastAPI | — | 79 declarations | Server |
+| Orchestrator FastAPI | — | 174 declarations | Orchestrator |
+| Trade Tracker FastAPI | — | 46 declarations | Tracker |
 | Insight Data FastAPI | — | 49 declarations | Insight Data |
 
 Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.
@@ -839,7 +839,7 @@ Waves: 1, the Settings credential save: Complete as part of the broker feature e
 DTOs.
 The migration remains incomplete: waves 3–6 are still open (portfolio and trades, market insight and charts, the
 remaining pages, the Python routers).
-The migration is complete only when all 15 pages and all 369 declared HTTP handlers are accounted for in their target
+The migration is complete only when all 15 pages and all 365 declared HTTP handlers are accounted for in their target
 layers.
 
 ## 13. Target map: one role per module and service (T-4131, owner 19 Nov 2026)
@@ -878,10 +878,10 @@ radius first, the protected capture last, nothing that another agent holds that 
 | 1 | jobs: `core/market_events` | download the scheduled market events, keep the last good copy, answer as-of queries | controllers `cli`, `combined_oi`; services `service`, `mwpl_service`, `ban_retry`; repository `repository`; DTOs `dto`; adapters `sources`, `releases` (T-4131 done) | no HTTP app | stays the reference slice |
 | 1 | market-data: `market_data/replay.py` (REPLAY app) | serve one recorded session's option quotes off-hours | one module (routes + tape reads) | installed (T-4131, first app) | split controller / service with the market-data API |
 | 2 | jobs: `fundamentals`, `data_quality`, `strategy_lab` | company facts; data checks; strategy configs | mixed modules | no HTTP app | the same split as market_events, one package per ticket |
-| 3 | market-data (`market_data/api.py`) | Kite REST market data: quotes, instruments, history, option chain | routes in `api.py` call domain modules; SQL in `snapshots` / `history_days` modules | exception | chain, then routes to controller modules; a deploy in session needs the owner's reason, so off-market |
+| 3 | market-data (`market_data/api.py`) | Kite REST market data: quotes, instruments, history, option chain | routes in `api.py` call domain modules; SQL in `snapshots` / `history_days` modules | installed (T-4132; account, margin, charges and Kite diagnostics bodies hidden) | routes to controller modules; a deploy in session needs the owner's reason, so off-market |
 | 4 | trades (`trades/api.py`) | the owner's positions, fills, P&L, strategies (monitor only, never decide) | routers + `fills_basis`, `strategies` | installed (T-4132; every `/api/trades` body hidden) | the route handlers' SQL moves into `trades.storage` |
 | 5 | broker (`broker/src/app_factory.py`) | Kite session, login and account reads; chart cache | already `controllers/`, `services/`, `dto/` | installed (T-4132; portfolio, account and Kite bodies hidden; body limit = its largest upload) | the controller SQL left in services moves to repositories |
-| 6 | ideas (`ideas/api.py`) | decisions, gates, alerts, the approval inbox | routers under `ideas/ideas/router`; T-4133 split the files over 1000 lines by role, the code moved as it was: the idea store into `store.py` (class + save path) with `store_schema` (DTO), `store_rows` (logic) and the repository parts `store_migrations`, `store_market`, `store_offers`, `store_links`, `store_reads`; `desk_row_kinds`, `desk_why_none`, `desk_view_words`, `research_drift`, `alert_review_tags`, `ops_board_history`, `monitor_settings`, `quote_rules` out of their parents. Still over 1000: the alerts service (its one-writer guard, T-911, names one file), `liquidity.py` (the quote fetches; backtest imports it) and `api.py` (one `create_app` closure: the router moves) | exception | chain first (one change, every route), then one router at a time with its repository |
+| 6 | ideas (`ideas/api.py`) | decisions, gates, alerts, the approval inbox | routers under `ideas/ideas/router`; T-4133 split the files over 1000 lines by role, the code moved as it was: the idea store into `store.py` (class + save path) with `store_schema` (DTO), `store_rows` (logic) and the repository parts `store_migrations`, `store_market`, `store_offers`, `store_links`, `store_reads`; `desk_row_kinds`, `desk_why_none`, `desk_view_words`, `research_drift`, `alert_review_tags`, `ops_board_history`, `monitor_settings`, `quote_rules` out of their parents. Still over 1000: the alerts service (its one-writer guard, T-911, names one file), `liquidity.py` (the quote fetches; backtest imports it) and `api.py` (one `create_app` closure: the router moves) | installed (T-4132, outside the service-token guard and the frame headers so a refused write also gets its ids and the Desk's frame headers are kept; the capital and risk reads are hidden) | one router at a time with its repository |
 | 7 | ai (`ai/src/aiad/api/app.py`) | local AI: models, news ingestion, RAG, AI APIs | its own folder rules (`ai/AGENTS.md`) | exception | chain through the shared package once ai's image carries it |
 | 8 | collector (`collector/service.py`) | the one Kite WebSocket, observe-only | engine + its HTTP face | exception | last, off-market only (`mm deploy collector`), never in the session hold |
 

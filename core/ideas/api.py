@@ -86,7 +86,7 @@ def create_app(
     from ideas.events import DecisionEvents
     decision_events = DecisionEvents()
     from ideas.operations import Operations
-    from shared.observability.client import configure, RequestTelemetry
+    from shared.observability.client import configure
     from ideas.operations import probe_targets
     operations = Operations(repo, probe_targets(config.insight_data_url, config.port, config.trade_tracker_url),
                             insight_base=config.insight_data_url)
@@ -300,13 +300,18 @@ def create_app(
     @app.exception_handler(ProviderError)
     async def provider_failure(_, exc: ProviderError):
         return JSONResponse(status_code=503, content={"detail": str(exc), "status": exc.status.value})
-    app.add_middleware(RequestTelemetry, client=telemetry)
-    from shared.observability.web_guard import install_cross_site_guard
-    install_cross_site_guard(app)  # T-089: foreign sites cannot POST to approve, toggle or refresh
     from shared.observability.service_token import install_service_token_guard
     install_service_token_guard(app, 'ideas')  # T-1190: every write needs the machine's service token
     from ideas.security_guards import install_security_headers
     install_security_headers(app)  # T-290 FT-36: frame-ancestors / X-Frame-Options
+    # T-4132: the one HTTP chain (shared.observability.http_chain): request id and the http_request row (RequestTelemetry),
+    # one console line per answer with the perf-budget.json ideas budget, security headers, the 1 MiB body limit, the
+    # cross-site guard (T-089: foreign sites cannot POST to approve, toggle or refresh) and the one error shape (``detail``
+    # kept). Installed AFTER the two lines above on purpose: it is then outside them, so a refused write also gets its
+    # ids and its row, and the frame-ancestors / SAMEORIGIN headers set just above are kept (the chain adds its own
+    # defaults only where a header is absent; installed before them it would have put DENY first).
+    from shared.observability.http_chain import install_http_chain
+    install_http_chain(app, service="ideas", telemetry=telemetry)
     from shared.observability.version import build_info, install_version_route
     install_version_route(app, 'orchestrator')
 
@@ -384,6 +389,8 @@ def create_app(
     app.include_router(ideas_router := build_ideas_router(config, ideas_service, idea_store))
     from ideas.desk_view_router import build_router as build_desk_view_router, detail_reader as desk_detail_reader, watch_inputs   # T-3266: the Desk's one prepared read
     from ideas.alert_history import with_idea_alerts
+    from ideas import family_standing
+    from ideas.paper_ledger import PaperLedger, ledger_path
     alert_history = None   # built with its router below; the idea case reads it at click time (T-3921)
     watch_live: dict = {}   # T-3287: the premarket router's watchlist-live read, set once that router is built below
     app.include_router(build_desk_view_router(ideas_router.monitor_snapshot, getattr(idea_store, "change_bus", None),
@@ -391,6 +398,8 @@ def create_app(
                                               watch=lambda: watch_inputs(watch_live.get("read"), idea_store,
                                                                          datetime.now(timezone.utc),
                                                                          ideas_service.next_up.view),
+                                              # owner 19 Nov 2026: the paper only families' measured record beside their rows
+                                              standing=lambda: family_standing.views(PaperLedger(ledger_path(config.database_path))),
                                               # T-3921: the case's "This idea's alerts" reads the session's alert history (alert_history is set below)
                                               detail=with_idea_alerts(lambda event_id: desk_detail_reader(ideas_router, event_id),
                                                                       lambda: alert_history)))

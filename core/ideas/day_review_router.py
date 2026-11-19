@@ -10,10 +10,10 @@ import logging
 from datetime import date as Date
 from pathlib import Path
 
-from fastapi import APIRouter, Body, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query, Request, Response
 
 from ideas import clock as clk
-from ideas import day_review
+from ideas import ask_contract, day_review, day_table
 from ideas.http_perf import json_body
 from shared.session import IST
 from ideas.paper_ledger import PaperLedger, ledger_path
@@ -78,6 +78,55 @@ def build_router(store, trading_db: "str | Path", tracker_url: str | None = None
         except Exception as exc:
             _log.warning("day_review_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Day review unavailable; check Operations.") from exc
+
+    async def day_table_of(request: Request, session: Date | None) -> dict:
+        """The day table of a session (default: the last completed one), owner only: every idea of the day, alerted or not, with
+        what happened to it. A finished session's table is stored for the research code (FeedbackStore.keep_table)."""
+        if request.headers.get(ask_contract.OWNER_READ_HEADER) != "1":
+            raise HTTPException(403, "Only the owner's own browser can see this.")
+        from ideas.ideas.option_lane import record
+        from ideas.session_outcomes_inputs import outcome_costs as _costs, outcome_positions as _positions
+        chosen = session or await asyncio.to_thread(day_review.last_completed)
+        positions = reason = None
+        if chosen is not None and chosen == clk.now(IST).date():
+            positions, reason = await _positions(tracker_url)
+
+        def build() -> dict:
+            view = day_review.view(store, paper, marks, chosen, costs_cfg=_costs(), positions=positions,
+                                   positions_reason=reason, stale_ok=True)
+            if view.get("status") != "OK":
+                return {"status": "UNAVAILABLE", "reason": view.get("reason") or "no completed session found"}
+            iso = view["session"]
+            try:
+                lane, lane_note = record.session_setups(store, iso), None
+            except Exception as exc:   # noqa: BLE001 - the ideas still show; the lane's missed and refused rows say they are not read
+                _log.warning("day_table_lane_unreadable error=%s", type(exc).__name__)
+                lane, lane_note = [], "the options lane's decisions of this session could not be read: its missed and refused rows are not listed"
+            table = day_table.build(iso, view["cards"], lane)
+            table.update(status="OK", period_state=view.get("period_state"), previous_session=view.get("previous_session"),
+                         later_session=view.get("later_session"), outcome_basis=view.get("outcome_basis"),
+                         ledger_built_at=view.get("ledger_built_at"), note=lane_note, as_of=view.get("as_of"))
+            if view.get("period_state") == "HISTORY":   # a finished session: its table is stored for the research code
+                marks.keep_table(iso, table)
+            return table
+        built = await asyncio.to_thread(build)
+        if built.get("status") != "OK":
+            raise HTTPException(503, built.get("reason") or "Day table unavailable; check Operations.")
+        return built
+
+    @router.get("/api/ideas/day-review/table")
+    async def day_review_table(request: Request, session: Date | None = Query(default=None), kind: str | None = Query(default=None),
+                               rule: str | None = Query(default=None), verdict: str | None = Query(default=None)):
+        table = await day_table_of(request, session)
+        return json_body(day_table.filtered(table, kind=kind, rule=rule, verdict=verdict)) \
+            if kind or rule or verdict else json_body(table)
+
+    @router.get("/api/ideas/day-review/table.csv")
+    async def day_review_table_csv(request: Request, session: Date | None = Query(default=None), kind: str | None = Query(default=None),
+                                   rule: str | None = Query(default=None), verdict: str | None = Query(default=None)):
+        table = day_table.filtered(await day_table_of(request, session), kind=kind, rule=rule, verdict=verdict)
+        return Response(day_table.csv_text(table), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="day-ideas-{table["session"]}.csv"'})
 
     @router.post("/api/ideas/day-review/feedback")
     async def day_review_feedback(body: dict = Body(...)):

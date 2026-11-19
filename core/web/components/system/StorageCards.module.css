@@ -1,5 +1,5 @@
 /* System › Storage: the page's own bits on the layout tokens (the zones and the table come from the template). */
-.body { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.body { min-width: 0; display: flex; flex-direction: column; gap: var(--sp3); }
 .line { margin: 0; font-size: var(--f14); }
 .line[data-tone='crit'] { color: var(--crit); }
 .line[data-tone='act'] { color: var(--act); }
@@ -12,17 +12,17 @@
 .word[data-tone='crit'] { color: var(--crit); }
 .word[data-tone='act'] { color: var(--act); }
 .word[data-tone='ok'] { color: var(--ok); }
-.pairs { margin: 0; display: grid; gap: 4px; font-size: var(--f14); }
-.pairs > div { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 8px; }
+.pairs { margin: 0; display: grid; gap: var(--sp2); font-size: var(--f14); }
+.pairs > div { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: var(--sp4); }
 .pairs dt { color: var(--muted); }
 .pairs dd { margin: 0; overflow-wrap: break-word; }
-.list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--sp4); }
 .list p { margin: 0; overflow-wrap: break-word; }
 /* a store (or copy, or disk) is one compact row: name and size on one line, its few facts under it */
 .stores { margin: 0; padding: 0; list-style: none; display: grid; }
-.stores > li { padding: 4px 0; border-top: 1px solid var(--border); min-width: 0; }
+.stores > li { padding: var(--sp2) 0; border-top: 1px solid var(--border); min-width: 0; }
 .stores > li:first-child { border-top: 0; }
-.storeHead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; }
+.storeHead { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp4); min-width: 0; }
 .storeHead > .name, .storeHead > b { overflow-wrap: break-word; min-width: 0; }
 .size { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text); font-size: var(--f14); }
 .facts { margin: 0; display: flex; flex-wrap: wrap; gap: 0 10px; color: var(--muted); font-size: var(--f12); }

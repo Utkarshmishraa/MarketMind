@@ -51,3 +51,19 @@ def test_a_full_read_keeps_its_word(tmp_path):
     s = api.confluence_payload(m, CFG, 2)["summary"]
     assert m["status"] == "OK" and s["partial_note"] is None and s["confluence_score"] == m["score"]
     assert s["components_read"] == s["components_total"] == 9
+
+
+def test_t4019_the_decision_read_with_no_positioning_part_gives_no_score_no_direction_and_no_one_sided_regime(tmp_path):
+    """T-4019: /api/signals/decision scored on the price trend alone when no option position was read (the confluence
+    read had the coverage rule since T-3980, the decision read did not)."""
+    m = model(build_store(tmp_path, 150))
+    full = api.decision_payload(m, CFG)
+    assert full["confluence_score"] == m["score"] and full["direction"] == m["direction"]   # a full read is unchanged
+    for c in m["components"]:
+        if c["group"] == "positioning":
+            c["vote"] = None
+    m["score"], m["direction"], m["agreement_index"] = 100.0, "BULLISH", 100.0   # what combine() gives price action alone
+    d = api.decision_payload(m, CFG)
+    assert d["confluence_score"] is None and d["direction"] is None   # old: 100.0 and BULLISH
+    assert d["active_regime"] == "UNDETERMINED" and d["operational_state"] != "ACTIVE"   # a closed market keeps its own state
+    assert "5 of 9 parts read" in d["regime_description"] and "positioning" in d["regime_title"]

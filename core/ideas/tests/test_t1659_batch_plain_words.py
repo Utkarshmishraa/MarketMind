@@ -218,7 +218,7 @@ def test_without_a_rebuild_it_names_the_changed_files_never_no_reason():
     reason = assess({**STALE, "changed": changed})["plain_reason"]
     assert reason == ("results were built for an older version; changed since: ideas/ideas/options.py, "
                       "config/ideas.yaml, market_rates.py, orchestrator/numeric.py and 1 more; the previous "
-                      "results stay in use until the next rebuild")
+                      "build's results stay in use, labelled; they are rebuilt by hand or at the next scheduled slot")
     old_run = assess(STALE)["plain_reason"]
     assert "which file changed is not known" in old_run and "v-old" in old_run and "no further reason" not in old_run
 
@@ -272,3 +272,17 @@ def test_the_rebuild_writes_progress_that_the_status_reads(tmp_path):
     assert stale_check.rebuild_progress(tmp_path, now + timedelta(hours=1)) is None   # not updated: killed
     writer.finish("FINISHED")
     assert stale_check.rebuild_progress(tmp_path, now) is None
+
+
+def test_t4211_the_messages_say_how_the_results_get_rebuilt_not_when_a_deploy_does_it():
+    """T-4211: a deploy starts no rebuild (loop.stale_rebuild.on_deploy false, T-4209), so no line promises "the
+    rebuild" (after 15:45 or tonight): the previous build's results are labelled and rebuilt by hand or at the next
+    scheduled slot. Fails on the old code ("no backtest figure until the rebuild")."""
+    now = datetime(2026, 11, 19, 12, 0, tzinfo=timezone.utc)
+    blind = watch.assess(session=date(2026, 11, 19), version=STALE, counts={"checked": 4, "blind": 4, "with_figure": 0, "blind_share": 1.0},
+                         mode="enforce_negative", observed_at=now)
+    assert "until the results are rebuilt (by hand, or at the next scheduled slot)" in blind["message"]
+    assert "until the rebuild" not in blind["message"] and "15:45" not in blind["message"]
+    earlier = watch.assess(session=date(2026, 11, 19), version={**STALE, "state": "CURRENT"},
+                           counts={"checked": 4, "blind": 2, "with_figure": 2, "blind_share": 0.5}, mode="enforce_negative", observed_at=now)
+    assert "before the results were rebuilt" in earlier["message"] + earlier["plain_reason"]

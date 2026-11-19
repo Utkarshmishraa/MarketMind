@@ -115,7 +115,7 @@ def _cleanup(raw: dict | None, now: datetime) -> tuple[dict | None, str | None]:
     verb = raw.get("verb") or "removed"   # T-1630: the Operations archive gains the days it records ("archived")
     out = {"at": raw.get("at"), "state": state, "by": raw.get("by"), "removed": raw.get("removed"),
            "compacted_late": raw.get("compacted_late"), "failed": raw.get("failed") or [],
-           "kept_uncompacted": raw.get("kept_uncompacted") or []}
+           "kept_uncompacted": raw.get("kept_uncompacted") or [], "kept": raw.get("kept") or []}
     if state == "none" or at is None:
         if state == "unreadable":
             return {**out, "text": f"record unreadable ({raw.get('error') or 'no reason'})"}, "its clean-up record could not be read"
@@ -244,6 +244,9 @@ def _kept_reason(cleanup: dict | None) -> str | None:
         error = str(f.get("error") or "")
         if error.startswith("kept: "):
             return f"{f.get('day')}: {error[len('kept: '):]}"
+    for k in (cleanup or {}).get("kept") or []:   # T-3962: a clean-up that ran ok and kept a day on purpose (raw capture)
+        if isinstance(k, dict) and k.get("day"):
+            return f"{k['day']}: {str(k.get('reason') or 'no reason recorded')}"
     return None
 
 
@@ -275,6 +278,8 @@ def _store_row(raw: dict, history: list[dict], today: str, now: datetime,
     kept = _kept_reason(raw.get("cleanup"))
     if kept and cleanup_why:
         cleanup_why = f"{cleanup_why}; kept {kept}"
+    elif kept:   # T-3962: it ran ok and kept an old day on purpose: that is the answer, not "may not be running"
+        cleanup_why = f"the last clean-up kept {kept}"
     if raw.get("empty_by_design"):   # the survey's empty_ok
         # review S6: empty by design only off-session; in session the store should be filling
         if measured is not None and schedule is not None and _in_session(measured, schedule):
@@ -584,6 +589,13 @@ def _drive_row(body: dict, store_growth: float | None, grown: str, th: dict, war
     return row
 
 
+def same_drive(host_drive: Any, backup_disk: Any) -> bool:
+    """T-4083 (4): the backup copies are measured on the drive that holds them; when that is the drive that holds local-data
+    (same total size, both measured on the host) they are one drive."""
+    totals = [d.get("total_bytes") if isinstance(d, dict) else None for d in (host_drive, backup_disk)]
+    return all(isinstance(t, int) and not isinstance(t, bool) and t > 0 for t in totals) and totals[0] == totals[1]
+
+
 def _by_level(rows: list[dict]) -> list[dict]:
     return sorted(rows, key=lambda r: LEVELS.index(r.get("level", "check")))   # stable: catalogue order within a level
 
@@ -629,15 +641,19 @@ def build_view(body: dict | None, now: datetime, *, th: dict | None = None,
     watch_gb = policy.get("disk_watch_gb")   # owner 16 Nov 2026: the drive that holds local-data (D:) keeps this free
     watch_gb = watch_gb if isinstance(watch_gb, (int, float)) and not isinstance(watch_gb, bool) else None
     grown = f"{len(growths)} of {len(stores)} stores have a measured growth so far" if stores else "no store measured"
-    disks = [
-        # T-3889: the host drive, never survey["disk"] (statvfs inside the survey container = the VM's virtual disk)
-        _drive_row(body, docker_growth, grown, th, warn_gb, watch_gb),
-        _disk_row("backup", "Backup drive", body.get("backup_disk"),
-                  None if docker_growth is None or not copies else docker_growth * copies,
-                  f"{copies} copies on this drive ({policy.get('after_close_keep_days', '?')} after-close days and "
-                  f"{policy.get('snapshot_keep', '?')} nightly snapshot) each grow with the data; {grown}", th, warn_gb,
-                  watch_gb),
-    ]
+    # T-3889: the host drive, never survey["disk"] (statvfs inside the survey container = the VM's virtual disk)
+    drive = _drive_row(body, docker_growth, grown, th, warn_gb, watch_gb)
+    backup = _disk_row("backup", "Backup drive", body.get("backup_disk"),
+                       None if docker_growth is None or not copies else docker_growth * copies,
+                       f"{copies} copies on this drive ({policy.get('after_close_keep_days', '?')} after-close days and "
+                       f"{policy.get('snapshot_keep', '?')} nightly snapshot) each grow with the data; {grown}", th, warn_gb,
+                       watch_gb)
+    if same_drive(body.get("host_drive"), body.get("backup_disk")):
+        # T-4083 (4): the backup copies sit under local-data, so on this machine the "Backup drive" row only repeated the data
+        # drive's free space. One row per drive: the data drive's, with the copies named in its basis.
+        disks = [{**drive, "basis": f"{drive['basis']}; the {copies} backup copies on this drive grow with the data"}]
+    else:
+        disks = [drive, backup]
     disk_files = _disk_file_rows(body.get("disk_files"), now, th) if body else []
     all_rows = backup_rows + disks + disk_files + stores + problems
     level = next((lv for lv in LEVELS if any(r.get("level") == lv for r in all_rows)), "ok")
