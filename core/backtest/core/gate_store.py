@@ -85,6 +85,8 @@ IMPLEMENTATION_FILES = (
     "data_quality/__init__.py", "data_quality/validate.py",   # T-2799: the one candle check the data read runs
     "backtest/core/gate_store.py", "backtest/core/incremental.py", "backtest/core/stats.py",
     "backtest/core/stored_universe.py",   # T-2756: the one liquidity rule; the stored-bars universe it builds
+    "backtest/core/fo_eligibility.py",   # T-4128: the equity universe of each session from the fo_eod store
+    "backtest/core/sizing.py",   # T-4129: the martingale refusal every run checks; the gate report's sizing block
     "backtest/data/fo_list_monthly.json",   # T-2756: the monthly NSE F&O lists fo_member reads
     "backtest/data/fo_lots.json",   # T-3127: the dated NSE lots an exited F&O stock is scaled by
     "backtest/baseline.py",

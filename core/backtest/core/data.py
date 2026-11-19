@@ -1060,8 +1060,9 @@ class LiquidityUniverse:
 _LIQUIDITY: dict[str, tuple[tuple, LiquidityUniverse]] = {}
 
 
-def _universe_file(root: Path, rel: str | None) -> LiquidityUniverse | None:
-    """A liquidity universe file under the data root, parsed once per file version; None when not built."""
+def _universe_file(root: Path, rel: str | None, kind: type = LiquidityUniverse) -> LiquidityUniverse | None:
+    """A universe file under the data root (runs format), parsed once per file version as ``kind`` (T-4128:
+    fo_eligibility.FoEligibility); None when not built."""
     if not rel:
         return None
     path = Path(root) / rel
@@ -1071,12 +1072,12 @@ def _universe_file(root: Path, rel: str | None) -> LiquidityUniverse | None:
         return None
     stamp = (st.st_mtime_ns, st.st_size)
     hit = _LIQUIDITY.get(str(path))
-    if hit is None or hit[0] != stamp:
+    if hit is None or hit[0] != stamp or type(hit[1]) is not kind:
         try:
             payload = _read_json(path)
         except (OSError, ValueError, EOFError):
             return None
-        hit = (stamp, LiquidityUniverse(payload, path))
+        hit = (stamp, kind(payload, path))
         _LIQUIDITY[str(path)] = hit
     return hit[1]
 
