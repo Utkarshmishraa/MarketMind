@@ -156,13 +156,22 @@ export function factsFrom(data: unknown, {skip = [], labels = {}}: {skip?: reado
   for (const [k, v] of pairs) one(k, v, '');
   return out;
 }
+/** T-3965 (live 17 Nov: 'Change: 13 of 371', 'Change: 1 in 20'): the tile's second figure is named by what it is. A
+ *  signed move is a change, "N of M" a count, "N in M" a share, anything else is a detail. */
+export function changeLabel(change: unknown): string {
+  const s = String(change ?? '').trim();
+  if (/^[+\-−±▲▼↑↓]\s*[\d₹.]/.test(s)) return 'Change';
+  if (/^[\d,.]+\s+of\s+[\d,.]+/i.test(s)) return 'Count';
+  if (/^[\d,.]+\s+in\s+[\d,.]+/i.test(s)) return 'Share';
+  return 'Detail';
+}
 /** The facts of a KPI's drawer (web KpiStrip and Desk ui-kpi.js render the same rows): change, why it is not available,
  *  what it is, its source and when it was true. `view` = kpiView() of the KPI ({tone, exact, ageText}). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function kpiBasisFacts(kpi: Record<string, any> | null | undefined, view: Record<string, any> = {}): Array<Fact & {key: string}> {
   const k = kpi || {}, rows: Array<Fact & {key: string}> = [];
   const add = (key: string, label: string, value: unknown, tone?: string, hint?: unknown) => { if (value !== undefined && value !== null && value !== '') rows.push({key, ...fact({label, value, tone, hint})}); };
-  add('change', 'Change', k.change, view.tone && view.tone !== 'info' ? view.tone : 'calm');
+  add('change', changeLabel(k.change), k.change, view.tone && view.tone !== 'info' ? view.tone : 'calm');
   add('reason', 'Why', k.reason, 'act');
   add('help', 'What it is', k.help);
   add('source', 'Source', k.source || 'not stated', 'calm', k.source && plainText(k.source) !== k.source ? k.source : '');
