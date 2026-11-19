@@ -12836,8 +12836,8 @@ code_constants:
   - {file: core/backtest/core/engine.py, class: OPERATIONS, names: ["LATE_START_DAYS"],
      reason: "T-3806 (review S3, 17 Nov 2026): an underlying whose first real option bar comes more than 30 days after the REAL_OPTION layer's earliest is listed in the run summary (before_layer_data.late_start) as a capture to check; report-only, never a gate, a count or a trading value"}
   - {file: core/ideas/jump_risk/job.py, class: PROTOCOL, names: ["EXIT_CONFIG"], reason: "T-3801: the jump-risk job's exit code for an unreadable config, a missing idea database or no stored day bars, the jobs runner's config_error_exit_codes convention."}
-  - {file: core/ideas/mood/service.py, class: OPERATIONS, names: ["UPSTREAM_S", "STOCK_CACHE_MAX", "WAITED_LOG_S"],
-     reason: "T-3747 (review 17 Nov): the market mood's upstream read deadline (a slow source is a missing part, never a slow page) and how many stock moods it keeps in memory; plumbing of an information-only read, no trading value. T-4029: a read that waited this long for its build is logged with the reason"}
+  - {file: core/ideas/mood/service.py, class: OPERATIONS, names: ["UPSTREAM_S", "STOCK_CACHE_MAX", "WAITED_LOG_S", "AI_RETRY_S"],
+     reason: "T-3747 (review 17 Nov): the market mood's upstream read deadline (a slow source is a missing part, never a slow page) and how many stock moods it keeps in memory; plumbing of an information-only read, no trading value. T-4029: a read that waited this long for its build is logged with the reason. News > Insights flicker (owner 19 Nov 2026): a failed ai read keeps its last good answer and is asked again after AI_RETRY_S seconds"}
   - {file: core/ideas/mood/recorder.py, class: OPERATIONS, names: ["CONFIG_RETRY_SECONDS"],
      reason: "T-3747 (review 17 Nov): how long the mood recorder waits before reading an unreadable mood.yaml again (it cannot come from that file); plumbing, no trading value"}
   - {file: core/backtest/sandbox/replay_vs_live.py, class: PROTOCOL, names: ["CLOSE_S"],

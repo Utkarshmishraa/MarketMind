@@ -485,3 +485,47 @@ def test_t3834_before_the_open_the_close_is_named_by_its_session_not_the_read_da
     """Old: 'As of the close, Tue 17 Nov' at 08:40 Tue for Monday's close data read that morning."""
     got = ms.as_of_label(datetime(*TUE, 8, 30, tzinfo=IST), datetime(*TUE, 8, 40, tzinfo=IST))
     assert got == {"market_closed": True, "as_of_label": "As of the close, Mon 16 Nov"}
+
+
+# ── News › Insights flickered (owner 19 Nov 2026) ───────────────────────────────────────────────────────────────────
+
+async def _none():
+    return None
+
+
+def test_a_failed_ai_read_keeps_the_last_good_names_news_and_facts_not_an_emptier_page():
+    """Root cause: the page's model was rebuilt from three ai reads (the watch names, the news, each name's extracted
+    facts), each with a 3 s deadline; a read that missed it was cached as None (or not cached at all), so every poll
+    flipped between the full page (19 cards) and the bare one (no company cards, no news flow). A failed read now keeps
+    the last good answer (its read time unchanged, so the part still says when it was read) and is asked again soon."""
+    import tempfile
+    from pathlib import Path
+    with tempfile.TemporaryDirectory() as tmp:
+        svc = service(Path(tmp), MON_LIVE)
+        ai_up = {"on": True}
+        names, news, facts = svc.inputs.watch_names, svc.inputs.news_items, svc.inputs.extractions
+        svc.inputs.watch_names = lambda: names() if ai_up["on"] else _none()
+        svc.inputs.news_items = lambda *a: news(*a) if ai_up["on"] else _none()
+        svc.inputs.extractions = lambda *a: facts(*a) if ai_up["on"] else _none()
+        seen = []
+        clock = clk.ManualClock(LIVE_AT)
+        with clk.use(clock):
+            for up in (True, False, False, True, False):
+                ai_up["on"] = up
+                clock.advance(ms.AI_RETRY_S + 1)   # past the retry delay: every read goes to ai again
+                body = asyncio.run(svc.insights())
+                seen.append(([s["symbol"] for s in body["stocks"]], bool(body["news_flow"]), body["watch_names"],
+                             [e["status"] for e in body["extracted"]]))
+        assert seen == [(["TCS"], True, "OK", ["OK"])] * 5
+
+
+def test_a_failed_ai_read_with_nothing_kept_is_still_said_plainly():
+    import tempfile
+    from pathlib import Path
+    with tempfile.TemporaryDirectory() as tmp:
+        svc = service(Path(tmp), MON_LIVE)
+        svc.inputs.watch_names = _none
+        svc.inputs.news_items = lambda *a: _none()
+        with clk.use(clk.ManualClock(LIVE_AT)):
+            body = asyncio.run(svc.insights())
+        assert body["stocks"] == [] and body["news_flow"] is None and body["watch_names"] == "UNAVAILABLE"

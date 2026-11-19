@@ -45,6 +45,7 @@ from ideas.mood import record as rec
 _log = logging.getLogger(__name__)
 CALLER = "ideas-mood"
 UPSTREAM_S = 3.0   # technical: one upstream read's deadline (a slow source is a missing part, never a slow page)
+AI_RETRY_S = 15.0  # technical: a failed ai read keeps its last good answer and is asked again after this long
 STOCK_CACHE_MAX = 400   # technical: kept stock moods (oldest dropped first)
 WAITED_LOG_S = 0.5   # technical: a read of the every-index list that waited this long for its build is logged with its reason
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
@@ -272,13 +273,19 @@ class MoodService:
         ttl = float(self.cfg["serve"]["cache_seconds"])
         return ttl if mc.in_session(clk.now(), self._sched()) else float(self.cfg["serve"].get("closed_cache_seconds", ttl))
 
-    async def _cached(self, key: str, make):
+    async def _cached(self, key: str, make, keep: bool = False):
+        """One read per ttl. `keep`: a read that fails (None) leaves the last good answer in place (its read time stays
+        the time it was really read) and is asked again after AI_RETRY_S, so a slow source never empties what a page
+        shows between two good reads (News > Insights flickered between a full and a bare page, 19 Nov 2026)."""
         lock = self._locks.setdefault(key, asyncio.Lock())
         async with lock:
             hit = self._cache.get(key)
             if hit and clk.monotonic() - hit[0] < self._ttl():
                 return hit[1]
             value = await make()
+            if keep and value is None and hit and hit[1] is not None:
+                self._cache[key] = (clk.monotonic() - max(0.0, self._ttl() - AI_RETRY_S), hit[1])
+                return hit[1]
             self._cache[key] = (clk.monotonic(), value)
             self._fetched[key] = clk.now()
             return value
@@ -293,7 +300,7 @@ class MoodService:
     async def _news(self) -> list[dict] | None:
         n = self.cfg["news"]
         return await self._cached("news", lambda: self.inputs.news_items(int(n["window_hours"]), int(n.get("pages", 3)),
-                                                                         int(n["page_limit"])))
+                                                                         int(n["page_limit"])), keep=True)
 
     async def _iv_history(self, root: str, day: str) -> list[float]:
         for key in [k for k in self._cache if k.startswith(f"iv:{root}:") and not k.endswith(day)]:
@@ -867,14 +874,15 @@ class MoodService:
                 c = P.story_marks(item).get("category") or "UNKNOWN"
                 cats[c] = cats.get(c, 0) + 1
             flow = {**counts, "by_category": dict(sorted(cats.items())), "window_hours": int(n["window_hours"])}
-        names = await self.inputs.watch_names()
+        names = await self._cached("watch", self.inputs.watch_names, keep=True)
         stocks = await self.stocks(names or [])
         since = (clk.now() - timedelta(days=int(n.get("extract_days", 7)))).date().isoformat()
-        facts = []
-        for s in stocks[: int(n.get("extract_names", 10))]:
-            got = await self.inputs.extractions(s["symbol"], since)
-            facts.append({"symbol": s["symbol"], "status": "UNAVAILABLE" if got is None else "OK",
-                          "items": [fact_row(x) for x in (got or [])]})
+        named = [s["symbol"] for s in stocks[: int(n.get("extract_names", 10))]]
+        # one read per name per ttl, all at once (a slow ai answer costs one deadline, not one per name)
+        got_all = await asyncio.gather(*[self._cached(f"extract:{sym}", lambda sym=sym: self.inputs.extractions(sym, since), keep=True)
+                                         for sym in named])
+        facts = [{"symbol": sym, "status": "UNAVAILABLE" if got is None else "OK", "items": [fact_row(x) for x in (got or [])]}
+                 for sym, got in zip(named, got_all)]
         return {"indices": await self.all_indices(), "news_flow": flow, "stocks": stocks, "extracted": facts,
                 "watch_names": "UNAVAILABLE" if names is None else "OK",
                 "status": mood_config.STATUS, "status_reason": mood_config.STATUS_REASON, "information_only": True}
