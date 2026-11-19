@@ -128,3 +128,12 @@ def test_the_written_file_reads_back_through_the_contract_and_a_bad_file_is_no_t
     et.path(tmp_path).write_text('{"schema": 99, "rows": []}', encoding="utf-8")
     assert et.read(tmp_path)[0] is None
     assert et.read(tmp_path / "missing")[1] == "the edge table has not been built yet"
+
+
+def test_a_positive_range_that_is_not_an_edge_says_why_in_the_sentence():
+    base = {"id": "x", "level": "library_rule", "family": "LUCKY", "side": "ALL", "n": 2000, "win_pct": 55.0, "edge_pct": 0.5, "edge_pct_low": 0.1, "edge_pct_high": 0.9,
+            "unit_short": "of the underlying move", "decimals": 2, "grade": et.NO_EDGE,
+            "grade_detail": "looks positive alone but does not beat the whole search of the library (a lucky draw among thousands of lines)"}
+    text = et.sentence(base)
+    assert "Grade: no edge. Looks positive alone but does not beat the whole search" in text and text.endswith("not a promise.")
+    assert "Looks positive" not in et.sentence({**base, "edge_pct_low": -0.2})   # a range spanning zero needs no explanation
