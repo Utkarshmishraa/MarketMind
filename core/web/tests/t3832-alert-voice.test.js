@@ -6,7 +6,7 @@
 import {describe, expect, it} from 'vitest';
 import {
   DEFAULT_VOICE_PREFS, FAMILY_ORDER, FAMILY_TONES, IDEA_QUEUE_MAX, REPEAT_MAX, REPEAT_MS, SPEAKER_FAMILIES_BEYOND_ACT_NOW, VOICE_PREFS_KEY,
-  boundIdeas, createAlertVoice, drainVoice, dueRepeat, familyOf, groupLine, loadVoicePrefs, noteRepeat, pickVoice, readVoicePrefs,
+  boundIdeas, createAlertVoice, drainVoice, dueRepeat, familyOf, groupLine, loadVoicePrefs, noteRepeat, pickVoice, readVoicePrefs, REPEATING_TRADE_EVENTS, repeatsWhileOpen,
   sampleLine, saveVoicePrefs, speakerEffects, speechAllowed, spokenContract, spokenLine, toneSeconds,
 } from '../components/alerts-global/alert-voice';
 import {evaluate} from '../components/alerts-global/model';
@@ -181,6 +181,44 @@ describe('repeat: a trade or system alert left unacknowledged, nothing else', ()
     noteRepeat(again, {family: 'trade', effects: [stop]}, NOW);
     expect(dueRepeat(again, NOW + REPEAT_MS, () => false)).toBeNull();   // acknowledged: never again
     expect(again.size).toBe(0);
+  });
+});
+
+describe('repeat: only an alert that protects money is said again (owner report 19 Nov 2026: a target hit said five times)', () => {
+  const trade = (id, event, extra = {}) => ({id, event, tradingsymbol: 'BANKNIFTY26JANFUT', ...extra});
+  const open = () => true;
+  it('a target hit is said once: never due for a repeat, however long it stays unacknowledged', () => {
+    for (const event of ['TARGET_HIT', 'TARGET_3_HIT']) {
+      const repeats = new Map();
+      noteRepeat(repeats, {family: 'trade', effects: [trade('t3', event, {level: 3})]}, NOW);
+      expect(repeats.size).toBe(0);
+      for (let k = 1; k <= REPEAT_MAX + 2; k += 1) expect(dueRepeat(repeats, NOW + k * REPEAT_MS, open)).toBeNull();
+    }
+  });
+  it('a stop hit and a trailing stop hit still repeat, at most REPEAT_MAX times', () => {
+    for (const e of [trade('s1', 'STOP_HIT', {severity: 'critical'}), trade('s2', 'STOP_HIT', {type: 'TRAILING_STOP_HIT', severity: 'critical'})]) {
+      const repeats = new Map();
+      noteRepeat(repeats, {family: 'trade', effects: [e]}, NOW);
+      expect(dueRepeat(repeats, NOW + REPEAT_MS - 1, open)).toBeNull();
+      let n = 0;
+      for (let k = 1; k <= REPEAT_MAX + 3; k += 1) if (dueRepeat(repeats, NOW + k * REPEAT_MS, open)) n += 1;
+      expect(n).toBe(REPEAT_MAX);
+    }
+  });
+  it('a target and a stop in one line: only the stop is kept for a repeat', () => {
+    const repeats = new Map();
+    noteRepeat(repeats, {family: 'trade', effects: [trade('t3', 'TARGET_HIT', {level: 3}), stop]}, NOW);
+    expect([...repeats.keys()]).toEqual(['stop']);
+    expect(dueRepeat(repeats, NOW + REPEAT_MS, open).text).toBe('Stop hit. NIFTY 25200 call.');
+  });
+  it('the rule: money protection and system health repeat; good news and information are said once', () => {
+    // STOP_APPROACHING and HARD_TO_EXIT are the silent watch family today (familyOf), so they are never said, repeat or not
+    for (const event of REPEATING_TRADE_EVENTS) expect(repeatsWhileOpen(trade('x', event)), event).toBe(familyOf(trade('x', event)) === 'trade');
+    for (const event of ['STOP_HIT', 'PLAN_EXIT_REACHED', 'PLAN_EXIT_OVERDUE', 'TIME_EXIT', 'EXPIRY_EXIT', 'WATCH_LOST']) expect(repeatsWhileOpen(trade('x', event)), event).toBe(true);
+    for (const event of ['STOP_HIT', 'STOP_APPROACHING', 'PLAN_EXIT_REACHED', 'HARD_TO_EXIT']) expect(REPEATING_TRADE_EVENTS.has(event)).toBe(true);
+    for (const event of ['TARGET_HIT', 'TARGET_APPROACHING', 'TRAIL_PROFIT', 'POSITION_ADDED', 'ENTRY_DETECTED', 'USER_STOP_MOVED',
+      'EARLY_EXIT_WARNING', 'PLAN_EXIT_NEAR', 'ENTRY_AGAINST_EVIDENCE']) expect(repeatsWhileOpen(trade('x', event)), event).toBe(false);
+    for (const event of ['SERVICE_DOWN', 'CAPTURE_LOSS', 'KITE_LOGIN']) expect(repeatsWhileOpen({id: 'y', event}), event).toBe(true);
   });
 });
 
