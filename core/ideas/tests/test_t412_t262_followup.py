@@ -17,6 +17,7 @@ import pytest
 
 from ideas import contract_validity
 from ideas.ideas import monitor, monitor_build
+from shared.observability.tests.at_rest import at_rest   # T-4049: a wall-clock bound is judged with the machine at rest
 from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_monitor_links import CFG, DAY, Tracker, approve, at, make_idea, position
@@ -184,11 +185,12 @@ def test_tracker_read_overlaps_the_lapse_sweep(store, monkeypatch):
 
     async def no_gate(items):
         return None
-    started = _time.monotonic()
-    body = asyncio.run(monitor_build.build_monitor(store, "http://tracker.test", (None, None), no_gate, now=at("10:05")))
-    took = _time.monotonic() - started
+    with at_rest() as rest:   # 19 Nov 05:41 gate: failed beside the nightly snapshot, passed alone
+        started = _time.monotonic()
+        body = asyncio.run(monitor_build.build_monitor(store, "http://tracker.test", (None, None), no_gate, now=at("10:05")))
+        took = _time.monotonic() - started
     assert body["active"] and body["active"][0]["position_id"] == "p1"
-    assert took < 0.75, f"build_monitor took {took:.2f} s: the Tracker read waited for the sweep"
+    assert rest(took) < 0.75, f"build_monitor took {took:.2f} s ({rest.slowdown:.1f}x slower than at rest): the Tracker read waited for the sweep"
 
 
 # ---- T-261 follow-up: the ideas worker has a heartbeat ------------------------------------------------------------
