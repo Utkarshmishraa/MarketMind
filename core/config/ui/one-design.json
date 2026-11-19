@@ -19,7 +19,7 @@
   },
   "components/DevelopmentBoard.module.css": {
    "gridRule": 2,
-   "spacePx": 41
+   "spacePx": 40
   },
   "components/PageCrash.jsx": {
    "inlineStyle": 4
