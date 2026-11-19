@@ -59,7 +59,7 @@ def compute(tracker: PersonalTracker, period: str, basis: str = "net", now: date
     # T-993: the per-session best, close and given back; T-3432: this account's own (never the book's best against
     # another account's close)
     try:
-        body["gave_back"] = tracker.gave_back_record(account, now)
+        body["gave_back"] = tracker.gave_back_record(account, now, closed)   # T-4221: its closed column = the list
     except Exception:  # noqa: BLE001 - the card says it is not readable; the rest of the report is served
         _log.warning("analytics_gave_back_unavailable", exc_info=True)
         body["gave_back"] = None

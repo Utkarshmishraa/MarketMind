@@ -8,7 +8,7 @@ import SideSection from '@/components/ui/SideSection';
 import {useFold} from '@/components/ui/use-viewer-prefs';
 import {newestTime} from '@/lib/ui-core/viewer-prefs';
 import {rowsOf} from '@/lib/trades-view';
-import {unknownToday} from '@/lib/trade-totals';
+import {sessionOf, unknownToday} from '@/lib/trade-totals';
 import {Word} from './Help';
 import KiteCheck, {kiteCheckWord} from './KiteCheck';
 import {eventName} from '@/lib/personal-trades';
@@ -192,7 +192,7 @@ function Fold({id, title, count, newest = null, children}) {
  *  GIFT NIFTY are the header's (one place each): the list says only a Kite read that is not ok. */
 export default function TradesList({view, error = '', now, selectedId, onSelect, onSync, syncing, syncMsg, tab = 'today',
   filter = 'all', onFilter = null, sortByRisk = false, seen = null, riskDay = null}) {
-  const session = view?.parts?.totals?.week?.to || null;   // the figures' session: REVIEW READY is that day's closes
+  const session = sessionOf(view?.parts?.totals);   // the figures' session (under Both too): REVIEW READY is that day's closes
   const ready = r => Boolean(seen) && today_(tab) && r.day === session && r.word !== 'sold from holdings' && !seen.has(r.id);
   const parts = view?.parts || {};
   const allOpen = rowsOf(parts.open), allClosed = distinctTrades(rowsOf(parts.closed));   // T-4187: one close is one row

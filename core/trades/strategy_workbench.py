@@ -225,6 +225,28 @@ _EVENT_CACHE: dict[tuple, tuple[float, dict]] = {}
 _EVENT_LOCK = threading.Lock()
 
 
+_MEMBERS: dict[str, Any] = {"day": None, "by_symbol": {}}
+
+
+def _industry_of(root: str, today: date) -> str | None:
+    """T-4219: a stock's NSE industry from the NIFTY 500 member list the Portfolio risk concentration reads
+    (pullback_read.sector_fact), read once a day; None when it is not known (an index, a name not on the list, a read
+    that failed: never kept, asked again) so that no event is cut on doubt."""
+    from trades.pullback_read import SECTOR_LIST, broker_base
+    if _MEMBERS["day"] != today.isoformat():
+        try:
+            got = httpx.get(f"{broker_base()}/kite/dashboard/members", params={"symbol": SECTOR_LIST},
+                            timeout=FEED_TIMEOUT_S)
+            members = got.json().get("members") if got.status_code == 200 else None
+        except (httpx.HTTPError, ValueError, AttributeError):
+            members = None
+        if not members:
+            return None
+        _MEMBERS.update(day=today.isoformat(), by_symbol={str(m.get("symbol") or "").upper(): m.get("sector")
+                                                          for m in members if isinstance(m, dict) and m.get("sector")})
+    return _MEMBERS["by_symbol"].get(str(root or "").upper())
+
+
 def ideas_event_risk(symbols: list[str], until: date, since: datetime, now: datetime) -> dict:
     """T-3611 step 6: the event inputs of the held strategies from ideas (GET /api/ideas/event-risk,
     ideas/ideas/event_risk_read.py). A failed read is {symbols: {}, reason} (each strategy then says its event context
@@ -246,6 +268,7 @@ def ideas_event_risk(symbols: list[str], until: date, since: datetime, now: date
     except (httpx.HTTPError, ValueError) as exc:
         return {"contract": er.CONTRACT, "symbols": {},
                 "reason": f"the event read could not be reached ({type(exc).__name__})"}
+    body = er.scope_inputs(body, lambda root: _industry_of(root, now.date()))   # T-4219: only events that move the name
     at = time.monotonic()
     with _EVENT_LOCK:   # one entry per question still inside its reuse time (an older answer is never served)
         for old in [k for k, (kept_at, _) in _EVENT_CACHE.items() if at - kept_at >= FEED_REUSE_S]:

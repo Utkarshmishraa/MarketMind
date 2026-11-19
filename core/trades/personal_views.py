@@ -537,34 +537,36 @@ class ViewsMixin:
                               for d, legs in by_day.items()}
         return split[account]
 
-    def gave_back_record(self, account: str, now: datetime) -> dict:
-        """T-3432: one Kite account's per-session best, close and given back (History > Gave back by session)."""
+    def gave_back_record(self, account: str, now: datetime, closed: dict | None = None) -> dict:
+        """T-3432: one Kite account's per-session best, close and given back (History > Gave back by session).
+        ``closed`` (T-4221): the closed-trade list the caller already read (``closed_trades``); a session outside its
+        range reads its own day."""
         running = session_day(now, self.cfg) if positions_final_at(now, self.cfg) is None else None
-        with self.repo.connect() as conn:
-            return keep_gains.gave_back_sessions(conn, running, account,
-                                                 closed_net_of=lambda s: self._closed_net_of(conn, account, s))
+        listed = self._closed_nets(closed, account) if closed is not None else {}
 
-    def _closed_net_of(self, conn, account: str, session: str) -> float | None:
-        """T-3913 (reopened 19 Nov): the net of ``account``'s trades closed in ``session``, from its stored legs, for a
-        kept close that does not carry its split: each closed leg's booked P&L less that day's charges on it, the
-        figures the day net itself adds for a closed leg (``_day_net``). No trade closed that session: 0. A leg whose
-        figure or charges are unknown: None (no split is said)."""
-        floor = (date.fromisoformat(session) - timedelta(days=1)).isoformat()
-        ceil = (date.fromisoformat(session) + timedelta(days=4)).isoformat()   # a close seen late, over a weekend
-        rows = conn.execute("SELECT payload FROM personal_positions WHERE status='CLOSED' AND closed_at >= ? "
-                            "AND closed_at < ?", (floor, ceil)).fetchall()
-        costs_cfg, total = self._costs_cfg(), 0.0
-        for row in rows:
-            pos = json.loads(row["payload"])
-            at = _parse(pos.get("exit_at") or pos.get("closed_at"))
-            if account_of_key(pos.get("position_key") or "") != account or at is None \
-                    or session_day(at, self.cfg) != session:
+        def closed_net_of(session: str) -> float | None:
+            if closed is not None and closed["from"] <= session <= closed["to"]:
+                return listed.get(session, 0.0)
+            day = date.fromisoformat(session)
+            return self._closed_nets(self._closed_trades(day, day), account).get(session, 0.0)
+
+        with self.repo.connect() as conn:
+            return keep_gains.gave_back_sessions(conn, running, account, closed_net_of=closed_net_of)
+
+    def _closed_nets(self, body: dict, account: str) -> dict[str, float | None]:
+        """T-4221 (live 19 Nov: the Gave back card's closed column read 19 Nov -16,410 and 12 Nov 0 against a closed
+        list of +33,394 and -948): the net of ``account``'s closed trades per session day, summed from the closed-trade
+        list's own rows, the figure its rows show (``net_since_entry``), listed on the IST day of the exit like the
+        list. A session with a trade whose net is unknown: None (no split is said, never a partial sum). A session
+        with no trade is absent (the caller says 0)."""
+        out: dict[str, float | None] = {}
+        for item in body.get("items") or []:
+            if account_of_key(item.get("position_key") or "") != account:
                 continue
-            c = self._contract(pos, costs_cfg, self._carried_on(pos, session))
-            if c["book_gross"] is None or c["charges_today"] is None:
-                return None
-            total += c["book_gross"] - c["charges_today"]
-        return round(total, 2)
+            day = _parse(item["exit_at"]).astimezone(IST).date().isoformat()
+            net = parse_number(item.get("net_since_entry"))
+            out[day] = None if net is None or out.get(day, 0.0) is None else out.get(day, 0.0) + net
+        return {day: None if net is None else round(net, 2) for day, net in out.items()}
 
     def note_day_net(self, day_net: dict, now: datetime, close: bool = False) -> dict | None:
         """T-993: record the session's running best of THE day net (keep_gains.record_best). In the session only a LIVE

@@ -5,7 +5,7 @@
 // after-exit card's words. Pure: no DOM, fetch or clock of its own. Advisory only: nothing here blocks or orders.
 import {kpiMoney, sentenceMoney} from '@/lib/ui-core/money.js';
 import {roomToday} from '@/lib/room-today';
-import {accountLead} from '@/lib/trade-totals';
+import {accountLead, sessionOf} from '@/lib/trade-totals';
 import {beforeOpenLine} from '@/lib/ui-core/empty-words';
 import {price as fmt} from './trades-words';
 
@@ -140,7 +140,7 @@ function givenBackTile(notes, {loading, preOpen, id = 'givenback', lead = '', wh
 function allExtraKpis({totals, notes, open, closed, riskDay, loading, sessionMode}) {
   const tile = (id, label, extra) => ({id, label, help: EXTRA_HELP[id], ...(loading ? {value: null, loading: true} : extra)});
   const week = totals?.week || {};
-  const session = week.to || null;   // the session of the figures (the service's calendar)
+  const session = sessionOf(totals);   // the session of the figures (the service's calendar; under Both too)
   const known = isNum(week.won) || isNum(week.lost);
   const broken = open.filter(r => isBroken('open', r)).length + closed.filter(r => isBroken('closed', r) && r.day === session).length;
   const room = roomToday(riskDay);

@@ -244,13 +244,14 @@ def gave_back_sessions(conn, current_session: str | None, account: str,
     """One Kite ``account``'s last ``limit`` sessions, newest first: date, best point, close, given back, all three
     that account's own (T-3432). A session still running (no close yet) is left out. Sessions kept before recording
     began (personal_day_net only) show the close and RECORDED False.
-    ``closed_net_of(session)`` (T-3913 reopened, live 19 Nov: Account A's rows had no closed / open split): for a row
-    whose kept figure does not carry the split (a tracked account's row kept before its row carried it), the net of
-    that account's trades closed that session, from its stored legs; None = not known, the row then has no split."""
+    ``closed_net_of(session)`` (T-3913, T-4221): the closed part of every row's close is the net of that account's
+    trades closed that session read from the closed-trade list itself, the one source the trade list shows (the
+    figure kept with the close at the time had counted legs before their repairs, and a leg twice); None = not known
+    (a leg's net unknown), the row then has no split. Without it no row has one."""
     best = {r["session"]: dict(r) for r in conn.execute(
         "SELECT session, best, best_at, close, close_at, given_back FROM personal_day_best WHERE account=?",
         (account,)).fetchall()}
-    kept, parts = {}, {}
+    kept = {}
     for r in conn.execute("SELECT session, payload FROM personal_day_net WHERE account=?", (account,)).fetchall():
         try:
             payload = json.loads(r["payload"])
@@ -258,7 +259,6 @@ def gave_back_sessions(conn, current_session: str | None, account: str,
             payload = {}
         payload = payload if isinstance(payload, dict) else {}
         kept[r["session"]] = parse_number(payload.get("value"))
-        parts[r["session"]] = close_parts(payload)
     rows = []
     for session in sorted(set(best) | set(kept), reverse=True):
         b = best.get(session)
@@ -270,13 +270,10 @@ def gave_back_sessions(conn, current_session: str | None, account: str,
         peak = parse_number(b.get("best")) if b else None
         if peak is not None and close is not None:
             peak = max(peak, close)
-        split = parts.get(session) or {}
-        if close is not None and kept.get(session) is not None and abs(close - kept[session]) > 0.01:
-            split = {}   # the kept split is of another figure than this close: not said
-        elif close is not None and not split and closed_net_of is not None:
-            closed = parse_number(closed_net_of(session))
-            if closed is not None:
-                split = {"closed_net": round(closed, 2), "open_from_entry": round(close - closed, 2)}
+        split = {}
+        closed = parse_number(closed_net_of(session)) if close is not None and closed_net_of is not None else None
+        if closed is not None:
+            split = {"closed_net": round(closed, 2), "open_from_entry": round(close - closed, 2)}
         rows.append({"session": session, "best": peak, "best_at": b.get("best_at") if b else None, "close": close,
                      "given_back": round(peak - close, 2) if peak is not None and close is not None else None,
                      "recorded": peak is not None,
@@ -287,32 +284,17 @@ def gave_back_sessions(conn, current_session: str | None, account: str,
     return {"rows": rows, "account": account, "basis": GAVE_BACK_BASIS}
 
 
-def close_parts(payload: dict) -> dict:
-    """T-3913 (17 Nov 2026, Account B: close -1,80,584 on 13 Nov while that day's closed trades netted about +4,779): a
-    kept day net (fills_basis.day_net, DAY_NET_V2) = the legs closed that day, net of their charges, PLUS the legs still
-    open at its time, from their own entry, net of that day's charges on them. {closed_net, open_from_entry} from its own
-    ``closed_gross`` / ``charges_closed`` / ``value``; {} when the kept figure does not carry them (a tracked account's row,
-    an older payload): never guessed."""
-    value = parse_number(payload.get("value"))
-    gross, charges = parse_number(payload.get("closed_gross")), parse_number(payload.get("charges_closed"))
-    if value is None or gross is None or charges is None:
-        return {}
-    closed = round(gross - charges, 2)
-    return {"closed_net": closed, "open_from_entry": round(value - closed, 2)}
-
-
 # ── T-3432: migration 13, the day's best and kept day net per Kite account ───────────────────────────────────────────
 MIXED_SCOPES = ("ALL_ACCOUNTS", "BOOK")   # kept day-net shapes of a two-account machine (T-3313, T-3391)
 
 
 def account_payload(book: dict, row: dict, session: str) -> dict:
-    """One account's kept day net from its row beside a two-account headline (value, state, words), dated.
-    T-3913 (reopened 19 Nov: Account A's Gave back rows had no closed / open split): the row's own ``closed_gross`` and
-    ``charges_closed`` are kept with it (``close_parts`` reads them); a row that does not carry them keeps none."""
-    parts = {k: parse_number(row.get(k)) for k in ("closed_gross", "charges_closed") if parse_number(row.get(k)) is not None}
+    """One account's kept day net from its row beside a two-account headline (value, state, words), dated. T-4221: the
+    closed part of a session's close is read from the closed-trade list when the History card is built, so no split is
+    kept here (the one the old build kept had counted legs before their repairs)."""
     return {"date": session, "session": session, "account": row.get("account"), "value": parse_number(row.get("value")),
             "state": row.get("state"), "stale": row.get("stale"), "label": row.get("words"),
-            "version": book.get("version"), "as_of": book.get("as_of"), **parts}
+            "version": book.get("version"), "as_of": book.get("as_of")}
 
 
 def _book_of(payload: dict, labels: dict[str, str]) -> str:
