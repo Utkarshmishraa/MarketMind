@@ -82,6 +82,7 @@ IMPLEMENTATION_FILES = (
     "backtest/core/continuous.py",   # T-3423: Cache.continuous_futures reads the adjusted futures series through it
                                      # (roll / split back-adjustment changes every bar a futures rule reads)
     "backtest/core/nse_adjustments.py", "config/fo_adjustment_days.json",   # T-3429: NSE's record decides which split it adjusts
+    "backtest/core/scheme_days.py", "config/stock_scheme_days.json",   # T-4134: a stock's series starts at its demerger ex-date
     "data_quality/__init__.py", "data_quality/validate.py",   # T-2799: the one candle check the data read runs
     "backtest/core/gate_store.py", "backtest/core/incremental.py", "backtest/core/stats.py",
     "backtest/core/stored_universe.py",   # T-2756: the one liquidity rule; the stored-bars universe it builds
