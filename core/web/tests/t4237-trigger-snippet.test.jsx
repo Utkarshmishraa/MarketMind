@@ -8,7 +8,7 @@ import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {LAYOUT} from '../lib/ui-layout.js';
-import {paneLines, snippetRead, snippetWindow, snippetWords} from '../lib/chart-snippet-model.js';
+import {paneLines, snippetRead, snippetWindow, snippetWords} from '../components/chart/snippet-model.js';
 import {SnippetWords} from '../components/chart/TriggerSnippet.jsx';
 import {CARD_NAMES, caseCardIds, caseStrings, urgencyOf} from '../components/desk/case/case-model.js';
 import {ideaCards} from '../components/desk/case/IdeaCase.jsx';

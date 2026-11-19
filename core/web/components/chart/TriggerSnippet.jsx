@@ -8,7 +8,7 @@
 // Data: the Charts page's own read (use-chart-view.js, GET /zerodha/chart/view: one read for the pair), the same chart
 // library loader (lib/chart-library.js). Off-market it shows the last session's candles and says so. No controls: a small
 // picture, read-only. Every figure and word comes from the idea's served `trigger` block (core/ideas/desk_view_trigger.py);
-// the model (lib/chart-snippet-model.js) only picks the candles and lines. Nothing here places or suggests an order.
+// the model (./snippet-model.js) only picks the candles and lines. Nothing here places or suggests an order.
 import {useEffect, useMemo, useRef} from 'react';
 import ReadError from '@/components/ui/ReadError';
 import {useAgeNow} from '@/components/ui/use-now';
@@ -20,7 +20,7 @@ import {lastGoodText} from '@/lib/read-failure';
 import {cleanHistory} from './pane-data';
 import {withWhitespace, alignedTimes} from './pairing';
 import {candlesSessionWords} from './quick-view-model';
-import {SNIPPET_RANGE, paneLines, snippetRead, snippetWindow, snippetWords} from '@/lib/chart-snippet-model';
+import {SNIPPET_RANGE, paneLines, snippetRead, snippetWindow, snippetWords} from './snippet-model';
 import {useChartView} from './use-chart-view';
 import styles from './TriggerSnippet.module.css';
 
