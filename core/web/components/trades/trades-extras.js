@@ -18,6 +18,21 @@ export const isBroken = (kind, row) => (kind === 'closed' ? (row.broken || []).l
 // T-3398: an expired contract (word 'expired') is settled: it has no stop to set, so it is never a No stop row
 export const isNoStop = (kind, row) => (kind === 'closed' ? Boolean(row.no_stop) : row.stop == null && row.word !== 'expired');
 
+/** T-4187 (live 19 Nov 2026: the Trades list drew 'NIFTY NOV 25150 CE' with the same 195 qty, in 220.52 and out 126.65 at
+ *  the same second four times, three of them 'not known'): closed rows with different ids that are the same trade (same
+ *  contract, side, quantity, entry, exit and exit time) are one row, the one with its net known first. The trades
+ *  service served four rows for one close (reported); the figures are the service's and unchanged. */
+export function distinctTrades(rows) {
+  const key = r => [r.name, r.side, r.qty, r.entry, r.exit, r.exit_at].join('|');
+  const out = new Map();
+  for (const r of rows || []) {
+    if (r.exit_at == null || r.exit == null) { out.set(`id:${r.id}`, r); continue; }   // no exit to compare: never merged
+    const k = key(r), held = out.get(k);
+    if (!held || (held.net == null && r.net != null)) out.set(k, r);
+  }
+  return [...out.values()];
+}
+
 /** {broken, nostop}: how many rows each chip would keep. */
 export function chipCounts(open, closed) {
   const n = test => open.filter(r => test('open', r)).length + closed.filter(r => test('closed', r)).length;
