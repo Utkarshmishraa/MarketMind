@@ -30,6 +30,8 @@ from shared.contracts import scheduler_view
 
 INCIDENT, WARNING = "INCIDENT", "WARNING"
 FAILED_STATES = ("FAILED", "TIMEOUT")
+# the after-close chain's last job (jobs.chain SUMMARY_JOB): it writes the chain summary, so it is not counted as a chain job
+CHAIN_SUMMARY_JOB = "chain_summary"
 EVENTS_JOB = "market_events.cli"   # module of the job that downloads the event sources and the ban list
 
 

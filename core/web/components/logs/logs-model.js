@@ -239,6 +239,8 @@ export function logKpis(body) {
   const sum = (key) => rows.reduce((n, r) => n + r[key], 0);
   const alerts = sum('alerts'), warnings = sum('warnings');
   const incidents = Number(body.pinned?.incidents_total) || 0;
+  // T-3807 (live 19 Nov: 'Needs you 0' beside 'Incidents 2' in red): only an incident the watchdog handed to a human needs you
+  const incidentsNeeding = Number(body.pinned?.incidents_need_you) || 0;
   const needing = rows.filter((r) => r.alerts > 0);
   const searched = searchWord(body);
   const tag = (label) => (searched ? `${label} (not filtered)` : label);
@@ -247,7 +249,9 @@ export function logKpis(body) {
   return [
     ...(searched ? [{id: 'matched', label: 'Search matches', value: String(matched), state: 'info', help: `Lines in the window that match “${String(body.filters.q).trim()}” at the level shown`}] : []),
     {id: 'alerts', label: tag('Needs you'), value: String(alerts), state: alerts ? 'crit' : 'ok', help: say('Alert lines in the window: something you must do, every service')},
-    {id: 'incidents', label: tag('Incidents'), value: String(incidents), state: incidents ? 'crit' : 'ok', help: say('Problems the host watchdog found in the window')},
+    {id: 'incidents', label: tag('Incidents'), value: String(incidents), change: incidents ? (incidentsNeeding ? `${incidentsNeeding} need you` : 'none need you') : '',
+      state: incidentsNeeding ? 'crit' : incidents ? 'act' : 'ok',
+      help: say(incidents ? `Problems the host watchdog found in the window; ${incidentsNeeding ? `${incidentsNeeding} handed over to you` : 'it dealt with each itself, none needs you'}` : 'Problems the host watchdog found in the window')},
     {id: 'warnings', label: tag('Warnings'), value: String(warnings), state: warnings ? 'act' : 'ok', help: say('Warning lines in the window: degraded, carrying on, every service')},
     {id: 'needing', label: tag('Services needing you'), value: String(needing.length), state: needing.length ? 'act' : 'ok', help: say(needing.map((r) => r.name).join(', ') || 'none')},
     {id: 'lines', label: tag('Lines'), value: String(Number(body.scanned) || 0), state: 'info', help: say(body.truncated ? 'Only the newest lines of a busy window were read: narrow the window' : 'Every line in the window')},

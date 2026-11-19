@@ -45,7 +45,10 @@ export function overallParts(board) {
   // what the tile and the drawer say when nothing is named (one text for both)
   const none = String(rec(board?.header).overall || '').toUpperCase() === 'OK' ? 'all parts OK' : 'no part named';
   const slow = list(rec(board?.header).degrading).map(id => labels[id] || String(id));
-  if (slow.length) return {names: slow, word: 'slow', heading: 'Slow', reasons: [], none};
+  // T-3809 (live 19 Nov: 'Overall Slow' with no word on why): each slowing card's own reasons, in words
+  const slowIds = new Set(list(rec(board?.header).degrading).map(String));
+  const slowReasons = cards.filter(c => slowIds.has(String(c?.id))).flatMap(c => list(c?.degrading_reasons).map(r => `${c.label || c.id}: ${said(r)}`));
+  if (slow.length) return {names: slow, word: 'slow', heading: 'Slow', reasons: slowReasons, none};
   const failing = cards.filter(c => c?.id !== 'ai' && ['WARN', 'FAULT'].includes(String(c?.health || '').toUpperCase()));
   if (failing.length) return {names: failing.map(c => c.label || c.id), word: 'to check', heading: 'To check', reasons: [], none};
   // a board that is not OK while every card
