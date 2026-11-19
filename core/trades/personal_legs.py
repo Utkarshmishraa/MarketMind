@@ -287,9 +287,21 @@ class LegsMixin:
             if payload.get("status") not in ("OPEN", "CLOSED"):
                 continue
             day = self._session_day(payload)
-            if day == today or (day < today and payload.get("carried_into") == today):
+            if day == today or (day < today and payload.get("carried_into") == today) \
+                    or self._dated_after_its_close(payload, today):
                 out.append(payload)
         return out
+
+    @staticmethod
+    def _dated_after_its_close(pos: dict, today: str) -> bool:
+        """T-4223 (live 19 Nov 2026, Account B: two poll-based closes with a twin): a poll-based close (no fills) seen
+        closing on ``today`` but stored with a LATER session date, as the old book-day rule (T-4013) wrote every record
+        of the re-entry window. Such a date is no session of its own, so the record is today's: left out, it was never
+        reconciled with its fills leg and the leg was stored a second time."""
+        closed = _parse(pos.get("closed_at"))
+        return (pos.get("status") == "CLOSED" and pos.get("pnl_basis") == "UNKNOWN_NO_FILLS"
+                and closed is not None and closed.astimezone(IST).date().isoformat() == today
+                and LegsMixin._session_day(pos) > today)
 
     def _mark_carried_in(self, stored: dict[str, dict], net: dict, now: datetime, today: str) -> None:
         """T-405: an earlier session's OPEN record whose contract Kite shows with an overnight quantity on the same
@@ -484,8 +496,13 @@ class LegsMixin:
                 end = _parse(leg.get("exit_at")) if leg["status"] == "CLOSED" else now
                 if entry is None or end is None or not entry <= seen <= end or closed > now:
                     continue
-                if pos.get("side") != leg["side"] or abs(parse_number(pos.get("quantity")) or 0) != leg["opened_qty"] \
-                        or parse_number(pos.get("avg_price")) != leg["entry_avg"]:
+                # T-4223: the quantity a poll-based record keeps is the LAST one the positions read showed: the leg's
+                # whole quantity, or what was left after part of it was sold (the close seen seconds after the leg's)
+                held = abs(parse_number(pos.get("quantity")) or 0)
+                average = parse_number(pos.get("avg_price"))
+                partly_left = 0 < held < leg["opened_qty"] and closed <= end + timedelta(seconds=120)
+                if pos.get("side") != leg["side"] or not (held == leg["opened_qty"] or partly_left) \
+                        or average is None or abs(average - leg["entry_avg"]) > 0.005:
                     continue
                 premature_poll_close = leg["status"] == "CLOSED" and closed < end
                 candidates.append((key, leg, prior_product, premature_poll_close))
