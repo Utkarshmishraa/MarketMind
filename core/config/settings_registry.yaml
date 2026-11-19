@@ -12847,8 +12847,8 @@ code_constants:
      reason: "T-3098: how many reasons a watchlist pick shows before 'And N more'; words only"}
   - {file: core/ideas/tomorrow_watchlist_result.py, class: DISPLAY, names: ["CLOSE_CORRECTED_PCT", "HISTORY_LISTS", "USUAL_VOLUME_SESSIONS"],
      reason: "T-3098: how a closed watchlist is described on the screen (when the card says a close was corrected after the list, how many lists the over-time line covers, the 20 sessions of the usual volume as equity avg_volume20); no gate, sizing or order path reads them"}
-  - {file: core/ideas/premarket_plan_router.py, class: OPERATIONS, names: ["WATCHLIST_LIVE_CACHE_S", "CROSSING_RETRY_S", "QUOTE_DEADLINE_S"],
-     reason: "owner 7 Nov: the watchlist's live read: how long tabs share one answer, how soon a crossed level's minute is asked again, the wait for the quote batch; load control, no trading value"}
+  - {file: core/ideas/premarket_plan_router.py, class: OPERATIONS, names: ["WATCHLIST_LIVE_CACHE_S", "WATCHLIST_LIVE_STALE_S", "CROSSING_RETRY_S", "QUOTE_DEADLINE_S"],
+     reason: "owner 7 Nov: the watchlist's live read: how long tabs share one answer, how soon a crossed level's minute is asked again, the wait for the quote batch; load control, no trading value. T-4038: how old an answer may be and still be served at once while one read replaces it (display only, UNCALIBRATED)"}
   - {file: core/ideas/tomorrow_watchlist_result.py, class: OPERATIONS, names: ["BARS_LOOKBACK_DAYS"],
      reason: "T-3098: calendar days of stored day candles one read fetches before the oldest list; a read size"}
   - {file: core/ideas/strategy_register.py, class: PROTOCOL, names: ["SCHEMA"],
