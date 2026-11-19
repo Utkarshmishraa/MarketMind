@@ -176,12 +176,18 @@ def create_app(
             conn.close()
         if name is None:
             raise HTTPException(status_code=401, detail="missing, invalid or revoked client token")
+        # T-4217 (live 19 Nov 2026, 16:05 release: the broker's News and AI page reads were refused 429 for 15 minutes):
+        # the broker, ideas, trades and jobs services all send the ONE client token `mia`, and the budget was counted
+        # per token, so the four services' start-up reads and the verifiers' page reads shared 60 a minute. The budget
+        # is per caller: the token AND the service address the call came from (each compose service has its own).
         now = time.monotonic()
-        window = hits[name]
+        caller = f"{name}@{request.client.host if request.client else '?'}"
+        window = hits[caller]
         while window and now - window[0] > 60.0:
             window.popleft()
         if len(window) >= CLIENT_REQUESTS_PER_MINUTE:
-            raise HTTPException(status_code=429, detail="rate limit exceeded; slow down")
+            retry = max(1, int(60.0 - (now - window[0])) + 1)
+            raise HTTPException(status_code=429, detail="rate limit exceeded; slow down", headers={"Retry-After": str(retry)})
         window.append(now)
         return name
 
