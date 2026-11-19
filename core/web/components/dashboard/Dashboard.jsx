@@ -9,7 +9,7 @@
 // The index answer is the shell's one /api/market/indices read (hooks/useMarketIndices, no timer of this page).
 // Decides nothing: no Approve/Reject, no buy/sell words; the research drawer opens on demand only.
 import {useEffect, useMemo, useState} from 'react';
-import {PageLayout, useDrawer, AgeChip, useAgeNow, useNow, DetailPanel, ReadError, Loading, ChoiceChips, FactRows, markUpdating} from '@/components/ui';
+import {PageLayout, Chip, useDrawer, AgeChip, useAgeNow, useNow, DetailPanel, ReadError, Loading, ChoiceChips, FactRows, markUpdating} from '@/components/ui';
 import {INDEX_ROOTS, NOT_RECORDED, everyIndex, indexEntry} from '@/lib/indices';
 import {PanelCard, useGridCols} from '@/components/ui/CardGrid';
 import {gridColsFor, spanLimit} from '@/lib/ui-core/breakpoint';
@@ -39,6 +39,8 @@ import ResearchDrawer from './ResearchDrawer';
 import PhaseCard, {phaseCardView} from './PhaseCard';
 import {deskCard, watchlistCards} from './pickCards';
 import {nowCard} from './NowCard';
+import WhatChanged from '@/components/changes/WhatChanged';
+import Brief, {briefTitle} from '@/components/changes/Brief';
 import {heatFocus, useHeatFocus} from './heatFocus';
 import {indexTiles} from './drawerTiles';
 import {useAiHidden} from '@/lib/ai-visibility';
@@ -305,6 +307,13 @@ export function dashboardCards({view, ui, set, sparks = {}, pagePhase = 'session
   // index quote, so it joins once those have answered, like the info cards (nothing drawn moves)
   const nowStrip = nowCard(view);
   if (nowStrip) cards.push(nowStrip);
+  // T-3755 / T-3750 (the owner's cards, each with its own read): what changed for your positions, the names you watch and the
+  // market, and the brief of the hour (before the open; after the close once the market has closed). Both experimental.
+  if (view.ownerKite) {
+    cards.push({id: 'changes', title: 'What changed', urgency: 'watch', chip: <Chip tone="info">Experimental</Chip>, body: <WhatChanged now={now} />});
+    const kind = pagePhase === 'closed' ? 'aftermarket' : 'premarket';
+    cards.push({id: 'brief', title: briefTitle(kind), urgency: 'info', chip: <Chip tone="info">Experimental</Chip>, body: <Brief kind={kind} />});
+  }
   // UI WP-2 (spec H14): off-market the evening recap leads the watch cards (then the watchlist, how it did, events, the
   // indices: core/config/ui/order.json dashboard.closed)
   if (view.phaseCard) cards.push({id: 'phase', title: view.phaseCard.title, urgency: pagePhase === 'closed' ? 'watch' : 'info',

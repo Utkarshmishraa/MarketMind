@@ -35,6 +35,8 @@
     "preopen": [
       "desk",
       "now",
+      "changes",
+      "brief",
       "phase",
       "n50",
       "bank",
@@ -47,6 +49,8 @@
     "session": [
       "desk",
       "now",
+      "changes",
+      "brief",
       "n50",
       "bank",
       "every-index",
@@ -59,6 +63,8 @@
     "closed": [
       "desk",
       "now",
+      "changes",
+      "brief",
       "phase",
       "watchlist",
       "watchlist-results",
