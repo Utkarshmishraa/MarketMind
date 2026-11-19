@@ -72,7 +72,7 @@
     "_cellCh": "changeBare = the change cell without its arrow (T-3185: below 1520 the + or - already says the direction); the widest value of each index cell in characters (last 54,925.70; change \u25bc \u22120.54%; age 1 min; T-2580: ONE age cell for the whole row, each index's own age is its title), so a placeholder that becomes a price never moves the row (no layout shift)",
     "cellCh": {"last": 9, "change": 8, "changeBare": 6, "age": 5},
     "_shortNames": "T-2580 (lead 31 Oct): the strip shows each index by a short plain name (key = the index symbol the strip reads; INDIAVIX = India VIX), so the five indices fit one static row at 1920; the full name is the row's title and the name cell's accessible name. A symbol not listed shows its full name. T-3660: every recorded index (core/shared/contracts/kite_names.py) has one; the row wraps (T-2764).",
-    "shortNames": {"NIFTY": "Nifty", "BANKNIFTY": "Bank Nifty", "FINNIFTY": "Fin Nifty", "MIDCPNIFTY": "Midcap", "NIFTYNXT50": "Next 50", "SENSEX": "Sensex", "BANKEX": "Bankex", "NIFTYFPI": "FPI 150", "SENSEX50": "Sensex 50", "INDIAVIX": "VIX", "GIFTNIFTY": "GIFT Nifty"},
+    "shortNames": {"NIFTY": "NIFTY", "BANKNIFTY": "Bank NIFTY", "FINNIFTY": "Fin NIFTY", "MIDCPNIFTY": "Midcap NIFTY", "NIFTYNXT50": "NIFTY Next 50", "SENSEX": "SENSEX", "BANKEX": "BANKEX", "NIFTYFPI": "NIFTY FPI 150", "SENSEX50": "SENSEX 50", "INDIAVIX": "VIX", "GIFTNIFTY": "GIFT Nifty"},
     "_phoneMinW": "T-2576: on a phone the index row keeps at least this many px of the strip (one index name and price); T-2764 (owner 4 Nov): nothing in the price strip is cut: the index row wraps to another line inside the strip instead",
     "phoneMinW": 120
   },

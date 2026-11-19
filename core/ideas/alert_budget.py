@@ -452,6 +452,9 @@ def compute_stats(alerts: Iterable[dict], now: datetime, cfg: dict) -> dict:
     current = sum(1 for t in times if now - span < t <= now)
     return {
         "day": today.isoformat(), "total": len(todays),
+        # T-4186 (live 19 Nov 2026: 'Alerts sent today 213' equalled the System page's 'Not alerted 213'): the day's record is
+        # mostly the notices of setups the options lane did not offer; they are counted apart so each figure has one meaning
+        "not_offered": sum(1 for a in todays if str(a.get("event_type") or "").upper() == "NOT_OFFERED"),
         "by_tier": {t: by_tier.get(t, 0) for t in TIERS}, "groups_by_tier": {t: groups.get(t, 0) for t in TIERS},
         "window_minutes": cfg["window_minutes"], "count_tiers": sorted(cfg["count_tiers"]),
         "peak_window": max(counts, default=0), "current_window": current, "level": level_of(current, cfg),

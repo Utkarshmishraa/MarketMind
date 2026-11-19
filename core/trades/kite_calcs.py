@@ -35,6 +35,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 from shared.contracts import market_data_client
 from shared.contracts.kite_api_catalogue import CALCULATION_LEGS
+from shared.contracts.kite_names import kite_display_name, parse_tradingsymbol, trader_name
 from shared.contracts.kite_session import ACCOUNT_CHOICE_PATTERN, BOTH, account_meta, account_scope
 from shared.contracts.strategy_math import MARGIN_NOTE
 from shared.observability.service_token import service_headers
@@ -81,7 +82,11 @@ def not_read(reason: str) -> dict:
 
 # ── the charges check ──
 def _name(row: dict) -> str:
-    return f"{row.get('transaction_type') or ''} {row.get('quantity') or ''} {row.get('tradingsymbol') or ''}".strip()
+    """'BUY 65 NIFTY NOV 25150 CE': the order by its display name, never the raw trading code (T-3915)."""
+    symbol = str(row.get("tradingsymbol") or "")
+    parsed = parse_tradingsymbol(symbol)
+    contract = trader_name(kite_display_name(parsed["underlying"], None, None, None, symbol)) if parsed else symbol
+    return f"{row.get('transaction_type') or ''} {row.get('quantity') or ''} {contract}".strip()
 
 
 def charges_check(body: dict) -> dict:

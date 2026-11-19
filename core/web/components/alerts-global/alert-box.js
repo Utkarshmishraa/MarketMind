@@ -24,6 +24,7 @@ const WORD = {
   IDEA_GROUP: 'MORE IDEAS', IDEA_TAKEN: 'TAKEN', APPROACHING: 'NEW IDEA', ENTRY_DETECTED: 'ENTRY FOUND', SERVICE_DOWN: 'SERVICE', CAPTURE_LOSS: 'DATA LOST', BACKUP_DRIVE_MISSING: 'BACKUP', NEWS_SOURCE_SILENT: 'NEWS FEED', MIA_STOP_REACHED: 'RULE TRAIL', STOP_PRICE_DOUBT: 'PRICE NOT BELIEVABLE',
 };
 const TIER = {critical: 'crit', warn: 'act', good: 'ok', info: 'info'};
+const NO_LONGER_TAKEABLE = 'NO_LONGER_TAKEABLE';   // the ideas lifecycle's state word (core/ideas/alerts/lifecycle.py)
 const str = (v) => (v === null || v === undefined ? '' : String(v));
 const TAKEN_LINE = 'Taken, now on Trades.';   // T-3459 part 2
 const DECIDE ='Decide in Ideas; you buy in Kite if you choose.';
@@ -163,25 +164,29 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
         line: TAKEN_LINE, at: Number.isFinite(at) ? at : null, trade: tradeFocus.tradeHref(str(row.position_id || row.key)), desk: false});
     };
     const served = servedNeedsYou(monitor);   // T-3825: the Ideas page's Act now list decides an idea's act now
+    // T-4185 (live 19 Nov 2026: Ideas 'Take now 5', the bell 4): an alert the Ideas page lists under Take now needs you in the bell
+    // and the panel too, a service, capture or backup-drive alert included (a silent news-source alert is never in Take now,
+    // T-3738): one list
+    const servedAlert = (e) => Boolean(served && served.alerts.has(str(e.id)));
     const shownIdeas = new Set(effects.map((e) => str(e.ideaId)).filter(Boolean));
     for (const e of effects) {
       if ((e.why || []).includes('too old')) continue;   // a transient event past its hold (alerts-fx rule)
       if (e.flow === 'group') { groups.push(e); continue; }   // T-3092: listed after its ideas, for those still waiting
       if (e.flow === 'joined') continue;   // owner 7 Nov: listed in its stock and side's one alert; its own card stays in Ideas
       if (e.service) {   // T-2126: a service alert (./service-alerts): what is down, no contract, no Desk link
-        put({id: e.id, tier: TIER[e.severity] || 'crit', word: WORD[e.event], event: e.event, severity: e.severity, source: e.source, kind: 'system', actNow: false,
+        put({id: e.id, tier: TIER[e.severity] || 'crit', word: WORD[e.event], event: e.event, severity: e.severity, source: e.source, kind: 'system', actNow: servedAlert(e),
           contract: str(e.service.label || e.service.service), line: str(e.parts?.message || e.label) + str(e.parts?.late),
           what: str(e.service.what), service: e.service, at: Number.isFinite(e.at) ? e.at : null, desk: false});
         continue;
       }
       if (e.capture) {   // T-3190: lost live data (./service-alerts): which symbols, minutes, repairable tonight; no Restart
-        put({id: e.id, tier: TIER[e.severity] || 'act', word: WORD[e.event], event: e.event, severity: e.severity, source: e.source, kind: 'system', actNow: false,
+        put({id: e.id, tier: TIER[e.severity] || 'act', word: WORD[e.event], event: e.event, severity: e.severity, source: e.source, kind: 'system', actNow: servedAlert(e),
           contract: 'Live data capture', line: str(e.parts?.message || e.label) + str(e.parts?.late),
           what: captureLossText(e.capture), capture: e.capture, at: Number.isFinite(e.at) ? e.at : null, desk: false});
         continue;
       }
       if (e.drive) {   // T-3353: the external backup drive is not attached; one alert per outage, no Desk link
-        put({id: e.id, tier: TIER[e.severity] || 'act', word: WORD[e.event], event: e.event, severity: e.severity, source: e.source, kind: 'system', actNow: false,
+        put({id: e.id, tier: TIER[e.severity] || 'act', word: WORD[e.event], event: e.event, severity: e.severity, source: e.source, kind: 'system', actNow: servedAlert(e),
           contract: 'Backup drive', line: str(e.parts?.message || e.label) + str(e.parts?.late), what: str(e.drive.what),
           at: Number.isFinite(e.at) ? e.at : null, desk: false});
         continue;
@@ -195,9 +200,12 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
       if (e.everyEvent) {   // T-3092: an idea's notification states its verification; the card gives its levels and focus
         if (taken.has(str(e.ideaId))) { putTaken(e.id, taken.get(str(e.ideaId)), e); continue; }   // T-3459: says so, stays
         const card = cards.get(str(e.ideaId));
+        // T-4185 (live 19 Nov 2026: the panel listed BANKNIFTY DEC 62400 CE as 'Ready, verified' while Ideas said 'No longer takeable'):
+        // an alert that was verified when it went out, whose idea has since stopped being takeable (its lifecycle), is no longer ready
+        const lapsed = Boolean(e.lapsed) || (e.verified === true && lives.get(str(e.ideaId)) === NO_LONGER_TAKEABLE);
         // T-3114: word and tier follow the verification now, never the event alone
-        put({id: e.id, tier: e.verified ? 'dec' : e.lapsed ? 'act' : TIER[e.severity], word: e.lapsed ? 'NO LONGER READY' : e.verified ? WORD.READY_VERIFIED : WORD[e.event], event: e.event, severity: e.severity, source: e.source,
-          kind: 'idea', ideaId: str(e.ideaId), actNow: ideaNeedsYou(e, served), lapsed: Boolean(e.lapsed), life: lives.get(str(e.ideaId)) || null, ...cardPlan(card),
+        put({id: e.id, tier: lapsed ? 'act' : e.verified ? 'dec' : TIER[e.severity], word: lapsed ? 'NO LONGER READY' : e.verified ? WORD.READY_VERIFIED : WORD[e.event], event: e.event, severity: e.severity, source: e.source,
+          kind: 'idea', ideaId: str(e.ideaId), actNow: ideaNeedsYou(e, served), lapsed, life: lives.get(str(e.ideaId)) || null, ...cardPlan(card),
           segment: alertSegment({tradingsymbol: e.tradingsymbol, symbol: e.symbol, category: e.category || e.alert?.category}), symbol: e.symbol, contract: str(e.symbol || e.tradingsymbol), quick: {symbol: str(e.tradingsymbol || e.symbol)},
           line: `${[str(plans.get(str(e.ideaId))).replace(/\.$/, ''), str(e.detail) || str(e.label), str(e.exposure).replace(/\.$/, ''), str(e.orderNote)].filter(Boolean).join('. ')}. ${DECIDE}${str(e.parts?.late)}`, levels: card ? ideaLevelsLine(card) : '', news: e.news || null, record: records.get(str(e.ideaId)) || [],   // T-3611: the news warning, apart from the line
           at: Number.isFinite(e.at) ? e.at : null, desk: true, focus: str(card?.event_id || e.id)});
@@ -206,7 +214,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
       const trade = tradeLinkOf(e);   // T-2507: your trade's alert opens it on Trades; any other opens in Ideas
       const row = rows.get(str(e.positionId)) || null;
       put({id: e.id, tier: TIER[e.severity] || 'info', word: WORD[e.event] || str(e.label).toUpperCase().slice(0, 14),
-        event: e.event, severity: e.severity, source: e.source, kind: trade || row || e.positionId ? 'trade' : 'idea', actNow: actNowEffect(e), ...positionPlan(row), symbol: e.symbol, contract: str(e.tradingsymbol || e.symbol), segment: alertSegment({tradingsymbol: e.tradingsymbol, symbol: e.symbol, category: e.category || e.alert?.category}),
+        event: e.event, severity: e.severity, source: e.source, kind: trade || row || e.positionId ? 'trade' : 'idea', actNow: actNowEffect(e) || servedAlert(e), ...positionPlan(row), symbol: e.symbol, contract: str(e.tradingsymbol || e.symbol), segment: alertSegment({tradingsymbol: e.tradingsymbol, symbol: e.symbol, category: e.category || e.alert?.category}),
         quick: {symbol: str(e.tradingsymbol || e.symbol), positionId: e.positionId ?? null},   // T-1475: the contract's quick view
         line: str(e.parts?.message || e.label) + str(e.parts?.late), at: Number.isFinite(e.at) ? e.at : null, trade, desk: !trade});
     }

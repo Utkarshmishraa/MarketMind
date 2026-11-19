@@ -137,6 +137,8 @@ def _join(parts: list[str | None]) -> str:
 def _position_sentence(row: dict[str, Any]) -> str:
     now = row.get("now") if isinstance(row.get("now"), dict) else {}
     name = short_contract(row.get("name") or row.get("symbol")) or "Your position"
+    if row.get("account"):   # T-4188: with two Kite accounts each position says whose it is
+        name = f"{row['account']}, {name}"
     when = _when(now.get("at"))
     now_text = (f"now {_fixed(now.get('price'))}" + (f" ({now.get('word')}, {when})" if when and now.get("word")
                                                      else f" ({when})" if when else "")

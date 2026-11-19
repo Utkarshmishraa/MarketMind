@@ -39,11 +39,12 @@ describe('one Act now list: the header alert control and Ideas read the served l
     expect(actNowWords(box.actNow)).toBe('2 need you now: 2 to take now; ones you marked Seen are not counted');
     expect(servedNeedsYou({})).toBeNull();   // no served list: the act-now rule decides alone (older service)
   });
-  it('an alert row counts once per idea, a trade alert apart; lapsed, seen-group and system rows never', () => {
+  it('an alert row counts once per idea, a trade alert apart; lapsed and seen-group rows never; a system row only when the served list holds it (T-4185)', () => {
     const rows = [{id: 'a', ideaId: 'I-1', actNow: true, kind: 'idea'}, {id: 'b', ideaId: 'I-1', actNow: true, kind: 'idea'},
       {id: 'c', actNow: true, kind: 'trade', tier: 'crit'}, {id: 'd', ideaId: 'I-2', actNow: true, kind: 'idea', lapsed: true},
       {id: 'e', actNow: true, kind: 'system'}, {id: 'f', ideaId: 'I-3', actNow: false, kind: 'idea'}];
-    expect(actNowCounts(rows)).toEqual({count: 2, ideas: 1, trades: 1, critical: 1});
+    expect(actNowCounts(rows)).toEqual({count: 3, ideas: 1, trades: 1, system: 1, critical: 1});
+    expect(actNowCounts(rows.filter(r => r.kind !== 'system'))).toEqual({count: 2, ideas: 1, trades: 1, critical: 1});
   });
 });
 
