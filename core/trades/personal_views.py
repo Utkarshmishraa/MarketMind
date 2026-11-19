@@ -458,6 +458,10 @@ class ViewsMixin:
         by_day = self._history_by_day(self._costs_cfg())
         window, lookback = adv.get("after_exit_minutes"), adv.get("reentry_lookback_days")
         running = current if positions_final_at(now, self.cfg) is None else None
+        # T-4153 (live 19 Nov before the open: "today's P&L has given back ..." over Wednesday's figures): the session
+        # the lines are about is named when it is not today's date
+        said = date.fromisoformat(session)
+        past = None if said == now.astimezone(IST).date() else f"{said:%a} {said.day} {said:%b}"
         book = book_account().id
         nets = {book: day_net, **{t["account"]: {"date": day_net.get("date"), "as_of": day_net.get("as_of"),
                                                  "value": t.get("value"), "state": t.get("state"),
@@ -482,7 +486,7 @@ class ViewsMixin:
                 kept = keep_gains.kept_today(row, net, today_legs)
                 # T-2691: the advisory lines Trades shows (only while the owner's advisory warnings are on)
                 lines = (keep_gains.advisories(kept, today_legs, adv.get("giveback_advisory_pct"),
-                                               adv.get("cooldown_after_loss_minutes"))
+                                               adv.get("cooldown_after_loss_minutes"), past)
                          if adv.get("guardrails_enabled") else [])
                 blocks[account] = {"kept_today": kept, "after_exit": keep_gains.after_exit(acct_records, now, window, record),
                                    "gave_back_sessions": sessions, "keep_advisories": lines}

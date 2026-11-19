@@ -91,7 +91,7 @@ describe('Trades: the next action of each open position', () => {
     expect(nextAction({...OPEN, file: {time: {plan_exit_applies: true, minutes_to_plan_exit: 25}}}).word).toBe('Hold');
     expect(nextAction({...OPEN, word: 'targets hit'}).word).toBe('Exit');
     expect(nextAction({...OPEN, chips: [{key: 'expiry', text: 'Expires today'}]}).word).toBe('Exit today');
-    expect(nextAction({...OPEN, word: 'target hit'}).word).toBe('Book part at T1');
+    expect(nextAction({...OPEN, word: 'target hit', file: {time: {}, targets: [{n: 1, price: 140, hit_at: '2026-11-12T04:30:00+00:00'}]}}).word).toBe('Book part at T1');
     expect(nextAction({...OPEN, keep: {word: 'trail', stop: 130}})).toMatchObject({word: 'Trail stop', text: 'to 130.00'});
     const hold = nextAction(OPEN);
     expect(hold).toMatchObject({word: 'Hold', now: false});

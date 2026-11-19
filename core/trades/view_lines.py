@@ -93,7 +93,9 @@ def latest_alert(item: dict) -> dict | None:
               or (isinstance(e, dict) and str(e.get("type") or "").startswith("TARGET_") and str(e.get("type")).endswith("_HIT"))]
     if not events:
         return None
-    e = max(events, key=lambda x: str(x.get("at") or ""))
+    # T-4153: two targets reached in one pass carry the same time: the later recorded one (the higher target) is the
+    # last alert, never the first of the pass
+    _, e = max(enumerate(events), key=lambda p: (str(p[1].get("at") or ""), p[0]))
     words: Any = e.get("summary") or e.get("message") or ""
     if isinstance(words, str) and words.startswith(LEAD):
         words = words.split(". ", 1)[-1]

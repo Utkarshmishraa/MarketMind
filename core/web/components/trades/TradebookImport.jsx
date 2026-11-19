@@ -13,6 +13,13 @@ export function defaultImportAccount(choices) {
   return (list.find(c => c?.role === 'book') || list[0])?.id || '';
 }
 
+/** T-4153: the result line's counts, from the server's own answer (`inserted`, `duplicates`, `rejected`). The card read
+ *  `imported`, a field the server never sends, so every import said "Imported —". */
+export function importCounts(result) {
+  const r = result || {};
+  return `Imported ${fmtInt(r.inserted ?? DASH)} · duplicates ${fmtInt(r.duplicates ?? DASH)} · rejected ${fmtInt(r.rejected ?? DASH)}`;
+}
+
 /** T-3854 (live 17 Nov: every Console file was filed under Account A): with more than one Kite account on this machine
  *  (`choices`, the Trades view's account list) the card asks which account the file belongs to and sends it with the
  *  file; the result names the account it was filed under. One account: no question, as before. */
@@ -51,7 +58,7 @@ export default function TradebookImport({onImport = (file, account) => importTra
     </form>
     {error ? <p className="ui-state" data-tone="act" role="alert">{error}</p> : null}
     {result ? <div role="status">
-      Imported {fmtInt(result.imported ?? DASH)} · duplicates {fmtInt(result.duplicates ?? DASH)} · rejected {fmtInt(result.rejected ?? DASH)}
+      {importCounts(result)}
       {filedUnder ? <span data-testid="import-filed-under"> · filed under {accountTitle(filedUnder)}</span> : null}
       <span className={styles.dim}> · source: MarketMind server tradebook import</span>
       {errors.length ? <ul>{errors.slice(0, 20).map((e, i) => <li key={i}>{typeof e === 'string' ? e : (e?.message || JSON.stringify(e))}</li>)}</ul> : null}
