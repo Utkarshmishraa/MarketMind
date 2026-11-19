@@ -33,7 +33,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from config_cache import _stats
 from ideas import ask_contract, backtest_view_parts as parts
-from ideas.http_perf import off_loop_json
+from ideas.http_perf import KeptJson, off_loop_json
 
 _log = logging.getLogger(__name__)
 VIEW_PATH = "/api/ideas/backtest/view"
@@ -228,6 +228,7 @@ class BacktestView:
         self.register = Part("register", self._register_stamp, self._register_build, **paced)
         self.curves = Part("curves", self._curves_stamp, self._curves_build, wait_first=False, **paced)
         self.mine = Part("my-strategies", self._mine_stamp, self._mine_build, **paced)
+        self.library_json = KeptJson("research_rules")   # T-4244: the 13 MB library's JSON text, kept per library state
 
     # ---- inputs
     async def summary(self) -> dict:
@@ -372,6 +373,9 @@ def build_router(trading_db: "str | Path", live=None, view: BacktestView | None 
             raise HTTPException(404, f"no Backtest tab {tab!r}")
         if tab == "my-strategies" and request.headers.get(ask_contract.OWNER_READ_HEADER) != "1":
             raise HTTPException(403, OWNER_ONLY)
-        return await prepared.tab(tab)
+        body = await prepared.tab(tab)
+        if tab == "research-rules":   # T-4244: the library is encoded once per file state, not on every read
+            return await asyncio.to_thread(prepared.library_json.body, body)
+        return body
 
     return router
