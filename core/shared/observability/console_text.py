@@ -77,6 +77,11 @@ PHRASES = {
     # Spec 16 (market data, infrastructure, Ideas monitoring): one line per state change, never per tick
     'ws_disconnected': 'Kite live feed {state}',
     'ws_stale': 'Kite live feed silent for {age_s} s (reconnecting)',
+    # T-3864 / T-4075: a pause of the collector itself (never read as a silent feed); T-3856: the stream's key move
+    'collector_stalled': 'Data collector paused for {seconds} s (its own pause, not a silent Kite feed: the feed stays'
+                         ' connected)',
+    'raw_capture_engine_key_moved': 'Live stream moved from {from_label} to {to_label} (another Kite key):'
+                                    ' {connections} capture connections restart on their own key',
     'gap_refilled': 'Market data gap refilled: {refilled} of {symbols} symbols',
     'gap_backfilled': 'Market data gap refilled: {symbols} symbols',
     # T-4045: a one-minute feed break's minute, refilled once from Kite's settled candle

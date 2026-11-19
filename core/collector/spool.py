@@ -201,6 +201,7 @@ def _last_seq_in(path: Path) -> int:
 
 MINUTES_NAME = "minutes.json"
 MINUTES_WRITE_EVERY_S = 30.0
+FSYNC_SLOW_MS = 100.0            # T-3864: an fsync over this is counted as slow in /health (reported only; UNCALIBRATED)
 
 
 def read_minutes(root: Path, day: date) -> dict:
@@ -272,7 +273,14 @@ class SpoolWriter:
 
     def __init__(self, root: Path, fsync_every_s: float = 1.0, clock: Callable[[], float] = time.time,
                  counts: Optional[MinuteCounts] = None, min_free_mb: float = 0.0,
-                 free_mb: Optional[Callable[[Path], Optional[float]]] = None):
+                 free_mb: Optional[Callable[[Path], Optional[float]]] = None, background_sync: bool = False):
+        """``background_sync`` (T-3864, the live engine): the periodic fsync runs in this writer's own thread, never in
+        the caller's. Measured 19 Nov 2026 10:09 IST on this machine's WSL disk, in session: a 2 KB append + fsync took
+        3 ms at the median but 268 ms at the 95th percentile and 452 ms at the 99th (17 of 400 over 300 ms), and the
+        engine made that call once a second on the event loop that answers /ticks/latest (market-data gives up after
+        0.3 s) and feeds every tick. The policy is the same: every append is written and flushed to the OS before it
+        returns (a crash of this process loses nothing), and the file is fsynced about every ``fsync_every_s``. Only
+        who waits for the disk changes. ``fsync_every_s`` 0 (every append) always syncs in the caller, as before."""
         self.root = Path(root)
         self.min_free_mb = float(min_free_mb)
         self._free_mb = free_mb or _disk_free_mb
@@ -294,17 +302,93 @@ class SpoolWriter:
         self.appended = 0
         self.errors = 0
         self.counts = counts   # T-2457: ticks per IST minute of the day (MinuteCounts), or None
+        self.background_sync = bool(background_sync) and self.fsync_every_s > 0
+        self._syncer: Optional[threading.Thread] = None
+        self._stop_sync = threading.Event()
+        self._retired: list = []                  # hour files replaced by a newer one: fsynced and closed by the syncer
+        self.fsyncs = 0
+        self.fsync_errors = 0
+        self.fsync_last_ms: Optional[float] = None
+        self.fsync_max_ms = 0.0
+        self.fsync_slow = 0                       # fsyncs over FSYNC_SLOW_MS (reported, never acted on)
 
     @property
     def last_seq(self) -> int:
         return self._seq
+
+    # -- T-3864: the periodic fsync off the caller's thread ---------------------------------------------------------
+    def _ensure_syncer(self) -> None:
+        """Lock held. Start the fsync thread once (a daemon: it never holds the process open)."""
+        if self.background_sync and (self._syncer is None or not self._syncer.is_alive()):
+            self._stop_sync.clear()
+            self._syncer = threading.Thread(target=self._sync_loop, name="spool-fsync", daemon=True)
+            self._syncer.start()
+
+    def _sync_loop(self) -> None:
+        while not self._stop_sync.wait(self.fsync_every_s):
+            self.sync_now()
+
+    def sync_now(self) -> int:
+        """One background pass: fsync what was written since the last pass and every retired hour file, WITHOUT holding
+        the writer's lock while the disk works (appends go on meanwhile; what they add is covered by the next pass).
+        The open file is synced through a duplicate descriptor, so a rotation that closes it meanwhile cannot hurt.
+        A failed fsync is counted and the data stays marked unsynced for the next pass. Returns the files synced."""
+        with self._lock:
+            retired, self._retired = self._retired, []
+            fd = None
+            if self._fh is not None and self._dirty:
+                self._fh.flush()
+                fd = os.dup(self._fh.fileno())
+                self._dirty = False
+        done = 0
+        if fd is not None:
+            try:
+                self._timed_fsync(fd)
+                done += 1
+            except OSError:
+                self.fsync_errors += 1
+                with self._lock:
+                    self._dirty = True
+            finally:
+                os.close(fd)
+        for fh in retired:
+            try:
+                self._timed_fsync(fh.fileno())
+                done += 1
+            except (OSError, ValueError):
+                self.fsync_errors += 1
+            finally:
+                fh.close()
+        self._last_fsync = self._clock()
+        return done
+
+    def _timed_fsync(self, fd: int) -> None:
+        began = time.perf_counter()
+        os.fsync(fd)
+        ms = (time.perf_counter() - began) * 1000.0
+        self.fsyncs += 1
+        self.fsync_last_ms = round(ms, 1)
+        self.fsync_max_ms = max(self.fsync_max_ms, round(ms, 1))
+        if ms > FSYNC_SLOW_MS:
+            self.fsync_slow += 1
+
+    def sync_view(self) -> dict:
+        """The fsync record for /health (disk.spool_fsync): how long the disk took, so a slow disk is seen."""
+        return {"background": self.background_sync, "every_s": self.fsync_every_s, "count": self.fsyncs,
+                "last_ms": self.fsync_last_ms, "max_ms": self.fsync_max_ms, "slow_over_ms": FSYNC_SLOW_MS,
+                "slow": self.fsync_slow, "errors": self.fsync_errors}
 
     def _open(self, ts_recv: datetime) -> None:
         local = ts_recv.astimezone(IST)
         path = day_dir(self.root, local.date()) / f"ticks-{local:%H}.ndjson"
         if path == self._path and self._fh is not None:
             return
-        if self._fh is not None:
+        if self._fh is not None and self.background_sync:
+            self._fh.flush()
+            self._retired.append(self._fh)       # T-3864: the syncer fsyncs and closes the finished hour file
+            self._fh, self._path, self._dirty = None, None, False   # owned by the syncer now: a failed open below must
+            #                                                       not leave this handle to be retired a second time
+        elif self._fh is not None:
             self._sync()
             self._fh.close()
         if local.date() != self._day:
@@ -365,14 +449,26 @@ class SpoolWriter:
             return self._seq
 
     def _maybe_fsync(self) -> None:
+        if self.background_sync:
+            self._ensure_syncer()                # the syncer's own thread waits for the disk, not this caller
+            return
         now = self._clock()
         if self._dirty and now - self._last_fsync >= self.fsync_every_s:
             self._sync()
 
     def _sync(self) -> None:
+        """Lock held: everything written so far is on disk when this returns (the caller waits for the disk)."""
+        for fh in self._retired:
+            try:
+                self._timed_fsync(fh.fileno())
+            except (OSError, ValueError):
+                self.fsync_errors += 1
+            finally:
+                fh.close()
+        self._retired = []
         if self._fh is not None and self._dirty:
             self._fh.flush()
-            os.fsync(self._fh.fileno())
+            self._timed_fsync(self._fh.fileno())
             self._dirty = False
         self._last_fsync = self._clock()
 
@@ -402,9 +498,13 @@ class SpoolWriter:
             os.replace(tmp, d / ACK_NAME)
 
     def close(self) -> None:
+        syncer, self._syncer = self._syncer, None
+        self._stop_sync.set()
+        if syncer is not None and syncer is not threading.current_thread():
+            syncer.join(timeout=5.0)             # a stop stays inside the container's stop timeout
         with self._lock:
+            self._sync()                         # retired hour files too; the caller waits for the disk here, on purpose
             if self._fh is not None:
-                self._sync()
                 self._fh.close()
                 self._fh = None
                 self._path = None

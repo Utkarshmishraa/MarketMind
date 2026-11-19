@@ -185,7 +185,33 @@ def capture_state(cfg, in_session: bool, collector: dict | None) -> dict:
             "held": bool(cap and cap.get("held")), "spool_lag_ticks": cap.get("spool_lag_ticks") if cap else None}
 
 
-def readiness(collector: dict | None, capture: dict) -> dict:
+# T-4046: the segments whose own update age is JUDGED against ws.stale_after_s while they trade: the engine's stocks and
+# index spots (hundreds of instruments) and futures and options (the index futures tick every second). The stream-only
+# stocks and index spots are reported with their age and phase but not judged: how often the quietest of them updates
+# is not measured (UNCALIBRATED), and a false "no updates" must never be shown.
+JUDGED_SEGMENTS = ("CM_CAS", "FO")
+
+
+def segment_view(collector: dict | None, phases: dict, stale_after_s: float) -> dict:
+    """T-4046: each stream segment judged in its OWN session. ``phases``: {segment: phase} from the session owner
+    (shared.session.Schedule.segment_phase). A segment is judged only while it trades continuously and the socket
+    holds instruments of it; then ``updates_flowing`` says whether its own newest update is within ``stale_after_s``
+    (``last_update_age_s``: the collector's per-segment age). Outside its continuous session a segment is never late:
+    its age is the last good data (stocks in the closing auction, 15:15-15:35 on a CAS-era day, while F&O trades on)."""
+    from shared.session import SEGMENT_WORDS
+    rows = (collector or {}).get("segments") or {}
+    out = {}
+    for segment, phase in phases.items():
+        row = rows.get(segment) or {}
+        age, held = row.get("last_update_age_s"), row.get("instruments")
+        judged = phase == "continuous" and bool(held) and segment in JUDGED_SEGMENTS
+        out[segment] = {"label": SEGMENT_WORDS.get(segment, segment), "phase": phase, "judged": judged,
+                        "instruments": held, "last_update_age_s": age,
+                        "updates_flowing": (age is not None and age <= float(stale_after_s)) if judged else None}
+    return out
+
+
+def readiness(collector: dict | None, capture: dict, segments: dict | None = None) -> dict:
     """Readiness, reported apart from liveness (``/health/live`` only says the process answers; 4 Nov 2026: a healthy
     container said nothing about Kite or ticks). Two plain facts and one state, REPORTING ONLY (no healthcheck and no
     restart reads it; a capture problem is an alert, never a restart):
@@ -220,8 +246,12 @@ def readiness(collector: dict | None, capture: dict) -> dict:
         if not flowing:
             reasons.append("NO_TICKS: no tick within the stale limit" if capture.get("ticker_connected")
                            else f"NO_TICKS: ticker {capture.get('state')}")
+        else:   # T-4046: ticks flow overall, but a segment in its own session has none of its own (F&O by F&O ticks)
+            reasons.extend(f"NO_TICKS: no {row['label']} update within the stale limit"
+                           for row in (segments or {}).values() if row.get("updates_flowing") is False)
     state = "OFF_MARKET" if not expected else ("NOT_READY" if reasons else "READY")
     return {"state": state, "kite_auth": kite, "ticks_flowing": flowing, "in_session": in_session,
+            "segments": segments or {},
             "last_tick_age_s": capture.get("last_tick_age_s"), "reasons": reasons,
             "note": "reporting only: the container healthcheck is /health/live; nothing restarts on this"}
 

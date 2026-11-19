@@ -12881,6 +12881,14 @@ code_constants:
      reason: "T-2992 event-loop lag gauge: probe interval, p95 window and an UNCALIBRATED report limit; observe-only, no trading value"}
   - {file: core/collector/loop_slice.py, class: OPERATIONS, names: ["READ_WAIT_S", "SLICE_S"],
      reason: "T-3864: longest step of a tick drain / quiet flush before the loop answers waiting reads (5 ms), and how long a /bars or /indicators read waits for its stock's ticks a paused drain has spooled but not fed (0.15 s, inside broker's 0.25 s chart budget); UNCALIBRATED plumbing, no trading value"}
+  - {file: core/collector/collector.py, class: OPERATIONS, names: ["SILENCE_STEP_MAX_S", "STALL_REPORT_S"],
+     reason: "T-3864 / T-4075 (19 Nov 2026, a 20 s pause of the process was read as a silent feed and a healthy socket closed): between two checks of the silence watchdog at most 1 s of silence is counted, and a pause over 2 s between them is one collector_stalled line; ws.stale_after_s stays the silence limit; UNCALIBRATED plumbing, no trading value"}
+  - {file: core/collector/warmup.py, class: OPERATIONS, names: ["HEADER_SCAN_BYTES", "TAIL_CANDLE_BYTES", "TAIL_SESSION_MINUTES", "TAIL_SPARE_SESSIONS"],
+     reason: "T-3864 (19 Nov 2026 memory incident): how much of a 1-minute history file's tail a warm-up reads for the sessions it keeps (bytes scanned for the header, an upper estimate of one candle's text, minutes of a session, spare sessions); a tail that proves short is read wider and any other layout is read whole, so the values only bound the read; UNCALIBRATED plumbing, no trading value"}
+  - {file: core/collector/service.py, class: OPERATIONS, names: ["BREAKS_SHOWN"],
+     reason: "T-4075: the day's newest feed breaks listed in /health gap_refills; a list length, no trading value"}
+  - {file: core/collector/capture_pool.py, class: OPERATIONS, names: ["KEY_MOVES_KEPT"],
+     reason: "T-3856: the engine connection's newest key moves kept in the capture status; a list length, no trading value"}
   - {file: core/collector/instruments.py, name: KITE_CONNECTIONS_PER_KEY, class: MARKET_FACT, value: 3, status: VALIDATED,
      meaning: "Kite WebSocket connections per API key (MVP-004 capture plan)",
      evidence: [{"url": "https://kite.trade/docs/connect/v3/websocket/", "title": "Kite Connect v3 WebSocket streaming: Single API key can have upto 3 websocket connections", "retrieved": "2026-11-11"}]}
@@ -12908,8 +12916,8 @@ code_constants:
      reason: "T-3050: a daily-bar file this old is a delisted or renamed stock, so it is not subscribed; housekeeping, no trading value"}
   - {file: core/collector/reconcile_sample.py, class: OPERATIONS, names: ["TOP_EXAMPLES"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/collector/spool.py, class: OPERATIONS, names: ["MINUTES_WRITE_EVERY_S"],
-     reason: "T-2457: how often the day spool's per-minute tick and bar counts (minutes.json) are written; bookkeeping only"}
+  - {file: core/collector/spool.py, class: OPERATIONS, names: ["FSYNC_SLOW_MS", "MINUTES_WRITE_EVERY_S"],
+     reason: "T-2457: how often the day spool's per-minute tick and bar counts (minutes.json) are written; T-3864: an fsync of the tick spool over FSYNC_SLOW_MS is counted as slow in /health (reported only, UNCALIBRATED); bookkeeping only"}
   - {file: core/collector/service.py, class: OPERATIONS, names: ["FIFTEEN_MIN_EMAS", "IDLE_RETRY_DEFAULT_S", "INDEX_JOIN_WAIT_S", "MINUTE_REFILL_DAY_CAP", "REFILL_RETRY_S", "RETRY_WINDOW", "SESSIONS_MARGIN", "SKEW_SAMPLES", "TICK_LOOP_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/validation.py, class: MATH, names: ["_PER_UNIT_SCALE"],

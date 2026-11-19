@@ -114,6 +114,57 @@ def observe_last_session(candles, upto: date) -> Optional[dict]:
     return {"date": day, "last_bar_open": last.time().replace(second=0, microsecond=0), "bars": n}
 
 
+# Live 19 Nov 2026 (the collector at its 1 GiB limit, warm-up past the open, stalls of 4-20 s): a warm-up, a gap refill
+# or a first-bar read of ONE symbol parsed its whole history file (every session ever fetched; the index files hold
+# years of 1-minute candles) into Python lists and Bars to keep the newest ``max_sessions`` sessions. The file's writer
+# (backtest.tools.fetch_minute_history) puts the header first and ``"candles": [...]`` last, in time order, so the
+# newest sessions are the file's tail: only that tail is read and parsed. Technical bounds, no trading value:
+_CANDLES_KEY = b'"candles": ['
+HEADER_SCAN_BYTES = 1048576        # the header (symbol, span, quality, asked days, readjusted) sits inside this
+TAIL_CANDLE_BYTES = 96             # more than one stored candle's text; a tail that proves short is read wider
+TAIL_SESSION_MINUTES = 400         # more than the minutes of one session (375 / 385)
+TAIL_SPARE_SESSIONS = 3            # sessions read beyond those asked: today's, a cut oldest one, a margin
+
+
+def _tail_candles(path: Path, upto: date, max_sessions: int) -> Optional[tuple]:
+    """(header fields, the file's newest candles) holding at least ``max_sessions`` whole sessions before ``upto``, or
+    the whole candle list when the file holds fewer; None when the file is not in the writer's layout (the caller then
+    parses it whole, as before). The oldest session of a cut tail may be partial and is dropped. Raises OSError /
+    ValueError like a whole read."""
+    limit = upto.isoformat()
+    size = path.stat().st_size
+    with open(path, "rb") as fh:
+        head = fh.read(HEADER_SCAN_BYTES)
+        at = head.find(_CANDLES_KEY)
+        if at < 0:
+            return None
+        meta = json.loads(head[:at].decode("utf-8") + '"candles": []}')
+        first = at + len(_CANDLES_KEY)
+        want = (int(max_sessions) + TAIL_SPARE_SESSIONS) * TAIL_SESSION_MINUTES * TAIL_CANDLE_BYTES
+        while True:
+            start = max(first, size - want)
+            fh.seek(start)
+            tail = fh.read().rstrip()
+            whole = start == first
+            if not whole:
+                cut = tail.find(b"], [")
+                if cut < 0:
+                    return None
+                tail = tail[cut + 3:]
+            if not tail.endswith(b"]}"):
+                return None
+            candles = json.loads(b"[" + tail[:-1])
+            if not all(isinstance(c, list) and c and isinstance(c[0], str) for c in candles[:1] + candles[-1:]):
+                return None                      # epoch stamps or another shape: the whole-file path knows them
+            if whole:
+                return meta, candles, True
+            days = sorted({c[0][:10] for c in candles})
+            candles = [c for c in candles if c[0][:10] != days[0]]      # the cut session
+            if sum(1 for d in days[1:] if d < limit) >= max_sessions:
+                return meta, candles, False
+            want *= 4
+
+
 def load_minute_history(path: Path, upto: date, max_sessions: Optional[int] = None,
                         store_root: Optional[Path] = None, observe: Optional[dict] = None) -> List[Bar]:
     """1m bars from a ``replay_lab/data/minute_history/minute/<SYMBOL>.json`` file (``candles`` =
@@ -128,8 +179,22 @@ def load_minute_history(path: Path, upto: date, max_sessions: Optional[int] = No
     path = Path(path)
     symbol = path.stem
     readjusted = False   # T-820: set from the file header below
+    meta, bars = None, []
+    if max_sessions:
+        try:   # the newest sessions from the file's tail; anything unexpected takes the whole-file path below
+            got = _tail_candles(path, upto, int(max_sessions))
+        except (OSError, ValueError):
+            got = None
+        if got is not None:
+            meta, candles, complete = {**got[0], "candles": got[1]}, got[1], got[2]
+            bars = [b for b in _candles_to_bars(str(meta.get("symbol") or path.stem), candles, "HIST")
+                    if b.ts_open.date() < upto]
+            if not complete and len({b.ts_open.date() for b in bars}) < max_sessions:
+                meta = None                       # the tail's sessions held too few session bars: read it whole
     try:
-        meta = json.loads(path.read_text(encoding="utf-8"))
+        if meta is None:
+            meta = json.loads(path.read_text(encoding="utf-8"))
+            bars = None
         symbol = str(meta.get("symbol") or path.stem)
         candles = meta.get("candles") or []
         readjusted = bool(meta.get("readjusted"))
@@ -137,19 +202,20 @@ def load_minute_history(path: Path, upto: date, max_sessions: Optional[int] = No
         _emit("warmup_history_missing", file=path.name, error=type(exc).__name__)
         if store_root is None:
             return []
-        candles = []
+        candles, bars = [], None
     if observe is not None:                       # T-360: raw last-session facts for the schedule validation
         seen = observe_last_session(candles, upto)
         if seen:
             observe.update(seen)
-    bars = [b for b in _candles_to_bars(symbol, candles, "HIST") if b.ts_open.date() < upto]
+    if bars is None:
+        bars = [b for b in _candles_to_bars(symbol, candles, "HIST") if b.ts_open.date() < upto]
     if store_root is not None and readjusted:
         # T-820: Kite re-adjusted this symbol's history (corporate action; the file was refetched whole). The store's
         # live-recorded sessions are NEVER adjusted, so mixing them in would put pre-split prices beside adjusted ones
         # (EMA200 / ATR jump). The adjusted file alone is the series.
         _emit("warmup_store_skipped_readjusted", symbol=symbol)
     elif store_root is not None:
-        bars = _fill_from_store(bars, Path(store_root), symbol, upto)
+        bars = _fill_from_store(bars, Path(store_root), symbol, upto, max_sessions)
     if max_sessions is not None and bars:
         days = sorted({b.ts_open.date() for b in bars})[-max_sessions:]
         keep = set(days)
@@ -157,10 +223,17 @@ def load_minute_history(path: Path, upto: date, max_sessions: Optional[int] = No
     return bars
 
 
-def _fill_from_store(bars: List[Bar], store_root: Path, symbol: str, upto: date) -> List[Bar]:
+def _fill_from_store(bars: List[Bar], store_root: Path, symbol: str, upto: date,
+                     max_sessions: Optional[int] = None) -> List[Bar]:
+    """``max_sessions`` (19 Nov 2026): only the newest that many stored sessions before the file's newest one are read.
+    A stored session can enter the newest ``max_sessions`` of the result only when fewer than that many sessions of the
+    result are newer than it, and every stored session newer than it (before the file's newest) is in the result, so
+    it is always among those read: the answer is the same as reading every stored session, which this used to do."""
     try:
         from .backfill import view_bars
-        stored = view_bars(store_root, symbol, upto)
+        newest = max((b.ts_open.date() for b in bars), default=None)
+        stored = view_bars(store_root, symbol, newest or upto, max_sessions) if max_sessions \
+            else view_bars(store_root, symbol, upto)
     except Exception as exc:                                  # store/duckdb missing or unreadable: file-only history
         _emit("warmup_store_unavailable", symbol=symbol, error=type(exc).__name__)
         return bars

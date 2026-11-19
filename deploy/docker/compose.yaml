@@ -550,7 +550,13 @@ services:
     # peaks 215 / 556 / 719 / 629 / 603 / 1 321 / 870 / 1 280 / 2 708 MiB, 14-22 Oct; median 439 MiB) -> 4g, NOT 2x (5.4 GB
     # does not fit the 8 GB WSL VM next to jobs): the week-long growth is a separate investigation. Peak CPU 193% of one core
     # (22 Oct 04:37 UTC, AT the old cap of 2) -> 4.
-    mem_limit: 4g
+    # 19 Nov 2026 (lead, on the recorded evidence; the collector's limit went 1g -> 2g after it reached its limit in
+    # session, and every limit together must fit the night VM, tests/ops/test_memory_budget.py T-3379): 4g -> 3584m.
+    # The watchdog's record (local-data/docker/watchdog/memory.jsonl, 367 docker stats samples, hourly and at each start,
+    # 5-19 Nov 2026) has this container's peak at 1,830 MB (12 Nov 10:26 UTC; next 1,730 MB on 16 Nov), so 3584m is
+    # 1.96x the recorded peak and still above the 2,708 MiB of 22 Oct. Hourly samples can miss a short peak: an
+    # out-of-memory kill of this service (it restarts by itself) is the sign to give the 512 MB back.
+    mem_limit: 3584m
     cpus: 4
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8001/health/live', timeout=3)"]

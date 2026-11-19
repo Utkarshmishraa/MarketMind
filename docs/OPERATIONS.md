@@ -160,6 +160,7 @@ describe the retired WSL layout and are kept as history until each section is re
 | The stack is still up late (`rest_held` / `collector_rest_held` in `rest-log.jsonl`) | Read the chain summary (System > Jobs): usually a `critical: true` job failed or waits for a retry. Re-run it off-market with `--force-session`, or rest anyway with `mm rest <session>`; the next morning start catches the session up |
 | Disk or memory high | Disk: the watchdog warns at 60 GB free and fails at 10 GB; System > Storage reads Watch under 150 GB and Act now under 60 GB on its Data drive row (T-3889: the drive's own free space from the watchdog, never the VM disk; what fills it, days left and what the compaction gives back) (`deploy/ops.conf` DISK_WATCH_GB, DISK_WARN_GB; owner 16 Nov 2026); free space with `mm cleanup [-DryRun]` and the gate's `--cleanup`, never by deleting a volume. Memory: `docker stats --no-stream`; free the AI's memory with `ollama stop <model>`, not `mm ai off` (COMMANDS known problem 15); leftover test processes: `scripts/agent-scratch-cleanup.sh --processes`. Never `wsl --shutdown` inside the freeze |
 | Collector (live-signals) stream down in session | An alert, not an automatic restart: ticks lost in the gap are lost for good; its card says what a restart costs. T-3484: Docker never restarts the collector either (restart "no"): a crash in session stays an incident until the owner acts (`scripts\mm.ps1 start` starts it from its image); after a PC or Docker restart the watchdog's start step starts it by itself. Never deploy it in session. One dated exception (owner, 7 Nov 2026: "exception this sunday"): on Muhurat Sun 8 Nov 2026 only, `deploy/ops.conf` `COLLECTOR_SESSION_DEPLOY_ON` lets `scripts\mm.ps1 deploy collector <sha>` run inside the freeze (13:20-15:50) so a stream problem can be fixed that day. It costs the ticks until the collector is back and a back-fill, and the command prints and logs that. The gate is refused inside the freeze, so have the fix gated before 13:20 or pass `-NoGate '<reason>'`. Owner restart, rest and every other date stay refused. Emptied 12 Nov 2026 (T-3159): no collector change in the freeze on any date now |
+| The collector logs `Collector stalled`, market-data logs `Engine ticks read skipped` many times, or the collector's memory is near its limit (19 Nov 2026: at its 1 GiB limit it stalled for up to 20 s and one stall closed a healthy Kite socket: 24.5 s of ticks lost) | Nothing restarts it. Read its `/health` inside the container ("After a deploy" below): `receive` (pauses of the process counted in `stalls` / `last_stall`; the age of the newest frame, packet and fed tick tells a silent Kite from a busy collector), `loop_lag`, `disk.spool_fsync` (how long the disk took for the tick spool; it no longer waits on the event loop), `gap_refills` (the day's feed breaks and what was refilled) and `readiness.segments` (stocks and F&O each judged in their own session: stocks stop at their close, F&O is watched to its own). Memory: `docker stats --no-stream marketmind-prod-collector` against its 2g limit (compose.feed.yaml); raising it live needs the owner's word (`docker update --memory`, no restart) and the memory budget below. A pause is never read as a silent feed: the socket is closed only after `ws.stale_after_s` of silence the collector was awake to see |
 | Git says `Unable to create '...\.git\index.lock': File exists` | Another Git is running or one crashed. `Get-Process git -ErrorAction SilentlyContinue` must print nothing (wait, or restart the PC); then `Remove-Item .git\index.lock` in the MarketMind folder and repeat the command |
 
 ## 4. A deploy broke something — roll back
@@ -963,21 +964,21 @@ restarted with less power for market hours so we have memory and cpu and ram for
 session, 22 GB / 16 CPUs at night (owner 14 Nov 2026; 20GB from 12 Nov 21:45, 12GB before), see "WSL VM size by the part
 of the day" below.
 
-| Container | Limit (compose) | Measured peak, MB (watchdog `memory.jsonl`, 28 Oct - 11 Nov, hourly) |
+| Container | Limit (compose) | Measured peak, MB (watchdog `memory.jsonl`, 28 Oct - 19 Nov, hourly and at each start) |
 |---|---|---|
-| ideas | 4g | 1759 (2708 before T-1417) |
+| ideas | 3584m (19 Nov: was 4g; the room the collector's 2g needs in the night VM, 1.96x its recorded peak) | 1830 (12 Nov; 2708 before T-1417) |
 | broker | 1g | 679 |
-| collector | 1g | 717 |
+| collector | 2g (19 Nov, owner: it reached 1g in session and stalled; set live 09:42, in compose from the next collector deploy) | 1485 (19 Nov 09:43-09:53, docker stats each minute after the raise, warm-up on the old code; 1013 of 1024 before it: measure again after the warm-up fix) |
 | market-data | 640m | 623 |
-| ai | 1g | 574 |
-| trades | 352m | 188 |
-| web | 512m | 182 |
-| **live services** | 8.5 GB of limits | **4722** |
+| ai | 1g | 751 (19 Nov) |
+| trades | 352m | 252 (17 Nov) |
+| web | 512m | 198 (12 Nov) |
+| **live services** | 9.0 GB of limits | **5818** |
 | jobs (backtests) | **dynamic (owner 14 Nov night)**: 4608m session / idle (compose), 12 GB + 18 CPUs set live for a heavy job; no swap, 12 workers (768 MB a worker, T-3480); WSL 22 GB ceiling | 12 workers measured 10 of 12 GB (T-3480) |
 | Docker engine, kernel, page cache | - | ~1024 reserved (UNCALIBRATED) |
 | test runs (gate, guards, Vitest) | - | 1536 headroom while a backtest runs; ~6 GB when none does |
-| **total of peaks** | | 4722 + 12288 + 1024 + 1536 = **19570 of 22528 MB** |
-| **total of limits (T-3379)** | 8672 + 12288 = 20960 | + 1024 Docker = **21984 of 22528 MB** |
+| **total of peaks** | | 5818 + 12288 + 1024 + 1536 = **20666 of 22528 MB** |
+| **total of limits (T-3379)** | 9184 + 12288 = 21472 | + 1024 Docker = **22496 of 22528 MB** (32 MB to spare: the next limit raised needs a bigger night VM or another limit lowered) |
 
 T-3379 (board review 12 Nov: the limits summed above the VM): every container's limit plus the Docker reserve must fit
 the VM; the owner chose a bigger VM over a lower jobs limit (14 Nov). The jobs row is budgeted at its heavy ceiling

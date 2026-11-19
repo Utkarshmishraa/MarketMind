@@ -124,7 +124,16 @@ services:
     # operational_reports sample (SIGNAL_ENGINE runtime is not polled); docker stats peak 136 MiB after the close, 272 MiB
     # the highest earlier docker stats reading -> 1g (~3.7x: it captures the live ticks and must never be OOM-killed in
     # session). Peak CPU 17% of one core after the close -> 2 (tick bursts).
-    mem_limit: 1g
+    # 19 Nov 2026 incident (owner approved 2 GB at 09:42 IST, set live with docker update, no restart): the capture has
+    # grown since October (9,352 instruments on up to 6 sockets) and the 1g limit was reached in session: the
+    # watchdog's hourly record shows daily peaks of 478 MB on 5 Nov, 947 MB on 16 Nov and 1,013 of 1,024 MB at 09:30 on
+    # 19 Nov, when the process stalled for up to 20 s at the limit and a restart-"no" container was one step from an
+    # out-of-memory kill in session. Peak RSS after the raise, docker stats every minute 09:43-09:53 IST with the
+    # warm-up still running on the old code: 0.8-1.45 GiB (1.41 GiB at 09:45, 1.42 GiB at 09:52) -> 2g. That is 1.4x
+    # the measured peak, not 2x (2.9 GB does not fit the night VM budget, tests/ops/test_memory_budget.py); the warm-up
+    # read that made the peak is fixed in the same release (collector/warmup.py reads the history file's tail), so the
+    # peak is to be measured again on the first session after its deploy.
+    mem_limit: 2g
     cpus: 2
     logging:
       driver: local
