@@ -66,7 +66,8 @@ def sentence(row: dict | None) -> str:
     rng = f" (95 % range {lo:+.{d}f} to {hi:+.{d}f})" if lo is not None and hi is not None else ""
     wins = f", win {win:.0f} %" if win is not None else ""
     why = f" {row['grade_detail'][0].upper()}{row['grade_detail'][1:]}." if grade == NO_EDGE and lo is not None and lo > 0 and row.get("grade_detail") else ""   # a positive range that is not an edge says why
-    return f"Our record for this setup: {n} trades{wins}, edge {mean:+.{d}f} % {unit} per trade{rng}. Grade: {grade}.{why} Measured on past data, not a promise."
+    unproven = " (not proven)" if grade == SMALL_EDGE else ""
+    return f"Our record for this setup: {n} trades{wins}, edge {mean:+.{d}f} % {unit} per trade{rng}. Grade: {grade}{unproven}.{why} Measured on past data, not a promise."
 
 
 def lookup(table: dict | None, family: str, side: str | None = None, layer: str | None = None, regime_key: str | None = None) -> dict | None:
