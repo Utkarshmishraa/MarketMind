@@ -540,7 +540,8 @@ export function TablesSection({ ctx, indices = null }) {
         <div role="group" aria-label="Expiry" className={s.tablesPicks}>
           {expiries.length
             ? expiries.map((x, i) => (
-              <button key={x} type="button" className="ui-btn" data-expiry={x} aria-pressed={(expiry || nearest) === x} onClick={() => setPicked(x)}>
+              <button key={x} type="button" className="ui-btn" data-expiry={x} aria-pressed={(expiry || nearest) === x}
+                data-pressed={(expiry || nearest) === x ? 'yes' : undefined} onClick={() => setPicked(x)}>
                 {shortDate(x)}{i === 0 ? ' (nearest)' : ''}
               </button>))
             : <span className="ui-state">Expiry {nearest ? `${shortDate(nearest)} (nearest)` : 'not read yet'}</span>}
