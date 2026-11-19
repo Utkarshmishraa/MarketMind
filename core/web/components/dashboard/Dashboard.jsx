@@ -46,7 +46,7 @@ import KiteAlerts from './KiteAlerts';
 import GlanceRows from '@/components/ui/GlanceRows';
 import MoodLine from '@/components/mood/MoodLine';
 import {useOwnerTradesAccess} from '@/lib/use-shell-status';
-import {useOpportunities} from '@/components/desk/useOpportunities';
+import {useOpportunities} from '@/components/opportunities/useOpportunities';
 
 const LAST_CLOSE_KEY = 'mia.dash.last-close.v1';
 const FOCUS_INDEX = 'NSE:NIFTY 500';   // the sector map of every pick (the heatmap's own member list)

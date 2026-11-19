@@ -4,7 +4,7 @@
 // sentences sit in each card's detail popup. Words from lib/tomorrow-watchlist.ts; RESEARCH only.
 import {DetailPanel, Loading} from '@/components/ui';
 import {CLOSED_CHIP} from '@/lib/data-freshness';
-import {homeLine} from '@/components/desk/opportunities-model';
+import {homeLine} from '@/components/opportunities/opportunities-model';
 import {dayTypeView} from './day-type-model';
 import PickRow, {PickGrid} from './PickRow';
 import {WatchlistItems, WatchlistResults} from './TomorrowWatchlist';

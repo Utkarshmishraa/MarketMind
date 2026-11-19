@@ -2,8 +2,8 @@
 // pixels; SIMULATED rows. Fails on the old code: there was no opportunities read, section or Home line.
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {OPPORTUNITIES_PATH, boardView, distanceText, gradeWord, homeLine} from '../components/desk/opportunities-model.js';
-import {OpportunitiesBody} from '../components/desk/OpportunitiesBoard.jsx';
+import {OPPORTUNITIES_PATH, boardView, distanceText, gradeWord, homeLine} from '../components/opportunities/opportunities-model.js';
+import {OpportunitiesBody} from '../components/opportunities/OpportunitiesBoard.jsx';
 import {deskCard} from '../components/dashboard/pickCards.jsx';
 import {screenGuardHits} from '../lib/plain-words';
 

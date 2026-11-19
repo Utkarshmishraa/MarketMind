@@ -6,7 +6,7 @@ import {SideSection} from '@/components/ui/SideSection';
 import {useFold} from '@/components/ui/use-viewer-prefs';
 import {boardView} from './opportunities-model';
 import {useOpportunities} from './useOpportunities';
-import styles from './DeskView.module.css';
+import styles from '@/components/desk/DeskView.module.css';
 
 const Row = ({r}) => <li className={styles.item} data-testid="opportunity-row" data-grade={r.grade}>
   <span><strong>{r.name}</strong>{r.side ? ` ${r.side}` : ''} <span className="ui-chip" data-tone={r.tone}>{r.grade}</span></span>

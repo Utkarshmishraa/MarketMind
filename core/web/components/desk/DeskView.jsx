@@ -37,7 +37,7 @@ import CardGrid from '@/components/ui/CardGrid';
 import FactRows from '@/components/ui/FactRows';
 import Loading from '@/components/ui/Loading';
 import KindSwitcher from './KindSwitcher';
-import OpportunitiesSection from './OpportunitiesBoard';
+import OpportunitiesSection from '@/components/opportunities/OpportunitiesBoard';
 import {KIND_IDS, experimentalCard, kindCatalogue, pageSections, rowFacts, rowKind, rowLegs, thinLines, tradeTitle} from './kinds';
 import {MoodBadge, WithMoods} from '@/components/mood/MoodLine';
 import {ageText, caseView, whyTitleOf, decisionFacts, isMeasuredOnly, moodView, newsView, rowTitle, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
