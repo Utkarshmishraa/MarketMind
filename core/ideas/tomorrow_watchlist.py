@@ -507,7 +507,9 @@ def rank(bars_by_key: Mapping[str, list], session: date, *, events_by_name: Mapp
         p["against_market"] = against_market(p, market)
         if p["against_market"]:
             p["reasons"].append(f"against the market: NIFTY moved {side} today, so it is listed after the picks with it")
-    return {"picks": kept, "candidates": len(picks), "universe": len(bars_by_key), "skipped": skipped,
+    # T-4086 (5): a candidate scored a listing reason; an unscored strong runner is on the list by its flag only
+    return {"picks": kept, "candidates": sum(1 for p in picks if p["score"] > 0), "universe": len(bars_by_key),
+            "skipped": skipped,
             "nifty_change_pct": None if nifty_change is None else round(nifty_change, 2),
             "market": {"mode": market_mode, "way": market, "words": side or "not weighed"}}
 
