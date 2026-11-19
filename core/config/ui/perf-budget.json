@@ -59,6 +59,7 @@
     {"service": "market-data", "route": "/api/market/historical/{instrument_token}/{interval}", "budgetMs": 3000, "coldP95Ms": 2500},
     {"service": "broker", "route": "/zerodha/candles/history", "budgetMs": 3000, "coldP95Ms": 2500},
     {"service": "broker", "route": "/zerodha/chart/view/mine", "budgetMs": 3000, "coldP95Ms": 2100},
+    {"service": "broker", "route": "/zerodha/chart/view", "budgetMs": 3000, "coldP95Ms": 1600},
     {"service": "broker", "route": "/zerodha/holdings/mutual-funds", "budgetMs": 1000, "medianMs": 404}
   ],
   "reads": {"history": 3000, "mine": 3000, "mutual-funds": 1000, "basket-margin": 1500, "legs": 1500},

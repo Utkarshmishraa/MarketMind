@@ -27,6 +27,7 @@ def test_a_kite_pass_through_route_has_its_own_budget_and_every_other_route_keep
     assert pt.api_budget("SERVER", "/zerodha/candles/history", capture) == 3000
     assert pt.api_budget("INSIGHT_DATA", "/api/market/historical/{instrument_token}/{interval}", capture) == 3000
     assert pt.api_budget("SERVER", "/zerodha/holdings/mutual-funds", capture) == 1000
+    assert pt.api_budget("SERVER", "/zerodha/chart/view", capture) == 3000                 # live 19 Nov: p95 1.6 s, 212 reads
     assert pt.api_budget("INSIGHT_DATA", "/api/market/indices", capture) == 500           # not a pass-through route
     assert pt.api_budget("ORCHESTRATOR", "/api/ideas/risk-day", capture) == 500
 
