@@ -4,7 +4,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {addWatch, importWatch, removeWatch, watchItems} from '../lib/personal-watch';
 import {importOldList} from '../components/chart/use-watch-list';
-import {manualWatchKey} from '../components/chart/manual-watch';
+import {manualWatchKey} from '../lib/chart-manual-watch';
 
 const reply = (body, status = 200) => ({ok: status < 400, status, json: async () => body});
 afterEach(() => vi.unstubAllGlobals());

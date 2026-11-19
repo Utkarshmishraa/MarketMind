@@ -45,7 +45,11 @@ CLARIFY_PICK = "Which one do you mean?"
 POSITION_SOURCE = "Trades service: your open positions (the Trades page's figures)"
 IDEA_SOURCE = "MarketMind ideas: open ideas of the latest session"
 POSITION_FIELDS = ("name", "symbol", "underlying", "side", "product", "qty", "lots", "entry", "now", "stop",
-                   "target", "word", "keep", "risk", "plan_exit", "expired", "help", "opened_at", "stop_of")
+                   "target", "word", "keep", "risk", "plan_exit", "expired", "help", "opened_at", "stop_first")
+# T-4256: a protective hedge's leg: its stop is the PAIR's, a level of the protected future (never a premium), and its
+# premium targets are no facts a trader needs; it is told by what it protects, what it cost, what it is worth, its expiry
+PROTECTION_WORD = "protection"
+PROTECTION_DROPPED = ("stop", "target", "risk", "keep", "stop_first", "plan_exit")
 
 
 # T-3778: a question about the owner's OWN record (what their closed trades did, by kind): the numbers come from the
@@ -133,6 +137,14 @@ def idea_record_part(records: Any, min_n: int, cards: int = 12) -> tuple[dict | 
             "types": len(rows), "rows": rows[:cards]}, None
 
 
+_IDEAS_WORD = re.compile(r"\b(?:ideas?|alerts?|setups?|signals?)\b", re.IGNORECASE)
+
+
+def mentions_ideas(question: str | None) -> bool:
+    """T-4254: the question is about ideas ("my ideas", "which idea"), so the live ideas answer beside the positions."""
+    return bool(_IDEAS_WORD.search(str(question or "")))
+
+
 def asks_about_own(question: str | None) -> bool:
     text = str(question or "")
     return bool(_OWN.search(text) or _R.search(text))
@@ -161,6 +173,38 @@ def named_symbol(question: str | None, known_root: Callable[[str], bool]) -> str
     return None
 
 
+def _distance(side: Any, now: Any, level: Any, toward: bool) -> dict | None:
+    """T-4254: how far a level is from the price now, in rupees and % of the price, the way the position moves in its own
+    favour (a stop is below a long's price, a target above it; a short is the mirror). Negative: the level is behind the
+    price already (a stop touched, a target passed). None when either figure is not a number."""
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (now, level)) or not now:
+        return None
+    sign = -1 if str(side or "BUY").upper() == "SELL" else 1
+    rupees = sign * (level - now) if toward else sign * (now - level)
+    return {"rupees": round(rupees, 2), "pct": round(rupees / now * 100, 1)}
+
+
+def _protection(row: dict, groups: dict) -> dict:
+    """T-4256: the hedge facts of a protection leg: what it protects, what it cost, what it is worth now, days to expiry,
+    and the pair's stop as a level of the protected future (said apart, never as this leg's premium stop)."""
+    hedge = row.get("hedge") if isinstance(row.get("hedge"), dict) else {}
+    group = groups.get(str(hedge.get("group"))) or {}
+    file = row.get("file") if isinstance(row.get("file"), dict) else {}
+    time = file.get("time") if isinstance(file.get("time"), dict) else {}
+    qty = row.get("qty")
+    entry = row.get("entry")
+    now = (row.get("now") or {}).get("price") if isinstance(row.get("now"), dict) else None
+    out = {"protects": group.get("what") or hedge.get("label") or group.get("label"),
+           "covered_at": group.get("covered_at"), "covered_side": group.get("covered_side"),
+           "cost": group.get("premium_paid") if group.get("premium_paid") is not None
+           else round(entry * qty, 2) if isinstance(entry, (int, float)) and isinstance(qty, (int, float)) else None,
+           "worth_now": group.get("protection_now") if group.get("protection_now") is not None
+           else round(now * qty, 2) if isinstance(now, (int, float)) and isinstance(qty, (int, float)) else None,
+           "days_to_expiry": time.get("dte_trading"), "expiry": file.get("expiry"),
+           "future_stop_level": row.get("stop") if isinstance(row.get("stop"), (int, float)) else None}
+    return {k: v for k, v in out.items() if v is not None}
+
+
 def position_rows(view: Any) -> tuple[list[dict] | None, str | None]:
     """(the open rows of the Trades page's view, picked to the fields an answer needs, as served; the reason when the
     part could not be read)."""
@@ -170,16 +214,27 @@ def position_rows(view: Any) -> tuple[list[dict] | None, str | None]:
         return None, "the trades service sent no open positions part"
     if part.get("state") != "ok":
         return None, str(part.get("reason") or part.get("word") or "your open positions could not be read")
+    groups = {str(g.get("id")): g for g in part.get("hedges") or [] if isinstance(g, dict)}
     rows = []
     for row in part.get("rows") or []:
         if not isinstance(row, dict) or row.get("expired"):
             continue
         picked = {k: row[k] for k in POSITION_FIELDS if row.get(k) is not None}
+        if row.get("word") == PROTECTION_WORD or row.get("stop_of") == "pair":   # T-4256: told as a hedge, never as a premium stop
+            picked = {k: v for k, v in picked.items() if k not in PROTECTION_DROPPED}
+            picked["protection"] = _protection(row, groups)
+        else:   # T-4254: the distance of the stop and of the next target from the price now
+            now = (row.get("now") or {}).get("price") if isinstance(row.get("now"), dict) else None
+            to_stop, to_target = _distance(row.get("side"), now, row.get("stop"), False), _distance(row.get("side"), now, row.get("target"), True)
+            if to_stop:
+                picked["to_stop"] = to_stop
+            if to_target:
+                picked["to_target"] = to_target
         account = row.get("account") if isinstance(row.get("account"), dict) else {}
         if account.get("label") or account.get("letter"):   # more than one account is served: each row names its own
             picked["account"] = str(account.get("label") or f"Account {account.get('letter')}")
         targets = ((row.get("file") or {}).get("targets") if isinstance(row.get("file"), dict) else None) or []
-        picked["targets"] = [t for t in targets if isinstance(t, dict)]
+        picked["targets"] = [] if "protection" in picked else [t for t in targets if isinstance(t, dict)]
         rows.append(picked)
     return rows, None
 
@@ -188,7 +243,7 @@ def idea_rows(ideas: list[dict] | None) -> list[dict]:
     """The open (entered, not ended) ideas of the latest session, newest first, with their own levels as stored."""
     from ideas.explain import idea_direction
     from ideas.ideas.level_check import stop_pair
-    from shared.contracts.stop_words import stop_words
+    from shared.contracts.stop_words import stop_note, stop_words
     out, seen = [], set()
     for i in ideas or []:
         if not isinstance(i, dict) or str(i.get("status") or "").upper() not in OPEN_IDEA_STATUSES:
@@ -206,6 +261,7 @@ def idea_rows(ideas: list[dict] | None) -> list[dict]:
             "name": contract.get("display_name") or contract.get("tradingsymbol") or i.get("symbol"),
             "status": i.get("status"), "view": idea_direction(i), "entry": i.get("entry"), "stop": pair["stop_now"],
             "stop_at_entry": pair["stop_initial"] if pair["stop_trailed"] else None, "stop_words": stop_words(pair),
+            "stop_note": stop_note(pair),
             "targets": [t for t in (i.get("targets") or [])[:5] if isinstance(t, (int, float))],
             "updated_at": i.get("updated_at"), "family": i.get("family")}.items() if v not in (None, "")})
     return out

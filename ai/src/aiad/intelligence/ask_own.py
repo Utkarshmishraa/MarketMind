@@ -23,6 +23,12 @@ from zoneinfo import ZoneInfo
 IST = ZoneInfo("Asia/Kolkata")
 CODE_PROVIDER = {"name": "marketmind", "model": None, "location": "code",
                  "label": "Written by MarketMind from the facts above (no AI) · not advice"}
+# T-4254 (owner 20 Nov 2026: the answer was a dump of 6 positions and 16 ideas under "Written by MarketMind ... (no AI)", with no
+# word that the AI had not answered): code sentences are labelled by WHY the AI's own did not stand
+NO_ANSWER = "no_answer"
+FAILED_CHECKS = "checks"
+CODE_LABELS = {NO_ANSWER: "AI did not answer (model starting): facts only · not advice",
+               FAILED_CHECKS: "AI answer did not pass MarketMind's checks: facts only · not advice"}
 OWN_SUBJECT = "your open positions and live ideas"
 RECORD_SUBJECT = "your own closed trades by kind (your record)"   # T-3778
 IDEA_RECORD_SUBJECT = "how the app's ideas turned out, by idea type (the paper record, not your trades)"   # T-3778
@@ -56,6 +62,12 @@ def short_contract(name: Any) -> str:
     if (m := _MONTHLY.match(text)) and m[2] in _MONTHS:
         return f"{m[1]} {_MONTHS[m[2]]} {m[3]} {_SIDES[m[4]]}{m[5]}"
     return text
+
+
+def code_provider(why: str | None = None) -> dict[str, Any]:
+    """The provider of sentences MarketMind wrote in code because the AI's did not stand: ``why`` is NO_ANSWER (no text came
+    back: a cold model that passed the deadline) or FAILED_CHECKS (text came back and failed a check)."""
+    return {**CODE_PROVIDER, "label": CODE_LABELS.get(why or "", CODE_PROVIDER["label"])}
 
 
 def is_own(facts: dict[str, Any] | None) -> bool:
@@ -143,26 +155,49 @@ def _join(parts: list[str | None]) -> str:
     return ", ".join(p for p in parts if p)
 
 
+def _gap(d: Any) -> str | None:
+    """'25.00 (16.6%) away' for a level ahead of the price, 'passed by 5.00' for one already behind it (T-4254)."""
+    if not isinstance(d, dict) or not isinstance(d.get("rupees"), (int, float)) or not isinstance(d.get("pct"), (int, float)):
+        return None
+    return (f"{d['rupees']:,.2f} ({d['pct']:.1f}%) away" if d["rupees"] >= 0 else f"passed by {abs(d['rupees']):,.2f}")
+
+
+def _hedge_sentence(name: str, row: dict[str, Any]) -> str:
+    """T-4256: a protective hedge is told as one: what it protects, what it cost, what it is worth now, days to expiry. Its
+    stop is the pair's, a level of the protected future, never a premium stop; it has no premium targets."""
+    h = row["protection"] if isinstance(row.get("protection"), dict) else {}
+    days = h.get("days_to_expiry")
+    cost, worth = _fixed(h.get("cost")), _fixed(h.get("worth_now"))
+    parts = [str(h["protects"]) if h.get("protects") else "kept as protection",
+             f"cost {cost}" if cost else None, f"worth {worth} now" if worth else None,
+             f"{days} trading days to expiry" if isinstance(days, int) and not isinstance(days, bool) else None]
+    tail = (f"the pair's stop {_fixed(h['future_stop_level'])} is a level of the future it protects, not of this option's price"
+            if _fixed(h.get("future_stop_level")) else None)
+    return f"{name}: {_join([*parts, tail])}."
+
+
 def _position_sentence(row: dict[str, Any]) -> str:
+    """One short sentence per open position that answers 'what to do about the stop and the target': the stop in force (and
+    where it started when it was moved), how far it is from the price now, what it protects, and the next target with its
+    distance (T-4254). Every figure is one the trades service served (core/ideas/ask_subject.position_rows)."""
     now = row.get("now") if isinstance(row.get("now"), dict) else {}
     name = short_contract(row.get("name") or row.get("symbol")) or "Your position"
     if row.get("account"):   # T-4188: with two Kite accounts each position says whose it is
         name = f"{row['account']}, {name}"
-    when = _when(now.get("at"))
-    now_text = (f"now {_fixed(now.get('price'))}" + (f" ({now.get('word')}, {when})" if when and now.get("word")
-                                                     else f" ({when})" if when else "")
-                if _fixed(now.get("price")) else None)
-    ladder = [t for t in (_fixed(v) for v in row.get("targets") or []) if t]
-    reached = [t for t in row.get("targets_reached") or [] if isinstance(t, dict)]
-    targets = f"targets {', '.join(ladder)}" if ladder else None
-    if targets and reached:
-        targets += f" ({len(reached)} reached)"
+    if isinstance(row.get("protection"), dict):
+        return _hedge_sentence(name, row)
+    stop = _fixed(row.get("stop"))
+    first = _fixed(row.get("stop_first"))
     risk = row.get("risk") if isinstance(row.get("risk"), dict) else {}
-    head = _join([f"entry {_fixed(row.get('entry'))}" if _fixed(row.get("entry")) else None, now_text,
-                  f"stop {_fixed(row.get('stop'))}" if _fixed(row.get("stop")) else "no stop set",
-                  f"next target {_fixed(row.get('target'))}" if _fixed(row.get("target")) else None, targets])
-    tail = _join([risk.get("text"), f"state: {row.get('word')}" if row.get("word") else None])
-    return f"{name}: {head}" + (f"; {tail}." if tail else ".")
+    at_stop = _join([_gap(row.get("to_stop")), risk.get("text")])
+    stop_text = (f"stop {stop}" + (f" (moved from {first})" if first else "") + (f", {at_stop}" if at_stop else "")
+                 if stop else "no stop set")
+    target = _fixed(row.get("target"))
+    gap = _gap(row.get("to_target"))
+    target_text = (f"next target {target}" + (f", {gap}" if gap else "")) if target else None
+    price = f"now {_fixed(now.get('price'))}" if _fixed(now.get("price")) else None
+    state = f"state: {row.get('word')}" if row.get("word") and row.get("word") != "hold" else None
+    return f"{name}{f' ({price})' if price else ''}: {_join([stop_text, target_text, state])}."
 
 
 def _idea_sentence(row: dict[str, Any]) -> str:
@@ -170,7 +205,7 @@ def _idea_sentence(row: dict[str, Any]) -> str:
     targets = [t for t in (_fixed(v) for v in row.get("targets") or []) if t]
     when = _when(row.get("updated_at"))
     body = _join([f"entry {_fixed(row.get('entry'))}" if _fixed(row.get("entry")) else None,
-                  f"stop {_fixed(row.get('stop'))}" if _fixed(row.get("stop")) else None,
+                  (f"stop {row['stop_words']}" if row.get("stop_words") else f"stop {_fixed(row.get('stop'))}" if _fixed(row.get("stop")) else None),
                   f"targets {', '.join(targets)}" if targets else None,
                   f"status {str(row.get('status')).lower()}" if row.get("status") else None,
                   f"as of {when}" if when else None])

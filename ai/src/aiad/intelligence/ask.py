@@ -127,13 +127,21 @@ def checked_sentences(text: str, evidence: Any) -> tuple[list[str], str | None]:
 def own_answer(sentences: list[str], withheld: str | None, evidence: dict[str, Any]) -> tuple[list[str], bool]:
     """T-3808: (the sentences of an answer about your own trades, written by code?). The model's when two to four clean
     sentences passed every check; otherwise MarketMind's own sentences from the figures (each still checked)."""
-    if not withheld and 1 <= len(sentences) <= OWN_MAX_SENTENCES:
+    rows = sum(len((part or {}).get("rows") or []) for part in (evidence.get("facts") or {}).values() if isinstance(part, dict))
+    if not withheld and 1 <= len(sentences) <= max(OWN_MAX_SENTENCES, min(rows, OWN_MAX_ROWS)):   # one sentence per open position
         return sentences, False
     built = [s for s in ask_own.template_sentences(evidence.get("facts") or {}) if not sentence_problem(s, evidence)]
     return built, True
 
 
+def own_code_provider(text: str | None) -> dict[str, Any]:
+    """T-4254: the provider of MarketMind's own sentences, saying why they stand in for the AI's: no text came back (a cold
+    model that passed the deadline) or text came back and did not pass; never the old 'no AI' line for an AI that failed."""
+    return ask_own.code_provider(ask_own.FAILED_CHECKS if isinstance(text, str) and text.strip() else ask_own.NO_ANSWER)
+
+
 OWN_MAX_SENTENCES = 4
+OWN_MAX_ROWS = 8   # a display cap: the most sentences an answer about many positions may run to
 
 
 # T-2458: the words a sentence must share with a library row (besides a figure) for that row to be cited; a few
@@ -355,7 +363,7 @@ def answer(conn: sqlite3.Connection, client: str, question: str, facts: dict[str
     if evidence.get("own_question"):
         sentences, by_code = own_answer(sentences, withheld, evidence)
         if by_code:
-            withheld, provider = None, ask_own.CODE_PROVIDER
+            withheld, provider = None, own_code_provider(text)
             base["provider"] = provider
     line = gaps_line(evidence) if not withheld else None   # a withheld answer ends with its own line
     written = len(sentences)
@@ -535,7 +543,7 @@ def _own_stream(conn: sqlite3.Connection, client: str, turn: dict[str, Any], str
                "reason": withheld}   # T-3716: the AI's own answer, before MarketMind's sentences may replace it
     sentences, by_code = own_answer(sentences, withheld, evidence)
     if by_code:
-        provider = ask_own.CODE_PROVIDER
+        provider = own_code_provider(text)
     elif result is not None:
         provider = provider or provider_of(result)
     line = gaps_line(evidence)

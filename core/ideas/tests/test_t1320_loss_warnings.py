@@ -210,7 +210,10 @@ def test_risk_day_serves_the_pattern(monkeypatch):
     from ideas import risk_budget as rb, risk_budget_router as rbr
 
     now = datetime.now(IST)
-    closed = (now - timedelta(minutes=5)).isoformat()
+    # the three losses are closed inside TODAY (IST): a fixed 5 minutes back falls on yesterday between 00:00 and 00:05 and the
+    # day pattern then rightly ignores them (20 Nov 2026 midnight flake): half the time since midnight when that is shorter
+    since_midnight = now - now.replace(hour=0, minute=0, second=0, microsecond=0)
+    closed = (now - min(timedelta(minutes=5), since_midnight / 2)).isoformat()
     tracker = {"items": [{"status": "CLOSED", "realised": -r, "costs": 0.0, "closed_at": closed, "underlying": "NIFTY",
                           "option_type": "PE", "side": "BUY"} for r in (100.0, 200.0, 300.0)], "day": {}}
 

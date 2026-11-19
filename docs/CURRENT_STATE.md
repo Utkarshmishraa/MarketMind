@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `01f1b816` | 20 Nov 00:49 IST | deploy/gate of 01f1b816, check passed |
-| broker | `01f1b816` | 20 Nov 00:49 IST | deploy/gate of 01f1b816, check passed |
-| collector | `01f1b816` | 20 Nov 00:53 IST | deploy collector 01f1b816, check passed |
-| ideas | `01f1b816` | 20 Nov 00:49 IST | deploy/gate of 01f1b816, check passed |
-| jobs | `01f1b816` | 20 Nov 00:49 IST | deploy/gate of 01f1b816, check passed |
-| market-data | `01f1b816` | 20 Nov 00:49 IST | deploy/gate of 01f1b816, check passed |
-| trades | `01f1b816` | 20 Nov 00:49 IST | deploy/gate of 01f1b816, check passed |
-| web | `01f1b816` | 20 Nov 00:49 IST | deploy/gate of 01f1b816, check passed |
+| ai | `0e7ce0fb` | 20 Nov 03:05 IST | deploy/gate of 0e7ce0fb, check passed |
+| broker | `0e7ce0fb` | 20 Nov 03:05 IST | deploy/gate of 0e7ce0fb, check passed |
+| collector | `0e7ce0fb` | 20 Nov 03:06 IST | deploy collector 0e7ce0fb, check passed |
+| ideas | `0e7ce0fb` | 20 Nov 03:05 IST | deploy/gate of 0e7ce0fb, check passed |
+| jobs | `0e7ce0fb` | 20 Nov 03:05 IST | deploy/gate of 0e7ce0fb, check passed |
+| market-data | `0e7ce0fb` | 20 Nov 03:05 IST | deploy/gate of 0e7ce0fb, check passed |
+| trades | `0e7ce0fb` | 20 Nov 03:05 IST | deploy/gate of 0e7ce0fb, check passed |
+| web | `0e7ce0fb` | 20 Nov 03:05 IST | deploy/gate of 0e7ce0fb, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 20 Nov 03:06 IST · `0e7ce0fb` · collector deployed, check passed · collector at 0e7ce0fb; no ticket names this commit
+- 20 Nov 03:05 IST · `0e7ce0fb` · deployed, check passed · T-4238, T-4254, T-4255, T-4256, T-4257, T-4258, T-4259
+- 20 Nov 02:06 IST · `9fa78532` · collector deployed, check passed · collector at 9fa78532; no ticket names this commit
+- 20 Nov 02:04 IST · `9fa78532` · deployed, check passed · every service at 9fa78532; no ticket names this commit
 - 20 Nov 00:53 IST · `01f1b816` · collector deployed, check passed · collector at 01f1b816; no ticket names this commit
-- 20 Nov 00:49 IST · `01f1b816` · deployed, check passed · T-3632, T-3716, T-3721, T-3728, T-3734, T-3737, T-3743, T-3744, T-3746, T-3749, T-3750, T-3751, T-3752, T-3753, T-3754, T-3755, T-3756, T-3758, T-3759, T-3761, T-3762, T-3763, T-3764, T-3765, T-3766, T-3767, T-3769, T-3770, T-3771, T-3774, T-3775, T-3776, T-3777, T-3778, T-3779, T-3785, T-3809, T-3814, T-3865, T-3866, T-3870, T-3881, T-3892, T-3896, T-3897, T-3915, T-3946, T-3950, T-3962, T-3963, T-3972, T-3974, T-3975, T-3993, T-4008, T-4012, T-4019, T-4029, T-4038, T-4055, T-4069, T-4070, T-4074, T-4078, T-4080, T-4081, T-4083, T-4084, T-4085, T-4086, T-4087, T-4111, T-4119, T-4141, T-4146, T-4147, T-4149, T-4155, T-4160, T-4174, T-4179, T-4180, T-4191, T-4201, T-4211, T-4212, T-4214, T-4220, T-4226, T-4228, T-4230, T-4231, T-4234, T-4237, T-4238, T-4239, T-4244, T-4245, T-4246, T-4248, T-4249
-- 19 Nov 17:55 IST · `8e298fc2` · collector deployed, check passed · collector at 8e298fc2; no ticket names this commit
-- 19 Nov 17:54 IST · `8e298fc2` · deployed, check passed · T-3857, T-3913, T-4052, T-4067, T-4188, T-4216, T-4217, T-4218, T-4219, T-4221, T-4222, T-4223, T-4225, T-4227, T-4229, T-4232, T-4235
-- 19 Nov 16:05 IST · `9cc2dd05` · collector deployed, check passed · collector at 9cc2dd05; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (90):
+**Open P0/P1 tickets** (93):
 
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
 - T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
@@ -53,7 +53,7 @@
 - T-3753 P1 (in review): Owner hand-over: one current runbook page, local development from VS Code on replay data, an architecture wal…
 - T-3755 P1 (in review): What changed: a live feed of what moved for your positions, then your watch names, then the market, each line…
 - T-3756 P1 (in review): Position co-pilot: for every open position the plan, what would invalidate it, distance to stop and target in…
-- … and 65 more (Development page)
+- … and 68 more (Development page)
 
 **Waits on the owner** (9; the Development page's Needs you rule):
 
@@ -67,7 +67,7 @@
 - T-3967 (todo): Kite API list puts 'Orders and trades' and 'Publisher (offsite orders)' under 'Future'
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 
-**In-session checks pending** (76; open tickets whose notes say Monday or in session):
+**In-session checks pending** (77; open tickets whose notes say Monday or in session):
 
 - T-3734 (in review): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
 - T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
@@ -94,7 +94,7 @@
 - T-3870 (in review): Broker reads lose their source while ideas restarts (News watch list) and the Kite gateway shadow fails witho…
 - T-3875 (in progress): Trades calls MIDCPNIFTY stale and cannot value futures while market-data serves the price live
 - T-3879 (in progress): Mood says no GIFT NIFTY was read while every page header shows GIFT Nifty live
-- … and 51 more (Development page)
+- … and 52 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in

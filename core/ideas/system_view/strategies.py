@@ -41,6 +41,8 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+import time
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -97,6 +99,32 @@ def _attempt(read: Callable[[], Any]) -> Any:
 
 def _unread(what: str, why: str) -> dict:
     return {"status": "unavailable", "reason": f"{what} could not be read: {why}"}
+
+
+# ------------------------------------------------------------------------------------------------ reads kept between builds
+# Live 20 Nov 2026 (lead finding, no ticket yet: this part's build went from 154 ms to 1.5-4.3 s after the plain-words System cards joined): every
+# build, every 30 s, re-read what a finished session never changes again (ten sessions of lane counts, the whole session's
+# lane log with seven JSON paths a row, the write-once research files, the stock bar folders). Now each is read once and only
+# what can have changed is read again. One lock: the part is built one build at a time, tests may build from threads.
+_KEPT = threading.Lock()
+_HISTORY_KEPT: dict[tuple, list[dict]] = {}     # (database, mode, session) -> the earlier sessions' counts: final once read
+_ROWS_KEPT: dict[tuple, dict] = {}              # (database, mode, session) -> {"last": newest log id read, "rows": [(id, row)]}
+_ALERTS_KEPT: dict[tuple, tuple[float, list[dict]]] = {}   # (database, mode, session) -> (read time, the alerts) of a FINISHED session
+_REGISTRY_KEPT: dict[str, tuple] = {}           # file -> ((mtime_ns, size), its parsed body): the files are write-once
+_BARS_KEPT: dict[tuple, tuple[float, dict]] = {}   # (root, day, previous) -> (monotonic read time, the counts)
+SESSIONS_KEPT = 3
+BARS_KEPT_S = 600.0     # UNCALIBRATED technical bound: a closed day's stored bar folders change only when a repair or backfill adds one;
+#                         a finished session's alert chain gains a "first shown" time only when a tab is opened on it later
+
+
+def _kept_key(store, session: str) -> tuple:
+    return (str(store.database_path), store.mode, session)
+
+
+def _trim(kept: dict) -> None:
+    """Keep the newest SESSIONS_KEPT sessions of one cache (the key's last part is the session)."""
+    for key in sorted(kept, key=lambda k: k[-1])[:-SESSIONS_KEPT]:
+        del kept[key]
 
 
 # ------------------------------------------------------------------------------------------------ collector + freshness
@@ -162,6 +190,10 @@ def stock_bars(root: Path | None, day: str | None, previous: str | None) -> dict
     base = Path(root) / "market_minds" / "bars_1m"
     if not base.is_dir():
         return None
+    with _KEPT:
+        held = _BARS_KEPT.get((str(root), day, previous))
+    if held is not None and time.monotonic() - held[0] < BARS_KEPT_S:
+        return dict(held[1])
     spots = {f"symbol={spot.replace(' ', '_')}" for spot in INDEX_SPOT_NAMES.values()} | \
         {f"symbol={spot}" for spot in INDEX_SPOT_NAMES.values()}
     have = usual = 0
@@ -171,7 +203,12 @@ def stock_bars(root: Path | None, day: str | None, previous: str | None) -> dict
                 continue
             have += os.path.isdir(os.path.join(entry.path, f"date={day}"))
             usual += bool(previous) and os.path.isdir(os.path.join(entry.path, f"date={previous}"))
-    return {"day": day, "have": have, "usual": usual, "previous": previous}
+    counts = {"day": day, "have": have, "usual": usual, "previous": previous}
+    with _KEPT:
+        _BARS_KEPT[(str(root), day, previous)] = (time.monotonic(), counts)
+        for old in sorted(_BARS_KEPT, key=lambda k: k[1])[:-SESSIONS_KEPT]:
+            del _BARS_KEPT[old]
+    return dict(counts)
 
 
 def _by_kind(block: Any) -> dict:
@@ -265,19 +302,31 @@ def freshness_block(engine: dict | None, engine_error: str | None, phase: str, r
 
 # ---------------------------------------------------------------------------------------------------------- lane log
 def lane_rows(store, session: str) -> list[dict]:
-    """The session's lane log, one dict a row, with the audit's scenario and regime (json_extract: no row parsed)."""
+    """The session's lane log, one dict a row, with the audit's scenario and regime (json_extract: no row parsed).
+    20 Nov 2026: the log is append-only, so a build reads only the rows written since the last one (``id`` past the newest read)
+    and keeps the earlier ones; a finished session is read once. Same rows, same order (fired_at, then id) as one read."""
+    key = _kept_key(store, session)
+    with _KEPT:
+        held = _ROWS_KEPT.get(key) or {"last": 0, "rows": []}
     with store.connect() as conn:
         cur = conn.execute(
-            "SELECT trigger_id, state, failed_check, source, family, words, bar_close_at, fired_at, symbol, side,"
+            "SELECT id, trigger_id, state, failed_check, source, family, words, bar_close_at, fired_at, symbol, side,"
             " json_extract(quote_json, '$.audit.scenario.id'), json_extract(quote_json, '$.audit.regime.state'),"
             " json_extract(quote_json, '$.audit.regime.current'), json_extract(quote_json, '$.audit.regime.previous'),"
             " json_extract(quote_json, '$.audit.regime.change_reason'), json_extract(quote_json,"
-            " '$.audit.scenario.config_hash') FROM option_lane_log WHERE mode=? AND session=? ORDER BY fired_at, rowid",
-            (store.mode, session))
+            " '$.audit.scenario.config_hash') FROM option_lane_log WHERE mode=? AND session=? AND id>?"
+            " ORDER BY id", (store.mode, session, held["last"]))
         keys = ("trigger_id", "state", "failed_check", "source", "family", "words", "bar_close_at", "fired_at",
                 "symbol", "side", "scenario", "regime_state", "regime_current", "regime_previous", "regime_reason",
                 "scenario_hash")
-        return [dict(zip(keys, row)) for row in cur.fetchall()]
+        new = [(row[0], dict(zip(keys, row[1:]))) for row in cur.fetchall()]
+    if new:
+        rows = sorted([*held["rows"], *new], key=lambda r: (r[1]["fired_at"], r[0]))
+        held = {"last": max(r[0] for r in new), "rows": rows}
+        with _KEPT:
+            _ROWS_KEPT[key] = held
+            _trim(_ROWS_KEPT)
+    return [row for _id, row in held["rows"]]
 
 
 def lane_session(store, today: str) -> str | None:
@@ -367,13 +416,23 @@ def lane_history(store, session: str, n: int = HISTORY_SESSIONS) -> list[dict]:
     """T-4244: the lane's alerts and candidates in each of the ``n`` sessions before ``session`` that had a decision, newest
     first (one decision a trigger, as ``decisions`` counts)."""
     from datetime import date, timedelta
+    key = (*_kept_key(store, session), n)
+    with _KEPT:
+        held = _HISTORY_KEPT.get(key)
+    if held is not None:   # 20 Nov 2026: the sessions BEFORE ``session`` are finished: their counts never change
+        return [dict(h) for h in held]
     since = (date.fromisoformat(session) - timedelta(days=HISTORY_DAYS)).isoformat()   # bounds the scan: ten sessions fit
     with store.connect() as conn:
         rows = conn.execute(
             "SELECT session, COUNT(DISTINCT trigger_id), COUNT(DISTINCT CASE WHEN state='ALERTED' THEN trigger_id END)"
             " FROM option_lane_log WHERE mode=? AND session<? AND session>=? GROUP BY session ORDER BY session DESC"
             " LIMIT ?", (store.mode, session, since, n)).fetchall()
-    return [{"session": r[0], "candidates": int(r[1]), "alerts": int(r[2])} for r in rows]
+    out = [{"session": r[0], "candidates": int(r[1]), "alerts": int(r[2])} for r in rows]
+    with _KEPT:
+        _HISTORY_KEPT[key] = out
+        for old in sorted(_HISTORY_KEPT, key=lambda k: k[2])[:-SESSIONS_KEPT]:
+            del _HISTORY_KEPT[old]
+    return [dict(h) for h in out]
 
 
 def _middle(values: list[int]) -> float:
@@ -672,9 +731,24 @@ def read_registry(base: Path | None = None) -> dict:
     out = {}
     for kind in ("strategies", "experiments"):
         folder = root / kind
-        rows = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(folder.glob("*.json"))] if folder.is_dir() else []
+        rows = [_registry_file(p) for p in sorted(folder.glob("*.json"))] if folder.is_dir() else []
         out[kind] = sorted(rows, key=lambda e: str(e.get("recorded_at")))
     return out
+
+
+def _registry_file(path: Path) -> dict:
+    """One registry file, parsed once while it is unchanged (20 Nov 2026): the files are write-once, so a build only lists the
+    folder and stats each file; a file that changed (or is new) is read again."""
+    stat = path.stat()
+    stamp = (stat.st_mtime_ns, stat.st_size)
+    with _KEPT:
+        held = _REGISTRY_KEPT.get(str(path))
+    if held is not None and held[0] == stamp:
+        return held[1]
+    body = json.loads(path.read_text(encoding="utf-8"))
+    with _KEPT:
+        _REGISTRY_KEPT[str(path)] = (stamp, body)
+    return body
 
 
 # ------------------------------------------------------------------------------------------------------------ verdict
@@ -771,26 +845,45 @@ def _book():
     return registry.load(runtime_switches.apply(load_params()))   # exactly what the live lane reads (service.params)
 
 
-def timing_block(store, session: str | None) -> dict | None:
+def timing_block(store, session: str | None, finished: bool = False) -> dict | None:
     """T-4012: p50 / p95 of the session's lane alerts from candle close to alert (option_lane/timing_read.py), against the
-    lane's own target and hard limit (ideas.yaml option_lane); None when there is no session to read."""
+    lane's own target and hard limit (ideas.yaml option_lane); None when there is no session to read. ``finished``: the
+    session is over (not today), so what was read of it is kept (20 Nov 2026)."""
     if session is None:
         return None
     from ideas.ideas.option_lane import timing_read
     from shared.contracts.ideas_params import load_params
     lane = load_params()["option_lane"]
-    return timing_read.build(timing_read.alert_rows(store, session), session, float(lane["target_delay_s"]),
-                             float(lane["hard_delay_s"]))
+    key = _kept_key(store, session)
+    with _KEPT:
+        held = _ALERTS_KEPT.get(key) if finished else None
+    if held is not None and time.monotonic() - held[0] < BARS_KEPT_S:
+        alerts = held[1]   # 20 Nov 2026: a finished session's alert chain is read again only after BARS_KEPT_S (today's, each build)
+    else:
+        alerts = timing_read.alert_rows(store, session)
+        if finished:
+            with _KEPT:
+                _ALERTS_KEPT[key] = (time.monotonic(), alerts)
+                _trim(_ALERTS_KEPT)
+    return timing_read.build(alerts, session, float(lane["target_delay_s"]), float(lane["hard_delay_s"]))
 
 
 def collect(store, now: datetime, *, registry_base: Path | None = None) -> dict:
-    """Read every source (a worker thread) and build the body."""
+    """Read every source (a worker thread) and build the body. 20 Nov 2026: the collector's /health (an HTTP read of up to its 3 s
+    bound) is asked beside the store and file reads, not before them, so a slow collector no longer adds its wait to theirs."""
     import shared.session
+    from concurrent.futures import ThreadPoolExecutor
     from ideas import data_collection, ops_board
     schedule = shared.session.load()
     phase, _ = data_collection.phase_of(now, schedule)
-    engine, engine_error = data_collection._engine_health()
-    resting = ops_board.collector_resting(now, schedule=schedule) if engine is None else None
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="strategies-collector") as pool:
+        asked = pool.submit(lambda: data_collection._engine_health())   # the one GET /health reader
+        return _collect_rest(store, now, registry_base, schedule, phase, asked, ops_board)
+
+
+def _collect_rest(store, now: datetime, registry_base: Path | None, schedule, phase: str, asked, ops_board) -> dict:
+    import shared.session
+    from ideas import data_collection
     today = now.astimezone(shared.session.IST).date().isoformat()
     session = _attempt(lambda: lane_session(store, today))
     rows = session if isinstance(session, Failed) else ([] if session is None else _attempt(lambda: lane_rows(store, session)))
@@ -800,13 +893,17 @@ def collect(store, now: datetime, *, registry_base: Path | None = None) -> dict:
     bars = None if phase == "session" or isinstance(newest_closed, Failed) or newest_closed is None else _attempt(
         lambda: stock_bars(root, newest_closed.isoformat(),
                            shared.session.previous_session(newest_closed, schedule=schedule).isoformat()))
+    open_rows = _attempt(lambda: open_lane_ideas(store))
+    book, entries, lane = _attempt(_book), _attempt(lambda: read_registry(registry_base)), _attempt(lane_cap)
+    indices = _attempt(lambda: data_collection.index_sessions(root))
+    history = None if not isinstance(session, str) else _attempt(lambda: lane_history(store, session))
+    timing = None if isinstance(session, Failed) else _attempt(
+        lambda: timing_block(store, session, finished=isinstance(session, str) and session < today))
+    engine, engine_error = asked.result()
+    resting = ops_board.collector_resting(now, schedule=schedule) if engine is None else None
     return build(now, phase=phase, engine=engine, engine_error=engine_error, resting=resting,
-                 session=None if isinstance(session, Failed) else session, rows=rows,
-                 open_rows=_attempt(lambda: open_lane_ideas(store)), book=_attempt(_book),
-                 registry_entries=_attempt(lambda: read_registry(registry_base)), lane=_attempt(lane_cap),
-                 indices=_attempt(lambda: data_collection.index_sessions(root)), bars=bars,
-                 history=None if not isinstance(session, str) else _attempt(lambda: lane_history(store, session)),
-                 timing=None if isinstance(session, Failed) else _attempt(lambda: timing_block(store, session)))
+                 session=None if isinstance(session, Failed) else session, rows=rows, open_rows=open_rows, book=book,
+                 registry_entries=entries, lane=lane, indices=indices, bars=bars, history=history, timing=timing)
 
 
 def reader(store) -> Callable[[], Any]:

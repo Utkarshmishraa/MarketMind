@@ -21,16 +21,16 @@ def _takeable(alert: dict) -> dict:
 
 
 def test_a_takeable_strategy_idea_is_act_now_while_unseen():
-    row = desk_view.alert_row(_takeable(strategy_alert()), "2026-11-16T05:00:00+00:00")
+    row = desk_view.alert_row(_takeable(strategy_alert()))
     assert row["band"] == desk_view_words.ACT and row["takeable"] is True
     assert {"text": "Takeable", "tone": "info"} in row["chips"]
     assert row["certification"] == "Certified and approved by you: takeable"
 
 
 def test_a_not_takeable_strategy_idea_is_never_act_now():
-    row = desk_view.alert_row(strategy_alert(), "2026-11-16T05:00:00+00:00")
+    row = desk_view.alert_row(strategy_alert())
     assert row["band"] == desk_view_words.WATCH and row["takeable"] is False
-    seen = desk_view.alert_row({**_takeable(strategy_alert()), "acked": True}, "2026-11-16T05:00:00+00:00")
+    seen = desk_view.alert_row({**_takeable(strategy_alert()), "acked": True})
     assert seen["band"] == desk_view_words.INFO
 
 

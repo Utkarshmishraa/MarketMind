@@ -22,6 +22,14 @@ describe('the day-type call block', () => {
     expect(v.label).toMatch(/^Research, not yet calibrated: counts/);        // the label in plain words
   });
 
+  it('T-4258: a model that never made a call on any past session says so, not "1556 of them had no call"', () => {
+    const never = dayTypeView({...BASE, state: 'WAITING', record: [], sample: {scored_sessions: 1556, scored_from: '2018-01-01', scored_to: '2024-04-25', days: 1556, no_call: 1556}});
+    expect(never.scored).toBe('This model has not made a call on any past session yet.');
+    expect(never.scored).not.toMatch(/1556/);
+    const some = dayTypeView({...BASE, state: 'WAITING', sample: {scored_sessions: 1556, scored_from: '2018-01-01', scored_to: '2024-04-25', days: 1556, no_call: 1500}});
+    expect(some.scored).toBe('Scored on 1556 past sessions (2018 to 2024); 1500 of them had no call.');
+  });
+
   it('says no call with the reason, waits before the call time, and states a table not built yet', () => {
     const none = dayTypeView({...BASE, state: 'NO_CALL', today: {call: null, reason: 'no call: the table was last built through 2026-11-17, not yesterday\'s close'}});
     expect(none.head).toBe('No call today');

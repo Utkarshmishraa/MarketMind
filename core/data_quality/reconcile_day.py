@@ -69,6 +69,7 @@ def engine_bars(store_root: Path, symbols, session: date) -> tuple[dict, str | N
 
 
 OPTION = re.compile(r"\d(CE|PE)$")
+STREAM_MISSED_SOURCE = "HIST_BACKFILL"   # collector.bars: a minute the live series lacked, filled from Kite history
 
 
 def session_grid(session: date, segment: str, schedule=None) -> set[str]:
@@ -141,12 +142,16 @@ def _judged(symbols: list[str], kite: dict, read, grid: set[str]) -> dict:
     absent, lost, thin = [], {}, 0
     stored = 0
     hit: dict[str, int] = {}
+    filled: dict[str, int] = {}
     for symbol in symbols:
-        held = _minutes(read(symbol))
+        bars_held = read(symbol)
+        held = _minutes(bars_held)
         if not held:
             absent.append(symbol)
             continue
         stored += 1
+        for minute in _minutes(b for b in bars_held if STREAM_MISSED_SOURCE in str(b.source)):
+            filled[minute] = filled.get(minute, 0) + 1
         theirs = _minutes(kite.get(symbol) or [])
         gone = sorted((grid - held) & theirs)
         if gone:
@@ -158,7 +163,11 @@ def _judged(symbols: list[str], kite: dict, read, grid: set[str]) -> dict:
             "lost_minutes": sum(len(v) for v in lost.values()), "lost": dict(sorted(lost.items())),
             "symbols_with_loss": len(lost), "minutes_neither_holds": thin,
             # a stream outage hits most names at once; a lone name's hole is that name's
-            "outage_minutes": sorted(m for m, n in hit.items() if 2 * n >= max(1, stored))}
+            "outage_minutes": sorted(m for m, n in hit.items() if 2 * n >= max(1, stored)),
+            # the minutes the stream never built for most names and a later Kite read filled in (the collector's re-warm
+            # after a late login, or a reconnect gap's refill): those names are whole in the store, so they are no
+            # "loss", but the stream-only stocks (which that fill never reaches) missed the same minutes
+            "stream_missed_minutes": sorted(m for m, n in filled.items() if 2 * n >= max(1, stored))}
 
 
 def _day_text(session: date) -> str:
@@ -193,7 +202,7 @@ def capture_check(session: date, kite: dict, store_root: Path, data_dir: Path, *
         stock_rows["not_equity_why"] = "F&O names with no NSE equity (an index root): never streamed as a stock, not judged"
     listed, why = evening_stream_list.names_for(data_dir, session)
     listed = [s for s in listed if s not in set(stocks)]
-    outage = set(stock_rows["outage_minutes"])
+    outage = set(stock_rows["outage_minutes"]) | set(stock_rows["stream_missed_minutes"])
     stream = {"expected": len(listed), "stored": sum(1 for s in listed if read(s)),
               "absent": sorted(s for s in listed if not read(s)), "list": why or "the evening list for this session",
               # a stream-only stock trades thinly, so a hole is only judged in the minutes the whole stream lost

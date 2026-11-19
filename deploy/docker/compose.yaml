@@ -992,6 +992,7 @@ services:
       AIAD_ANALYSIS_PROVIDERS: local
       AIAD_MODEL_EVAL_DIR: /var/lib/aiad-eval   # T-3650: the round results the AI page shows (read-only bind below)
       AIAD_NEWS_EMBED_BESIDE_MODEL: "1"   # T-3122 (owner 6 Nov): Ollama holds two models on the GPU (OLLAMA_MAX_LOADED_MODELS=2 on the host)
+      AIAD_CHANNEL_WATCH: "1"   # T-4238 (owner 19 Nov: "chrome extension can be built to read that specific channel"): the DOM-only extension posts only inside 09:20-15:25 with the app's own token; nothing arrives until the owner pairs it
     volumes:
       - type: volume
         source: aiad-state

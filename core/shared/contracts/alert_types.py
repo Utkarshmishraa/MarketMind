@@ -24,6 +24,10 @@ NEWS_SOURCE_SILENT = "NEWS_SOURCE_SILENT"
 # T-3612: a ready multi-leg setup the Desk proposes (ideas/ideas/strategy_ideas); INFO, never takeable, never an order
 STRATEGY_IDEA = "STRATEGY_IDEA"
 STRATEGY_PRODUCER = "strategy_ideas"
+# T-4259: the alerts about the system, not about an idea or a trade: they live in the alert strip and on System, never in the
+# Ideas page's rows or its Take now count (the one list; the browser's strip reads the alert's own payload)
+SERVICE_DOWN = "SERVICE_DOWN"   # T-2126: a watchdog incident (a service unhealthy or down, the stream down in session)
+SYSTEM_KINDS = frozenset({SERVICE_DOWN, CAPTURE_LOSS, BACKUP_DRIVE_MISSING, NEWS_SOURCE_SILENT})
 
 
 class AlertTypesError(ValueError):

@@ -179,8 +179,8 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
     };
     const served = servedNeedsYou(monitor);   // T-3825: the Ideas page's Act now list decides an idea's act now
     // T-4185 (live 19 Nov 2026: Ideas 'Take now 5', the bell 4): an alert the Ideas page lists under Take now needs you in the bell
-    // and the panel too, a service, capture or backup-drive alert included (a silent news-source alert is never in Take now,
-    // T-3738): one list
+    // and the panel too: one list. T-4259: a system alert (service, lost data, backup drive, news source) is no longer in Take
+    // now, so it is listed in this panel without act now
     const servedAlert = (e) => Boolean(served && served.alerts.has(str(e.id)));
     const shownIdeas = new Set(effects.map((e) => str(e.ideaId)).filter(Boolean));
     for (const e of effects) {

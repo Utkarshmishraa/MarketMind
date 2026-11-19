@@ -30,7 +30,10 @@ def stop_note(pair: dict) -> str:
     15:40", both joined by a dot), "" for a stop that never trailed and has not ended."""
     now, initial = pair.get("stop_now"), pair.get("stop_initial")
     parts = []
-    if pair.get("stop_trailed") and isinstance(now, (int, float)) and isinstance(initial, (int, float)):
+    if pair.get("stop_trailed") and pair.get("stop_reason") == "STOP_TO_COST" and isinstance(initial, (int, float)):
+        # T-4255: a stop at the entry price is not "no risk shown": it was moved there from the first stop, on the way up
+        parts.append(f"moved to cost (the entry price) from {initial:,.2f}{hhmm(pair.get('stop_moved_at'))}")
+    elif pair.get("stop_trailed") and isinstance(now, (int, float)) and isinstance(initial, (int, float)):
         parts.append(f"trailed {'up' if now > initial else 'down'} from {initial:,.2f}{hhmm(pair.get('stop_moved_at'))}")
     if pair.get("ended_at"):
         parts.append(f"ended{hhmm(pair['ended_at'])}")

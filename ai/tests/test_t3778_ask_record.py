@@ -62,7 +62,7 @@ def test_a_checked_model_answer_is_kept_and_labelled(conn):
 def test_a_rate_the_record_does_not_hold_is_never_shown_the_code_sentences_say_not_enough(conn):
     invented = "Your index calls won 58% of 12 trades, which is a good edge."      # no such figure in the card
     out = ask.answer(conn, "mia", QUESTION, record_facts(), run=model(invented))
-    assert out["provider"] == ask_own.CODE_PROVIDER and out["withheld"] is None
+    assert out["provider"] == ask_own.code_provider(ask_own.FAILED_CHECKS) and out["withheld"] is None
     assert out["sentences"] == [
         "All your closed trades: 41 trades, 19 won and 22 lost, -Rs 4,210.50 net after charges, win rate 46%.",
         "Index calls bought: 12 trades, 7 won and 5 lost, Rs 1,830.25 net after charges, "
@@ -73,7 +73,7 @@ def test_a_rate_the_record_does_not_hold_is_never_shown_the_code_sentences_say_n
 def test_no_model_answer_still_gives_the_figures_by_code_and_two_accounts_are_named(conn):
     accounts = [{"account": "Account A", "trades": 41, "rows": [ALL]}, {"account": "Account B", "trades": 12, "rows": [CALLS]}]
     out = ask.answer(conn, "mia", QUESTION, record_facts(accounts=accounts), run=model(""))
-    assert out["provider"] == ask_own.CODE_PROVIDER
+    assert out["provider"] == ask_own.code_provider(ask_own.NO_ANSWER)
     assert out["sentences"][0].startswith("Account A, All your closed trades: 41 trades")
     assert out["sentences"][1].startswith("Account B, Index calls bought: 12 trades")
 

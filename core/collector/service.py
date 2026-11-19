@@ -669,7 +669,7 @@ class Engine:
             return
         self._warm_cred_missing = False
         emit("rewarm_after_late_login", day=today.isoformat())
-        await self._backfill(list(self.runtimes), today, full_day=True)
+        await self._backfill(list(self.runtimes), today, full_day=True, retry_pending=True)
 
     def _history_path(self, symbol: str) -> Path:
         replay = shared.data_dirs.under(self.mia_root, shared.data_dirs.BACKTEST_DATA_DIR)
@@ -1058,14 +1058,19 @@ class Engine:
                                     "Kite history for that minute"}})
 
     async def _backfill(self, symbols: list[str], day: date, full_day: bool = False,
-                        gap_start: datetime | None = None, gap_end: datetime | None = None, attempt: int = 0) -> None:
+                        gap_start: datetime | None = None, gap_end: datetime | None = None, attempt: int = 0,
+                        retry_pending: bool = False) -> None:
         """Merge Kite 1m candles of ``day`` into each symbol's series. A symbol stays gap_open (no signals) until its
         own fill succeeds. Gap recovery requests only its affected closed-minute range; startup/rewarm still requests
         the full session. Rate limited by warmup.RateLimiter; never logs in.
         T-2494: a gap refill waits until the gap's last minute has settled at Kite (its end + HISTORY_COMPLETE_GRACE):
         it used to fetch at once, leaving the reconnect minute's partial live bar unrepaired (or storing Kite's
         unsettled one), and a gap wholly in forming minutes was never refilled. A symbol that fails (or is not reached
-        after a refused Kite session) is asked again after REFILL_RETRY_S; it used to stay gap-open all day."""
+        after a refused Kite session) is asked again after REFILL_RETRY_S; it used to stay gap-open all day.
+        Late-login readiness (20 Nov 2026): ``retry_pending`` is the re-warm after a late login (``_maybe_rewarm``). It
+        clears its flag before it runs, so a symbol that failed, or the symbols after a refused Kite session (the loop
+        stops at the first refusal), were never asked again: they stayed gap-open until the evening. They are now asked
+        again like any gap refill. The start-up fill with no login at all does not (nothing to retry against)."""
         now = self.now().astimezone(IST)
         open_at = _session_open_at(day)       # schedule open (Muhurat 14:20); None: no era
         end = now.replace(second=0, microsecond=0) - timedelta(minutes=1)
@@ -1103,7 +1108,7 @@ class Engine:
         finally:   # spec 16: one line per refill (never per symbol)
             emit("gap_refilled", symbols=len(symbols), refilled=refilled, failed=failed, full_day=full_day,
                  start=start.isoformat(), end=end.isoformat())
-            if pending and not full_day:        # the start-up fill's late-login retry is R-095's (_maybe_rewarm)
+            if pending and (not full_day or retry_pending):   # the start-up fill's late-login retry is R-095's (_maybe_rewarm)
                 wait = REFILL_RETRY_S[min(attempt, len(REFILL_RETRY_S) - 1)]
                 self._want_refill(pending, day, start,
                                   gap_end.astimezone(IST).replace(second=0, microsecond=0) if gap_end is not None else end,

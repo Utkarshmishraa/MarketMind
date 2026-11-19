@@ -57,6 +57,7 @@ def stop_pair(idea: dict) -> dict:
     * ``stop_initial``: the stop at entry (``exit_state.initial_stop``, else the entry event's stop, else the first
       trail's ``previous_stop``, else the stop itself: an idea that never trailed has one stop);
     * ``stop_trailed``: they differ; ``stop_moved_at``: the ISO time of the event that last moved the stop;
+      ``stop_reason``: ``STOP_TO_COST`` when that move put the stop at the entry price (T-4255), else None;
     * ``ended_at``: the time of an ended idea's last event (its status is final), else None.
     Reads the idea dict as stored or listed (events need ``type`` and ``at``; ``detail`` only for the stop at entry
     fallbacks). Pure; nothing is rewritten. Every surface that names an idea's stop (the Ideas card and its case, Ask, the
@@ -72,9 +73,13 @@ def stop_pair(idea: dict) -> dict:
     if initial is None:
         initial = now
     trailed = bool(now is not None and initial is not None and now != initial)
-    moved = next((e.get("at") for e in reversed(events) if _moves_stop(e)), None) if trailed else None
+    mover = next((e for e in reversed(events) if _moves_stop(e)), None) if trailed else None
+    moved = (mover or {}).get("at")
+    # T-4255: why the stop last moved: the stop to cost (the entry price: a stop that no longer loses money) or a trail step
+    reason = (str((mover.get("detail") or {}).get("reason") or "") or str(mover.get("type") or "")) if mover else None
     ended = events[-1].get("at") if events and str(idea.get("status") or "").upper() in ENDED_STATUS else None
-    return {"stop_now": now, "stop_initial": initial, "stop_trailed": trailed, "stop_moved_at": moved, "ended_at": ended}
+    return {"stop_now": now, "stop_initial": initial, "stop_trailed": trailed, "stop_moved_at": moved,
+            "stop_reason": "STOP_TO_COST" if reason == "STOP_TO_COST" else None, "ended_at": ended}
 
 
 def ended_levels(idea: dict) -> dict | None:

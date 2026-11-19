@@ -31,7 +31,7 @@ def drive(tmp_path, creds, steps, monkeypatch):
         eng = engine(tmp_path, clock, creds)
         await eng.start()
 
-        async def fake_backfill(symbols, day, full_day=False):
+        async def fake_backfill(symbols, day, full_day=False, **_kwargs):
             calls.append((len(symbols), day, full_day))
         await eng._session_tick()                               # warm-up (REST fails: no credential / or ok)
         eng._backfill = fake_backfill
@@ -111,3 +111,38 @@ def test_session_invalid_retry_backs_off_outside_the_window(tmp_path):
     assert c2._invalid_retry_delay(1000.0) == 0.1               # inside the window: the normal fast retry
     c3, _, _ = make_collector(tmp_path / "x", credentials=lambda: (None, None))
     assert c3._invalid_retry_delay(1000.0) == 0.1               # default (no idle config): unchanged
+
+
+def test_a_refused_session_during_the_rewarm_leaves_the_rest_to_be_asked_again(tmp_path, monkeypatch):
+    """Late-login readiness (owner 20 Nov 2026: he logs in at 15:00 and the day must still fill). The re-warm clears its
+    flag before it runs. Old code: when Kite refused the session at the first symbol the loop stopped and no symbol was
+    ever asked again (nothing re-armed the flag, and a full-day fill queued no retry), so every symbol stayed gap-open
+    until the evening. Now the symbols not filled go to the gap-refill queue."""
+    clock = [at(9, 46)]
+    creds = [(None, None)]
+    monkeypatch.setattr(httpx, "get", lambda *_a, **_k: type("Health", (), {
+        "status_code": 200, "json": lambda self: {"kite_logged_in": bool(creds[0][0])}})())
+
+    class Refused(Exception):
+        session_invalid = True
+
+    async def run():
+        eng = engine(tmp_path, clock, creds)
+        await eng.start()
+        await eng._session_tick()                               # warm-up with no login
+        assert eng._warm_cred_missing is True
+
+        async def refuse(*_args, **_kwargs):
+            raise Refused("Kite session expired")
+        eng._fetch = refuse
+        clock[0] = at(10, 0)
+        creds[0] = ("k", "t")
+        await eng._session_tick()                               # the late-login re-warm: refused at the first symbol
+        waiting = dict(eng._refill_due)
+        await eng.shutdown()
+        return eng, waiting
+
+    eng, waiting = asyncio.run(run())
+    assert eng._warm_cred_missing is False                      # the flag stays spent: no second full-day run
+    assert set(waiting) == set(eng.runtimes)                    # every symbol (failed and not reached) waits for a retry
+    assert all(entry["day"] == at(10, 0).date() for entry in waiting.values())
