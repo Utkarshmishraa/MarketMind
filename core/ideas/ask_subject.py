@@ -97,17 +97,17 @@ _IDEA_OUTCOMES = re.compile(rf"\b(?:{_IDEA_WORD}\W+(?:\w+\W+){{0,4}}?{_IDEA_RESU
 IDEA_RECORD_SOURCE = "MarketMind paper record: closed ideas priced on live data, after costs, by idea type"
 IDEA_RECORD_LABEL = ("PAPER RECORD (not your trades): what each idea type did when followed on one lot, after costs; "
                      "a type under the reporting minimum shows no average")
-MAX_IDEA_TYPES = 12   # the types an Ask card carries (most ideas first); the Desk lists them all
 
 
 def asks_about_idea_outcomes(question: str | None) -> bool:
     return bool(_IDEA_OUTCOMES.search(str(question or "")))
 
 
-def idea_record_part(records: Any, min_n: int) -> tuple[dict | None, str | None]:
+def idea_record_part(records: Any, min_n: int, cards: int = 12) -> tuple[dict | None, str | None]:
     """(the idea-outcomes part of an Ask card from ``paper_scores.type_records``: per idea type its closed paper ideas, the
     trading days they came from and, only at ``min_n`` ideas or more, the mean net rupees per lot and mean net R after
-    costs; the reason when the record gave nothing). Nothing here computes a result: the means are the ledger's own."""
+    costs; the reason when the record gave nothing). ``cards``: the most types one Ask card carries (most ideas first; a
+    display cap, not a trading value). Nothing here computes a result: the means are the ledger's own."""
     none = "no idea has a priced paper outcome yet"
     if not isinstance(records, dict) or not records:
         return None, none
@@ -130,7 +130,7 @@ def idea_record_part(records: Any, min_n: int) -> tuple[dict | None, str | None]
         return None, none
     rows.sort(key=lambda r: (-r["ideas"], r["words"]))
     return {"available": True, "source": IDEA_RECORD_SOURCE, "label": IDEA_RECORD_LABEL, "min_n": min_n,
-            "types": len(rows), "rows": rows[:MAX_IDEA_TYPES]}, None
+            "types": len(rows), "rows": rows[:cards]}, None
 
 
 def asks_about_own(question: str | None) -> bool:
