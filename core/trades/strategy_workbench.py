@@ -33,6 +33,7 @@ import shared.session
 from shared.contracts import event_risk as er
 from shared.contracts import strategy_legs as sl
 from shared.contracts import strategy_math as sm
+from shared.contracts import structure_names as sn
 from shared.contracts.kite_history import family_reads_per_second
 from shared.contracts.kite_names import option_is_index
 from shared.contracts import kite_session
@@ -475,7 +476,7 @@ class Workbench:
         events = self._warm(now, schedule, view, payloads, self._events(view["strategies"], payloads, now))
 
         def joined(s: dict, risk: dict | None = None) -> dict:
-            return {**s, "math": strategy_math(s["legs"], payloads, now, cfg=cfg, schedule=schedule,
+            return {**s, "recognised": recognise(with_quantities(s["legs"], payloads)), "math": strategy_math(s["legs"], payloads, now, cfg=cfg, schedule=schedule,
                                                margin=self.kite.margin, charges=self.kite.charges,
                                                underlying=s.get("underlying"), events=risk,
                                                entry_at=entry_of(s, payloads) if risk is not None else None,
@@ -494,7 +495,7 @@ class Workbench:
                     legs.append(singles.get(key) or {"leg_key": key})
             ok = all("instrument_type" in leg for leg in legs)
             structure = " + ".join(sl.exposure(leg) for leg in legs) if ok else None
-            suggestions.append({**s, "legs": legs, "structure": structure,
+            suggestions.append({**s, "legs": legs, "structure": structure, "recognised": recognise(with_quantities(legs, payloads)) if ok else None,
                                 "math": strategy_math(legs, payloads, now, cfg=cfg, schedule=schedule, margin=None,
                                                       margin_reason=SUGGESTION_MARGIN,
                                                       underlying=s.get("underlying"),
@@ -503,6 +504,27 @@ class Workbench:
         return {"as_of": _iso(now), "contract": sl.CONTRACT, "label": LABEL, "information_only": True,
                 "margin_note": sm.MARGIN_NOTE, "strategies": strategies, "single_legs": single_legs,
                 "suggestions": suggestions, "unreadable_legs": view["unreadable_legs"]}
+
+
+def with_quantities(legs: list[dict], payloads: dict[str, dict]) -> list[dict]:
+    """The legs with the quantity of the personal position each references (a stored strategy leg holds only its lots
+    ratio): the classifier then compares real quantities, e.g. a base leg against the option that covers it."""
+    out = []
+    for leg in legs:
+        pos = payloads.get(str(leg.get("leg_ref"))) if leg.get("ref_kind") == PERSONAL else None
+        qty = parse_number((pos or {}).get("quantity"))
+        out.append({**leg, "quantity": abs(qty)} if qty and not leg.get("quantity") else leg)
+    return out
+
+
+def recognise(legs: list[dict]) -> dict:
+    """T-4069: the standard structure these legs form together (the ONE classifier research and Strategy ideas name
+    theirs with, shared.contracts.structure_names): {id, name, view, loss, words, legs} or {id: None, why} (partly matched
+    legs stay apart, never a near guess). Information only."""
+    try:
+        return sn.classify(legs)
+    except (KeyError, TypeError, ValueError) as exc:   # a leg that cannot be read is said, never guessed
+        return {"id": None, "name": None, "why": f"a leg could not be read ({type(exc).__name__})"}
 
 
 def workbench_router(bench: Workbench) -> APIRouter:
