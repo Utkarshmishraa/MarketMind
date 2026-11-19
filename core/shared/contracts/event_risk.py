@@ -46,6 +46,42 @@ def event_key(event: dict) -> str:
     return kind if kind != "OTHER" else f"OTHER:{short_name(event)}"
 
 
+# ── which events move a name (T-4219) ────────────────────────────────────────────────────────────────────────────────
+# A calendar release that is about ONE industry is listed only for names of that industry; every other release (RBI,
+# FOMC, CPI, GDP, a company's own results) is listed for every name as before. UNVALIDATED scope: the EIA's own page
+# defines the Weekly Petroleum Status Report as crude oil, gasoline, distillate and other petroleum stocks, supply and
+# demand (https://www.eia.gov/petroleum/supply/weekly/, the release the event store schedules); that it moves oil and gas
+# names and not a bank is the economics of that content, not a measured move (the ideas read's own history: a median
+# gap of 0.03 % on BAJAJFINSV, n 2). Never hides on doubt: a name whose industry is not known keeps every event.
+INDUSTRY_RELEASES = {"US_EIA_WPSR": "Oil Gas & Consumable Fuels"}
+INDEX_INDUSTRY = {"BANKNIFTY": "Financial Services", "FINNIFTY": "Financial Services"}   # their members' NSE industry
+
+
+def _industry_key(value: Any) -> str:
+    return "".join(ch for ch in str(value or "").lower() if ch.isalnum())
+
+
+def moves_name(event: dict, root: str | None, industry: str | None = None) -> bool:
+    """Does this scheduled ``event`` move ``root`` (an underlying, ``industry`` its NSE industry when known)? The ONE rule
+    of the Portfolio risk event list and the carry check (both read ``scope_inputs``)."""
+    scope = INDUSTRY_RELEASES.get(event_key(event))
+    mine = industry or INDEX_INDUSTRY.get(str(root or "").strip().upper())
+    return scope is None or not mine or _industry_key(scope) == _industry_key(mine)
+
+
+def scope_inputs(body: dict, industry_of: Callable[[str], str | None]) -> dict:
+    """The event_risk_inputs ``body`` with each name's scheduled events cut to the ones that move it (``moves_name``)."""
+    symbols = {}
+    for root, entry in (body.get("symbols") or {}).items():
+        scheduled = entry.get("scheduled") if isinstance(entry, dict) else None
+        if not scheduled or not any(event_key(e) in INDUSTRY_RELEASES for e in scheduled):
+            symbols[root] = entry   # nothing industry-scoped to decide: no industry is asked
+            continue
+        mine = industry_of(root)
+        symbols[root] = {**entry, "scheduled": [e for e in scheduled if moves_name(e, root, mine)]}
+    return {**body, "symbols": symbols}
+
+
 def short_name(event: dict) -> str:
     """'US CPI release (BLS) (Consumer Price Index ...)' -> 'US CPI release'."""
     label = str(event.get("label") or event.get("title") or event.get("kind") or "event")
