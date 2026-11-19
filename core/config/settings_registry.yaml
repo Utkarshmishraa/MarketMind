@@ -13313,8 +13313,8 @@ code_constants:
      reason: "memory accounting for market-data caches on /health (T-4076): measured per-entry weights and the share of the container limit the caches may fill; plumbing with no trading value"}
   - {file: core/market_data/kite.py, class: OPERATIONS, names: ["RATE_LIMIT_WAIT_MAX_S"],
      reason: "committee review 13 Nov 2026: a read waits for a Kite key's 429 rest this short (else it fails labelled; it never moves to another key; the rest itself is kite_limiter.RATE_LIMIT_COOL_S, T-3441): request spacing, no trading value"}
-  - {file: core/market_data/kite_switches.py, class: OPERATIONS, names: ["REFRESH_SECONDS"],
-     reason: "T-3418: how often market-data re-reads the owner's Kite reader switches (a flip applies within it): plumbing, no trading value"}
+  - {file: core/market_data/kite_switches.py, class: OPERATIONS, names: ["REFRESH_SECONDS", "STALE_AFTER_SECONDS"],
+     reason: "T-3418: how often market-data re-reads the owner's Kite reader switches (a flip applies within it); T-4199: how old kept switch values may be and still answer a read at once while a refresh runs behind it (older: the read waits for a fresh one): plumbing, no trading value"}
   - {file: core/market_data/kite_api_probe.py, class: OPERATIONS, names: ["CONTINUOUS_DAYS"],
      reason: "T-3418: the span of the Kite API list's one test read of continuous futures history (a diagnostic): no trading value"}
   - {file: core/ideas/system_view/kite_api.py, class: OPERATIONS, names: ["TEST_TIMEOUT_S"],
