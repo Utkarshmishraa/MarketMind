@@ -17,7 +17,7 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
 
-from ideas import held_track, paper_scores, performance
+from ideas import held_track, paper_capital, paper_scores, performance
 from ideas.paper_ledger import PaperLedger, ledger_path
 from ideas.http_perf import off_loop_json
 
@@ -47,7 +47,8 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
         """The kept body of ``query`` (``build`` runs in a worker thread): served at once on a moved ledger file while
         ONE background build replaces it; a new IST day waits."""
         path = store.database_path
-        soft = await asyncio.to_thread(file_stamp, path, path.with_name(path.name + "-wal"), held_track.RULE_FILE)
+        soft = await asyncio.to_thread(file_stamp, path, path.with_name(path.name + "-wal"), held_track.RULE_FILE,
+                                  paper_capital.CONFIG_FILE)
         _how, body = await kept.read(query, clk.today().isoformat(), soft, lambda: asyncio.to_thread(build))
         return body
 
@@ -73,6 +74,17 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
         except Exception as exc:
             _log.warning("paper_ledger_scores_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Paper ledger unavailable; check Operations.") from exc
+
+    # Owner 19 Nov 2026: what the stored paper ledger would have made on 1-5 lakh (ideas/paper_capital.py), read only on the
+    # same ledger file; kept per capital like the scores (a moved ledger serves the kept body while one build replaces it)
+    @router.get("/api/ideas/paper-capital")
+    @off_loop_json   # T-2677: the body is encoded off the event loop
+    async def paper_capital_replay(capital: float | None = Query(None, ge=10_000, le=100_000_000)):
+        try:
+            return await kept_read(f"capital:{capital}", lambda: paper_capital.view(store, capital))
+        except Exception as exc:
+            _log.warning("paper_capital_failed error=%s", type(exc).__name__)
+            raise HTTPException(503, "Paper capital replay unavailable; check Operations.") from exc
 
     @router.get("/api/ideas/paper-ledger/sessions/{session}")
     @off_loop_json   # T-2677: the body is encoded off the event loop
