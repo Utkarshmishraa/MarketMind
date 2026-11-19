@@ -148,7 +148,7 @@ describe('the heatmap and sectors words stay inside their own boxes (T-3882)', (
     expect(rule('.sectorHead em')).toMatch(/flex:\s*none/);
   });
   it('the company count has its own cell apart from the move', () => {
-    expect(rule('.sectorBars li')).toMatch(/max-content minmax\(3ch, max-content\)/);
+    expect(rule('.sectorBars')).toMatch(/max-content minmax\(3ch, max-content\)/);   // T-4144: the list's tracks, shared by its rows
     expect(rule('.sectorBars small')).toMatch(/padding-left:\s*var\(--sp\d\)/);
   });
 });
