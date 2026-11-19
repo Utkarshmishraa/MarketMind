@@ -51,8 +51,11 @@ def with_r(row: dict) -> dict | None:
     if not risk or risk <= 0 or net is None:
         return None
     gross, cost, slip = row.get("gross_rupees"), row.get("cost_rupees"), row.get("slippage_rupees")
+    entry, qty = row.get("entry"), row.get("quantity")
     return {**row, "net_r": net / risk, "gross_r": (gross / risk if gross is not None else None),
-            "cost_r": (cost / risk if cost is not None else None), "slip_r": (slip / risk if slip is not None else None)}
+            "cost_r": (cost / risk if cost is not None else None), "slip_r": (slip / risk if slip is not None else None),
+            # the risk as a share of the premium paid: net % of the premium = net R x risk_frac x 100
+            "risk_frac": (risk / (entry * qty) if entry and qty and entry > 0 and qty > 0 else None)}
 
 
 def r_rows(rows: Iterable[dict]) -> tuple[list[dict], int]:

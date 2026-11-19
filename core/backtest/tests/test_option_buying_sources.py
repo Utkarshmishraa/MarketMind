@@ -14,20 +14,21 @@ def test_paper_rows_keep_only_closed_option_buys_with_a_net_r(tmp_path):
     db = sqlite3.connect(path)
     db.execute("CREATE TABLE paper_ledger (idea_id TEXT, session TEXT, family TEXT, kind TEXT, side TEXT, symbol TEXT, tradingsymbol TEXT, "
                "regime_label TEXT, entry_at TEXT, card_entry TEXT, entry_fill TEXT, entry_fill_basis TEXT, exit_fill_basis TEXT, outcome TEXT, "
-               "status TEXT, exit_type TEXT, gross_r REAL, net_r REAL, gate_verdict TEXT)")
+               "status TEXT, exit_type TEXT, gross_r REAL, net_r REAL, gate_verdict TEXT, risk_points TEXT)")
     rows = [("a", "2026-11-02", "F", "OPTION", "BUY", "X", "X26NOVCE", "RANGE", "2026-11-02T10:00:00+05:30", "2.0", "2.1", "TAPE", "TAPE",
-             "STOP_FIRST", "CLOSED", "STOP_HIT", -0.9, -1.0, "HOLD"),
+             "STOP_FIRST", "CLOSED", "STOP_HIT", -0.9, -1.0, "HOLD", "0.5"),
             ("b", "2026-11-02", "F", "OPTION", "BUY", "X", "X26NOVCE", "RANGE", "2026-11-02T10:00:00+05:30", "2.0", None, "TAPE", None,
-             "OPEN", "OPEN", None, None, None, "HOLD"),
+             "OPEN", "OPEN", None, None, None, "HOLD", None),
             ("c", "2026-11-02", "F", "EQUITY", "BUY", "Y", "Y", "RANGE", "2026-11-02T10:00:00+05:30", "20", "20", "TAPE", "TAPE",
-             "T1_BEFORE_STOP", "CLOSED", "TARGET_HIT", 1.0, 0.9, "HOLD")]
-    db.executemany("INSERT INTO paper_ledger VALUES (" + ",".join("?" * 19) + ")", rows)
+             "T1_BEFORE_STOP", "CLOSED", "TARGET_HIT", 1.0, 0.9, "HOLD", "2")]
+    db.executemany("INSERT INTO paper_ledger VALUES (" + ",".join("?" * 20) + ")", rows)
     db.commit()
     db.close()
     got = src.paper_rows(path)
     assert len(got) == 1
     assert got[0]["layer"] == "PAPER_LIVE" and got[0]["net_r"] == -1.0 and got[0]["gross_r"] == -0.9
     assert got[0]["cost_r"] == pytest.approx(0.1) and got[0]["entry"] == 2.1
+    assert got[0]["risk_frac"] == pytest.approx(0.5 / 2.1)   # the stop sits 24 % of the premium below the entry
 
 
 def test_library_rows_carry_the_search_correction_and_both_halves():

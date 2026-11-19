@@ -28,7 +28,7 @@ def paper_rows(path: str | Path) -> list[dict]:
             net, gross = float(r["net_r"]), (float(r["gross_r"]) if r["gross_r"] is not None else None)
             out.append({"family": r["family"], "layer": "PAPER_LIVE", "side": "BUY", "symbol": r["symbol"], "session": r["session"],
                         "entry_at": r["entry_at"], "net_r": net, "gross_r": gross, "cost_r": (gross - net if gross is not None else None),
-                        "slip_r": None, "exit_type": r["exit_type"], "outcome": r["outcome"], "regime": r["regime_label"],
+                        "slip_r": None, "risk_frac": _risk_frac(r), "exit_type": r["exit_type"], "outcome": r["outcome"], "regime": r["regime_label"],
                         "entry": _num(r["entry_fill"]) or _num(r["card_entry"]), "entry_fill_basis": r["entry_fill_basis"],
                         "exit_fill_basis": r["exit_fill_basis"], "gate_verdict": r["gate_verdict"], "tradingsymbol": r["tradingsymbol"]})
         return out
@@ -51,6 +51,11 @@ def idea_outcomes(path: str | Path) -> dict:
                 "label": "paper idea-outcome records of OPTION ideas (all provenances); an idea that never entered is not a loss, it is a trade the data or the rules never allowed"}
     finally:
         db.close()
+
+
+def _risk_frac(r) -> float | None:
+    entry, risk = _num(r["entry_fill"]) or _num(r["card_entry"]), _num(r["risk_points"])
+    return risk / entry if entry and risk and entry > 0 and risk > 0 else None
 
 
 def _num(value) -> float | None:
