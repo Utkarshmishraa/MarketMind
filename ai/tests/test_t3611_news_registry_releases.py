@@ -53,14 +53,17 @@ def test_enabled_versus_held_after_the_one_confirming_read():
     assert GDELT["classification"] == "AGGREGATOR" and not official.is_official("gdelt-doc")
 
 
-def test_t4067_bse_is_its_official_rss_link_and_held_for_the_licence_decision():
+def test_t4067_bse_is_its_official_rss_link_read_on_the_owners_decision_of_19_nov():
     # BSE's own RSS page (https://www.bseindia.com/rss-feed, read 19 Nov 2026) links the feed; its Terms of Use forbid
-    # automated collection without written consent, so it is never fetched until that is settled
+    # automated collection without written consent. Held in LICENSING_REVIEW until the owner decided, the evening of
+    # 19 Nov 2026: read it as a personal feed reader (owner-only, metadata and link only), so ENABLED on that decision
+    # (the registry entry and test_t4067_bse_announcements keep its terms)
     bse = BY_ID["bse-announcements"]
     assert bse["url"] == "https://www.bseindia.com/data/xml/announcements.aspx"
     assert bse["verified"]["index"] == "https://www.bseindia.com/rss-feed"
-    assert bse["state"] == "LICENSING_REVIEW" and bse["licence"]["status"] == "RIGHTS_RESERVED"
-    assert "bse-announcements" not in {s["id"] for s in official.due({}, T0)}
+    assert bse["state"] == "ENABLED" and bse["licence"]["status"] == "OWNER_DECISION"
+    assert bse["owner_decision"]["date"] == "2026-11-19"
+    assert "bse-announcements" in {s["id"] for s in official.due({}, T0)}
 
 
 def test_fed_items_have_exact_times_and_the_fomc_statement_names_its_release():

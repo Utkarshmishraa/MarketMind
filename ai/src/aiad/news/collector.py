@@ -6,6 +6,7 @@ independent publishers and tags symbols, topics and India transmission channels.
 """
 from __future__ import annotations
 
+import gzip
 import logging
 import re
 import socket
@@ -86,13 +87,46 @@ def http_error(status: int, retry_after: float | None = None) -> FeedError:
     return FeedError("HTTP", f"the site answered HTTP {status}", status=status)
 
 
+class NotModified(Exception):
+    """T-4067: the site answered 304 to a conditional GET: nothing changed since the last good read (not a failure)."""
+
+
+MAX_ANSWER_BYTES = 12 * 1024 * 1024   # T-4067: a feed answer is read up to this size (BSE's day list is 3 MB unpacked)
+_VALIDATORS: dict[str, dict[str, str]] = {}   # source id -> the ETag / Last-Modified its last good answer carried
+
+
 def _http_fetch(source: dict, timeout: int) -> bytes:
-    request = urllib.request.Request(
-        source["url"], headers={"User-Agent": "MarketMindFeed/1.0", "Accept": "application/rss+xml, application/xml, text/xml, */*"})
+    """One plain GET of a feed. T-4067: a source may name its own client name (``user_agent``), a longer ``timeout_seconds``
+    (BSE's 3 MB list), ask for ``gzip`` and, when its last answer carried an ETag or Last-Modified, send it back as a
+    conditional GET (a 304 is NotModified)."""
+    headers = {"User-Agent": source.get("user_agent") or "MarketMindFeed/1.0",
+               "Accept": "application/rss+xml, application/xml, text/xml, */*"}
+    if source.get("gzip"):
+        headers["Accept-Encoding"] = "gzip"
+    held = _VALIDATORS.get(source.get("id", ""), {})
+    if held.get("etag"):
+        headers["If-None-Match"] = held["etag"]
+    if held.get("modified"):
+        headers["If-Modified-Since"] = held["modified"]
+    request = urllib.request.Request(source["url"], headers=headers)
+    timeout = int(source.get("timeout_seconds") or timeout)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed https publisher feeds
-            return response.read()
+            body = response.read(MAX_ANSWER_BYTES + 1)
+            if len(body) > MAX_ANSWER_BYTES:
+                raise FeedError("HTTP", f"the answer is larger than {MAX_ANSWER_BYTES // (1024 * 1024)} MB")
+            if source.get("id") and response.headers is not None:
+                tags = {"etag": response.headers.get("ETag"), "modified": response.headers.get("Last-Modified")}
+                _VALIDATORS[source["id"]] = {k: v for k, v in tags.items() if v}
+            if response.headers is not None and str(response.headers.get("Content-Encoding") or "").lower() == "gzip":
+                try:
+                    return gzip.decompress(body)
+                except (OSError, EOFError) as exc:
+                    raise FeedError("HTTP", "the answer was not valid gzip") from exc
+            return body
     except urllib.error.HTTPError as exc:
+        if exc.code == 304:
+            raise NotModified from exc
         raise http_error(exc.code, retry_after_seconds(exc.headers.get("Retry-After") if exc.headers else None,
                                                        datetime.now(UTC))) from exc
     except (TimeoutError, socket.timeout) as exc:
@@ -156,17 +190,24 @@ def fetch_politely(fetch: Fetch, source: dict, timeout: int, manners: Politeness
     until = manners.held_until(host)
     if until is not None:
         raise FeedError("ON_HOLD", f"not asked: the site asked us to wait until {until.astimezone(_IST):%H:%M} IST")
+    attempts = 1 if source.get("ask_once") else RETRY_ATTEMPTS   # T-4067: BSE's heavy list is asked once per cadence
     with manners.gate(host):
-        for asks in range(1, RETRY_ATTEMPTS + 1):   # bounded asks inside one read, not a schedule
+        for asks in range(1, attempts + 1):   # bounded asks inside one read, not a schedule
             try:
                 return fetch(source, timeout)
             except FeedError as exc:
                 wait = exc.retry_after
+                # T-4067 (BSE: "backoff on 403/429"): a source names how long a refusal or a rate limit holds its host,
+                # longer than the site's own short Retry-After; the next ask is then hours away, not one cadence
+                hold = {"REFUSED": source.get("refused_hold_seconds"),
+                        "RATE_LIMITED": source.get("rate_limited_hold_seconds")}.get(exc.kind)
+                if hold:
+                    raise _held(exc, manners.hold(host, max(float(hold), wait or 0.0))) from exc
                 if wait is not None and wait > RETRY_WAIT_MAX_SECONDS:
                     raise _held(exc, manners.hold(host, wait)) from exc
                 if exc.kind == "RATE_LIMITED" and wait is None:
                     raise _held(exc, manners.hold(host, HOST_HOLD_SECONDS)) from exc
-                if not exc.transient or asks >= RETRY_ATTEMPTS:
+                if not exc.transient or asks >= attempts:
                     if asks > 1:
                         raise FeedError(exc.kind, f"{exc}, also when asked again", status=exc.status,
                                         retry_after=exc.retry_after) from exc
@@ -301,7 +342,10 @@ def _scan(body: str, keyword_map: list[tuple[str, str]]) -> tuple[list[tuple[int
     taken: list[tuple[int, int]] = []
     found: list[tuple[int, str, str]] = []
     others: list[str] = []
-    for needle, ticker in sorted(keyword_map, key=lambda kv: len(kv[0]), reverse=True):
+    # T-4067 (BSE's list is 3,000 items a read): a name that is not a substring of the text cannot match it as a whole word,
+    # so only the names the text contains are sorted and searched (same answer; with 2,000 names and a 3,000-item read the
+    # per-name regexes, compiled over and over past the re module's 512-pattern cache, took minutes)
+    for needle, ticker in sorted([kv for kv in keyword_map if kv[0] in n], key=lambda kv: len(kv[0]), reverse=True):
         for m in re.finditer(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", n):
             if any(m.start() < end and start < m.end() for start, end in taken):
                 continue
@@ -619,7 +663,8 @@ def collect(active_sources: list[dict], *, fetch: Fetch = _http_fetch, workers: 
     dropped: dict[str, int] = {}
     stats: list[dict] = []
     errors: list[dict] = []
-    per_feed = timeout * RETRY_ATTEMPTS + RETRY_WAIT_MAX_SECONDS
+    slowest = max([timeout] + [int(s.get("timeout_seconds") or 0) for s in active_sources])   # T-4067: BSE's 3 MB list
+    per_feed = slowest * RETRY_ATTEMPTS + RETRY_WAIT_MAX_SECONDS
     busiest_host = max((sum(1 for s in active_sources if _host(s) == h) for h in {_host(s) for s in active_sources}),
                        default=0)
     rounds = max(2, len(active_sources) // max(1, workers) + 1, -(-busiest_host // MAX_PER_HOST) + 1)
@@ -638,10 +683,15 @@ def collect(active_sources: list[dict], *, fetch: Fetch = _http_fetch, workers: 
                     raw.extend(items)
                     newest = max((i["publishedAt"] for i in items if i.get("publishedAt")), default=None)
                     stats.append({"source_id": source["id"], "name": source["name"], "ok": True, "fetched": len(items),
-                                  "last_item_at": newest})
+                                  "last_item_at": newest,
+                                  # T-4067: an incremental source (BSE) with nothing new in a good answer is up to date
+                                  "unchanged": bool(source.get("incremental")) and not items})
                 except EmptyFeed:
                     stats.append({"source_id": source["id"], "name": source["name"], "ok": True, "fetched": 0,
                                   "last_item_at": None, "empty": True})
+                except NotModified:   # T-4067: a good answer ("nothing new"): the last read's items stay its health's
+                    stats.append({"source_id": source["id"], "name": source["name"], "ok": True, "fetched": 0,
+                                  "last_item_at": None, "unchanged": True})
                 except Exception as exc:  # noqa: BLE001 - one bad feed is recorded, the run continues
                     kind = exc.kind if isinstance(exc, FeedError) else "BAD_FEED"
                     if content is not None:

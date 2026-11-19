@@ -150,6 +150,58 @@ def test_company_ir_page_lists_pdf_links_without_inventing_a_time(store):
     assert all(i.published_at is None for i in items)
 
 
+class Flaky(Site):
+    """The page answers the given statuses in turn, then 200 with its body."""
+
+    def __init__(self, url, statuses, body=ORDER_PDF, ctype="application/pdf", robots_status=200):
+        super().__init__({url: (200, body, ctype)})
+        self.statuses, self.robots_status = list(statuses), robots_status
+
+    def __call__(self, request):
+        if str(request.url).endswith("/robots.txt") and self.robots_status != 200:
+            self.calls.append(str(request.url))
+            return httpx.Response(self.robots_status, text="down")
+        if not str(request.url).endswith("/robots.txt") and self.statuses:
+            self.calls.append(str(request.url))
+            return httpx.Response(self.statuses.pop(0), text="busy", headers={"content-type": "text/html"})
+        return super().__call__(request)
+
+
+def test_a_5xx_is_asked_once_more_and_then_a_named_problem_never_an_empty_result(store):
+    """T-4067: a 503 used to read as "no filings" (list_bse gave [], intake said HTTP_503) with no name and no retry."""
+    url = "https://ir.example.com/a.pdf"
+    site = Flaky(url, [503, 503])
+    fetcher, slept = _fetcher(store, site)
+    assert ik.intake(fetcher, store, None, _item(url)).status == "REFUSED_SERVER_ERROR"
+    assert max(slept) >= ik.SERVER_RETRY_PAUSE_SECONDS            # the one more ask came after a pause
+    assert site.calls.count(url) == 2                             # asked twice, not in a loop
+    assert store.source_state("company_ir") is None               # a busy site is not a refusal: the source stays on
+    assert store.requests_today("company_ir", "2026-11-16") == 3  # robots.txt + both asks, against the daily cap
+    assert ik.intake(fetcher, store, None, _item(url)).status == "NEW"   # the next run asks again and gets it
+
+
+def test_a_5xx_that_clears_on_the_second_ask_is_an_ordinary_read(store):
+    url = "https://ir.example.com/a.pdf"
+    fetcher, _ = _fetcher(store, Flaky(url, [502]))
+    assert ik.intake(fetcher, store, None, _item(url)).status == "NEW"
+
+
+def test_the_bse_list_raises_the_named_problem_on_5xx_so_the_job_counts_it_as_refused(store):
+    url = ik.BSE_LIST.format(code="500049", start="20261016", end="20261116")
+    fetcher, _ = _fetcher(store, Flaky(url, [503, 503], body=b"{}", ctype="application/json"))
+    with pytest.raises(ik.FetchRefused) as err:
+        ik.list_bse(fetcher, "500049", days=30)
+    assert err.value.reason == "SERVER_ERROR" and "HTTP 503" in str(err.value) and "also when asked again" in str(err.value)
+
+
+def test_an_unreachable_robots_file_means_do_not_crawl_in_words(store):
+    url = "https://ir.example.com/a.pdf"
+    site = Flaky(url, [], robots_status=503)
+    fetcher, _ = _fetcher(store, site)
+    assert ik.intake(fetcher, store, None, _item(url)).status == "REFUSED_SERVER_ERROR"
+    assert url not in site.calls                                  # the document itself was never asked for
+
+
 def test_bse_listing_fixture():
     body = json.dumps({"Table": [
         {"NEWSSUB": "Bharat Electronics Ltd - 500049 - Announcement under Regulation 30 - Order Receipt",
