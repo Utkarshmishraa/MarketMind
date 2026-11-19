@@ -128,7 +128,9 @@ def _worst(*states: str | None) -> str:
 
 # ── jobs (T-1436) ─────────────────────────────────────────────────────────────────────────────────────────────
 
-JOBS_NO_HTTP_NOTE = "a scheduler, not a web service: no request timings, CPU or memory probe"
+# T-4143 (click audit 17 Nov 2026: "(a scheduler, not a web service: no request timings, CPU or memory probe)" on
+# screen): the same fact in plain words
+JOBS_NO_HTTP_NOTE = "it runs jobs on a timetable and serves no pages, so it has no speed, CPU or memory figures"
 
 
 def jobs_view(rows: list[dict], now: datetime, hold: tuple | None, trading_day: bool,
@@ -173,13 +175,21 @@ def jobs_view(rows: list[dict], now: datetime, hold: tuple | None, trading_day: 
             "done": len(done), "total": total, "failed": len(failed)}
 
 
-def jobs_message(jobs: dict[str, Any], failures_24h: int | None) -> str | None:
+def jobs_message(jobs: dict[str, Any], failures_24h: int | None, failed_jobs: list[str] | None = None) -> str | None:
     """T-3468 (live 13 Nov: header 'A job failed' beside '51 of 51 jobs done'): a failed run in the last 24 h makes the
     card WARN even when every job's latest run succeeded, so the card's words say that run too (one source for the
-    state and its words)."""
+    state and its words). T-4143 (live 17 Nov: 'Failed jobs (24 h) 6' beside '1 job(s) failed'): the 24 h figure counts
+    every failed try, the other the jobs whose latest run failed; the words now say both, with the jobs' names
+    (``failed_jobs``: ops_board_history.latest_probe), so the two figures read as one fact."""
     message = jobs.get("message")
-    if failures_24h and jobs.get("state") != "FAILED":
-        return f"{failures_24h} failed job run(s) in the last 24 h; {message}"
+    if not failures_24h:
+        return message
+    names = [str(n) for n in failed_jobs or []]
+    who = f" of {len(names)} job(s) ({', '.join(names[:5])}{' ...' if len(names) > 5 else ''}), every try counted" if names else ""
+    if jobs.get("state") != "FAILED":
+        return f"{failures_24h} failed job run(s) in the last 24 h{who}; {message}"
+    if failures_24h > int(jobs.get("failed") or 0):
+        return f"{message}; {failures_24h} failed run(s) in the last 24 h{who}"
     return message
 
 
@@ -282,8 +292,11 @@ def build_card(card: str, label: str, service: str, probe_name: str | None, *, s
         "restarts_24h": restarts_24h,
         "stack_restarts_24h": stack_restarts_24h,   # deploys / Docker restarts of the whole stack, not this service's
         "batch_failures_24h": probe.get("batch_failures_24h") if card == "jobs" else None,
-        **({"message": jobs_message(jobs, probe.get("batch_failures_24h")), "jobs_state": jobs.get("state")}
+        # T-4143: the jobs those failed runs belong to (names) and the jobs whose latest run failed, for one honest count
+        **({"batch_failed_jobs_24h": probe.get("batch_failed_jobs_24h"), "jobs_failed_now": jobs.get("failed")}
            if card == "jobs" and jobs else {}),
+        **({"message": jobs_message(jobs, probe.get("batch_failures_24h"), probe.get("batch_failed_jobs_24h")),
+            "jobs_state": jobs.get("state")} if card == "jobs" and jobs else {}),
         # Hourly mean latency, oldest first; null = no request that hour. sparkline_detail has the counts too.
         "sparkline": ([p["mean_ms"] for p in hist["sparklines"][service]] if service in hist.get("sparklines", {})
                       else [None] * SPARKLINE_HOURS),

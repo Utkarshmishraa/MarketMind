@@ -447,3 +447,13 @@ def test_nearby_settings_rank_and_mark_yours():
     rows = setup_view.grid_rows([g, empty, other], af.validate_config())
     assert [r["mean_r"] for r in rows] == [0.9, 0.1, None] and rows[1]["yours"] is True and rows[0]["yours"] is False
     assert "slow average 21" in rows[0]["settings"] and "EMA" not in rows[0]["settings"]
+
+
+def test_t4143_every_choice_label_fits_its_select():
+    """Click audit 17 Nov 2026 (Research > Test > Your setup): the option 'the entry (else the first card)' was cut to
+    'the entry (else the first can' in its select at 1920 and 1280 px. The longest label that is shown whole has 26
+    characters ("near-month future's volume"); no choice is longer than that now."""
+    from backtest import setup_view
+    labels = [c["label"] for rows in setup_view.CHOICES.values() for c in rows]
+    assert max(len(text) for text in labels) <= 26, max(labels, key=len)
+    assert {"value": "entry", "label": "the entry (or first card)"} in setup_view.CHOICES["evaluate_at"]

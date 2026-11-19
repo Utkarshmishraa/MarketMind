@@ -15,7 +15,7 @@ from datetime import date, datetime
 from types import SimpleNamespace
 
 from ideas.ideas import my_strategies as my
-from ideas.ideas.option_lane import live
+from ideas.ideas.option_lane import live, series_end
 from ideas.tests.test_t3144_my_strategies import history, minutes, settings, strategy_raw
 from ideas.tests.test_t3861_mine_warm_up import _Service, _drain
 from shared.session import IST
@@ -84,3 +84,78 @@ def test_the_lane_waits_for_no_stock_minute_after_the_stock_close(monkeypatch):
     # old code: 50 urgent minute reads at 15:21 for the 15:20 candle and "50 symbols' minute bars not in yet"
     assert service.urgent == [] and state["lagging"] == 0, state
     assert "not in yet" not in state["words"] and "for the 15:15 candle" in state["words"], state["words"]
+
+
+# ── reopened 19 Nov 2026 (live 18 Nov 15:17-15:45: 'Option lane bars unreadable ... BarsLate' ~100 times per 5 min) ──
+
+class _Afternoon:
+    """The service's bar path as it is in the afternoon: a series the real BarCache still has a window to ask for goes
+    to Kite's history through the busy limiter and misses the lane's budget; a series with nothing to ask is done."""
+
+    def __init__(self) -> None:
+        from ideas.ideas.barcache import BarCache
+        self.cache, self.asked, self.now = BarCache(), [], _at(15, 20, 5)
+        self.clock = lambda: self.now
+        self.sessions = None
+
+    def hold(self, token: int, last: str) -> None:
+        hh, mm = (int(x) for x in last.split(":"))
+        self.cache.merge(token, "1m", _at(9, 15), minutes(DAY, "09:15", (hh - 9) * 60 + mm - 14, 100.0, 0.01),
+                         replace=True)
+
+    async def _prefetch(self, requests, now, urgent, deadline):
+        asks = [self.cache.fetch_window(token, interval, start, now) for token, interval, start in requests]
+        self.asked += [r[0] for r, window in zip(requests, asks) if window is not None]
+        return [window is None for window in asks]
+
+
+STOCK, INDEX_SPOT, OPTION = 1001, 256265, 9000001
+
+
+def _lane(service) -> "live.LiveLane":
+    lane = live.LiveLane(service)
+    lane.segments = {STOCK: "CM_CAS", INDEX_SPOT: "INDEX"}   # as LiveLane.deps fills it (series_end.segments)
+    return lane
+
+
+def _read(lane, token: int):
+    try:
+        return asyncio.run(lane.bars(token, "1m", _at(9, 15)))
+    except live.BarsLate:
+        return None
+
+
+def test_after_the_stock_close_a_stock_and_an_index_series_ask_for_no_later_candle():
+    service = _Afternoon()
+    service.hold(STOCK, "15:14")          # a stock's minutes end with its continuous session
+    service.hold(INDEX_SPOT, "15:19")     # frozen index minutes another reader cached during the closing auction
+    service.hold(OPTION, "15:14")         # an option contract: F&O trades on to 15:40
+    lane = _lane(service)
+    stock, index = _read(lane, STOCK), _read(lane, INDEX_SPOT)
+    # old code: the stock asked Kite's history for the 15:15-15:19 candles on every close and raised BarsLate
+    assert service.asked == [] and stock is not None and stock[-1].ts == _at(15, 14)
+    assert index is not None and index[-1].ts == _at(15, 14)   # no candle of the closing auction reaches a rule
+    assert _read(lane, OPTION) is None and service.asked == [OPTION]   # F&O is still read as of the session clock
+
+
+def test_before_the_stock_close_every_series_is_read_as_of_the_session_clock():
+    service = _Afternoon()
+    service.now = _at(15, 10, 5)
+    service.hold(STOCK, "15:05")
+    lane = _lane(service)
+    def as_of(token, now):
+        return series_end.as_of(lane.segments, token, now)
+    assert as_of(STOCK, service.now) == service.now and as_of(OPTION, _at(15, 20, 5)) == _at(15, 20, 5)
+    assert as_of(STOCK, _at(15, 20, 5)) == _at(15, 15) == as_of(INDEX_SPOT, _at(15, 20, 5))
+    assert _read(lane, STOCK) is None and service.asked == [STOCK]   # 15:06-15:09 can have closed: asked, as before
+
+
+def test_a_day_the_schedule_cannot_answer_keeps_the_session_clock():
+    saturday = datetime(2026, 11, 21, 15, 20, 5, tzinfo=IST)
+    assert series_end.as_of({STOCK: "CM_CAS"}, STOCK, saturday) == saturday
+
+
+def test_the_catalogue_stocks_and_every_index_spot_have_their_segment():
+    from ideas.ideas.index_targets import NIFTY
+    got = series_end.segments({"AAA": STOCK})
+    assert got[STOCK] == "CM_CAS" and got[NIFTY.token] == "INDEX" and OPTION not in got

@@ -81,8 +81,26 @@ def test_changes_are_future_rows_with_no_switch_no_test_and_the_locked_line():
     assert all(r["status"] in ("future", "never") and not r.get("switch") and not r.get("test") for r in changes)
     body = kite_api.view(cfg, {})
     future = [r for g in body["groups"] for r in g["rows"] if r["status"] == "future"]
-    assert future and all(r["switch"] is None and r["test"] is False and
-                          r["note"] == "Future: needs the owner decision (order service)" for r in future)
+    assert future and all(r["switch"] is None and r["test"] is False and r["note"] == LOCKED_LINE for r in future)
+
+
+LOCKED_LINE = ("Not used: MarketMind never places, changes or cancels an order. Locked until the owner decides on an "
+               "order service")
+
+
+def test_t3967_an_order_row_says_it_is_read_only_or_not_used():
+    """Click audit 17 Nov 2026: 'Orders and trades' and 'Publisher (offsite orders)' under Future read like planned order
+    use. Every row of the order groups now says what it is in its own line: a read of the owner's own orders says
+    read-only, a call that would place or change an order says first that it is not used (old line: 'Future: needs the
+    owner decision (order service)'; the three order reads had no line at all)."""
+    body = kite_api.view(kite_api_catalogue.load(), {})
+    rows = [r for g in body["groups"] if g["id"] in ("orders", "publisher") for r in g["rows"]]
+    assert len(rows) >= 8
+    for r in rows:
+        if r["method"] == "GET":
+            assert r["status"] in ("used", "helpful") and r["note"].startswith("Read-only"), r["id"]
+        else:
+            assert r["status"] == "future" and r["note"].startswith("Not used: MarketMind never places"), r["id"]
 
 
 CRITICAL = {"session_token", "user_profile", "user_margins_segment", "user_margins", "holdings", "positions", "orders",

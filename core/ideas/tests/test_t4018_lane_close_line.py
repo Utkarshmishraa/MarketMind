@@ -56,7 +56,8 @@ def test_late_refusals_are_counted_not_warned_and_states_without_a_check_have_wo
     assert warns == []   # old code: two WARN "option_lane_decision" lines, no reason shown on the Logs page
     assert [r.getMessage() for r in infos] == [
         "option_lane 12:15 close: 4 decided, 0 sent, 4 not sent (1 no contract, 1 not qualified, 1 open alerts cap, "
-        "1 seen too late), 1 waiting on a price read; 2 decided late (slowest 142 s)"]
+        "1 seen too late), 1 waiting on a price read; 1 decided late (slowest 24 s), 1 decided after a retried read "
+        "(slowest 142 s)"]   # T-4012: a decision after a retried price read is not this close's late work (old: 2 late)
 
 
 def test_a_late_alert_is_one_warning_saying_how_late_and_why(caplog):

@@ -41,3 +41,45 @@ def test_no_failure_is_fine():
     card = _card(ROWS, 0)
     assert card["health"] == "OK" and card["message"].startswith("51 of 51 jobs done")
     assert hf.jobs_item([card])["glance"] == "Fine"
+
+
+def test_t4143_six_failed_tries_of_one_job_read_as_one_fact():
+    """Live 17 Nov 2026: the Jobs drawer said 'Failed jobs (24 h) 6' while the page said '1 failed': six failed tries of
+    one job (mood_history). Old code: the card carried only the count 6, and its words named no job for it."""
+    rows = [*ROWS[:50], {"job": "mood_history", "session": "2026-11-12", "status": "FAILED"}]
+    jobs = ops_board.jobs_view(rows, NOW, None, trading_day=False)
+    probe = {"services": {}, "batch_failures_24h": 6, "batch_failed_jobs_24h": ["mood_history"]}
+    card = ops_board.build_card("jobs", "Jobs", "BATCH_SCHEDULER", None, status=STATUS, summary={}, probe=probe,
+                                hist=HIST, jobs=jobs)
+    assert card["message"].startswith("1 job(s) failed (mood_history)")
+    assert "; 6 failed run(s) in the last 24 h of 1 job(s) (mood_history), every try counted" in card["message"]
+    assert card["batch_failed_jobs_24h"] == ["mood_history"] and card["jobs_failed_now"] == 1
+    # every latest run fine again: the earlier failed tries still name their job
+    fine = ops_board.build_card("jobs", "Jobs", "BATCH_SCHEDULER", None, status=STATUS, summary={}, probe=probe,
+                                hist=HIST, jobs=ops_board.jobs_view(ROWS, NOW, None, trading_day=False))
+    assert fine["message"].startswith("6 failed job run(s) in the last 24 h of 1 job(s) (mood_history), every try counted; ")
+
+
+def test_t4143_the_scheduler_note_is_in_plain_words():
+    message = ops_board.jobs_view(ROWS, NOW, None, trading_day=False)["message"]
+    assert message.endswith("(it runs jobs on a timetable and serves no pages, so it has no speed, CPU or memory figures)")
+    assert "scheduler" not in message and "probe" not in message      # old: '(a scheduler, not a web service: ... probe)'
+
+
+def test_t4143_the_failed_jobs_are_read_from_the_stored_failure_events(tmp_path):
+    import json
+    from datetime import timedelta
+    from ideas import ops_board_history
+    from ideas.operations import Operations
+    from ideas.storage import Repository
+    ops = Operations(Repository(tmp_path / "orchestrator.sqlite3"), {})
+    with ops.store.connect() as conn:
+        for n, (job, hours) in enumerate([("mood_history", 1), ("mood_history", 2), ("warm_option_history", 3),
+                                           ("old_job", 30)]):
+            at = (NOW - timedelta(hours=hours)).isoformat()
+            payload = {"event_id": f"f{n}", "timestamp": at, "service": "BATCH_SCHEDULER", "event": "batch_job_failed",
+                       "data": {"job": job, "status": "FAILED"}}
+            conn.execute("INSERT INTO operational_events VALUES (?,?,?,?,?)",
+                         (f"f{n}", at, "BATCH_SCHEDULER", "batch_job_failed", json.dumps(payload)))
+    probe = ops_board_history.latest_probe(ops.store, NOW)
+    assert probe["batch_failures_24h"] == 3 and probe["batch_failed_jobs_24h"] == ["mood_history", "warm_option_history"]

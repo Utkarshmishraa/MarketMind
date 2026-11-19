@@ -192,7 +192,10 @@ def test_a_repeat_inside_the_cooldown_is_suppressed_and_fires_again_after_it(sto
         quiet = service.report_in(conn, _fact(ref="c2"), ended + timedelta(seconds=899), cfg=CFG)
         loud = service.report_in(conn, _fact(ref="c3"), ended + timedelta(seconds=901), cfg=CFG)
         events = [r[0] for r in conn.execute("SELECT action FROM alert_events ORDER BY id")]
-    assert quiet["decision"] == "SUPPRESSED" and "cooldown" in quiet["reason"]
+    # T-3872: the end in IST as a clock reads it (was 'cooldown until 2026-10-19T04:25:00+00:00'); T0 is 09:30 IST
+    assert quiet["decision"] == "SUPPRESSED" and quiet["reason"] == "cooldown until 09:55 IST"
+    from ideas.alerts.model import cooldown_end_words
+    assert cooldown_end_words(T0 + timedelta(hours=20), T0) == "05:30 IST on 20 Oct"   # another day is named
     assert loud["decision"] == "REFIRED" and loud["alert_key"] == f"{loud['alert_id']}#2"
     assert events == ["FIRED", "SUPPRESSED", "REFIRED"]    # the suppressed repeat is recorded, never shown
 

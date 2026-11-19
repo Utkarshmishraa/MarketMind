@@ -78,3 +78,25 @@ def agreeing(store, session: str) -> dict[str, list[str]]:
         if (name := rule_name(source, family, strategies)) not in names:
             names.append(name)
     return out
+
+
+_SETUP_KEY = ("source", "family", "symbol", "side", "tradingsymbol", "bar_close_at", "state", "failed_check", "words")
+
+
+def one_per_setup(rows: list[dict], alerted: str) -> list[dict]:
+    """T-4016 (the root of T-3914; live 17 Nov 2026: 32 of 205 Info rows were exact pairs): the lane logs one row per
+    trigger, and one rule can trigger twice on one candle (two levels of one underlying broken together), picking the
+    same contract with the same outcome and words. Those are one setup: the first is kept and carries ``triggers`` (how
+    many), so the Desk's rows and its "N setups today" count read one list. An alert is never folded (one alert per
+    contract is this module's own rule)."""
+    out, first = [], {}
+    for row in rows:
+        key = None if row.get("state") == alerted else tuple(row.get(k) for k in _SETUP_KEY)
+        kept = first.get(key) if key is not None else None
+        if kept is not None:
+            kept["triggers"] = kept.get("triggers", 1) + 1
+            continue
+        if key is not None:
+            first[key] = row
+        out.append(row)
+    return out

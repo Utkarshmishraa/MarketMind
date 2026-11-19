@@ -198,7 +198,41 @@ def test_a_target_counts_on_a_bid_touch(tmp_path, quotes, price, basis):
     event = {"type": "TARGET_3_HIT", "at": STOP_AT.isoformat(), "price": 120.0, "detail": {}}
     got = so.exit_fill(event, "BUY", SYMBOL, None, tape)
     assert got["price"] == price and got["basis"] == basis
-    assert got["label"] == ("touch, no quote" if basis == "TOUCH_NO_QUOTE" else None)
+    assert got["label"] == {"TOUCH_NO_QUOTE": "touch, no quote",   # T-3893: a lower fill says why, with its time
+                            "TAPE_BID_AFTER": "no recorded bid reached the target in its bar: the first bid after it "
+                                              "(10:30:15)"}.get(basis)
+
+
+def test_t3893_a_target_reached_early_in_its_five_minute_bar_fills_at_the_level(tmp_path):
+    """Live 17 Nov 2026: a My strategy BANKNIFTY call's third target 846.4, stamped 10:20 (the end of the 5-minute bar it
+    was walked on), was filled 800.1: only the bar's last minute was read, where the bid had fallen back, so the first bid
+    after the bar was taken. The bar is 5 minutes long (idea_rows.bar_minutes), and the bid reached the target in it."""
+    quotes = [(-200, 846.5, 847.0), (-40, 801.0, 802.0), (10, 800.1, 800.9)]   # reached in minute 2, back down by the end
+    event = {"type": "TARGET_3_HIT", "at": STOP_AT.isoformat(), "price": 846.4, "detail": {}}
+    old = so.exit_fill(event, "BUY", SYMBOL, None, tape_of(tmp_path / "a", quotes))            # a 1-minute bar's read
+    assert (old["price"], old["basis"]) == (800.1, "TAPE_BID_AFTER") and "10:30:10" in old["label"]
+    got = so.exit_fill(event, "BUY", SYMBOL, None, tape_of(tmp_path / "b", quotes), bar_minutes=5)
+    assert (got["price"], got["basis"], got["label"]) == (846.4, "TAPE_BID_TOUCH", None)
+
+
+def test_t3893_the_outcome_row_reads_the_bar_its_idea_was_walked_on(tmp_path):
+    """build_row hands the idea's own bar length to the one exit fill: 5 minutes for a My strategy option idea, 1 for a
+    staged index idea (old code: always the last minute)."""
+    entered, hit = TRIGGER - timedelta(minutes=30), TRIGGER
+    quotes = [(-1795, 699.0, 700.0), (-200, 846.5, 847.0), (-40, 801.0, 802.0), (10, 800.1, 800.9)]
+    fills = {}
+    for family in ("MY_BANKNIFTY_TREND_CALLS_SAME_DAY", "STAGED_BREAKOUT"):
+        idea = {"idea_id": family, "family": family, "kind": "OPTION", "side": "BUY", "symbol": "BANKNIFTY",
+                "status": "CLOSED", "entry": 700.0, "stop": 650.0, "targets": [760.0, 800.0, 846.4],
+                "contract": {"option_type": "CE", "tradingsymbol": SYMBOL, "lot_size": 30},
+                "opened_session": DAY, "entry_at": entered.isoformat(),
+                "events": [{"event_id": "a", "type": "ACTIVATED", "at": entered.isoformat(), "price": 700.0, "detail": {}},
+                           {"event_id": "x", "type": "TARGET_3_HIT", "at": hit.isoformat(), "price": 846.4,
+                            "detail": {"final": True, "return_pct": 20.9}}]}
+        fills[family] = so.build_row(idea, None, "LIVE", COSTS, None, None, hit, tape_of(tmp_path / family, quotes))["exit_fill"]
+    mine, staged = fills["MY_BANKNIFTY_TREND_CALLS_SAME_DAY"], fills["STAGED_BREAKOUT"]
+    assert (mine["price"], mine["basis"]) == (846.4, "TAPE_BID_TOUCH")       # old code: 800.1, TAPE_BID_AFTER
+    assert (staged["price"], staged["basis"]) == (800.1, "TAPE_BID_AFTER")   # walked on 1-minute bars: as before
 
 
 def test_a_target_with_no_tape_says_touch_no_quote():

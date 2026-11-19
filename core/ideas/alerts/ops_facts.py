@@ -9,7 +9,9 @@ stream down or silent in session. On every monitor worker pass this producer rep
 a new one, quiet-until-new included), moves the open alert's title with the incident's stage ("Trades service down -
 restarted 18:02" -> "... restart failed: tap Restart"; a stage that needs the user again alerts once more), and resolves
 it when the watchdog no longer lists the incident (the service is healthy again). A watchdog file that is missing,
-malformed or older than WATCHDOG_STALE_SECONDS changes nothing: no alert is raised or resolved on data that old.
+malformed or older than WATCHDOG_STALE_SECONDS changes nothing: no incident is raised or resolved on data that old.
+T-3891: in session that silence is itself one alert, with the collector's own readiness as a second signal
+(``watchdog_silent``).
 
 The alert carries what failed, whether it was restarted and whether the owner's Restart button (T-1519 request path) is
 offered: never for a capture service (the collector) inside the change freeze, never for a stream incident. Nothing
@@ -355,17 +357,27 @@ def read_body(state_dir: Path | None) -> dict | None:
         return None
 
 
-def report_from_watchdog(store, now: datetime, state_dir: Path | None = None) -> dict:
-    """The monitor worker pass's call (ideas/monitor_build._monitor_prepare, writes only). Never raises into the pass."""
+def report_from_watchdog(store, now: datetime, state_dir: Path | None = None, collector=None) -> dict:
+    """The monitor worker pass's call (ideas/monitor_build._monitor_prepare, writes only). Never raises into the pass.
+    ``collector``: the collector's health read (default watchdog_silent.collector_health), asked only while the
+    watchdog is silent in session."""
     if state_dir is None:
         raw = os.getenv("MARKETMIND_STATE_DIR", "").strip()
         state_dir = Path(raw) if raw else None
     try:
         body = read_body(state_dir)
+        from ideas.alerts import watchdog_silent   # T-3891: a silent watchdog in session is itself an alert
+        # (a machine with no watchdog folder configured has no watchdog to miss: nothing is judged there)
+        silent = (watchdog_silent.silent_in_session(body, fresh_body(body, now)[0] is not None, now)
+                  if state_dir is not None else None)
+        # the collector's own readiness, read before the store's transaction (the second signal while it is silent)
+        problem = watchdog_silent.stream_problem(*(collector or watchdog_silent.collector_health)()) if silent else None
         with store.connect() as conn:
             if not service.has_tables(conn):
                 return {"skipped": "no alert tables"}
             out = report_ops_in(conn, body, now, getattr(store, "change_bus", None))
+            if silent:
+                out["watchdog"] = watchdog_silent.report_in(conn, silent, problem, now, getattr(store, "change_bus", None))
             raw = os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
             out["capture"] = report_capture_in(conn, read_capture(Path(raw) if raw else None), now,
                                                getattr(store, "change_bus", None), read_deploying(state_dir))
