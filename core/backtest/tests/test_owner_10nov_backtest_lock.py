@@ -64,8 +64,7 @@ def test_no_second_rebuild_while_another_run_holds_the_lock(tmp_path, monkeypatc
     monkeypatch.setattr(stale_check, "status", lambda: {"state": "STALE", "reason": "code changed", "version": "v"})
     monkeypatch.setattr(stale_check, "rebuild_running", lambda: False)   # its gate run row is not written yet
     monkeypatch.setattr(stale_check, "in_live_window", lambda: False)
-    import backtest.core as core
-    monkeypatch.setattr(core, "data_root", lambda config: tmp_path)
+    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path))   # T-4136: never a stand-in a lazily imported module copies
     ran = []
     monkeypatch.setattr(run_wait, "run", lambda *a, **k: ran.append(a) or 1)
     try:
