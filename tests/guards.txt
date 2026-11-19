@@ -92,3 +92,5 @@ tests/ops/test_ai_package_data_files.py
 tests/ops/test_t3890_collector_drift.py
 # T-3744 F-23: no environment variable decides an alert; the deleted switch is named nowhere (walks core)
 core/ideas/tests/test_t3744_no_hidden_alert_switch.py
+# T-3743: every route of the live-check pack exists in the code (walks core/ideas, core/trades, core/broker)
+tests/ops/test_t3743_live_check_pack.py
