@@ -11839,14 +11839,14 @@ settings:
     name: MARKETMIND_CHANNEL_TOKEN_FILE
     service: ideas
     secret: true
-  label: 'Channel watch: extension token file'
-  meaning: 'T-4238 (owner 19 Nov 2026): Secret. The path of the owner''s local channel token (random hex made by scripts/channel_token.py; default: channel-token beside the service token in the secrets folder). The Chrome extension sends it as a Bearer header on its two calls; the ideas service refuses a call without it. Only whether it is set is shown; no Telegram credential exists.'
+  label: 'Channel watch: extension pairing token file'
+  meaning: 'T-4238 (owner 19 Nov 2026): Secret. The path of the app''s OWN local pairing token for the Chrome extension (random hex, made by the ideas service on first use when the owner presses Pair the channel extension on System > Settings; default: channel-token in the ideas service''s data folder, so no file is made by hand). The extension sends it as a Bearer header on its two calls; the ideas service refuses a call without it. Only whether it is set is shown. It is not a Telegram credential: none exists.'
   unit: secret
   range: 'set / not set'
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
   enforcement: ENFORCED
-  enforcement_evidence: 'core/ideas/channel_router.py require_channel_token; core/ideas/tests/test_t4238_channel_router.py'
+  enforcement_evidence: 'core/ideas/channel_router.py require_channel_token, make_token; core/ideas/tests/test_t4238_channel_router.py'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.jump_risk_measure
