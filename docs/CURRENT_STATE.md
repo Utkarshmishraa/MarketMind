@@ -69,7 +69,7 @@
 - T-4083 (todo): D: drive: nightly compaction while the stack rests, hourly disk-file samples, agent test copies out of the vh…
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 
-**In-session checks pending** (86; open tickets whose notes say Monday or in session):
+**In-session checks pending** (83; open tickets whose notes say Monday or in session):
 
 - T-3734 (todo): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
 - T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
@@ -77,14 +77,11 @@
 - T-3743 (todo): Automate the lead's manual steps: in-session live checks, DONE proposals, perf auto-close, night cleanup, bac…
 - T-3754 (todo): Production gate record: two clean weeks of sessions, the readiness checklist all PASS, a final outside review
 - T-3773 (in review): Silence card: when nothing qualifies, say so plainly and name what would change it (the nearest trigger in pr…
-- T-3791 (todo): [perf] read portfolio-risk over budget
 - T-3794 (in review): [perf] read research-loop over budget
 - T-3795 (in review): [perf] read indices over budget
 - T-3804 (in review): WSL sized for the time of day: small in market hours, large for the night jobs, switched automatically
 - T-3809 (todo): System page clean: every failed, late or over-limit item of 17 Nov fixed at its cause (external copy, stores…
-- T-3810 (todo): [perf] api ideas /api/ideas/mood/indices over budget
 - T-3821 (in review): [perf] api trades /api/trades/personal/strategy-workbench over budget
-- T-3823 (todo): [perf] api trades /api/trades/personal/portfolio-risk over budget
 - T-3825 (in review): The alert banner and Act now show the same thing: one list, one count, no card in Act now that cannot be acte…
 - T-3828 (in progress): An idea card tells one story at a time: one status, a late entry said as a fact, mood words that carry their…
 - T-3833 (in review): [perf] api trades /api/trades/personal/positions over budget
@@ -96,7 +93,10 @@
 - T-3857 (in review): Every quote runs on Account B's key while Account A's quote budget sits idle
 - T-3858 (in review): Before login, market-data keeps calling Kite charges for strategy legs with a dead token
 - T-3864 (in review): The collector stops answering for a moment at bar closes: quote and chart reads fall back to Kite REST (108 t…
-- … and 61 more (Development page)
+- T-3865 (todo): Ideas refresh is slow all session (82 times over its 1 s target, worst 9.3 s in session)
+- T-3866 (todo): System page 'Server errors' read times out 15 times today (2 s budget, real reads 5-11 s)
+- T-3870 (todo): Broker reads lose their source while ideas restarts (News watch list) and the Kite gateway shadow fails witho…
+- … and 58 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
