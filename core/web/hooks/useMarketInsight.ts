@@ -17,7 +17,7 @@ import {keepLastList} from '@/components/market-insight/model';
 import {ideasBaseUrl} from '@/lib/backend-transport';
 import {fetchConfigContext} from '@/lib/config-context';
 import {QUERY_KEYS} from './query-core';
-import {indexList} from '@/components/market-insight/lib/index-list';
+import {NOT_TRACKED, indexList} from '@/components/market-insight/lib/index-list';
 
 type Params = Record<string, string | number | boolean | null>;
 type Keep = (previous: unknown, next: unknown) => unknown;
@@ -38,9 +38,12 @@ export async function insightContext() {
   return body.insight;
 }
 
+/** T-1402: the Options page's OI and ATM ±2 cadence; T-4000: every Insight read's default (was 5 s). */
+export const OPTIONS_POLL_MS = 15_000;
+
 /** One Insight read. No AbortSignal is passed: the relay reads are small and every key is shared. */
-export function insightQuery(path: string, params: Params, load: () => Promise<unknown>, {intervalMs = 5000, enabled = true, keep}: {intervalMs?: number; enabled?: boolean; keep?: Keep} = {}) {
-  return liveQueryOptions({
+export function insightQuery(path: string, params: Params, load: () => Promise<unknown>, {intervalMs = OPTIONS_POLL_MS, enabled = true, keep}: {intervalMs?: number; enabled?: boolean; keep?: Keep} = {}) {
+  const options = liveQueryOptions({
     key: QUERY_KEYS.insight(path, params), queryFn: load, intervalMs, enabled, market: true,   // time-awareness G10 #10
     staleTime: intervalMs > 0 ? 0 : 60_000,
     // T-1145: a key nobody reads is dropped at once, so going back to an index reads it afresh and the ladder says
@@ -48,12 +51,19 @@ export function insightQuery(path: string, params: Params, load: () => Promise<u
     gcTime: 0,
     ...(keep ? {structuralSharing: (previous: unknown, next: unknown) => keep(previous ?? null, next)} : {}),
   });
+  // T-4000 (live 17 Nov 2026: NIFTY Next 50 and SENSEX 50 answered 404 "Not tracked for this index" on every poll): an
+  // index market-data does not record is a fact, not a failed read; its key is read once and never polled again (a new
+  // visit reads it afresh, gcTime 0)
+  const period = options.refetchInterval;
+  return {...options,
+    refetchInterval: typeof period === 'function' ? (query?: {state?: {error?: unknown}}) => (notTracked(query?.state?.error) ? false : period()) : period,
+    refetchOnWindowFocus: (query: {state?: {error?: unknown}}) => !notTracked(query?.state?.error)};
 }
+/** T-4000: an Insight read answered "Not tracked for this index" (market-data records no option data for it). */
+export const notTracked = (error: unknown) => Boolean(error) && NOT_TRACKED.test(String((error as {message?: string})?.message || error));
 
 const keepList = (listKey: string): Keep => (previous, next) => keepLastList(previous, next, listKey);
 const sym = (s: string) => String(s || 'NIFTY').toUpperCase();
-/** T-1402: the Options page's OI and ATM ±2 cadence. */
-export const OPTIONS_POLL_MS = 15_000;
 
 /** The query options per endpoint (the tests drive these through a QueryObserver). */
 export const INSIGHT_QUERIES = {
