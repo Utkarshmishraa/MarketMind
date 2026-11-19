@@ -48,7 +48,13 @@ UPSTREAM_S = 3.0   # technical: one upstream read's deadline (a slow source is a
 STOCK_CACHE_MAX = 400   # technical: kept stock moods (oldest dropped first)
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
 SOURCE_DOWN = ("INSIGHT_UNREACHABLE", "KITE_SESSION_EXPIRED")   # ideas.market_context: the source did not answer
-STOCK_POSITIONING_GAP ="option chains are recorded for the indices only (no stock chain is stored)"
+STOCK_POSITIONING_GAP = "option chains are recorded for the indices only (no stock chain is stored)"
+
+
+def stock_not_applicable() -> list[dict]:
+    """The two parts that never apply to a stock, said once per stocks read. T-4155 (live 19 Nov 2026: a stock read was
+    4.5 KB per stock every minute): the same 400 bytes rode in every stock's mood and no page read them there."""
+    return [P.missing("positioning", STOCK_POSITIONING_GAP), P.missing("cues", "the overnight cue is read for the indices")]
 CONFIG_OFF = {"label": comp.NO_DATA, "available": False, "information_only": True,
               "reason": "the market mood is off: its settings could not be read"}
 
@@ -679,8 +685,6 @@ class MoodService:
             parts = [backdrop, vol, self._news_part(items, sym, index=False, day=today),
                      P.price(q, self.cfg, as_of=_iso(self._quote_time(q, now)))]
             mood = self._finish(sym, "stock", [dict(p) for p in parts], (q or {}).get("last_price"), now)
-            mood["not_applicable"] = [P.missing("positioning", STOCK_POSITIONING_GAP),
-                                      P.missing("cues", "the overnight cue is read for the indices")]
             out.append(mood)
         return out
 
@@ -898,7 +902,8 @@ def build_router(idea_store=None, market=None, service: MoodService | None = Non
         s = svc()
         if not s:
             return {**CONFIG_OFF, "items": []}
-        return {"items": await s.stocks([x for x in symbols.split(",") if x.strip()]), "information_only": True}
+        return {"items": await s.stocks([x for x in symbols.split(",") if x.strip()]), "not_applicable": stock_not_applicable(),
+                "information_only": True}
 
     @api.get("/api/ideas/mood/insights")
     async def insights():
