@@ -145,6 +145,9 @@ DAY_READ_MAX_ROWS = 100_000
 # (symbol, day, expiry) are held, least recently used first; an evicted range is read again from SQLite unchanged.
 # UNCALIBRATED technical bound, no trading value (the ATM's current range, its neighbours, and a wider confluence read).
 DAY_READ_RANGES_KEPT = 4
+# T-4043: a thread that finds a day read of the same key in flight waits this long for it (then reads for itself).
+# UNCALIBRATED technical bound, no trading value (a day read is ~0.1 s alone).
+DAY_FLIGHT_WAIT_S = 30.0
 
 
 def _file_ident(path: Path) -> tuple[int, int] | None:
@@ -164,6 +167,7 @@ class SnapshotStore:
         self.pressure_rows: int | None = None   # T-4043: the governor's lower cap while memory is short
         self._evicted_logged: str | None = None   # T-4043: the IST day the bound's first eviction was logged
         self._day_lock = threading.Lock()   # compute runs in worker threads
+        self._flights: dict[tuple, threading.Event] = {}   # T-4043: the keys being read now (one reader each)
         self.day_read_counts = {"hits": 0, "reads": 0, "extends": 0}
         self._schema_lock = threading.Lock()
         self._schema_ident: tuple[int, int] | None = None   # (st_dev, st_ino) of the file the schema was made on
@@ -709,6 +713,28 @@ class SnapshotStore:
         return out
 
     def _day_read(self, conn, key: tuple, symbol: str, day: str, read, extend=None):
+        """One thread reads a held key at a time (T-4043, cold reads: 19 Nov 12:57, the Options page's ten requests for the
+        same few indexes arrived together, a build-up timeline and a price-vs-positions read each with and without the
+        trade date, and every one of them read the same day from SQLite on its own thread at once: 7-8 s for reads that
+        take 0.1 s alone). A thread that finds the key being read waits for that read (at most DAY_FLIGHT_WAIT_S) and
+        then asks again: the held value answers it, or, if the day moved on meanwhile, it reads the change itself."""
+        with self._day_lock:
+            flight = self._flights.get(key)
+            if flight is None:
+                self._flights[key] = threading.Event()
+        if flight is not None:
+            self.day_read_counts["coalesced"] = self.day_read_counts.get("coalesced", 0) + 1
+            flight.wait(DAY_FLIGHT_WAIT_S)
+            return self._day_read_once(conn, key, symbol, day, read, extend)
+        try:
+            return self._day_read_once(conn, key, symbol, day, read, extend)
+        finally:
+            with self._day_lock:
+                done = self._flights.pop(key, None)
+            if done is not None:
+                done.set()
+
+    def _day_read_once(self, conn, key: tuple, symbol: str, day: str, read, extend=None):
         """``read(conn, day)`` -> (value, rows) for one day, held while the day's snapshot version is unchanged
         (T-2191, DAY_READ_MAX_ROWS). The version and the read share one read transaction, so a held value always
         belongs to the version it is held under. ``extend(conn, day, held_version, held_value, version, held_rows)``
