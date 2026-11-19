@@ -111,15 +111,17 @@ def contract_name(tradingsymbol: Any, underlying: Any = None, display: Any = Non
     """T-3915 (live 17 Nov 2026: 134 Info rows read 'Buy BANKNIFTY26DEC62300CE' while Act now read 'Buy MIDCPNIFTY NOV
     14375 CE'): the one name a Desk row gives a contract: its display name when served, else the Kite display name of
     its tradingsymbol (shared.contracts.kite_names: 'NIFTY 17th w NOV 25300 CE', 'BANKNIFTY DEC 62300 CE'), else the
-    symbol as it is (a stock, an index). None when there is nothing to name."""
+    symbol as it is (a stock, an index); an index root is said as its plain name (T-3915 reopened: 'Midcap NIFTY
+    DEC 14100 CE', not 'MIDCPNIFTY ...'). None when there is nothing to name."""
+    from shared.contracts import kite_names
     if display:
-        return str(display)
+        return kite_names.trader_name(str(display))
     symbol = str(tradingsymbol or "").strip()
     if not symbol:
         return None
-    from shared.contracts import kite_names
     parsed = kite_names.parse_tradingsymbol(symbol, str(underlying or "") or None)
-    return kite_names.kite_display_name(parsed["underlying"], None, None, None, symbol) if parsed else symbol
+    return (kite_names.trader_name(kite_names.kite_display_name(parsed["underlying"], None, None, None, symbol))
+            if parsed else symbol)
 
 
 def idea_label(item: dict) -> str:

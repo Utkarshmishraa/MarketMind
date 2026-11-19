@@ -47,7 +47,7 @@ def test_the_charges_check_says_the_totals_the_biggest_difference_and_the_left_o
     card = charges_check(CHARGES)
     assert card["state"] == "ok" and card["day"] == "2026-11-12"
     assert card["headline"] == "Kite charged ₹180.10 on 2 orders; our model said ₹191.60, ₹11.50 more than Kite"
-    assert card["biggest"]["name"] == "SELL 35 BANKNIFTY26JANFUT" and card["biggest"]["diff"] == 11.5
+    assert card["biggest"]["name"] == "SELL 35 Bank NIFTY JAN FUT"   # T-3915: the display name, not the trading code and card["biggest"]["diff"] == 11.5
     assert "mostly STT" in card["biggest"]["line"]
     assert card["notes"] == ["1 order our model cannot price (Kite priced it); left out of the totals",
                              "1 order Kite's answer did not match; left out of the totals"]
