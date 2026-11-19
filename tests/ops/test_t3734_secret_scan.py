@@ -7,6 +7,10 @@ import importlib.util
 import subprocess
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.usefixtures("git_sandbox")   # T-1628: git runs only in a sandboxed environment
+
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("secret_scan_t3734", ROOT / "scripts" / "secret_scan.py")
 ss = importlib.util.module_from_spec(spec)

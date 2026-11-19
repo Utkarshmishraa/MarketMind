@@ -25,8 +25,16 @@ OI_BUILDUP_CHANGE = "OI_BUILDUP_CHANGE"
 IV_SHIFT = "IV_SHIFT"
 BREADTH_TURN = "BREADTH_TURN"
 CLASSES = (LEVEL_BREAK, RANGE_UNUSUAL, OI_WALL_SHIFT, VIX_JUMP, POSITION_STATE, OI_BUILDUP_CHANGE, IV_SHIFT, BREADTH_TURN)
-# Build-up classes of market_data/atm_api.py in plain words: the way each leans for the price
-BUILDUP_LEAN = {"Long build-up": 1, "Short covering": 1, "Short build-up": -1, "Long unwinding": -1}
+
+
+def _buildup_lean(name: str | None) -> int | None:
+    """The build-up classes of market_data/atm_api.py in plain words and the way each leans for the price (+1 up, -1
+    down); None for a class this table does not know."""
+    if name in ("Long build-up", "Short covering"):
+        return 1
+    if name in ("Short build-up", "Long unwinding"):
+        return -1
+    return None
 
 
 def _cap(cfg: dict) -> float:
@@ -151,10 +159,11 @@ def oi_buildup_change(subject: dict, tier: str, band: str, before: str | None, n
     """The build-up class at a strike band flipped (Long build-up, Short build-up, Short covering, Long unwinding), from
     two stored chain reads. ``band`` = plain words for where ("the strikes around the money"). A class the table does
     not know, or a first sight, says nothing."""
-    if before not in BUILDUP_LEAN or now not in BUILDUP_LEAN or before == now:
+    lean = _buildup_lean(now)
+    if _buildup_lean(before) is None or lean is None or before == now:
         return []
     return [_candidate(
-        subject, tier, OI_BUILDUP_CHANGE, f"buildup:{band}", BUILDUP_LEAN[now], 1.0, at,
+        subject, tier, OI_BUILDUP_CHANGE, f"buildup:{band}", lean, 1.0, at,
         f"{subject['name']}: {band} flipped from {before.lower()} to {now.lower()}",
         {"band": band, "from": before, "to": now}, "stored option chain snapshots")]
 
