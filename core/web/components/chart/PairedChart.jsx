@@ -5,7 +5,7 @@
 // underlying on top and the contract below with:
 // - ONE timeframe and range (props): every pane reads its candles through model.historyRequest and splits / builds them
 //   with model.closedCandles, so both panes sit on the same bucket boundaries (1W included) and none stays on an old one;
-// - ONE time window and ONE crosshair (time-sync.js): scroll / zoom on either moves both, hovering one shows the same time
+// - ONE time window and ONE crosshair (lib/chart-time-sync.js): scroll / zoom on either moves both, hovering one shows the same time
 //   on the other;
 // - the same bar times on both panes (pairing.withWhitespace), so a sparse option's candles stand under the underlying's;
 // - levels from ONE rule (pairing.paneLevels, passed in per role): MIA levels vs YOUR GTT / own stop on the contract, the
@@ -26,9 +26,10 @@ import {liveBar, liveCandleNote, liveIntervalSeconds, liveOhlcText, nextLiveCand
 import {marketPhase, sessionPeriod} from '@/lib/poll-cadence';
 import {CANDLE_POLL_MS, HISTORY_TIMEOUT_MS, INTERVAL_SECONDS, closeKnownMinFor, closedCandles, historyRequest, historyRetryDelay, isIntraday, nextCandleReadMs} from './model';
 import {SHOW_DEFAULT} from './display';
+import {useChartConfig} from './chart-config';
 import {alignedTimes, levelKeys, timesSignature, withWhitespace} from './pairing';
 import {cleanHistory, paneDrawing, panePrice, tickFor, withLiveCandle} from './pane-data';
-import {createTimeSync} from './time-sync';
+import {createTimeSync} from '@/lib/chart-time-sync';
 import styles from './PairedChart.module.css';
 
 const ROLE_WORD = {underlying: 'underlying', option: 'option', future: 'future', single: ''};
@@ -128,9 +129,10 @@ function LoadedPane({role, identity, word, under, title, range, timeframe, histo
   const hist = usePaneHistory({identity, range, timeframe, historyStart, enabled: true, given});
   const nowSec = Math.floor((nowMs ?? Date.now()) / 1000);
   const closeKnownMin = closeKnownMinFor(identity?.freezeKind ?? null, times);
-  const closed = useMemo(() => (hist.data ? closedCandles(hist.data.candles, timeframe, nowSec, {closeKnownMin}).closed : []),
+  const schedule = useChartConfig()?.schedule ?? null;   // T-3990: the same forming-week rule as the main pane
+  const closed = useMemo(() => (hist.data ? closedCandles(hist.data.candles, timeframe, nowSec, {closeKnownMin, schedule}).closed : []),
     // the minute clock only matters when a bar closes; nowSec / 60 keeps this from re-running every second
-    [hist.data, timeframe, Math.floor(nowSec / 60), closeKnownMin]); // eslint-disable-line react-hooks/exhaustive-deps
+    [hist.data, timeframe, Math.floor(nowSec / 60), closeKnownMin, schedule]); // eslint-disable-line react-hooks/exhaustive-deps
   // T-1452: the live bar starts from the read's forming bar (its open / high / low), so the stream gets the whole history
   const historyRef = useRef([]);
   historyRef.current = hist.data?.candles || [];

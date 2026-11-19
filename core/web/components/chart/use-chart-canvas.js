@@ -2,7 +2,7 @@
 // The Charts page's one chart instance (moved from the old LiveChart): created once the first chart is chosen, updated
 // with setData (never recreated), its panes, overlays, price lines and marks painted from the derived chart; the click /
 // Ctrl + wheel / pinch zoom and touch pan (lib/chart-interaction), the shared time window and crosshair of a pair
-// (./time-sync), a drag back past the oldest bar reads older candles, arrow keys step a readout, a level click pins the
+// (lib/chart-time-sync), a drag back past the oldest bar reads older candles, arrow keys step a readout, a level click pins the
 // price scale around it. Read-only: nothing here places or changes an order.
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {fixed} from '@/lib/ui-core/money.js';
@@ -14,7 +14,7 @@ import {TREND_LINE_STYLE, indicatorColor, needsOlder, seriesPoints, trendBreakMa
 import {candleColors, chartColor, chartPalette} from '@/lib/chart-palette';
 import {inFreeze, istDate, readoutText} from './model';
 import {withWhitespace} from './pairing';
-import {PRICE_AXIS_PX, RIGHT_OFFSET} from './time-sync';
+import {PRICE_AXIS_PX, RIGHT_OFFSET} from '@/lib/chart-time-sync';
 import {candlesToPaint, formingToDraw} from './live-candle';
 import {alertMarker, drawnMarkers, paintPriceLines, sessionDividers} from './display';
 import {alertWindow} from '@/lib/alert-chart-link';
@@ -188,7 +188,8 @@ export function useChartCanvas({decided, timeSync, d, drawnLive, pairAlign, alig
     linesRef.current = paintPriceLines(s.candle, linesRef.current, d.lines, show, d.closed.at(-1)?.close);
     markersRef.current?.setMarkers(chartMarkers(d, show, timeframe, replayLink));
     if (d.closed.length && paintedKey !== viewKey) requestAnimationFrame(() => requestAnimationFrame(() => setPaintedKey(viewKey)));
-    if (fitKey.current !== viewKey && d.closed.length) { chart.timeScale().fitContent(); fitKey.current = viewKey; }
+    // T-3886: a new view opens on its range's window (1D: today's session), as Fit does; the earlier context stays to the left
+    if (fitKey.current !== viewKey && d.closed.length) { resetRef.current(); fitKey.current = viewKey; }
     else if (pairAlign && alignFit.current !== viewKey && d.closed.length) { chart.timeScale().fitContent(); alignFit.current = viewKey; }
     if (replayLink && !replayScrolled.current && d.closed.length && d.closed[0].time <= replayLink.at && d.closed.at(-1).time >= replayLink.at) {
       replayScrolled.current = true;

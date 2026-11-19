@@ -6,7 +6,7 @@ import {ageLabel, ageReading, istClock, istDateKey} from '@/lib/ist-format';
 //          session  config/session_schedule.yaml + market_calendar.json (read on the server, never hard-coded here)
 // Read-only research display: nothing here places, changes or suggests an order.
 import { TIMEFRAMES, aggregateWeeks, serverInterval } from '@/lib/chart-history';
-import { eraFor, hmText, dayLabel } from '@/lib/market-calendar';
+import { dayLabel, dayStatus, eraFor, hmText, nearestSession } from '@/lib/market-calendar';
 import { sessionTimes } from '@/lib/session-phase';
 import { chartColor } from '@/lib/chart-palette';
 import { ALL_INDICES, CHAIN_INDEX_SYMBOLS, isIndexSymbol } from './quick-contract';
@@ -139,27 +139,77 @@ export function closeKnownMinFor(freezeKind, times) {
  * off (day candles by the close time of the series' own market), and 1W built from the closed day candles in the browser.
  * {closed, forming, formingEnd}.
  */
-export function closedCandles(raw, timeframe, nowSec, { closeKnownMin = null } = {}) {
-  const weekly = timeframe === 'week';
-  const split = splitForming(raw, weekly ? 'day' : timeframe, nowSec, { closeKnownMin });
-  return { ...split, closed: weekly ? aggregateWeeks(split.closed) : split.closed };
+// T-3990 (live 17 Nov 11:48: 'last closed week of Mon 16 Nov · this week's candle forming' on Tue 17 Nov): the week was
+// built from the closed days only, so this week's days so far passed for a closed week. The week of `nowSec` is the
+// forming one while a day of it is still to trade: a day candle is forming, today is a session with no bar yet, or the
+// next session (the schedule's session days, lib/market-calendar) falls in the same week. Without a schedule: the first only.
+const istDayNumber = sec => Math.floor((sec + 19_800) / 86400);
+const mondayOf = sec => { const day = istDayNumber(sec); return day - ((day + 3) % 7); };   // day 0 (1 Jan 1970) was a Thursday
+function weekStillForming(week, split, nowSec, schedule) {
+  if (!week || mondayOf(week.time) !== mondayOf(nowSec)) return false;
+  if (split.forming) return true;
+  if (!schedule) return false;
+  const today = istDate(nowSec), lastDay = split.closed.length ? istDate(split.closed[split.closed.length - 1].time) : '';
+  if (dayStatus(schedule, today).state === 'OPEN' && lastDay < today) return true;
+  const next = nearestSession(schedule, today, 1);
+  return Boolean(next) && mondayOf(midnightIst(next)) === mondayOf(nowSec);
 }
 
-/** "last closed 11:40 · 11:40–11:45 forming, not drawn · 74 candles · 09:15–11:40 IST" */
-export function legendLine({ closed = [], forming = null, formingEnd = null, timeframe, weekly = false }) {
+export function closedCandles(raw, timeframe, nowSec, { closeKnownMin = null, schedule = null } = {}) {
+  const weekly = timeframe === 'week';
+  const split = splitForming(raw, weekly ? 'day' : timeframe, nowSec, { closeKnownMin });
+  if (!weekly) return split;
+  const weeks = aggregateWeeks(split.forming ? [...split.closed, split.forming] : split.closed);
+  return weekStillForming(weeks.at(-1), split, nowSec, schedule) ? { closed: weeks.slice(0, -1), forming: weeks.at(-1), formingEnd: null }
+    : { closed: weeks, forming: null, formingEnd: null };
+}
+
+/**
+ * T-3886 / T-3988 (live 17 Nov: Range 1D on 15m candles drew '108 candles · Wed 11 Nov to Tue 17 Nov'): the first bar a
+ * range shows. 1D: the newest session in the candles; the server adds the sessions before it so the indicators start
+ * warm, and they stay loaded to the left as context. Other ranges: the server's range_start. Null when unknown. Pure.
+ */
+export function shownFrom(range, candles, rangeStart = null) {
+  const list = (Array.isArray(candles) ? candles : []).filter(c => Number.isFinite(Number(c?.time)));
+  if (range === '1D' && list.length) {
+    const day = istDate(list[list.length - 1].time);
+    return Number(list.find(c => istDate(c.time) === day).time);
+  }
+  return rangeStart === null || rangeStart === undefined || !Number.isFinite(Number(rangeStart)) ? null : Number(rangeStart);
+}
+
+// T-3990: a span of day or week candles longer than this, or across a new year, names the year on its dates
+const YEAR_WORTHY_S = 300 * 86400;
+
+/** "last closed 11:40 · 11:40–11:45 forming, not drawn · 74 candles · 09:15–11:40 IST"; `shownFrom`: what the range shows. */
+export function legendLine({ closed = [], forming = null, formingEnd = null, timeframe, weekly = false, shownFrom: from = null }) {
   const parts = [];
   const intraday = isIntraday(timeframe);
-  const at = sec => (intraday ? istHM(sec) : dayLabel(istDate(sec)));
-  const last = closed[closed.length - 1];
-  if (last) parts.push(intraday ? `last closed ${istHM(last.time + INTERVAL_SECONDS[timeframe])}` : `last closed ${weekly ? 'week of ' : ''}${at(last.time)}`);
+  const inRange = Number.isFinite(from) ? closed.filter(c => c.time >= from) : closed;
+  const shown = inRange.length ? inRange : closed;
+  const earlier = closed.length - shown.length;
+  const first = shown[0], last = closed[closed.length - 1];
+  const year = sec => istDate(sec).slice(0, 4);
+  const withYear = Boolean(first && last) && (last.time - first.time > YEAR_WORTHY_S || year(first.time) !== year(last.time));
+  const day = sec => `${dayLabel(istDate(sec))}${withYear ? ` ${year(sec)}` : ''}`;
+  if (last) parts.push(intraday ? `last closed ${istHM(last.time + INTERVAL_SECONDS[timeframe])}` : `last closed ${weekly ? 'week of ' : ''}${day(last.time)}`);
   if (forming) parts.push(intraday ? `${istHM(forming.time)}–${istHM(formingEnd)} forming, not drawn` : `${weekly ? 'this week’s' : 'today’s'} candle forming, not drawn`);
-  parts.push(`${closed.length} candle${closed.length === 1 ? '' : 's'}`);
-  if (closed.length) {
-    const first = closed[0];
+  parts.push(`${shown.length} candle${shown.length === 1 ? '' : 's'}`);
+  if (shown.length) {
     parts.push(intraday && istDate(first.time) === istDate(last.time) ? `${istHM(first.time)}–${istHM(last.time + INTERVAL_SECONDS[timeframe])} IST`
-      : `${dayLabel(istDate(first.time))} to ${dayLabel(istDate(last.time))}`);
+      : `${day(first.time)} to ${day(last.time)}`);
   }
+  if (earlier) parts.push(`${earlier} earlier candle${earlier === 1 ? '' : 's'} loaded to the left for context`);
   return parts.join(' · ');
+}
+
+/** T-3990 (live: 'last candle 00:00 · 16 Nov ago' on day candles): the chart corner's words for the newest closed candle. */
+export function lastCandleText(lastTime, timeframe, nowSec) {
+  if (!Number.isFinite(lastTime)) return '';
+  if (!isIntraday(timeframe)) return `last candle ${timeframe === 'week' ? 'week of ' : ''}${dayLabel(istDate(lastTime))}`;
+  const end = lastTime + INTERVAL_SECONDS[timeframe];
+  const age = Number.isFinite(nowSec) ? ageLabel(nowSec - end, nowSec * 1000) : '';
+  return `last candle ${istHM(end)}${age ? ` · ${age}${nowSec - end < 86400 ? ' ago' : ''}` : ''}`;
 }
 
 // ── the closing-auction freeze (must-fix 2) ───────────────────────────────────────────────────────────────────

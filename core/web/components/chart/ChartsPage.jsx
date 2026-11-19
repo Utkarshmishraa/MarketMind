@@ -10,8 +10,8 @@ import {useDataset} from '@/hooks/query-core';
 import {useAgeNow} from '@/components/ui/use-now';
 import {researchLoopQuery} from '@/components/backtesting/research-loop-read';
 import {useShellSession} from '@/lib/shell-session';
-import {CHART_DEFAULT, rangeForTimeframe, timeframeForRange} from '@/lib/chart-history';
-import {chartLinkTimeframe, drawnLines, parseChartLink, replayLines, replayNote} from './display';
+import {CHART_DEFAULT, chooseRange, chooseTimeframe, rangeForTimeframe} from '@/lib/chart-history';
+import {chainLink, chartLinkSearch, chartLinkTimeframe, drawnLines, parseChartLink, replayLines, replayNote} from './display';
 import {parseAlertChartLink} from '@/lib/alert-chart-link';
 import {chartToggleDefaults, flipToggle, readChartToggles, writeChartToggles} from './toolbar-model';
 import {oiAsked, oiOverlay, oiSymbol} from './oi-levels';
@@ -19,7 +19,7 @@ import {useChartConfig} from './chart-config';
 import {chartNow, deriveChart} from './derive';
 import {chartAriaLabel, istDate, resolveView} from './model';
 import {pairForTrade, paneLevels, resolvePair, timesSignature} from './pairing';
-import {createTimeSync} from './time-sync';
+import {createTimeSync} from '@/lib/chart-time-sync';
 import {liveBar, liveCandleNote, liveIntervalSeconds, liveOhlcText} from './live-candle';
 import {addManualWatchItem, readManualWatch, removeManualWatchItem, writeManualWatch} from './manual-watch';
 import {indexPicks, positionsOnUnderlying, railSections, railSelection, selectionKey} from './rail-model';
@@ -59,6 +59,7 @@ export default function ChartsPage({config: given = null}) {
   const [replayLink, setReplayLink] = useState(null);
   const [range, setRange] = useState(CHART_DEFAULT.range);
   const [timeframe, setTimeframe] = useState(CHART_DEFAULT.timeframe);
+  const [switchNote, setSwitchNote] = useState('');   // T-3987: what a Range / Candle choice changed in the other select
   const [toggles, setToggles] = useState(chartToggleDefaults);
   const [manualWatch, setManualWatch] = useState([]);
   const [watchMessage, setWatchMessage] = useState('');
@@ -124,10 +125,10 @@ export default function ChartsPage({config: given = null}) {
   const error = read.error || canvasError;
   const base = useMemo(() => {
     const derived = deriveChart({payload: read.chart, timeframe, nowSec: minuteSec, receivedSec: read.receivedSec, config, view, journal, ideas,
-      recordId: selection?.ideaId ?? null, groupsOn, visible, error});
+      recordId: selection?.ideaId ?? null, groupsOn, visible, error, range});
     const extra = [...(replayOn ? replayLines(replayOn) : []), ...(pair ? NO_LINES : [...oi.lines, ...listLevelLines(selection)])];
     return extra.length ? {...derived, lines: [...derived.lines, ...extra]} : derived;
-  }, [read.chart, timeframe, minuteSec, read.receivedSec, config, view, read.journal, ideas, selection?.ideaId, groupsOn, visible, error, replayOn, pair, oi.lines, selection?.levels]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [read.chart, timeframe, minuteSec, read.receivedSec, config, view, read.journal, ideas, selection?.ideaId, groupsOn, visible, error, range, replayOn, pair, oi.lines, selection?.levels]); // eslint-disable-line react-hooks/exhaustive-deps
   const d = useMemo(() => chartNow(base, {nowSec, config, view, liveTick: live.tick, symbol: view.chartSymbol, exchange: view.exchange || '', error,
     retryAt: read.retryAt, loaded: Boolean(read.chart)}), [base, nowSec, config, view, live.tick, error, read.retryAt, read.chart]);
   useEffect(() => {   // the second a live price turns stale, and every second while a retry countdown shows
@@ -140,7 +141,7 @@ export default function ChartsPage({config: given = null}) {
   const pairKey = pair ? `${pair.underlying.symbol}|${pair.contract.symbol}` : '';
   const pairAlign = pair && alignTimes?.key === `${read.key}|${pairKey}` ? alignTimes.times : null;
   const canvas = useChartCanvas({decided: selection !== null, timeSync, d, drawnLive, pairAlign, alignSig: timesSignature(pairAlign), indOn, show, groupsOn,
-    viewKey: read.key, timeframe, rangeStart: read.chart?.range_start ?? null, replayLink: replayOn, onOlder: read.loadOlder, onError: setCanvasError, onVisible: setVisible});
+    viewKey: read.key, timeframe, rangeStart: d.shownFrom ?? read.chart?.range_start ?? null, replayLink: replayOn, onOlder: read.loadOlder, onError: setCanvasError, onVisible: setVisible});
 
   const today = istDate(nowSec || Math.floor(Date.now() / 1000));
   const sections = useMemo(() => railSections({positions, positionsLoading: !positionsRead.data && !positionsRead.error,
@@ -157,7 +158,13 @@ export default function ChartsPage({config: given = null}) {
   const underlyingHistory = useMemo(() => (read.underlying ? {body: read.underlying, at: read.receivedSec ? read.receivedSec * 1000 : null, refetch: read.refetch,
     refreshError: read.refreshError} : null), [read.underlying, read.receivedSec, read.refetch, read.refreshError]);
 
-  const choose = next => { if (next) { setSelection(next); setReplayLink(null); } };
+  // T-3998 (live 17 Nov: Bank NIFTY pressed, the address stayed ?symbol=NIFTY, so a reload or a shared link opened NIFTY):
+  // every chosen chart is written into the address, the same link parseChartLink reads
+  const choose = next => {
+    if (!next) return;
+    setSelection(next); setReplayLink(null);
+    try { window.history.replaceState(window.history.state, '', `${window.location.pathname}${chartLinkSearch(next)}`); } catch { /* the address stays */ }
+  };
   const watchItem = selection && !view.trade && selection.kind !== 'trade' ? {kind: selection.kind === 'index' ? 'index' : 'stock', symbol: view.chartSymbol,
     label: view.title, ...(view.exchange ? {exchange: view.exchange} : {})} : null;
   const changeWatch = update => setManualWatch(items => {
@@ -199,8 +206,9 @@ export default function ChartsPage({config: given = null}) {
         setStock('');
         choose({kind: 'stock', symbol: sym, ...(typed?.mode === 'pair' ? {exchange: typed.contract.exchange} : {})});
       }}
-      onSelect={it => choose(railSelection(it))} onRange={id => { setTimeframe(tf => timeframeForRange(id, tf)); setRange(id); }}
-      onTimeframe={tf => { setRange(r => rangeForTimeframe(tf, r)); setTimeframe(tf); }} onRefresh={() => read.refetch()} onToggleTable={() => setShowTable(v => !v)}
+      onSelect={it => choose(railSelection(it))} onRange={id => { const next = chooseRange(id, timeframe); setTimeframe(next.timeframe); setRange(next.range); setSwitchNote(next.note); }}
+      onTimeframe={tf => { const next = chooseTimeframe(tf, range); setRange(next.range); setTimeframe(next.timeframe); setSwitchNote(next.note); }} switchNote={switchNote}
+      chainLink={chainLink(view)} onRefresh={() => read.refetch()} onToggleTable={() => setShowTable(v => !v)}
       focusedLevel={canvas.focusedLevel?.label || ''}
       chartSlot={<div ref={canvas.containerRef} className="liveChartCanvas" data-testid="live-chart-canvas" data-vwap-line-style={VWAP_LINE_STYLE === 2 ? 'dashed' : 'other'}
         role="group" aria-roledescription="chart" aria-label={chartAriaLabel(view.title, timeframe, shownLines)} aria-busy={read.loading} style={{width: '100%', height: '100%'}}>
