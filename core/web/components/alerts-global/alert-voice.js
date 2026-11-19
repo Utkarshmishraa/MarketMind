@@ -12,12 +12,14 @@
 //            (owner 17 Nov 2026: a service down or lost live data sounds too, in session and off it)
 // Several alerts of one family arriving together are said as one line; your trades always first; a trade alert left
 // or system alert that PROTECTS MONEY (REPEATING_TRADE_EVENTS, system health) left unacknowledged repeats after REPEAT_MS
-// (bounded); target hits, other trade news, ideas and watch changes are said ONCE. Settings live in this browser
+// (bounded) and only while the market is open (owner 19 Nov 2026: "plan exit alert is ringing even now", 19:08, market closed
+// since 15:30; see the time-aware block below); target hits, other trade news, ideas and watch changes are said ONCE. Settings live in this browser
 // (localStorage VOICE_PREFS_KEY; the one on / off stays mia-fx-prefs). Pure helpers first, the small browser player last.
 // Decision support only: nothing here acknowledges, orders or hides an alert.
 import {parseTradingsymbol, formatStrike} from '@/lib/personal-trades';
 import {indexEntry, indexShortName} from '@/lib/indices';
 import {soundsToPlay, shellSounds} from './model';
+import fx from './fx';
 
 export const FAMILY_ORDER = Object.freeze(['trade', 'system', 'idea', 'watch']);
 export const FAMILY_NAMES = Object.freeze({trade: 'Your trades', idea: 'New ideas ready', watch: 'Watch changes', system: 'System health'});
@@ -198,9 +200,33 @@ export function pickVoice(voices, name = '') {
     || list.find((v) => /^en\b/i.test(v.lang)) || null;
 }
 
+// ── time-aware: when an alert may ring (owner 19 Nov 2026: "plan exit alert is ringing even now", 19:08, market closed since 15:30) ──
+// `market` = 'open' | 'closed' | 'unknown' from the web's one session check (./alert-session.js marketState: the served session
+// schedule from core/shared/session.py on the clock; no time of day is written here). Rules (system health alerts are exempt, owner 17 Nov):
+//   - a trade or idea alert sounds, and repeats, only while the market is open;
+//   - an alert that reaches this browser while the market is closed (raised after the close, before the open, on a holiday, or left
+//     unacknowledged since the session) is banner and panel only: never spoken, never re-said when the app is opened or reloaded;
+//   - a state not known yet (schedule unread, unverified day; owner's decision 19 Nov 2026, "a silent stop is worse than one needless
+//     sound"): a PROTECTIVE trade alert (repeatsWhileOpen: stop hit, plan exit reached / overdue, time or expiry exit, hard to exit,
+//     watch lost, monitoring failed) sounds ONCE and stays critical, never repeats; informational trade alerts and ideas stay
+//     silent and wait unhandled for the answer. Once the state is known the open / closed rules above apply.
+/** Does this alert sound now (once)? system health: always; open: all; unknown: a protective trade alert only; closed: none. Pure. */
+export const soundsInMarket = (e, market) => familyOf(e) === 'system' || market === 'open' || (market === 'unknown' && repeatsWhileOpen(e));
+/** Does this alert say itself AGAIN now? system health: always; a trade alert only while the market is open (not on an unknown state). Pure. */
+export const repeatsInMarket = (e, market) => familyOf(e) === 'system' || market === 'open';
+/** Speaker effects split by the market now: {ring} may sound, {wait} must wait for the market state (unknown: kept unhandled); the
+ *  rest are not spoken at all (market closed): banner only. Pure. */
+export function splitByMarket(effects, market) {
+  const ring = [], wait = [];
+  for (const e of effects || []) {
+    if (soundsInMarket(e, market)) ring.push(e); else if (market === 'unknown') wait.push(e);
+  }
+  return {ring, wait};
+}
+
 // ── the queue (pure) ────────────────────────────────────────────────────────────────────────────────────────────────
 export const IDEA_QUEUE_MAX = 30;   // ideas waiting to be said (they are said as one line anyway); your trades are never capped
-export const REPEAT_MS = 60_000;    // a trade or system alert left unacknowledged is said again after this
+export const REPEAT_MS = 60_000;    // a trade or system alert left unacknowledged is said again after this (a trade alert: while the market is open)
 export const REPEAT_MAX = 5;        // ... at most this many times
 /** Bound the idea queue (id -> effect): the oldest beyond `max` are handled without sound (they stay listed). Returns
  *  the dropped ids. Never touches the trade queue. Pure on its input. */
@@ -257,15 +283,18 @@ export function repeatsWhileOpen(e) {
 /** After a trade or system line is said: each of its alerts that protects money is said again after REPEAT_MS while unacknowledged. Pure on `repeats`. */
 export function noteRepeat(repeats, utt, now) {
   if (!utt || !REPEAT_FAMILIES.includes(utt.family) || utt.repeat) return;
-  for (const e of utt.effects) if (repeatsWhileOpen(e) && !repeats.has(e.id)) repeats.set(e.id, {eff: e, plays: 0, next: now + REPEAT_MS});
+  for (const e of utt.effects) if (repeatsWhileOpen(e) && !repeats.has(e.id)) repeats.set(e.id, {eff: e, plays: 0, next: now + REPEAT_MS, day: fx.istDayOf(now)});
 }
 /** The alerts due to be said again now, one family per line (trade first; each alert at most REPEAT_MAX times);
- *  acknowledged or closed ones are dropped. `isOpen(id)` = still listed and not acknowledged. The line or null. Pure on `repeats`. */
-export function dueRepeat(repeats, now, isOpen, held = []) {
-  const due = [];
+ *  acknowledged or closed ones are dropped. `isOpen(id)` = still listed and not acknowledged. `market` = 'open' | 'closed' |
+ *  'unknown' (./alert-session.js marketState): a trade alert is due only while the market is open (owner 19 Nov 2026), paused
+ *  otherwise and dropped when its day is over; a system health alert is due at any hour. No `market` = not open. The line or null.
+ *  Pure on `repeats`. */
+export function dueRepeat(repeats, now, isOpen, held = [], market = 'unknown') {
+  const due = [], day = fx.istDayOf(now);
   for (const [id, r] of [...repeats]) {
-    if (!isOpen(id) || r.plays >= REPEAT_MAX) { repeats.delete(id); continue; }
-    if (now >= r.next) due.push(r);
+    if (!isOpen(id) || r.plays >= REPEAT_MAX || (familyOf(r.eff) !== 'system' && r.day && r.day !== day)) { repeats.delete(id); continue; }
+    if (now >= r.next && repeatsInMarket(r.eff, market)) due.push(r);
   }
   const family = REPEAT_FAMILIES.find((f) => due.some((r) => familyOf(r.eff) === f));
   if (!family) return null;

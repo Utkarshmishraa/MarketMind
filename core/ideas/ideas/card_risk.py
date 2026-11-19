@@ -235,7 +235,8 @@ async def card_facts(service, *, subject: dict, idea: dict | None, budget: dict,
         out["exposure"] = exposure.evaluate(card, positions, positions_reason, closes=aligned_closes(series),
                                             sessions=sessions, one_r=budget.get("one_r"),
                                             card_loss_per_lot=(sizing or {}).get("planned_risk_per_lot"),
-                                            open_risk_by_name=risk_by_name)
+                                            open_risk_by_name=risk_by_name,
+                                            same_bet_min_rho=_num((cfg.get("exposure") or {}).get("same_bet_min_rho")))
     except Exception as exc:  # noqa: BLE001 - display facts must never break the inbox
         log.warning("card_risk_facts_failed error=%s", type(exc).__name__)
         out.setdefault("stop_check", {"label": "UNAVAILABLE", "reason": f"not computed ({type(exc).__name__})"})

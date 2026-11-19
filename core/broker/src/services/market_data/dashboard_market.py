@@ -83,6 +83,22 @@ def _list_version(listing):
     return (listing['ist_day'],listing['as_of'],len(listing['rows']))
 
 
+def _bse_rows():
+    """T-4008: the catalogue's BSE indices. The list read is Kite's NSE one, so no BSE index had a row and Home said
+    "no company list recorded" for SENSEX, BANKEX and SENSEX 50 although their dated lists are in hand. One row per
+    BSE index whose usable hand-read list (config/index_members.json, list owner BSE) is in hand, named the way Kite
+    names it ("BSE:SENSEX", "BSE:SNSX50"); its companies are priced on the list's own exchange (NSE), said in the
+    member answer. An index with no usable list gets no row (never a row that promises members it cannot serve)."""
+    from shared.contracts.kite_names import BSE_INDEX_ROOTS,INDEX_SPOT_NAMES
+    rows=[]
+    for root in BSE_INDEX_ROOTS:
+        spot=INDEX_SPOT_NAMES[root];got=_constituents().load_index_list(root)
+        if not got.rows or got.list_owner!='BSE':continue
+        rows.append({'instrument_token':None,'provider_symbol':f'BSE:{spot}','symbol':spot,'display_name':got.index or spot,
+                     'exchange':'BSE','has_members':has_member_list(spot)})
+    return rows
+
+
 def _build_catalogue(listing):
     """The catalogue of one instrument-list version: built once, kept in memory, written to disk."""
     version=_list_version(listing)
@@ -93,6 +109,7 @@ def _build_catalogue(listing):
         'has_members':has_member_list(row['tradingsymbol'])}
         for row in listing['rows'] if row.get('segment')=='INDICES']
     if not rows: raise ValueError('No provider index catalogue')
+    rows+=_bse_rows()
     result={'indices':rows,'as_of':listing['as_of'],'ist_day':listing['ist_day'],'source':'KITE_INSTRUMENTS','mode':'MONITOR_ONLY'}
     with _lock:_catalogue_state.update(version=version,result=result)
     try:

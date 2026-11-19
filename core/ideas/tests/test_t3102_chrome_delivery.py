@@ -46,7 +46,7 @@ def test_shown_clicked_then_seen_is_one_chain(store):
         out = service.delivery_read(conn, SESSION, aid)
     assert out["alert"]["shown_at"] and out["alert"]["clicked_at"] and out["alert"]["seen_at"]
     assert out["last"]["alert_id"] == aid
-    assert out["today"] == {"alerts": 1, "shown": 1, "clicked": 1, "not_shown": 0, "seen": 1, "no_record": 0}
+    assert out["today"] == {"alerts": 1, "shown": 1, "clicked": 1, "not_shown": 0, "blocked": 0, "seen": 1, "no_record": 0}
 
 
 def test_a_second_tab_adds_no_second_row(store):
@@ -66,6 +66,22 @@ def test_why_not_shown_and_no_tab_are_told_apart(store):
         out = service.delivery_read(conn, SESSION)
     assert out["last"]["not_shown"] == "blocked by Chrome"
     assert out["today"]["not_shown"] == 1 and out["today"]["no_record"] == 1
+
+
+def test_t3896_a_blocked_browser_is_counted_even_when_another_tab_showed_the_firing(store):
+    """Live 17 Nov: the last alert's chain said 'blocked by Chrome' while today said 0 not shown (another tab had shown it,
+    and 'not shown' counts only firings no tab showed). A blocked browser now has its own count."""
+    both = raise_alert(store, ref="r1")
+    only_blocked = raise_alert(store, ref="r2", kind="TARGET_1_HIT", severity="action")
+    raise_alert(store, ref="r3", kind="TARGET_2_HIT", severity="action")
+    with store.connect() as conn:
+        service.record_delivery(conn, both, service.NOTIFY_SHOWN, "", NOW)
+        service.record_delivery(conn, both, service.NOTIFY_NOT_SHOWN, "blocked by Chrome", NOW + timedelta(seconds=1))
+        service.record_delivery(conn, only_blocked, service.NOTIFY_NOT_SHOWN, "blocked by Chrome", NOW)
+        today = service.delivery_read(conn, SESSION)["today"]
+    assert today["blocked"] == 2          # old: no such count, a blocked notification that another tab showed was missed
+    assert today["not_shown"] == 1        # only the firing no tab showed
+    assert today["shown"] == 1 and today["no_record"] == 1
 
 
 def test_info_alerts_are_not_counted_and_unknown_key_records_nothing(store):

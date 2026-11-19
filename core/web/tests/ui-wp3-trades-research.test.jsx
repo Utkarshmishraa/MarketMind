@@ -246,7 +246,7 @@ describe('RP1 / RP2 / RP4 / RP5: Research › Paper in plain words', () => {
   });
   it('the scorecard face has four columns; the drawer keeps all of them', () => {
     expect(COLUMNS.filter(c => c.face).map(c => c.head)).toEqual(['Alerts', 'Target 1', 'Stopped', 'Paper ₹']);
-    expect(COLUMNS).toHaveLength(9);
+    expect(COLUMNS).toHaveLength(10);   // T-3746: + the base win share
   });
   it('outside the session the paper scores carry no stale chip and say when they were built', () => {
     const paper = {status: 'OK', live_rows: 40, min_n: 30, cells: [{n: 40, status: 'OK'}], runs: [{built_at: '2026-11-13T16:30:00+05:30'}]};

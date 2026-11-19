@@ -1,0 +1,14 @@
+# Behaviour notices from your own record (T-3770, roadmap Phase 1; design local-data/reviews/2026-11-17-product-vision-awareness.md
+# V-16). ADVISORY ONLY (D-006): a notice is one line of words from your own trades, shown beside a position or an entry; it never
+# blocks, gates, sizes or approves anything. Every number here is UNCALIBRATED: it comes from the owner's own-trades report
+# (local-data/reviews/2026-11-17-own-trades-lessons.md, hypotheses H3, H5, H6, H7, H9 and H10 over his recorded trades), not from an
+# exchange, SEBI or broker rule, and no study of out-of-sample trades has set it yet.
+behaviour_notices:
+  enabled: true
+  early_adverse_minutes: 10          # the underlying moved against the position within this many minutes of the entry
+  early_adverse_pct_index: 0.15      # ... by at least this percent of the underlying (an index)
+  early_adverse_pct_stock: 0.3       # ... by at least this percent of the underlying (a stock)
+  oversize_multiple: 3.0             # the entry is more than this many times the median size of your last trades
+  oversize_history_trades: 30        # ... the number of your last trades the median is taken over
+  short_hold_minutes: 30             # an exit inside this many minutes is "a very short hold"
+  min_record_trades: 10              # a line quotes your record only from this many of your trades; fewer says so

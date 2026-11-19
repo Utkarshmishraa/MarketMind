@@ -18,11 +18,21 @@ from ideas.tests.test_t2252_offmarket_reads import EVENING, IN_SESSION, _snapsho
 KEY = ("live", None)
 
 
+class FrozenClock(FakeClock):
+    """T-4081 (RECURRING check, 18 Nov: 6 builds against 5 in a large run, never alone): FakeClock adds the REAL monotonic clock
+    to its offset, so a slow run (many tests at once) drifts the steps: the 119th poll sits 870 s after the third kept build
+    plus however many real seconds the run took, and a drift of 30 s crosses the 900 s bound once more. These counts are
+    about the fixed 30 s steps only, so the real part is frozen."""
+    def __init__(self) -> None:
+        super().__init__()
+        self.real = lambda: 0.0
+
+
 def _hour_of_polls(wall, monkeypatch, hint_at: int | None = None) -> dict:
     """One screen reading every 30 s for an hour; returns the builds made and the stats."""
     from ideas.events import DecisionEvents
     bus = DecisionEvents()
-    clock = FakeClock()
+    clock = FrozenClock()
     monkeypatch.setattr(desk_snapshot, "monotonic", clock)
     state = {"version": "v1", "builds": 0}
     snap, _writes = _snapshot(bus, lambda: wall, state, {})

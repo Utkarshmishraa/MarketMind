@@ -1,8 +1,8 @@
 /* T-2507: the rules and strategies register on Backtest > My strategies (moved from the System > Kite tab) */
 .note { margin: 0; font-size: var(--f14); color: var(--mu); }
 .mu { color: var(--mu); font-size: var(--f14); }
-.strategyBody { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.strategyStrip { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.strategyBody { display: flex; flex-direction: column; gap: var(--sp4); min-width: 0; }
+.strategyStrip { display: flex; flex-wrap: wrap; gap: var(--sp4); align-items: center; }
 .improve > summary { cursor: pointer; font-size: var(--f14); font-weight: 600; }
-.improveList { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: var(--f14); }
-.goLive { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: var(--f14); min-width: 0; }
+.improveList { margin: var(--sp3) 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: var(--sp3); font-size: var(--f14); }
+.goLive { display: flex; flex-wrap: wrap; gap: var(--sp3); align-items: center; font-size: var(--f14); min-width: 0; }

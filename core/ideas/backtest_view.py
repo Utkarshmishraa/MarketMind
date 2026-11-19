@@ -3,6 +3,7 @@
     GET /api/ideas/backtest/view/families        the families table, each family's detail and the details drawer
     GET /api/ideas/backtest/view/my-strategies   the owner's live setups and the day against his trades (owner only)
     GET /api/ideas/backtest/view/research-rules  the nightly research rule library
+    GET /api/ideas/backtest/view/notebook        T-3774: the research notebook, one register of every rule tested or waiting
     GET /api/ideas/backtest/view/run             tonight's run only (the header line of the Test a day / Test a setup tabs)
 
 Root cause it fixes (page analysis 8 Nov: Backtest 61 files, three page reads plus one per tab, strategy-register 2.0 s):
@@ -36,7 +37,7 @@ from ideas.http_perf import off_loop_json
 
 _log = logging.getLogger(__name__)
 VIEW_PATH = "/api/ideas/backtest/view"
-TABS = ("families", "my-strategies", "research-rules", "run")   # run: the header line only (Test a day / Test a setup)
+TABS = ("families", "my-strategies", "research-rules", "notebook", "run")   # run: the header line only (Test a day / Test a setup)
 OWNER_ONLY = "Only the owner's own browser can read My strategies."
 REGISTER_MAX_AGE_S = 300.0   # the register's watched-signal counts move in session: rebuilt behind the read at most this often
 RETRY_KEY = "backtest_view_retry"   # T-3545: config/ideas.yaml, a failed part's retry pacing
@@ -343,6 +344,9 @@ class BacktestView:
         elif name == "research-rules":
             body["research_rules"] = parts.research_tab(research)
             body["live_vs_kite"] = self.live_vs_kite()
+        elif name == "notebook":   # T-3774: a slim register of the library's rules (the library itself is 5 MB)
+            from ideas import research_notebook
+            body["notebook"] = research_notebook.build(research)
         body["parts"] = said
         body["rebuilding"] = sorted(k for k, v in said.items() if v.get("rebuilding")) + (["backtest"] if summary and summary.get("rebuilding") else [])
         return body

@@ -25,6 +25,8 @@ import {LAYOUT} from '@/lib/ui-layout.js';
 import {ACKED_KEY, activeSnoozes, alertsPollMs, canAcknowledge, canDismiss, canSnooze, clearAllPlan, readDaySet,
   readReceipts, snoozeChoices} from './model';
 import {useShellSession} from '@/lib/shell-session';
+import {useServedSchedule} from '@/hooks/query-core';
+import {marketState} from './alert-session';
 import {useMonitorFeed} from './monitor-feed';
 import {restartOffer} from './service-alerts';
 import {alertsHref, ALERT_FOCUS_EVENT, deskFocusOf, NO_ACTIVE_ALERTS} from './alert-count';
@@ -143,6 +145,8 @@ function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, onOpen = nu
           </details>
         ) : null}
       </div>
+      {/* owner 19 Nov 2026: a trade alert still open after the close says so calmly: no flash, no sound, no running age */}
+      {item.afterClose ? <div className={styles.line} data-testid="alert-after-close">{item.line}</div> : null}
     </li>
   );
 }
@@ -181,6 +185,7 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
   const [version, setVersion] = useState(0);
   const [fold, setFold] = useState({snoozed: false});
   const firstSeen = useRef(new Map());
+  const schedule = useServedSchedule();   // the served session schedule (shell's one config read): after the close a trade alert is a calm row
   const knownActNow = useRef(null);   // the act-now ids this tab has already counted (null until the first answer)
   const [pulse, setPulse] = useState(null);   // the newest act-now alert that arrived while this tab was open
   const box = useMemo(() => {
@@ -192,9 +197,9 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
     return alertBox({monitor: feed.data, error: feed.error, feedAt: feed.at, now, firstSeen: firstSeen.current,
       received: readReceipts(storage(), fx.istDayOf(now)),
       isAcked: (id) => local.has(id) || server.has(id), snoozedUntil: (id) => snoozes.get(id) ?? null,
-      isDismissed: (id) => dismissed.has(id)});
+      isDismissed: (id) => dismissed.has(id), market: marketState(schedule, now)});
     // version: re-read the local acknowledgements after a Seen click
-  }, [feed, now, version]);
+  }, [feed, now, version, schedule]);
   // owner 10 Nov 2026: a folded row stands for all its repeats; Seen, Snooze and Dismiss act on every one of them
   const seen = useCallback((item) => { membersOf([item]).forEach((m) => onAck?.(m)); setVersion((v) => v + 1); }, [onAck]);
   const snoozeAll = useMemo(() => (onSnooze ? (item, minutes) => Promise.all(membersOf([item]).map((m) => onSnooze(m, minutes))) : null), [onSnooze]);
