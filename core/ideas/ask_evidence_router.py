@@ -71,7 +71,8 @@ CLARIFY_ANSWER = {"available": True, "sentences": [], "citations": [], "sources"
 def needs_ai(card: dict[str, Any]) -> bool:
     """T-3808: a clarifying question, or a card about your own trades with nothing on it, has nothing to explain."""
     if card.get("subject") == "record":   # T-3778: a record that could not be read (or is private) has nothing to explain
-        return bool((card.get("items") or {}).get("record", {}).get("available"))
+        items = card.get("items") or {}
+        return any(bool(items.get(name, {}).get("available")) for name in ("record", "idea_record"))
     return not card.get("clarify") and not (card.get("subject") == "own" and not card.get("items"))
 
 
@@ -278,7 +279,8 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
                  news_fn=None, ask_fn=None, ask_stream_fn=None, today_fn=None, clock: Callable[[], float] = time.monotonic,
                  part_timeout: float = ASK_PART_TIMEOUT_S, tracker_url: str | None = None, positions_fn=None,
                  contract_quote_fn=None, stock_quote_fn=None, iv_history_fn=None, events_fn=None, known_root_fn=None,
-                 now_fn=None, model_cfg: dict | None = None, trades_view_fn=None, trades_record_fn=None) -> APIRouter:
+                 now_fn=None, model_cfg: dict | None = None, trades_view_fn=None, trades_record_fn=None,
+                 idea_records_fn=None) -> APIRouter:
     router = APIRouter()
     family_cache: dict[str, Any] = {}
     from ideas.read_flights import KeptAnswers
@@ -375,6 +377,29 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
             card["not_answered"] = f"Your record could not be read ({why})."
         else:
             card["items"] = {"record": part}
+        return card
+
+    async def idea_records() -> tuple[Any, int]:
+        """T-3778: the paper record of every idea type (paper_scores.type_records of the built ledger) and the reporting
+        minimum; None when the ledger is not built or cannot be read (card_readiness.type_records says so, fails closed)."""
+        if idea_records_fn is not None:
+            return await idea_records_fn()
+        from ideas.ideas import card_readiness
+        from ideas.paper_scores import reporting_settings
+        records = await asyncio.to_thread(card_readiness.type_records, getattr(idea_store, "database_path", None))
+        return records, int(reporting_settings()["min_n"])
+
+    async def idea_record_facts(day: str, at: datetime, started: float) -> dict[str, Any]:
+        """T-3778: a question about how the ideas turned out, by idea type: the figures are the paper ledger's own
+        (not the model's, not your trades); the model only words them and ai checks every figure against this card."""
+        got, err = await _part(idea_records, ASK_CONTRACT_PART_S, "the idea record")
+        part, why = ask_subject.idea_record_part(*got) if not err else (None, err)
+        card = {"symbol": None, "subject": "record", "market_symbol": None, **card_head(day, at, started), "items": {}}
+        if part is None:
+            card["items"] = {"idea_record": missing(why)}
+            card["not_answered"] = f"The idea record could not be read ({why})."
+        else:
+            card["items"] = {"idea_record": part}
         return card
 
     async def contract_quote(contract: dict) -> tuple[dict | None, str | None]:
@@ -602,6 +627,8 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
         note = None
         if not contract and question:   # T-3808: the subject the question gives, never a silent default
             named = ask_subject.named_symbol(question, known_root)
+            if not named and ask_subject.asks_about_idea_outcomes(question):   # T-3778: how the idea types turned out (paper record)
+                return await idea_record_facts(day, at, started)
             if ask_subject.asks_about_record(question):   # T-3778: your record by kind, before the open-trade levels
                 return await record_facts(owner, day, at, started)
             if ask_subject.asks_about_own(question):
