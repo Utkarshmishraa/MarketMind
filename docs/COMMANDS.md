@@ -622,7 +622,10 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mn
   --exclude=./.next -cf - . | tar -C /var/tmp/vt/core/web -xf -`) and `core/config` beside it (`/var/tmp/vt/core/config`;
   the client imports `../../config/ui/*.json`: without it every chart file fails "Failed to load url"), then
   `PATH=/opt/node/bin:$PATH bash /mnt/d/MarketMind/scripts/collaboration-targeted.sh /var/tmp/vt/core/web tests/<file>.test.js` (it links node_modules that
-  match the lock, known problem 21) and delete the copy.
+  match the lock, known problem 21) and delete the copy. `tests/fact-homes.test.ts` (and any test that reads a Python
+  file by its repository path) also reads `core/ideas/regime_vocab.py`, `core/ideas/desk_view_kpis.py`,
+  `core/ideas/header_facts.py`, `core/trades/kite_check.py` and `core/trades/view_parts.py`: copy those files to the same
+  paths under `/var/tmp/vt/core/` too (T-4080), or it fails with "no such file" in a plain copy.
 - **T-1434 Backtest sample wording (verified 23 Oct; WSL, isolated Linux source copy, `core/web`):**
   `./node_modules/.bin/vitest run tests/t1403-page-screens.test.js --maxWorkers=2 --minWorkers=1`.
   The old `vitest run components/backtesting` filter selects no tests. For the mocked browser checks, from the
