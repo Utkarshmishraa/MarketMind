@@ -50,13 +50,6 @@ def no_machine_signal_mode_override(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
-def option_paper_only_off(monkeypatch):
-    """Owner 26 Oct 2026: OPTION_PAPER_ONLY is ON by default in the service; the older suites test option approvals and
-    alerts with it off. test_option_paper_only.py runs the default (ON)."""
-    monkeypatch.setenv("OPTION_PAPER_ONLY", "false")
-
-
-@pytest.fixture(autouse=True)
 def idea_types_proven_unless_testing_it(request, monkeypatch):
     """T-2688 (owner 2 Nov 2026 night): an idea type is watch only until it is proven (T-2878: card_readiness.type_proof,
     the one verdict). Test stores have no paper ledger nor backtest, so the older suites, which test approvals and the

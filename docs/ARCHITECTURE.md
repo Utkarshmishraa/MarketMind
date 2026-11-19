@@ -364,7 +364,7 @@ Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests che
   recorded day from the button.
 - **Automatic tuning with one-click approval** (T-1346): nightly candidate search, holdout scored once, forward paper
   track; only proven winners reach the owner, whose click is the only switch.
-- **Option alerts** are on (`OPTION_PAPER_ONLY` default OFF, owner 27 Oct, live).
+- **Option alerts** are on (the global `OPTION_PAPER_ONLY` switch was deleted, T-3744; a lane source in paper mode alone is labelled "Paper").
 
 ## 9a. Alert lifecycle: never alerted and then untold; looking forward (T-3549, owner 14 Nov 2026)
 Owner rule: the user is never alerted and then has the alert removed; an alert sounds only after its checks held, and
