@@ -848,6 +848,21 @@ docker exec marketmind-prod-trades python -m trades.repair_expiry_settlement
 docker exec -e "MIA_FREEZE_START=$($fz.FREEZE_START)" -e "MIA_FREEZE_END=$($fz.FREEZE_END)" marketmind-prod-trades python -m trades.repair_expiry_settlement --apply --plan latest
 ```
 
+T-4203 (live 19 Nov: one close stored as four closed records; after a same-day re-entry the old build's wrong book day
+renumbered the re-entry's open record leg 1 and it was closed with the carried leg's entry, exit and fills):
+`trades.repair_duplicate_closes` marks each such copy SUPERSEDED (kept, with a pointer to the record that holds the real
+leg and its previous values; never deleted, never counted). A copy is a closed record entered AFTER the time it says it
+closed, equal in contract, side, quantity, entry, exit and exit time to another closed record, whose own entry time is
+that of one more closed record (the re-entry's real leg); anything else is listed and left alone. Same dry run / apply
+pattern, freeze refusal and backup as above. It needs the new trades code deployed first (so no new copy is stored).
+Test: `core/trades/tests/test_t4203_one_close_one_record.py`
+
+```powershell
+# off-market only, after the close; same $fz as above
+docker exec marketmind-prod-trades python -m trades.repair_duplicate_closes
+docker exec -e "MIA_FREEZE_START=$($fz.FREEZE_START)" -e "MIA_FREEZE_END=$($fz.FREEZE_END)" marketmind-prod-trades python -m trades.repair_duplicate_closes --apply --plan latest
+```
+
 T-3370 (a): modelled charges vs Kite's charges calculation on the owner's real fills, over every day recorded (the trades
 service appends each charges check it reads to `kite-charges-checks.sqlite3` beside the tracker database, or
 `KITE_CHARGES_LOG_DB`; append-only). Read only. Test: `core/trades/tests/test_t3370_kite_charges_log.py`
