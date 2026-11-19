@@ -23,7 +23,6 @@ import math
 import re
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -261,8 +260,8 @@ class ForwardReader:
     for that expiry (``iv_spot``, GET /api/market/option-chain/{symbol}?expiry=), else the call and put last prices of
     the held strikes (GET /api/market/option-quotes), which put-call parity turns into a forward
     (option_facts.parity_forward). Each answer {parity_spot, as_of} / {pairs, as_of} / {reason} is kept CACHE_SECONDS,
-    served at once when older while ONE background read replaces it (as SpotReader); a first sight is read in parallel
-    with a short wait. T-3785 (live 19 Nov: Trades priced every leg off the spot at the interest rate)."""
+    served at once when older while ONE background read replaces it; a first sight is read in the background too (the
+    positions read never waits on market-data: until the answer lands the leg says "approximate"). T-3785 (live 19 Nov: Trades priced every leg off the spot at the interest rate)."""
 
     def __init__(self, base: str | None = None, transport: httpx.BaseTransport | None = None, clock=time.monotonic,
                  spawn=_start_thread):
@@ -339,7 +338,7 @@ class ForwardReader:
 
     def get(self, wanted: dict[tuple[str, str], set[str]]) -> dict[tuple[str, str], dict]:
         """{(underlying, expiry): source} for ``wanted`` ({key: held contract symbols}). Held answers are served at
-        once; an expired one is replaced by ONE background read; only a key never read waits (in parallel)."""
+        once; an expired one or a key never read is (re)read by ONE background read: nothing here waits for market-data."""
         with self._lock:
             now = self.clock()
             held = {k: kept for k in wanted if (kept := self._kept.get(k))}
@@ -349,15 +348,14 @@ class ForwardReader:
         if expired:
             batch = {k: wanted[k] for k in expired}
             self.spawn(lambda: self._refresh(batch))
-        out = {k: kept[1] for k, kept in held.items()}
-        if todo:
-            with ThreadPoolExecutor(max_workers=min(len(todo), 6)) as pool:
-                answers = list(pool.map(lambda k: self._fetch(k, wanted[k]), todo))
+        if todo:   # a key never read: ONE background read, the leg stays on the labelled approximate basis until it lands
             with self._lock:
-                for key, answer in zip(todo, answers):
-                    self._kept[key] = (self.clock(), answer)
-            out.update(dict(zip(todo, answers)))
-        return out
+                fresh = [k for k in todo if k not in self._refreshing]
+                self._refreshing |= set(fresh)
+            if fresh:
+                batch = {k: wanted[k] for k in fresh}
+                self.spawn(lambda: self._refresh(batch))
+        return {k: kept[1] for k, kept in held.items()}
 
 
 def leg_forward(item: dict, spot: float | None, now: datetime, rate: float, forwards: dict | None):

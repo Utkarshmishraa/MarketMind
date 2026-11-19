@@ -34,14 +34,20 @@ def transport(chain=None, quotes=None):
     return httpx.MockTransport(handler), calls
 
 
+def read(mock, wanted):
+    """What the page sees on its second read: the first sight starts ONE background read (run at once here), never a wait."""
+    reader = at_open.ForwardReader("http://market-data:8004", mock, clock=lambda: 0.0, spawn=lambda fn: fn())
+    assert reader.get(wanted) == {}                                        # the first read answers nothing: no wait on market-data
+    return reader.get(wanted)
+
+
 def test_a_stock_leg_reads_the_call_and_put_at_its_strike_and_is_priced_off_the_parity_forward():
     """Old: every leg priced off the spot at the rate ('approximate'). The held strike's call 30 and put 22 put the
     expiry's forward near 1,008, not at the spot carried at the rate (~1,002)."""
     mock, calls = transport(quotes={"BAJAJFINSV26NOV1000CE": {"last_price": 30.0},
                                     "BAJAJFINSV26NOV1000PE": {"last_price": 22.0}})
-    reader = at_open.ForwardReader("http://market-data:8004", mock, clock=lambda: 0.0)
     item = stock_leg()
-    forwards = reader.get(at_open.needed_forwards([item]))
+    forwards = read(mock, at_open.needed_forwards([item]))
     assert calls == [("/api/market/option-quotes", {"ts": "BAJAJFINSV26NOV1000CE,BAJAJFINSV26NOV1000PE"})]
     old, new = stock_leg(), stock_leg()
     at_open.attach([old], EST, OFF, {"b1": 0.30}, {})
@@ -57,11 +63,11 @@ def test_an_index_leg_uses_the_chain_parity_value_of_its_own_expiry_and_a_chain_
     chain = {"symbol": "NIFTY", "expiry": "2026-11-24", "iv_spot": 25400.0, "timestamp": "2026-11-19T15:29:00+05:30"}
     mock, calls = transport(chain=chain)
     item = stock_leg(underlying="NIFTY", tradingsymbol="NIFTY26NOV25000CE", underlying_ltp=25500.0, strike=25000.0)
-    got = at_open.ForwardReader("http://market-data:8004", mock, clock=lambda: 0.0).get(at_open.needed_forwards([item]))
+    got = read(mock, at_open.needed_forwards([item]))
     assert calls == [("/api/market/option-chain/NIFTY", {"expiry": "2026-11-24"})]
     assert got[("NIFTY", "2026-11-24")]["parity_spot"] == 25400.0
     other, _ = transport(chain={**chain, "expiry": "2026-12-01"})
-    got = at_open.ForwardReader("http://market-data:8004", other, clock=lambda: 0.0).get(at_open.needed_forwards([item]))
+    got = read(other, at_open.needed_forwards([item]))
     assert "parity_spot" not in got[("NIFTY", "2026-11-24")]             # a different expiry's value is never used
 
 
@@ -70,20 +76,23 @@ def test_the_forward_is_kept_for_a_minute_and_an_expired_one_is_served_while_one
     clock, jobs = [0.0], []
     reader = at_open.ForwardReader("http://market-data:8004", mock, clock=lambda: clock[0], spawn=jobs.append)
     wanted = at_open.needed_forwards([stock_leg()])
-    reader.get(wanted)
+    assert reader.get(wanted) == {} and len(jobs) == 1 and not calls         # first sight: a background read, nothing waits
+    assert reader.get(wanted) == {} and len(jobs) == 1                       # asked again while it runs: still ONE read
+    jobs[0]()
+    assert len(calls) == 1 and reader.get(wanted)
     clock[0] = 30.0
     reader.get(wanted)
-    assert len(calls) == 1 and not jobs
-    clock[0] = 90.0
-    assert reader.get(wanted)                                              # served at once
     assert len(calls) == 1 and len(jobs) == 1
-    jobs[0]()
+    clock[0] = 90.0
+    assert reader.get(wanted)                                              # the held answer is served at once
+    assert len(calls) == 1 and len(jobs) == 2
+    jobs[1]()
     assert len(calls) == 2
 
 
 def test_no_pair_or_an_implausible_forward_keeps_the_leg_on_the_labelled_approximate_basis():
     mock, _ = transport(quotes={})
-    none = at_open.ForwardReader("http://market-data:8004", mock, clock=lambda: 0.0).get(at_open.needed_forwards([stock_leg()]))
+    none = read(mock, at_open.needed_forwards([stock_leg()]))
     assert "reason" in none[("BAJAJFINSV", "2026-11-24")]
     item = stock_leg()
     at_open.attach([item], EST, OFF, {"b1": 0.30}, {}, none)
