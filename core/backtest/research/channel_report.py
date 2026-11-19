@@ -23,11 +23,17 @@ import numpy as np
 
 from backtest.research import channel_audit as au
 from backtest.research import channel_stats as cs
+from backtest.research.channel_rules import open_minute
 
 REF_PLANS = ("S25_CHAN_BOOK50_EOD", "S25_CHAN_NOBOOK_EOD", "S25_NOTARGET_EOD", "S25_NOTARGET_H45", "S15_TIGHT_BOOK50_H45",
              "LADDER_NIFTY_RUNNER", "LADDER_STOCK_OPTION_RUNNER")
 RULES = ("A", "B", "C", "D", "E", "CT", "CR")
 HORIZONS = ("15m", "30m", "60m", "120m", "close")
+
+
+def after_open(run) -> np.ndarray:
+    """Each signal's decision, in minutes after the open (shared.session's regular open)."""
+    return run.col["decision_min"].astype(float) - open_minute(date(2026, 10, 26))
 
 
 class Run:
@@ -234,7 +240,7 @@ def slices(run: Run, rules=("A", "B", "C", "D", "E"), plans=("S25_CHAN_BOOK50_EO
     t1, t2 = np.nanquantile(vix[dev], [1 / 3, 2 / 3])
     feats = {
         "day_type": np.where(run.col["trend_day"].astype(bool), "trend day (ex-post)", "range day (ex-post)").astype(object),
-        "hour": _bucket(run.col["decision_min"].astype(float), [600, 630, 690, 810], ["09:15-10:00", "10:00-10:30", "10:30-11:30", "11:30-13:30", "13:30-14:30"]),
+        "hour": _bucket(after_open(run), [45, 75, 135, 255], ["first 45 min", "45-75 min", "75-135 min", "135-255 min", "255 min+"]),
         "dte_days": _bucket(run.col["dte"].astype(float), [2, 3, 5, 10, 20], ["1", "2", "3-4", "5-9", "10-19", "20+"]),
         "vix": _bucket(np.nan_to_num(vix, nan=-1), [0, t1, t2], ["unknown", f"low (<{t1:.1f})", f"mid ({t1:.1f}-{t2:.1f})", f"high (>{t2:.1f})"]),
         "gap": _bucket(np.nan_to_num(run.col["gap_pct"].astype(float)), [-1, -0.3, 0.3, 1], ["gap down >1%", "gap down 0.3-1%", "flat open", "gap up 0.3-1%", "gap up >1%"]),
@@ -270,7 +276,7 @@ def ideas_table(results: list[dict], trades: list[dict], verified: list[dict]) -
                 continue
             row = {"id": x["id"], "session": date.fromisoformat(t["idea_time"][:10]).toordinal(), "inst": au.instrument(t),
                    "side": t["side"], "setup": setup.get(x["id"], "unread"), "year": t["idea_time"][:4],
-                   "hour": int(t["idea_time"][11:13]) * 60 + int(t["idea_time"][14:16])}
+                   "hour": int(t["idea_time"][11:13]) * 60 + int(t["idea_time"][14:16]) - open_minute(date.fromisoformat(t["idea_time"][:10]))}
             for h in ("15m", "30m", "60m", "120m", "close"):
                 a, c = x["idea"].get(f"ret_{h}"), x["control"].get(f"ret_{h}")
                 row[f"idea_{h}"], row[f"ctrl_{h}"] = a, c
@@ -296,8 +302,8 @@ def ideas_table(results: list[dict], trades: list[dict], verified: list[dict]) -
         for r in rows:
             groups[str(r[key])].append(r)
         out["by"][name] = {k: agg(v) for k, v in sorted(groups.items())}
-    first_hour = [r for r in rows if r["hour"] < 10 * 60 + 30]
-    out["by"]["time"] = {"before 10:30": agg(first_hour), "from 10:30": agg([r for r in rows if r["hour"] >= 10 * 60 + 30])}
+    first_hour = [r for r in rows if r["hour"] < 75]
+    out["by"]["time"] = {"first 75 minutes": agg(first_hour), "later": agg([r for r in rows if r["hour"] >= 75])}
     al = defaultdict(list)
     for r in rows:
         c = r["ctx"]
@@ -415,9 +421,9 @@ def real_vs_model(run: Run) -> dict:
 def model_vs_nse_daily(run: Run, db_path: Path, since: date = date(2024, 7, 8)) -> dict:
     """The modelled whole-day premium (open / high / low / close of the ATM contract the rules picked) against the NSE daily
     F&O row of the SAME contract, by days to expiry and moneyness (REAL_PRICES: NSE closes; personal research use only)."""
-    import sqlite3
-    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    from backtest.tools.fo_bhavcopy import Store
     seen: dict = {}
+    store = Store(db_path)
     for r in run.rows:
         m = r["meta"]
         d = date.fromordinal(m["session"])
@@ -427,11 +433,11 @@ def model_vs_nse_daily(run: Run, db_path: Path, since: date = date(2024, 7, 8)) 
         if key in seen:
             continue
         inst = "OPTIDX" if m["is_index"] else "OPTSTK"
-        row = con.execute("select open, high, low, close, contracts from fo_eod where trade_date=? and symbol=? and instrument=? and "
-                          "expiry=? and strike=? and option_type=?",
-                          (d.isoformat(), m["underlying"], inst, date.fromordinal(m["expiry"]).isoformat(), float(m["strike"]), m["side"])).fetchone()
+        with store.connect() as con:
+            row = con.execute("select open, high, low, close, contracts from fo_eod where trade_date=? and symbol=? and instrument=? and "
+                              "expiry=? and strike=? and option_type=?",
+                              (d.isoformat(), m["underlying"], inst, date.fromordinal(m["expiry"]).isoformat(), float(m["strike"]), m["side"])).fetchone()
         seen[key] = (row, m)
-    con.close()
     buckets = defaultdict(lambda: defaultdict(list))
     for (_s, _u, _e, _k, _side), (row, m) in seen.items():
         if not row or not row[3] or row[4] is None or row[4] < 10:
@@ -533,7 +539,7 @@ def r2_table(run: Run, rules=("A", "B", "C", "D", "E", "CT", "CR"), plans=("S25_
     years = np.array([date.fromordinal(int(s)).year for s in run.col["session"]])
     vix = run.col["vix_prev"].astype(float)
     t1, t2 = np.nanquantile(vix[run.insample], [1 / 3, 2 / 3])
-    feats = [_bucket(run.col["decision_min"].astype(float), [600, 630, 690, 810], list("abcde")),
+    feats = [_bucket(after_open(run), [45, 75, 135, 255], list("abcde")),
              _bucket(run.col["dte"].astype(float), [2, 3, 5, 10, 20], list("abcdef")),
              _bucket(np.nan_to_num(vix, nan=-1), [0, t1, t2], list("uabc")),
              _bucket(np.nan_to_num(run.col["gap_pct"].astype(float)), [-1, -0.3, 0.3, 1], list("abcde")),

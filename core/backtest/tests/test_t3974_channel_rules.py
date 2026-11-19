@@ -17,11 +17,13 @@ from backtest.research import costs as rc
 from backtest.research import execution as ex
 from backtest.research import ladder as lad
 
-IST = timezone(timedelta(hours=5, minutes=30))
+from shared.session import IST
+
 D0, D1 = date(2026, 10, 26), date(2026, 10, 27)
+OPEN_MIN, FLAT_MIN = cr.open_minute(D0), cr.flat_minute(D0)
 
 
-def session(day, closes, start=cr.OPEN_MIN, spread=0.0):
+def session(day, closes, start=OPEN_MIN, spread=0.0):
     """One session of 1-minute rows [m, o, h, l, c] from ``closes`` (one per minute, open = previous close)."""
     rows, prev = [], closes[0]
     for k, c in enumerate(closes):
@@ -36,36 +38,46 @@ def flat(price, minutes=375):
 
 # --------------------------------------------------------------------------------------------------- resampling
 
+def test_the_session_owner_gives_the_open_and_the_time_exit_in_every_era_and_none_off_the_schedule():
+    assert OPEN_MIN == 9 * 60 + 15 and FLAT_MIN == 15 * 60 + 15
+    assert cr.open_minute(date(2018, 3, 1)) == OPEN_MIN and cr.flat_minute(date(2018, 3, 1)) == FLAT_MIN
+
+
 def test_resample_anchors_at_0915_and_a_bar_is_known_only_at_its_end():
     a = session(D0, [100 + k for k in range(30)])
-    b = cr.resample(a, 15)
-    assert [int(x) for x in b[:, 0]] == [cr.OPEN_MIN + 15, cr.OPEN_MIN + 30]      # ends 09:30 and 09:45
+    b = cr.fold_minutes(a, D0, 15)
+    assert [int(x) for x in b[:, 0]] == [OPEN_MIN + 15, OPEN_MIN + 30]      # ends 09:30 and 09:45
     assert b[0, 1] == 100 and b[0, 4] == 114 and b[0, 2] == 114 and b[0, 3] == 100  # o first, c last, h max, l min
 
 
 def test_ema_is_causal_a_later_value_never_changes_an_earlier_one():
     x = np.array([10.0, 11, 12, 11, 13, 15, 14])
-    full = cr.ema_series(x, 5)
-    assert np.allclose(full[:4], cr.ema_series(x[:4], 5))
-    assert not np.allclose(full[:6], cr.ema_series(np.append(x[:5], 99.0), 5)[:6])   # control: the test can fail
+    full = cr.trend_ema(x, 5)
+    assert np.allclose(full[:4], cr.trend_ema(x[:4], 5), equal_nan=True) and np.isnan(full[:4]).all() and not np.isnan(full[4:]).any()
+    assert not np.allclose(full[:6], cr.trend_ema(np.append(x[:5], 99.0), 5)[:6], equal_nan=True)   # control: the test can fail
 
 
 # ------------------------------------------------------------------------------------------------------- rule A
+
+def history():
+    """Five earlier flat sessions: the EMA needs 34 closes before it has a slope."""
+    return {date(2026, 10, 19) + timedelta(days=k): session(date(2026, 10, 19), flat(100.0)) for k in range(5)}
+
 
 def rising_two_days():
     """Day 0 ranges 99.5-100.5 around 100; day 1 opens at 100 and climbs through the previous high (100.5) at 09:50."""
     d0 = session(D0, [100 + 0.5 * math.sin(k / 8) for k in range(375)])
     path = [100.0] * 30 + [100 + 0.05 * k for k in range(1, 90)] + [104.5] * 256
     d1 = session(D1, path[:375])
-    return {D0: d0, D1: d1}
+    return {**history(), D0: d0, D1: d1}
 
 
 def test_rule_a_buys_a_call_on_the_first_close_beyond_the_previous_high_with_the_trend_up():
     days = cr.build_days(rising_two_days())
-    day = days[1]
+    day = days[-1]
     sig = cr.rule_a(day, 15)
     assert sig is not None and sig.side == "CE" and sig.rule == "A"
-    assert sig.spot > day.pdh and sig.decision_min % 15 == 0 and sig.decision_min > cr.OPEN_MIN
+    assert sig.spot > day.pdh and sig.decision_min % 15 == 0 and sig.decision_min > OPEN_MIN
     bar = day.bars[15][day.bars[15][:, 0] == sig.decision_min][0]
     assert sig.spot == bar[4]                                                  # decided on the bar's close
     earlier = day.bars[15][(day.bars[15][:, 0] >= 570) & (day.bars[15][:, 0] < sig.decision_min)]
@@ -75,23 +87,23 @@ def test_rule_a_buys_a_call_on_the_first_close_beyond_the_previous_high_with_the
 def test_rule_a_does_not_fire_against_the_trend():
     s = rising_two_days()
     # a day-1 that crashes below the previous low while the 15m EMA slope is still up from a rising history is not a put
-    falling = cr.build_days({D0: s[D0], D1: session(D1, [100.0] * 20 + [100 - 0.05 * k for k in range(1, 355)])})
-    sig = cr.rule_a(falling[1], 15)
+    falling = cr.build_days({**history(), D0: s[D0], D1: session(D1, [100.0] * 20 + [100 - 0.05 * k for k in range(1, 355)])})
+    sig = cr.rule_a(falling[-1], 15)
     assert sig is None or sig.side == "PE"
     assert cr.rule_a(cr.build_days({D0: s[D0]})[0], 15) is None               # no previous day, no level
 
 
 def test_no_look_ahead_a_signal_does_not_change_when_every_later_bar_is_replaced():
     s = rising_two_days()
-    base = cr.rule_a(cr.build_days(s)[1], 15)
-    cut = base.decision_min - cr.OPEN_MIN + 1                                   # keep the minutes up to the signal bar
-    altered = {D0: s[D0], D1: np.vstack([s[D1][:cut], session(D1, [50.0] * (375 - cut), start=cr.OPEN_MIN + cut)])}
-    again = cr.rule_a(cr.build_days(altered)[1], 15)
+    base = cr.rule_a(cr.build_days(s)[-1], 15)
+    cut = base.decision_min - OPEN_MIN + 1                                   # keep the minutes up to the signal bar
+    altered = {**history(), D0: s[D0], D1: np.vstack([s[D1][:cut], session(D1, [50.0] * (375 - cut), start=OPEN_MIN + cut)])}
+    again = cr.rule_a(cr.build_days(altered)[-1], 15)
     assert again is not None and (again.decision_min, again.side, again.spot) == (base.decision_min, base.side, base.spot)
 
 
 def test_the_fill_is_the_first_minute_that_opens_at_or_after_the_decision_and_the_path_starts_at_its_open():
-    day = cr.build_days(rising_two_days())[1]
+    day = cr.build_days(rising_two_days())[-1]
     sig = cr.rule_a(day, 15)
     k = cr.fill_index(day, sig.decision_min)
     assert day.arr[k, 0] == sig.decision_min
@@ -105,16 +117,16 @@ def test_the_fill_is_the_first_minute_that_opens_at_or_after_the_decision_and_th
 
 def test_rule_b_needs_a_close_beyond_the_opening_range_after_0945():
     flat_day = session(D1, [100.0] * 30 + [100 + 0.1 * k for k in range(1, 100)] + [110.0] * 246)
-    days = cr.build_days({D0: session(D0, [100 + 0.3 * math.sin(k / 8) for k in range(375)]), D1: flat_day})
-    sig = cr.rule_b(days[1], 15)
-    assert sig is not None and sig.side == "CE" and sig.decision_min >= cr.OPEN_MIN + 30
-    hi = cr.opening_range(days[1])[0]
+    days = cr.build_days({**history(), D0: session(D0, [100 + 0.3 * math.sin(k / 8) for k in range(375)]), D1: flat_day})
+    sig = cr.rule_b(days[-1], 15)
+    assert sig is not None and sig.side == "CE" and sig.decision_min >= OPEN_MIN + 30
+    hi = cr.opening_range(days[-1])[0]
     assert sig.spot > hi
 
 
 def test_rule_c_never_fires_outside_its_window_and_controls_are_registered():
-    days = cr.build_days({D0: session(D0, flat(100.0)), D1: session(D1, flat(100.0))})
-    assert cr.rule_c(days[1]) is None                                           # a flat day has no trend: no aligned slope
+    days = cr.build_days({**history(), D0: session(D0, flat(100.0)), D1: session(D1, flat(100.0))})
+    assert cr.rule_c(days[-1]) is None                                           # a flat day has no trend: no aligned slope
     assert set(cr.RULES) == set(cr.REGISTRY) == {"A", "B", "C", "D", "E", "CT", "CR"}
     assert cr.tf_for(True) == 5 and cr.tf_for(False) == 15
     assert all(r.last_min <= cr.ENTRY_LAST_MIN for r in cr.REGISTRY.values())
@@ -200,8 +212,8 @@ def test_time_exit_sells_at_the_last_held_close_and_the_exit_limit_is_respected(
     t = run_plan(plan, rows, exit_epoch=start + 10 * 60)
     assert t["result"] in (ex.TIME_POS, ex.TIME_NEG, ex.TIME_FLAT) and t["exit_at"] == start + 9 * 60
     assert cp.exit_epoch_for("H45", start, D1, None) == start + 45 * 60
-    assert cp.exit_epoch_for("EOD", start, D1, D0) == cr.day_epoch(D1) + cr.FLAT_MIN * 60
-    assert cp.exit_epoch_for("NEXT", start, D0, D1) == cr.day_epoch(D1) + cr.FLAT_MIN * 60
+    assert cp.exit_epoch_for("EOD", start, D1, D0) == cr.day_epoch(D1) + FLAT_MIN * 60
+    assert cp.exit_epoch_for("NEXT", start, D0, D1) == cr.day_epoch(D1) + FLAT_MIN * 60
 
 
 def test_the_registered_plan_grid_is_fixed_and_labelled():
@@ -254,3 +266,23 @@ def test_a_booked_price_over_five_times_the_entry_is_a_parse_artefact_and_is_cou
     assert au.claimed(bad)["kind"] == "suspect"
     s = au.outcome_summary([idea(close_price=130.0)] * 4 + [bad])
     assert s["parse_suspect"] == 1 and s["priced_or_implied"] == 4 and s["mean_return"] == pytest.approx(0.3)
+
+
+def test_the_channel_check_against_nse_daily_rows_reads_the_store_and_counts_supported_prices(tmp_path):
+    from backtest.research import channel_study as st
+    from backtest.tools.fo_bhavcopy import Store
+    store = Store(tmp_path / "fo.sqlite3")
+    rows = [("2025-03-03", "TRENT", "OPTSTK", "2025-03-27", 5000.0, "CE", 100.0, 150.0, 90.0, 140.0, 140.0, 900, 5000, 0, 5000.0, 100, "UDIFF"),
+            ("2025-03-03", "NIFTY", "OPTIDX", "2025-03-06", 22000.0, "CE", 50.0, 52.0, 40.0, 41.0, 41.0, 90000, 1, 0, 22000.0, 75, "UDIFF")]
+    with store.connect() as con:
+        con.executemany("insert into fo_eod values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+    base = {"side": "CE", "action": "BUY", "targets": [130.0], "stop": 80.0, "idea_time": "2025-03-03T10:00+05:30", "expiry_basis": "posted",
+            "partials": [], "stop_updates": [], "close_price": None, "outcome": "exit at price", "is_index": False}
+    inside = {**base, "id": "A", "underlying": "TRENT", "strike": 5000.0, "expiry": "2025-03-27", "entry": 100.0,
+              "target_hits": [{"n": 1, "time": "2025-03-03T11:00+05:30", "price": 130.0}]}
+    outside = {**base, "id": "B", "underlying": "NIFTY", "is_index": True, "strike": 22000.0, "expiry": "2025-03-06", "entry": 120.0,
+               "targets": [150.0], "target_hits": [{"n": 1, "time": "2025-03-03T11:00+05:30", "price": 150.0}]}
+    out = st.bhavcopy_check([inside, outside], tmp_path / "fo.sqlite3")
+    assert out["matched"] == 2 and out["entry_in_range"] == 1 and out["target_posts"] == {"checked": 2, "supported": 1}
+    assert out["per_idea"]["A"]["in_range"] is True and out["per_idea"]["B"]["in_range"] is False
+    assert out["per_idea"]["A"]["class"] == "T1 reachable only"

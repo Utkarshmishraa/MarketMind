@@ -24,7 +24,7 @@ from datetime import date
 import numpy as np
 
 from backtest.research import execution as ex
-from backtest.research.channel_rules import FLAT_MIN, IST, day_epoch  # noqa: F401  (the one session constants)
+from backtest.research.channel_rules import day_epoch, flat_minute
 
 LABEL = ("SIMULATED / UNCALIBRATED: a modelled (Black-Scholes, UNVALIDATED) premium path from recorded underlying bars; "
          "half-spread from the friction table, slippage ticks UNCALIBRATED, charges from the dated schedule")
@@ -126,11 +126,11 @@ def exit_epoch_for(rule: str, entry_epoch: float, session: date, next_session: d
     """The epoch second a held position is sold at the latest (bars opening before it are held): "EOD" 15:15 of the entry
     session, "NEXT" 15:15 of the next session (the entry session's when none is held), "H<m>" ``m`` minutes after the entry,
     never past the entry session's 15:15."""
-    eod = day_epoch(session) + FLAT_MIN * 60.0
+    eod = day_epoch(session) + flat_minute(session) * 60.0
     if rule == "EOD":
         return eod
     if rule == "NEXT":
-        return day_epoch(next_session) + FLAT_MIN * 60.0 if next_session is not None else eod
+        return day_epoch(next_session) + flat_minute(next_session) * 60.0 if next_session is not None else eod
     return min(entry_epoch + int(rule[1:]) * 60.0, eod)
 
 

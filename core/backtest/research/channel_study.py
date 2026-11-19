@@ -29,7 +29,7 @@ import pickle
 import sys
 from bisect import bisect_left
 from collections import defaultdict
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime
 from pathlib import Path
 
 import numpy as np
@@ -38,8 +38,8 @@ from backtest.research import channel_audit as au
 from backtest.research import channel_plan as cp
 from backtest.research import channel_rules as cr
 from backtest.research import execution as ex
+from shared.session import IST
 
-IST = timezone(timedelta(hours=5, minutes=30))
 SPLIT = date(2024, 1, 1)         # development (in sample) before, out of sample from: the channel's own era (Mar 2024 on)
 INDEX_UNIVERSE = ("NIFTY", "BANKNIFTY")
 STOCK_UNIVERSE = ("TRENT", "BAJFINANCE", "PERSISTENT", "INDIGO", "EICHERMOT", "CDSL", "APOLLOHOSP", "HAL", "COFORGE", "TECHM",
@@ -393,7 +393,7 @@ def idea_context(sym: Symbol, day: cr.Day, minute: int, side: str) -> dict:
         out["from_day_high_pct"] = round((c / float(seen[:, 2].max()) - 1) * 100, 3)
         out["day_change_pct"] = round((c / float(day.arr[0, 1]) - 1) * 100, 3)
         out["gap_pct"] = round((float(day.arr[0, 1]) / day.pdc - 1) * 100, 3) if day.pdc else None
-        out["minutes_from_open"] = int(minute - cr.OPEN_MIN)
+        out["minutes_from_open"] = int(minute - day.open_min)
         tf = cr.tf_for(sym.is_index)
         # touch against close: where the idea sits against the previous-day level on its side, and how long after the first
         # touch (any 1-minute print beyond) and the first closed-bar close beyond it came
@@ -565,8 +565,12 @@ def bhavcopy_check(trades: list[dict], db_path: Path) -> dict:
     posted target price inside the range of the day it was posted. Only ideas whose own contract (stated expiry) is in the
     file; a derived expiry is re-matched to the nearest listed expiry and counted apart. Daily rows cannot order a stop and
     a target inside one day, so a day touching both is ``ambiguous``."""
-    import sqlite3
-    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    from backtest.tools.fo_bhavcopy import Store
+    with Store(db_path).connect() as con:
+        return _bhavcopy_check(trades, con)
+
+
+def _bhavcopy_check(trades: list[dict], con) -> dict:
     out = {"matched": 0, "no_row": 0, "rematched_derived": 0, "entry_in_range": 0, "entry_checked": 0,
            "classes": defaultdict(int), "target_posts": {"checked": 0, "supported": 0}, "by_inst": defaultdict(lambda: defaultdict(int))}
     per_idea = {}
@@ -609,7 +613,6 @@ def bhavcopy_check(trades: list[dict], db_path: Path) -> dict:
                     out["target_posts"]["checked"] += 1
                     out["target_posts"]["supported"] += int(r2[2] * (1 - TOL) <= hit["price"] <= r2[1] * (1 + TOL))
         per_idea[t["id"]] = {"in_range": bool(in_range), "class": cls, "volume": int(n or 0), "oi": int(oi or 0)}
-    con.close()
     out["by_inst"] = {k: dict(v) for k, v in out["by_inst"].items()}
     out["classes"] = dict(out["classes"])
     out["label"] = ("REAL_PRICES: NSE daily F&O file; entry inside the idea day's range, first target reachable and stop touchable "
