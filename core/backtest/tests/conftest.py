@@ -6,6 +6,8 @@ import shutil
 
 import pytest
 
+import backtest.core
+
 
 @pytest.fixture(autouse=True)
 def _holdout_ledger_copy(tmp_path_factory):
@@ -19,6 +21,9 @@ def _holdout_ledger_copy(tmp_path_factory):
         yield
     finally:
         holdout_once.LEDGER = real
+
+
+_REAL_DATA_ROOT = backtest.core.data_root   # T-4136: captured before any test can replace it
 
 
 def _stand_in_data_roots() -> list[str]:
@@ -40,23 +45,23 @@ def _stand_in_data_roots() -> list[str]:
     return sorted(left)
 
 
-@pytest.fixture(autouse=True)
-def _no_stand_in_data_root_left_behind():
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_teardown(item, nextitem):
     """T-4136 (19 Nov 2026): test_13 of test_brief_1110 replaced backtest.core.data_root; its rebuild_running check
     imported backtest.core.cli for the first time, so cli kept the test's ``lambda: test_13 tmp_path`` for the rest of
     the process and three later test_p0_input_consistency tests replayed (and looked for files in) test_13's folder.
-    Declared before any monkeypatch, so this check runs after every monkeypatch of the test is undone: a stand-in still
-    bound in a module is a leak, named here, and restored so no later test inherits it."""
-    yield
+    Checked after the test's fixtures are torn down (every monkeypatch undone; the suite-wide autouse one_kite_account
+    already holds monkeypatch, so a fixture here would run before the undo): a stand-in still bound in a module is a
+    leak, named here, and restored so no later test inherits it."""
+    result = yield
     left = _stand_in_data_roots()
     if left:
         import sys
-
-        import backtest.core
         for name in left:
-            sys.modules[name].data_root = backtest.core.data_root
+            sys.modules[name].data_root = _REAL_DATA_ROOT
         pytest.fail("a stand-in backtest.core.data_root was copied into " + ", ".join(left) + " and outlived this "
                     "test: set MIA_BACKTEST_DATA_DIR, or import the module before replacing data_root", pytrace=False)
+    return result
 
 
 @pytest.fixture(autouse=True)
