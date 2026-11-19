@@ -111,7 +111,8 @@ export function ideaCards(idea, {now = null, readOnly = true, band = null} = {})
     if (card && BODIES[id]) { const Body = BODIES[id]; return {...base, body: <Body card={card} />}; }
     if (id === 'size') return {...base, provenance: live, body: <SizeCard size={idea.size} />};
     if (id === 'strike') return {...base, provenance: live, body: <OptionWallsLine subject={idea.strike} now={now} />};
-    if (id === 'ai') return {...base, body: <AiNote ideaId={idea.idea_id} brief />, full: <AiNote ideaId={idea.idea_id} />};
+    // the card grid draws `full` under `body` when the card is opened: the whole note, without the face's label again
+    if (id === 'ai') return {...base, body: <AiNote ideaId={idea.idea_id} brief />, full: <AiNote ideaId={idea.idea_id} under />};
     return {...base, body: <ProcessNote key={idea.idea_id} ideaId={idea.idea_id} readOnly={readOnly} save={saveProcess} />};
   });
 }
