@@ -145,16 +145,26 @@ def _redacted(value: Any) -> Any:
     return redact_text(value, 4000) if isinstance(value, str) else value
 
 
-def store_rows(conn, start: datetime, end: datetime, scan: int = SCAN_MAX) -> tuple[list[dict], bool]:
-    """The log rows of the window from operational_events, newest first; True when the scan cap was reached."""
-    rows = conn.execute(
+def fetch_raw(conn, start: datetime, end: datetime, limit: int) -> list:
+    """The stored payloads of the window, newest first, at most ``limit``: the only SQL of the Logs read."""
+    return conn.execute(
         "SELECT payload FROM operational_events WHERE timestamp >= ? AND timestamp < ?"
         f" AND event NOT IN ({','.join('?' * len(_SKIP_EVENTS))})"
         " AND (event <> 'http_request' OR CAST(json_extract(payload,'$.data.status') AS INTEGER) >= 500)"
         " ORDER BY timestamp DESC LIMIT ?",
-        (start.isoformat(), end.isoformat(), *_SKIP_EVENTS, scan + 1)).fetchall()
+        (start.isoformat(), end.isoformat(), *_SKIP_EVENTS, limit)).fetchall()
+
+
+def store_rows(conn, start: datetime, end: datetime, scan: int = SCAN_MAX) -> tuple[list[dict], bool]:
+    """The log rows of the window from operational_events, newest first; True when the scan cap was reached."""
+    rows = fetch_raw(conn, start, end, scan + 1)
+    return rows_of(rows[:scan]), len(rows) > scan
+
+
+def rows_of(raw: list) -> list[dict]:
+    """The log rows of stored payloads (a successful request row is no log line); pure Python, no connection held."""
     out = []
-    for row in rows[:scan]:
+    for row in raw:
         try:
             record = json.loads(row[0])
         except (ValueError, TypeError):
@@ -170,7 +180,75 @@ def store_rows(conn, start: datetime, end: datetime, scan: int = SCAN_MAX) -> tu
                     "service": SERVICE_OF.get(program, program.lower() or "unknown"), "program": program,
                     "level": level, "event": event, "message": _message(event, data), "words": words_of(event, data),
                     "logger": data.get("logger"), "request_id": record.get("request_id"), "data": rest})
-    return out, len(rows) > scan
+    return out
+
+
+def prepared(row: dict) -> dict:
+    """A row as the page shows it: every string redacted again on the way out, and its owner level (T-3807). Pure."""
+    row = _redacted(row)
+    row["owner_level"] = row_owner_level(row)
+    return row
+
+
+# Live 19 Nov 2026 (19:31 IST, the Logs page open, market closed): "Database orchestrator-observability.sqlite3 was slow:
+# connect took 2.1-4.9 s (working 0.8-1.8 s, in write no)" every minute or two, "Ideas refresh took 1.0-2.2 s ... building
+# the list" and a System status source timing out, all evening. The page polls this read every 15 s (hooks/useLogs). Each
+# poll read up to SCAN_MAX (20 000) rows of a 905 MB store and redacted and worded every one of them in pure Python (1.9 s
+# of CPU on a copy of the live store, 1.7 million regex calls), inside the open read and holding the interpreter against
+# the other threads. No lock was ever the cause: a WAL read waits for none and the lines said "in write no". The page now
+# keeps the rows it prepared and each poll reads and prepares only what is new.
+LOG_CACHE_OVERLAP_S = 180       # a poll re-reads this much before the last one: a row the writer's queue delivered late
+LOG_CACHE_FULL_S = 600          # every this many seconds the cache is rebuilt from the store (rows pruned or amended)
+
+
+class LogRowCache:
+    """The prepared log rows of the newest live window, kept between polls (single flight: a second poll waits for the
+    first and then reads what it prepared). Only a window that ends now (no ``until``) comes through here.
+
+    ``rows`` newest first, each ``prepared``: every row of [built_from, through) up to ``scan`` rows. When more came in
+    the oldest were dropped (``capped_at`` = the oldest kept time): a window that starts before it is truncated, one that
+    starts after it is whole. A window that starts before ``built_from`` rebuilds the cache."""
+
+    def __init__(self, monotonic: Callable[[], float] | None = None) -> None:
+        import threading
+        import time
+        self._lock = threading.Lock()
+        self._monotonic = monotonic or time.monotonic
+        self.rows: list[dict] | None = None
+        self.built_from: datetime | None = None
+        self.through: datetime | None = None
+        self.capped_at: str | None = None
+        self.full_at = 0.0
+        self.rebuilds = self.increments = 0
+
+    def read(self, connect: Callable, start: datetime, end: datetime, scan: int) -> tuple[list[dict], bool]:
+        with self._lock:
+            now = self._monotonic()
+            incremental = (self.rows is not None and self.built_from is not None and start >= self.built_from
+                           and self.through is not None and end >= self.through and now - self.full_at < LOG_CACHE_FULL_S)
+            if incremental:
+                since = max(start, self.through - timedelta(seconds=LOG_CACHE_OVERLAP_S))
+                with connect() as conn:
+                    raw = fetch_raw(conn, since, end, scan + 1)
+                incremental = len(raw) <= scan      # a burst larger than the cap: rebuild
+            if incremental:
+                known = {r["id"] for r in self.rows if (r["at"] or "") >= since.isoformat()}
+                fresh = [prepared(r) for r in rows_of(raw) if r["id"] not in known]
+                merged = sorted(fresh + self.rows, key=lambda r: r["at"] or "", reverse=True)
+                if len(merged) > scan:
+                    merged = merged[:scan]
+                    self.capped_at = merged[-1]["at"] or ""
+                self.rows, self.through = merged, end
+                self.increments += 1
+            else:
+                with connect() as conn:
+                    raw = fetch_raw(conn, start, end, scan + 1)
+                self.rows = [prepared(r) for r in rows_of(raw[:scan])]
+                self.capped_at = (self.rows[-1]["at"] or "") if len(raw) > scan and self.rows else None
+                self.built_from, self.through, self.full_at = start, end, now
+                self.rebuilds += 1
+            lo = start.isoformat()
+            return [r for r in self.rows if (r["at"] or "") >= lo], bool(self.capped_at) and lo < self.capped_at
 
 
 def incident_rows(state_dir: Path, start: datetime, end: datetime) -> list[dict]:
@@ -388,7 +466,7 @@ def day_read(logs_dir: Path, *, day: str | None = None, service: str | None = No
 
 def read(connect: Callable, state_dir: Path, *, service: str | None = None, level: str | None = None,
          since: str | None = None, until: str | None = None, q: str | None = None, limit: int = DEFAULT_LIMIT,
-         now: datetime | None = None, scan: int = SCAN_MAX) -> dict[str, Any]:
+         now: datetime | None = None, scan: int = SCAN_MAX, cache: LogRowCache | None = None) -> dict[str, Any]:
     """The Logs page's one read (module doc). ``service``: comma-separated compose names; ``level``: the lowest level
     shown: an owner level (T-3807: ALERT = needs you, WARN = warnings and alerts, INFO = everything) or a Python level
     (WARNING = warnings, errors and critical). Every row carries its ``owner_level``. ValueError on a bad window or
@@ -402,14 +480,18 @@ def read(connect: Callable, state_dir: Path, *, service: str | None = None, leve
     services = {s.strip().lower() for s in (service or "").split(",") if s.strip()} or None
     query = (q or "").strip().lower()[:200] or None
     limit = max(1, min(int(limit), MAX_LIMIT))
-    with connect() as conn:
-        rows, truncated = store_rows(conn, start, end, scan)
-        rows += restart_rows(conn, start, end, state_dir)
-    rows += incident_rows(state_dir, start, end) + deploy_rows(state_dir, start, end)
+    if cache is not None and not until:
+        rows, truncated = cache.read(connect, start, end, scan)     # prepared once, new rows only (LogRowCache)
+        with connect() as conn:
+            extra = restart_rows(conn, start, end, state_dir)
+    else:
+        with connect() as conn:
+            rows, truncated = store_rows(conn, start, end, scan)
+            extra = restart_rows(conn, start, end, state_dir)
+        rows = [prepared(r) for r in rows]
+    extra += incident_rows(state_dir, start, end) + deploy_rows(state_dir, start, end)
+    rows = rows + [prepared(r) for r in extra]
     rows.sort(key=lambda r: r["at"] or "", reverse=True)
-    rows = [_redacted(r) for r in rows]
-    for row in rows:
-        row["owner_level"] = row_owner_level(row)
     # review 17 Nov (S7): one vocabulary on the page: counts and the pinned card by the three owner levels
     counts: dict[str, dict[str, int]] = {name: {} for name in SERVICES}
     for row in rows:

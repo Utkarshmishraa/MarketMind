@@ -280,6 +280,8 @@ class Operations:
         self.store.initialize()
         self.writer = writer or TelemetryWriter(self.store)
         self.evidence = getattr(self.repo, 'evidence', None)
+        from ideas import operations_logs
+        self.log_rows = operations_logs.LogRowCache()   # the Logs page's prepared rows, kept between its 15 s polls
         self.migration = None          # None = not finished (or not started); dict = the migration report
         self._migration_thread = None
 
@@ -725,7 +727,8 @@ class Operations:
             from shared.collector_state import watchdog_dir   # T-3475: the one reader of the watchdog folder
             try:
                 return await asyncio.to_thread(operations_logs.read, self.store.connect, watchdog_dir(), service=service,
-                                               level=level, since=since, until=until, q=q, limit=limit)
+                                               level=level, since=since, until=until, q=q, limit=limit,
+                                               cache=self.log_rows)
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
         @router.get('/logs/day')
