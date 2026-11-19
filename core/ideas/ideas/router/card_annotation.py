@@ -408,6 +408,8 @@ def build(ctx: SimpleNamespace) -> None:
             await asyncio.to_thread(mark_readiness, store, items)
             from ideas import news_in_play   # T-2778: the advisory "stock in play" label (RESEARCH, never a gate)
             await news_in_play.mark(items)
+            from ideas import news_sentiment   # T-4119: the Drishti news-flow lines and company facts (information only)
+            await news_sentiment.mark(items)
         is_full = full or actionable_row
         if use_cache and mode == "live" and store is live:
             await _shared_rows(store, items, mode, is_full)

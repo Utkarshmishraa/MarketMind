@@ -33,7 +33,7 @@ from typing import Any, Iterable
 
 OK, NOT_ENOUGH_DATA, UNAVAILABLE = "OK", "NOT_ENOUGH_DATA", "UNAVAILABLE"
 NAMES = {"positioning": "Option positioning", "breadth": "Breadth", "volatility": "Volatility",
-         "cues": "Overnight cue", "news": "News flow", "price": "Price today"}
+         "cues": "Overnight cue", "news": "News flow", "price": "Price today", "sentiment": "News sentiment (provider)"}
 
 
 def real(v: Any) -> bool:
@@ -388,6 +388,41 @@ def news(counts: dict | None, cfg: dict, *, window_hours: int, scope: str, effec
     reason = (f"{counts['stories']} stories in {window_hours} h: {counts['tone']['POSITIVE']} positive, "
               f"{counts['tone']['NEGATIVE']} negative")
     return part("news", reading, reason, facts=facts, source="AI news store", as_of=as_of)
+
+
+# ── the provider's sentiment labels (T-4119) ────────────────────────────────────────────────────────────────────────────
+
+def sentiment(body: dict | None, cfg: dict, *, symbol: str, index: bool, as_of: str | None = None) -> dict:
+    """The provider's (Drishti) positive / negative labels of the stored stories linked to the stock, or to the index's own
+    members together (the AI service's GET /v1/news/drishti/reads: counts, newest, a recency-weighted score from -1 to +1).
+    A PART, never the verdict: it is SHOWN always and COUNTED only when the News > Drishti record says the lean label has a
+    measured edge (EDGE: enough sessions, an interval off zero, a hit rate above the placebo's); an unmeasured label is
+    shown with its measured state and left out of the vote (NOT ENOUGH DATA), so no sentiment is voted on a guess."""
+    from ideas.news_sentiment import measured_words
+
+    c, src = cfg["sentiment"], "Drishti labels (stored by the AI service)"
+    if not isinstance(body, dict):
+        return missing("sentiment", "the provider's sentiment read did not answer", source=src, as_of=as_of)
+    read = body.get("aggregate") if index else (body.get("names") or {}).get(symbol)
+    days = int(c["window_days"])
+    if not isinstance(read, dict) or not read.get("stories"):
+        return missing("sentiment", f"no Drishti story linked in the last {days} days", status=NOT_ENOUGH_DATA, source=src,
+                       as_of=as_of)
+    lean, weighted = read.get("lean"), read.get("weighted_score")
+    sentence, state = measured_words(body.get("record"), lean)
+    scope = "the index's own members" if index else symbol
+    facts = {"stories": read["stories"], "counts": read["counts"], "weighted_score": weighted, "lean": lean,
+             "newest_at": read.get("newest_at"), "window_days": days, "scope": scope, "measured_state": state,
+             "measured": sentence, "names_with_news": read.get("names_with_news"), "names_asked": read.get("names_asked")}
+    words = f"{read['text']} ({scope})"
+    if read["stories"] < int(c["min_stories"]) or lean not in ("positive", "negative") or not real(weighted):
+        return part("sentiment", None, f"{words}: no clear lean, not counted", status=NOT_ENOUGH_DATA, facts=facts,
+                    source=src, as_of=as_of)
+    if state != "EDGE":
+        return part("sentiment", None, f"{words}: {sentence}; shown, not counted", status=NOT_ENOUGH_DATA, facts=facts,
+                    source=src, as_of=as_of)
+    return part("sentiment", scaled(weighted, float(c["lean_score"]), float(c["strong_score"])), f"{words}: {sentence}",
+                facts=facts, source=src, as_of=as_of)
 
 
 # ── a stock's own price today ────────────────────────────────────────────────────────────────────────────────────────

@@ -15,6 +15,7 @@ weights:
   volatility: 0.5      # India VIX change today (rising fear leans bearish); IV vs realised is shown, not voted
   cues: 0.5            # GIFT NIFTY basis-adjusted gap, only in the session's first hour
   news: 0.5            # main-subject stories' tone over the news window
+  sentiment: 0.5       # T-4119: the provider's labels of the stock's / the index members' stories; counts only with a measured edge
   price: 1.0           # stocks only: the stock's own move from its open and its place against the day's VWAP
 
 label:
@@ -71,8 +72,17 @@ news:
   extract_days: 7           # Insights: extracted facts of the last N days per watch name
   extract_names: 10         # Insights: names whose extracted facts are read
 
+# T-4119 (owner 19 Nov 2026): the provider's (Drishti) sentiment labels of the stored stories, a part of the mood and never
+# its verdict. It is counted only while the News > Drishti record says the lean label has a measured edge; otherwise it is
+# shown with its measured state and left out of the vote. UNCALIBRATED house values; the score is recency-weighted, -1..+1.
+sentiment:
+  window_days: 3            # stories of the last N days (the AI service's stored Drishti stories; 30 at most)
+  min_stories: 2            # fewer linked stories: no lean, not counted
+  lean_score: 0.35          # |weighted score| at or beyond: +/-1
+  strong_score: 0.7         # ... +/-2
+
 price:
-  lean_pct: 0.5             # stock move from its open at or beyond +/-0.5 % (and on the same side of VWAP): +/-1
+  lean_pct: 0.5            # stock move from its open at or beyond +/-0.5 % (and on the same side of VWAP): +/-1
   strong_pct: 1.5           # ... +/-2
 
 record:

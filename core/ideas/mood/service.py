@@ -185,6 +185,12 @@ class Inputs:
                 break
         return items
 
+    async def drishti_reads(self, symbols: list[str], days: int, aggregate: bool) -> dict | None:
+        """T-4119: the AI service's stored Drishti sentiment reads (0 credits) of ``symbols``; None when it does not answer."""
+        body = await self._ai_get("/v1/news/drishti/reads", {"symbols": ",".join(symbols), "days": days,
+                                                              "aggregate": "true" if aggregate else "false"})
+        return body if isinstance(body, dict) and isinstance(body.get("names"), dict) else None
+
     async def watch_names(self) -> list[str] | None:
         body = await self._ai_get("/v1/news/briefings/watch", {})
         return [str(s).upper() for s in body.get("symbols") or []] if isinstance(body, dict) else None
@@ -287,6 +293,20 @@ class MoodService:
         n = self.cfg["news"]
         return await self._cached("news", lambda: self.inputs.news_items(int(n["window_hours"]), int(n.get("pages", 3)),
                                                                          int(n["page_limit"])))
+
+    async def _drishti(self, key: str, names: list[str], aggregate: bool) -> dict | None:
+        """T-4119: the provider's sentiment reads of ``names`` (an index's members together, or each stock), kept like any
+        other input; None when there is nothing to ask or the AI service did not answer (the part says so)."""
+        if not names:
+            return None
+
+        async def read():
+            try:
+                return await self.inputs.drishti_reads(names, int(self.cfg["sentiment"]["window_days"]), aggregate)
+            except Exception:  # noqa: BLE001 - the mood goes on without the part
+                _log.warning("mood_sentiment_read_failed", exc_info=True)
+                return None
+        return await self._cached(f"drishti:{key}", read)
 
     async def _iv_history(self, root: str, day: str) -> list[float]:
         for key in [k for k in self._cache if k.startswith(f"iv:{root}:") and not k.endswith(day)]:
@@ -594,9 +614,12 @@ class MoodService:
         row = next((r for r in indices.get("indices") or [] if isinstance(r, dict) and r.get("symbol") == root), None)
         ivs = await self._iv_history(root, today.isoformat()) if ctx and ctx.get("available") else []
         breadth = await self._breadth(root, (row or {}).get("percent_change"), now)
-        return await asyncio.to_thread(self._compose_index, root, now, ctx, chain, row, indices, ivs, breadth, news_items)
+        members = (await self._breadth_basis(root, now))[0]   # T-4119: the index's own companies, for the sentiment part
+        drishti = await self._drishti(f"index:{root}", members, True)
+        return await asyncio.to_thread(self._compose_index, root, now, ctx, chain, row, indices, ivs, breadth, news_items,
+                                       drishti)
 
-    def _compose_index(self, root, now, ctx, chain, row, indices, ivs, breadth, news_items) -> dict:
+    def _compose_index(self, root, now, ctx, chain, row, indices, ivs, breadth, news_items, drishti=None) -> dict:
         from ideas import market_context as mc
         sched = self._sched()
         today = now.astimezone(IST).date()
@@ -639,7 +662,8 @@ class MoodService:
             if cue.get("reading") is not None:
                 cue["reason"] += f", read before the open at {_parse(gift_at).astimezone(IST):%H:%M}"
         parts = [pos, breadth, self._volatility(indices, root, pos), cue,
-                 self._news_part(news_items, root, index=True, day=today.isoformat())]
+                 self._news_part(news_items, root, index=True, day=today.isoformat()),
+                 P.sentiment(drishti, self.cfg, symbol=root, index=True, as_of=self._read_time(f"drishti:index:{root}"))]
         return self._finish(root, "index", parts, spot, now)
 
     def _gift_today(self, gift: Any, today: str) -> tuple[Any, str | None, bool]:
@@ -665,9 +689,10 @@ class MoodService:
         indices, items = await asyncio.gather(self._indices(), self._news())
         breadth = await self._breadth(None, None, now)
         quotes = {q["symbol"]: q for q in await self.inputs.quotes(symbols)}
-        return await asyncio.to_thread(self._compose_stocks, symbols, now, indices, items, breadth, quotes)
+        drishti = await self._drishti("stocks:" + ",".join(sorted(symbols)), list(symbols), False)   # T-4119
+        return await asyncio.to_thread(self._compose_stocks, symbols, now, indices, items, breadth, quotes, drishti)
 
-    def _compose_stocks(self, symbols, now, indices, items, breadth, quotes) -> list[dict]:
+    def _compose_stocks(self, symbols, now, indices, items, breadth, quotes, drishti=None) -> list[dict]:
         today = now.astimezone(IST).date().isoformat()
         backdrop = {**breadth, "reason": "market backdrop, " + breadth["reason"]}
         vol = self._volatility(indices, None, None)
@@ -677,6 +702,8 @@ class MoodService:
             q = quotes.get(sym)
             # option positioning and the overnight cue never apply to a stock: they are not counted in its parts
             parts = [backdrop, vol, self._news_part(items, sym, index=False, day=today),
+                     P.sentiment(drishti, self.cfg, symbol=sym, index=False,
+                                 as_of=self._read_time("drishti:stocks:" + ",".join(sorted(symbols)))),
                      P.price(q, self.cfg, as_of=_iso(self._quote_time(q, now)))]
             mood = self._finish(sym, "stock", [dict(p) for p in parts], (q or {}).get("last_price"), now)
             mood["not_applicable"] = [P.missing("positioning", STOCK_POSITIONING_GAP),

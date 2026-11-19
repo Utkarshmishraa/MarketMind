@@ -112,6 +112,8 @@ PHRASES = {
                                       ' {over_s} s)',
     'news_in_play_fetch_failed': 'The "stock in the news" labels could not be refreshed: {error}; the cards keep their'
                                  ' last labels and the next refresh tries again',
+    'news_sentiment_fetch_failed': 'The news-sentiment lines on the idea cards could not be refreshed: {error}; the cards'
+                                   ' keep their last lines and the next refresh tries again',
     # T-3807: the faulty lines of 17 Nov, each saying what it means and what happens next
     'alert_not_raised': 'Alert {kind} on {on} not raised again ({reason})',
     'alert_news_context_fetch_failed': 'News check for an alert on {symbol}: the AI service gave no answer within'

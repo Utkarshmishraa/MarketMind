@@ -213,6 +213,16 @@ news_in_play:
   window_hours: 24
   refresh_seconds: 300
 
+# T-4119 (owner 19 Nov 2026: use Drishti's labelled news and company facts to verify the sentiment around a technical
+# idea): the stock's Drishti news flow and recent company facts on an idea card (ideas/news_sentiment.py, read from the
+# AI service's stored data, at most once per refresh_seconds per stock). window_days: how far back stories are counted;
+# facts_days: how far back a saved result, call, block deal or filing is still shown. Information only, never a gate
+# (D-006). Both windows UNCALIBRATED house values; refresh_seconds is a technical read interval.
+news_sentiment:
+  window_days: 3
+  refresh_seconds: 300
+  facts_days: 14
+
 # T-3266 (owner 8 Nov 2026): the options alert lane (ideas/ideas/option_lane/). Every value decided by the owner, none
 # calibrated: four trading checks and nothing else, a candle length for the list and index rows, and the alert delay.
 option_lane:
