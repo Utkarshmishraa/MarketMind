@@ -67,6 +67,8 @@
     const isMargin = margin !== undefined && margin !== null || (!share && num(s.cash_per_lot) === null && Boolean(un.margin));
     const ef = share && s.entry_facts && typeof s.entry_facts === 'object' ? s.entry_facts : {};
     const efWhy = key => (ef.unknown && typeof ef.unknown === 'object' && typeof ef.unknown[key] === 'string' ? ef.unknown[key] : '');
+    // the server works a share's charges out at the intraday rates (its charges_basis says so): said beside each figure
+    const intraday = share && /intraday/i.test(String(ef.charges_basis || ''));
     const rows = [];
     // the selected idea's margin answer and, when it has no figure, why (one sentence for both margin rows)
     const m = margin || {};
@@ -80,7 +82,7 @@
         tone: per !== null ? '' : m.loading ? 'mute' : 'act'});
     } else if (share) {
       const withCharges = num(ef.worst_case_per_lot), price = num(ef.one_lot_cost);
-      rows.push({key: 'need', label: '1 share needs (cash)', value: withCharges !== null ? `${sentenceMoney(withCharges)} (the price and buy charges)`
+      rows.push({key: 'need', label: '1 share needs (cash)', value: withCharges !== null ? `${sentenceMoney(withCharges)} (the price and buy charges${intraday ? ', intraday rates' : ''})`
         : price !== null ? `${sentenceMoney(price)} (the price, before charges)` : 'Not available: the share price was not served',
         tone: withCharges !== null || price !== null ? '' : 'act'});
     } else {
@@ -96,8 +98,7 @@
     // server's round trip entry -> stop of 1 lot and, for an option, the premium at which the trade nets zero after
     // every charge (risk_budget.idea_sizing costs_per_lot, break_even_premium); nothing is computed here
     const costs = share ? num(ef.charges_per_lot) : num(s.costs_per_lot);
-    const basis = share && /intraday/i.test(String(ef.charges_basis || '')) ? ' (intraday rates)' : '';
-    rows.push({key: 'charges', label: 'Round-trip charges', value: costs !== null ? `${sentenceMoney(costs)} per ${unit}, in and out${basis}`
+    rows.push({key: 'charges', label: 'Round-trip charges', value: costs !== null ? `${sentenceMoney(costs)} per ${unit}, in and out${intraday ? ' (intraday rates)' : ''}`
       : `Not available: ${share ? 'the charge rates could not be read' : chargesWhy(un.costs)}`,
       tone: costs !== null ? '' : 'mute'});
     if (!share && Object.prototype.hasOwnProperty.call(s, 'break_even_premium')) {   // a premium belongs to an option

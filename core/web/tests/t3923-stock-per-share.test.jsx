@@ -43,7 +43,7 @@ describe('a cash stock idea is sized in shares', () => {
     expect(v.rows.map(r => r.key)).toEqual(['need', 'risk', 'charges', 'covers', 'room']);   // no break-even premium row
     const row = key => v.rows.find(r => r.key === key);
     expect(row('need').label).toBe('1 share needs (cash)');
-    expect(row('need').value).toMatch(/1,031.*the price and buy charges/);
+    expect(row('need').value).toMatch(/1,031.*the price and buy charges, intraday rates/);
     expect(row('risk').value).toMatch(/66 per share before charges/);
     expect(row('charges').value).toMatch(/per share, in and out \(intraday rates\)/);
     expect(row('covers').value).toMatch(/^96 shares/);
