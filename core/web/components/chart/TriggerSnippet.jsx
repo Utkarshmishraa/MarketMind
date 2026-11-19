@@ -72,7 +72,9 @@ function SnippetPane({candles, signalTime, nowTime, lines, down, height, label})
     })();
     return () => { disposed = true; cleanup?.(); };
   }, [key, height]);   // eslint-disable-line react-hooks/exhaustive-deps
-  return <div ref={ref} className={styles.pane} style={{height}} role="img" aria-label={label} data-testid="trigger-snippet-pane" />;
+  // the pane's height is set on the element itself (the chart library sizes its canvas from it), from layout.json
+  const place = el => { ref.current = el; if (el) el.style.height = `${height}px`; };
+  return <div ref={place} className={styles.pane} role="img" aria-label={label} data-testid="trigger-snippet-pane" />;
 }
 
 /** The two plain lines under the chart and the late word (the idea's own rule, served). */

@@ -58,7 +58,7 @@ export function SoundButton() {
 
 // T-2126: the owner's Restart button inside a service alert: System's own restart help (T-1519: why, cost, command, a
 // confirmed request the host watchdog decides), loaded only when opened. Never offered for the collector in session.
-// T-4237: an idea alert's signal (rule, signal candle, lag, move since, a small chart), read and drawn only while its details are open
+// T-4237: an idea alert's signal (rule, signal candle, lag, move since, a small chart), read and drawn only once its details are opened (RailSignal)
 const RailSignal = lazy(() => import('./RailSignal'));
 const RestartHelp = lazy(() => import('../system/ServiceRestart').then((m) => ({default: m.RestartHelp})));
 export function ServiceRestartControl({service, readOnly}) {
@@ -103,7 +103,6 @@ function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, onOpen = nu
     <b>{item.word}{item.count > 1 ? <small data-testid="alert-repeat-count">{` ×${item.count}`}</small> : null}</b>
     <span className={styles.when} title={item.at ? timestampAge(item.at, now).title || undefined : undefined}>{view.time}</span>
   </>;
-  const [opened, setOpened] = useState(false);
   const record = Array.isArray(item.record) ? item.record : [];
   const signal = Boolean(item.desk && !item.trade && item.kind === 'idea' && item.focus && item.event !== 'IDEA_GROUP' && item.event !== 'IDEA_TAKEN');
   const extra = item.number || item.service || item.snoozedUntil || record.length || signal;
@@ -116,7 +115,7 @@ function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, onOpen = nu
           title={view.title} aria-label={view.title}>{line}</Link>
           : <span className={styles.open} title={view.title}>{line}</span>}
         {seeable || snoozable.length || dismissable || extra ? (
-          <details className={styles.more} data-testid="alert-more" onToggle={(e) => setOpened(e.currentTarget.open)}>
+          <details className={styles.more} data-testid="alert-more">
             <summary className={`${styles.moreBtn} ui-plain`} aria-label={`More for ${view.name || item.word}: Seen, Snooze, Dismiss`} title="Seen, Snooze, Dismiss">⋯</summary>
             <div className={styles.moreBody} data-testid="alert-more-actions">
               {/* owner 16 Nov 2026: the one number that changed; the sentence, levels and news stay on the idea's card */}
@@ -124,7 +123,7 @@ function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, onOpen = nu
               {/* how past alerts of this kind did after the fact: a label, never the alert's word, tier or sound */}
               {record.length ? <div className={styles.line} data-testid="alert-record">{record.map((c) =>
                 <Chip key={c.text} tone={c.tone}>{c.text}</Chip>)}</div> : null}
-              {signal && opened ? <Suspense fallback={<div className={styles.line}>Loading the signal…</div>}><RailSignal eventId={item.focus} /></Suspense> : null}
+              {signal ? <Suspense fallback={null}><RailSignal eventId={item.focus} /></Suspense> : null}
               {item.service ? <ServiceRestartControl service={item.service} readOnly={readOnly} /> : null}
               {item.snoozedUntil ? <div className={styles.line} data-testid="alert-snoozed-until">Snoozed until {hm(item.snoozedUntil)} IST</div> : null}
               {seeable || snoozable.length || dismissable ? <div className={styles.actions}>
