@@ -80,14 +80,26 @@ export function summariesOf(body) {
   return out;
 }
 
+/** T-3955 (live 17 Nov 2026 in session: 'Test a day unavailable: Test a day unavailable: MARKET_SESSION_LIVE. TEST data
+ *  is off...'): why the read of past runs failed, in the server's own sentence, said once: its repeated lead-in and its
+ *  reason code are dropped (the code is never on screen). */
+export function runsReadWords(error) {
+  const said = String(error?.message || '').trim().replace(/^(?:Test a day unavailable:\s*)+/i, '').replace(/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+[.:]?\s*/, '').trim();
+  return said || 'the service did not answer';
+}
+
 /** The Recorded days card: a compact table, one row per day with one coverage chip, the first days on its face, the others
  *  under "more". `summaries`: run id -> its summary (summariesOf). */
 /** UI spec RT7 (16 Nov: a select of days that repeated the Recorded days list): `runDay` = {can(session), run(session),
  *  busy, title}: each runnable day's row carries its own Run button. */
-export function recordedDaysCard(shown, provenance, summaries = {}, runDay = null) {
-  return {id: 'test-day-runs', title: 'Recorded days', urgency: 'info', count: shown.length, provenance,
+/** T-3955: `readError` = the failed read of past runs: the card then says the runs could not be read and why, never
+ *  "No day tested yet" (an empty-history claim the page cannot make from a refused read). */
+export function recordedDaysCard(shown, provenance, summaries = {}, runDay = null, readError = null) {
+  const base = {id: 'test-day-runs', title: 'Recorded days', urgency: 'info', provenance,
     help: 'One row per recorded trading day: whether its replay ran and how complete its evidence was (Complete, Partial, Not stated; '
-      + 'a chip\'s tooltip counts what was asked too early, never on the stream or missing a tick size); a finished day opens in Ideas.',
+      + 'a chip\'s tooltip counts what was asked too early, never on the stream or missing a tick size); a finished day opens in Ideas.'};
+  if (readError && !shown.length) return {...base, state: 'na', reason: `Could not read past runs: ${runsReadWords(readError)}`};
+  return {...base, count: shown.length,
     body: shown.length ? <DayTable rows={shown.slice(0, DAYS_IN_CARD)} summaries={summaries} testId="test-day-runs" runDay={runDay} />
       : <p className={own.line} title={REVIEW.TEST_DAY_TEXT.none}>No day tested yet: each trading day is replayed by itself after the close and shows here.</p>,
     full: shown.length > DAYS_IN_CARD ? <DayTable rows={shown.slice(DAYS_IN_CARD)} summaries={summaries} testId="test-day-runs-more" runDay={runDay} /> : undefined};
@@ -165,13 +177,13 @@ export function useTestDayCards() {
         {key: 'about', label: 'Runs', value: 'Daily, after the close', sentence: ABOUT},
         ...(view.run.disabled && view.run.title ? [{key: 'why', testId: 'test-day-why', label: 'Run now', value: 'Not now', level: 'watch', sentence: view.run.title}] : []),
       ]} />
-      <p className={own.line} data-testid="test-day-pick">{view.days.length ? 'Run a day from its row' : 'No recorded day yet'}</p>
-      {runs.error ? <p className={own.said} data-ok="no" role="status">{REVIEW.TEST_DAY_TEXT.unavailable(runs.error.message || 'network')}</p> : null}
+      {runs.error ? null : <p className={own.line} data-testid="test-day-pick">{view.days.length ? 'Run a day from its row' : 'No recorded day yet'}</p>}
+      {runs.error ? <p className={own.said} data-ok="no" role="status" data-testid="test-day-unavailable">{REVIEW.TEST_DAY_TEXT.unavailable(runsReadWords(runs.error))}</p> : null}
       {message ? <p className={own.said} role="status">{message}</p> : null}
     </section>},
     // T-2532: one glance row per run (day, state); what it found is the row's sentence; a finished run opens in Ideas.
     // T-3101: one row per recorded day; a day with no run says "Not run" and why
-    recordedDaysCard(shown, replayLabel, summariesOf(runs.data), {can: s => view.days.includes(s) && !view.run.disabled, run, busy, title: view.run.title}),
+    recordedDaysCard(shown, replayLabel, summariesOf(runs.data), {can: s => view.days.includes(s) && !view.run.disabled, run, busy, title: view.run.title}, runs.error || null),
     optionLaneCard(lane, done ? {id: done.id, label: done.session} : null, replayLabel),
     packagesCard(lane, done ? {id: done.id, label: done.session} : null, replayLabel),
   ].filter(Boolean);
