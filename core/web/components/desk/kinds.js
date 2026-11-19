@@ -73,6 +73,25 @@ export function kindCounts(sections) {
   return Object.fromEntries(KIND_IDS.map(k => [k, rows.filter(r => keep(r, k, 'all', 'all')).length]));
 }
 
+// what a row is, in a band head's words (the served row `kind`), in the order the head says them
+const MIX_WORDS = Object.freeze([['idea', 'idea', 'ideas'], ['level', 'index level', 'index levels'],
+  ['pick', 'watch-list name', 'watch-list names'], ['strategy', 'strategy or hedge idea', 'strategy or hedge ideas'],
+  ['waiting', 'approved, waiting for your buy', 'approved, waiting for your buy'], ['setup', 'setup of today', 'setups of today'],
+  ['alert', 'alert', 'alerts'], ['review', 'holding review', 'holding reviews']]);
+
+/** T-4033 (live 17 Nov 2026: the head read "Watch 24" over 13 Buy cards while the top line said "Not ready 13"): what a
+ *  band's count is made of when it is not ideas alone: "13 ideas, 7 index levels, 4 watch-list names". The parts add up
+ *  to the band's count, and its ideas are the top line's Not ready (the server counts the same rows: kind 'idea' outside
+ *  Act now). '' for a band of one kind of row (the count says it all), an empty band, and Act now (its own two parts). */
+export function bandMix(band) {
+  const rows = band && band.id !== 'act' && Array.isArray(band.rows) ? band.rows : [];
+  const known = new Set(MIX_WORDS.map(([kind]) => kind));
+  const count = kind => rows.filter(r => (known.has(r?.kind) ? r.kind : 'other') === kind).length;
+  const parts = [...MIX_WORDS, ['other', 'other row', 'other rows']].map(([kind, one, many]) => [count(kind), one, many])
+    .filter(([n]) => n > 0);
+  return parts.length > 1 ? parts.map(([n, one, many]) => `${n} ${n === 1 ? one : many}`).join(', ') : '';
+}
+
 /** The side chips of a kind with their counts under the chosen underlying; `waiting`: rows of the kind with no side yet
  *  (an index level watches both sides). */
 export function sideChips(sections, catalogue, kind, under = 'all') {
