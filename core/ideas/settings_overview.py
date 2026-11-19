@@ -823,16 +823,15 @@ def calibration_due(rows: list[dict]) -> dict:
     validated against a primary source (UNCALIBRATED, UNVALIDATED), by the rule it feeds (its config file), the ones that
     decide something first (ENFORCED trading rules and safety limits: the code acts on them), then the ones that only
     label or order. DISPLAY AND DOCUMENTATION ONLY: nothing reads this to decide, gate, rank or size anything, and it
-    switches nothing off (improve, never switch off). Each value names what it feeds (the registry's enforcement
-    evidence) so the owner sees what a calibration would change."""
+    switches nothing off (improve, never switch off). A value is named by its registry id: what it feeds (the enforcement
+    evidence) is that row's field in the overview's ``settings``."""
     due = [r for r in rows if r.get("status") in CALIBRATION_STATUSES]
     by_rule: dict[str, list[dict]] = {}
     for r in due:
         decides = r.get("enforcement") == "ENFORCED" and r.get("risk_class") in DECIDING_CLASSES
-        by_rule.setdefault(_rule_of(r), []).append({
-            "id": r["id"], "label": r.get("label"), "status": r["status"], "risk_class": r.get("risk_class"),
-            "enforcement": r.get("enforcement"), "decides": decides, "feeds": r.get("enforcement_evidence"),
-            "where": r.get("where"), "decided_by": r.get("decided_by")})
+        # slim on purpose (the overview answers inside a 500 ms budget): what feeds it, where it lives and who decided it are
+        # the same row's fields in ``settings`` under this id
+        by_rule.setdefault(_rule_of(r), []).append({"id": r["id"], "label": r.get("label"), "status": r["status"], "decides": decides})
     rules = []
     for rule, values in by_rule.items():
         values.sort(key=lambda v: (not v["decides"], v["status"] != "UNCALIBRATED", str(v["label"] or v["id"])))

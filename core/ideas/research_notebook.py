@@ -40,6 +40,9 @@ NEXT = {"PROVEN": "Keep watching its forward sessions for decay.",
         "NO EDGE": "Leave it; a new variant needs its own hypothesis written first."}
 UNGRADED = {"WAITING_BUDGET": "Not graded yet: waiting for a night with room (the heaviest rules are spread across nights).",
             "UNAVAILABLE": "Cannot be tested yet.", "CONTROL": "A no-signal baseline, never graded."}
+# the library's decay monitor (a CUSUM on the forward signal-minus-control series: a warning only, never a switch) in words
+DECAY_WORDS = {"OK": "No decay warning", "DECAY WARNING": "Decay warning: its forward results fell against its development baseline",
+               "NO CONTROL": "Not watched: no no-signal control to compare with", "NO FORWARD DAYS": "Not watched yet: no forward sessions"}
 
 
 def _holdout(research: dict) -> dict:
@@ -80,6 +83,7 @@ def _row(rule: dict, research: dict) -> dict:
            "forward_trades": (forward.get("signals") if forward else None), "registered": rule.get("registered"),
            "verdict": _plain(verdict), "next_step": _plain(reasons[0] if tier == "NO EDGE" and reasons else NEXT.get(tier) or
                                                            rule.get("reason")) or None,
+           "decay": DECAY_WORDS.get(str(((line or {}).get("decay") or {}).get("state") or "")) or None,
            "survivorship": bool(night.get("survivorship")) if night else False}
     row["search"] = " ".join(str(x) for x in (title, name, row["source"], row["scope"], row["grade_word"], row["verdict"],
                                               row["costs"] or "", row["timeframe"] or "", row["side"] or "")).lower()

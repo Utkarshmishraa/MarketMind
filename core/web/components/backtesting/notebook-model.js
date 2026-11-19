@@ -26,7 +26,7 @@ export function notebookModel(read) {
     costs: r.costs || 'not stated', trades: r.trades === null || r.trades === undefined ? '—' : count(r.trades),
     net: typeof r.mean_net_pct === 'number' ? r.mean_net_pct : null,
     netText: typeof r.mean_net_pct === 'number' ? signedNumber(r.mean_net_pct, 2, ' %') : '—',
-    grade: r.grade_word, tone: TONE[r.grade_word] || 'mute', verdict: r.verdict, next: r.next_step || '',
+    grade: r.grade_word, tone: TONE[r.grade_word] || 'mute', verdict: r.verdict, next: r.next_step || '', decay: r.decay || '',
     survivorship: Boolean(r.survivorship), search: String(r.search || '')}));
   return {state: 'ok', label: nb.label, rows, gaps: nb.gaps || [],
     headline: `${count(nb.count)} rules: ${Object.entries(nb.counts || {}).filter(([, n]) => n).map(([w, n]) => `${count(n)} ${w.toLowerCase()}`).join(', ')}`,

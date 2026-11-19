@@ -29,11 +29,12 @@ def test_only_values_not_yet_calibrated_or_validated_are_due_grouped_by_the_rule
     assert ids == {"a", "b", "e", "f", "g"}          # validated and not-applicable values are not due
 
 
-def test_the_values_that_decide_come_first_and_each_names_what_it_feeds():
+def test_the_values_that_decide_come_first_and_each_is_named_by_its_registry_id():
     report = so.calibration_due(ROWS)
     risk = next(g for g in report["rules"] if g["rule"] == "risk")
     assert [v["id"] for v in risk["values"]] == ["a", "b"] and risk["values"][0]["decides"] is True
-    assert risk["values"][0]["feeds"] == "ideas/x.py gate" and risk["values"][1]["decides"] is False
+    assert set(risk["values"][0]) == {"id", "label", "status", "decides"}   # slim: the rest is the row's own field under its id
+    assert risk["values"][1]["decides"] is False
     assert report["rules"][0]["decides"] >= report["rules"][-1]["decides"]
 
 

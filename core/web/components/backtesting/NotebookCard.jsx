@@ -22,6 +22,7 @@ const COLUMNS = [
   {key: 'net', header: 'Net a trade', align: 'end', render: r => <span data-tone={r.net === null ? 'none' : r.net > 0 ? 'gain' : r.net < 0 ? 'loss' : 'none'}>{r.netText}</span>},
   {key: 'grade', header: 'Grade', render: r => <Chip tone={r.tone}>{r.grade}</Chip>},
   {key: 'next', header: 'What comes next', render: r => r.next || r.verdict},
+  {key: 'decay', header: 'Decay watch', render: r => r.decay || '—'},
 ];
 const FACE = ['rule', 'n', 'net', 'grade'];
 

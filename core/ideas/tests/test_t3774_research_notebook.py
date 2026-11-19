@@ -66,6 +66,17 @@ def test_search_text_carries_the_words_a_trader_would_type_and_no_ticket_number(
     assert not any("ticket" in r for r in rows.values())
 
 
+def test_the_decay_monitors_state_is_said_in_words_never_as_a_switch():
+    def with_decay(state):
+        r = rule("R_PRO", "Overnight drift", "PROVEN")
+        r["tiers"]["signal"]["decay"] = {"state": state}
+        return nb.build({**LIBRARY, "rules": [r]})["rows"][0]["decay"]
+    assert with_decay("OK") == "No decay warning"
+    assert with_decay("DECAY WARNING").startswith("Decay warning: its forward results fell")
+    assert with_decay("NO CONTROL").startswith("Not watched")
+    assert nb.build(LIBRARY)["rows"][0]["decay"] is None      # a line the monitor has not judged says nothing
+
+
 def test_no_ticket_number_reaches_a_served_word():
     """The library's own reasons name tickets ('night 3 (T-3634: the heaviest rules ...)'); none is served."""
     lib = {**LIBRARY, "rules": [{**rule("R_WAIT", "Expiry fade", None, "WAITING_BUDGET"),

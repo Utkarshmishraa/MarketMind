@@ -12,7 +12,7 @@ const row = (key, title, extra = {}) => ({key, title, source: 'Research library'
 const NOTEBOOK = {state: 'OK', label: 'RESEARCH · NOT CERTIFIED · paper, not advice.', count: 3, counts: {Proven: 1, 'Small edge': 0, 'No edge yet': 1, 'Not graded': 1},
   holdout: {reads: 13, state: 'never read'}, gaps: ['A holdout read is recorded per program of studies, not per rule.'],
   rows: [row('A', 'Overnight drift', {grade_word: 'Proven', window: {from: '2018-01-01', to: '2024-04-25', sessions: 1556}, trades: 1200, mean_net_pct: 0.4,
-      verdict: 'Proven: it passed every check the library runs.', next_step: 'Keep watching its forward sessions for decay.'}),
+      verdict: 'Proven: it passed every check the library runs.', next_step: 'Keep watching its forward sessions for decay.', decay: 'No decay warning'}),
     row('B', 'Gap fade on stocks', {grade_word: 'No edge yet', window: {from: '2018-01-01', to: '2024-04-25', sessions: 1556}, trades: 30662, mean_net_pct: -0.1,
       verdict: 'No edge found yet: do not test it again without a new reason.', next_step: 'not most neighbours>0'}),
     row('C', 'Expiry fade')]};
@@ -26,6 +26,7 @@ describe('T-3774 research notebook', () => {
     const [a, b, c] = m.rows;
     expect(a.windowText).toBe('Jan 2018 to Apr 2024 · 1,556 sessions');
     expect([a.trades, a.netText, a.grade]).toEqual(['1,200', '+0.40 %', 'Proven']);
+    expect([a.decay, m.rows[2].decay]).toEqual(['No decay warning', '']);   // a rule the monitor has not judged says nothing
     expect([b.trades, b.netText, b.grade]).toEqual(['30,662', '−0.10 %', 'No edge yet']);
     expect([c.windowText, c.trades, c.netText]).toEqual(['No data window yet', '—', '—']);
   });
@@ -43,7 +44,7 @@ describe('T-3774 research notebook', () => {
     expect(html).toContain('data-testid="notebook-search"');
     expect(html).toContain('3 rules');
     expect(html).toContain('not per rule');
-    expect(html).not.toMatch(/T-\d{3,}|_[a-z]+_/);
+    expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/T-\d{3,}|\b[a-z]+_[a-z_]+\b/);   // the words on screen, not the class names
   });
   it('a read that failed or a library that has not run says so, never an empty register', () => {
     expect(notebookCard({isPending: false, isError: true, error: {message: 'HTTP 503'}})).toMatchObject({state: 'na', reason: 'Could not be read: HTTP 503'});
