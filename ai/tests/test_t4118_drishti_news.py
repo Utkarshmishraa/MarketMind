@@ -84,6 +84,11 @@ def stored() -> list[dict]:
         conn.close()
 
 
+def linked(story: dict) -> set[str]:
+    """The companies the provider linked a stored story to (its evidence rows, what the Drishti view reads)."""
+    return {e["symbol"] for e in story["symbol_evidence"] if e["where"] == "provider"}
+
+
 def test_the_switch_is_off_by_default_and_nothing_is_asked(env, monkeypatch):
     monkeypatch.setattr(drishti, "_client", lambda: pytest.fail("no Drishti client may be made while the switch is off"))
     assert drishti.enabled() is False
@@ -97,17 +102,18 @@ def test_a_multi_company_story_is_one_item_linked_to_each_company_with_the_provi
     out = job.run_once(fetch=env["fetch"], now=NOW)
     assert out["drishti"] == {"status": "RAN", "checks": 1, "items": 1}
     [story] = [s for s in stored() if s["source_id"] == drishti.SOURCE_ID]
-    assert story["symbols"] == ["HDFCBANK", "ICICIBANK"]           # each company of our universe it names
+    assert linked(story) == {"HDFCBANK", "ICICIBANK"}               # each company of our universe it names
     assert story["mentions"] == ["SURYODAY"]                        # named, outside the universe ("N/A" dropped)
-    assert {e["where"] for e in story["symbol_evidence"]} == {"provider"}
+    # T-3738: the links are evidence; the story's symbols are the resolver's answer (two companies: about neither alone)
+    assert story["symbols"] == [] and story["entity"]["status"] == "MULTIPLE"
     assert story["provider_sentiment"] == "positive"                # as the provider gave it
     assert story["published_at"] == "2026-11-18T18:03:15+00:00"     # Drishti's publish time
     assert story["ingested_at"] == NOW.isoformat()                  # our first-seen time
     conn = store.connect()
     try:
-        for symbol in ("HDFCBANK", "ICICIBANK"):                    # the read keeps the provider's links
-            page = store.page(conn, about=symbol, now=NOW, window_hours=72)
-            assert [i["title"] for i in page["items"]] == [HEADLINE], symbol
+        [served] = [i for i in store.page(conn, now=NOW, window_hours=72)["items"] if i["title"] == HEADLINE]
+        assert served["symbols"] == []                              # T-3738: a link is never a chip on a read
+        assert served["mentions"] == ["HDFCBANK", "ICICIBANK"]      # the read keeps the provider's links, as mentions
         first = conn.execute("SELECT first_seen_at FROM news_observations WHERE source_id = ?",
                              (drishti.SOURCE_ID,)).fetchone()[0]
     finally:
@@ -125,11 +131,12 @@ def test_the_same_story_from_a_site_feed_and_drishti_is_stored_once(env, monkeyp
     [after] = stored()
     assert after["dedup_key"] == before["dedup_key"] and after["ingested_at"] == before["ingested_at"]
     assert set(after["provenance"]["feed_ids"]) == {"et-markets", drishti.SOURCE_ID}
-    assert {"HDFCBANK", "ICICIBANK"} <= set(after["symbols"]) and after["provider_sentiment"] == "positive"
+    assert linked(after) == {"HDFCBANK", "ICICIBANK"} and after["provider_sentiment"] == "positive"
     monkeypatch.setenv("AIAD_NEWS_DRISHTI", "0")
     job.run_once(fetch=env["fetch"], now=NOW + timedelta(minutes=15))       # the feed again: the links stay
     [again] = stored()
-    assert {"HDFCBANK", "ICICIBANK"} <= set(again["symbols"]) and again["provider_sentiment"] == "positive"
+    assert linked(again) == {"HDFCBANK", "ICICIBANK"} and again["provider_sentiment"] == "positive"
+    assert again["symbols"] == []                                           # T-3738: the links never become symbols
 
 
 def test_groups_of_20_one_page_each_and_the_to_date_is_the_day_after(env, monkeypatch):

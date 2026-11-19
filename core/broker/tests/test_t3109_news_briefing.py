@@ -131,6 +131,7 @@ def _down():
 @pytest.fixture
 def no_kept(monkeypatch):
     monkeypatch.setattr(nb, "_kept_parts", {})
+    monkeypatch.setattr(nb, "_accounts", lambda: (None,))   # a one-account machine unless a test says otherwise
 
 
 def test_the_watch_list_is_symbols_only_and_a_part_never_read_is_left_out(no_kept):
@@ -162,6 +163,65 @@ def test_t4079_kite_and_refused_reads_count_as_failed(no_kept, monkeypatch):
         raise nb.broker_positions.KiteUnconfigured("no key")
     monkeypatch.setattr(nb.broker_positions, "positions", unconfigured)
     assert nb.watch_list(holdings=lambda: [], ideas=lambda: [])["missing"] == ["positions"]
+
+
+def _two_accounts(monkeypatch, holdings: dict, positions: dict):
+    """Two registered Kite accounts (None = the primary, "second"); a value that is an exception is that read failing."""
+    def read(book):
+        def one(account=None):
+            if isinstance(book[account], Exception):
+                raise book[account]
+            return book[account]
+        return one
+    monkeypatch.setattr(nb, "_accounts", lambda: (None, "second"))
+    monkeypatch.setattr(nb, "_holding_symbols", read(holdings))
+    monkeypatch.setattr(nb, "_position_symbols", read(positions))
+
+
+def test_t4079_the_second_accounts_holdings_and_positions_are_on_the_watch_list(no_kept, monkeypatch):
+    # live 19 Nov 2026: Account B held 13 stocks and had legs open on VBL and TECHM; only Account A's names were read
+    _two_accounts(monkeypatch, {None: ["SHIPWAVES"], "second": ["SBIN", "IRFC"]},
+                  {None: ["NIFTY"], "second": ["VBL", "TECHM"]})
+    out = nb.watch_list(ideas=lambda: [])
+    assert out == {"symbols": ["IRFC", "NIFTY", "SBIN", "SHIPWAVES", "TECHM", "VBL"], "kept": [], "missing": []}
+
+
+def test_t4079_each_accounts_read_asks_for_that_account(no_kept, monkeypatch):
+    asked = []
+    monkeypatch.setattr(nb, "_accounts", lambda: (None, "second"))
+    monkeypatch.setattr(nb.broker_positions, "positions",
+                        lambda account=None: asked.append(account) or {"open": [{"underlying": account or "itc"}]})
+    assert nb.watch_list(holdings=lambda: [], ideas=lambda: [])["symbols"] == ["ITC", "SECOND"]
+    assert asked == [None, "second"]
+
+
+def test_t4079_an_accounts_holdings_come_from_its_own_snapshot(monkeypatch, tmp_path):
+    from src.services import zerodha_service
+
+    rows = {None: [{"symbol": "itc"}], "second": [{"symbol": "sbin"}, {"symbol": None}]}
+    monkeypatch.setattr(zerodha_service, "_snapshot_path", lambda account=None: tmp_path / f"holdings.{account}.json")
+    monkeypatch.setattr(zerodha_service, "_load_snapshot_holdings", lambda account=None: rows[account])
+    (tmp_path / "holdings.second.json").write_text("{}", encoding="utf-8")
+    assert nb._holding_symbols("second") == ["SBIN"]
+    with pytest.raises(FileNotFoundError):   # the primary account has no snapshot here: a failed read, never "none"
+        nb._holding_symbols()
+
+
+def test_t4079_one_accounts_failed_read_keeps_its_names_and_the_other_accounts_stay_fresh(no_kept, monkeypatch):
+    first = datetime(2026, 11, 19, 3, 0, tzinfo=timezone.utc)
+    _two_accounts(monkeypatch, {None: ["ITC"], "second": ["SBIN"]}, {None: [], "second": ["VBL"]})
+    nb.watch_list(ideas=lambda: [], now=first)
+    _two_accounts(monkeypatch, {None: ["ITC", "TCS"], "second": httpx.ConnectError("x")},
+                  {None: [], "second": nb.broker_positions.KiteSessionInvalid("login")})
+    out = nb.watch_list(ideas=lambda: [], now=first + timedelta(minutes=15))
+    assert out["symbols"] == ["ITC", "SBIN", "TCS", "VBL"] and out["missing"] == []
+    assert out["kept"] == [{"part": p, "as_of": first.isoformat()} for p in ("holdings", "positions")]
+
+
+def test_t4079_an_account_never_read_does_not_make_its_part_missing(no_kept, monkeypatch):
+    _two_accounts(monkeypatch, {None: ["ITC"], "second": FileNotFoundError("holdings snapshot")},
+                  {None: [], "second": nb.broker_positions.KiteUnconfigured("no key")})
+    assert nb.watch_list(ideas=lambda: []) == {"symbols": ["ITC"], "kept": [], "missing": []}
 
 
 def test_t4079_nothing_read_sends_nothing_so_ai_keeps_its_list(no_kept, monkeypatch):

@@ -115,3 +115,89 @@ def test_the_sources_read_serves_each_feeds_last_good_read(api, news_env):   # n
     assert body["status"] == "OK" and body["as_of"]
     rows = {r["source_id"]: r for r in body["sources"]}
     assert rows["sebi-updates"]["tier"] == "OFFICIAL" and "last_items_at" in rows["sebi-updates"]
+
+
+# --- reopened 19 Nov 2026 (live check: 19 of 594 served stories carried company chips the resolver had not given) ---
+BANKS = NAMES + [("bajaj finance", "BAJFINANCE"), ("varun beverages", "VBL"), ("marico", "MARICO"),
+                 ("asian paints", "ASIANPAINT"), ("swiggy", "SWIGGY")]
+MAX_HEAD = "Max Healthcare among 10 Nifty stocks rallied up to 22% in 1 month. Did you miss the rally?"
+
+
+def _report(key: str, title: str, summary: str = "", symbols: list[str] | None = None, source_id: str = "et-markets",
+            evidence: list[dict] | None = None) -> dict:
+    return {**_stored(title, summary, symbols or []), "dedup_key": key * 32, "source_id": source_id,
+            "symbol_evidence": evidence or [], "publisher": key, "published_at": "2026-11-18T06:00:00+00:00"}
+
+
+def _company_chips(story: dict) -> list[str]:
+    return [s for s in story["symbols"] if s not in entities._asset_symbols()]
+
+
+def _served(monkeypatch, group: list[dict]) -> dict:
+    from aiad.news import grouping
+    monkeypatch.setattr(sources, "keyword_ticker_map", lambda: BANKS)
+    monkeypatch.setattr(sources, "ambiguous_names", lambda: [])
+    story = grouping.merged_story(store.verified_tags(group))
+    contracts.NewsEvidence.model_validate(story)   # the served shape is the contract's
+    return story
+
+
+def test_joined_reports_of_different_companies_give_no_company_chip(monkeypatch):
+    # live: an outlet's per-stock pages of one list article joined its story, and their companies became its chips
+    story = _served(monkeypatch, [
+        _report("a", MAX_HEAD, "Nifty has surged, claiming the title of the top-performing major index.", ["NIFTY50"]),
+        _report("b", f"Bajaj Finance - {MAX_HEAD}", "", ["BAJFINANCE"]),
+        _report("c", f"ICICI Bank - {MAX_HEAD}", "", ["ICICIBANK"])])
+    assert _company_chips(story) == []                                   # old: BAJFINANCE and ICICIBANK
+    assert story["symbols"] == ["NIFTY50"]                               # the index tag stays
+    assert story["entity"] == {"status": "MULTIPLE", "symbol": None, "companies": 2, "list_article": True}
+    assert story["mentions"] == ["BAJFINANCE", "ICICIBANK"]              # "also mentioned in", never its story
+
+
+def test_joined_reports_of_one_company_keep_it(monkeypatch):
+    story = _served(monkeypatch, [_report("a", "Swiggy among 10 midcap stocks that dropped up to 50% in CY26"),
+                                  _report("b", "Swiggy shares: among 10 midcap stocks that fell up to 50% this year")])
+    assert story["symbols"] == ["SWIGGY"] and story["entity"]["symbol"] == "SWIGGY"
+
+
+def test_a_providers_links_are_mentions_never_chips_on_a_read(monkeypatch):
+    # a row stored before the fix: Drishti's companies as its symbols; the resolver names the one of its lede
+    links = ["MARICO", "ASIANPAINT", "VBL"]
+    story = _served(monkeypatch, [_report(
+        "d", "Soaring inflation puts India Inc's pricing power to test as Q2 margins shrink",
+        "Varun Beverages reported 22.5% volume growth in India.", links, "drishti-news",
+        [{"symbol": s, "name": s, "where": "provider", "confidence": "high"} for s in links])])
+    assert story["symbols"] == ["VBL"] and story["entity"]["symbol"] == "VBL"       # old: all three
+    assert story["mentions"] == ["MARICO", "ASIANPAINT"] and story["tags_corrected"] is True
+
+
+def test_a_read_judges_a_stored_row_again_so_chips_and_answer_agree(monkeypatch):
+    # a row stored untagged by an older rule: old code served the answer INFY with no chip (a read only removed tags)
+    story = _served(monkeypatch, [_report("e", "Infosys wins a large deal", "", [])])
+    assert story["symbols"] == ["INFY"] and story["entity"]["symbol"] == "INFY" and story["tags_corrected"] is True
+
+
+@pytest.mark.parametrize("group", [
+    [(PNB_HEAD, PNB_LEDE, ["PNB", "FEDERALBNK", "KOTAKBANK"])],
+    [("HDFC Bank vs Axis Bank: both shares recover after Q2 sell-off", "", ["HDFCBANK", "AXISBANK"]),
+     ("HDFC Bank vs Axis Bank: which banking stock offers higher upside?", "", ["HDFCBANK"])],
+    [("Infosys wins a large deal", "TCS also bid.", ["INFY", "TCS"]), ("IT major bags a large deal", "", ["TCS"])],
+    [("Sensex ends 300 points higher", "", ["SENSEX", "RELIANCE"]), ("Reliance lifts Sensex 300 points", "", [])],
+    [("Nothing named here", "", ["SBIN"])]])
+def test_every_served_company_chip_is_the_served_answer(monkeypatch, group):
+    story = _served(monkeypatch, [_report(chr(102 + i), *row) for i, row in enumerate(group)])
+    entity = story["entity"]
+    assert _company_chips(story) == ([entity["symbol"]] if entity["status"] == "RESOLVED" else [])
+    assert not set(story["mentions"]) & set(story["symbols"])
+
+
+def test_a_later_feed_keeps_a_providers_links_as_evidence_only():
+    link = {"symbol": "ICICIBANK", "name": "ICICIBANK", "where": "provider", "confidence": "high"}
+    base = {"dedup_key": "k" * 32, "source_id": "drishti-news", "title": "HDFC Bank raises deposit rates",
+            "ingested_at": "2026-11-18T04:00:00+00:00", "last_seen_at": "2026-11-18T04:00:00+00:00"}
+    old = {**base, "symbols": ["HDFCBANK", "ICICIBANK"], "symbol_evidence": [link]}       # stored before the fix
+    head = {"symbol": "HDFCBANK", "name": "hdfc bank", "where": "headline", "confidence": "high"}
+    merged = store.merge_stories(old, {**base, "source_id": "et-markets", "symbols": ["HDFCBANK"],
+                                       "symbol_evidence": [head]})
+    assert merged["symbols"] == ["HDFCBANK"]                                             # old: ICICIBANK added again
+    assert merged["symbol_evidence"] == [head, link]

@@ -40,7 +40,8 @@ PHRASES = {
     'news_state': 'News: run {run}, {new} new of {stored} stories, {sources} feeds answered, briefing {briefing},'
                   ' next run in {next_in_s} s',
     # T-4051: the feeds of that run that did not answer, each named with its reason (aiad.news.job.failed_feeds_words)
-    'news_feeds_not_answering': 'News: {count} feeds did not answer: {feeds}',
+    # T-4149: the count stands after the words, so one failing feed no longer reads "1 feeds did not answer"
+    'news_feeds_not_answering': 'News: feeds that did not answer ({count}): {feeds}',
     'news_scheduler_starting': 'News: starting', 'news_scheduler_started': 'News: running',
     # T-3837: the company names stories are matched with, rebuilt from the instrument list (aiad.news.universe)
     'news_names_rebuilt': 'News: company names for matching stories rebuilt from the instrument list: {stocks} traded'

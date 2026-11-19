@@ -106,6 +106,8 @@ def test_a_saved_discovery_run_loads_its_news_with_no_request(tmp_path, monkeypa
     finally:
         conn.close()
     story = json.loads(payload[0])
-    assert story["symbols"] == ["HDFCBANK", "ICICIBANK"] and story["provider_sentiment"] == "neutral"
+    # T-3738: the provider's links are kept as evidence; the symbols are the resolver's answer (two companies: none)
+    links = [e["symbol"] for e in story["symbol_evidence"] if e["where"] == "provider"]
+    assert links == ["HDFCBANK", "ICICIBANK"] and story["symbols"] == [] and story["provider_sentiment"] == "neutral"
     assert datetime.fromisoformat(story["ingested_at"]) == drishti.received_at(folder)
     assert datetime.fromisoformat(first) == datetime(2026, 11, 18, 19, 15, 45, tzinfo=UTC)
