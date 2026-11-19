@@ -7,7 +7,7 @@ import { DASH, enumLabel, isNum, lakhs, price, strike as fmtStrike } from './lib
 import { expiryDay } from './model';
 import { fixed } from '@/lib/ui-core/money.js';
 import { TIMELINE_PCR_WINDOW, pcrBand } from './lib/labels';
-import { PCR_ALL_WORDS, PCR_ATM5_WORDS, WALLS_CAVEAT, pcrWords } from './options-model';
+import { PCR_ALL_WORDS, WALLS_CAVEAT, pcrLine } from './options-model';
 import { hmText } from '@/lib/market-calendar';
 import { chainWalls } from '@/lib/option-context';
 import { tradingWindow } from '@/lib/trading-window';
@@ -336,7 +336,7 @@ export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
             figures): the page's one vocabulary (options-model: Puts vs calls over all recorded strikes, Most put / call
             positions at); the terms are explained once, in the page's glossary */}
         <Stat label={`Puts vs calls · ${PCR_ALL_WORDS}`} value={fixed(d.pcr, 2)} tone={pt.tone}
-          sub={[pcrWords(d.pcr), isNum(d.pcr_atm_5) ? `${PCR_ATM5_WORDS}: ${fixed(d.pcr_atm_5, 2)}` : ''].filter(Boolean).join(' · ') || DASH} />
+          sub={pcrLine(d.pcr, d.pcr_atm_5) || DASH} />
         <Stat label="Share of open positions" value={oiShareText(pressure) || DASH}
           sub={oiShareText(pressure) ? `over ${PCR_ALL_WORDS}` : 'Not reported'} />
         <Stat label="Most put positions at" value={walls.put ? fmtStrike(walls.put.strike) : DASH} sub={wallSub(walls.put)} />
