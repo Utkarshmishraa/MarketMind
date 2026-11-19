@@ -238,7 +238,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
       const at = Date.parse(n.at || '');
       put({id: `act:${n.idea_id}`, tier: 'dec', word: WORD.READY_VERIFIED, event: 'READY_VERIFIED', severity: 'good', source: 'idea',
         kind: 'idea', ideaId: str(n.idea_id), actNow: true, contract: str(n.label).replace(/^(Buy|Sell) /, ''), segment: 'other',
-        line: `In Ideas › Act now. ${DECIDE}`, at: Number.isFinite(at) ? at : null, desk: true, focus: str(n.event_id || n.key)});
+        line: 'In Ideas › Act now.', at: Number.isFinite(at) ? at : null, desk: true, focus: str(n.event_id || n.key)});
     }
     const today = istDateKey(now);
     for (const [ideaId, row] of taken) {
