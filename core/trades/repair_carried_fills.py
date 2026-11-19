@@ -8,9 +8,10 @@ charges were never counted. A closed carried leg then showed "booked earlier" mo
 that was too high by those charges (account A, 19 Nov 2026: NIFTY 24800 CE and BANKNIFTY 58000 CE, 88,557.75 in all).
 The Tracker now keeps both at the carry-in (``carry_in.fills_before`` / ``charges_before``).
 
-This repair rebuilds them for the stored legs with the SAME functions, from the server's stored broker fills of the
-leg's earlier sessions (read-only GET /kite/trade-journal, through the Tracker's own ``_session_fills``): the fills
-build the leg (fills_basis.build_legs), which must still be OPEN on the record's side with Kite's carried quantity,
+This repair rebuilds them for the stored CLOSED legs (a leg still open is repaired by a later run, once it has closed:
+the running Tracker rewrites an open record at every read) with the SAME functions, from the server's stored broker
+fills of the leg's earlier sessions (read-only GET /kite/trade-journal, through the Tracker's own ``_session_fills``):
+the fills build the leg (fills_basis.build_legs), which must still be OPEN on the record's side with the carried quantity,
 entered in the record's session, and book exactly the stored ``realised_before``; then its booked part is kept
 (fills_basis.fills_before_of) and charged (fills_basis.booked_part_charges), one read for both
 (PersonalTracker._realised_from_store, the Tracker's own carry-in repair). Nothing is guessed: a leg that fails
@@ -46,10 +47,12 @@ FIGURES = ("charges_before", "charges_since_entry", "net_since_entry", "charges_
 
 
 def missing(pos: dict) -> tuple[bool, bool]:
-    """(charges of the earlier part exits not recorded, their fills not kept) for a stored OPEN or CLOSED leg whose
-    carry-in booked money earlier; (False, False) for every other record."""
+    """(charges of the earlier part exits not recorded, their fills not kept) for a stored CLOSED leg whose carry-in
+    booked money earlier; (False, False) for every other record. A leg still OPEN is left for a later run, after it
+    has closed: the running Tracker rewrites an open record at every read, and one record changed since the plan
+    would stop the whole apply (one transaction)."""
     carry = pos.get("carry_in") or None
-    if pos.get("_row_status", pos.get("status")) not in ("OPEN", "CLOSED") or not carry:
+    if pos.get("_row_status", pos.get("status")) != "CLOSED" or not carry:
         return False, False
     if parse_number(carry.get("realised_before")) is None:
         return False, False   # the money itself is unknown: the Tracker's own carry-in repair (T-2168) owns that
@@ -81,12 +84,14 @@ async def _leg_store(tracker, client, pos: dict) -> dict:
         return {"reason": "the server's stored fills could not be read"}
     if found.get("realised_before") is None:
         return {"reason": found["reason"]}
-    if abs(float(found["realised_before"]) - float(parse_number(carry.get("realised_before")) or 0.0)) > carry_repair.TOL:
+    kept = float(parse_number(carry.get("realised_before")) or 0.0)
+    if abs(float(found["realised_before"]) - kept) > carry_repair.TOL:
         return {"reason": f"the stored fills book {round(found['realised_before'], 2)} before the carry, the record "
                           f"{carry.get('realised_before')}"}
     rows = found["fills_before"]
     booked = sum((1 if r["side"] == "SELL" else -1) * int(r["qty"]) * float(r["price"]) for r in rows)
-    if abs(booked - float(found["realised_before"])) > carry_repair.TOL             or sum((1 if r["side"] == "BUY" else -1) * int(r["qty"]) for r in rows) != 0:
+    if abs(booked - float(found["realised_before"])) > carry_repair.TOL \
+            or sum((1 if r["side"] == "BUY" else -1) * int(r["qty"]) for r in rows) != 0:
         return {"reason": "the booked part of the stored fills does not add up to the money booked before the carry"}
     ch = found["charges_before"]
     if ch["total"] is None:

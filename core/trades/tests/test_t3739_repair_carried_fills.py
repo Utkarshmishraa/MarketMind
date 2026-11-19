@@ -216,3 +216,11 @@ def test_charges_the_fixed_carry_in_already_kept_are_not_replaced(env, tmp_path)
     assert _main(tmp_path, tracker) == 0
     after = json.loads(_plan(tmp_path)["changes"][0]["after"])
     assert after["carry_in"]["charges_before"] == round(kept + 1.0, 2) and len(after["carry_in"]["fills_before"]) == 10
+
+
+def test_a_leg_still_open_is_left_for_a_run_after_it_has_closed():
+    """The running Tracker rewrites an open record at every read: planned, it would stop the whole apply (a record
+    changed since the plan aborts the one transaction) and the closed legs would stay as they are."""
+    carry = {"day": "2026-11-09", "from_session": "2026-11-05", "overnight_quantity": 65, "realised_before": 44313.75}
+    assert repair_carried_fills.missing({"status": "CLOSED", "carry_in": carry}) == (True, True)
+    assert repair_carried_fills.missing({"status": "OPEN", "carry_in": carry}) == (False, False)
