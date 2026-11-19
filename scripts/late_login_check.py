@@ -137,16 +137,19 @@ class Day:
         self.verified = bool(sched) and sched.get("verified") is True and sched.get("state") == "OPEN" \
             and sched.get("date") == self.now.date().isoformat()
 
-        def window(segment: str, default: tuple[str, str]) -> tuple[clock_time, clock_time]:
-            pair = _get(sched, "segments", segment, "continuous") or list(default)
+        def window(segment: str) -> tuple[clock_time, clock_time]:
+            """The segment's continuous window as the session owner served it. No time of ours: an unreadable one makes the
+            day unverified (nothing is judged on a guessed time)."""
+            pair = _get(sched, "segments", segment, "continuous")
             try:
                 return clock_time.fromisoformat(pair[0]), clock_time.fromisoformat(pair[1])
             except (TypeError, ValueError, IndexError):
-                return clock_time.fromisoformat(default[0]), clock_time.fromisoformat(default[1])
+                self.verified = False
+                return clock_time.min, clock_time.min
 
-        self.open, self.stock_close = window("CM_CAS", ("09:15", "15:15"))
-        _, self.fo_close = window("FO", ("09:15", "15:40"))
-        _, self.cm_close = window("CM_NONCAS", ("09:15", "15:30"))
+        self.open, self.stock_close = window("CM_CAS")
+        _, self.fo_close = window("FO")
+        _, self.cm_close = window("CM_NONCAS")
 
     def at(self, t: clock_time) -> datetime:
         return datetime.combine(self.now.date(), t, tzinfo=IST)
