@@ -26,7 +26,8 @@ import {offerToChrome} from './chrome-notify';   // T-3102
 import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, alertsPollMs, DISMISS_PATH, handledIds, isAlertRaised, pruneSoundQueue, rollSoundQueues, shellPollMs, FIRED_KEY, PREFS_KEY,
   SNOOZE_PATH, ackBody, activeSnoozes, announceLine, bannerItems, clearAllPlan, criticalAlertKeys, dismissBody, evaluate,
   isServerAlert, newClientRef, postClick, readDaySet, readPrefs, readReceipts, snoozeBody, stampReceipts, writeDaySet, writePrefs} from './model';
-import {boundIdeas, createAlertVoice, drainVoice, dueRepeat, loadVoicePrefs, noteRepeat, speakerEffects, speechAllowed} from './alert-voice';
+import {boundIdeas, createAlertVoice, drainVoice, dueRepeat, loadVoicePrefs, noteRepeat, speakerEffects, speechAllowed, splitBySession} from './alert-voice';
+import {onShellSession, shellSessionSnapshot} from '@/lib/shell-session';   // owner 19 Nov 2026: what rings follows the market state the shell serves
 import {isSoundToggleEvent, soundToggle} from './sound-toggle';
 import {LAYOUT} from '@/lib/ui-layout';
 import {phoneMediaQuery} from '@/lib/ui-core/breakpoint';
@@ -136,9 +137,14 @@ export function useGlobalAlerts(pathname, readOnly) {
     const plays = Boolean(s.coord && s.coord.shellPlays());
     // T-3102: what rings by the same rules, before the sound step marks it handled. Not behind drainRings' audio guard: a
     // background tab nobody clicked has no audio, and sound off only silences the sound
-    offerToChrome(prefs.muted ? evaluate({monitor, now, fired, acked, prefs: {muted: false}, soundReady: soundReady(), received}).effects : effects, {plays, readOnly: s.readOnly, monitor, now});
+    const session = shellSessionSnapshot();
+    offerToChrome(prefs.muted ? evaluate({monitor, now, fired, acked, prefs: {muted: false}, soundReady: soundReady(), received}).effects : effects, {plays, readOnly: s.readOnly, monitor, now, session, received});
+    // owner 19 Nov 2026 ("plan exit alert is ringing even now", market closed): an alert raised outside the session is banner only; one
+    // raised while the shell has not said what the market is waits (unhandled) for its answer; system health alerts always sound
+    const {ring, wait} = splitBySession(plays ? speakerEffects(effects) : [], session, received, now);
+    const deferred = new Set(wait.map((e) => e.id));
     if (plays) {
-      for (const e of speakerEffects(effects)) {   // every sound waits its turn (drainRings); owner 16 Nov act now, 17 Nov + system
+      for (const e of ring) {   // every sound waits its turn (drainRings); owner 16 Nov act now, 17 Nov + system
         if (e.everyEvent) s.rings.set(e.id, e);
         else if (!s.pending.has(e.id)) s.pending.set(e.id, {eff: e, at: now});
       }
@@ -149,7 +155,7 @@ export function useGlobalAlerts(pathname, readOnly) {
     drainRings();
     if (plays) {
       const after = readDaySet(store, FIRED_KEY, day);   // with what drainRings just played
-      const handled = handledIds(effects, {has: (id) => s.rings.has(id) || s.pending.has(id)}).filter((id) => !after.has(id));
+      const handled = handledIds(effects, {has: (id) => s.rings.has(id) || s.pending.has(id) || deferred.has(id)}).filter((id) => !after.has(id));
       if (handled.length) { handled.forEach((id) => after.add(id)); writeDaySet(store, FIRED_KEY, day, after, s.listed); }
     }
     setSoundBlocked(plays && s.pending.size + s.rings.size > 0 && !soundReady());
@@ -309,6 +315,8 @@ export function useGlobalAlerts(pathname, readOnly) {
     // Unlock after the target's click handler: unlocking on pointerdown can rerender the rail before its first button click.
     const unlock = (ev) => { if (ev.isTrusted && !isSoundToggleEvent(ev)) enableSound(); };
     const detach = soundToggle.attach(toggleSound, playSample);
+    // the shell's market state arrived or changed: alerts that waited for it are judged now, not at the next poll
+    const offSession = onShellSession(() => { if (s.monitor) ingest(s.monitor); });
     publish();
     const onHide = () => coord.leave();
     window.addEventListener('focus', onFocus);
@@ -332,12 +340,13 @@ export function useGlobalAlerts(pathname, readOnly) {
       const hidden = document.hidden;
       if (coord.shouldPoll(hidden) && now - s.lastPoll >= shellPollMs(hidden, pushWorks())) poll();
       drainRings();
-      // T-3832: a trade or system alert still unacknowledged is said again (alert-voice REPEAT_MS, bounded); never over a trade line
+      // T-3832: a trade or system alert still unacknowledged is said again (alert-voice REPEAT_MS, bounded); never over a trade line.
+      // Owner 19 Nov 2026: a trade alert repeats only while the market is open (the served state); a system alert at any hour
       if (!coord.shellPlays()) s.repeats.clear();
       else if (s.repeats.size && soundReady() && s.voice && s.voice.playing() !== 'trade') {
         const local = readDaySet(storage(), ACKED_KEY, today());
         const again = dueRepeat(s.repeats, now, (id) => s.listed.has(id) && !local.has(id) && !s.serverAcked.has(id) && !s.dismissed.has(id)
-          && !((s.snoozes.get(id) || 0) > now), heldSymbols(s.monitor));
+          && !((s.snoozes.get(id) || 0) > now), heldSymbols(s.monitor), shellSessionSnapshot());
         if (again && !readPrefs(storage()).muted) s.voice.say(again, Boolean(s.voice.playing()));   // a muted repeat is still spent
       }
       // Hidden-tab title for a CRITICAL alert, only in the tab that owns sound (alerts-fx does the same on the desk).
@@ -345,7 +354,7 @@ export function useGlobalAlerts(pathname, readOnly) {
       setTitleFlash(crit.length ? criticalTitle(crit[0]) : null);   // T-1607: the one title writer (tab-title.js)
     }, 1000);
     return () => {
-      clearInterval(tick); offEvents?.();
+      clearInterval(tick); offEvents?.(); offSession();
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('storage', onStorage);
       window.removeEventListener('pagehide', onHide);

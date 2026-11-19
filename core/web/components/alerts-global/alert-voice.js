@@ -12,12 +12,14 @@
 //            (owner 17 Nov 2026: a service down or lost live data sounds too, in session and off it)
 // Several alerts of one family arriving together are said as one line; your trades always first; a trade alert left
 // or system alert that PROTECTS MONEY (REPEATING_TRADE_EVENTS, system health) left unacknowledged repeats after REPEAT_MS
-// (bounded); target hits, other trade news, ideas and watch changes are said ONCE. Settings live in this browser
+// (bounded) and only while the market is open (owner 19 Nov 2026: "plan exit alert is ringing even now", 19:08, market closed
+// since 15:30; see the time-aware block below); target hits, other trade news, ideas and watch changes are said ONCE. Settings live in this browser
 // (localStorage VOICE_PREFS_KEY; the one on / off stays mia-fx-prefs). Pure helpers first, the small browser player last.
 // Decision support only: nothing here acknowledges, orders or hides an alert.
 import {parseTradingsymbol, formatStrike} from '@/lib/personal-trades';
 import {indexEntry, indexShortName} from '@/lib/indices';
 import {soundsToPlay, shellSounds} from './model';
+import fx from './fx';
 
 export const FAMILY_ORDER = Object.freeze(['trade', 'system', 'idea', 'watch']);
 export const FAMILY_NAMES = Object.freeze({trade: 'Your trades', idea: 'New ideas ready', watch: 'Watch changes', system: 'System health'});
@@ -198,9 +200,56 @@ export function pickVoice(voices, name = '') {
     || list.find((v) => /^en\b/i.test(v.lang)) || null;
 }
 
+// ── time-aware: when an alert may ring (owner 19 Nov 2026: "plan exit alert is ringing even now", 19:08, market closed since 15:30) ──
+// The one session owner is core/shared/session.py; this browser reads its answer as the shell serves it (GET /api/ideas/session/mode,
+// published by lib/use-shell-status.js through lib/shell-session.ts): the phase `mode` and today's trading window from its
+// `schedule.segments`. No clock rule or time of day is written here. Rules (system health alerts are exempt, owner 17 Nov):
+//   - a trade or idea alert repeats only while the market is open now (sessionOpenNow), never on a stale phase kept by a paused tab;
+//   - an alert raised outside the session (a server alert after the close, before the open, on a holiday) is never spoken: banner only;
+//   - a state the shell cannot say (not read yet, unverified day) fails closed: silent, and the alert waits unhandled for the answer.
+const SESSION_MODES_OPEN = Object.freeze(['LIVE', 'CLOSING']);
+const IST_OFFSET = '+05:30';
+/** {date, open, close} (ms) of the served day's trading window (the earliest open and the latest close of its segments), or null
+ *  when the day is not verified and open, or the shell served no schedule. Pure. */
+export function sessionWindow(session) {
+  const sch = session && typeof session === 'object' ? session.schedule : null;
+  if (!sch || sch.state !== 'OPEN' || sch.verified !== true || typeof sch.date !== 'string') return null;
+  const spans = Object.values(sch.segments && typeof sch.segments === 'object' ? sch.segments : {})
+    .map((seg) => (seg && Array.isArray(seg.continuous) ? seg.continuous : null)).filter((c) => c && c.length === 2)
+    .map(([from, to]) => [Date.parse(`${sch.date}T${from}:00${IST_OFFSET}`), Date.parse(`${sch.date}T${to}:00${IST_OFFSET}`)])
+    .filter(([from, to]) => Number.isFinite(from) && Number.isFinite(to) && to > from);
+  return spans.length ? {date: sch.date, open: Math.min(...spans.map((s) => s[0])), close: Math.max(...spans.map((s) => s[1]))} : null;
+}
+/** Is the market open at `now`? The served phase is live or closing AND `now` lies inside today's served window (a tab whose
+ *  status read is paused keeps the last phase: it must not keep ringing past the close). Anything unknown is closed. Pure. */
+export function sessionOpenNow(session, now) {
+  const w = sessionWindow(session);
+  return Boolean(w) && SESSION_MODES_OPEN.includes(session.mode) && fx.istDayOf(now) === w.date && now >= w.open && now < w.close;
+}
+/** Was the alert raised inside today's trading window? true | false | null (the shell has not said: unknown). A system health
+ *  alert counts as raised in session whenever it came (it always sounds). `at` = when it was raised (ms). Pure. */
+export function raisedInSession(e, session, at) {
+  if (familyOf(e) === 'system') return true;
+  const w = sessionWindow(session);
+  if (!w || !Number.isFinite(at)) return null;
+  return fx.istDayOf(at) === w.date && at >= w.open && at <= w.close;
+}
+/** When an alert was raised: its own event time (an idea's fired time), else the time this browser first received it, else `now`. */
+export const raisedAtOf = (e, receivedAt, now) => [e?.firedAt, e?.at, receivedAt].find((t) => Number.isFinite(t)) ?? now;
+/** Speaker effects split by when they were raised: {ring} may sound, {wait} must wait for the shell's answer (state unknown), the
+ *  rest were raised outside the session: banner only. `received` = id -> ms first received. Pure. */
+export function splitBySession(effects, session, received, now) {
+  const ring = [], wait = [];
+  for (const e of effects || []) {
+    const raised = raisedInSession(e, session, raisedAtOf(e, received?.get?.(e.id), now));
+    if (raised === true) ring.push(e); else if (raised === null) wait.push(e);
+  }
+  return {ring, wait};
+}
+
 // ── the queue (pure) ────────────────────────────────────────────────────────────────────────────────────────────────
 export const IDEA_QUEUE_MAX = 30;   // ideas waiting to be said (they are said as one line anyway); your trades are never capped
-export const REPEAT_MS = 60_000;    // a trade or system alert left unacknowledged is said again after this
+export const REPEAT_MS = 60_000;    // a trade or system alert left unacknowledged is said again after this (a trade alert: while the market is open)
 export const REPEAT_MAX = 5;        // ... at most this many times
 /** Bound the idea queue (id -> effect): the oldest beyond `max` are handled without sound (they stay listed). Returns
  *  the dropped ids. Never touches the trade queue. Pure on its input. */
@@ -257,15 +306,18 @@ export function repeatsWhileOpen(e) {
 /** After a trade or system line is said: each of its alerts that protects money is said again after REPEAT_MS while unacknowledged. Pure on `repeats`. */
 export function noteRepeat(repeats, utt, now) {
   if (!utt || !REPEAT_FAMILIES.includes(utt.family) || utt.repeat) return;
-  for (const e of utt.effects) if (repeatsWhileOpen(e) && !repeats.has(e.id)) repeats.set(e.id, {eff: e, plays: 0, next: now + REPEAT_MS});
+  for (const e of utt.effects) if (repeatsWhileOpen(e) && !repeats.has(e.id)) repeats.set(e.id, {eff: e, plays: 0, next: now + REPEAT_MS, day: fx.istDayOf(now)});
 }
 /** The alerts due to be said again now, one family per line (trade first; each alert at most REPEAT_MAX times);
- *  acknowledged or closed ones are dropped. `isOpen(id)` = still listed and not acknowledged. The line or null. Pure on `repeats`. */
-export function dueRepeat(repeats, now, isOpen, held = []) {
-  const due = [];
+ *  acknowledged or closed ones are dropped. `isOpen(id)` = still listed and not acknowledged. `session` = the shell's served
+ *  market state (GET /session/mode): a trade alert is due only while the market is open (sessionOpenNow; owner 19 Nov 2026), paused
+ *  outside it and dropped when its day is over; a system health alert is due at any hour. No `session` = closed. The line or null.
+ *  Pure on `repeats`. */
+export function dueRepeat(repeats, now, isOpen, held = [], session = null) {
+  const due = [], open = sessionOpenNow(session, now), day = fx.istDayOf(now);
   for (const [id, r] of [...repeats]) {
-    if (!isOpen(id) || r.plays >= REPEAT_MAX) { repeats.delete(id); continue; }
-    if (now >= r.next) due.push(r);
+    if (!isOpen(id) || r.plays >= REPEAT_MAX || (familyOf(r.eff) !== 'system' && r.day && r.day !== day)) { repeats.delete(id); continue; }
+    if (now >= r.next && (open || familyOf(r.eff) === 'system')) due.push(r);
   }
   const family = REPEAT_FAMILIES.find((f) => due.some((r) => familyOf(r.eff) === f));
   if (!family) return null;

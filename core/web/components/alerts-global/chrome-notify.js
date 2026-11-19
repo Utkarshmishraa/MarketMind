@@ -14,7 +14,7 @@ import {ideasBaseUrl} from '@/lib/backend-transport';
 import {ALERT_FOCUS_EVENT, DESK_PATH, alertsHref, tradeLinkOf} from './alert-count';
 import fx from './fx';
 import {soundsToPlay} from './model';
-import {eventWords, spokenContract, spokenLine} from './alert-voice';
+import {eventWords, raisedAtOf, raisedInSession, spokenContract, spokenLine} from './alert-voice';
 import {effectContractName} from './surfaces';
 import {LAYOUT} from '@/lib/ui-layout.js';
 
@@ -61,13 +61,15 @@ export const memberIds = (e) => (Array.isArray(e.members) && e.members.length ? 
  *  `quiet` = new alerts not shown, with the reason for the record. Owner 10 Nov 2026 ("make sure the window is not flooded
  *  with alerts"): an alert already notified today (`done`) never pops again; an information alert never pops; repeats of one
  *  alert kind on one contract are ONE notice; at most LAYOUT.alerts.notifyMax notices per read (every critical one always),
- *  the rest share one "+N more alerts" notice. Pure. */
-export function chromePlan(effects, now, freshMs, {done = new Set(), max = LAYOUT.alerts.notifyMax} = {}) {
+ *  the rest share one "+N more alerts" notice. Owner 19 Nov 2026: an alert in `outside` (raised outside the market session: the
+ *  banner shows it, nothing pops up or rings) is not shown. Pure. */
+export function chromePlan(effects, now, freshMs, {done = new Set(), max = LAYOUT.alerts.notifyMax, outside = new Set()} = {}) {
   const due = [], quiet = [];
   for (const e of soundsToPlay(effects)) {
     if (done.has(e.id) && memberIds(e).every((id) => done.has(id))) continue;
     const at = e.firedAt ?? e.at;
-    if (e.severity === 'info') quiet.push({id: e.id, reason: 'information never pops up'});
+    if (outside.has(e.id)) quiet.push({id: e.id, reason: 'raised outside the market session'});
+    else if (e.severity === 'info') quiet.push({id: e.id, reason: 'information never pops up'});
     else if (Number.isFinite(at) && now - at > freshMs) quiet.push({id: e.id, reason: 'too old when a tab read it'});
     else due.push(e);
   }
@@ -179,12 +181,14 @@ function writeNotified(day, ids) {
 }
 
 /** The hook's one call, in the alert read (useGlobalAlerts ingest). `plays` = this tab owns sound; `readOnly` must be false. */
-export function offerToChrome(effects, {plays, readOnly, monitor = null, now = Date.now()}) {
+export function offerToChrome(effects, {plays, readOnly, monitor = null, now = Date.now(), session = null, received = null}) {
   if (!plays || readOnly !== false) return;
   const state = chromeState();
   if (state === 'unsupported') return;
   const day = fx.istDayOf(now), done = readNotified(day);
-  const {show: fresh, quiet} = chromePlan(effects, now, fx.CONFIG.fresh_seconds * 1000, {done});
+  // false only when the shell said the alert was raised outside the session; an unread market state never silences a notice
+  const outside = new Set((effects || []).filter((e) => raisedInSession(e, session, raisedAtOf(e, received?.get?.(e.id), now)) === false).map((e) => e.id));
+  const {show: fresh, quiet} = chromePlan(effects, now, fx.CONFIG.fresh_seconds * 1000, {done, outside});
   for (const q of quiet) if (!done.has(q.id)) { done.add(q.id); record(q.id, 'NOTIFY_NOT_SHOWN', q.reason); }
   for (const e of fresh) {
     const members = memberIds(e);
