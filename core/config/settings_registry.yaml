@@ -5493,6 +5493,91 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf; the watchdog reads it on its next pass.
+- id: ops.disk_file_sample_minutes
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: DISK_FILE_SAMPLE_MINUTES
+  default: '60'
+  label: Minutes between disk-file samples
+  meaning: How often the watchdog records the size of the WSL and Docker disk files and the free space of the data drive (T-4083).
+  unit: minutes
+  range: 10-240
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the watchdog reads it on its next pass.
+  note: 'T-4083 (19 Nov 2026): UNCALIBRATED first value, chosen before any disk-file growth history existed; the samples in disk-file-sizes.jsonl are what will calibrate it. Operations value: a host-health warning level, not a market fact; no exchange, SEBI or broker source applies.'
+- id: ops.disk_file_growth_window_h
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: DISK_FILE_GROWTH_WINDOW_H
+  default: '6'
+  label: Disk-file growth window
+  meaning: The hours over which a disk file's growth is judged for the warning on System > Health.
+  unit: hours
+  range: 1-48
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the watchdog reads it on its next pass.
+  note: 'T-4083 (19 Nov 2026): UNCALIBRATED first value, chosen before any disk-file growth history existed; the samples in disk-file-sizes.jsonl are what will calibrate it. Operations value: a host-health warning level, not a market fact; no exchange, SEBI or broker source applies.'
+- id: ops.disk_file_growth_warn_gb
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: DISK_FILE_GROWTH_WARN_GB
+  default: '15'
+  label: Disk-file growth warning
+  meaning: A WSL or Docker disk file that grew by this many GB inside the window is one plain warning row; a disk file never shrinks by itself.
+  unit: GB
+  range: 1-200
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the watchdog reads it on its next pass.
+  note: 'T-4083 (19 Nov 2026): UNCALIBRATED first value, chosen before any disk-file growth history existed; the samples in disk-file-sizes.jsonl are what will calibrate it. Operations value: a host-health warning level, not a market fact; no exchange, SEBI or broker source applies.'
+- id: ops.perf_autoclose_sessions
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: PERF_AUTOCLOSE_SESSIONS
+  default: '5'
+  label: Session days before a perf ticket closes
+  meaning: A [perf] ticket the capture filed closes by itself after this many session days in a row within budget; 0 switches it off.
+  unit: session days
+  range: 0-20
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the watchdog reads it on its next pass.
+  note: 'T-3743 (19 Nov 2026): UNCALIBRATED first value (5 is the ticket''s own number); a perf ticket is a development tool, not a market fact; no exchange, SEBI or broker source applies.'
+- id: ops.perf_autoclose_min_probes
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: PERF_AUTOCLOSE_MIN_PROBES
+  default: '3'
+  label: Probes a session day needs
+  meaning: A session day counts toward closing a perf ticket only with at least this many probes inside the session.
+  unit: probes
+  range: 1-20
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the watchdog reads it on its next pass.
+  note: 'T-3743 (19 Nov 2026): UNCALIBRATED first value (5 is the ticket''s own number); a perf ticket is a development tool, not a market fact; no exchange, SEBI or broker source applies.'
 - id: ops.live_checks_enabled
   group: ops
   source:
