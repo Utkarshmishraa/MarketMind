@@ -34,30 +34,30 @@ describe('T-3759 the stage of the session, from the served phase', () => {
 
 describe('T-3759 the rows of each stage', () => {
   const keys = ph => nowRows(view(ph)).rows.map(r => r.key);
-  it('before the open: how it will open (the GIFT NIFTY estimate), what is on, which way it leans', () => {
-    expect(keys(phase('PREOPEN', HHMM(9, 5)))).toEqual(['open-gift', 'events', 'trend']);
+  it('before the open: how it will open (the GIFT NIFTY estimate) and what is on', () => {
+    expect(keys(phase('PREOPEN', HHMM(9, 5)))).toEqual(['open-gift', 'events']);
     const first = nowRows(view(phase('PREOPEN', HHMM(9, 5)))).rows[0];
     expect(first).toMatchObject({question: 'How will it open?'});
     expect(first.sentence).toMatch(/GIFT NIFTY points to an opening near/);
   });
-  it('the open: the gap and the day so far; the first hour: the day, the lean, what is on', () => {
-    expect(keys(phase('SESSION', HHMM(9, 20)))).toEqual(['open-gift', 'day', 'trend']);
-    expect(keys(phase('SESSION', HHMM(9, 45)))).toEqual(['day', 'trend', 'events']);
+  it('the open: the gap and the day so far; the first hour: the day and what is on (the trend is a tile of the page, said once)', () => {
+    expect(keys(phase('SESSION', HHMM(9, 20)))).toEqual(['open-gift', 'day']);
+    expect(keys(phase('SESSION', HHMM(9, 45)))).toEqual(['day', 'events']);
   });
   it('without the estimate the open row is the gap, said as it was (never an estimate dressed as a fact)', () => {
     const r = nowRows(view(phase('SESSION', HHMM(9, 20)), {gift: null})).rows[0];
     expect(r).toMatchObject({key: 'open-gap', question: 'How did it open?'});
     expect(r.sentence).toContain('0.28%');
   });
-  it('midday adds "what changed" only when the trend read serves a pull-back line; the facts it rests on are said', () => {
-    expect(keys(phase('SESSION', HHMM(12, 0)))).toEqual(['day', 'trend', 'events']);
+  it('midday adds "what changed" only when the trend read serves a pull-back line', () => {
+    expect(keys(phase('SESSION', HHMM(12, 0)))).toEqual(['day', 'events']);
     const pulled = nowRows(view(phase('SESSION', HHMM(12, 0)), {trend: {value: 'Trend up', read: 'NIFTY 50, live reading', facts: ['Supertrend points up'], pullback: 'Pulling back: 47 points under the day\'s high 25,501 (12:00)', other: null}}));
-    expect(pulled.rows.map(r => r.key)).toEqual(['day', 'trend', 'pullback', 'events']);
-    expect(pulled.rows[1].sentence).toContain('Supertrend points up');
-    expect(pulled.rows[2].short).toBe('Pulling back');
+    expect(pulled.rows.map(r => r.key)).toEqual(['day', 'pullback', 'events']);
+    expect(pulled.rows[1].short).toBe('Pulling back');
+    expect(pulled.rows[1].sentence).toContain('47 points under');
   });
   it('the close and the evening: the day so far, then what is on next session and the next open', () => {
-    expect(keys(phase('AUCTION', HHMM(15, 20)))).toEqual(['day', 'trend']);
+    expect(keys(phase('AUCTION', HHMM(15, 20)))).toEqual(['day']);
     const night = nowRows(view(phase('CLOSED', HHMM(18, 0))));
     expect(night.rows.map(r => r.key)).toEqual(['events', 'open-gift']);
     expect(night.rows[0].question).toBe('What is on next session?');
@@ -66,13 +66,14 @@ describe('T-3759 the rows of each stage', () => {
   it('overnight with no estimate says nothing about an open (today\'s gap is not tomorrow\'s)', () => {
     expect(nowRows(view(phase('CLOSED', HHMM(18, 0)), {gift: null})).rows.map(r => r.key)).toEqual(['events']);
   });
-  it('a trend read for another index names it; no read at all leaves the row out', () => {
-    const other = nowRows(view(phase('SESSION', HHMM(12, 0)), {trend: {value: 'Trend up', read: 'NIFTY 50, live reading', facts: [], pullback: '', other: 'SENSEX'}}));
-    expect(other.rows.find(r => r.key === 'trend').sentence).toContain('not SENSEX');
-    expect(nowRows(view(phase('SESSION', HHMM(12, 0)), {trend: {value: null}})).rows.map(r => r.key)).toEqual(['day', 'events']);
+  it('the market trend itself is not repeated: it is a tile of the page, said once', () => {
+    for (const ph of [phase('PREOPEN', HHMM(9, 5)), phase('SESSION', HHMM(12, 0)), phase('CLOSED', HHMM(18, 0))]) {
+      expect(nowRows(view(ph)).rows.map(r => r.key)).not.toContain('trend');
+      expect(nowRows(view(ph)).rows.map(r => r.sentence).join(' ')).not.toMatch(/Trend up/);
+    }
   });
   it('no row is made of a missing figure: no quote, no day row', () => {
-    expect(nowRows(view(phase('SESSION', HHMM(12, 0)), {nifty: null})).rows.map(r => r.key)).toEqual(['trend', 'events']);
+    expect(nowRows(view(phase('SESSION', HHMM(12, 0)), {nifty: null})).rows.map(r => r.key)).toEqual(['events']);
   });
   it('plain words on every line: no internal code, no ticket number, no raw key', () => {
     for (const ph of [phase('PREOPEN', HHMM(9, 5)), phase('SESSION', HHMM(9, 20)), phase('SESSION', HHMM(12, 0)), phase('AUCTION', HHMM(15, 20)), phase('CLOSED', HHMM(18, 0))]) {
@@ -88,7 +89,6 @@ describe('T-3759 the card', () => {
     expect(card).toMatchObject({id: 'now', title: 'Now · Midday', urgency: 'info'});
     const html = renderWithQuery(card.body);
     expect(html).toContain('How is the day going?');
-    expect(html).toContain('Which way is it leaning?');
-    expect(html).toContain('Trend up');
+    expect(html).toContain('What is on today?');
   });
 });

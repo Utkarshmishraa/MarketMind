@@ -1,7 +1,7 @@
 // T-3759 (roadmap Phase 2, design local-data/reviews/2026-11-17-product-vision-awareness.md V-05): the Now strip of Home,
 // first slice. One card whose rows follow the session phase, each row one question a trader asks at that hour and its
 // answer in one line. Pure: it is built only from reads the page already holds (the GIFT NIFTY estimate, the gap, the
-// market trend and what it rests on, the day's events, the index quote); it adds no read, no engine and no trading rule.
+// trend's pull-back line, the day's events, the index quote; the trend itself is a tile of the page, said once); it adds no read, no engine and no trading rule.
 // Off-market it shows the last session's figures, said so. The phase comes from lib/session-phase (the served schedule),
 // never from a clock rule here. Display only: nothing here approves or suggests a trade. Not yet built (they need an
 // engine that does not exist: day-type call, carry check, the day against the plan): those rows are left out, never faked.
@@ -67,14 +67,12 @@ function eventsRow(view, nextSession = false) {
     `${next.when}: ${next.text}${next.more > 0 ? ` (and ${next.more} more)` : ''}`);
 }
 
+/** What the trend read adds that the page does not already say: the market trend itself is a tile of the page (said once),
+ *  so the strip carries only the pull-back line the ideas service serves with it. */
 function trendRows(view) {
   const trend = view.trend;
-  if (!trend?.value) return [];
-  const facts = trend.facts?.length ? ` It rests on: ${trend.facts.join('; ')}.` : '';
-  const which = trend.other ? `${trend.read || ''}, not ${trend.other}` : trend.read || '';
-  const lean = row('trend', 'Which way is it leaning?', trend.value, `Market trend: ${trend.value}${which ? ` (${which})` : ''}.${facts}`);
-  const pulling = trend.pullback ? row('pullback', 'What changed since the morning?', 'Pulling back', `${trend.pullback}.`) : null;
-  return [lean, ...(pulling ? [pulling] : [])];
+  if (!trend?.value || !trend.pullback) return [];
+  return [row('pullback', 'What changed since the morning?', 'Pulling back', `${trend.pullback}.`)];
 }
 
 /** The rows of the strip: [{key, question, short, sentence, href}], at most four, in the order a trader asks them.
@@ -84,12 +82,12 @@ export function nowRows(view) {
   if (!stage) return {stage: null, title: '', rows: []};
   const day = dayRow(view);
   const by = {
-    'pre-open': [openRow(view), eventsRow(view), ...trendRows(view)],
-    open: [openRow(view), ...(day ? [day] : []), ...trendRows(view).slice(0, 1)],
+    'pre-open': [openRow(view), eventsRow(view)],
+    open: [openRow(view), ...(day ? [day] : []), ...trendRows(view)],
     'first-hour': [...(day ? [day] : []), ...trendRows(view), eventsRow(view)],
     midday: [...(day ? [day] : []), ...trendRows(view), eventsRow(view)],
-    'last-hour': [...(day ? [day] : []), eventsRow(view), ...trendRows(view).slice(0, 1)],
-    close: [...(day ? [day] : []), ...trendRows(view).slice(0, 1)],
+    'last-hour': [...(day ? [day] : []), ...trendRows(view), eventsRow(view)],
+    close: [...(day ? [day] : []), ...trendRows(view)],
     overnight: [eventsRow(view, true), openRow(view, false)],
   };
   return {stage, title: STAGE_TITLE[stage], rows: by[stage].filter(Boolean).slice(0, 4)};

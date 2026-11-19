@@ -290,8 +290,6 @@ export function dashboardCards({view, ui, set, sparks = {}, pagePhase = 'session
   const indexAge = row => (row?.timestamp ? {asOf: row.timestamp, staleAfterS: stale, closed} : {});
   // T-2555 (owner 1 Nov): Trade ideas and the NIFTY plan are always on the page, in their final places
   const cards = view.ideasPrivate ? [] : [deskCard(view)];
-  const nowStrip = nowCard(view);   // T-3759: the questions of this hour of the session, answered from the reads above
-  if (nowStrip) cards.push(nowStrip);
   cards.push(
     // T-3660 (owner 16 Nov 2026): every recorded index, one glance row each; no price yet = "not recorded"
     // spec row H9: each index's day change, against yesterday's high / low and today's range, and the lane's state;
@@ -303,6 +301,10 @@ export function dashboardCards({view, ui, set, sparks = {}, pagePhase = 'session
   // T-2555: the info cards (the phase card, the watchlist) come after every card above in the page order and their sizes
   // follow the plan, so they join once those reads have answered (appended after the others, they move nothing drawn)
   if (pending) return finish(cards);
+  // T-3759: the Now card (the questions of this hour of the session) is built from the plan, the GIFT NIFTY read and the
+  // index quote, so it joins once those have answered, like the info cards (nothing drawn moves)
+  const nowStrip = nowCard(view);
+  if (nowStrip) cards.push(nowStrip);
   // UI WP-2 (spec H14): off-market the evening recap leads the watch cards (then the watchlist, how it did, events, the
   // indices: core/config/ui/order.json dashboard.closed)
   if (view.phaseCard) cards.push({id: 'phase', title: view.phaseCard.title, urgency: pagePhase === 'closed' ? 'watch' : 'info',
