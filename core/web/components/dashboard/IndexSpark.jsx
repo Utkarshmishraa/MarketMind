@@ -63,7 +63,12 @@ const endText = v => v.toLocaleString('en-IN', {minimumFractionDigits: 1, maximu
 /** T-1536: the day line with an end dot and its value (the last five-minute close), so where the index is now reads off
  * the line itself; the dashed previous close stays the reference. The value is the line's own last point, not the live
  * price (that lives once, in the Market panel). */
-export function IndexDayLine({symbol, closes, previous, className}) {
+export function IndexDayLine({symbol, closes: held, previous, className, price = null}) {
+  // T-4190 (live 19 Nov 2026: Midcap NIFTY stayed 14,128.0 from 11:08 to 11:10 while the strip and the card's own 'From the
+  // open' moved to 14,108.35): the five-minute closes are read every five minutes, so the end value froze between reads.
+  // The line ends at the live price (the quote poll the rest of the card follows) when it is given, so the end dot and
+  // value move with it
+  const closes = Array.isArray(held) && held.length >= 2 && Number.isFinite(Number(price)) && price !== null ? [...held, Number(price)] : held;
   const line = <IndexSpark symbol={symbol} closes={closes} previous={previous} className={styles.sparkSvg} />;
   if (!Array.isArray(closes) || closes.length < 2) return <span className={className}>{line}</span>;
   const ref = Number.isFinite(Number(previous)) && previous !== null ? Number(previous) : null;
@@ -74,7 +79,7 @@ export function IndexDayLine({symbol, closes, previous, className}) {
     <span className={`${className} ${styles.sparkBox}`} data-testid="idx-day-line">
       <span className={styles.sparkPlot}>{line}<i className={styles.sparkDot} data-dir={up ? 'up' : 'down'} style={{top}} /></span>
       <span className={styles.sparkEnd}><b className={styles.num} style={{top: `clamp(8px, ${top}, calc(100% - 8px))`}} data-testid="idx-spark-end"
-        title="Last five-minute close on the line">{endText(last)}</b></span>
+        title="Latest price on the day line">{endText(last)}</b></span>
     </span>
   );
 }

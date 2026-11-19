@@ -94,10 +94,15 @@ export function dashboardKpis(view) {
 
   const trend = view.trend || {};
   // T-4020: the tile says whether the reading is live and when the index is pulling back; its drawer says what it rests on
-  const trendChange = trend.stale || (trend.pullback ? 'Pulling back' : trend.live ? `${trend.index} · live` : undefined);
+  const named = trend.indexLabel || trend.index;
+  const trendChange = trend.stale || (trend.other ? `${named} only` : trend.pullback ? 'Pulling back' : trend.live ? `${named} · live` : undefined);
+  // T-4020 (live 19 Nov 2026: 'still no facts it rests on'): the drawer lists what the verdict rests on; a reading that
+  // stored none says so instead of showing nothing; under another index's chip it says the trend is not read for it
+  const rests = trend.facts?.length ? trend.facts : trend.value ? ['This reading stored no reasons.'] : [];
+  const otherLine = trend.other ? `The trend check reads ${named} only; it is not read for ${trend.other}.` : '';
   const trendKpi = view.planLoading ? {value: null, loading: true}
     : trend.value ? {value: trend.value, state: trend.stale ? 'act' : 'info', change: trendChange, reason: trend.reason,
-      detailLines: [trend.read, ...(trend.facts || []), trend.pullback].filter(Boolean)}
+      detailLines: [otherLine, trend.read, ...rests, trend.other ? '' : trend.pullback].filter(Boolean)}
       : unavailable(withoutUnavailable(trend.reason || 'no market trend reading'));
 
   // T-3799 (owner 17 Nov 2026: "0 / 0 · 50 unchanged or unread" before the open read as a fact): before the open no
@@ -141,7 +146,7 @@ export function dashboardKpis(view) {
       help: DASHBOARD_KPI_HELP.gap,
       source: 'NIFTY 50 open (pre-open before 9:15) vs yesterday’s close, from the exchange'},
     {id: 'trend', label: 'Market trend', ...trendKpi, asOf: trend.asOf || view.planAsOf || null, staleAfterS: 24 * 3600, help: DASHBOARD_KPI_HELP.trend,
-      source: `The ideas service’s trend check on ${trend.index || 'NIFTY'} 5-minute bars, re-read through the session`},
+      source: `The ideas service’s trend check on ${named || 'NIFTY'} 5-minute bars, re-read through the session`},
     {id: 'stocks', label: 'Stocks up / down', ...stocks, asOf: indexAsOf, staleAfterS: stale, closed, help: DASHBOARD_KPI_HELP.stocks,
       source: b?.who && b.who !== 'NIFTY 50' ? `${b.who} companies up and down, from their live quotes`
         : 'NIFTY 50 companies up and down, of those with a price, from the exchange’s index feed'},
