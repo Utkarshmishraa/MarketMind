@@ -26,7 +26,7 @@
 - 19 Nov 08:43 IST · `6a8272ae` · never started: refused in session (collector would keep running the old code of core/ideas/alerts/news_context.py, core/ideas/research_ · every service at 6a8272ae; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (91):
+**Open P0/P1 tickets** (92):
 
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
 - T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
@@ -53,7 +53,7 @@
 - T-3750 P1 (todo): Pre-market and after-close briefs on Home and News, scored at the close
 - T-3753 P1 (todo): Owner hand-over: one current runbook page, local development from VS Code on replay data, an architecture wal…
 - T-3754 P1 (todo): Production gate record: two clean weeks of sessions, the readiness checklist all PASS, a final outside review
-- … and 66 more (Development page)
+- … and 67 more (Development page)
 
 **Waits on the owner** (12; the Development page's Needs you rule):
 
