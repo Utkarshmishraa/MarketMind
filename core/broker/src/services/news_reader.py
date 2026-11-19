@@ -141,6 +141,7 @@ AIAD_RETRY_SECONDS = 60.0
 # sources responded"): a 429 is ai's budget per calling service, not a failure of its news; the page says so in these words
 SLOW_DOWN = "the AI service asked us to slow down"
 _DOWN: dict[str, Any] = {}          # {"until": monotonic deadline, "why": reason}
+_SLOW_LONG: dict[str, Any] = {}     # T-4174: the same for a long-window read that timed out (it holds only long reads)
 _POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="aiad-news")
 
 
@@ -164,10 +165,18 @@ def _from_aiad(params: dict) -> tuple[dict | None, str]:
         return None, "The AI service is not configured on this machine (no client token)"
     if _DOWN and time.monotonic() < _DOWN["until"]:
         return None, _DOWN["why"]
+    long_read = int(params.get("window_hours") or DEFAULT_WINDOW_HOURS) > DEFAULT_WINDOW_HOURS
+    if long_read and _SLOW_LONG and time.monotonic() < _SLOW_LONG["until"]:
+        return None, _SLOW_LONG["why"]
     try:
         response = _aiad_get(params)
     except Exception as exc:  # noqa: BLE001 - ai off / unreachable / timed out: fall back, never fail the page
         why = ai_state.unreachable_reason(exc) if ai_state.is_off(exc) else f"AI service did not answer ({type(exc).__name__})"
+        if long_read and isinstance(exc, TimeoutError) and not ai_state.is_off(exc):
+            # T-4174: a 30-day window is grouped on its first read (about 3 s, up to LONG_WINDOW_TIMEOUT_SECONDS): its
+            # timeout says that read is slow, not that ai is down, so only long reads wait out the hold
+            _SLOW_LONG.update(until=time.monotonic() + AIAD_RETRY_SECONDS, why=why)
+            return None, why
         _DOWN.update(until=time.monotonic() + AIAD_RETRY_SECONDS, why=why)
         return None, why
     _DOWN.clear()
