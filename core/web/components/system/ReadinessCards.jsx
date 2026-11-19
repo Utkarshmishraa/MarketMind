@@ -145,7 +145,6 @@ export function stagesCard(part, summary = null) {
     detail: <StagesDetail body={body} />};
 }
 
-const AREA_URGENCY = {trading: 'watch', automation: 'watch', safety: 'info'};
 
 /** The readiness cards: Needs fixing (only when something does), Ready for the session (the staged view: ``stages`` =
  * the `readiness` part), then one card per area in its fixed order. */
@@ -159,7 +158,7 @@ export function readinessCards({summary, areas, board, onBan, stages}) {
       detail: <AreaDetail id="fix" items={fix} incidents={incidents} />}] : []),
     ...[stagesCard(stages, summary)].filter(Boolean),
     ...areas.map(area => ({
-      id: `health-${area.id}`, title: area.title, urgency: area.needs.length ? 'watch' : AREA_URGENCY[area.id], count: area.all.length,
+      id: `health-${area.id}`, title: area.title, urgency: area.needs.length ? 'watch' : 'info', count: area.all.length,
       body: <>{rows(area.id, area.title, area.items)}
         {area.moved ? <p className={styles.line} data-testid={`health-${area.id}-moved`}>{area.moved} in Needs fixing</p> : null}</>,
       footer: <LinkChips links={area.links} label={`${area.title}: details`} />,

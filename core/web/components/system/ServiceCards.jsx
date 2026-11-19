@@ -44,7 +44,7 @@ const upSince = iso => `${istDateKey(iso) !== istDateKey(new Date().toISOString(
  * reliability-model memoryLines entry; panel = restart-model restartPanel (null when no restart is offered).
  * -> {id, name, title, health, tone, state, since, memory, error, panel}
  */
-export function serviceRow(svc, {memory = null, panel = null, restarts = null} = {}) {
+export function serviceRow(svc, {memory = null, panel = null, restarts = null, appToday = null} = {}) {
   const name = svc.id.replace(/^svc-/, '');
   const last = [...(Array.isArray(restarts?.results) ? restarts.results : [])].reverse().find(r => r?.service === name) || null;
   const restartsToday = svc.stats.find(s => s.key === 'restarts')?.value;
@@ -52,7 +52,9 @@ export function serviceRow(svc, {memory = null, panel = null, restarts = null} =
   const since = svc.startingSince ? `Starting since ${istClock(svc.startingSince)}`
     : last?.decided_at && last.outcome === 'done' ? `Restarted ${istClock(last.decided_at)}`
       : restartsToday && restartsToday !== '0' ? `${restartsToday} restart${restartsToday === '1' ? '' : 's'} in 24 h`
-        : restartsToday === '0' ? (withApp && withApp !== '0' ? `${withApp} restart${withApp === '1' ? '' : 's'} with the app` : 'No restart in 24 h')
+        // T-4227 (live 19 Nov: Daily reliability '3 whole-app restarts this day', this table '4 restarts with the app'):
+        // this table counts the last 24 h, the Daily reliability card the day since midnight; the row says both
+        : restartsToday === '0' ? (withApp && withApp !== '0' ? `${withApp} restart${withApp === '1' ? '' : 's'} with the app in 24 h${appToday !== null && appToday !== Number(withApp) ? ` (${appToday} today)` : ''}` : 'No restart in 24 h')
           // T-3809 (17 Nov: Jobs and Collector "Not known"): a service the board does not probe says when its
           // container started (the watchdog's memory sample carries Docker's start time)
           : memory?.started ? `Up since ${upSince(memory.started)}` : 'Not tracked';
@@ -152,7 +154,9 @@ export function serviceSectionCards({board, restarts, collection, reliability, n
   const memory = memoryLines(reliability.body);
   // Spec row S4: one table card for every service (was one card each); the restart offer lives in each row's drawer
   const list = board.body ? serviceCards(board.body) : [];
-  const rows = list.map(svc => serviceRow(svc, {memory: memory[svc.id.replace(/^svc-/, '')] || null, restarts: restarts.body,
+  const deploys = (Array.isArray(reliability.body?.measures) ? reliability.body.measures : []).find(m => m?.id === 'deploys');
+  const appToday = deploys?.status === 'measured' && Number.isFinite(deploys.stack_restarts) ? deploys.stack_restarts : null;
+  const rows = list.map(svc => serviceRow(svc, {memory: memory[svc.id.replace(/^svc-/, '')] || null, restarts: restarts.body, appToday,
     panel: svc.health === 'RESTING' ? null : restartPanel(svc, restarts.body, {now, stateError: restarts.failed && !restarts.body})}));
   const byId = Object.fromEntries(list.map(svc => [svc.id, svc]));
   const rank = {crit: 0, act: 1, ok: 2};

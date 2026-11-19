@@ -16,6 +16,7 @@ import {istClock, istClockLabel} from '@/lib/ist-format';
 import {readinessWords} from '@/lib/readiness';
 import {sessionVerdict} from './readiness-stages';
 import {plainText} from '@/lib/plain-words';
+import {overallParts} from './system-screens';
 import {sessionDayEra, sessionDayLine} from '@/lib/session-phase';
 
 const rec = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
@@ -292,6 +293,21 @@ function stagesToWatch(stages) {
 }
 
 /**
+ * T-4227 (live 19 Nov 2026: 'Ready to trade: every stage ready' beside the Overall tile 'Slow'): a board that is not OK
+ * (slow or faulting parts) is a reason to trade with care, named like any other: {id, title, state, text}; null when the
+ * board says OK or says nothing.
+ */
+function overallReason(board) {
+  const overall = String(board?.header?.overall || '').toUpperCase();
+  if (!['DEGRADED', 'FAULT'].includes(overall)) return null;
+  const {names} = overallParts(board);
+  const word = overall === 'FAULT' ? 'Fault' : 'Slow';
+  const state = names.length ? `${word}: ${names.join(', ')}` : word;
+  return {id: 'overall', title: 'Overall', state, short: 'Overall', text: `Overall: ${state}`,
+    todo: 'The Overall tile and the Services card name the parts and what is slow.'};
+}
+
+/**
  * T-3961 (live 19 Nov 2026: the tile 'Ready · every stage ready' beside the card 'Safe to trade? Yes, with care' and
  * 'Needs fixing: Backups 1 failed'): THE one verdict of System › Health. The Safe to trade card (safe-verdict.js), the
  * Ready to trade tile and the Session stages card (readiness-stages.js sessionVerdict) all word this one object, so they
@@ -311,7 +327,8 @@ export function healthVerdict(summary, stages = null) {
   const act = items.filter(x => x.urgency === 'act');
   const watch = items.filter(x => x.urgency === 'watch' && TRADING.has(x.id));
   const stop = stageStop(stages);
-  const reasons = [...(stop ? [stop] : []), ...act, ...watch, ...stagesToWatch(stages)];
+  const slowOverall = overallReason(summary?.board);
+  const reasons = [...(stop ? [stop] : []), ...act, ...watch, ...stagesToWatch(stages), ...(slowOverall ? [slowOverall] : [])];
   const state = stop?.act ? 'no' : served.state === 'unknown' ? 'unknown'
     : served.state === 'fix' || act.some(x => TRADING.has(x.id)) ? 'no' : reasons.length ? 'care' : 'yes';
   return {state, list: reasons, names: reasons.map(x => ({name: x.short || x.title, state: x.state || ''}))};
