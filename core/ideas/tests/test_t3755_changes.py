@@ -203,3 +203,42 @@ def test_the_package_reads_no_clock():
     for path in Path(pkg.__file__).parent.glob("*.py"):
         text = path.read_text(encoding="utf-8")
         assert "datetime.now" not in text and "time.time" not in text and "utcnow" not in text, path.name
+
+
+# --- T-3764: build-up flip, implied volatility shift, breadth turn ----------------------------------------------------
+
+def readings(values, start=T0):
+    return [{"t": start + timedelta(minutes=i), "c": v} for i, v in enumerate(values)]
+
+
+def test_buildup_flip_names_both_classes_and_leans_the_way_the_new_class_does():
+    [c] = D.oi_buildup_change(NIFTY, "market", "the strikes around the money", "Short build-up", "Short covering", T0, CFG)
+    assert c["direction"] == 1 and c["class"] == D.OI_BUILDUP_CHANGE
+    assert c["headline"] == "Nifty 50: the strikes around the money flipped from short build-up to short covering"
+    assert D.oi_buildup_change(NIFTY, "market", "b", "Long build-up", "Long build-up", T0, CFG) == []
+    assert D.oi_buildup_change(NIFTY, "market", "b", None, "Long build-up", T0, CFG) == []
+    assert D.oi_buildup_change(NIFTY, "market", "b", "Long build-up", "Mixed", T0, CFG) == []
+    assert F.check_headline(c["headline"], CFG)
+
+
+def test_iv_shift_in_points_over_its_percentile_and_silent_without_a_threshold():
+    series = readings([14.0] * 15 + [15.6])
+    [c] = D.iv_shift(NIFTY, "market", series, 1.0, CFG)
+    assert c["direction"] == 1 and c["headline"] == "Nifty 50 option volatility rose 1.6 points in 15 minutes"
+    assert c["magnitude"] == 1.6 and F.check_headline(c["headline"], CFG)
+    assert D.iv_shift(NIFTY, "market", series, 2.0, CFG) == [] and D.iv_shift(NIFTY, "market", series, None, CFG) == []
+    [down] = D.iv_shift(NIFTY, "market", readings([16.0] * 15 + [14.0]), 1.0, CFG)
+    assert down["direction"] == -1 and "fell 2.0 points" in down["headline"]
+
+
+def test_breadth_turn_needs_the_new_side_held_for_the_persistence_minutes():
+    held = readings([0.40] + [0.55, 0.56, 0.57, 0.58, 0.59])
+    [c] = D.breadth_turn(NIFTY, "market", held, CFG)
+    assert c["direction"] == 1 and 1.0 < c["magnitude"] < 2.0 and F.check_headline(c["headline"], CFG)
+    assert c["headline"] == "Nifty 50: most names are now above their day average price"
+    dips = readings([0.40] + [0.55, 0.56, 0.49, 0.58, 0.59])                       # went back under 50 %: not held
+    assert D.breadth_turn(NIFTY, "market", dips, CFG) == []
+    assert D.breadth_turn(NIFTY, "market", readings([0.60] + [0.55] * 5), CFG) == []   # already above before: no cross
+    [down] = D.breadth_turn(NIFTY, "market", readings([0.62] + [0.45, 0.44, 0.43, 0.42, 0.41]), CFG)
+    assert down["direction"] == -1 and down["headline"].endswith("below their day average price")
+    assert D.breadth_turn(NIFTY, "market", readings([0.4, 0.55, 0.56]), CFG) == []     # too few minutes

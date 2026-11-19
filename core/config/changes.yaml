@@ -47,3 +47,10 @@ detectors:
   vix_jump:
     window_minutes: 15
     percentile: 90        # percentile of the 15-minute change in India VIX that counts as a jump
+  iv_shift:
+    window_minutes: 15
+    percentile: 90        # percentile of the 15-minute move in at-the-money implied volatility (points) that counts
+  breadth_turn:
+    cross_share: 0.5          # share of the index's names above their day average price (VWAP) that is crossed
+    persistence_minutes: 5    # the new side must hold this many minutes
+    full_size_gap: 0.25       # distance of the held share from the cross that counts as a full-size turn (magnitude 2.0)
