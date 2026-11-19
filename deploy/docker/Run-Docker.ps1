@@ -877,8 +877,9 @@ try {
         if ($Stack -eq 'prod' -and $scheduler -and $touched -contains 'jobs') { Write-MmJobsCpuTarget -RepoRoot $repoRoot }
         $checkExit = 0; $check = ''
         if ($scheduler -and $btCovered) {
-            $check = (& docker exec $scheduler sh -c 'cd /opt/mia && python -m backtest.core.stale_check' 2>&1 | Select-Object -Last 1)
-            $checkExit = $LASTEXITCODE
+            # T-4060: these reads only inform; none of them can end a finished up (Get-MmJobsLine never throws)
+            $read = Get-MmJobsLine -Container $scheduler -Words @('python', '-m', 'backtest.core.stale_check')
+            $check = $read.Line; $checkExit = $read.Exit
             Write-Host "Backtest: $check" -ForegroundColor Cyan
         }
         Write-Host (Format-MmBacktestLine -Covered $btCovered -HasJobs ([bool]$scheduler) -CheckLine "$check" -CheckExit $checkExit) -ForegroundColor Cyan
@@ -887,11 +888,11 @@ try {
                 # T-3413: the deploy only queues the rebuild; the jobs scheduler runs it as backtest_stale_rebuild through
                 # the jobs runner (one jobs lock, logged, its timeout, resumable), outside the change freeze, never beside
                 # a batch pass. Before, a detached docker exec here competed with the after-close chain for the run lock.
-                $queued = (& docker exec $scheduler sh -c 'cd /opt/mia && python -m backtest.core.stale_check --request' 2>&1 | Select-Object -Last 1)
-                Write-Host "Backtest: $queued (docker logs of the jobs service)." -ForegroundColor Cyan
+                $queued = Get-MmJobsLine -Container $scheduler -Words @('python', '-m', 'backtest.core.stale_check', '--request')
+                Write-Host "Backtest: $($queued.Line) (docker logs of the jobs service)." -ForegroundColor Cyan
                 # owner 17 Nov 2026: never right after a deploy; say when it runs (jobs.loop rebuild_plan, loop.stale_rebuild)
-                $when = (& docker exec $scheduler sh -c 'cd /opt/mia && python -c "from jobs import loop; print(loop.rebuild_wait_line())"' 2>&1 | Select-Object -Last 1)
-                Write-Host "Backtest: $when." -ForegroundColor Cyan
+                $when = Get-MmJobsLine -Container $scheduler -Words @('python', '-m', 'jobs.cli', 'rebuild-wait')
+                Write-Host (Format-MmRebuildWaitLine -Line $when.Line -Exit $when.Exit) -ForegroundColor Cyan
             }
         }
         if (-not $env:MARKETMIND_KITE_REDIRECT_URL) {

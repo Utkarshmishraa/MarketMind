@@ -95,6 +95,7 @@ by kind (`hotfix_plan.py walks_kind`); the dev gate's lane budget and the code-i
 | 27 | `TZ=Asia/Kolkata date` in Git Bash prints UTC (no time-zone data), so an IST wait loop ended 5.5 h early on 16 Nov | This PC's clock is IST: use plain `date +%H%M` in Git Bash, or `[DateTime]::Now` in PowerShell; in WSL `TZ=Asia/Kolkata date` works |
 | 28 | A backup restore into WSL (`/var/tmp`) filled D: to 0.2 GB on 16 Nov: Ubuntu went read-only, then would not start (`CreateInstance/E_FAIL`); the WSL disk and the live Docker disk both live on D: and never shrink by themselves | Check `Get-PSDrive D` first; restore large data to E: (never C:, owner 16 Nov); free D: by moving to E: or deleting only backups verified on E: (robocopy /L) |
 | 29 | `powershell.exe: Invalid argument` (also `cmd.exe`) for every Windows program started in WSL from a Linux folder (`/var/tmp`, `/tmp`, `/root`); the nightly suite of 16 Nov failed 7 tests of `tests/ops/test_volume_copy_rollback_fallback.py` this way (T-3712) | since the WSL crash of row 28 the share `\\wsl.localhost\Ubuntu-22.04\` does not answer (`Test-Path` False; `\\wsl$\Ubuntu-22.04\` True), and WSL hands a Windows program its caller's Linux folder through that share | start Windows programs from a Windows-drive folder (`cd /mnt/d/MarketMind` first; a test passes `cwd=` the program's own folder). Owner step, off-market with the stack resting: restart the PC (or `wsl --shutdown`) to bring the share back |
+| 30 | A deploy or `mm start` says `FAILED (Run-Docker exit 1)` while every service came up healthy (17 Nov 16:18, 19:30, 19:33 IST, T-4060) | after the up Run-Docker read a line from the jobs container with an inline `python -c "..."`: Windows PowerShell 5.1 drops the inner double quotes on the way to docker.exe, Python wrote a SyntaxError on stderr, and under ErrorAction Stop `2>&1` turns a stderr line into a terminating error | fixed: the reads after the up go through `Get-MmJobsLine` (DeployImages.ps1: plain words, never throws; a failed read is one plain line) and the line comes from `python -m jobs.cli rebuild-wait`. Never pass a quoted inline program to a native command from PowerShell |
 
 ## Which shell runs what
 
@@ -657,6 +658,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\mm.ps1 deploy <sha> 
 # named app services only with a passed gate of the commit (or as a -ReuseImages rollback to a smoke-passed commit);
 # -AllowInSession (owner emergency) needs -Reason '<why>', which deploy-log.tsv keeps.
 # Stop production (keeps its data; start it again with a deploy). Only outside 08:15-15:45 IST on trading days
+# T-4060: the night rest (scripts\mm.ps1 rest) is the only stop the host watchdog respects. On a session day, from
+# MORNING_START until that day's night rest, the watchdog starts a stack stopped with this plain down again on its next
+# run (within a minute: its morning start, "stack not up"; seen 17 Nov 19:30 IST). To keep it stopped: scripts\mm.ps1 rest
 powershell -ExecutionPolicy Bypass -Command "& 'D:\MarketMind\deploy\docker\Run-Docker.ps1' -Action down"
 # State of the stack
 docker ps --format "{{.Names}} {{.Status}}"

@@ -336,6 +336,29 @@ function Format-MmBacktestLine {
     return "backtest fingerprint changes: unknown (check exit $CheckExit`: $("$CheckLine".Trim()))"
 }
 
+function Get-MmJobsLine {
+    # T-4060 (17 Nov 16:18, 19:30 and 19:33 IST: a deploy and two starts ended "FAILED (Run-Docker exit 1)" with every
+    # service healthy): the reads Run-Docker makes in the jobs container AFTER the up (the backtest cache check, the
+    # rebuild request, when the rebuild starts) only inform. Under Run-Docker's ErrorAction Stop, Windows PowerShell 5.1
+    # turns any stderr line of `docker exec ... 2>&1` into a terminating error, so one such line ended a finished up
+    # with exit 1 (that day: a Python SyntaxError, because the quotes of an inline `python -c "..."` are dropped on the
+    # way to docker.exe). Here the command is plain words (no shell, no quotes; -w sets the folder), the read never
+    # throws, and the caller gets the last line and the exit code and says what it could not read.
+    # Returns @{ Line = last non-empty output line or ''; Exit = docker's exit code }.
+    param([Parameter(Mandatory)] [string]$Container, [Parameter(Mandatory)] [string[]]$Words, [string]$WorkDir = '/opt/mia')
+    $ErrorActionPreference = 'Continue'   # local to this function (as Get-MmContainerLabel)
+    $out = @(& docker exec -w $WorkDir $Container @Words 2>&1 | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+    $code = $LASTEXITCODE
+    return @{ Line = $(if ($out.Count) { $out[-1] } else { '' }); Exit = $code }
+}
+
+function Format-MmRebuildWaitLine {
+    # T-4060: the deploy's line on when the queued rebuild starts; a read that failed is said, never an error
+    param([string]$Line = '', [int]$Exit = 0)
+    if ($Exit -eq 0 -and "$Line".Trim()) { return "Backtest: $("$Line".Trim())." }
+    return "Backtest: when the rebuild starts could not be read from the jobs service (exit $Exit); its log says it (docker logs of the jobs service)."
+}
+
 function Save-MmShaTags {
     # After a build: tag each freshly built marketmind/<service>:<Tag> image as :<sha8> too
     param([Parameter(Mandatory)] [string[]]$Services, [Parameter(Mandatory)] [string]$Sha8, [string]$Tag = 'prod')

@@ -141,3 +141,17 @@ def test_an_invalid_rebuild_wait_refuses_startup(value, monkeypatch):
         raw["loop"]["stale_rebuild"] = value
     with pytest.raises(ConfigError):
         parse_config(raw)
+
+
+def test_t4060_the_deploy_reads_the_waiting_line_with_plain_words(monkeypatch, capsys):
+    """T-4060 (17 Nov 16:18, 19:30, 19:33 IST): the deploy read this line with `python -c "from jobs import loop; ..."`;
+    Windows PowerShell 5.1 dropped the quotes on the way to docker.exe, Python wrote a SyntaxError and a good start
+    ended "FAILED (Run-Docker exit 1)". Now it is a subcommand with plain words. Old code: argparse exits 2."""
+    from jobs import cli
+    seen = []
+    monkeypatch.setattr(loop, "rebuild_wait_line", lambda: seen.append(1) or "the rebuild starts at about 03:30")
+    assert cli.main(["rebuild-wait"]) == 0
+    assert capsys.readouterr().out == "the rebuild starts at about 03:30\n" and seen == [1]   # one line, printed once
+    monkeypatch.undo()
+    monkeypatch.setattr(loop, "rebuild_waiting", lambda: None)
+    assert cli.main(["rebuild-wait"]) == 0 and capsys.readouterr().out == "no backtest rebuild is waiting\n"
