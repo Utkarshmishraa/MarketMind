@@ -463,8 +463,28 @@ class CarryCheck:
         for row in rows:
             read = json.loads(row["payload"])
             read["current"] = row["session"] == today
+            if isinstance(read.get("events"), dict):
+                read["events"] = still_ahead(read["events"], now)
             out[row["position_id"]] = read
         return out
+
+
+def still_ahead(part: dict, now: datetime) -> dict:
+    """T-3811 (live 19 Nov 08:26: the carry check of 18 Nov still listed "US EIA Weekly Petroleum Status Report", due
+    18 Nov 21:00, as an event before the next open, while Portfolio risk said "NIFTY: No scheduled event"): a stored
+    read is served with the events that are still ahead. ONE rule with Portfolio risk
+    (shared.contracts.event_risk.context): an event counts until its own day has ended (IST). The ones that have
+    passed are counted (``passed``) and the text says so, so the card and Portfolio risk never disagree. Pure."""
+    listed = part.get("events") or []
+    today = now.astimezone(IST).date().isoformat()
+    ahead = [e for e in listed if str(e.get("date") or "9999") >= today]
+    if len(ahead) == len(listed):
+        return part
+    gone = len(listed) - len(ahead)
+    was = f"{gone} listed at the read {'has' if gone == 1 else 'have'} passed"
+    text = (f"Events before the next open: {'; '.join(e['line'] for e in ahead)} ({was})" if ahead
+            else f"Events before the next open: none still ahead ({was})")
+    return {**part, "events": ahead, "passed": gone, "text": text}
 
 
 def _market_data_day_rows(root: str, today: date) -> list | None:

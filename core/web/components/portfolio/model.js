@@ -47,3 +47,31 @@ export function mapKiteHoldings(rows = []) {
   const total = allocation.reduce((sum, row) => sum + row.marketValue, 0);
   return {valued, allocation, total};
 }
+
+/** T-3811 (live 19 Nov, Holdings > Both: SHIPWAVES, held in both Kite accounts, counted as two holdings): the rows of
+ *  several accounts with ONE row per stock (exchange + symbol). A stock held in more than one account adds its shares,
+ *  its P&L and its sold / T1 / pledged quantities, takes the buy price weighted by the shares, keeps the stock's own last
+ *  price and day change, and names every account it is held in (`accountLabel` "Account A and Account B", `heldIn`).
+ *  A figure one account did not send stays unknown (null), never a part sum. Each account's own card keeps its own row. */
+export function mergeSameStock(rows = []) {
+  const groups = new Map();
+  for (const row of rows) {
+    const key = `${row.exchange || ''}|${String(row.symbol || row.tradingsymbol || '').toUpperCase()}`;
+    groups.set(key, [...(groups.get(key) || []), row]);
+  }
+  const sum = (list, field) => (list.every((r) => holdingValue(r[field]) !== null) ? list.reduce((s, r) => s + holdingValue(r[field]), 0) : null);
+  const some = (list, field) => (list.some((r) => holdingValue(r[field]) !== null) ? list.reduce((s, r) => s + (holdingValue(r[field]) || 0), 0) : undefined);
+  return [...groups.values()].map((list) => {
+    if (list.length === 1) return list[0];
+    const quantity = sum(list, 'quantity');
+    const cost = list.every((r) => holdingValue(r.quantity) !== null && holdingValue(r.avgPrice) !== null)
+      ? list.reduce((s, r) => s + holdingValue(r.quantity) * holdingValue(r.avgPrice), 0) : null;
+    const priced = list.find((r) => holdingValue(r.ltp) !== null) || list[0];
+    const moved = list.find((r) => holdingValue(r.dayChangePct) !== null) || list[0];
+    const labels = [...new Set(list.map((r) => r.accountLabel).filter(Boolean))];
+    return {...list[0], quantity, pnl: sum(list, 'pnl'), avgPrice: cost !== null && quantity > 0 ? cost / quantity : null,
+      ltp: priced.ltp, dayChangePct: moved.dayChangePct, soldQuantity: some(list, 'soldQuantity'), t1Quantity: some(list, 't1Quantity'),
+      pledgedQuantity: some(list, 'pledgedQuantity'), accountId: null, accountRole: null, accountLabel: labels.join(' and '),
+      heldIn: list.map((r) => r.accountId).filter(Boolean)};
+  });
+}

@@ -21,7 +21,7 @@ import { useTrustedAppAccess } from '@/lib/app-access';
 import { marketSession } from '@/lib/trading-window';
 import { usePortfolio } from '@/hooks/usePortfolio';
 import QuoteAge, {NoQuoteTimeNote} from './QuoteAge';
-import { mapKiteHoldings, holdingValue } from './model';
+import { mapKiteHoldings, holdingValue, mergeSameStock } from './model';
 import {PageLayout} from '@/components/ui';
 import AccountSelector from '@/components/ui/AccountSelector';
 import {accountTitle, useAccountChoice} from '@/lib/account-choice';
@@ -176,7 +176,8 @@ export function bothAccountsHeadline(groups = []) {
     return {ok: false, rows: [], parts: null, syncedAt: '',
       detail: `${missing.map(accountTitle).join(' and ')} not read: no total of both accounts`};
   }
-  const rows = groups.flatMap(g => (g.rows || []).map(r => ({...r, accountId: r.accountId || g.account, accountLabel: r.accountLabel || g.label})));
+  // T-3811 (live 19 Nov: SHIPWAVES, held in both accounts, counted as two holdings): one row per stock in the Both read
+  const rows = mergeSameStock(groups.flatMap(g => (g.rows || []).map(r => ({...r, accountId: r.accountId || g.account, accountLabel: r.accountLabel || g.label}))));
   const parts = groups.map(g => ({account: g.account, name: accountTitle(g), figures: kiteFigures(g.rows || [])}));
   const times = groups.map(g => g.syncedAt || '');
   const syncedAt = times.some(t => !t) ? '' : times.reduce((a, b) => (Date.parse(a) <= Date.parse(b) ? a : b));
