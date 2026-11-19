@@ -73,6 +73,15 @@ describe('T-3986 the candle pane says what it knows', () => {
     expect(t).toContain('No 5-minute candles for NIFTY 50 25000 CE today');
     expect(t).not.toContain('Waiting for');
   });
+  it('candles of an earlier session say which session, never "today" (owner 19 Nov 2026: a stale chain)', () => {
+    const older = {success: true, data: {...F.CANDLES.data, candles: [], session: '2026-11-20', session_words: 'the session of Fri 20 Nov 2026', stale_chain: true}};
+    expect(candlesEmpty({data: older, error: '', loading: false}, label).title).toBe('No 5-minute candles for BANKEX 70300 CE in the session of Fri 20 Nov 2026');
+    const t = text(view({candles: F.q({...older, data: {...older.data, candles: F.CANDLES.data.candles}})}));
+    expect(t).toContain('the session of Fri 20 Nov 2026');
+    expect(t).toContain('not today');
+    const today = {success: true, data: {...F.CANDLES.data, session: '2026-11-20', session_words: "today's session"}};
+    expect(text(view({candles: F.q(today)}))).not.toContain('not today');
+  });
   it('a failed read says why', () => {
     expect(candlesEmpty({data: null, error: 'timed out', loading: false}, label)).toMatchObject({state: 'unavailable', reason: 'timed out'});
   });
