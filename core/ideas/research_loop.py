@@ -736,6 +736,18 @@ def _research_rules() -> dict:
         return {"state": "UNAVAILABLE", "reason": f"the research rules could not be read ({type(exc).__name__})"}
 
 
+FIRED_KEYS = ("state", "reason", "label", "status", "session", "built_at", "title", "heading", "fired", "orders")
+
+
+def fired_view() -> dict:
+    """T-4147 (19 Nov 2026 triage: Charts downloaded the whole 4.9 MB research-loop answer for one list): the slim read of
+    the Charts rail's "Research signals", the ``research_rules`` block cut to what that list uses (state, session and the
+    fired signals; never the rules' tiers, lines or market cells), under the same ``research_rules`` key so the rail reads
+    it as it read the whole answer. Same source and same UNAVAILABLE wording as ``view``."""
+    block = _research_rules()
+    return {"research_rules": {k: block[k] for k in FIRED_KEYS if k in block}}
+
+
 def input_files(ledger: PaperLedger) -> list[Path]:
     """The files ``view`` is built from (T-3794: the route keeps its encoded answer while none of them moved): the
     paper ledger and its write-ahead log (the stored nights, the paper outcomes), the research rule library's night and

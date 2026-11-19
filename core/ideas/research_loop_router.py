@@ -1,6 +1,7 @@
 """T-2733: the research loop's read and the owner's decisions on its candidates (ideas/research_loop.py).
 
 GET  /api/ideas/research-loop                                    last night's run, report, drift, candidates, versions
+GET  /api/ideas/research-loop/fired                              the research rules fired last session only (Charts rail, T-4147)
 POST /api/ideas/research-loop/candidates/{candidate_id}/approve  apply a CANDIDATE as a new versioned config (owner)
 POST /api/ideas/research-loop/candidates/{candidate_id}/reject   record the owner's rejection (owner)
 POST /api/ideas/research-loop/configs/{family}/{side}/rollback   restore the version before the one in force (owner)
@@ -65,6 +66,15 @@ def build_router(repo, trading_db: "str | Path", ledger: PaperLedger | None = No
             _log.warning("research_loop_view_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Research loop unavailable; check Operations.") from exc
         return Response(content=raw, media_type="application/json")
+
+    @router.get("/api/ideas/research-loop/fired")
+    async def research_loop_fired():
+        """T-4147: the research rules fired in the last session only (the Charts rail's list), a few KB instead of the 4.9 MB view."""
+        try:
+            return await asyncio.to_thread(research_loop.fired_view)
+        except Exception as exc:
+            _log.warning("research_loop_fired_failed error=%s", type(exc).__name__)
+            raise HTTPException(503, "Research signals unavailable; check Operations.") from exc
 
     async def _act(fn, *args):
         try:
