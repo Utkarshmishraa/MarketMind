@@ -162,3 +162,43 @@ def test_no_ledger_is_unavailable_never_an_empty_success(tmp_path):
     app.include_router(build_router(tmp_path / "t.sqlite3", pl.PaperLedger(tmp_path / "none.sqlite3")))
     body = TestClient(app).get("/api/ideas/paper-capital").json()
     assert body["status"] == "UNAVAILABLE" and "not been built" in body["reason"]
+
+
+# T-3742: the pre-trade fact on one option card, from the replay's own sizing functions
+def test_a_card_says_the_lots_the_paper_capital_allows_with_the_replays_own_numbers():
+    # 1 lakh x 0.5 % = 500; one lot risks 100 at the stop and costs 1,000 -> 5 lots, the same as the replay takes for that row
+    card = pc.card_sizing(100.0, 1000.0, cfg=CFG)
+    assert card["lots"] == 5 and card["status"] == "FITS" and card["risk_budget_rupees"] == 500.0
+    assert card["text"] == "One lot risks ₹100 at the stop; at 1 lakh and 0.5 % risk that is 5 lots."
+    assert card["simulated"] is True and card["calibration"] == "UNCALIBRATED" and "SIMULATED" in card["label"]
+    assert total([row("A", lot=10, risk_points=10.0, premium=100.0)])["lots"] == card["lots"]   # one formula, two readers
+
+
+def test_a_card_whose_one_lot_risks_more_than_the_budget_says_not_affordable_and_what_it_needs():
+    card = pc.card_sizing(1700.0, 5000.0, cfg=CFG)   # 500 budget < 1,700 -> the capital that pays 1,700 at 0.5 % is 3.4 lakh
+    assert card["lots"] == 0 and card["status"] == pc.NOT_AFFORDABLE_RISK
+    assert card["needs_about_rupees"] == 340000.0
+    assert card["text"] == "One lot risks ₹1,700 at the stop; not affordable at 1 lakh: needs about ₹3,40,000."
+    assert total([row("A", risk_points=170.0)])["skipped"].get(pc.NOT_AFFORDABLE_RISK) == 1   # the replay skips the same one
+
+
+def test_a_card_the_capital_cannot_pay_for_is_not_affordable_by_cash_and_a_cheaper_cash_cap_says_so():
+    assert pc.card_sizing(10.0, 150000.0, cfg=CFG)["status"] == pc.NOT_AFFORDABLE_CASH
+    capped = pc.card_sizing(100.0, 40000.0, cfg=CFG)   # risk allows 5, the capital pays for 2
+    assert capped["lots"] == 2 and capped["text"].endswith("that is 2 lots (the capital pays for fewer than the risk allows).")
+
+
+def test_a_card_without_a_stop_distance_has_no_figure_and_the_scenario_capital_scales_it():
+    assert pc.card_sizing(None, 1000.0, cfg=CFG) is None and pc.card_sizing(0, 1000.0, cfg=CFG) is None
+    assert pc.card_sizing(100.0, 1000.0, cfg=CFG, capital=200000.0)["lots"] == 10
+
+
+def test_idea_sizing_carries_the_card_only_for_an_option_buy():
+    from ideas import risk_budget as rb
+    from ideas.tests.test_risk_budget import CFG as RB_CFG, cap
+    kw = dict(entry=100.0, stop=90.0, lot_size=75)
+    buy = rb.idea_sizing(cap(1_000_000.0), RB_CFG, **kw)
+    assert buy["paper_capital"]["lots"] == pc.lots_by_risk(500.0, 750.0) == 0 and buy["paper_capital"]["risk_per_lot"] == 750.0
+    assert buy["paper_capital"]["cost_per_lot"] == 7500.0
+    assert rb.idea_sizing(cap(1_000_000.0), RB_CFG, side="SELL", **kw)["paper_capital"] is None
+    assert rb.idea_sizing(cap(1_000_000.0), RB_CFG, kind="FUTURE", **kw)["paper_capital"] is None
