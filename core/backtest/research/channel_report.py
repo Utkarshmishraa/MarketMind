@@ -492,6 +492,95 @@ def overlay_table(results: list[dict], trades: list[dict], families_path: Path |
     return out
 
 
+def _design(feats: list[np.ndarray]) -> np.ndarray:
+    """One-hot design matrix (with an intercept) of categorical feature columns."""
+    cols = [np.ones(len(feats[0]))]
+    for f in feats:
+        f = f.astype(str)
+        cats = sorted(set(f))[1:]            # the first category is the reference
+        cols += [(f == c).astype(float) for c in cats]
+    return np.stack(cols, axis=1)
+
+
+def r2_oos(y: np.ndarray, feats: list[np.ndarray], years: np.ndarray, first_test_year: int = 2022) -> dict:
+    """Walk-forward out-of-sample R-squared of a linear model of ``y`` on one-hot features: for each test year from
+    ``first_test_year`` the model is fitted on the earlier years only (a one-year embargo), and R2_oos = 1 - SSE(model) /
+    SSE(training mean), pooled over the test years. Near 0 (or negative) = the features do not predict out of sample."""
+    X = _design(feats)
+    sse_m = sse_b = 0.0
+    n_test = 0
+    per_year = {}
+    for yr in sorted({int(v) for v in years if v >= first_test_year}):
+        tr, te = years < yr - 1, years == yr
+        if tr.sum() < 500 or te.sum() < 100:
+            continue
+        beta, *_ = np.linalg.lstsq(X[tr], y[tr], rcond=None)
+        e_m, e_b = y[te] - X[te] @ beta, y[te] - y[tr].mean()
+        sse_m, sse_b, n_test = sse_m + float((e_m ** 2).sum()), sse_b + float((e_b ** 2).sum()), n_test + int(te.sum())
+        per_year[yr] = round(1 - float((e_m ** 2).sum()) / float((e_b ** 2).sum()), 5)
+    return {"r2_oos": round(1 - sse_m / sse_b, 5) if sse_b else None, "n_test": n_test, "by_test_year": per_year}
+
+
+def r2_table(run: Run, rules=("A", "B", "C", "D", "E", "CT", "CR"), plans=("S25_CHAN_BOOK50_EOD", "S25_NOTARGET_EOD")) -> dict:
+    """R-squared of the ex-ante features (hour, days to expiry, India VIX tercile, gap, side, instrument, expiry day) on the
+    net R of each rule, walk-forward out of sample; and the in-sample R-squared of the day type (known only after the close:
+    a hindsight label, shown to say how much of the result is the day's character, not a tradeable feature)."""
+    years = np.array([date.fromordinal(int(s)).year for s in run.col["session"]])
+    vix = run.col["vix_prev"].astype(float)
+    t1, t2 = np.nanquantile(vix[run.insample], [1 / 3, 2 / 3])
+    feats = [_bucket(run.col["decision_min"].astype(float), [600, 630, 690, 810], list("abcde")),
+             _bucket(run.col["dte"].astype(float), [2, 3, 5, 10, 20], list("abcdef")),
+             _bucket(np.nan_to_num(vix, nan=-1), [0, t1, t2], list("uabc")),
+             _bucket(np.nan_to_num(run.col["gap_pct"].astype(float)), [-1, -0.3, 0.3, 1], list("abcde")),
+             run.col["side"].astype(object), run.col["is_index"].astype(bool).astype(object),
+             run.col["expiry_today"].astype(bool).astype(object)]
+    out = {"label": "walk-forward out-of-sample R-squared (train on years before the test year minus one); ex-ante features only; "
+                    "day-type R-squared is in-sample and uses the whole day (hindsight)", "cells": {}}
+    day = run.col["trend_day"].astype(bool).astype(object)
+    for rule in rules:
+        m = run.col["rule"] == rule
+        for plan in plans:
+            y = run.R[:, run.index_of[plan]]
+            ok = m & np.isfinite(y)
+            got = r2_oos(y[ok], [f[ok] for f in feats], years[ok])
+            Xd = _design([day[ok]])
+            beta, *_ = np.linalg.lstsq(Xd, y[ok], rcond=None)
+            got["r2_day_type_in_sample"] = round(1 - float(((y[ok] - Xd @ beta) ** 2).sum()) / float(((y[ok] - y[ok].mean()) ** 2).sum()), 5)
+            out["cells"][f"{rule}|{plan}"] = got
+    return out
+
+
+def index_focus(run: Run, plans=("S25_CHAN_BOOK50_EOD", "S25_NOTARGET_EOD", "S35_WIDE_NOBOOK_EOD", "S25_NOTARGET_H45")) -> dict:
+    """The one slice the first pass left standing (index underlyings): every rule x reference plan, development and out of
+    sample, by instrument and year, with the deflated Sharpe against all registered trials plus the slice looks. A follow-up
+    look: counted, not a finding."""
+    out = {"label": "index underlyings only (NIFTY, BANKNIFTY); an EXTRA LOOK after the first pass; DSR counts all 343 trials plus every "
+                    "slice read", "cells": {}}
+    idx = run.col["is_index"].astype(bool)
+    cells = {}
+    for rule in RULES:
+        for name in ("NIFTY", "BANKNIFTY"):
+            m = (run.col["rule"] == rule) & (run.col["underlying"] == name)
+            for plan in plans:
+                cells[(rule, name, plan)] = {"IS": run.cell(m & run.insample, plan), "OOS": run.cell(m & ~run.insample, plan)}
+    var = cs.sharpe_variance([c["IS"] for c in cells.values()])
+    looks = len(cells)
+    for (rule, name, plan), c in cells.items():
+        d = cs.dsr(c["IS"], 343, var, extra_looks=looks + 528)
+        out["cells"][f"{rule}|{name}|{plan}"] = {"IS": cs.strip(c["IS"]), "OOS": cs.strip(c["OOS"]),
+                                                 "dsr_IS": {k: d.get(k) for k in ("dsr", "grade", "trials")}, "grade": cs.grade(c["IS"], c["OOS"], d)}
+    years = np.array([date.fromordinal(int(s)).year for s in run.col["session"]])
+    byyear = {}
+    for rule in ("A", "B", "D", "CR"):
+        for yr in sorted(set(years)):
+            m = (run.col["rule"] == rule) & idx & (years == yr)
+            c = run.cell(m, "S25_NOTARGET_EOD", boot=False)
+            byyear[f"{rule}|{yr}"] = {"trades": c.get("trades"), "mean_r": c.get("mean_r"), "win": c.get("win")}
+    out["by_year_index_S25_NOTARGET_EOD"] = byyear
+    out["looks"] = looks
+    return out
+
+
 def result_text(table: dict) -> str:
     """Every registered cell as one text line (development | out of sample | grade), per rule, best development mean R first."""
     def part(c: dict) -> str:
@@ -531,6 +620,8 @@ def main(argv=None) -> int:
     w("11_underlying.json", underlying_table(run))
     w("12_plan_effects.json", plan_effects(run))
     w("13_conditions.json", slices(run))
+    w("17_index_focus.json", index_focus(run))
+    w("18_r_squared.json", r2_table(run))
     ideas_pkl = a.run / "ideas_results.pkl"
     ideas_results = pickle.load(open(ideas_pkl, "rb"))["results"] if ideas_pkl.is_file() else run.results
     w("14_channel_ideas.json", {"ideas": ideas_table(ideas_results, audit["trades"], audit["verified"]),

@@ -96,3 +96,18 @@ def test_a_clustered_difference_of_means_covers_the_true_gap():
     a, b = rng.normal(0.5, 1, len(sa)), rng.normal(0.0, 1, len(sb))
     d = rep._cluster_diff(a, sa, b, sb)
     assert d["lo"] < 0.5 < d["hi"] and d["lo"] > 0
+
+
+def test_out_of_sample_r_squared_is_near_zero_for_noise_and_high_for_a_real_feature_and_never_peeks_at_the_test_year():
+    rng = np.random.default_rng(11)
+    years = np.repeat(np.arange(2018, 2026), 1500)
+    cat = rng.integers(0, 3, len(years)).astype(object)
+    noise = rng.normal(0, 1, len(years))
+    signal = (cat.astype(int) == 1) * 1.5 + rng.normal(0, 1, len(years))
+    assert rep.r2_oos(noise, [cat], years)["r2_oos"] < 0.002
+    got = rep.r2_oos(signal, [cat], years)
+    assert got["r2_oos"] > 0.2 and set(got["by_test_year"]) == {2022, 2023, 2024, 2025}
+    shifted = signal.copy()
+    shifted[years == 2025] = rng.normal(0, 1, (years == 2025).sum())      # the test year changes: only its own score may move
+    again = rep.r2_oos(shifted, [cat], years)
+    assert again["by_test_year"][2023] == got["by_test_year"][2023] and again["by_test_year"][2025] < got["by_test_year"][2025]
