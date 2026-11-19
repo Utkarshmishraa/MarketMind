@@ -46,6 +46,7 @@ MAX_SYMBOLS = 3
 MARKET_INDEX = "NIFTY 50"     # a market-wide Indian story names no stock: its price line is the index's
 LOOKBACK_DAYS = 7             # recorded days read before the first report (a long weekend, a holiday)
 WATCH_SECONDS = 15 * 60       # the AI service's news run; the list changes slower than that
+WATCH_RETRY_SECONDS = 60      # T-3870: a part still unread after a start-up (ideas restarting) is asked again after this
 IDEAS_TIMEOUT_SECONDS = 2.0
 _MINUTES = {"minute": 1, "5minute": 5}
 
@@ -342,6 +343,12 @@ def watch_list(*, holdings: Any = None, positions: Any = None, ideas: Any = None
 
 def _push_watch() -> None:
     watch = watch_list()
+    if watch["missing"]:
+        # T-3870 (17 Nov: 'News watch read failed: ConnectError' at 03:37, 06:50, 08:02 and 11:02, each while ideas was
+        # restarting): a part with no read yet leaves its names out of this list; the next push is WATCH_RETRY_SECONDS
+        # away, not a whole WATCH_SECONDS
+        with _watch_lock:
+            _watch_at["last"] = time.monotonic() - (WATCH_SECONDS - WATCH_RETRY_SECONDS)
     if len(watch["missing"]) == len(WATCH_PARTS):
         _log.info("news_watch_not_sent reason=no_part_read")   # the AI service keeps its last list
         return
