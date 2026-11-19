@@ -5,9 +5,9 @@
 // group card. Fixed SIMULATED data, no clock, no pixels.
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
-import {nextAction, planLine} from '../components/trades/trades-extras';
+import {nextAction, openPositions, planLine} from '../components/trades/trades-extras';
 import {priceLadder} from '../components/trades/price-ladder';
-import {HedgeGroup, OpenRow, openOrder, openPositions} from '../components/trades/TradesList';
+import {HedgeGroup, OpenRow, openOrder} from '../components/trades/TradesList';
 
 const CODE = /\bT-\d|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/;
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');

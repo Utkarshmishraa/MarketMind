@@ -13,7 +13,7 @@ import KiteCheck from './KiteCheck';
 import {eventName} from '@/lib/personal-trades';
 import {DASH, amount, changePct, heldText, keepText, nowWords, price, qtyText, shortContract, tone, whenText, wordTone} from './trades-words';
 import {RedChips} from './ListExtras';
-import {byRisk, chipCounts, filterRows, nextAction, planLine, riskLine} from './trades-extras';
+import {byRisk, chipCounts, filterRows, nextAction, openPositions, planLine, riskLine} from './trades-extras';
 import styles from './Trades.module.css';
 import {Chip} from '@/components/ui';
 
@@ -140,18 +140,6 @@ function HedgeCard({g, legs, selectedId, onSelect, fold, act}) {
   </div>;
 }
 
-/** Owner 12 Nov 2026: open rows split into hedged pairs (each with its legs) and the positions on their own. */
-export function openPositions(groups, rows) {
-  const byId = new Map((rows || []).map(r => [String(r.id), r]));
-  const inPair = new Set();
-  const pairs = (groups || []).map(g => {
-    const legs = (g.legs || []).map(id => byId.get(String(id))).filter(Boolean);
-    legs.forEach(r => inPair.add(String(r.id)));
-    return {group: g, legs};
-  }).filter(p => p.legs.length);   // a filter that hides every leg hides the pair
-  return {pairs, alone: (rows || []).filter(r => !inPair.has(String(r.id)))};
-}
-
 /** Owner 17 Nov 2026 ("hedged pair must be kept at bottom its blocking my trades"): the positions on their own come first,
  * in the order the list gave them, and the hedged pairs last. */
 export function openOrder(positions) {
@@ -219,7 +207,7 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
     {syncMsg ? <p className="ui-state" role="status">{syncMsg}</p> : null}
     {/* T-2604: until the one view lands the loading line holds the phone's screen, so the arriving list moves nothing in view */}
     {!view ? (error ? null : <p className={`ui-state ${styles.listLoading}`} aria-busy="true" data-testid="part-loading">Reading your trades…</p>) : <>
-    {today && parts.open?.state === 'ok' ? (pl => <p className="ui-state" data-tone={pl.tone} role="status" data-testid="plan-line">{pl.text}</p>)(planLine({open: allOpen, riskDay})) : null}
+    {today && parts.open?.state === 'ok' ? (pl => <p className="ui-state" data-tone={pl.tone} role="status" data-testid="plan-line">{pl.text}</p>)(planLine({open: allOpen, groups: parts.open.groups, riskDay})) : null}
     {/* UI spec TO12: the day's advisory lines are the act-now card at the top of the grid (TradesPage tradesCards) */}
     {today ? <Fold id="trades-open" title={sortByRisk ? 'Open · most at risk first' : 'Open'} count={positions.pairs.length + positions.alone.length} newest={newestTime(open.map(r => r.opened_at))}>
       <PartState part={parts.open} what="your open positions" />
