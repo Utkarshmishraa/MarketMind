@@ -28,6 +28,11 @@ log = logging.getLogger(__name__)   # routed through shared logging by the servi
 
 DEFAULT_INTERVAL_SECONDS = 900
 MIN_INTERVAL_SECONDS = 300   # T-3220: polite to the publishers' feeds at every hour of the day
+# T-4080 (17 Nov: the first run after a deploy asked market-data before it answered, and the company-name list waited a whole
+# 15-minute turn): after a failed rebuild of that list the next turn comes sooner. The list comes from our own market-data
+# service, not a publisher, so a short wait is no load on anyone.
+NAMES_RETRY_SECONDS = 120
+NAMES_RETRIES = 3
 
 
 def interval_seconds() -> int:
@@ -183,9 +188,27 @@ def failed_feeds_words(failed: list[dict]) -> str:
                      for (name, reason), n in sorted(groups.items(), key=lambda g: (g[0][0] == GOOGLE_NAME, g[0])))
 
 
+def names_retry_wait(wait: int, failed: bool, *, sleep=None, refresh=None) -> int:
+    """T-4080: after a turn whose company-name rebuild failed, only that rebuild is asked again every
+    NAMES_RETRY_SECONDS (at most NAMES_RETRIES times, never past the turn's own wait): the feeds are not asked early.
+    Returns the seconds still to wait for the next full turn (0 when the clock was stopped). ``sleep(seconds)`` returns
+    True when the clock was stopped."""
+    sleep = sleep or _stop.wait
+    refresh = refresh or universe.refresh
+    for _ in range(NAMES_RETRIES):
+        if not failed or wait <= NAMES_RETRY_SECONDS:
+            break
+        if sleep(NAMES_RETRY_SECONDS):
+            return 0
+        wait -= NAMES_RETRY_SECONDS
+        failed = (refresh() or {}).get("status") == "ERROR"
+    return wait
+
+
 def _loop() -> None:
     while True:   # the listed ai news clock (docs/architecture/owners.yaml, T-1159)
-        if _stop.wait(tick()):
+        wait = tick()
+        if _stop.wait(names_retry_wait(wait, universe.last_rebuild_failed())):
             return
 
 

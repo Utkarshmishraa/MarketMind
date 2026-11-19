@@ -50,6 +50,23 @@ def test_stale_symbols_drop_out_and_brand_aliases_follow_the_rename(keyword_map)
     assert ("maruti", "MARUTI") in keyword_map and ("l&t", "LT") in keyword_map   # curated aliases of traded stocks
 
 
+def test_t4149_max_healthcare_is_named_while_it_is_traded_and_never_when_it_is_not(keyword_map):
+    """Kite abbreviates the company's name, so its list gave no name that a story uses (19 Nov news batch)."""
+    traded = universe.build_keyword_map([*NFO, _fut("MAXHEALTH")], NSE)
+    assert _tags("Max Healthcare Institute Q2 profit rises 20%", traded) == ["MAXHEALTH"]   # old: []
+    assert "MAXHEALTH" not in {s for _, s in keyword_map}          # a stock not on the list is no tag
+
+
+def test_t4149_sbi_holdings_crypto_stories_are_not_state_bank_of_india():
+    """"SBI to Test Stablecoin" is Japan's SBI Holdings (19 Nov news batch); the bank's own stories keep their tag."""
+    names = universe.build_keyword_map([_fut("SBIN")], [{"tradingsymbol": "SBIN", "name": "STATE BANK OF INDIA",
+                                                         "segment": "NSE", "instrument_type": "EQ"}])
+    tags = lambda h: collector.story_tags(False, h, "", names)["symbols"]    # noqa: E731
+    assert tags("SBI to Test Stablecoin on Ripple's ledger in Japan") == []           # old: ['SBIN']
+    assert tags("SBI shares rise 2% on strong Q2 profit") == ["SBIN"]
+    assert tags("State Bank of India to test a stablecoin pilot") == ["SBIN"]        # its full name still tags
+
+
 def test_a_generic_word_never_tags_and_market_names_stay(keyword_map):
     assert ("bank", "BANKINDIA") not in keyword_map
     assert _tags("Bank of India cuts lending rates", keyword_map) == ["BANKINDIA"]

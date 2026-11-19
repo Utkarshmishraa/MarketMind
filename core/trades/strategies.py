@@ -30,6 +30,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import threading
 from datetime import date, datetime, timezone
 from typing import Any
 
@@ -234,6 +235,7 @@ def forward_of(parent: dict, legs: list[dict], now: datetime, *, feed: dict | No
 FEED_TIMEOUT_S = 4.0   # the forward event read waits this long for ideas; then every source is said UNKNOWN
 FEED_REUSE_S = 60.0    # one feed answer serves the strategies, workbench and portfolio reads of the same minute
 _FEED_CACHE: dict[tuple, tuple[float, dict]] = {}
+_FEED_LOCK = threading.Lock()   # T-4147: the reads run on worker threads; the cache is read and pruned under this lock
 
 
 def ideas_feed(symbols: list[str], until: date, tradingsymbols: list[str], now: datetime) -> dict:
@@ -249,7 +251,8 @@ def ideas_feed(symbols: list[str], until: date, tradingsymbols: list[str], now: 
     base = os.getenv("ORCHESTRATOR_API_BASE_URL", "http://127.0.0.1:8001").rstrip("/")
     params = {"symbols": ",".join(symbols), "until": until.isoformat(), "tradingsymbols": ",".join(tradingsymbols)}
     key = tuple(sorted(params.items()))
-    held = _FEED_CACHE.get(key)
+    with _FEED_LOCK:
+        held = _FEED_CACHE.get(key)
     if held is not None and time.monotonic() - held[0] < FEED_REUSE_S:
         return held[1]
     try:
@@ -261,8 +264,12 @@ def ideas_feed(symbols: list[str], until: date, tradingsymbols: list[str], now: 
     except (httpx.HTTPError, ValueError) as exc:
         return forward_events.unreachable(f"the event read could not be reached ({type(exc).__name__})",
                                           as_of=now.isoformat())
-    _FEED_CACHE.clear()   # one entry: the newest question
-    _FEED_CACHE[key] = (time.monotonic(), body)
+    at = time.monotonic()
+    with _FEED_LOCK:   # T-4147: one entry per question still inside its reuse time (as the workbench's event read, T-4219):
+        # the strategies, workbench and portfolio reads ask different questions, and each wiped the others' answer
+        for old in [k for k, (kept_at, _) in _FEED_CACHE.items() if at - kept_at >= FEED_REUSE_S]:
+            del _FEED_CACHE[old]
+        _FEED_CACHE[key] = (at, body)
     return body
 
 

@@ -13,6 +13,7 @@ import {istClock} from '../../lib/ist-format.js';
 import fmtCore from '../../lib/desk-logic/fmt-core.js';
 import {alertsHref} from './alert-count';
 import {kiteDisplayName, kiteSymbol, parseTradingsymbol} from '../../lib/personal-trades';
+import {traderName} from '../../lib/indices';
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const price = (v) => (num(v) === null ? null : fmtCore.price(v));
@@ -27,7 +28,7 @@ export const hrefOf = (item) => (item?.trade ? item.trade : item?.desk ? alertsH
  *  raw trading code; a name that is not a trading code stays as it is. */
 export const displayContract = (contract) => {
   const raw = String(contract || '').trim();
-  return raw && kiteSymbol(raw) && parseTradingsymbol(raw) ? kiteDisplayName({tradingsymbol: raw}) : raw;
+  return raw && kiteSymbol(raw) && parseTradingsymbol(raw) ? traderName(kiteDisplayName({tradingsymbol: raw})) : raw;
 };
 
 /** T-3885: the contract an alert effect names (its Kite code or a symbol that is one) by its display name; '' when it

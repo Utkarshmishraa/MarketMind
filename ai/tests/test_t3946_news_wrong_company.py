@@ -77,6 +77,33 @@ def test_other_bodies_called_sbi_and_mahindra_logistics_tag_nothing():
     assert tags("SBI shares rise as ETF inflows pick up")["symbols"] == ["SBIN"]
 
 
+def test_a_mutual_fund_scheme_filing_is_not_the_fund_houses_parent_company():
+    """Live 19 Nov 2026, BSE's announcements feed: 190 "SBI ... Fund - Direct Plan: SBIMF FORTNIGHTLY PORTFOLIO" filings
+    stood under State Bank of India ("sbi" is the bank's short name). The filer is the scheme."""
+    for title in ("SBI Dividend Yield Fund - Direct Plan - Growth: SBIMF FORTNIGHTLY PORTFOLIO 15/11/2026",
+                  "SBI Nifty 50 Equal Weight ETF: SBIMF FORTNIGHTLY PORTFOLIO 15/11/2026",
+                  "SBI Fixed Maturity Plan (FMP) - Series 41 (1498 Days) Reg Growth: SBIMF FORTNIGHTLY PORTFOLIO"):
+        got = collector.story_tags(False, title, "", NAMES, filing=True)
+        assert got["symbols"] == [] and got["entity"]["status"] == "UNRESOLVED", title    # old: ['SBIN'] / ['NIFTY50']
+    # the bank's own filings keep their company
+    assert collector.story_tags(False, "State Bank Of India: Confirmation of Redemption/Payment of Interest and "
+                                "Principal", "", NAMES, filing=True)["symbols"] == ["SBIN"]
+
+
+def test_about_does_not_count_a_stored_tag_the_resolver_no_longer_gives():
+    """T-4174: about=M&M listed 'Mahindra & Mahindra Financial Services Limited: ...' through its stored M&M tag."""
+    from aiad.news import store
+    old = {"title": "Mahindra & Mahindra Financial Services Limited: Analyst/Investor Meet Para A-XBRL",
+           "summary": "", "source_id": "bse-announcements", "symbols": ["M&M"]}
+    assert not store._about(old, ["M&M"])
+    assert store._about({**old, "title": "Mahindra & Mahindra Limited: Analyst/Investor Meet"}, ["M&M"])
+    # a story joined from several reports is about the company ANY of them names today (its tags are their union)
+    lead = {"title": "Banks rally on rate cut hopes", "summary": "", "source_id": "mint-markets", "symbols": ["SBIN"]}
+    other = {"title": "State Bank of India Q2 profit rises 12%", "summary": "", "source_id": "et-markets", "symbols": ["SBIN"]}
+    assert not store._about(lead, ["SBIN"])                           # alone, the lead names nothing
+    assert store._about(lead, ["SBIN"], reports=[lead, other])        # joined: the page serves SBIN, so about= finds it
+
+
 def _row(key, title, at):
     return {"dedup_key": key * 32, "source_id": "et-stocks", "title": title, "summary": "", "published_at": at,
             "ingested_at": at, "symbols": [], "provenance": {"feed_ids": ["et-stocks"]}}

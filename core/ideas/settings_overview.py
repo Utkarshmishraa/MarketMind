@@ -806,6 +806,44 @@ def glance(rows: list[dict]) -> list[dict]:
     return out
 
 
+CALIBRATION_STATUSES = ("UNCALIBRATED", "UNVALIDATED")
+DECIDING_CLASSES = ("TRADING_RULE", "SAFETY_LIMIT")
+
+
+def _rule_of(row: dict) -> str:
+    """The rule a value belongs to, from its file ('risk.yaml: family_ladder' -> 'risk'); not a file setting: 'environment'."""
+    where = str(row.get("where") or "")
+    if " : " not in where:
+        return "environment" if where.startswith("environment variable") else "other"
+    return Path(where.split(" : ", 1)[0]).stem.replace("_", " ")
+
+
+def calibration_due(rows: list[dict]) -> dict:
+    """T-3751 (1), the calibration-due report: every value whose registry status says it is not yet calibrated or not yet
+    validated against a primary source (UNCALIBRATED, UNVALIDATED), by the rule it feeds (its config file), the ones that
+    decide something first (ENFORCED trading rules and safety limits: the code acts on them), then the ones that only
+    label or order. DISPLAY AND DOCUMENTATION ONLY: nothing reads this to decide, gate, rank or size anything, and it
+    switches nothing off (improve, never switch off). A value is named by its registry id: what it feeds (the enforcement
+    evidence) is that row's field in the overview's ``settings``."""
+    due = [r for r in rows if r.get("status") in CALIBRATION_STATUSES]
+    by_rule: dict[str, list[dict]] = {}
+    for r in due:
+        decides = r.get("enforcement") == "ENFORCED" and r.get("risk_class") in DECIDING_CLASSES
+        # slim on purpose (the overview answers inside a 500 ms budget): what feeds it, where it lives and who decided it are
+        # the same row's fields in ``settings`` under this id
+        by_rule.setdefault(_rule_of(r), []).append({"id": r["id"], "label": r.get("label"), "status": r["status"], "decides": decides})
+    rules = []
+    for rule, values in by_rule.items():
+        values.sort(key=lambda v: (not v["decides"], v["status"] != "UNCALIBRATED", str(v["label"] or v["id"])))
+        rules.append({"rule": rule, "count": len(values), "decides": sum(1 for v in values if v["decides"]),
+                      "uncalibrated": sum(1 for v in values if v["status"] == "UNCALIBRATED"), "values": values})
+    rules.sort(key=lambda g: (-g["decides"], -g["count"], g["rule"]))
+    return {"count": len(due), "decides": sum(g["decides"] for g in rules), "of": len(rows), "rules": rules,
+            "basis": "A value is due when the registry marks it UNCALIBRATED (no study fixed it) or UNVALIDATED (no primary "
+                     "source cited). 'Decides' = the code acts on it as a trading rule or safety limit.",
+            "not_this": "A report, never a gate: it changes no value and switches no rule off."}
+
+
 def build_overview(registry: dict | None = None, files: Files | None = None, environ: dict[str, str] | None = None,
                    data_dir: Path | None = None, group: str | None = None, only_changed: bool = False,
                    environ_scope: str = "orchestrator", write_snapshots: bool = False, write_daily: bool = False, now: datetime | None = None) -> dict:
@@ -836,7 +874,8 @@ def build_overview(registry: dict | None = None, files: Files | None = None, env
             "versions": versions,
             "baseline": {"previous_snapshot_at": (prev or {}).get("written_at"), "current_snapshot_at": (current or {}).get("written_at"),
                          "note": "Compared with the previous different snapshot; none yet means nothing has changed since tracking began."},
-            "groups": groups, "glance": glance(rows), "changed_since_last_release": changed,
+            "groups": groups, "glance": glance(rows), "calibration_due": calibration_due(rows),
+            "changed_since_last_release": changed,
             "changed_since_start": pending, "count": len(shown), "settings": shown,
             "environment_note": "Environment values are those of the ideas service process; variables of other services "
                                 "show as 'not visible here' with their documented default. Secrets show set / not set only."}

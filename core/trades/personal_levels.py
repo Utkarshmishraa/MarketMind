@@ -24,6 +24,7 @@ from trades.personal_config import (_bar_closed_since, _local, _provenance, acco
 from trades.personal_rules import (_fmt_rupees, _iso, _parse, advisory_limits, event_level, level_sources, own_plan, PLAN_BASES, stop_in_force,
                                    under_average)
 from shared.contracts.numeric import parse_number
+from shared.contracts.stop_words import stop_note
 from urllib.parse import quote
 
 
@@ -627,9 +628,9 @@ class LevelsMixin:
             start = parse_number(payload["previous_stop"]) if payload.get("previous_stop") is not None else previous
             history.append({"at": row["at"], "from": start, "to": to, "peak": parse_number(payload.get("peak"))})
             previous = to if to is not None else previous
-        moved_at = _parse(history[-1]["at"]) if history else None
-        text = f"trailed from {parse_number(initial):g}" + (
-            f", last moved at {moved_at.astimezone(IST):%H:%M} IST" if moved_at else "")
+        # T-4231: the words are the Ideas card's ("trailed up from 42.00 at 10:05"), one phrase from shared.contracts.stop_words
+        text = stop_note({"stop_now": parse_number(stop), "stop_initial": parse_number(initial), "stop_trailed": True,
+                          "stop_moved_at": history[-1]["at"] if history else None})
         return {"initial_stop": parse_number(initial), "stop": parse_number(stop), "moves": len(history), "history": history,
                 "text": text}
 

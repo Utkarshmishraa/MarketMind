@@ -13,7 +13,7 @@ RUN_DOCKER = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding=
 # T-2159 (Structure B A1): the knowledge routes are in api/knowledge_routes.py, registered by app.py create_app
 AIAD_APP = "\n".join((ROOT / "ai" / "src" / "aiad" / "api" / name).read_text(encoding="utf-8")
                      for name in ("app.py", "knowledge_routes.py", "pullback_routes.py",
-                                  "second_opinion_routes.py", "channel_routes.py"))
+                                  "second_opinion_routes.py", "model_rounds_routes.py", "channel_routes.py"))
 SOURCES = ("*.py", "*.ts", "*.tsx", "*.js", "*.mjs")
 SKIP = re.compile(r"(^|/)(tests?|__tests__|node_modules|\.next)(/|$)")
 PATH_RE = re.compile(r"/v1/[a-z][a-z_/{}]*")
@@ -34,6 +34,7 @@ ROUTES = {
     "/v1/news/events/{event_id}": "news/read",   # T-3611 step 8: one event view (the News page, the quick view)
     "/v1/news/exposure": "news/read",   # T-3611 step 8: one instrument's exposure links (the quick view)
     "/v1/news/drishti/intelligence": "news/read",   # T-4119: News > Drishti, every Drishti measure (stored data, 0 credits)
+    "/v1/news/event_classes": "news/read",   # T-3749: the measured past effect of each kind of official filing (News)
     "/v1/news/context": "news/read",   # T-3611 step 5: an alert's news context at its sent time (ideas/alerts/news_context.py)
     "/v1/news/known_before": "news/read",   # T-3611 step 7: the event studies' known-before snapshots (backtest/event_studies.py)
     "/v1/news/filings": "news/read",   # company research intake: a symbol's stored exchange filings (fundamentals/intake.py)
@@ -95,6 +96,31 @@ def test_the_route_table_matches_aiad():
             continue
         assert f'require_capability(client, "{cap}")' in AIAD_APP, (path, cap)
     assert 'require_capability(client, f"{req.domain}/{req.task}")' in AIAD_APP
+
+
+ROUTE_RE = re.compile(r'@app\.(?:get|post|put|delete)\("(/v1/[^"]*)"')
+
+
+def _ai_route_blocks() -> dict[str, list[str]]:
+    """T-4174: each route ai registers (path with {names} as {}) -> the source of every handler registered on it, from
+    its decorator to the next one."""
+    marks = list(ROUTE_RE.finditer(AIAD_APP))
+    blocks: dict[str, list[str]] = {}
+    for i, m in enumerate(marks):
+        end = marks[i + 1].start() if i + 1 < len(marks) else len(AIAD_APP)
+        blocks.setdefault(re.sub(r"\{[^}]*\}", "{}", m.group(1)), []).append(AIAD_APP[m.start():end])
+    return blocks
+
+
+def test_every_listed_call_reaches_a_registered_route_that_checks_its_capability():
+    """The table above was checked for the capability's NAME anywhere in ai's source (the previous test), so a route that
+    was renamed or removed, or whose handler dropped its check while another handler kept the name, still passed."""
+    blocks = _ai_route_blocks()
+    for path, cap in ROUTES.items():
+        handlers = blocks.get(re.sub(r"\{[^}]*\}", "{}", path))
+        assert handlers, f"{path}: ai registers no such route"
+        if cap not in (None, "BODY"):
+            assert any(f'require_capability(client, "{cap}")' in h for h in handlers), f"{path}: no handler checks {cap}"
 
 
 def test_every_needed_capability_is_granted_and_nothing_more():

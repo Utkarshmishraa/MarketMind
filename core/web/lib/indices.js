@@ -30,6 +30,21 @@ export const indexEntry = name => {
  */
 export const indexName = (name, fallback) => indexEntry(name)?.label || (fallback ?? String(name ?? ''));
 /**
+ * T-3915 (live 19 Nov 2026: 'Buy MIDCPNIFTY NOV 14375 CE', 'NIFTYNXT50 ...' beside 'Midcap NIFTY'): the root Kite files an
+ * index's options under is an exchange code, not a name a trader says. A contract's display name with that root said as
+ * the index's plain name ('MIDCPNIFTY NOV 14375 CE' -> 'Midcap NIFTY NOV 14375 CE'); NIFTY, SENSEX and BANKEX already are
+ * the names, and anything that is not an index root is returned as it is. Mirrors shared.contracts.kite_names.trader_name.
+ * Display only: never for a name pasted into Kite's own search (lib/kite-find).
+ */
+export function traderName(name) {
+  const text = String(name ?? '');
+  const [root, ...rest] = text.split(' ');
+  const entry = INDEX_LIST.find(i => i.symbol === root.toUpperCase());
+  if (!entry || ['NIFTY', 'SENSEX', 'BANKEX'].includes(entry.symbol)) return name;
+  return [entry.label, ...rest].join(' ').trim();
+}
+
+/**
  * ONE short name per index, where room is tight (the header strip): layout.json ticker.shortNames ("Bank Nifty"), each
  * word written as the display name writes it ("Bank NIFTY", "SENSEX 50", "Midcap"), so the strip and the pages spell
  * an index the same way; an index without one keeps its display name. A name that is not an index keeps `fallback`.

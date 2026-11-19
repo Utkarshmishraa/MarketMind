@@ -333,7 +333,10 @@ const apiReadList = (budget = BUDGET) => (Array.isArray(budget.apiReads) ? budge
 
 /** An API read's budget: its own budgetMs, else apiP95Ms[service], else the read budget of its name. */
 function apiBudgetMs(entry, budget = BUDGET) {
-  const own = entry.budgetMs ?? (budget.apiP95Ms || {})[entry.service];
+  // T-4146: a route that only passes a question on to Kite has its own measured budget (kitePassThrough), as page_timing.api_budget
+  const kite = (Array.isArray(budget.kitePassThrough) ? budget.kitePassThrough : [])
+    .find(k => k && k.service === entry.service && k.route === entry.route);
+  const own = entry.budgetMs ?? (kite && kite.budgetMs) ?? (budget.apiP95Ms || {})[entry.service];
   return typeof own === 'number' ? own : readBudgetMs(readName(`http://x${entry.path}`), budget);
 }
 

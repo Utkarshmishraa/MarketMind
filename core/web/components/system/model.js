@@ -23,6 +23,12 @@ export function settingValue(row) {
   // T-4218 (AI settings rows 'not set · Blocks'): the ideas service read no value for this setting and the registry holds
   // no default for it; the row says that, never a bare 'not set' beside a claim of what it does
   if (raw === 'not set' && !row?.secret) {
+    // T-3814 reopened (AI page 19 Nov: four rows 'not set'): the registry's default is what runs when the file does not set it
+    const fallback = row?.default;
+    if (fallback !== null && fallback !== undefined && fallback !== '') {
+      const shown = row?.unit === '0 or 1' ? (String(fallback) === '1' ? 'On' : 'Off') : withUnit(displayWords(String(fallback)), row?.unit);
+      return {text: `${shown} by default (the settings file does not set it)`, lines: null, title: ''};
+    }
     return {text: row?.origin === 'missing from file' ? 'Missing from its settings file' : 'Not set · no default is recorded for it', lines: null, title: ''};
   }
   if (typeof raw === 'object' && !Array.isArray(raw)) {

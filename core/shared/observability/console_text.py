@@ -26,6 +26,9 @@ from shared.observability.levels import ALERT, INFO, owner_level
 # The frequent events (live logs, 20 Oct) in plain words; {name} is filled from the message's key=value pairs.
 PHRASES = {
     'monitor_build_slow': 'Ideas refresh took {total_s} s (target under 1 s)',
+    # T-4029: a read of the market mood of every index that had to wait for the moods to be built again
+    'mood_stocks_waited': 'Market mood: a read waited {waited_s} s for {built} of {asked} stock moods to be built',
+    'mood_indices_waited':'Market mood: a read waited {waited_s} s for every index mood to be built again ({reason})',
     # T-4077: one slow database block, with what it waited on (sqlite_pool._note_slow)
     'sqlite_slow': 'Database {database} was slow: {caller} took {seconds} s ({waiting_s} s waiting on a lock, the'
                    ' disk or another busy thread; write log {wal_mb} MB)',
@@ -149,6 +152,24 @@ PHRASES = {
 DEFAULT_ACTIONS = {'batch_job_failed': 'look at the job on System > Health (tonight\'s jobs); it does not retry by itself'}
 STAGE_WORDS = {'build': 'building the list', 'annotate': 'checking each idea', 'quote_feed': 'reading quotes',
                'render': 'preparing the page'}
+# T-3865 / T-4038 (the plain line named only the top part, "building the list" in 66 of 79 slow refreshes, never what in it):
+# the biggest step inside that part, in words, when it is most of it
+SUB_STAGE_WORDS = {
+    'build.tracker': 'reading your positions', 'build.prepare': 'preparing the build', 'build.prepare.sweep': 'clearing lapsed ideas',
+    'build.prepare.lapse_waiting': 'checking waiting ideas', 'build.prepare.alert_expiry': 'expiring old alerts',
+    'build.prepare.service_alerts': 'checking service alerts', 'build.read': 'reading the ideas', 'build.read.ideas': 'reading the ideas',
+    'build.read.links': 'reading trade links', 'build.read.active': 'reading your open positions',
+    'build.read.pending': 'reading pending ideas', 'build.read.waiting': 'reading waiting ideas',
+    'build.read.lapses': 'reading lapsed ideas', 'build.read.early_exit': 'checking early exits',
+    'build.exit_values': 'valuing exits', 'build.liquidity_watch': 'watching liquidity', 'build.alert_snapshots': 'recording shown alerts',
+    'build.held_quotes': 'reading held quotes', 'build.finish': 'finishing the list', 'build.finish.alert_stats': 'counting alerts',
+    'build.finish.queue': 'ordering the list', 'build.finish.feed_rows': 'reading the alert feed',
+    'build.finish.service_feed': 'reading service alerts', 'build.finish.stamp_ideas': 'stamping ideas',
+    'build.finish.desk_action': "working out each idea's action", 'build.finish.held': 'reading held ideas',
+    'build.finish.contracts': 'reading contracts', 'build.finish.book': 'reading the book',
+    'build.finish.proven_types': 'reading idea types', 'build.finish.silenced': 'reading silenced alerts',
+    'build.finish.result': 'assembling the answer', 'build.finish.version': 'versioning the answer'}
+SUB_STAGE_SHARE = 0.5   # technical: a step is named when it is at least this share of its part
 _EVENT = re.compile(r'^([a-z][a-z0-9_]+)(?:\s+(.*))?$', re.S)
 # T-3807: a key=value value runs to the next " key=" (a quoted value loses its quotes)
 _KEY = re.compile(r'(?:^|\s)([A-Za-z_][\w.]*)=')
@@ -308,8 +329,13 @@ def _render(message: str, event: str | None, fields: dict | None) -> tuple[str, 
                   and re.fullmatch(r'[0-9.]+', v)}
         if stages:
             worst = max(stages, key=stages.get)
+            inner = {k: float(v) for k, v in pairs.items() if k.startswith(worst + '.') and re.fullmatch(r'[0-9.]+', v)
+                     and not any(o.startswith(k + '.') for o in pairs)}   # the leaf steps of that part only
+            step = max(inner, key=inner.get) if inner else None
+            mostly = (f", mostly {SUB_STAGE_WORDS.get(step, step.rsplit('.', 1)[-1].replace('_', ' '))} {inner[step]:.2f} s"
+                      if step and stages[worst] > 0 and inner[step] >= SUB_STAGE_SHARE * stages[worst] else '')
             return (f"Ideas refresh took {pairs.get('total_s', '?')} s (target under 1 s); slowest part: "
-                    f"{STAGE_WORDS.get(worst, worst.replace('_', ' '))} {stages[worst]:.2f} s"), set()
+                    f"{STAGE_WORDS.get(worst, worst.replace('_', ' '))} {stages[worst]:.2f} s{mostly}"), set()
     if name in PHRASES and PHRASES[name] == '{line}' and fields.get('line'):   # T-3417: a ready plain sentence
         return str(fields['line']), set(fields)
     if name in PHRASES:

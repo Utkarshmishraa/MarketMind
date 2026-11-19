@@ -1,0 +1,55 @@
+// T-3774: the research notebook card on Research › Results: every rule the library tested or waits to test, searched by a word,
+// with window, costs, result, grade and what comes next, in plain words; a read that failed says so, never an empty register.
+// SIMULATED notebook body (the shape of core/ideas/research_notebook.py). Fails on the old code (no notebook).
+import {describe, expect, it} from 'vitest';
+import {renderToStaticMarkup as render} from 'react-dom/server';
+import {filterNotebook, notebookModel} from '../components/backtesting/notebook-model';
+import {notebookCard} from '../components/backtesting/NotebookCard';
+
+const row = (key, title, extra = {}) => ({key, title, source: 'Research library', grade: null, grade_word: 'Not graded', window: null, scope: 'BANKNIFTY',
+  timeframe: '5minute', side: 'long', costs: 'futures costs', trades: null, mean_net_pct: null, win_pct: null, verdict: 'Not graded yet.',
+  next_step: null, survivorship: false, search: `${title} ${key}`.toLowerCase(), ...extra});
+const NOTEBOOK = {state: 'OK', label: 'RESEARCH · NOT CERTIFIED · paper, not advice.', count: 3, counts: {Proven: 1, 'Small edge': 0, 'No edge yet': 1, 'Not graded': 1},
+  holdout: {reads: 13, state: 'never read'}, gaps: ['A holdout read is recorded per program of studies, not per rule.'],
+  rows: [row('A', 'Overnight drift', {grade_word: 'Proven', window: {from: '2018-01-01', to: '2024-04-25', sessions: 1556}, trades: 1200, mean_net_pct: 0.4,
+      verdict: 'Proven: it passed every check the library runs.', next_step: 'Keep watching its forward sessions for decay.', decay: 'No decay warning'}),
+    row('B', 'Gap fade on stocks', {grade_word: 'No edge yet', window: {from: '2018-01-01', to: '2024-04-25', sessions: 1556}, trades: 30662, mean_net_pct: -0.1,
+      verdict: 'No edge found yet: do not test it again without a new reason.', next_step: 'not most neighbours>0'}),
+    row('C', 'Expiry fade')]};
+
+describe('T-3774 research notebook', () => {
+  it('a row says its window, costs, result and grade in words', () => {
+    const m = notebookModel({notebook: NOTEBOOK});
+    expect(m.state).toBe('ok');
+    expect(m.headline).toBe('3 rules: 1 proven, 1 no edge yet, 1 not graded');
+    expect(m.holdout).toBe("The library's holdout (sessions kept out of every rule's development) was read 13 times so far.");
+    const [a, b, c] = m.rows;
+    expect(a.windowText).toBe('Jan 2018 to Apr 2024 · 1,556 sessions');
+    expect([a.trades, a.netText, a.grade]).toEqual(['1,200', '+0.40 %', 'Proven']);
+    expect([a.decay, m.rows[2].decay]).toEqual(['No decay warning', '']);   // a rule the monitor has not judged says nothing
+    expect([b.trades, b.netText, b.grade]).toEqual(['30,662', '−0.10 %', 'No edge yet']);
+    expect([c.windowText, c.trades, c.netText]).toEqual(['No data window yet', '—', '—']);
+  });
+  it('a search keeps the rows that carry every word typed', () => {
+    const m = notebookModel({notebook: NOTEBOOK});
+    expect(filterNotebook(m.rows, 'gap fade').map(r => r.key)).toEqual(['B']);
+    expect(filterNotebook(m.rows, 'fade').map(r => r.key)).toEqual(['B', 'C']);
+    expect(filterNotebook(m.rows, '  ').length).toBe(3);
+    expect(filterNotebook(m.rows, 'nothing here')).toEqual([]);
+  });
+  it('the card draws the register with its search, the count and the gap said; no ticket number or code', () => {
+    const card = notebookCard({isPending: false, data: {notebook: NOTEBOOK}});
+    expect(card).toMatchObject({id: 'research-notebook', title: 'Research notebook', count: 3});
+    const html = render(card.body);
+    expect(html).toContain('data-testid="notebook-search"');
+    expect(html).toContain('3 rules');
+    expect(html).toContain('not per rule');
+    expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/T-\d{3,}|\b[a-z]+_[a-z_]+\b/);   // the words on screen, not the class names
+  });
+  it('a read that failed or a library that has not run says so, never an empty register', () => {
+    expect(notebookCard({isPending: false, isError: true, error: {message: 'HTTP 503'}})).toMatchObject({state: 'na', reason: 'Could not be read: HTTP 503'});
+    expect(notebookCard({isPending: false, data: {notebook: {state: 'UNAVAILABLE', reason: 'the night has not run'}}}))
+      .toMatchObject({state: 'na', reason: 'Could not be read: the night has not run'});
+    expect(notebookModel(null).state).toBe('loading');
+  });
+});

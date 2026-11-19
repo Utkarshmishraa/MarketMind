@@ -11,6 +11,9 @@ export const MOOD_TONE = 'info';
 /** What the mood is not (served as ``not_this``; this is the words when an older answer lacks them). */
 export const MOOD_NOT_THIS = "The market's day so far, not this contract. Not measured against outcomes yet.";
 const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
+/** T-4055: a served reason as a sentence of its own: first letter up, a full stop at its end (the service's reasons are
+ *  lower-case clauses, and three of them ran together with the next sentence on the Ideas page). */
+const sentenceOf = s => { const t = String(s ?? '').trim(); return t ? cap(t) + (/[.!?]$/.test(t) ? '' : '.') : ''; };
 /** T-4192 (live 19 Nov 2026: 'the GIFT NIFTY estimate is now of the next open (2026-11-20)' in every Overnight cue line): a
  *  date the service wrote as an ISO day is said as a day, 'Fri 20 Nov'; text without one is unchanged. */
 export const inWords = text => String(text ?? '').replace(/\b(\d{4}-\d{2}-\d{2})\b/g, (m, day) => dayLabel(day) || m);
@@ -72,7 +75,7 @@ export function partRows(mood) {
     const lean = none ? 'no reading' : p.reading > 0 ? 'bullish' : p.reading < 0 ? 'bearish' : 'neutral';
     return {key: p.key, label: p.name, value: none ? 'No data' : `${SIGN(p.reading)} ${lean}`,
       tone: none ? 'info' : p.reading > 0 ? 'ok' : p.reading < 0 ? 'dec' : 'info',
-      sentence: inWords([p.reason, p.read_label ? `${cap(p.read_label)}${p.stale ? ', stale' : ''}.` : '', record[p.key]?.text]
+      sentence: inWords([sentenceOf(p.reason), p.read_label ? `${cap(p.read_label)}${p.stale ? ', stale' : ''}.` : '', record[p.key]?.text]
         .filter(Boolean).join(' '))};
   });
 }

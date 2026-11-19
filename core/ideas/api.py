@@ -86,7 +86,7 @@ def create_app(
     from ideas.events import DecisionEvents
     decision_events = DecisionEvents()
     from ideas.operations import Operations
-    from shared.observability.client import configure, RequestTelemetry
+    from shared.observability.client import configure
     from ideas.operations import probe_targets
     operations = Operations(repo, probe_targets(config.insight_data_url, config.port, config.trade_tracker_url),
                             insight_base=config.insight_data_url)
@@ -300,13 +300,18 @@ def create_app(
     @app.exception_handler(ProviderError)
     async def provider_failure(_, exc: ProviderError):
         return JSONResponse(status_code=503, content={"detail": str(exc), "status": exc.status.value})
-    app.add_middleware(RequestTelemetry, client=telemetry)
-    from shared.observability.web_guard import install_cross_site_guard
-    install_cross_site_guard(app)  # T-089: foreign sites cannot POST to approve, toggle or refresh
     from shared.observability.service_token import install_service_token_guard
     install_service_token_guard(app, 'ideas')  # T-1190: every write needs the machine's service token
     from ideas.security_guards import install_security_headers
     install_security_headers(app)  # T-290 FT-36: frame-ancestors / X-Frame-Options
+    # T-4132: the one HTTP chain (shared.observability.http_chain): request id and the http_request row (RequestTelemetry),
+    # one console line per answer with the perf-budget.json ideas budget, security headers, the 1 MiB body limit, the
+    # cross-site guard (T-089: foreign sites cannot POST to approve, toggle or refresh) and the one error shape (``detail``
+    # kept). Installed AFTER the two lines above on purpose: it is then outside them, so a refused write also gets its
+    # ids and its row, and the frame-ancestors / SAMEORIGIN headers set just above are kept (the chain adds its own
+    # defaults only where a header is absent; installed before them it would have put DENY first).
+    from shared.observability.http_chain import install_http_chain
+    install_http_chain(app, service="ideas", telemetry=telemetry)
     from shared.observability.version import build_info, install_version_route
     install_version_route(app, 'orchestrator')
 

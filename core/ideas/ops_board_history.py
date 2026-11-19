@@ -70,20 +70,44 @@ def baseline(conn: sqlite3.Connection, now: datetime) -> dict[str, dict[str, Any
     return out
 
 
-def sparklines(conn: sqlite3.Connection, now: datetime) -> dict[str, list[dict[str, Any]]]:
-    """24 hourly points per service (requests, 5xx, mean ms) from the one-minute aggregates + raw rows."""
+# A sparkline hour that ended this long ago no longer changes (the telemetry writer delivers within seconds; the daily prune
+# folds raw rows into minutes without changing a sum). Technical bound, no trading value.
+SPARKLINE_SETTLE_S = 300
+
+
+def sparklines(conn: sqlite3.Connection, now: datetime, settled: dict | None = None) -> dict[str, list[dict[str, Any]]]:
+    """24 hourly points per service (requests, 5xx, mean ms) from the one-minute aggregates + raw rows.
+
+    Live 19 Nov 2026 (19:31 IST, a 905 MB store): every refresh of this read scanned all 24 hours of raw http rows
+    (0.73 s of CPU on a copy, JSON-decoding each row's payload), the longest of the history reads that kept the
+    interpreter busy while the Ideas refresh and the status reads waited. ``settled`` (the caller's dict, kept between
+    refreshes) holds the hours that ended more than SPARKLINE_SETTLE_S ago: they are read once; a refresh reads only the
+    hours not yet settled (the current one and, for a few minutes, the one before)."""
     end = now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
     start = end - timedelta(hours=SPARKLINE_HOURS)
-    hours = [(start + timedelta(hours=h)).strftime("%Y-%m-%dT%H") for h in range(SPARKLINE_HOURS)]
+    stamps = [start + timedelta(hours=h) for h in range(SPARKLINE_HOURS)]
+    hours = [t.strftime("%Y-%m-%dT%H") for t in stamps]
+    cache = settled if settled is not None else {}
+    for old in [k for k in cache if k < hours[0]]:
+        del cache[old]
+    todo = [t for t, key in zip(stamps, hours) if key not in cache]
+    fresh: dict[str, dict[str, list[float]]] = {}      # hour -> service -> [events, errors, n, sum_ms]
+    if todo:
+        for row in minute_stats(conn, todo[0].strftime("%Y-%m-%dT%H:%M"), end.strftime("%Y-%m-%dT%H:%M")):
+            if row["event"] != "http_request":
+                continue
+            point = fresh.setdefault(row["minute"][:13], {}).setdefault(row["service"], [0, 0, 0, 0.0])
+            point[0] += row["events"]
+            point[1] += row["server_errors"]
+            point[2] += row["duration_n"]
+            point[3] += row["duration_sum_ms"]
+        for t in todo:
+            if t + timedelta(hours=1) + timedelta(seconds=SPARKLINE_SETTLE_S) <= now:
+                cache[t.strftime("%Y-%m-%dT%H")] = fresh.get(t.strftime("%Y-%m-%dT%H"), {})
     acc: dict[str, dict[str, list[float]]] = {}
-    for row in minute_stats(conn, start.strftime("%Y-%m-%dT%H:%M"), end.strftime("%Y-%m-%dT%H:%M")):
-        if row["event"] != "http_request":
-            continue
-        point = acc.setdefault(row["service"], {}).setdefault(row["minute"][:13], [0, 0, 0, 0.0])
-        point[0] += row["events"]
-        point[1] += row["server_errors"]
-        point[2] += row["duration_n"]
-        point[3] += row["duration_sum_ms"]
+    for key in hours:
+        for service, point in (cache.get(key) if key in cache else fresh.get(key, {})).items():
+            acc.setdefault(service, {})[key] = point
     return {service: [{"hour": h, "requests": int(p[0]), "errors_5xx": int(p[1]),
                        "mean_ms": round(p[3] / p[2], 1) if p[2] else None}
                       for h in hours for p in [points.get(h, [0, 0, 0, 0.0])]]
@@ -214,14 +238,14 @@ def restarts(conn: sqlite3.Connection, now: datetime) -> dict[str, int]:
     return restart_history(conn, now)[0]
 
 
-def history(store: Any, now: datetime) -> dict[str, Any]:
+def history(store: Any, now: datetime, settled: dict | None = None) -> dict[str, Any]:
     with store.connect() as conn:
         # T-1333: the GROUP BY / ORDER BY temp b-trees go to memory - the container's root filesystem is read-only, so
         # SQLite's default temp files failed with 'database or disk is full' and the whole history (baseline,
         # sparklines, restarts) was empty all day
         conn.execute("PRAGMA temp_store = MEMORY")
         own, stack = restart_history(conn, now)
-        return {"baseline": baseline(conn, now), "sparklines": sparklines(conn, now), "restarts": own,
+        return {"baseline": baseline(conn, now), "sparklines": sparklines(conn, now, settled), "restarts": own,
                 "stack_restarts": stack,
                 "computed_at": _iso(now)}
 

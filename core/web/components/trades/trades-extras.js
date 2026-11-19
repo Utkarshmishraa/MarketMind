@@ -8,6 +8,7 @@ import {roomToday} from '@/lib/room-today';
 import {accountLead, sessionOf} from '@/lib/trade-totals';
 import {beforeOpenLine} from '@/lib/ui-core/empty-words';
 import {price as fmt} from './trades-words';
+import {indexName} from '@/lib/indices';
 
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 
@@ -60,6 +61,22 @@ export function riskLine(row) {
   if (!r) return null;
   const net = isNum(r.value) && (r.state === 'keeps' || r.state === 'at_risk') && !/after charges/.test(r.text || '') ? ' after charges' : '';
   return {text: `${r.text}${net}`, tone: r.state === 'at_risk' ? 'crit' : r.state === 'keeps' ? 'up' : 'act', help: r.help || null};
+}
+
+/** T-3756 (position co-pilot, first slice): the room to the stop and to the next target in the row's own words, the
+ *  underlying points the delta turns it into ("about"), and what time costs per trading hour: all from the service's
+ *  `copilot` block (core/trades/copilot.py), modelled figures marked. No order word: it is information. null when the block
+ *  holds nothing to say (unavailable, or no stop and no target). */
+export function copilotLine(row) {
+  const c = row?.copilot;
+  if (!c || c.state !== 'ok') return null;
+  const gap = (g, word) => (g && isNum(g.premium) && g.premium > 0
+    ? `${word} ${fmt(g.premium)}${isNum(g.pct) ? ` (${g.pct.toFixed(1)}%)` : ''}${isNum(g.underlying_points) ? `, about ${Math.round(g.underlying_points).toLocaleString('en-IN')} points on ${indexName(row.underlying, row.underlying) || 'the underlying'}` : ''}` : null);
+  const hour = c.decay && isNum(c.decay.per_hour_rupees)
+    ? `time ${c.decay.per_hour_rupees < 0 ? 'costs' : 'pays'} about ${sentenceMoney(Math.abs(c.decay.per_hour_rupees))} an hour (modelled)` : null;
+  const parts = [gap(c.distance?.to_stop, 'To stop'), gap(c.distance?.to_target, 'to target'), hour, c.same_bet || null].filter(Boolean);   // T-3776: 'Same bet as your Bank NIFTY call'
+  return parts.length ? {text: parts.join(' · '), tone: c.quality === 'LIVE' ? 'info' : 'act',
+    help: [c.label, c.distance?.points_basis, c.decay?.basis].filter(Boolean).join(' ')} : null;
 }
 
 const EXTRA_HELP = Object.freeze({
