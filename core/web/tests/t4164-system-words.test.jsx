@@ -22,7 +22,7 @@ describe('System page words, T-4164', () => {
 
   it('a service that restarted only with a deploy does not read "No restart in 24 h"', () => {
     const [svc] = serviceCards({cards: [card({restarts_24h: 0, stack_restarts_24h: 2})]});
-    expect(serviceRow(svc).since).toBe('2 restarts with the app');
+    expect(serviceRow(svc).since).toBe('2 restarts with the app in 24 h');
     const [calm] = serviceCards({cards: [card({restarts_24h: 0, stack_restarts_24h: 0})]});
     expect(serviceRow(calm).since).toBe('No restart in 24 h');
   });
