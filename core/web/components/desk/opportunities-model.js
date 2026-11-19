@@ -2,6 +2,8 @@
 // Pure: the served body in, display rows out. The server ranks (grade first, then the distance to the trigger; ideas/opportunities.py);
 // nothing here reorders, sizes or decides. Decision support only: it never alerts, approves or orders anything.
 
+import {researchLabel} from '@/lib/research-label.js';
+
 export const OPPORTUNITIES_PATH = '/api/ideas/opportunities';
 
 const GRADE_WORDS = Object.freeze({'PROVEN': 'Proven', 'SMALL EDGE': 'Small edge', 'NO EDGE': 'No edge yet', 'NOT TESTED': 'Not tested'});
@@ -28,10 +30,10 @@ const rowView = (r, i) => ({
  *  by the section), the silence pointer, the scope and sample size, and the label saying what the order is. */
 export function boardView(body) {
   if (!body) return null;
-  if (body.state !== 'READY') return {state: 'none', note: body.note || '', label: body.label || '', scope: body.scope || '', ranked: [], unproven: [], near: [], silence: '', sample: '', dayShape: []};
+  if (body.state !== 'READY') return {state: 'none', note: body.note || '', label: researchLabel(body.label), scope: body.scope || '', ranked: [], unproven: [], near: [], silence: '', sample: '', dayShape: []};
   const s = body.sample || {};
   const sample = Number.isFinite(s.listed) ? `${s.listed} names listed${Number.isFinite(s.scanned) ? ` of ${s.scanned} scanned` : ''}` : '';
-  return {state: 'ready', note: body.grades_note || '', label: body.label || '', scope: body.scope || '', sample,
+  return {state: 'ready', note: body.grades_note || '', label: researchLabel(body.label), scope: body.scope || '', sample,
     ranked: (body.ranked || []).map(rowView), unproven: (body.unproven || []).map(rowView), near: body.near || [], silence: body.silence || '',
     dayShape: body.day_shape || []};
 }

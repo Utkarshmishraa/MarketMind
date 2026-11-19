@@ -7,6 +7,7 @@ import {useQuery} from '@tanstack/react-query';
 import {DataTable, EmptyState, KeyValueRows, PageLayout} from '@/components/ui';
 import {ideasBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
+import {researchLabel} from '@/lib/research-label.js';
 import {jobRows} from './job-words';
 import {COVERAGE_PATH, calibrationLines, kindWords, matrixRows, sampleLine} from './coverage-model';
 import s from './ResearchTabs.module.css';
@@ -44,7 +45,8 @@ export function coverageCards(body) {
     provenance: 'REAL HISTORICAL MARKET DATA',
     body: <DataTable label="Idea kinds by market condition" rows={rows} rowKey={r => r.key} columns={columns(body.kinds || [])}
       empty={<EmptyState state="none" title="No conditions counted" />} />,
-    footer: <div><p className="ui-state">{sampleLine(body)}</p><p className="ui-state">{body.basis}</p></div>}];
+    footer: <div><p className="ui-state">{sampleLine(body)}</p><p className="ui-state">{body.basis}</p>
+      <p className="ui-state" data-testid="coverage-label">{researchLabel(body.label)}</p></div>}];
   cards.push({id: 'coverage-calibrate', title: 'Gaps that could be calibrated now', urgency: 'info', calm: true,
     body: cal.now.length ? <ul className={s.list} data-testid="coverage-now">{cal.now.map(l => <li key={l}>{l}</li>)}</ul>
       : <p className="ui-state" data-testid="coverage-now-none">None of the empty or thin cells has enough history to test a rule now.</p>,

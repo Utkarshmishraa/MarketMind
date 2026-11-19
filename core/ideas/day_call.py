@@ -14,6 +14,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 import shared.session as session_clock
+from ideas.clock import ist_hhmm
 from shared.contracts import day_features as df, night_results
 
 DAY_WORDS = {"TREND_UP": "a trend-up day", "TREND_DOWN": "a trend-down day", "REVERSAL": "a reversal day", "RANGE": "a range day"}
@@ -82,7 +83,7 @@ def card(body: dict | None, bars: list, now: datetime, schedule=None) -> dict:
     if opened is None:
         return {**out, "state": "CLOSED", "note": "Not a trading session today: the call is made after the first hour of a session."}
     call_at = opened + timedelta(minutes=df.CALL_AFTER_OPEN_MINUTES)
-    out["call_at"] = call_at.astimezone(session_clock.IST).strftime("%H:%M")
+    out["call_at"] = ist_hhmm(call_at)
     out["title"] = f"Day type call by {out['call_at']}"
     if now < call_at:
         return {**out, "state": "WAITING", "note": f"The call is made at {out['call_at']}, after the first hour."}

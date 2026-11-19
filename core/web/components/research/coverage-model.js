@@ -2,6 +2,8 @@
 // of what the live ideas store alerted under each market condition; a gap is a fact about what alerted, never a claim that a rule would
 // be right there. RESEARCH / READ-ONLY: nothing here alerts, gates, sizes or approves anything.
 
+import {dayWords} from '@/lib/ist-format.js';
+
 export const COVERAGE_PATH = '/api/ideas/coverage-matrix';
 
 const CONDITION_WORDS = Object.freeze({up_trend_day: 'Up-trend days', down_trend_day: 'Down-trend days', reversal_day: 'Reversal days',
@@ -33,7 +35,7 @@ export function matrixRows(body) {
 export function sampleLine(body) {
   if (!body?.recorded_sessions) return 'No recorded session yet.';
   const thin = body.recorded_sessions < (body.min_sessions || 0) ? ` That is fewer than ${body.min_sessions}: read every gap as unknown.` : '';
-  return `${body.recorded_sessions} recorded sessions since ${body.first_recorded_session}.${thin}`;
+  return `${body.recorded_sessions} recorded sessions since ${dayWords(body.first_recorded_session)}.${thin}`;
 }
 
 /** A served reason with any condition or kind code said in words (no code on screen). */

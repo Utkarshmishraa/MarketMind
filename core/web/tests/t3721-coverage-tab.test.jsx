@@ -27,7 +27,8 @@ describe('Research > Coverage words', () => {
     expect(rows[1].cells.stocks.words).toBe('Not seen yet');                           // a condition that never happened is unknown, not a gap
     const shown = text(html(coverageCards(BODY)));
     expect(shown).toContain('9 on 7 sessions');
-    expect(shown).toContain('32 recorded sessions since 2026-10-05');
+    expect(shown).toContain('Research, read-only: counted from recorded live sessions and alerts');   // the label, in plain words
+    expect(shown).toContain('32 recorded sessions since Mon 5 Oct');                  // a date in words, never 2026-10-05
     expect(screenGuardHits(shown)).toEqual([]);                                         // no internal code on screen
   });
 

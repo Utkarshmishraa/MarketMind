@@ -5,6 +5,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {OPPORTUNITIES_PATH, boardView, distanceText, gradeWord, homeLine} from '../components/desk/opportunities-model.js';
 import {OpportunitiesBody} from '../components/desk/OpportunitiesBoard.jsx';
 import {deskCard} from '../components/dashboard/pickCards.jsx';
+import {screenGuardHits} from '../lib/plain-words';
 
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 const row = (name, grade, distance_pct, why_not = null, side = 'CE') => ({name, side, grade, distance_pct, why_not, family: 'F'});
@@ -31,7 +32,8 @@ describe('the opportunity board words', () => {
     expect(html).toContain('<details data-testid="opportunities-unproven"');          // grey group, folded (no open attribute)
     expect(html).not.toMatch(/<details[^>]* open/);
     expect(text(html)).toContain('0.20% from its trigger');
-    expect(text(html)).toContain('DECISION SUPPORT / UNCALIBRATED ORDER');
+    expect(text(html)).toContain('Decision support, an order not yet calibrated: not a forecast');
+    expect(screenGuardHits(text(html))).toEqual([]);                                   // no internal code, path or ISO date on screen
   });
 
   it('says when the bar that just closed is big for this time of day, in the words the server gave', () => {
