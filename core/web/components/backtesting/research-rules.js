@@ -196,7 +196,7 @@ const notControl = r => !String(r.name || '').startsWith('CONTROL_');
 /** Every rule line as one list row (the decisive figures as the server sent them) with its section, kind and what it trades:
  *  {key, rule, line, tier, section, word, level, n, net, netText, t, tText, scoredTo, tradesOn, family, sentence, search}.
  *  A rule that did not run, or has no line yet, is one row. */
-export function ruleLineRows(body, familyOf = () => 'Other rules') {
+export function ruleLineRows(body, familyOf = (_name) => 'Other rules') {
   const b = body?.research_rules || body;
   const rows = [];
   for (const rule of (b?.rules || []).filter(notControl)) {

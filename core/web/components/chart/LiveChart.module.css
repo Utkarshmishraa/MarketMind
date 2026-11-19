@@ -265,7 +265,7 @@
 .sideFold::after { content: '▸'; color: var(--dim); }
 .sideFold[aria-expanded='true']::after { content: '▾'; }
 /* T-1947: a level's source and session under its name (the line on the chart carries the short name) */
-.levelName { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
+.levelName { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; /* anywhere: a long level name (an OI line with its figures) wraps instead of pushing the price out */ }
 .levelSource { font-size: var(--f12); color: var(--dim); overflow-wrap: break-word; }
 /* T-2340 (owner 29 Oct): ONE toolbar above the charts. Row 1: the pick bar (index buttons + the stock / option search,
    out of the left menu) with timeframe, range, refresh and the last price; row 2: every line, pane and level as its own
