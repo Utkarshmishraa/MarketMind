@@ -17,7 +17,6 @@ import {stockDayChange} from '@/lib/market-day';
 import {UNAVAILABLE_VALUE as NOT_AVAILABLE} from '@/lib/missing-words';
 import {layoutPhase, marketPhase, sessionPeriod} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
-import {URGENCY_WORDS} from '@/lib/ui-core/urgency-words';
 import {openAsk} from '@/lib/ask-open';
 import {parseDeepLink} from './model';
 import {MeaningLine} from './parts';
@@ -165,6 +164,17 @@ function ideasDetail(section) {
 }
 
 /** The research page. `initialParams`: the page's search params (the server's), read once; the URL then leads. */
+/** The research cards (past ideas, Ask). T-3728 (live 19 Nov 2026: 'WatchWatch' in the head of five Option chain cards): a
+ *  card's urgency word is drawn by the card grid from `urgency` (T-2875); this page drew a second chip of the same word.
+ *  It sets `urgency` only. */
+export function researchCards(sections) {
+  return sections.map(section => ({
+    id: section.id, title: section.title, urgency: section.urgency, help: CARD_MEANINGS[section.id]?.help,
+    body: <div data-testid={`research-${section.id}`} data-state={section.state}><MeaningLine id={section.id} />{sectionBody(section)}</div>,
+    detail: ideasDetail(section),
+  }));
+}
+
 export default function ResearchPage({initialParams = {}}) {
   const urlParams = useSearchParams();
   const fromUrl = researchFromParams(urlParams && urlParams.toString() ? urlParams : initialParams);
@@ -176,12 +186,7 @@ export default function ResearchPage({initialParams = {}}) {
   const ideas = useDataset('ideasHistory');
   const model = researchPageModel({symbol: subject.symbol, phase, reads: {ideas: readOf(ideas)}});
   // T-3403: each card says what it means for you first (page-words.js), its longer help in its drawer
-  const cards = model.sections.map(section => ({
-    id: section.id, title: section.title, urgency: section.urgency, help: CARD_MEANINGS[section.id]?.help,
-    chip: URGENCY_WORDS[section.urgency] ? <span className="ui-chip" data-urgency={section.urgency}>{URGENCY_WORDS[section.urgency]}</span> : null,
-    body: <div data-testid={`research-${section.id}`} data-state={section.state}><MeaningLine id={section.id} />{sectionBody(section)}</div>,
-    detail: ideasDetail(section),
-  }));
+  const cards = researchCards(model.sections);
   // a stock: the search is its own card (option positions are recorded for the indices only)
   const findCard = {id: 'find', title: 'Find a contract', urgency: 'info', help: CARD_MEANINGS.find.help,
     body: <div data-testid="research-find"><MeaningLine id="find" /><ContractSearch /><p className={s.dim} data-index-coverage="">{coverageLine(indices)}</p></div>};
