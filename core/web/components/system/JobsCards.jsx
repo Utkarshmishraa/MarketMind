@@ -33,7 +33,7 @@ export function backtestRow(health) {
   if (!b || typeof b !== 'object') return null;
   const old = b.stale === true;
   return {key: 'backtest-results', label: 'Backtest results', value: old ? 'Old' : 'Current', level: old ? 'watch' : 'info',
-    sentence: String(b.message || (old ? 'Built before the last change; rebuilt after the close.' : 'Built for the code that runs now.'))};
+    sentence: String(b.message || (old ? 'From the previous build, made before the last change; no rebuild is running.' : 'Built for the code that runs now.'))};
 }
 
 const couldNot = (what, reason) => `${what} could not be read${reason ? `: ${reason}` : ''}`;

@@ -228,12 +228,12 @@ const WORD_RX = /\b(?:UNCALIBRATED|UNVALIDATED)\b/g;
 
 // T-2229 (live 29 Oct, Charts and Desk: "... (cache b7a6a1a128cc vs live 20a15a3c6553; previous build b7a6a1a128cc (as
 // of 2026-10-28): ...)"): the backtest gate's version-mismatch reason names build hashes. In words: the results are from
-// before today's rule change and are rebuilt after the close; the older figure is "the last backtest before the change".
+// before today's rule change and stay in use until the next rebuild; the older figure is "the last backtest before the change".
 const HASH = String.raw`[0-9a-f]{7,40}`;
-const STALE_RESULTS = "the backtest results are from before today's rule change; rebuilt after the close";
+const STALE_RESULTS = "the backtest results are from the previous build, before today's rule change";
 export const PHRASES = [
   [/\bmodelled invalidation loss\b/g, 'modelled loss at the stop on the underlying'],   // T-3080: risk_budget.py sized_on
-  [/the backtest results were built for an older code version \(rebuilt after the close\)/g, STALE_RESULTS],
+  [/the backtest results were built for an older code version \(the previous results stay in use until the next rebuild\)/g, STALE_RESULTS],
   [new RegExp(String.raw`\s*\(cache ${HASH} vs live ${HASH}\)`, 'g'), ''],
   [new RegExp(String.raw`\bcache ${HASH} vs live ${HASH};\s*`, 'g'), ''],
   [new RegExp(String.raw`\bcache ${HASH} vs live ${HASH}\b`, 'g'), STALE_RESULTS],
