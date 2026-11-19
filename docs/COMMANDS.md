@@ -650,7 +650,22 @@ python -X utf8 scripts/tasks.py list --owner Codex
 python scripts/tasks.py export --check
 python scripts/tasks.py update T-123 --check '{"kind":"http","path":"/api/ideas/status","json":"status","expect":"== ready"}'
 python -X utf8 scripts/live_checks.py run [--record] [--any-time]
+python -X utf8 scripts/board_proposals.py propose [--day YYYY-MM-DD] [--since-days 3]
+python -X utf8 scripts/board_proposals.py apply --confirm [T-123 ...]
+python -X utf8 scripts/readiness_record.py [--day YYYY-MM-DD] [--offline]
 ```
+- T-3743 DONE proposals: `board_proposals.py propose` reads the evidence files of `local-data/live-checks/` (the runner's
+  `<day>.jsonl` and a hand sweep's `*-checks.jsonl`) and the board, and writes `local-data/live-checks/done-proposals.md`:
+  READY (newest evidence PASS, IN REVIEW, commit in the live build), NOT LIVE, FAILED, OTHER. `apply --confirm` moves the
+  READY tickets (or the named ones) to DONE with the evidence note through `tasks.py`; without `--confirm` it refuses.
+  No network, never a ticket that is not READY. Test: `tests/ops/test_t3743_board_proposals.py`.
+- T-3743 perf tickets: the watchdog's perf capture closes a `[perf]` ticket by itself after `PERF_AUTOCLOSE_SESSIONS` (5)
+  session days in a row within budget, each with at least `PERF_AUTOCLOSE_MIN_PROBES` (3) probes inside the session
+  (deploy/ops.conf; 0 sessions = off; "in session" is `shared.session`). Test: `tests/ops/test_t3743_perf_autoclose.py`.
+- T-3754 readiness record: `readiness_record.py` reads the live app's reliability read (GET only) and the host's own
+  records and writes `local-data/reviews/readiness-<day>.md` (the six gates: PASS only with evidence, an unread or
+  unknown criterion keeps a gate PARTIAL) and one row a day in `readiness-history.jsonl` (days in a row without a FAIL).
+  `--offline` reads no live app. Test: `tests/ops/test_t3754_readiness_record.py`.
 - T-2685 live checks: `--check '<json>'` (add/update; `none` removes) stores one validated check per ticket in the
   database and `docs/board.json` (not BOARD.md); kinds http / log / event, format in `scripts/live_checks.py`
   (`python scripts/live_checks.py validate '<json>'`). `live_checks.py run` GETs the live app read-only (one read at a
