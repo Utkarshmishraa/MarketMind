@@ -5,7 +5,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {WATCH_KEY, addWatch, getWatchList, importWatch, removeWatch, watchItems} from '@/lib/personal-watch';
-import {clearLegacyWatch, readLegacyWatch} from './manual-watch';
+import {clearLegacyWatch, readLegacyWatch} from '@/lib/chart-manual-watch';
 
 /** The one-time import: when the server has not imported yet, the old browser list goes up (an empty one too, so the server
  *  marks it done) and the old key is deleted only after the server answered. -> the server's list, or null when nothing was

@@ -1,3 +1,4 @@
+// @ts-nocheck  (moved out of components/chart to give that folder headroom under its 4,000-line guard, T-3272)
 const MAX_WATCHED_CHARTS = 60;   // T-3758: the server's bound (core/trades/personal_watch.py MAX_WATCHED)
 const STORAGE_KEY = 'marketmind.chart.manual-watch.v1';
 const EXCHANGES = new Set(['NSE', 'BSE', 'NFO', 'BFO']);

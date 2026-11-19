@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {addManualWatchItem, clearLegacyWatch, manualWatchKey, normalizeManualWatch, readLegacyWatch, removeManualWatchItem} from '../components/chart/manual-watch';
+import {addManualWatchItem, clearLegacyWatch, manualWatchKey, normalizeManualWatch, readLegacyWatch, removeManualWatchItem} from '../lib/chart-manual-watch';
 
 describe('Charts manual watch', () => {
   it('normalizes symbols, rejects unsupported records and keeps the first duplicate', () => {
