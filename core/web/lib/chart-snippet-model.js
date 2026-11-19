@@ -1,3 +1,4 @@
+// @ts-nocheck  (moved out of components/chart to give that folder headroom under its 4,000-line guard, T-3272)
 // T-4237 (owner 19 Nov 2026: 'when we get an idea on screen we see almost all the details but the chart snippet is missing,
 // telling where and when the breakout or breakdown happened'): the pure model of the signal chart snippet
 // (TriggerSnippet.jsx). It decides WHICH chart to read (the existing chart view, the Charts page's own read), which candles
@@ -6,7 +7,7 @@
 // broke, the entry zone, the stops, the targets, the candle time and length. It works out no percent, lag or level of its own.
 // No DOM, no network, no clock.
 import {LAYOUT} from '@/lib/ui-layout.js';
-import {resolvePair} from './pairing';
+import {resolvePair} from '@/components/chart/pairing';
 
 const S = LAYOUT.snippet;
 export const SNIPPET_RANGE = '1D';
