@@ -1,0 +1,49 @@
+# What changed feed (T-3755, design local-data/reviews/2026-11-17-product-vision-awareness.md V-01): the detectors, the
+# ranking and the grading of core/ideas/changes/. INFORMATION ONLY: the feed never sounds, gates, sizes, approves or
+# silences an idea.
+#
+# status: UNCALIBRATED. Every number below is a first, pre-registered choice: no primary source publishes cut-offs for
+# "what changed", and none is replayed yet. The feed's own grading (changes.grade: did the move follow, against time-matched
+# random minutes) builds each class's record; a value changes only after that record is read (n shown on screen).
+schema_version: 1
+
+# Tier of an item: what it is about. A position the trader holds outranks a watched name, which outranks the market.
+tiers:
+  weights:
+    position: 3.0
+    watch: 2.0
+    market: 1.0
+  # magnitude is capped so a big market move can never outrank the smallest position item (cap x market weight
+  # must stay below 1 x position weight)
+  magnitude_cap: 2.0
+
+# The same (subject, class, level) is not said again inside this window unless it reversed; the strongest 5 are pinned,
+# the rest folded.
+feed:
+  dedupe_minutes: 30
+  pinned: 5
+  headline_max_chars: 90
+  default_limit: 50
+
+# A class's lift (followed rate over time-matched base rate) counts only from this many graded items; until then 1.0.
+record:
+  min_n: 40
+  fold_below_lift: 1.0     # a class whose lift stays under this after fold_after_n graded items is folded away
+  fold_after_n: 100
+
+# followed = the price moved in the item's direction by more than this share of the instrument's 30-minute range
+# percentile (the profile of the time of day), within this many minutes
+grading:
+  horizon_minutes: 30
+  range_percentile: 70
+
+detectors:
+  level_break:
+    # distance beyond the level, in percent of the level, that counts as a full-size break (magnitude 2.0)
+    full_size_pct: 0.30
+  range_unusual:
+    window_minutes: 15
+    percentile: 90        # the time-of-day profile's percentile the last window's range must exceed
+  vix_jump:
+    window_minutes: 15
+    percentile: 90        # percentile of the 15-minute change in India VIX that counts as a jump
