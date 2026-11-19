@@ -13,7 +13,7 @@ when the event fired, against the share of all strike-slots for which that happe
 from __future__ import annotations
 
 from backtest.baseline import wilson_interval
-from backtest.research.time_profile import quantile
+from shared.contracts.time_profile import quantile
 
 LABEL = ("RESEARCH / UNCALIBRATED: a strike far above its own normal for the time of day; the build-up class is a convention, "
          "and what it means for price is measured below, not assumed")

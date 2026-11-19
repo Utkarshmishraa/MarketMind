@@ -1,4 +1,4 @@
-"""T-3767: the intraday relative-strength map (backtest.research.relative_strength). Hand-counted fixtures on mocked bars and
+"""T-3767: the intraday relative-strength map (shared.contracts.relative_strength). Hand-counted fixtures on mocked bars and
 returns; no store. The old code had RS only as a signal-side research feature, no stock / sector / index map."""
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from backtest.research import relative_strength as rs
+from shared.contracts import relative_strength as rs
 from shared.contracts.bar import Bar
 from shared.session import IST
 

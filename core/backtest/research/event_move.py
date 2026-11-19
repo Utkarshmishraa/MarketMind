@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from statistics import median
 
-from backtest.research.time_profile import quantile
+from shared.contracts.time_profile import quantile
 
 LABEL = ("RESEARCH / UNCALIBRATED: what the options imply for an event against what this name moved on its own past events; "
          "an at-the-money straddle is a market price, not a forecast")

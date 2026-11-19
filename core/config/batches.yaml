@@ -1122,6 +1122,55 @@ jobs:
     config_error_exit_codes: [2]             # jump_risk.yaml unreadable, idea database missing or no stored day bars
     require_output: false
 
+  - name: time_profile
+    # T-3763: per index and F&O stock, the 20- and 60-session 50th / 95th / 98th percentile of volume and of range for each
+    # 5-minute bucket of the day, from the stored 5-minute bars of the sessions before the next one (backtest/tools/research_night.py
+    # over shared.contracts.time_profile) into backtest/night/time_profile.json under the data root (the ideas service reads it
+    # read-only: a closing bar above the name's own 95th percentile for the hour is shown as unusual). Stored files only, no Kite
+    # call, no web fetch. RESEARCH / UNCALIBRATED, information only: never an alert, a gate or an order.
+    module: backtest.tools.research_night
+    args: ["time-profile", "--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # in the chain, after the session's bars are stored (backtest_fetch)
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 1800                    # one name's 5-minute history at a time, a few seconds each
+    max_retries: 0                           # the next night profiles again
+    kite_heavy: false
+    config_error_exit_codes: [2]             # no replay data root
+    require_output: false
+
+  - name: day_state
+    # T-3761 / T-3762: NIFTY 50's day types over the stored sessions, the call each 3-class bucket would make by the first hour
+    # and the record of those calls (right / called, next to how often that type happens) on the development sessions only, into
+    # backtest/night/day_state.json (Home's day-type card reads it). Counts on our own history: never a forecast, a gate or an
+    # alert; the frozen holdout is never scored. Stored files only, no Kite call.
+    module: backtest.tools.research_night
+    args: ["day-state", "--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # in the chain, after time_profile
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 0
+    kite_heavy: false
+    config_error_exit_codes: [2]             # no replay data root or no stored NIFTY 50 5-minute bars
+    require_output: false
+
+  - name: coverage
+    # T-3721: the market-condition x idea-kind matrix of what the live ideas store alerted over the sessions it recorded, and which
+    # empty or thin cells could be calibrated now, into backtest/night/coverage.json (Research > Coverage reads it). Reads the idea
+    # database's stored rows SELECT-only (shared.contracts.idea_store_read) and NIFTY 50's bars; no Kite call. A gap is a fact
+    # about what alerted, never a claim that a rule would be right there; information only.
+    module: backtest.tools.research_night
+    args: ["coverage", "--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # in the chain, after day_state
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 0
+    kite_heavy: false
+    config_error_exit_codes: [2]             # no replay data root, no NIFTY 50 bars or no idea database
+    require_output: false
+
   - name: mood_history
     # T-3747 (owner 16 Nov 2026 "build sentiment"): the market mood's measured record from the past. ideas/mood/history_job.py
     # rebuilds the option-positioning part at each fixed read point (config/mood.yaml record.read_points) of every

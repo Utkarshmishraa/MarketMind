@@ -1,6 +1,7 @@
 """T-3763: what is a normal volume and range for this instrument at this time of the day, and is the latest bar unusual.
-RESEARCH / UNCALIBRATED, never a gate. Pure functions on 5-minute bars; the nightly job that stores the small table and the
-detector's place in the feed belong to their owners.
+RESEARCH / UNCALIBRATED, never a gate. Pure functions on 5-minute bars. It lives in shared.contracts because two owners read
+it: the nightly job ``time_profile`` (backtest.tools.research_night) builds the table from stored bars, and the ideas service
+judges the live bar against the stored table (ideas.unusual_bars), neither importing the other's package (T-3377).
 
 The profile is per instrument and 5-minute bucket (minutes after the session's open, the open from ``shared.session``): over
 the last 20 and the last 60 sessions BEFORE the day asked about, the 50th, 95th and 98th percentile of the bucket's volume and
@@ -80,6 +81,13 @@ def profile(sessions: dict[str, dict[int, dict]], as_of: date, windows: tuple = 
             table[k] = entry
         out[w] = table
     return {"label": LABEL, "as_of": as_of.isoformat(), "windows": out}
+
+
+def revive(stored: dict) -> dict:
+    """One instrument's stored profile (``instrument_profile`` of the nightly job, JSON: window and bucket keys are text) as the
+    ``profile`` shape ``unusual`` reads (integer keys)."""
+    windows = {int(w): {int(k): v for k, v in table.items()} for w, table in (stored.get("windows") or {}).items()}
+    return {"label": LABEL, "windows": windows}
 
 
 def unusual(prof: dict, bucket: int, bar: dict, audience: str = "watch", window: int = 20) -> list[dict]:
