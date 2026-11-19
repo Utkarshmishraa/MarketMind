@@ -235,6 +235,9 @@
 /* T-1051: the reference text under the chart folds into one line */
 .about { font-size: var(--f12); color: var(--mu); }
 .about > summary { cursor: pointer; }
+/* T-4003 (17 Nov at 390 px: 'Most put positions' / 'Most call positions' ended 16 px past the screen): the closed Help
+   kept its lines laid out in a box as narrow as the word 'Help', so their bold names stuck out of it, unseen but measured */
+.about:not([open]) > :not(summary) { display: none; }
 .about[open] { max-height: 40vh; overflow: auto; }
 
 /* T-1403 P8 (T-1394 3.2, 6.5): the chart workspace is row 2 of the one page template (KPI strip on top). CLS 0: the
@@ -300,7 +303,12 @@
 .learn b { margin-right: 6px; }
 @media (max-width: 760px) {
   .stockForm { max-width: none; flex-basis: 100%; }
-  .toggleBar { gap: 6px 10px; }
+  /* T-4003 (live 19 Nov at 390 px: the open Indicators and Options lines menus ran 51 and 158 px past the screen and
+     were cut off): an open menu hung from its own head, wherever in the row that stood. On a narrow screen it hangs
+     from the bar and is as wide as the bar, so every switch in it wraps inside the screen */
+  .toggleBar { gap: 6px 10px; position: relative; }
+  .toggleMenu { position: static; }
+  .toggleMenu[open] > .toggleGroup { right: 0; width: auto; max-width: none; }
 }
 /* T-2563: the context cards' loading view; shown only from 1181 px, over the hidden column during a chart's first read */
 .contextLoading { display: none; position: absolute; inset: 0 0 auto 0; flex-direction: column; gap: 10px; z-index: 1; }
