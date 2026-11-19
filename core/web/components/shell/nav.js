@@ -37,6 +37,8 @@ export const PAGE_TABS = Object.freeze({
   // owner 10 Nov 2026 (the old page's places): History holds Performance and the journal again
   // T-3527 (owner 14 Nov 2026): Strategies, your legs grouped with their payoff, Greeks, stress and margin
   trades: [{href: '/trades', label: 'Open'}, {href: '/trades?tab=history', label: 'History', title: 'Performance, journal and import'},
+    // owner 19 Nov 2026: every idea the system raised in a day, with what happened afterwards, checked after the close
+    {href: '/trades?tab=day', label: 'Day review', title: 'Every idea of the day: alerted or not, what happened afterwards, which worked and which failed'},
     {href: '/trades?tab=strategies', label: 'Strategies', title: 'Your legs grouped as strategies: payoff at expiry, Greeks, stress and margin'},
     {href: '/trades?tab=holdings', label: 'Holdings', title: 'Your Kite holdings'}],
   // T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): three Research tabs. Results (what wins, your

@@ -22,7 +22,7 @@
 - 19 Nov 17:55 IST · `8e298fc2` · collector deployed, check passed · collector at 8e298fc2; no ticket names this commit
 - 19 Nov 17:54 IST · `8e298fc2` · deployed, check passed · T-3857, T-3913, T-4052, T-4067, T-4188, T-4216, T-4217, T-4218, T-4219, T-4221, T-4222, T-4223, T-4225, T-4227, T-4229, T-4232, T-4235
 - 19 Nov 16:05 IST · `9cc2dd05` · collector deployed, check passed · collector at 9cc2dd05; no ticket names this commit
-- 19 Nov 16:04 IST · `9cc2dd05` · deployed, check passed · T-3714, T-3738, T-3739, T-3741, T-3748, T-3773, T-3783, T-3788, T-3789, T-3790, T-3794, T-3795, T-3804, T-3808, T-3812, T-3821, T-3825, T-3833, T-3835, T-3842, T-3852, T-3853, T-3856, T-3858, T-3864, T-3873, T-3880, T-3882, T-3887, T-3888, T-3893, T-3894, T-3899, T-3900, T-3901, T-3917, T-3919, T-3920, T-3922, T-3923, T-3924, T-3926, T-3930, T-3931, T-3932, T-3933, T-3934, T-3935, T-3939, T-3940, T-3947, T-3948, T-3952, T-3955, T-3957, T-3958, T-3980, T-3981, T-3986, T-3991, T-3999, T-4001, T-4002, T-4004, T-4006, T-4007, T-4010, T-4011, T-4013, T-4015, T-4016, T-4026, T-4031, T-4033, T-4035, T-4036, T-4039, T-4042, T-4043, T-4046, T-4050, T-4054, T-4060, T-4061, T-4072, T-4075, T-4076, T-4079, T-4088, T-4103, T-4127, T-4134, T-4138, T-4139, T-4140, T-4143, T-4145, T-4153, T-4162, T-4164, T-4168, T-4169, T-4170, T-4171, T-4186, T-4190, T-4193, T-4203, T-4210
+- 19 Nov 16:04 IST · `9cc2dd05` · deployed, check passed · T-3714, T-3738, T-3739, T-3741, T-3748, T-3773, T-3783, T-3788, T-3789, T-3790, T-3794, T-3795, T-3804, T-3808, T-3812, T-3821, T-3825, T-3833, T-3835, T-3842, T-3852, T-3853, T-3856, T-3858, T-3864, T-3872, T-3873, T-3880, T-3882, T-3887, T-3888, T-3893, T-3894, T-3899, T-3900, T-3901, T-3917, T-3919, T-3920, T-3922, T-3923, T-3924, T-3926, T-3930, T-3931, T-3932, T-3933, T-3934, T-3935, T-3939, T-3940, T-3947, T-3948, T-3952, T-3955, T-3957, T-3958, T-3980, T-3981, T-3986, T-3991, T-3999, T-4001, T-4002, T-4004, T-4006, T-4007, T-4010, T-4011, T-4013, T-4015, T-4016, T-4026, T-4031, T-4033, T-4035, T-4036, T-4039, T-4042, T-4043, T-4046, T-4050, T-4054, T-4060, T-4061, T-4072, T-4075, T-4076, T-4079, T-4088, T-4103, T-4127, T-4134, T-4138, T-4139, T-4140, T-4143, T-4145, T-4153, T-4162, T-4164, T-4168, T-4169, T-4170, T-4171, T-4186, T-4190, T-4193, T-4203, T-4210
 - 19 Nov 09:09 IST · `a85f0aa3` · partial: deployed web, broker, ideas, trades, market-data, jobs, ai; waiting for after the session: collector; collector drift (2): core/config/mood.yaml, core/config/ui · collector at a85f0aa3; no ticket names this commit
 <!-- status:live:end -->
 
@@ -35,7 +35,6 @@
 - T-4168 P0 (in review): Collector at its 1 GB memory limit in session on 19 Nov: 20 s stall, false 'silent feed' reconnect, a 24.5 s…
 - T-4209 P0 (in progress): Backtest rebuild once a day or every 2 days when data changes, never on a deploy: fingerprint by what changes…
 - T-3394 P1 (todo): OWNER DECISION next week: separate, switched-off order service for live tests (per-trade owner approval, hard…
-- T-3647 P1 (todo): Training and job logs in plain words (owner 15 Nov: logs must always be user-understandable)
 - T-3673 P1 (in progress): FABLE FULL REVIEW + FUTURE ROADMAP: one ticket holding every future requirement (owner 16 Nov)
 - T-3714 P1 (in review): WORKSTREAM A · backtest correctness before any optimisation (owner 16 Nov)
 - T-3715 P1 (in progress): WORKSTREAM B · research for option buying: target-before-stop, implied vs forecast volatility, time-of-day, j…
@@ -51,8 +50,9 @@
 - T-3748 P1 (in review): Mood parts from data we hold: option positioning on all 9 indices and F&O stocks, breadth for every index, se…
 - T-3749 P1 (todo): News impact: event classes with their measured past effect, news on the idea and position cards, and an event…
 - T-3750 P1 (todo): Pre-market and after-close briefs on Home and News, scored at the close
-- T-3753 P1 (todo): Owner hand-over: one current runbook page, local development from VS Code on replay data, an architecture wal…
+- T-3753 P1 (in review): Owner hand-over: one current runbook page, local development from VS Code on replay data, an architecture wal…
 - T-3754 P1 (todo): Production gate record: two clean weeks of sessions, the readiness checklist all PASS, a final outside review
+- T-3755 P1 (todo): What changed: a live feed of what moved for your positions, then your watch names, then the market, each line…
 - … and 69 more (Development page)
 
 **Waits on the owner** (11; the Development page's Needs you rule):
@@ -66,7 +66,7 @@
 - T-3790 (in review): the alert note is written from the code template, not by a language model; the unused explainer model referen…
 - T-3892 (todo): Three My-strategy families with one trigger triple every decision and flood the alert log
 - T-3967 (todo): Kite API list puts 'Orders and trades' and 'Publisher (offsite orders)' under 'Future'
-- T-4083 (todo): D: drive: nightly compaction while the stack rests, hourly disk-file samples, agent test copies out of the vh…
+- T-4083 (in review): D: drive: nightly compaction while the stack rests, hourly disk-file samples, agent test copies out of the vh…
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 
 **In-session checks pending** (82; open tickets whose notes say Monday or in session):
@@ -93,8 +93,8 @@
 - T-3857 (in review): Every quote runs on Account B's key while Account A's quote budget sits idle
 - T-3858 (in review): Before login, market-data keeps calling Kite charges for strategy legs with a dead token
 - T-3864 (in review): The collector stops answering for a moment at bar closes: quote and chart reads fall back to Kite REST (108 t…
-- T-3865 (todo): Ideas refresh is slow all session (82 times over its 1 s target, worst 9.3 s in session)
-- T-3866 (todo): System page 'Server errors' read times out 15 times today (2 s budget, real reads 5-11 s)
+- T-3865 (in review): Ideas refresh is slow all session (82 times over its 1 s target, worst 9.3 s in session)
+- T-3866 (in review): System page 'Server errors' read times out 15 times today (2 s budget, real reads 5-11 s)
 - T-3870 (in review): Broker reads lose their source while ideas restarts (News watch list) and the Kite gateway shadow fails witho…
 - … and 57 more (Development page)
 <!-- status:end -->

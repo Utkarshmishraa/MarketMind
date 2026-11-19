@@ -9,7 +9,7 @@
 /* the slim bar over the cards: labels, the one status line, compact controls (wraps on a phone) */
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--gap); margin-bottom: var(--gap); font-size: var(--f12); color: var(--muted); min-width: 0; }
 .bar > span { min-width: 0; }
-.barEnd { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.barEnd { display: inline-flex; flex-wrap: wrap; gap: var(--sp3); margin-left: auto; }
 .seg { display: inline-flex; gap: 0; }
 .seg > button { border-radius: 0; }
 .seg > button:first-child { border-radius: var(--r-control) 0 0 var(--r-control); }
@@ -26,17 +26,17 @@
 .dim { color: var(--muted); font-size: var(--f12); font-weight: 400; }
 .line { margin: 0; color: var(--muted); font-size: var(--f12); }
 .line a { color: var(--up); }
-.sub { margin: 8px 0 4px; font-size: var(--f14); }
+.sub { margin: var(--sp4) 0 var(--sp2); font-size: var(--f14); }
 .list { list-style: none; margin: 0; padding: 0; }
 
 /* one ranked row per family: name · figure · range · last 20 · trades · certification; the whole row is the button */
 .rows { list-style: none; margin: 0; padding: 0; container-type: inline-size; }
 .rows > li + li { border-top: 1px solid var(--line); }
-.head, .row { display: grid; grid-template-columns: minmax(8em, 1.4fr) 6.5em minmax(5em, 1fr) 5.5em 5.5em 7.5em; align-items: center; gap: 2px 8px; }
-.head { padding: 0 0 2px; font-size: var(--f12); color: var(--faint); }
+.head, .row { display: grid; grid-template-columns: minmax(8em, 1.4fr) 6.5em minmax(5em, 1fr) 5.5em 5.5em 7.5em; align-items: center; gap: var(--sp1) var(--sp4); }
+.head { padding: 0 0 var(--sp1); font-size: var(--f12); color: var(--faint); }
 .head > :nth-child(n+2) { text-align: right; }
 .head > :nth-child(3) { text-align: center; }
-.row { width: 100%; box-sizing: border-box; margin: 0; padding: 4px 0; border: 0; border-radius: 0; background: none; color: var(--text);
+.row { width: 100%; box-sizing: border-box; margin: 0; padding: var(--sp2) 0; border: 0; border-radius: 0; background: none; color: var(--text);
   font: inherit; font-size: var(--f12); text-align: left; cursor: pointer; min-width: 0; }
 .row:hover { background: var(--panel2); }
 .row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
@@ -57,7 +57,7 @@
 /* T-2770: the strategy matrix by timeframe (timeframe, idea, earlier years, newest years, verdict) */
 .tfrow { grid-template-columns: 4.5em minmax(8em, 1.6fr) 5.5em 5.5em 6.5em; cursor: default; }
 .tfrow:hover { background: none; }
-.chips { display: flex; flex-wrap: wrap; gap: 2px 10px; min-width: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: var(--sp1) 10px; min-width: 0; }
 /* T-3406: the figure column fits its words ('too few to judge' ran past a narrow card's edge in a fixed 6em) */
 .srow { grid-template-columns: minmax(8em, 1fr) auto; cursor: default; }
 .srow > :last-child { grid-column: 1 / -1; justify-self: start; }
@@ -65,9 +65,9 @@
 /* Owner 5 Nov 2026: Backtest > Tuning, one compact row per alert flaw (ranked by harm): name + verdict chip, the
    meaning muted under it, then "N of M alerts · the comparison" (the not-checkable count muted, its reasons the tooltip) */
 .flaws { list-style: none; margin: 0; padding: 0; }
-.flaws > li { padding: 4px 0; min-width: 0; }
+.flaws > li { padding: var(--sp2) 0; min-width: 0; }
 .flaws > li + li { border-top: 1px solid var(--line); }
-.flawHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; }
+.flawHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp1) var(--sp4); }
 .flawFacts { margin: 0; font-size: var(--f12); font-variant-numeric: tabular-nums; }
 .verdict[data-tone='mute'] { color: var(--muted); background: none; border-style: dashed; }
 @container (max-width: 520px) {
@@ -82,13 +82,13 @@
 
 /* a small fact table (checklist, trend split, marks) */
 .table { width: 100%; border-collapse: collapse; font-size: var(--f12); font-variant-numeric: tabular-nums; }
-.table th, .table td { padding: 3px 4px; border-bottom: 1px solid var(--line); text-align: right; }
+.table th, .table td { padding: 3px var(--sp2); border-bottom: 1px solid var(--line); text-align: right; }
 .table th:first-child, .table td:first-child { text-align: left; }
 .table thead th { color: var(--faint); font-weight: 400; }
 
 /* tiles: a figure first, then one or two short lines (the day's best / worst) */
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(11em, 100%), 1fr)); gap: 6px; }
-.tile { display: grid; gap: 2px; align-content: start; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: none;
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(11em, 100%), 1fr)); gap: var(--sp3); }
+.tile { display: grid; gap: var(--sp1); align-content: start; padding: var(--sp3) var(--sp4); border: 1px solid var(--line); border-radius: var(--radius); background: none;
   color: var(--text); font: inherit; font-size: var(--f12); text-align: left; cursor: pointer; min-width: 0; }
 .tile:hover { border-color: var(--lineStrong); }
 .tileName { color: var(--muted); overflow-wrap: break-word; }
@@ -101,22 +101,22 @@
 .seg1[data-group='other_exit'] { background: var(--muted); }
 .seg1[data-group='open'] { background: var(--dec); }
 .seg1[data-group='not_triggered'] { background: var(--line); }
-.legend { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 4px 0 0; padding: 0; list-style: none; font-size: var(--f12); color: var(--muted); }
+.legend { display: flex; flex-wrap: wrap; gap: var(--sp1) 10px; margin: var(--sp2) 0 0; padding: 0; list-style: none; font-size: var(--f12); color: var(--muted); }
 .legend b { color: var(--text); font-variant-numeric: tabular-nums; }
 
 /* compact forms inside a card (session picker, test a day) */
-.form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; font-size: var(--f12); color: var(--muted); }
-.form label { display: grid; gap: 2px; min-width: 0; }
+.form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp3); font-size: var(--f12); color: var(--muted); }
+.form label { display: grid; gap: var(--sp1); min-width: 0; }
 .form .wide { flex: 1 1 100%; }
-.form textarea, .form input, .form select { box-sizing: border-box; min-width: 0; max-width: 100%; padding: 2px 6px; border: 1px solid var(--line);
+.form textarea, .form input, .form select { box-sizing: border-box; min-width: 0; max-width: 100%; padding: var(--sp1) var(--sp3); border: 1px solid var(--line);
   border-radius: var(--r-control); background: var(--panel2); color: var(--text); font: inherit; }
 .form textarea { width: 100%; min-height: 3.2em; resize: vertical; }
-.said { margin: 4px 0 0; font-size: var(--f12); color: var(--muted); }
+.said { margin: var(--sp2) 0 0; font-size: var(--f12); color: var(--muted); }
 .said[data-ok='no'] { color: var(--act); }
 
 /* the example trades in a family's drawer: the full drawer width, cells wrap at spaces (never inside a figure) */
 table.examples { width: 100%; min-width: 0; border-collapse: collapse; font-size: var(--f12); font-variant-numeric: tabular-nums; }
-table.examples td, table.examples th { white-space: normal; overflow-wrap: normal; padding: 4px; border-bottom: 1px solid var(--line); text-align: right; }
+table.examples td, table.examples th { white-space: normal; overflow-wrap: normal; padding: var(--sp2); border-bottom: 1px solid var(--line); text-align: right; }
 table.examples td:first-child, table.examples th:first-child, table.examples tbody th { text-align: left; }
 table.examples thead th { color: var(--faint); font-weight: 400; }
 .level { display: block; white-space: nowrap; }
@@ -125,36 +125,36 @@ table.examples thead th { color: var(--faint); font-weight: 400; }
 @container (max-width: 420px) {
   table.examples thead { display: none; }
   table.examples, table.examples tbody, table.examples tr { display: block; width: 100%; }
-  table.examples tr { padding: 4px 0; border-bottom: 1px solid var(--line); }
-  table.examples td, table.examples th { display: inline-block; vertical-align: top; border: 0; padding: 2px 8px 2px 0; text-align: left; }
+  table.examples tr { padding: var(--sp2) 0; border-bottom: 1px solid var(--line); }
+  table.examples td, table.examples th { display: inline-block; vertical-align: top; border: 0; padding: var(--sp1) var(--sp4) var(--sp1) 0; text-align: left; }
 }
 .jump { color: var(--text); white-space: nowrap; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* owner 4 Nov 2026: the Performance matrix's column legend under its rows (one short line per column) */
-.legend { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: var(--f12); color: var(--muted); }
-.legend > div { display: flex; gap: 4px; }
+.legend { margin: var(--sp3) 0 0; display: flex; flex-wrap: wrap; gap: var(--sp1) var(--sp5); font-size: var(--f12); color: var(--muted); }
+.legend > div { display: flex; gap: var(--sp2); }
 .legend dt { font-weight: 600; }
 .legend dd { margin: 0; }
 
 /* T-3273 Backtest rebuild: the run line at the top of every tab, the idea types table, a detail's facts, the drawer sections */
-.runBar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 2px 0 6px; font-size: var(--f12); color: var(--muted); }
+.runBar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp2) 10px; padding: var(--sp1) 0 var(--sp3); font-size: var(--f12); color: var(--muted); }
 .runBar > button { margin-left: auto; }
 .runWord { flex: none; }
 .runText { min-width: 0; }
 .unread { color: var(--warn, var(--text)); }
 .tableWrap { overflow-x: auto; min-width: 0; }
-.wide th, .wide td { white-space: nowrap; padding: 4px 6px; }
+.wide th, .wide td { white-space: nowrap; padding: var(--sp2) var(--sp3); }
 .wide th:nth-child(2), .wide td:nth-child(2) { text-align: left; }
 .wide tbody tr:hover { background: var(--panel2); }
 .open { all: unset; cursor: pointer; font-weight: 600; font-size: var(--f14); color: var(--text); white-space: nowrap; }
 .open:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.dfacts { display: grid; grid-template-columns: repeat(auto-fill, minmax(9em, 1fr)); gap: 6px 12px; margin: 0 0 8px; }
+.dfacts { display: grid; grid-template-columns: repeat(auto-fill, minmax(9em, 1fr)); gap: var(--sp3) var(--sp5); margin: 0 0 var(--sp4); }
 .dfacts > div { min-width: 0; }
 .dfacts dt { color: var(--faint); font-size: var(--f12); }
 .dfacts dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .curve { color: var(--text); }
-.dsection { margin: 0 0 12px; }
+.dsection { margin: 0 0 var(--sp5); }
 
 /* T-3404 (owner 12 Nov 2026): a table in a narrow card (a phone, or a one-column grid) stacks: each row a block, each
    cell its column's label (data-label) and value (.stackTable: .stack is the 12 px bar above), so no table scrolls sideways or squeezes its numbers. By the card's
@@ -165,15 +165,15 @@ table.examples thead th { color: var(--faint); font-weight: 400; }
 @container (max-width: 560px) {
   .stackTable thead { display: none; }
   .stackTable, .stackTable tbody, .stackTable tr { display: block; width: 100%; }
-  .stackTable tr { padding: 4px 0; border-bottom: 1px solid var(--line); }
-  .stackTable th[scope='row'] { display: block; border: 0; padding: 2px 0; }
-  .stackTable td { display: inline-flex; gap: 4px; align-items: baseline; border: 0; padding: 1px 12px 1px 0; text-align: left; white-space: normal; }
+  .stackTable tr { padding: var(--sp2) 0; border-bottom: 1px solid var(--line); }
+  .stackTable th[scope='row'] { display: block; border: 0; padding: var(--sp1) 0; }
+  .stackTable td { display: inline-flex; gap: var(--sp2); align-items: baseline; border: 0; padding: 1px var(--sp5) 1px 0; text-align: left; white-space: normal; }
   .stackTable td::before { content: attr(data-label); color: var(--faint); font-size: var(--f12); }
 }
 /* T-3635: Results' research rules by family (one collapsible group per family) and the summary card's numbers */
-.group { padding: 4px 0; border-bottom: 1px solid var(--line); }
+.group { padding: var(--sp2) 0; border-bottom: 1px solid var(--line); }
 .group:last-of-type { border-bottom: 0; }
-.group > summary { cursor: pointer; padding: 2px 0; font-size: var(--f14); }
+.group > summary { cursor: pointer; padding: var(--sp1) 0; font-size: var(--f14); }
 /* T-3800: the research rule list's filters (a search and the kind of rule) on one wrapping row */
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap); }
 .search { flex: 1 1 140px; max-width: 280px; min-width: 0; }

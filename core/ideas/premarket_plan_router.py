@@ -27,6 +27,10 @@ OUTCOMES_CACHE_S = 120.0   # T-1194: how long one session-outcomes report serves
 # once with ``rebuilding: true`` and its own ``as_of`` (the page marks it stale) while one background build replaces it.
 PLAN_SERVE_STALE_S = 1800.0
 WATCHLIST_LIVE_CACHE_S = 5.0   # owner 7 Nov: every tab's live read of the watchlist shares one answer this long (load control)
+# T-4038 (perf capture 17 Nov: watchlist-live 1.0 s under a lock, 32-47 browser reads per 15 min; the page polls slower than the
+# 5 s cache, so nearly every read rebuilt and waited for the quote batch): an answer up to this old is served at once while ONE
+# background read replaces it; an older one is rebuilt while the read waits. Display only (research cards), UNCALIBRATED.
+WATCHLIST_LIVE_STALE_S = 30.0
 CROSSING_RETRY_S = 60.0        # how soon one crossed level's minute is asked for again (the stream's bars close each minute)
 QUOTE_DEADLINE_S = 3.0         # the live read's wait for the quote batch; past it the card says there is no quote
 
@@ -182,6 +186,7 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
 
     live_lock = asyncio.Lock()
     live_kept: dict = {}          # the shared answer {at, body}
+    live_refresh: dict = {}       # T-4038: the one background read behind a served answer {task}
     crossed: dict = {}            # (session, symbol, level) -> 'HH:MM': a crossing's minute never changes
     asked: dict = {}              # (session, symbol, level) -> monotonic time of the last ask
 
@@ -227,26 +232,50 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
         await asyncio.gather(*(one(item) for item in twr.crossings_due(inputs, body, now)))
         return {k[1:]: v for k, v in crossed.items()}
 
+    async def build_live() -> dict:
+        """One live read of the watchlist (the caller holds ``live_lock``): inputs, one quote batch, the crossings."""
+        from ideas import tomorrow_watchlist_read as twr
+        now = clk.now(IST)
+        inputs = await asyncio.to_thread(twr.live_inputs, idea_store.database_path, idea_store.daily_bars_since)
+        names, quotes = twr.quotes_wanted(inputs, now), None
+        if names:
+            try:
+                quotes = await within(manager.fetch_zerodha_quotes(names), QUOTE_DEADLINE_S)
+            except Exception as exc:   # noqa: BLE001 - display input: the card says there is no quote
+                _log.info("watchlist_live_no_quotes error=%s", type(exc).__name__)
+        body = twr.live_view(inputs, quotes, {}, now)
+        body = twr.live_view(inputs, quotes, await fill_crossings(inputs, body, now), now)
+        live_kept.update(at=clk.monotonic(), body=body)
+        return body
+
+    async def refresh_live() -> None:
+        """The one background read behind a served answer: skipped when another read already renewed it."""
+        try:
+            async with live_lock:
+                if live_kept and clk.monotonic() - live_kept["at"] < WATCHLIST_LIVE_CACHE_S:
+                    return
+                await build_live()
+        except Exception as exc:   # noqa: BLE001 - the served answer stays; the next read asks again
+            _log.warning("watchlist_live_refresh_failed error=%s", type(exc).__name__)
+
     @router.get("/api/ideas/premarket-plan/watchlist-live")
     async def watchlist_live():
         """Owner 7 Nov 2026: the move of each pick since the list, against its call, and its level's state. One answer for
-        every tab, one quote batch at most (only while the list's session trades), no Kite call per card. Read only."""
-        from ideas import tomorrow_watchlist_read as twr
+        every tab, one quote batch at most (only while the list's session trades), no Kite call per card. Read only.
+        T-4038: an answer older than the shared period but younger than WATCHLIST_LIVE_STALE_S is served at once while one
+        background read replaces it."""
+        age = clk.monotonic() - live_kept["at"] if live_kept else None
+        if age is not None and age < WATCHLIST_LIVE_CACHE_S:
+            return live_kept["body"]
+        if age is not None and age < WATCHLIST_LIVE_STALE_S:
+            body = live_kept["body"]
+            if live_refresh.get("task") is None or live_refresh["task"].done():
+                live_refresh["task"] = asyncio.ensure_future(refresh_live())
+            return body
         async with live_lock:
             if live_kept and clk.monotonic() - live_kept["at"] < WATCHLIST_LIVE_CACHE_S:
                 return live_kept["body"]
-            now = clk.now(IST)
-            inputs = await asyncio.to_thread(twr.live_inputs, idea_store.database_path, idea_store.daily_bars_since)
-            names, quotes = twr.quotes_wanted(inputs, now), None
-            if names:
-                try:
-                    quotes = await within(manager.fetch_zerodha_quotes(names), QUOTE_DEADLINE_S)
-                except Exception as exc:   # noqa: BLE001 - display input: the card says there is no quote
-                    _log.info("watchlist_live_no_quotes error=%s", type(exc).__name__)
-            body = twr.live_view(inputs, quotes, {}, now)
-            body = twr.live_view(inputs, quotes, await fill_crossings(inputs, body, now), now)
-            live_kept.update(at=clk.monotonic(), body=body)
-            return body
+            return await build_live()
 
     router.watchlist_live = watchlist_live   # T-3287: the Desk view's Watch band reads the same one answer
     return router

@@ -89,6 +89,8 @@ export function cardDetail(c, barSources = null) {
       ['Idea type', familyName(c.family)],
       ['Time (IST)', istDateTime(c.time) || 'not stored'],
       ['In Ideas', c.state_words],
+      // owner 19 Nov 2026: a paper only family's card says its measured record and what promotion takes (served words)
+      ...(c.paper_only ? [['Paper only record', c.paper_only.record], ['To be promoted', c.paper_only.promote]] : []),
       ['Card levels', `entry ${price(c.levels?.entry)} · stop ${price(c.levels?.stop)} · targets ${list(c.levels?.targets).map(price).join(' / ') || NO_VALUE}`],
       ...(source ? [['Session price data', source]] : []),
     ],

@@ -53,6 +53,6 @@ describe('T-3310 a setup on the paper priority list', () => {
     const top = {...many[0], id: 'p1', symbol: 'P1', tradingsymbol: 'P1CE', priority: PRIORITY};
     const {show} = chromePlan([...many, top], NOW, 600000, {max: 3});
     expect(show.map(e => e.id)).toContain('p1');
-    expect(notificationText(top).body).toBe('Priority: small edge on paper. Not verified yet. Check it in Ideas.');
+    expect(notificationText(top).body).toBe('Priority: small edge on paper. Not verified yet.');
   });
 });

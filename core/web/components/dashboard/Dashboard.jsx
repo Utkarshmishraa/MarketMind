@@ -38,6 +38,7 @@ import {EventsBody, GlossaryBody, HeatBody, HeatControls, IndexToday, MoversBody
 import ResearchDrawer from './ResearchDrawer';
 import PhaseCard, {phaseCardView} from './PhaseCard';
 import {deskCard, watchlistCards} from './pickCards';
+import {nowCard} from './NowCard';
 import {heatFocus, useHeatFocus} from './heatFocus';
 import {indexTiles} from './drawerTiles';
 import {useAiHidden} from '@/lib/ai-visibility';
@@ -301,6 +302,10 @@ export function dashboardCards({view, ui, set, sparks = {}, pagePhase = 'session
   // T-2555: the info cards (the phase card, the watchlist) come after every card above in the page order and their sizes
   // follow the plan, so they join once those reads have answered (appended after the others, they move nothing drawn)
   if (pending) return finish(cards);
+  // T-3759: the Now card (the questions of this hour of the session) is built from the plan, the GIFT NIFTY read and the
+  // index quote, so it joins once those have answered, like the info cards (nothing drawn moves)
+  const nowStrip = nowCard(view);
+  if (nowStrip) cards.push(nowStrip);
   // UI WP-2 (spec H14): off-market the evening recap leads the watch cards (then the watchlist, how it did, events, the
   // indices: core/config/ui/order.json dashboard.closed)
   if (view.phaseCard) cards.push({id: 'phase', title: view.phaseCard.title, urgency: pagePhase === 'closed' ? 'watch' : 'info',

@@ -25,7 +25,7 @@ def _machine(**kw):
 def test_high_machine_memory_is_a_watch_row_and_ready_stays():
     out = build(status=_with_watchdog({"status": "OK", "machine_memory": HIGH}))
     row = next(i for i in out["readiness"]["items"] if i["id"] == "machine")
-    assert row["level"] == "watch" and row["words"] == HIGH["line"] and row["glance"] == "Memory high"
+    assert row["level"] == "watch" and row["words"] == HIGH["line"] + " Pages and services can answer slower while it stays high." and row["glance"] == "Memory high"
     assert row["title"] == "Machine memory" and row["fix_href"] == "/system"
     assert out["readiness"]["state"] == "READY" and out["readiness"]["watch_count"] >= 1
 

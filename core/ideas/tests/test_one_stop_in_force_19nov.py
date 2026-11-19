@@ -12,7 +12,8 @@ import copy
 
 from ideas import ask_evidence_router, ask_subject, desk_view, desk_view_kinds, desk_view_words, explain
 from ideas.ideas import desk_action, monitor_cards
-from ideas.ideas.level_check import stop_note, stop_pair, stop_words
+from ideas.ideas.level_check import stop_pair
+from shared.contracts.stop_words import stop_note, stop_words
 from ideas.tests.test_owner_16nov_ideas_by_kind import option
 
 INITIAL, TRAILED = 1167.30, 1359.30

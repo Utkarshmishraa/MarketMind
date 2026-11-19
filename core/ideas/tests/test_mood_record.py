@@ -51,6 +51,17 @@ def test_base_rate_sentence_and_its_floor():
     assert other["sessions"] == 0 and other["text"].startswith("Not measured yet: no stored session")
 
 
+def test_an_index_is_named_the_way_a_trader_says_it_never_by_its_exchange_root():
+    """T-4220 (live 19 Nov 2026: 'So far NIFTYNXT50 closed higher on 0 of 2 ...' on the mood card)."""
+    base = rec.base_rate(reads(2, 0, label="Neutral"), symbol="NIFTYNXT50", label="Neutral", point="10:15", min_sessions=40)
+    assert base["text"] == ("Not measured yet: 2 of the 40 sessions needed (so far NIFTY Next 50 closed higher on 0 of 2 "
+                            "after a Neutral read at 10:15).")
+    part = rec.part_rate(reads(2, 0), symbol="MIDCPNIFTY", key="positioning", reading=-1, point="10:15", min_sessions=40,
+                         name="News flow")
+    assert "So far Midcap NIFTY closed higher on 0 of 2 when News flow read bearish at 10:15." in part["text"]
+    assert "NIFTYNXT50" not in base["text"] and "MIDCPNIFTY" not in part["text"]
+
+
 def test_part_record_and_live_wins_over_rebuilt():
     merged = rec.merge_reads(reads(3, 3), reads(5, 0, basis=rec.REBUILT))
     assert len(merged) == 5 and sum(1 for r in merged if r["basis"] == rec.LIVE) == 3

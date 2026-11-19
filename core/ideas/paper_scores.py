@@ -21,8 +21,13 @@ through pre-registered variants and the existing promote / backtest gate, approv
 """
 from __future__ import annotations
 
+import json
+from datetime import date
 from functools import lru_cache
+from pathlib import Path
 from statistics import median
+
+import yaml
 
 from ideas import reward_risk
 from ideas.paper_ledger import DECIDED, LABEL, LIVE, NOTE, SCHEMA_VERSION, PaperLedger
@@ -37,6 +42,26 @@ CELL_KEYS = ("family", "rule_version", "gate_verdict", "split")
 def _settings() -> dict:
     from backtest.baseline import settings
     return settings()
+
+
+def catalogue_lot(symbol: str, session: str | None) -> tuple[int | None, str | None]:
+    """The lot of ``symbol`` in the dated NSE lots file (stocks, backtest/data/fo_lots.json) or the instrument table
+    (indices, config/instruments.yaml, which may be stale: labelled). Never raises: (None, None) when unknown."""
+    try:
+        # the instrument table is read as its file (not through ideas.instruments: that module reaches the market
+        # client, and this one is on the engine path through my_strategies)
+        table = yaml.safe_load((Path(__file__).resolve().parents[1] / "config" / "instruments.yaml").read_text(encoding="utf-8"))
+        for row in table.get("instruments") or []:
+            if str(symbol) in (row.get("instrument_id"), row.get("option_root"), row.get("kite_option_name")) and row.get("lot_size"):
+                return int(row["lot_size"]), "instrument table (config, may be stale)"
+        from backtest.core.data import FoLots
+        path = Path(__file__).resolve().parents[1] / "backtest" / "data" / "fo_lots.json"
+        lots = FoLots(json.loads(path.read_text(encoding="utf-8")))
+        day = date.fromisoformat(str(session))
+        found = lots.lot(str(symbol), day, day)
+        return (found[0], f"NSE F&O bhavcopy lot file ({found[1].lower()})") if found else (None, None)
+    except Exception:   # a lookup that cannot run is a missing cross-check, never a failed read
+        return None, None
 
 
 def split_of(sessions: list[str]) -> tuple[dict[str, str], dict]:
@@ -178,6 +203,20 @@ def _clustered_lower_bound(groups: tuple, samples: int, ci_level: float, seed: i
     labels = [s for s, vals in groups for _v in vals]
     ci = expectancy_interval(values, labels, samples, ci_level, seed).get("ci")
     return None if ci is None else round(float(ci[0]), 2)
+
+
+def reporting_settings(validation: dict | None = None) -> dict:
+    """validation.yaml ``reporting`` over its documented defaults, the one reader (backtest.baseline.settings)."""
+    return {**_settings(), **(validation or {})}
+
+
+def session_interval(values: list[float], sessions: list[str], cfg: dict) -> tuple[float, float] | None:
+    """The session-clustered bootstrap interval (cfg: reporting ci_level, bootstrap_samples, bootstrap_seed; whole sessions
+    resampled) of the mean of ``values``; None below two values (the one bootstrap, backtest/baseline.expectancy_interval)."""
+    from backtest.baseline import expectancy_interval
+    ci = expectancy_interval(values, sessions, int(cfg["bootstrap_samples"]), float(cfg["ci_level"]),
+                             int(cfg["bootstrap_seed"])).get("ci")
+    return (float(ci[0]), float(ci[1])) if ci else None
 
 
 _TYPE_CACHE: dict = {}

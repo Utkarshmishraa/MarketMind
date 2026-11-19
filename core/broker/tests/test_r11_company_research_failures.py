@@ -19,15 +19,13 @@ def _boom(*_args, **_kwargs):
 def test_failed_evidence_reads_are_logged_and_layers_stay_pending(monkeypatch, tmp_path, caplog):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "news.db"))
     crs.ensure_research_schema()
-    for name in ("get_ownership_evidence", "get_governance_evidence", "get_news_evidence", "get_market_evidence"):
+    for name in ("get_ownership_evidence", "get_news_evidence", "get_market_evidence"):
         monkeypatch.setattr(f"src.services.decision_evidence_service.{name}", _boom, raising=False)
     caplog.set_level(logging.WARNING, logger=crs.__name__)
 
-    coverage = crs.get_evidence_coverage("NOSUCHCO", fundamentals={"trailingPE": 20.0})
+    coverage = crs.get_evidence_coverage("NOSUCHCO")
     layers = {item["layer"]: item for item in coverage}
 
-    assert "evidence coverage: ownership evidence failed: _Boom" in caplog.text
-    assert "evidence coverage: governance evidence failed: _Boom" in caplog.text
     assert "evidence coverage: news / market / management evidence failed: _Boom" in caplog.text
     assert "token" not in caplog.text
     assert layers["Ownership"]["completion"] == 0

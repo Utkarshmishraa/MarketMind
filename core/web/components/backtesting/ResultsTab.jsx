@@ -9,6 +9,7 @@
 //   Idea types         (info)  every idea type graded after costs; a row opens its rules, curve and live record
 //   The day against your trades (info) the last closed session, paper against your own trades
 //   Research rules     (info)  last night, fired today, by market type and every rule line (was three cards)
+//   Research notebook  (info)  T-3774: every rule tested or waiting, searched: window, costs, result, grade, what comes next
 // Three prepared reads (families, my-strategies, research-rules: GET /api/ideas/backtest/view/<part>) and System ›
 // Strategies for the options lane. The run line and the one Details drawer are on top. Old addresses land here with
 // #my-strategies or #research-rules (./backtest-routes). Research and modelled figures, labelled; nothing here approves,
@@ -23,28 +24,30 @@ import {RunHeader} from './RunHeader';
 import {OpenOnLoad, familiesCard, winningCard} from './FamiliesTab';
 import {dayCard, myStrategiesCard} from './MyStrategyCards';
 import {researchCard} from './ResearchRulesCard';
+import {notebookCard} from './NotebookCard';
 import {useCardAnchor} from '@/components/ui/card-anchor';
 import own from './BacktestScreens.module.css';
 
 /** The Results cards in reading order (act, watch, info) from the three reads and the options lane read. */
-export function resultsCards({families, mine, research, lane, onSwitched}) {
+export function resultsCards({families, mine, research, lane, onSwitched, notebook = null}) {
   const rows = familyRows(families.data?.families, families.data?.run?.backtest?.finished_at);
   const winning = winningCard({rows, strategies: lane.body || null, strategiesFailed: lane.failed ? lane.reason || 'no answer' : '', loading: families.isPending});
   const day = !mine.isError && mine.data?.my_strategies ? [dayCard(mine.data.my_day)] : [];
   // T-3663: each card's w is the columns it would like; the grid's one packing rule (layout.json grid) caps it and draws a
   // wide card one column wide where it would leave a hole under the short Summary, so the columns pack like System's
   return {rows, kpis: summaryKpis({mine, research, families}), cards: [myStrategiesCard(mine, onSwitched), ...(winning ? [winning] : []),
-    ruleFamiliesCard(mine), ...day, familiesCard(families, rows), researchCard(research)]};
+    ruleFamiliesCard(mine), ...day, familiesCard(families, rows), researchCard(research), ...(notebook ? [notebookCard(notebook)] : [])]};
 }
 
 export default function ResultsTab({openKey = null}) {
   const families = useBacktestView('families');
   const mine = useBacktestView('my-strategies');
   const research = useBacktestView('research-rules');
+  const notebook = useBacktestView('notebook');   // T-3774
   const lane = useSystemView('strategies').part('strategies');
   const client = useQueryClient();
   const onSwitched = () => client.invalidateQueries({queryKey: VIEW_KEY('my-strategies')});
-  const {rows, cards, kpis} = resultsCards({families, mine, research, lane, onSwitched});
+  const {rows, cards, kpis} = resultsCards({families, mine, research, lane, onSwitched, notebook});
   useCardAnchor(!mine.isPending && !research.isPending);
   return <main className={own.screen} data-page="backtest-results" data-testid="backtest-results">
     <h1 className="ui-sr">Research · Results</h1>

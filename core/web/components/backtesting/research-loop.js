@@ -5,6 +5,8 @@
 import {familyName} from '@/lib/plain-words';
 
 export const RESEARCH_LOOP_PATH = '/api/ideas/research-loop';
+/** T-4147: the slim read of the same answer's `research_rules` block (the signals fired last session only), for the Charts rail. */
+export const RESEARCH_FIRED_PATH = `${RESEARCH_LOOP_PATH}?only=fired`;
 
 const PARAM_WORDS = {
   t1_r: v => (v ? `first target at ${v} R` : 'first target as the plan sets it'),

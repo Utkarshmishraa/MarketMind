@@ -86,6 +86,29 @@ def test_sensex_chain_is_built_from_bfo_quotes(monkeypatch):
     assert facts["nearest_expiry"] == "2026-10-08" and facts["lot_size"] == 20
 
 
+def test_t3665_a_sensex_chain_build_holds_its_strikes_as_option_quote_bodies(monkeypatch):
+    """T-3665 (T-3737 BSE slice): a BFO chain's strikes were not held in the option-quote store, so every liquidity read of
+    a SENSEX / BANKEX contract waited on a /quote call of its own on the 1/s budget; an NSE chain's strikes are held.
+    Old code: the read below asked Kite again."""
+    monkeypatch.setattr(chain_mod, "datetime", type("D", (datetime,), {"now": staticmethod(lambda tz=None: NOW)}))
+
+    async def no_stream(self, valid):
+        return {}
+    monkeypatch.setattr(InsightData, "_ws_option_quotes", no_stream)
+    kite = FakeBfoKite()
+    data = InsightData(kite, ttl=60)
+
+    async def go():
+        await data.option_chain("SENSEX")
+        asked = len(kite.asked)
+        got = await data.option_quotes(["SENSEX26O0881500CE"])
+        return asked, got
+    asked, got = asyncio.run(go())
+    assert got["invalid"] == [] and got["missing"] == [] and "SENSEX26O0881500CE" in got["quotes"]
+    assert got["quotes"]["SENSEX26O0881500CE"]["leg"]["bidprice"] == 199.5
+    assert len(kite.asked) == asked, "the contract was answered from the chain's own Kite call"
+
+
 def test_budget_check_fits_every_index_inside_the_kite_target():
     """Old code: no budget check. Nine indices x 2 expiries x 41 strikes x CE/PE in 400-name batches, pass + refresh,
     is 8 /quote calls a minute, inside a quarter of the 0.67/s target (40 a minute)."""

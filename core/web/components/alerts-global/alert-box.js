@@ -6,6 +6,7 @@
 // checks unreadable); INFO is folded (count only); Seen = acknowledged (local or server), folded. Order: unacknowledged
 // CRITICAL pinned on top newest first, then everything else newest first. Plain words: no codes, no ids.
 import {evaluate} from './model';
+import {alertMessage} from './alert-notice';
 import {captureLossText} from './service-alerts';
 import fx from './fx';
 import itemLevels from '../../lib/position-levels.js';
@@ -24,10 +25,21 @@ const WORD = {
   IDEA_GROUP: 'MORE IDEAS', IDEA_TAKEN: 'TAKEN', APPROACHING: 'NEW IDEA', ENTRY_DETECTED: 'ENTRY FOUND', SERVICE_DOWN: 'SERVICE', CAPTURE_LOSS: 'DATA LOST', BACKUP_DRIVE_MISSING: 'BACKUP', NEWS_SOURCE_SILENT: 'NEWS FEED', MIA_STOP_REACHED: 'RULE TRAIL', STOP_PRICE_DOUBT: 'PRICE NOT BELIEVABLE',
 };
 const TIER = {critical: 'crit', warn: 'act', good: 'ok', info: 'info'};
+const AFTER_CLOSE_WORD = 'OPEN AFTER CLOSE';   // owner 19 Nov 2026: a trade alert still open once the market has closed (./alert-session.js)
 const NO_LONGER_TAKEABLE = 'NO_LONGER_TAKEABLE';   // the ideas lifecycle's state word (core/ideas/alerts/lifecycle.py)
 const str = (v) => (v === null || v === undefined ? '' : String(v));
 const TAKEN_LINE = 'Taken, now on Trades.';   // T-3459 part 2
-const DECIDE ='Decide in Ideas; you buy in Kite if you choose.';
+
+/** T-4239 (owner 19 Nov 2026: "remove unwanted text"): an idea row's one line, the same words the Chrome notification reads
+ *  (alert-notice.js alertMessage: the levels and when, from the server's facts) else the stored plan line; then what the alert
+ *  adds (its priority, group, cost, exposure, order note). No "Ready, verified" again under the row's own word and no
+ *  "Decide in Ideas; you buy in Kite if you choose" sentence: the row says what it is. */
+export function ideaLine(e, planLine) {
+  const said = alertMessage(e).line || str(planLine).replace(/\.$/, '');
+  const detail = (str(e.detail) || str(e.label)).split('. ').filter((x) => x.replace(/\.$/, '') !== 'Ready, verified').join('. ');
+  const text = [said, detail, str(e.exposure).replace(/\.$/, ''), str(e.orderNote)].filter(Boolean).join('. ');
+  return `${text}${text ? '.' : ''}${str(e.parts?.late)}`;
+}
 
 /** Owner 10 Nov 2026 ("make sure the window is not flooded with alerts"): repeats fold. Alerts of one tier on one
  *  contract are ONE row (the first, newest, on top) with `count` and every `members` item, so Seen, Snooze and Clear act
@@ -130,7 +142,7 @@ function positionPlan(row) {
  * first received each alert (model.js readReceipts, T-2404: LATE is measured to that receipt, not to now).
  */
 export function alertBox({monitor, error = '', feedAt = null, isAcked = () => false, now, firstSeen = new Map(),
-  snoozedUntil = () => null, isDismissed = () => false, received = null}) {
+  snoozedUntil = () => null, isDismissed = () => false, received = null, market = 'unknown'}) {
   const live = [], seen = [], info = [], snoozed = [];
   const put = (item) => {
     if (isDismissed(item.id)) return;   // T-2037: cleared here; the server keeps it in history and the next read drops it
@@ -144,7 +156,8 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
     else live.push(full);
   };
   if (monitor) {
-    const {effects} = evaluate({monitor, now, fired: new Set(), acked: () => false, received});
+    // owner 19 Nov 2026: `market` = 'open' | 'closed' | 'unknown' (./alert-session.js); once closed a critical trade alert is a calm row (afterClose)
+    const {effects} = evaluate({monitor, now, fired: new Set(), acked: () => false, received, market});
     const groups = [];
     const cards = new Map((Array.isArray(monitor.queue?.items) ? monitor.queue.items : [])
       .filter((i) => i && i.payload?.idea_id).map((i) => [str(i.payload.idea_id), i]));
@@ -208,14 +221,15 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
         put({id: e.id, tier: lapsed ? 'act' : e.verified ? 'dec' : TIER[e.severity], word: lapsed ? 'NO LONGER READY' : e.verified ? WORD.READY_VERIFIED : WORD[e.event], event: e.event, severity: e.severity, source: e.source,
           kind: 'idea', ideaId: str(e.ideaId), actNow: ideaNeedsYou(e, served), lapsed, life: lives.get(str(e.ideaId)) || null, ...cardPlan(card),
           segment: alertSegment({tradingsymbol: e.tradingsymbol, symbol: e.symbol, category: e.category || e.alert?.category}), symbol: e.symbol, contract: str(e.symbol || e.tradingsymbol), quick: {symbol: str(e.tradingsymbol || e.symbol)},
-          line: `${[str(plans.get(str(e.ideaId))).replace(/\.$/, ''), str(e.detail) || str(e.label), str(e.exposure).replace(/\.$/, ''), str(e.orderNote)].filter(Boolean).join('. ')}. ${DECIDE}${str(e.parts?.late)}`, levels: card ? ideaLevelsLine(card) : '', news: e.news || null, record: records.get(str(e.ideaId)) || [],   // T-3611: the news warning, apart from the line
+          line: ideaLine(e, plans.get(str(e.ideaId))), levels: card ? ideaLevelsLine(card) : '', news: e.news || null, record: records.get(str(e.ideaId)) || [],   // T-3611: the news warning, apart from the line
           at: Number.isFinite(e.at) ? e.at : null, desk: true, focus: str(card?.event_id || e.id)});
         continue;
       }
       const trade = tradeLinkOf(e);   // T-2507: your trade's alert opens it on Trades; any other opens in Ideas
       const row = rows.get(str(e.positionId)) || null;
-      put({id: e.id, tier: TIER[e.severity] || 'info', word: WORD[e.event] || str(e.label).toUpperCase().slice(0, 14),
-        event: e.event, severity: e.severity, source: e.source, kind: trade || row || e.positionId ? 'trade' : 'idea', actNow: actNowEffect(e) || servedAlert(e), ...positionPlan(row), symbol: e.symbol, contract: str(e.tradingsymbol || e.symbol), segment: alertSegment({tradingsymbol: e.tradingsymbol, symbol: e.symbol, category: e.category || e.alert?.category}),
+      put({id: e.id, tier: TIER[e.severity] || 'info', word: e.afterClose ? AFTER_CLOSE_WORD : WORD[e.event] || str(e.label).toUpperCase().slice(0, 14),
+        event: e.event, severity: e.severity, source: e.source, kind: trade || row || e.positionId ? 'trade' : 'idea', ...(e.afterClose ? {afterClose: true} : {}),
+        actNow: !e.afterClose && (actNowEffect(e) || servedAlert(e)), ...positionPlan(row), symbol: e.symbol, contract: str(e.tradingsymbol || e.symbol), segment: alertSegment({tradingsymbol: e.tradingsymbol, symbol: e.symbol, category: e.category || e.alert?.category}),
         quick: {symbol: str(e.tradingsymbol || e.symbol), positionId: e.positionId ?? null},   // T-1475: the contract's quick view
         line: str(e.parts?.message || e.label) + str(e.parts?.late), at: Number.isFinite(e.at) ? e.at : null, trade, desk: !trade});
     }
@@ -227,7 +241,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
       const at = Date.parse(n.at || '');
       put({id: `act:${n.idea_id}`, tier: 'dec', word: WORD.READY_VERIFIED, event: 'READY_VERIFIED', severity: 'good', source: 'idea',
         kind: 'idea', ideaId: str(n.idea_id), actNow: true, contract: str(n.label).replace(/^(Buy|Sell) /, ''), segment: 'other',
-        line: `In Ideas › Act now. ${DECIDE}`, at: Number.isFinite(at) ? at : null, desk: true, focus: str(n.event_id || n.key)});
+        line: 'In Ideas › Act now.', at: Number.isFinite(at) ? at : null, desk: true, focus: str(n.event_id || n.key)});
     }
     const today = istDateKey(now);
     for (const [ideaId, row] of taken) {

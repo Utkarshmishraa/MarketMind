@@ -1,0 +1,19 @@
+# Paper capital scenarios (owner, 19 Nov 2026, 21:00: "start with 1, 2, 3, 4, 5 lakh capital as the investment amount;
+# initially when automated trading starts I will start with 1 lakh"). PAPER / SIMULATED evidence only: read by
+# ideas/paper_capital.py to replay the stored paper ledger (one lot per idea, costs and slippage already inside the
+# per-lot figures) on each capital. Nothing here approves, sizes, blocks, routes or places anything: no alert, gate or
+# order reads it (D-006: personal limits are advisory). Kept out of paper_ledger.yaml and costs.yaml on purpose: those
+# files are part of the backtest gate version (backtest gate_store), and this change must not stale a backtest result.
+#
+# risk_per_trade_pct: the owner's preferred fixed-fraction risk per trade (settings registry ops.backtest_sizing, T-4129:
+#   0.25-0.5 %; the top of that range is used for the paper replay, because a lower share buys even fewer lots).
+# heat_cap_pct and daily_loss_limit_pct: no exchange, SEBI or broker source sets them (SEBI/HO/MIRSD/MIRSD-PoD-1/P/CIR/2023/73
+#   only mandates the F&O loss-statistics disclosure; Zerodha Varsity calls 1-3 % a thumb rule): UNCALIBRATED.
+paper_capital:
+  scenarios_rupees: [100000, 200000, 300000, 400000, 500000]
+  default_rupees: 100000          # the owner's first real capital
+  risk_per_trade_pct: 0.5
+  heat_cap_pct: 2.0               # UNCALIBRATED: most open risk (stop distance x lots) at one time, % of capital
+  daily_loss_limit_pct: 2.0       # UNCALIBRATED: new paper entries stop for the day once the booked day loss reaches this
+  sessions: 25                    # the paper history replayed: the newest sessions that hold ledger rows
+  month_sessions: 21              # sessions that make "about a month" in the rupee-per-month reading

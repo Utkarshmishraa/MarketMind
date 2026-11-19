@@ -7,7 +7,7 @@ import {describe, expect, it} from 'vitest';
 import {renderWithQuery} from './support/render-query';
 import {OiSymbolBlock, oiFigures} from '../components/market-insight/OiAnalyticsTab.jsx';
 import {contractLabel} from '../components/chart/model';
-import {freezeFooter} from '../components/chart/teaching';
+import {freezeFooter} from '../lib/chart-teaching';
 import * as F from './market-insight-fixtures.js';
 
 const seen = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ');

@@ -73,7 +73,7 @@ def cfg_file(tmp_path):
 class Harness:
     def __init__(self, tmp_path, cfg_path, *, ban=(), premium=(120.0, None), contracts=None, clock=NOW, loopback=True,
                  rate=60, ban_loaded=True, submit_allowed=lambda family: (True, "test: certified + approved"),
-                 hold=None, premium_error=None):
+                 hold=None, premium_error=None, paper_only=lambda family: False):
         self.live = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
         self.live.initialize()
         self.premium_calls = 0
@@ -100,7 +100,8 @@ class Harness:
         self.app.include_router(build_router(None, self.service, self.live, now=lambda: clock, catalogue=catalogue,
                                              premium=premium_fn, entry_quote=self.quoted_entry, settings_path=cfg_path,
                                              engine_url="http://engine.invalid", loopback_only=loopback,
-                                             rate_per_minute=rate, submit_allowed=submit_allowed))
+                                             rate_per_minute=rate, submit_allowed=submit_allowed,
+                                             paper_only=paper_only))   # 19 Nov 2026: the shipped list makes 44 EMA paper only; None = it
         self.host = "127.0.0.1"
 
     async def quoted_entry(self, contract):
