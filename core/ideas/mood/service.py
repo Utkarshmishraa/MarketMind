@@ -46,9 +46,16 @@ _log = logging.getLogger(__name__)
 CALLER = "ideas-mood"
 UPSTREAM_S = 3.0   # technical: one upstream read's deadline (a slow source is a missing part, never a slow page)
 STOCK_CACHE_MAX = 400   # technical: kept stock moods (oldest dropped first)
+WAITED_LOG_S = 0.5   # technical: a read of the every-index list that waited this long for its build is logged with its reason
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
 SOURCE_DOWN = ("INSIGHT_UNREACHABLE", "KITE_SESSION_EXPIRED")   # ideas.market_context: the source did not answer
-STOCK_POSITIONING_GAP ="option chains are recorded for the indices only (no stock chain is stored)"
+STOCK_POSITIONING_GAP = "option chains are recorded for the indices only (no stock chain is stored)"
+
+
+def stock_not_applicable() -> list[dict]:
+    """The two parts that never apply to a stock, said once per stocks read. T-4155 (live 19 Nov 2026: a stock read was
+    4.5 KB per stock every minute): the same 400 bytes rode in every stock's mood and no page read them there."""
+    return [P.missing("positioning", STOCK_POSITIONING_GAP), P.missing("cues", "the overnight cue is read for the indices")]
 CONFIG_OFF = {"label": comp.NO_DATA, "available": False, "information_only": True,
               "reason": "the market mood is off: its settings could not be read"}
 
@@ -398,15 +405,17 @@ class MoodService:
         except Exception:  # noqa: BLE001 - no history file yet, or not readable here
             rebuilt = []
         rc = self.cfg["record"]
+        from shared.contracts.kite_names import INDEX_LABELS
+        shown = INDEX_LABELS.get(symbol, symbol)   # T-4055 (live 19 Nov 2026: "NIFTYNXT50 closed higher on 0 of 2"): an index by its plain name
         # T-3834: rows are counted by the word of their raw score under today's cut-offs (old labels are re-read)
-        label_rate = rec.base_rate(live, symbol=symbol, label=mood.get("label_word") or mood["label"], point=point,
+        label_rate = rec.base_rate(live, symbol=shown, label=mood.get("label_word") or mood["label"], point=point,
                                    min_sessions=rc["min_sessions"],
                                    word_of=lambda r: comp.word_for(r.get("score"), r.get("label"), self.cfg))
         merged = rec.merge_reads(live, rebuilt)
         per_part = {}
         for p in mood["parts"]:
             if p.get("reading") is not None:
-                per_part[p["key"]] = rec.part_rate(merged, symbol=symbol, key=p["key"], reading=p["reading"], point=point,
+                per_part[p["key"]] = rec.part_rate(merged, symbol=shown, key=p["key"], reading=p["reading"], point=point,
                                                    min_sessions=rc["min_sessions"], name=p["name"])
         return {"label": label_rate, "parts": per_part, "point": point}
 
@@ -679,8 +688,6 @@ class MoodService:
             parts = [backdrop, vol, self._news_part(items, sym, index=False, day=today),
                      P.price(q, self.cfg, as_of=_iso(self._quote_time(q, now)))]
             mood = self._finish(sym, "stock", [dict(p) for p in parts], (q or {}).get("last_price"), now)
-            mood["not_applicable"] = [P.missing("positioning", STOCK_POSITIONING_GAP),
-                                      P.missing("cues", "the overnight cue is read for the indices")]
             out.append(mood)
         return out
 
@@ -723,7 +730,11 @@ class MoodService:
             else:
                 missing.append(s)
         if missing:
+            began = clk.monotonic()
             await self._build_stocks(missing)
+            waited = clk.monotonic() - began
+            if waited >= WAITED_LOG_S:   # T-4029: stock moods the read had to wait for (never kept, or too old to serve)
+                _log.warning("mood_stocks_waited waited_s=%.2f built=%d asked=%d", waited, len(missing), len(clean))
         if behind:
             self._stocks_due.update(behind)
             if self._stocks_refresh is None or self._stocks_refresh.done():
@@ -782,7 +793,26 @@ class MoodService:
                 self._index_list.rebuild_behind("all", hard, None, self._build_all_indices)
             return hit[1]
         self._index_list.stats["built"] += 1
-        return await self._index_list.build("all", hard, None, self._build_all_indices)
+        why = self._why_waiting(hit, hard, now)
+        began = clk.monotonic()
+        answer = await self._index_list.build("all", hard, None, self._build_all_indices)
+        waited = clk.monotonic() - began
+        if waited >= WAITED_LOG_S:
+            # T-4029 (live 19 Nov 2026: p95 1.0 s over 726 reads in session, cause not named by any line): one line per read
+            # that waited for the build, with why the kept list could not be served at once
+            _log.warning("mood_indices_waited waited_s=%.2f reason=%s", waited, why)
+        return answer
+
+    def _why_waiting(self, hit: Any, hard: tuple, now: datetime) -> str:
+        """Why a read of the every-index list had to wait for its build (words for the log line)."""
+        kept = self._index_list.kept.get("all")
+        if hit is not None:
+            return "a part of the kept list was out of date"
+        if kept is None:
+            return "no list was kept yet (first read after a start)"
+        if kept[1] != hard:
+            return "the day or the session state changed"
+        return "the kept list was too old to serve"
 
     async def _build_all_indices(self) -> list[dict]:
         out = []
@@ -898,7 +928,8 @@ def build_router(idea_store=None, market=None, service: MoodService | None = Non
         s = svc()
         if not s:
             return {**CONFIG_OFF, "items": []}
-        return {"items": await s.stocks([x for x in symbols.split(",") if x.strip()]), "information_only": True}
+        return {"items": await s.stocks([x for x in symbols.split(",") if x.strip()]), "not_applicable": stock_not_applicable(),
+                "information_only": True}
 
     @api.get("/api/ideas/mood/insights")
     async def insights():

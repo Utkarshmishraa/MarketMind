@@ -12,6 +12,7 @@ export const PAGE_NAMES = Object.freeze({
   '/ai': 'AI',   // T-3409 (owner 12 Nov 2026): the AI is its own page again (was System › AI)
   '/system': 'System',
   '/development': 'Development board',
+  '/trades?tab=day': 'Day review',   // owner 19 Nov 2026: Trades > Day review
   '/trades?tab=holdings': 'Holdings',   // T-1399: Trades > Holdings
   '/research?tab=paper': 'Paper',   // T-1399: Research > Paper
 });

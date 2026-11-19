@@ -181,8 +181,11 @@ RETRIED_SOURCES = frozenset({WATCHLIST, INDEX, SHOCK, INDEX_EXPANSION})   # T-37
 
 
 def _row_id(row: Row, session: date, retry_close: datetime | None) -> str:
-    """The trigger id of a level row: its first candle's id as always; a retry adds its own candle close."""
-    parts = ("option_lane", session.isoformat(), row.source, row.family, row.root, row.side, round(row.level, 2))
+    """The trigger id of a level row: its first candle's id as always; a retry adds its own candle close.
+    T-3744 / F-15 (fable review A): the id is the session, source, family, root and side and NOT the level: an index level can
+    come from the stored day candle or from 1-minute bars (they differ by ticks) and the evening list is re-read, so an id with
+    the level made a restart or a rebuilt list alert the same stock and side twice. The level stays a fact of the row."""
+    parts = ("option_lane", session.isoformat(), row.source, row.family, row.root, row.side)
     return stable_id(*parts) if retry_close is None else stable_id(*parts, "retry", retry_close.isoformat())
 
 

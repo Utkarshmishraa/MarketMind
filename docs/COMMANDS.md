@@ -96,6 +96,7 @@ by kind (`hotfix_plan.py walks_kind`); the dev gate's lane budget and the code-i
 | 28 | A backup restore into WSL (`/var/tmp`) filled D: to 0.2 GB on 16 Nov: Ubuntu went read-only, then would not start (`CreateInstance/E_FAIL`); the WSL disk and the live Docker disk both live on D: and never shrink by themselves | Check `Get-PSDrive D` first; restore large data to E: (never C:, owner 16 Nov); free D: by moving to E: or deleting only backups verified on E: (robocopy /L) |
 | 29 | `powershell.exe: Invalid argument` (also `cmd.exe`) for every Windows program started in WSL from a Linux folder (`/var/tmp`, `/tmp`, `/root`); the nightly suite of 16 Nov failed 7 tests of `tests/ops/test_volume_copy_rollback_fallback.py` this way (T-3712) | since the WSL crash of row 28 the share `\\wsl.localhost\Ubuntu-22.04\` does not answer (`Test-Path` False; `\\wsl$\Ubuntu-22.04\` True), and WSL hands a Windows program its caller's Linux folder through that share | start Windows programs from a Windows-drive folder (`cd /mnt/d/MarketMind` first; a test passes `cwd=` the program's own folder). Owner step, off-market with the stack resting: restart the PC (or `wsl --shutdown`) to bring the share back |
 | 30 | A deploy or `mm start` says `FAILED (Run-Docker exit 1)` while every service came up healthy (17 Nov 16:18, 19:30, 19:33 IST, T-4060) | after the up Run-Docker read a line from the jobs container with an inline `python -c "..."`: Windows PowerShell 5.1 drops the inner double quotes on the way to docker.exe, Python wrote a SyntaxError on stderr, and under ErrorAction Stop `2>&1` turns a stderr line into a terminating error | fixed: the reads after the up go through `Get-MmJobsLine` (DeployImages.ps1: plain words, never throws; a failed read is one plain line) and the line comes from `python -m jobs.cli rebuild-wait`. Never pass a quoted inline program to a native command from PowerShell |
+| 31 | A core test that passes in the repository fails in a plain WSL copy of `core/` alone, e.g. `jobs/tests/test_owner_17nov_deploy_rebuild_wait.py::test_at_the_cut_off_a_younger_request_starts_with_the_normal_pool` (18-19 Nov, T-4078) | `shared.session.freeze_anchors` reads the day hold's window ends from `MIA_FREEZE_START` / `MIA_FREEZE_END` (what the deploy passes a container), else from `scripts/mm_policy.py` and `deploy/ops.conf` beside `core/`; a copy of `core/` alone has neither, so the whole trading day counts as held | copy the whole repository (`git -c core.eol=lf archive <sha> \| tar -x -C /var/tmp/x`, known problem 13), or set the two variables in the test; that test now sets them itself |
 
 ## Which shell runs what
 
@@ -437,6 +438,8 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider shared/observability/tests/test_t4131_http_chain.py ideas/tests/test_t4131_market_events_layers.py ideas/tests/test_market_events.py market_data/tests/test_t827_replay_service.py'
 # T-4132 the chain on trades and broker (headers, error shape, hidden portfolio bodies, budgets, broker body limit)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider trades/tests/test_t4132_http_chain.py shared/observability/tests/test_t4131_http_chain.py && cd broker && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_t4132_http_chain.py'
+# Paper capital 1-5 lakh (owner 19 Nov 2026): the paper ledger replayed on each capital (risk-budget lots, cash, heat cap, daily loss limit), GET /api/ideas/paper-capital (web Vitest file tests/paper-capital.test.jsx)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_paper_capital.py'
 # Ops / Docker / policy tests (repository root)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops'
 # T-1515 page speed: endpoint budgets (core/config/ui/perf-budget.json apiP95Ms / pages.desk.refreshP95Ms), the list
@@ -524,7 +527,7 @@ python -m backtest.tools.pullback_model_bench --data <backup>/replay-data/data/b
 python -m backtest.tools.pullback_testset --work /var/tmp/<own>/work --out <worktree>/ai/src/aiad/intelligence/pullback_testset.jsonl
 # Score prompt versions by hand (report only; --record <aiad.sqlite3> records and may promote): the same throwaway AI-image container as the measure step above, python -m aiad.intelligence.pullback_eval --off-market [--version v2] [--limit 20]
 # LoRA data and plan, no training (full training needs torch/peft/transformers/bitsandbytes and the full Qwen3-8B weights, not on this PC): python -m aiad.intelligence.pullback_lora --off-market --dry-run --out <folder>
-# Hand-run checks (read-only, off-market, from core with the core venv): python -m collector.first_bar_compare --store <collector data root> --session YYYY-MM-DD --kite fut.json (T-3071: an index future's first 1-minute bar against Kite's candle); python -m trades.console_compare <tradebook.csv> --day YYYY-MM-DD (a Zerodha Console Tradebook day against the Tracker's fills); python -m backtest.selection.cli build|train|report (the SHADOW selection-model research pipeline, T-184; no live effect)
+# Hand-run checks (read-only, off-market, from core with the core venv): python -m collector.first_bar_compare --store <collector data root> --session YYYY-MM-DD --kite fut.json (T-3071: an index future's first 1-minute bar against Kite's candle); python -m trades.console_compare <tradebook.csv>; T-3752: the owner's Console tradebook CSVs of an inbox folder paired into round trips, gross before charges, read-only: `python -m trades.console_import <inbox folder> [--out trips.json]` (tests: trades/tests/test_t3752_console_import.py) --day YYYY-MM-DD (a Zerodha Console Tradebook day against the Tracker's fills); python -m backtest.selection.cli build|train|report (the SHADOW selection-model research pipeline, T-184; no live effect)
 # T-3623 hand-run fine-tune tools (off-market, GPU, the training venv /opt/marketmind/lora-venv; usage in each module's docstring): ai/src/aiad/intelligence/pullback_lora_train.py (QLoRA run), pullback_lora_gguf.py (GGUF for Ollama import), pullback_lora_serve.py (Ollama-shaped scorer on 127.0.0.1:11436), python -m aiad.intelligence.setup_scorecard / pullback_replay / pullback_audit / dev_panel / alert_lessons / overnight_report / round3_review (round 3 evaluation and the experiment folder)
 # T-3111 alert truth: liquidity alerts on open legs only, a failed read never opens one, real hold words, history acks through the alert, stored Ideas verdicts and the day's story (web Vitest file tests/t3111-delivery.test.js)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3111_alert_truth.py'
@@ -635,7 +638,10 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mn
   --exclude=./.next -cf - . | tar -C /var/tmp/vt/core/web -xf -`) and `core/config` beside it (`/var/tmp/vt/core/config`;
   the client imports `../../config/ui/*.json`: without it every chart file fails "Failed to load url"), then
   `PATH=/opt/node/bin:$PATH bash /mnt/d/MarketMind/scripts/collaboration-targeted.sh /var/tmp/vt/core/web tests/<file>.test.js` (it links node_modules that
-  match the lock, known problem 21) and delete the copy.
+  match the lock, known problem 21) and delete the copy. `tests/fact-homes.test.ts` (and any test that reads a Python
+  file by its repository path) also reads `core/ideas/regime_vocab.py`, `core/ideas/desk_view_kpis.py`,
+  `core/ideas/header_facts.py`, `core/trades/kite_check.py` and `core/trades/view_parts.py`: copy those files to the same
+  paths under `/var/tmp/vt/core/` too (T-4080), or it fails with "no such file" in a plain copy.
 - **T-1434 Backtest sample wording (verified 23 Oct; WSL, isolated Linux source copy, `core/web`):**
   `./node_modules/.bin/vitest run tests/t1403-page-screens.test.js --maxWorkers=2 --minWorkers=1`.
   The old `vitest run components/backtesting` filter selects no tests. For the mocked browser checks, from the
@@ -661,7 +667,22 @@ python -X utf8 scripts/tasks.py list --owner Codex
 python scripts/tasks.py export --check
 python scripts/tasks.py update T-123 --check '{"kind":"http","path":"/api/ideas/status","json":"status","expect":"== ready"}'
 python -X utf8 scripts/live_checks.py run [--record] [--any-time]
+python -X utf8 scripts/board_proposals.py propose [--day YYYY-MM-DD] [--since-days 3]
+python -X utf8 scripts/board_proposals.py apply --confirm [T-123 ...]
+python -X utf8 scripts/readiness_record.py [--day YYYY-MM-DD] [--offline]
 ```
+- T-3743 DONE proposals: `board_proposals.py propose` reads the evidence files of `local-data/live-checks/` (the runner's
+  `<day>.jsonl` and a hand sweep's `*-checks.jsonl`) and the board, and writes `local-data/live-checks/done-proposals.md`:
+  READY (newest evidence PASS, IN REVIEW, commit in the live build), NOT LIVE, FAILED, OTHER. `apply --confirm` moves the
+  READY tickets (or the named ones) to DONE with the evidence note through `tasks.py`; without `--confirm` it refuses.
+  No network, never a ticket that is not READY. Test: `tests/ops/test_t3743_board_proposals.py`.
+- T-3743 perf tickets: the watchdog's perf capture closes a `[perf]` ticket by itself after `PERF_AUTOCLOSE_SESSIONS` (5)
+  session days in a row within budget, each with at least `PERF_AUTOCLOSE_MIN_PROBES` (3) probes inside the session
+  (deploy/ops.conf; 0 sessions = off; "in session" is `shared.session`). Test: `tests/ops/test_t3743_perf_autoclose.py`.
+- T-3754 readiness record: `readiness_record.py` reads the live app's reliability read (GET only) and the host's own
+  records and writes `local-data/reviews/readiness-<day>.md` (the six gates: PASS only with evidence, an unread or
+  unknown criterion keeps a gate PARTIAL) and one row a day in `readiness-history.jsonl` (days in a row without a FAIL).
+  `--offline` reads no live app. Test: `tests/ops/test_t3754_readiness_record.py`.
 - T-2685 live checks: `--check '<json>'` (add/update; `none` removes) stores one validated check per ticket in the
   database and `docs/board.json` (not BOARD.md); kinds http / log / event, format in `scripts/live_checks.py`
   (`python scripts/live_checks.py validate '<json>'`). `live_checks.py run` GETs the live app read-only (one read at a

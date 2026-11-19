@@ -1,7 +1,7 @@
 'use client';
 
 import {useQuery} from '@tanstack/react-query';
-import {fetchLedger, fetchPaperScorecard, fetchPaperToday} from '@/components/paper-ledger/model';
+import {fetchLedger, fetchPaperCapital, fetchPaperScorecard, fetchPaperToday} from '@/components/paper-ledger/model';
 import {QUERY_KEYS, POLL_DEFAULTS} from '@/hooks/query-core';
 
 export type PaperLedgerKind = 'LIVE' | 'REPLAY';
@@ -32,6 +32,15 @@ export const usePaperToday = () => useQuery({
 export const usePaperScorecard = () => useQuery({
   queryKey: QUERY_KEYS.paperScorecard,
   queryFn: () => fetchPaperScorecard(fetch),
+  staleTime: 300_000,
+  refetchInterval: 300_000,
+  ...POLL_DEFAULTS,
+});
+
+/** Owner 19 Nov 2026: what the stored paper ledger would have made on one capital (1-5 lakh); a nightly-built ledger, so polled slowly. */
+export const usePaperCapital = (capital: number) => useQuery({
+  queryKey: QUERY_KEYS.paperCapital(capital),
+  queryFn: () => fetchPaperCapital(fetch, capital),
   staleTime: 300_000,
   refetchInterval: 300_000,
   ...POLL_DEFAULTS,

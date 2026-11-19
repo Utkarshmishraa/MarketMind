@@ -86,6 +86,10 @@ class LaneDeps:
     # T-3658: waits seconds (the live lane: ideas.clock.sleep); a failed price read is read once more within the close
     # (runner._read_again). None: no second read, the next close retries (a replay, a test)
     sleep: Callable[[float], Awaitable[Any]] | None = None
+    # owner 19 Nov 2026 21:00: the families that are paper only now (ideas/family_standing.paper_families): a decision of
+    # one is recorded and tracked as an alert would be, silent (option_lane/paper.mark). Called on a worker thread (it
+    # reads the paper ledger file). None: none (a replay, a test)
+    paper_families: Callable[[], frozenset] | None = None
 
 
 @dataclass(frozen=True)

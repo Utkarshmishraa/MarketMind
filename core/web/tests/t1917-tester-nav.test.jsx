@@ -49,13 +49,13 @@ describe('T-1917 the header by role', () => {
     expect(nav.map(n => n[0])).toEqual(TESTER);
     expect(nav.some(n => n[1])).toBe(false);
     expect(nav.find(n => n[0] === 'AI')[2]).toBe('/ai');
-    expect(tabsOf(html)).toEqual([['Open', false], ['History', false], ['Strategies', false], ['Holdings', false]]);
+    expect(tabsOf(html)).toEqual([['Open', false], ['History', false], ['Day review', false], ['Strategies', false], ['Holdings', false]]);
   });
   it('the owner keeps every page and the Holdings tab', () => {
     const html = render(<Shell>content</Shell>, {role: 'live', access: 'owner', readOnly: false});
     expect(navOf(html).map(n => n[0])).toEqual(OWNER);
     expect(navOf(html).some(n => n[1])).toBe(false);
-    expect(tabsOf(html)).toEqual([['Open', false], ['History', false], ['Strategies', false], ['Holdings', false]]);
+    expect(tabsOf(html)).toEqual([['Open', false], ['History', false], ['Day review', false], ['Strategies', false], ['Holdings', false]]);
   });
   // T-3409: AI is a page of its own, so the owner's demo switch (T-1082) takes it out of the owner's menu too
   it('the owner menu has no AI page while AI is hidden for a demo', () => {
@@ -76,7 +76,7 @@ describe('T-1953 before the role arrives', () => {
     // the page menu and page tabs (the status chips' Ready chip links System › Health for every viewer: not a page link)
     const h = header(html), menus = h.slice(h.indexOf('aria-label="Pages"'), h.indexOf('data-testid="status-chips"'));
     expect(menus).not.toMatch(/<a [^>]*href="\/system"/);
-    expect(tabsOf(html)).toEqual([['Open', false], ['History', false], ['Strategies', false], ['Holdings', false]]);
+    expect(tabsOf(html)).toEqual([['Open', false], ['History', false], ['Day review', false], ['Strategies', false], ['Holdings', false]]);
   });
   it('a held entry keeps its box: the same element class and content, hidden by visibility (never display: none)', () => {
     // T-3380: the held entries are checked on the drawn header (they were regexes over Strip.jsx and PageBar.tsx)

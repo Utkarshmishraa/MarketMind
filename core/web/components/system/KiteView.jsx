@@ -113,7 +113,7 @@ export default function KiteView({config}) {
     : kiteTabView({item, status: kite.isError ? null : kite.data || null, error: reason, phase: phaseOf(config, now), now});
   const usage = board.loading ? undefined : header?.kite_usage || null;
   const boardFailed = board.failed && !board.body;
-  const kpis = kiteAccountsKpis({state, usage, boardFailed, at: board.body?.computed_at || null});   // T-4139: each tile's read time
+  const kpis = kiteAccountsKpis({state, usage, boardFailed, at: board.body?.computed_at || null, accounts: kiteAccounts.data?.accounts});   // T-4139: each tile's read time
   const summary = kiteUsageSummary(usage || null, boardFailed ? `the Kite use could not be read: ${board.reason}` : '');
   const cards = [
     // T-3852: one card per Kite account, the main book first, each with its own verified state (owner 16 Nov 2026: the

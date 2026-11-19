@@ -1,25 +1,25 @@
 /* T-2771 / T-3098: Tomorrow's watchlist and how the last list did (the Dashboard card). Moved out of the old Desk's
    stylesheet when the old Desk was deleted (T-3266). App tokens only (app/ui-tokens.css). */
-.scanline { flex: none; margin: 0 0 4px; padding: 3px 8px; border: 1px solid var(--line); border-radius: var(--radius); font-size: var(--f12); color: var(--text); }
+.scanline { flex: none; margin: 0 0 var(--sp2); padding: 3px var(--sp4); border: 1px solid var(--line); border-radius: var(--radius); font-size: var(--f12); color: var(--text); }
 .scanline[data-tone="mute"] { color: var(--muted); }
 .scanline summary { cursor: pointer; }
-.scanlist { margin: 4px 0 2px; padding-left: 16px; overflow-wrap: break-word; }
-.wlResults { margin-top: 6px; overflow-wrap: break-word; }
+.scanlist { margin: var(--sp2) 0 var(--sp1); padding-left: var(--sp6); overflow-wrap: break-word; }
+.wlResults { margin-top: var(--sp3); overflow-wrap: break-word; }
 .wlResults p { margin: 3px 0; }
 .wlMuted { color: var(--muted); }
-.wlShares { columns: 220px; column-gap: var(--gap); margin: 6px 0; }
-.wlShare { break-inside: avoid; margin: 0 0 var(--gap); padding: 5px 8px; border: 1px solid var(--line); border-radius: var(--radius); }
+.wlShares { columns: 220px; column-gap: var(--gap); margin: var(--sp3) 0; }
+.wlShare { break-inside: avoid; margin: 0 0 var(--gap); padding: 5px var(--sp4); border: 1px solid var(--line); border-radius: var(--radius); }
 .wlHead { display: flex; justify-content: space-between; gap: var(--gap); }
 .wlWord { color: var(--muted); }
 .wlShare[data-verdict="WORKED"] .wlWord { color: var(--ok); }
 .wlShare[data-verdict="FADED"] .wlWord, .wlShare[data-verdict="NOT_REACHED"] .wlWord { color: var(--crit); }
-.wlMetrics { margin: 4px 0; }
+.wlMetrics { margin: var(--sp2) 0; }
 .wlMetrics > div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: var(--gap); }
 .wlMetrics dt { color: var(--muted); }
 .wlMetrics dd { margin: 0; }
 /* owner 12 Nov 2026: every Dashboard pick list is a grid of compact tiles (as many columns as fit the card, one on a
    phone): name and CE / PE chip, then the numbers as chips, then one short line. App tokens only. */
-.pickGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--card-min-w), 100%), 1fr)); gap: var(--gap); margin: 4px 0; padding: 0; list-style: none; }
+.pickGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--card-min-w), 100%), 1fr)); gap: var(--gap); margin: var(--sp2) 0; padding: 0; list-style: none; }
 .pick { min-width: 0; padding: var(--space) var(--pad); border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: break-word; }
 .pickHead, .pickFacts { display: flex; flex-wrap: wrap; gap: var(--space); align-items: center; }
 .pickFacts { margin-top: var(--space); font-variant-numeric: tabular-nums; }

@@ -34,6 +34,7 @@
   "dashboard": {
     "preopen": [
       "desk",
+      "now",
       "phase",
       "n50",
       "bank",
@@ -45,6 +46,7 @@
     ],
     "session": [
       "desk",
+      "now",
       "n50",
       "bank",
       "every-index",
@@ -56,6 +58,7 @@
     ],
     "closed": [
       "desk",
+      "now",
       "phase",
       "watchlist",
       "watchlist-results",

@@ -2,8 +2,8 @@
 
 The gate's config version (backtest/core/gate_store.py ``gate_config_version``) fingerprints the settings and
 the implementation files of the backtest. A deploy that touches one of those files gives the running code a new
-version, while the gate cache still holds cells built for the old one until the next rebuild (after 15:45, or the
-night run). Until then every new entry verdict is HOLD ``CONFIG_VERSION_MISMATCH`` with no current expectancy
+version, while the gate cache still holds cells built for the old one until the results are rebuilt (T-4211: a
+deploy starts no rebuild; by hand, or at the next scheduled slot). Until then every new entry verdict is HOLD ``CONFIG_VERSION_MISMATCH`` with no current expectancy
 figure (a label: D-013, no verdict holds anything).
 
 This module only makes that visible (System / Operations "batch health" alerts and a startup log line):
@@ -121,7 +121,7 @@ def version_reason(version: dict) -> str:
             text += "; it was started for an earlier version, so one more rebuild follows"
         return text
     changed, built_for = version.get("changed"), version.get("built_for")
-    after = "the previous results stay in use until the next rebuild"
+    after = "the previous build's results stay in use, labelled; they are rebuilt by hand or at the next scheduled slot"
     if rebuild.get("state") == "UNREADABLE":
         after += f" (the rebuild progress file could not be read: {rebuild.get('error')})"
     if built_for is None:
@@ -155,13 +155,13 @@ def assess(*, session: date, version: dict | None, counts: dict | None, mode: st
                 "rebuild": version.get("rebuild"),
                 "message": (f"Backtest results were built for another code version ({version.get('built_for')}; the "
                             f"running code is {version.get('version')}), so every new entry check has no backtest "
-                            f"figure until the rebuild: {reason}. {share} had none." + effect)}
+                            f"figure until the results are rebuilt (by hand, or at the next scheduled slot): {reason}. {share} had none." + effect)}
     if counts["blind"]:
         return {**base, "state": BLIND_EARLIER,
                 "plain_reason": (f"results are current again; earlier today {counts['blind']} of {counts['checked']} "
-                                 "entry checks had no backtest figure (before the rebuild)"),
+                                 "entry checks had no backtest figure (before the results were rebuilt)"),
                 "message": (f"Backtest results are current again, but earlier today {share} had no backtest figure "
-                            f"(code version change before the rebuild)." + effect)}
+                            f"(a code version change before the results were rebuilt)." + effect)}
     return {**base, "state": OK, "message": "Every backtest check today used results built for the running code."}
 
 

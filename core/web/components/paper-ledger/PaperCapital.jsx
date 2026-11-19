@@ -1,0 +1,97 @@
+'use client';
+// Owner 19 Nov 2026 ("how much money is being used for paper trading? start with 1, 2, 3, 4, 5 lakh; initially, when
+// automated trading starts, I will start with 1 lakh"): the card that says what the stored paper ideas would have made
+// in rupees on each capital. A Capital selector (1-5 lakh), the table of every capital (by the risk rule: lots from a
+// risk budget, and apart, one lot of everything) and, in the popup, the chosen capital by idea type and by instrument.
+// Used by Research > Paper (./PaperBoard) and by the Trades day review (the hook returns one card). Formatting only
+// (./paper-capital): every figure and skip reason comes from the server (GET /api/ideas/paper-capital). PAPER / SIMULATED.
+import Loading from '@/components/ui/Loading';
+import {useState} from 'react';
+import {Chip, ChoiceChips, DataTable, DetailPanel} from '@/components/ui';
+import {usePaperCapital} from '@/hooks/usePaperLedger';
+import {CAPITAL_HELP, CAPITAL_TITLE, PAPER_CAPITAL_LABEL, capitalChoices, capitalLabel, capitalView} from './paper-capital';
+import own from './PaperToday.module.css';
+import fig from '@/components/backtesting/BacktestScreens.module.css';
+
+const DEFAULT_CAPITAL = 100000;   // the owner's first real capital (config/paper_capital.yaml default_rupees)
+const col = (key, header, render, extra = {}) => ({key, header, label: typeof header === 'string' ? header : key, render, align: extra.align, ...extra});
+
+const SCENARIO_COLUMNS = [
+  col('capital', 'Capital', r => <b>{r.label}</b>),
+  col('taken', 'Ideas a day', r => r.risk.perSession, {align: 'end', label: 'Ideas taken a day (risk rule)'}),
+  col('net', 'After costs', r => <span className={fig.fig} data-tone={r.risk.netTone}>{r.risk.net}</span>, {align: 'end', label: 'After costs (risk rule)'}),
+  col('ret', 'Return', r => <span className={fig.fig} data-tone={r.risk.netTone}>{r.risk.ret}</span>, {align: 'end', label: 'Return (risk rule)'}),
+  col('fall', 'Biggest fall', r => r.risk.fall, {align: 'end', label: 'Biggest fall (risk rule)'}),
+  col('month', 'About a month', r => <span className={fig.fig} data-tone={r.risk.netTone}>{r.risk.month}</span>, {align: 'end', label: 'About a month (risk rule)'}),
+  col('oneNet', '1 lot each', r => <span className={fig.fig} data-tone={r.oneLot.netTone}>{r.oneLot.net}</span>, {align: 'end', label: 'After costs, 1 lot of every idea'}),
+  col('oneFall', 'Fall, 1 lot each', r => r.oneLot.fall, {align: 'end', label: 'Biggest fall, 1 lot of every idea'}),
+];
+const FACE = ['capital', 'taken', 'net', 'ret', 'oneNet'];
+
+const FAMILY_COLUMNS = [
+  col('title', 'Idea type', r => r.title),
+  col('taken', 'Taken', r => `${r.taken} of ${r.ideas}`, {align: 'end'}),
+  col('lots', 'Size', r => r.lots),
+  col('net', 'After costs', r => <span className={fig.fig} data-tone={r.tone}>{r.net}</span>, {align: 'end'}),
+  col('ret', 'Return', r => <span className={fig.fig} data-tone={r.tone}>{r.ret}</span>, {align: 'end'}),
+  col('fall', 'Biggest fall', r => r.fall, {align: 'end'}),
+  col('worst', 'Worst day', r => r.worst),
+  col('skips', 'Not taken', r => r.skips.join(' · ') || '—'),
+];
+const INSTRUMENT_COLUMNS = [
+  col('name', 'Instrument', r => r.name),
+  col('ideas', 'Ideas', r => r.ideas, {align: 'end'}),
+  col('lot', 'Lot', r => <>{r.lot}{r.lotCheck ? <> <Chip tone="act">{r.lotCheck}</Chip></> : null}</>),
+  col('cost', 'One lot costs', r => r.cost, {align: 'end'}),
+  col('risk', 'One lot risks', r => r.risk, {align: 'end', label: 'One lot risks at its stop'}),
+  col('needs', 'Capital it fits', r => r.needs, {align: 'end', label: 'Capital where one lot fits the risk budget'}),
+  col('passes', 'Ideas that fit', r => r.passes, {align: 'end', label: 'Ideas that fit this capital'}),
+];
+
+function Table({label, columns, rows, face}) {
+  return <DataTable label={label} columns={columns} rows={rows} rowKey={r => r.key} face={face} pageSize={10} />;
+}
+
+/** The popup: the chosen capital by idea type and by instrument, with what was not taken and why. */
+function Detail({view}) {
+  return <div data-testid="paper-capital-detail">
+    <DetailPanel label={`Paper on ${view.capitalText}`}
+      tiles={[{key: 'net', label: 'After costs', value: view.total.net, foot: `${view.total.taken} of ${view.total.ideas} ideas taken`, tone: view.total.netTone},
+        {key: 'ret', label: 'Return', value: view.total.ret, foot: view.window},
+        {key: 'fall', label: 'Biggest fall', value: view.total.fall, foot: view.total.worst}]}
+      why={<><Chip tone="dec">{PAPER_CAPITAL_LABEL}</Chip> {view.rules[0]}</>}
+      rows={[{key: 'sizing', label: 'Size', value: view.rules[1]}, {key: 'limits', label: 'Limits', value: view.rules[2]},
+        {key: 'skips', label: 'Not taken', value: view.total.skips?.join(' · ') || null}, {key: 'slip', label: 'Slippage', value: view.slippage}]} />
+    <h3 className={fig.sub}>By idea type, {view.capitalText}</h3>
+    <Table label="Paper by idea type on this capital" columns={FAMILY_COLUMNS} rows={view.families} face={['title', 'taken', 'net', 'skips']} />
+    <h3 className={fig.sub}>By instrument: what one lot costs and risks</h3>
+    <Table label="One lot of each instrument against the risk budget" columns={INSTRUMENT_COLUMNS} rows={view.instruments}
+      face={['name', 'risk', 'needs', 'passes']} />
+    <p className={own.line}>{view.rules[0]}.{view.tooBig ? ` ${view.tooBig} of ${view.total.ideas} ideas risk more in one lot than this, so they are not taken.` : ''}</p>
+    <p className={own.line}>1 lot each = one lot of every idea, whatever it risks, when the cash is there.</p>
+    <p className={own.line}>{view.note}</p>
+  </div>;
+}
+
+/** The card: Capital selector, the scenarios table, the honest labels. `hook` seam for the Trades day review. */
+export function usePaperCapitalCard() {
+  const [capital, setCapital] = useState(DEFAULT_CAPITAL);
+  const read = usePaperCapital(capital);
+  const view = capitalView(read.data);
+  if (read.error && !read.data) return {id: 'paper-capital', title: CAPITAL_TITLE, state: 'na', reason: `Paper on a capital unavailable: ${read.error?.message || 'Request failed'}`};
+  if (read.data && !view) return {id: 'paper-capital', title: CAPITAL_TITLE, state: 'na', reason: read.data.reason || 'No paper history to replay yet.'};
+  if (!view) return {id: 'paper-capital', title: CAPITAL_TITLE, w: 2, provenance: PAPER_CAPITAL_LABEL, urgency: 'info', calm: true, help: CAPITAL_HELP,
+    body: <Loading label="Replaying paper ideas…" lines={2} />};
+  const choices = capitalChoices(read.data, capital).map(c => ({id: String(c.rupees), label: c.label}));
+  return {id: 'paper-capital', title: CAPITAL_TITLE, w: 2, provenance: PAPER_CAPITAL_LABEL, urgency: 'info', calm: true, help: CAPITAL_HELP,
+    count: view.rows.length || null,
+    // T-2532 glance rows (owner 31 Oct): every face element is a few words; the sentences are in the popup
+    body: <div data-testid="paper-capital-card">
+      <ChoiceChips label="Capital" testId="paper-capital-selector" choices={choices} value={String(capital)} onChoose={id => setCapital(Number(id))} />
+      <p className={own.line} data-testid="paper-capital-summary">{capitalLabel(capital)}: <b className={fig.fig} data-tone={view.total.netTone}>{view.total.net}</b> ({view.total.ret}) <Chip tone="dec" title={`${PAPER_CAPITAL_LABEL}. No order was placed.`}>Simulated</Chip></p>
+      <p className={own.line} data-testid="paper-capital-budget"><span>Risk per trade {view.budget}</span> <span className={own.dim}>{view.total.taken} of {view.total.ideas} ideas</span></p>
+      <Table label="Paper result by capital" columns={SCENARIO_COLUMNS} rows={view.rows} face={FACE} />
+    </div>,
+    footer: 'Risk rule vs 1 lot each, after costs',
+    detail: <Detail view={view} />};
+}

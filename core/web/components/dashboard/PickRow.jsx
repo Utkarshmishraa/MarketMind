@@ -34,6 +34,7 @@ export default function PickRow({row = null, result = null, extra = '', testId =
       <span className="ui-chip" data-testid="pick-price" title={row.at || undefined}>{row.price}{row.at ? <span className={styles.wlMuted}> · {row.at}</span> : null}</span>
       {row.changePct ? <span className="ui-chip" data-testid="pick-change" data-move={row.tone} title={row.change}>{row.changePct}</span> : null}
       {row.near ? <span className="ui-chip" data-testid="pick-distance" title={row.distance}>{row.near}</span> : null}
+      {row.runner ? <span className="ui-chip" data-testid="pick-runner" data-tone="ok" title={row.runner}>Strong runner</span> : null}
     </div>
     {/* UI WP-2 (spec H6): one short tile; the sector is the name's tooltip, only the provisional list's line stays */}
     {extra ? <div className={styles.pickLine} data-testid="pick-extra" title={row.sector || undefined}>{extra}</div> : null}

@@ -42,7 +42,7 @@ beforeEach(async () => {
   win.localStorage.setItem(CN.PREF_KEY, 'on');
 });
 afterEach(() => vi.unstubAllGlobals());
-const owner = (over = {}) => ({plays: true, readOnly: false, now: NOW, ...over});
+const owner = (over = {}) => ({plays: true, readOnly: false, now: NOW, market: 'open', ...over});   // owner 19 Nov 2026: notices only while the market is open
 
 describe('the one message', () => {
   it('a verified idea is five short evidence lines (golden)', () => {

@@ -22,11 +22,13 @@ function ExperimentalTable({rows}) {
 }
 
 function LaneTable({rows}) {
+  // T-4055 (live 19 Nov 2026: six lane paper rows, every Levels cell "—"): a column nothing fills is not drawn
+  const withLevels = rows.some(r => r.numbers && r.numbers !== '—');
   const columns = [
     {key: 'label', header: 'Idea', render: r => r.label},
     // every row is labelled: the chip, with its whole sentence (the owner's words) as its tooltip and the card's help
     {key: 'status', header: 'State', render: r => <span data-testid="lane-paper-label"><Chip tone="dec" title={r.status}>Paper</Chip></span>},
-    {key: 'numbers', header: 'Levels', render: r => r.numbers},
+    ...(withLevels ? [{key: 'numbers', header: 'Levels', render: r => r.numbers}] : []),
   ];
   return <>
     <DataTable label="Options lane on paper" columns={columns} rows={rows} rowKey={r => r.key}

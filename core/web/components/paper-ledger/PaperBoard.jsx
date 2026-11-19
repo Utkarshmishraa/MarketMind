@@ -6,6 +6,7 @@
 //   bar        PAPER / SIMULATED (REPLAY / SIMULATED), no orders, the score source (Live / Replay) and the Day review link.
 //   cards      T-3068 Paper trades today (./PaperToday: the session's paper trades as they run) ·
 //              Lane alerts: session scorecard (./Scorecard, owner 12 Nov 2026: alerts, T1 / stopped / time / open, paper, base, stress) ·
+//              owner 19 Nov 2026: What the last 25 sessions would have done with 1 to 5 lakh (./PaperCapital, Capital selector) ·
 //              Paper scores by idea family (one row per family; the drawer holds its scores) · Session rows ·
 //              Performance by idea type · What each check adds · Research summary (T-2642) · owner 16 Nov 2026:
 //              Experimental ideas on paper and Options lane on paper (./PaperIdeas).
@@ -18,6 +19,7 @@ import {usePaperScoreCards} from './PaperLedger';
 import {usePaperTodayCards} from './PaperToday';
 import {usePaperScorecardCard} from './Scorecard';   // owner 12 Nov 2026: the lane's session scorecard
 import {usePerformanceCards} from './Performance';   // T-2642 performance matrix + research summary
+import {usePaperCapitalCard} from './PaperCapital';   // owner 19 Nov 2026: the paper ideas replayed on 1-5 lakh
 import {usePaperIdeaCards} from './PaperIdeas';   // owner 16 Nov 2026: experimental ideas and the lane on paper
 import {paperKpis, withoutPageLabel} from './paper-board';
 import {simulationLabel} from './model';
@@ -33,6 +35,7 @@ export default function BacktestPaper() {
   const kpis = paperKpis({live: live.isError ? null : live.data, replay: replay.isError ? null : replay.data,
     errors: {paper: live.isError, replay: replay.isError}, closed: marketClosed(useShellSession())});
   const today = usePaperTodayCards();
+  const capital = usePaperCapitalCard();
   const scorecard = usePaperScorecardCard();
   const [scores, sessions] = usePaperScoreCards(kind);
   const performance = usePerformanceCards();
@@ -53,6 +56,6 @@ export default function BacktestPaper() {
   </div>;
   return <main className={own.screen} data-page="backtest-paper">
     <h1 className="ui-sr">Research · Paper</h1>
-    <PageLayout label="Research · Paper" kpis={kpis} top={bar} cards={withoutPageLabel([...today, scorecard, ...measured, scores, sessions, ...performance], simulationLabel(kind))} />
+    <PageLayout label="Research · Paper" kpis={kpis} top={bar} cards={withoutPageLabel([...today, capital, scorecard, ...measured, scores, sessions, ...performance], simulationLabel(kind))} />
   </main>;
 }

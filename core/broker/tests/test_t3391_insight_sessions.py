@@ -49,3 +49,18 @@ def test_t3391_kite_is_configured_when_only_the_second_account_is_logged_in(two_
 def test_t3391_accounts_status_names_each_role(two_accounts, monkeypatch):
     monkeypatch.setattr(kas, "verify_token", lambda account=None: False)
     assert [(r["account"], r["role"]) for r in kas.accounts_status()] == [("primary", "book"), ("second", "tracked")]
+
+
+def test_t4160_accounts_status_says_which_key_runs_the_app(two_accounts, monkeypatch):
+    """T-4160 (19 Nov accounts batch): the Kite login tile could not say which account's key the app's data runs on. The row
+    of the first logged-in key in the one key order (the book's, else a tracked one) says ``runsApp``; nobody logged in: none."""
+    monkeypatch.setattr(kas, "verify_token", lambda account=None: False)
+    primary, _ = two_accounts                                           # the book (primary) is logged in: it runs the app
+    assert {r["account"]: r["runsApp"] for r in kas.accounts_status()} == {"primary": True, "second": False}
+    kas.save_app_credentials("keyB", "secB", account="second")
+    kas._save_credentials("keyB", "tokB", account="second")
+    assert {r["account"]: r["runsApp"] for r in kas.accounts_status()} == {"primary": True, "second": False}   # the book first
+    primary.write_text("ZERODHA_API_KEY=keyA\n", encoding="utf-8")       # the book logged out: the tracked key runs everything
+    assert {r["account"]: r["runsApp"] for r in kas.accounts_status()} == {"primary": False, "second": True}
+    kas.disconnect("second")
+    assert {r["account"]: r["runsApp"] for r in kas.accounts_status()} == {"primary": False, "second": False}
