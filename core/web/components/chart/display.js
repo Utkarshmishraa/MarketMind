@@ -14,8 +14,8 @@ import { INDEX_ROOTS, indexEntry } from '@/lib/indices';
  */
 const LEVEL_WORDS = Object.freeze([
   ['PDH', 'Yesterday high'], ['PDL', 'Yesterday low'], ['PDC', 'Yesterday close'], ['DAY H', 'Session high'], ['DAY L', 'Session low'],
-  ['ORH', 'Opening range high'], ['ORL', 'Opening range low'], ['20D H', '20-day high'], ['20D L', '20-day low'],
-  ['52W H', '52-week high'], ['52W L', '52-week low'], ['SWING H', 'Swing high'], ['SWING L', 'Swing low'],
+  ['ORH', 'Opening range high'], ['ORL', 'Opening range low'], ['20D H', '20-day high before today'], ['20D L', '20-day low before today'],
+  ['52W H', '52-week high before today'], ['52W L', '52-week low before today'], ['SWING H', 'Swing high'], ['SWING L', 'Swing low'],
   ['RNG H', 'Shown range high'], ['RNG L', 'Shown range low'],
 ]);
 export function levelName(title) {
@@ -89,9 +89,14 @@ export function sessionDividers(closed, dateOf, show = SHOW_DEFAULT, timeframe =
 export const AXIS_LABELS = 3;
 // T-2320: the option chain's OI lines (group 'oi') are few and named, so they keep their title and axis label too
 const PERSONAL = new Set(['mine', 'idea', 'oi']);
-export function priceLineOptions(l, show = SHOW_DEFAULT, labelled = true) {
+// T-3991 (17 Nov: 3 'Idea stop 25,337.6 · 25350 CE' boxes, PUT OI and CALL OI drew wide boxes over the newest candles, at 390 px
+// over half the chart): past TITLE_ROOM titled lines each carries a short tag (the words before the first ' · ', its price
+// dropped: the axis label has it); the Levels list keeps the full name
+export const TITLE_ROOM = 3;
+export const shortTitle = title => String(title ?? '').split(' · ')[0].replace(/\s+[\d,.]+$/, '');
+export function priceLineOptions(l, show = SHOW_DEFAULT, labelled = true, crowded = false) {
   return { price: l.price, color: l.color, lineWidth: l.lineWidth, lineStyle: l.lineStyle, axisLabelVisible: labelled,
-    title: show.labels && PERSONAL.has(l.group) ? l.title : '' };
+    title: show.labels && PERSONAL.has(l.group) ? (crowded ? shortTitle(l.title) : l.title) : '' };
 }
 /** Ids of the lines that keep an axis label: personal lines always, plus the nearest AXIS_LABELS others to `last`. */
 export function labelledLineIds(lines, last) {
@@ -110,7 +115,8 @@ export function paintPriceLines(series, previous, lines, show = SHOW_DEFAULT, la
   (previous || []).forEach(h => { try { series.removePriceLine(h); } catch { /* already gone */ } });
   const drawn = drawnLines(lines, show);
   const keep = labelledLineIds(drawn, last);
-  return drawn.map(l => series.createPriceLine(priceLineOptions(l, show, keep.has(l.id ?? l.title))));
+  const crowded = drawn.filter(l => PERSONAL.has(l.group)).length > TITLE_ROOM;
+  return drawn.map(l => series.createPriceLine(priceLineOptions(l, show, keep.has(l.id ?? l.title), crowded)));
 }
 
 // ── T-1055 / Part 9: an alert or idea moment opened from the Desk, Review or Backtest (lib/alert-chart-link.js, the one

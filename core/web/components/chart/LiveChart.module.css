@@ -102,7 +102,7 @@
 .levelList li { display: flex; align-items: center; gap: 6px; }
 .levelButton { width: 100%; min-height: 30px; display: flex; align-items: center; gap: 7px; padding: 2px 5px; text-align: left; border: 1px solid transparent; border-radius: var(--r-label); background: transparent; color: var(--tx); cursor: pointer; }
 .levelButton:hover, .levelButton:focus-visible { background: var(--s2); border-color: var(--line2); }
-.levelPrice { margin-left: auto; color: var(--mu); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.levelPrice { margin-left: auto; flex: none; white-space: nowrap; color: var(--mu); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .kv { --card-min: 110px; margin: 0; gap: 6px 10px; }   /* T-2357: a fit-grid (globals.css) */
 .kv > div { display: flex; flex-direction: column; min-width: 0; }
 .kv dt { font-size: var(--f12); color: var(--dim); }
@@ -265,7 +265,7 @@
 .sideFold::after { content: '▸'; color: var(--dim); }
 .sideFold[aria-expanded='true']::after { content: '▾'; }
 /* T-1947: a level's source and session under its name (the line on the chart carries the short name) */
-.levelName { display: flex; flex-direction: column; min-width: 0; }
+.levelName { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
 .levelSource { font-size: var(--f12); color: var(--dim); overflow-wrap: break-word; }
 /* T-2340 (owner 29 Oct): ONE toolbar above the charts. Row 1: the pick bar (index buttons + the stock / option search,
    out of the left menu) with timeframe, range, refresh and the last price; row 2: every line, pane and level as its own

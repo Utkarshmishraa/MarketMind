@@ -91,7 +91,8 @@ export const contextWaits = d => d?.empty?.kind === 'loading';
 export function ChartsView(p) {
   const {d, view} = p;
   const [sideOpen, setSideOpen] = useState(false);
-  const why = whyTexts({freezeStart: hmText(d.times?.indexFrozen?.[0] ?? d.times?.auction?.[0]), freezeEnd: hmText(d.times?.indexFrozen?.[1] ?? d.times?.auction?.[1]), foClose: hmText(d.times?.foCont?.[1])});
+  const why = whyTexts({freezeStart: hmText(d.times?.indexFrozen?.[0] ?? d.times?.auction?.[0]), freezeEnd: hmText(d.times?.indexFrozen?.[1] ?? d.times?.auction?.[1]), foClose: hmText(d.times?.foCont?.[1]),
+    auctionStart: hmText(d.times?.auction?.[0]), auctionEnd: hmText(d.times?.auction?.[1])});
   const show = p.show || SHOW_DEFAULT;
   const shownLines = p.shownLines || d.lines;
   const firstLoad = d.empty?.kind === 'loading' || (d.closed.length > 0 && p.painted === false);
