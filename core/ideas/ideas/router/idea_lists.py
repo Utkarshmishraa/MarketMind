@@ -265,6 +265,8 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
                             offset=0 if filtered else offset, include_quarantined=include_quarantined,
                             notified_only=notified_only, carry_open=carry)
         steps.lap("rows")
+        from ideas.ideas import paper_only
+        items = [i for i in items if not paper_only.refused_paper(i)]   # T-4012: refused setups are paper-ledger rows, not Desk cards
         from ideas.ideas.level_check import annotate_levels   # T-335: read-time only, nothing is rewritten
         for item in items:
             item["segment"] = idea_segment(item)
