@@ -132,6 +132,10 @@ Rules that keep tripping agents:
   `deploy/ops.conf` VM_FREE_HOLD_MB free; after HEAVY_WORK_WAIT_MINUTES (30) they stop with one `REFUSED` line, exit 75:
   run again later. `MM_HEAVY_NO_WAIT=1` refuses at once. The memory budget per container: `docs/OPERATIONS.md` "Memory budget".
 - **Nothing heavy 08:15-15:45 IST on trading days** (gate, builds, load tests share the WSL VM with the live stack).
+  T-3888: inside that hold a `pytest` run with no test path, or with folders holding more than 40 test files, stops
+  at once with one `refused:` line and exit 4 (`scripts/session_run_guard.py`, asked by the core and ops test set-up
+  before anything is collected; 17 Nov: a loop that lost its path variable ran the whole core suite in market hours).
+  Name the test files of the change; `mm guards` / `mm impact` hold a heavy-run slot and are let through. No override.
 - **One gate at a time, and no load tests during it:** timing tests fail under extra load.
 
 ## Backtest 1-minute bars for a span (T-3225)
