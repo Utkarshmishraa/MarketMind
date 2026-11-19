@@ -55,7 +55,7 @@
 - T-3737 P1 (todo): Data and capture correctness program: repairs, BSE as a first-class market, capture capacity on two keys, col…
 - … and 102 more (Development page)
 
-**Waits on the owner** (10; the Development page's Needs you rule):
+**Waits on the owner** (11; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - D-39 (todo): D Owner decision: should a My-strategy alert end when the underlying closes back under its signal candle's cl…
@@ -66,6 +66,7 @@
 - T-3721 (in review): WORKSTREAM B · ideas in every market condition: coverage matrix, then calibrated rules (owner 16 Nov)
 - T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
 - T-3892 (todo): Three My-strategy families with one trigger triple every decision and flood the alert log
+- T-4067 (todo): Read BSE's official announcements feed (the current BSE read is refused and switched off)
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 
 **In-session checks pending** (157; open tickets whose notes say Monday or in session):
