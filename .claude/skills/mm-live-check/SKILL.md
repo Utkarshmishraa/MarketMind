@@ -15,10 +15,10 @@ DONE needs a recorded live check on the live machine (CLAUDE.md). Tests or code 
 3. API and data: read-only GETs (`curl.exe -s http://127.0.0.1:...`), `docker logs --since`, `docker ps`. Live
    databases are read only through a copy (sqlite3 backup API) in `/dev/shm` or the scratchpad; never write a live file.
 4. Strictly read-only: no trade buttons, no settings changes, no acknowledging alerts, never a Kite login on this PC.
-5. Record one evidence line per ticket in `docs/reviews/2026-10/live-checklist-<date>.md` (what was checked, where,
-   the observed value, time IST), then `python scripts/tasks.py update T-xxxx --status "DONE; live <date> <what>"`.
-   Commit `docs/board.json`, `docs/BOARD.md` and the checklist by explicit path.
-6. Needs a market session (live ticks, alerts firing): mark it NEEDS-MONDAY in the checklist and leave the ticket
+5. Record the evidence in the board row itself (what was checked, where, the observed value, time IST):
+   `python scripts/tasks.py update T-xxxx --status "DONE; live <date> <what>"`. No checklist file: a new markdown
+   file fails the docs guard (`tests/ops/test_t2529_md_homes.py`). Commit `docs/board.json` and `docs/BOARD.md`.
+6. Needs a market session (live ticks, alerts firing): say so in the board row and leave the ticket
    IN REVIEW.
 7. FAIL: the ticket stays open with the observation in its row. A defect seen before gets RECURRING and a separate
    investigation (CLAUDE.md), never a second local patch.
