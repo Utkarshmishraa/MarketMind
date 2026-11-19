@@ -76,10 +76,12 @@ class WatchStore:
         conn.executescript(_SCHEMA)
 
     def listing(self) -> dict:
+        """The list. A read never writes (every Tracker GET leaves the database unchanged, test_t977): before the first write
+        there is no table yet and the list is empty."""
         with self.repo.connect() as conn:
-            self._ensure(conn)
-            rows = [dict(r) for r in conn.execute("SELECT * FROM user_watch ORDER BY added_at DESC, symbol")]
-            done = conn.execute("SELECT value FROM user_watch_meta WHERE key='browser_import'").fetchone()
+            made = conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('user_watch', 'user_watch_meta')").fetchone()[0]
+            rows = [dict(r) for r in conn.execute("SELECT * FROM user_watch ORDER BY added_at DESC, symbol")] if made == 2 else []
+            done = conn.execute("SELECT value FROM user_watch_meta WHERE key='browser_import'").fetchone() if made == 2 else None
         items = [{**r, "key": watch_key(r)} for r in rows]
         return {"items": items, "count": len(items), "max": MAX_WATCHED, "imported": bool(done), "source": "TRACKER_STORE",
                 "evidence_only": True, "label": LABEL}

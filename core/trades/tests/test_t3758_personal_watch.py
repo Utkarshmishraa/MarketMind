@@ -34,6 +34,22 @@ def test_a_name_is_cleaned_like_the_browser_cleans_it_and_a_non_name_is_refused(
     assert watch_key(clean({"kind": "stock", "symbol": "INFY", "exchange": "NSE"})) == "stock:NSE:INFY"
 
 
+def test_a_read_never_writes_the_database(tmp_path):
+    """Every Tracker GET leaves the database unchanged (test_t977): before the first write the list is empty and no table exists.
+    Old code: the first GET made its two tables."""
+    repo = _repo(tmp_path)
+
+    def tables():
+        with repo.connect() as conn:
+            return sorted(r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'"))
+    before = tables()
+    listed = WatchStore(repo).listing()
+    assert listed["items"] == [] and listed["imported"] is False and tables() == before
+    assert "user_watch" not in before
+    WatchStore(repo).add([{"kind": "stock", "symbol": "INFY"}], "MANUAL", T0)      # the first write makes them
+    assert {"user_watch", "user_watch_meta"} <= set(tables())
+
+
 def test_add_list_newest_first_and_remove(tmp_path):
     store = WatchStore(_repo(tmp_path))
     assert store.listing()["items"] == [] and store.listing()["imported"] is False
