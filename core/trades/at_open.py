@@ -19,8 +19,11 @@ the estimate is proven; advisory only: nothing here sizes, approves or places an
 from __future__ import annotations
 
 import json
+import math
+import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -219,6 +222,169 @@ class SpotReader:
         return out
 
 
+CHAIN_PATH = "/api/market/option-chain/{symbol}"
+OPTION_QUOTES_PATH = "/api/market/option-quotes"
+# T-3785: a parity forward further than this share from the spot carried at the rate is a stale or one-sided quote, not
+# a dividend and a futures basis: the leg stays on the approximate basis, said so. UNCALIBRATED house sanity bound.
+FORWARD_MAX_BASIS = 0.05
+FORWARD_PAIR_LIMIT = 16      # contracts asked in one option-quotes read (market-data allows 100)
+_STRIKE_AT_END = re.compile(r"(\d+(?:\.\d+)?)(?:CE|PE)$")
+
+
+def forward_key(item: dict) -> tuple[str, str] | None:
+    """(UNDERLYING, expiry ISO day) of an open option leg: the one forward its price is read off."""
+    name, expiry = str(item.get("underlying") or "").strip().upper(), _expiry(item.get("expiry"))
+    return (name, expiry.isoformat()) if name and expiry else None
+
+
+def sibling_symbol(tradingsymbol: str) -> str | None:
+    """The same expiry and strike with the other right (...25000CE -> ...25000PE); None when not a CE / PE symbol."""
+    text = str(tradingsymbol or "").strip().upper()
+    if text[-2:] not in ("CE", "PE") or len(text) < 5:
+        return None
+    return text[:-2] + ("PE" if text.endswith("CE") else "CE")
+
+
+def needed_forwards(items: list[dict]) -> dict[tuple[str, str], set[str]]:
+    """{(underlying, expiry): the held contracts' symbols} of every OPEN option leg: what ForwardReader reads."""
+    out: dict[tuple[str, str], set[str]] = {}
+    for item in items:
+        if item.get("status") == "OPEN" and str(item.get("kind") or "").upper() == "OPTION":
+            key = forward_key(item)
+            if key:
+                out.setdefault(key, set()).add(str(item.get("tradingsymbol") or "").strip().upper())
+    return out
+
+
+class ForwardReader:
+    """The raw material of each expiry's forward, from market-data (no Kite call here): an index's chain parity value
+    for that expiry (``iv_spot``, GET /api/market/option-chain/{symbol}?expiry=), else the call and put last prices of
+    the held strikes (GET /api/market/option-quotes), which put-call parity turns into a forward
+    (option_facts.parity_forward). Each answer {parity_spot, as_of} / {pairs, as_of} / {reason} is kept CACHE_SECONDS,
+    served at once when older while ONE background read replaces it (as SpotReader); a first sight is read in parallel
+    with a short wait. T-3785 (live 19 Nov: Trades priced every leg off the spot at the interest rate)."""
+
+    def __init__(self, base: str | None = None, transport: httpx.BaseTransport | None = None, clock=time.monotonic,
+                 spawn=_start_thread):
+        self.base = (base or _base()).strip().rstrip("/")
+        self.transport, self.clock, self.spawn = transport, clock, spawn
+        self._kept: dict[tuple[str, str], tuple[float, dict]] = {}
+        self._lock = threading.Lock()
+        self._refreshing: set[tuple[str, str]] = set()
+
+    def _client(self) -> httpx.Client:
+        return httpx.Client(transport=self.transport, timeout=httpx.Timeout(3.0, connect=1.0),
+                            headers={"X-MarketMind-Caller": "trades-at-open"})
+
+    def _chain(self, client: httpx.Client, name: str, expiry: str) -> dict | None:
+        try:
+            response = client.get(f"{self.base}{CHAIN_PATH.format(symbol=name)}", params={"expiry": expiry})
+            body = response.json() if response.status_code == 200 else None
+        except (httpx.HTTPError, ValueError, json.JSONDecodeError):
+            return None
+        if not isinstance(body, dict) or str(body.get("expiry") or "")[:10] != expiry:
+            return None
+        parity = to_float(body.get("iv_spot"))
+        if not parity or parity <= 0:
+            return None
+        return {"parity_spot": parity, "as_of": body.get("timestamp"), "source": "market-data option chain"}
+
+    def _pairs(self, client: httpx.Client, symbols: set[str]) -> dict:
+        wanted = sorted({s for sym in symbols if sibling_symbol(sym) for s in (sym, sibling_symbol(sym))})[:FORWARD_PAIR_LIMIT]
+        if not wanted:
+            return {"reason": "no call and put contract names to read"}
+        try:
+            response = client.get(f"{self.base}{OPTION_QUOTES_PATH}", params={"ts": ",".join(wanted)})
+            body = response.json() if response.status_code == 200 else None
+        except (httpx.HTTPError, ValueError, json.JSONDecodeError) as exc:
+            return {"reason": f"market-data option quotes not readable ({type(exc).__name__})"}
+        if not isinstance(body, dict):
+            return {"reason": f"market-data option quotes answered HTTP {response.status_code}"}
+        quotes = body.get("quotes") or {}
+
+        def price(symbol: str) -> float | None:
+            row = quotes.get(symbol) or {}
+            value = to_float(row.get("last_price") if row.get("last_price") is not None else row.get("lastPrice"))
+            return value if value and value > 0 else None
+        pairs = []
+        for sym in sorted(symbols):
+            sib, found = sibling_symbol(sym), _STRIKE_AT_END.search(sym)
+            if not (sib and found):
+                continue
+            call, put = (sym, sib) if sym.endswith("CE") else (sib, sym)
+            if price(call) and price(put):
+                pairs.append((float(found.group(1)), price(call), price(put)))
+        if not pairs:
+            return {"reason": "market-data has no call and put price at the held strikes"}
+        return {"pairs": pairs, "source": "market-data option quotes (held strikes)"}
+
+    def _fetch(self, key: tuple[str, str], symbols: set[str]) -> dict:
+        name, expiry = key
+        with self._client() as client:
+            if index_root(name):
+                got = self._chain(client, name, expiry)
+                if got:
+                    return got
+            return self._pairs(client, symbols)
+
+    def _refresh(self, wanted: dict) -> None:
+        try:
+            for key, symbols in wanted.items():
+                answer = self._fetch(key, symbols)
+                with self._lock:
+                    self._kept[key] = (self.clock(), answer)
+        finally:
+            with self._lock:
+                self._refreshing -= set(wanted)
+
+    def get(self, wanted: dict[tuple[str, str], set[str]]) -> dict[tuple[str, str], dict]:
+        """{(underlying, expiry): source} for ``wanted`` ({key: held contract symbols}). Held answers are served at
+        once; an expired one is replaced by ONE background read; only a key never read waits (in parallel)."""
+        with self._lock:
+            now = self.clock()
+            held = {k: kept for k in wanted if (kept := self._kept.get(k))}
+            expired = {k for k, kept in held.items() if now - kept[0] >= CACHE_SECONDS} - self._refreshing
+            self._refreshing |= expired
+            todo = [k for k in wanted if k not in held]
+        if expired:
+            batch = {k: wanted[k] for k in expired}
+            self.spawn(lambda: self._refresh(batch))
+        out = {k: kept[1] for k, kept in held.items()}
+        if todo:
+            with ThreadPoolExecutor(max_workers=min(len(todo), 6)) as pool:
+                answers = list(pool.map(lambda k: self._fetch(k, wanted[k]), todo))
+            with self._lock:
+                for key, answer in zip(todo, answers):
+                    self._kept[key] = (self.clock(), answer)
+            out.update(dict(zip(todo, answers)))
+        return out
+
+
+def leg_forward(item: dict, spot: float | None, now: datetime, rate: float, forwards: dict | None):
+    """The forward this open option leg is priced off: the parity forward of its expiry from ``forwards`` (a
+    ForwardReader answer), else the spot at the rate (approximate, said so on the leg). None without spot, expiry or
+    a known index / stock kind. A forward further than FORWARD_MAX_BASIS from the spot at the rate is not used."""
+    expiry, key = _expiry(item.get("expiry")), forward_key(item)
+    index = option_is_index(item.get("underlying"), item.get("tradingsymbol"))
+    if not (spot and spot > 0 and expiry and key and index is not None):
+        return None
+    years = option_facts.years_between(now, expiry, index=index)
+    if years <= 0:
+        return None
+    source = (forwards or {}).get(key) or {}
+    fwd = None
+    if source.get("parity_spot"):
+        fwd = option_facts.option_forward(spot=spot, years=years, rate=rate, parity_spot=source["parity_spot"])
+    elif source.get("pairs"):
+        fwd = option_facts.option_forward(spot=spot, years=years, rate=rate, pairs=source["pairs"])
+    if fwd is not None and fwd.basis == option_facts.FORWARD_PARITY:
+        if abs(fwd.forward / (spot * math.exp(rate * years)) - 1.0) > FORWARD_MAX_BASIS:
+            fwd = None
+        else:
+            fwd.detail.update(source=source.get("source"), as_of=source.get("as_of"))
+    return fwd or option_facts.option_forward(spot=spot, years=years, rate=rate)
+
+
 def _direction(view: dict) -> tuple[float, float] | None:
     qty = to_float(view.get("quantity"))
     if not qty:
@@ -261,18 +427,26 @@ def leg_change(view: dict, gap_pct: float, now: datetime, rate: float,
     years = option_facts.years_between(now, expiry, index=index)
     if years <= 0:
         return None, "the contract expires before the next open"
-    delta = option_facts.bs_delta(spot, strike, years, vol, rate, side)
-    gamma = option_facts.bs_gamma(spot, strike, years, vol, rate)
+    fwd = view.get("_forward")   # T-3785: the expiry's forward (option_inputs); None = the spot at the rate
+    if fwd is not None:
+        delta, gamma = fwd.delta(spot, strike, years, vol, side), fwd.gamma(spot, strike, years, vol)
+    else:
+        delta = option_facts.bs_delta(spot, strike, years, vol, rate, side)
+        gamma = option_facts.bs_gamma(spot, strike, years, vol, rate)
     move = spot * gap_pct / 100
     return round(sign * units * (delta * move + 0.5 * gamma * move * move), 2), None
 
 
-def option_inputs(item: dict, entry_vol, spots: dict, now: datetime, rate: float) -> tuple[dict, dict]:
+def option_inputs(item: dict, entry_vol, spots: dict, now: datetime, rate: float,
+                  forwards: dict | None = None) -> tuple[dict, dict]:
     """(the leg with its spot filled, the inputs block {spot, spot_source, spot_kind live / close / last_trade, spot_date
     of a close, iv, iv_source, ...}) for an option leg (owner 5 Nov 03:08: the page says "from its 4 Nov close" from
     these fields, never by reading the source sentence): the
     collector's live underlying price, else market-data's last price (``spots``); the entry IV, else the IV solved from
-    the leg's own last option price at that spot. Missing pieces keep their reason."""
+    the leg's own last option price at that spot. Missing pieces keep their reason.
+    T-3785: with ``forwards`` (ForwardReader) the leg is priced off its expiry's parity forward: the leg gains the
+    private ``_forward`` (leg_change reads it) and ``price_basis`` says which forward; without one, the spot at the
+    rate, labelled approximate."""
     leg, inputs = dict(item), {"price_basis": PRICE_BASIS}
     spot = to_float(item.get("underlying_ltp"))
     if spot and spot > 0:
@@ -286,6 +460,10 @@ def option_inputs(item: dict, entry_vol, spots: dict, now: datetime, rate: float
                           **{f"spot_{k}": answer[k] for k in ("kind", "date") if answer.get(k)})
         else:
             inputs["spot_reason"] = answer.get("reason") or item.get("underlying_reason") or "underlying price unknown"
+    fwd = leg_forward(item, spot, now, rate, forwards) if spot else None
+    if fwd is not None and not fwd.approximate:   # the spot at the rate is the old arithmetic: nothing to carry
+        leg["_forward"] = fwd
+        inputs.update(price_basis=fwd.label, forward=round(fwd.forward, 2), forward_basis=fwd.basis)
     vol = to_float(entry_vol)
     if vol and vol > 0:
         inputs.update(iv=round(vol, 4), iv_source=IV_ENTRY)
@@ -294,7 +472,7 @@ def option_inputs(item: dict, entry_vol, spots: dict, now: datetime, rate: float
         side = item.get("option_type")
         index = option_is_index(item.get("underlying"), item.get("tradingsymbol"))   # T-3597
         years = option_facts.years_between(now, expiry, index=index) if expiry and index is not None else 0.0
-        solved = (option_facts.implied_vol(price, spot, strike, years, rate, side)
+        solved = (option_facts.implied_vol(price, fwd.underlying(spot, years) if fwd else spot, strike, years, rate, side)
                   if price and price > 0 and spot and strike and side in ("CE", "PE") and years > 0 else None)
         if solved:
             inputs.update(iv=round(solved, 4), iv_source=IV_FROM_PRICE, option_price=price)
@@ -369,7 +547,8 @@ def _ladder_prices(item: dict) -> list[float]:
     return sorted({round(v, 2) for v in (to_float(x) for x in values) if v is not None and v > 0})
 
 
-def attach_underlying_at(items: list[dict], now: datetime, vols: dict | None = None, spots: dict | None = None) -> None:
+def attach_underlying_at(items: list[dict], now: datetime, vols: dict | None = None, spots: dict | None = None,
+                         forwards: dict | None = None) -> None:
     """Owner 5 Nov 2026 ("the value of NIFTY at which each target will be hit"): each OPEN option leg gains
     ``underlying_at`` {name, label, basis, inputs, levels: [{premium, underlying}]} — its OWN underlying (NIFTY,
     BANKNIFTY, a stock) at which the premium reaches each level of its table, from the same inputs as the expected
@@ -380,7 +559,8 @@ def attach_underlying_at(items: list[dict], now: datetime, vols: dict | None = N
         if item.get("status") != "OPEN" or str(item.get("kind") or "").upper() != "OPTION":
             continue
         name = str(item.get("underlying") or "underlying")
-        _, inputs = option_inputs(item, (vols or {}).get(item.get("id")), spots or {}, now, rate)
+        leg, inputs = option_inputs(item, (vols or {}).get(item.get("id")), spots or {}, now, rate, forwards)
+        fwd = leg.get("_forward")
         strike, side, expiry = to_float(item.get("strike")), item.get("option_type"), _expiry(item.get("expiry"))
         index = option_is_index(item.get("underlying"), item.get("tradingsymbol"))   # T-3597
         vol = to_float(inputs.get("iv"))
@@ -395,20 +575,25 @@ def attach_underlying_at(items: list[dict], now: datetime, vols: dict | None = N
         # the leg's own last price at the current underlying, so the Now row IS the underlying now; the IV that prices
         # the leg there (implied from its last premium) maps every other level. The entry IV only when that fails.
         ltp = to_float(item.get("ltp"))
-        anchored = option_facts.implied_vol(ltp, inputs["spot"], strike, years, rate, side) if ltp else None
+        base = fwd.underlying(inputs["spot"], years) if fwd else inputs["spot"]
+        anchored = option_facts.implied_vol(ltp, base, strike, years, rate, side) if ltp else None
         if anchored:
             vol, inputs = anchored, {**inputs, "iv": round(anchored, 4), "iv_source": "IV from last option price"}
         levels = []
         for premium in _ladder_prices(item):
             spot = option_facts.spot_for_price(premium, strike, years, vol, rate, side)
+            if spot is not None and fwd:
+                spot = fwd.level_of(spot, years)
             if spot is not None:
                 levels.append({"premium": premium, "underlying": round(spot, 2)})
         item["underlying_at"] = {"name": name, "label": UNDERLYING_AT_LABEL, "basis": UNDERLYING_AT_BASIS,
                                  "inputs": inputs, "levels": levels}
+        if fwd:
+            item["underlying_at"]["basis"] = UNDERLYING_AT_BASIS.replace(PRICE_BASIS, fwd.label)
 
 
 def attach(items: list[dict], estimate: dict, now: datetime, vols: dict | None = None,
-           spots: dict | None = None) -> dict:
+           spots: dict | None = None, forwards: dict | None = None) -> dict:
     """Each OPEN item gains ``at_open`` {rupees, range_rupees, basis, label, inputs, assumption} or {unavailable}; the
     answer is the page's block: the estimate's line, label and the total of the legs that could be
     valued (with its band). ``spots``: SpotReader's answer for the legs without a live underlying price."""
@@ -433,7 +618,7 @@ def attach(items: list[dict], estimate: dict, now: datetime, vols: dict | None =
             continue
         leg, inputs, vol = item, None, (vols or {}).get(item.get("id"))
         if str(item.get("kind") or "").upper() == "OPTION":
-            leg, inputs = option_inputs(item, vol, spots or {}, now, rate)
+            leg, inputs = option_inputs(item, vol, spots or {}, now, rate, forwards)
             vol = inputs.get("iv")
         beta, band, assumed, beta_one = leg_beta(item)
         rupees, why = leg_change(leg, beta * gap, now, rate, vol)
