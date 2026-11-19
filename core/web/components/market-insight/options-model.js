@@ -76,7 +76,7 @@ export function untradedNearPrice(oi, steps = 2) {
 }
 export const NOT_TRADED = 'No trades near the price: no open positions on both sides there';
 /** T-4019: what the cards say instead of crowded strikes, a ratio or a straddle on such a chain. */
-export const NOT_TRADED_MORE = 'The most crowded strikes, puts vs calls and the straddle would come from far strikes or old quotes, so they are not stated.';
+export const NOT_TRADED_MORE = 'Crowded strikes, puts vs calls and the straddle are not stated: far strikes or old quotes only.';
 const FROM_POSITIONS = ['puts', 'calls', 'pcr', 'straddle'];
 
 export function optionsKpis({ symbol, oiQuery, staleAfter = null, closed = false, expiry = null, withheld = '' }) {
