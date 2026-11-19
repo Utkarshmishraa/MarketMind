@@ -53,6 +53,12 @@ def test_before_the_call_time_the_card_waits_and_it_never_calls_early():
     assert card["state"] == "WAITING" and card["today"] is None and "10:15" in card["note"]
 
 
+def test_at_the_call_minute_it_waits_until_the_last_bar_of_the_first_hour_is_held():
+    card = day_call.card(BODY, first_hour()[:11], at(10, 15))              # the 10:10 bar has not reached the held bars yet
+    assert card["state"] == "WAITING" and card["today"] is None and "last bar" in card["note"]
+    assert day_call.card(BODY, first_hour(), at(10, 15))["state"] == "CALLED"
+
+
 def test_a_bucket_that_may_not_call_says_no_call_with_the_reason_and_an_unseen_bucket_says_so():
     quiet = first_hour(drive=0.1)
     # a quiet first hour is a different bucket; give the table no row for it

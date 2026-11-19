@@ -42,6 +42,11 @@ def todays_call(body: dict, bars: list, day, schedule) -> dict:
     yesterday = session_clock.previous_session(day, schedule=schedule).isoformat()
     if body.get("through") != yesterday or body.get("through_close") is None:   # the gap needs yesterday's close: fail closed
         return {"call": None, "reason": f"no call: the table was last built through {body.get('through') or 'no session'}, not yesterday's close"}
+    opened = session_clock.session_open_at(day, schedule=schedule)
+    cut = opened + timedelta(minutes=df.CALL_AFTER_OPEN_MINUTES) if opened else None
+    early = sorted((b for b in bars if cut and b.ts < cut), key=lambda b: b.ts)
+    if len(early) >= 2 and early[-1].ts + (early[-1].ts - early[-2].ts) < cut:   # the first hour's last bar has not closed in the held bars yet
+        return {"call": None, "waiting": True, "reason": "the first hour's last bar is not held yet"}
     rec = df.session_record(bars, day, body["through_close"], schedule)
     features = (rec or {}).get("features")
     if features is None:
@@ -82,4 +87,6 @@ def card(body: dict | None, bars: list, now: datetime, schedule=None) -> dict:
     if now < call_at:
         return {**out, "state": "WAITING", "note": f"The call is made at {out['call_at']}, after the first hour."}
     today = todays_call(body, bars, day, sched)
+    if today.get("waiting"):
+        return {**out, "state": "WAITING", "note": f"The call is made at {out['call_at']}, once the first hour's last bar has closed."}
     return {**out, "state": "CALLED" if today.get("call") else "NO_CALL", "today": today}
