@@ -636,6 +636,7 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mn
   leftover `scripts/.tmp_*`, stale worktree records and merged local branches; `scripts/precheck.sh ops|all` runs it.
 - The gate's verdict line is `RELEASE GATE PASSED for <sha>` or `RELEASE GATE FAILED ... — do not push`; `mm deploy` reads it (T-1488).
 - The checkout has CRLF line endings: `test_t229` (LF endings) fails when run from `/mnt/d`, but passes inside the gate.
+- **Secret scan of the git history (T-3734, read-only, offline):** `python scripts/secret_scan.py [repo]` (Git Bash or PowerShell, about 1 minute for the 11,900 commits) walks every added line of every commit on every branch for private-key blocks, cloud / code-host / chat tokens and a credential-named variable with a long literal; prints commit, file, kind and the first four characters masked, never a value. Exit 0 clean, 1 findings (revoke at the provider first; rewriting history is the owner's call), 2 git unreadable. 19 Nov 2026: one finding in the whole history, a redaction test's fake key block (listed in `KNOWN_FIXTURES`). Test: `pytest tests/ops/test_t3734_secret_scan.py`.
 
 ## Board (Git Bash or PowerShell, repository root)
 
