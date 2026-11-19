@@ -44,7 +44,6 @@ from ideas.mood import record as rec
 
 _log = logging.getLogger(__name__)
 CALLER = "ideas-mood"
-BREADTH_REREADS = 3   # T-4222: a breadth read that left members unquoted is repeated this many times a read point
 UPSTREAM_S = 3.0   # technical: one upstream read's deadline (a slow source is a missing part, never a slow page)
 STOCK_CACHE_MAX = 400   # technical: kept stock moods (oldest dropped first)
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
@@ -232,6 +231,8 @@ class Inputs:
 
 
 class MoodService:
+    BREADTH_REREADS = 3   # T-4222 technical: a breadth read that left members unquoted is repeated this often a read point
+
     def __init__(self, inputs: Inputs, cfg: dict | None = None, store: rec.MoodStore | None = None,
                  history: rec.MoodStore | None = None, schedule=None):
         self.inputs = inputs
@@ -368,7 +369,7 @@ class MoodService:
         # (at most BREADTH_REREADS times a point, on the next builds) and says how many members it did not quote.
         def short(kept) -> bool:
             have = {str(q.get("symbol")) for q in kept[1] if isinstance(q, dict)}
-            return kept[2] < BREADTH_REREADS and any(n not in have for n in names)
+            return kept[2] < self.BREADTH_REREADS and any(n not in have for n in names)
         kept = self._breadth_reads.get(key)
         if kept is None or short(kept):
             async with self._locks.setdefault(key, asyncio.Lock()):

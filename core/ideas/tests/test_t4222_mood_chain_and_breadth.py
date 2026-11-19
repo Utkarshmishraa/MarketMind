@@ -98,4 +98,4 @@ def test_a_read_that_never_gets_the_rest_is_repeated_a_bounded_number_of_times(t
         for _ in range(8):
             svc._cache.clear()
             asyncio.run(svc.index_mood("MIDCPNIFTY"))
-    assert len(inputs.quoted) == 1 + ms.BREADTH_REREADS   # the first read and its bounded repeats, then kept for the point
+    assert len(inputs.quoted) == 1 + ms.MoodService.BREADTH_REREADS   # the first read and its bounded repeats, then kept for the point
