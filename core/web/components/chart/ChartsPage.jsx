@@ -4,7 +4,8 @@
 // (./use-live-tick), one chart instance (./use-chart-canvas), the left menu (./rail-model) and the view (./ChartsView).
 // Opens on a link's chart, else the chart you looked at last on this browser, else NIFTY: never waits on another read.
 // Read-only: no order code, nothing here is a buy or sell signal.
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {useSearchParams} from 'next/navigation';
 import {useQuery} from '@tanstack/react-query';
 import {useDataset} from '@/hooks/query-core';
 import {useAgeNow} from '@/components/ui/use-now';
@@ -52,8 +53,25 @@ export function openingChart(search, last) {
   return {replay: null, selection: open, ...(tf ? {timeframe: tf, range: rangeForTimeframe(tf, CHART_DEFAULT.range)} : {})};
 }
 
+/** T-4279 (live review 20 Nov 2026: a click on 'NIFTY Next 50' in the header strip changed the address, the chart stayed Bank
+ *  NIFTY): the chart an address asks for when it is not the one already shown, else null. Page and address never disagree. Pure. */
+export function selectionFromAddress(search, selection) {
+  const link = parseChartLink(search);
+  return link && chartLinkSearch(link) !== chartLinkSearch(selection) ? link : null;
+}
+
+/** The address's query after mount; its own Suspense boundary keeps the page static (as the shell's SearchReader does). */
+function AddressReader({onAddress}) {
+  const params = useSearchParams();
+  const key = params ? params.toString() : '';
+  useEffect(() => { onAddress(key); }, [key, onAddress]);
+  return null;
+}
+
 export default function ChartsPage({config: given = null}) {
   const fromContext = useChartConfig();
+  const [addressKey, setAddressKey] = useState(null);   // the address's query once read (null: not yet)
+  const addressSeen = useRef(null), shown = useRef(null);
   const config = given ?? fromContext ?? NO_CONFIG;
   const [selection, setSelection] = useState(null);
   const [replayLink, setReplayLink] = useState(null);
@@ -78,6 +96,15 @@ export default function ChartsPage({config: given = null}) {
     setToggles(readChartToggles(window.localStorage));
     prefsRead.current = true;
   }, []);
+  shown.current = selection;
+  useEffect(() => {   // T-4279: a link to another chart while this page is open (the header's index rows) opens that chart
+    if (addressKey === null) return;
+    const first = addressSeen.current === null;
+    addressSeen.current = addressKey;
+    if (first || !prefsRead.current) return;
+    const next = selectionFromAddress(`?${addressKey}`, shown.current);
+    if (next) { setSelection(next); setReplayLink(null); }
+  }, [addressKey]);
   useEffect(() => { if (prefsRead.current) writeChartToggles(window.localStorage, toggles); }, [toggles]);
   useEffect(() => { if (selection && !replayLink) store.write(LAST_KEY, selection); }, [selection, replayLink]);
   useEffect(() => {   // Ctrl K finds a symbol
@@ -174,7 +201,8 @@ export default function ChartsPage({config: given = null}) {
     ? (!selectedLive.connected ? 'DISCONNECTED' : nowSec - selectedLive.received >= (config?.staleSeconds || 120) ? 'STALE' : 'LIVE') : live.status;
   const dates = [...new Set(d.closed.map(c => istDate(c.time)))];
 
-  return (
+  return (<>
+    <Suspense fallback={null}><AddressReader onAddress={setAddressKey} /></Suspense>
     <ChartsView d={d} view={view} sections={sections} selectedKey={selectionKey(selection)} range={range} timeframe={timeframe}
       liveStatus={streamStatus} liveCandleTime={live.candle?.time} liveOhlc={liveOhlcText(drawnLive)} staleSeconds={config?.staleSeconds ?? null}
       sessionDividerDate={dates.length > 1 ? dates[0] : undefined} trendState={(d.trend?.lines || []).map(l => `${l.id}:${l.broken ? 'broken' : 'intact'}`).join(' ') || undefined}
@@ -208,5 +236,5 @@ export default function ChartsPage({config: given = null}) {
         {read.loading && !d.closed.length ? <span style={{position: 'absolute', left: 12, top: 12}}>Loading candles…</span> : null}
         <ChartZoom onZoom={canvas.onZoom} />
       </div>} />
-  );
+  </>);
 }
