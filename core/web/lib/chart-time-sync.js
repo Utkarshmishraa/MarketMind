@@ -53,7 +53,7 @@ export function createTimeSync({ now = () => Date.now() } = {}) {
   // inside the library's range event and took the tab down); a chart this sync no longer holds (removed) is never read
   const record = (chart, st) => {
     if (!charts.has(chart)) return;
-    const range = visibleTimeRange(chart);
+    const range = /** @type {{from: unknown, to: unknown} | null} */ (visibleTimeRange(chart));
     if (st.element?.dataset && range) {
       st.element.dataset.visibleFrom = String(range.from);
       st.element.dataset.visibleTo = String(range.to);
@@ -84,6 +84,7 @@ export function createTimeSync({ now = () => Date.now() } = {}) {
     // shows it is never moved again by a repaint (owner 12 Nov: a new candle re-imposed the saved window, so the view
     // jumped and never followed the right edge; the library's own shiftVisibleRangeOnNewBar keeps a scrolled view still)
     reapply(chart) { const st = charts.get(chart); if (st && shared && !st.leader && st.pending) apply(chart, st, shared); },
+    /** @param {any} chart @param {{leader?: boolean, element?: HTMLElement | null, series?: any}} [opts] */
     add(chart, { leader = false, element = null, series = null } = {}) {
       const st = { leader, element, series, quietUntil: 0, activeUntil: 0, synced: null, pending: false };
       const ts = chart.timeScale();
