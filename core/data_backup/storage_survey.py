@@ -389,7 +389,9 @@ def _last(rows: list[dict], pick) -> tuple[dict | None, dict | None]:
 def _kind_row(last: dict | None, last_ok: dict | None, **extra) -> dict:
     if not last:
         return {"state": "none", "at": None, "ok": None, "last_ok_at": None, "detail": "no run recorded", **extra}
-    return {"state": "ok" if last.get("ok") is True else "failed", "at": last.get("at"), "ok": last.get("ok") is True,
+    # 19 Nov 2026: a copy that waited (a database in use; its row says state "waiting", ok null) is not a failure
+    state = "ok" if last.get("ok") is True else "waiting" if last.get("state") == "waiting" else "failed"
+    return {"state": state, "at": last.get("at"), "ok": last.get("ok") is True,
             "seconds": last.get("seconds"), "last_ok_at": (last_ok or {}).get("at"),
             "detail": _words(last.get("detail")), **extra}
 
@@ -473,10 +475,16 @@ def _escalated(name: str, state: str, row: dict, history: list[dict], now: datet
     twice = name not in WAIT_LIMIT_HOURS and len(history) >= 2 and history[-2].get("state") == "waiting"
     good = next((r for r in reversed(history) if _step_state(r) == "ok"), None)
     good_at = _parse_time(str((good or {}).get("at") or ""))
-    old = good_at is None or (now - good_at).total_seconds() > limit * 3600
+    # 19 Nov 2026 (System page "External drive copy: Failed" at 06:52 while every copy on E: was good): a step that has
+    # NEVER had a good result counts its age from its first try, not from nothing; the restore check had waited by design
+    # (no night with time, the drive away) since 14 Nov and read "failed" on its first night of waiting
+    first = next((_parse_time(str(r.get("at") or "")) for r in history), None)
+    counted = good_at or first
+    old = counted is None or (now - counted).total_seconds() > limit * 3600
     if not (twice or old):
         return state, row
-    since = f"its last good result is from {_ist_clock(good.get('at'))} IST" if good else "it has no good result recorded"
+    since = (f"its last good result is from {_ist_clock(good.get('at'))} IST" if good else
+             f"it has no good result recorded since its first try on {_ist_clock(history[0].get('at'))} IST")
     why = "waited two nights in a row" if twice else "has not succeeded"
     return "failed", {**row, "detail": f"{name} {why}; {since} (limit {limit:g} h). Last: {row.get('detail') or ''}"}
 

@@ -548,3 +548,21 @@ def test_t3889_older_storage_file_reads_the_backup_copies_free_space_labelled():
     raw["backup_disk"] = None
     drive = next(d for d in sv.build_view(raw, NOW)["disks"] if d["id"] == "drive")
     assert drive["level"] == "check" and drive["why"] == "free space unknown"
+
+
+def test_t3789_a_waiting_safety_copy_is_a_check_with_its_last_good_time_never_a_failure():
+    # 19 Nov 2026 11:20 IST: the 11:00 copy waited for a database in use; the 10:00 copy was good. Old view: "Failed".
+    raw = body()
+    raw["backups"]["safety"] = {"state": "waiting", "at": "2026-11-19T05:30:02Z", "ok": False, "last_ok_at": "2026-11-19T04:30:02Z",
+                                "detail": "waiting, not failed: aiad-state/news.sqlite3 was in use by a service"}
+    raw["backups"]["after_close"] = {"state": "ok", "at": "2026-11-18T10:40:02Z", "ok": True, "last_ok_at": "2026-11-18T10:40:02Z"}
+    raw["backups"]["nightly"] = {"state": "ok", "at": "2026-11-18T23:00:02Z", "ok": True, "last_ok_at": "2026-11-18T23:00:02Z"}
+    raw["backups"]["external"] = {"state": "ok", "at": "2026-11-19T01:22:27Z", "detail": "copied"}
+    at = datetime(2026, 11, 19, 5, 50, tzinfo=timezone.utc)   # 11:20 IST, Thursday
+    safety = next(b for b in sv.build_view(raw, at)["backups"] if b["id"] == "safety")
+    assert (safety["level"], safety["word"]) == ("check", "Waiting")
+    assert "last good copy 19 Nov 10:00" in safety["why"] and "in use by a service" in safety["why"]
+    # two hours without a good copy is act now (it keeps waiting, so the last good one gets old)
+    later = datetime(2026, 11, 19, 7, 5, tzinfo=timezone.utc)   # 12:35 IST: 2.5 h after the 10:00 copy
+    old = next(b for b in sv.build_view(raw, later)["backups"] if b["id"] == "safety")
+    assert (old["level"], old["word"]) == ("act", "Old")

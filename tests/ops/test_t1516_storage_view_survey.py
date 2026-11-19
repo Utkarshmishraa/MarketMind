@@ -494,3 +494,31 @@ def test_t3889_storage_step_writes_host_drive_from_the_local_data_drive(tmp_path
     body = json.loads((data_root / "watchdog" / "storage.json").read_text(encoding="utf-8"))
     assert tmp_path / "local-data" in seen
     assert body["host_drive"]["free_bytes"] == 109 * GIB and body["host_drive"]["folders_growth_bytes_per_day"] == GIB
+
+
+def test_t3789_a_waiting_safety_copy_reads_waiting_and_a_never_good_restore_check_is_not_failed_on_its_first_night(tmp_path):
+    # 19 Nov 2026 (System > Health 11:20 IST "Backups 2 of 4 OK"). (1) The 11:00 safety copy waited for a database a
+    # service had in use (row state "waiting", ok null): old code read every ok-not-true row as "failed". (2) The external
+    # row read "failed" at 06:52 while the copies on E: were good: the restore check had never had a good result, which
+    # the old rule counted as infinitely old; it now counts from its first try (14 Nov) against its 10 day limit.
+    copies, nightly = tmp_path / "copies.jsonl", tmp_path / "nightly.jsonl"
+    _jsonl(copies, [
+        {"at": "2026-11-19T04:30:02Z", "mode": "safety", "ok": True, "seconds": 651, "detail": "ok", "databases": 110},
+        {"at": "2026-11-19T05:30:02Z", "mode": "safety", "ok": None, "state": "waiting", "seconds": 90,
+         "detail": "waiting, not failed: aiad-state/news.sqlite3 was in use by a service each time the copy tried"},
+        {"at": "2026-11-18T12:26:06Z", "mode": "external-copy", "ok": True, "state": "ok", "day": "2026-11-18"}])
+    _jsonl(nightly, [
+        {"at": "2026-11-14T00:09:16Z", "event": "external_drill", "exit": 0, "detail": "not run: E:\\MarketMind-Backups is not connected"},
+        {"at": "2026-11-18T23:00:02Z", "ok": True, "snapshot": "20261119-043008", "exit": 0},
+        {"at": "2026-11-19T00:55:19Z", "event": "external_copy", "exit": 0, "detail": "Copied and verified"},
+        {"at": "2026-11-19T01:16:26Z", "event": "mirror", "exit": 0, "detail": "copied"},
+        {"at": "2026-11-19T01:22:27Z", "event": "external_drill", "exit": None, "state": "waiting",
+         "detail": "not started: 113 min left before the market-hours hold and it needs about 180 min"}])
+    now = datetime(2026, 11, 19, 6, 10, tzinfo=timezone.utc)
+    rows = ss.backups(copies, nightly, now=now)
+    assert rows["safety"]["state"] == "waiting" and rows["safety"]["last_ok_at"] == "2026-11-19T04:30:02Z"
+    assert "was in use by a service" in rows["safety"]["detail"]
+    assert rows["external"]["state"] == "waiting", rows["external"]          # old code: "failed ... has not succeeded"
+    # ten days after its first try it is a failure to act on, and it says since when
+    late = ss.backups(copies, nightly, now=datetime(2026, 11, 25, 6, 10, tzinfo=timezone.utc))["external"]
+    assert late["state"] == "failed" and "no good result recorded since its first try on 14 Nov" in late["detail"]
