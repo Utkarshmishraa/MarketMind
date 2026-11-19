@@ -13323,6 +13323,8 @@ code_constants:
      reason: "MVP 028: how many refusal reasons, coverage gaps and research experiments System > Strategies lists; display only, no trading value"}
   - {file: core/ideas/system_view/strategies.py, class: DISPLAY, names: ["HISTORY_SESSIONS", "HISTORY_DAYS"],
      reason: "T-4244: how many earlier sessions the Lane now card's 'usual alerts a session' is the middle of, and the calendar days the read looks back to find them; a description of the past, display only, no trading value"}
+  - {file: core/ideas/system_view/strategies.py, class: OPERATIONS, names: ["SESSIONS_KEPT", "BARS_KEPT_S"],
+     reason: "20 Nov 2026 (UNCALIBRATED): how many sessions of what System > Strategies has read are kept between builds and how long a finished session's stock bar folders and alert chain are trusted before they are read again; cache sizing with no trading value"}
   - {file: core/ideas/data_collection.py, class: OPERATIONS, names: ["_TTL_SECONDS", "_ENGINE_TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/reliability_day.py, class: OPERATIONS, names: ["TTL_SECONDS", "SNAPSHOT_TIMEOUT_S", "MAX_HTTP_ROWS", "MAX_CACHED_DAYS"],
