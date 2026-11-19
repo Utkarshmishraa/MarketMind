@@ -11,7 +11,7 @@ import {eventName, getPersonalTrade} from '@/lib/personal-trades';
 import {plainLabel} from '@/lib/ui-core/plain-words.js';
 import CopyKiteSymbol from '@/components/personal/CopyKiteSymbol';
 import Help, {Word} from './Help';
-import {DASH, amount, changePct, heldText, keepText, nowWords, price, qtyText, rMult, tone, whenText, wordTone} from './trades-words';
+import {DASH, amount, changePct, heldText, keepText, nowWords, price, qtyText, rMult, shortContract, tone, whenText, wordTone} from './trades-words';
 import styles from './Trades.module.css';
 import TrackWithPlan from './TrackWithPlan';   // owner 9 Nov 2026: restored
 // owner 11-12 Nov 2026: the old file's Targets & stop ladder, the money at the stop, the plan chips, events and basis
@@ -21,11 +21,14 @@ import {GttPlanBlock, VsLine} from './GttPlan';   // T-3420: the system's shadow
 import {ContractLink} from '@/components/chart/quick-view-context';
 import {ideaMatchLine} from '@/lib/idea-match-words';   // T-3460: same contract vs nearby strike
 
-/** The trade's name: a click opens its quick view (chart, price, your levels), as the old page's name did. */
+/** The trade's name: a click opens its quick view (chart, price, your levels), as the old page's name did.
+ *  T-3939 (live 17 Nov: the list said "NIFTY 17 Nov 25200 Call", the file "NIFTY 17th w NOV 25200 CE"): the one short
+ *  contract name of the page (shortContract); Kite's own display name stays in the tooltip, as on the list row. */
 function Name({row}) {
-  const contract = row.symbol ? {tradingsymbol: row.symbol, exchange: row.exchange || null, positionId: row.id, label: row.name,
+  const name = shortContract(row.name);
+  const contract = row.symbol ? {tradingsymbol: row.symbol, exchange: row.exchange || null, positionId: row.id, label: name,
     underlying: row.underlying || null} : null;
-  return <b data-testid="trade-name">{contract ? <ContractLink contract={contract}>{row.name}</ContractLink> : row.name}</b>;
+  return <b data-testid="trade-name" title={row.name || undefined}>{contract ? <ContractLink contract={contract}>{name}</ContractLink> : name}</b>;
 }
 
 /** The contract's underlying on the Charts page (a link: nothing is read here until you open it). */

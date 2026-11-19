@@ -67,6 +67,13 @@ export function OpenRow({row, now, selected, onSelect}) {
 export function pairActNow(legs = []) {
   return legs.map(r => nextAction(r)).find(a => a.now) || null;
 }
+/** T-3939: the pair's own line ("long X protected by Y", the trades service's words) with each contract in the page's
+ *  one short name, as its leg rows under it say them. */
+export function pairWhat(what) {
+  const m = /^(long|short) (.+?) protected by (.+)$/.exec(String(what || ''));
+  const names = s => s.split(' + ').map(shortContract).join(' + ');
+  return m ? `${m[1]} ${names(m[2])} protected by ${names(m[3])}` : what || '';
+}
 // a view control only: never a word that reads as an order (close, exit, square off, sell, buy)
 const FOLD_WORDS = {open: 'Hide', closed: 'Show'};
 const FOLD_LABELS = {open: 'Hide this card: view only, your legs are not changed', closed: 'Show this card again'};
@@ -106,7 +113,7 @@ function HedgeCard({g, legs, selectedId, onSelect, fold, act}) {
           <b className={styles.name}>{g.label}</b>
           <b className={styles.num} data-tone={tone(g.pnl)} data-testid="hedge-pnl" title={g.pnl_basis || undefined}>{g.pnl == null ? DASH : amount(g.pnl)}</b>
         </span>
-        <span className={styles.facts}>{g.what}</span>
+        <span className={styles.facts} title={g.what}>{pairWhat(g.what)}</span>
         {g.like ? <small className={styles.facts} data-testid="hedge-like">{g.like}</small> : null}
         <span className={styles.facts} data-testid="hedge-levels">
           <span title="The pair's price per unit: the future plus the put (minus the call for a short)">Pair entry <b className={styles.num} data-testid="hedge-pair-entry">{price(g.pair_entry)}</b></span>
@@ -131,7 +138,7 @@ function HedgeCard({g, legs, selectedId, onSelect, fold, act}) {
       </button>
       {legs.map(r => <button key={r.id} type="button" className={`ui-side-item ${styles.facts}`} {...sideActive(selectedId === r.id)}
         onClick={() => onSelect(r.id)} data-testid="hedge-leg" data-word={r.word}>
-        <span>{r.word === 'protection' ? 'Protection' : 'Position'} · {r.name}</span>{' '}
+        <span title={r.name}>{r.word === 'protection' ? 'Protection' : 'Position'} · {shortContract(r.name)}</span>{' '}
         <b className={styles.num} data-tone={tone(r.pnl)}>{amount(r.pnl)}</b>{' '}
         <small>now {price(r.now?.price)}</small>
       </button>)}

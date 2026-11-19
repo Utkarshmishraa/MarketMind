@@ -16,6 +16,7 @@ import {plainLabel} from '@/lib/ui-core/plain-words.js';
 import {tradeAlertLines} from '@/lib/alert-view';
 import {useMonitorFeed} from '@/components/alerts-global/monitor-feed';
 import {kiteDisplayName} from '@/lib/personal-trades';
+import {shortContract} from '../trades-words';
 import {DAY, F} from '@/lib/desk-shared';
 import {DEFAULT_ACCOUNT, withAccount} from '@/lib/account-choice';
 import styles from './History.module.css';
@@ -64,6 +65,7 @@ export function DayVsIdeas({account = DEFAULT_ACCOUNT}) {
 }
 
 const WORDS = {nameOf: tradingsymbol => kiteDisplayName({tradingsymbol}), wordOf: plainLabel};
+// T-3939: the alert names its contract as the list beside it does (shortContract); Kite's display name in the tooltip
 
 export function TradeAlertsView({feed, now}) {
   const v = tradeAlertLines(feed, now, WORDS);
@@ -73,7 +75,7 @@ export function TradeAlertsView({feed, now}) {
         : !v.rows.length ? <div data-testid="pt-alerts-empty"><EmptyState state="none" title="No alert on your trades today" today
           reason="An alert shows here when an open trade nears its stop or target, or its exit time comes." /></div>
           : <ul className={styles.alertList}>{v.rows.map(r => <li key={r.id} data-testid="pt-alert" data-tone={r.tone}>
-            <span className="num">{r.time}</span><strong>{r.name}</strong><span>{r.what}</span></li>)}</ul>}
+            <span className="num">{r.time}</span><strong title={r.name}>{shortContract(r.name)}</strong><span>{r.what}</span></li>)}</ul>}
     {v.more ? <p className={styles.dim}>+{v.more} earlier today</p> : null}
     <p className={styles.dim}>Acknowledge in the Alert box at the top. Alerts about the ideas stay in Ideas.</p>
   </div>;
