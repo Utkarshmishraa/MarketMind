@@ -703,7 +703,8 @@ class LegsMixin:
             await self._follow_signal(client, pos, now)   # T-2792: the latest signal plan of the contract
             if pos.get("kind") == "OPTION":
                 pos["underlying_quote"] = await self._underlying(client, pos.get("underlying"), now)
-                await asyncio.to_thread(self._read_expiry_close, pos, now)   # T-4015: once its contract has expired
+                if self._expiry_close_wanted(pos, now):   # T-4015: only from its expiry day on (no thread hop before)
+                    await asyncio.to_thread(self._read_expiry_close, pos, now)
             if price_alerts and self._quote_ok(quote_at, now):
                 await self._check(client, pos, now)
                 await asyncio.to_thread(self._time_check, pos, now)
@@ -778,6 +779,13 @@ class LegsMixin:
 
     EXPIRY_CLOSE_RETRY_SECONDS = 300   # how often an expiry close market-data does not hold yet is asked again (a load bound)
 
+    @staticmethod
+    def _expiry_close_wanted(pos: dict, now: datetime) -> bool:
+        """An option on or past its expiry date that has no expiry close yet (cheap: no calendar read, no I/O)."""
+        expiry = str(pos.get("expiry") or "")[:10]
+        return (pos.get("kind") == "OPTION" and not isinstance(pos.get("expiry_close"), dict) and bool(expiry)
+                and expiry <= now.astimezone(IST).date().isoformat())
+
     def _read_expiry_close(self, pos: dict, now: datetime, force: bool = False) -> bool:
         """T-4015: an index option whose contract has expired (personal_config.contract_expired, shared.session) gets
         its index's OFFICIAL close of the expiry day (trades.day_range.official_close: market-data's recorded day bar,
@@ -785,10 +793,9 @@ class LegsMixin:
         the final settlement price of the INDEX_CLOSE basis (trades.expiry_settlement.final_price). One answer per
         index and expiry day for every leg; an unknown one is asked again after EXPIRY_CLOSE_RETRY_SECONDS (``force``:
         now, for the leg being closed). True when the leg got its close. Blocking read: call it off the event loop."""
-        expiry = str(pos.get("expiry") or "")[:10]
-        if pos.get("kind") != "OPTION" or isinstance(pos.get("expiry_close"), dict) or not expiry \
-                or expiry > now.astimezone(IST).date().isoformat():
+        if not self._expiry_close_wanted(pos, now):
             return False
+        expiry = str(pos["expiry"])[:10]
         root = index_root(expiry_settlement.underlying_of(pos) or "")
         if root is None or contract_expired(pos, now, self.cfg) is None:
             return False
