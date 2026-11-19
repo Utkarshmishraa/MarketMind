@@ -195,8 +195,11 @@ flowchart LR
   `view=events` inbox; sessions-to-expiry is arithmetic (Ideas first build 1,723 -> 179 ms). Streams are timed to their
   first event only, never as slow reads (T-2110).
 - **Kite limiter** (T-1976, T-1973, *merged, not yet live*): priority lanes per caller tag in `kite_limits.yaml` (urgent
-  capture repair and open-position quotes before bulk candle refreshes, same budget); every Kite-backed market-data read
-  writes one `market_data_upstream` record (caller, key, cache outcome, queue wait, data age).
+  capture repair and open-position quotes before bulk candle refreshes, same budget); Kite calls and Kite-backed
+  market-data reads are counted per caller and written once per 5-minute window (`kite_market_request_window`,
+  `market_data_upstream_window`: calls or reads, statuses, average and longest answer and queue wait, oldest data;
+  T-3872), and a refused or unanswered call or a failed read keeps its own row (`kite_market_request`,
+  `market_data_upstream`).
 - **Data collection** (T-2124, *merged, not yet live*): `GET /api/ideas/operations/data-collection` (ideas) gives per
   dataset (ticks, 1m/5m/15m bars, daily, option quotes, VIX and more) the sessions held, gaps in the last 20 sessions,
   today's ticks and reject reasons (from collector `/health`) and a plain verdict; shown on System > Health (its Data collection card; T-3274).

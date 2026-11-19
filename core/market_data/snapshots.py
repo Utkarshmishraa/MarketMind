@@ -510,7 +510,7 @@ class SnapshotStore:
             out = run(conn, fixed_strikes(conn, lo, hi, chosen), chosen, (symbol, lo, hi, str(chosen)))
             return out, len(out)
 
-        def extend(conn, day, held_version, held, version):
+        def extend(conn, day, held_version, held, version, _held_rows):
             """T-2995 (oi/analytics BANKNIFTY p95 3.7 s in session): the day's version changes every recorded minute, so
             the first read of each minute summed the WHOLE day's chain rows again (by the close tens of thousands of
             rows, more for the wider BANKNIFTY chain). When the only change since the held timeline is new snapshots
@@ -580,20 +580,45 @@ class SnapshotStore:
         (_day_read); the returned rows are shared: callers read them, never change them."""
         symbol = symbol.upper()
         if ids is None and days:
+            def legs_of(part: dict) -> int:
+                return sum(len(sides) for legs in part.values() for sides in legs.values())
+
             def read(conn, day):
                 part = self._select_rows(conn, symbol, None, [day], expiry, strikes)
-                return part, sum(len(sides) for legs in part.values() for sides in legs.values())
+                return part, legs_of(part)
+
+            def extend(conn, day, held_version, held, version, held_rows):
+                """T-4145 (19 Nov 2026: Option chain history reads of all 9 indexes 2-5 s in session): the day's
+                version changes every recorded minute, so the first read of each minute per symbol read EVERY option
+                row of the day again (by the close ~30,000 rows per index and expiry: the build-up timeline and
+                strikes, price vs positions, the positions trend and the signal model's own range). When the only
+                change since the held rows is snapshots recorded after them (ids above the held version's newest,
+                nothing removed, restored or replaced: the count says so), only those snapshots' rows are read and
+                added in a NEW dict (the held one is shared with its readers and never changed); anything else is a
+                full read."""
+                if held_version[1] is None:
+                    return None
+                added = conn.execute(
+                    "SELECT count(*) FROM chain_snapshots WHERE symbol = ? AND captured_at >= ? AND captured_at < ? "
+                    "AND id > ?", (symbol, *day_range(day), held_version[1])).fetchone()[0]
+                if not added or held_version[0] + added != version[0]:
+                    return None
+                more = self._select_rows(conn, symbol, None, [day], expiry, strikes, after=held_version[1])
+                return {**held, **more}, held_rows + legs_of(more)
             out: dict[int, dict] = {}
             with self.connect() as conn:
                 for day in sorted(set(days)):
-                    out.update(self._day_read(conn, ("rows", symbol, day, expiry, strikes), symbol, day, read))
+                    out.update(self._day_read(conn, ("rows", symbol, day, expiry, strikes), symbol, day, read, extend))
             return out
         with self.connect() as conn:
             return self._select_rows(conn, symbol, ids, days, expiry, strikes)
 
     @staticmethod
-    def _select_rows(conn, symbol: str, ids, days, expiry, strikes) -> dict[int, dict]:
+    def _select_rows(conn, symbol: str, ids, days, expiry, strikes, after: int | None = None) -> dict[int, dict]:
         where, args = ["s.symbol = ?"], [symbol]
+        if after is not None:                 # T-4145: only the snapshots recorded after this id
+            where.append("s.id > ?")
+            args.append(after)
         if ids is not None:
             if not ids:
                 return {}
@@ -621,9 +646,9 @@ class SnapshotStore:
     def _day_read(self, conn, key: tuple, symbol: str, day: str, read, extend=None):
         """``read(conn, day)`` -> (value, rows) for one day, held while the day's snapshot version is unchanged
         (T-2191, DAY_READ_MAX_ROWS). The version and the read share one read transaction, so a held value always
-        belongs to the version it is held under. ``extend(conn, day, held_version, held_value, version)`` (optional,
-        T-2995) -> (value, rows) brings a value held under an older version up to ``version`` from the change alone, or
-        None for a full ``read``; counted as ``extends``."""
+        belongs to the version it is held under. ``extend(conn, day, held_version, held_value, version, held_rows)``
+        (optional, T-2995 the timeline, T-4145 the option rows) -> (value, rows) brings a value held under an older
+        version up to ``version`` from the change alone, or None for a full ``read``; counted as ``extends``."""
         own = not conn.in_transaction
         if own:
             conn.execute("BEGIN")
@@ -637,7 +662,8 @@ class SnapshotStore:
                     self._day_reads.move_to_end(key)
                     self.day_read_counts["hits"] += 1
                     return hit[1]
-            extended = extend(conn, day, hit[0], hit[1], version) if extend is not None and hit is not None else None
+            extended = (extend(conn, day, hit[0], hit[1], version, hit[2])
+                        if extend is not None and hit is not None else None)
             value, rows = extended if extended is not None else read(conn, day)
         finally:
             if own:
@@ -652,9 +678,14 @@ class SnapshotStore:
             # day under an OLDER snapshot (a smaller newest id) can never be answered again; it stayed until the LRU
             # bound pushed it out (a read for another strike range, range or kind of the same day kept its whole-day
             # rows). Dropped now; a read under a newer version, if another thread already holds one, stays.
+            # T-4145: held option rows ("rows") are the exception: their next read brings them up to the newer
+            # version from the new snapshots alone (chain_rows' extend), so they CAN be answered again. They stay,
+            # counted in the one row bound (DAY_READ_MAX_ROWS, memory_budget snapshot_day_rows) and in the strike
+            # ranges kept per symbol, day and expiry, least recently used first; rows the bound cannot hold are
+            # read whole again as before.
             newest = version[1] or 0
             for stale in [k for k, held in self._day_reads.items()
-                          if k[1] == symbol and k[2] == day and (held[0][1] or 0) < newest]:
+                          if k[0] != "rows" and k[1] == symbol and k[2] == day and (held[0][1] or 0) < newest]:
                 self._day_rows -= self._day_reads.pop(stale)[2]
             evicted = 0
             if rows <= DAY_READ_MAX_ROWS:

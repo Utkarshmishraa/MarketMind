@@ -115,10 +115,19 @@ def test_app_wires_metadata_only_kite_usage_into_operations_telemetry(monkeypatc
     sink = Sink()
     monkeypatch.setattr('shared.observability.client.configure', lambda _service: sink)
     kite = GatewayKite()
-    create_app(data=InsightData(kite, ttl=0), store=SnapshotStore(tmp_path / 'snapshots.db'), record=False)
+    app = create_app(data=InsightData(kite, ttl=0), store=SnapshotStore(tmp_path / 'snapshots.db'), record=False)
     kite.request_observer(family='quote', status=200, duration_ms=1.5)
-    assert sink.events == [('kite_market_request', {
-        'endpoint_family': 'quote', 'status': 200, 'duration_ms': 1.5, 'caller': 'unknown'})]   # T-1313: no tag given
+    assert sink.events == []                 # T-3872: an answered call is counted, not written as its own row
+    app.state.kite_use.flush()
+    (event, fields), = sink.events
+    assert event == 'kite_market_request_window' and fields['window_seconds'] >= 0
+    assert {k: v for k, v in fields.items() if k != 'window_seconds'} == {
+        'endpoint_family': 'quote', 'caller': 'unknown', 'lane': None,   # T-1313: no tag given
+        'calls': 1, 'statuses': {'200': 1}, 'duration_ms_avg': 1.5, 'duration_ms_max': 1.5}
+    kite.request_observer(family='quote', status=403, duration_ms=2.0, error_type='PermissionException')
+    assert sink.events[-1] == ('kite_market_request', {     # a refusal keeps its own row, at once (T-2064)
+        'endpoint_family': 'quote', 'status': 403, 'duration_ms': 2.0, 'caller': 'unknown',
+        'error_type': 'PermissionException'})
 
 
 def test_owner_5nov_the_gift_exchange_dump_is_served_and_others_stay_refused(tmp_path):
