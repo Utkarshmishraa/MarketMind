@@ -17,7 +17,7 @@ one stage after the other:
                       no session today is information; before the open and in session every earlier stage plus the
                       calendar, and in session the market data age and the start-of-day cash read)
 
-Optional sources (the AI, the second Kite account) are shown on their own as degraded and never hold a stage.
+Optional sources (the AI, each Kite account) are shown on their own as degraded and never hold a stage.
 
 ONE judgement for every reader: System > Health draws it (the readiness part of GET /api/ideas/view/system/health)
 and the morning go / no-go (scripts/go_no_go.py) reads GET /api/ideas/view/system/readiness. Its inputs are the
@@ -289,21 +289,43 @@ def optional_sources(cards: dict, accounts: dict | None, accounts_error: str | N
     else:
         out.append({"id": "ai", "title": "AI", "level": WATCH, "glance": "Off or degraded",
                     "words": f"{(ai or {}).get('message') or 'AI not answering'}; trading never waits on it"})
-    rows = [r for r in (accounts or {}).get("accounts") or [] if isinstance(r, dict) and not r.get("primary")]
+    return out + kite_account_rows(accounts, accounts_error)
+
+
+def kite_account_rows(accounts: dict | None, accounts_error: str | None) -> list[dict]:
+    """T-3852 (17 Nov 2026: the main account, B, was shown as 'Second Kite account' and Account A had no row, so A's
+    logout never showed): one row per registered Kite account, named by its label and ROLE (the broker's accounts read:
+    ``role`` book = the main book, else tracked; never by which file is the primary one), the main book first, each
+    with its own verified login. A logged-out account names the account(s) every read then runs on."""
     if accounts is None:
-        out.append({"id": "second_account", "title": "Second Kite account", "level": WATCH, "glance": "Not known",
-                    "words": f"The Kite accounts could not be read ({accounts_error or 'no answer'})"})
-    elif not rows:
-        out.append({"id": "second_account", "title": "Second Kite account", "level": INFO, "glance": "Not set up",
-                    "words": "Only one Kite account is set up: every read runs on it"})
+        return [{"id": "kite_accounts", "title": "Kite accounts", "level": WATCH, "glance": "Not known",
+                 "words": f"The Kite accounts could not be read ({accounts_error or 'no answer'})"}]
+    rows = [r for r in accounts.get("accounts") or [] if isinstance(r, dict)]
+    if len(rows) < 2:
+        return [{"id": "kite_accounts", "title": "Kite accounts", "level": INFO, "glance": "One account",
+                 "words": "Only one Kite account is set up: every read runs on it"}]
+    rows.sort(key=lambda r: r.get("role") != "book")           # the main book first, then registry order
+
+    def name(r: dict) -> str:
+        return str(r.get("label") or r.get("account"))
+
+    def logged_in(r: dict) -> bool:
+        return bool(r.get("connected")) and not r.get("tokenUnverified")
+    out = []
     for r in rows:
-        label = r.get("label") or r.get("account")
-        ok = bool(r.get("connected")) and not r.get("tokenUnverified")
-        out.append({"id": f"account_{r.get('account')}", "title": f"Second Kite account ({label})",
-                    "level": INFO if ok else WATCH, "glance": "Verified" if ok else "Not logged in",
-                    "words": f"{label} logged in" if ok else
-                    f"{label} is not logged in (or not verified): its share of the Kite request budget is missing; "
-                    "every read runs on the main account"})
+        book = r.get("role") == "book"
+        title = f"Kite {name(r)}{'' if book else ' (tracked)'}"
+        if logged_in(r):
+            out.append({"id": f"account_{r.get('account')}", "title": title, "level": INFO, "glance": "Logged in",
+                        "words": f"{name(r)} logged in ({'the main book' if book else 'tracked'})"})
+            continue
+        others = [name(o) for o in rows if o is not r and logged_in(o)]
+        state = "login could not be verified" if r.get("tokenUnverified") else "not logged in"
+        out.append({"id": f"account_{r.get('account')}", "title": title, "level": WATCH,
+                    "glance": "Not verified" if r.get("tokenUnverified") else "Not logged in",
+                    "words": f"{name(r)} {state}: its share of the Kite request budget is missing; "
+                             + (f"every read runs on {' and '.join(others)}" if others
+                                else "no Kite account is logged in")})
     return out
 
 

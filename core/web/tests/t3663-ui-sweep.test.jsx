@@ -7,9 +7,8 @@
 import {describe, expect, it} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {furtherAccountCards, kiteAccountCard} from '../components/system/KiteView.jsx';
+import {accountCards} from '../components/system/KiteView.jsx';
 import {accountItem, accountStatus} from '../components/settings/KiteSection.jsx';
-import {kiteTabView} from '../components/settings/model.js';
 
 const NOW = Date.parse('2026-11-16T10:00:00+05:30');
 const A = {account: 'primary', label: 'Account A', primary: true, role: 'tracked', setUp: true, hasApiKey: true, connected: true, tokenExpired: false};
@@ -24,9 +23,8 @@ const shape = html => [...html.replace(/Account [AB]( \(main\))?/g, 'X').matchAl
   .map(([, tag, attrs, words]) => `${tag}${/data-step="(\w+)"/.exec(attrs)?.[0] || ''}${/type="(\w+)"/.exec(attrs)?.[0] || ''}:${tag === 'a' ? '' : words.trim()}`);
 
 describe('T-3663 the two Kite account cards are the same card', () => {
-  const main = kiteAccountCard({id: 'kite-connection', row: A, status: MAIN_STATUS, redirect: REDIRECT, onChanged: () => {},
-    state: kiteTabView({item: {state: 'connected'}, status: MAIN_STATUS, now: NOW})});
-  const [second] = furtherAccountCards({dev: false, query, onChanged: () => {}, redirect: REDIRECT, now: NOW});
+  // T-3852: both cards come from the one list (the main book, B, first), each from its own row
+  const [second, main] = accountCards({dev: false, query, main: {state: null, status: MAIN_STATUS}, onChanged: () => {}, redirect: REDIRECT, now: NOW});
 
   it('same title form, chip words from the same states, the same drawer', () => {
     expect(main.title).toBe('Kite Account A (tracked)');

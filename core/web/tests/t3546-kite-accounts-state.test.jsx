@@ -1,13 +1,14 @@
-// T-3546 (Systems & Backtest review, 14 Nov 2026): System › Kite and accounts showed the further Kite account cards only
+// T-3546 (Systems & Backtest review, 14 Nov 2026): System › Kite and accounts showed the Kite account cards only
 // when the accounts read worked; a failed read (getKiteAccounts returned null) made them vanish with no word. Now the read
 // throws with its reason and the page says loading / unavailable (with a retry) / none / each account, polled once a minute
-// with the header's read. Fails on the old code: no readKiteAccounts, no further-accounts state, a 503 drew no card.
+// with the header's read. Fails on the old code: no readKiteAccounts, no accounts state, a 503 drew no card.
+// T-3852: the cards are every registered account (the main book first), not only the ones beside the primary file.
 // Fixture bodies; no network; behaviour only (no pixels).
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 
 import {readKiteAccounts, getKiteAccounts} from '../lib/api-client.js';
-import {furtherKiteAccounts} from '../components/system/kite-accounts-model.js';
+import {kiteAccountRows} from '../components/system/kite-accounts-model.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -18,8 +19,8 @@ const failed = message => ({isError: true, error: new Error(message), data: unde
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
 
 async function cardsHtml(args) {
-  const {furtherAccountCards} = await import('../components/system/KiteView.jsx');
-  const cards = furtherAccountCards({onChanged: () => {}, ...args});
+  const {accountCards} = await import('../components/system/KiteView.jsx');
+  const cards = accountCards({onChanged: () => {}, ...args});
   return {cards, html: renderToStaticMarkup(<div>{cards.map(c => <article key={c.id} data-card={c.id}><h2>{c.title}</h2>{c.chip}{c.body}</article>)}</div>)};
 }
 
@@ -33,12 +34,12 @@ describe('T-3546 the accounts read says why it failed', () => {
   });
 });
 
-describe('T-3546 the further accounts are never silently missing', () => {
+describe('T-3546 the Kite accounts are never silently missing', () => {
   it('503 -> "Account status unavailable" with the reason and a retry button', async () => {
     answer(503, {});
     const error = await readKiteAccounts().catch(e => e);
     const query = {isError: true, error, data: undefined, refetch: vi.fn()};
-    expect(furtherKiteAccounts({query})).toMatchObject({state: 'unavailable', text: 'Account status unavailable: HTTP 503.'});
+    expect(kiteAccountRows({query})).toMatchObject({state: 'unavailable', text: 'Account status unavailable: HTTP 503.'});
     const {cards, html} = await cardsHtml({query});
     expect(cards.map(c => c.id)).toEqual(['kite-accounts-state']);
     expect(text(html)).toContain('Account status unavailable: HTTP 503.');
@@ -47,14 +48,16 @@ describe('T-3546 the further accounts are never silently missing', () => {
   });
 
   it('loading, none and each account are said; a failed refresh keeps the last read rows and says so', async () => {
-    expect(furtherKiteAccounts({query: {isError: false, data: undefined}})).toMatchObject({state: 'loading', text: 'Reading the account status…'});
-    expect(furtherKiteAccounts({query: {isError: false, data: {multiple: false, accounts: [TWO.accounts[0]]}}}))
-      .toMatchObject({state: 'empty', text: 'No further Kite account is registered.'});
+    expect(kiteAccountRows({query: {isError: false, data: undefined}})).toMatchObject({state: 'loading', text: 'Reading the account status…'});
+    expect(kiteAccountRows({query: {isError: false, data: {multiple: false, accounts: []}}}))
+      .toMatchObject({state: 'empty', text: 'No Kite account is registered.'});
+    expect(kiteAccountRows({query: {isError: false, data: {multiple: false, accounts: [TWO.accounts[0]]}}}))
+      .toMatchObject({state: 'available', rows: [TWO.accounts[0]]});   // one account: its own card, no state card
     const ok = await cardsHtml({query: {isError: false, data: TWO}});
-    expect(ok.cards.map(c => c.id)).toEqual(['kite-account-second']);
+    expect(ok.cards.map(c => c.id)).toEqual(['kite-account-second', 'kite-account-primary']);   // the main book first
     expect(text(ok.html)).toContain('Kite Account B (main)');
     const kept = await cardsHtml({query: {...failed('HTTP 502'), data: TWO}});
-    expect(kept.cards.map(c => c.id)).toEqual(['kite-account-second', 'kite-accounts-state']);
+    expect(kept.cards.map(c => c.id)).toEqual(['kite-account-second', 'kite-account-primary', 'kite-accounts-state']);
     expect(text(kept.html)).toContain('Account status unavailable: HTTP 502; showing the last read.');
   });
 
