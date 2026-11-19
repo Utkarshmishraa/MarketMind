@@ -7,7 +7,7 @@
 import {CONTEXT_NOTE, OI_LEARN, OI_NO_CHAIN, chainContext} from '@/lib/option-context';
 import {signedNumber} from '@/lib/ui-core/money.js';
 import {chartColor} from '@/lib/chart-palette';
-import {CHAIN_INDEX_SYMBOLS, fmtQty} from './model';
+import {CHAIN_INDEX_SYMBOLS, fmtQty} from '@/components/chart/model';
 import {indexName} from '@/lib/indices';   // T-3994: the notes name the index, never its code
 
 /** The switches of the toolbar's "Option chain" group (kind 'oi'; all off until the viewer turns one on). T-2507 L: plain

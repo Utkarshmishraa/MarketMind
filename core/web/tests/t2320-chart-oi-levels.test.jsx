@@ -8,7 +8,7 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {renderWithQuery as render} from './support/render-query';
-import {OI_DEFAULT, OI_TOGGLES, oiAsked, oiOverlay, oiSymbol} from '../components/chart/oi-levels.js';
+import {OI_DEFAULT, OI_TOGGLES, oiAsked, oiOverlay, oiSymbol} from '../lib/chart-oi-levels.js';
 import {NOT_TESTED, OI_LEARN, OI_NO_CHAIN} from '../lib/option-context';   // T-2322: the one shared option-context module
 import {chartToggleDefaults, flipToggle, learnNotes, readChartToggles, toolbarButtons, writeChartToggles} from '../components/chart/toolbar-model.js';
 import {ChartsView} from '../components/chart/ChartsView.jsx';

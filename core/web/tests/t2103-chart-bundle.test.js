@@ -69,7 +69,7 @@ describe('T-2103 the Charts page first bundle', () => {
   // starts off. Old code: the page graph reached hooks/useMarketInsight.ts and components/market-insight/model.js.
   it('the option-chain read code is not on the page: the OI figures come in the one chart view', () => {
     const graph = staticGraph(join(WEB, 'app', 'charts', 'page.jsx'));
-    expect(graph).toContain('components/chart/oi-levels.js');             // the switches and their words stay
+    expect(graph).toContain('lib/chart-oi-levels.js');             // the switches and their words stay
     expect(graph).not.toContain('hooks/useMarketInsight.ts');
     expect(graph).not.toContain('components/market-insight/model.js');
     expect(graph).not.toContain('components/market-insight/lib/api.js');

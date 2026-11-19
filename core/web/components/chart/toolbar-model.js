@@ -7,7 +7,7 @@ import {LEVEL_GROUPS, LEVEL_GROUPS_DEFAULT} from '@/lib/chart-history';
 import {TOGGLE_KEY} from '@/lib/ui-core/viewer-prefs';
 import {CHART_INDICATORS, CHART_INDICATORS_DEFAULT} from './catalogue';
 import {SHOW_DEFAULT, SHOW_GROUPS} from './display';
-import {OI_DEFAULT, OI_TOGGLES, oiReason} from './oi-levels';
+import {OI_DEFAULT, OI_TOGGLES, oiReason} from '@/lib/chart-oi-levels';
 
 export const TOGGLE_SCOPE = 'chart';
 
@@ -34,7 +34,7 @@ export const TOOLBAR_GROUPS = Object.freeze([
     ...LEVEL_GROUPS.filter(g => g.id !== 'idea').map(g => group(g.id)),
     showGroup('labels'), showGroup('sessions')]},
   {id: 'indicators', label: 'Indicators', items: ['vwap', 'ema9', 'ema20', 'ema50', 'ema200', 'supertrend', 'bb', 'volume', 'rsi14', 'atr14', 'adx14'].map(ind)},
-  // T-2320: the option chain's OI levels, max pain and PCR (oi-levels.js); context, off until the viewer turns one on
+  // T-2320: the option chain's OI levels, max pain and PCR (lib/chart-oi-levels.js); context, off until the viewer turns one on
   {id: 'oi', label: 'Options lines', items: OI_TOGGLES},
 ]);
 

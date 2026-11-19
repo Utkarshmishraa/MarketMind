@@ -14,7 +14,7 @@ import {CHART_DEFAULT, chooseRange, chooseTimeframe, rangeForTimeframe} from '@/
 import {chainLink, chartLinkSearch, chartLinkTimeframe, drawnLines, parseChartLink, replayLines, replayNote} from './display';
 import {parseAlertChartLink} from '@/lib/alert-chart-link';
 import {chartToggleDefaults, flipToggle, readChartToggles, writeChartToggles} from './toolbar-model';
-import {oiAsked, oiOverlay, oiSymbol} from './oi-levels';
+import {oiAsked, oiOverlay, oiSymbol} from '@/lib/chart-oi-levels';
 import {useChartConfig} from './chart-config';
 import {chartNow, deriveChart} from './derive';
 import {chartAriaLabel, istDate, resolveView} from './model';
