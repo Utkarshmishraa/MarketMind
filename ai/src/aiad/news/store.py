@@ -10,6 +10,7 @@ its own old store (news.db) untouched as evidence until the owner verifies the m
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -23,6 +24,7 @@ from aiad.news.vectors import KEEP_DAYS
 LEASE_SECONDS = 15 * 60
 MAX_SCAN = 5000
 MAX_SCAN_WINDOW = 40000   # T-3099: a page's window (30 days: about 14,300 stories; MAX_SCAN cut it to 6 days)
+log = logging.getLogger(__name__)   # routed through shared logging by the service setup
 
 
 def db_path() -> Path:
@@ -97,6 +99,32 @@ def connect(timeout: float = 3.0) -> sqlite3.Connection:
     history.ensure(conn)   # T-3609: every report as first seen, its versions and topic versions
     health.ensure(conn)    # T-3609: per-source health
     return conn
+
+
+def newest_rows(conn: sqlite3.Connection, limit: int, *, since: str = "", columns: str = "payload_json",
+                where: str = "", args: tuple = ()) -> list[tuple]:
+    """Up to ``limit`` stored reports, newest publication first, the undated ones last: ``columns`` of each, of those
+    published at or after ``since`` (ISO text; "" = every dated one) that also pass ``where``.
+    T-4161 (live 19 Nov 2026: News > 30 days answered "the AI news store could not be read (OperationalError)"): the
+    reads asked SQLite for ``ORDER BY COALESCE(published_at, '') DESC LIMIT n`` over whole story rows. No index gives
+    that order, so SQLite sorted the rows with their bodies in a temporary b-tree, which it writes to /tmp once it
+    outgrows its small cache; the ai container's /tmp is a 64 MB tmpfs (read-only root), a 30-day window's rows did not
+    fit, and the read ended "database or disk is full". Here the rows come in the order of idx_news_items_published
+    (two reads: dated, then undated), so nothing is sorted and no temporary space is used at any store size."""
+    extra = f" AND ({where})" if where else ""
+    rows = conn.execute(f"SELECT {columns} FROM news_items WHERE published_at >= ?{extra} ORDER BY published_at DESC "
+                        "LIMIT ?", (since, *args, limit)).fetchall()
+    if len(rows) < limit:
+        rows += conn.execute(f"SELECT {columns} FROM news_items WHERE published_at IS NULL{extra} LIMIT ?",
+                             (*args, limit - len(rows))).fetchall()
+    return rows
+
+
+def unreadable(exc: sqlite3.Error) -> str:
+    """The reason a news read gives when the store did not answer, and (T-4161: the cause was in no log) one log line
+    with SQLite's own words."""
+    log.warning("news_store_read_failed error=%s detail=%s", type(exc).__name__, exc)
+    return f"the AI news store could not be read ({type(exc).__name__})"
 
 
 def _iso(moment: datetime) -> str:
@@ -368,8 +396,7 @@ def symbol_counts(conn: sqlite3.Connection, *, window_hours: int = 24, now: date
     now = now or datetime.now(UTC)
     hours = max(SYMBOL_WINDOW_HOURS[0], min(SYMBOL_WINDOW_HOURS[1], int(window_hours)))
     cutoff = now.timestamp() - hours * 3600
-    rows = conn.execute("SELECT payload_json, ingested_at FROM news_items ORDER BY COALESCE(published_at, '') DESC "
-                        "LIMIT ?", (MAX_SCAN,)).fetchall()
+    rows = newest_rows(conn, MAX_SCAN, columns="payload_json, ingested_at")
     fresh = []
     for payload, ingested in rows:
         story = _stored(payload)
@@ -414,8 +441,7 @@ def _window_groups(conn: sqlite3.Connection, hours: int, now: datetime) -> list[
     if held and held[0] == state and abs(held[1] - cutoff) < 3600:
         return held[2]
     since = datetime.fromtimestamp(cutoff - 86400, UTC).isoformat()   # text order; the exact check is on each story
-    rows = conn.execute("SELECT payload_json FROM news_items WHERE published_at IS NULL OR published_at >= ? "
-                        "ORDER BY COALESCE(published_at, '') DESC LIMIT ?", (since, MAX_SCAN_WINDOW)).fetchall()
+    rows = newest_rows(conn, MAX_SCAN_WINDOW, since=since)
     stories = []
     for row in rows:
         story = _stored(row[0])

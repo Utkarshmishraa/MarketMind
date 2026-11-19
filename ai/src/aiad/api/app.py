@@ -56,6 +56,12 @@ def _hostname(host_header: str) -> str:
     return host_header.split(":", 1)[0]
 
 
+def _news_unreadable(exc: Exception) -> str:
+    """The reason of a news read whose store did not answer; the store logs SQLite's own words (T-4161)."""
+    from aiad.news import store as news_store
+    return news_store.unreadable(exc)
+
+
 class NewsExtractRequest(BaseModel):
     """One filing's text for aiad.news.extract (core's company research intake sends it; the text is never stored)."""
     model_config = {"extra": "forbid"}
@@ -392,7 +398,7 @@ def create_app(
             finally:
                 conn.close()
         except sqlite3.Error as exc:
-            return news_contracts.unavailable(f"the AI news store could not be read ({type(exc).__name__})", offset, limit)
+            return news_contracts.unavailable(_news_unreadable(exc), offset, limit)
         return news_contracts.NewsPage.model_validate(body).model_dump(mode="json")
 
     @app.get("/v1/news/symbols")
@@ -412,7 +418,7 @@ def create_app(
                 conn.close()
         except sqlite3.Error as exc:
             return {"symbols": {}, "window_hours": window_hours, "as_of": None, "status": "UNAVAILABLE",
-                    "reason": f"the AI news store could not be read ({type(exc).__name__})"}
+                    "reason": _news_unreadable(exc)}
 
     @app.get("/v1/news/sources")
     def news_sources(client: str = Depends(client_guard)) -> dict:
@@ -434,7 +440,7 @@ def create_app(
                 conn.close()
         except sqlite3.Error as exc:
             return {"as_of": now.isoformat(), "status": "UNAVAILABLE", "sources": [],
-                    "reason": f"the AI news store could not be read ({type(exc).__name__})"}
+                    "reason": _news_unreadable(exc)}
 
     @app.get("/v1/news/filings")
     def news_filings(symbol: str, days: int = 30, client: str = Depends(client_guard)) -> dict:
@@ -456,7 +462,7 @@ def create_app(
                 conn.close()
         except sqlite3.Error as exc:
             return {"symbol": symbol.upper(), "days": days, "items": [], "status": "UNAVAILABLE",
-                    "reason": f"the AI news store could not be read ({type(exc).__name__})"}
+                    "reason": _news_unreadable(exc)}
 
     @app.post("/v1/news/extract")
     def news_extract_route(body: NewsExtractRequest, client: str = Depends(client_guard)) -> dict:
@@ -501,7 +507,7 @@ def create_app(
                 conn.close()
         except sqlite3.Error as exc:
             return {"schema_version": news_history.SCHEMA, "known_before": moment.isoformat(), "status": "UNAVAILABLE",
-                    "reason": f"the AI news store could not be read ({type(exc).__name__})", "items": [], "returned": 0}
+                    "reason": _news_unreadable(exc), "items": [], "returned": 0}
 
     @app.get("/v1/news/context")
     def news_context(at: str, symbol: str, side: str = "", lookback_hours: int = 24,
@@ -531,7 +537,7 @@ def create_app(
                 conn.close()
         except sqlite3.Error as exc:
             return news_context_read.build({"status": "UNAVAILABLE", "items": [],
-                                            "reason": f"the AI news store could not be read ({type(exc).__name__})"},
+                                            "reason": _news_unreadable(exc)},
                                            symbol, side, moment)
 
     @app.get("/v1/news/releases")
@@ -557,7 +563,7 @@ def create_app(
             finally:
                 conn.close()
         except sqlite3.Error as exc:
-            return {"status": "UNAVAILABLE", "reason": f"the AI news store could not be read ({type(exc).__name__})",
+            return {"status": "UNAVAILABLE", "reason": _news_unreadable(exc),
                     "items": []}
         return {"status": "OK", "since": moment.isoformat(), "items": items}
 
@@ -581,7 +587,7 @@ def create_app(
             finally:
                 conn.close()
         except sqlite3.Error as exc:
-            return {"store_status": "UNAVAILABLE", "reason": f"the AI news store could not be read ({type(exc).__name__})"}
+            return {"store_status": "UNAVAILABLE", "reason": _news_unreadable(exc)}
         if body is None:
             raise HTTPException(status_code=404, detail="news event not found")
         return {"store_status": "OK", **body}
@@ -607,7 +613,7 @@ def create_app(
                 conn.close()
         except sqlite3.Error as exc:
             return {"store_status": "UNAVAILABLE", "symbol": symbol.upper(), "links": [],
-                    "reason": f"the AI news store could not be read ({type(exc).__name__})"}
+                    "reason": _news_unreadable(exc)}
 
     @app.get("/v1/news/drishti/intelligence")
     def news_drishti_intelligence(days: int = 30, client: str = Depends(client_guard)) -> dict:
@@ -631,7 +637,7 @@ def create_app(
                 conn.close()
         except sqlite3.Error as exc:
             return {"store_status": "UNAVAILABLE", "schema": drishti_intel.SCHEMA, "label": drishti_intel.LABEL,
-                    "reason": f"the AI news store could not be read ({type(exc).__name__})"}
+                    "reason": _news_unreadable(exc)}
 
     @app.get("/v1/news/items/{key}")
     def news_item(key: str, client: str = Depends(client_guard)) -> dict:
@@ -669,7 +675,7 @@ def create_app(
                 conn.close()
         except sqlite3.Error as exc:
             return {"schema_version": news_briefing_module.SCHEMA, "key": key, "status": "UNAVAILABLE",
-                    "reason": f"the AI news store could not be read ({type(exc).__name__})"}
+                    "reason": _news_unreadable(exc)}
         if body is None:
             raise HTTPException(status_code=404, detail="news item not found")
         return body
