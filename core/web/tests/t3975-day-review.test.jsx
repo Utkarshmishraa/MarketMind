@@ -3,7 +3,7 @@
 // the page had no such tab.
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
-import {DayReviewBoard, DayTable, happenedLine, levelsLine, stripKpis, tableQuery} from '../components/trades/strategies/DayReview';
+import {DayReviewBoard, DayTable, YourTrades, happenedLine, levelsLine, stripKpis, tableQuery, yourTradesOf} from '../components/trades/strategies/DayReview';
 import {PAGE_TABS, pageTabs} from '../components/shell/nav.js';
 
 const CODE = /\bT-\d|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/;
@@ -63,5 +63,16 @@ describe('Trades > Day review', () => {
   it('builds the query with only what is set', () => {
     expect(tableQuery({})).toBe('');
     expect(tableQuery({session: '2026-11-19', verdict: 'WORKED', kind: ''})).toBe('?session=2026-11-19&verdict=WORKED');
+  });
+  it('lists your own closed trades of the day, each opening its trade file', () => {
+    const view = {parts: {closed: {state: 'ok', rows: [{id: 'c1', day: '2026-11-19', name: 'NIFTY 17th w NOV 25000 CE', entry: 100, exit: 120, entry_at: '2026-11-19T09:30:00+05:30',
+      exit_at: '2026-11-19T10:10:00+05:30', net: 2500, word: 'won'}, {id: 'c2', day: '2026-11-18', name: 'X', net: -1, word: 'lost'}]}}};
+    const rows = yourTradesOf(view, '2026-11-19');
+    expect(rows.map(r => r.id)).toEqual(['c1']);
+    const html = render(<YourTrades rows={rows} />);
+    expect(html).toContain('href="/trades?trade=c1"');
+    expect(text(html)).toMatch(/100\.00 → 120\.00 · 09:30–10:10/);
+    expect(render(<YourTrades rows={[]} />)).toContain('day-no-trades');
+    expect(yourTradesOf({parts: {closed: {state: 'unreadable'}}}, '2026-11-19')).toEqual([]);
   });
 });

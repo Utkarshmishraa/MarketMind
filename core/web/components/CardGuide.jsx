@@ -28,7 +28,7 @@ const CARDS = {
   "/home":['The chosen index: its day chart','Biggest moves','Sectors','Heatmap','Trade ideas','NIFTY plan','Every index (a day line each)','Events','Morning brief / Yesterday’s result / Evening recap'],
   "/ideas":['Act now','Watch','Info','NIFTY and BANK NIFTY','Each row: price now (last close off-market), one status word, the reason'],
   "/trades":['Your trades','Open','Last 30 days','Result by idea type','Evening notes','Check against Kite','Pullback read','Trade file'],
-  "/trades?tab=day":['Every idea (the table)','By kind','By rule'],
+  "/trades?tab=day":['Every idea (the table)','Your trades this day','By kind','By rule'],
   "/trades?tab=holdings":['Needs a look','Keep an eye on','News on what you hold','Concentration'],
   "/option-chain":['Positions by strike','Change in positions today','Near-price signals','What this means','Easy to trade?','Find a contract','Past ideas','Straddle premium · nearest strike (strip)','Help'],
   "/charts":['Trade levels','Chart high-low','Past ideas on this symbol','Open in Trades','Toolbar: Lines, Indicators, Options lines'],

@@ -12,7 +12,9 @@ import {Chip, DataTable, PageLayout} from '@/components/ui';
 import {getJson} from '@/lib/get-json';
 import {ideasBaseUrl} from '@/lib/backend-transport';
 import {istClock, istDateWeekday} from '@/lib/ist-format';
-import {DASH, amount, price, tone} from '../trades-words';
+import {useTradesView} from '@/hooks/useTradesView';
+import {useAccountChoice} from '@/lib/account-choice';
+import {DASH, amount, price, shortContract, tone} from '../trades-words';
 import styles from '../Trades.module.css';
 
 export const TABLE_PATH = '/api/ideas/day-review/table';
@@ -82,6 +84,21 @@ export function DayTable({table}) {
   </div>;
 }
 
+/** Your own closed trades of the chosen day (the Trades view's closed list), each opening its trade file. Pure. */
+export function yourTradesOf(view, session) {
+  const rows = view?.parts?.closed?.state === 'ok' ? view.parts.closed.rows || [] : [];
+  return rows.filter(r => r.day === session);
+}
+
+export function YourTrades({rows}) {
+  if (!rows.length) return <p className="ui-state" data-testid="day-no-trades">You closed no trade this day.</p>;
+  const cols = [{key: 'name', header: 'Trade', label: 'Trade', render: r => <a href={`/trades?trade=${encodeURIComponent(r.id)}`} data-testid="day-your-trade"><b>{shortContract(r.name)}</b></a>},
+    {key: 'inout', header: 'In and out', label: 'In and out', render: r => `${price(r.entry)} → ${price(r.exit)}${r.entry_at ? ` · ${istClock(r.entry_at)}–${istClock(r.exit_at)}` : ''}`},
+    {key: 'net', header: 'Net after charges', label: 'Net after charges', align: 'end', render: r => <span className={styles.num} data-tone={tone(r.net)}>{amount(r.net)}</span>},
+    {key: 'word', header: 'Result', label: 'Result', render: r => r.word}];
+  return <DataTable columns={cols} rows={rows} rowKey={r => r.id} label="Your trades of the day" />;
+}
+
 function ByGroup({title, groups}) {
   const rows = Object.entries(groups || {}).map(([name, g]) => ({name, ...g}));
   if (!rows.length) return null;
@@ -114,7 +131,7 @@ function Filters({table, value, onChange}) {
 }
 
 /** The board over one answer (pure apart from its handlers). */
-export function DayReviewBoard({table, shown, loading = false, error = '', filters = {}, onFilters = () => {}, onSession = () => {}, csvHref = ''}) {
+export function DayReviewBoard({table, shown, loading = false, error = '', filters = {}, onFilters = () => {}, onSession = () => {}, csvHref = '', trades = []}) {
   const label = 'Trades · Day review';
   const t = shown || table;
   let body = null;
@@ -132,6 +149,7 @@ export function DayReviewBoard({table, shown, loading = false, error = '', filte
       <Filters table={table || t} value={filters} onChange={onFilters} />
       <DayTable table={t} />
     </>},
+    {id: 'yours', title: 'Your trades this day', body: <YourTrades rows={trades} />},
     {id: 'by-kind', title: 'By kind', body: <ByGroup title="Kind" groups={t.summary?.by_kind} />},
     {id: 'by-rule', title: 'By rule', body: <ByGroup title="Rule" groups={t.summary?.by_rule} />},
   ] : undefined;
@@ -145,10 +163,12 @@ export default function DayReviewView() {
   const [session, setSession] = useState('');
   const [filters, setFilters] = useState({});
   const active = Boolean(filters.kind || filters.rule || filters.verdict);
+  const [account] = useAccountChoice();
+  const mine = useTradesView(account).view;
   const all = useDayTable({session});
   const cut = useDayTable({session, ...filters}, active);
   const pick = next => { setSession(next || ''); setFilters({}); };
   return <DayReviewBoard table={all.data ?? null} shown={active ? cut.data ?? null : all.data ?? null} loading={all.isLoading}
-    error={all.error ? all.error.message || 'no answer' : ''} filters={filters} onFilters={setFilters} onSession={pick}
+    error={all.error ? all.error.message || 'no answer' : ''} trades={yourTradesOf(mine, all.data?.session)} filters={filters} onFilters={setFilters} onSession={pick}
     csvHref={tableUrl({session: all.data?.session || session, ...filters}, true)} />;
 }
