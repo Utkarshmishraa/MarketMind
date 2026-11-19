@@ -524,23 +524,41 @@ def index_sessions(root: Path | None) -> dict[str, dict[str, int]] | None:
     return out
 
 
-def index_rows(held: dict[str, dict[str, int]] | None) -> list[dict]:
+def _feed_by_spot(feed: dict | None) -> dict[str, dict]:
+    return {str(r.get("symbol")): r for r in (feed or {}).get("indices") or [] if isinstance(r, dict)}
+
+
+def index_rows(held: dict[str, dict[str, int]] | None, feed: dict | None = None) -> list[dict]:
     """T-3660 (owner 16 Nov 2026: "new indices nowhere visible"): one row per recorded index, in kite_names order: the
     sessions of its ticks held and the newest, or "Not recorded" in plain words (never a 0). Information rows: they never
-    change the card's level (an index the collector does not stream yet is a fact, not a fault)."""
+    change the card's level (an index the collector does not stream yet is a fact, not a fault).
+    T-4232 (19 Nov 2026: "BANKEX: ticks recorded for 3 sessions, newest Thu 19 Nov" judged by the day, so a series lost at
+    11:14 read as fine): ``feed`` is the collector's per-index verdict (``index_feed`` of its /health, collector/index_feed):
+    each row also says the TIME of the index's newest tick today, and an index silent for the limit, or whose 1-minute
+    series trails its ticks, is an "act" row saying since when. Off-market the time is the last good data, labelled."""
     from shared.contracts.kite_names import INDEX_LABELS, INDEX_SPOT_NAMES
     rows = []
-    for idx in INDEX_SPOT_NAMES:
+    live = _feed_by_spot(feed)
+    for idx, spot in INDEX_SPOT_NAMES.items():
         days = sorted((held or {}).get(idx) or {})
         label = INDEX_LABELS[idx]
+        fed = live.get(spot)
+        if fed and fed.get("state") in ("silent", "series_behind"):
+            rows.append({"key": idx, "label": label, "value": f"no ticks since {fed.get('since')}"
+                         if fed["state"] == "silent" else f"series ends {fed.get('since')}", "level": "act",
+                         "text": f"{fed.get('text')} Last tick {fed.get('last_tick') or 'none today'}; the collector refills "
+                                 "the minutes from Kite by itself."})
+            continue
         if not days:
             why = "no data folder on this machine" if held is None else "no ticks of it are stored yet"
             rows.append({"key": idx, "label": label, "value": "Not recorded", "level": "watch",
                          "text": f"{label}: not recorded ({why})."})
             continue
         newest = _day_text(days[-1]) or days[-1]
-        rows.append({"key": idx, "label": label, "value": f"to {newest}", "level": "info",
-                     "text": f"{label}: ticks recorded for {_plural(len(days), 'session')}, newest {newest}."})
+        last = f", last tick today {fed['last_tick']}" if fed and fed.get("last_tick") else ""
+        rows.append({"key": idx, "label": label,
+                     "value": f"to {newest}" + (f", last tick {fed['last_tick'][:5]}" if last else ""), "level": "info",
+                     "text": f"{label}: ticks recorded for {_plural(len(days), 'session')}, newest {newest}{last}."})
     return rows
 
 
@@ -575,8 +593,12 @@ def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict |
                        "stock close. "
                        + raw["text"]}
     toned = datasets + ([raw] if raw else [])
+    idx_rows = index_rows(indices, (engine or {}).get("index_feed"))
     level = next((lv for lv in LEVELS if any(TONE_LEVEL.get(r["tone"]) == lv for r in toned)), "ok")
     act = [r["label"] for r in toned if r["tone"] == "act"]
+    quiet = [f"{r['label']} index feed" for r in idx_rows if r["level"] == "act"]   # T-4232: a silent index is an incident
+    if quiet:
+        level, act = "act", [*act, *quiet]
     check = [r["label"] for r in toned if r["tone"] == "check"]
     headline = (f"Act now: {', '.join(act)}" if act else f"Check: {', '.join(check)}" if check
                 else "Every dataset holds the last 20 sessions" + (" and is collecting now" if phase == "session" else ""))
@@ -588,7 +610,7 @@ def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict |
                        "to": live_window[-1] if live_window else None,
                        "history_to": history_window[-1] if history_window else None},
             "datasets": datasets, "ticks": ticks, "backfill": backfill, "raw_capture": raw,
-            "index_rows": index_rows(indices),
+            "index_rows": idx_rows,
             "stream": stream_facts(engine, engine_error, today),
             "record": {"written_at": (record or {}).get("written_at"), "error": record_error},
             "read_only": True}
