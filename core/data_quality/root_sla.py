@@ -1,6 +1,6 @@
 """T-3737 (committee D-6): one measured data-quality row per index root per session, read from STORED bars only.
 
-    python -m data_quality.root_sla --session 2026-11-18            (reads the bar store, writes <data>/reconcile/sla-<session>.json)
+    python -m data_quality.reconcile_day --session 2026-11-18 --sla-only    (reads the bar store, writes <data>/reconcile/sla-<session>.json)
 
 For every index root MarketMind follows (shared.contracts.kite_names.INDEX_SPOT_NAMES) the row says, from the engine's
 stored 1-minute bars of the session:
@@ -20,15 +20,13 @@ A BSE root is read against the NSE session minutes because the BSE derivatives h
 """
 from __future__ import annotations
 
-import argparse
 import json
-import os
 import re
 from datetime import date
 from pathlib import Path
 
 import shared.session
-from data_quality.reconcile_day import DATA, session_grid
+from data_quality.reconcile_day import session_grid
 from data_quality.validate import candle_quality
 from shared.contracts.kite_names import INDEX_EXCHANGE, INDEX_SPOT_NAMES
 
@@ -125,10 +123,10 @@ def _plain(root: str, row: dict) -> str:
     return f"{root}: {spot}; {chain}; {bad} bars failing the candle check"
 
 
-def build(session: date, store_root: Path, *, schedule=None, roots=None) -> dict:
-    """The session's per-root rows from the bar store at ``store_root`` (read only)."""
-    from collector.store import ParquetStore, safe_symbol
-    store = ParquetStore(store_root)
+def build(session: date, store, *, schedule=None, roots=None) -> dict:
+    """The session's per-root rows from the bar store ``store`` (collector.store.ParquetStore: ``root`` and
+    ``read_bars(symbol, day)``; handed in by the caller, reconcile_day, which owns the collector import). Read only."""
+    store_root = store.root
     sched = schedule or shared.session.load()
     roots = tuple(roots or INDEX_SPOT_NAMES)
     stored = sorted(p.parent.name.removeprefix("symbol=")
@@ -143,7 +141,7 @@ def build(session: date, store_root: Path, *, schedule=None, roots=None) -> dict
     window_idx = sched.window(session, "INDEX", any_day=True)
     rows = {}
     for root in roots:
-        spot = safe_symbol(INDEX_SPOT_NAMES[root])
+        spot = INDEX_SPOT_NAMES[root].replace(" ", "_")   # the store's folder name for an index spot (collector.store.safe_symbol)
         spot_bars = {spot: store.read_bars(spot, session)} if spot in stored else {}
         held = {b.ts_open.strftime("%H:%M") for rows_ in spot_bars.values() for b in rows_}
         integrity = [integrity_row(spot_bars, window_idx), integrity_row(contracts[root], window_fo)]
@@ -167,22 +165,3 @@ def write(report: dict, out_dir: Path) -> Path:
     path = out_dir / f"sla-{report['session']}.json"
     path.write_text(json.dumps(report, indent=1), encoding="utf-8", newline="\n")
     return path
-
-
-def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--session", required=True, type=date.fromisoformat)
-    ap.add_argument("--store-root", default=os.getenv("MIA_SIGNAL_DATA_DIR") or str(DATA / "market_minds"))
-    ap.add_argument("--out-dir", default=str(DATA / "reconcile"))
-    args = ap.parse_args(argv)
-    if not Path(args.store_root, "bars_1m").is_dir():
-        print(f"no bar store at {args.store_root}")
-        return 2
-    report = build(args.session, Path(args.store_root))
-    print("\n".join(report["plain"]))
-    print(write(report, Path(args.out_dir)))
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

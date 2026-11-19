@@ -230,6 +230,21 @@ def capture_check(session: date, kite: dict, store_root: Path, data_dir: Path, *
             "indices": index_rows, "stocks": stock_rows, "stream_only": stream, "options": options}
 
 
+def write_sla(session: date, store_root: Path, out_dir: Path, *, schedule=None) -> Path | None:
+    """T-3737 D-6: the per-root measurement (data_quality.root_sla) beside the capture check, from the stored bars only. A
+    failure is said in one line and never hides the capture result; None then."""
+    from collector.store import ParquetStore
+    from data_quality import root_sla
+    if not Path(store_root, "bars_1m").is_dir():
+        print(f"no bar store at {store_root}: per-root data-quality row not written", flush=True)
+        return None
+    try:
+        return root_sla.write(root_sla.build(session, ParquetStore(store_root), schedule=schedule), out_dir)
+    except Exception as exc:  # noqa: BLE001
+        print(f"per-root data-quality row not written: {type(exc).__name__}", flush=True)
+        return None
+
+
 def run(session: date, history_dir: Path, store_root: Path, out_dir: Path, *, data_dir: Path | None = None,
         indices: set[str] | None = None, schedule=None, expected_stocks: set[str] | None = None,
         insight_cache: Path | None = None) -> dict:
@@ -249,11 +264,7 @@ def run(session: date, history_dir: Path, store_root: Path, out_dir: Path, *, da
                                 expected_stocks=expected_stocks, insight_cache=insight_cache)
         (out_dir / f"capture-{session.isoformat()}.json").write_text(json.dumps(capture), encoding="utf-8")
         print(capture["plain"], flush=True)
-        try:   # T-3737 D-6: the per-root measurement beside the capture check; its failure never hides the capture result
-            from data_quality import root_sla
-            root_sla.write(root_sla.build(session, store_root, schedule=schedule), out_dir)
-        except Exception as exc:  # noqa: BLE001
-            print(f"per-root data-quality row not written: {type(exc).__name__}", flush=True)
+        write_sla(session, store_root, out_dir, schedule=schedule)
     return {"session": session.isoformat(), **(summary(report) if not problem else {"status": "UNAVAILABLE",
                                                                                      "reason": problem})}
 
@@ -264,7 +275,13 @@ def main(argv=None) -> int:
     ap.add_argument("--history-dir", default=str(DATA / "minute_history" / "minute"))
     ap.add_argument("--store-root", default=os.getenv("MIA_SIGNAL_DATA_DIR") or str(DATA / "market_minds"))
     ap.add_argument("--out-dir", default=str(DATA / "reconcile"))
+    ap.add_argument("--sla-only", action="store_true",
+                    help="T-3737: write only the per-root data-quality row (sla-<session>.json) from the stored bars")
     args = ap.parse_args(argv)
+    if args.sla_only:
+        path = write_sla(args.session, Path(args.store_root), Path(args.out_dir))
+        print(path or "no row written")
+        return 0 if path else 2
     history = Path(args.history_dir)
     if not history.is_dir():
         print(f"no minute history at {history}")

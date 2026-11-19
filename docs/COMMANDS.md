@@ -211,7 +211,7 @@ index root: index minutes held, first-bar delay, option holes inside each contra
 measurement, UNCALIBRATED, no target). The coverage report lists an index's overnight steps over 10 % (`index_steps`) for review.
 
 ```powershell
-docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m data_quality.root_sla --session 2026-11-18"
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m data_quality.reconcile_day --session 2026-11-18 --sla-only"
 # Tests (WSL, from core): pytest data_quality/tests/test_t3737_root_sla.py backtest/tests/test_t4180_index_steps.py
 ```
 

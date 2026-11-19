@@ -48,7 +48,7 @@ def test_each_root_row_reports_index_minutes_first_bar_delay_option_holes_and_fa
     put(store, "NIFTY26NOV24500PE", [bar("NIFTY26NOV24500PE", m) for m in minutes("09:15", 4)]
         + [bar("NIFTY26NOV24500PE", "09:19", h=98.0)])                              # a high below the open: impossible
     put(store, "NIFTYNXT5026NOV70000CE", [bar("NIFTYNXT5026NOV70000CE", m) for m in minutes("09:15", 3)])
-    report = root_sla.build(DAY, store)
+    report = root_sla.build(DAY, ParquetStore(store))
     nifty = report["roots"]["NIFTY"]
     assert nifty["index"] == {"expected": 360, "stored": 358, "missing": 2, "complete_pct": 99.44,
                               "first_bar": "09:15", "first_bar_delay_min": 0}
@@ -73,14 +73,15 @@ def test_a_bar_outside_the_fo_window_and_a_repeated_minute_are_counted(tmp_path)
     assert root_sla.integrity_row({}, window)["suspect_bars"] == 0
 
 
-def test_the_report_is_written_and_a_missing_store_is_exit_2(tmp_path, capsys):
+def test_the_report_is_written_by_the_sla_only_run_and_a_missing_store_is_exit_2(tmp_path):
+    from data_quality import reconcile_day as rd
     store = tmp_path / "store"
     put(store, "NIFTY_50", [bar("NIFTY_50", m) for m in minutes("09:15", 360)])
     out = tmp_path / "rec"
-    assert root_sla.main(["--session", DAY.isoformat(), "--store-root", str(store), "--out-dir", str(out)]) == 0
+    assert rd.main(["--session", DAY.isoformat(), "--sla-only", "--store-root", str(store), "--out-dir", str(out)]) == 0
     written = json.loads((out / "sla-2026-11-06.json").read_text(encoding="utf-8"))
     assert written["schema"] == "mm.root_sla.v1" and written["roots"]["NIFTY"]["index"]["complete_pct"] == 100.0
-    assert root_sla.main(["--session", DAY.isoformat(), "--store-root", str(tmp_path / "none"), "--out-dir", str(out)]) == 2
+    assert rd.main(["--session", DAY.isoformat(), "--sla-only", "--store-root", str(tmp_path / "none"), "--out-dir", str(out)]) == 2
 
 
 def test_the_nightly_reconcile_writes_the_per_root_row_beside_the_capture_check(tmp_path):
