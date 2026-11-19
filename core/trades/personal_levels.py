@@ -21,7 +21,8 @@ from trades import at_line, expiry_settlement, fills_basis, gtt_plan, hedges, pl
 from trades.live_ticks import _int
 from trades.personal_config import (_bar_closed_since, _local, _provenance, account_of_key, contract_expired, log,
                                     MIA_STOP_REACHED, PRIMARY_ACCOUNT, session_bounds)
-from trades.personal_rules import (_fmt_rupees, _iso, _parse, advisory_limits, event_level, level_sources, own_plan, PLAN_BASES, stop_in_force)
+from trades.personal_rules import (_fmt_rupees, _iso, _parse, advisory_limits, event_level, level_sources, own_plan, PLAN_BASES, stop_in_force,
+                                   under_average)
 from shared.contracts.numeric import parse_number
 from urllib.parse import quote
 
@@ -584,10 +585,16 @@ class LevelsMixin:
                    {"level": stop, "price_read": read.facts, "quiet": read.quiet})
 
     def _record_target_hits(self, conn, pos: dict, targets: list, ltp: float, now: datetime, stop_hit: bool) -> None:
-        """TARGET_n_HIT once per target the price is at or beyond (in order), never after the stop was hit."""
+        """TARGET_n_HIT once per target the price is at or beyond (in order), never after the stop was hit.
+        T-4031 (live 19 Nov 09:45, NIFTY 25150 Call, average 184.61 after adds: "Target 1 hit" rang at 183.75 while the
+        card said "No target hit"): a target at or under the average entry (personal_rules.under_average, the card's
+        own rule) is no hit: no event, no alert, and the count of targets hit does not move for it. It is judged again
+        on every pass, so a target the price reaches once it is past the average rings then."""
         levels = pos.get("levels") or {}
         sign = 1 if pos["side"] == "BUY" else -1
         for n, target in enumerate(targets, start=1):
+            if under_average(target, pos.get("avg_price"), sign):
+                continue
             if n > pos.get("targets_hit", 0) and sign * (ltp - target) >= 0 and not stop_hit:
                 pos["targets_hit"] = n
                 extended = target_extension.is_extended(levels, n)
@@ -900,6 +907,8 @@ class LevelsMixin:
         seen = pos.setdefault("events_seen", [])
         with self.repo.connect() as conn:
             for n, target in enumerate(plan.get("targets") or [], start=1):
+                if under_average(target, pos.get("avg_price"), sign):   # T-4031: no hit at or under the average entry
+                    continue
                 if n > int(hits.get("targets_hit") or 0) and not hits.get("stop_hit") and sign * (ltp - target) >= 0:
                     hits["targets_hit"] = n
                     if self._emit(conn, pos, f"TARGET_{n}_HIT", f"USER_PLAN|{target}", ltp, now,
