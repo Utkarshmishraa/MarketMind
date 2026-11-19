@@ -1,4 +1,4 @@
-"""T-4261 (live 20 Nov 2026 02:07: System > Strategies build_ms 4,321 against 154 at 00:55, before the plain-words System cards
+"""Live 20 Nov 2026 (lead finding, no ticket yet 02:07: System > Strategies build_ms 4,321 against 154 at 00:55, before the plain-words System cards
 joined): every build, every 30 s, read again what a finished session never changes: ten sessions of lane counts, the whole
 session's lane log (seven JSON paths a row), every write-once research file and every stock bar folder. Now each is read once
 and only what can have changed is read again. The tests COUNT the reads on a copy (a temporary store and folders, never a

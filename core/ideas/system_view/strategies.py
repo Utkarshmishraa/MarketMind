@@ -102,7 +102,7 @@ def _unread(what: str, why: str) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------ reads kept between builds
-# T-4261 (live 20 Nov 2026: this part's build went from 154 ms to 1.5-4.3 s after the plain-words System cards joined): every
+# Live 20 Nov 2026 (lead finding, no ticket yet: this part's build went from 154 ms to 1.5-4.3 s after the plain-words System cards joined): every
 # build, every 30 s, re-read what a finished session never changes again (ten sessions of lane counts, the whole session's
 # lane log with seven JSON paths a row, the write-once research files, the stock bar folders). Now each is read once and only
 # what can have changed is read again. One lock: the part is built one build at a time, tests may build from threads.
@@ -303,7 +303,7 @@ def freshness_block(engine: dict | None, engine_error: str | None, phase: str, r
 # ---------------------------------------------------------------------------------------------------------- lane log
 def lane_rows(store, session: str) -> list[dict]:
     """The session's lane log, one dict a row, with the audit's scenario and regime (json_extract: no row parsed).
-    T-4261: the log is append-only, so a build reads only the rows written since the last one (``id`` past the newest read)
+    20 Nov 2026: the log is append-only, so a build reads only the rows written since the last one (``id`` past the newest read)
     and keeps the earlier ones; a finished session is read once. Same rows, same order (fired_at, then id) as one read."""
     key = _kept_key(store, session)
     with _KEPT:
@@ -419,7 +419,7 @@ def lane_history(store, session: str, n: int = HISTORY_SESSIONS) -> list[dict]:
     key = (*_kept_key(store, session), n)
     with _KEPT:
         held = _HISTORY_KEPT.get(key)
-    if held is not None:   # T-4261: the sessions BEFORE ``session`` are finished: their counts never change
+    if held is not None:   # 20 Nov 2026: the sessions BEFORE ``session`` are finished: their counts never change
         return [dict(h) for h in held]
     since = (date.fromisoformat(session) - timedelta(days=HISTORY_DAYS)).isoformat()   # bounds the scan: ten sessions fit
     with store.connect() as conn:
@@ -737,7 +737,7 @@ def read_registry(base: Path | None = None) -> dict:
 
 
 def _registry_file(path: Path) -> dict:
-    """One registry file, parsed once while it is unchanged (T-4261): the files are write-once, so a build only lists the
+    """One registry file, parsed once while it is unchanged (20 Nov 2026): the files are write-once, so a build only lists the
     folder and stats each file; a file that changed (or is new) is read again."""
     stat = path.stat()
     stamp = (stat.st_mtime_ns, stat.st_size)
@@ -848,7 +848,7 @@ def _book():
 def timing_block(store, session: str | None, finished: bool = False) -> dict | None:
     """T-4012: p50 / p95 of the session's lane alerts from candle close to alert (option_lane/timing_read.py), against the
     lane's own target and hard limit (ideas.yaml option_lane); None when there is no session to read. ``finished``: the
-    session is over (not today), so what was read of it is kept (T-4261)."""
+    session is over (not today), so what was read of it is kept (20 Nov 2026)."""
     if session is None:
         return None
     from ideas.ideas.option_lane import timing_read
@@ -858,7 +858,7 @@ def timing_block(store, session: str | None, finished: bool = False) -> dict | N
     with _KEPT:
         held = _ALERTS_KEPT.get(key) if finished else None
     if held is not None and time.monotonic() - held[0] < BARS_KEPT_S:
-        alerts = held[1]   # T-4261: a finished session's alert chain is read again only after BARS_KEPT_S (today's, each build)
+        alerts = held[1]   # 20 Nov 2026: a finished session's alert chain is read again only after BARS_KEPT_S (today's, each build)
     else:
         alerts = timing_read.alert_rows(store, session)
         if finished:
@@ -869,7 +869,7 @@ def timing_block(store, session: str | None, finished: bool = False) -> dict | N
 
 
 def collect(store, now: datetime, *, registry_base: Path | None = None) -> dict:
-    """Read every source (a worker thread) and build the body. T-4261: the collector's /health (an HTTP read of up to its 3 s
+    """Read every source (a worker thread) and build the body. 20 Nov 2026: the collector's /health (an HTTP read of up to its 3 s
     bound) is asked beside the store and file reads, not before them, so a slow collector no longer adds its wait to theirs."""
     import shared.session
     from concurrent.futures import ThreadPoolExecutor
