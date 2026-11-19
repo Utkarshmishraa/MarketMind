@@ -54,7 +54,8 @@ export const POSITION_HELP = 'How to read this: P&L is from your entry, before c
 // UI spec TO13 (16 Nov: on a phone 6 tiles and the advisory pushed the open trades below the first screen): the four
 // tiles a phone needs first lead the strip: P&L, Today (Kite M2M), Open P&L, Won / lost; the rest follow.
 // WP-1: KpiStrip's phone limit (show 4, the rest behind "More") folds the tail once it lands.
-const PHONE_FIRST = ['today', 'm2m', 'open', 'wonlost'];
+// T-4300 (live review 20 Nov 2026: the day's result after charges was behind '+2 more' on a phone): it is the second tile, Won / lost the fifth.
+const PHONE_FIRST = ['today', 'after', 'm2m', 'open', 'wonlost'];
 // T-4219 follow-up (live 19 Nov: Both showed no "Today after charges"): the strip draws at most layout.json kpiMax tiles,
 // and under Both each account has its own, so the six that fit are each account's P&L from entry, its Kite M2M and its
 // day after charges (the figure the owner reads), the Open P&L tiles after them; one account's order is unchanged.
