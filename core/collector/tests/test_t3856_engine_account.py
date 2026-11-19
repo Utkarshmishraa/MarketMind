@@ -48,6 +48,10 @@ def test_a_key_move_is_one_event_naming_both_accounts_and_stays_in_the_status(tm
     moved = [r for r in caplog.records if getattr(r, "log_event", None) == "raw_capture_engine_key_moved"]
     assert len(moved) == 1
     assert (moved[0].log_fields["from_account"], moved[0].log_fields["to_account"]) == ("second", "primary")   # old: no accounts
+    from shared.observability.console_text import sentence
+    line = sentence("raw_capture_engine_key_moved", "raw_capture_engine_key_moved", moved[0].log_fields)
+    assert line.startswith(f"Live stream moved from {account_meta('second')['label']} to "
+                           f"{account_meta('primary')['label']} (another Kite key)")   # the owner's log names both
     move, = raw.stats(T0 + 60)["key_moves"]
     assert (move["from_account"], move["to_account"]) == ("second", "primary") and move["at"].startswith("2026-11-17T")
     raw.release_key("second")                                         # the engine about to reconnect on B's key again

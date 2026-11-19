@@ -51,6 +51,9 @@ def test_a_pause_of_the_process_is_not_a_silent_feed(tmp_path, caplog):
     assert not _events(caplog, "ws_stale") and c._gaps.lost is False
     stalled = _events(caplog, "collector_stalled")
     assert len(stalled) == 1 and stalled[0].log_fields["seconds"] == 20.0
+    from shared.observability.console_text import sentence
+    assert sentence("collector_stalled", "collector_stalled", stalled[0].log_fields).startswith(
+        "Data collector paused for 20.0 s (its own pause, not a silent Kite feed")   # the owner's log, plain words
     receive = c.stats()["receive"]
     assert receive["stalls"] == 1 and receive["last_stall"]["seconds"] == 20.0
     fake.push([kite_tick(11, ist(2026, 11, 19, 9, 33, 10), 100.5, 20)])       # the backlog arrives once threads run

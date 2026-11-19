@@ -400,8 +400,10 @@ class RawCapture:
         moved = {"at": datetime.fromtimestamp(self._clock(), timezone.utc).isoformat(),
                  "from_account": self.main_account, "to_account": account}
         self.key_moves = [*self.key_moves, moved][-KEY_MOVES_KEPT:]
+        from shared.contracts.kite_session import account_meta
+        label = lambda a: account_meta(a)["label"] if a else "no account"   # noqa: E731 - the registered name on screen
         _emit("raw_capture_engine_key_moved", connections=len(self.conns), from_account=self.main_account,
-              to_account=account)
+              to_account=account, from_label=label(self.main_account), to_label=label(account))
         for conn in self.conns:
             self._stop(conn)
             conn.state, conn.next_start, conn.attempt = "idle", 0.0, 0
