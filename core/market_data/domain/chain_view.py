@@ -140,20 +140,28 @@ def last_session_boundary(now: datetime) -> date:
 def last_session_move(candles: list, today: date) -> tuple[dict | None, str | None]:
     """T-1086: (move, None) for the latest completed session before ``today`` from Kite daily candles
     ([timestamp, open, high, low, close, volume, ...]); (None, reason) when fewer than two completed closes exist.
-    Daily candles exist only for sessions that traded, so the two latest are consecutive sessions."""
+    Daily candles exist only for sessions that traded, so the two latest are consecutive sessions.
+    T-3880 (live 17 Nov 2026: Home said 'Yesterday's high and low not known' for 7 of 9 indexes): the move carried the
+    close only. It now carries that session's ``high`` and ``low`` from the SAME daily candle (already read: no extra
+    Kite call); None for both when the candle has no believable pair (missing, not positive, or the close outside
+    them), never a filled value."""
     closes = []
     for c in candles or []:
         stamp = kite_time(c[0]) if c else None
         close = c[4] if c and len(c) > 4 else None
         if stamp and isinstance(close, (int, float)) and close > 0 and stamp.astimezone(IST).date() < today:
-            closes.append((stamp.astimezone(IST).date(), float(close)))
-    closes.sort()
+            closes.append((stamp.astimezone(IST).date(), float(close), c))
+    closes.sort(key=lambda row: row[:2])
     if len(closes) < 2:
         return None, f"fewer than two completed daily closes before {today.isoformat()} in Kite daily candles"
-    (prev_day, prev_close), (day, close) = closes[-2], closes[-1]
+    (prev_day, prev_close, _), (day, close, candle) = closes[-2], closes[-1]
     change = round(close - prev_close, 2)
+    high, low = candle[2], candle[3]
+    ranged = (all(isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 for v in (high, low))
+              and low <= close <= high)
     return {"date": day.isoformat(), "close": round(close, 2), "change": change,
             "change_pct": round(change / prev_close * 100, 2),
+            "high": round(float(high), 2) if ranged else None, "low": round(float(low), 2) if ranged else None,
             "previous_date": prev_day.isoformat(), "previous_close": round(prev_close, 2),
             "source": LAST_SESSION_SOURCE}, None
 
