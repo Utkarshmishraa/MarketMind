@@ -94,7 +94,9 @@ def remove(conn: sqlite3.Connection, basket_id: int, now: datetime) -> dict:
 
 
 def waiting(conn: sqlite3.Connection) -> list[dict]:
-    ensure(conn)
+    """The waiting entries. A read: it never creates the table (the first add does), so a GET leaves the database as it was."""
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='strategy_basket'").fetchone() is None:
+        return []
     out = []
     for basket_id, alert_id, added_at, raw in conn.execute(
             "SELECT basket_id, alert_id, added_at, idea_json FROM strategy_basket WHERE status='WAITING' ORDER BY basket_id"):

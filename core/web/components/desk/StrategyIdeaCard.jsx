@@ -9,9 +9,8 @@ import {useEffect, useState} from 'react';
 import PayoffChart from '@/components/trades/strategies/PayoffChart';
 import {ideasBaseUrl, isTrustedAppHostname} from '@/lib/backend-transport';
 import {exactMoney, fixed} from '@/lib/ui-core/money.js';
+import {BASKET_PATH} from './desk-view-model';
 import styles from './DeskView.module.css';
-
-export const BASKET_PATH = '/api/ideas/strategy-basket';
 
 async function addToBasket(alertId) {
   const r = await fetch(`${ideasBaseUrl()}${BASKET_PATH}`, {method: 'POST', headers: {'Content-Type': 'application/json'},

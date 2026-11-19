@@ -132,6 +132,13 @@ def test_the_route_adds_lists_and_removes_and_has_no_order_path(store):
     assert not any(word in p for p in paths for word in ("order", "place", "execute", "kite"))
 
 
+def test_listing_an_empty_basket_creates_nothing(store):
+    """A GET leaves the database as it was (the read-paths guard): the table is made by the first add, not by a read."""
+    assert _list(store, _books())["items"] == []
+    with store.connect() as conn:
+        assert conn.execute("SELECT 1 FROM sqlite_master WHERE name='strategy_basket'").fetchone() is None
+
+
 def test_the_market_data_readers_are_read_only_and_ask_option_quotes_once():
     seen = []
 

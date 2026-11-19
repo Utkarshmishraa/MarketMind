@@ -12,6 +12,8 @@ import {moodLine, partRows} from '@/components/mood/mood-model';
 
 export const DESK_VIEW_PATH = '/api/ideas/desk/view';
 /** An approved idea's bookkeeping link: "I took this" (enter) or Skip (the write proxy carries the POST). */
+// T-4070: the owner's basket of Strategy ideas (a saved plan inside MarketMind; no broker contact, no order)
+export const BASKET_PATH = '/api/ideas/strategy-basket';
 export const LINK_PATH = (linkId, action) => `/api/ideas/links/${encodeURIComponent(linkId)}/${action}?mode=live`;
 export const DESK_VIEW_KEY = Object.freeze(['desk-view']);
 /** the safety poll while the event stream is down (the stream's desk_view_changed re-reads it at once when it is up) */
