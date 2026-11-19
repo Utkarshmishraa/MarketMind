@@ -108,6 +108,56 @@ $script:said = @(); $script:pyExit = 2; $script:pyOut = @("ERROR`tgit: bad objec
 $p = SessionPlan $full @()
 if ($p.Exit -ne 2 -or @($p.Restart).Count) { $failures += "a failed plan was not exit 2 with nothing to restart: $($p.Exit)" }
 
+# T-4082 (from T-3890; 17 Nov 11:05 IST: a partial in-session deploy left the collector on older shared code and config
+# with only "PARTIAL ... waiting for after the session: collector" in the record). CollectorDriftCheck is taken from
+# scripts\mm.ps1 and run on a stubbed scripts\collector_drift.py (its own logic: tests/ops/test_t3890_collector_drift.py).
+# Old code: no such check; the deploy went ahead and the row named no file.
+$driftDef = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'CollectorDriftCheck' }, $true)
+if (-not $driftDef) { $failures += 'scripts\mm.ps1 has no function CollectorDriftCheck' } else {
+    Invoke-Expression $driftDef.Extent.Text
+    $lastGoodCollector = Join-Path $work 'last-good-collector.txt'
+    Set-Content -LiteralPath $lastGoodCollector -Value ('dddd4444' + ('0' * 32)) -Encoding ascii
+    $driftLines = @("collector drift: 2 file(s) the collector shares with the app differ between the commit it runs (dddd4444) and $full; the app would read them newer than the collector writes:",
+        '  core/config/signal_engine.yaml', '  core/shared/contracts/engine_bars.py')
+    # the collector is not waiting: nothing is asked
+    $script:said = @(); $script:pyArgs = @(); $script:pyExit = 3; $script:pyOut = $driftLines
+    $d = CollectorDriftCheck $full @('market-data') ''
+    if ($d.Exit -ne 0 -or $d.Note -or $script:pyArgs.Count) { $failures += "drift was checked although the collector is not waiting: $($script:pyArgs -join ' ')" }
+    # drift without the owner's acceptance: refused before anything restarts, the files named
+    $script:said = @()
+    $d = CollectorDriftCheck $full @('collector', 'market-data') ''
+    $text = $script:said -join "`n"; $a = $script:pyArgs -join ' '
+    if ($d.Exit -ne 3 -or $d.Note) { $failures += "collector drift did not refuse the partial deploy: exit $($d.Exit)" }
+    if ($d.Refused -ne 'the collector would keep its older copy of 2 file(s) it shares with the app until its own deploy: core/config/signal_engine.yaml, core/shared/contracts/engine_bars.py') { $failures += "the refusal does not name the files: $($d.Refused)" }
+    if ($text -notmatch 'refused in session: the collector would keep its older copy of 2 file' -or $text -notmatch [regex]::Escape("-PartialDeploy '<why>' (the owner accepts it); or wait for 15:45 IST, then deploy and scripts\mm.ps1 deploy collector cccc3333")) { $failures += "no plain refusal lines: $text" }
+    foreach ($want in @('collector_drift.py', "--running dddd4444$('0' * 32)", "--target $full")) { if ($a -notlike "*$want*") { $failures += "collector_drift.py was not asked '$want': $a" } }
+    # the owner's -PartialDeploy accepts it: the deploy goes on and the row carries the file list
+    $script:said = @()
+    $d = CollectorDriftCheck $full @('collector') 'owner 17 Nov 11:45: deploy now'
+    if ($d.Exit -ne 0 -or $d.Note -ne 'collector drift (2): core/config/signal_engine.yaml, core/shared/contracts/engine_bars.py') { $failures += "accepted drift is not exit 0 with the file list for the row: $($d.Exit) / $($d.Note)" }
+    if (($script:said -join ' ') -notmatch 'collector drift accepted \(-PartialDeploy\): the collector would keep its older copy of 2 file') { $failures += "accepted drift is not said: $($script:said -join ' ')" }
+    # no drift: one line, the deploy goes on, nothing for the row
+    $script:said = @(); $script:pyExit = 0; $script:pyOut = @("collector drift: none, the collector (dddd4444) shares the same code and config as $full")
+    $d = CollectorDriftCheck $full @('collector') ''
+    if ($d.Exit -ne 0 -or $d.Note -or ($script:said -join ' ') -notmatch 'collector drift: none') { $failures += "no drift was not a plain go-on: $($d.Exit) / $($d.Note)" }
+    # unknown (git cannot compare, or no record of the collector's commit) is treated as drift
+    $script:said = @(); $script:pyExit = 2; $script:pyOut = @('collector drift: unknown, git could not compare dddd4444 with x')
+    $d = CollectorDriftCheck $full @('collector') ''
+    if ($d.Exit -ne 3 -or $d.Refused -notmatch 'could not be checked .*git could not compare.*treated as drift') { $failures += "an unknown drift was not refused: $($d.Exit) / $($d.Refused)" }
+    $d = CollectorDriftCheck $full @('collector') 'owner: accepted'
+    if ($d.Exit -ne 0 -or $d.Note -ne 'collector drift: unknown (treated as drift)') { $failures += "an accepted unknown drift is not recorded as unknown: $($d.Note)" }
+    Remove-Item -LiteralPath $lastGoodCollector
+    $script:said = @(); $script:pyArgs = @(); $script:pyExit = 0
+    $d = CollectorDriftCheck $full @('collector') ''
+    if ($d.Exit -ne 3 -or $script:pyArgs.Count -or $d.Refused -notmatch 'no record of the commit the collector runs') { $failures += "a missing collector record was not refused as unknown: $($d.Exit) / $($d.Refused)" }
+    # the wiring: the check runs after the plan and before anything restarts, and its note reaches the PARTIAL row
+    $mmText = Get-Content -LiteralPath $mm -Raw
+    $at = $mmText.IndexOf('$drift = CollectorDriftCheck $full $waiting $partial.Reason')
+    if ($at -lt 0 -or $at -gt $mmText.IndexOf('$rc = DeployWithSmoke $pos[0] ($plan.Restart -join '','') -Reuse') -or $at -lt $mmText.IndexOf('$plan = SessionPlan $full $named')) { $failures += 'the drift check is not between the session plan and the deploy' }
+    if ($mmText.IndexOf('waiting for after the session: $($waiting -join '', '')$(if ($drift.Note) { "; $($drift.Note)" })') -lt 0) { $failures += 'the PARTIAL row does not carry the drift file list' }
+    if ($mmText.IndexOf('if ($drift.Exit -ne 0) { Say ''nothing restarted (refused in session, see above)''; Record $pos[0] '''' "NOT STARTED: refused in session ($($drift.Refused))"; exit 3 }') -lt 0) { $failures += 'a refused drift does not stop the deploy with exit 3 and its row' }
+}
+
 Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 if ($failures) { $failures | ForEach-Object { Write-Host "FAIL: $_" -ForegroundColor Red }; exit 1 }
 Write-Host 'PASS: the in-session plan names what restarts and what keeps running, holds market-data and the collector with their lines, says the ideas pause and the jobs cost, and restarts nothing when it cannot tell' -ForegroundColor Green
