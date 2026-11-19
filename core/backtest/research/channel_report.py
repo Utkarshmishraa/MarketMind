@@ -56,6 +56,11 @@ class Run:
             self.col[f"u_ret_{h}"] = np.array([m.get(f"u_ret_{h}", np.nan) for m in meta], dtype=float)
         for k in ("u_mfe_pct", "u_mae_pct"):
             self.col[k] = np.array([m.get(k, np.nan) for m in meta], dtype=float)
+        # memory: the per-plan result tuples now live in the matrices; keep only what the REAL_OPTION pairing reads
+        keep = ("S25_CHAN_BOOK50_EOD", "S25_NOTARGET_EOD", "S25_CHAN_NOBOOK_EOD", "LADDER_NIFTY_RUNNER", "LADDER_STOCK_OPTION_RUNNER",
+                "S15_TIGHT_BOOK50_H45")
+        self.rows = [{"meta": r["meta"], "real": r.get("real"), "res": {p: r["res"][p] for p in keep}} for r in self.rows]
+        self.results = None
         self.col["session"] = self.col["session"].astype(int)
         self.col["order"] = self.col["session"] * 2000 + self.col["decision_min"].astype(int)
         self.insample = self.col["session"] < self.split
