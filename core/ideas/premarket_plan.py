@@ -666,6 +666,24 @@ def plan_events(today: date, inp: dict) -> list[dict]:
 
 
 # -- the plan --------------------------------------------------------------------------------------------------------------
+def rows_held_in_trades(rows: list[dict] | None, trades_body: object) -> list[dict]:
+    """T-4276 (live review 20 Nov 2026: "Held overnight 1: BANKNIFTY DEC 62700 CE, against" while Trades and Charts showed no
+    position; it was a live IDEA that holds to the next open): the held-overnight list names only what the owner HOLDS. The one
+    record of a holding is the trades service's positions (status OPEN); an idea row stays only when its contract (or stock) is an
+    open position there. A body that cannot be read (None, no items) lists nothing: never a guess from ideas."""
+    items = trades_body.get("items") if isinstance(trades_body, dict) else None
+    if not isinstance(items, list):
+        return []
+    held = {str(i.get("tradingsymbol") or "").strip().upper() for i in items
+            if isinstance(i, dict) and str(i.get("status") or "").upper() == "OPEN"} - {""}
+    out = []
+    for row in rows or []:
+        symbol = str((row.get("contract") or {}).get("tradingsymbol") or row.get("symbol") or "").strip().upper()
+        if symbol and symbol in held:
+            out.append(row)
+    return out
+
+
 def held_overnight_block(rows: list[dict] | None, gift: dict | None) -> dict:
     """T-3167 (owner 7 Nov 2026: keep GIFT NIFTY in check for predictions): each open idea whose plan holds to the next open, with
     market-data's one implied-gap estimate for that open and whether it is with or against the idea's side. A statement only: it
