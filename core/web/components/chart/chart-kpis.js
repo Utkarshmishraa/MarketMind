@@ -60,8 +60,11 @@ export function volumeDetail(volume, option, trade = null) {
  * change from the shown session's open, to the price now (the live price, else the last closed candle's close), for the
  * Price now tile and the High-low card alike. {change, pct}; null without a session. `s`: candleSession. Pure.
  */
-export function changeFromOpen(s, price) {
+export function changeFromOpen(s, price, today = null) {
   if (!s || !finite(s.open)) return null;
+  // T-4169 (live 19 Nov 09:19: 'From the open' of a 15m chart measured from yesterday's open until today's first candle
+  // closed at 09:30): `today` (IST date, given while the market is open) rules out a session of an earlier day
+  if (today && istDateKey(new Date(s.lastTime * 1000)) < today) return null;
   const now = finite(price) ?? finite(s.close);
   if (now === null) return null;
   return {change: now - s.open, pct: s.open ? (now - s.open) / s.open * 100 : null};
@@ -95,7 +98,8 @@ export function chartKpis({d, view, staleSeconds, loading = false, lines = null}
   const stopWhat = force && force.known && force.text ? `Stop in force ${force.text}` : `Stop now ${fixed(stop)}`;
   const STOP_SOURCE = 'Your recorded stop source (your plan > your GTT > rule) × quantity';
   const t1 = finite(Array.isArray(t?.levels?.targets) ? t.levels.targets[0] : null);
-  const fromOpen = changeFromOpen(s, last)?.pct ?? null;
+  const todayKey = closed || !d?.intraday ? null : d?.phase?.date || null;   // T-4169: while open, only today's session has a change from the open
+  const fromOpen = changeFromOpen(s, last, todayKey)?.pct ?? null;
   // UI WP-2 (spec CH1, owner review 16 Nov: "Price now: Top strip", "To your stop: No trade", "Volume today: None" on an
   // index): the trade tiles only with an open trade; otherwise the distance to the nearest level above and below. An
   // index shows its price (its change from the open on a tile of its own, in volume's place). Always five tiles (T-2620).
@@ -140,7 +144,7 @@ export function chartKpis({d, view, staleSeconds, loading = false, lines = null}
       state: 'info', help: CHART_KPI_HELP.range, detail: `Low ${fixed(s.low)} · high ${fixed(s.high)} of the shown session, closed candles`, source: 'candles high / low', ...base}
       : {id: 'range', label: 'Chart high-low', value: null, reason: 'no closed candle yet', help: CHART_KPI_HELP.range, source: 'candles high / low'},
     d?.indexSeries ? {id: 'change', label: closedPrice ? 'Last session, from the open' : 'From the open', value: fromOpen === null ? null : `${fromOpen > 0 ? '+' : ''}${fromOpen.toFixed(2)} %`, changeValue: fromOpen ?? undefined, changeKind: 'price',
-      reason: fromOpen === null ? 'no closed candle yet' : undefined, state: 'info', help: CHART_KPI_HELP.change, detail: `Change: ${CHANGE_BASIS_HELP}`, source: 'candles open · price', ...base}
+      reason: fromOpen === null ? (s && todayKey && istDateKey(new Date(s.lastTime * 1000)) < todayKey ? "waiting for today's first candle" : 'no closed candle yet') : undefined, state: 'info', help: CHART_KPI_HELP.change, detail: `Change: ${CHANGE_BASIS_HELP}`, source: 'candles open · price', ...base}
       : s ? {id: 'volume', label: 'Volume today', value: kpiQty(s.volume), unit: option ? 'units' : 'shares', state: 'info', help: CHART_KPI_HELP.volume, detail: volumeDetail(s.volume, option, t), source: 'candles volume', ...base}
         : {id: 'volume', label: 'Volume today', value: null, reason: 'no closed candle yet', help: CHART_KPI_HELP.volume, source: 'candles volume'},
   ];
