@@ -61,6 +61,7 @@ def annotate(conn, alerts: list[dict], now: datetime) -> list[dict]:
 # T-3092: an idea's notification has its row here too: its inbox card (pending or held) is a queue row, not a feed row.
 # T-3612: a Strategy idea (producer strategy_ideas) has no inbox row either; its card rides in alert_detail
 SERVICE_ONLY_PRODUCERS = (service.MONITOR, "LIQUIDITY_WATCH", service.LINKS, "watchdog", "capture_check", STRATEGY_PRODUCER,
+                          "index_feed_check",   # T-4232: an index with no ticks since HH:MM, its CAPTURE_LOSS ``capture`` block
                           "backup_drive",   # T-3353: the external backup drive not attached, with its compact ``drive`` block
                           "news_sources")   # T-3738: an official news source silent in session, with its ``feed`` block
 SERVICE_ONLY_KINDS = (service.READY_TO_TAKE, *service.ENTRY_KINDS)

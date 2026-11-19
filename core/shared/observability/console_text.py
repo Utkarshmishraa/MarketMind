@@ -90,6 +90,10 @@ PHRASES = {
                                 ' symbols ({error}); it stays marked missing',
     'gap_minute_refill_capped': 'Market data: {cap} one-minute refills today already; later one-minute breaks'
                                 ' (from {minute}) stay marked missing',
+    # T-4232: an index spot with no ticks (or a 1-minute series behind its ticks), and the refill of its minutes
+    'index_feed_incident': '{text} Refilled from Kite once it is current again.',
+    'index_feed_refilled': '{label} refilled from Kite: {bars} minutes added ({start} to {end})',
+    'index_feed_refill_failed': '{label} could not be refilled from Kite ({error}); {start} to {end} stay marked missing',
     'watch_subscription_changed': 'Live price watch changed: {added} added, {dropped} dropped ({watching} watched)',
     'tick_persist_failed': 'Market data could not be saved: {error}',
     'queue_overflow': 'Market data queue full: {dropped} ticks dropped (refill follows)',
