@@ -725,10 +725,12 @@ def verdict(phase: str, collector: dict, freshness: dict, regime: dict, counts: 
 def build(now: datetime, *, phase: str, engine: dict | None, engine_error: str | None, resting: str | None,
           session: str | None, rows: list[dict] | Failed, open_rows: list[dict] | Failed, book: Any,
           registry_entries: dict | Failed, lane: dict | Failed | None = None, indices: dict | Failed | None = None,
-          bars: dict | Failed | None = None, history: list[dict] | Failed | None = None) -> dict:
+          bars: dict | Failed | None = None, history: list[dict] | Failed | None = None,
+          timing: dict | Failed | None = None) -> dict:
     """The part's body (pure: every source passed in, a Failed for one that could not be read). ``indices``: the stored
     ticks per index, ``bars``: the stocks' stored 1-minute bars of the last session (stock_bars), ``history``: the
-    earlier sessions' alert counts (lane_history); each is optional and only words the cards."""
+    earlier sessions' alert counts (lane_history); each is optional and only words the cards. ``timing``: T-4012, the
+    lane's alert speed of the session (option_lane/timing_read.py); left out of the body when None."""
     import shared.session
     today = now.astimezone(shared.session.IST).date().isoformat()
     counts = rows if isinstance(rows, Failed) else tally(rows)
@@ -744,7 +746,8 @@ def build(now: datetime, *, phase: str, engine: dict | None, engine_error: str |
               "capacity": _attempt(lambda: capacity_block(open_rows, book, counts, lane, rows, today)),
               "registration": _attempt(lambda: registration_block(rows, book, registry_entries)),
               "performance": _attempt(lambda: performance_block(registry_entries)),
-              "lane": _attempt(lambda: lane_block(rows, session, history, lane))}
+              "lane": _attempt(lambda: lane_block(rows, session, history, lane)),
+              **({} if timing is None else {"timing": timing})}
     for name, block in list(blocks.items()):
         if isinstance(block, Failed):
             blocks[name] = _unread(name.capitalize(), block.reason)
@@ -766,6 +769,18 @@ def _book():
     from ideas.ideas.option_lane.scenarios import registry
     from shared.contracts.ideas_params import load_params
     return registry.load(runtime_switches.apply(load_params()))   # exactly what the live lane reads (service.params)
+
+
+def timing_block(store, session: str | None) -> dict | None:
+    """T-4012: p50 / p95 of the session's lane alerts from candle close to alert (option_lane/timing_read.py), against the
+    lane's own target and hard limit (ideas.yaml option_lane); None when there is no session to read."""
+    if session is None:
+        return None
+    from ideas.ideas.option_lane import timing_read
+    from shared.contracts.ideas_params import load_params
+    lane = load_params()["option_lane"]
+    return timing_read.build(timing_read.alert_rows(store, session), session, float(lane["target_delay_s"]),
+                             float(lane["hard_delay_s"]))
 
 
 def collect(store, now: datetime, *, registry_base: Path | None = None) -> dict:
@@ -790,7 +805,8 @@ def collect(store, now: datetime, *, registry_base: Path | None = None) -> dict:
                  open_rows=_attempt(lambda: open_lane_ideas(store)), book=_attempt(_book),
                  registry_entries=_attempt(lambda: read_registry(registry_base)), lane=_attempt(lane_cap),
                  indices=_attempt(lambda: data_collection.index_sessions(root)), bars=bars,
-                 history=None if not isinstance(session, str) else _attempt(lambda: lane_history(store, session)))
+                 history=None if not isinstance(session, str) else _attempt(lambda: lane_history(store, session)),
+                 timing=None if isinstance(session, Failed) else _attempt(lambda: timing_block(store, session)))
 
 
 def reader(store) -> Callable[[], Any]:

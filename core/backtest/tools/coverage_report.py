@@ -46,6 +46,11 @@ INTERVALS = ("day", "5minute", "minute")
 # unadjusted split / bonus. A detection heuristic (UNCALIBRATED), not a market rule: a real gap this large is rare,
 # a 1:2 split or 1:1 bonus is a 50 % move.
 JUMP_HEURISTIC = 0.25
+# T-4180: an index has no corporate action, so a big overnight step in its series is a splice between two fetches (a
+# different base or series joined at a fetch boundary, seen at 2016-01 and 2018-11 in old index stores), not a market
+# move. A real index gap of this size is rare but possible (a circuit-day open), so a step is LISTED for review, never
+# removed or called wrong: UNCALIBRATED detection heuristic, not a market rule.
+INDEX_STEP_HEURISTIC = 0.10
 CONFLICT_PCT = 1.0      # stores disagree when the same bar's close differs by more than this percent
 LISTED = 8              # gap ranges / sessions listed per row (the counts are always complete)
 MERGED = "merged"
@@ -84,7 +89,8 @@ def _runs(days: list[date], calendar: Calendar) -> list[dict]:
     return out
 
 
-def series_stats(rows: list[list], interval: str, index: bool, calendar: Calendar, *, jumps: bool = False) -> dict:
+def series_stats(rows: list[list], interval: str, index: bool, calendar: Calendar, *, jumps: bool = False,
+                 jump_limit: float = JUMP_HEURISTIC) -> dict:
     """Coverage of one series of Kite candles ``[ts, open, high, low, close, volume, ...]`` (any order, duplicates
     allowed). Session = the IST date of the timestamp (Kite stamps candles in IST)."""
     if not rows:
@@ -131,7 +137,7 @@ def series_stats(rows: list[list], interval: str, index: bool, calendar: Calenda
         found = []
         for a, b in zip(held, held[1:]):
             prev_close, opened = float(sessions[a][-1][4]), float(sessions[b][0][1])
-            if prev_close > 0 and abs(opened / prev_close - 1) > JUMP_HEURISTIC:
+            if prev_close > 0 and abs(opened / prev_close - 1) > jump_limit:
                 found.append({"session": b, "previous_close": prev_close, "open": opened,
                               "ratio": round(opened / prev_close, 4)})
         out["jumps"] = found
@@ -196,7 +202,10 @@ def symbol_rows(cache: Cache, symbol: str, kinds: list[str], calendar: Calendar)
                                                   cache.own_meta(kind, symbol) if store == "backtest" else None),
                          **series_stats(candles, kind, index, calendar)})
         merged = cache.candles(kind, symbol, payloads)
-        stats = series_stats(merged, kind, index, calendar, jumps=not index)
+        stats = series_stats(merged, kind, index, calendar, jumps=True,
+                             jump_limit=INDEX_STEP_HEURISTIC if index else JUMP_HEURISTIC)
+        if index:   # T-4180: an index's steps are a splice to review, not an adjustment verdict (adjustment stays N/A)
+            stats["index_steps"] = stats.pop("jumps")
         mixed = conflicts(stores, kind, index) if len(stores) > 1 else []
         dropped = cache.refused.get((kind, symbol)) or {}
         readjusted = cache.readjusted_symbols.get((kind, symbol))
@@ -296,7 +305,7 @@ def build(root: Path, config: dict, symbols: list[str] | None = None, *, options
         rows += option_rows(cache, calendar)
     return {"generated_at": datetime.now(timezone.utc).isoformat(), "data_root": str(root),
             "rules": {"calendar": "shared.session (config/market_calendar.json, config/session_schedule.yaml)",
-                      "jump_heuristic": JUMP_HEURISTIC, "conflict_pct": CONFLICT_PCT,
+                      "jump_heuristic": JUMP_HEURISTIC, "index_step_heuristic": INDEX_STEP_HEURISTIC, "conflict_pct": CONFLICT_PCT,
                       "adjustment_sources": ["https://kite.trade/docs/connect/v3/historical/ (silent on adjustment, "
                                              "retrieved 2026-11-05)",
                                              "https://kite.trade/forum/discussion/16280 (Zerodha forum: candles "
@@ -313,7 +322,7 @@ def summarise(rows: list[dict]) -> dict:
         key = f"{row['interval']}|{row['dataset']}"
         s = out.setdefault(key, {"series": 0, "first": None, "last": None, "missing_sessions": 0,
                                  "series_with_gaps": 0, "duplicate_bars": 0, "invalid_bars": 0,
-                                 "short_sessions": 0, "refused_invalid": 0, "before_listing": 0,
+                                 "short_sessions": 0, "refused_invalid": 0, "before_listing": 0, "index_steps": 0,
                                  "adjustment": Counter(), "median_sessions": []})
         s["series"] += 1
         first = row.get("first_bar", row.get("first_session"))
@@ -329,6 +338,7 @@ def summarise(rows: list[dict]) -> dict:
         s["short_sessions"] += row.get("short_sessions", 0)
         s["refused_invalid"] += row.get("refused_invalid", 0)
         s["before_listing"] += row.get("before_listing", 0)
+        s["index_steps"] += len(row.get("index_steps") or [])
         if row.get("adjustment"):
             s["adjustment"][row["adjustment"]] += 1
         s["median_sessions"].append(row.get("sessions_held", 0))
@@ -370,6 +380,9 @@ def text(report: dict) -> str:
             extra = f", adjustment {row['adjustment']}"
             if row.get("jumps"):
                 extra += " [" + "; ".join(f"{j['session']} x{j['ratio']}" for j in row["jumps"][:3]) + "]"
+            if row.get("index_steps"):
+                extra += (f", {len(row['index_steps'])} overnight steps over {INDEX_STEP_HEURISTIC:.0%} to review ["
+                          + "; ".join(f"{j['session']} x{j['ratio']}" for j in row["index_steps"][:3]) + "]")
             if row.get("refused_invalid") or row.get("before_listing"):
                 extra += (f", dropped on read: {row.get('refused_invalid', 0)} invalid, {row.get('before_listing', 0)} "
                           f"before the series start {row.get('series_start') or '-'}")

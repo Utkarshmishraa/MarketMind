@@ -212,6 +212,9 @@ def create_app(
                 ideas_service.slow_hold = warm.wait_settled   # T-4077: the first slow pass waits for the start-up warm
                 sv.spawn("ideas_worker", lambda: ideas_service.worker(beat=lambda: sv.beat("ideas_worker")),
                          max_silence=900)
+                # T-4012: the options lane starts on every 1-minute close by itself, never behind the fast pass
+                sv.spawn("option_lane", lambda: ideas_service.option_lane_worker(beat=lambda: sv.beat("option_lane")),
+                         required=False, max_silence=300)
                 # P4: a worker that beats while every fast pass fails is alive but DEGRADED (/health/ready degraded)
                 sv.add_degraded_check("ideas_fast_pass", ideas_service.fast_pass_degraded)
                 sv.spawn("picks_board", lambda: app.state.picks_service.worker(sleep=lambda s: sv.nap("picks_board", s)),
@@ -510,6 +513,7 @@ def create_app(
     from ideas.risk_budget_router import build_router as build_risk_budget_router; app.include_router(build_risk_budget_router(repo, getattr(config, "trade_tracker_url", None), config.insight_data_url))   # T-323 / T-400: computed sizing display, no enforcement
     from ideas.pretrade_router import build_router as build_pretrade_router; app.include_router(build_pretrade_router(watch_market.catalogue, ban_list_store))   # T-3757: the check before you trade on one option contract, information only (no advice, no block, no order)
     from ideas.research_loop_router import build_router as build_research_loop_router; app.include_router(build_research_loop_router(repo, config.database_path))   # T-2733 research loop: read + owner-only approve / reject / roll back (ui_prefs)
+    from ideas.edge_table_router import build_router as build_edge_table_router; app.include_router(build_edge_table_router())   # owner 19 Nov 2026: the pre-registered edge estimate of every family and setup (read only, a file the jobs step edge_table writes)
     from ideas.runtime_switches import build_router as build_switches_router; app.include_router(build_switches_router(repo))   # T-2430: the owner's live option-bar switches (ui_prefs; owner-only POST), read every pass
     from ideas.system_view.kite_api import build_router as build_kite_api_router; app.include_router(build_kite_api_router())   # T-3418: the owner's Kite API list (switches, one-call test), owner only
 

@@ -101,6 +101,15 @@ export function strategyCards(body) {
         : 'No alert was held back by the cap this session'}]),
     ...cp.budgets.map(budgetRow),
   ]} : failedCard('capacity', 'Capacity', cp));
+  const tm = body.timing;   // T-4012: how fast the lane's alerts arrived (p50 / p95 against the 10 s target and the 20 s hard limit)
+  if (tm) {
+    cards.push(ok(tm) ? {id: 'timing', title: 'Alert speed', urgency: tm.over_hard ? 'watch' : 'info', note: tm.label, rows: [
+      {key: 'alert', label: 'Candle close to alert (half · 95 %)', value: tm.candle_to_alert.n ? `${tm.candle_to_alert.p50_s} s · ${tm.candle_to_alert.p95_s} s` : '—',
+        level: tm.candle_to_alert.p95_s > tm.hard_s ? 'watch' : 'info', sentence: tm.text},
+      ...tm.chain.filter(c => c.n).map(c => ({key: `t-${c.key}`, label: `${c.label} (half · 95 %)`, value: `${c.p50_s} s · ${c.p95_s} s`, level: 'info',
+        sentence: `${c.label}: half within ${c.p50_s} s, 95 % within ${c.p95_s} s (${n(c.n)} alerts)`})),
+    ]} : failedCard('timing', 'Alert speed', tm));
+  }
   const pf = body.performance;
   cards.push(ok(pf) ? {id: 'performance', title: 'Research results', urgency: 'info', note: tuningWords(pf.label), empty: pf.strategies.length || pf.experiments.length ? null : pf.text,
     rows: [...pf.strategies.map(s => ({key: `s-${s.id}`, label: strategyName(s), value: maturityWords(s.maturity), level: 'info',
