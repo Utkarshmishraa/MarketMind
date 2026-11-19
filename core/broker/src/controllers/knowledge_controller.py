@@ -153,12 +153,12 @@ def _valid_news_payload(payload: dict) -> dict:
 
 
 @router.get("/news/events/{event_id}")
-def news_event(event_id: str) -> dict:
+def news_event(event_id: str, request: Request = None) -> dict:
     """T-3611 step 8: one news event (ai's view): its articles with their roles, corrections apart, published vs
     first-seen, the entities it reaches. Reported information; no personal data; never calls Kite."""
     from src.services import news_reader
 
-    status, body = news_reader.get_event(event_id)
+    status, body = news_reader.get_event(event_id, owner=_owner_read(request))
     if status != 200:
         raise HTTPException(status_code=404, detail="News event not found")
     return body
@@ -200,9 +200,9 @@ def news_item(
 
 
 @router.get("/news/{item_id}/briefing")
-def news_item_briefing(item_id: str) -> dict:
+def news_item_briefing(item_id: str, request: Request = None) -> dict:
     """T-3109: the story drawer's briefing (checked AI summary, earlier related stories, price reaction from recorded
     data). Answers at once, "No briefing yet" included; holds no personal data; never calls Kite."""
     from src.services import news_briefing
 
-    return news_briefing.get_briefing(item_id)
+    return news_briefing.get_briefing(item_id, owner=_owner_read(request))   # T-4234: an owner-only story's briefing is the owner's

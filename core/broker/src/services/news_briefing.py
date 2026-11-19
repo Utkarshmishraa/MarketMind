@@ -60,10 +60,11 @@ def _not_yet(key: str, reason: str | None) -> dict:
             "price": {"status": "NONE", "note": None, "moves": []}}
 
 
-def _read_ai(key: str) -> tuple[dict | None, str | None]:
+def _read_ai(key: str, owner: bool = False) -> tuple[dict | None, str | None]:
     if not ai_gateway.configured():
         return None, "The AI service is not configured on this machine"
-    future = _pool.submit(ai_gateway.request, "GET", f"/v1/news/items/{key}/briefing", timeout=AI_TIMEOUT_SECONDS)
+    future = _pool.submit(ai_gateway.request, "GET", f"/v1/news/items/{key}/briefing",
+                         params={"owner": "true"} if owner else None, timeout=AI_TIMEOUT_SECONDS)
     try:
         response = future.result(timeout=AI_TIMEOUT_SECONDS + 0.5)
     except FutureTimeout:
@@ -210,9 +211,10 @@ def _lines(known: dict) -> list[dict]:
             for line in known.get("lines") or []]
 
 
-def get_briefing(item_id: str, now: datetime | None = None) -> dict:
-    """The drawer's answer, at once. Holds no personal data."""
-    body, why = _read_ai(item_id)
+def get_briefing(item_id: str, now: datetime | None = None, owner: bool = False) -> dict:
+    """The drawer's answer, at once. Holds no personal data. T-4234: ``owner`` (the front door's owner mark) lets ai
+    answer for an owner-only source's story (BSE); for anyone else ai answers 404 for one."""
+    body, why = _read_ai(item_id, owner)
     if body is None:
         return _not_yet(item_id, why)
     known = body.get("known") or {}

@@ -368,9 +368,10 @@ def _relay(path: str, params: dict | None = None, timeout: float | None = None) 
         return 200, {"store_status": "UNAVAILABLE", "reason": "AI service answered a malformed body"}
 
 
-def get_event(event_id: str) -> tuple[int, dict]:
-    """One news event with its articles (corrections apart), published vs first-seen, what it reaches."""
-    return _relay(f"/v1/news/events/{event_id}")
+def get_event(event_id: str, owner: bool = False) -> tuple[int, dict]:
+    """One news event with its articles (corrections apart), published vs first-seen, what it reaches.
+    T-4234: ``owner`` lets ai list an owner-only source's articles (BSE); without it ai leaves them out."""
+    return _relay(f"/v1/news/events/{event_id}", {"owner": "true"} if owner else None)
 
 
 def get_exposure(symbol: str) -> tuple[int, dict]:

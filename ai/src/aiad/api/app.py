@@ -597,7 +597,7 @@ def create_app(
         return {"status": "OK", "since": moment.isoformat(), "items": items}
 
     @app.get("/v1/news/events/{event_id}")
-    def news_event(event_id: str, client: str = Depends(client_guard)) -> dict:
+    def news_event(event_id: str, owner: bool = False, client: str = Depends(client_guard)) -> dict:
         """T-3611 step 8: one event as known now (aiad.news.marks.event_view): its status, every linked article version
         with its role (corrections and denials are rows of their own), published vs first-seen times, what it reaches."""
         import sqlite3
@@ -612,7 +612,7 @@ def create_app(
         try:
             conn = news_store.connect()
             try:
-                body = news_marks.event_view(conn, event_id, datetime.now(UTC))
+                body = news_marks.event_view(conn, event_id, datetime.now(UTC), owner=owner)
             finally:
                 conn.close()
         except sqlite3.Error as exc:
@@ -685,7 +685,7 @@ def create_app(
         return story
 
     @app.get("/v1/news/items/{key}/briefing")
-    def news_briefing(key: str, client: str = Depends(client_guard)) -> dict:
+    def news_briefing(key: str, owner: bool = False, client: str = Depends(client_guard)) -> dict:
         """T-3109: a story's briefing as stored right now (its checked summary, earlier related stories), at once: a read
         never waits for a model. A missing one is asked for (bounded queue); "no briefing yet" is an answer, not an error."""
         import sqlite3
@@ -699,7 +699,8 @@ def create_app(
         try:
             conn = news_store.connect()
             try:
-                body = news_briefing_module.view(conn, key)
+                # T-4234: an owner-only source's story (BSE) has no briefing for anyone else, even with its key
+                body = news_briefing_module.view(conn, key) if news_store.visible(conn, key, owner=owner) else None
             finally:
                 conn.close()
         except sqlite3.Error as exc:

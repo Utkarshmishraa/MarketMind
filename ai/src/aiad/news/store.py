@@ -389,6 +389,18 @@ def public_view(story: dict) -> dict | None:
                            "source_count": len(sources)}}
 
 
+def visible(conn: sqlite3.Connection, key: str, *, owner: bool = False) -> bool:
+    """T-4234: whether the story under ``key`` may be shown to this reader: an owner-only source's story (BSE) is the
+    owner's only, whatever route asks for it. A key the store does not hold is "visible" (the route answers 404 itself)."""
+    from aiad.news import official
+
+    if owner:
+        return True
+    row = (conn.execute("SELECT payload_json FROM news_items WHERE dedup_key = ?", (key,)).fetchone()
+           or conn.execute("SELECT payload_json FROM news_archive WHERE dedup_key = ?", (key,)).fetchone())
+    return row is None or not official.owner_only(_stored(row[0]).get("source_id"))
+
+
 def get(conn: sqlite3.Connection, key: str, *, owner: bool = False) -> dict | None:
     """A story by dedup key: a current one, else one copied from core's old store (T-1257). T-4067: an owner-only
     source's story (BSE) is served to the owner only (``public_view``)."""
@@ -439,6 +451,8 @@ def symbol_counts(conn: sqlite3.Connection, *, window_hours: int = 24, now: date
     stories that name it (tags re-checked as on every read, ``verified_tags``) published (else first captured) within
     ``window_hours`` before ``now``: {symbols: {SYMBOL: {stories, latest_at}}, window_hours, as_of, status, reason}.
     A fact about the news store for an advisory label; never a direction, a score or a trade input."""
+    from aiad.news import official
+
     now = now or datetime.now(UTC)
     hours = max(SYMBOL_WINDOW_HOURS[0], min(SYMBOL_WINDOW_HOURS[1], int(window_hours)))
     cutoff = now.timestamp() - hours * 3600
@@ -446,6 +460,8 @@ def symbol_counts(conn: sqlite3.Connection, *, window_hours: int = 24, now: date
     fresh = []
     for payload, ingested in rows:
         story = _stored(payload)
+        if official.owner_only(story.get("source_id")):   # T-4234: a BSE-only filing is the owner's, never a public count
+            continue
         when = story.get("published_at") or ingested
         ts = epoch_of(when)
         if ts is not None and cutoff <= ts <= now.timestamp():
