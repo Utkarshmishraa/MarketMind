@@ -38,6 +38,7 @@ import {EventsBody, GlossaryBody, HeatBody, HeatControls, IndexToday, MoversBody
 import ResearchDrawer from './ResearchDrawer';
 import PhaseCard, {phaseCardView} from './PhaseCard';
 import {deskCard, watchlistCards} from './pickCards';
+import {nowCard} from './NowCard';
 import {heatFocus, useHeatFocus} from './heatFocus';
 import {indexTiles} from './drawerTiles';
 import {useAiHidden} from '@/lib/ai-visibility';
@@ -289,6 +290,8 @@ export function dashboardCards({view, ui, set, sparks = {}, pagePhase = 'session
   const indexAge = row => (row?.timestamp ? {asOf: row.timestamp, staleAfterS: stale, closed} : {});
   // T-2555 (owner 1 Nov): Trade ideas and the NIFTY plan are always on the page, in their final places
   const cards = view.ideasPrivate ? [] : [deskCard(view)];
+  const nowStrip = nowCard(view);   // T-3759: the questions of this hour of the session, answered from the reads above
+  if (nowStrip) cards.push(nowStrip);
   cards.push(
     // T-3660 (owner 16 Nov 2026): every recorded index, one glance row each; no price yet = "not recorded"
     // spec row H9: each index's day change, against yesterday's high / low and today's range, and the lane's state;
