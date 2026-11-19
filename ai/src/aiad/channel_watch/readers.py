@@ -18,17 +18,23 @@ import httpx
 
 from aiad.channel_watch.contracts import IST
 from aiad.intelligence.connectors.core import ConnectorError, validate_base_url
+from aiad.news import universe
 
 MAX_BYTES = 12 * 1024 * 1024    # the NFO list is about 5 MB
 _SYMBOL = re.compile(r"^[A-Z0-9&\-]{1,40}$")
 _ALLOWED = (
-    re.compile(r"^/api/market/instruments/(NFO|BFO)$"),
     re.compile(r"^/api/market/option-quote/[A-Z0-9&\-]{1,40}$"),
-    re.compile(r"^/api/market/historical/\d{1,12}/(minute|5minute|15minute)$"),
     re.compile(r"^/api/market/recorded$"),
     re.compile(r"^/api/ideas/list$"),
     re.compile(r"^/api/ideas/backtest/view/families$"),
 )
+
+
+def _ai_reader_path(path: str) -> bool:
+    """The instrument-list and history routes, as ai's one market-data reader (aiad.news.universe) names them."""
+    lists = {universe.instruments_path("NFO"), universe.instruments_path("BFO")}
+    prefix = universe.HISTORY_ROUTE + "/"
+    return path in lists or bool(path.startswith(prefix) and re.fullmatch(r"\d{1,12}/(minute|5minute|15minute)", path[len(prefix):]))
 
 
 class ReadFailed(Exception):
@@ -47,7 +53,7 @@ class Readers:
     def _get(self, base: str, name: str, path: str, params: dict[str, Any] | None = None) -> Any:
         if not base:
             raise ReadFailed(f"{name} is not configured")
-        if not any(p.match(path) for p in _ALLOWED):
+        if not (_ai_reader_path(path) or any(p.match(path) for p in _ALLOWED)):
             raise ReadFailed("that read is not allowed")
         try:
             url = validate_base_url(base)
@@ -77,7 +83,7 @@ class Readers:
         rows: list[dict[str, Any]] = []
         for exchange in ("NFO", "BFO"):
             try:
-                body = self._get(self._md, "market data", f"/api/market/instruments/{exchange}")
+                body = self._get(self._md, "market data", universe.instruments_path(exchange))
             except ReadFailed:
                 if exchange == "NFO":
                     raise
@@ -96,7 +102,7 @@ class Readers:
 
     def option_minutes(self, token: int, start: datetime, end: datetime) -> list[Any]:
         """The held 1-minute candles of a contract between two IST instants (market-data's own history read)."""
-        body = self._get(self._md, "market data", f"/api/market/historical/{int(token)}/minute",
+        body = self._get(self._md, "market data", universe.historical_path(token, "minute"),
                          {"from": start.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S"),
                           "to": end.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S"), "oi": "false"})
         return list((body or {}).get("candles") or [])
