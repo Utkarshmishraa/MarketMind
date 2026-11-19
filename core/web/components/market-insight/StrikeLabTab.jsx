@@ -9,6 +9,7 @@ import { dayWords } from '@/lib/ist-format';
 import { exactMoney, fixed } from '@/lib/ui-core/money.js';
 import { BUILDUP_KEYS, buildupLabel, chipTone } from './lib/labels';
 import Icon from '@/components/ui/Icon';
+import { indexName } from '@/lib/indices';
 
 // Original strike_lab.js (STRIKE BUILDUP LAB): pair badge with market-closed tag, Live / Historical, date picker,
 // ±5 / ±7 / ±10 strikes, All / CE / PE filter, quadrant legend with counts, one OI-change % vs price-change % bubble
@@ -36,7 +37,7 @@ export function QuadrantChart({ strikes, symbol, onPick, emptyText }) {
   const r = v => Math.round(9 + ((v - vmin) / (vmax - vmin)) * 15);
   const tone = t => ({ bull: 'var(--buy-text)', bear: 'var(--sell-text)', cover: 'var(--hold-text)', unwind: 'var(--watch-text)' }[t] || 'var(--muted)');
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className={s.chart} role="img" aria-label={`${symbol} strike quadrant`}>
+    <svg viewBox={`0 0 ${W} ${H}`} className={s.chart} role="img" aria-label={`${indexName(symbol)} strike quadrant`}>
       <text x={m.l + 10} y={m.t + 16} fontSize="12" fill="var(--hold-text)" opacity="0.6">Short covering</text>
       <text x={m.l + iw - 10} y={m.t + 16} fontSize="12" textAnchor="end" fill="var(--buy-text)" opacity="0.6">Long buildup</text>
       <text x={m.l + 10} y={m.t + ih - 10} fontSize="12" fill="var(--watch-text)" opacity="0.6">Long unwinding</text>
@@ -90,7 +91,7 @@ export function StrikeLabView(p) {
   return (
     <div className={s.column}>
       <Panel title="Strike buildup lab" actions={<span className={s.headerGroup}>
-        <span className="ui-chip" data-tone={chipTone(isOpen ? 'live' : 'neutral')}>{symbols.join(' & ')}</span>{!isOpen && <span className="ui-chip">MARKET CLOSED</span>}</span>}>
+        <span className="ui-chip" data-tone={chipTone(isOpen ? 'live' : 'neutral')}>{symbols.map(x => indexName(x)).join(' & ')}</span>{!isOpen && <span className="ui-chip">MARKET CLOSED</span>}</span>}>
         <div className={s.headerGroup}>
           <BtnGroup label="Lab mode" value={mode} onChange={setMode} options={[['LIVE', isOpen ? 'Live' : 'Live (closed)'], ['HISTORICAL', 'Historical']]} />
           {mode === 'HISTORICAL' && <select className={s.select} aria-label="Historical date" value={date || ''} onChange={e => setDate(e.target.value)}>
@@ -104,7 +105,7 @@ export function StrikeLabView(p) {
         </div>
         {cols[0]?.live?.data?.buildup_materiality || cols[0]?.timeline?.data?.buildup_materiality ? (() => {
           const mt = cols[0].live?.data?.buildup_materiality || cols[0].timeline?.data?.buildup_materiality;
-          return <p className={s.caveat}>Class threshold: price change ≥ {fixed(mt.min_price_change_pct, 2)}% and OI change ≥ {fixed(mt.min_oi_change_pct, 2)}% ({mt.source || 'source n/a'}). Change since the first snapshot of the session.</p>;
+          return <p className={s.caveat}>Class threshold: price change ≥ {fixed(mt.min_price_change_pct, 2)}% and OI change ≥ {fixed(mt.min_oi_change_pct, 2)}% (<span title={mt.source || undefined}>fixed floors from the settings</span>). Change since the first snapshot of the session.</p>;
         })() : null}
       </Panel>
       <div className={s.dual}>
@@ -113,7 +114,7 @@ export function StrikeLabView(p) {
           const list = filterSide(strikesOf(c), filter);
           const head = mode === 'LIVE' ? c.live?.data : (c.timeline?.data?.timeline || [])[Math.min(idx, (c.timeline?.data?.timeline || []).length - 1)];
           return (
-            <Panel key={symbols[i]} title={`${symbols[i]} strike quadrant`} actions={<span className={s.small}>ATM: {fmtStrike(head?.atm_strike)} · Spot: {price(head?.spot_price, 1)}{head?.time ? ` · ${head.time}` : ''}</span>}>
+            <Panel key={symbols[i]} title={`${indexName(symbols[i])} strike quadrant`} actions={<span className={s.small}>ATM: {fmtStrike(head?.atm_strike)} · Spot: {price(head?.spot_price, 1)}{head?.time ? ` · ${head.time}` : ''}</span>}>
               <DataStateBar data={q?.data} error={q?.error} loading={q?.loading} session={session} now={now} />
               <QuadrantChart strikes={list} symbol={symbols[i]} onPick={setPicked}
                 emptyText={mode === 'HISTORICAL' ? `No recorded strike snapshots for ${dayWords(date) || 'this date'}` : (q?.data?.reason || 'Waiting for live strike data (updates while the NSE F&O session is open)')} />

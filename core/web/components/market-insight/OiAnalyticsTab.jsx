@@ -13,6 +13,7 @@ import { chainWalls } from '@/lib/option-context';
 import { tradingWindow } from '@/lib/trading-window';
 import { useServedSchedule } from '@/hooks/query-core';
 import Icon from '@/components/ui/Icon';
+import { indexName } from '@/lib/indices';
 
 // 17 Nov live check: with no OI payload (Kite logged out, right after a restart) the share object came without its
 // figures and the tile read "calls undefined % : puts undefined %". No figures = no text (the tile shows a dash).
@@ -96,7 +97,7 @@ export function OiTimeline({ points, mode, symbol, expiry = null }) {
   const schedule = useServedSchedule();
   const win = timelineWindow(schedule, points);
   const pts = sessionPoints(points, expiry, schedule ? win : null);
-  if (!pts.length || !win) return <EmptyState state="waiting" what={`intraday snapshots of the session for ${symbol}`} />;
+  if (!pts.length || !win) return <EmptyState state="waiting" what={`intraday snapshots of the session for ${indexName(symbol)}`} />;
   const START = win.start, END = win.end, TICKS = timelineTicks(win);
   const W = 640, H = 210, L = 52, R = 52, T = 22, B = 32, cw = W - L - R, ch = H - T - B;
   const series = timelineSeries(pts, mode);
@@ -132,7 +133,7 @@ export function OiTimeline({ points, mode, symbol, expiry = null }) {
         {!h && <span className={s.muted}>(latest point; hover the chart to inspect)</span>}
       </div>
       <div className={s.chartBox}>
-        <svg viewBox={`0 0 ${W} ${H}`} className={s.chart} role="img" aria-label={`${symbol} intraday OI timeline`}>
+        <svg viewBox={`0 0 ${W} ${H}`} className={s.chart} role="img" aria-label={`${indexName(symbol)} intraday OI timeline`}>
           {[0, 0.33, 0.66, 1].map(f => (
             <g key={f}>
               <line x1={L} x2={W - R} y1={T + f * ch} y2={T + f * ch} stroke="var(--border)" strokeDasharray="2,2" />
@@ -220,7 +221,7 @@ export function StrikeOiBars({ rows, atm, spot, maxPain, mode, range, symbol }) 
   const [box, boxWidth] = useBoxWidth();
   const shownRange = fitRange(range, boxWidth);
   const vis = visibleStrikes(rows, atm, shownRange);
-  if (!vis.length) return <EmptyState state="waiting" what={`strike option data for ${symbol}`} />;
+  if (!vis.length) return <EmptyState state="waiting" what={`strike option data for ${indexName(symbol)}`} />;
   const val = (v) => (isNum(v) ? v : 0);
   let max = 1;
   vis.forEach(r => {
@@ -259,7 +260,7 @@ export function StrikeOiBars({ rows, atm, spot, maxPain, mode, range, symbol }) 
       </div>
       {shownRange < range ? <p className={s.tiny} data-testid="oi-bars-fit">ATM ± {shownRange} shown to fit this screen; wider screens show ± {range}</p> : null}
       <div className={s.chartBox} ref={box}>
-        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${symbol} strike OI bars`}>
+        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${indexName(symbol)} strike OI bars`}>
           {vis.map((r, i) => {
             const x = 10 + i * colW;
             let yc = base, yp = base;
@@ -325,7 +326,7 @@ export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
   return (
     <div className={s.column}>
       <div className={s.colHead}>
-        <span className={s.colTitle}><Icon name="bolt" size={13} /> {symbol}</span>
+        <span className={s.colTitle}><Icon name="bolt" size={13} /> {indexName(symbol)}</span>
         <span className={`${s.mono} ${s.small}`}>Price {price(d.spot_price, 1)}{d.expiry ? ` · expiry ${expiryDay(d.expiry)}` : ''}</span>
       </div>
       <DataStateBar data={data} error={error} loading={loading} session={session} now={now}
@@ -343,12 +344,12 @@ export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
       </div>
       {walls.put || walls.call ? <p className={s.caveat}>{WALLS_CAVEAT}</p> : null}
       <ChartPair>
-      <Panel title={`${symbol} intraday OI timeline (${timelineSumWords(d.timeline)})`}
+      <Panel title={`${indexName(symbol)} intraday OI timeline (${timelineSumWords(d.timeline)})`}
         actions={<BtnGroup label="Timeline mode" value={mode} onChange={setMode} options={[['total', 'Total'], ['change', 'Change'], ['diff', 'Net diff']]} />}>
         {d.timeline_status ? <p className={s.watch}>{d.timeline_status}</p> : null}
         <OiTimeline points={d.timeline} mode={mode} symbol={symbol} expiry={d.expiry || null} />
       </Panel>
-      <Panel title={`${symbol} strike OI (ATM ±${range} strikes)`}
+      <Panel title={`${indexName(symbol)} strike OI (ATM ±${range} strikes)`}
         actions={<div className={s.headerGroup}>
           <BtnGroup label="Strike chart mode" value={smode} onChange={setSmode}
             options={[['composite', 'Change + Total', 'Change stacked on total OI'], ['change', 'OI Change'], ['total', 'Total OI']]} />

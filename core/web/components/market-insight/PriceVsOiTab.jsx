@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import s from './MarketInsight.module.css';
 import MultiLine from './MultiLine';
-import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
+import { INSIGHT_QUERIES, OPTIONS_POLL_MS, useInsight } from '@/hooks/useMarketInsight';
 import { BtnGroup, DataStateBar, Panel } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
 import { DASH, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
@@ -110,7 +110,7 @@ export function PriceVsOiView(p) {
             <span className={s.muted}>{pointReading(pt)}</span>
           </div> : null}
         </Panel>
-        {!series.length ? <EmptyState state="waiting" what={`recorded points for ${symbol} ${fmtStrike(k)}`} reason={d.reason} /> : (
+        {!series.length ? <EmptyState state="waiting" what={`recorded points for ${indexName(symbol)} ${fmtStrike(k)}`} reason={d.reason} /> : (
           <div className={s.grid6}>
             <Panel title="Price (call vs put)">
               <MultiLine times={times} hover={shown} onHover={setHover} label="Price call vs put" series={[{ name: 'ce', values: col('ce_price'), colour: C.ce }, { name: 'pe', values: col('pe_price'), colour: C.pe }, { name: 'pcr', values: col('pcr'), colour: C.pcr, axis: 'right', dashed: true }]} />
@@ -155,7 +155,7 @@ export default function PriceVsOiTab({ initialSymbol = 'NIFTY', session, now, li
   const dates = datesQ.data?.dates || [];
   useEffect(() => { if (!date && dates.length) setDate(dates[0]); }, [dates, date]);
   const day = mode === 'LIVE' ? null : date;
-  const q = useInsight(INSIGHT_QUERIES.priceVsOi(symbol, strike, day, interval, mode === 'LIVE' ? 5000 : 0));
+  const q = useInsight(INSIGHT_QUERIES.priceVsOi(symbol, strike, day, interval, mode === 'LIVE' ? OPTIONS_POLL_MS : 0));   // T-4000: the page's one 15 s cadence (was 5 s, always open)
   const setSymbol = v => { setSymbolRaw(v); setStrike(null); setDate(null); };
   const pin = link && link.at && mode === 'HISTORICAL' && date === link.date ? link.at : null;
   return <PriceVsOiView {...{ symbol, setSymbol, mode, setMode, dates, date, setDate, interval, setInterval: setIntervalMin, strike, setStrike, session, now, pin }} {...q} />;

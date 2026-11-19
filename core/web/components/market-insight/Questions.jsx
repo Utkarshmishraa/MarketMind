@@ -21,6 +21,7 @@ import { addCutWords, doiBar, ivSmileModel } from './lib/charts';
 import { axisPct } from '@/lib/chart-scale';
 import { AGREEMENT_NOTE, MODEL_IV_LABEL, PCR_BAND, RULE_MATCH, SCORE_NOTE, UNCALIBRATED, modelIvNote, patternName, patternText } from './lib/labels';
 import { CODES } from '@/lib/plain-words';
+import { indexName } from '@/lib/indices';
 
 // T-392.3 questions, T-895 redesign (owner 17 Oct: cards in columns, no lengthy text, self-explanatory). Each question view is
 // two columns of self-contained cards: the ANSWER card (the question, its key facts stacked, its freshness chip, an ⓘ with
@@ -208,7 +209,7 @@ export function Q2View({ ctx }) {
     { label: 'ATM strike PCR', value: isNum(atmRow?.strike_pcr) ? fixed(atmRow.strike_pcr, 2) : DASH, sub: 'put OI ÷ call OI' },
     { label: 'Window', value: since || DASH, sub: windowText },
   ];
-  const mirrorEmpty = data.atm?.error && !entry ? `Could not load the ATM ±2 rows for ${ctx.symbol}.` : 'no strikes near the price yet';
+  const mirrorEmpty = data.atm?.error && !entry ? `Could not load the ATM ±2 rows for ${indexName(ctx.symbol)}.` : 'no strikes near the price yet';
   const cell = (leg, sideName, r) => (
     <span data-strike={r.strike}
       title={`${fmtStrike(r.strike)} ${sideName}: OI ${leg?.oi_formatted || lakhs(leg?.oi)} (${lotsText(leg?.oi, lotSize)}), ΔOI ${leg?.oi_chg_formatted || DASH}, LTP ${exactMoney(leg?.ltp, { digits: 1 })}${leg?.reading ? ` · ${leg.reading}` : ''}`}>
@@ -234,9 +235,9 @@ export function Q2View({ ctx }) {
         info={`Counts: calls ${countsWords(counts.ce)}; puts ${countsWords(counts.pe)}. ΔOI ${windowText}. Build-up fits, not proof.`}>
         <div className={s.bgrid} data-viz="buildup-grid">
           {/* T-3793: the shared table (stacked on a phone); each side's cell keeps its glyph, word and OI line */}
-          <DataTable label={`Build-up near the money · ${ctx.symbol}`} rows={rows} rowKey={r => String(r.strike)}
+          <DataTable label={`Build-up near the money · ${indexName(ctx.symbol)}`} rows={rows} rowKey={r => String(r.strike)}
             rowAttrs={r => ({ 'data-atm': r.strike === entry?.atm_strike ? 'true' : 'false' })}
-            empty={<p className={s.mu}>No ATM ±2 rows for {ctx.symbol} yet{entry?.reason ? `: ${entry.reason}` : ''}.</p>}
+            empty={<p className={s.mu}>No ATM ±2 rows for {indexName(ctx.symbol)} yet{entry?.reason ? `: ${entry.reason}` : ''}.</p>}
             columns={[
               { key: 'ce', header: 'CE', cellData: { 'data-cell': 'CE' }, render: r => cell(r.call, 'CE', r) },
               { key: 'strike', header: 'Strike', align: 'center', render: r => <>{fmtStrike(r.strike)}{r.step_tag ? <span className={s.dim}> {r.step_tag}</span> : null}</> },
@@ -317,7 +318,7 @@ export function Q3View({ ctx }) {
   const name = contract ? `${fmtStrike(contract.strike)} ${contract.type}` : DASH;
   const loading = cardState(data.chain, ctx).kind === 'LOADING';
   const facts = [
-    { label: 'Contract', value: name, sub: loading ? 'Loading option chain…' : !contract ? 'no strike in the loaded chain' : leg ? `${ctx.symbol} · ${contract.atm ? 'nearest strike' : 'picked'}` : 'not in the loaded chain' },
+    { label: 'Contract', value: name, sub: loading ? 'Loading option chain…' : !contract ? 'no strike in the loaded chain' : leg ? `${indexName(ctx.symbol)} · ${contract.atm ? 'nearest strike' : 'picked'}` : 'not in the loaded chain' },
     { label: 'Premium', value: isNum(leg?.lastPrice) ? price(leg.lastPrice) : DASH, sub: 'last traded' },
   ];
   return (
@@ -413,7 +414,7 @@ export function RefView({ ctx }) {
         info={`${SCORE_NOTE} No measured edge; a match is a condition.${entry?.top_recommendation?.label ? ` Top: ${entry.top_recommendation.strike || ''} (${entry.top_recommendation.label}).` : ''}`}>
         {/* T-3793: the shared table (stacked on a phone), no fixed column widths and no sideways box of its own */}
         <div data-viz="rules">
-          <DataTable label={`Rule readings · ${ctx.symbol}`} rows={rows} rowKey={r => String(r.strike)}
+          <DataTable label={`Rule readings · ${indexName(ctx.symbol)}`} rows={rows} rowKey={r => String(r.strike)}
             rowAttrs={r => { const hit = r.signal?.action && r.signal.action !== 'NEUTRAL';
               return { title: `${hit ? `${RULE_MATCH}: ${patternText(r.signal, fmtStrike(r.strike))}` : 'No rule met'} · ${r.signal?.reason || DASH}` }; }}
             empty={<p className={s.mu}>No rule readings yet.</p>}

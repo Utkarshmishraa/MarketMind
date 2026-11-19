@@ -6,6 +6,7 @@ import { DASH, isNum, price } from './lib/format';
 import { AGREEMENT_LABEL, AGREEMENT_NOTE, chipTone, DECISION_SUPPORT, RULE_MATCH, UNCALIBRATED } from './lib/labels';
 import { plainText } from '@/lib/plain-words';
 import Icon from '@/components/ui/Icon';
+import { indexName } from '@/lib/indices';
 
 // Original signal_radar.js (SIGNAL RADAR & TRADE GUIDE): the ATM ± 2 table on top, then per symbol: regime banner,
 // confluence score dial, direction, state and four factor bars (T-898: the strategy tabs and cards are removed). T-372 wording: the banner's "CERTAINTY %" is the service's agreement index
@@ -30,7 +31,7 @@ export function SignalBlock({ symbol, sig, spot, error, loading, session, now })
   return (
     <div className={s.column}>
       <div className={s.colHead}>
-        <span className={s.colTitle}><Icon name="bolt" size={13} /> {symbol} rule readings</span>
+        <span className={s.colTitle}><Icon name="bolt" size={13} /> {indexName(symbol)} rule readings</span>
         <span className={`${s.mono} ${s.small}`}>SPOT: {price(spot, 1)}</span>
       </div>
       <DataStateBar data={sig} error={error} loading={loading} session={session} now={now} />
