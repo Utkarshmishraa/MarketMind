@@ -14,11 +14,12 @@ import logging
 import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 
 from shared import memory_trim
 
 _log = logging.getLogger(__name__)
+IST = timezone(timedelta(hours=5, minutes=30))   # the owner clock for what /health says
 
 # Bytes one entry holds, tracemalloc on Python 3.11.18 (test_t4076_memory_budget measures each again; rounded up).
 # UNCALIBRATED technical weights, no trading value.
@@ -152,7 +153,7 @@ def relieve(data, store, rss_mb: float | None, limit_mb: float | None, state: di
         return None                      # nothing left to let go: the memory is held elsewhere, no line, no count
     released = round((candles * BYTES_PER_ENTRY["history_candles"] + rows * BYTES_PER_ENTRY["snapshot_day_rows"]) / 1e6, 1)
     state["sheds"] += 1
-    state["last_shed"] = datetime.now().astimezone().isoformat(timespec="seconds")
+    state["last_shed"] = datetime.now(IST).isoformat(timespec="seconds")
     state["released_mb"] = round(state["released_mb"] + released, 1)
     _log.warning("Market data memory is %.0f MB of its %.0f MB: the history bars and snapshot rows held in memory were "
                  "cut to half (about %.0f MB; they are read again from disk when asked)", rss_mb, limit_mb, released)
