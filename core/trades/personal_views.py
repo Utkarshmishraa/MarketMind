@@ -233,7 +233,9 @@ class ViewsMixin:
             rows.append({"account": account.id, "label": account.label, "role": account.role, "value": net.get("value"),
                          "state": net.get("state"), "stale": net.get("stale"), "words": net.get("label"),
                          "reason": net.get("reason"), "m2m": net.get("m2m"),
-                         "charges": net.get("charges")})   # T-4013: its own charges today (its after-charges figure)
+                         "charges": net.get("charges"),   # T-4013: its own charges today (its after-charges figure)
+                         # T-3913: what its close adds (trades closed today / positions open from entry), kept with it
+                         "closed_gross": net.get("closed_gross"), "charges_closed": net.get("charges_closed")})
         owner = book_account()
         return {**book, "tracked": rows, "scope": "BOOK", "scope_label": owner.label, "scope_account": owner.id}
 
@@ -525,7 +527,30 @@ class ViewsMixin:
         """T-3432: one Kite account's per-session best, close and given back (History > Gave back by session)."""
         running = session_day(now, self.cfg) if positions_final_at(now, self.cfg) is None else None
         with self.repo.connect() as conn:
-            return keep_gains.gave_back_sessions(conn, running, account)
+            return keep_gains.gave_back_sessions(conn, running, account,
+                                                 closed_net_of=lambda s: self._closed_net_of(conn, account, s))
+
+    def _closed_net_of(self, conn, account: str, session: str) -> float | None:
+        """T-3913 (reopened 19 Nov): the net of ``account``'s trades closed in ``session``, from its stored legs, for a
+        kept close that does not carry its split: each closed leg's booked P&L less that day's charges on it, the
+        figures the day net itself adds for a closed leg (``_day_net``). No trade closed that session: 0. A leg whose
+        figure or charges are unknown: None (no split is said)."""
+        floor = (date.fromisoformat(session) - timedelta(days=1)).isoformat()
+        ceil = (date.fromisoformat(session) + timedelta(days=4)).isoformat()   # a close seen late, over a weekend
+        rows = conn.execute("SELECT payload FROM personal_positions WHERE status='CLOSED' AND closed_at >= ? "
+                            "AND closed_at < ?", (floor, ceil)).fetchall()
+        costs_cfg, total = self._costs_cfg(), 0.0
+        for row in rows:
+            pos = json.loads(row["payload"])
+            at = _parse(pos.get("exit_at") or pos.get("closed_at"))
+            if account_of_key(pos.get("position_key") or "") != account or at is None \
+                    or session_day(at, self.cfg) != session:
+                continue
+            c = self._contract(pos, costs_cfg, self._carried_on(pos, session))
+            if c["book_gross"] is None or c["charges_today"] is None:
+                return None
+            total += c["book_gross"] - c["charges_today"]
+        return round(total, 2)
 
     def note_day_net(self, day_net: dict, now: datetime, close: bool = False) -> dict | None:
         """T-993: record the session's running best of THE day net (keep_gains.record_best). In the session only a LIVE
