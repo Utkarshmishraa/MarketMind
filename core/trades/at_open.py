@@ -226,7 +226,6 @@ OPTION_QUOTES_PATH = "/api/market/option-quotes"
 # T-3785: a parity forward further than this share from the spot carried at the rate is a stale or one-sided quote, not
 # a dividend and a futures basis: the leg stays on the approximate basis, said so. UNCALIBRATED house sanity bound.
 FORWARD_MAX_BASIS = 0.05
-FORWARD_PAIR_LIMIT = 16      # contracts asked in one option-quotes read (market-data allows 100)
 _STRIKE_AT_END = re.compile(r"(\d+(?:\.\d+)?)(?:CE|PE)$")
 
 
@@ -289,7 +288,7 @@ class ForwardReader:
         return {"parity_spot": parity, "as_of": body.get("timestamp"), "source": "market-data option chain"}
 
     def _pairs(self, client: httpx.Client, symbols: set[str]) -> dict:
-        wanted = sorted({s for sym in symbols if sibling_symbol(sym) for s in (sym, sibling_symbol(sym))})[:FORWARD_PAIR_LIMIT]
+        wanted = sorted({s for sym in symbols if sibling_symbol(sym) for s in (sym, sibling_symbol(sym))})[:16]   # at most 16 contracts in one read
         if not wanted:
             return {"reason": "no call and put contract names to read"}
         try:

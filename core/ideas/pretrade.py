@@ -21,7 +21,7 @@ import json
 import math
 from datetime import date, datetime
 
-from market_data import depth_cost
+from ideas.alerts.book_tape import depth_cost   # market-data's one pure depth walk, as the book tape (T-3741) reaches it
 from shared.contracts import option_facts
 from shared.contracts.kite_names import option_is_index
 from shared.contracts.numeric import finite_number as _num

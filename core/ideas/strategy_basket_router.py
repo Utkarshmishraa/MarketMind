@@ -21,7 +21,6 @@ from shared.session import IST
 _log = logging.getLogger(__name__)
 PATH = "/api/ideas/strategy-basket"
 QUOTES_PATH = "/api/market/option-quotes"
-MAX_SYMBOLS = 100   # market-data's option-quotes limit per call
 
 
 class AddBody(BaseModel):
@@ -33,7 +32,7 @@ def market_books(symbols: list[str], transport: httpx.BaseTransport | None = Non
     try:
         with httpx.Client(transport=transport, timeout=httpx.Timeout(4.0, connect=1.0),
                           headers={"X-MarketMind-Caller": "ideas-strategy-basket"}) as client:
-            response = client.get(f"{market_data_client.base_url()}{QUOTES_PATH}", params={"ts": ",".join(symbols[:MAX_SYMBOLS])})
+            response = client.get(f"{market_data_client.base_url()}{QUOTES_PATH}", params={"ts": ",".join(symbols[:100])})   # 100: market-data's limit per option-quotes call
         body = response.json() if response.status_code == 200 else {}
     except (httpx.HTTPError, ValueError) as exc:
         _log.warning("strategy_basket_quotes_failed error=%s", type(exc).__name__)
