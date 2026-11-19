@@ -19,6 +19,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Iterator
 
+from shared.contracts.kite_names import trader_name
+
 LIVE, REBUILT = "live", "rebuilt"
 DB_ENV, HISTORY_ENV = "MOOD_DB", "MOOD_HISTORY_DB"
 
@@ -197,6 +199,7 @@ def base_rate(reads: list[dict], *, symbol: str, label: str, point: str, min_ses
     T-3834: ``word_of`` gives the word a stored row counts under now (ideas.mood.compose.word_for: its raw score placed by
     today's cut-offs), so a label change never splits the record; without it the stored label text is compared."""
     word = word_of or (lambda r: r.get("label"))
+    symbol = trader_name(symbol) or symbol   # T-4220: 'NIFTY Next 50', never the exchange root 'NIFTYNXT50'
     same = [r for r in reads if word(r) == label and r.get("point") == point and r.get("close_move_pct") is not None]
     n = len(same)
     up = sum(1 for r in same if r["close_move_pct"] > 0)
@@ -227,6 +230,7 @@ def part_rate(reads: list[dict], *, symbol: str, key: str, reading: int, point: 
     """One part's own record: when this part leaned the same way (bullish / bearish / neutral) at this time of day,
     how often the underlying closed higher. Live and rebuilt reads count (one per session and time)."""
     sign = (reading > 0) - (reading < 0)
+    symbol = trader_name(symbol) or symbol   # T-4220: the plain index name, as in base_rate
     same = [r for r in reads if r.get("point") == point and r.get("close_move_pct") is not None
             and (r.get("parts") or {}).get(key) is not None
             and ((r["parts"][key] > 0) - (r["parts"][key] < 0)) == sign]

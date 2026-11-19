@@ -71,6 +71,23 @@ def test_a_restore_inside_wsl_also_counts_against_the_windows_drive_holding_the_
     assert len(disk_room.restore_drives(Path("/mnt/e/restore"), vm_disk_drive=vm)) == 1
 
 
+def test_a_drive_that_is_not_attached_is_not_there_and_never_crashes_the_restore_plan(tmp_path, monkeypatch):
+    """19 Nov 2026 (the precheck of an ops branch): with the external disk unplugged WSL answers ENODEV 'No such device'
+    to a stat of /mnt/e/..., Path.exists() raised it, and planning a restore to that drive crashed instead of climbing to a
+    folder that exists. Old code: OSError out of restore_drives."""
+    real = Path.exists
+
+    def detached(self):
+        if str(self).startswith("/mnt/e"):
+            raise OSError(19, "No such device", str(self))
+        return real(self)
+    monkeypatch.setattr(Path, "exists", detached)
+    assert disk_room._there(Path("/mnt/e/restore")) is False
+    assert disk_room._existing(Path("/mnt/e/restore")) != Path("/mnt/e/restore")
+    monkeypatch.setattr(disk_room.os, "name", "posix")
+    assert len(disk_room.restore_drives(Path("/mnt/e/restore"), vm_disk_drive=tmp_path)) == 1
+
+
 def test_large_restores_default_to_the_external_drive_when_it_is_attached(tmp_path):
     listing = tmp_path / "data-volumes.json"
     listing.write_text(json.dumps({"after_close": {"external_copy": "E:\\MarketMind-Backups"}}), encoding="utf-8")
