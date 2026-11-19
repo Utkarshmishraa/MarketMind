@@ -22,7 +22,9 @@
 #          3,000 instruments each. MarketMind's own spacing: core/config/kite_limits.yaml.
 retrieved: "2026-11-12"
 docs: https://kite.trade/docs/connect/v3/
-future_line: "Future: needs the owner decision (order service)"
+# T-3967 (click audit 17 Nov 2026: order groups under "Future" read like planned order use): the line says first that
+# the call is not used and that MarketMind changes no order; the status itself stays the owner's (12 Nov)
+future_line: "Not used: MarketMind never places, changes or cancels an order. Locked until the owner decides on an order service"
 # owner 12 Nov 2026 23:20: an API the app depends on (status used, no switch) shows this line and never gets a switch
 always_on_line: "Always on — the app needs it"
 rate_limits:   # https://kite.trade/docs/connect/v3/exceptions/ (retrieved 2026-11-12) and the WebSocket page
@@ -111,24 +113,27 @@ endpoints:
      fields: "order_id, parent_order_id, exchange_order_id, modified, placed_by, variety, status, tradingsymbol, exchange, instrument_token, transaction_type, order_type, product, validity, price, quantity, trigger_price, average_price, pending_quantity, filled_quantity, disclosed_quantity, order_timestamp, exchange_timestamp, exchange_update_timestamp, status_message, status_message_raw, cancelled_quantity, auction_number, meta, tag, guid",
      group: orders, method: GET, path: /orders, rate: other, status: used,
      returns: "The day's order book (open and executed)",
-     where: [core/broker/src/services/broker_positions.py, core/broker/src/services/trade_journal.py, core/shared/contracts/gateway_reads.py]}
+     where: [core/broker/src/services/broker_positions.py, core/broker/src/services/trade_journal.py, core/shared/contracts/gateway_reads.py],
+     note: "Read-only: the orders you placed on Kite yourself; MarketMind places none"}
   - {id: order_history, always_on: true,
      inputs: "order_id (path)",
      fields: "every state of the order, each with the order fields of GET /orders",
      group: orders, method: GET, path: "/orders/{order_id}", rate: other, status: used,
-     returns: "Every state of one order", where: [core/broker/src/services/broker_positions.py]}
+     returns: "Every state of one order", where: [core/broker/src/services/broker_positions.py],
+     note: "Read-only: the history of an order you placed on Kite yourself"}
   - {id: trades, always_on: true,
      inputs: "none (headers only)",
      fields: "trade_id, order_id, exchange_order_id, tradingsymbol, exchange, instrument_token, transaction_type, product, average_price, filled (quantity), fill_timestamp, order_timestamp, exchange_timestamp",
      group: orders, method: GET, path: /trades, rate: other, status: used,
      returns: "The day's executed fills",
-     where: [core/broker/src/services/trade_journal.py, core/shared/contracts/gateway_reads.py, core/market_data/kite_charges.py]}
+     where: [core/broker/src/services/trade_journal.py, core/shared/contracts/gateway_reads.py, core/market_data/kite_charges.py],
+     note: "Read-only: the fills of your own orders, for the trade record and its charges"}
   - {id: order_trades,
      inputs: "order_id (path)",
      fields: "the trade fields of GET /trades",
      group: orders, method: GET, path: "/orders/{order_id}/trades", rate: other, status: helpful,
      returns: "The fills of one order", where: [],
-     note: "Not used (T-3584, 2026-11-14): GET /trades already gives every fill of the day with its order_id; one call per order would add calls, not facts"}
+     note: "Read-only. Not used (T-3584, 2026-11-14): GET /trades already gives every fill of the day with its order_id; one call per order would add calls, not facts"}
   - {id: order_place,
      inputs: "variety (path); tradingsymbol, exchange, transaction_type, order_type, quantity, product, price, trigger_price, disclosed_quantity, validity, validity_ttl, iceberg_legs, iceberg_quantity, auction_number, market_protection, autoslice, tag",
      fields: "order_id",
