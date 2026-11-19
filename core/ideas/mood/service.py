@@ -664,7 +664,8 @@ class MoodService:
         built again, one after another, behind the alert workers on the one event loop. Now a read inside the cache
         window is served the kept list (as before); a read after it is served the kept list AT ONCE while one build
         replaces it behind the read, when (1) it is the same IST day and session state, (2) it is younger than
-        ``freshness.minute_part_stale_seconds`` and (3) every mood in it still says exactly what a compose of its
+        ``freshness.minute_part_stale_seconds`` (in session; off-market at any age: _index_list_stale_seconds) and
+        (3) every mood in it still says exactly what a compose of its
         parts would say now (each part's stale flag and read label, the mood's time label, its record point:
         _still_current). Otherwise the read waits for the build, as before. Each mood keeps its own ``built_at`` and
         part read times, so a served older list says how old it is."""
@@ -686,8 +687,14 @@ class MoodService:
         return out
 
     def _index_list_stale_seconds(self) -> float:
-        """How old a kept every-index list may be served while its rebuild runs: the minute parts' own stale rule (in
-        session); never shorter than the cache window (off-market: no stale serving beyond it)."""
+        """How old a kept every-index list may be served while its rebuild runs. In session: the minute parts' own
+        stale rule, never shorter than the cache window. Off-market (T-3795 / T-3810, perf capture 17-19 Nov 2026: the
+        page polls every 60 s, the list is kept ``serve.closed_cache_seconds``, so every 15 min a read waited 1.6-6 s
+        for every index to be built again from data that cannot change before the next pre-open, past the page's own
+        6 s timeout): any age, for as long as all_indices' other rules hold (the same IST day and session state, and
+        every mood still saying what a compose would say now); the build behind the read replaces it."""
+        if not self._in_session(clk.now()):
+            return float("inf")
         return max(self._ttl(), float(self.cfg["freshness"]["minute_part_stale_seconds"]))
 
     def _in_session(self, now: datetime) -> bool:
