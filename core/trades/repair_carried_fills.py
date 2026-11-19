@@ -31,21 +31,15 @@ already holds the plan's value is skipped, so a second run changes nothing) and 
 """
 from __future__ import annotations
 
-import argparse
 import asyncio
 import copy
-import json
-import os
 import sys
-from datetime import datetime, timezone
-from pathlib import Path
-
-import shared.session
+from datetime import datetime
 from shared.contracts.numeric import parse_number
 from trades import carry_repair, fills_basis
 
 PLAN_VERSION = "T-3739-carried-fills/2"
-PLAN_GLOB = "t3739-carried-fills-plan-*.json"
+PLAN_PREFIX = "t3739-carried-fills-plan"
 BASIS = "STORED_SESSION_FILLS booked part (T-3739 repair)"
 FIGURES = ("charges_before", "charges_since_entry", "net_since_entry", "charges_since_entry_scope",
            "gross_since_entry")
@@ -165,47 +159,16 @@ def report(plan: dict) -> list[str]:
 def main(argv: list[str] | None = None, tracker=None) -> int:
     """``tracker``: the PersonalTracker whose stored-fills read is used (tests pass one with a mocked server); default
     one built from the container's environment (SERVER_API_BASE_URL)."""
-    db = os.getenv("TRACKER_DB_PATH") or "/var/lib/mia/tracker/tracker.sqlite3"
-    ap = argparse.ArgumentParser(prog="python -m trades.repair_carried_fills", description=__doc__.split("\n\n")[0])
-    ap.add_argument("--db", default=db, help="the Tracker database (inside the trades container)")
-    ap.add_argument("--out", default=None, help="folder for the plan and the backup (default: <db folder>/repairs)")
-    ap.add_argument("--apply", action="store_true", help="apply --plan (a backup is taken first)")
-    ap.add_argument("--plan", help="the plan file a dry run wrote (with --apply); 'latest' = the newest one in --out")
-    args = ap.parse_args(argv)
-    out = Path(args.out) if args.out else Path(args.db).parent / "repairs"
-    now = datetime.now(timezone.utc)
-    stamp = now.strftime("%Y%m%dT%H%M%S%fZ")
-    if args.apply:
-        if not args.plan:
-            ap.error("--apply needs --plan")
-        why = shared.session.live_data_write_refusal(now, "repair_carried_fills --apply")
-        if why:
-            raise SystemExit(why)
-        plan_path = Path(args.plan)
-        if args.plan == "latest":
-            plans = sorted(out.glob(PLAN_GLOB))   # names carry a sortable UTC stamp
-            if not plans:
-                raise SystemExit(f"refused: no {PLAN_GLOB} in {out}: run the dry run first")
-            plan_path = plans[-1]
-            print(f"plan {plan_path}")
-        plan = json.loads(plan_path.read_text(encoding="utf-8"))
-        if plan.get("version") != PLAN_VERSION:
-            raise SystemExit(f"not a {PLAN_VERSION} plan")
-        return carry_repair.apply_with_backup(args.db, plan, out, stamp, now.isoformat())
-    if tracker is None:
-        from trades.personal_trades import PersonalTracker
-        tracker = PersonalTracker(None)
-    conn = carry_repair.connect_ro(args.db)
-    try:
-        records = carry_repair.load_records(conn)
-    finally:
-        conn.close()
-    plan = build_plan(records, tracker, now.isoformat())
-    path = out / f"t3739-carried-fills-plan-{stamp}.json"
-    carry_repair.write_private(path, json.dumps(plan, indent=1, sort_keys=True))
-    print("\n".join(report(plan)))
-    print(f"DRY RUN: nothing changed; plan {path}")
-    return 0
+    def build(records: list[dict], now: datetime) -> tuple[dict, list[str]]:
+        nonlocal tracker
+        if tracker is None:
+            from trades.personal_trades import PersonalTracker
+            tracker = PersonalTracker(None)
+        plan = build_plan(records, tracker, now.isoformat())
+        return plan, report(plan)
+
+    return carry_repair.run_cli(argv, prog="trades.repair_carried_fills", doc=__doc__, version=PLAN_VERSION,
+                                plan_prefix=PLAN_PREFIX, what="repair_carried_fills", build=build)
 
 
 if __name__ == "__main__":

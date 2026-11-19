@@ -198,3 +198,36 @@ class LastCloses:
             self._kept = {k: v for k, v in self._kept.items() if k[1] == day}
             self._kept[(root, day)] = answer
         return answer
+
+
+OFFICIAL_CLOSE_SOURCE = "MARKET_DATA_RECORDED_DAY_BAR"
+
+
+def official_close(client: httpx.Client, root: str | None, day: date, now: datetime, schedule) -> dict:
+    """T-4015: the OFFICIAL close of index (or stock) ``root`` on ``day``: its recorded DAY bar in market-data (no Kite
+    call), read only once shared.session says that day's close is known (``close_at``: official_close_known_at, else
+    the segment's close). The last minute bar is never taken for it (an index's close is not its last traded value,
+    and a settlement is money). {price, at, session, source} or {price: None, reason}."""
+    root = str(root or "").upper()
+    if not root:
+        return {"price": None, "reason": "the underlying is not known"}
+    if schedule is None:
+        return {"price": None, "reason": "no trading calendar to say when the close is known"}
+    try:
+        at = close_at(day, close_segment(root), schedule)
+    except Exception:  # noqa: BLE001 - no era covers the day: the close time is unknown (fails closed)
+        at = None
+    if at is None:
+        return {"price": None, "reason": f"the session calendar has no close time for {day.isoformat()}"}
+    if now < at:
+        return {"price": None, "reason": f"the close of {day:%a} {day.day} {day:%b} is not known before {at:%H:%M}"}
+    body = recorded_read(client, root, f"{day:%Y-%m-%d} 00:00:00", f"{day:%Y-%m-%d} 23:59:59")
+    if body is None:
+        return {"price": None, "reason": "market-data's recorded bars could not be read"}
+    if body.get("state") == NOT_LOADED:
+        return {"price": None, "reason": NOT_LOADED_REASON}
+    price = close_of({"day": body["bars"].get("day") or []}, day)
+    if price is None:
+        return {"price": None,
+                "reason": f"market-data holds no recorded day bar of {root} for {day:%a} {day.day} {day:%b}"}
+    return {"price": price, "at": at.isoformat(), "session": day.isoformat(), "source": OFFICIAL_CLOSE_SOURCE}

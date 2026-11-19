@@ -830,6 +830,20 @@ docker exec marketmind-prod-trades python -m trades.repair_carried_fills
 docker exec -e "MIA_FREEZE_START=$($fz.FREEZE_START)" -e "MIA_FREEZE_END=$($fz.FREEZE_END)" marketmind-prod-trades python -m trades.repair_carried_fills --apply --plan latest
 ```
 
+T-4015 / T-3930 (an index option that expired with no exit fill was stored "Net not known", closed the next morning at
+its last price): `trades.repair_expiry_settlement` books those stored legs at their settlement with the fix's own
+functions (the index's official close of the expiry day from market-data's recorded day bar, no Kite call; closed at the
+end of the contract's trading on its expiry day; entry charges an estimate, labelled, because a stored leg kept no
+fills). Same dry run / apply pattern, freeze refusal and backup; a leg whose close or part exits are not known is listed
+with the reason and left alone. It needs the new trades code deployed first and market-data up.
+Test: `core/trades/tests/test_t4015_expiry_settlement_booked.py`
+
+```powershell
+# off-market only, after the close; same $fz as above
+docker exec marketmind-prod-trades python -m trades.repair_expiry_settlement
+docker exec -e "MIA_FREEZE_START=$($fz.FREEZE_START)" -e "MIA_FREEZE_END=$($fz.FREEZE_END)" marketmind-prod-trades python -m trades.repair_expiry_settlement --apply --plan latest
+```
+
 T-3370 (a): modelled charges vs Kite's charges calculation on the owner's real fills, over every day recorded (the trades
 service appends each charges check it reads to `kite-charges-checks.sqlite3` beside the tracker database, or
 `KITE_CHARGES_LOG_DB`; append-only). Read only. Test: `core/trades/tests/test_t3370_kite_charges_log.py`

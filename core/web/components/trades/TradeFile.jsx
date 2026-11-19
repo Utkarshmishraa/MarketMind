@@ -113,21 +113,25 @@ export function ClosedFileView({row, item, error, now}) {
   const checks = Array.isArray(item.review?.checks) ? item.review.checks : [];
   const fills = Array.isArray(item.fills) ? item.fills : [];
   const events = Array.isArray(item.events) ? item.events : [];
+  const settled = item.close_kind === 'EXPIRY_SETTLEMENT';
   return <div data-testid="closed-file">
     <p className={styles.fileHead}><Name row={row} /> <Word word={row.word} tone={wordTone(row.word)} />
       {row.symbol ? <CopyKiteSymbol symbol={row.symbol} /> : null}<ChartLink row={row} /></p>
     <Facts rows={[
       ['Net', `${amount(item.net_since_entry)} (${changePct(row.pct)})`, item.net_since_entry_reason || 'After charges.', tone(item.net_since_entry)],
-      ['Gross', amount(item.gross_since_entry), item.gross_since_entry_reason || 'Before charges, from your fills.'],
-      ['Charges', amount(item.charges_since_entry == null ? null : -Math.abs(item.charges_since_entry)), item.charges_since_entry_reason || 'Brokerage, taxes and fees.'],
+      ['Gross', amount(item.gross_since_entry), item.gross_since_entry_reason || (settled ? 'Before charges: from your entry to the settlement at expiry.' : 'Before charges, from your fills.')],
+      ['Charges', amount(item.charges_since_entry == null ? null : -Math.abs(item.charges_since_entry)), item.charges_since_entry_reason || item.charges_since_entry_note || 'Brokerage, taxes and fees.'],
       ['R', rMult(row.r), 'Net result in units of the risk to the stop at entry.'],
       ['In', `${price(item.entry_price)} · ${whenText(item.entry_at, now)}`, null],
-      ['Out', `${price(item.exit_price)} · ${whenText(item.exit_at, now)}`, item.exit_source ? plainLabel(item.exit_source) : null],
+      ['Out', `${price(item.exit_price)} · ${whenText(item.exit_at, now)}`, settled ? 'Held into expiry: booked at its settlement, not sold.' : item.exit_source ? plainLabel(item.exit_source) : null],
       ['Stop', price(item.stop), item.stop == null ? 'No stop was recorded for this trade.' : null],
       ['Quantity', item.quantity == null ? DASH : `${Math.abs(item.quantity)} qty`, null],
       ['Held', heldText(item.entry_at, Date.parse(item.exit_at || '')), null],
     ]} />
     {row.help ? <p className="ui-state" data-testid="file-note">{row.help}</p> : null}
+    {/* a trade held into its expiry is booked at its settlement; entry charges without kept fills are an estimate, said */}
+    {settled ? <p className="ui-state" data-testid="settled-note">Expired and settled{item.expiry_settlement?.final_price != null
+      ? `: the index closed at ${price(item.expiry_settlement.final_price)}` : ''}. {item.charges_since_entry_note || ''}</p> : null}
     <IdeaLine link={item.idea_link} />
     <h4 className={styles.subHead}>Rules</h4>
     {checks.length ? <p className="ui-state" data-testid="rule-tally">{ruleTally(checks)}</p> : null}

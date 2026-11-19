@@ -121,7 +121,7 @@ def _main(tmp_path, tracker, *extra):
 
 
 def _plan(tmp_path):
-    return json.loads(sorted((tmp_path / "out").glob(repair_carried_fills.PLAN_GLOB))[-1].read_text(encoding="utf-8"))
+    return json.loads(sorted((tmp_path / "out").glob(repair_carried_fills.PLAN_PREFIX + "-*.json"))[-1].read_text(encoding="utf-8"))
 
 
 _REFUSAL = shared.session.live_data_write_refusal

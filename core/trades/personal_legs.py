@@ -11,13 +11,15 @@ import json
 import shared.session
 from dataclasses import field
 from datetime import date, datetime, time, timedelta
+from shared.contracts.kite_names import index_root
 from shared.contracts.kite_session import PRIMARY_ACCOUNT
 from shared.contracts.session_date import IST
-from trades import delivery, fills_basis, trade_advice
+from trades import day_range, delivery, expiry_settlement, fills_basis, trade_advice
 from trades.personal_config import (
     account_of_key,
     add_price,
     carry_still_open,
+    contract_expired,
     EXIT_FILLS,
     NOT_IN_ACCOUNT,
     position_key,
@@ -701,6 +703,7 @@ class LegsMixin:
             await self._follow_signal(client, pos, now)   # T-2792: the latest signal plan of the contract
             if pos.get("kind") == "OPTION":
                 pos["underlying_quote"] = await self._underlying(client, pos.get("underlying"), now)
+                await asyncio.to_thread(self._read_expiry_close, pos, now)   # T-4015: once its contract has expired
             if price_alerts and self._quote_ok(quote_at, now):
                 await self._check(client, pos, now)
                 await asyncio.to_thread(self._time_check, pos, now)
@@ -773,21 +776,75 @@ class LegsMixin:
                        {"add_price": price, "added_quantity": added, "open_risk_at_stop": open_risk,
                         "stop_in_force": stop})
 
+    EXPIRY_CLOSE_RETRY_SECONDS = 300   # how often an expiry close market-data does not hold yet is asked again (a load bound)
+
+    def _read_expiry_close(self, pos: dict, now: datetime, force: bool = False) -> bool:
+        """T-4015: an index option whose contract has expired (personal_config.contract_expired, shared.session) gets
+        its index's OFFICIAL close of the expiry day (trades.day_range.official_close: market-data's recorded day bar,
+        read only once the session owner says the close is known; no Kite call), kept on the leg as ``expiry_close``:
+        the final settlement price of the INDEX_CLOSE basis (trades.expiry_settlement.final_price). One answer per
+        index and expiry day for every leg; an unknown one is asked again after EXPIRY_CLOSE_RETRY_SECONDS (``force``:
+        now, for the leg being closed). True when the leg got its close. Blocking read: call it off the event loop."""
+        expiry = str(pos.get("expiry") or "")[:10]
+        if pos.get("kind") != "OPTION" or isinstance(pos.get("expiry_close"), dict) or not expiry \
+                or expiry > now.astimezone(IST).date().isoformat():
+            return False
+        root = index_root(expiry_settlement.underlying_of(pos) or "")
+        if root is None or contract_expired(pos, now, self.cfg) is None:
+            return False
+        day = date.fromisoformat(expiry)
+        kept = self._expiry_closes.get((root, day))
+        if kept is None or (kept[1].get("price") is None and (
+                force or (now - kept[0]).total_seconds() >= self.EXPIRY_CLOSE_RETRY_SECONDS)):
+            with httpx.Client(transport=self.transport, timeout=httpx.Timeout(5.0, connect=1.0)) as client:
+                answer = day_range.official_close(client, root, day, now, tracker_schedule(self.cfg))
+            kept = self._expiry_closes[(root, day)] = (now, answer)
+        if kept[1].get("price") is None:
+            return False
+        pos["expiry_close"] = dict(kept[1])
+        return True
+
+    def _settle_expired(self, pos: dict, now: datetime) -> dict | None:
+        """T-4015 / T-3930 (live 13 Nov: SENSEX 12 Nov 82600 CE, gone from Kite the morning after its expiry, closed
+        "Net not known" at 08:51 at its last price): a leg with no exit fill whose contract has expired is BOOKED at
+        its settlement (trades.expiry_settlement.settled_fields), dated at the end of the contract's trading on its
+        expiry day. Returns the settlement record when booked, None when it is not an expired leg or its settlement
+        is not known (the caller then closes it as before: unknown, never a made-up figure)."""
+        expired = contract_expired(pos, now, self.cfg)
+        if expired is None:
+            return None
+        self._read_expiry_close(pos, now, force=True)
+        record = expiry_settlement.settlement_record(pos, day_end=expiry_settlement.parse_at(expired.get("day_end")),
+                                                     costs=self._costs_cfg())
+        fields, _why = expiry_settlement.settled_fields(pos, record, expired.get("ended_at") or expired.get("day_end"))
+        if fields is None:
+            return None
+        pos.update(fields)
+        return record
+
     def _close(self, pos: dict, leg: dict | None, now: datetime) -> None:
         """Close from the leg's fills (exit average, realised, close time = last fill). Without a leg the exit is
         the last polled LTP (approximate) and the realised figure is unknown; Kite's day-average price is never
         used (T-253, trade-analysis F2)."""
+        settled = None
         if leg is not None:
             self._close_fields(pos, leg, now)
             exit_price, basis = leg["exit_avg"], "FILLS_AVERAGE_EXIT"
+        elif (settled := self._settle_expired(pos, now)) is not None:
+            exit_price, basis = pos["exit_price"], pos["exit_price_basis"]
         else:
             exit_price = pos.get("ltp")
             basis = "LAST_POLLED_LTP" if exit_price is not None else None
             pos.update(status="CLOSED", closed_at=_iso(now), exit_price=exit_price, exit_price_basis=basis,
                        close_kind=NOT_IN_ACCOUNT, realised=None, unrealised=0.0, pnl=None, leg_pnl=None,
                        pnl_basis="UNKNOWN_NO_FILLS", fill_list=None)
+        text = (f"{pos['tradingsymbol']} is no longer open in the account (exit ~{exit_price}, "
+                f"{basis or 'exit price unknown'}).")
+        if settled is not None:
+            day = date.fromisoformat(settled["expiry"])
+            text = (f"{pos['tradingsymbol']} expired on {day.day} {day:%b} and is booked at its settlement: "
+                    + ("worth nothing" if settled["state"] == expiry_settlement.EXPIRED_WORTHLESS
+                       else f"{exit_price:,.2f} a unit") + f" (index close {settled['final_price']:,.2f}).")
         with self.repo.connect() as conn:
             self._save(conn, pos, now)
-            self._emit(conn, pos, "PERSONAL_CLOSED", "", exit_price, now,
-                       f"{pos['tradingsymbol']} is no longer open in the account (exit ~{exit_price}, "
-                       f"{basis or 'exit price unknown'}).")
+            self._emit(conn, pos, "PERSONAL_CLOSED", "", exit_price, now, text)

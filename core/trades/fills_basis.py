@@ -385,7 +385,8 @@ def leg_charges(pos: dict, cfg: dict | None) -> dict:
     per side (labelled), from the leg's entry/exit averages x closed quantity."""
     if pos.get("realised") is None:
         return {"total": None, "reason": "entry, exit or quantity unknown (no fills for this leg)"}
-    values, basis = pos.get("order_values"), "FILLS_ORDER_IDS"
+    # T-4015: a leg booked at its expiry settlement without kept fills says its order values are an estimate
+    values, basis = pos.get("order_values"), pos.get("order_values_basis") or "FILLS_ORDER_IDS"
     buy, sell = parse_number(pos.get("buy_value")), parse_number(pos.get("sell_value"))
     if not values or buy is None or sell is None:
         entry, exit_ = parse_number(pos.get("entry_price")), parse_number(pos.get("exit_price"))
