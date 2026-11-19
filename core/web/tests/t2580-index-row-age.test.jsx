@@ -78,10 +78,23 @@ describe('T-2580 the strip shows short plain index names; the full name is the t
     expect(v.rows.map((r) => r.name)).toEqual([...INDEX_LIST.map((i) => i.label), 'India VIX']);
     // T-3813: each index's one short name (lib/indices.js indexShortName: layout.json ticker.shortNames spelled as the display name)
     expect(v.rows.slice(0, -1).map((r) => r.short)).toEqual(INDEX_LIST.map((i) => indexShortName(i.symbol)));
-    expect(v.rows.map((r) => r.short)).toEqual(['NIFTY', 'Bank NIFTY', 'Fin NIFTY', 'Midcap', 'Next 50', 'SENSEX', 'BANKEX', 'FPI 150', 'SENSEX 50', 'VIX']);
+    expect(v.rows.map((r) => r.short)).toEqual(['NIFTY 50', 'Bank NIFTY', 'Fin NIFTY', 'Midcap NIFTY', 'NIFTY Next 50', 'SENSEX', 'BANKEX', 'NIFTY FPI 150', 'SENSEX 50', 'VIX']);
     expect(shortIndexName('NIFTYIT', 'NIFTY IT')).toBe('NIFTY IT');
     const rows = table(renderToStaticMarkup(<MarketPanel status={status([3, 5, 7, 4, 2])} now={NOW} risk={null} />));
-    expect(rows).toMatch(/<tr data-index="Bank NIFTY"[^>]*title="Bank NIFTY · [^"]*"><th scope="row" aria-label="Bank NIFTY">Bank NIFTY<\/th>/);
+    // T-4187: an index name is a link to that index's chart, named by the index; VIX has no chart link
+    expect(rows).toMatch(/<tr data-index="Bank NIFTY"[^>]*title="Bank NIFTY · [^"]*"><th scope="row"><a [^>]*aria-label="Bank NIFTY chart"[^>]*href="\/charts\?symbol=BANKNIFTY">Bank NIFTY<\/a><\/th>/);
     expect(rows).toMatch(/<tr data-index="India VIX"[^>]*title="India VIX · [^"]*"><th scope="row" aria-label="India VIX">VIX<\/th>/);
+  });
+});
+
+describe('T-4187 the strip names match the chips and each index opens its chart', () => {
+  it('every index of the list is a link to /charts?symbol=<symbol> in the chip spelling; India VIX is plain text', () => {
+    const html = renderToStaticMarkup(<MarketPanel status={status([3, 5, 7, 4, 2])} now={NOW} risk={null} />);
+    for (const i of INDEX_LIST) {
+      const m = new RegExp(`<a [^>]*href="/charts[?]symbol=${i.symbol}">([^<]*)</a>`).exec(html);
+      expect(m, i.symbol).not.toBeNull();
+      expect(m[1]).toBe(i.label);   // 'Midcap NIFTY', 'NIFTY Next 50': the Ideas and Home chips' own name
+    }
+    expect(html).toMatch(/<th scope="row" aria-label="India VIX">VIX<\/th>/);
   });
 });
