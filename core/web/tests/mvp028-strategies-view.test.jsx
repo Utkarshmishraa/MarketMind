@@ -4,7 +4,7 @@
 // Behaviour only (no pixels), on the SIMULATED body of tests/fixtures/mvp028-strategy-status.json:
 //   * "No opportunity" and "Data failure" lead the page in the service's words, data failure as act now;
 //   * every scenario with its switch, maturity, version and settings hash (in the drawer), live rules first;
-//   * the coverage gaps, the regime's last change, the open alerts against no cap, the research results labelled
+//   * the coverage gaps, the regime's last change, the open alerts against the lane's cap, the research results labelled
 //     "post-initial-tuning comparison — not independent validation";
 //   * a block the service could not read says "could not be read" with its reason, the others still show;
 //   * no internal codes on screen; every glance row's own text stays short.
@@ -47,7 +47,8 @@ describe('MVP 028 System › Strategies', () => {
     expect(out).toContain('746 trades');
     expect(out).toMatch(/data-glance="B1"[\s\S]*?On · 0 alerts/);
     expect(out).toMatch(/data-glance="B2"[\s\S]*?Off/);
-    expect(out).toContain('0 · no cap');
+    expect(out).toContain('0 · 0 of 3 slots held');   // T-3894: the lane's cap as served, never a hard-coded "no cap"
+    expect(out).not.toContain('no cap');
     expect(codesOnScreen(out)).toEqual([]);
   });
 
@@ -134,6 +135,33 @@ describe('MVP 028 System › Strategies', () => {
     expect(card.rows.find(r => r.key === 'gap-0')).toMatchObject({label: 'BANKNIFTY 26 Nov options', value: '300 contracts not watched'});
     const live = strategyCards(BODY).find(c => c.id === 'collector');
     expect(live.rows.find(r => r.key === 'gap-0').level).toBe('watch');   // in session a gap still watches
+  });
+
+  it('T-3894: the cap, the slots held and the alerts it refused come from the read; "no cap" only when the lane has none', () => {
+    const cardOf = capacity => strategyCards({...BODY, capacity: {...BODY.capacity, ...capacity}}).find(c => c.id === 'capacity');
+    const row = (card, key) => card.rows.find(r => r.key === key);
+    // the live case of 17 Nov: 3 slots of 3 held, alerts refused
+    const full = cardOf({open: 4, cap: 3, cap_known: true, cap_refusals: 2, open_rows: [{text: 'INFY · option lane', session: '2026-11-17'}],
+      slots: {taken: 3, of: 3, rows: [{side: 'CE', words: 'INFY, TCS calls', alerts: 2}, {side: 'PE', words: 'SBIN puts', alerts: 1}, {side: 'CE', words: 'LT calls', alerts: 1}]},
+      cap_text: 'at most 3 stock alerts open at once: 3 of 3 slots held now, 2 refused by the cap this session'});
+    expect([row(full, 'open').value, row(full, 'open').level]).toEqual(['4 · 3 of 3 slots held', 'watch']);
+    expect(row(full, 'open').sentence).toContain('INFY, TCS calls; SBIN puts; LT calls');
+    expect([row(full, 'cap-refused').value, row(full, 'cap-refused').level]).toEqual(['2 this session', 'watch']);
+    expect(full.urgency).toBe('watch');
+    // room left, nothing refused
+    const room = cardOf({open: 1, cap: 3, cap_known: true, cap_refusals: 0, slots: {taken: 1, of: 3, rows: [{side: 'CE', words: 'INFY calls', alerts: 1}]}});
+    expect([row(room, 'open').value, row(room, 'open').level, room.urgency]).toEqual(['1 · 1 of 3 slots held', 'info', 'info']);
+    expect([row(room, 'cap-refused').value, row(room, 'cap-refused').level]).toEqual(['0 this session', 'info']);
+    // the lane really has no cap: the service read the setting and says so
+    const none = cardOf({cap: null, cap_known: true, slots: null, cap_refusals: 0, cap_text: 'no open-alert cap is set for the lane'});
+    expect(row(none, 'open').value).toBe('0 · no cap');
+    // the setting could not be read, or an older read carries no answer: never "no cap"
+    for (const unread of [{cap: null, cap_known: false, slots: null, cap_refusals: null, cap_text: 'the lane’s open-alert cap could not be read: settings file missing'},
+      {cap: null, cap_known: undefined, slots: undefined, cap_refusals: undefined}]) {
+      const card = cardOf(unread);
+      expect([row(card, 'open').value, row(card, 'open').level]).toEqual(['0 · cap not read', 'watch']);
+      expect(row(card, 'cap-refused')).toBeUndefined();
+    }
   });
 
   it('T-3699: capacity names each scenario and its most used index and side, never a code or a sum', () => {
