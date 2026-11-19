@@ -43,7 +43,7 @@ NOT_TRADABLE_CHECKS = frozenset({"spread", "oi", "volume", "depth"})   # option_
 COLUMNS = ("session", "row_key", "source", "name", "kind", "rule", "signal_at", "alerted", "alert_at", "alert_lag_seconds",
            "state", "reason", "entry", "stop_in_force", "stop_note", "target_1", "target_2", "target_3", "best_price", "worst_price",
            "target_1_at", "target_2_at", "target_3_at", "stop_at", "exit_at", "exit_reason", "result_rupees_1_lot",
-           "result_basis", "verdict", "verdict_words", "taken", "your_trade", "feedback", "label")
+           "result_basis", "verdict", "verdict_words", "taken", "your_trade", "your_trade_id", "feedback", "label")
 
 
 def _iso(value: Any) -> str | None:
@@ -149,7 +149,9 @@ def card_row(session: str, card: dict) -> dict[str, Any]:
            "result_rupees_1_lot": net, "result_basis": (None if net is None else "paper ledger, after costs" if ledger else
                             "session figures, before tonight's ledger"),
            "verdict": verdict, "verdict_words": VERDICTS[verdict], "taken": own.get("taken"),
-           "your_trade": (own.get("words") if own else None), "feedback": fb.get("verdict"), "label": LABEL}
+           "your_trade": (own.get("words") if own else None),
+           "your_trade_id": str(((own.get("link") or {}).get("position_id") or (own.get("match") or {}).get("position_id") or "")) or None,
+           "feedback": fb.get("verdict"), "label": LABEL}
     row["alert_lag_seconds"] = _lag_seconds(row["signal_at"], row["alert_at"])
     return row
 
@@ -179,7 +181,7 @@ def lane_row(session: str, t: dict) -> dict[str, Any]:
             "target_2": None, "target_3": None, "best_price": None, "worst_price": None, "target_1_at": None,
             "target_2_at": None, "target_3_at": None, "stop_at": None, "exit_at": None, "exit_reason": None,
             "result_rupees_1_lot": None, "result_basis": None, "verdict": verdict, "verdict_words": VERDICTS[verdict],
-            "taken": None, "your_trade": None, "feedback": None, "label": LABEL}
+            "taken": None, "your_trade": None, "your_trade_id": None, "feedback": None, "label": LABEL}
 
 
 def _bucket() -> dict[str, Any]:
