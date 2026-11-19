@@ -53,6 +53,16 @@ def test_enabled_versus_held_after_the_one_confirming_read():
     assert GDELT["classification"] == "AGGREGATOR" and not official.is_official("gdelt-doc")
 
 
+def test_t4067_bse_is_its_official_rss_link_and_held_for_the_licence_decision():
+    # BSE's own RSS page (https://www.bseindia.com/rss-feed, read 19 Nov 2026) links the feed; its Terms of Use forbid
+    # automated collection without written consent, so it is never fetched until that is settled
+    bse = BY_ID["bse-announcements"]
+    assert bse["url"] == "https://www.bseindia.com/data/xml/announcements.aspx"
+    assert bse["verified"]["index"] == "https://www.bseindia.com/rss-feed"
+    assert bse["state"] == "LICENSING_REVIEW" and bse["licence"]["status"] == "RIGHTS_RESERVED"
+    assert "bse-announcements" not in {s["id"] for s in official.due({}, T0)}
+
+
 def test_fed_items_have_exact_times_and_the_fomc_statement_names_its_release():
     items = official.parse_feed(FED, _rss(FOMC, OTHER), [])
     assert [i["release"] for i in items] == ["US_FOMC", None]

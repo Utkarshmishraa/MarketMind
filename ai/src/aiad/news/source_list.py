@@ -78,13 +78,31 @@ OFFICIAL_SOURCES: list[dict] = [
     # Denied" even to robots.txt: a refusal, never worked around. Held VERIFIED, not read: the items need the BSE reader
     # (subject in <description>, "(scripcode)" after the company, pubDate with no zone, lastBuildDate labelled GMT but in
     # IST) and a same-filing match with NSE's feed, or every dual-listed company's filing shows twice (ticket proposed).
+    # T-4067 (BSE's own pages, read 19 Nov 2026 09:15 IST). The official feed: BSE's RSS page
+    # https://www.bseindia.com/rss-feed ("BSE RSS Feeds": "Subscribe to BSE RSS feeds to receive real-time content
+    # directly in your preferred feed reader or browser"; "updated as soon as new information is published") links
+    # "Corporate Announcements RSS" to /data/xml/announcements.aspx (HTTP 200, application/rss+xml, the day's items
+    # so far: 990 at 09:14 IST); its other feeds: Notices, Corporate Actions, Voting Results, Annual Reports, Board
+    # Meetings, Insider Trading, Financial Results, Shareholding patterns, Media Releases. The terms: BSE's Terms of Use
+    # (https://www.bseindia.com/ footer > Website Policies > Terms of Use) say "You should not conduct any systematic or
+    # automated data collection activities (including scraping, data mining, data extraction and data harvesting) on or
+    # in relation to our website without our express written consent", list "Aggregate, copy or duplicate in any manner
+    # any of the content or information available from the Site" as a prohibited use, and allow the site "for
+    # non-commercial purposes only"; BSE's Disclaimer (https://www.bseindia.com/static/about/disclaimer) prohibits
+    # "any reproduction, redistribution or transmission" of its information. A feed reader that shows the feed is what
+    # the RSS page offers; storing, joining and reading the items by machine is not clearly covered, so the source is
+    # held in LICENSING_REVIEW (never fetched) until the owner decides or BSE consents in writing (D-004).
     _source("bse-announcements", "BSE corporate announcements", "EXCHANGE_FILING", "IN",
-            "https://www.bseindia.com/data/xml/announcements.xml", state="VERIFIED", cadence=1800, max_items=400,
-            licence=_licence("UNREVIEWED", "Source: BSE (bseindia.com)",
-                             "BSE website terms not yet reviewed. Metadata, link and facts with short quotes only."),
-            verified={"checked_at": "2026-11-17T20:00:00+05:30", "http": 200, "returned": "RSS 2.0, 8,618 items "
-                      "(2.9 MB): title 'JSW Energy Ltd (732335)', link = the filing PDF (xml-data/corpfiling/AttachLive),"
-                      " scripcode, description = the subject, pubDate '17-Nov-2026 19:52:52' with no time zone"}),
+            "https://www.bseindia.com/data/xml/announcements.aspx", state="LICENSING_REVIEW", cadence=1800, max_items=400,
+            licence=_licence("RIGHTS_RESERVED", "Source: BSE (bseindia.com)",
+                             "BSE's Terms of Use forbid automated data collection and aggregating or copying its "
+                             "content without its written consent; its RSS page offers the feed to feed readers. Held "
+                             "for the owner's decision; if read: metadata and link only, owner-only display."),
+            verified={"checked_at": "2026-11-19T09:14:00+05:30", "http": 200, "index": "https://www.bseindia.com/rss-feed",
+                      "returned": "RSS 2.0, 990 items of the day so far (319 KB; 8,618 items, 2.9 MB by 20:00 on 17 Nov): "
+                      "title 'BASF India Ltd (500042)', link = the filing PDF (xml-data/corpfiling/AttachLive), "
+                      "scripcode, description = the subject, pubDate '19-Nov-2026 09:11:48' with no time zone, "
+                      "lastBuildDate labelled GMT but in IST"}),
     _source("company-ir", "Company investor-relations pages (one per company)", "COMPANY_DISCLOSURE", "IN",
             "https://per-company.invalid/", state="DISCOVERED", cadence=86400, max_items=20, per_company=True,
             licence=_licence("UNREVIEWED", "Source: the company's own website",
