@@ -20,13 +20,13 @@
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
 - 19 Nov 09:09 IST · `a85f0aa3` · partial: deployed web, broker, ideas, trades, market-data, jobs, ai; waiting for after the session: collector; collector drift (2): core/config/mood.yaml, core/config/ui · collector at a85f0aa3; no ticket names this commit
-- 19 Nov 09:08 IST · `a85f0aa3` · deployed in session (web,broker,ideas,trades,market-data,jobs,ai), check passed · T-3783, T-3791, T-3794, T-3795, T-3803, T-3810, T-3821, T-3823, T-3829, T-3853, T-3854, T-3868, T-3881, T-3887, T-3899, T-3900, T-3920, T-3923, T-3924, T-3926, T-3931, T-3932, T-3933, T-3934, T-3935, T-3939, T-3940, T-3946, T-3947, T-3968, T-4033, T-4035, T-4036, T-4060, T-4061, T-4072, T-4082, T-4088, T-4103
+- 19 Nov 09:08 IST · `a85f0aa3` · deployed in session (web,broker,ideas,trades,market-data,jobs,ai), check passed · T-3783, T-3791, T-3794, T-3795, T-3803, T-3810, T-3811, T-3812, T-3814, T-3821, T-3823, T-3825, T-3829, T-3844, T-3846, T-3849, T-3850, T-3853, T-3854, T-3868, T-3877, T-3881, T-3887, T-3899, T-3900, T-3913, T-3917, T-3920, T-3923, T-3924, T-3926, T-3931, T-3932, T-3933, T-3934, T-3935, T-3939, T-3940, T-3943, T-3945, T-3946, T-3947, T-3948, T-3949, T-3953, T-3960, T-3961, T-3964, T-3968, T-3977, T-4013, T-4033, T-4035, T-4036, T-4054, T-4060, T-4061, T-4072, T-4082, T-4088, T-4103
 - 19 Nov 08:43 IST · `6a8272ae` · never started: refused in session (collector would keep running the old code of core/ideas/alerts/news_context.py, core/ideas/research_ · every service at 6a8272ae; no ticket names this commit
-- 19 Nov 08:14 IST · `66cda2d3` · deployed, check passed · T-3877, T-3937, T-4022, T-4144, T-4161
+- 19 Nov 08:14 IST · `66cda2d3` · deployed, check passed · T-3937, T-4022, T-4144, T-4161
 - 19 Nov 06:28 IST · `215603b3` · collector deployed, check passed · collector at 215603b3; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (118):
+**Open P0/P1 tickets** (117):
 
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
@@ -53,7 +53,7 @@
 - T-3733 P1 (in progress): every file has one role: remove unused files, dead routes, duplicates and old names (MIA, AIAD); split the si…
 - T-3735 P1 (in review): Performance program: every slow read and page back under its budget for 5 sessions in a row
 - T-3737 P1 (todo): Data and capture correctness program: repairs, BSE as a first-class market, capture capacity on two keys, col…
-- … and 93 more (Development page)
+- … and 92 more (Development page)
 
 **Waits on the owner** (14; the Development page's Needs you rule):
 
@@ -72,7 +72,7 @@
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 - T-4145 (in review): [perf] market-data re-reads the whole day's option rows every recorded minute: Option chain reads of all 9 in…
 
-**In-session checks pending** (128; open tickets whose notes say Monday or in session):
+**In-session checks pending** (131; open tickets whose notes say Monday or in session):
 
 - T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
 - T-3734 (todo): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
@@ -86,20 +86,20 @@
 - T-3791 (in review): [perf] read portfolio-risk over budget
 - T-3802 (in review): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
 - T-3804 (in review): WSL sized for the time of day: small in market hours, large for the night jobs, switched automatically
+- T-3807 (todo): Logs the owner can read in every service: web shows its logs, each service says what it is doing in plain wor…
+- T-3808 (todo): Ask MarketMind answers the question asked: 'target and sl' means my open trades and live ideas, the right sub…
 - T-3809 (todo): System page clean: every failed, late or over-limit item of 17 Nov fixed at its cause (external copy, stores…
 - T-3810 (in review): [perf] api ideas /api/ideas/mood/indices over budget
+- T-3811 (in review): Trades page true and readable: one account scope everywhere, figures that agree, no stop equal to target, pla…
+- T-3812 (in review): Ideas page true and readable: holdings shown once, plain reasons, dates as the app writes them (owner live pa…
+- T-3814 (in review): News and AI pages true and readable: stories matched to the right company, the right day change, figures that…
 - T-3823 (in review): [perf] api trades /api/trades/personal/portfolio-risk over budget
-- T-3825 (todo): The alert banner and Act now show the same thing: one list, one count, no card in Act now that cannot be acte…
+- T-3825 (in review): The alert banner and Act now show the same thing: one list, one count, no card in Act now that cannot be acte…
 - T-3828 (in progress): An idea card tells one story at a time: one status, a late entry said as a fact, mood words that carry their…
 - T-3829 (in review): [perf] api ideas /api/ideas/event-risk over budget
 - T-3832 (in review): Alerts you can tell apart by ear: a short spoken line and a distinct tone per kind of alert, grouped when sev…
 - T-3842 (todo): A sent option alert stays 'Ready' while its own signal has failed: the re-check reads only the option's price
-- T-3845 (in progress): Order book and order history read only Account A, so the main account's orders are never seen
-- T-3846 (in review): Broker GTT triggers read only from Account A and matched to both accounts' legs by symbol
-- T-3848 (in progress): 'Check against Kite · match' is one combined check shown identically under A, B and Both
-- T-3851 (in progress): A stale stored token of the main account blocks account reads instead of using the logged-in Account A
-- T-3852 (in review): Readiness and System > Kite call the main account 'second / further' and do not watch Account A
-- … and 103 more (Development page)
+- … and 106 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
