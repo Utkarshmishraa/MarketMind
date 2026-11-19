@@ -377,6 +377,7 @@ class DiskStore:
         self.pool = _writer(self.path)
         self.reader = ThreadPoolExecutor(max_workers=1, thread_name_prefix="history-days-read")
         self.bytes: int | None = None
+        self._batch_settled = False     # T-4199: the batch flags' clean-up and byte total queued (``_prepare_reads``)
         self.batch_bytes = 0            # bytes of pieces stored for batch callers only (BATCH_DISK_SHARE)
         self.batch_max = int(max_bytes * BATCH_DISK_SHARE)
         # Review 17 Nov (finding 6): rows of ``history_asked`` (one per token, interval, oi and day Kite answered with
@@ -394,7 +395,10 @@ class DiskStore:
         from shared.observability.sqlite_pool import pooled_connection
         return pooled_connection(self.path, busy_ms=30000)
 
-    def _ready(self, conn) -> None:
+    def _ready(self, conn, batch: bool = True) -> None:
+        """The file's schema and totals, once per store. ``batch=False`` (the read path's ``_prepare_reads``) leaves out
+        the two scans that need the batch flags' pieces (orphan clean-up, batch byte total): ``_settle_batch`` does them
+        on the writer thread after the first read has been answered (T-4199)."""
         if self.bytes is None:
             if conn.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()[0] == 0:
                 # T-3962: only a file with no table takes it, and the WAL header the pool wrote already needs the
@@ -404,14 +408,21 @@ class DiskStore:
                 conn.execute("VACUUM")
             conn.executescript(self.SCHEMA)
             self.auto_vacuum = int(conn.execute("PRAGMA auto_vacuum").fetchone()[0])
-            # flags of pieces deleted meanwhile (by an older image after a rollback) are cleared
-            conn.execute("DELETE FROM history_days_batch WHERE NOT EXISTS (SELECT 1 FROM history_days d WHERE "
-                         "d.token = history_days_batch.token AND d.interval = history_days_batch.interval AND "
-                         "d.oi = history_days_batch.oi AND d.day = history_days_batch.day)")
-            self.batch_bytes = int(conn.execute(f"SELECT COALESCE(SUM(d.bytes), 0) FROM {self.BATCH_JOIN}")
-                                   .fetchone()[0])
+            if batch:
+                self._clear_orphan_flags(conn)
+                self.batch_bytes = self._batch_total(conn)
             self.bytes = int(conn.execute("SELECT COALESCE(SUM(bytes), 0) FROM history_days").fetchone()[0])
             self.asked_rows = int(conn.execute("SELECT COUNT(*) FROM history_asked").fetchone()[0])
+
+    @staticmethod
+    def _clear_orphan_flags(conn) -> None:
+        # flags of pieces deleted meanwhile (by an older image after a rollback) are cleared
+        conn.execute("DELETE FROM history_days_batch WHERE NOT EXISTS (SELECT 1 FROM history_days d WHERE "
+                     "d.token = history_days_batch.token AND d.interval = history_days_batch.interval AND "
+                     "d.oi = history_days_batch.oi AND d.day = history_days_batch.day)")
+
+    def _batch_total(self, conn) -> int:
+        return int(conn.execute(f"SELECT COALESCE(SUM(d.bytes), 0) FROM {self.BATCH_JOIN}").fetchone()[0])
 
     async def run(self, fn, *args):
         """``fn`` on the writer thread, awaited (holds_token, drop_token: after every write submitted before them)."""
@@ -420,6 +431,27 @@ class DiskStore:
     def _prepare(self) -> None:
         with self._connect() as conn:
             self._ready(conn)
+
+    def _prepare_reads(self) -> None:
+        """T-4199 (live 19 Nov 22:14-22:32, every market-data restart: ``_prepare`` held the writer thread 6-15 s and the
+        first reads of the day waited for it; reproduced on a copy of the 435 MB file with a cold page cache: 8.0 s, of
+        which 9.8 s of the join of the 2,676 batch flags with their pieces' ``bytes``, a column that sits behind the
+        candles blob, so each lookup walks its overflow pages): the first load only needs the file ready and its total
+        bytes (~1.2 s cold). The batch flags' clean-up and byte total run next on the same writer thread
+        (``_settle_batch``), after the writes already queued, and no read waits for them."""
+        with self._connect() as conn:
+            self._ready(conn, batch=False)
+        if not self._batch_settled:
+            self._batch_settled = True
+            self.pool.submit(self._counted, self._settle_batch)
+
+    def _settle_batch(self) -> None:
+        """The orphan batch flags cleared and the batch byte total read from the file, on the writer thread (so no other
+        write runs between the read and the assignment: every write queued before it has committed and every later one
+        adds its own change to this exact total)."""
+        with self._connect() as conn:
+            self._clear_orphan_flags(conn)
+            self.batch_bytes = self._batch_total(conn)
 
     def _pending_key(self, base: tuple) -> tuple[str, tuple]:
         return os.path.abspath(self.path), tuple(base)
@@ -453,7 +485,7 @@ class DiskStore:
         """``load`` on the reader thread (T-3019), after the writes already submitted for ``base``; the use is recorded
         by the reader's batched touches (``HistoryDays``, ``touch_keys`` on the writer thread), never inside the load."""
         if self.bytes is None:
-            await self.run(self._prepare)
+            await self.run(self._prepare_reads)
         with _REGISTRY:
             pending = list(_PENDING.get(self._pending_key(base), ()))
         loop = asyncio.get_running_loop()
