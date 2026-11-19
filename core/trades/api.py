@@ -136,12 +136,15 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     from trades.personal_routes import personal_router
     from trades.pullback_read import pullback_router
     _personal = PersonalTracker(_repo)  # personal trades: the user's own positions, evidence only (PERSONAL)
+    from trades.order_history import OrderRecorder
+    _orders = OrderRecorder(_repo, _personal.cfg)   # T-977: shares the personal sync's the server / Orchestrator settings
     from trades.trades_view import TradesView, trades_view_router
     from trades.carry_check import CarryCheck
     from trades.strategy_workbench import ideas_event_risk as _event_read
     _carry = CarryCheck(_personal, events=_event_read)   # T-3772: the carry check, once a session at the carry time
-    _view = TradesView(_personal, carry=_carry)   # owner 8 Nov 2026: the Trades page's one prepared read, rebuilt on change
+    _view = TradesView(_personal, carry=_carry, orders=_orders)   # owner 8 Nov 2026: the Trades page's one prepared read, rebuilt on change
     _carry.on_built = lambda: _view.on_change("carry_check")
+    _orders.on_books_changed = lambda: _view.on_change("order_book")   # T-4081: the sync line names an unread order book
     from trades.analytics_router import PreparedAnalytics, analytics_router
     _analytics = PreparedAnalytics(_personal)   # owner 10 Nov 2026: Performance by period, prepared when trades change
     # T-261 (ADR-2): the Tracker's loops run under the same supervisor as the Orchestrator's: a crash is logged with its
@@ -177,8 +180,6 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
                     supervisor.report("dry_run_orders", error)
                 await asyncio.sleep(_dry_run.poll_seconds())
 
-    from trades.order_history import OrderRecorder
-    _orders = OrderRecorder(_repo, _personal.cfg)   # T-977: shares the personal sync's the server / Orchestrator settings
 
     # T-3020: the pages' first reads are built once at start-up through this app (shared/startup_warm.py, the one
     # runner); /health/live and /health/ready answer 503 "warming" until it ended or its bound passed

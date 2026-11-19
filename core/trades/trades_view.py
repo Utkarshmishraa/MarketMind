@@ -43,8 +43,9 @@ def _unreadable(part: str, exc: BaseException) -> dict:
 class TradesView:
     def __init__(self, tracker, clock: Callable[[], datetime] | None = None,
                  monotonic: Callable[[], float] = time.monotonic, margins: BasketMargins | None = None,
-                 carry=None):
+                 carry=None, orders=None):
         self.tracker = tracker
+        self.orders = orders   # T-4081: trades.order_history.OrderRecorder (None: no order-book note on the sync line)
         self.carry = carry   # T-3772: trades.carry_check.CarryCheck (None: no carry check served)
         # T-3397: each hedged pair's Kite basket margin, read in the background; its answer rebuilds the view
         self.margins = margins or BasketMargins(on_new=lambda: self.on_change("basket_margin"))
@@ -81,7 +82,7 @@ class TradesView:
                                                        for i in held],
                                # T-3356: protective hedges, one net each; T-3397: + each pair's Kite margin
                                "groups": self.margins.annotate(positions.get("hedges") or [], positions.get("items") or [])}
-                new["sync"] = view_parts.sync_line(positions)
+                new["sync"] = view_parts.sync_line(positions, orders_not_read=self.orders.books_not_read(now) if self.orders else None)
             except Exception as exc:  # noqa: BLE001 - this part says it could not be read; the others still show
                 log.warning("trades_view_part_failed part=open", exc_info=True)
                 new["open"] = new["sync"] = _unreadable("Your open positions", exc)
