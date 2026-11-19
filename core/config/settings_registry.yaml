@@ -11919,7 +11919,7 @@ settings:
     max_stocks: 40
     check_seconds: 60
   label: 'Market mood: serving'
-  meaning: Cache times in and out of session, stocks per request and the recorder's look interval.
+  meaning: How long a built mood is kept in session (cache_seconds) and off-market (closed_cache_seconds), how many stock moods are built per batch (max_stocks; a read asking for more is served batch after batch, none dropped) and how often the recorder looks (check_seconds).
   unit: block
   range: see keys
   risk_class: DISPLAY
