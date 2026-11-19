@@ -287,7 +287,7 @@ def judged_exit_words(root: Path | None = None) -> str:
 
 # T-2077 / T-2121: the plain words of every data-fault code (no internal code ever reaches a card)
 FAULT_TEXT = {
-    "CONFIG_VERSION_MISMATCH": "the backtest results were built for an older code version (the previous results stay in use until the next rebuild)",
+    "CONFIG_VERSION_MISMATCH": "the backtest results were built for an older code version (the previous build's results stay in use, labelled; they are rebuilt by hand or at the next scheduled slot)",
     "NO_CACHE": "no backtest results on this machine yet",
     "NO_COMPLETE_RUN": "no backtest run has finished yet",
     "LOOKUP_ERROR": "the backtest results could not be read",
