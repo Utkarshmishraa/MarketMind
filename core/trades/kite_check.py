@@ -82,8 +82,11 @@ def _record_legs(items: list, day: str | None) -> dict[str, list[dict]]:
     return legs
 
 
-def check(kite_read: dict | None, positions: dict | None) -> dict:
-    """The check against Kite of the last Kite read (``tracker.kite_read``) and the positions body (status all)."""
+def check(kite_read: dict | None, positions: dict | None, account: str | None = None) -> dict:
+    """The check against Kite of the last Kite read (``tracker.kite_read``) and the positions body (status all).
+    T-4039: ``account`` = ONE Kite account's own check: its rows of Kite's book against its own legs and its own book
+    figure (``day.kite_book_by_account``), named in ``covers``; an account the last pass did not read is "not
+    compared", never a match. None (a one-account machine): every row read, as before."""
     if not kite_read or not isinstance((kite_read.get("body") or {}).get("net"), list):
         reason = (kite_read or {}).get("error") or "Kite positions not read yet"
         return _unreadable(f"Kite positions could not be read ({reason}).")
@@ -102,12 +105,21 @@ def check(kite_read: dict | None, positions: dict | None) -> dict:
     net = [r for r in body["net"] if isinstance(r, dict) and isinstance(r.get("tradingsymbol"), str)]
     view = day.get("view") or {}
     book = day.get("kite_book") or {}
+    items = [i for i in positions.get("items") or [] if isinstance(i, dict)]
+    if account is not None:
+        read = body.get("accounts_read")
+        if isinstance(read, list) and account not in read:
+            return {**_not_compared("This account's Kite positions were not read in the last pass."),
+                    "covers": [kite_session.account_meta(account)]}
+        net = [r for r in net if (r.get("account_id") or kite_session.PRIMARY_ACCOUNT) == account]
+        items = [i for i in items if kite_session.item_account(i) == account]
+        by = day.get("kite_book_by_account")
+        book = (by.get(account) or {}) if isinstance(by, dict) else book
     before_open = view.get("is_today") is False and book.get("session") != view.get("session")
     if before_open and net and all(not parse_number(r.get("quantity")) for r in net) \
             and not parse_number(day.get("trades")) and not parse_number(day.get("open_legs")):
         return _not_compared("Before the open Kite still lists the last session's closed positions; "
                              "the check starts with today's first trade.")
-    items = [i for i in positions.get("items") or [] if isinstance(i, dict)]
     open_items = [i for i in items if str(i.get("status")).upper() == "OPEN" and i.get("tradingsymbol")]
     live = {str(i["tradingsymbol"]).upper(): parse_number(i["ltp"]) for i in open_items if parse_number(i.get("ltp")) is not None}
     opens = [_open_pnl(i) for i in open_items]
@@ -140,7 +152,8 @@ def check(kite_read: dict | None, positions: dict | None) -> dict:
             "reason": ("Kite and your record agree at the same live prices, before charges." if ok else
                        "Kite and your record differ by more than rounding: fills or quantities differ."),
             "kite_total": round(kite_total, 2), "mm_total": round(mm_total, 2), "difference": round(diff, 2),
-            "read_at": read_at, "rows": rows, "sources": SOURCES, "covers": covers(body)}
+            "read_at": read_at, "rows": rows, "sources": SOURCES,
+            "covers": covers(body) if account is None else [kite_session.account_meta(account)]}
 
 
 def covers(body: dict) -> list[dict]:

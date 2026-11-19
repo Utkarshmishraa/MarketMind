@@ -10,7 +10,7 @@ import {newestTime} from '@/lib/ui-core/viewer-prefs';
 import {rowsOf} from '@/lib/trades-view';
 import {unknownToday} from '@/lib/trade-totals';
 import {Word} from './Help';
-import KiteCheck from './KiteCheck';
+import KiteCheck, {kiteCheckWord} from './KiteCheck';
 import {eventName} from '@/lib/personal-trades';
 import {DASH, amount, changePct, heldText, keepText, nowWords, price, qtyText, shortContract, tone, whenText, wordTone} from './trades-words';
 import {RedChips} from './ListExtras';
@@ -236,7 +236,7 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
     {today ? <>
       <p className={styles.syncLine}><a className={styles.pill} href="/trades?tab=history" data-testid="history-link">Every closed trade, results and journal: History ›</a></p>
       <details className={styles.listBlock} data-testid="list-kite-check">
-        <summary>Check against Kite{parts.kite?.word ? ` · ${parts.kite.word}` : ''}</summary>
+        <summary>Check against Kite{kiteCheckWord(parts.kite) ? ` · ${kiteCheckWord(parts.kite)}` : ''}</summary>
         <KiteCheck part={parts.kite} />
       </details>
     </> : null}

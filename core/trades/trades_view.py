@@ -131,7 +131,12 @@ class TradesView:
                 log.warning("trades_view_part_failed part=totals", exc_info=True)
                 new["totals"] = _unreadable("Today and week totals", exc)
             try:
-                new["kite"] = kite_check.check(self.tracker.kite_read, positions)
+                # T-4039 (live 17 Nov: one combined check shown alike under A, B and Both): each Kite account's own
+                # check, kept apart; the served read picks A, B or both side by side. One account: the one check
+                two = len(kite_session.ACCOUNTS) > 1
+                new["kite"] = {"state": "ok", "by_account": {
+                    a: kite_check.check(self.tracker.kite_read, positions, a if two else None)
+                    for a in kite_session.account_ids()}}
             except Exception as exc:  # noqa: BLE001
                 log.warning("trades_view_part_failed part=kite", exc_info=True)
                 new["kite"] = _unreadable("The check against Kite", exc)
@@ -272,7 +277,7 @@ def scoped(parts: dict, ids: tuple[str, ...]) -> dict:
     for name in ("open", "closed", "quiet"):   # T-3922: the quiet target alerts are the served accounts' too
         if name in out:
             out[name] = _rows(out[name], ids)
-    for name in ("totals", "results", "notes"):   # T-3432: each account's own day notes (best, given back, lines)
+    for name in ("totals", "results", "notes", "kite"):   # T-3432: each account's own day notes; T-4039: its own check
         if name in out:
             out[name] = _pick(out[name], ids)
     return out

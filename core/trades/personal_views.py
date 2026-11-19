@@ -125,7 +125,16 @@ class ViewsMixin:
         if len(kite_session.ACCOUNTS) > 1:
             live_net = self._tracked_apart(live_net, tracked_records, tracked_priced, today, now)
         day["day_net"] = self._served_day_net(live_net, today, now)
-        day["kite_book"] = self._kite_book(live_net, priced, today, now)
+        two = len(kite_session.ACCOUNTS) > 1
+        day["kite_book"] = self._kite_book(live_net, priced, today, now, _in_book if two else None)
+        if two:   # T-4039: each Kite account's own book figure, so the check against Kite is one per account
+            day["kite_book_by_account"] = {book_account().id: day["kite_book"]}
+            for row in live_net.get("tracked") or []:
+                mine = (lambda r, a=row["account"]: account_of_key(r.get("position_key") or "") == a)
+                day["kite_book_by_account"][row["account"]] = self._kite_book(
+                    {"gross": row.get("gross"), "closed_gross": row.get("closed_gross"),
+                     "open_gross": row.get("open_gross"), "reason": row.get("reason")},
+                    [(p, x) for p, x in tracked_priced if mine(p)], today, now, mine)
         day["view"] = self._view_day(priced, today, now)
         day.update(self._keep_gains(day["day_net"], records, tracked_records, now))
         # T-2764: each open leg's expected change at the GIFT NIFTY implied open (market-data's ONE estimate; RESEARCH)
@@ -235,7 +244,9 @@ class ViewsMixin:
                          "reason": net.get("reason"), "m2m": net.get("m2m"),
                          "charges": net.get("charges"),   # T-4013: its own charges today (its after-charges figure)
                          # T-3913: what its close adds (trades closed today / positions open from entry), kept with it
-                         "closed_gross": net.get("closed_gross"), "charges_closed": net.get("charges_closed")})
+                         "closed_gross": net.get("closed_gross"), "charges_closed": net.get("charges_closed"),
+                         # T-4039: its own book figure (booked + open lots) for its own check against Kite
+                         "gross": net.get("gross"), "open_gross": net.get("open_gross")})
         owner = book_account()
         return {**book, "tracked": rows, "scope": "BOOK", "scope_label": owner.label, "scope_account": owner.id}
 
@@ -323,15 +334,18 @@ class ViewsMixin:
         return {"session": session, "is_today": session == today, "words": f"{day:%a} {day.day} {day:%b}",
                 **({} if open_ else self._price_words(priced, session))}
 
-    def _kite_book(self, live: dict, priced: list[tuple[dict, dict]], today: str, now: datetime) -> dict:
+    def _kite_book(self, live: dict, priced: list[tuple[dict, dict]], today: str, now: datetime, mine=None) -> dict:
         """T-3177: what Kite's positions book should total on the last read's broker day (``_read_day``, kept by
         ``_apply``), for the check against Kite: on Friday night that is Friday's sales + open lots; once Kite's read shows
-        the reset the next session's (no sales yet). ``live``: the day net of ``today``, used when the book is on it."""
+        the reset the next session's (no sales yet). ``live``: the day net of ``today``, used when the book is on it.
+        T-4039: ``mine`` (a record -> bool) keeps one Kite account's records when the book day's figure is rebuilt, so
+        an account's figure never holds another account's legs (``live`` and ``priced`` are already that account's)."""
         book_day = self.state.get("book_day") or session_day(now, self.cfg)
         net = live
         if book_day != today:
             with self.repo.connect() as conn:
-                net = self._day_net(self._records_today(conn, book_day), priced, book_day, now)
+                records = [r for r in self._records_today(conn, book_day) if mine is None or mine(r)]
+            net = self._day_net(records, priced, book_day, now)
         return {"session": book_day, "gross": net.get("gross"), "booked": net.get("closed_gross"),
                 "open": net.get("open_gross"), "reason": net.get("reason")}
 
