@@ -2720,17 +2720,30 @@ def vm_size_warning(total_mb: float | None, conf: dict, expected: dict | None = 
     """T-3379 / T-3804: '' when the VM holds the size of the part of the day (``expected``: rest_cycle.vm_expected,
     {"part", "memory_mb"}; None = the night size, ops.conf WSL_VM_NIGHT_MEMORY_MB), else one warning line: smaller (the
     container limits are budgeted for it) or larger (the session size leaves Windows its room). Unknown or unset = ''.
-    Pure."""
+    ``expected["also_mb"]``: a second size that is right now (after the night's last rest time a stack started by a
+    deploy is already on the session size). ``expected["advice"]`` (T-3804, 19 Nov 2026: the old line said only "did
+    not happen or failed"): () -> what was tried and who acts next and when (rest_cycle.vm_advice), asked only when
+    the size is wrong. Pure but for that call."""
     part = (expected or {}).get("part") or "night"
     try:
         budget = float(str((expected or {}).get("memory_mb") or conf.get("WSL_VM_NIGHT_MEMORY_MB", "")).strip())
     except ValueError:
         return ""
-    if total_mb is None or budget <= 0 or budget - VM_SIZE_SLACK_MB <= total_mb <= budget + REST.VM_SIZE_OVER_MB:
+
+    def fits(size: float) -> bool:
+        return size - VM_SIZE_SLACK_MB <= total_mb <= size + REST.VM_SIZE_OVER_MB
+    also = (expected or {}).get("also_mb")
+    if total_mb is None or budget <= 0 or fits(budget) or (isinstance(also, (int, float)) and fits(float(also))):
         return ""
     key = f"WSL_VM_{part.upper()}_MEMORY_MB"
-    return (f"WSL VM has {round(total_mb)} MB, the {part} size is {key}={round(budget)}: the automatic switch did not "
-            "happen or failed (rest log, vm_size rows); off-market: scripts\\mm.ps1 vm-size")
+    advice = (expected or {}).get("advice")
+    try:
+        said = advice() if callable(advice) else ""
+    except Exception:   # noqa: BLE001 - a warning line never breaks a watchdog run
+        said = ""
+    return (f"WSL VM has {round(total_mb)} MB, the {part} size is {key}={round(budget)}. "
+            + (said or "The automatic switch did not happen or failed (rest log, vm_size rows); off-market, with the "
+                       "stack at rest: scripts\\mm.ps1 vm-size"))
 
 
 def read_vm_meminfo(timeout: float = 15) -> str | None:   # pragma: no cover - a wsl.exe call on Windows
@@ -3008,8 +3021,10 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     try:   # owner 11 Nov 2026: never breaks a watchdog run; tests (another data root) call neither Docker nor WSL
         real = os.name == "nt" and data_root == DATA_ROOT
         try:   # T-3804: the warning compares with the size of the part of the day
-            expected = REST.vm_expected(datetime.fromtimestamp(now, timezone.utc), conf, _load_schedule(),
-                                        state.get("rest"))
+            at_utc = datetime.fromtimestamp(now, timezone.utc)
+            expected = REST.vm_expected(at_utc, conf, _load_schedule(), state.get("rest"))
+            if expected is not None:   # 19 Nov 2026: a wrong size says what was tried and who acts next, and when
+                expected["advice"] = lambda: REST.vm_advice(at_utc, conf, _load_schedule(), state_dir)
         except Exception:   # noqa: BLE001 - an unreadable schedule: the night size, as before
             expected = None
         heavy_work = heavy_work_step(raw, conf, now, dry_run=dry_run, state_dir=state_dir,
@@ -3059,6 +3074,15 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         except Exception as exc:   # noqa: BLE001
             vm_size_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     rest_incidents += vm_size_note.get("incidents") or []   # the existing alert path (System > Health)
+    if data_root == DATA_ROOT:
+        try:   # T-3804 (19 Nov 2026): a stack that is up on another size before a session morning; never breaks a run
+            vm_size_note["align"] = REST.align_step(
+                state, new_state, conf, now, schedule=_load_schedule(), have_fn=vm_size_live, resting=bool(resting),
+                busy=(f"Docker is not answering ({stalled})" if stalled else "a deploy is running (maintenance flag)"
+                      if paused else f"a deploy holds the deploy lock ({deploying})" if deploying else ""),
+                launch=REST.launch_hidden, state_dir=state_dir, dry_run=dry_run)
+        except Exception as exc:   # noqa: BLE001
+            vm_size_note["align"] = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     if data_root != DATA_ROOT:   # tests: another data root, nothing starts
         nightly_note = {"action": "none", "reason": "not the production data root"}
     else:

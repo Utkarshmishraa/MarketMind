@@ -2095,14 +2095,15 @@ def mutex_busy(name: str) -> bool | None:   # pragma: no cover - a Windows kerne
         k32.CloseHandle(handle)
 
 
-def machine_busy(host, *, mutex=mutex_busy) -> str:
+def machine_busy(host, *, mutex=mutex_busy, containers: bool = True) -> str:
     """'' when nothing a WSL restart would cut is running, else why not: Compact-Disks.ps1's refusals (the Run-Docker
-    lock, the external-copy lock, any running container, a test / gate / study / AI-training process in WSL)."""
+    lock, the external-copy lock, any running container, a test / gate / study / AI-training process in WSL).
+    ``containers=False`` (``align_refusal``, before do_align stops the stack itself): the containers are not asked."""
     for name, why in ((RUN_DOCKER_MUTEX, "a deploy or the nightly snapshot is running (Run-Docker lock)"),
                       (EXTERNAL_COPY_MUTEX, "a copy to the external drive or a disk compact is running (external-copy lock)")):
         if mutex(name):
             return why
-    code, out = host.run(["docker", "ps", "--format", "{{.Names}}"], timeout=60)
+    code, out = host.run(["docker", "ps", "--format", "{{.Names}}"], timeout=60) if containers else (0, "")
     if code != 0:
         return "Docker did not list its containers"
     names = sorted(set(out.split()))
@@ -2183,10 +2184,12 @@ def _set_flag(flag: Path, text: str) -> None:
 def do_vm_size(host, *, conf: dict | None = None, schedule=POLICY.READ, state_dir: Path = STATE_DIR,
                smoke_dir: Path = SMOKE_DIR, wslconfig: Path | None = None, locker=None, by: str = "mm vm-size",
                desktop_app=docker_desktop_app, poll_seconds: float = 15, quiet_unknown: bool = False,
-               mutex=mutex_busy, env=None) -> int:
+               mutex=mutex_busy, env=None, for_part: str | None = None) -> int:
     """Bring the WSL VM to the size of the part of the day now, with the stack at rest (it never stops a container).
     0 = at that size (switched or already) or switching is off here, 1 = the switch failed after it began, 2 = nothing
-    changed (refused, or the size is unknown). Every outcome but "already" / "off" is one vm_size rest-log row."""
+    changed (refused, or the size is unknown). Every outcome but "already" / "off" is one vm_size rest-log row.
+    ``for_part`` (T-3804, 19 Nov 2026): the size a stack started now needs ("session" before a session morning:
+    ``vm_wake_part``, ``do_align``) instead of the part of the day at this minute; the hard rule is asked as always."""
     if not vm_switch_on(env):
         host.say(vm_switch_line(env) + ": the WSL size is not switched here")
         return 0
@@ -2194,6 +2197,8 @@ def do_vm_size(host, *, conf: dict | None = None, schedule=POLICY.READ, state_di
     sched = POLICY.session_reader(conf) if schedule is POLICY.READ else schedule
     sizes = vm_sizes(conf)
     part = vm_part(host.now(), conf, sched)
+    if for_part in ("session", "night"):
+        part = {**part, "part": for_part}
 
     def row(result: str, reason: str, **extra) -> None:
         log_row(state_dir, {"at": host.now().isoformat(), "event": VM_SIZE_EVENT, "session": part["day"],
@@ -2270,7 +2275,289 @@ def vm_expected(now: datetime, conf: dict, schedule, rest: dict | None) -> dict 
         if (session is not None and ms is not None and session == now.astimezone(ms.IST).date()
                 and str((rest or {}).get("rested_session") or "") < session.isoformat()):
             part = "session"
+        elif vm_wake_part(now, conf, schedule) == "session":
+            # 19 Nov 2026: the night's last rest time is over. A stack a deploy started since then is already on the
+            # session size (no warning for it); from the watchdog's own minutes before the morning start on, the
+            # session size is the one expected.
+            window = align_window(now, conf, schedule)
+            if window is not None and now >= window["opens"]:
+                part = "session"
+            else:
+                return {"part": part, **sizes[part], "also_mb": sizes["session"]["memory_mb"]}
     return {"part": part, **sizes[part]}
+
+
+# ── T-3804 reopened (live check 19 Nov 2026: 20 CPUs / 21.5 GiB at 08:54 on a trading morning, no vm_size row since
+# 17 Nov). Root cause: the session size was applied only inside `mm start`, and the watchdog launches `mm start` only
+# when a tier-1 service is missing at MORNING_START. On 18 and 19 Nov a night release (app + collector deploys onto the
+# resting stack) had the whole stack up before 08:00, so no start ran and the VM kept the night size of the 17 Nov rest
+# all session. Two moments now size the VM for the coming session, both outside the session window and both through
+# the one switch (do_vm_size: its hard rule, its deadline and its busy checks are unchanged):
+#
+# * a deploy that wakes the RESTING stack (`scripts\mm.ps1 deploy` -> `vm-size --wake`; the stack is still at rest,
+#   nothing is stopped) once the night's last rest time is over (``rest_latest``: no rest can follow before the
+#   session, so the stack this deploy starts is the session's stack): ``vm_wake_part``;
+# * the watchdog's ``align_step``: a stack that is up on another size shortly before the morning start (woken earlier in
+#   the night, when the night size was still right for the heavy jobs) is stopped, sized and started again by
+#   ``do_align`` (`scripts\mm.ps1 vm-align`): the night rest's own stop (Run-Docker down, both projects), then the
+#   morning start (do_start). Only between ``align_window`` "opens" and "closes" (before MORNING_START, so the collector
+#   is back before the session window as on any morning), once per morning, never with a deploy, a rebuild, a job, a
+#   snapshot, an external copy or a test run going. A refusal is one plain vm_align row, and the watchdog's warning
+#   says what was tried and who acts next (``vm_advice``): nothing ever restarts inside the session window.
+VM_ALIGN_EVENT = "vm_align"
+ALIGN_HEAD_MINUTES = 5           # the stop of the stack before the switch (the night rest's stop takes under 2 min)
+ALIGN_ARGV = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "mm.ps1"),
+              "vm-align"]
+
+
+def align_window(now: datetime, conf: dict, schedule) -> dict | None:
+    """The session morning ahead of ``now`` and when a running stack may be stopped and started again for its size:
+    {"day", "start" (the morning start's clock), "begins", "opens" (the watchdog: WSL_VM_SWITCH_MINUTES +
+    ALIGN_HEAD_MINUTES before it), "by_hand" (`mm vm-align` by hand: from the night's last rest time on), "closes"
+    (WSL_VM_SWITCH_MINUTES before it: the switch's worst case ends about when a normal morning start begins)}. None
+    when no session morning is ahead. Every time is a schedule anchor of deploy/ops.conf; no clock rule of its own."""
+    found = next_morning_start(now, conf, schedule)
+    if found is None:
+        return None
+    day, clock, begins = found
+    lead = _conf_minutes(conf, "WSL_VM_SWITCH_MINUTES", VM_SWITCH_MINUTES)
+    opens = begins - timedelta(minutes=lead + ALIGN_HEAD_MINUTES)
+    return {"day": day.isoformat(), "start": clock, "begins": begins, "opens": opens,
+            "by_hand": min(rest_latest(now, conf, schedule) or opens, opens), "closes": begins - timedelta(minutes=lead)}
+
+
+def vm_wake_part(now: datetime, conf: dict, schedule) -> str:
+    """The size a stack STARTED at ``now`` needs: "session" inside the session part of the day and, before a session
+    morning, from the night's last rest time on (``align_window`` "by_hand"): no night rest can follow, so what starts
+    now runs into the session. Else "night"."""
+    part = vm_part(now, conf, schedule)["part"]
+    window = align_window(now, conf, schedule) if part == "night" else None
+    return "session" if window is not None and now >= window["by_hand"] else part
+
+
+def _clock(when: datetime) -> str:
+    return f"{when.astimezone(POLICY.session_module().IST):%H:%M}"
+
+
+def jobs_running(top_text: str) -> list[str]:
+    """`docker top <jobs> -eo pid,args` -> the job modules running in the jobs container beside its loop. Pure."""
+    found: list[str] = []
+    for line in str(top_text or "").splitlines()[1:]:
+        words = line.split()
+        for i in range(1, len(words) - 1):
+            if words[i] == "-m" and words[i + 1] != "jobs.loop" and words[i + 1] not in found:
+                found.append(words[i + 1])
+    return found
+
+
+def align_refusal(host, *, mutex=mutex_busy) -> str:
+    """'' when nothing a stop of the stack and a WSL restart would cut is going, else why not: the switch's own busy
+    checks (but for the containers do_align stops itself), a container outside the production stack, a job running
+    in the jobs container, a backtest rebuild (its own progress, as the night rest reads it; an unreadable state
+    refuses too)."""
+    busy = machine_busy(host, mutex=mutex, containers=False)
+    if busy:
+        return busy
+    code, out = host.run(["docker", "ps", "--format", "{{.Names}}"], timeout=60)
+    if code != 0:
+        return "Docker did not list its containers"
+    names = set(out.split())
+    other = sorted(names - {f"{PROJECT}-{s['name']}" for s in SERVICES})
+    if other:   # a local copy or an agent's stack: never stopped here, and the switch needs every container at rest
+        return (f"{len(other)} container(s) outside the production stack run ({', '.join(other[:8])}): the size "
+                "switches only with every container at rest")
+    if JOBS_CONTAINER in names:
+        code, top = host.run(["docker", "top", JOBS_CONTAINER, "-eo", "pid,args"], timeout=20)
+        if code != 0:
+            return "the jobs container did not list its processes"
+        running = jobs_running(top)
+        if running:
+            return f"a job is running in the jobs container ({', '.join(running[:4])})"
+    if f"{PROJECT}-web" in names:
+        rebuild = rebuild_status(*host.http(REBUILD_STATUS_URL, 15))
+        if rebuild["state"] != "none":
+            return rebuild["line"]
+    return ""
+
+
+def do_align(host, *, state_dir: Path = STATE_DIR, conf: dict | None = None, schedule=POLICY.READ,
+             smoke_dir: Path = SMOKE_DIR, wslconfig: Path | None = None, locker=None, mutex=mutex_busy,
+             by: str = "mm vm-align", env=None, **start_kw) -> int:
+    """Before a session morning: stop a stack that runs on another size (the night rest's stop), then the morning start
+    (``do_start``: the session size with the stack at rest, then everything up as the desired-stack record says).
+    Only between ``align_window`` "by_hand" and "closes" and with nothing going (``align_refusal``); a refusal changes
+    nothing. 0 = the stack is up on the session size (or was already, or switching is off here), 2 = refused, else the
+    morning start's own exit code (the stack is started on the size it has; the watchdog's start rules follow)."""
+    if not vm_switch_on(env):
+        host.say(vm_switch_line(env) + ": the WSL size is not switched here")
+        return 0
+    conf = POLICY.load_conf() if conf is None else conf
+    sched = POLICY.session_reader(conf) if schedule is POLICY.READ else schedule
+    sizes = vm_sizes(conf)
+    now = host.now()
+    window = align_window(now, conf, sched)
+
+    def row(result: str, reason: str, **extra) -> None:
+        log_row(state_dir, {"at": host.now().isoformat(), "event": VM_ALIGN_EVENT, "result": result, "by": by,
+                            "session": (window or {}).get("day"), "reason": reason[:400], **extra})
+
+    def refuse(why: str) -> int:
+        host.say(f"WSL size before the morning: nothing stopped, nothing switched: {why}")
+        row("refused", why)
+        return 2
+    if sizes is None:
+        return refuse("deploy/ops.conf WSL_VM_SESSION_* / WSL_VM_NIGHT_* is missing or not a whole number")
+    if window is None:
+        return refuse("no session morning is ahead in the session schedule (core/shared/session.py)")
+    if not window["by_hand"] <= now < window["closes"]:
+        return refuse(f"only between {_clock(window['by_hand'])} and {_clock(window['closes'])} IST before the morning "
+                      f"start of {window['day']} ({window['start']} IST): a running stack is never stopped for its "
+                      "size at another time")
+    if read_marker(state_dir, RESTING_FILE):
+        host.say("WSL size before the morning: the stack rests, the morning start sets the size")
+        return 0
+    want = sizes["session"]
+    have = vm_size_now(host)
+    if size_matches(have, want):
+        host.say(f"WSL size before the morning: already the session size ({_size_text(*have)})")
+        return 0
+    if have is None:
+        return refuse("docker info did not report the VM size")
+    try:
+        lock = (locker or acquire_deploy_lock)(smoke_dir, "vm-align", window["day"])
+    except DeployLockBusy as busy:
+        return refuse(f"a deploy or the rest holds the deploy lock ({busy})")
+    session = newest_closed_session(now, sched)
+    try:
+        busy = align_refusal(host, mutex=mutex)
+        if busy:
+            return refuse(busy)
+        if not host.now() < window["closes"]:   # the checks took time
+            return refuse(f"the checks ended after {_clock(window['closes'])} IST: too close to the morning start")
+        host.say(f"WSL size before the morning of {window['day']}: {_size_text(*have)}, the session size is "
+                 f"{_size_text(want['memory_mb'], want['cpus'])}: stopping the stack, then the morning start")
+        write_marker(state_dir, RESTING_FILE, {"session": session.isoformat() if session else window["day"],
+                                               "since": host.now().isoformat(), "by": by})
+        code, out = host.run(run_docker("down"))
+        if code != 0:
+            clear_marker(state_dir, RESTING_FILE)   # the watchdog must see and report what still runs
+            row("failed", f"the stack did not stop (Run-Docker exit {code}: {error_line(out)}): nothing switched")
+            host.say(f"stack stop FAILED (Run-Docker exit {code}); nothing switched")
+            return 1
+    finally:
+        lock.close()
+    row("stopped", "the stack is stopped for the session size: the morning start follows", have=_size_text(*have),
+        want=_size_text(want["memory_mb"], want["cpus"]))
+    return do_start(host, state_dir=state_dir, wait_login=False, session=session.isoformat() if session else None,
+                    smoke_dir=smoke_dir, conf=conf, schedule=sched, wslconfig=wslconfig, mutex=mutex,
+                    vm_for="session", vm_by=by, **start_kw)
+
+
+def do_wake_size(host, *, state_dir: Path = STATE_DIR, conf: dict | None = None, schedule=POLICY.READ,
+                 smoke_dir: Path = SMOKE_DIR, wslconfig: Path | None = None, mutex=mutex_busy, env=None,
+                 desktop_app=docker_desktop_app, poll_seconds: float = 15,
+                 engine_wait_minutes: float = ENGINE_WAIT_MINUTES) -> int:
+    """A deploy is about to start the RESTING stack (`scripts\\mm.ps1 deploy`, which holds the deploy lock): bring the VM
+    to the size that stack needs (``vm_wake_part``) while everything is still at rest. Nothing is stopped; every
+    refusal of the switch stands (the session window, a snapshot, a copy, a running container, a test run).
+    0 = the deploy goes on (on the wanted size, or on the size the VM has), 1 = a switch failed and Docker's engine
+    does not answer: the deploy must not start."""
+    if not vm_switch_on(env):
+        return 0
+    if not read_marker(state_dir, RESTING_FILE):
+        host.say("WSL size: the stack is not at rest, nothing switched")
+        return 0
+    conf = POLICY.load_conf() if conf is None else conf
+    sched = POLICY.session_reader(conf) if schedule is POLICY.READ else schedule
+    code = do_vm_size(host, conf=conf, schedule=sched, state_dir=state_dir, smoke_dir=smoke_dir, wslconfig=wslconfig,
+                      locker=lambda *a, **k: _NoLock(), by="mm deploy (resting stack)", desktop_app=desktop_app,
+                      poll_seconds=poll_seconds, quiet_unknown=True, mutex=mutex, env=env,
+                      for_part=vm_wake_part(host.now(), conf, sched))
+    if code != 1:
+        return 0
+    ok, line = ensure_engine(host, state_dir=state_dir, wait_minutes=engine_wait_minutes, poll_seconds=poll_seconds,
+                             app=desktop_app)
+    if not ok:
+        host.say(f"WSL size: the switch failed and Docker is not answering: {line}")
+    return 0 if ok else 1
+
+
+def align_step(state: dict, new_state: dict, conf: dict, now: float, *, schedule, have_fn, resting: bool, busy: str,
+               launch, state_dir: Path = STATE_DIR, dry_run: bool, env=None) -> dict:
+    """The watchdog's part (every run): once per session morning, inside ``align_window`` "opens"-"closes", start
+    `mm vm-align` when the stack is up on another size than the session's. ``busy``: '' or why nothing may start now
+    (a deploy, the maintenance flag, Docker not answering): one plain vm_align row, tried again on the next run while
+    the window is open. The launch counts as the morning's start attempt (``start_step``'s record): the 08:00 start
+    waits for it and takes over, with its own back-off, when it did not bring the stack up."""
+    mine = dict(state.get("vm_align") or {})
+    new_state["vm_align"] = mine
+
+    def no(why: str) -> dict:
+        return {"action": "none", "reason": why}
+    sizes = vm_sizes(conf)
+    if not vm_switch_on(env) or sizes is None:
+        return no("not switched on this machine (MM_WSL_VM_SWITCH=1) or deploy/ops.conf has no sizes")
+    when = datetime.fromtimestamp(now, timezone.utc)
+    window = align_window(when, conf, schedule)
+    if window is None or not window["opens"] <= when < window["closes"]:
+        return no("outside the minutes before a session morning's start")
+    if mine.get("day") == window["day"]:
+        return no(f"the morning of {window['day']} was handled already")
+    if resting:
+        return no("the stack rests: the morning start sets the size")
+
+    def held(why: str) -> dict:
+        if not dry_run and mine.get("held") != f"{window['day']} {why}":   # one row per new reason, not one a minute
+            mine["held"] = f"{window['day']} {why}"
+            log_row(state_dir, {"at": when.isoformat(), "event": VM_ALIGN_EVENT, "result": "held", "by": "watchdog",
+                                "session": window["day"], "reason": why[:400]})
+        return no(why)
+    if busy:
+        return held(busy)
+    have = have_fn()
+    if have is None:
+        return held("Docker does not report the VM size")
+    if size_matches(have, sizes["session"]):
+        if not dry_run:
+            mine["day"] = window["day"]
+        return no("the VM is at the session size")
+    reason = (f"the VM is {_size_text(*have)} and the stack is up before the morning of {window['day']}: stopping it, "
+              "setting the session size and starting it again (scripts\\mm.ps1 vm-align)")
+    if dry_run:
+        return {"action": "align", "reason": reason}
+    mine["day"] = window["day"]
+    mine.pop("held", None)
+    start = dict(new_state.get("start") or state.get("start") or {})
+    if start.get("day") != window["day"]:
+        start = {"day": window["day"], "attempts": []}
+    start["attempts"] = [float(t) for t in start.get("attempts") or []] + [now]
+    start.pop("up_logged", None)
+    new_state["start"] = start
+    log_row(state_dir, {"at": when.isoformat(), "event": VM_ALIGN_EVENT, "result": "launched", "by": "watchdog",
+                        "session": window["day"], "reason": reason})
+    launch(ALIGN_ARGV)
+    return {"action": "align", "reason": reason, "result": "vm-align launched"}
+
+
+def vm_advice(now: datetime, conf: dict, schedule, state_dir: Path = STATE_DIR) -> str:
+    """What was tried and who acts next when the VM is not at the size of the part of the day, in plain words for
+    System > Health and the session incident: the newest attempt (a vm_size or vm_align row), then what follows by
+    itself and what the owner may run, and when. Inside the session window there is never a step for the owner."""
+    rows = [r for r in (last_vm_row(state_dir), last_row(state_dir, VM_ALIGN_EVENT)) if r]
+    last = max(rows, key=lambda r: _parse_at(r.get("at")) or datetime.min.replace(tzinfo=timezone.utc), default=None)
+    at = _parse_at((last or {}).get("at"))
+    tried = (f"Last attempt {at.astimezone(POLICY.session_module().IST):%d %b %H:%M} IST ({last.get('by')}): "
+             f"{last.get('result')}, {last.get('reason')}. " if last and at else "No switch was tried yet. ")
+    window = align_window(now, conf, schedule)
+    morning = (f"on the morning of {window['day']} the watchdog stops the stack at {_clock(window['opens'])} IST, sets "
+               "the session size and starts it again by itself (not while a deploy, a rebuild, a job or a test run is "
+               f"going; by hand between {_clock(window['by_hand'])} and {_clock(window['closes'])} IST: "
+               "scripts\\mm.ps1 vm-align)" if window else "no session morning is ahead")
+    if vm_part(now, conf, schedule)["freeze"]:
+        return (f"{tried}Nothing restarts in the session: the stack runs as it is today and there is no step for the "
+                f"owner. Tonight's rest sets the night size; {morning}.")
+    return (f"{tried}The night rest sets the night size; {morning}. With the stack at rest, by hand: "
+            "scripts\\mm.ps1 vm-size.")
 
 
 def last_vm_rows(state_dir: Path, n: int = 2) -> list[dict]:
@@ -2295,6 +2582,22 @@ def last_vm_rows(state_dir: Path, n: int = 2) -> list[dict]:
 def last_vm_row(state_dir: Path) -> dict | None:
     rows = last_vm_rows(state_dir, 1)
     return rows[0] if rows else None
+
+
+def last_row(state_dir: Path, event: str) -> dict | None:
+    """The newest rest-log row of ``event``."""
+    try:
+        lines = (state_dir / REST_LOG).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and row.get("event") == event:
+            return row
+    return None
 
 
 def _blockers(row: dict | None) -> str:
@@ -2346,11 +2649,11 @@ def vm_size_step(state: dict, new_state: dict, conf: dict, now: float, *, schedu
         return {**note, "reason": "the VM is at the session size" if have else "Docker does not report the VM size"}
     if not dry_run:
         mine["wrong_day"] = part["day"]
-    why = (f" (the last switch on {last.get('at')}: {last.get('result')}, {last.get('reason')})" if last else "")
+    # 19 Nov 2026: what was tried, who acts next and when (the old line named neither on a morning without a start)
+    advice = vm_advice(datetime.fromtimestamp(now, timezone.utc), conf, schedule, state_dir)
     note["incidents"].append({"service": "wsl-vm-size", "action": "report",
                               "reason": f"The WSL VM is {_size_text(*have)} in the session of {part['day']}; the session "
-                                        f"size is {_size_text(want['memory_mb'], want['cpus'])}{why}. Nothing restarts in "
-                                        "the session: the stack runs as it is and the night rest sets the night size."})
+                                        f"size is {_size_text(want['memory_mb'], want['cpus'])}. {advice}"})
     return {**note, "reason": "the VM is not at the session size"}
 
 
@@ -2371,11 +2674,13 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
              healthy_wait_minutes: float = 15, facts_wait_minutes: float = 10, session: str | None = None,
              poll_seconds: float = 15, smoke_dir: Path = SMOKE_DIR, desktop_app=docker_desktop_app,
              engine_wait_minutes: float = ENGINE_WAIT_MINUTES, vm_align: bool = True,
-             conf: dict | None = None, schedule=POLICY.READ, wslconfig: Path | None = None, mutex=None) -> int:
+             conf: dict | None = None, schedule=POLICY.READ, wslconfig: Path | None = None, mutex=None,
+             vm_for: str | None = None, vm_by: str = "mm start") -> int:
     """The morning: everything up, ready, then the Kite login (the owner's only step) and what follows it.
     T-3804: before anything starts, the WSL VM is brought to the size of the part of the day (``do_vm_size``; on a
     trading morning the session size, only with the stack at rest, never inside or close to the session window); a
-    failed or refused switch is said and logged and the start goes on with the size the VM has."""
+    failed or refused switch is said and logged and the start goes on with the size the VM has. ``vm_for`` /
+    ``vm_by``: ``do_align``'s start shortly before a session morning asks for the session size under its own name."""
     host = _LoggedHost(host, state_dir / START_LOG)
     held = deploy_lock(smoke_dir)
     if held:   # T-2442: the deploy decides what runs; start again once it has finished
@@ -2388,8 +2693,8 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
         return 1
     if vm_align:   # T-3804: while the stack still rests (resting marker on: the watchdog stays quiet), before it starts
         switch = do_vm_size(host, conf=conf, schedule=schedule, state_dir=state_dir, smoke_dir=smoke_dir,
-                            wslconfig=wslconfig, by="mm start", desktop_app=desktop_app, poll_seconds=poll_seconds,
-                            quiet_unknown=True, mutex=mutex or mutex_busy)
+                            wslconfig=wslconfig, by=vm_by, desktop_app=desktop_app, poll_seconds=poll_seconds,
+                            quiet_unknown=True, mutex=mutex or mutex_busy, for_part=vm_for)
         # a failed switch may have left Docker stopped half way: the engine is asked (and started) again
         ok, line = (True, "") if switch != 1 else ensure_engine(host, state_dir=state_dir, wait_minutes=engine_wait_minutes, poll_seconds=poll_seconds,
                                  app=desktop_app)
@@ -2538,16 +2843,23 @@ def main(argv: list[str] | None = None) -> int:   # pragma: no cover - CLI wirin
     up = sub.add_parser("ai-up", help="T-3495: start Ollama and the ai container (the watchdog, on use or for news)")
     up.add_argument("--by", choices=("use", "news"), default="use")
     sub.add_parser("ai-down", help="T-3495: stop the ai container after its idle spell (Ollama too while resting)")
-    sub.add_parser("vm-size", help="T-3804: bring the WSL VM to the size of the part of the day (deploy/ops.conf "
-                                   "WSL_VM_*) with the stack at rest: restarts WSL and Docker, never inside the session "
-                                   "window")
+    vs = sub.add_parser("vm-size", help="T-3804: bring the WSL VM to the size of the part of the day (deploy/ops.conf "
+                                        "WSL_VM_*) with the stack at rest: restarts WSL and Docker, never inside the "
+                                        "session window")
+    vs.add_argument("--wake", action="store_true",
+                    help="a deploy that starts the resting stack (it holds the deploy lock): the size the stack it "
+                         "starts needs (the session size once the night's last rest time is over)")
+    sub.add_parser("vm-align", help="T-3804: before a session morning, stop a stack that runs on another size, set the "
+                                    "session size and start it again (the watchdog; by hand in the same minutes)")
     args = ap.parse_args(argv)
     if args.command == "ai-up":
         return do_ai_up(Host(), args.by)
     if args.command == "ai-down":
         return do_ai_down(Host())
     if args.command == "vm-size":
-        return do_vm_size(Host())
+        return do_wake_size(Host()) if args.wake else do_vm_size(Host())
+    if args.command == "vm-align":
+        return do_align(Host())
     conf = POLICY.load_conf()
     now = datetime.now(timezone.utc)
     held = POLICY.freeze_at(now, conf)["held"]

@@ -891,9 +891,16 @@ Turn it on (the owner's PC, once, by the lead), then restart the watchdog task s
 Start-ScheduledTask 'MarketMind Docker watchdog'` (check the task name with `Get-ScheduledTask *MarketMind*`). Any other
 machine leaves it unset (off); turn it off again with the same command and `$null`.
 
+A stack that is already up before a session morning (a night release started it) is sized too (19 Nov 2026): a deploy
+that starts the resting stack after 06:00 sets the session size first, and at 07:45 the watchdog runs
+`scripts\mm.ps1 vm-align` (stop the stack, session size, start it again; refused while a deploy, a rebuild, a job or
+a test run is going, and at any other time). Details: docs/OPERATIONS.md "WSL VM size by the part of the day".
+
 ```powershell
 # by hand, off-market, with the stack at rest (mm rest first): the same function; it never stops a container
 scripts\mm.ps1 vm-size
+# by hand on a session morning between 06:00 and 07:50 IST, the stack up on the night size: stop, session size, start
+scripts\mm.ps1 vm-align
 # what the VM has now (MemTotal bytes, CPUs) and what .wslconfig says
 docker info --format "{{.MemTotal}} {{.NCPU}}"; Get-Content $env:USERPROFILE\.wslconfig
 # targeted tests (fake host, temp .wslconfig, fixed clock), then the budget and the heavy profile
