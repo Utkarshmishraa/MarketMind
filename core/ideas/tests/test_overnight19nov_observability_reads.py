@@ -212,3 +212,21 @@ def test_a_stale_ok_summary_answers_at_once_while_one_thread_computes_the_next(o
             break
         threading.Event().wait(0.01)
     assert ops.summary(flush=False, stale_ok=True)["market_data_requests"]["n"] >= 2
+
+
+# ── the Ideas refresh's alerts feed reads today's critical rows only ─────────────────────────────────────────────────
+
+def test_the_feed_reads_critical_rows_from_todays_floor_not_the_past_week():
+    from datetime import date
+    from types import SimpleNamespace
+    from ideas.ideas import monitor_cards
+    asked = []
+
+    class Inbox:
+        def select(self, **kwargs):
+            asked.append(kwargs)
+            return []
+    monitor_cards._feed_rows(SimpleNamespace(inbox=Inbox()), {"alerts_feed_size": 30}, [], date(2026, 11, 19))
+    extra = [k for k in asked if k.get("limit") == 500]
+    assert extra, "the critical-alert read is made"
+    assert extra[0]["not_before"] == "2026-11-18T18:30:00"      # old code: no floor, 500 rows of any day decoded
