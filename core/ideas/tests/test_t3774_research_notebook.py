@@ -66,6 +66,16 @@ def test_search_text_carries_the_words_a_trader_would_type_and_no_ticket_number(
     assert not any("ticket" in r for r in rows.values())
 
 
+def test_no_ticket_number_reaches_a_served_word():
+    """The library's own reasons name tickets ('night 3 (T-3634: the heaviest rules ...)'); none is served."""
+    lib = {**LIBRARY, "rules": [{**rule("R_WAIT", "Expiry fade", None, "WAITING_BUDGET"),
+                                 "reason": "scheduled for night 3 of the next 7 (T-3634: the heaviest rules spread across nights)"}]}
+    out = nb.build(lib)
+    assert out["rows"][0]["next_step"] == "scheduled for night 3 of the next 7 (the heaviest rules spread across nights)"
+    assert not any("T-3" in str(v) for v in out["rows"][0].values())
+    assert all("words" not in w for w in out["holdout"]["windows"])
+
+
 def test_a_library_that_has_not_run_is_unavailable_with_its_reason_never_an_empty_register():
     out = nb.build({"state": "UNAVAILABLE", "reason": "the night has not run"})
     assert out["state"] == "UNAVAILABLE" and out["reason"] == "the night has not run" and out["rows"] == []

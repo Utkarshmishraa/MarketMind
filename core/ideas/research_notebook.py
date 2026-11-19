@@ -15,7 +15,16 @@ trials and the dead families of the old backtest are not rows of the library and
 a second source of rows)."""
 from __future__ import annotations
 
+import re
 from typing import Any
+
+_TICKET = re.compile(r"\bT-\d{3,}\b[:;,]?\s*")
+
+
+def _plain(text: Any) -> str:
+    """The library's words without ticket numbers (none on screen): 'night 3 (T-3634: the heaviest ...)' -> 'night 3 (the heaviest ...)'."""
+    return _TICKET.sub("", str(text or "")).strip()
+
 
 LABEL = ("RESEARCH · NOT CERTIFIED · paper, not advice. Every rule the research library has tested or is waiting to test, "
          "graded on its own net after costs. Nothing here is an idea, an alert or an order.")
@@ -39,7 +48,7 @@ def _holdout(research: dict) -> dict:
     reads = [r for r in dev.get("holdout_reads") or [] if isinstance(r, dict)]
     return {"state": dev.get("holdout") or "not recorded", "from": dev.get("holdout_from"),
             "reads": sum(int(r.get("reads") or 0) for r in reads),
-            "windows": [{"window": r.get("window"), "reads": int(r.get("reads") or 0), "words": r.get("words")} for r in reads]}
+            "windows": [{"window": r.get("window"), "reads": int(r.get("reads") or 0)} for r in reads]}   # the library's own words name tickets: not served
 
 
 def _scope(rule: dict) -> str:
@@ -65,12 +74,12 @@ def _row(rule: dict, research: dict) -> dict:
            "state": state, "grade": tier, "grade_word": GRADE_WORDS.get(tier, "Not graded"),
            "window": {"from": span[0], "to": span[1], "sessions": dev.get("sessions")} if span else None,
            "scope": _scope(rule), "timeframe": rule.get("timeframe"), "side": rule.get("sides"),
-           "costs": (line or {}).get("cost_words") or (f"{rule.get('costs')} costs" if rule.get("costs") else None),
+           "costs": _plain((line or {}).get("cost_words") or (f"{rule.get('costs')} costs" if rule.get("costs") else "")) or None,
            "trades": night.get("n") if night else None, "mean_net_pct": night.get("mean_net_pct") if night else None,
            "win_pct": night.get("win_pct") if night else None,
            "forward_trades": (forward.get("signals") if forward else None), "registered": rule.get("registered"),
-           "verdict": str(verdict), "next_step": (reasons[0] if tier == "NO EDGE" and reasons else NEXT.get(tier) or
-                                                  (str(rule.get("reason")) if rule.get("reason") else None)),
+           "verdict": _plain(verdict), "next_step": _plain(reasons[0] if tier == "NO EDGE" and reasons else NEXT.get(tier) or
+                                                           rule.get("reason")) or None,
            "survivorship": bool(night.get("survivorship")) if night else False}
     row["search"] = " ".join(str(x) for x in (title, name, row["source"], row["scope"], row["grade_word"], row["verdict"],
                                               row["costs"] or "", row["timeframe"] or "", row["side"] or "")).lower()
