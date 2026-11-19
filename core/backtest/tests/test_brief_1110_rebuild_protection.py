@@ -47,6 +47,7 @@ class Clock:
 def _stale(monkeypatch, root):
     monkeypatch.setattr(stale_check, "status", lambda: {"state": "STALE", "reason": "code changed", "version": "v-new",
                                                         "built_for": "v-old"})
+    monkeypatch.setattr(stale_check, "rebuild_on_deploy", lambda: True)   # owner 19 Nov 2026: these test the rebuild itself
     monkeypatch.setattr(stale_check, "in_live_window", lambda: False)
     monkeypatch.setattr(stale_check, "seconds_until_live_window", lambda: None)
     monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(root))   # T-4136: never a stand-in a lazily imported module copies

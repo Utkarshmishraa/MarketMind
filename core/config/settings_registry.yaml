@@ -4838,6 +4838,7 @@ settings:
       ready_by_ist: CM_CAS.close
       retry_minutes: 1
     stale_rebuild:
+      on_deploy: false
       quiet_minutes: 120
       quiet_workers: 4
       not_after_ist: CM_CAS.open-180m
@@ -4858,18 +4859,19 @@ settings:
     file: core/config/batches.yaml
     path: loop.stale_rebuild
   default:
+    on_deploy: false
     quiet_minutes: 120
     quiet_workers: 4
     not_after_ist: CM_CAS.open-180m
   label: When a deploy's backtest rebuild runs
-  meaning: 'Owner 17 Nov 2026 (three deploys on 16-17 Nov started three hour-long rebuilds that paused all development work). A deploy only queues the backtest rebuild. The jobs loop starts it outside the change freeze, never beside a batch pass, one at a time, when no new deploy came for quiet_minutes (each deploy restarts the wait) and it is before the morning cut-off, on quiet_workers worker processes; at not_after_ist (06:15 on a regular day) on a session day a request still waiting starts with the normal pool so the morning is ready; a request made after that cut-off on a session day waits for the after-close chain, which rebuilds the cache and clears it. On a day with no session only the quiet rule applies.'
+  meaning: 'Owner 19 Nov 2026 ("the backtest rebuild must not trigger after each deploy; it is a heavy process, consumes a lot of time and blocks all processes all day; it should run just once a day or in 2 days, when data changes"): on_deploy is the interim switch, false now. With false a version change never starts a heavy rebuild by itself: the deploy still records that the rules changed (System says the results are for the older build), but the jobs loop does not start the queued rebuild, the after-close backtest_stale_rebuild job and the nightly backtest_run skip the version-mismatch recompute with one plain line, and the previous results stay in use, labelled with the build they are for. The owner starts the rebuild by hand off-market: python -m backtest.core.stale_check --rebuild --force. With true the rules below apply. Owner 17 Nov 2026 (three deploys on 16-17 Nov started three hour-long rebuilds that paused all development work). A deploy only queues the backtest rebuild. The jobs loop starts it outside the change freeze, never beside a batch pass, one at a time, when no new deploy came for quiet_minutes (each deploy restarts the wait) and it is before the morning cut-off, on quiet_workers worker processes; at not_after_ist (06:15 on a regular day) on a session day a request still waiting starts with the normal pool so the morning is ready; a request made after that cut-off on a session day waits for the after-close chain, which rebuilds the cache and clears it. On a day with no session only the quiet rule applies.'
   unit: minutes, worker processes, schedule anchor
-  range: quiet_minutes 0-720, quiet_workers 1-32, not_after_ist a schedule anchor before the day hold
+  range: on_deploy true or false; quiet_minutes 0-720, quiet_workers 1-32, not_after_ist a schedule anchor before the day hold
   risk_class: OPERATIONS
   status: UNCALIBRATED
-  note: 'Lead default 17 Nov 2026, awaiting the owner: 2 hours without a deploy, 4 workers (about a third of backtest.yaml parallel.max_workers), cut-off 3 hours before the open. Not measured: check the first nights that a quiet rebuild ends before the cut-off.'
+  note: 'on_deploy false: the owner request of 19 Nov 2026, interim until the rule for one rebuild a day or every 2 days, when data changes, is built (UNCALIBRATED). The rest, lead default 17 Nov 2026, awaiting the owner: 2 hours without a deploy, 4 workers (about a third of backtest.yaml parallel.max_workers), cut-off 3 hours before the open. Not measured: check the first nights that a quiet rebuild ends before the cut-off.'
   enforcement: ENFORCED
-  enforcement_evidence: core/jobs/jobs.py _rebuild_schedule validates it; core/jobs/loop.py rebuild_plan decides the start.
+  enforcement_evidence: core/jobs/jobs.py _rebuild_schedule validates it; core/jobs/loop.py rebuild_plan decides the start; backtest.core.stale_check.rebuild_on_deploy is read by stale_check --rebuild and backtest.core.run_wait.skip_version_recompute (tests core/jobs/tests/test_owner_19nov_rebuild_switch.py).
   decided_by: ARCHITECT
   how_to_change: Edit core/config/batches.yaml loop.stale_rebuild outside the freeze window; ask Claude, the change is logged.
 - id: ops.chain_wait_max_minutes
