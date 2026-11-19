@@ -23,7 +23,19 @@ describe('official news source health', () => {
     expect(mapFeed([{items: [], ingestion: {sources}} as never]).officialSources).toHaveLength(3);
     expect(mapFeed([{items: []} as never]).officialSources).toEqual([]);
     expect(officialSourceHealth({sources: [null, 'x', {tier: 'OFFICIAL'}] as unknown[]})).toEqual([
-      {id: '', name: 'Official source', state: 'NEVER_READ', line: 'not read yet', lastItemAt: null, lastOkAt: null, about: '', errors: []}]);
+      {id: '', name: 'Official source', state: 'NEVER_READ', line: 'not read yet', lastItemAt: null, lastOkAt: null, lastItemsAt: null, noGoodRead: false, about: '', errors: []}]);
+  });
+
+  // T-4084 (2): each source's last good read (the last one that listed anything) is served apart from its last answer;
+  // SEBI's feed answered all day on 17-19 Nov and listed nothing, and the row could not say since when
+  it('carries the last good read, and says when none is on record', () => {
+    const rows = officialSourceHealth({sources: [
+      {sourceId: 'nse-board-meetings', name: 'NSE board meetings', tier: 'OFFICIAL', health: 'EMPTY',
+        lastOkAt: '2026-11-19T01:59:40+00:00', lastItemsAt: '2026-11-18T15:46:41+00:00'},
+      {sourceId: 'sebi-updates', name: 'SEBI updates', tier: 'OFFICIAL', health: 'EMPTY', lastOkAt: '2026-11-19T01:59:40+00:00', lastItemsAt: null},
+      {sourceId: 'google-news', name: 'Google News searches', tier: 'AGGREGATOR', health: 'OK', lastOkAt: '2026-11-19T02:15:32+00:00', lastItemsAt: null}]});
+    expect(rows.map((r) => [r.id, r.lastItemsAt, r.noGoodRead])).toEqual([   // old: neither field
+      ['nse-board-meetings', '2026-11-18T15:46:41+00:00', false], ['sebi-updates', null, true], ['google-news', null, false]]);
   });
 
   // T-3611: the registry fields (kind of source, polling, retention, reuse, credit) and the error history are shown;

@@ -178,6 +178,9 @@ export interface FeedView {
 type Body = NewsPageBody & {reportsTotal?: number; hiddenNotNews?: number; fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: unknown[]; sources?: unknown[]; namesNote?: string | null}};
 
 export interface SourceHealthView { id: string; name: string; state: string; line: string; lastItemAt: string | null; lastOkAt: string | null;
+  /** T-4084: its last good read, the last one that listed anything (`lastOkAt` also counts an answer that listed
+   *  nothing); `noGoodRead`: it lists nothing or fails now and no read with items is on record */
+  lastItemsAt: string | null; noGoodRead: boolean;
   about: string; errors: string[] }
 const CLASS_WORD: Record<string, string> = {OFFICIAL: 'official issuer', SECONDARY: 'publisher', AGGREGATOR: 'aggregator'};
 /** T-3611: a registry source's facts in one plain line: kind of source, how often read, how long kept, reuse, credit. */
@@ -210,6 +213,8 @@ export function officialSourceHealth(ingestion: {sources?: unknown[]} | null | u
     return {id: String(o.sourceId || ''), name: String(o.name || o.sourceId || 'Official source'), state,
       line: `${HEALTH_WORD[state] || state.toLowerCase()}${error}`,
       lastItemAt: typeof o.lastItemAt === 'string' ? o.lastItemAt : null, lastOkAt: typeof o.lastOkAt === 'string' ? o.lastOkAt : null,
+      lastItemsAt: typeof o.lastItemsAt === 'string' ? o.lastItemsAt : null,
+      noGoodRead: typeof o.lastItemsAt !== 'string' && ['EMPTY', 'FAILING', 'STALE'].includes(state),
       about: aboutLine(o),
       errors: history.flatMap((e) => (e && typeof e === 'object' && typeof (e as Record<string, unknown>).error === 'string'
         ? [String((e as Record<string, unknown>).error)] : []))};

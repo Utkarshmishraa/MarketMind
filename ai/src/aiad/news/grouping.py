@@ -16,14 +16,21 @@ from functools import lru_cache
 
 from aiad.news import collector, official
 from aiad.news.taxonomy import ROUTINE
-from aiad.news.sources import GENERAL_FEEDS
+from aiad.news.sources import GENERAL_FEEDS, india_channels
 from aiad.news.store import epoch_of
 
 NEAR_HOURS = 18      # reworded headlines older than this apart are a later story ("Sensex rallies" comes daily)
 EXACT_HOURS = 48     # the same headline repeated
 MAX_REPORTS = 12     # reports listed under one story (the count stays honest in provenance)
 
-_NOT_NEWS = re.compile(r"share price, stock price|live streaming|where to watch|live telecast|on tradingview, \d{4}", re.I)
+# T-3946 (live 19 Nov): an outlet's automatic price page per stock ("M&M Share Price Live Updates: M&M Shows Strong
+# Market Performance", joined on a read with Wipro's and Divis Labs' pages of the same template and shown under them)
+# and a bank's recruitment exam ("SBI Clerk Prelims Result 2026: Will SBI Announce the Result Today?", under SBIN)
+# are no market news.
+_NOT_NEWS = re.compile(r"share price, stock price|live streaming|where to watch|live telecast|on tradingview, \d{4}|"
+                       r"share price (today )?live\b|"
+                       r"\b(clerk|po|apprentice) (prelims|mains|result|exam|admit card|recruitment|notification|"
+                       r"scorecard|cut[- ]?off)|\badmit card\b|\bscorecard\b", re.I)
 _MARKET_WORD = re.compile(
     r"\b(stocks?|shares?|sensex|nifty|markets?|nse|bse|sebi|rbi|ipo|q[1-4]|fy\d*|profit|loss|revenue|earnings|results|"
     r"dividend|brokerages?|bank|banks|rupee|dollar|crude|oil|gold|silver|inflation|gdp|tariffs?|fed|bonds?|yields?|"
@@ -139,6 +146,7 @@ def merged_story(group: list[dict]) -> dict:
     """One group as one story: its text from the newest report that has any, its newest time, every outlet, every report."""
     rep = next((s for s in group if own_text(s)), group[0])
     prov = rep.get("provenance") or {}
+    region, bucket = collector.region_now(rep)   # T-3947: a stored "US" from the old letter search is judged again
     union = {f: list(dict.fromkeys(x for s in group for x in (s.get("provenance") or {}).get(f) or []))
              for f in ("feed_ids", "sources", "display_sources")}
     dated = sorted(s["published_at"] for s in group if epoch_of(s.get("published_at")) is not None)
@@ -162,7 +170,8 @@ def merged_story(group: list[dict]) -> dict:
             "published_at": dated[-1] if dated else rep.get("published_at"),
             "first_reported_at": dated[0] if dated else None,
             "ingested_at": min(s["ingested_at"] for s in group),
-            "region": "IN" if any(s.get("region") == "IN" for s in group) else rep.get("region", "GLOBAL"),
+            "region": "IN" if any(collector.region_now(s)[0] == "IN" for s in group) else region,
+            "market_cap_bucket": bucket,
             "symbols": symbols[:8], "symbol_evidence": evidence[:8],
             "mentions": list(dict.fromkeys(m for s in group for m in s.get("mentions") or [] if m not in symbols))[:8],
             "tags_corrected": any(s.get("tags_corrected") for s in group) if any("tags_corrected" in s for s in group)
@@ -172,7 +181,10 @@ def merged_story(group: list[dict]) -> dict:
                             and s["entity"].get("status") == "RESOLVED" and s["entity"].get("symbol") in symbols),
                            rep.get("entity")),
             "macro_factors": list(dict.fromkeys(f for s in group for f in s.get("macro_factors") or [])),
-            "india_impact": list({c.get("channel"): c for s in group for c in s.get("india_impact") or []}.values()),
+            # T-3968: the channels are read from each report's own text by today's rule (sources.india_channels),
+            # so a stored channel of the old letter search ("trade" in "traders") is not served again
+            "india_impact": list({c["channel"]: c for s in group
+                                  for c in india_channels(str(s.get("title") or ""), own_text(s))}.values()),
             "provenance": {**prov, **union, "source_count": len(union["sources"]),
                            "cluster_size": sum(int((s.get("provenance") or {}).get("cluster_size") or 1) for s in group)},
             "reports": reports[:MAX_REPORTS], "report_count": len(group)}

@@ -174,7 +174,10 @@ export function newsCardPlan(view: NewsView, input: CardPlanInput): CardPlan[] {
   const mineNone = mineState === 'loading' ? 'Reading your positions, holdings and ideas…'
     : mineState === 'none' ? 'Your positions, holdings and ideas could not be read, so no story is matched to them.'
       : 'No story shown names a stock you hold, trade, watch or have an idea on.';
-  const mine = view.mine.length ? {id: 'mine', title: titled('Your trades and holdings', view.mine.length), urgency: 'act' as const, count: view.mine.length, rows: view.mine, footer}
+  // T-3968 (17 Nov: the KPI said '6 stocks', this card '· 15'): the card counts what its KPI counts, your stocks with
+  // a story; the quiet ones stay on its 'No news' line and are not a count of news
+  const told = view.mine.filter((r) => r.stories.length).length;
+  const mine = view.mine.length ? {id: 'mine', title: told ? titled('Your trades and holdings', told) : 'Your trades and holdings', urgency: 'act' as const, ...(told ? {count: told} : {}), rows: view.mine, footer}
     : {id: 'mine', title: 'Your trades and holdings', urgency: 'act' as const, line: mineState === 'ok' ? emptyLine(input, mineNone) : mineNone, footer};
   return [mine,
     section('watch', 'Today’s ideas', 'watch', view.watch.length, {rows: view.watch}, input, 'No story shown names a stock of today’s ideas.'),
