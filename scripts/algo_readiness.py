@@ -4,15 +4,16 @@ optimisation, money management and lot sizing?"). INFORMATION ONLY.
 
 It prints one matrix (component -> PASS / PARTIAL / NOT READY / NOT MEASURED with its evidence and gap) and the numeric
 gate (criterion, threshold, where the threshold comes from, how it is measured here, the value now), from READ-ONLY
-GETs of the live app (default http://127.0.0.1:4000, the one front door). It is not a gate: nothing reads its result,
-it changes no setting and no order. MarketMind never places, modifies or cancels a broker order (CLAUDE.md); this
-script has no HTTP method but GET, imports no Kite client and holds no credential.
+GETs of the live app (production's origin from deploy/docker/environments.json, the one front door). It is not a gate: nothing reads its result,
+it changes no setting and no order. Orders are staged and owner-gated (CLAUDE.md, D-015); this report is a reader: it
+has no HTTP method but GET, imports no Kite client and holds no credential. The order layer it measures readiness for
+is a design only (docs/ARCHITECTURE.md section 14).
 
 Honest labels: a threshold marked CITED comes from a file or source named beside it; every other threshold is a
 PROPOSAL (UNCALIBRATED) for the owner to decide, never a market rule. A source that does not answer is NOT MEASURED,
 never a guessed pass.
 
-Usage:  python scripts/algo_readiness.py [--base http://127.0.0.1:4000] [--json]
+Usage:  python scripts/algo_readiness.py [--base <origin>] [--json]
 Test:   tests/ops/test_algo_readiness.py (mocked reads, no network)."""
 from __future__ import annotations
 
@@ -22,9 +23,12 @@ import re
 import sys
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Any, Callable
 
-BASE = "http://127.0.0.1:4000"
+ROOT = Path(__file__).resolve().parents[1]
+# T-1575: the live app's origin from the one list of environments, never a literal address
+BASE = json.loads((ROOT / "deploy" / "docker" / "environments.json").read_text(encoding="utf-8"))["environments"]["prod"]["url"]
 TIMEOUT_SECONDS = 60
 PASS, PARTIAL, NOT_READY, NOT_MEASURED = "PASS", "PARTIAL", "NOT READY", "NOT MEASURED"
 LABEL = ("ALGO READINESS (information only): no order is placed, modified or cancelled by this report or by any part "
@@ -73,6 +77,12 @@ GATE = (
      "0 over 20 sessions", PROPOSAL, "reconciliation job (not built)"),
     ("G2.5", "G2 tiny live -> supervised automation", "limit breaches and max drawdown", "0 breaches; drawdown <= the "
      "owner's cap", PROPOSAL, "risk engine log (not built)"),
+    ("G2.7", "G2 tiny live -> supervised automation", "broker-side rejected-order rate; rejects caused by our own rules "
+     "(band, lot, margin)", "<= 2% of orders; 0 own-rule rejects", PROPOSAL, "orders ledger (not built)"),
+    ("G2.8", "G2 tiny live -> supervised automation", "max daily loss, enforced in code (owner decides the figure)",
+     "proposal 2% of capital, never breached", PROPOSAL, "risk engine log (not built)"),
+    ("G2.9", "G2 tiny live -> supervised automation", "drawdown stop (halts until the owner re-arms)",
+     "proposal 10% peak to trough", PROPOSAL, "risk engine log (not built)"),
     ("G2.6", "G2 tiny live -> supervised automation", "orders per second", "<= 1 (the exchange threshold for "
      "registration is 10 a second)", "CITED: SEBI circular 4 Feb 2025 para I(c); threshold value: Zerodha Z-Connect "
      "6 May 2025 and kite.trade forum (NSE circular text UNVERIFIED)", "pacing config min_seconds_between_orders"),
@@ -229,7 +239,8 @@ def matrix(reads: dict) -> list[dict]:
              "tests/ops/test_t2498_no_order_path.py (no order call anywhere)",
              "missing: price-band or circuit check, session-open guard, freeze-quantity slicing, market protection, 429 "
              "handling, broker reconciliation of system-sent orders, restart recovery against the broker, idempotent ids "
-             "at Kite (tags are 20 characters, ids come from Kite)"),
+             "at Kite (tags are 20 characters, ids come from Kite); the stage-1 order layer is a design only "
+             "(docs/ARCHITECTURE.md section 14, D-015), no live order code exists"),
         _row("Risk engine", NOT_READY if cap.get("enforced") is not True else PARTIAL,
              f"risk-budget enforced: {cap.get('enforced')} (personal limits are advisory, D-006; backtests never block, D-013); "
              "alert-quality gates fail closed; portfolio stress and correlation exist for the owner's own positions",
@@ -306,6 +317,8 @@ def gate_current(reads: dict) -> dict[str, str]:
     cur["G2.2"] = "0 real fills; dry-run slippage is simulated"
     cur["G2.4"] = "reconciliation not built"
     cur["G2.5"] = "risk engine not built"
+    for gate_id in ("G2.7", "G2.8", "G2.9"):
+        cur[gate_id] = "not built (design: docs/ARCHITECTURE.md section 14)"
     return cur
 
 

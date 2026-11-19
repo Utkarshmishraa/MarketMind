@@ -90,7 +90,7 @@ def test_every_gate_row_has_a_source_marked_cited_or_uncalibrated_and_a_current_
         assert row["source"].startswith(("CITED", "UNCALIBRATED")), row["id"]
         assert row["current"], row["id"]
         assert re.match(r"G[012]\.\d", row["id"])
-    assert {g["id"] for g in report["gate"]} >= {"G1.1", "G1.2", "G1.9", "G2.6"}
+    assert {g["id"] for g in report["gate"]} >= {"G1.1", "G1.2", "G1.9", "G2.6", "G2.7", "G2.8", "G2.9"}
 
 
 def test_the_report_is_labelled_information_only_and_text_names_every_component():
