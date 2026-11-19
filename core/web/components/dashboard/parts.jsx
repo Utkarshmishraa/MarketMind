@@ -166,14 +166,21 @@ export function SectorBars({sectors, frozen}) {
   const scale = Math.max(0, ...sectors.map(s => Math.abs(s.avg)));
   const best = sectors[0], worst = sectors.length > 1 ? sectors[sectors.length - 1] : null;
   const {up, down} = sectorSides(sectors);
+  // T-4162 (live 19 Nov 2026: every sector up, and an empty "Falling (0) · None" list took half the card): a side with
+  // no sector is one short line under the other side's list, which then has the card's whole width
+  const none = sectorNone(up, down);
   return (
     <div className={styles.sideCols} data-stale={Boolean(frozen) || undefined} data-testid="sector-bars" role="group"
       aria-label={`Best ${best.name} ${moveText(best.avg)}${worst ? `, worst ${worst.name} ${moveText(worst.avg)}` : ''}`}>
-      <SectorList rows={up} title="Rising" scale={scale} testId="sectors-up" />
-      <SectorList rows={down} title="Falling" scale={scale} testId="sectors-down" />
+      {up.length ? <SectorList rows={up} title="Rising" scale={scale} testId="sectors-up" /> : null}
+      {down.length ? <SectorList rows={down} title="Falling" scale={scale} testId="sectors-down" /> : null}
+      {none ? <p className={`${styles.dim} ${styles.sideNote}`} data-testid="sectors-none">{none}</p> : null}
     </div>
   );
 }
+
+/** T-4162: the one line for a side with no sector ('' when both sides have rows). Pure. */
+export const sectorNone = (up, down) => (!down.length && up.length ? 'No sector is falling.' : !up.length && down.length ? 'No sector is rising.' : '');
 
 // ── biggest moves: rising and falling side by side as bars, basis vs previous close or vs the open ────────────────
 // T-1098: no priced company on either side = waiting for prices; one side empty while the other has rows = nothing today
