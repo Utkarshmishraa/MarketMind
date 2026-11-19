@@ -246,6 +246,29 @@ def test_the_push_goes_at_most_once_per_window_in_the_background(monkeypatch):
     assert nb.push_watch_soon(clock) is True
 
 
+def test_t3870_a_part_still_unread_is_asked_again_after_a_minute_not_a_whole_window(monkeypatch):
+    """17 Nov 2026: 'News watch read failed: ConnectError' while ideas restarted; its stocks stayed out of the list for the
+    whole 15-minute window."""
+    monkeypatch.setattr(ai_gateway, "request", lambda *a, **k: SimpleNamespace(status_code=200))
+    monkeypatch.setattr(ai_gateway, "configured", lambda: True)
+    monkeypatch.setattr(nb._pool, "submit", lambda fn: None)
+    clock = [5000.0]
+    now = lambda: clock[0]
+    monkeypatch.setattr(nb.time, "monotonic", lambda: clock[0])
+    monkeypatch.setitem(nb._watch_at, "last", None)
+    monkeypatch.setattr(nb, "watch_list", lambda: {"symbols": ["SBIN"], "kept": [], "missing": ["ideas"]})
+    assert nb.push_watch_soon(now) is True
+    nb._push_watch()                                  # the push ran: ideas was still unread
+    clock[0] += nb.WATCH_RETRY_SECONDS - 1
+    assert nb.push_watch_soon(now) is False
+    clock[0] += 2
+    assert nb.push_watch_soon(now) is True                # old: False until WATCH_SECONDS had passed
+    monkeypatch.setattr(nb, "watch_list", lambda: {"symbols": ["SBIN", "ITC"], "kept": [], "missing": []})
+    nb._push_watch()
+    clock[0] += nb.WATCH_RETRY_SECONDS + 1
+    assert nb.push_watch_soon(now) is False               # all parts read: the normal window again
+
+
 def test_the_pushed_body_holds_symbols_and_nothing_else(monkeypatch):
     sent = {}
     kept = [{"part": "ideas", "as_of": "2026-11-18T04:00:00+00:00"}]

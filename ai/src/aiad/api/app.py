@@ -597,7 +597,7 @@ def create_app(
         return {"status": "OK", "since": moment.isoformat(), "items": items}
 
     @app.get("/v1/news/events/{event_id}")
-    def news_event(event_id: str, client: str = Depends(client_guard)) -> dict:
+    def news_event(event_id: str, owner: bool = False, client: str = Depends(client_guard)) -> dict:
         """T-3611 step 8: one event as known now (aiad.news.marks.event_view): its status, every linked article version
         with its role (corrections and denials are rows of their own), published vs first-seen times, what it reaches."""
         import sqlite3
@@ -612,7 +612,7 @@ def create_app(
         try:
             conn = news_store.connect()
             try:
-                body = news_marks.event_view(conn, event_id, datetime.now(UTC))
+                body = news_marks.event_view(conn, event_id, datetime.now(UTC), owner=owner)
             finally:
                 conn.close()
         except sqlite3.Error as exc:
@@ -668,6 +668,37 @@ def create_app(
             return {"store_status": "UNAVAILABLE", "schema": drishti_intel.SCHEMA, "label": drishti_intel.LABEL,
                     "reason": _news_unreadable(exc)}
 
+    @app.get("/v1/news/event_classes")
+    def news_event_classes(days: int = 90, symbol: str = "", client: str = Depends(client_guard)) -> dict:
+        """T-3749 (slice): the MEASURED past effect of each kind of official filing (aiad.news.event_classes): n filings,
+        next-session and next-3-session return against the traded universe with a seeded placebo, from stored public
+        filings and market-data's recorded closes (0 credits, no Kite call). With ``symbol``: that name's resolved
+        filings of the last 24 hours, each with its kind's measured effect. Context, never a signal or a gate."""
+        import sqlite3
+        from datetime import UTC, datetime
+
+        from aiad.news import event_classes
+        from aiad.news import store as news_store
+
+        require_capability(client, "news/read")
+        if not 1 <= days <= 180:
+            raise HTTPException(status_code=422, detail="days must be 1 to 180")
+        if symbol and not re.fullmatch(r"[A-Z0-9&\-]{1,30}", symbol.strip().upper()):
+            raise HTTPException(status_code=422, detail="symbol must be an NSE symbol")
+        now = datetime.now(UTC)
+        try:
+            conn = news_store.connect()
+            try:
+                body = event_classes.cached_view(conn, now, days=days)
+                if symbol:
+                    return {"store_status": "OK", **event_classes.today_for(conn, symbol, now, body)}
+                return {"store_status": "OK", **body}
+            finally:
+                conn.close()
+        except sqlite3.Error as exc:
+            return {"store_status": "UNAVAILABLE", "schema": event_classes.SCHEMA, "label": event_classes.LABEL,
+                    "reason": _news_unreadable(exc)}
+
     @app.get("/v1/news/items/{key}")
     def news_item(key: str, owner: bool = False, client: str = Depends(client_guard)) -> dict:
         from aiad.news import store as news_store
@@ -685,7 +716,7 @@ def create_app(
         return story
 
     @app.get("/v1/news/items/{key}/briefing")
-    def news_briefing(key: str, client: str = Depends(client_guard)) -> dict:
+    def news_briefing(key: str, owner: bool = False, client: str = Depends(client_guard)) -> dict:
         """T-3109: a story's briefing as stored right now (its checked summary, earlier related stories), at once: a read
         never waits for a model. A missing one is asked for (bounded queue); "no briefing yet" is an answer, not an error."""
         import sqlite3
@@ -699,7 +730,8 @@ def create_app(
         try:
             conn = news_store.connect()
             try:
-                body = news_briefing_module.view(conn, key)
+                # T-4234: an owner-only source's story (BSE) has no briefing for anyone else, even with its key
+                body = news_briefing_module.view(conn, key) if news_store.visible(conn, key, owner=owner) else None
             finally:
                 conn.close()
         except sqlite3.Error as exc:
