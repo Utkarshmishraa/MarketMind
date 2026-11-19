@@ -26,7 +26,7 @@
 - 19 Nov 06:28 IST · `215603b3` · collector deployed, check passed · collector at 215603b3; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (123):
+**Open P0/P1 tickets** (124):
 
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
@@ -39,6 +39,7 @@
 - T-4094 P0 (in review): Backtest replay and the settled-close reread never overlap; a run whose inputs changed is invalidated
 - T-4116 P0 (todo): Fold v2 into this app (owner 19 Nov night): v2 work moves here by planned slices; v2 repo frozen as reference
 - T-4117 P0 (in review): Drishti provider in ai: credit guard (300-credit phase, 700 reserve, live balance first), atomic reservations…
+- T-4168 P0 (in progress): Collector at its 1 GB memory limit in session on 19 Nov: 20 s stall, false 'silent feed' reconnect, a 24.5 s…
 - T-3394 P1 (todo): OWNER DECISION next week: separate, switched-off order service for live tests (per-trade owner approval, hard…
 - T-3647 P1 (todo): Training and job logs in plain words (owner 15 Nov: logs must always be user-understandable)
 - T-3673 P1 (in progress): FABLE FULL REVIEW + FUTURE ROADMAP: one ticket holding every future requirement (owner 16 Nov)
@@ -52,8 +53,7 @@
 - T-3732 P1 (in review): machine and pipeline: parallel heavy runs by capacity (max 4), checks once per tree, idle-process reaper, no…
 - T-3733 P1 (in progress): every file has one role: remove unused files, dead routes, duplicates and old names (MIA, AIAD); split the si…
 - T-3735 P1 (in review): Performance program: every slow read and page back under its budget for 5 sessions in a row
-- T-3737 P1 (todo): Data and capture correctness program: repairs, BSE as a first-class market, capture capacity on two keys, col…
-- … and 98 more (Development page)
+- … and 99 more (Development page)
 
 **Waits on the owner** (10; the Development page's Needs you rule):
 
