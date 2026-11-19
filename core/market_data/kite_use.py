@@ -23,10 +23,8 @@ from __future__ import annotations
 import threading
 import time
 
-from shared.observability.repeats import WINDOW_S
+from shared.observability.repeats import MAX_KEYS, WINDOW_S   # the window and its bound on distinct keys: one rule
 from shared.observability.suppressed import log_suppressed
-
-MAX_GROUPS = 500   # technical bound, no trading value: distinct (family, caller, lane or outcome) groups of one window
 
 
 class KiteUse:
@@ -116,7 +114,7 @@ class KiteUse:
     @staticmethod
     def _group(groups: dict, key: tuple) -> dict | None:
         row = groups.get(key)
-        if row is None and len(groups) < MAX_GROUPS:
+        if row is None and len(groups) < MAX_KEYS:   # distinct (family, caller, lane or outcome) groups of a window
             row = groups[key] = {"calls": 0, "reads": 0, "statuses": {}}
         return row
 
