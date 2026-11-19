@@ -336,3 +336,17 @@ def test_the_route_serves_the_view_and_refuses_a_bad_tier_or_time(feed, monkeypa
     assert client.get("/api/ideas/changes", params={"tier": "nope"}).status_code == 422
     assert client.get("/api/ideas/changes", params={"since": "yesterday"}).status_code == 422
     assert client.get("/api/ideas/changes", params={"limit": 0}).status_code == 422
+
+
+# --- the ideas service serves them -------------------------------------------------------------------------------------
+
+def test_the_ideas_app_serves_both_reads_and_makes_their_tables_at_startup(tmp_path):
+    from ideas.api import create_app
+    from ideas.tests.test_runtime import make_settings
+    app = create_app(make_settings(tmp_path / "o.sqlite3", insight=False))
+    with TestClient(app) as client:
+        feed_body = client.get("/api/ideas/changes").json()
+        brief_body = client.get("/api/ideas/brief", params={"kind": "aftermarket"})
+    assert feed_body["status"] == "EMPTY" and feed_body["information_only"] is True and feed_body["pinned"] == []
+    assert brief_body.status_code == 200 and brief_body.json()["kind"] == "aftermarket"
+    assert app.state.changes_worker is not None and app.state.brief_service is not None
