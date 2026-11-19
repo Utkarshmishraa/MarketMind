@@ -97,9 +97,10 @@ def connect(timeout: float = 3.0) -> sqlite3.Connection:
             rows_before INTEGER NOT NULL, rows_after INTEGER NOT NULL, pruned INTEGER NOT NULL,
             kept_company_events INTEGER NOT NULL);
     """)
-    from aiad.news import health, history
+    from aiad.news import filing_match, health, history
     history.ensure(conn)   # T-3609: every report as first seen, its versions and topic versions
     health.ensure(conn)    # T-3609: per-source health
+    filing_match.ensure(conn)   # T-4067: a filing both exchanges publish is one card
     return conn
 
 
@@ -198,10 +199,17 @@ def content_print(story: dict) -> str | None:
     return fingerprint(str(story.get("title") or ""), summary)
 
 
-def upsert(conn: sqlite3.Connection, stories: list[tuple[dict, list[str]]], now: datetime) -> list[str]:
+def upsert(conn: sqlite3.Connection, stories: list[tuple[dict, list[str]]], now: datetime, *,
+           matches: dict[str, dict] | None = None, stats: dict | None = None) -> list[str]:
     """Store each (story, member keys). A story whose report is already known (any alias), or whose text is a known
     story's under another link (T-3220: content hash), updates that row; the rest are new. Returns the dedup keys of
-    NEW stories. Idempotent: running the same batch twice adds nothing."""
+    NEW stories. Idempotent: running the same batch twice adds nothing.
+    T-4067: ``matches`` (first member key -> aiad.news.filing_match.info_for) lets an exchange filing that the OTHER
+    exchange already published join that story as its second source (one card, both sources named); the story's own
+    text, link and time are the first-seen report's, except that a public source's report replaces an owner-only one's
+    (a viewer never gets BSE's link). ``stats['filing_twins']`` counts those joins."""
+    from aiad.news import filing_match, official
+
     stamp, new_keys = _iso(now), []
     with conn:
         for story, keys in stories:
@@ -213,11 +221,20 @@ def upsert(conn: sqlite3.Connection, stories: list[tuple[dict, list[str]]], now:
             if not hit and printed:
                 hit = conn.execute("SELECT f.dedup_key FROM news_fingerprints f JOIN news_items i ON i.dedup_key = f.dedup_key "
                                    "WHERE f.fingerprint = ?", (printed,)).fetchone()
+            twin = (matches or {}).get(keys[0])
+            twin_key = filing_match.find(conn, twin) if twin and not hit else None
+            if twin_key:
+                hit = (twin_key,)
+                if stats is not None:
+                    stats["filing_twins"] = stats.get("filing_twins", 0) + 1
             key = hit[0] if hit else keys[0]
             row = conn.execute("SELECT payload_json FROM news_items WHERE dedup_key = ?", (key,)).fetchone()
             fresh = NewsEvidence.model_validate({**story, "dedup_key": key, "ingested_at": stamp, "last_seen_at": stamp}).model_dump(mode="json")
             if row:
-                evidence = merge_stories(_stored(row[0]), fresh)
+                old = _stored(row[0])
+                # the first report stays the story's text; an owner-only source's (BSE) gives way to a public one's
+                first = not (twin_key and official.owner_only(old.get("source_id")) and not official.owner_only(story.get("source_id")))
+                evidence = merge_stories(old, fresh, keep_first=first)
             else:
                 evidence = fresh
                 new_keys.append(key)
@@ -230,6 +247,8 @@ def upsert(conn: sqlite3.Connection, stories: list[tuple[dict, list[str]]], now:
                 (key, evidence["published_at"], evidence["ingested_at"], stamp, evidence["region"],
                  evidence["provenance"]["source_count"], evidence["market_cap_bucket"], json.dumps(evidence, sort_keys=True)))
             conn.executemany("INSERT OR IGNORE INTO news_aliases VALUES (?, ?)", [(k, key) for k in keys])
+            if twin:
+                filing_match.record(conn, key, twin)
             if printed:
                 conn.execute("INSERT OR IGNORE INTO news_fingerprints VALUES (?, ?)", (printed, key))
     return new_keys
@@ -260,6 +279,8 @@ def prune(conn: sqlite3.Connection, now: datetime) -> dict:
         conn.execute("DELETE FROM news_aliases WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items) "
                      "AND dedup_key NOT IN (SELECT dedup_key FROM news_archive)")   # the copied old ids stay resolvable
         conn.execute("DELETE FROM news_fingerprints WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items)")   # T-3220
+        from aiad.news import filing_match
+        filing_match.prune(conn)   # T-4067
         # T-3109: vectors and briefings go with their story, and vectors past their 30 days (aiad.news.vectors.KEEP_DAYS)
         conn.execute("DELETE FROM news_vectors WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items) OR published_ts < ?",
                      (now.timestamp() - KEEP_DAYS * 86400,))
@@ -347,14 +368,37 @@ def verified_tags(stories: list[dict]) -> list[dict]:
     return out
 
 
-def get(conn: sqlite3.Connection, key: str) -> dict | None:
-    """A story by dedup key: a current one, else one copied from core's old store (T-1257)."""
+def public_view(story: dict) -> dict | None:
+    """T-4067: a served story as someone other than the owner may see it. A story whose own source is owner-only (BSE
+    alone) is not served at all (None); a story an owner-only source only JOINED (NSE's filing that BSE also carried)
+    is served without that source's name, feed id and report, its source count back to the public sources'."""
+    from aiad.news import official
+
+    if official.owner_only(story.get("source_id")):
+        return None
+    prov = story.get("provenance") or {}
+    hidden_feeds = [f for f in prov.get("feed_ids") or [] if official.owner_only(f)]
+    if not hidden_feeds:
+        return story
+    names = {official.shown_name(s) for s in official.OFFICIAL_SOURCES if s["id"] in hidden_feeds}
+    sources = [s for s in prov.get("sources") or [] if s not in names]
+    reports = [r for r in story.get("reports") or [] if r.get("publisher") not in names]
+    return {**story, "reports": reports, "report_count": len(reports) or 1,
+            "provenance": {**prov, "feed_ids": [f for f in prov["feed_ids"] if f not in hidden_feeds], "sources": sources,
+                           "display_sources": [s for s in prov.get("display_sources") or [] if s not in names],
+                           "source_count": len(sources)}}
+
+
+def get(conn: sqlite3.Connection, key: str, *, owner: bool = False) -> dict | None:
+    """A story by dedup key: a current one, else one copied from core's old store (T-1257). T-4067: an owner-only
+    source's story (BSE) is served to the owner only (``public_view``)."""
     row = (conn.execute("SELECT payload_json FROM news_items WHERE dedup_key = ?", (key,)).fetchone()
            or conn.execute("SELECT payload_json FROM news_archive WHERE dedup_key = ?", (key,)).fetchone())
     if not row:
         return None
     from aiad.news import grouping
-    return grouping.merged_story(verified_tags([_stored(row[0])]))
+    story = grouping.merged_story(verified_tags([_stored(row[0])]))
+    return story if owner else public_view(story)
 
 
 def recent_runs(conn: sqlite3.Connection, limit: int = 20) -> list[dict]:
@@ -531,8 +575,11 @@ def _headline_words(terms: tuple[str, ...]) -> re.Pattern:
 def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = False, include_us_macro: bool = True,
          min_sources: int = 1, offset: int = 0, limit: int = 18, window_hours: int = 72, linked_only: bool = False,
          about: str = "", now: datetime | None = None, category: str = "", severity: str = "", official_only: bool = False,
-         source: str = "", sector: str = "") -> dict:
-    """A page of stories, newest publication first (undated last), with the server's list_news filters. T-3099: a story
+         source: str = "", sector: str = "", owner: bool = False) -> dict:
+    """A page of stories, newest publication first (undated last), with the server's list_news filters.
+    T-4067: an owner-only source's stories (BSE) are in the page only when ``owner`` (the web front door's owner mark,
+    through the broker); anyone else gets none of them, no trace of them on a joined story and no health row for the
+    source (fail closed: the default is the public page). T-3099: a story
     is every report of it (aiad.news.grouping), and the filters run here, before the page is cut: the web asked for the
     newest 60 of everything and filtered those, so News > India drew 21 of 2,786 stories. region WORLD = outside India;
     linked_only = names a stock; about = comma-separated symbols or names. T-3611 step 8: category, severity, official_only,
@@ -541,6 +588,8 @@ def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = Fal
 
     now = now or datetime.now(UTC)
     window = _window_groups(conn, max(24, min(720, window_hours)), now)
+    if not owner:
+        window = [g for g in window if public_view(g[0]) is not None]
     news = [g for g in window if not grouping.is_not_news(g[0])]
 
     def count(s: dict) -> int:
@@ -569,9 +618,13 @@ def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = Fal
     # the tags of each report are re-checked here (verified_tags: only the page, it is the slow part), then joined
     cut = candidates[offset: offset + limit]
     paged = [{**grouping.merged_story(verified_tags(g[1])), "marks": m} for g, m in zip(cut, marks.marks_for(conn, cut, now))]
+    if not owner:
+        paged = [public_view(s) for s in paged]
     has_more = offset + limit < len(candidates)
-    merged = [g[0] for g in candidates]
+    merged = [g[0] if owner else public_view(g[0]) for g in candidates]
     info = ingestion(conn)
+    if not owner:
+        info["sources"] = [s for s in info["sources"] if not s.get("owner_only")]
     from aiad.news import universe
     info["names"] = universe.freshness(now)   # T-3837: the page says when the company names are not current
     last_ok = epoch_of(info.get("last_ok_at"))

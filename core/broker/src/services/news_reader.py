@@ -289,17 +289,21 @@ FILTERS_NEED_AI = "the category, severity, official, source and sector filters n
 
 def list_news(region: str, large_only: bool, include_us_macro: bool, min_sources: int, offset: int, limit: int,
               force: bool, window_hours: int = 72, linked_only: bool = False, about: str = "", category: str = "",
-              severity: str = "", official_only: bool = False, source: str = "", sector: str = "") -> dict:
+              severity: str = "", official_only: bool = False, source: str = "", sector: str = "",
+              owner: bool = False) -> dict:
     """market_feed.list_news's signature and payload (the /news route and consolidation call it), plus T-3099's filters:
     region WORLD, linked_only (names a stock), about (comma-separated symbols or names); T-3611 step 8: category, severity,
-    official_only, source, sector (ai's marks; a set one is sent, so the default page keeps its cache key)."""
+    official_only, source, sector (ai's marks; a set one is sent, so the default page keeps its cache key).
+    T-4067: ``owner`` (the web front door's owner mark, knowledge_controller) adds the owner-only sources' stories (BSE) to
+    ai's page; it is sent only when true, so the public page keeps its cache key and never holds them."""
     kw = dict(region=region, large_only=large_only, include_us_macro=include_us_macro, min_sources=min_sources,
               offset=offset, limit=limit, force=False, window_hours=window_hours, linked_only=linked_only, about=about)
     marked = {k: v for k, v in (("category", category), ("severity", severity), ("source", source), ("sector", sector))
               if v} | ({"official_only": "true"} if official_only else {})
     query = {"region": region, "large_only": str(bool(large_only)).lower(),
              "include_us_macro": str(bool(include_us_macro)).lower(), "min_sources": min_sources,
-             "window_hours": window_hours, "linked_only": str(bool(linked_only)).lower(), "about": about, **marked}
+             "window_hours": window_hours, "linked_only": str(bool(linked_only)).lower(), "about": about, **marked,
+             **({"owner": "true"} if owner else {})}
     page, why = _page({**query, "offset": offset, "limit": min(limit, MAX_PAGE)})
     if page is None:
         stored = _stored(why, **kw)
@@ -358,11 +362,13 @@ def get_drishti_intelligence(days: int) -> tuple[int, dict]:
     return _relay("/v1/news/drishti/intelligence", {"days": days}, timeout=DRISHTI_VIEW_TIMEOUT)
 
 
-def get_news_item(item_id: str, force: bool) -> dict | None:
-    """One story's detail: ai's story by dedup key, else the stored legacy item (old ids are kept as evidence)."""
+def get_news_item(item_id: str, force: bool, owner: bool = False) -> dict | None:
+    """One story's detail: ai's story by dedup key, else the stored legacy item (old ids are kept as evidence).
+    T-4067: ``owner`` lets ai serve an owner-only source's story (BSE); without it ai answers 404 for one."""
     if ai_gateway.configured() and len(item_id) == 32:
         try:
-            response = ai_gateway.request("GET", f"/v1/news/items/{item_id}", timeout=_timeout())
+            response = ai_gateway.request("GET", f"/v1/news/items/{item_id}", params={"owner": "true"} if owner else None,
+                                          timeout=_timeout())
             if response.status_code == 200:
                 item = to_legacy_item(response.json())
                 return {**item, "aiAnalysis": {

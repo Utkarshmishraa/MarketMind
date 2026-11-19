@@ -247,7 +247,7 @@ def test_news_detail_endpoint_contract(monkeypatch):
 
     base = _sample_news_item(item_id="raw-detail")
 
-    def fake_get_news_item(item_id: str, force: bool):
+    def fake_get_news_item(item_id: str, force: bool, owner: bool = False):
         if item_id != "raw-detail":
             return None
         detail = dict(base)

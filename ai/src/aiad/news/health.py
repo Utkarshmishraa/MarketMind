@@ -39,7 +39,13 @@ def record(conn: sqlite3.Connection, stats: list[dict], now: datetime) -> None:
         for s in stats:
             conn.execute("INSERT OR IGNORE INTO news_source_health (source_id, name) VALUES (?, ?)",
                          (s["source_id"], s.get("name") or s["source_id"]))
-            if s.get("ok"):
+            if s.get("ok") and s.get("unchanged"):
+                # T-4067: a good answer with nothing new (a 304, or a list whose items were all stored already): it is
+                # a good read, but it leaves the last read's item count and "last read that listed items" as they were
+                conn.execute("UPDATE news_source_health SET name = ?, last_fetch_at = ?, last_ok_at = ?, "
+                             "consecutive_errors = 0 WHERE source_id = ?",
+                             (s.get("name") or s["source_id"], at, at, s["source_id"]))
+            elif s.get("ok"):
                 conn.execute("UPDATE news_source_health SET name = ?, last_fetch_at = ?, last_ok_at = ?, "
                              "last_item_at = COALESCE(MAX(COALESCE(last_item_at, ''), ?), last_item_at), "
                              "consecutive_errors = 0, items_last = ? WHERE source_id = ?",
@@ -116,6 +122,8 @@ def view(conn: sqlite3.Connection, now: datetime | None = None) -> list[dict]:
                     "attribution": licence.get("attribution") or f"Source: {source['name']}",
                     "retention_days": (source.get("retention") or {}).get("days"),
                     "redistribution": source.get("redistribution") or "NONE",
+                    "owner_only": bool(source.get("owner_only")),   # T-4067: shown to the owner only (BSE)
+                    "owner_decision": (source.get("owner_decision") or {}).get("decision"),
                     "polling_seconds": int(source["cadence_seconds"]) if source.get("cadence_seconds") else None,
                     "error_history": errors.get(source["id"], [])})
     out.append(_google_row(rows, errors, now))

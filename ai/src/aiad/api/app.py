@@ -378,8 +378,10 @@ def create_app(
     def news_page(region: str = "IN", large_only: bool = False, include_us_macro: bool = True, min_sources: int = 1,
                   offset: int = 0, limit: int = 18, window_hours: int = 72, linked_only: bool = False,
                   about: str = "", category: str = "", severity: str = "", official_only: bool = False,
-                  source: str = "", sector: str = "", client: str = Depends(client_guard)) -> dict:
-        """A page of stored stories (contract aiad.news.v1). Never fetches feeds itself: the news job is the writer."""
+                  source: str = "", sector: str = "", owner: bool = False, client: str = Depends(client_guard)) -> dict:
+        """A page of stored stories (contract aiad.news.v1). Never fetches feeds itself: the news job is the writer.
+        T-4067: ``owner`` (set by the broker from the web front door's owner mark) adds the owner-only sources' stories
+        (BSE); without it they are not served, and the default is without it."""
         import sqlite3
 
         from aiad.news import contracts as news_contracts
@@ -394,7 +396,7 @@ def create_app(
                                        min_sources=max(1, min(100, min_sources)), offset=offset, limit=limit,
                                        window_hours=window_hours, linked_only=linked_only, about=about,
                                        category=category[:40], severity=severity[:10], official_only=official_only,
-                                       source=source[:80], sector=sector[:80])
+                                       source=source[:80], sector=sector[:80], owner=owner)
             finally:
                 conn.close()
         except sqlite3.Error as exc:
@@ -661,7 +663,7 @@ def create_app(
                     "reason": _news_unreadable(exc)}
 
     @app.get("/v1/news/items/{key}")
-    def news_item(key: str, client: str = Depends(client_guard)) -> dict:
+    def news_item(key: str, owner: bool = False, client: str = Depends(client_guard)) -> dict:
         from aiad.news import store as news_store
 
         require_capability(client, "news/read")
@@ -669,7 +671,7 @@ def create_app(
             raise HTTPException(status_code=404, detail="news item not found")
         conn = news_store.connect()
         try:
-            story = news_store.get(conn, key)
+            story = news_store.get(conn, key, owner=owner)   # T-4067: an owner-only source's story is the owner's only
         finally:
             conn.close()
         if story is None:

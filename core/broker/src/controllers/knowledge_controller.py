@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from src.dto.news_dto import NewsDetailResponse, NewsListResponse
@@ -64,6 +64,16 @@ def knowledge_documents(
     return list_documents(limit=limit, symbol=symbol or None, source_type=source_type or None)
 
 
+# T-4067: the web front door's owner-read mark (core/web/lib/owner-private.mjs OWNER_READ_HEADER, set by middleware.js for
+# the owner and a tester on a proxied read, a browser's own copy always removed): the News read serves the owner-only
+# sources' stories (BSE) only on a marked request; no mark, no BSE (fail closed)
+OWNER_READ_HEADER = "x-marketmind-owner-read"
+
+
+def _owner_read(request: Request | None) -> bool:
+    return request is not None and request.headers.get(OWNER_READ_HEADER) == "1"
+
+
 @router.get("/news", response_model=NewsListResponse)
 def news(
     region: str = Query(default="IN"),
@@ -80,6 +90,7 @@ def news(
     official_only: bool = Query(default=False),
     source: str = Query(default="", max_length=80),
     sector: str = Query(default="", max_length=80),
+    request: Request = None,   # FastAPI fills it; a direct call without one is the public read
 ) -> NewsListResponse:
     from src.services.news_briefing import push_watch_soon
 
@@ -100,6 +111,7 @@ def news(
         official_only=official_only,
         source=source,
         sector=sector,
+        owner=_owner_read(request),
     )
     return _valid_news_payload(payload)
 
@@ -179,8 +191,9 @@ def news_drishti_intelligence(days: int = Query(default=30, ge=1, le=180)) -> di
 def news_item(
     item_id: str,
     refresh: bool = Query(default=False),
+    request: Request = None,
 ) -> NewsDetailResponse:
-    item = _facade().get_news_item(item_id=item_id, force=refresh)
+    item = _facade().get_news_item(item_id=item_id, force=refresh, owner=_owner_read(request))
     if not item:
         raise HTTPException(status_code=404, detail="News item not found")
     return NewsDetailResponse(**item)

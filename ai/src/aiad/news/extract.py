@@ -462,7 +462,9 @@ def filings_for(conn: sqlite3.Connection, symbol: str, *, days: int = 30, now: d
     now = now or datetime.now(UTC)
     days = max(1, min(400, int(days)))
     wanted = str(symbol or "").strip().upper()
-    filing_sources = {s["id"] for s in OFFICIAL_SOURCES if s["kind"] == "EXCHANGE_FILING"}
+    # T-4067: not an owner-only source's (BSE: the owner decided to READ its feed as a feed reader, title and link only;
+    # the company research intake must not fetch BSE's filing documents from it)
+    filing_sources = {s["id"] for s in OFFICIAL_SOURCES if s["kind"] == "EXCHANGE_FILING" and not s.get("owner_only")}
     cutoff = now.timestamp() - days * 86400
     rows = newest_rows(conn, MAX_SCAN, columns="payload_json, ingested_at", where="payload_json LIKE ?",
                        args=(f'%"{wanted}"%',))
