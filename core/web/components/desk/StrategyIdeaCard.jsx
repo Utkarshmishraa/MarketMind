@@ -7,13 +7,16 @@
 // lays them out; a read-only screen (a tester's, another machine's) shows no button.
 import {useEffect, useState} from 'react';
 import PayoffChart from '@/components/trades/strategies/PayoffChart';
-import {ideasBaseUrl, isTrustedAppHostname} from '@/lib/backend-transport';
+import {isTrustedAppHostname} from '@/lib/backend-transport';
+import {deskApi} from '@/lib/desk-shared';
 import {exactMoney, fixed} from '@/lib/ui-core/money.js';
-import {BASKET_PATH} from './desk-view-model';
 import styles from './DeskView.module.css';
 
+/** The basket's address through the app's ideas proxy (the one rule of lib/desk-shared). */
+export const basketUrl = () => deskApi('/strategy-basket');
+
 async function addToBasket(alertId) {
-  const r = await fetch(`${ideasBaseUrl()}${BASKET_PATH}`, {method: 'POST', headers: {'Content-Type': 'application/json'},
+  const r = await fetch(basketUrl(), {method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({alert_id: alertId})});
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : `HTTP ${r.status}`);

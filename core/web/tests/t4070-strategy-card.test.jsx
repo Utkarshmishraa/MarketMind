@@ -7,8 +7,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/ideas', useRouter: () => ({push: () => {}}),
   useSearchParams: () => new URLSearchParams('')}));
-const {default: StrategyIdeaCard, capText, legText, moneyLines} = await import('../components/desk/StrategyIdeaCard.jsx');
-const {BASKET_PATH} = await import('../components/desk/desk-view-model');
+const {default: StrategyIdeaCard, capText, legText, moneyLines, basketUrl} = await import('../components/desk/StrategyIdeaCard.jsx');
 const {caseCards} = await import('../components/desk/DeskView.jsx');
 
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim();
@@ -52,8 +51,8 @@ describe('T-4070 the Strategy idea card explains itself', () => {
     expect(renderToStaticMarkup(<StrategyIdeaCard strategy={SECTIONS} alertId="a1" readOnly={false} />)).toContain('Add to my basket');
     expect(renderToStaticMarkup(<StrategyIdeaCard strategy={SECTIONS} alertId="a1" readOnly />)).not.toContain('Add to my basket');
     expect(renderToStaticMarkup(<StrategyIdeaCard strategy={SECTIONS} alertId={null} readOnly={false} />)).not.toContain('Add to my basket');
-    expect(BASKET_PATH).toBe('/api/ideas/strategy-basket');
-    expect(BASKET_PATH).not.toMatch(/order|place|execute/);
+    expect(basketUrl()).toMatch(/\/api\/ideas\/strategy-basket$/);
+    expect(basketUrl()).not.toMatch(/order|place|execute/);
   });
   it('a Strategy row gets the card in place of the bare legs list', () => {
     const row = {key: 'alert:a1', kind: 'strategy', band: 'watch', label: 'Strategy idea · NIFTY iron condor', status: 'Not certified',
