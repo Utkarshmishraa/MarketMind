@@ -48,7 +48,23 @@ def test_a_quick_read_logs_nothing(tmp_path, caplog):
     assert _lines(caplog) == []
 
 
-def test_the_line_reads_as_a_plain_sentence():
+def test_a_stocks_read_that_waited_for_stock_moods_says_how_many(tmp_path, caplog):
+    svc = service(tmp_path, MON_LIVE)
+    clock = clk.ManualClock(AT)
+    real = svc._build_stocks
+
+    async def slow_build(symbols):
+        clock.advance(1.2)               # the build takes this long
+        await real(symbols)
+    svc._build_stocks = slow_build
+    with clk.use(clock), caplog.at_level(logging.WARNING, logger="ideas.mood.service"):
+        asyncio.run(svc.stocks(["INFY", "TCS"]))
+    said = [r.getMessage() for r in caplog.records if "mood_stocks_waited" in r.getMessage()]
+    assert said == ["mood_stocks_waited waited_s=1.20 built=2 asked=2"]
+
+
+def test_the_lines_read_as_plain_sentences():
     from shared.observability.console_text import sentence
     assert sentence("mood_indices_waited waited_s=2.00 reason=the kept list was too old to serve") == (
         "Market mood: a read waited 2.00 s for every index mood to be built again (the kept list was too old to serve)")
+    assert sentence("mood_stocks_waited waited_s=1.20 built=2 asked=5") == "Market mood: a read waited 1.20 s for 2 of 5 stock moods to be built"

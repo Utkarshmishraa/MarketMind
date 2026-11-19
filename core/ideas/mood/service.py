@@ -728,7 +728,11 @@ class MoodService:
             else:
                 missing.append(s)
         if missing:
+            began = clk.monotonic()
             await self._build_stocks(missing)
+            waited = clk.monotonic() - began
+            if waited >= WAITED_LOG_S:   # T-4029: stock moods the read had to wait for (never kept, or too old to serve)
+                _log.warning("mood_stocks_waited waited_s=%.2f built=%d asked=%d", waited, len(missing), len(clean))
         if behind:
             self._stocks_due.update(behind)
             if self._stocks_refresh is None or self._stocks_refresh.done():
