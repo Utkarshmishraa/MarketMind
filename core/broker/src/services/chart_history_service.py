@@ -899,7 +899,10 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
     gap = session_gap(cached, interval, _GAP_CHECKED.get(tail_key, 0))
     windows = missing_windows(cached, interval, from_dt, to_dt, gap_from=gap)
     gap_asked = gap is not None and any(start == gap for start, _end in windows)
-    past_gaps = past_session_gaps(cached, interval, from_dt, to_dt, _GAP_DAYS_CHECKED.get(tail_key, set()))   # T-4201
+    # T-4201: an option or future trades in few minutes of a session (no bar where nothing traded), so a missing bar there
+    # is no gap to read: only stocks and indices are checked session by session
+    sparse = exchange in DERIVATIVE_EXCHANGES or looks_like_derivative(symbol)
+    past_gaps = [] if sparse else past_session_gaps(cached, interval, from_dt, to_dt, _GAP_DAYS_CHECKED.get(tail_key, set()))   # T-4201
     windows = windows + [(start, end) for _day, start, end in past_gaps]
     gap_through = cached[-1]["time"] if cached else 0   # a gap read asks Kite for every bar up to the newest held one
     fetched_before = _TAIL_FETCHED.get(tail_key)

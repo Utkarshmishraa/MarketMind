@@ -92,3 +92,17 @@ def test_the_checks_are_bounded_per_read_and_skip_day_candles_and_minute_noise(t
     quiet = [c for c in _session(TUE, 1, until=(15, 14)) if int(c["date"][14:16]) % 4]   # an illiquid stock: a bar in three minutes of four
     assert svc.past_session_gaps(_stock_session(MON, 1) + quiet + _stock_session(FRI, 1), "minute", since, to,
                                  limit=9)[0][0] == "2026-11-18"        # Tuesday's quiet minutes are not a gap; empty Wednesday is
+
+
+def test_a_contract_is_not_checked_session_by_session(tmp_path):
+    """An option trades in few minutes of a session; a missing bar there is no gap, so no past session is asked of Kite."""
+    held = _stock_session(MON) + _stock_session(FRI)                    # Tue, Wed, Thu hold nothing
+    cache = svc.cache_path("NIFTY26N2025500CE", "15minute", tmp_path)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(held), encoding="utf-8")
+    kite = Kite([])
+    since = datetime.combine(MON, datetime.min.time(), IST)
+    asyncio.run(svc.get_candles("NIFTY26N2025500CE", "15minute", since.astimezone(timezone.utc), NOW.astimezone(timezone.utc),
+                                client_factory=lambda: kite, cache_base=tmp_path, now=NOW.astimezone(timezone.utc), exchange="NFO",
+                                token=12345, tail_wait_seconds=svc.TAIL_WAIT_SECONDS))
+    assert all(asked[1][:10] not in ("2026-11-17", "2026-11-18", "2026-11-19") for asked in kite.asked), kite.asked
