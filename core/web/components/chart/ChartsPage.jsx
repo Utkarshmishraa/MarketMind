@@ -8,7 +8,7 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {useDataset} from '@/hooks/query-core';
 import {useAgeNow} from '@/components/ui/use-now';
-import {researchLoopQuery} from '@/components/backtesting/research-loop-read';
+import {researchFiredQuery} from '@/components/backtesting/research-loop-read';
 import {useShellSession} from '@/lib/shell-session';
 import {CHART_DEFAULT, chooseRange, chooseTimeframe, rangeForTimeframe} from '@/lib/chart-history';
 import {chainLink, chartLinkSearch, chartLinkTimeframe, drawnLines, parseChartLink, replayLines, replayNote} from './display';
@@ -21,7 +21,7 @@ import {chartAriaLabel, istDate, resolveView} from './model';
 import {pairForTrade, paneLevels, resolvePair, timesSignature} from './pairing';
 import {createTimeSync} from '@/lib/chart-time-sync';
 import {liveBar, liveCandleNote, liveIntervalSeconds, liveOhlcText} from './live-candle';
-import {addManualWatchItem, readManualWatch, removeManualWatchItem, writeManualWatch} from './manual-watch';
+import {useWatchList} from './use-watch-list';   // T-3758: your watch list lives on the server
 import {indexPicks, positionsOnUnderlying, railSections, railSelection, selectionKey} from './rail-model';
 import {listLevelLines} from '@/lib/chart-evening-lists';
 import {useNextUp, useSectorMap, useWatchlistLive} from '@/components/dashboard/useDashboardData';
@@ -61,8 +61,7 @@ export default function ChartsPage({config: given = null}) {
   const [timeframe, setTimeframe] = useState(CHART_DEFAULT.timeframe);
   const [switchNote, setSwitchNote] = useState('');   // T-3987: what a Range / Candle choice changed in the other select
   const [toggles, setToggles] = useState(chartToggleDefaults);
-  const [manualWatch, setManualWatch] = useState([]);
-  const [watchMessage, setWatchMessage] = useState('');
+  const watch = useWatchList();
   const [showTable, setShowTable] = useState(false);
   const [stock, setStock] = useState('');
   const [visible, setVisible] = useState(null);
@@ -77,7 +76,6 @@ export default function ChartsPage({config: given = null}) {
     setSelection(first.selection); setReplayLink(first.replay);
     if (first.timeframe) { setTimeframe(first.timeframe); setRange(first.range); }
     setToggles(readChartToggles(window.localStorage));
-    setManualWatch(readManualWatch(window.localStorage));
     prefsRead.current = true;
   }, []);
   useEffect(() => { if (prefsRead.current) writeChartToggles(window.localStorage, toggles); }, [toggles]);
@@ -99,7 +97,7 @@ export default function ChartsPage({config: given = null}) {
   const sectorMap = useSectorMap();
   const listLive = useWatchlistLive(planRead.data?.tomorrow_watchlist, 60_000);
   const nextUp = useNextUp();
-  const loopRead = useQuery(researchLoopQuery());
+  const loopRead = useQuery(researchFiredQuery());
   const tickers = useDataset('stockList');
   const session = useShellSession();
 
@@ -145,10 +143,10 @@ export default function ChartsPage({config: given = null}) {
 
   const today = istDate(nowSec || Math.floor(Date.now() / 1000));
   const sections = useMemo(() => railSections({positions, positionsLoading: !positionsRead.data && !positionsRead.error,
-    positionsError: positionsRead.error ? positionsRead.error.message || 'unavailable' : '', today, watch: manualWatch,
+    positionsError: positionsRead.error ? positionsRead.error.message || 'unavailable' : '', today, watch: watch.items,
     plan: planRead.data, planError: Boolean(planRead.error), loop: loopRead.data, loopError: Boolean(loopRead.error),
     live: listLive, sectorOf: sym => sectorMap.get(sym) || '', nextUp: nextUp.data, nextUpError: Boolean(nextUp.error)}),
-  [positions, positionsRead.data, positionsRead.error, today, manualWatch, planRead.data, planRead.error, loopRead.data, loopRead.error, listLive, sectorMap, nextUp.data, nextUp.error]);
+  [positions, positionsRead.data, positionsRead.error, today, watch.items, planRead.data, planRead.error, loopRead.data, loopRead.error, listLive, sectorMap, nextUp.data, nextUp.error]);
   // no leg linked to this chart: once the positions answered, the open legs on the same underlying (null until then)
   const samePositions = useMemo(() => (view.trade || !positionsRead.data ? null : positionsOnUnderlying(view, positions)), [view, positionsRead.data, positions]);
   const peerTrade = pair ? (view.trade || positions.find(p => p.status === 'OPEN' && String(p.tradingsymbol || '').toUpperCase() === pair.contract.symbol) || null) : null;
@@ -167,11 +165,6 @@ export default function ChartsPage({config: given = null}) {
   };
   const watchItem = selection && !view.trade && selection.kind !== 'trade' ? {kind: selection.kind === 'index' ? 'index' : 'stock', symbol: view.chartSymbol,
     label: view.title, ...(view.exchange ? {exchange: view.exchange} : {})} : null;
-  const changeWatch = update => setManualWatch(items => {
-    const next = update(items);
-    try { writeManualWatch(window.localStorage, next); setWatchMessage('Saved'); } catch { setWatchMessage('This browser could not save it.'); }
-    return next;
-  });
   const onAligned = useCallback(times => setAlignTimes(prev => (prev?.key === `${read.key}|${pairKey}` && timesSignature(prev.times) === timesSignature(times)
     ? prev : {key: `${read.key}|${pairKey}`, times})), [read.key, pairKey]);
   const shownLines = drawnLines(d.lines, show);
@@ -195,9 +188,9 @@ export default function ChartsPage({config: given = null}) {
       nowMs={nowSec * 1000} marketClosed={marketShut} indices={indexPicks()} stockValue={stock} stockRef={stockRef}
       onStockChange={e => setStock(e.target.value)} onStockClear={() => setStock('')} stockChoices={tickers.data?.items || []} stockListLoading={tickers.isLoading}
       stockListError={tickers.error ? {what: 'the stock list', detail: tickers.error?.message || 'unavailable', at: tickers.dataUpdatedAt || null, retry: () => tickers.refetch()} : null}
-      onStockPick={sym => { setStock(''); choose({kind: 'stock', symbol: sym}); }} currentWatchItem={watchItem} manualWatchMessage={watchMessage}
-      onAddCurrentToWatch={() => watchItem && changeWatch(items => addManualWatchItem(items, watchItem))}
-      onRemoveFromWatch={key => changeWatch(items => removeManualWatchItem(items, key))}
+      onStockPick={sym => { setStock(''); choose({kind: 'stock', symbol: sym}); }} currentWatchItem={watchItem} manualWatchMessage={watch.message}
+      onAddCurrentToWatch={() => watchItem && watch.add(watchItem)}
+      onRemoveFromWatch={key => watch.remove(key)}
       onStockSubmit={e => {
         e.preventDefault();
         const sym = stock.trim().toUpperCase();

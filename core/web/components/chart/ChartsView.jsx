@@ -10,7 +10,7 @@ import {hmText} from '@/lib/market-calendar';
 import {chartKpis} from './chart-kpis';
 import PairedChart from './PairedChart';
 import {inFreeze, lastCandleText, timeframeLabel} from './model';
-import {freezeFooter, whyTexts} from './teaching';
+import {freezeFooter, whyTexts} from '@/lib/chart-teaching';
 import {SHOW_DEFAULT} from './display';
 import {learnNotes, toolbarButtons, trendReasonFor} from './toolbar-model';
 import {CandleTable, Help, HighLowCard, IdeasCard, LevelsCard, TradeCard} from './ChartCards';

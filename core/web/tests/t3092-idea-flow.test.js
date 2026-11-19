@@ -41,7 +41,7 @@ describe('T-3092 an idea is an alert, verified or not', () => {
     expect(box.items[0]).toMatchObject({word: 'NEW IDEA', tier: 'act', desk: true});
     expect(box.items[0].line).toContain('Not verified: Watch only - type not proven');
     expect(box.items[0].line).toContain('1th bullish idea open now');
-    expect(box.items[0].line).toContain('you buy in Kite');
+    expect(box.items[0].line).not.toMatch(/Kite|Decide in Ideas/);   // T-4239: no sentence the row's own word already says
   });
   it('Ready, verified is visibly distinct: its own word, tier and sound', () => {
     const ready = alert(1, {event_type: 'READY_TO_TAKE', verification: {ready: true, text: 'Ready, verified'}});

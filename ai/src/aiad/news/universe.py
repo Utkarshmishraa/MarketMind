@@ -176,6 +176,11 @@ def _has_other_names(target: Path) -> bool:
 _last_failure: dict = {}
 
 
+def last_rebuild_failed() -> bool:
+    """T-4080: the last rebuild attempt of this process failed (the news clock then asks again sooner)."""
+    return bool(_last_failure)
+
+
 def _due(target: Path, built: datetime | None, now: datetime) -> bool:
     return built is None or now - built >= REFRESH_AFTER or not _has_other_names(target)
 

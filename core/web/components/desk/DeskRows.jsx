@@ -10,6 +10,7 @@ import {useEffect, useState} from 'react';
 import {Chip} from '@/components/ui';
 import {bandMix} from './kinds';
 import {actParts, bandPage, BAND_PAGE, groupByReason, groupHead, isMeasuredOnly, moodView, newSince, numbersLine, rowChips, rowLines, rowTitle, silenceView, statusText, toneOf} from './desk-view-model';
+import {paperHead} from './paper-only';
 import styles from './DeskView.module.css';
 import {MoodBadge, WithMoods} from '@/components/mood/MoodLine';   // a failed read's chip only
 import {moodSymbol} from '@/components/mood/mood-model';
@@ -97,6 +98,8 @@ function Band({band, now, selected, onSelect, since, moods = {}, silence = null}
     extra={extra.length ? <>{extra}</> : null}
     testid={`desk-band-${band.id}`} rowsId={`desk-band-${band.id}-rows`} data-band={band.id}>
     {band.rows.length ? <ul className={styles.rows}>
+      {band.id === 'paper' && paperHead(band) ? <li data-testid="desk-paper-head">
+        <p className={styles.dim}>{paperHead(band).means}</p><p className={styles.dim}>{paperHead(band).promote}</p></li> : null}
       {parts ? parts.map(p => <li key={`part:${p.id}`} data-testid={`desk-part-${p.id}`}>
         <p className={styles.dim}>{`${p.title} (${p.rows.length})`}</p>
         {p.rows.length ? <ul className={styles.rows}>{rowsOf(p.rows)}</ul> : p.id === 'take' && silence ? <SilenceCard silence={silence} /> : null}</li>) : rowsOf(page.rows)}

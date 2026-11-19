@@ -127,7 +127,9 @@ def gap_row(g: dict, rotating: bool) -> dict:
     collector does not watch now, and whether they take turns in the rotating window (the plan cannot hold them all)."""
     count = int(g.get("not_subscribed") or 0)
     kind = str(g.get("kind") or "")
-    group = " ".join(x for x in (str(g.get("underlying") or ""), _expiry_words(g.get("expiry")),
+    from shared.contracts.kite_names import INDEX_LABELS
+    underlying = str(g.get("underlying") or "")   # T-4055 (live 19 Nov 2026: "NIFTYNXT50 23 Nov options"): an index by its plain name
+    group = " ".join(x for x in (INDEX_LABELS.get(underlying.upper(), underlying), _expiry_words(g.get("expiry")),
                                   KIND_WORDS.get(kind, kind.lower())) if x)
     text = f"{group}: {count:,} not watched" + (" (rotating)" if rotating else "")
     return {"label": group, "text": text, "count": count}

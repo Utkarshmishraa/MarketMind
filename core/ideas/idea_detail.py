@@ -11,6 +11,8 @@ The cards, in the old Desk's order (act now, watch, information):
 * exit liquidity: the quote's spread, volume and open interest against their limits (a thin or quoteless contract);
 * plan: the idea placed against the index levels the options alert on (the last session's high and low);
 * past results: the backtest figure after costs (advice only, never a block);
+* trigger (T-4237, served beside the cards, drawn as the Signal card): which rule fired, the signal candle and its level, the
+  lag to the alert, the move since and the idea's own late word (ideas/desk_view_trigger.py);
 * events: this idea's alerts and status changes, newest first.
 
 The Size card (Kite's margin), the strike context (the option chain), the chart, the AI note and the lesson are read by
@@ -23,9 +25,10 @@ approves, sizes or orders anything.
 """
 from __future__ import annotations
 
+import logging
 from typing import Any
 
-from ideas import desk_view
+from ideas import clock, desk_view, desk_view_kinds, desk_view_trigger
 from ideas import desk_view_words
 from ideas.desk_view_words import plain, price
 from ideas.desk_view_case import chart_of, lean_of
@@ -34,6 +37,7 @@ from ideas.ideas import desk_row_kinds
 from shared.contracts import kite_names, strategy_legs
 from shared.contracts.numeric import finite_number as _num
 
+_log = logging.getLogger(__name__)
 EVENTS_MAX = 40
 # T-3921: an alert's state now (alerts.service states, as the alert history serves them) in one plain word
 ALERT_STATE_WORDS = {"FIRING": "open", "ACKED": "seen", "RESOLVED": "closed", "EXPIRED": "expired",
@@ -278,6 +282,18 @@ def head(item: dict, lane: str) -> dict:
             "chart": chart_of(item)}
 
 
+def trigger_block(item: dict, index_now: dict | None) -> dict | None:
+    """T-4237: the idea's trigger (ideas/desk_view_trigger.py): the rule, the signal candle and level, the lag, the move
+    since and the idea's own 'late' word. A failure leaves the case without it (and says so in the log), never without
+    its cards."""
+    try:
+        return desk_view_trigger.trigger_of(item, index_now=index_now, today=clock.today(),
+                                            params=desk_view_kinds.config_once()[0])
+    except (ValueError, TypeError, KeyError, AttributeError):
+        _log.warning("desk_idea_trigger_failed event=%s", item.get("event_id"), exc_info=True)
+        return None
+
+
 def build(item: dict, lane: str, *, alerts: list[dict] | None = None, levels: dict | None = None,
           index_now: dict | None = None) -> dict:
     """The case of one idea alert (an inbox item with its full annotation) in monitor lane ``lane``."""
@@ -290,6 +306,7 @@ def build(item: dict, lane: str, *, alerts: list[dict] | None = None, levels: di
     idea = {"event_id": item.get("event_id"), "idea_id": pay.get("idea_id"), "lane": lane, "head": head(item, lane),
             "cards": cards, "size": size_subject(item), "strike": strike_subject(item),
             "chart_instrument": _contract(item).get("instrument_token"), "strategy": strategy_subject(item)}
+    idea["trigger"] = trigger_block(item, index_now)
     if _detail(item).get("my_strategy") or item.get("my_strategy"):
         idea["my_strategy"] = True   # the owner's own setup: the front door refuses this read to anyone else (T-3383)
     return {"view": "desk-idea", "idea": idea, "disclaimer": "Decision support only. Nothing here places an order."}

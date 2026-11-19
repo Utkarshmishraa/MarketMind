@@ -22,7 +22,7 @@
    swiping box: it shrinks and swipes sideways, it never wraps or pushes the chips out), then the chips and the clock group
    (.tail, never shrunk). Below oneRowFrom: two rows (the narrow rules at the end of this file). */
 .bar { position: relative; z-index: 60; display: flex; flex-wrap: nowrap; align-items: center; gap: 0 var(--header-gap); min-height: var(--top-h); box-sizing: border-box;
-  padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--text); white-space: nowrap; min-width: 0; overflow: hidden; }
+  padding: 0 var(--sp5); border-bottom: 1px solid var(--line); background: var(--panel); color: var(--text); white-space: nowrap; min-width: 0; overflow: hidden; }
 /* T-2828 (e2e t1484, nightly 4 Nov): the page links and the clock group's buttons sit against the bar's clipped edges, so
    their outer focus ring was cut; inside the clipping bar the ring is drawn inset, as ui.css does in lists and cards (T-2428) */
 .bar :focus-visible { outline-offset: -2px; }
@@ -30,14 +30,14 @@
   overscroll-behavior-x: contain; scrollbar-width: none; }
 .navs::-webkit-scrollbar { display: none; }   /* T-2169 (owner: no stray visible scrollbars): the row swipes, no bar drawn */
 .navs > :global(.ui-tabs) { flex: none; }
-.nav { display: flex; flex: none; align-items: center; gap: 2px; }
+.nav { display: flex; flex: none; align-items: center; gap: var(--sp1); }
 /* T-2117: compact menu: a 14 px icon and the short label; the long description is the tooltip (nav.js desc) */
-.link { display: inline-flex; align-items: center; gap: 4px; padding: 4px 4px; border-radius: var(--r-control); color: var(--muted); font-size: var(--f14);
+.link { display: inline-flex; align-items: center; gap: var(--sp2); padding: var(--sp2) var(--sp2); border-radius: var(--r-control); color: var(--muted); font-size: var(--f14);
   line-height: 18px; text-decoration: none; }
 .link > svg { flex: none; opacity: .8; }
 .link:hover { color: var(--text); background: var(--panel2); }
 .link[aria-current='page'] { color: var(--text); background: var(--panel2); font-weight: 600; box-shadow: inset 0 -2px 0 var(--text); }
-.end { display: flex; align-items: center; gap: 4px; flex: none; }
+.end { display: flex; align-items: center; gap: var(--sp2); flex: none; }
 .clock { display: inline-block; min-width: 5ch; text-align: right; font-family: var(--font-mono); font-size: var(--f14); color: var(--text);
   font-variant-numeric: tabular-nums; cursor: default; }
 .clock[data-stale='true'] { color: var(--act); }
@@ -60,25 +60,25 @@
 /* T-3941 (click audit 17 Nov 2026: at 1280 and 1920 px the Help menu opened invisibly: absolute inside the header bar,
    whose overflow: hidden keeps its one row, it was clipped below the bar): fixed to the window under the measured header
    + strip at the right edge, so no ancestor clips it and the header row neither grows nor shifts when it opens */
-.menu { position: fixed; right: 8px; top: calc(var(--shell-chrome-h, var(--top-h)) + 4px); z-index: 120; display: grid; gap: 2px; min-width: 230px; padding: 6px;
+.menu { position: fixed; right: 8px; top: calc(var(--shell-chrome-h, var(--top-h)) + 4px); z-index: 120; display: grid; gap: var(--sp1); min-width: 230px; padding: var(--sp3);
   max-height: calc(100dvh - var(--shell-chrome-h, var(--top-h)) - 16px); overflow-y: auto;
   background: var(--panel); border: 1px solid var(--lineStrong); border-radius: var(--radius); box-shadow: var(--shadow-pop); }
 .menu > button, .menuRow > button { border: 0; background: none; color: var(--text); font: inherit; font-size: var(--f14); text-align: left;
-  padding: 6px 8px; border-radius: var(--r-control); cursor: pointer; }
+  padding: var(--sp3) var(--sp4); border-radius: var(--r-control); cursor: pointer; }
 .menu > button:hover, .menuRow > button:hover { background: var(--panel2); }
 .menu > button[aria-checked='true'], .menuRow > button[aria-pressed='true'] { color: var(--ok); background: var(--okBg); }
-.menuRow { display: flex; align-items: center; gap: 4px; padding: 2px 8px; font-size: var(--f12); color: var(--muted); }
+.menuRow { display: flex; align-items: center; gap: var(--sp2); padding: var(--sp1) var(--sp4); font-size: var(--f12); color: var(--muted); }
 .menuRow > span { margin-right: auto; }
-.menuNote { padding: 6px 8px 2px; font-size: var(--f12); color: var(--muted); white-space: normal; max-width: 260px; border-top: 1px solid var(--line); }
-.menuVersion { padding: 6px 8px 2px; font-family: var(--font-mono); font-size: var(--f12); color: var(--faint); border-top: 1px solid var(--line); }
+.menuNote { padding: var(--sp3) var(--sp4) var(--sp1); font-size: var(--f12); color: var(--muted); white-space: normal; max-width: 260px; border-top: 1px solid var(--line); }
+.menuVersion { padding: var(--sp3) var(--sp4) var(--sp1); font-family: var(--font-mono); font-size: var(--f12); color: var(--faint); border-top: 1px solid var(--line); }
 
 /* ---- the shell's two notices (decisions down, a new build): one line UNDER the Market & status strip. Owner 17 Nov 2026
    ("remove banner of alerts its also blocking the index banner"): nothing is drawn over the strip any more (the alert
    banner is retired; these two lay over it since T-2160). In the flow, never over the page top: there (z 50 over the
    drawer's z 30) a notice hid drawer heads and card titles (t1666). They are rare: their line moves the page once ---- */
 .mktSlot { position: relative; min-width: 0; }
-.critNotice { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: max(var(--strip-h), var(--tap-min)); box-sizing: border-box;
-  padding: 0 12px; border: 0; border-bottom: 1px solid var(--critL); background: var(--critBg); color: var(--crit); font: inherit; font-size: var(--f12);
+.critNotice { position: relative; display: flex; align-items: center; gap: var(--sp4); width: 100%; min-width: 0; min-height: max(var(--strip-h), var(--tap-min)); box-sizing: border-box;
+  padding: 0 var(--sp5); border: 0; border-bottom: 1px solid var(--critL); background: var(--critBg); color: var(--crit); font: inherit; font-size: var(--f12);
   text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer; }
 .critNotice > span:not(.critOpen) { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
 .critNotice[data-tone='act'] { background: var(--actBg, var(--panel2)); border-color: var(--actL); }   /* the new-build notice */
@@ -122,15 +122,15 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 /* ---- T-2116: the Market & status strip: one thin row under the header on every page and width ---- */
 /* T-2764 (owner 4 Nov): every price item keeps its full words: the row wraps to another line when they do not fit one
    (never an ellipsis); min-height keeps the one-line height when everything fits */
-.mkt { position: relative; z-index: 55; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; min-height: max(var(--strip-h), var(--tap-min));
-  box-sizing: border-box; padding: 2px 6px; border-bottom: 1px solid var(--line); background: var(--bg); font-family: var(--font-sans);
+.mkt { position: relative; z-index: 55; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp1) 10px; min-width: 0; min-height: max(var(--strip-h), var(--tap-min));
+  box-sizing: border-box; padding: var(--sp1) var(--sp3); border-bottom: 1px solid var(--line); background: var(--bg); font-family: var(--font-sans);
   font-size: var(--f12); line-height: 18px; color: var(--muted); white-space: nowrap; }
 /* ---- owner 4 Nov 2026 / T-3410 (12 Nov): the header's three status items, once, just before the clock (StatusChips.jsx):
    Session, the one Kite chip, the Status button. A chip is never cut (its full words are its title and its popover). ---- */
 .tail { flex: none; margin-left: auto; display: flex; align-items: center; justify-content: flex-end; gap: var(--header-gap); min-width: 0; }
-.chips { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px;
+.chips { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp2);
   min-width: 0; padding: 3px 0; font-size: var(--f12); line-height: 18px; color: var(--muted); }
-.chip { flex: none; box-sizing: border-box; min-height: 20px; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--r-control);
+.chip { flex: none; box-sizing: border-box; min-height: 20px; padding: 0 var(--sp3); border: 1px solid var(--line); border-radius: var(--r-control);
   white-space: nowrap; color: var(--text); text-decoration: none; }
 /* T-2866: each chip keeps the width of its usual words (layout.json header.chipCh), so "Session …" turning into its
    answer never widens the row after the first frame */
@@ -146,19 +146,19 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 .chipWrap { display: inline-flex; flex: none; }
 .chipBtn { min-height: var(--ctl-h); background: none; font: inherit; font-size: var(--f12); line-height: 18px; cursor: pointer; }
 .chipBtn:hover, .chipBtn[aria-expanded='true'] { border-color: var(--lineStrong); background: var(--panel2); }
-.pop { display: block; padding: 8px 10px; background: var(--panel); border: 1px solid var(--lineStrong); border-radius: var(--radius);
+.pop { display: block; padding: var(--sp4) 10px; background: var(--panel); border: 1px solid var(--lineStrong); border-radius: var(--radius);
   box-shadow: var(--shadow-pop); color: var(--text); font-size: var(--f12); line-height: 16px; }
 /* the Status details lie just under the header at its right end (StatusChips sets top to the header's bottom); Learn mode
    keeps them open */
 .statusPop { position: fixed; right: 8px; top: calc(var(--top-h) + 2px); z-index: 120; width: min(440px, calc(100vw - 16px)); box-sizing: border-box;
   white-space: normal; max-height: 60vh; overflow: auto; }
-.popBody, .popRows { display: grid; gap: 6px; }
-.popRows { gap: 4px; }
-.popRow { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; align-items: baseline; }
+.popBody, .popRows { display: grid; gap: var(--sp3); }
+.popRows { gap: var(--sp2); }
+.popRow { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp1) var(--sp4); align-items: baseline; }
 .popRow > b { font-weight: 600; }
 .popLine { grid-column: 1 / -1; color: var(--muted); }
 .pop a { color: var(--up); }
-.mktWarn { padding: 0 6px; line-height: 18px; border: 1px solid var(--actL);
+.mktWarn { padding: 0 var(--sp3); line-height: 18px; border: 1px solid var(--actL);
   border-radius: var(--r-control); background: var(--actBg); color: var(--act); }
 .mktWarn[data-tone='crit'] { border-color: var(--critL); background: var(--critBg); color: var(--crit); }
 :where(.mktWarn) a { color: inherit; }
@@ -168,7 +168,7 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 .tickerTrack { display: flex; align-items: center; min-width: 0; max-width: 100%; }
 .mktTable { flex: 0 1 auto; min-width: 0; border-collapse: collapse; font-size: var(--f12); }
 .mktTable, .mktTable tbody { display: flex; flex-wrap: wrap; gap: 2px var(--ticker-index-gap); }   /* T-2580: layout.json ticker.indexGap */
-.mktTable tr { display: flex; align-items: baseline; gap: 2px; }
+.mktTable tr { display: flex; align-items: baseline; gap: var(--sp1); }
 .mktTable th, .mktTable td { padding: 0; font-size: var(--f12); line-height: 18px; white-space: nowrap; font-weight: 400; }
 .mktTable th { text-align: left; color: var(--text); }
 .mktLink { color: inherit; text-decoration: none; }   /* T-4187: an index name is a link that looks like the name; underline and focus ring on hover and keyboard focus */
@@ -201,14 +201,14 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 
 /* ---- dialogs: keyboard help, tour, phone page menu ---- */
 .help { position: fixed; right: 16px; top: calc(var(--top-h) + 8px); z-index: 120; width: min(340px, calc(100vw - 32px));
-  padding: 12px 14px; display: grid; gap: 8px; background: var(--panel); color: var(--text); border: 1px solid var(--lineStrong); border-radius: var(--radius);
+  padding: var(--sp5) 14px; display: grid; gap: var(--sp4); background: var(--panel); color: var(--text); border: 1px solid var(--lineStrong); border-radius: var(--radius);
   box-shadow: var(--shadow-pop); font-size: var(--f14); }
-.help dl { margin: 0; display: grid; gap: 4px; }
+.help dl { margin: 0; display: grid; gap: var(--sp2); }
 .help dl div { display: flex; gap: 10px; }
 .help dt { min-width: 48px; }
 .help dd { margin: 0; color: var(--muted); }
 .help kbd { font-family: var(--font-mono); font-size: var(--f12); padding: 1px 5px; border: 1px solid var(--lineStrong); border-radius: var(--r-label); }
-.tour { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.tour { margin: 0; padding-left: 18px; display: grid; gap: var(--sp2); }
 .dim { color: var(--faint); font-size: var(--f12); }
 .btn { justify-self: start; border: 1px solid var(--line); background: var(--panel2); color: var(--text); border-radius: var(--r-control); font: inherit;
   font-size: var(--f12); padding: 3px 10px; cursor: pointer; }
@@ -216,8 +216,8 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 /* T-1561: a page with many tabs (Strip.jsx TIGHT_HEADER_TABS; System since Storage) up to 1599: the links and tabs lose
    side padding, so fewer of them swipe out of the one row */
 @media (min-width: 1024px) and (max-width: 1599px) {
-  .bar[data-fit='tight'] .link { padding: 4px 2px; }
-  .bar[data-fit='tight'] :global(.ui-tab) { padding: 4px 3px; }
+  .bar[data-fit='tight'] .link { padding: var(--sp2) var(--sp1); }
+  .bar[data-fit='tight'] :global(.ui-tab) { padding: var(--sp2) 3px; }
 }
 
 /* ---- T-3185 (owner 7 Nov) / T-3410 (owner 12 Nov 2026): one header row from 1024. The widths are layout.json header.fold,
@@ -259,14 +259,14 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
    (the open tab brought into view), then the alerts bell and the ? menu; row 2: the status chips, then the clock and
    Refresh. Every link and tab is a full touch target with its own room, so two tabs never run together. ---- */
 @media (max-width: 1023px) {
-  .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-rows: max(var(--top-h), var(--touch-target)) auto; height: auto; gap: 0 4px; }
+  .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-rows: max(var(--top-h), var(--touch-target)) auto; height: auto; gap: 0 var(--sp2); }
   .navs { grid-column: 1; grid-row: 1; align-self: stretch; }
   .nav { align-self: stretch; align-items: stretch; }
   .link { flex: none; min-height: var(--touch-target); padding: 0 10px; }
-  .navs > :global(.ui-tabs) { align-self: stretch; gap: 4px; }
+  .navs > :global(.ui-tabs) { align-self: stretch; gap: var(--sp2); }
   .navs :global(.ui-tab) { display: inline-flex; align-items: center; min-height: var(--touch-target); padding: 0 10px; }
   .tail, .end { display: contents; }   /* the chips and each clock-group control are grid items of their own here */
-  .chips { grid-column: 1; grid-row: 2; justify-content: flex-start; padding: 4px 0; }
+  .chips { grid-column: 1; grid-row: 2; justify-content: flex-start; padding: var(--sp2) 0; }
   .clock { grid-column: 2; grid-row: 2; align-self: center; }
   .end > [data-control='refresh'] { grid-column: 3; grid-row: 2; align-self: center; }
   .alertsBtn { grid-column: 2; grid-row: 1; align-self: center; }
@@ -278,14 +278,14 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
   .root .content:global(.content-wrap) > :global(main), .root .content:global(.content-wrap) > :global(div) { height: auto; min-height: 100%; }
   .content :global(.ui-page) { height: auto; min-height: 100%; grid-template-rows: auto auto; align-content: start; }
   .content :global(.ui-page[data-kpis='none']) { grid-template-rows: auto; }
-  .bar { padding: 0 8px; }
-  .link { padding: 0 8px; }
+  .bar { padding: 0 var(--sp4); }
+  .link { padding: 0 var(--sp4); }
   /* T-3410: the pages other than the open one are their icons (the name is the link's accessible name), so the open
      page's tabs are in the same row; the chips keep their short words */
   .link:not([aria-current='page']) > span { display: none; }
   .bar [data-short] { font-size: 0; min-width: 0; }
   .bar [data-short]::before { content: attr(data-short); display: inline-block; vertical-align: top; font-size: var(--f12); }
-  .alertsBtn { width: auto; padding: 0 8px; }
+  .alertsBtn { width: auto; padding: 0 var(--sp4); }
   /* owner 17 Nov 2026: a bottom sheet of at most half the screen on a phone; the header and the strip stay in view */
   .rail { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: var(--alerts-sheet-max-h); border-width: 1px 0 0;
     border-radius: var(--radius) var(--radius) 0 0; }

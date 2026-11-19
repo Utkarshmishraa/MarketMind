@@ -30,7 +30,7 @@ describe('a pick row: name, sector, level, price, change, distance', () => {
   it('off-market: the last close with its time, the change against the close before, the distance to the level', () => {
     expect(pickRow(WAITING, null, sectorOf)).toEqual({symbol: 'INFY', sector: 'Information Technology', levels: 'CE above 1,530.00',
       distance: '₹30.00 (2.0 %) to the CE level', price: '₹1,500.00', at: 'Wed 11 Nov close', change: '+₹20.00 (+1.35 %)', tone: 'gain',
-      href: '/home?heatmap=INFY', side: 'CE', changePct: '+1.35 %', near: '2.0% below its trigger 1,530.00'});
+      href: '/home?heatmap=INFY', side: 'CE', changePct: '+1.35 %', near: '2.0% below its trigger 1,530.00', runner: ''});
   });
   it('in session: the live price against the previous close, both levels, a passed level said so', () => {
     const row = pickRow(WAITING, LIVE, sectorOf);

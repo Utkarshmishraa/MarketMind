@@ -556,6 +556,7 @@ def current_keys(conn: sqlite3.Connection, ids: Iterable[str]) -> dict[str, str]
 # append-only log. Written by the tab that owns sound and read back on System. No row at all = no owner tab handled it.
 NOTIFY_SHOWN, NOTIFY_CLICKED, NOTIFY_NOT_SHOWN = "NOTIFY_SHOWN", "NOTIFY_CLICKED", "NOTIFY_NOT_SHOWN"
 DELIVERY_ACTIONS = (NOTIFY_SHOWN, NOTIFY_CLICKED, NOTIFY_NOT_SHOWN)
+BLOCKED_REASON = "blocked by Chrome"   # the reason web/components/alerts-global/chrome-notify.js records when Chrome denies the site
 
 
 def record_delivery(conn: sqlite3.Connection, key: str, action: str, reason: str = "", now: datetime | None = None) -> bool:
@@ -600,6 +601,9 @@ def delivery_read(conn: sqlite3.Connection, session: str, key: str | None = None
             "today": {"alerts": len(chains), "shown": sum(1 for c in chains if c["shown_at"]),
                       "clicked": sum(1 for c in chains if c["clicked_at"]),
                       "not_shown": sum(1 for c in chains if c["not_shown"] and not c["shown_at"]),
+                      # T-3896: a browser Chrome blocked is counted even when another tab showed the firing (it was
+                      # missed there); the owner sees how many firings found a blocked browser
+                      "blocked": sum(1 for c in chains if c["not_shown"] == BLOCKED_REASON),
                       "seen": sum(1 for c in chains if c["shown_at"] and c["seen_at"]),
                       "no_record": len(chains) - len(handled)}}
 

@@ -16,7 +16,7 @@ LANE_GROUP = {"price": "no_price", "spread": "liquidity", "oi": "liquidity", "ti
 # of today's setups. The ONE place these groups are put in words (T-1474: plain words, no codes); equal counts are
 # listed in this order.
 NOT_READY_WORDS = {
-    "backtest": "held by the backtest", "paper_only": "paper only (options are being rebuilt)",
+    "backtest": "held by the backtest",
     "paper": "on paper (the rule is measured before it alerts)",
     "near_exit": "too close to the plan exit", "approved": "already approved", "not_open": "no longer open",
     "too_late": "too late to enter", "market_closed": "market closed", "expiry": "contract expiring",

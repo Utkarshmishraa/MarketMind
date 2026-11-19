@@ -25,6 +25,8 @@ import {LAYOUT} from '@/lib/ui-layout.js';
 import {ACKED_KEY, activeSnoozes, alertsPollMs, canAcknowledge, canDismiss, canSnooze, clearAllPlan, readDaySet,
   readReceipts, snoozeChoices} from './model';
 import {useShellSession} from '@/lib/shell-session';
+import {useServedSchedule} from '@/hooks/query-core';
+import {marketState} from './alert-session';
 import {useMonitorFeed} from './monitor-feed';
 import {restartOffer} from './service-alerts';
 import {alertsHref, ALERT_FOCUS_EVENT, deskFocusOf, NO_ACTIVE_ALERTS} from './alert-count';
@@ -58,6 +60,8 @@ export function SoundButton() {
 
 // T-2126: the owner's Restart button inside a service alert: System's own restart help (T-1519: why, cost, command, a
 // confirmed request the host watchdog decides), loaded only when opened. Never offered for the collector in session.
+// T-4237: an idea alert's signal (rule, signal candle, lag, move since, a small chart), read and drawn only once its details are opened (RailSignal)
+const RailSignal = lazy(() => import('./RailSignal'));
 const RestartHelp = lazy(() => import('../system/ServiceRestart').then((m) => ({default: m.RestartHelp})));
 export function ServiceRestartControl({service, readOnly}) {
   const session = useShellSession();
@@ -102,7 +106,8 @@ function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, onOpen = nu
     <span className={styles.when} title={item.at ? timestampAge(item.at, now).title || undefined : undefined}>{view.time}</span>
   </>;
   const record = Array.isArray(item.record) ? item.record : [];
-  const extra = item.number || item.service || item.snoozedUntil || record.length;
+  const signal = Boolean(item.desk && !item.trade && item.kind === 'idea' && item.focus && item.event !== 'IDEA_GROUP' && item.event !== 'IDEA_TAKEN');
+  const extra = item.number || item.service || item.snoozedUntil || record.length || signal;
   return (
     <li className={styles.item} data-tier={item.tier} data-alert={item.id} data-event={item.event}>
       {/* owner 17 Nov 2026: one line per alert: the contract's name, its state word and the time; the line itself opens
@@ -120,6 +125,7 @@ function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, onOpen = nu
               {/* how past alerts of this kind did after the fact: a label, never the alert's word, tier or sound */}
               {record.length ? <div className={styles.line} data-testid="alert-record">{record.map((c) =>
                 <Chip key={c.text} tone={c.tone}>{c.text}</Chip>)}</div> : null}
+              {signal ? <Suspense fallback={null}><RailSignal eventId={item.focus} /></Suspense> : null}
               {item.service ? <ServiceRestartControl service={item.service} readOnly={readOnly} /> : null}
               {item.snoozedUntil ? <div className={styles.line} data-testid="alert-snoozed-until">Snoozed until {hm(item.snoozedUntil)} IST</div> : null}
               {seeable || snoozable.length || dismissable ? <div className={styles.actions}>
@@ -139,6 +145,8 @@ function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, onOpen = nu
           </details>
         ) : null}
       </div>
+      {/* owner 19 Nov 2026: a trade alert still open after the close says so calmly: no flash, no sound, no running age */}
+      {item.afterClose ? <div className={styles.line} data-testid="alert-after-close">{item.line}</div> : null}
     </li>
   );
 }
@@ -177,6 +185,7 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
   const [version, setVersion] = useState(0);
   const [fold, setFold] = useState({snoozed: false});
   const firstSeen = useRef(new Map());
+  const schedule = useServedSchedule();   // the served session schedule (shell's one config read): after the close a trade alert is a calm row
   const knownActNow = useRef(null);   // the act-now ids this tab has already counted (null until the first answer)
   const [pulse, setPulse] = useState(null);   // the newest act-now alert that arrived while this tab was open
   const box = useMemo(() => {
@@ -188,9 +197,9 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
     return alertBox({monitor: feed.data, error: feed.error, feedAt: feed.at, now, firstSeen: firstSeen.current,
       received: readReceipts(storage(), fx.istDayOf(now)),
       isAcked: (id) => local.has(id) || server.has(id), snoozedUntil: (id) => snoozes.get(id) ?? null,
-      isDismissed: (id) => dismissed.has(id)});
+      isDismissed: (id) => dismissed.has(id), market: marketState(schedule, now)});
     // version: re-read the local acknowledgements after a Seen click
-  }, [feed, now, version]);
+  }, [feed, now, version, schedule]);
   // owner 10 Nov 2026: a folded row stands for all its repeats; Seen, Snooze and Dismiss act on every one of them
   const seen = useCallback((item) => { membersOf([item]).forEach((m) => onAck?.(m)); setVersion((v) => v + 1); }, [onAck]);
   const snoozeAll = useMemo(() => (onSnooze ? (item, minutes) => Promise.all(membersOf([item]).map((m) => onSnooze(m, minutes))) : null), [onSnooze]);

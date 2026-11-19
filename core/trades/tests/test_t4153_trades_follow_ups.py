@@ -21,7 +21,7 @@ def test_two_targets_hit_in_one_pass_show_the_higher_as_the_last_alert():
                        {"type": "TARGET_1_HIT", "at": PASS, "summary": "T1 115.00 reached"},
                        {"type": "TARGET_2_HIT", "at": PASS, "summary": "T2 122.00 reached"}]}
     alert = view_lines.latest_alert(item)
-    assert alert == {"type": "TARGET_2_HIT", "at": PASS, "help": "T2 122.00 reached"}   # old: TARGET_1_HIT
+    assert alert == {"type": "TARGET_2_HIT", "at": PASS, "help": "T2 122.00 reached", "action": None}   # old: TARGET_1_HIT
     # a later alert still wins over both
     later = {"events": item["events"] + [{"type": "STOP_NEAR", "at": "2026-11-17T05:00:00+00:00", "summary": "near"}]}
     assert view_lines.latest_alert(later)["type"] == "STOP_NEAR"

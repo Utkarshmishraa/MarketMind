@@ -1,4 +1,4 @@
-const MAX_WATCHED_CHARTS = 12;
+const MAX_WATCHED_CHARTS = 60;   // T-3758: the server's bound (core/trades/personal_watch.py MAX_WATCHED)
 const STORAGE_KEY = 'marketmind.chart.manual-watch.v1';
 const EXCHANGES = new Set(['NSE', 'BSE', 'NFO', 'BFO']);
 
@@ -40,7 +40,8 @@ export function removeManualWatchItem(items, key) {
   return normalizeManualWatch(items).filter(item => manualWatchKey(item) !== key);
 }
 
-export function readManualWatch(storage) {
+/** T-3758: the old browser list, read once for the one-time import to the server (lib/personal-watch importWatch). */
+export function readLegacyWatch(storage) {
   try {
     return normalizeManualWatch(JSON.parse(storage?.getItem(STORAGE_KEY) || '[]'));
   } catch {
@@ -48,7 +49,7 @@ export function readManualWatch(storage) {
   }
 }
 
-export function writeManualWatch(storage, items) {
-  storage?.setItem(STORAGE_KEY, JSON.stringify(normalizeManualWatch(items)));
+/** T-3758: the list lives on the server now; the old browser key is deleted once the server has it (retire = delete). */
+export function clearLegacyWatch(storage) {
+  try { storage?.removeItem(STORAGE_KEY); } catch { /* storage blocked: the key stays, the server list is the truth */ }
 }
-

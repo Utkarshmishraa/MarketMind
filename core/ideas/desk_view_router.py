@@ -43,11 +43,12 @@ IDEAS_KEPT = 64                  # owner 9 Nov: selected ideas' cases kept (each
 class DeskView:
     """The kept Desk view and the one build of it at a time."""
 
-    def __init__(self, latest, bus=None, indices=None, watch=None, detail=None) -> None:
+    def __init__(self, latest, bus=None, indices=None, watch=None, detail=None, standing=None) -> None:
         self.latest = latest                 # async (key) -> (monitor result, meta)
         self.detail = detail                 # owner 9 Nov: async (event_id) -> the idea's full record (case-file read)
         self.ideas: dict[str, tuple[tuple, bytes]] = {}   # event_id -> (inputs, body) of the selected ideas' cases
         self.indices = indices or (lambda: None)   # the last index answer the service already read (no read here)
+        self.standing = standing             # owner 19 Nov 2026: () -> {family: its paper only view} (ideas/family_standing.views)
         self.watch = watch                   # T-3287: async () -> the Watch band's inputs (desk_view._watch)
         self.bus = bus if bus is not None and hasattr(bus, "add_listener") else None
         self.entry: dict | None = None       # {body, etag, version, inputs, built_at, build_ms}
@@ -136,7 +137,8 @@ class DeskView:
         from ideas import clock
         from ideas.ideas import priority_list
         priority = await asyncio.to_thread(priority_list.current, clock.today().isoformat())
-        body = await asyncio.to_thread(desk_view.build, result, meta, error, watch, priority)
+        standing = await asyncio.to_thread(self._standing)
+        body = await asyncio.to_thread(desk_view.build, result, meta, error, watch, priority, standing)
         build_ms = round((time.perf_counter() - started) * 1000, 1)
         built_at = datetime.now(timezone.utc).isoformat()
         raw = json.dumps({**body, "built_at": built_at, "build_ms": build_ms}, separators=(",", ":")).encode()
@@ -148,6 +150,16 @@ class DeskView:
         if old is not None and old["version"] != entry["version"]:
             self._publish(entry)
         return entry
+
+    def _standing(self) -> dict | None:
+        """The paper only families' views; a failed read is logged and the rows are served as they are (never a failed Desk)."""
+        if self.standing is None:
+            return None
+        try:
+            return self.standing()
+        except Exception as exc:  # noqa: BLE001
+            _log.warning("desk_view_standing_failed error=%s", type(exc).__name__)
+            return None
 
     def _publish(self, entry: dict) -> None:
         if self.bus is None or not hasattr(self.bus, "change"):
@@ -312,9 +324,9 @@ def watch_day(now: datetime):
     return day, True
 
 
-def build_router(monitor_snapshot, bus=None, indices=None, watch=None, detail=None) -> APIRouter:
+def build_router(monitor_snapshot, bus=None, indices=None, watch=None, detail=None, standing=None) -> APIRouter:
     router = APIRouter()
-    view = DeskView(monitor_snapshot.latest, bus, indices, watch, detail)
+    view = DeskView(monitor_snapshot.latest, bus, indices, watch, detail, standing)
     router.desk_view = view
     days = desk_view_days.DayViews()
     router.desk_days = days

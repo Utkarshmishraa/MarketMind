@@ -103,3 +103,15 @@ def test_t2671_a_premium_figure_other_than_the_cards_fails():
 
 def test_t2671_no_premium_figure_may_be_stated_when_the_card_has_no_price():
     assert check("Data quality: live quote, last price 40.95.", priced(None))
+
+
+def test_t4155_the_retry_reason_does_not_say_no_entry_yet_for_an_idea_whose_alert_fired():
+    """T-4155: the retry said 'has no entry yet' even when the card's own state is 'the alert fired at the entry level, the
+    entry is not triggered now', so a correct answer was pushed towards a statement the card does not make. The reason
+    names the card's own words instead."""
+    fired = evidence(False, "live", "the option has a live quote (1 seconds old)")
+    fired["idea"]["card_state"]["entry"] = ("not entered: the alert fired at the entry level 120.50, the price now is "
+                                            "118.00 (under it, the entry 2.1 % away), so the entry is not triggered now")
+    errors = check("Why it fired: the idea has entered.", fired)
+    assert errors and "has no entry yet" not in errors[0] and "card_state.entry" in errors[0]
+    assert "the alert fired at the entry level" in errors[0]

@@ -361,6 +361,7 @@ class EngineBars:
                          # T-4024: answers that lacked an ended bucket: asked once more / still short (history answered)
                          "engine_reread_short": 0, "engine_short": 0}
         self._transport_failures = 0          # T-3024: in a row
+        self._announced: str | None = None    # T-4074: the reason of the outage already said in the log (one line per outage)
         self.meter = BarMeter()
         self.option_meter = BarMeter(name="option")   # T-2028: option contracts' comparison, apart from underlyings
 
@@ -379,7 +380,11 @@ class EngineBars:
     def _back_off(self, seconds: float, why: str) -> None:
         self._down_until = self._clock() + seconds
         self.counters["engine_unavailable"] += 1
-        _log.info("engine_bars_unavailable reason=%s retry_s=%.0f", why, seconds)
+        # T-4074 (17 Nov 2026: a line every 5 minutes all night when the collector's rest record was missing): said once
+        # per outage and reason; the next answer from the engine ends the outage, so the next one says itself again
+        if why != self._announced:
+            self._announced = why
+            _log.info("engine_bars_unavailable reason=%s retry_s=%.0f", why, seconds)
 
     def _transport_failure(self, why: str) -> None:
         """T-3024: the next rung of TRANSPORT_BACKOFF_S. Reads that were in flight when the first one failed are the same
@@ -435,6 +440,7 @@ class EngineBars:
         if parsed is None:
             self._back_off(ENDPOINT_BACKOFF_S, "malformed")
             return None
+        self._announced = None   # T-4074: the engine answered: its next outage is news again
         remember_first_bar(token, body, parsed[2])
         return parsed
 

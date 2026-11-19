@@ -75,10 +75,10 @@ def test_a_slow_rebuild_does_not_delay_a_concurrent_read(slow_list):
     market._catalogue_state["worker"].join(5)
     fresh = market.catalogue()
     assert fresh["ist_day"] == TODAY and "quality" not in fresh
-    assert [r["symbol"] for r in fresh["indices"]] == ["NIFTY 50", "NIFTY BANK"]
+    assert [r["symbol"] for r in fresh["indices"] if r.get("exchange") != "BSE"] == ["NIFTY 50", "NIFTY BANK"]   # T-4008: plus BSE rows
     assert calls == ["NSE"]                            # the list is still read once per session day
     stored = json.loads(market._catalogue_path().read_text(encoding="utf-8"))
-    assert stored["ist_day"] == TODAY and len(stored["indices"]) == 2   # the next restart starts from today's
+    assert stored["ist_day"] == TODAY and len([r for r in stored["indices"] if r.get("exchange") != "BSE"]) == 2   # the next restart starts from today's
 
 
 def test_built_once_per_list_version(slow_list):

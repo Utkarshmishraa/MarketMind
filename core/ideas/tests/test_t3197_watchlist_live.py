@@ -186,10 +186,64 @@ def test_every_read_within_the_shared_period_is_one_batch_for_all_the_cards(clie
     client.client.get("/api/ideas/premarket-plan/watchlist-live")
     assert client.batches == [["NSE:PIIND"]]
     assert first["picks"]["PIIND"]["pct"] == -1.2 and first["label"] == "RESEARCH"
-    moved = prr.clk.monotonic() + prr.WATCHLIST_LIVE_CACHE_S + timedelta(seconds=1).total_seconds()
+    # T-4038: past the stale limit the read waits for a new batch (younger answers are served at once, see the next test)
+    moved = prr.clk.monotonic() + prr.WATCHLIST_LIVE_STALE_S + timedelta(seconds=1).total_seconds()
     monkeypatch.setattr(prr.clk, "monotonic", lambda: moved)
     client.client.get("/api/ideas/premarket-plan/watchlist-live")
     assert len(client.batches) == 2
+
+
+def test_t4038_an_answer_past_the_shared_period_is_served_at_once_while_one_read_replaces_it(monkeypatch):
+    """Old code: every read after the 5 s period waited for the quote batch (live 1.0 s under a lock, 32-47 browser reads per
+    15 min). Now an answer up to WATCHLIST_LIVE_STALE_S old is served at once and ONE background read replaces it."""
+    import asyncio
+
+    import httpx
+    gate = asyncio.Event()
+    batches: list = []
+
+    async def slow_quotes(names):
+        batches.append(list(names))
+        if len(batches) > 1:
+            await gate.wait()           # the background read waits here
+        return [_quote(98.8 + len(batches) / 10, 100.5, 98.5)]
+    app = FastAPI()
+    app.include_router(prr.build_router(SimpleNamespace(), SimpleNamespace(database_path="x", daily_bars_since=None), None, None,
+                                        SimpleNamespace(fetch_zerodha_quotes=slow_quotes), SimpleNamespace(insight_data_url=""),
+                                        market_context=object()))
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(prr.clk, "now", lambda tz=None: IN_SESSION)
+    monkeypatch.setattr(prr.clk, "monotonic", lambda: clock["t"])
+    monkeypatch.setattr(twr, "live_inputs", lambda *_a: _inputs(_pick()))
+
+    async def until(done, seconds: float = 10.0) -> None:
+        """The background read takes its inputs on a worker thread, so a loop turn is not enough: wait (bounded) for it."""
+        async def poll():
+            while not done():
+                await asyncio.sleep(0.01)
+        await asyncio.wait_for(poll(), seconds)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://x") as c:
+            first = (await c.get("/api/ideas/premarket-plan/watchlist-live")).json()
+            clock["t"] += prr.WATCHLIST_LIVE_CACHE_S + 1               # past the shared period, inside the stale limit
+            second = await asyncio.wait_for(c.get("/api/ideas/premarket-plan/watchlist-live"), 1)   # old code: waits for the gate
+            await until(lambda: len(batches) == 2)                      # ONE read started behind the served answer
+            assert second.json() == first
+            again = await asyncio.wait_for(c.get("/api/ideas/premarket-plan/watchlist-live"), 1)
+            assert again.json() == first and len(batches) == 2          # a second read starts no second background read
+            gate.set()
+
+            async def renewed_body():
+                while True:     # the read that was started behind the served answer lands: the next read has its answer
+                    body = (await c.get("/api/ideas/premarket-plan/watchlist-live")).json()
+                    if body["picks"]["PIIND"]["price"] != first["picks"]["PIIND"]["price"]:
+                        return body
+                    await asyncio.sleep(0.01)
+            return first, await asyncio.wait_for(renewed_body(), 10)
+    first, renewed = asyncio.run(run())
+    assert renewed["picks"]["PIIND"]["price"] != first["picks"]["PIIND"]["price"]   # the next read has the new answer
+    assert len(batches) == 2
 
 
 def test_a_failed_quote_batch_is_said_on_the_card_never_an_error(monkeypatch):

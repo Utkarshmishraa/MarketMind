@@ -17,7 +17,7 @@ def test_indices_and_members_do_not_use_orchestrator(monkeypatch,tmp_path):
         assert request.url.path.endswith('ind_niftynext50list.csv')
         return httpx.Response(200,text='Company Name,Industry,Symbol\nExample,Finance,EXAMPLE\n')
     with httpx.Client(transport=httpx.MockTransport(source)) as client:
-        assert len(market.catalogue(client)['indices'])==2
+        assert len([r for r in market.catalogue(client)['indices'] if r.get('exchange')!='BSE'])==2   # T-4008: plus the BSE rows
         assert market.members('NIFTY NEXT 50',client)['members'][0]['provider_symbol']=='NSE:EXAMPLE'
         assert market.members('UNKNOWN INDEX',client)['status']=='UNSUPPORTED'
 
@@ -59,7 +59,7 @@ def test_kite_index_spellings_resolve_and_unverified_indices_are_flagged(monkeyp
         {'instrument_token':'2','tradingsymbol':'NIFTY MICROCAP250','name':'','segment':'INDICES'},
         {'instrument_token':'3','tradingsymbol':'INDIA VIX','name':'','segment':'INDICES'}]}
     with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200,json=rows))) as client:
-        flags={r['symbol']:r['has_members'] for r in market.catalogue(client)['indices']}
+        flags={r['symbol']:r['has_members'] for r in market.catalogue(client)['indices'] if r.get('exchange')!='BSE'}   # T-4008: the BSE rows have their own test
     assert flags=={'NIFTY BANK':True,'NIFTY MICROCAP250':False,'INDIA VIX':False}
 
 

@@ -76,7 +76,7 @@ const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replac
 const CODES = /\bT-\d|\b[A-Z]{2,}_[A-Z0-9_]+\b/;
 
 async function render(name = 'results') {
-  F.views = {families: FAMILIES, run: FAMILIES, 'research-rules': RESEARCH, 'my-strategies': MINE};
+  F.views = {families: FAMILIES, run: FAMILIES, 'research-rules': RESEARCH, 'my-strategies': MINE, notebook: NOTEBOOK};
   const {default: Page} = await import('../components/backtesting/BacktestPage.jsx');
   const {default: Results} = await import('../components/backtesting/ResultsTab.jsx');
   const {DrawerProvider} = await import('../components/ui/Drawer.tsx');
@@ -84,7 +84,13 @@ async function render(name = 'results') {
   return renderToStaticMarkup(<DrawerProvider><V /></DrawerProvider>);
 }
 const cardIds = html => [...html.matchAll(/data-card="([^"]+)"/g)].map(m => m[1]);
-const READS = ['orchestrator/backtest-view/families', 'orchestrator/backtest-view/my-strategies', 'orchestrator/backtest-view/research-rules'];
+const READS = ['orchestrator/backtest-view/families', 'orchestrator/backtest-view/my-strategies', 'orchestrator/backtest-view/research-rules',
+  'orchestrator/backtest-view/notebook'];   // T-3774: the research notebook's own prepared read
+// T-3774: the notebook tab's body (core/ideas/research_notebook.py), a library with one graded rule
+const NOTEBOOK = {tab: 'notebook', run: RUN, rebuilding: [], parts: {}, notebook: {state: 'OK', label: 'RESEARCH · NOT CERTIFIED', count: 1,
+  counts: {'No edge yet': 1}, holdout: {reads: 0}, gaps: [], rows: [{key: 'CCI_20', title: 'CCI(20): oversold', source: 'Research library', grade: 'NO EDGE',
+    grade_word: 'No edge yet', window: null, scope: '', timeframe: null, side: null, costs: null, trades: null, mean_net_pct: null,
+    verdict: 'No edge found yet.', next_step: null, decay: null, search: 'cci'}]}};
 
 describe('the families table: one row per family and side, graded, best grade first', () => {
   it('rows carry the grade word, trades, win %, the after-cost result and the last run; untested families come last', () => {
@@ -236,7 +242,7 @@ describe('research rules: by market type, graded over plain buying', () => {
   it('T-3404: ONE card holds the library, fired today and the market cells (was three cards)', async () => {
     const html = await render();
     // T-3635: the rules by family are their own card; the library's night, fired today and market cells stay ONE card
-    expect(cardIds(html).filter(id => /research|library|market|fired/.test(id))).toEqual(['research-families', 'research-rules']);
+    expect(cardIds(html).filter(id => /research|library|market|fired/.test(id))).toEqual(['research-families', 'research-rules', 'research-notebook']);
     expect((html.match(/data-testid="research-cell"/g) || []).length).toBe(2);
     const visible = text(html);
     for (const fact of ['Last night', 'Waiting', '1 rule ', 'Fired today', 'By market type', '2 scored', 'CCI(20) · stocks', 'Trending up']) expect(visible).toContain(fact);
@@ -255,8 +261,9 @@ describe('research rules: by market type, graded over plain buying', () => {
 describe('Results: one card per kind of detail, act / watch / info first', () => {
   it('T-3404 / T-3635: summary, my strategies, winning now, rules by family, the day, idea types, research rules; every card has a title', async () => {
     const html = await render();
-    expect(cardIds(html)).toEqual(['my-strategies', 'winning-now', 'research-families', 'my-strategies-day', 'families', 'research-rules']);   // UI spec RR5: the summary is the KPI strip
-    expect((html.match(/<h2>[^<]+<\/h2>/g) || []).length).toBe(6);
+    expect(cardIds(html)).toEqual(['my-strategies', 'winning-now', 'research-families', 'my-strategies-day', 'families', 'research-rules',
+      'research-notebook']);   // UI spec RR5: the summary is the KPI strip; T-3774: the research notebook ends the page
+    expect((html.match(/<h2>[^<]+<\/h2>/g) || []).length).toBe(7);
   });
 
   it('T-3404: My strategies is one table, a row per setup (live with an edge first), with the facts the old cards showed', async () => {
