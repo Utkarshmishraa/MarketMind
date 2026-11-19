@@ -44,6 +44,7 @@ from ideas.mood import record as rec
 
 _log = logging.getLogger(__name__)
 CALLER = "ideas-mood"
+BREADTH_REREADS = 3   # T-4222: a breadth read that left members unquoted is repeated this many times a read point
 UPSTREAM_S = 3.0   # technical: one upstream read's deadline (a slow source is a missing part, never a slow page)
 STOCK_CACHE_MAX = 400   # technical: kept stock moods (oldest dropped first)
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
@@ -243,7 +244,7 @@ class MoodService:
         self._stocks: dict[str, tuple[float, dict, tuple]] = {}   # symbol -> (kept at, mood, (IST day, in session))
         self._stocks_due: set[str] = set()                    # T-3835: served past their window, rebuilt behind the read
         self._stocks_refresh: asyncio.Future | None = None
-        self._breadth_reads: dict[str, tuple[datetime, list[dict]]] = {}   # key -> (when the quotes were read, quotes)
+        self._breadth_reads: dict[str, tuple[datetime, list[dict], int]] = {}   # key -> (when the quotes were read, quotes, re-reads made)
         self._chain_reads: dict[str, tuple] = {}   # non-warmed index -> (read point, context, chain, final)
         self._fetched: dict[str, datetime] = {}    # cache key -> when its value was read (a part's own time)
         self._members: dict[str, tuple] = {}       # index -> (day, member list body) / (day, point, None) after a failure
@@ -361,16 +362,26 @@ class MoodService:
                             if first else "breadth is read at the fixed read times", source=scope)
             return {**out, "refresh": POINTS, "scope": scope}
         key = f"breadth:{basis_key}:{point[0]}:{point[1]}"
-        if key not in self._breadth_reads:
+        # T-4222 (live 19 Nov 2026: Midcap NIFTY counted '13 up, 1 down of 14' of its 25 members while Home counted 22 up, 3
+        # down of 25): market-data answers a name its stream and REST cache do not hold yet as ``pending`` and the read
+        # kept that partial answer for the whole read point. A read that left some of the list unquoted is repeated
+        # (at most BREADTH_REREADS times a point, on the next builds) and says how many members it did not quote.
+        def short(kept) -> bool:
+            have = {str(q.get("symbol")) for q in kept[1] if isinstance(q, dict)}
+            return kept[2] < BREADTH_REREADS and any(n not in have for n in names)
+        kept = self._breadth_reads.get(key)
+        if kept is None or short(kept):
             async with self._locks.setdefault(key, asyncio.Lock()):
-                if key not in self._breadth_reads:
+                kept = self._breadth_reads.get(key)
+                if kept is None or short(kept):
                     quotes = await self.inputs.quotes(names) if names else []
-                    for old in [k for k in self._breadth_reads if k.split(":")[1] == basis_key]:
+                    for old in [k for k in self._breadth_reads if k != key and k.split(":")[1] == basis_key]:
                         del self._breadth_reads[old]   # one kept read per basis
                         self._locks.pop(old, None)
-                    self._breadth_reads[key] = (clk.now(), quotes)
-        read_at, quotes = self._breadth_reads[key]
-        part = P.breadth(quotes, self.cfg, basis=scope, index_change_pct=index_change_pct, as_of=read_at.isoformat())
+                    self._breadth_reads[key] = (clk.now(), quotes, kept[2] + 1 if kept else 0)
+        read_at, quotes, _tries = self._breadth_reads[key]
+        part = P.breadth(quotes, self.cfg, basis=scope, index_change_pct=index_change_pct, as_of=read_at.isoformat(),
+                         listed=len(names))
         part["reason"] = f"{scope}: {part['reason']}"
         part.update(refresh=POINTS, scope=scope)
         return part
@@ -599,7 +610,7 @@ class MoodService:
                                 max_pain=(ctx.get("max_pain") or {}).get("strike"), opening_walls=opening,
                                 previous_walls=self._mark(prev.isoformat(), root, "last"), iv_history=ivs,
                                 atm_iv_open=(opening or {}).get("atm_iv"), source="recorded option chain (market-data, Kite)",
-                                as_of=ctx.get("as_of"))
+                                as_of=ctx.get("as_of"), no_direction=ctx.get("no_direction"))
             if opening and pos["facts"].get("atm_iv_change_today") is not None:
                 pos["facts"]["atm_iv_change_basis"] = f"since the first read at {_parse(opening['at']).astimezone(IST):%H:%M}"
             if mc.in_session(now, sched) and pos["status"] == P.OK:
