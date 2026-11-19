@@ -36,6 +36,7 @@
       "india_impact": [],
       "rank_score": 27.5,
       "provider_sentiment": null,
+      "provider_category": null,
       "topic": null,
       "detail": "SOURCE_TEXT",
       "first_reported_at": "2026-10-21T09:30:00+00:00",
