@@ -49,7 +49,7 @@ def test_tick_spool_retention_survey_reads_the_last_clean_up(tmp_path):
     assert row["state"] == "ok" and row["first_day"] == row["last_day"] == "2026-10-23"   # the record is not a day
     assert row["cleanup"] == {"expected_hours": 36, "by": SPOOL["cleanup"]["by"], "state": "ok",
                               "at": "2026-10-23T10:40:00+00:00", "removed": 2, "compacted_late": 1,
-                              "kept_uncompacted": [], "failed": []}
+                              "kept_uncompacted": [], "kept": [], "failed": []}   # T-3962 added "kept": the days kept on purpose
 
 
 def test_tick_spool_retention_survey_says_none_without_a_record(tmp_path):
