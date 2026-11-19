@@ -9,6 +9,7 @@ stock entries are the curated aliases the universe keeps for traded symbols.
 from __future__ import annotations
 
 import json
+import re
 import urllib.parse
 
 
@@ -221,21 +222,41 @@ def build_sources() -> list[dict]:
     return sources
 
 
+def _words(pattern: str) -> re.Pattern:
+    return re.compile(rf"(?<![a-z0-9])(?:{pattern})(?![a-z0-9])")
+
+
+# T-3968 (News > India, 17 Nov: "Australia sells A$6 billion of new 2057 Treasury bond" and "JGB yields climb ..." under
+# "India effect"): the channel words were searched as letters anywhere in the text ("trade" in "traders", "oil" in
+# "turmoil"), and any country's bond or yield counted as the rates channel. They are whole words now; a treasury or a
+# yield is the channel only when the story names the United States, and a dollar only when it is not another country's.
+_US_NAMED = _words(r"us|u\.s\.?|united states|america|american")
+_US_DEBT = _words(r"treasury|treasuries|yields?")
+_DOLLAR = re.compile(r"(?<![a-z0-9])(?<!australian )(?<!canadian )(?<!new zealand )(?<!singapore )(?<!hong kong )"
+                     r"(?<!taiwan )dollars?(?![a-z0-9])")
+_CHANNELS = [
+    (_words(r"oil|oils|brent|opec|shipping|middle east"), 'Energy / transport',
+     'Oil and freight changes may affect India’s import bill, inflation, airlines and energy margins.'),
+    (_words(r"fed|federal reserve|fomc|ecb|interest rates?|dollar index|dxy"), 'Rates / currency / capital flows',
+     'Global rates and the dollar may affect the rupee, foreign flows and valuation pressure.'),
+    (_words(r"china|pmi|copper|steel"), 'Metals / global demand',
+     'Changes in global demand may affect Indian metal producers and commodity input costs.'),
+    (_words(r"tariffs?|trade|semiconductors?|technology|nasdaq"), 'Exports / technology',
+     'Trade and technology developments may affect Indian exporters and IT demand.'),
+    (_words(r"inflation|cpi|rbi|monetary"), 'Inflation / monetary policy',
+     'Inflation developments may change rate expectations and interest-sensitive sector conditions.'),
+]
+
+
 # Conditional transmission channels, not claimed causes or trade signals (moved from server news_context.py).
 def india_channels(title, description=''):
-    text = (title + ' ' + description).lower()
-    rules = [
-        (('oil', 'brent', 'opec', 'shipping', 'middle east'), 'Energy / transport',
-         'Oil and freight changes may affect India’s import bill, inflation, airlines and energy margins.'),
-        (('fed', 'treasury', 'yield', 'dollar', 'interest rate', 'ecb'), 'Rates / currency / capital flows',
-         'Global rates and the dollar may affect the rupee, foreign flows and valuation pressure.'),
-        (('china', 'pmi', 'copper', 'steel'), 'Metals / global demand',
-         'Changes in global demand may affect Indian metal producers and commodity input costs.'),
-        (('tariff', 'trade', 'semiconductor', 'technology', 'nasdaq'), 'Exports / technology',
-         'Trade and technology developments may affect Indian exporters and IT demand.'),
-        (('inflation', 'cpi', 'rbi', 'monetary'), 'Inflation / monetary policy',
-         'Inflation developments may change rate expectations and interest-sensitive sector conditions.'),
-    ]
+    text = re.sub(r"\s+", " ", f"{title} {description}".lower())
+
+    def named(pattern: re.Pattern, channel: str) -> bool:
+        if pattern.search(text):
+            return True
+        return channel.startswith('Rates') and bool(_DOLLAR.search(text) or (_US_DEBT.search(text) and _US_NAMED.search(text)))
+
     return [{'channel': channel, 'interpretation': explanation,
              'evidence_type': 'POSSIBLE_TRANSMISSION_NOT_PROVEN_CAUSATION'}
-            for words, channel, explanation in rules if any(word in text for word in words)]
+            for pattern, channel, explanation in _CHANNELS if named(pattern, channel)]

@@ -16,7 +16,7 @@ from functools import lru_cache
 
 from aiad.news import collector, official
 from aiad.news.taxonomy import ROUTINE
-from aiad.news.sources import GENERAL_FEEDS
+from aiad.news.sources import GENERAL_FEEDS, india_channels
 from aiad.news.store import epoch_of
 
 NEAR_HOURS = 18      # reworded headlines older than this apart are a later story ("Sensex rallies" comes daily)
@@ -181,7 +181,10 @@ def merged_story(group: list[dict]) -> dict:
                             and s["entity"].get("status") == "RESOLVED" and s["entity"].get("symbol") in symbols),
                            rep.get("entity")),
             "macro_factors": list(dict.fromkeys(f for s in group for f in s.get("macro_factors") or [])),
-            "india_impact": list({c.get("channel"): c for s in group for c in s.get("india_impact") or []}.values()),
+            # T-3968: the channels are read from each report's own text by today's rule (sources.india_channels),
+            # so a stored channel of the old letter search ("trade" in "traders") is not served again
+            "india_impact": list({c["channel"]: c for s in group
+                                  for c in india_channels(str(s.get("title") or ""), own_text(s))}.values()),
             "provenance": {**prov, **union, "source_count": len(union["sources"]),
                            "cluster_size": sum(int((s.get("provenance") or {}).get("cluster_size") or 1) for s in group)},
             "reports": reports[:MAX_REPORTS], "report_count": len(group)}
