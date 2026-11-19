@@ -69,9 +69,11 @@ export interface NewsKpiInput {
   failed?: boolean;
   now?: number;
   closed?: boolean;
+  /** T-3952: set when the window holds more stories on your names than the names read took (`read` of `total`) */
+  namesCut?: {read: number; total: number};
 }
 
-export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {stories, view, mineState = 'ok', aiOff = false, aiBusy = '', failed = false, now = Date.now(), closed = false}: NewsKpiInput): NewsKpi[] {
+export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {stories, view, mineState = 'ok', aiOff = false, aiBusy = '', failed = false, now = Date.now(), closed = false, namesCut}: NewsKpiInput): NewsKpi[] {
   const bodies = pages.filter(Boolean) as Body[];
   const first = bodies[0];
   const [[i0, l0, h0, s0], [i1, l1, h1, s1], [i2, l2, h2, s2], [i3, l3, h3, s3], [i4, l4, h4, s4]] = IDS;
@@ -106,7 +108,9 @@ export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {storie
   const count = (id: string, label: string, help: string, source: string, rows: ReadonlyArray<SymbolRow>, tone: NewsKpi['state']): NewsKpi =>
     (mineState === 'none' ? {id, label, value: null, reason: noneWhy, help, source, ...base}
       : {id, label, value: String(rows.length), unit: rows.length === 1 ? 'stock' : 'stocks',
-        change: `${stories_(rows)} ${stories_(rows) === 1 ? 'story' : 'stories'}`, state: rows.length ? tone : 'info', help, source, ...base});
+        change: `${stories_(rows)} ${stories_(rows) === 1 ? 'story' : 'stories'}`, state: rows.length ? tone : 'info', help, source, ...base,
+        // T-3952: counted from the newest stories only when the window holds more than the names read takes
+        ...(namesCut ? {reason: `Counted from the newest ${namesCut.read} of ${namesCut.total} stories on your names in this window`} : {})});
   // a line that says "no story" is not a stock in the news
   return [count(i0, l0, h0, s0, view.mine.filter((r) => r.stories.length), 'act'), count(i1, l1, h1, s1, view.watch, 'dec'), marketKpi, newestKpi, feedKpi];
 }

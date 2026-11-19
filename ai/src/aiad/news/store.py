@@ -9,6 +9,7 @@ its own old store (news.db) untouched as evidence until the owner verifies the m
 """
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -510,9 +511,21 @@ def _about(story: dict, terms: list[str]) -> bool:
     T-3571: "NSE/BSE" in a headline names the exchange, not BSE Ltd (collector.mask_exchange_mentions)."""
     from aiad.news import collector
 
+    if not terms:
+        return False
+    if not set(terms).isdisjoint(story.get("symbols") or []):
+        return True
     title = collector.mask_exchange_mentions(str(story.get("title") or "")).upper()
-    return any(t in (story.get("symbols") or []) or re.search(rf"(?<![A-Z0-9&]){re.escape(t)}(?![A-Z0-9&])", title)
-               for t in terms)
+    return bool(_headline_words(tuple(terms)).search(title))
+
+
+@functools.lru_cache(maxsize=64)
+def _headline_words(terms: tuple[str, ...]) -> re.Pattern:
+    """T-3952: one pattern for every term of an `about` read. The News page asks for all your names at once (positions,
+    holdings and today's ideas: 60 and more), and one search per term per story of a 30-day window was 700,000 searches
+    a read; the longest name first, so "NIFTY BANK" is not cut short at "NIFTY"."""
+    names = "|".join(re.escape(t) for t in sorted(terms, key=len, reverse=True))
+    return re.compile(rf"(?<![A-Z0-9&])(?:{names})(?![A-Z0-9&])")
 
 
 def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = False, include_us_macro: bool = True,
