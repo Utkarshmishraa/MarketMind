@@ -24,6 +24,8 @@ feed:
   pinned: 5
   headline_max_chars: 90
   default_limit: 50
+  pass_seconds: 60     # how often the worker reads (in session only); the detectors act on closed 1-minute bars
+  keep_days: 30        # stored items older than this are deleted (a class's graded record is kept)
 
 # A class's lift (followed rate over time-matched base rate) counts only from this many graded items; until then 1.0.
 record:
