@@ -1,0 +1,1695 @@
+{
+ "schema_version": 1,
+ "_doc": "Index company lists read by hand from the index owner, one dated copy per index, keyed by the F&O root (shared.contracts.kite_names.INDEX_SPOT_NAMES). Read by core/index_constituents.py (load_index_list): a list is VERIFIED only while its row count equals expected_count and it is at most max_age_days old; older it is STALE (said wherever it is used), never silently current. NIFTY 50 keeps its own file (nifty50_constituents.json, refreshed nightly). No code fetches the BSE pages: a BSE list changes only by a new hand-read copy here, with its date.",
+ "lists": {
+  "MIDCPNIFTY": {
+   "index": "NIFTY MID SELECT",
+   "index_name": "Nifty Midcap Select",
+   "list_owner": "NSE",
+   "expected_count": 25,
+   "expected_count_source": "the official file itself (25 rows); NSE Indices names the index's 25 stocks",
+   "source_url": "https://archives.nseindia.com/content/indices/ind_niftymidcapselect_list.csv",
+   "source_title": "NSE Indices index constituent file ind_niftymidcapselect_list.csv (Nifty Midcap Select)",
+   "retrieved_on": "2026-11-19",
+   "max_age_days": 200,
+   "price_exchange": "NSE",
+   "note": "The file carries no date of its own: it is the list NSE Indices served on the retrieval day. The broker reads the same official file once a day; this copy is served only until that first read.",
+   "rows": [
+    {
+     "symbol": "AUBANK",
+     "company": "AU Small Finance Bank Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE949L01017"
+    },
+    {
+     "symbol": "ASHOKLEY",
+     "company": "Ashok Leyland Ltd.",
+     "industry": "Capital Goods",
+     "isin": "INE208A01029"
+    },
+    {
+     "symbol": "AUROPHARMA",
+     "company": "Aurobindo Pharma Ltd.",
+     "industry": "Healthcare",
+     "isin": "INE406A01037"
+    },
+    {
+     "symbol": "BHARATFORG",
+     "company": "Bharat Forge Ltd.",
+     "industry": "Automobile and Auto Components",
+     "isin": "INE465A01025"
+    },
+    {
+     "symbol": "BHEL",
+     "company": "Bharat Heavy Electricals Ltd.",
+     "industry": "Capital Goods",
+     "isin": "INE257A01026"
+    },
+    {
+     "symbol": "DIXON",
+     "company": "Dixon Technologies (India) Ltd.",
+     "industry": "Consumer Durables",
+     "isin": "INE935N01020"
+    },
+    {
+     "symbol": "FEDERALBNK",
+     "company": "Federal Bank Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE171A01029"
+    },
+    {
+     "symbol": "GVT&D",
+     "company": "GE Vernova T&D India Ltd.",
+     "industry": "Capital Goods",
+     "isin": "INE200A01026"
+    },
+    {
+     "symbol": "HEROMOTOCO",
+     "company": "Hero MotoCorp Ltd.",
+     "industry": "Automobile and Auto Components",
+     "isin": "INE158A01026"
+    },
+    {
+     "symbol": "INDIANB",
+     "company": "Indian Bank",
+     "industry": "Financial Services",
+     "isin": "INE562A01011"
+    },
+    {
+     "symbol": "INDHOTEL",
+     "company": "Indian Hotels Co. Ltd.",
+     "industry": "Consumer Services",
+     "isin": "INE053A01029"
+    },
+    {
+     "symbol": "INDUSTOWER",
+     "company": "Indus Towers Ltd.",
+     "industry": "Telecommunication",
+     "isin": "INE121J01017"
+    },
+    {
+     "symbol": "INDUSINDBK",
+     "company": "IndusInd Bank Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE095A01012"
+    },
+    {
+     "symbol": "NAUKRI",
+     "company": "Info Edge (India) Ltd.",
+     "industry": "Consumer Services",
+     "isin": "INE663F01032"
+    },
+    {
+     "symbol": "LICI",
+     "company": "Life Insurance Corporation of India",
+     "industry": "Financial Services",
+     "isin": "INE0J1Y01017"
+    },
+    {
+     "symbol": "LUPIN",
+     "company": "Lupin Ltd.",
+     "industry": "Healthcare",
+     "isin": "INE326A01037"
+    },
+    {
+     "symbol": "MARICO",
+     "company": "Marico Ltd.",
+     "industry": "Fast Moving Consumer Goods",
+     "isin": "INE196A01026"
+    },
+    {
+     "symbol": "MCX",
+     "company": "Multi Commodity Exchange of India Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE745G01043"
+    },
+    {
+     "symbol": "PAYTM",
+     "company": "One 97 Communications Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE982J01020"
+    },
+    {
+     "symbol": "POLICYBZR",
+     "company": "PB Fintech Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE417T01026"
+    },
+    {
+     "symbol": "PERSISTENT",
+     "company": "Persistent Systems Ltd.",
+     "industry": "Information Technology",
+     "isin": "INE262H01021"
+    },
+    {
+     "symbol": "SRF",
+     "company": "SRF Ltd.",
+     "industry": "Chemicals",
+     "isin": "INE647A01010"
+    },
+    {
+     "symbol": "SUZLON",
+     "company": "Suzlon Energy Ltd.",
+     "industry": "Capital Goods",
+     "isin": "INE040H01021"
+    },
+    {
+     "symbol": "SWIGGY",
+     "company": "Swiggy Ltd.",
+     "industry": "Consumer Services",
+     "isin": "INE00H001014"
+    },
+    {
+     "symbol": "YESBANK",
+     "company": "Yes Bank Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE528G01035"
+    }
+   ]
+  },
+  "NIFTYFPI": {
+   "index": "NIFTY FPI 150",
+   "index_name": "Nifty India FPI 150",
+   "list_owner": "NSE",
+   "expected_count": 150,
+   "expected_count_source": "the index's name and the official file itself (150 rows)",
+   "source_url": "https://archives.nseindia.com/content/indices/ind_niftyIndiaFPI150_list.csv",
+   "source_title": "NSE Indices index constituent file ind_niftyIndiaFPI150_list.csv (Nifty India FPI 150)",
+   "retrieved_on": "2026-11-19",
+   "max_age_days": 200,
+   "price_exchange": "NSE",
+   "note": "The file carries no date of its own: it is the list NSE Indices served on the retrieval day. The broker reads the same official file once a day; this copy is served only until that first read.",
+   "rows": [
+    {
+     "symbol": "APLAPOLLO",
+     "company": "APL Apollo Tubes Ltd.",
+     "industry": "Capital Goods",
+     "isin": "INE702C01027"
+    },
+    {
+     "symbol": "AUBANK",
+     "company": "AU Small Finance Bank Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE949L01017"
+    },
+    {
+     "symbol": "ADANIENSOL",
+     "company": "Adani Energy Solutions Ltd.",
+     "industry": "Power",
+     "isin": "INE931S01010"
+    },
+    {
+     "symbol": "ADANIENT",
+     "company": "Adani Enterprises Ltd.",
+     "industry": "Metals & Mining",
+     "isin": "INE423A01024"
+    },
+    {
+     "symbol": "ADANIGREEN",
+     "company": "Adani Green Energy Ltd.",
+     "industry": "Power",
+     "isin": "INE364U01010"
+    },
+    {
+     "symbol": "ADANIPORTS",
+     "company": "Adani Ports and Special Economic Zone Ltd.",
+     "industry": "Services",
+     "isin": "INE742F01042"
+    },
+    {
+     "symbol": "ADANIPOWER",
+     "company": "Adani Power Ltd.",
+     "industry": "Power",
+     "isin": "INE814H01029"
+    },
+    {
+     "symbol": "ABCAPITAL",
+     "company": "Aditya Birla Capital Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE674K01013"
+    },
+    {
+     "symbol": "ALKEM",
+     "company": "Alkem Laboratories Ltd.",
+     "industry": "Healthcare",
+     "isin": "INE540L01014"
+    },
+    {
+     "symbol": "APOLLOHOSP",
+     "company": "Apollo Hospitals Enterprise Ltd.",
+     "industry": "Healthcare",
+     "isin": "INE437A01024"
+    },
+    {
+     "symbol": "ASHOKLEY",
+     "company": "Ashok Leyland Ltd.",
+     "industry": "Capital Goods",
+     "isin": "INE208A01029"
+    },
+    {
+     "symbol": "ASIANPAINT",
+     "company": "Asian Paints Ltd.",
+     "industry": "Consumer Durables",
+     "isin": "INE021A01026"
+    },
+    {
+     "symbol": "AUROPHARMA",
+     "company": "Aurobindo Pharma Ltd.",
+     "industry": "Healthcare",
+     "isin": "INE406A01037"
+    },
+    {
+     "symbol": "DMART",
+     "company": "Avenue Supermarts Ltd.",
+     "industry": "Consumer Services",
+     "isin": "INE192R01011"
+    },
+    {
+     "symbol": "AXISBANK",
+     "company": "Axis Bank Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE238A01034"
+    },
+    {
+     "symbol": "BSE",
+     "company": "BSE Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE118H01025"
+    },
+    {
+     "symbol": "BAJAJ-AUTO",
+     "company": "Bajaj Auto Ltd.",
+     "industry": "Automobile and Auto Components",
+     "isin": "INE917I01010"
+    },
+    {
+     "symbol": "BAJFINANCE",
+     "company": "Bajaj Finance Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE296A01032"
+    },
+    {
+     "symbol": "BAJAJFINSV",
+     "company": "Bajaj Finserv Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE918I01026"
+    },
+    {
+     "symbol": "BEL",
+     "company": "Bharat Electronics Ltd.",
+     "industry": "Capital Goods",
+     "isin": "INE263A01024"
+    },
+    {
+     "symbol": "BHARATFORG",
+     "company": "Bharat Forge Ltd.",
+     "industry": "Automobile and Auto Components",
+     "isin": "INE465A01025"
+    },
+    {
+     "symbol": "BHEL",
+     "company": "Bharat Heavy Electricals Ltd.",
+     "industry": "Capital Goods",
+     "isin": "INE257A01026"
+    },
+    {
+     "symbol": "BPCL",
+     "company": "Bharat Petroleum Corporation Ltd.",
+     "industry": "Oil Gas & Consumable Fuels",
+     "isin": "INE029A01011"
+    },
+    {
+     "symbol": "BHARTIARTL",
+     "company": "Bharti Airtel Ltd.",
+     "industry": "Telecommunication",
+     "isin": "INE397D01024"
+    },
+    {
+     "symbol": "BIOCON",
+     "company": "Biocon Ltd.",
+     "industry": "Healthcare",
+     "isin": "INE376G01013"
+    },
+    {
+     "symbol": "BLUESTARCO",
+     "company": "Blue Star Ltd.",
+     "industry": "Consumer Durables",
+     "isin": "INE472A01039"
+    },
+    {
+     "symbol": "BRITANNIA",
+     "company": "Britannia Industries Ltd.",
+     "industry": "Fast Moving Consumer Goods",
+     "isin": "INE216A01030"
+    },
+    {
+     "symbol": "CGPOWER",
+     "company": "CG Power and Industrial Solutions Ltd.",
+     "industry": "Capital Goods",
+     "isin": "INE067A01029"
+    },
+    {
+     "symbol": "CHOLAFIN",
+     "company": "Cholamandalam Investment and Finance Company Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE121A01024"
+    },
+    {
+     "symbol": "CIPLA",
+     "company": "Cipla Ltd.",
+     "industry": "Healthcare",
+     "isin": "INE059A01026"
+    },
+    {
+     "symbol": "COALINDIA",
+     "company": "Coal India Ltd.",
+     "industry": "Oil Gas & Consumable Fuels",
+     "isin": "INE522F01014"
+    },
+    {
+     "symbol": "COFORGE",
+     "company": "Coforge Ltd.",
+     "industry": "Information Technology",
+     "isin": "INE591G01025"
+    },
+    {
+     "symbol": "CUMMINSIND",
+     "company": "Cummins India Ltd.",
+     "industry": "Capital Goods",
+     "isin": "INE298A01020"
+    },
+    {
+     "symbol": "DLF",
+     "company": "DLF Ltd.",
+     "industry": "Realty",
+     "isin": "INE271C01023"
+    },
+    {
+     "symbol": "DABUR",
+     "company": "Dabur India Ltd.",
+     "industry": "Fast Moving Consumer Goods",
+     "isin": "INE016A01026"
+    },
+    {
+     "symbol": "DELHIVERY",
+     "company": "Delhivery Ltd.",
+     "industry": "Services",
+     "isin": "INE148O01028"
+    },
+    {
+     "symbol": "DIVISLAB",
+     "company": "Divi's Laboratories Ltd.",
+     "industry": "Healthcare",
+     "isin": "INE361B01024"
+    },
+    {
+     "symbol": "DIXON",
+     "company": "Dixon Technologies (India) Ltd.",
+     "industry": "Consumer Durables",
+     "isin": "INE935N01020"
+    },
+    {
+     "symbol": "DRREDDY",
+     "company": "Dr. Reddy's Laboratories Ltd.",
+     "industry": "Healthcare",
+     "isin": "INE089A01031"
+    },
+    {
+     "symbol": "EICHERMOT",
+     "company": "Eicher Motors Ltd.",
+     "industry": "Automobile and Auto Components",
+     "isin": "INE066A01021"
+    },
+    {
+     "symbol": "ETERNAL",
+     "company": "Eternal Ltd.",
+     "industry": "Consumer Services",
+     "isin": "INE758T01015"
+    },
+    {
+     "symbol": "NYKAA",
+     "company": "FSN E-Commerce Ventures Ltd.",
+     "industry": "Consumer Services",
+     "isin": "INE388Y01029"
+    },
+    {
+     "symbol": "FEDERALBNK",
+     "company": "Federal Bank Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE171A01029"
+    },
+    {
+     "symbol": "FORTIS",
+     "company": "Fortis Healthcare Ltd.",
+     "industry": "Healthcare",
+     "isin": "INE061F01013"
+    },
+    {
+     "symbol": "GAIL",
+     "company": "GAIL (India) Ltd.",
+     "industry": "Oil Gas & Consumable Fuels",
+     "isin": "INE129A01019"
+    },
+    {
+     "symbol": "GVT&D",
+     "company": "GE Vernova T&D India Ltd.",
+     "industry": "Capital Goods",
+     "isin": "INE200A01026"
+    },
+    {
+     "symbol": "GMRAIRPORT",
+     "company": "GMR Airports Ltd.",
+     "industry": "Services",
+     "isin": "INE776C01039"
+    },
+    {
+     "symbol": "GLENMARK",
+     "company": "Glenmark Pharmaceuticals Ltd.",
+     "industry": "Healthcare",
+     "isin": "INE935A01035"
+    },
+    {
+     "symbol": "GODREJCP",
+     "company": "Godrej Consumer Products Ltd.",
+     "industry": "Fast Moving Consumer Goods",
+     "isin": "INE102D01028"
+    },
+    {
+     "symbol": "GODREJPROP",
+     "company": "Godrej Properties Ltd.",
+     "industry": "Realty",
+     "isin": "INE484J01027"
+    },
+    {
+     "symbol": "GRASIM",
+     "company": "Grasim Industries Ltd.",
+     "industry": "Construction Materials",
+     "isin": "INE047A01021"
+    },
+    {
+     "symbol": "HCLTECH",
+     "company": "HCL Technologies Ltd.",
+     "industry": "Information Technology",
+     "isin": "INE860A01027"
+    },
+    {
+     "symbol": "HDFCAMC",
+     "company": "HDFC Asset Management Company Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE127D01025"
+    },
+    {
+     "symbol": "HDFCBANK",
+     "company": "HDFC Bank Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE040A01034"
+    },
+    {
+     "symbol": "HDFCLIFE",
+     "company": "HDFC Life Insurance Company Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE795G01014"
+    },
+    {
+     "symbol": "HAVELLS",
+     "company": "Havells India Ltd.",
+     "industry": "Consumer Durables",
+     "isin": "INE176B01034"
+    },
+    {
+     "symbol": "HEROMOTOCO",
+     "company": "Hero MotoCorp Ltd.",
+     "industry": "Automobile and Auto Components",
+     "isin": "INE158A01026"
+    },
+    {
+     "symbol": "HINDALCO",
+     "company": "Hindalco Industries Ltd.",
+     "industry": "Metals & Mining",
+     "isin": "INE038A01020"
+    },
+    {
+     "symbol": "HAL",
+     "company": "Hindustan Aeronautics Ltd.",
+     "industry": "Capital Goods",
+     "isin": "INE066F01020"
+    },
+    {
+     "symbol": "HINDPETRO",
+     "company": "Hindustan Petroleum Corporation Ltd.",
+     "industry": "Oil Gas & Consumable Fuels",
+     "isin": "INE094A01015"
+    },
+    {
+     "symbol": "HINDUNILVR",
+     "company": "Hindustan Unilever Ltd.",
+     "industry": "Fast Moving Consumer Goods",
+     "isin": "INE030A01027"
+    },
+    {
+     "symbol": "HINDZINC",
+     "company": "Hindustan Zinc Ltd.",
+     "industry": "Metals & Mining",
+     "isin": "INE267A01025"
+    },
+    {
+     "symbol": "POWERINDIA",
+     "company": "Hitachi Energy India Ltd.",
+     "industry": "Capital Goods",
+     "isin": "INE07Y701011"
+    },
+    {
+     "symbol": "ICICIBANK",
+     "company": "ICICI Bank Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE090A01021"
+    },
+    {
+     "symbol": "ICICIGI",
+     "company": "ICICI Lombard General Insurance Company Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE765G01017"
+    },
+    {
+     "symbol": "ITC",
+     "company": "ITC Ltd.",
+     "industry": "Fast Moving Consumer Goods",
+     "isin": "INE154A01025"
+    },
+    {
+     "symbol": "INDHOTEL",
+     "company": "Indian Hotels Co. Ltd.",
+     "industry": "Consumer Services",
+     "isin": "INE053A01029"
+    },
+    {
+     "symbol": "IOC",
+     "company": "Indian Oil Corporation Ltd.",
+     "industry": "Oil Gas & Consumable Fuels",
+     "isin": "INE242A01010"
+    },
+    {
+     "symbol": "IRFC",
+     "company": "Indian Railway Finance Corporation Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE053F01010"
+    },
+    {
+     "symbol": "INDUSTOWER",
+     "company": "Indus Towers Ltd.",
+     "industry": "Telecommunication",
+     "isin": "INE121J01017"
+    },
+    {
+     "symbol": "INDUSINDBK",
+     "company": "IndusInd Bank Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE095A01012"
+    },
+    {
+     "symbol": "NAUKRI",
+     "company": "Info Edge (India) Ltd.",
+     "industry": "Consumer Services",
+     "isin": "INE663F01032"
+    },
+    {
+     "symbol": "INFY",
+     "company": "Infosys Ltd.",
+     "industry": "Information Technology",
+     "isin": "INE009A01021"
+    },
+    {
+     "symbol": "INDIGO",
+     "company": "InterGlobe Aviation Ltd.",
+     "industry": "Services",
+     "isin": "INE646L01027"
+    },
+    {
+     "symbol": "JSWENERGY",
+     "company": "JSW Energy Ltd.",
+     "industry": "Power",
+     "isin": "INE121E01018"
+    },
+    {
+     "symbol": "JSWSTEEL",
+     "company": "JSW Steel Ltd.",
+     "industry": "Metals & Mining",
+     "isin": "INE019A01038"
+    },
+    {
+     "symbol": "JINDALSTEL",
+     "company": "Jindal Steel Ltd.",
+     "industry": "Metals & Mining",
+     "isin": "INE749A01030"
+    },
+    {
+     "symbol": "JIOFIN",
+     "company": "Jio Financial Services Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE758E01017"
+    },
+    {
+     "symbol": "KEI",
+     "company": "KEI Industries Ltd.",
+     "industry": "Capital Goods",
+     "isin": "INE878B01027"
+    },
+    {
+     "symbol": "KOTAKBANK",
+     "company": "Kotak Mahindra Bank Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE237A01036"
+    },
+    {
+     "symbol": "LTM",
+     "company": "LTM Ltd.",
+     "industry": "Information Technology",
+     "isin": "INE214T01019"
+    },
+    {
+     "symbol": "LT",
+     "company": "Larsen & Toubro Ltd.",
+     "industry": "Construction",
+     "isin": "INE018A01030"
+    },
+    {
+     "symbol": "LAURUSLABS",
+     "company": "Laurus Labs Ltd.",
+     "industry": "Healthcare",
+     "isin": "INE947Q01028"
+    },
+    {
+     "symbol": "LENSKART",
+     "company": "Lenskart Solutions Ltd.",
+     "industry": "Consumer Services",
+     "isin": "INE956O01016"
+    },
+    {
+     "symbol": "LODHA",
+     "company": "Lodha Developers Ltd.",
+     "industry": "Realty",
+     "isin": "INE670K01029"
+    },
+    {
+     "symbol": "LUPIN",
+     "company": "Lupin Ltd.",
+     "industry": "Healthcare",
+     "isin": "INE326A01037"
+    },
+    {
+     "symbol": "M&M",
+     "company": "Mahindra & Mahindra Ltd.",
+     "industry": "Automobile and Auto Components",
+     "isin": "INE101A01026"
+    },
+    {
+     "symbol": "MANKIND",
+     "company": "Mankind Pharma Ltd.",
+     "industry": "Healthcare",
+     "isin": "INE634S01028"
+    },
+    {
+     "symbol": "MARICO",
+     "company": "Marico Ltd.",
+     "industry": "Fast Moving Consumer Goods",
+     "isin": "INE196A01026"
+    },
+    {
+     "symbol": "MARUTI",
+     "company": "Maruti Suzuki India Ltd.",
+     "industry": "Automobile and Auto Components",
+     "isin": "INE585B01010"
+    },
+    {
+     "symbol": "MFSL",
+     "company": "Max Financial Services Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE180A01020"
+    },
+    {
+     "symbol": "MAXHEALTH",
+     "company": "Max Healthcare Institute Ltd.",
+     "industry": "Healthcare",
+     "isin": "INE027H01010"
+    },
+    {
+     "symbol": "MPHASIS",
+     "company": "MphasiS Ltd.",
+     "industry": "Information Technology",
+     "isin": "INE356A01018"
+    },
+    {
+     "symbol": "MUTHOOTFIN",
+     "company": "Muthoot Finance Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE414G01012"
+    },
+    {
+     "symbol": "NHPC",
+     "company": "NHPC Ltd.",
+     "industry": "Power",
+     "isin": "INE848E01016"
+    },
+    {
+     "symbol": "NMDC",
+     "company": "NMDC Ltd.",
+     "industry": "Metals & Mining",
+     "isin": "INE584A01023"
+    },
+    {
+     "symbol": "NTPC",
+     "company": "NTPC Ltd.",
+     "industry": "Power",
+     "isin": "INE733E01010"
+    },
+    {
+     "symbol": "NATIONALUM",
+     "company": "National Aluminium Co. Ltd.",
+     "industry": "Metals & Mining",
+     "isin": "INE139A01034"
+    },
+    {
+     "symbol": "NESTLEIND",
+     "company": "Nestle India Ltd.",
+     "industry": "Fast Moving Consumer Goods",
+     "isin": "INE239A01024"
+    },
+    {
+     "symbol": "ONGC",
+     "company": "Oil & Natural Gas Corporation Ltd.",
+     "industry": "Oil Gas & Consumable Fuels",
+     "isin": "INE213A01029"
+    },
+    {
+     "symbol": "OIL",
+     "company": "Oil India Ltd.",
+     "industry": "Oil Gas & Consumable Fuels",
+     "isin": "INE274J01014"
+    },
+    {
+     "symbol": "PAYTM",
+     "company": "One 97 Communications Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE982J01020"
+    },
+    {
+     "symbol": "POLICYBZR",
+     "company": "PB Fintech Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE417T01026"
+    },
+    {
+     "symbol": "PIIND",
+     "company": "PI Industries Ltd.",
+     "industry": "Chemicals",
+     "isin": "INE603J01030"
+    },
+    {
+     "symbol": "PERSISTENT",
+     "company": "Persistent Systems Ltd.",
+     "industry": "Information Technology",
+     "isin": "INE262H01021"
+    },
+    {
+     "symbol": "PHOENIXLTD",
+     "company": "Phoenix Mills Ltd.",
+     "industry": "Realty",
+     "isin": "INE211B01039"
+    },
+    {
+     "symbol": "PIDILITIND",
+     "company": "Pidilite Industries Ltd.",
+     "industry": "Chemicals",
+     "isin": "INE318A01026"
+    },
+    {
+     "symbol": "POLYCAB",
+     "company": "Polycab India Ltd.",
+     "industry": "Capital Goods",
+     "isin": "INE455K01017"
+    },
+    {
+     "symbol": "PFC",
+     "company": "Power Finance Corporation Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE134E01011"
+    },
+    {
+     "symbol": "POWERGRID",
+     "company": "Power Grid Corporation of India Ltd.",
+     "industry": "Power",
+     "isin": "INE752E01010"
+    },
+    {
+     "symbol": "PRESTIGE",
+     "company": "Prestige Estates Projects Ltd.",
+     "industry": "Realty",
+     "isin": "INE811K01011"
+    },
+    {
+     "symbol": "PNB",
+     "company": "Punjab National Bank",
+     "industry": "Financial Services",
+     "isin": "INE160A01022"
+    },
+    {
+     "symbol": "RECLTD",
+     "company": "REC Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE020B01018"
+    },
+    {
+     "symbol": "RELIANCE",
+     "company": "Reliance Industries Ltd.",
+     "industry": "Oil Gas & Consumable Fuels",
+     "isin": "INE002A01018"
+    },
+    {
+     "symbol": "SBILIFE",
+     "company": "SBI Life Insurance Company Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE123W01016"
+    },
+    {
+     "symbol": "SRF",
+     "company": "SRF Ltd.",
+     "industry": "Chemicals",
+     "isin": "INE647A01010"
+    },
+    {
+     "symbol": "MOTHERSON",
+     "company": "Samvardhana Motherson International Ltd.",
+     "industry": "Automobile and Auto Components",
+     "isin": "INE775A01035"
+    },
+    {
+     "symbol": "SHREECEM",
+     "company": "Shree Cement Ltd.",
+     "industry": "Construction Materials",
+     "isin": "INE070A01015"
+    },
+    {
+     "symbol": "SHRIRAMFIN",
+     "company": "Shriram Finance Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE721A01047"
+    },
+    {
+     "symbol": "SOLARINDS",
+     "company": "Solar Industries India Ltd.",
+     "industry": "Chemicals",
+     "isin": "INE343H01029"
+    },
+    {
+     "symbol": "SONACOMS",
+     "company": "Sona BLW Precision Forgings Ltd.",
+     "industry": "Automobile and Auto Components",
+     "isin": "INE073K01018"
+    },
+    {
+     "symbol": "SBIN",
+     "company": "State Bank of India",
+     "industry": "Financial Services",
+     "isin": "INE062A01020"
+    },
+    {
+     "symbol": "SUNPHARMA",
+     "company": "Sun Pharmaceutical Industries Ltd.",
+     "industry": "Healthcare",
+     "isin": "INE044A01036"
+    },
+    {
+     "symbol": "SUPREMEIND",
+     "company": "Supreme Industries Ltd.",
+     "industry": "Capital Goods",
+     "isin": "INE195A01028"
+    },
+    {
+     "symbol": "SUZLON",
+     "company": "Suzlon Energy Ltd.",
+     "industry": "Capital Goods",
+     "isin": "INE040H01021"
+    },
+    {
+     "symbol": "TVSMOTOR",
+     "company": "TVS Motor Company Ltd.",
+     "industry": "Automobile and Auto Components",
+     "isin": "INE494B01023"
+    },
+    {
+     "symbol": "TCS",
+     "company": "Tata Consultancy Services Ltd.",
+     "industry": "Information Technology",
+     "isin": "INE467B01029"
+    },
+    {
+     "symbol": "TATACONSUM",
+     "company": "Tata Consumer Products Ltd.",
+     "industry": "Fast Moving Consumer Goods",
+     "isin": "INE192A01025"
+    },
+    {
+     "symbol": "TMPV",
+     "company": "Tata Motors Passenger Vehicles Ltd.",
+     "industry": "Automobile and Auto Components",
+     "isin": "INE155A01022"
+    },
+    {
+     "symbol": "TATAPOWER",
+     "company": "Tata Power Co. Ltd.",
+     "industry": "Power",
+     "isin": "INE245A01021"
+    },
+    {
+     "symbol": "TATASTEEL",
+     "company": "Tata Steel Ltd.",
+     "industry": "Metals & Mining",
+     "isin": "INE081A01020"
+    },
+    {
+     "symbol": "TECHM",
+     "company": "Tech Mahindra Ltd.",
+     "industry": "Information Technology",
+     "isin": "INE669C01036"
+    },
+    {
+     "symbol": "TITAN",
+     "company": "Titan Company Ltd.",
+     "industry": "Consumer Durables",
+     "isin": "INE280A01028"
+    },
+    {
+     "symbol": "TORNTPHARM",
+     "company": "Torrent Pharmaceuticals Ltd.",
+     "industry": "Healthcare",
+     "isin": "INE685A01028"
+    },
+    {
+     "symbol": "TRENT",
+     "company": "Trent Ltd.",
+     "industry": "Consumer Services",
+     "isin": "INE849A01020"
+    },
+    {
+     "symbol": "TIINDIA",
+     "company": "Tube Investments of India Ltd.",
+     "industry": "Automobile and Auto Components",
+     "isin": "INE974X01010"
+    },
+    {
+     "symbol": "UPL",
+     "company": "UPL Ltd.",
+     "industry": "Chemicals",
+     "isin": "INE628A01036"
+    },
+    {
+     "symbol": "ULTRACEMCO",
+     "company": "UltraTech Cement Ltd.",
+     "industry": "Construction Materials",
+     "isin": "INE481G01011"
+    },
+    {
+     "symbol": "UNIONBANK",
+     "company": "Union Bank of India",
+     "industry": "Financial Services",
+     "isin": "INE692A01016"
+    },
+    {
+     "symbol": "UNITDSPR",
+     "company": "United Spirits Ltd.",
+     "industry": "Fast Moving Consumer Goods",
+     "isin": "INE854D01024"
+    },
+    {
+     "symbol": "VBL",
+     "company": "Varun Beverages Ltd.",
+     "industry": "Fast Moving Consumer Goods",
+     "isin": "INE200M01039"
+    },
+    {
+     "symbol": "VAML",
+     "company": "Vedanta Aluminium Metal Ltd.",
+     "industry": "Metals & Mining",
+     "isin": "INE1CDF01017"
+    },
+    {
+     "symbol": "VEDL",
+     "company": "Vedanta Ltd.",
+     "industry": "Metals & Mining",
+     "isin": "INE205A01025"
+    },
+    {
+     "symbol": "VMM",
+     "company": "Vishal Mega Mart Ltd.",
+     "industry": "Consumer Services",
+     "isin": "INE01EA01019"
+    },
+    {
+     "symbol": "IDEA",
+     "company": "Vodafone Idea Ltd.",
+     "industry": "Telecommunication",
+     "isin": "INE669E01016"
+    },
+    {
+     "symbol": "VOLTAS",
+     "company": "Voltas Ltd.",
+     "industry": "Consumer Durables",
+     "isin": "INE226A01021"
+    },
+    {
+     "symbol": "WAAREEENER",
+     "company": "Waaree Energies Ltd.",
+     "industry": "Capital Goods",
+     "isin": "INE377N01017"
+    },
+    {
+     "symbol": "WIPRO",
+     "company": "Wipro Ltd.",
+     "industry": "Information Technology",
+     "isin": "INE075A01022"
+    },
+    {
+     "symbol": "YESBANK",
+     "company": "Yes Bank Ltd.",
+     "industry": "Financial Services",
+     "isin": "INE528G01035"
+    },
+    {
+     "symbol": "ZYDUSLIFE",
+     "company": "Zydus Lifesciences Ltd.",
+     "industry": "Healthcare",
+     "isin": "INE010B01027"
+    }
+   ]
+  },
+  "SENSEX": {
+   "index": "SENSEX",
+   "index_name": "BSE SENSEX",
+   "list_owner": "BSE",
+   "expected_count": 30,
+   "expected_count_source": "https://www.bseindices.com/indices-details/code/16: 'the 30 largest, most liquid and financially sound companies'",
+   "source_url": "https://www.bseindices.com/constituents/code/16",
+   "source_title": "BSE Index Services Pvt. Ltd., Index Constituents: List Data of Index Constituents (BSE SENSEX)",
+   "retrieved_on": "2026-11-19",
+   "max_age_days": 30,
+   "price_exchange": "NSE",
+   "note": "The page carries no date of its own: it is the list BSE Index Services showed on the retrieval day. It names each company by its BSE scrip code; the NSE symbol of the same company was matched by hand on the company name against NSE's official NIFTY 500 file of the same day (https://archives.nseindia.com/content/indices/ind_nifty500list.csv), because breadth and Home prices are read on NSE. There is no official file to refresh it from: it is read again by hand (max_age_days). Notice 20261113-23 'Reconstitution of BSE Indices' (13 Nov 2026, https://www.bseindices.com/notices) was NOT read (its PDF host refuses automated reads), so a change it announces is not in this list.",
+   "rows": [
+    {
+     "symbol": "ADANIPORTS",
+     "company": "ADANI PORTS AND SPECIAL ECONOM",
+     "industry": "Services",
+     "bse_code": "532921"
+    },
+    {
+     "symbol": "ASIANPAINT",
+     "company": "ASIAN PAINTS LTD.",
+     "industry": "Consumer Discretionary",
+     "bse_code": "500820"
+    },
+    {
+     "symbol": "AXISBANK",
+     "company": "AXIS BANK LTD.",
+     "industry": "Financial Services",
+     "bse_code": "532215"
+    },
+    {
+     "symbol": "BAJFINANCE",
+     "company": "BAJAJ FINANCE LIMITED",
+     "industry": "Financial Services",
+     "bse_code": "500034"
+    },
+    {
+     "symbol": "BAJAJFINSV",
+     "company": "BAJAJ FINSERV LTD.",
+     "industry": "Financial Services",
+     "bse_code": "532978"
+    },
+    {
+     "symbol": "BEL",
+     "company": "BHARAT ELECTRONICS LTD.",
+     "industry": "Industrials",
+     "bse_code": "500049"
+    },
+    {
+     "symbol": "BHARTIARTL",
+     "company": "BHARTI AIRTEL LTD.",
+     "industry": "Telecommunication",
+     "bse_code": "532454"
+    },
+    {
+     "symbol": "ETERNAL",
+     "company": "Eternal Limited",
+     "industry": "Consumer Discretionary",
+     "bse_code": "543320"
+    },
+    {
+     "symbol": "HCLTECH",
+     "company": "HCL TECHNOLOGIES LTD.",
+     "industry": "Information Technology",
+     "bse_code": "532281"
+    },
+    {
+     "symbol": "HDFCBANK",
+     "company": "HDFC BANK LTD.",
+     "industry": "Financial Services",
+     "bse_code": "500180"
+    },
+    {
+     "symbol": "HINDUNILVR",
+     "company": "HINDUSTAN UNILEVER LTD.",
+     "industry": "Fast Moving Consumer Goods",
+     "bse_code": "500696"
+    },
+    {
+     "symbol": "ICICIBANK",
+     "company": "ICICI BANK LTD.",
+     "industry": "Financial Services",
+     "bse_code": "532174"
+    },
+    {
+     "symbol": "INFY",
+     "company": "INFOSYS LTD.",
+     "industry": "Information Technology",
+     "bse_code": "500209"
+    },
+    {
+     "symbol": "INDIGO",
+     "company": "InterGlobe Aviation Limited",
+     "industry": "Services",
+     "bse_code": "539448"
+    },
+    {
+     "symbol": "ITC",
+     "company": "ITC LTD.",
+     "industry": "Fast Moving Consumer Goods",
+     "bse_code": "500875"
+    },
+    {
+     "symbol": "KOTAKBANK",
+     "company": "KOTAK MAHINDRA BANK LTD.",
+     "industry": "Financial Services",
+     "bse_code": "500247"
+    },
+    {
+     "symbol": "LT",
+     "company": "LARSEN & TOUBRO LTD.",
+     "industry": "Industrials",
+     "bse_code": "500510"
+    },
+    {
+     "symbol": "M&M",
+     "company": "MAHINDRA & MAHINDRA LTD.",
+     "industry": "Consumer Discretionary",
+     "bse_code": "500520"
+    },
+    {
+     "symbol": "MARUTI",
+     "company": "MARUTI SUZUKI INDIA LTD.",
+     "industry": "Consumer Discretionary",
+     "bse_code": "532500"
+    },
+    {
+     "symbol": "NTPC",
+     "company": "NTPC LTD.",
+     "industry": "Utilities",
+     "bse_code": "532555"
+    },
+    {
+     "symbol": "POWERGRID",
+     "company": "POWER GRID CORPORATION OF INDI",
+     "industry": "Utilities",
+     "bse_code": "532898"
+    },
+    {
+     "symbol": "RELIANCE",
+     "company": "RELIANCE INDUSTRIES LTD.",
+     "industry": "Energy",
+     "bse_code": "500325"
+    },
+    {
+     "symbol": "SBIN",
+     "company": "STATE BANK OF INDIA",
+     "industry": "Financial Services",
+     "bse_code": "500112"
+    },
+    {
+     "symbol": "SUNPHARMA",
+     "company": "SUN PHARMACEUTICAL INDUSTRIES",
+     "industry": "Healthcare",
+     "bse_code": "524715"
+    },
+    {
+     "symbol": "TCS",
+     "company": "TATA CONSULTANCY SERVICES LTD.",
+     "industry": "Information Technology",
+     "bse_code": "532540"
+    },
+    {
+     "symbol": "TATASTEEL",
+     "company": "TATA STEEL LTD.",
+     "industry": "Commodities",
+     "bse_code": "500470"
+    },
+    {
+     "symbol": "TECHM",
+     "company": "TECH MAHINDRA LTD.",
+     "industry": "Information Technology",
+     "bse_code": "532755"
+    },
+    {
+     "symbol": "TITAN",
+     "company": "TITAN COMPANY LIMITED",
+     "industry": "Consumer Discretionary",
+     "bse_code": "500114"
+    },
+    {
+     "symbol": "TRENT",
+     "company": "TRENT LTD.",
+     "industry": "Consumer Discretionary",
+     "bse_code": "500251"
+    },
+    {
+     "symbol": "ULTRACEMCO",
+     "company": "ULTRATECH CEMENT LTD.",
+     "industry": "Commodities",
+     "bse_code": "532538"
+    }
+   ]
+  },
+  "BANKEX": {
+   "index": "BANKEX",
+   "index_name": "BSE BANKEX",
+   "list_owner": "BSE",
+   "expected_count": 14,
+   "expected_count_source": "the constituents page itself (14 rows); the index page states no number",
+   "source_url": "https://www.bseindices.com/constituents/code/53",
+   "source_title": "BSE Index Services Pvt. Ltd., Index Constituents: List Data of Index Constituents (BSE BANKEX)",
+   "retrieved_on": "2026-11-19",
+   "max_age_days": 30,
+   "price_exchange": "NSE",
+   "note": "The page carries no date of its own: it is the list BSE Index Services showed on the retrieval day. It names each company by its BSE scrip code; the NSE symbol of the same company was matched by hand on the company name against NSE's official NIFTY 500 file of the same day (https://archives.nseindia.com/content/indices/ind_nifty500list.csv), because breadth and Home prices are read on NSE. There is no official file to refresh it from: it is read again by hand (max_age_days). Notice 20261113-23 'Reconstitution of BSE Indices' (13 Nov 2026, https://www.bseindices.com/notices) was NOT read (its PDF host refuses automated reads), so a change it announces is not in this list.",
+   "rows": [
+    {
+     "symbol": "AUBANK",
+     "company": "AU Small Finance Bank Limited",
+     "industry": "Financial Services",
+     "bse_code": "540611"
+    },
+    {
+     "symbol": "AXISBANK",
+     "company": "AXIS BANK LTD.",
+     "industry": "Financial Services",
+     "bse_code": "532215"
+    },
+    {
+     "symbol": "BANKBARODA",
+     "company": "BANK OF BARODA",
+     "industry": "Financial Services",
+     "bse_code": "532134"
+    },
+    {
+     "symbol": "CANBK",
+     "company": "CANARA BANK",
+     "industry": "Financial Services",
+     "bse_code": "532483"
+    },
+    {
+     "symbol": "FEDERALBNK",
+     "company": "FEDERAL BANK LTD.",
+     "industry": "Financial Services",
+     "bse_code": "500469"
+    },
+    {
+     "symbol": "HDFCBANK",
+     "company": "HDFC BANK LTD.",
+     "industry": "Financial Services",
+     "bse_code": "500180"
+    },
+    {
+     "symbol": "ICICIBANK",
+     "company": "ICICI BANK LTD.",
+     "industry": "Financial Services",
+     "bse_code": "532174"
+    },
+    {
+     "symbol": "IDFCFIRSTB",
+     "company": "IDFC FIRST BANK LIMITED",
+     "industry": "Financial Services",
+     "bse_code": "539437"
+    },
+    {
+     "symbol": "INDUSINDBK",
+     "company": "INDUSIND BANK LTD.",
+     "industry": "Financial Services",
+     "bse_code": "532187"
+    },
+    {
+     "symbol": "KOTAKBANK",
+     "company": "KOTAK MAHINDRA BANK LTD.",
+     "industry": "Financial Services",
+     "bse_code": "500247"
+    },
+    {
+     "symbol": "PNB",
+     "company": "PUNJAB NATIONAL BANK",
+     "industry": "Financial Services",
+     "bse_code": "532461"
+    },
+    {
+     "symbol": "SBIN",
+     "company": "STATE BANK OF INDIA",
+     "industry": "Financial Services",
+     "bse_code": "500112"
+    },
+    {
+     "symbol": "UNIONBANK",
+     "company": "UNION BANK OF INDIA",
+     "industry": "Financial Services",
+     "bse_code": "532477"
+    },
+    {
+     "symbol": "YESBANK",
+     "company": "YES BANK LTD.",
+     "industry": "Financial Services",
+     "bse_code": "532648"
+    }
+   ]
+  },
+  "SENSEX50": {
+   "index": "SNSX50",
+   "index_name": "BSE SENSEX 50",
+   "list_owner": "BSE",
+   "expected_count": 50,
+   "expected_count_source": "https://www.bseindices.com/indices-details/code/98: 'the top 50 largest and liquid stocks in the BSE LargeMidCap'",
+   "source_url": "https://www.bseindices.com/constituents/code/98",
+   "source_title": "BSE Index Services Pvt. Ltd., Index Constituents: List Data of Index Constituents (BSE SENSEX 50)",
+   "retrieved_on": "2026-11-19",
+   "max_age_days": 30,
+   "price_exchange": "NSE",
+   "note": "The page carries no date of its own: it is the list BSE Index Services showed on the retrieval day. It names each company by its BSE scrip code; the NSE symbol of the same company was matched by hand on the company name against NSE's official NIFTY 500 file of the same day (https://archives.nseindia.com/content/indices/ind_nifty500list.csv), because breadth and Home prices are read on NSE. There is no official file to refresh it from: it is read again by hand (max_age_days). Notice 20261113-23 'Reconstitution of BSE Indices' (13 Nov 2026, https://www.bseindices.com/notices) was NOT read (its PDF host refuses automated reads), so a change it announces is not in this list.",
+   "rows": [
+    {
+     "symbol": "ADANIPORTS",
+     "company": "ADANI PORTS AND SPECIAL ECONOM",
+     "industry": "Services",
+     "bse_code": "532921"
+    },
+    {
+     "symbol": "APOLLOHOSP",
+     "company": "APOLLO HOSPITALS ENTERPRISE LT",
+     "industry": "Healthcare",
+     "bse_code": "508869"
+    },
+    {
+     "symbol": "ASIANPAINT",
+     "company": "ASIAN PAINTS LTD.",
+     "industry": "Consumer Discretionary",
+     "bse_code": "500820"
+    },
+    {
+     "symbol": "AXISBANK",
+     "company": "AXIS BANK LTD.",
+     "industry": "Financial Services",
+     "bse_code": "532215"
+    },
+    {
+     "symbol": "BAJAJ-AUTO",
+     "company": "BAJAJ AUTO LTD.",
+     "industry": "Consumer Discretionary",
+     "bse_code": "532977"
+    },
+    {
+     "symbol": "BAJFINANCE",
+     "company": "BAJAJ FINANCE LIMITED",
+     "industry": "Financial Services",
+     "bse_code": "500034"
+    },
+    {
+     "symbol": "BAJAJFINSV",
+     "company": "BAJAJ FINSERV LTD.",
+     "industry": "Financial Services",
+     "bse_code": "532978"
+    },
+    {
+     "symbol": "BEL",
+     "company": "BHARAT ELECTRONICS LTD.",
+     "industry": "Industrials",
+     "bse_code": "500049"
+    },
+    {
+     "symbol": "BHARTIARTL",
+     "company": "BHARTI AIRTEL LTD.",
+     "industry": "Telecommunication",
+     "bse_code": "532454"
+    },
+    {
+     "symbol": "CIPLA",
+     "company": "CIPLA LTD.",
+     "industry": "Healthcare",
+     "bse_code": "500087"
+    },
+    {
+     "symbol": "COALINDIA",
+     "company": "COAL INDIA LTD.",
+     "industry": "Energy",
+     "bse_code": "533278"
+    },
+    {
+     "symbol": "DRREDDY",
+     "company": "DR.REDDYS LABORATORIES LTD.",
+     "industry": "Healthcare",
+     "bse_code": "500124"
+    },
+    {
+     "symbol": "EICHERMOT",
+     "company": "EICHER MOTORS LTD.",
+     "industry": "Consumer Discretionary",
+     "bse_code": "505200"
+    },
+    {
+     "symbol": "ETERNAL",
+     "company": "Eternal Limited",
+     "industry": "Consumer Discretionary",
+     "bse_code": "543320"
+    },
+    {
+     "symbol": "GRASIM",
+     "company": "GRASIM INDUSTRIES LTD.",
+     "industry": "Commodities",
+     "bse_code": "500300"
+    },
+    {
+     "symbol": "HCLTECH",
+     "company": "HCL TECHNOLOGIES LTD.",
+     "industry": "Information Technology",
+     "bse_code": "532281"
+    },
+    {
+     "symbol": "HDFCBANK",
+     "company": "HDFC BANK LTD.",
+     "industry": "Financial Services",
+     "bse_code": "500180"
+    },
+    {
+     "symbol": "HINDALCO",
+     "company": "HINDALCO INDUSTRIES LTD.",
+     "industry": "Commodities",
+     "bse_code": "500440"
+    },
+    {
+     "symbol": "HAL",
+     "company": "Hindustan Aeronautics Limited",
+     "industry": "Industrials",
+     "bse_code": "541154"
+    },
+    {
+     "symbol": "HINDUNILVR",
+     "company": "HINDUSTAN UNILEVER LTD.",
+     "industry": "Fast Moving Consumer Goods",
+     "bse_code": "500696"
+    },
+    {
+     "symbol": "ICICIBANK",
+     "company": "ICICI BANK LTD.",
+     "industry": "Financial Services",
+     "bse_code": "532174"
+    },
+    {
+     "symbol": "INFY",
+     "company": "INFOSYS LTD.",
+     "industry": "Information Technology",
+     "bse_code": "500209"
+    },
+    {
+     "symbol": "INDIGO",
+     "company": "InterGlobe Aviation Limited",
+     "industry": "Services",
+     "bse_code": "539448"
+    },
+    {
+     "symbol": "ITC",
+     "company": "ITC LTD.",
+     "industry": "Fast Moving Consumer Goods",
+     "bse_code": "500875"
+    },
+    {
+     "symbol": "JIOFIN",
+     "company": "Jio Financial Services Limited",
+     "industry": "Financial Services",
+     "bse_code": "543940"
+    },
+    {
+     "symbol": "JSWSTEEL",
+     "company": "JSW STEEL LTD.",
+     "industry": "Commodities",
+     "bse_code": "500228"
+    },
+    {
+     "symbol": "KOTAKBANK",
+     "company": "KOTAK MAHINDRA BANK LTD.",
+     "industry": "Financial Services",
+     "bse_code": "500247"
+    },
+    {
+     "symbol": "LT",
+     "company": "LARSEN & TOUBRO LTD.",
+     "industry": "Industrials",
+     "bse_code": "500510"
+    },
+    {
+     "symbol": "M&M",
+     "company": "MAHINDRA & MAHINDRA LTD.",
+     "industry": "Consumer Discretionary",
+     "bse_code": "500520"
+    },
+    {
+     "symbol": "MARUTI",
+     "company": "MARUTI SUZUKI INDIA LTD.",
+     "industry": "Consumer Discretionary",
+     "bse_code": "532500"
+    },
+    {
+     "symbol": "MAXHEALTH",
+     "company": "Max Healthcare Institute Limit",
+     "industry": "Healthcare",
+     "bse_code": "543220"
+    },
+    {
+     "symbol": "NESTLEIND",
+     "company": "NESTLE INDIA LTD.",
+     "industry": "Fast Moving Consumer Goods",
+     "bse_code": "500790"
+    },
+    {
+     "symbol": "NTPC",
+     "company": "NTPC LTD.",
+     "industry": "Utilities",
+     "bse_code": "532555"
+    },
+    {
+     "symbol": "ONGC",
+     "company": "OIL AND NATURAL GAS CORPORATIO",
+     "industry": "Energy",
+     "bse_code": "500312"
+    },
+    {
+     "symbol": "POWERGRID",
+     "company": "POWER GRID CORPORATION OF INDI",
+     "industry": "Utilities",
+     "bse_code": "532898"
+    },
+    {
+     "symbol": "RELIANCE",
+     "company": "RELIANCE INDUSTRIES LTD.",
+     "industry": "Energy",
+     "bse_code": "500325"
+    },
+    {
+     "symbol": "SBILIFE",
+     "company": "SBI Life Insurance Company Lim",
+     "industry": "Financial Services",
+     "bse_code": "540719"
+    },
+    {
+     "symbol": "SHRIRAMFIN",
+     "company": "Shriram Finance Limited",
+     "industry": "Financial Services",
+     "bse_code": "511218"
+    },
+    {
+     "symbol": "SBIN",
+     "company": "STATE BANK OF INDIA",
+     "industry": "Financial Services",
+     "bse_code": "500112"
+    },
+    {
+     "symbol": "SUNPHARMA",
+     "company": "SUN PHARMACEUTICAL INDUSTRIES",
+     "industry": "Healthcare",
+     "bse_code": "524715"
+    },
+    {
+     "symbol": "TCS",
+     "company": "TATA CONSULTANCY SERVICES LTD.",
+     "industry": "Information Technology",
+     "bse_code": "532540"
+    },
+    {
+     "symbol": "TATACONSUM",
+     "company": "TATA CONSUMER PRODUCTS LIMITED",
+     "industry": "Fast Moving Consumer Goods",
+     "bse_code": "500800"
+    },
+    {
+     "symbol": "TMPV",
+     "company": "TATA MOTORS PASSENGER VEHICLES",
+     "industry": "Consumer Discretionary",
+     "bse_code": "500570"
+    },
+    {
+     "symbol": "TATASTEEL",
+     "company": "TATA STEEL LTD.",
+     "industry": "Commodities",
+     "bse_code": "500470"
+    },
+    {
+     "symbol": "TECHM",
+     "company": "TECH MAHINDRA LTD.",
+     "industry": "Information Technology",
+     "bse_code": "532755"
+    },
+    {
+     "symbol": "TITAN",
+     "company": "TITAN COMPANY LIMITED",
+     "industry": "Consumer Discretionary",
+     "bse_code": "500114"
+    },
+    {
+     "symbol": "TRENT",
+     "company": "TRENT LTD.",
+     "industry": "Consumer Discretionary",
+     "bse_code": "500251"
+    },
+    {
+     "symbol": "TVSMOTOR",
+     "company": "TVS MOTOR COMPANY LTD.",
+     "industry": "Consumer Discretionary",
+     "bse_code": "532343"
+    },
+    {
+     "symbol": "ULTRACEMCO",
+     "company": "ULTRATECH CEMENT LTD.",
+     "industry": "Commodities",
+     "bse_code": "532538"
+    },
+    {
+     "symbol": "WIPRO",
+     "company": "WIPRO LTD.",
+     "industry": "Information Technology",
+     "bse_code": "507685"
+    }
+   ]
+  }
+ }
+}
