@@ -49,7 +49,7 @@ def _stale(monkeypatch, root):
                                                         "built_for": "v-old"})
     monkeypatch.setattr(stale_check, "in_live_window", lambda: False)
     monkeypatch.setattr(stale_check, "seconds_until_live_window", lambda: None)
-    monkeypatch.setattr("backtest.core.data_root", lambda bt: root)
+    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(root))   # T-4136: never a stand-in a lazily imported module copies
 
 
 # 13 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────

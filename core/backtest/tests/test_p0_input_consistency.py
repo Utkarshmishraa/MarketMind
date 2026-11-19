@@ -199,3 +199,26 @@ def test_the_check_reuses_the_checkpoint_manifest(tmp_path):
     (tmp_path / "backtest" / "day" / "TCS").mkdir()
     (tmp_path / "backtest" / "day" / "TCS" / "meta.json").write_text("{}", encoding="utf-8")
     assert input_guard.changed_inputs(before, tmp_path, CONFIG) == ["new backtest/day/TCS/meta.json"]
+
+
+# ── T-4136: a stand-in data root from an earlier test never reaches these runs ────────────────────────────────────
+def test_the_runs_pass_after_the_rebuild_lock_test_in_the_same_process(tmp_path):
+    """19 Nov 2026 (precheck part 2/10): test_13 of test_brief_1110 replaced backtest.core.data_root and imported cli for
+    the first time under it, so cli kept test_13's folder and three tests here replayed it (FileNotFoundError on its
+    universe/day/ACC.json). The same order in one fresh process, whatever the parallel split: fails on the old tests."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    core = Path(__file__).resolve().parents[2]
+    here = "backtest/tests/test_p0_input_consistency.py::"
+    order = ["backtest/tests/test_brief_1110_rebuild_protection.py::test_13_the_rebuild_lock_prevents_a_second_rebuild",
+             here + "test_cli_run_refuses_on_the_lock_before_any_replay",
+             here + "test_a_file_changed_during_the_replay_invalidates_the_run_and_nothing_is_published",
+             here + "test_an_unchanged_run_publishes_as_before"]
+    env = {**os.environ, "PYTEST_ADDOPTS": ""}
+    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:randomly",
+                           "-p", "no:xdist", "--basetemp", str(tmp_path / "inner"), *order],
+                          cwd=core, env=env, capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-2000:]
+    assert "4 passed" in done.stdout

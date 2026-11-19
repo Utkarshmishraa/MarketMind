@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from jobs.jobs import IST, load_settings
-from backtest.core import stale_check
+from backtest.core import cli, stale_check   # T-4136: cli binds the real data_root before any test replaces it
 
 
 def _job():
@@ -30,7 +30,7 @@ def _patch(monkeypatch, state):
     monkeypatch.setattr(stale_check, "in_live_window", lambda: False)
     monkeypatch.setattr(stale_check, "seconds_until_live_window", lambda: None)
     monkeypatch.setattr("backtest.core.data_root", lambda bt: None)
-    monkeypatch.setattr("backtest.core.cli.main", lambda argv: calls.append(argv) or 0)
+    monkeypatch.setattr(cli, "main", lambda argv: calls.append(argv) or 0)
     return calls
 
 
