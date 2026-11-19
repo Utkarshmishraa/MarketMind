@@ -350,7 +350,14 @@ def segment_reads(schedule: Any) -> dict[str, Callable[[datetime], Any]]:
 
 
 def _incident_title(report: dict[str, Any]) -> str:
-    parts = [f"{a.get('service')}: {a.get('action')} ({a.get('reason') or 'no reason'})" for a in report.get("actions") or []]
+    # T-3807 (live 19 Nov 2026: 'Watchdog incident' with no reason): every part says what the watchdog found; an action with
+    # no recorded reason says so in words, and a run whose only finding is not listed below says what it knows
+    parts = [f"{a.get('service')}: {a.get('action')}" + (f" ({a['reason']})" if a.get("reason") else " (it recorded no reason)")
+             for a in report.get("actions") or []]
+    if (report.get("disk") or {}).get("host_facts_incident"):
+        parts.append("the host drive facts could not be read")
+    if (((report.get("heavy_work") or {}).get("vm") or {}).get("level")) == "low":
+        parts.append("the Linux VM has little memory free")
     if (report.get("disk") or {}).get("level") not in (None, "ok"):
         parts.append(f"disk {report['disk'].get('level')} ({report['disk'].get('free_gb')} GB free)")
     if (report.get("storage") or {}).get("state") == "warn":
@@ -359,7 +366,7 @@ def _incident_title(report: dict[str, Any]) -> str:
         parts.append("Windows kernel memory warn")
     if str((report.get("ai_warm") or {}).get("result", "")).startswith("load failed"):
         parts.append("AI model load failed")
-    return "; ".join(parts) or "watchdog incident"
+    return "; ".join(parts) or "watchdog found a problem but recorded no named cause (its report holds the details)"
 
 
 def incident_reports(path: Path, scan: int = 2000) -> list[dict[str, Any]]:

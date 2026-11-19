@@ -187,6 +187,9 @@ export function rowTime(at, now = Date.now()) {
 /** The row's headline in words: a leading code word ("tracker_login_sync_failed error=...") reads as words, the event
  *  name leads when the message says something else, and a job's name follows ("Batch job failed · bhavcopy"). */
 export function rowText(row) {
+  // T-3807 (live 19 Nov 2026: 'Sqlite slow', 'Monitor build slow', 'Watchdog incident' with no detail): the service's own sentence
+  // (ideas/operations_logs words_of: shared.observability.console_text, the line `docker logs` shows) is the headline
+  if (typeof row?.words === 'string' && row.words.trim()) return row.words.trim();
   const event = String(row?.event || '');
   const message = String(row?.message || '').trim().replace(CODE_HEAD, (code) => plainLabel(code));
   const named = event && event !== 'application_log' ? plainLabel(event) : '';

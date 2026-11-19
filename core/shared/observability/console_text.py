@@ -100,6 +100,14 @@ PHRASES = {
     'desk_monitoring': 'Ideas monitoring of {symbol}: {from_state} -> {to_state}',
     'alert_fired': 'Alert {kind} on {subject}',
     'monitoring_recovered': 'Ideas monitoring works again',
+    # T-3807 (live 19 Nov 2026, Logs: 'Idea ws quote failed: ReadTimeout', 'News in play fetch failed: ReadTimeout'): a
+    # failed read says what it was, why and what the app does meanwhile
+    'idea_ws_quote_failed': 'Live option prices from the collector could not be read: {error}; Ideas keeps its last good'
+                            ' price and asks again on its next pass',
+    'idea_ws_quote_failed_recovered': 'Live option prices from the collector are read again ({failures} failed reads over'
+                                      ' {over_s} s)',
+    'news_in_play_fetch_failed': 'The "stock in the news" labels could not be refreshed: {error}; the cards keep their'
+                                 ' last labels and the next refresh tries again',
     # T-3807: the faulty lines of 17 Nov, each saying what it means and what happens next
     'alert_not_raised': 'Alert {kind} on {on} not raised again ({reason})',
     'alert_news_context_fetch_failed': 'News check for an alert on {symbol}: the AI service gave no answer within'

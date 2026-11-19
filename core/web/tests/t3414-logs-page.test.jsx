@@ -62,6 +62,13 @@ describe('row words', () => {
     expect(rowText(ERROR)).toBe('Desk build failed: timeout');   // UI refinement L1: key=value read as words
     expect(rowText(INCIDENT)).toBe('Watchdog incident: collector: handover (stream down)');
   });
+  it('T-3807: the sentence the service wrote is the headline when the row carries one', () => {
+    const slow = row({id: 'w1', event: 'application_log', message: 'sqlite_slow database=orchestrator caller=desk_build seconds=1.4',
+      words: 'Database orchestrator was slow: desk build took 1.4 s (1.2 s waiting on a lock)'});
+    expect(rowText(slow)).toBe('Database orchestrator was slow: desk build took 1.4 s (1.2 s waiting on a lock)');
+    expect(rowFacts(slow).facts).toContainEqual(['As logged', 'sqlite_slow database=orchestrator caller=desk_build seconds=1.4']);
+    expect(rowText({...slow, words: null})).not.toContain('waiting on a lock');   // no sentence: the web's own reading as before
+  });
   it('time in IST, with the date only for another day', () => {
     expect(rowTime('2026-11-12T15:58:07+00:00', NOW)).toBe('21:28:07');
     expect(rowTime('2026-11-11T15:58:07+00:00', NOW)).toBe('11 Nov, 21:28:07');

@@ -119,6 +119,23 @@ def _message(event: str, data: dict) -> str:
     return _plain_event(event)
 
 
+def words_of(event: str, data: dict) -> str | None:
+    """T-3807 (live 19 Nov 2026: Logs lines 'Sqlite slow', 'Monitor build slow', 'Idea ws quote failed: ReadTimeout' with no
+    detail): the row as the owner's ONE wording (shared.observability.console_text, the same sentence ``docker logs``
+    shows), from the message and the record's fields. None when the row has nothing to say beyond its message. Pure."""
+    from shared.observability import console_text
+    fields = data.get("fields") if isinstance(data.get("fields"), dict) else {}
+    fields = _redacted({**{k: v for k, v in data.items() if k not in ("message", "level", "logger", "fields")}, **fields})
+    message = redact_text(data["message"], 4000) if isinstance(data.get("message"), str) else ""   # never from an unredacted row
+    named = event if event and event != "application_log" else None   # an ordinary log line names its event first in its message
+    try:
+        said = console_text.sentence(message.strip() or named or "", named, fields)
+    except Exception:   # noqa: BLE001 - the wording is a convenience; the row still carries its message
+        return None
+    said = " ".join(str(said or "").split())
+    return said if said and said != " ".join(message.split()) else None
+
+
 def _redacted(value: Any) -> Any:
     """Every string redacted again on the way out (rows were redacted when stored; this covers older rows)."""
     if isinstance(value, dict):
@@ -151,7 +168,7 @@ def store_rows(conn, start: datetime, end: datetime, scan: int = SCAN_MAX) -> tu
         rest = {k: v for k, v in data.items() if k not in ("message", "level", "logger")}
         out.append({"id": record.get("event_id"), "at": record.get("timestamp"), "kind": "log",
                     "service": SERVICE_OF.get(program, program.lower() or "unknown"), "program": program,
-                    "level": level, "event": event, "message": _message(event, data),
+                    "level": level, "event": event, "message": _message(event, data), "words": words_of(event, data),
                     "logger": data.get("logger"), "request_id": record.get("request_id"), "data": rest})
     return out, len(rows) > scan
 
@@ -167,7 +184,7 @@ def incident_rows(state_dir: Path, start: datetime, end: datetime) -> list[dict]
         out.append({"id": f"incident-{report.get('at')}", "at": item["at"].isoformat(), "kind": "incident",
                     "service": "watchdog", "program": "WATCHDOG",
                     "level": "CRITICAL" if item["needs_human"] else "ERROR", "event": "watchdog_incident",
-                    "message": item["title"] or "Watchdog incident", "logger": None, "request_id": None,
+                    "message": item["title"] or "Watchdog incident", "words": item["title"] or None, "logger": None, "request_id": None,
                     "data": {"first_seen": item["first_at"].isoformat(), "times_seen": item["count"],
                              "needs_you": item["needs_human"], "report": sanitize(report)}})
     return out
