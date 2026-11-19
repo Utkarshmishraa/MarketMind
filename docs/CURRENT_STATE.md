@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `3f908438` | 18 Nov 15:56 IST | deploy/gate of 3f908438, check passed |
-| broker | `3f908438` | 18 Nov 15:56 IST | deploy/gate of 3f908438, check passed |
-| collector | `3f908438` | 18 Nov 16:01 IST | deploy collector 3f908438, check passed |
-| ideas | `3f908438` | 18 Nov 15:56 IST | deploy/gate of 3f908438, check passed |
-| jobs | `3f908438` | 18 Nov 15:56 IST | deploy/gate of 3f908438, check passed |
-| market-data | `3f908438` | 18 Nov 15:56 IST | deploy/gate of 3f908438, check passed |
-| trades | `3f908438` | 18 Nov 15:56 IST | deploy/gate of 3f908438, check passed |
-| web | `3f908438` | 18 Nov 15:56 IST | deploy/gate of 3f908438, check passed |
+| ai | `215603b3` | 19 Nov 06:27 IST | deploy/gate of 215603b3, check passed |
+| broker | `215603b3` | 19 Nov 06:27 IST | deploy/gate of 215603b3, check passed |
+| collector | `215603b3` | 19 Nov 06:28 IST | deploy collector 215603b3, check passed |
+| ideas | `215603b3` | 19 Nov 06:27 IST | deploy/gate of 215603b3, check passed |
+| jobs | `215603b3` | 19 Nov 06:27 IST | deploy/gate of 215603b3, check passed |
+| market-data | `215603b3` | 19 Nov 06:27 IST | deploy/gate of 215603b3, check passed |
+| trades | `215603b3` | 19 Nov 06:27 IST | deploy/gate of 215603b3, check passed |
+| web | `215603b3` | 19 Nov 06:27 IST | deploy/gate of 215603b3, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 19 Nov 06:28 IST · `215603b3` · collector deployed, check passed · collector at 215603b3; no ticket names this commit
+- 19 Nov 06:27 IST · `215603b3` · deployed, check passed · T-3741, T-4076, T-4117, T-4118, T-4119, T-4121, T-4122, T-4124, T-4125, T-4126, T-4127, T-4128, T-4129, T-4130, T-4131, T-4133, T-4135, T-4136, T-4137
+- 19 Nov 06:22 IST · `215603b3` · never started: the nightly snapshot (since 04:30, 112 min ago, process 25728) still holds the Docker lock after 30 min; 'up' was never  · every service at 215603b3; no ticket names this commit
 - 18 Nov 16:01 IST · `3f908438` · collector deployed, check passed · collector at 3f908438; no ticket names this commit
 - 18 Nov 15:56 IST · `3f908438` · deployed, check passed · T-4077, T-4123
-- 18 Nov 12:02 IST · `30fd7c41` · partial: deployed web, broker, ideas, trades, market-data, jobs, ai; waiting for after the session: collector · collector at 30fd7c41; no ticket names this commit
-- 18 Nov 12:02 IST · `30fd7c41` · deployed in session (web,broker,ideas,trades,market-data,jobs,ai), check passed · T-4094, T-4102, T-4105
-- 18 Nov 11:17 IST · `9b2ac748` · never started: refused in session (collector would keep running the old code of core/backtest/core/cli.py, core/backtest/core/data.py,  · every service at 9b2ac748; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (149):
