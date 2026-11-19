@@ -27,7 +27,8 @@ from trades.personal_config import (
     SOURCE,
     tracker_schedule,
 )
-from trades.personal_rules import (_iso, _parse, exits_today_of, lots_of, OPENED, opened_text, set_leg_anchor, stop_in_force)
+from trades.personal_rules import (_iso, _parse, entered_on, exits_today_of, lots_of, OPENED, opened_text, own_leg, set_leg_anchor,
+                                   stop_in_force)
 from shared.contracts.numeric import parse_number
 
 
@@ -634,12 +635,13 @@ class LegsMixin:
             leg = None
             if key_legs:
                 last = key_legs[-1]
-                if alive and last["status"] == "OPEN" and pos.get("leg_no") in (None, last["leg_no"]):
+                if alive and last["status"] == "OPEN" and (pos.get("leg_no") in (None, last["leg_no"])
+                                                           or entered_on(pos, last)):   # T-4203: its own entry fill
                     continue
                 # a closed leg on the record's own side only (T-2389: a stored delivery "short" is not the closed
-                # holdings sale of the same leg number)
-                leg = next((l for l in key_legs if l["leg_no"] == pos.get("leg_no") and l["status"] == "CLOSED"
-                            and l["side"] == pos.get("side")), None)
+                # holdings sale of the same leg number); T-4203: the leg its own entry fill started, never another
+                # leg that happens to carry the record's number
+                leg = own_leg(pos, key_legs, "CLOSED")
                 if leg is None and pos.get("leg_no") is None:
                     leg = next((l for l in reversed(key_legs) if l["status"] == "CLOSED"
                                 and l["side"] == pos.get("side")), None)
