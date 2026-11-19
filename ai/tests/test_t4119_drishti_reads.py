@@ -77,7 +77,7 @@ def test_the_provider_category_is_stored_and_the_view_measures_each_category(new
     assert cats[di.NOT_RECORDED]["items"] == 1                                    # a story kept without a category
     assert body["sample"]["sessions"] == 1 and set(body["record"])   # every story trades into 11 Nov (Tue 10 Nov is a holiday)
     assert set(body["record"]) == {"positive", "negative"}
-    assert body["record"]["positive"]["next_1"]["state"] == di.TOO_FEW
+    assert body["record"]["positive"]["next_1"]["state"] == di.TOO_FEW and body["min_sessions"] == di.MIN_SESSIONS == 20
 
 
 def test_loading_a_saved_run_again_adds_the_category_to_a_story_stored_without_it(news_env, monkeypatch):  # noqa: F811

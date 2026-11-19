@@ -394,7 +394,8 @@ def view(conn: sqlite3.Connection, now: datetime, *, days: int = 30, universe: l
     found = items(conn, now - timedelta(days=days))
     traded = sorted(set(names.stock_symbols() if universe is None else universe))
     body: dict = {"schema": SCHEMA, "as_of": now.astimezone(UTC).isoformat(), "window_days": days, "label": LABEL,
-                  "credits": 0, "min_sample": MIN_SAMPLE, "freshness": freshness(conn, found), "status": "OK",
+                  "credits": 0, "min_sample": MIN_SAMPLE,
+                  "min_sessions": MIN_SESSIONS,"freshness": freshness(conn, found), "status": "OK",
                   "reasons": []}
     counts = {s: 0 for s in SENTIMENTS}
     per_name: dict[str, dict] = {}

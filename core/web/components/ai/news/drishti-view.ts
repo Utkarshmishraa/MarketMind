@@ -22,7 +22,12 @@ const STATE_WORD: Record<string, string> = {PENDING: 'Not closed yet', NO_PRICE:
 export const SENTIMENT_TONE: Record<Sentiment, string> = {positive: 'ok', negative: 'crit', neutral: 'info'};
 export const moveTone = (v: number | null | undefined): string => (typeof v === 'number' && Number.isFinite(v) && v !== 0 ? (v > 0 ? 'up' : 'down') : 'info');
 
-export interface Summary {n: number; mean: number | null; median: number | null; hit_rate: number | null; up_share?: number | null}
+export interface Summary {n: number; mean: number | null; median: number | null; hit_rate: number | null; up_share?: number | null;
+  ci95?: [number, number] | null; hit_ci95?: [number, number] | null}
+/** The word the record gives a label (aiad.news.drishti_intel.verdict): EDGE, NO_EDGE, EARLY (too few sessions) or TOO_FEW. */
+export interface Verdict {state: 'EDGE' | 'NO_EDGE' | 'EARLY' | 'TOO_FEW'; word: string; n: number; sessions: number}
+export interface CategoryBody {category: string; items: number; counts: Record<Sentiment, number>; share: Record<Sentiment, number | null>;
+  next_1: Summary & {sessions: number; state: Verdict['state']; word: string}; next_3: Summary & {sessions: number; state: Verdict['state']; word: string}}
 export interface Ret {value: number | null; state: string; reason: string | null}
 export interface ItemBody {
   key: string; title: string; url?: string | null; publisher?: string; published_at: string; first_seen_at?: string | null;
@@ -31,11 +36,13 @@ export interface ItemBody {
 }
 export interface DrishtiBody {
   store_status?: string; status?: string; reason?: string; reasons?: string[]; window_days?: number; as_of?: string;
-  credits?: number; min_sample?: number;
+  credits?: number; min_sample?: number; min_sessions?: number;
   sentiment?: {total: number; counts: Record<Sentiment, number>; share: Record<Sentiment, number | null>};
   by_sentiment?: Record<Sentiment, Record<Horizon, Summary & {placebo: Summary}>>;
   regression?: Record<Horizon, {n: number; slope: number | null; t: number | null; r2: number | null}>;
-  sample?: {items: number; linked: number; scored_next_1: number; small: boolean; warning: string | null};
+  sample?: {items: number; linked: number; scored_next_1: number; small: boolean; warning: string | null; sessions?: number};
+  record?: Partial<Record<Sentiment, Record<Horizon, Verdict>>>;
+  by_category?: CategoryBody[];
   per_name?: Array<{symbol: string; items: number; counts: Record<Sentiment, number>; share: Record<Sentiment, number | null>;
     last_at: string; next_1: Summary; next_3: Summary}>;
   items?: ItemBody[]; pending?: number;
@@ -73,6 +80,9 @@ export function shareRows(body: DrishtiBody): Row[] {
 export function sampleLine(body: DrishtiBody): {small: boolean; text: string} {
   const s = body.sample;
   if (!s) return {small: true, text: 'No scored items'};
+  // enough stories but too few sessions: one session's stories share one market move, so the count overstates the evidence
+  const early = !s.small && typeof s.sessions === 'number' && typeof body.min_sessions === 'number' && s.sessions < body.min_sessions;
+  if (early) return {small: true, text: `${s.scored_next_1} scored items over only ${s.sessions} sessions: too early to judge; at least ${body.min_sessions} are needed`};
   return {small: s.small, text: s.warning || `${s.scored_next_1} scored items (next session)`};
 }
 
@@ -193,7 +203,11 @@ export function kpiList(body: DrishtiBody): Kpi[] {
 
 export interface MoveCell {text: string; tone: string}
 export interface RecordRow {sentiment: Sentiment; word: string; tone: string; next1: MoveCell; next3: MoveCell; hit: string; reads: string;
-  random: MoveCell; edge: string; none: boolean}
+  random: MoveCell; edge: string; none: boolean; interval: string; verdict: string; verdictTone: string}
+const VERDICT_TONE: Record<Verdict['state'], string> = {EDGE: 'ok', NO_EDGE: 'info', EARLY: 'act', TOO_FEW: 'act'};
+const sentenceCase = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+/** "▼ −0.10% to ▲ +0.85%": the 95% interval of a mean return; the dash when there is none. */
+const intervalOf = (s: Summary | undefined) => (s?.ci95 ? `${ret(s.ci95[0])} to ${ret(s.ci95[1])}` : NO_VALUE);
 const cellOf = (v: number | null | undefined, n: number): MoveCell => (n ? {text: ret(v), tone: moveTone(v)} : {text: 'no scored items', tone: 'info'});
 /** One row per label: the return against the market on the next session and the next three, the hit rate and reads behind
  *  it, the same companies on random other days, and the gap to them (what the label itself adds). */
@@ -201,14 +215,16 @@ export function recordRows(body: DrishtiBody): RecordRow[] {
   const by = body.by_sentiment;
   if (!by) return [];
   return SENTIMENTS.map((k) => {
-    const a = by[k]?.next_1, b = by[k]?.next_3, p = a?.placebo;
+    const a = by[k]?.next_1, b = by[k]?.next_3, p = a?.placebo, v = body.record?.[k]?.next_1;
     const n1 = a?.n || 0;
     const gap = n1 && p && p.n && typeof a.mean === 'number' && typeof p.mean === 'number' ? a.mean - p.mean : null;
     return {sentiment: k, word: SENTIMENT_WORD[k], tone: SENTIMENT_TONE[k], none: !n1,
       next1: cellOf(a?.mean, n1), next3: cellOf(b?.mean, b?.n || 0),
       hit: !n1 ? NO_VALUE : a.hit_rate === null ? `up ${share(a.up_share)}` : share(a.hit_rate),
       reads: String(n1), random: p && p.n ? cellOf(p.mean, p.n) : {text: 'none', tone: 'info'},
-      edge: gap === null ? NO_VALUE : `${ret(gap)} over random days`};
+      edge: gap === null ? NO_VALUE : `${ret(gap)} over random days`, interval: intervalOf(a),
+      verdict: k === 'neutral' ? 'No direction to judge' : v ? sentenceCase(v.word) : 'Not judged yet',
+      verdictTone: v ? VERDICT_TONE[v.state] : 'info'};
   });
 }
 
@@ -222,5 +238,21 @@ export function fitTiles(body: DrishtiBody): FitTile[] {
     if (!f || f.slope === null) return {key: h, label: HORIZON_WORD[h], value: null, unit: '', foot: `not enough items (n ${f?.n ?? 0})`, tone: 'calm'};
     return {key: h, label: HORIZON_WORD[h], value: signedNumber(f.slope * 100, 2, '%'), unit: 'per label step',
       foot: `t ${f.t === null ? NO_VALUE : fixed(f.t, 2)} · R² ${f.r2 === null ? NO_VALUE : fixed(f.r2, 3)} · n ${f.n}`, tone: 'calm'};
+  });
+}
+
+export interface CategoryRow {category: string; stories: number; labels: string; reads: string; next1: MoveCell; next3: MoveCell;
+  hit: string; interval: string; verdict: string; verdictTone: string; sort1: number | null}
+/** Research: for each provider category of story, what its labelled stories were followed by. The move is SIGNED: a positive
+ *  label followed by a rise, or a negative one by a fall, is above zero (the label was right). Neutral stories have no
+ *  direction: they are counted in the labels, never measured. */
+export function categoryRows(body: DrishtiBody): CategoryRow[] {
+  return (body.by_category || []).map((c) => {
+    const a = c.next_1, b = c.next_3;
+    return {category: c.category, stories: c.items,
+      labels: `${c.counts.positive} positive · ${c.counts.negative} negative · ${c.counts.neutral} neutral`,
+      reads: String(a.n), next1: cellOf(a.mean, a.n), next3: cellOf(b.mean, b.n),
+      hit: a.n ? share(a.hit_rate) : NO_VALUE, interval: a.n ? intervalOf(a) : NO_VALUE,
+      verdict: sentenceCase(a.word), verdictTone: VERDICT_TONE[a.state], sort1: a.mean};
   });
 }

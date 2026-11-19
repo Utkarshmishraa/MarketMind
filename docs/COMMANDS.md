@@ -308,6 +308,12 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m back
 # (0 credits): ai-router news drishti-saved D:\MarketMind\local-data\drishti\discovery\20261118T191545Z. Tests (WSL): ai:
 # pytest tests/test_t4119_drishti_intel.py; core: pytest broker/tests/test_t4119_drishti_relay.py
 # market_data/tests/test_t3109_recorded.py; web Vitest file tests/t4119-drishti-view.test.tsx
+# T-4119 (19 Nov, sentiment reads, 0 credits, stored data only): ai GET /v1/news/drishti/reads?symbols=A,B&days=3&aggregate=true
+# (per company / an index's members, with the measured value of the labels), the company facts of a saved run (loaded by the
+# same `ai-router news drishti-saved <run folder>`: run it AGAIN after the deploy so stored stories gain their category and the
+# results / calls / filings / block deals are kept), the known-before read in /v1/news/context. Tests (WSL): ai: pytest
+# tests/test_t4119_drishti_reads.py tests/test_t4119_drishti_intel.py; core: pytest ideas/tests/test_t4119_news_sentiment.py
+# ideas/tests/test_mood_service.py ideas/tests/test_t3611_alert_news_context.py; web Vitest file tests/t4119-drishti-view.test.tsx
 # T-3610 / step 9 (broker VADER sentiment and the unread ticker reads deleted): core/broker pytest tests/test_retired_reads_and_tables.py
 # T-3367: a library rule's cached development figure reruns only when its own cost, development bars or detector code changes; the night's
 # latest.json says why per rule (development_rerun_because). Tests (WSL, from core): pytest backtest/tests/test_t3367_research_cache_key.py
