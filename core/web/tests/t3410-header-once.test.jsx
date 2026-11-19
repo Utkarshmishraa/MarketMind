@@ -146,7 +146,8 @@ describe('T-3410 no item twice', () => {
       {data: {open_risk: null, legs: [{}], unavailable: {used: 'no stop'}}});
     const s = statusSummary(gap, {chrome: {tone: 'crit'}});
     expect(s.look).toEqual(['data', 'risk', 'chrome']);
-    expect(s).toMatchObject({text: '3 to check', tone: 'crit'});
+    // T-4164: the count is the app's checks alone (this browser's Chrome alerts colour the button and keep their line)
+    expect(s).toMatchObject({text: '2 to check', tone: 'crit'});
     expect(statusSummary(marketPanelView({operationsPending: true}, NOW, null)).text).toBe('…');
   });
 });

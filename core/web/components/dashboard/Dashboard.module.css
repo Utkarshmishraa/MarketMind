@@ -126,6 +126,7 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
 .sideCols > div { display: flex; flex-direction: column; flex: 1 1 140px; min-width: min-content; }   /* never narrower than its own rows: the two columns stack instead */
 .sideCols > div:has(.sectorBars) { flex-basis: 190px; }
 .sideCols[data-stale] { opacity: .7; }
+.sideCols > .sideNote { flex: 1 1 100%; margin: 0; }   /* T-4162: the line for a side with no sector, under the one list */
 .barList { flex: 1; }
 /* owner 17 Nov 2026 ("Biggest moves: text and bar overlapping"; 16 Nov: nothing cut off): the name takes the width it
    needs (never shortened, never over the move), the move keeps its own width and the bar takes what is left (none in a
@@ -260,6 +261,9 @@ p.dim { line-height: 16px; }
 .focusCol > :global(.ui-card:last-child) { flex: 1 1 auto; }
 .focusCol > :global(.ui-card[data-card='index-today']) { flex: 1 1 auto; }
 .focusCol:has(> :global(.ui-card[data-card='index-today'])) > :global(.ui-card:last-child:not([data-card='index-today'])) { flex: 0 0 auto; }
+/* T-4162 (live 19 Nov 2026: near-empty cards under an index with no company list): a card that only says why it has
+   nothing keeps its own height; it is never stretched into a tall empty box */
+.focusCol > :global(.ui-card[data-state='na']:not([data-card='index-today'])) { flex: 0 0 auto; }
 .focusRow :global(.ui-card) { min-width: 0; }
 .focusRow :global(.ui-card-body) { flex: 1 1 auto; display: flex; flex-direction: column; }
 .focusRow .barList { flex: none; }

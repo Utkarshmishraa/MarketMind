@@ -160,6 +160,10 @@ export const LAYOUT = deepFreeze({
     "maxHeightPct": 70,
     "phoneMaxHeightPct": 50
   },
+  "askButton": {
+    "_about": "T-4162 (live 19 Nov 2026: the floating Ask button lay over the last words of Home's Morning brief, the last card of the page, and nothing could scroll them clear): endRoom = px a page of cards keeps free after its last card, so its last line can always be scrolled above the floating Ask button (components/ask/AskMarketMind.module.css .fab: its bottom offset plus its height, on a phone too). Drawn by components/shell/Shell.jsx ASK_VARS and Shell.module.css (.ui-main with a card grid); a page that fills the window itself (Charts) has no card grid in its main column and is not touched.",
+    "endRoom": 60
+  },
   "sideMaxPct": 45,
   "bp": {
     "1366": {

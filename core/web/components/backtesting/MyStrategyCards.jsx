@@ -10,6 +10,8 @@ import {LAYOUT} from '@/lib/ui-layout.js';
 import {fixed, signedNumber} from '@/lib/ui-core/money';
 import {istClock, istDateWeekday} from '@/lib/ist-format';
 import {plainText} from '@/lib/plain-words';
+import {kiteDisplayName} from '@/lib/personal-trades';
+import {shortContract} from '@/components/trades/trades-words';
 import {Details} from '@/components/ui/PageHeader';
 import {useDrawer} from '@/components/ui/Drawer';
 import {SwitchButton} from './StrategySwitches';
@@ -148,19 +150,25 @@ export function signalMoveLine(x, session) {
   return `${name} · ${call} · ${signedNumber(pct, 1, ' %')} on the contract, entry ${fixed(x.entry)} to exit ${fixed(x.exit)} · ${word} · exit ${istClock(x.exit_at)}, ${session}.`;
 }
 
+/** T-3963 (live 19 Nov 2026: 'Details and every contract' was a wall of raw Kite codes, 'ADANIPORTS26NOV1880PE,
+ *  BAJAJ-AUTO26NOV10700PE, ...'): a contract by its short name ('ADANIPORTS Nov 1880 Put'), through Kite's own display
+ *  name (lib/personal-trades kiteDisplayName) and the Trades page's short form; anything that is not a contract code
+ *  (a stock) stays as it is. */
+export const contractName = code => shortContract(kiteDisplayName({tradingsymbol: code}));
+
 /** The end-of-day card's lines, each a plain sentence: three sides of the session, then what each caught and each setup's signals. */
 export function dayLines(day) {
   if (!day || !day.session) return ['First comparison after the close.'];
-  const only = day.caught_only_by || {}, list = a => (a && a.length ? a.join(', ') : 'none');
+  const only = day.caught_only_by || {}, list = a => (a && a.length ? a.map(contractName).join(', ') : 'none');
   return [
     sideLine('My strategies', day.sides.my_strategies),
     sideLine('The system\'s paper trades', day.sides.system),
     day.sides.owner ? `Your trades: ${day.sides.owner.trades}, ${day.sides.owner.win_pct ?? 'no'} % wins, ${moneyOrWait(day.sides.owner.net_rupees)}. ${day.sides.owner.label}.` : `Your trades: not known (${day.tracker_reason || 'no answer'}).`,
     `Only My strategies caught: ${list(only.my_strategies)}. Only the system: ${list(only.system)}. Only you: ${list(only.owner)}.`,
     `On both My strategies and the system: ${list(day.overlap?.my_and_system)}. On My strategies and your trades: ${list(day.overlap?.my_and_owner)}.`,
-    ...(day.strategies || []).filter(s => s.signals.length).map(s => `${s.name}: ${s.signals.length} signal${s.signals.length === 1 ? '' : 's'}, you took ${s.taken}, missed ${s.missed}.${s.signals.filter(x => x.taken).map(x => ` ${x.tradingsymbol}: entry ${x.owner[0].entry_diff ?? '?'} and exit ${x.owner[0].exit_diff ?? '?'} from the signal's, yours ${moneyOrWait(x.owner[0].net)}, the signal's ${moneyOrWait(x.net_rupees_1_lot)} a lot.`).join('')}`),
+    ...(day.strategies || []).filter(s => s.signals.length).map(s => `${s.name}: ${s.signals.length} signal${s.signals.length === 1 ? '' : 's'}, you took ${s.taken}, missed ${s.missed}.${s.signals.filter(x => x.taken).map(x => ` ${contractName(x.tradingsymbol)}: entry ${x.owner[0].entry_diff ?? '?'} and exit ${x.owner[0].exit_diff ?? '?'} from the signal's, yours ${moneyOrWait(x.owner[0].net)}, the signal's ${moneyOrWait(x.net_rupees_1_lot)} a lot.`).join('')}`),
     ...(day.strategies || []).flatMap(s => s.signals.map(x => signalMoveLine(x, day.session))),
-    ...((day.owner_not_signalled || []).length ? [`You took and no setup signalled: ${day.owner_not_signalled.map(t => t.tradingsymbol).join(', ')}.`] : []),
+    ...((day.owner_not_signalled || []).length ? [`You took and no setup signalled: ${day.owner_not_signalled.map(t => contractName(t.tradingsymbol)).join(', ')}.`] : []),
   ];
 }
 
