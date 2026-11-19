@@ -86,7 +86,7 @@ export function IdeasCard({ideas, loading = false, problem = ''}) {
       <ReadProblem text={problem} testid="live-chart-ideas-problem" />
       {ideas.length ? <ul className={styles.fillList}>
         {ideas.map(i => <li key={i.idea_id ?? i.id ?? i.symbol}>{i.kind === 'OPTION' ? 'Option' : 'Stock'} · {String(i.status || '').toLowerCase()}
-          {i.underlying_invalidation != null ? ` · stop ${fixed(i.underlying_invalidation)}` : ''}{ideaContractWords(i).name ? ` · ${ideaContractWords(i).name}` : ''}</li>)}
+          {i.underlying_invalidation != null ? ` · ${i.kind === 'OPTION' ? 'index stop' : 'stop'} ${fixed(i.underlying_invalidation)}` : ''}{ideaContractWords(i).name ? ` · ${ideaContractWords(i).name}` : ''}</li>)}
       </ul> : loading ? <Loading label="Loading the ideas" lines={1} /> : problem ? null : <EmptyState title="No idea on this chart" today />}
       <p><a href="/ideas">Ideas ›</a></p>
     </section>

@@ -11,7 +11,7 @@ import {useDataset} from '@/hooks/query-core';
 import {useAgeNow} from '@/components/ui/use-now';
 import {researchFiredQuery} from '@/components/backtesting/research-loop-read';
 import {useShellSession} from '@/lib/shell-session';
-import {CHART_DEFAULT, chooseRange, chooseTimeframe, rangeForTimeframe} from '@/lib/chart-history';
+import {CHART_DEFAULT, chooseRange, chooseTimeframe, ideasOnChart, rangeForTimeframe} from '@/lib/chart-history';
 import {chainLink, chartLinkSearch, chartLinkTimeframe, drawnLines, parseChartLink, replayLines, replayNote} from './display';
 import {parseAlertChartLink} from '@/lib/alert-chart-link';
 import {chartToggleDefaults, flipToggle, readChartToggles, writeChartToggles} from './toolbar-model';
@@ -210,7 +210,7 @@ export default function ChartsPage({config: given = null}) {
       loading={read.loading} behind={{detail: read.refreshError || read.chart?.error || '', reason: read.refreshError ? 'the last read failed' : read.fetching ? 'reading them now' : read.chart?.error ? 'the server could not read them' : read.chart?.today_missing ? 'the server is still reading them' : ''}} painted={canvas.painted} readout={canvas.readout} showTable={showTable}
       note={[replayOn ? replayNote(replayOn) : '', read.olderNote, read.chart?.partial && read.chart?.error ? read.chart.error : '',
         read.refreshError ? `Refresh failed (${read.refreshError}); showing the last answer.` : '', liveCandleNote(selectedLive, liveIntervalSeconds(timeframe), session)].filter(Boolean).join(' · ')}
-      samePositions={samePositions} positionsProblem={positionsRead.error ? positionsRead.error.message || 'no answer' : ''} symbolIdeas={ideas} symbolIdeasLoading={read.loading && !read.body && !read.error} ideasProblem={partProblem(read.alerts, 'Ideas')}
+      samePositions={samePositions} positionsProblem={positionsRead.error ? positionsRead.error.message || 'no answer' : ''} symbolIdeas={ideasOnChart(ideas, view)} symbolIdeasLoading={read.loading && !read.body && !read.error} ideasProblem={partProblem(read.alerts, 'Ideas')}
       journalProblem={partProblem(read.journal, 'Fills')} fills={d.fills} pair={pair} peerLevels={peerLevels} underlyingHistory={underlyingHistory}
       decided={selection !== null} onFocusLevel={canvas.focusLevel} timeSync={timeSync} onAligned={onAligned} historyStart={d.closed[0]?.time}
       nowMs={nowSec * 1000} marketClosed={marketShut} indices={indexPicks()} stockValue={stock} stockRef={stockRef}
