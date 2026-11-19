@@ -481,6 +481,27 @@ def create_app(
         finally:
             conn.close()
 
+    @app.get("/v1/news/extractions")
+    def news_extractions(symbol: str = "", since: str = "", limit: int = 200, client: str = Depends(client_guard)) -> dict:
+        """The stored, accepted extraction records of ``symbol`` available at or after ``since`` (ISO), newest first:
+        News › Insights' extracted facts (core ideas/mood/service.py). T-4050: the 16 Nov route cleanup deleted this read
+        as a retired web-app route while the mood service still asked for it, so every name answered "not available"."""
+        import sqlite3
+
+        from aiad.news import extract as news_extract
+        from aiad.news import store as news_store
+
+        require_capability(client, "news/read")
+        try:
+            conn = news_store.connect()
+            try:
+                items = news_extract.extractions(conn, symbol=symbol[:40], since=since[:40] or None, limit=limit)
+            finally:
+                conn.close()
+        except sqlite3.Error as exc:
+            return {"items": [], "status": "UNAVAILABLE", "reason": _news_unreadable(exc)}
+        return {"items": items, "status": "OK", "schema_version": news_extract.SCHEMA_VERSION}
+
     @app.get("/v1/news/known_before")
     def news_known_before(at: str, lookback_hours: int = 72, source: str = "", limit: int = 500,
                           client: str = Depends(client_guard)) -> dict:
