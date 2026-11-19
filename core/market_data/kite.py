@@ -265,6 +265,8 @@ class KiteClient:
         # token fingerprint -> monotonic time Kite rejected it (T-3391: one per key; a rejected key never blocks another)
         self._rejected: dict[str, float] = self._load_rejected()
         self.rejected_skips = 0                           # reads answered TOKEN_EXPIRED without calling Kite
+        # T-3858: token fingerprint -> monotonic time its ONE re-try after the recheck window was picked (_pick)
+        self._rechecks: dict[str, float] = {}
         # T-3391: Kite calls per account key, the reads that moved to another key because their key's session ended
         # (committee review 13 Nov 2026: the only move left)
         self.calls_by_account: dict[str, int] = {}
@@ -417,11 +419,23 @@ class KiteClient:
         whose token Kite has not rejected. Never another key because this one is busy or resting (module note at
         RATE_LIMIT_WAIT_MAX_S)."""
         rows = [(a, k, t, hashlib.sha256(t.encode()).hexdigest()[:16]) for a, k, t in keys]   # one-way, never logged
-        live = [r for r in rows if not self._is_rejected(r[3])]
-        if not live:
-            self._skip_rejected(rows[0][3])          # every key rejected: TOKEN_EXPIRED at once, no Kite call
+        live = [r for r in rows if not self._is_rejected(r[3]) and not self._recheck_running(r[3])]
+        if not live:                                 # every key rejected: TOKEN_EXPIRED at once, no Kite call
+            self.rejected_skips += 1
+            self.last_error = SESSION_EXPIRED
             raise KiteError(SESSION_EXPIRED, "TOKEN_EXPIRED")
+        if live[0][3] in self._rejected:
+            # T-3858 (live 17 Nov 04:38-06:59, Kite logged out: each strategy-workbench rebuild sent 6-7 charges
+            # calculations at once, and once the recheck window had passed every one of them reached Kite with the dead
+            # token): this read is the rejected token's ONE re-try; until it is answered (``_send``) every other read
+            # of this key keeps the at-once answer.
+            self._rechecks[live[0][3]] = time.monotonic()
         return live[0]
+
+    def _recheck_running(self, fingerprint: str) -> bool:
+        """T-3858: True while the one re-try of a rejected token (after REJECTED_TOKEN_RECHECK_S) is on its way to Kite."""
+        at = self._rechecks.get(fingerprint)
+        return at is not None and time.monotonic() - at < REJECTED_TOKEN_RECHECK_S
 
     async def _rest(self, family: str, account: str) -> None:
         """A key resting after a 429 (module note at RATE_LIMIT_WAIT_MAX_S): wait for a short rest, else fail labelled
@@ -479,8 +493,13 @@ class KiteClient:
             keys = self._bulk_rotation(keys)
         while True:
             account, api_key, token, fingerprint = self._pick(keys)
-            await self._rest(family, account)
-            r = await self._send_on(account, api_key, token, fingerprint, path, params, family, lane, send)
+            try:
+                await self._rest(family, account)
+                r = await self._send_on(account, api_key, token, fingerprint, path, params, family, lane, send)
+            finally:
+                # T-3858: a re-try of a rejected token is over (answered or not): its answer says what the token is
+                # now (a 403 TokenException starts a new window below or in _answer; a 200 forgets the rejection)
+                self._rechecks.pop(fingerprint, None)
             others = [k for k in keys if k[0] != account]
             if r.status_code == 429:                     # T-3408: every 429 counted on its key
                 self._note_http(family, "http_429")
