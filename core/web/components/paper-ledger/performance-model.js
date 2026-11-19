@@ -100,7 +100,7 @@ const CHECK_NAMES = {
 export const checkName = code => CHECK_NAMES[code] || plainLabel(String(code || '').replace(/^(group|loss_filter):/, ''));
 
 const noPass = r => r.passed?.n === 0 && r.failed?.n > 0;
-export const NO_PASS_WORDS = 'No closed idea passed this check, so it cannot tell good ideas from bad ones yet. A backtest result never blocks an alert; it is shown as a verdict.';
+export const NO_PASS_WORDS = 'No closed idea passed this check, so it cannot tell good ideas from bad ones yet.';
 
 /** What each confirmation adds over the base trigger (all idea types together), from the server's comparison. */
 export function confirmationRows(view) {

@@ -13,7 +13,7 @@ export function sessionEndSec(schedule, iso, kind = null) {
   if (!schedule || !iso) return null;
   const era = eraFor(schedule, iso), t = sessionTimes(era), cash = hm(era?.segments?.CM_NONCAS?.continuous?.[1]);
   const end = kind === 'index' || kind === 'cas' ? (Number.isFinite(cash) ? cash : t.cmClose) : t.foCont?.[1];
-  return Number.isFinite(end) ? Math.floor(Date.parse(`${iso}T00:00:00+05:30`) / 1000) + end * 60 : null;
+  return typeof end === 'number' && Number.isFinite(end) ? Math.floor(Date.parse(`${iso}T00:00:00+05:30`) / 1000) + end * 60 : null;
 }
 
 /** When the candle starting at `time` ends: its interval, never after that day's close (an hourly candle from 15:15 ends 15:30). */
