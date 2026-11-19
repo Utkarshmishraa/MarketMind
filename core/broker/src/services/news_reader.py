@@ -389,6 +389,13 @@ def get_drishti_intelligence(days: int) -> tuple[int, dict]:
     return _relay("/v1/news/drishti/intelligence", {"days": days}, timeout=DRISHTI_VIEW_TIMEOUT)
 
 
+def get_event_classes(days: int, symbol: str = "") -> tuple[int, dict]:
+    """T-3749: ai's measured past effect of each kind of official filing (or, with ``symbol``, that name's filings of the
+    last 24 hours with their kind's effect). Stored filings and recorded closes: 0 credits, no Kite call."""
+    return _relay("/v1/news/event_classes", {"days": days, **({"symbol": symbol} if symbol else {})},
+                  timeout=DRISHTI_VIEW_TIMEOUT)
+
+
 def get_news_item(item_id: str, force: bool, owner: bool = False) -> dict | None:
     """One story's detail: ai's story by dedup key, else the stored legacy item (old ids are kept as evidence).
     T-4067: ``owner`` lets ai serve an owner-only source's story (BSE); without it ai answers 404 for one."""

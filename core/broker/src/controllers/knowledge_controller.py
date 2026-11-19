@@ -187,6 +187,18 @@ def news_drishti_intelligence(days: int = Query(default=30, ge=1, le=180)) -> di
     return body
 
 
+@router.get("/news/event-classes")
+def news_event_classes(days: int = Query(default=90, ge=1, le=180), symbol: str = Query(default="", max_length=30)) -> dict:
+    """T-3749: the measured past effect of each kind of official filing (ai's view over stored public filings and
+    market-data's recorded closes; a name's filings of today with ``symbol``). Context, never a signal. No personal data."""
+    from src.services import news_reader
+
+    status, body = news_reader.get_event_classes(days, symbol.strip().upper())
+    if status != 200:
+        raise HTTPException(status_code=status if status == 422 else 404, detail="No filing-kind view for that request")
+    return body
+
+
 @router.get("/news/{item_id}", response_model=NewsDetailResponse)
 def news_item(
     item_id: str,
