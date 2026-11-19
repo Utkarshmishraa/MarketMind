@@ -140,13 +140,14 @@ def test_in_session_read_is_live_and_lists_its_parts(tmp_path):
     assert svc.store.mark("2026-11-16", "NIFTY", "open")["call_wall"] == 25100   # the day's first walls kept
 
 
-def test_an_index_without_a_chain_and_breadth_across_fno_is_said_so(tmp_path):
+def test_an_index_without_a_chain_or_a_company_list_says_both_plainly(tmp_path):
     api, _ = client(tmp_path, MON_LIVE)
     with clk.use(clk.ManualClock(LIVE_AT)):
         body = api.get("/api/ideas/mood", params={"symbol": "SENSEX50"}).json()
     pos = body["parts"][0]
     assert pos["status"] == "UNAVAILABLE" and pos["reason"] == "no option chain is served for this index"
-    assert body["parts"][1]["facts"]["basis"] == "whole F&O market (no member list for this index)"
+    assert body["parts"][1]["status"] == "UNAVAILABLE"
+    assert body["parts"][1]["reason"] == "no verified company list for SENSEX 50, so its breadth is not counted"
 
 
 def test_stock_mood_counts_only_parts_that_apply_and_main_subject_news(tmp_path):
@@ -369,15 +370,27 @@ def test_t3834_a_part_carries_one_time_and_an_old_read_point_answer_is_stale_and
     assert "Market mood:" in again["chip"] and again["not_this"].startswith("The market's day so far, not this contract.")
 
 
-def test_t3834_an_index_without_a_member_list_reads_the_whole_market_said_so_at_half_weight(tmp_path, monkeypatch):
+def test_t3748_an_index_without_a_company_list_has_no_breadth_count_never_the_whole_markets(tmp_path, monkeypatch):
+    """Live 19 Nov 2026: Midcap NIFTY, SENSEX, BANKEX, NIFTY FPI 150 and SENSEX 50 each said '45 up, 172 down of 218'
+    (the whole F&O market) as their breadth. Old code: the part read 'whole F&O market (...): 22 up, 0 down of 22' at
+    half weight under the index's name."""
     monkeypatch.setattr(mc, "warm_symbols", lambda: ("NIFTY", "BANKNIFTY"))
     svc = service(tmp_path, MON_LIVE)
     with clk.use(clk.ManualClock(at(10, 39))):
         mood = asyncio.run(svc.index_mood("MIDCPNIFTY"))
+        svc.inputs.index_members = lambda root: _no_answer()   # the broker does not answer
+        failed = asyncio.run(svc.index_mood("FINNIFTY"))
     breadth = mood["parts"][1]
-    assert breadth["reason"].startswith("whole F&O market (no member list for this index): 22 up, 0 down of 22")
-    assert breadth["weight"] == svc.cfg["breadth"]["market_wide_weight"] == 0.5
-    assert svc.inputs.quoted[-1] == svc.inputs.fno_names()
+    assert breadth["status"] == "UNAVAILABLE" and breadth["reading"] is None and "weight" not in breadth
+    assert breadth["reason"] == "no verified company list for Midcap NIFTY, so its breadth is not counted"
+    assert breadth["scope"] == "Midcap NIFTY members" and "F&O market" not in str(breadth)
+    assert svc.inputs.quoted == []   # no quote was read: nothing of the market is counted for it
+    assert "Breadth" not in mood["drivers"] + mood["against"] and mood["parts_with_data"] == 2   # volatility, news
+    assert failed["parts"][1]["reason"] == "the company list of Fin NIFTY could not be read, so its breadth is not counted"
+
+
+async def _no_answer():
+    return None
 
 
 def test_t3834_an_index_with_a_member_list_reads_its_own_members(tmp_path):
@@ -385,8 +398,29 @@ def test_t3834_an_index_with_a_member_list_reads_its_own_members(tmp_path):
     with clk.use(clk.ManualClock(at(10, 39))):
         mood = asyncio.run(svc.index_mood("BANKNIFTY"))
     breadth = mood["parts"][1]
-    assert breadth["reason"].startswith("NIFTY BANK members (NSE list): 12 up, 0 down of 12") and "weight" not in breadth
+    assert breadth["reason"].startswith("Bank NIFTY members (NSE list): 12 up, 0 down of 12") and "weight" not in breadth
     assert [f"B{i}" for i in range(12)] in svc.inputs.quoted
+
+
+def test_t4008_a_bse_index_counts_its_own_companies_and_says_whose_list_and_whose_prices(tmp_path):
+    """SENSEX's breadth is its 30 companies' (the dated BSE list), priced on NSE: both said in the scope; a list past
+    its re-read date says that too."""
+    svc = service(tmp_path, MON_LIVE)
+    names = [f"X{i}" for i in range(30)]
+
+    async def bse_list(root):
+        return {"members": [{"symbol": n, "provider_symbol": f"NSE:{n}"} for n in names], "status": "AVAILABLE",
+                "quality": "STALE" if root == "BANKEX" else "FRESH", "list_owner": "BSE", "price_exchange": "NSE",
+                "stale_words": "list read on 19 Nov 2026, past its 30-day re-read"}
+    svc.inputs.index_members = bse_list
+    with clk.use(clk.ManualClock(at(10, 39))):
+        sensex = asyncio.run(svc.index_mood("SENSEX"))["parts"][1]
+        bankex = asyncio.run(svc.index_mood("BANKEX"))["parts"][1]
+        sensex50 = asyncio.run(svc.index_mood("SENSEX50"))["parts"][1]
+    assert sensex["reason"].startswith("SENSEX members (BSE list, NSE prices): 30 up, 0 down of 30")
+    assert sensex["status"] == "OK" and sensex["facts"]["names"] == 30 and names in svc.inputs.quoted
+    assert bankex["scope"] == "BANKEX members (BSE list, NSE prices, list read on 19 Nov 2026, past its 30-day re-read)"
+    assert sensex50["scope"].startswith("SENSEX 50 members (") and "SNSX50" not in str(sensex50)   # the plain name
 
 
 def test_t3834_a_minute_part_is_stale_after_its_interval(tmp_path):

@@ -235,10 +235,12 @@ def test_t3834_a_vote_against_inside_a_part_is_listed_as_dissent():
     assert split["against"] == ["News flow", "put-call ratio (in option positioning)"]
 
 
-def test_t3834_a_part_carries_its_own_weight_and_the_not_this_line():
-    market_wide = {**p("breadth", 2), "weight": 0.5}
-    mood = comp.compose([p("positioning", 1), market_wide, p("volatility", 0), p("news", 0)], CFG)
-    assert mood["score"] == round((1 + 0.5 * 2) / (1 + 0.5 + 0.5 + 0.5), 2) == 0.8
+def test_every_part_counts_at_its_config_weight_and_the_not_this_line():
+    """T-3748: a part's own ``weight`` (the half-weight whole-market stand-in for an index's breadth) is gone: an
+    index's breadth is its own companies' at the config weight, or it has no reading."""
+    stand_in = {**p("breadth", 2), "weight": 0.5}
+    mood = comp.compose([p("positioning", 1), stand_in, p("volatility", 0), p("news", 0)], CFG)
+    assert mood["score"] == round((1 + 1.0 * 2) / (1 + 1.0 + 0.5 + 0.5), 2) == 1.0
     assert mood["not_this"] == "The market's day so far, not this contract. Not measured against outcomes yet."
     assert all(len(s.strip()) < 100 for s in mood["not_this"].split("."))
 
