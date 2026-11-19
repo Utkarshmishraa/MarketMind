@@ -274,6 +274,8 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         return build_info('tracker')
     from trades.manual_trades import manual_trades_router
     app.include_router(manual_trades_router(_repo))  # T-166: evidence only, never a trading decision
+    from trades.personal_watch import personal_watch_router
+    app.include_router(personal_watch_router(_repo))  # T-3758: your own watch list on the server (evidence only, never an idea or an order)
     app.include_router(personal_router(_personal))  # personal trades: never a decision, never in risk_day
     app.include_router(trades_view_router(_view))  # owner 8 Nov 2026: the Trades page's one read, from memory
     app.include_router(analytics_router(_analytics))  # owner 9 Nov (restored): Performance by period, calendar, R buckets, rule adherence, what to fix; read-only

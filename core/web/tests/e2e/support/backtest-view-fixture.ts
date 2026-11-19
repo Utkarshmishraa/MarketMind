@@ -22,6 +22,11 @@ export function backtestView(body: Body) {
       tries_counted: 10, tier_basis: 'tiers', fired: [], market_cells: [], rules: [{name: 'FLAG_POLE', title: 'Bull and bear flag, day candles', state: 'OK',
         registered: '2026-11-08', tiers: {bull: {tier: 'NO EDGE', primary: {n: 465, mean: -0.154, t: -1.38}, forward: {n: 0}, neighbours_positive: '0/2', reasons: []}}}]}},
     'my-strategies': {...base, tab: 'my-strategies', my_day: {session: null}, my_strategies: {line: 'My strategy, not proven', strategies: []}},
+    // T-3774: the research notebook's read (core/ideas/research_notebook.py): the one rule of the library above, ungraded
+    notebook: {...base, tab: 'notebook', notebook: {state: 'OK', label: 'RESEARCH · NOT CERTIFIED', count: 1, counts: {'No edge yet': 1},
+      holdout: {reads: 0}, gaps: [], rows: [{key: 'FLAG_POLE', title: 'Bull and bear flag, day candles', source: 'Research library', grade: 'NO EDGE',
+        grade_word: 'No edge yet', window: null, scope: '', timeframe: null, side: null, costs: null, trades: 465, mean_net_pct: -0.154,
+        verdict: 'No edge found yet: do not test it again without a new reason.', next_step: null, decay: null, search: 'bull and bear flag'}]}},
   };
 }
 

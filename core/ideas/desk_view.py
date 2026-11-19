@@ -1028,11 +1028,21 @@ def build(result: dict | None, meta: dict | None = None, error: str | None = Non
                                       watch.get("clock") if isinstance(watch, dict) else None, plain)
     from ideas import desk_view_thin
     thin = desk_view_thin.thin_indices(rows, result.get("as_of"), plain)   # T-4006: an index too thin today says so once
-    return _body(rows, parts, meta, desk_view_kpis.kpis(result, rows), scanner, quiet, thin)
+    return _body(rows, parts, meta, desk_view_kpis.kpis(result, rows), scanner, quiet, thin, positions_read(result))
+
+
+def positions_read(result: dict | None) -> dict | None:
+    """T-4111 (1): when the positions on the Desk are the last good Tracker read (T-4077: a build whose read was slow),
+    {state, read_at, words} as the monitor build labelled it ('positions as of 10:12, slow to answer'); None when they
+    were just read, so a normal view carries nothing extra."""
+    read = (result or {}).get("active_read")
+    if not isinstance(read, dict) or not read.get("read_at"):
+        return None
+    return {"state": str(read.get("state") or "LAST_GOOD"), "read_at": read["read_at"], "words": plain(str(read.get("words") or ""))}
 
 
 def _body(rows: list[dict], parts: dict, meta: dict | None, kpis: list[dict], scanner: dict | None = None,
-          silence: dict | None = None, thin: list[dict] | None = None) -> dict:
+          silence: dict | None = None, thin: list[dict] | None = None, positions: dict | None = None) -> dict:
     for row in rows:
         for key in ("idea_id", "contract_key", "rule"):   # internal: the merge keys (T-4054)
             row.pop(key, None)
@@ -1041,7 +1051,7 @@ def _body(rows: list[dict], parts: dict, meta: dict | None, kpis: list[dict], sc
     # no row counts here: the page counts the rows it is served (a stripped read must not count the owner's own rows);
     # owner 16 Nov 2026: ``kinds`` is the page's kind switcher (what each kind watches, its sides, what is not produced)
     core = {"rows": rows, "parts": parts, "kpis": kpis, "scanner": scanner, "silence": silence, "thin_indices": thin or [],
-            "kinds": desk_view_kinds.catalogue_safe()}
+            "kinds": desk_view_kinds.catalogue_safe(), "positions": positions}
     version = hashlib.sha1(json.dumps(core, sort_keys=True, default=str).encode()).hexdigest()[:16]
     return {"view": "desk", **core, "version": version,
             "source": {"monitor_version": (meta or {}).get("version"), "monitor_built_at": (meta or {}).get("built_at")},
