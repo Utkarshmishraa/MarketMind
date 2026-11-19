@@ -164,3 +164,21 @@ def test_t4103_an_identical_same_day_snapshot_is_not_written_again(tmp_path, mon
 
 def ist_date(moment: datetime) -> date:
     return moment.astimezone(IST).date()
+
+
+def test_t4154_a_replay_reads_only_its_own_lists_snapshots(tmp_path, monkeypatch):
+    """T-4154 (19 Nov 2026): the snapshot files of one list were found with the glob `<name>_*.json`, which also
+    matches a list whose name only begins with this one (`nfo_options_weekly_...` for `nfo_options`). Old code: the
+    replay below is handed the other list's newer rows (token 77), and the same-day check compares against them."""
+    snapshots = tmp_path / "snapshots"
+    monkeypatch.setattr(catalogue, "SNAPSHOT_DIR", snapshots)
+    monkeypatch.setattr(catalogue, "CATALOGUE_DIR", tmp_path)
+    own = catalogue._archive_snapshot(_snapshot("2026-10-09T04:00:00+00:00", 9))
+    other = catalogue._archive_snapshot(_snapshot("2026-10-09T05:00:00+00:00", 77), name="nfo_options_weekly")
+    assert other.name == "nfo_options_weekly_20261009T050000.000000Z.json"
+    cutoff = datetime(2026, 10, 9, 6, 0, tzinfo=timezone.utc)
+    assert catalogue._snapshot_as_of(cutoff, tmp_path)["rows"][0]["instrument_token"] == 9
+    assert catalogue._snapshot_as_of(cutoff, tmp_path, name="nfo_options_weekly")["rows"][0]["instrument_token"] == 77
+    assert [p.name for p in catalogue._snapshots_of(snapshots, "nfo_options")] == [own.name]
+    # the same-day check of the short-named list compares with its own newest snapshot, not the other list's
+    assert catalogue._archive_snapshot(_snapshot("2026-10-09T05:30:00+00:00", 9)) == own

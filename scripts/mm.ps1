@@ -104,7 +104,8 @@
                               itself once the after-close chain's summary is done; refused inside the session hold).
     rest-collector [session]  T-2344: stop only the collector (its own project) once its after-close work is done (tick
                               tape compacted, the collector jobs of config/batches.yaml succeeded); the watchdog runs it by
-                              itself; refused inside the session hold. The app stack still rests after the chain.
+                              itself; refused from the morning start of a trading day until the session hold ends
+                              (T-4154, as rest). The app stack still rests after the chain.
     vm-size                   T-3804: with the stack at rest, bring the WSL VM to the size of the part of the day
                               (deploy/ops.conf WSL_VM_*); never inside the session window.
     vm-align                  T-3804: shortly before a session morning, stop a stack that runs on another size, set the
@@ -231,8 +232,13 @@ function StartDesired([string[]]$Except = @(), [string]$Why = 'mm start-desired:
             '-ReuseImages', '-NoBuild', '-AllowInSession', '-Reason', $Why)
         if ($groups.Count -gt 1 -or $Except) { $a += @('-Service', ($g.Services -join ',')) }
         $env:MM_SMOKE_BY_CALLER = '1'   # the caller checks health (mm start waits for every service; a deploy runs its own check)
-        & powershell.exe @a 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|Exception|T-1416|T-1707|T-2442|Recreating only' } | ForEach-Object { Write-Host "  $_" }
-        if ($LASTEXITCODE -ne 0) { Say "start of $($g.Sha8) ($($g.Services -join ', ')) FAILED (Run-Docker exit $LASTEXITCODE)"; return 1 }
+        $all = New-Object System.Collections.Generic.List[string]
+        & powershell.exe @a 2>&1 | ForEach-Object { $all.Add("$_"); "$_" } | Where-Object { $_ -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|Exception|T-1416|T-1707|T-2442|Recreating only' } | ForEach-Object { Write-Host "  $_" }
+        if ($LASTEXITCODE -ne 0) {
+            # T-4154: the line that says why, from all of Run-Docker's lines (the filter above may not have shown it)
+            $code = $LASTEXITCODE; $why = Get-MmFailureReason -Lines $all.ToArray()
+            Say "start of $($g.Sha8) ($($g.Services -join ', ')) FAILED (Run-Docker exit $code)$(if ($why) { ": $why" })"; return 1
+        }
     }
     return 0
 }

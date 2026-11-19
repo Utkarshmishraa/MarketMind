@@ -1680,12 +1680,24 @@ def _rest(host, session: str, *, state_dir: Path, conf: dict | None, schedule, a
 
 
 def do_collector_rest(host, session: str, *, state_dir: Path = STATE_DIR, freeze_held: bool,
-                      smoke_dir: Path = SMOKE_DIR, locker=None) -> int:
+                      smoke_dir: Path = SMOKE_DIR, locker=None, conf: dict | None = None, schedule=POLICY.READ) -> int:
     """T-2344: stop only the collector's project once its after-close work is done (the app stack keeps running and
     rests after the whole chain; the morning start brings both up). Run-Docker refuses it in the freeze as well.
     T-2442: under the one deploy lock, like the full rest."""
     if freeze_held:
         host.say("refused: the collector is never stopped inside the change freeze (market hours)")
+        return 2
+    # T-4154 (19 Nov 2026): the full rest by hand is refused from the morning start of a trading day (T-3899), but
+    # `mm rest-collector` was still accepted between the morning start and the freeze (08:00-08:15): it stopped the
+    # collector minutes before the session and the watchdog started it again. The same window, the same rule; the
+    # watchdog's own collector rest comes after the close, where nothing changes.
+    conf = POLICY.load_conf() if conf is None else conf
+    sched = POLICY.session_reader(conf) if schedule is POLICY.READ else schedule
+    today = trading_day_hold(host.now(), conf, sched)
+    if conf.get("MORNING_START") and today.get("day") is not None and today["held"]:
+        host.say(f"refused: {today['day']} is a trading day and its morning start ({today['start']} IST) has passed: "
+                 f"the collector stays up until {today['end']} IST (the watchdog would start it again at once). "
+                 "Its rest comes after its after-close work.")
         return 2
     try:
         lock = (locker or acquire_deploy_lock)(smoke_dir, "rest-collector", session)
@@ -2870,7 +2882,7 @@ def main(argv: list[str] | None = None) -> int:   # pragma: no cover - CLI wirin
         return do_rest(Host(), session, freeze_held=held, conf=conf, schedule=schedule)
     if args.command == "rest-collector":
         session = args.session or (newest.isoformat() if newest else now.date().isoformat())
-        return do_collector_rest(Host(), session, freeze_held=held)
+        return do_collector_rest(Host(), session, freeze_held=held, conf=conf, schedule=schedule)
     return do_start(Host(), wait_login=not args.no_wait, login_wait_minutes=args.login_wait_minutes,
                     session=newest.isoformat() if newest else None)
 

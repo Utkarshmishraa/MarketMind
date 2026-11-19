@@ -476,6 +476,18 @@ Check 'Run-Docker: after the up, no docker exec of its own' ($afterUp -notmatch 
 Check 'Run-Docker: the three jobs reads use Get-MmJobsLine' (([regex]::Matches($afterUp, 'Get-MmJobsLine -Container \$scheduler')).Count -eq 3)
 Check 'Run-Docker: no inline python program in quotes for docker' ($rdText -notmatch 'docker[^\r\n]*python -c "')
 
+# 13. T-4154 (19 Nov 2026): a failed start says why. Old code: "start of <sha> FAILED (Run-Docker exit 1)" and nothing
+# else whenever Run-Docker's reason carried none of the filter's words.
+$throwLines = @('Container marketmind-prod-web  Creating', 'D:\MarketMind\deploy\docker\Run-Docker.ps1 : The gate evidence of 1234abcd is not there: nothing was started',
+                'At line:1 char:1', '+ & D:\MarketMind\deploy\docker\Run-Docker.ps1 -Action up', '+ ~~~~~~~~~~~~~', '    + CategoryInfo          : NotSpecified', '    + FullyQualifiedErrorId : Run-Docker.ps1')
+Check 'failure reason: the first line that names the failure, never the stack' ((Get-MmFailureReason -Lines $throwLines) -eq 'D:\MarketMind\deploy\docker\Run-Docker.ps1 : The gate evidence of 1234abcd is not there: nothing was started')
+Check 'failure reason: no telling word = the last plain line' ((Get-MmFailureReason -Lines @('Container a  Started', 'dependency web did not come up', '    + CategoryInfo : x')) -eq 'dependency web did not come up')
+Check 'failure reason: nothing printed = empty' ((Get-MmFailureReason -Lines @()) -eq '' -and (Get-MmFailureReason -Lines @('', '   ')) -eq '')
+Check 'failure reason: at most 300 characters' ((Get-MmFailureReason -Lines @('error: ' + ('x' * 500))).Length -eq 300)
+$mmText = Get-Content -LiteralPath (Join-Path $dockerDir '..\..\scripts\mm.ps1') -Raw
+$startDesired = $mmText.Substring($mmText.IndexOf('function StartDesired'), $mmText.IndexOf('function BrowserSmoke') - $mmText.IndexOf('function StartDesired'))
+Check 'start-desired: a failed start prints the reason from all of Run-Docker''s lines' ($startDesired -match '\$all\.Add\(' -and $startDesired -match 'Get-MmFailureReason -Lines \$all\.ToArray\(\)' -and $startDesired -match 'FAILED \(Run-Docker exit \$code\)\$\(if \(\$why\)')
+
 if ($bad) { Write-Output "FAILED: $bad check(s)"; exit 1 }
 Write-Output 'PASSED'
 exit 0
