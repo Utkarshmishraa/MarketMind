@@ -65,6 +65,7 @@ class ChangesWorker:
         self.display_name = display_name or (lambda i: i)
         self._shares: dict[str, list[dict]] = {}   # index id -> the share above the day average price, one sample a minute
         self._states: dict[str, str] = {}   # position id -> the verdict word the last pass saw (first sight says nothing)
+        self._bar_seen: dict[str, datetime] = {}   # index id -> the close time of the newest bar a pass has judged
         self._pruned = None                  # the IST day of the last prune
         self._lock = asyncio.Lock()         # one pass at a time (single flight)
         self.last: dict[str, Any] = {}
@@ -96,8 +97,10 @@ class ChangesWorker:
                 continue
             levels = C.index_levels(backdrop.get(instrument_id))
             if levels:
-                readings["indices"].append({"subject": {"name": self.display_name(instrument_id), "root": instrument_id},
-                                            "tier": "market", "bars": bars, "levels": levels})
+                for upto in self._new_bars(instrument_id, bars):
+                    readings["indices"].append({"subject": {"name": self.display_name(instrument_id), "root": instrument_id},
+                                                "tier": "market", "bars": bars[:upto], "levels": levels})
+            self._bar_seen[instrument_id] = bars[-1]["t"]
         readings["breadth"] = []
         for instrument_id in self.index_ids:
             share = await self._safe(f"breadth {instrument_id}", self.sources.breadth(instrument_id), missing)
@@ -116,6 +119,16 @@ class ChangesWorker:
             open_ids = {str(r.get("id")) for r in rows}
             self._states = {k: v for k, v in self._states.items() if k in open_ids}
         return readings, missing
+
+    def _new_bars(self, instrument_id: str, bars: list[dict]) -> range:
+        """The bars a pass has not judged yet, as the lengths of the prefixes to judge (a level break is judged on each new
+        closed bar, so a pass that came a minute late still sees the bar that crossed). The first pass of a run judges only
+        the newest bar: a restart never replays the morning's breaks as news."""
+        seen = self._bar_seen.get(instrument_id)
+        if seen is None:
+            return range(len(bars), len(bars) + 1) if len(bars) >= 2 else range(0)
+        fresh = [i for i, b in enumerate(bars, start=1) if b["t"] > seen]
+        return range(max(fresh[0], 2), fresh[-1] + 1) if fresh else range(0)
 
     def _sample(self, instrument_id: str, share: float | None, now: datetime) -> list[dict]:
         """Keep one share sample per minute (the minute the pass ran in), the last few only. A pass that could not read the

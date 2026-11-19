@@ -202,6 +202,23 @@ def test_a_pass_in_session_stores_the_break_and_a_changed_position_but_not_a_fir
     assert heads == ["NIFTY 25000 call changed from hold to exit", "NIFTY 50 broke above yesterday's high"]
 
 
+def test_a_pass_a_minute_late_still_sees_the_bar_that_crossed(feed):
+    series = bars([98.0, 99.0, 100.5, 100.6, 100.7])                               # crossed on the third bar
+    src = FakeSources({"NIFTY": series[:2]}, [])
+    clock = {"now": OPEN + timedelta(minutes=1)}
+    w = W.ChangesWorker(feed, src, clock=lambda: clock["now"], index_ids=("NIFTY",), display_name=lambda i: "NIFTY 50")
+    assert run(w.run_pass())["stored"] == 0
+    src.series = {"NIFTY": series}                                                  # two bars on: the crossing bar is not the newest
+    clock["now"] = OPEN + timedelta(minutes=4)
+    assert run(w.run_pass())["stored"] == 1
+
+
+def test_the_first_pass_of_a_run_never_replays_the_mornings_breaks_as_news(feed):
+    src = FakeSources({"NIFTY": bars([98.0, 99.0, 100.5, 100.6, 100.7])}, [])      # crossed three bars ago
+    w = W.ChangesWorker(feed, src, clock=lambda: OPEN + timedelta(minutes=5), index_ids=("NIFTY",), display_name=lambda i: "NIFTY 50")
+    assert run(w.run_pass())["stored"] == 0
+
+
 def test_a_source_that_fails_leaves_its_reading_out_and_the_rest_goes_on(feed):
     now = OPEN + timedelta(minutes=2)
     src = FakeSources({"NIFTY": bars([98.0, 99.0, 100.5])}, [], fail=("positions",))
