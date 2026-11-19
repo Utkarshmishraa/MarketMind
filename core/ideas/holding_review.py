@@ -55,7 +55,7 @@ from statistics import median
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from shared.contracts.indicators import atr as atr_series, sma
-from shared.industry_members import broker_base_url
+from ideas.server_address import broker_base_url
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
