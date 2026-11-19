@@ -396,6 +396,19 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m ideas.alert_confidence_job --session <YYYY-MM-DD>"
 ```
 
+## Alert messages in the browser (T-4239, T-3734)
+
+A takeable idea and an alert that protects money reach you as a Chrome notification, the Alert box row and the spoken line, all
+worded by one function (`core/web/components/alerts-global/alert-notice.js`; the idea's facts come from `core/ideas/alerts/notice.py`).
+No bot, no phone service, nothing leaves the app (owner, 19 Nov 2026). It needs Chrome with a MarketMind tab open (System > Health >
+Chrome notifications > Enable). Target hits and entries found are information: no notice until System > Health > "Target hits and
+entries" is turned on. A protective alert repeats as the voice does; a takeable idea notifies only inside the session window.
+
+```powershell
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t4239_alert_notice_facts.py'
+# the Vitest file (copy to /var/tmp, see "One client unit-test file"): core/web/tests/t4239-alert-notice.test.jsx
+```
+
 ## The pullback model bench (T-3207)
 
 ```powershell

@@ -59,9 +59,10 @@ export const LAYOUT = deepFreeze({
     "bodyMinVh": 30
   },
   "alerts": {
-    "_about": "Owner 10 Nov 2026 ('make sure the window is not flooded with alerts'; 9 Nov peak: 67 alerts in one minute, 33 new ideas and 34 ready). boxVisible: the most rows the Alert box shows at once (every critical row always; the rest behind 'Show N more'); notifyMax: the most Chrome notifications one read pops, the others share one summary notice. Repeats of one contract fold into one row with a count. Rules: components/alerts-global/alert-box.js visibleRows, chrome-notify.js chromePlan.",
+    "_about": "Owner 10 Nov 2026 ('make sure the window is not flooded with alerts'; 9 Nov peak: 67 alerts in one minute, 33 new ideas and 34 ready). boxVisible: the most rows the Alert box shows at once (every critical row always; the rest behind 'Show N more'); notifyMax: the most Chrome notifications one read pops, the others share one summary notice; notifyPerMinute (T-4239): the most Chrome notifications one tab shows in any minute, every critical one always. Repeats of one contract fold into one row with a count. Rules: components/alerts-global/alert-box.js visibleRows, chrome-notify.js chromePlan.",
     "boxVisible": 5,
-    "notifyMax": 3
+    "notifyMax": 3,
+    "notifyPerMinute": 6
   },
   "touchTarget": 44,
   "header": {
