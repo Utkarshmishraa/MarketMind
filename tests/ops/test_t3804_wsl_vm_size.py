@@ -120,6 +120,8 @@ class Machine:
             return (0, "27.0") if self.engine else (1, "")
         if argv == ["docker", "ps", "--format", "{{.Names}}"]:
             return 0, "\n".join([f"marketmind-prod-{s}" for s in sorted(self.app | self.feed)] + sorted(self.others))
+        if argv[:2] == ["docker", "top"]:
+            return 0, self.jobs_top
         if argv[:2] == ["docker", "ps"]:
             running = self.feed if "feed" in " ".join(argv) else self.app
             return 0, "\n".join(f"{s} Up 1 minute (healthy)" for s in sorted(running))
@@ -152,7 +154,12 @@ class Machine:
             return 0, ""
         return 0, ""
 
+    jobs_top = "PID COMMAND\n1 python -m jobs.loop"       # `docker top <jobs>`: only the loop
+    rebuild = {"version_state": "CURRENT"}                # batch-health backtest_version
+
     def http(self, url, timeout=10):
+        if url == rc.REBUILD_STATUS_URL and self.app:
+            return 200, {"backtest_version": self.rebuild}
         return None, None
 
     def start(self, argv):
@@ -430,3 +437,188 @@ def test_the_heavy_profile_above_the_night_vm_is_one_plain_line():
     assert ("JOBS_CPUS_HEAVY" in wd.heavy_fit_line(CONF)) == live
     assert wd.heavy_fit_line({**CONF, "JOBS_CPUS_HEAVY": "14"}) == ""
     assert "JOBS_MEMORY_HEAVY_MB 22000" in wd.heavy_fit_line({**CONF, "JOBS_CPUS_HEAVY": "14", "JOBS_MEMORY_HEAVY_MB": "22000"})
+
+
+# ── reopened 19 Nov 2026: a night release had the stack up before 08:00, so no morning start ran and the VM kept the
+# night size all session (20 CPUs / 21.5 GiB at 08:54, no vm_size row since 17 Nov). Old code: every test below fails
+# (no wake size, no align step, no vm-align, a warning that said only "did not happen or failed"). ─────────────────────
+def resting(box, session="2026-10-16"):
+    rc.write_marker(box["state"], rc.RESTING_FILE, {"session": session, "since": "2026-10-16T16:08:00+00:00", "by": "mm rest"})
+
+
+def wake(m: Machine, box, **kw) -> int:
+    return rc.do_wake_size(m, state_dir=box["state"], smoke_dir=box["smoke"], conf=CONF, schedule=SCHEDULE,
+                           wslconfig=box["cfg"], mutex=lambda n: False, **kw)
+
+
+def align(m: Machine, box, **kw) -> int:
+    return rc.do_align(m, state_dir=box["state"], smoke_dir=box["smoke"], conf=CONF, schedule=SCHEDULE,
+                       wslconfig=box["cfg"], mutex=kw.pop("mutex", lambda n: False), poll_seconds=15, **kw)
+
+
+def rows_of(state_dir: Path, event: str) -> list[dict]:
+    path = state_dir / rc.REST_LOG
+    rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+    return [r for r in rows if r.get("event") == event]
+
+
+def align_run(state, now, box, *, have=(22016.0, 20), resting_now=False, busy=""):
+    new, launched = {}, []
+    note = rc.align_step(state, new, CONF, now.timestamp(), schedule=SCHEDULE, have_fn=lambda: have,
+                         resting=resting_now, busy=busy, launch=launched.append, state_dir=box["state"], dry_run=False)
+    return note, new, launched
+
+
+@pytest.mark.parametrize("now,part", [
+    (at(MON, 5, 59), "night"),      # a rest can still follow: the heavy night jobs keep the night size
+    (at(MON, 6, 0), "session"),     # the night's last rest time (NIGHTLY_RUN_MINUTES before 08:00) is over
+    (at(MON, 7, 59), "session"),
+    (at(MON, 8, 0), "session"),
+    (at(FRI, 16, 30), "night"),     # after the close: the next session morning is Monday
+    (at(SAT, 10, 0), "night"),
+])
+def test_a_stack_started_after_the_nights_last_rest_time_is_the_sessions_stack(now, part):
+    assert rc.vm_wake_part(now, CONF, SCHEDULE) == part
+
+
+def test_a_night_release_onto_the_resting_stack_sets_the_session_size_before_it_starts_anything(box):
+    resting(box)
+    m = Machine(at(MON, 6, 27), box["cfg"])                         # 19 Nov: the release of 06:27, stack at rest
+    assert wake(m, box) == 0 and m.size == (16384, 16)
+    assert not any("Run-Docker.ps1" in " ".join(e) for _, e in m.events) and not m.has(DESIRED), "the deploy starts it"
+    row = vm_rows(box["state"])[-1]
+    assert (row["result"], row["part"], row["by"]) == ("switched", "session", "mm deploy (resting stack)")
+    early = Machine(at(MON, 2, 0), box["cfg"])                      # a rest can still follow: the night size stays
+    assert wake(early, box) == 0 and not early.has(WSL_DOWN) and early.size == (22528, 20)
+
+
+def test_a_wake_never_switches_a_stack_that_is_not_at_rest_and_stops_the_deploy_only_without_docker(box):
+    up = Machine(at(MON, 6, 27), box["cfg"], app=True, feed=True)
+    assert wake(up, box) == 0 and not up.has(WSL_DOWN), "no resting mark: nothing switched"
+    resting(box)
+    news = Machine(at(MON, 6, 27), box["cfg"])
+    news.others = {"marketmind-prod-ai"}                            # the ai container up for a news run
+    assert wake(news, box) == 0 and not news.has(WSL_DOWN) and "container(s) still run" in vm_rows(box["state"])[-1]["reason"]
+    dead = Machine(at(MON, 6, 27), box["cfg"], engine_never=True, slow={"docker desktop start": 240})
+    assert wake(dead, box, desktop_app=lambda: None, engine_wait_minutes=1) == 1
+    assert any("Docker is not answering" in line for line in dead.lines)
+
+
+def test_before_a_session_morning_the_watchdog_starts_the_align_once(box):
+    assert align_run({}, at(MON, 7, 44), box)[2] == [], "before the window"
+    note, state, launched = align_run({"start": {"day": "2026-10-19", "attempts": []}}, at(MON, 7, 45), box)
+    assert launched == [rc.ALIGN_ARGV] and note["result"] == "vm-align launched"
+    assert state["vm_align"]["day"] == "2026-10-19" and state["start"]["attempts"] == [at(MON, 7, 45).timestamp()]
+    assert [r["result"] for r in rows_of(box["state"], rc.VM_ALIGN_EVENT)] == ["launched"]
+    assert align_run(state, at(MON, 7, 46), box)[2] == [], "once per morning"
+    # the 08:00 start waits for it (the align is the morning's start attempt), and takes over after its grace
+    waits = rc.start_decision(at(MON, 8, 0), window={"day": "2026-10-19", "session": True, "start": "08:00", "clock": "08:00"},
+                              rested=None, stack_up=False, maintenance=False, attempts=state["start"]["attempts"])
+    assert waits["action"] == "none" and "still being given its time" in waits["reason"]
+
+
+@pytest.mark.parametrize("now,kw,why", [
+    (at(MON, 7, 50), {}, "outside the minutes"),                    # the switch's worst case would pass the morning start
+    (at(SAT, 7, 46), {}, "outside the minutes"),                    # not a session morning
+    (at(MON, 7, 46), {"resting_now": True}, "the morning start sets the size"),
+    (at(MON, 7, 46), {"have": (16084.0, 16)}, "at the session size"),
+    (at(MON, 12, 0), {}, "outside the minutes"),                    # never inside the session
+])
+def test_the_align_starts_nothing_at_any_other_time_or_when_it_is_not_needed(box, now, kw, why):
+    note, _, launched = align_run({}, now, box, **kw)
+    assert launched == [] and why in note["reason"] and rows_of(box["state"], rc.VM_ALIGN_EVENT) == []
+
+
+def test_a_deploy_holds_the_align_with_one_plain_row_and_it_is_tried_again(box):
+    note, state, launched = align_run({}, at(MON, 7, 45), box, busy="a deploy holds the deploy lock (deploy abc)")
+    again, state, launched2 = align_run(state, at(MON, 7, 46), box, busy="a deploy holds the deploy lock (deploy abc)")
+    assert launched == launched2 == [] and len(rows_of(box["state"], rc.VM_ALIGN_EVENT)) == 1
+    assert rows_of(box["state"], rc.VM_ALIGN_EVENT)[0]["result"] == "held"
+    assert align_run(state, at(MON, 7, 47), box)[2] == [rc.ALIGN_ARGV], "the deploy ended inside the window"
+
+
+def test_the_align_stops_the_stack_sets_the_session_size_and_starts_it_again(box):
+    m = Machine(at(MON, 7, 45), box["cfg"], app=True, feed=True)    # woken by a release at 04:19: up on the night size
+    assert align(m, box) == 0
+    down = next(i for i, (_, e) in enumerate(m.events) if "Run-Docker.ps1" in " ".join(e) and "down" in e)
+    order = [down, m.index(WSL_DOWN), m.index(["docker", "desktop", "start"]), m.index(DESIRED)]
+    assert order == sorted(order) and m.size == (16384, 16)
+    assert m.app == set(rc.APP_SERVICES) and m.feed == set(rc.FEED), "both projects are up again"
+    assert m.last_at() < at(MON, 8, 0) and not (box["state"] / rc.RESTING_FILE).exists()
+    assert [r["result"] for r in rows_of(box["state"], rc.VM_ALIGN_EVENT)] == ["stopped"]
+    row = vm_rows(box["state"])[-1]
+    assert (row["result"], row["part"], row["by"]) == ("switched", "session", "mm vm-align")
+
+
+@pytest.mark.parametrize("now,setup,why", [
+    (at(MON, 5, 0), {}, "only between 06:00 and 07:50 IST"),        # by hand: from the night's last rest time on
+    (at(MON, 7, 51), {}, "only between 06:00 and 07:50 IST"),
+    (at(MON, 11, 0), {}, "only between"),                           # the session: tomorrow's window, never now
+    (at(MON, 7, 45), {"wsl_busy": 3}, "3 test, gate, study or AI-training process(es) run in WSL"),
+    (at(MON, 7, 45), {"jobs_top": "PID COMMAND\n1 python -m jobs.loop\n77 python -m backtest.core.cli run"},
+     "a job is running in the jobs container (backtest.core.cli)"),
+    (at(MON, 7, 45), {"rebuild": {"version_state": "STALE", "rebuild": {"state": "RUNNING", "started_at": "07:10"}}},
+     "a backtest rebuild is running"),
+    (at(MON, 7, 45), {"others": {"mm-local-web"}}, "outside the production stack run (mm-local-web)"),
+    (at(MON, 7, 45), {"mutex": lambda n: n == rc.RUN_DOCKER_MUTEX}, "Run-Docker lock"),
+])
+def test_the_align_refuses_and_stops_nothing(box, now, setup, why):
+    m = Machine(now, box["cfg"], app=True, feed=True, wsl_busy=setup.get("wsl_busy", 0))
+    m.jobs_top, m.rebuild, m.others = setup.get("jobs_top", m.jobs_top), setup.get("rebuild", m.rebuild), setup.get("others", set())
+    assert align(m, box, **({"mutex": setup["mutex"]} if "mutex" in setup else {})) == 2
+    assert not any("Run-Docker.ps1" in " ".join(e) for _, e in m.events) and not m.has(WSL_DOWN)
+    assert m.app == set(rc.APP_SERVICES) and m.feed == set(rc.FEED) and not (box["state"] / rc.RESTING_FILE).exists()
+    row = rows_of(box["state"], rc.VM_ALIGN_EVENT)[-1]
+    assert row["result"] == "refused" and why in row["reason"]
+
+
+def test_an_align_under_a_deploy_or_with_a_failed_stop_changes_nothing(box):
+    def held(*a, **k):
+        raise rc.DeployLockBusy("deploy 215603b3")
+    m = Machine(at(MON, 7, 45), box["cfg"], app=True, feed=True)
+    assert align(m, box, locker=held) == 2 and m.events[-1][1][:2] == ["docker", "info"]
+    assert "deploy lock (deploy 215603b3)" in rows_of(box["state"], rc.VM_ALIGN_EVENT)[-1]["reason"]
+
+    class StuckDown(Machine):
+        def run(self, argv, timeout=3600):
+            if "Run-Docker.ps1" in " ".join(str(a) for a in argv) and "down" in argv:
+                return 1, "compose down failed"
+            return super().run(argv, timeout)
+    stuck = StuckDown(at(MON, 7, 45), box["cfg"], app=True, feed=True)
+    assert align(stuck, box) == 1 and not stuck.has(WSL_DOWN) and not (box["state"] / rc.RESTING_FILE).exists()
+    assert rows_of(box["state"], rc.VM_ALIGN_EVENT)[-1]["result"] == "failed"
+
+
+def test_a_wrong_size_in_the_session_says_what_was_tried_and_that_the_owner_has_no_step(box):
+    rc.log_row(box["state"], {"at": at(THU, 7, 45).isoformat(), "event": rc.VM_ALIGN_EVENT, "result": "refused",
+                              "by": "mm vm-align", "session": "2026-10-15", "reason": "a backtest rebuild is running"})
+    note, _ = step({}, at(THU, 9, 0), box, have=(22016.0, 20))
+    line = note["incidents"][0]["reason"]
+    assert "Last attempt 15 Oct 07:45 IST (mm vm-align): refused, a backtest rebuild is running" in line
+    assert "Nothing restarts in the session" in line and "no step for the owner" in line
+    assert "on the morning of 2026-10-16 the watchdog stops the stack at 07:45 IST" in line
+    assert "between 06:00 and 07:50 IST: scripts\\mm.ps1 vm-align" in line
+    off = rc.vm_advice(at(THU, 19, 0), CONF, SCHEDULE, box["state"])
+    assert "The night rest sets the night size" in off and off.endswith("scripts\\mm.ps1 vm-size.")
+    assert rc.vm_advice(at(THU, 9, 0), CONF, SCHEDULE, box["state"] / "none").startswith("No switch was tried yet.")
+    # the watchdog's warning (heavy-work.json) carries the same words instead of "did not happen or failed"
+    warned = wd.vm_size_warning(22016, CONF, {"part": "session", **SESSION, "advice": lambda: "what follows"})
+    assert warned == "WSL VM has 22016 MB, the session size is WSL_VM_SESSION_MEMORY_MB=16384. what follows"
+
+
+def test_after_the_nights_last_rest_time_both_sizes_are_right_until_the_align_minutes(box):
+    early = rc.vm_expected(at(MON, 6, 30), CONF, SCHEDULE, {"rested_session": "2026-10-16"})
+    assert early["part"] == "night" and early["also_mb"] == SESSION["memory_mb"]
+    assert wd.vm_size_warning(16084, CONF, early) == "" and wd.vm_size_warning(22016, CONF, early) == ""
+    assert rc.vm_expected(at(MON, 7, 46), CONF, SCHEDULE, {"rested_session": "2026-10-16"})["part"] == "session"
+    assert "also_mb" not in rc.vm_expected(at(MON, 5, 0), CONF, SCHEDULE, {"rested_session": "2026-10-16"})
+
+
+def test_the_deploy_and_the_watchdog_are_wired_to_the_two_new_moments():
+    mm = (ROOT / "scripts" / "mm.ps1").read_text(encoding="utf-8")
+    deploy = mm.split("function DeployWithSmoke", 1)[1]
+    assert deploy.index("(WakeVmSize) -ne 0") < deploy.index("Set-MmDesiredStack"), "before anything is recorded or started"
+    assert "'vm-size' '--wake'" in mm and "'vm-align'" in mm
+    src = (ROOT / "deploy" / "docker" / "watchdog.py").read_text(encoding="utf-8")
+    assert "REST.align_step(" in src and "REST.vm_advice(" in src
+    assert rc.ALIGN_ARGV[-1] == "vm-align" and rc.jobs_running("PID COMMAND\n1 python -m jobs.loop") == []

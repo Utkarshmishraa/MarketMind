@@ -16,6 +16,7 @@ from pathlib import Path
 from ideas.tests.test_t566_inbox_diet import seed
 from ideas.tests.test_t602_monitor_diet import PENDING_ROWS, realistic  # noqa: F401  (pytest fixture)
 import pytest
+from shared.observability.tests.at_rest import at_rest   # T-4049: a wall-clock bound is judged with the machine at rest
 
 pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
 
@@ -42,17 +43,19 @@ def test_desk_load_reads_answer_inside_the_endpoint_budget(realistic):
     c, store = realistic
     seed(store, lapsed=40, pending=PENDING_ROWS)
     timings, statuses = {}, {}
-    for url in DESK_READS:
-        samples = []
-        for _ in range(READS_PER_ENDPOINT):
-            t = time.perf_counter()
-            r = c.get(url)
-            samples.append((time.perf_counter() - t) * 1000)
-            statuses[url] = r.status_code
-        timings[url] = samples
+    with at_rest() as rest:   # 19 Nov 05:41 gate: failed beside the nightly snapshot, passed alone
+        for url in DESK_READS:
+            samples = []
+            for _ in range(READS_PER_ENDPOINT):
+                t = time.perf_counter()
+                r = c.get(url)
+                samples.append((time.perf_counter() - t) * 1000)
+                statuses[url] = r.status_code
+            timings[url] = samples
+    timings = {u: [rest(ms) for ms in s] for u, s in timings.items()}   # every read's milliseconds with the machine at rest
     report = "\n".join(f"  {u}: p95 {_p95(s):.0f} ms, median {statistics.median(s):.0f} ms, first {s[0]:.0f} ms "
                        f"(HTTP {statuses[u]})" for u, s in timings.items())
-    print(f"T-1515 Desk load reads (budget p95 {API_P95_MS} ms):\n{report}")
+    print(f"T-1515 Desk load reads (budget p95 {API_P95_MS} ms; the machine {rest.slowdown:.1f}x slower than at rest):\n{report}")
     assert all(code < 500 for code in statuses.values()), report
     # the first /monitor read builds the Desk snapshot: that is the Desk refresh (pages.ideas.refreshP95Ms); every read
     # after it, and every other read, is held to the endpoint budget

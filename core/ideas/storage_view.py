@@ -266,10 +266,20 @@ def _store_row(raw: dict, history: list[dict], today: str, now: datetime,
         row = {**row, "sessions_held": held, "kept_text": f"{session_keep} sessions + today",
                "held_text": None if held is None else f"{held} session{'s' if held != 1 else ''}"
                + (f" + {off} other day{'s' if off != 1 else ''}" if off > 0 else "")}
-        if held is not None and held > session_keep + 1:
+        # T-3789 (19 Nov 2026: "Raw market capture holds 5 sessions; its rule keeps 3 ... the clean-up may not be
+        # running" while the clean-up ran every day): a store whose old day leaves in two steps (the raw capture: the
+        # day is reduced first, its originals go at the next run, once the reduced copy is verified on the external
+        # drive) holds that many sessions more by its own rule (the catalogue's pending_sessions): said, not flagged
+        pending = ret.get("pending_sessions") if isinstance(ret.get("pending_sessions"), int) else 0
+        if held is not None and held > session_keep + 1 + max(pending, 0):
             return {**row, "level": "check",
                     "why": f"holds {held} sessions; its rule keeps {session_keep} before today plus today"
+                    + (f" and {pending} on the way out" if pending > 0 else "")
                     + (f"; {cleanup_why}" if cleanup_why else ": the clean-up may not be running")}
+        if held is not None and held > session_keep + 1 and not cleanup_why:
+            return {**row, "level": "ok",
+                    "why": f"holds {held} sessions: {session_keep} before today plus today, and {held - session_keep - 1} "
+                           f"older on the way out ({ret.get('pending_why') or 'removed at the next clean-up'})"}
     # a rule of N whole days keeps N days plus today (N + 1 dates). T-2972 root cause (16 Nov 01:11 survey: "holds 9
     # days but its rule keeps 7" on a correct prune): a store cleaned by whole UTC days, read as IST dates, spans one
     # date more (its newest rows after 18:30 UTC are already tomorrow in IST; the nightly survey runs then).
