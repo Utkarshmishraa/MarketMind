@@ -7,7 +7,7 @@ becomes a SILENT PAPER idea the paper ledger scores exactly as it scores a sent 
   reason in words and as its check, the source rule and family, the signal candle, the underlying level, spot and
   invalidation, the contract, and the spread, open interest, volume, depth and quote age at the refusal); where the quote
   gave an ask, the premium levels are priced exactly as an alert's (the ask plus the configured slippage, the same
-  ``contract.levels``), so entry, stop and targets are on the decision too.
+  ``contract.levels``) and kept in the setup facts (``levels``): the decision itself stays a refusal with no entry.
 * ``write`` (record.record, in the refusal's own transaction): a priced refusal is stored as an OPTION idea at those levels
   (the lane's own idea walk and the paper ledger track it from its stored levels), silent (``paper_only.REFUSED_SILENT``:
   no inbox row, no alert, never Ready, never approvable) and labelled "Refused (paper)" with the refusal reason. The paper
@@ -74,11 +74,9 @@ def mark(d, params: dict, xcfg: dict, was: dict | None = None):
             levels = {"entry": priced[0].entry, "stop": priced[0].stop, "targets": list(priced[1]),
                       "stop_note": priced[0].stop_note}
     setup["priced"] = levels is not None
-    if levels is None:
-        return replace(d, refused_paper=setup)
-    setup["levels"] = {k: levels[k] for k in ("entry", "stop", "targets")}
-    return replace(d, refused_paper=setup, entry=levels["entry"], stop=levels["stop"], targets=tuple(levels["targets"]),
-                   stop_note=levels.get("stop_note"))
+    if levels is not None:   # on the setup, never on the decision: a refusal has no entry, stop or targets of its own
+        setup["levels"] = {k: levels[k] for k in ("entry", "stop", "targets")}
+    return replace(d, refused_paper=setup)
 
 
 def write(store, conn, d, label: str, facts: dict) -> str | None:
@@ -86,15 +84,16 @@ def write(store, conn, d, label: str, facts: dict) -> str | None:
     levels or is already stored. ``facts``: the lane facts of the row (record._lane_facts); ``label``: its row label."""
     from ideas.ideas.option_lane.record import PAYLOAD_KEY, SOURCE_WORDS, contract_payload
     setup = d.refused_paper
-    if setup is None or not setup.get("priced") or d.entry is None or d.stop is None or d.contract is None:
+    if setup is None or not setup.get("priced") or d.contract is None:
         return None
+    lv = setup["levels"]
     if not getattr(store, "desk_confirms", True):   # a replay's sandbox store (run_day): its idea counts stay as they were
         return None
     t = d.trigger
     session = t.bar_close_at.astimezone(IST).date()
     idea = open_idea(idea_id=stable_id("option_lane", "idea", t.trigger_id), kind="OPTION", symbol=t.root, side="BUY",
-                     family=t.family, horizon="OPTION", entry=d.entry, entry_at=t.bar_close_at, stop=d.stop,
-                     targets=list(d.targets), reasons=[f"{SOURCE_WORDS.get(t.source, t.source)} · {t.grade}"],
+                     family=t.family, horizon="OPTION", entry=lv["entry"], entry_at=t.bar_close_at, stop=lv["stop"],
+                     targets=list(lv["targets"]), reasons=[f"{SOURCE_WORDS.get(t.source, t.source)} · {t.grade}"],
                      opened_session=session, contract=contract_payload(d.contract), underlying_invalidation=t.invalidation)
     idea.notify = False
     idea.silent_reasons["*"] = {"reason": paper_only.REFUSED_SILENT, "why": d.words}

@@ -45,8 +45,8 @@ def test_a_spread_refusal_keeps_its_levels_and_is_a_silent_refused_paper_idea(st
     assert setup["priced"] is True and setup["failed_check"] == "spread" and setup["family"] == "INTRADAY_BREAKOUT"
     assert setup["contract"]["tradingsymbol"] == "RELIANCE26NOV1520CE" and setup["at_refusal"]["ask"] == 26.0
     assert setup["signal_candle_close"] == (OPENED + timedelta(minutes=10)).isoformat() and setup["level"] == 1500.0
-    assert levels["entry"] is not None and levels["stop"] < levels["entry"] < levels["targets"][0]   # priced like an alert
-    assert setup["levels"] == {k: levels[k] for k in ("entry", "stop", "targets")}
+    priced = setup["levels"]   # priced like an alert; the refusal itself still has no entry, stop or targets
+    assert priced["stop"] < priced["entry"] < priced["targets"][0] and levels["entry"] is None and levels["stop"] is None
     (idea,) = base._rows(store, "SELECT * FROM ideas")
     (log,) = base._rows(store, "SELECT * FROM option_lane_log")
     assert log["state"] == "REFUSED" and log["idea_id"] == idea["idea_id"]   # the lane's own walk follows it
@@ -111,7 +111,8 @@ def test_a_refusal_by_the_list_or_the_cap_keeps_the_levels_the_alert_would_have_
     capped = replace(alert, state="REFUSED", words="Not alerted: 3 alerts are open", entry=None, stop=None, targets=(),
                      verdict=check.Verdict(False, check.OPEN_CAP, True, "Not alerted: 3 alerts are open", {}))
     marked = refused_paper.mark(capped, {}, {"slippage_ticks": 1}, was)
-    assert (marked.entry, marked.stop, marked.targets) == (25.25, 20.0, (30.5,))
+    assert marked.refused_paper["levels"] == {"entry": 25.25, "stop": 20.0, "targets": [30.5]}
+    assert marked.entry is None and marked.stop is None and marked.targets == ()
     assert marked.refused_paper["priced"] is True and marked.refused_paper["failed_check"] == "open_cap"
     # a sent alert, a retry and a duplicate are never marked
     assert refused_paper.mark(alert, {}, {"slippage_ticks": 1}) is alert

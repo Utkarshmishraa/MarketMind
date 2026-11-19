@@ -185,7 +185,7 @@ def record(store, d: Decision) -> dict:
     """Write one decision; returns {state, idea_id, event_id, inbox} (``inbox``: the new Desk row or None)."""
     t = d.trigger
     session = t.bar_close_at.astimezone(IST).date()
-    row_label = label(d if d.state in (ALERTED, PAPER) else replace(d, entry=None, stop=None, targets=()))
+    row_label = label(d)
     with store.connect() as conn:
         if d.state != RETRY and decided(conn, store.mode, session.isoformat(), t.trigger_id):
             return {"state": "DUPLICATE", "idea_id": None, "event_id": None, "inbox": None}
@@ -218,7 +218,7 @@ def record(store, d: Decision) -> dict:
                 conn, event_id=event_id, source="IDEAS", category="OPTION_IDEA", title=f"{row_label} · {d.words}",
                 message="\n".join([row_label, d.words, DECISION_SUPPORT]),
                 payload={"event_type": NOT_OFFERED_EVENT, "mode": "ALERT", "kind": "OPTION", "symbol": t.root,
-                         "side": "BUY", "contract": contract, "price": None, PAYLOAD_KEY: facts,
+                         "side": "BUY", "contract": contract, "price": d.entry, PAYLOAD_KEY: facts,
                          "detail": {"reason": "option_lane", "why": d.words, "bar_time": t.bar_close_at.isoformat()}},
                 symbol=t.root, event_at=t.bar_close_at.isoformat(), status=ALERT_ONLY)
             idea_id = refused_paper.write(store, conn, d, row_label, facts)   # T-4012: a priced refusal is measured as paper
