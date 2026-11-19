@@ -238,7 +238,9 @@ class MoodService:
         self.schedule = schedule
         self._cache: dict[str, tuple[float, Any]] = {}
         self._locks: dict[str, asyncio.Lock] = {}
-        self._stocks: dict[str, tuple[float, dict]] = {}
+        self._stocks: dict[str, tuple[float, dict, tuple]] = {}   # symbol -> (kept at, mood, (IST day, in session))
+        self._stocks_due: set[str] = set()                    # T-3835: served past their window, rebuilt behind the read
+        self._stocks_refresh: asyncio.Future | None = None
         self._breadth_reads: dict[str, tuple[datetime, list[dict]]] = {}   # key -> (when the quotes were read, quotes)
         self._chain_reads: dict[str, tuple] = {}   # non-warmed index -> (read point, context, chain, final)
         self._fetched: dict[str, datetime] = {}    # cache key -> when its value was read (a part's own time)
@@ -641,20 +643,56 @@ class MoodService:
         stocks in one read, sorted by name, and the answer was cut to the first ``serve.max_stocks``, so every name
         past the 40th in the alphabet was silently left out and read as "not an F&O stock". No asked F&O name is
         dropped now: the ones not kept are built ``serve.max_stocks`` at a time, one batch after another (never a burst
-        on market-data), each kept ``serve.cache_seconds`` as before."""
+        on market-data), each kept ``serve.cache_seconds`` as before.
+        T-3835 (perf capture 17-19 Nov 2026: p50 377 ms, p95 897-1,109 ms against 500 ms): the moods are kept
+        ``serve.cache_seconds`` (60 s) and the page polls every 60 s, so most reads found every mood just expired and
+        waited for all of them to be built again. A kept stock mood past the window is now served at once while ONE
+        build replaces it behind the read, under the every-index list's own rule (all_indices): the same IST day and
+        session state, younger than _index_list_stale_seconds, and still saying what a compose would say now
+        (_still_current). A stock with no such mood is built while the read waits, as before."""
         fno = set(await asyncio.to_thread(self.inputs.fno_names))
         clean = [s for s in dict.fromkeys(s.strip().upper() for s in symbols)
                  if _SYMBOL.match(s) and not is_index(s) and s in fno]
-        ttl, at = self._ttl(), clk.monotonic()
-        missing = [s for s in clean if not (s in self._stocks and at - self._stocks[s][0] < ttl)]
+        ttl, at, now = self._ttl(), clk.monotonic(), clk.now()
+        hard, stale_s = self._stock_hard(now), self._index_list_stale_seconds()
+        missing, behind = [], []
+        for s in clean:
+            hit = self._stocks.get(s)
+            if hit is not None and at - hit[0] < ttl:
+                continue
+            if hit is not None and hit[2] == hard and at - hit[0] < stale_s and self._still_current(hit[1], now):
+                behind.append(s)
+            else:
+                missing.append(s)
         if missing:
-            batch = max(1, int(self.cfg["serve"]["max_stocks"]))
-            for start in range(0, len(missing), batch):
-                for m in await self.stock_moods(missing[start:start + batch]):
-                    self._stocks[m["symbol"]] = (clk.monotonic(), m)
-            for old in sorted(self._stocks, key=lambda k: self._stocks[k][0])[: max(0, len(self._stocks) - STOCK_CACHE_MAX)]:
-                del self._stocks[old]
+            await self._build_stocks(missing)
+        if behind:
+            self._stocks_due.update(behind)
+            if self._stocks_refresh is None or self._stocks_refresh.done():
+                self._stocks_refresh = asyncio.ensure_future(self._refresh_stocks())
         return [self._stocks[s][1] for s in clean if s in self._stocks]
+
+    def _stock_hard(self, now: datetime) -> tuple:
+        return now.astimezone(IST).date().isoformat(), self._in_session(now)
+
+    async def _build_stocks(self, symbols: list[str]) -> None:
+        batch = max(1, int(self.cfg["serve"]["max_stocks"]))
+        for start in range(0, len(symbols), batch):
+            for m in await self.stock_moods(symbols[start:start + batch]):
+                self._stocks[m["symbol"]] = (clk.monotonic(), m, self._stock_hard(clk.now()))
+        for old in sorted(self._stocks, key=lambda k: self._stocks[k][0])[: max(0, len(self._stocks) - STOCK_CACHE_MAX)]:
+            del self._stocks[old]
+
+    async def _refresh_stocks(self) -> None:
+        """T-3835: the one build behind the reads: every stock whose kept mood was served past its window."""
+        try:
+            while self._stocks_due:
+                due = sorted(self._stocks_due)
+                self._stocks_due.clear()
+                await self._build_stocks(due)
+        except Exception as exc:  # noqa: BLE001 - the served moods stay; the next read asks again
+            self._stocks_due.clear()
+            _log.warning("mood_stocks_rebuild_failed error=%s", type(exc).__name__)
 
     async def mood(self, symbol: str) -> dict:
         sym = symbol.strip().upper()
