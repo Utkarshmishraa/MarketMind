@@ -532,7 +532,10 @@ def strategy_row(alert: dict, card: dict, seen: bool) -> dict:
             "certification": plain(desk_view_kinds.certification_words(idea), LINE_MAX * 2),
             "case": {"why": [plain(x, LINE_MAX) for x in card.get("risks") or [] if isinstance(x, str)],
                      "levels": levels, "chart": {"symbol": symbol} if symbol else None},
-           "facts": facts, "legs": legs}
+           "facts": facts, "legs": legs,
+            # T-4070: the card that explains itself (ideas.ideas.strategy_ideas.card.sections) and the alert it saves to the basket from
+            "strategy": card.get("sections") if isinstance(card.get("sections"), dict) else None,
+            "alert_id": alert.get("alert_id")}
     return desk_view_kinds.classify(row, plain=plain, underlying=symbol or idea.get("underlying") or "", side=side)
 
 
