@@ -6,6 +6,7 @@ independent publishers and tags symbols, topics and India transmission channels.
 """
 from __future__ import annotations
 
+import logging
 import re
 import socket
 import threading
@@ -37,6 +38,8 @@ RETRY_WAIT_MAX_SECONDS = 10.0   # a Retry-After longer than this is not waited o
 HOST_HOLD_SECONDS = 900         # a 429 without Retry-After holds its host for one news cadence (job.DEFAULT_INTERVAL)
 MAX_PER_HOST = 2                # feeds of one host read at the same time (Google News serves most of the queries)
 TRANSIENT_STATUSES = frozenset({429, 500, 502, 503, 504})
+BAD_ANSWER_HEAD_BYTES = 200     # of an answer that is no feed, kept in the debug log (T-4068)
+log = logging.getLogger(__name__)
 _IST = timezone(timedelta(hours=5, minutes=30), "IST")   # how a hold time is shown; no session rule reads it
 
 
@@ -621,8 +624,10 @@ def collect(active_sources: list[dict], *, fetch: Fetch = _http_fetch, workers: 
             for future in as_completed(futures, timeout=overall):
                 source = futures[future]
                 reader = official.reader_for(source) if source.get("tier") in ("OFFICIAL", "AGGREGATOR") else parse_feed
+                content = None
                 try:
-                    items = reader(source, future.result(), keyword_map, dropped)
+                    content = future.result()
+                    items = reader(source, content, keyword_map, dropped)
                     raw.extend(items)
                     newest = max((i["publishedAt"] for i in items if i.get("publishedAt")), default=None)
                     stats.append({"source_id": source["id"], "name": source["name"], "ok": True, "fetched": len(items),
@@ -632,6 +637,12 @@ def collect(active_sources: list[dict], *, fetch: Fetch = _http_fetch, workers: 
                                   "last_item_at": None, "empty": True})
                 except Exception as exc:  # noqa: BLE001 - one bad feed is recorded, the run continues
                     kind = exc.kind if isinstance(exc, FeedError) else "BAD_FEED"
+                    if content is not None:
+                        # T-4068 (NSE announcements answered "invalid RSS XML (possibly HTML)" three times on 17 Nov
+                        # and nothing kept what came back): the site answered and the answer is no feed; its size and
+                        # first bytes go to the debug log, so the page it sent can be told (a block page, an error page)
+                        log.debug("news_feed_answer_not_a_feed source=%s bytes=%s head=%r", source["id"], len(content),
+                                  bytes(content[:BAD_ANSWER_HEAD_BYTES]))
                     stats.append({"source_id": source["id"], "name": source["name"], "ok": False, "fetched": 0,
                                   "error": str(exc)[:220], "kind": kind})
                     errors.append({"source": source["name"], "error": str(exc)[:220]})
