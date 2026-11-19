@@ -632,11 +632,29 @@ class InsightData:
         self._last_session_loaded = True
 
     def _source(self, stamps) -> str:
-        live = market_session()["is_market_open"]
+        return self._judged(stamps)[0]
+
+    def _judged(self, stamps, now: datetime | None = None) -> tuple[str, dict]:
+        """(label, freshness block) of option quotes from the newest Kite stamp among ``stamps``, judged now.
+        T-4011 (live 17 Nov 2026, found with T-4006: index option signals dropped as 'not a live feed (KITE_CLOSED)'
+        in the middle of the session): every quote that was not live was labelled KITE_CLOSED, so in session a quote
+        over LIVE_MAX_AGE_SECONDS old (a thin contract that has not traded for two minutes) said the market was shut.
+        Now, as the chain and the index list already do (label_chain, label_indices): KITE_CLOSED only out of the F&O
+        session (market_session, the one session owner shared.session); in session an old quote, or one with no Kite
+        stamp, is KITE_STALE with its age and the reason. Consumers accept only *_LIVE, so both still fail closed."""
+        now = now or datetime.now(IST)
         fresh = [s for s in stamps if s]
-        if live and fresh and (datetime.now(IST) - max(fresh)).total_seconds() <= LIVE_MAX_AGE_SECONDS:
-            return SOURCE_LIVE
-        return SOURCE_CLOSED
+        age = round((now - max(fresh)).total_seconds(), 1) if fresh else None
+        if not market_session(now)["is_market_open"]:
+            source, reason = SOURCE_CLOSED, "market closed"
+        elif age is None:
+            source, reason = SOURCE_STALE, "no Kite quote timestamp"
+        elif age > LIVE_MAX_AGE_SECONDS:
+            source, reason = SOURCE_STALE, f"quote is {age:.0f} s old (limit {LIVE_MAX_AGE_SECONDS} s)"
+        else:
+            source, reason = SOURCE_LIVE, None
+        return source, {"age_seconds": age, "max_age_seconds": LIVE_MAX_AGE_SECONDS, "judged_at": now.isoformat(),
+                        "reason": reason}
 
     # ── option chain ───────────────────────────────────────────────────────
     async def contracts(self, symbol: str) -> tuple[list[date], list[dict]]:
@@ -1120,7 +1138,8 @@ class InsightData:
             else:
                 missing.append(s)
         stamps = [kite_time(b.get("timestamp")) for b in quotes.values()]
-        return {"source": self._source(stamps) if quotes else None, "provider": "KITE", "quotes": quotes,
+        source, freshness = self._judged(stamps) if quotes else (None, None)
+        return {"source": source, "freshness": freshness, "provider": "KITE", "quotes": quotes,
                 "invalid": invalid, "missing": missing, "pending": pending, "stale_quotes": stale}
 
     async def _engine_ticks(self, tokens: list[int], tier: str = "C") -> dict:
@@ -1493,8 +1512,9 @@ class InsightData:
         strike = float(inst["strike"])
         leg = option_side(q, strike=strike, expiry=expiry, spot=None, now=stamp or datetime.now(IST),
                           call=inst["instrument_type"] == "CE", index=is_index(inst.get("name")))
-        return {"source": self._source([stamp]), "provider": "KITE", "timestamp": stamp.isoformat() if stamp else None,
-                "tradingsymbol": symbol, "underlying": inst.get("name"), "strike": strike,
+        source, freshness = self._judged([stamp])   # T-4011: judged when the body is built (freshness.judged_at)
+        return {"source": source, "freshness": freshness, "provider": "KITE",
+                "timestamp": stamp.isoformat() if stamp else None, "tradingsymbol": symbol, "underlying": inst.get("name"), "strike": strike,
                 "option_type": inst["instrument_type"], "expiry": expiry.isoformat(),
                 "lot_size": int(inst["lot_size"]) if inst.get("lot_size") else None, "leg": leg,
                 **({"depth": q["depth"]} if depth and isinstance(q.get("depth"), dict) else {})}
