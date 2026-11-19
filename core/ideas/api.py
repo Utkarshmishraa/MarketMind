@@ -217,6 +217,11 @@ def create_app(
                          required=False, max_silence=300)
                 # P4: a worker that beats while every fast pass fails is alive but DEGRADED (/health/ready degraded)
                 sv.add_degraded_check("ideas_fast_pass", ideas_service.fast_pass_degraded)
+                if _changes_worker.enabled():   # T-3755: the what-changed pass, in session only (shared.session), reads only
+                    sv.spawn("brief_feed", lambda: app.state.brief_service.worker(
+                        lambda s: sv.nap("brief_feed", s), sv.reporter("brief_feed")), required=False, max_silence=900)
+                    sv.spawn("changes_feed", lambda: app.state.changes_worker.worker(
+                        lambda s: sv.nap("changes_feed", s), sv.reporter("changes_feed")), required=False, max_silence=600)
                 sv.spawn("picks_board", lambda: app.state.picks_service.worker(sleep=lambda s: sv.nap("picks_board", s)),
                          required=False, max_silence=600)   # R-093 (same switch as the ideas worker)
                 from ideas.ideas import early_exit as early_exit_module   # M-002: early-exit warnings are evaluated here, not by a browser GET
@@ -426,6 +431,29 @@ def create_app(
     from ideas.premarket_plan_router import build_router as build_premarket_plan_router; app.include_router(premarket_router := build_premarket_plan_router(repo, idea_store, app.state.picks_service, ban_list_store, market, config))   # T-337 game plan, read-only
     from ideas.mood.service import build_router as build_mood_router, shared_service as mood_service; app.include_router(build_mood_router(idea_store, market)); app.state.mood_service = lambda: mood_service(market, idea_store)   # T-3747 market mood per index and stock, information only (never a gate)
     watch_live["read"] = premarket_router.watchlist_live   # T-3287: the Desk's Watch band
+    # T-3755 what changed (owner only at the front door): stored items, a supervised pass in session, one read route; tables made at startup
+    from ideas.changes import worker as _changes_worker
+    from ideas.changes.router import build_router as build_changes_router
+    from ideas.changes.service import ChangesFeed
+    from ideas.changes.sources import LiveSources
+    from ideas.changes.store import ChangeStore
+    from ideas.instruments import get_registry as _instrument_registry
+    changes_store = ChangeStore(repo)
+    changes_feed = ChangesFeed(changes_store)
+    app.include_router(build_changes_router(changes_feed))
+    _index_of = lambda i: _instrument_registry().get(i)   # noqa: E731
+    # T-3750 the pre-market and after-close briefs (owner only at the front door): stored once before the open, judged at the close
+    from ideas import brief_service, premarket_plan as _pp
+    brief_store = brief_service.BriefStore(repo)
+    app.state.brief_service = brief_service.BriefService(
+        brief_store, premarket_router.plan, lambda symbol: idea_store.daily_bars(_pp.DAILY_SYMBOLS[symbol]),
+        lambda: {i: getattr(_index_of(i), "display_name", None) or i for i in _pp.INDICES})
+    app.include_router(brief_service.build_router(app.state.brief_service))
+    app.state.changes_worker = _changes_worker.ChangesWorker(
+        changes_feed, LiveSources(premarket_router.plan, getattr(config, "trade_tracker_url", None),
+                                  lambda i: getattr(_index_of(i), "zerodha_token", None),
+                                  mood_fn=lambda root: app.state.mood_service().index_mood(root)),
+        display_name=lambda i: getattr(_index_of(i), "display_name", None) or i)
     from ideas.quote_tape_router import build_router as build_quote_tape_router; app.include_router(build_quote_tape_router())   # T-977 recorded book at a moment (Tracker execution facts), read-only
     from ideas.paper_ledger_router import build_router as build_paper_ledger_router; app.include_router(build_paper_ledger_router(config.database_path))   # T-829/T-830 paper ledger (PAPER / SIMULATED), read-only
     from ideas.alert_review_router import build_router as build_alert_review_router; app.include_router(build_alert_review_router(config.database_path))   # T-1343 nightly alert review flaw board (PAPER / SIMULATED), read-only
@@ -442,7 +470,7 @@ def create_app(
     # T-948: the tables these routes keep are created once at startup (lifespan), so a first GET never writes.
     from ideas import ai_validation as _aiad_validation, capital_snapshot as _capital_snapshot, observed_signals as _observed
     app.state.startup_schema = (lambda: _aiad_validation.ensure_schema(repo), alert_acks.ensure, alert_history.ensure,
-                                signal_gateway.ensure_schema, lambda: _observed.initialize(idea_store),
+                                signal_gateway.ensure_schema, changes_store.ensure, brief_store.ensure, lambda: _observed.initialize(idea_store),
                                 app.state.picks_service.initialize, lambda: _capital_snapshot.initialize(repo))
 
     @app.get('/api/ideas/ban-list')

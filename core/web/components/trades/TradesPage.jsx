@@ -8,6 +8,7 @@
 // Decision support only: nothing here places, modifies or cancels an order.
 import {useEffect, useState} from 'react';
 import {useRouter, useSearchParams} from 'next/navigation';
+import WhatChanged from '@/components/changes/WhatChanged';
 import {PageLayout, Chip, markUpdating, UpdatingChip} from '@/components/ui';
 import Loading from '@/components/ui/Loading';
 import {useNow} from '@/components/ui/use-now';
@@ -114,7 +115,9 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
   // UI spec TO12 (16 Nov: the re-entry fact was loose amber text above the list): the day's advisory lines, act now, first
   const advisories = hasDayNotes(parts.notes, now) ? [{id: 'advisories', title: 'Today’s advisories', urgency: 'act',
     body: <DayNotes notes={parts.notes} now={now} />, footer: 'Advisory only: nothing is blocked'}] : [];
-  return [...advisories, file, ...ladder, ...carry, ...recover, ...pullback, alerts, risk];
+  // T-3755: what changed for your open positions (the position lines of the ideas service's feed), under the alerts; the owner's read
+  const changes = canTrack ? [{id: 'what-changed', title: 'What changed', chip: <Chip tone="info">Experimental</Chip>, body: <WhatChanged tier="position" now={now} />}] : [];
+  return [...advisories, file, ...ladder, ...carry, ...recover, ...pullback, alerts, ...changes, risk];
 }
 
 export function TradesView({view, loading, error, now, updating = false, selectedId, onSelect, onSync, syncing, syncMsg, canTrack = false, history = null, schedule = null,

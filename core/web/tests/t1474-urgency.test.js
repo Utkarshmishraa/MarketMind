@@ -42,7 +42,7 @@ describe('T-1474 one urgency scale', () => {
 
   // T-2507 (design 8.2): Trade ideas, the one phase card, the index cards, Events, Sectors, Moves, heatmap
   it('defines every Dashboard card once for each market phase', () => {
-    const expected = ['desk', 'now', 'phase', 'n50', 'bank', 'every-index', 'events', 'sectors', 'moves', 'heat'];
+    const expected = ['desk', 'now', 'changes', 'brief', 'phase', 'n50', 'bank', 'every-index', 'events', 'sectors', 'moves', 'heat'];   // T-3755 / T-3750: the owner's What changed and brief cards follow the Now card
     for (const phase of ['preopen', 'session', 'closed']) {
       const order = pageOrder('dashboard', phase);
       // UI WP-2 (spec H14): off-market the watchlist and how it did are placed too, after the evening recap
@@ -71,7 +71,7 @@ describe('T-1474 one urgency scale', () => {
     const cards = [...pageOrder('dashboard', 'session').map(id => ({id, urgency: id === 'desk' ? 'act' : ['n50', 'bank', 'every-index', 'events'].includes(id) ? 'watch' : 'info'})),
       {id: 'watchlist', urgency: 'watch'}, {id: 'extra', urgency: 'info'}];
     const ids = orderedSections('dashboard', 'session', cards, c => c.urgency).map(c => c.id);
-    expect(ids).toEqual(['desk', 'n50', 'bank', 'every-index', 'events', 'watchlist', 'now', 'sectors', 'moves', 'heat', 'phase', 'extra']);   // T-3759: the Now card is named in the order
+    expect(ids).toEqual(['desk', 'n50', 'bank', 'every-index', 'events', 'watchlist', 'now', 'changes', 'brief', 'sectors', 'moves', 'heat', 'phase', 'extra']);   // T-3759: the Now card is named in the order
     const levels = ids.map(id => cards.find(c => c.id === id).urgency);
     expect(levels).toEqual(byUrgency(levels, l => l));
   });
