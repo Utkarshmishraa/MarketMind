@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import sqlite3
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -427,6 +428,7 @@ def symbol_counts(conn: sqlite3.Connection, *, window_hours: int = 24, now: date
 # for the store's state, one entry per window (read-only for the callers). A run replaces the default window
 # (warm_default_window) and drops the longer ones, which cost the most memory and are seldom open.
 _WINDOWS: dict[tuple[str, int], tuple[tuple, float, list[tuple[dict, list[dict]]]]] = {}
+_WINDOW_BUILD = threading.Lock()
 DEFAULT_WINDOW_HOURS = 72
 
 
@@ -437,22 +439,34 @@ def _window_groups(conn: sqlite3.Connection, hours: int, now: datetime) -> list[
     cutoff = now.timestamp() - hours * 3600
     state = tuple(conn.execute("SELECT COUNT(1), MAX(last_seen_at) FROM news_items").fetchone())
     key = (str(db_path()), hours)
-    held = _WINDOWS.get(key)
-    if held and held[0] == state and abs(held[1] - cutoff) < 3600:
-        return held[2]
-    since = datetime.fromtimestamp(cutoff - 86400, UTC).isoformat()   # text order; the exact check is on each story
-    rows = newest_rows(conn, MAX_SCAN_WINDOW, since=since)
-    stories = []
-    for row in rows:
-        story = _stored(row[0])
-        ts = epoch_of(story.get("published_at"))
-        if ts is None or ts >= cutoff:   # stories without a date are kept rather than hidden (server rule)
-            stories.append(story)
-    stories.sort(key=lambda s: (epoch_of(s.get("published_at")) is not None, epoch_of(s.get("published_at")) or 0.0,
-                                float(s.get("rank_score") or 0)), reverse=True)
-    groups = [(grouping.merged_story(g), g) for g in grouping.group_stories(stories)]
-    _WINDOWS[key] = (state, cutoff, groups)
-    return groups
+
+    def kept() -> list[tuple[dict, list[dict]]] | None:
+        held = _WINDOWS.get(key)
+        return held[2] if held and held[0] == state and abs(held[1] - cutoff) < 3600 else None
+
+    groups = kept()
+    if groups is not None:
+        return groups
+    # T-3953 (live 19 Nov 2026: the first switch to '7 days' once printed "AI news service unavailable"): a window
+    # choice sends the feed read and the reads of your names together; each found the window not grouped yet and
+    # grouped it for itself, at the same time. One read groups it, the others wait and take its answer.
+    with _WINDOW_BUILD:
+        groups = kept()
+        if groups is not None:
+            return groups
+        since = datetime.fromtimestamp(cutoff - 86400, UTC).isoformat()   # text order; the exact check is on each story
+        rows = newest_rows(conn, MAX_SCAN_WINDOW, since=since)
+        stories = []
+        for row in rows:
+            story = _stored(row[0])
+            ts = epoch_of(story.get("published_at"))
+            if ts is None or ts >= cutoff:   # stories without a date are kept rather than hidden (server rule)
+                stories.append(story)
+        stories.sort(key=lambda s: (epoch_of(s.get("published_at")) is not None, epoch_of(s.get("published_at")) or 0.0,
+                                    float(s.get("rank_score") or 0)), reverse=True)
+        groups = [(grouping.merged_story(g), g) for g in grouping.group_stories(stories)]
+        _WINDOWS[key] = (state, cutoff, groups)
+        return groups
 
 
 def warm_default_window(conn: sqlite3.Connection, now: datetime) -> None:
