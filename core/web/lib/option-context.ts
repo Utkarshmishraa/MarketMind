@@ -2,7 +2,7 @@
 // answer (through the web app's read-only Insight relay, hooks/useMarketInsight INSIGHT_QUERIES.oi; insight_data/options.py
 // computes every figure: walls = wall_summary, max_pain, pcr = the ALL_RECORDED window) and derives, once, what the pages
 // say about it: the put and call walls with today's change, max pain, PCR, the expiry, and how old the chain is (stale /
-// last session). The Options page, the chart's OI lines (lib/chart-oi-levels.js) and the Desk's option-card line
+// last session). The Options page, the chart's OI lines (components/chart/oi-levels.js) and the Desk's option-card line
 // all read this module; none computes a figure of its own. It is context, never a signal: no idea,
 // approval, lane or size reads it, and every place says "not yet tested" until the study T-2323 has measured it.
 //

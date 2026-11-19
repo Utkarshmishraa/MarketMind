@@ -9,7 +9,7 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {CONTEXT_NOTE, OI_LEARN, chainContext, wallPlacement} from '../lib/option-context';
-import {OI_TOGGLES, oiOverlay} from '../lib/chart-oi-levels.js';
+import {OI_TOGGLES, oiOverlay} from '../components/chart/oi-levels.js';
 import {INSIGHT_QUERIES} from '../hooks/useMarketInsight';
 import {pageOrder} from '../lib/urgency';
 
@@ -47,7 +47,7 @@ describe('T-2322 the shared option-context module', () => {
     const o = oiOverlay(CHAIN, {on, symbol: 'NIFTY', nowMs: NOW, staleAfterS: 120});
     expect(o.facts).toEqual(chainContext(CHAIN, {nowMs: NOW, staleAfterS: 120}).facts);
     expect(o.note.endsWith(CONTEXT_NOTE)).toBe(true);
-    const src = read('lib/chart-oi-levels.js');
+    const src = read('components/chart/oi-levels.js');
     expect(src).toMatch(/from '@\/lib\/option-context'/);
     expect(src).not.toMatch(/strike_comparison|Date\.parse|ageOf/);
   });
