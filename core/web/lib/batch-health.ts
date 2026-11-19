@@ -40,7 +40,7 @@ function incidentReason(alert: Served, health: Served | null | undefined): strin
   if (alert.kind === 'FO_BAN_LIST_NOT_LOADED') return 'was not loaded';
   // the same facts the job list shows: stale backtest results after deploys; otherwise the alert kind in words, never a bare "needs attention"
   if (/stale/i.test(String(alert.kind || '')) || (/backtest/i.test(String(alert.job || alert.source || '')) && health?.backtest_results?.stale)) {
-    return 'results are old (built before the last deploy; they are rebuilt after the close)';
+    return 'results are from the previous build (built before the last deploy); no rebuild is running';
   }
   if (alert.kind) return `${String(alert.kind).replace(/[_-]+/g, ' ').toLowerCase()} (no further reason recorded)`;
   return 'needs attention (no reason recorded)';

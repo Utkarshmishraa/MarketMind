@@ -29,7 +29,7 @@ describe('T-2079 one backtest wording for the Desk and the Backtest page', () =>
     expect(head.word).toBe('Being rebuilt');   // UI spec RR8
     expect(head.title).toContain('Rules changed since the last run (28 Oct): rebuild running, done ~04:10');
     const noRun = {...RULES, rules: {state: 'CHANGED', finished_at: RULES.rules.finished_at, rebuild: null}};
-    expect(backtestStatus(noRun, {now: NOW}).text).toBe('Rules changed since the last run (28 Oct): rebuild not running yet (it runs after the close)');
+    expect(backtestStatus(noRun, {now: NOW}).text).toBe('Rules changed since the last run (28 Oct): no rebuild is running, the previous results are shown');
   });
   it('partial and not current: names the layer and the series', () => {
     const text = v => backtestStatus(v, {now: NOW}).text;

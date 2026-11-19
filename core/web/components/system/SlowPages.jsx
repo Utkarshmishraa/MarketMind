@@ -7,6 +7,7 @@ import {Chip} from '@/components/ui';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {fmtMs} from '@/components/ai/model';
 import {PAGE_NAMES} from '@/lib/page-names';
+import {indexName, isIndex} from '@/lib/indices';
 import styles from './SystemScreens.module.css';
 
 const LIMIT = 8;
@@ -23,7 +24,8 @@ export function readName(i) {
   if (!path) return raw;
   const svc = SERVICE[path[1]] || (w => w.charAt(0).toUpperCase() + w.slice(1))(path[1].replace(/-+/g, ' '));
   const part = path[2].split('/').filter(Boolean).filter(w => !/^(view|v\d)$/.test(w) && !isPlaceholder(w))
-    .map(w => PART_WORDS[w] || w.replace(/[-_]+/g, ' ')).filter(w => w !== svc && w !== `${svc} page`).join(' ');
+    // T-4227 (live 19 Nov: 'BANKNIFTY', 'NIFTYFPI' in the names): an index in the route is said by its one display name
+    .map(w => (isIndex(w) ? indexName(w) : PART_WORDS[w] || w.replace(/[-_]+/g, ' '))).filter(w => w !== svc && w !== `${svc} page`).join(' ');
   return part ? `${svc} · ${part}` : svc;
 }
 
@@ -62,7 +64,10 @@ export function slowView(slow) {
   const slowestFirst = (a, b) => Number(Boolean(b.incident)) - Number(Boolean(a.incident)) || shownMs(b) - shownMs(a);
   const items = [...merged.filter(i => !isSingleSlowRead(i)).sort(slowestFirst), ...merged.filter(isSingleSlowRead).sort(slowestFirst)];
   const steady = items.filter(i => !isSingleSlowRead(i)).length;
-  const rows = items.slice(0, LIMIT).map(i => {
+  // T-4227 (live 19 Nov: 'unsorted'): the rows that fit are chosen steady reads first (a single slow read never hides a
+  // steady one), but the card shows them in one order: an incident first, then the slowest time down
+  const shown = items.slice(0, LIMIT).sort(slowestFirst);
+  const rows = shown.map(i => {
     const single = isSingleSlowRead(i);
     const w = windowOf(i);
     const base = i.kind === 'page' && PAGE_NAMES[i.id] ? String(i.text || '').replace(String(i.label || ''), PAGE_NAMES[i.id]) : String(i.text || '');
@@ -96,7 +101,7 @@ export function SlowPagesBody({view}) {
       : view.rows.map(r => ({key: r.id, testId: `slow-${r.id}`, label: r.name, value: r.time, level: r.incident ? 'act' : r.single ? 'info' : 'watch', sentence: r.text}))),
   ];
   return <div data-testid="system-slow" data-incidents={view.incidents}>
-    <GlanceRows scope="slow" label="Slow pages and reads: steadily slow first, then single slow reads, each slowest first" rows={rows} />
+    <GlanceRows scope="slow" label="Slow pages and reads, slowest first; a single slow read says once beside its time" rows={rows} />
     {view.more ? <p className={styles.line}>{view.steady} slow, {view.single} single slow read{view.single === 1 ? '' : 's'}; {view.more} more not shown</p> : null}
   </div>;
 }

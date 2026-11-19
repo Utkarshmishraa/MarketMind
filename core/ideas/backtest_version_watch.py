@@ -121,7 +121,7 @@ def version_reason(version: dict) -> str:
             text += "; it was started for an earlier version, so one more rebuild follows"
         return text
     changed, built_for = version.get("changed"), version.get("built_for")
-    after = "they are rebuilt after 15:45 or tonight"
+    after = "the previous results stay in use until the next rebuild"
     if rebuild.get("state") == "UNREADABLE":
         after += f" (the rebuild progress file could not be read: {rebuild.get('error')})"
     if built_for is None:

@@ -9,8 +9,8 @@ import {candleSession} from '@/lib/market-day';
 import {hmText} from '@/lib/market-calendar';
 import {chartKpis} from './chart-kpis';
 import PairedChart from './PairedChart';
-import {lastCandleText, timeframeLabel} from './model';
-import {whyTexts} from './teaching';
+import {inFreeze, lastCandleText, timeframeLabel} from './model';
+import {freezeFooter, whyTexts} from './teaching';
 import {SHOW_DEFAULT} from './display';
 import {learnNotes, toolbarButtons, trendReasonFor} from './toolbar-model';
 import {CandleTable, Help, HighLowCard, IdeasCard, LevelsCard, TradeCard} from './ChartCards';
@@ -76,7 +76,7 @@ function Below({d, p, view, why, notes}) {
         data-oi-state={p.oi.state} data-oi-stale={p.oi.stale ? 'true' : undefined} data-oi-closed={p.oi.closed ? 'true' : undefined}>{p.oi.note}</div> : null}
       {d.closedNote ? <div className={styles.banner} data-kind="info" role="status">{d.closedNote}</div> : null}
       {z ? <p className={styles.freeze} data-testid="live-chart-freeze"><span className={styles.hatch} aria-hidden="true" />
-        {z.endsAtNow ? `Frozen ${z.startText}–now: closing auction` : `Closing auction ${z.startText}–${z.endText}: hatched candles`}{' '}<Help label="closing auction" text={why.frozen} /></p> : null}
+        {freezeFooter(z, d.closed.filter(c => inFreeze(c, [z])).length)}{' '}<Help label="closing auction" text={why.frozen} /></p> : null}
       {p.showTable ? <CandleTable closed={d.closed} timeframe={p.timeframe} indexSeries={d.indexSeries} /> : null}
     </div>
   );

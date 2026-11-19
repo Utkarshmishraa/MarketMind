@@ -28,16 +28,16 @@ describe('T-3963 System › Health: a slow read is named in words', () => {
 
   const read = (id, p50, p95, n, extra = {}) => ({kind: 'read', id, label: id, ms: p95, p95_ms: p95, budget_ms: 500, over_recent: false,
     recent: {n: 0}, day: {n, p50_ms: p50, p95_ms: p95}, text: `${id} read takes ${p95} ms`, ...extra});
-  it('the list reads slowest first: steadily slow reads, then single slow reads, an incident leading its group', () => {
+  it('the list reads slowest first, an incident leading; a single slow read says once beside its time', () => {
     // the service's order (by how many times over its budget): a 557 ms read first, the 6.1 s and 4.1 s ones after it
     const items = [read('/api/trades/personal/closed', 520, 557, 40), read('/api/ideas/desk/idea/{event_id}', 900, 6100, 60),
       read('/api/option-chart/candles/{symbol}', 700, 4100, 30), read('/api/ideas/mood/indices', 38, 6161, 13),
       read('/api/trades/view/history', 600, 900, 50, {incident: true}), read('/api/ideas/market/indices', 40, 9000, 5)];
     const view = slowView({enabled: true, incidents: 1, items});
-    expect(view.rows.map(r => r.name)).toEqual(['Trades · history', 'Ideas · idea', 'Option chart · candles', 'Trades · personal closed',
-      'Ideas · market indices', 'Ideas · mood indices']);
+    expect(view.rows.map(r => r.name)).toEqual(['Trades · history', 'Ideas · market indices', 'Ideas · mood indices', 'Ideas · idea', 'Option chart · candles',
+      'Trades · personal closed']);   // T-4227: one order (it was steady reads, then single ones)
     const steady = view.rows.filter(r => !r.single && !r.incident).map(r => r.time);
-    expect(steady).toEqual(['6.1 s', '4.1 s', '557 ms']);
+    expect(steady).toEqual(['6.1 s', '4.1 s', '557 ms']);   // the steady reads keep their order among themselves
     expect(view.rows.filter(r => r.single).map(r => r.time)).toEqual(['9.0 s once', '6.2 s once']);   // a single read says so beside its time
   });
 });

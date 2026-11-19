@@ -44,7 +44,7 @@ export function backtestStatus(fresh: Served | null | undefined, {now = Date.now
     const rb = rules.rebuild;
     const eta = rb?.eta ? hhmm(rb.eta, now) : null;
     const progress = rb && rb.total ? ` (${rb.done} of ${rb.total})` : '';
-    const what = rb ? `rebuild running${eta ? `, done ~${eta}` : progress}` : 'rebuild not running yet (it runs after the close)';
+    const what = rb ? `rebuild running${eta ? `, done ~${eta}` : progress}` : 'no rebuild is running, the previous results are shown';
     return {kind: 'rules', short: 'rules changed', tone: 'act', text: `Rules changed since the last run${since}: ${what}`};
   }
   const p = f.partial_series || {};

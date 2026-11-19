@@ -10,6 +10,8 @@ import { dayWords } from '@/lib/ist-format';
 import { indexName } from '@/lib/indices';
 import { exactMoney, fixed } from '@/lib/ui-core/money.js';
 import { chipTone, SYMBOLS } from './lib/labels';
+import { NO_TRADES, readMark } from './lib/read-marks';
+import { NOT_TRADED } from './options-model';
 import { LAYOUT } from '@/lib/ui-layout.js';
 import Icon from '@/components/ui/Icon';
 
@@ -53,6 +55,8 @@ export function PriceVsOiView(p) {
   const [allStrikes, setAllStrikes] = useState(false);
   const d = data || {};
   const series = d.series || [];
+  // T-4225: a chain with no trades near the price states no straddle premium (the page's one read-marks rule)
+  const untraded = readMark(d)?.word === NO_TRADES;
   const times = series.map(x => x.time);
   // T-1062: the pinned alert minute is the hover point until the reader moves the pointer (first bar at or after it)
   const pinIndex = pin ? pinnedIndex(times, pin) : null;
@@ -97,14 +101,14 @@ export function PriceVsOiView(p) {
       <div className={s.column}>
         <Panel title={`${fmtStrike(k)} strike matrix`} actions={<span className={s.headerGroup}>
           {pin ? <span data-testid="pvo-pinned"><span className="ui-chip" title="Opened from an alert: the cursor sits on the alert minute until you move the pointer">HISTORICAL · alert at {pin}</span></span> : null}
-          <span className="ui-chip">Straddle: {exactMoney(d.latest?.straddle_price)}</span><span className="ui-chip" title="PE OI / CE OI of this strike">Strike PCR: {fixed(d.latest?.pcr, 3)}</span>
+          <span className="ui-chip" title={untraded ? NOT_TRADED : undefined}>Straddle: {untraded ? 'Not traded' : exactMoney(d.latest?.straddle_price)}</span><span className="ui-chip" title="PE OI / CE OI of this strike">Strike PCR: {fixed(d.latest?.pcr, 3)}</span>
           <span className="ui-chip" data-tone={chipTone(open ? 'live' : 'neutral')}>{open ? '● LIVE' : 'MARKET CLOSED'}</span></span>}>
           <span className={s.small}>Spot: ≈ ₹{price(d.spot_price, 1)} · day {d.trade_date ? dayWords(d.trade_date) || d.trade_date : DASH} · {d.change_basis || ''}</span>
           <DataStateBar data={data} error={error} loading={loading} session={session} now={now} />
           {pt ? <div className={s.hud}>
             <span><Icon name="clock" size={13} /> {pt.time}</span><span>{fmtStrike(k)} matrix</span>
             <span>CE price <b>{exactMoney(pt.ce_price)}</b></span><span>PE price <b>{exactMoney(pt.pe_price)}</b></span>
-            <span>Straddle premium <b>{exactMoney(pt.straddle_price)}</b></span><span>Strike PCR <b>{fixed(pt.pcr, 3)}</b></span>
+            <span>Straddle premium <b>{untraded ? 'Not traded' : exactMoney(pt.straddle_price)}</b></span><span>Strike PCR <b>{fixed(pt.pcr, 3)}</b></span>
             <span>CE open interest <b>{lakhs(pt.ce_oi)} ({lakhs(pt.ce_oi_chg, { sign: true })})</b></span>
             <span>PE open interest <b>{lakhs(pt.pe_oi)} ({lakhs(pt.pe_oi_chg, { sign: true })})</b></span>
             <span className={s.muted}>{pointReading(pt)}</span>

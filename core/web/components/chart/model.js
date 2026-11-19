@@ -10,6 +10,7 @@ import { dayLabel, dayStatus, eraFor, hmText, nearestSession } from '@/lib/marke
 import { sessionTimes } from '@/lib/session-phase';
 import { chartColor } from '@/lib/chart-palette';
 import { kiteDisplayName } from '@/lib/personal-trades';
+import { contractWords } from '@/components/trades/trades-words';
 import { ALL_INDICES, CHAIN_INDEX_SYMBOLS, isIndexSymbol } from './quick-contract';
 
 // T-1697: the index list lives in the light ./quick-contract.js (Trades reads it without this model)
@@ -26,9 +27,10 @@ const midnightIst = iso => Math.floor(Date.parse(`${iso}T00:00:00+05:30`) / 1000
 
 // ── a contract's name and what the chart shows for a selection ─────────────────────────────────────────────────
 
-/** "NIFTY 13th w OCT 25200 CE · exp Tue 13 Oct": the Zerodha display name plus the expiry, never a bare strike. */
+/** "NIFTY 13 Oct 25200 Call · exp Tue 13 Oct": the contract's one wording (trades-words contractWords, the Trades page's)
+ *  plus the expiry, never a bare strike. T-4225 (live 19 Nov: Charts 'NIFTY NOV 25400 CE' beside Trades 'NIFTY Nov 25400 Call'). */
 export function contractLabel(p) {
-  const base = p?.display_name || p?.name || p?.tradingsymbol || '—';
+  const base = contractWords(p?.display_name || p?.name || p?.tradingsymbol || '—');
   const exp = typeof p?.expiry === 'string' && /^\d{4}-\d{2}-\d{2}/.test(p.expiry) ? p.expiry.slice(0, 10) : null;
   return exp && (p.kind === 'OPTION' || p.kind === 'FUTURE' || p.option_type) ? `${base} · exp ${dayLabel(exp)}` : base;
 }
@@ -239,7 +241,7 @@ export function freezeZones(candles, schedule, kind, nowSec) {
     if (!w) continue;
     const start = midnightIst(iso) + w[0] * 60, fullEnd = midnightIst(iso) + w[1] * 60;
     if (nowSec < start) continue;
-    out.push({ date: iso, start, fullEnd, end: Math.min(fullEnd, nowSec), endsAtNow: nowSec < fullEnd, officialKnown: nowSec >= fullEnd,
+    out.push({ kind, date: iso, start, fullEnd, end: Math.min(fullEnd, nowSec), endsAtNow: nowSec < fullEnd, officialKnown: nowSec >= fullEnd,
       startText: hmText(w[0]), endText: hmText(w[1]) });
   }
   return out;
