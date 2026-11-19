@@ -1,0 +1,282 @@
+"""Paper only families (owner 19 Nov 2026 21:00): a losing rule keeps running and being measured, but raises no alert.
+
+Config: config/family_standing.yaml (the owner's list, the automatic rule's switch and its record start). One reader of it,
+here. Paper only means: the idea is still recorded and scored in the paper ledger, it is labelled "Paper only: no edge yet"
+on Ideas and in the Day review with its measured record, and it raises NO takeable alert (no sound, no notification, no
+Take now row). Nothing is switched off, nothing here approves, sizes or orders anything.
+
+Who is paper only (``standing``):
+* ``owner``: a family on the owner's list. It leaves only by an owner edit of that list made after ``gate_passed`` says its
+  paper record passes the gate; never automatic.
+* ``auto``: the rule written as code. ``measured_loss``: the rolling record since ``auto_demote.record_since`` has at least
+  validation.yaml ``reporting.min_n`` priced ideas on at least ideas.yaml ``card_readiness.type_proof_min_sessions``
+  sessions and the 95 % session-clustered interval of its net rupees per lot after costs lies wholly below zero. The nightly
+  paper ledger run (``refresh``) appends the demotion to the ledger's append-only ``family_standing`` table; the same run
+  appends the promotion only when ``gate_passed`` holds on the ideas recorded SINCE the demotion (an out-of-sample paper
+  record), never because a week looked better.
+
+The record is the ledger's own: LIVE rows, CLOSED with a net after costs (the scorecard's "priced"). Pure given the rows;
+the ledger readers are read only, the one writer is ``refresh`` (jobs, with the ledger build).
+"""
+from __future__ import annotations
+
+import logging
+import os
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+import yaml
+
+from config_cache import load_yaml
+from shared.contracts.money import rupees
+
+_log = logging.getLogger(__name__)
+CONFIG_ENV = "MIA_FAMILY_STANDING_CONFIG"
+DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config" / "family_standing.yaml"
+OWNER, AUTO = "owner", "auto"
+PAPER_ONLY, LIVE = "PAPER_ONLY", "LIVE"           # the states of a standing row
+LABEL = "Paper only"
+DAY_REVIEW_LABEL = "Paper only: no edge yet"
+SILENT_KEY = "paper_only"                          # the mark of a standing-silenced idea's silent reason (store.save_ideas)
+SILENT_REASON = "family_paper_only"
+
+TABLE = """
+CREATE TABLE IF NOT EXISTS family_standing (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, family TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('PAPER_ONLY','LIVE')),
+  decided_at TEXT NOT NULL, session TEXT, reason TEXT NOT NULL, n INTEGER, sessions INTEGER, mean_net REAL,
+  ci_low REAL, ci_high REAL);
+CREATE INDEX IF NOT EXISTS family_standing_family ON family_standing(family, id);
+CREATE TRIGGER IF NOT EXISTS family_standing_no_update BEFORE UPDATE ON family_standing
+  BEGIN SELECT RAISE(ABORT, 'family_standing is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS family_standing_no_delete BEFORE DELETE ON family_standing
+  BEGIN SELECT RAISE(ABORT, 'family_standing is append-only'); END;
+"""
+
+
+@dataclass(frozen=True)
+class Config:
+    auto: bool = False
+    since: str | None = None
+    owner: dict = field(default_factory=dict)       # family -> {decided, basis}
+    problems: tuple = ()
+
+
+def _parse(raw: dict) -> Config:
+    auto = raw.get("auto_demote") or {}
+    since = auto.get("record_since")
+    if since is not None:
+        since = str(since)
+        datetime.strptime(since, "%Y-%m-%d")
+    owner = {}
+    for item in raw.get("paper_only") or []:
+        family = str(item["family"]).strip()
+        if not family or family in owner:
+            raise ValueError(f"paper_only: family {family!r} is empty or listed twice")
+        owner[family] = {"decided": str(item["decided"]), "basis": str(item.get("basis") or "")}
+    return Config(auto.get("enabled") is True, since, owner)
+
+
+def load(path: Path | str | None = None) -> Config:
+    """The config. Unreadable or malformed: nothing is paper only (the reason in ``problems``, logged); the lane then
+    alerts as before, the visible failure is the warning and the test that reads the shipped file."""
+    source = Path(path or os.environ.get(CONFIG_ENV) or DEFAULT_CONFIG)
+    try:
+        return _parse(load_yaml(source) or {})
+    except (OSError, yaml.YAMLError, KeyError, TypeError, ValueError, AttributeError) as exc:
+        problem = f"{type(exc).__name__}: {exc}"[:300]
+        _log.warning("family_standing_config_problem problem=%s", problem)
+        return Config(problems=(problem,))
+
+
+# -- the record ------------------------------------------------------------------------------------------------------
+def record_of(rows: list[dict], family: str, since: str | None = None, validation: dict | None = None) -> dict | None:
+    """The measured record of ``family`` over the LIVE, CLOSED, priced ``rows`` (paper_ledger columns) of sessions from
+    ``since`` on: {n, sessions, mean_net, t1_share, ci (low, high) | None, by_session}. None without a priced idea. The
+    interval is the session-clustered bootstrap of the mean net rupees per lot (backtest.baseline.expectancy_interval:
+    whole sessions resampled), at validation.yaml reporting ci_level."""
+    from ideas.paper_ledger import LIVE as LIVE_ROWS
+    mine = [r for r in rows if r.get("family") == family and r.get("provenance", LIVE_ROWS) == LIVE_ROWS
+            and r.get("status", "CLOSED") == "CLOSED" and r.get("net_rupees_1_lot") is not None
+            and (since is None or str(r.get("session") or "") >= since)]
+    if not mine:
+        return None
+    from backtest.baseline import expectancy_interval, settings
+    cfg = {**settings(), **(validation or {})}
+    values = [float(r["net_rupees_1_lot"]) for r in mine]
+    labels = [str(r.get("session") or "") for r in mine]
+    ci = expectancy_interval(values, labels, int(cfg["bootstrap_samples"]), float(cfg["ci_level"]),
+                             int(cfg["bootstrap_seed"])).get("ci")
+    by_session: dict[str, list[float]] = {}
+    for v, s in zip(values, labels):
+        by_session.setdefault(s, []).append(v)
+    decided = [r for r in mine if r.get("outcome") in ("T1_BEFORE_STOP", "STOP_FIRST", "EXPIRED")]
+    t1 = sum(r.get("outcome") == "T1_BEFORE_STOP" for r in decided)
+    return {"n": len(values), "sessions": len(by_session), "mean_net": sum(values) / len(values),
+            "t1_share": (t1 / len(decided)) if decided else None, "ci": tuple(ci) if ci else None,
+            "by_session": {s: by_session[s] for s in sorted(by_session)}}
+
+
+def measured_loss(record: dict | None, need_n: int, need_sessions: int) -> bool:
+    """The automatic demotion rule: enough priced ideas on enough sessions and the interval wholly below zero."""
+    return bool(record and record["n"] >= need_n and record["sessions"] >= need_sessions
+                and record["ci"] is not None and record["ci"][1] < 0)
+
+
+def gate_passed(record: dict | None, proof: dict) -> bool:
+    """The gate a paper only family must pass to be promoted: the paper part of the owner's proof rule
+    (card_readiness.type_proof, ideas.yaml card_readiness type_proof_*): at least ``type_proof_min_ideas`` priced ideas on
+    ``type_proof_min_sessions`` sessions, no one session over ``type_proof_max_session_share`` of them, a mean net per lot
+    above ``type_proof_min_mean_net_rupees`` and the low end of the session-clustered ``type_proof_ci_level`` interval
+    above it too. Fails closed on any missing figure."""
+    if not record or record["n"] < proof["type_proof_min_ideas"] or record["sessions"] < proof["type_proof_min_sessions"]:
+        return False
+    floor = float(proof["type_proof_min_mean_net_rupees"])
+    if record["mean_net"] <= floor:
+        return False
+    biggest = max(len(v) for v in record["by_session"].values())
+    if biggest / record["n"] > proof["type_proof_max_session_share"]:
+        return False
+    from ideas.paper_scores import clustered_lower_bound
+    low = clustered_lower_bound(record["by_session"], proof["type_proof_bootstrap_samples"], proof["type_proof_ci_level"],
+                                proof["type_proof_bootstrap_seed"])
+    return low is not None and low > floor
+
+
+def need_of(proof: dict, validation: dict | None = None) -> tuple[int, int]:
+    """(priced ideas, sessions) the demotion rule and the promotion gate need: validation.yaml reporting.min_n and the
+    proof rule's session minimum (no value of its own)."""
+    from backtest.baseline import settings
+    return int({**settings(), **(validation or {})}["min_n"]), int(proof["type_proof_min_sessions"])
+
+
+# -- words -----------------------------------------------------------------------------------------------------------
+def record_line(record: dict | None) -> str:
+    """'138 ideas, 17 % reached target 1, −₹1,024 per lot after costs, no edge'; not yet measured: said so."""
+    if not record:
+        return "Not measured yet: no priced idea since it went paper only"
+    t1 = "" if record["t1_share"] is None else f", {round(record['t1_share'] * 100)} % reached target 1"
+    return f"{record['n']} ideas{t1}, {rupees(record['mean_net'])} per lot after costs, no edge"
+
+
+def promote_line(proof: dict, need_n: int) -> str:
+    """What it takes to be promoted, in plain words (the gate: validation.yaml minimum sample + the proof rule's paper part)."""
+    return (f"Needs a variant with a positive result after costs on later days: at least {need_n} priced ideas over "
+            f"{proof['type_proof_min_sessions']} or more trading days, no day over {proof['type_proof_max_session_share']:.0%} "
+            f"of them, and the low end of the {proof['type_proof_ci_level']:.0%} range of the average above zero "
+            "(the gate in validation.yaml and ideas.yaml).")
+
+
+# -- the ledger's standing rows ----------------------------------------------------------------------------------------
+def states(ledger) -> dict[str, dict]:
+    """{family: its newest standing row} of the ledger file; {} when the file or the table is not there (read only)."""
+    import sqlite3
+    if not ledger.exists():
+        return {}
+    try:
+        with ledger.read() as conn:
+            rows = conn.execute("SELECT family, state, decided_at, session, reason, n, sessions, mean_net, ci_low, ci_high "
+                                "FROM family_standing ORDER BY id").fetchall()
+    except sqlite3.OperationalError:
+        return {}
+    keys = ("family", "state", "decided_at", "session", "reason", "n", "sessions", "mean_net", "ci_low", "ci_high")
+    return {r[0]: dict(zip(keys, r)) for r in rows}
+
+
+def standing(cfg: Config, rows_states: dict[str, dict]) -> dict[str, dict]:
+    """{family: {source, since, why}} of every paper only family: the owner's list, then the automatic demotions that
+    no later promotion row cancelled."""
+    out = {f: {"source": OWNER, "since": v["decided"], "why": v["basis"]} for f, v in cfg.owner.items()}
+    for family, row in rows_states.items():
+        if row["state"] == PAPER_ONLY and family not in out and cfg.auto:
+            out[family] = {"source": AUTO, "since": row["session"] or row["decided_at"][:10], "why": row["reason"]}
+    return out
+
+
+_MEMO: dict = {}
+
+
+def paper_families(ledger, cfg: Config | None = None) -> dict[str, dict]:
+    """``standing`` of the live ledger, the ledger read again only when its file changed (one stat). Never raises: an
+    unreadable ledger gives the owner's list alone (the automatic demotions are then not known; logged)."""
+    import sqlite3
+    cfg = cfg or load()
+    try:
+        stamp = ledger.database_path.stat().st_mtime_ns if ledger.exists() else None
+        key = (str(ledger.database_path), stamp, cfg)   # a frozen dataclass: equal config, same answer
+        if _MEMO.get("key") != key:
+            _MEMO.update(key=key, value=standing(cfg, states(ledger)))
+        return _MEMO["value"]
+    except (OSError, sqlite3.Error):
+        _log.warning("family_standing_unreadable", exc_info=True)
+        return standing(cfg, {})
+
+
+def refresh(ledger, proof: dict, cfg: Config | None = None, now: datetime | None = None, validation: dict | None = None) -> list[dict]:
+    """The nightly rule (jobs, after the ledger build): append a PAPER_ONLY row for each family not yet paper only whose
+    record since ``record_since`` is a measured loss, and a LIVE row for each automatically demoted family whose record
+    SINCE its demotion passes the gate. The owner's list is never touched. Returns the rows written."""
+    cfg = cfg or load()
+    if not cfg.auto or not ledger.exists():
+        return []
+    need_n, need_sessions = need_of(proof, validation)
+    now = now or datetime.now().astimezone()
+    with ledger.read() as conn:
+        rows = [dict(r) for r in conn.execute(
+            "SELECT provenance, status, session, family, outcome, net_rupees_1_lot FROM paper_ledger "
+            "WHERE provenance='LIVE' AND status='CLOSED' AND net_rupees_1_lot IS NOT NULL")]
+    held = states(ledger)
+    written = []
+    for family in sorted({r["family"] for r in rows if r["family"]} - set(cfg.owner)):
+        row = held.get(family)
+        if row is not None and row["state"] == PAPER_ONLY:
+            after = _since(rows, family, row["session"], validation)
+            if gate_passed(after, proof):
+                written.append(_row(family, LIVE, now, rows, "Promoted by the gate: its paper record since it went paper "
+                                    "only passes the proof rule", after))
+            continue
+        # a promoted family starts a new record: what it lost before the gate let it back never demotes it again
+        rec = (_since(rows, family, row["session"], validation) if row is not None
+               else record_of(rows, family, since=cfg.since, validation=validation))
+        if measured_loss(rec, need_n, need_sessions):
+            written.append(_row(family, PAPER_ONLY, now, rows, "Demoted by the rule: a measured loss, the interval of its "
+                                f"net per lot after costs wholly below zero over {rec['n']} ideas on {rec['sessions']} sessions", rec))
+    if written:
+        with ledger.connect() as conn:
+            conn.executescript(TABLE)
+            conn.executemany(
+                "INSERT INTO family_standing (family, state, decided_at, session, reason, n, sessions, mean_net, ci_low, ci_high) "
+                "VALUES (:family, :state, :decided_at, :session, :reason, :n, :sessions, :mean_net, :ci_low, :ci_high)", written)
+        _MEMO.clear()
+    return written
+
+
+def _since(rows, family, session, validation):
+    """The record of ``family`` on the sessions AFTER ``session`` (the paper only period: out of sample)."""
+    later = [r for r in rows if str(r.get("session") or "") > str(session or "")]
+    return record_of(later, family, None, validation)
+
+
+def _row(family, state, now, rows, reason, rec) -> dict:
+    last = max((str(r["session"]) for r in rows if r["family"] == family), default=None)
+    return {"family": family, "state": state, "decided_at": now.isoformat(), "session": last, "reason": reason,
+            "n": rec["n"] if rec else None, "sessions": rec["sessions"] if rec else None,
+            "mean_net": rec["mean_net"] if rec else None, "ci_low": rec["ci"][0] if rec and rec["ci"] else None,
+            "ci_high": rec["ci"][1] if rec and rec["ci"] else None}
+
+
+def view_of(family: str, cfg: Config, held: dict[str, dict], rows: list[dict] | None, proof: dict,
+            validation: dict | None = None) -> dict | None:
+    """What Ideas and the Day review show for a paper only family: {source, label, record, promote, gate, since, why}; None
+    when the family is not paper only. ``rows``: the ledger's priced LIVE rows (None: not readable, the record says so)."""
+    mark = standing(cfg, held).get(family)
+    if mark is None:
+        return None
+    need_n, _ = need_of(proof, validation)
+    rec = None if rows is None else record_of(rows, family, since=cfg.since, validation=validation)
+    after = rec
+    if rows is not None and mark["source"] == AUTO:
+        after = _since(rows, family, held.get(family, {}).get("session"), validation)
+    return {"source": mark["source"], "label": DAY_REVIEW_LABEL, "since": mark["since"], "why": mark["why"],
+            "record": record_line(rec), "promote": promote_line(proof, need_n),
+            "gate": "Passes the gate: ready to be promoted" if gate_passed(after, proof) else "Does not pass the gate yet"}
