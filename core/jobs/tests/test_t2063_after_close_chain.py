@@ -19,7 +19,7 @@ from jobs.tests.test_batch_scheduler import CALENDAR, Exec, at, job, runner, set
 
 FRI, SAT, MON, TUE = date(2026, 10, 16), date(2026, 10, 17), date(2026, 10, 19), date(2026, 10, 20)  # Tue: test holiday
 MUHURAT = date(2026, 11, 8)                     # Sun, served special session (F&O 14:20-15:40, post-close to 16:00)
-NIGHT_HOLD = {"backtest_fetch", "backtest_run", "backtest_certify", "backtest_verdicts", "forward_paper_trial",
+NIGHT_HOLD = {"backtest_fetch", "backtest_run", "backtest_certify", "backtest_verdicts", "edge_table", "forward_paper_trial",
               "test_day_run", "user_strategies_replay", "lab_strategies_replay", "fo_eod_load", "research_rules", "research_loop",
               "lane_challenger",
               "session_backfill", "fundamentals_refresh"}   # company research: web fetches, never in the market-day hold

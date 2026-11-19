@@ -83,12 +83,12 @@ def test_a_worker_pass_already_running_is_waited_out_then_the_confirmation_follo
     async def scenario():
         await live.LiveLane(_service()).confirm_soon(_alerted())
     asyncio.run(scenario())
-    assert [t for t, _, _ in calls] == [0.0, 2.0, 11.0]
-    assert clock.slept == [2.0, 9.0]
+    assert [t for t, _, _ in calls] == [0.0, live.CONFIRM_BUSY_S, 11.0]   # T-4012: polled every 0.5 s, not 2 s
+    assert clock.slept == [live.CONFIRM_BUSY_S, 11.0 - live.CONFIRM_BUSY_S]
 
 
 def test_a_pass_left_busy_is_left_to_the_regular_worker_passes(clock, monkeypatch):
-    calls = _passes(monkeypatch, clock, [{"skipped": "busy"}] * 3, took_s=0.0)
+    calls = _passes(monkeypatch, clock, [{"skipped": "busy"}] * live.CONFIRM_TRIES, took_s=0.0)
 
     async def scenario():
         await live.LiveLane(_service()).confirm_soon(_alerted())
@@ -112,14 +112,16 @@ def test_the_lane_run_wakes_the_confirmation_after_its_decisions(clock, monkeypa
     calls = _passes(monkeypatch, clock, [])
 
     async def run_bar_close(at, deps):
-        return _alerted()
+        results = _alerted()
+        deps.alerted(results)   # T-4012: the runner wakes the confirmation the moment the baseline is written
+        return results
     monkeypatch.setattr(runner, "run_bar_close", run_bar_close)
 
     async def scenario():
         lane = live.LiveLane(_service())
 
         async def deps():
-            return None
+            return SimpleNamespace(alerted=lane.confirm_soon)
         lane.deps = deps
         lane.strategy_ideas = SimpleNamespace(start=lambda at, deps: None)
         await lane.start(datetime(2026, 11, 16, 14, 10, 2, tzinfo=IST))

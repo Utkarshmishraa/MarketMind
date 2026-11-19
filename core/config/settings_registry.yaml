@@ -6718,6 +6718,20 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: true
+  - name: edge_table
+    module: backtest.research.edge_model
+    args:
+    - build
+    schedule:
+      after_close_minutes: 30
+      hold: night
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 1800
+    max_retries: 1
+    kite_heavy: true
+    config_error_exit_codes:
+    - 2
   - name: forward_paper_trial
     module: backtest.tools.forward_paper_trial
     args:
@@ -11990,9 +12004,8 @@ settings:
     thrust_share: 0.8
     divergence_index_pct: 0.2
     min_names: 10
-    market_wide_weight: 0.5
   label: 'Market mood: breadth'
-  meaning: Share of names up and above the day's average price for a +/-1 or +/-2 reading, the day high / low nearness, thrust and divergence flags. An index with no member list reads the whole F&O market and that breadth counts at market_wide_weight in its mood (T-3834).
+  meaning: Share of names up and above the day's average price for a +/-1 or +/-2 reading, the day high / low nearness, thrust and divergence flags. An index's breadth is counted over its own companies; an index with no verified member list has no breadth count (T-3748, T-4010).
   unit: block
   range: see keys
   risk_class: DISPLAY
@@ -13128,8 +13141,8 @@ code_constants:
      reason: "T-3266: how long the options alert lane reuses its evening-list read and how long one close's bar reads may take; T-3701: the margin between the two confirming Desk passes a lane alert wakes (confirm_seconds itself is alerts.yaml lifecycle) and how long and how often a running worker pass is waited out; T-3740 (review A F-12): how long one lane run may run before the lane is reported stalled (a monitoring alert); T-3867: how often a close whose source could not be reached (a restart's first seconds) is run again, never past the next 1-minute close; plumbing with no trading value"}
   - {file: core/ideas/startup_sources.py, class: OPERATIONS, names: ["EVERY_S", "TRY_S"],
      reason: "T-3867: one start-up probe's bound and the pause between probes of a source (market data, the broker) that does not answer yet; the wait itself is bounded by startup_warm_seconds; plumbing with no trading value"}
-  - {file: core/ideas/ideas/option_lane/runner.py, class: OPERATIONS, names: ["QUOTE_REREAD_S"],
-     reason: "T-3658: seconds before the lane reads a failed contract quote once more inside the same close; the four checks judge it unchanged; plumbing with no trading value"}
+  - {file: core/ideas/ideas/option_lane/rereads.py, class: OPERATIONS, names: ["QUOTE_REREAD_S", "MAX_REREADS"],
+     reason: "T-3658 / T-4012: seconds between two reads of a contract whose quote has not come yet, inside the same decision (its budget is option_lane.hard_delay_s after the candle close), and the most reads one decision makes; the four checks judge every read unchanged; plumbing with no trading value"}
   - {file: core/ideas/ideas/service.py, class: OPERATIONS, names: ["EQUITY_COMMIT_CHUNK"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/bar_reads.py, class: OPERATIONS, names: ["FIVE_MINUTE_WINDOW_DAYS"],

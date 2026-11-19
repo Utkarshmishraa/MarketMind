@@ -185,6 +185,6 @@ describe('after the close a trade alert is a calm row, not a Critical banner wit
     expect(calmAfterClose([down, {...down, id: 'k', event: 'KITE_LOGIN'}], 'closed').map((e) => [e.severity, e.sound])).toEqual([['critical', 'siren'], ['critical', 'siren']]);
     expect(calmAfterClose([planExit, stop], 'closed').map((e) => [e.severity, e.sound, e.afterClose])).toEqual([['warn', null, true], ['warn', null, true]]);
     expect(calmAfterClose([planExit], 'open')[0]).toMatchObject({severity: 'critical', sound: 'siren'});
-    expect(afterCloseText(stop)).toBe('Open after the close: BANKNIFTY NOV 61800 PE reached your stop (for your next session).');
+    expect(afterCloseText(stop)).toBe('Open after the close: Bank NIFTY NOV 61800 PE reached your stop (for your next session).');
   });
 });

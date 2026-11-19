@@ -885,6 +885,22 @@ jobs:
     config_error_exit_codes: [2]              # no replay data root, or an unreadable / invalid backtest_gate block
     require_output: true
 
+  - name: edge_table
+    # Owner 19 Nov 2026 (model the edge so the system can give its details): the pre-registered edge estimate of every family, market cell and live
+    # setup (backtest.research.edge_model): expected net R per trade after costs with a 95 % session-block bootstrap range, win %, break-even win %, cost
+    # drag, independent sessions, deflated Sharpe and PBO, and a plain grade, written as ONE file under the backtest data root that the ideas service
+    # reads (shared.contracts.edge_table; GET /api/ideas/edge-table). Listed after backtest_run, backtest_certify and backtest_verdicts, so it reads the
+    # night's stored results; the paper ledger is read-only. A research label: never a gate, a size, an alert or an order (D-013). No Kite call.
+    module: backtest.research.edge_model
+    args: ["build"]
+    schedule: {after_close_minutes: 30, hold: night}   # in the after-close chain, after the backtest steps
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 1800
+    max_retries: 1
+    kite_heavy: true        # CPU work beside the live stack: under the live-window guard
+    config_error_exit_codes: [2]   # no replay data root found: not retried
+
   - name: forward_paper_trial
     # T-1922: record the session's FORWARD paper trials of the pre-registered variants (PAPER TRIAL / SIMULATED,
     # backtest.tools.forward_paper_trial nightly): one ledger row per trial x layer x variant, recorded once. A night-hold job listed after
