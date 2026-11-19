@@ -110,18 +110,18 @@ def build_router(ask=ask_ai, data_dir: Path | None = None) -> APIRouter:
     @router.get("/api/ideas/channel-ideas")
     async def channel_ideas(day: str | None = Query(default=None, pattern=DAY)) -> Any:
         """The day's channel ideas with their evidence (owner only at the front door)."""
-        return relay(*await ask("GET", "/v1/channel-watch/ideas", params={"day": day} if day else None))
+        return relay(*await ask("GET", "/v1/channel/ideas", params={"day": day} if day else None))
 
     @router.get("/api/ideas/channel-report")
     async def channel_report(day: str | None = Query(default=None, pattern=DAY)) -> Any:
         """The day's report row (owner only at the front door)."""
-        return relay(*await ask("GET", "/v1/channel-watch/report", params={"day": day} if day else None))
+        return relay(*await ask("GET", "/v1/channel/report", params={"day": day} if day else None))
 
     @router.get("/api/ideas/channel/window")
     async def channel_window(request: Request) -> Any:
         """The extension's question: may I read now? Needs the channel token; counts as the extension's heartbeat."""
         require_channel_token(request, data_dir)
-        return relay(*await ask("GET", "/v1/channel-watch/window", params={"who": "extension"}))
+        return relay(*await ask("GET", "/v1/channel/window", params={"who": "extension"}))
 
     @router.post("/api/ideas/channel/ingest")
     async def channel_ingest(request: Request) -> Any:
@@ -133,7 +133,7 @@ def build_router(ask=ask_ai, data_dir: Path | None = None) -> APIRouter:
             raise HTTPException(status_code=422, detail="the body must be JSON") from exc
         if not isinstance(body, dict):
             raise HTTPException(status_code=422, detail="the body must be a JSON object")
-        return relay(*await ask("POST", "/v1/channel-watch/posts", body=body))
+        return relay(*await ask("POST", "/v1/channel/posts", body=body))
 
     @router.post("/api/ideas/channel/pair")
     async def channel_pair(request: Request) -> Any:

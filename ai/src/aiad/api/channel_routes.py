@@ -37,7 +37,7 @@ def status_view() -> dict:
 def register(app: FastAPI, *, client_guard: Callable[..., str], require_capability: Callable[[str, str], None]) -> None:
     """Mount the routes."""
 
-    @app.post("/v1/channel-watch/posts")
+    @app.post("/v1/channel/posts")
     def channel_post(body: PostIn, client: str = Depends(client_guard)) -> dict:
         """A new message from the extension: processed inside the window, kept as a late read outside it, nothing when off."""
         require_capability(client, "channel/ingest")
@@ -50,19 +50,19 @@ def register(app: FastAPI, *, client_guard: Callable[..., str], require_capabili
         except ValueError as exc:
             raise HTTPException(status_code=422, detail="at must be an ISO time") from exc
 
-    @app.get("/v1/channel-watch/window")
+    @app.get("/v1/channel/window")
     def channel_window(who: str = Query(default="", pattern="^(extension)?$"), client: str = Depends(client_guard)) -> dict:
         """Whether the extension may read now (the session owner's window) and its edges; ``who=extension`` is its heartbeat."""
         require_capability(client, "channel/read")
         return ingest.runtime().window(heartbeat=who == "extension")
 
-    @app.get("/v1/channel-watch/status")
+    @app.get("/v1/channel/status")
     def channel_status(client: str = Depends(client_guard)) -> dict:
         """The watch's state (off / outside the window / waiting for the extension / reading)."""
         require_capability(client, "channel/read")
         return status_view()
 
-    @app.get("/v1/channel-watch/ideas")
+    @app.get("/v1/channel/ideas")
     def channel_ideas(day: str | None = Query(default=None, pattern=DAY), client: str = Depends(client_guard)) -> dict:
         """The day's channel ideas, newest first, each with the evidence built at the post and the after-day check."""
         require_capability(client, "channel/read")
@@ -76,7 +76,7 @@ def register(app: FastAPI, *, client_guard: Callable[..., str], require_capabili
         finally:
             conn.close()
 
-    @app.get("/v1/channel-watch/report")
+    @app.get("/v1/channel/report")
     def channel_report(day: str | None = Query(default=None, pattern=DAY), client: str = Depends(client_guard)) -> dict:
         """The day's report row (counts, hit rates of the day, how many were takeable), or the newest one."""
         require_capability(client, "channel/read")

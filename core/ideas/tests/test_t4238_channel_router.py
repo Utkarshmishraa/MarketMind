@@ -80,7 +80,7 @@ def test_the_window_call_needs_the_paired_token(env):
     assert c.get("/api/ideas/channel/window", headers={"Authorization": f"Basic {token}"}).status_code == 401
     assert spy.calls == []
     ok = c.get("/api/ideas/channel/window", headers={"Authorization": f"Bearer {token}"})
-    assert ok.status_code == 200 and spy.calls == [("GET", "/v1/channel-watch/window", {"who": "extension"}, None)]
+    assert ok.status_code == 200 and spy.calls == [("GET", "/v1/channel/window", {"who": "extension"}, None)]
 
 
 def test_before_pairing_every_extension_call_says_to_pair_and_an_empty_file_is_not_a_token(env):
@@ -94,7 +94,7 @@ def test_before_pairing_every_extension_call_says_to_pair_and_an_empty_file_is_n
 
 
 def test_the_ingest_write_needs_both_the_service_token_and_the_paired_token_and_is_relayed_to_ai(env):
-    spy = Spy({("POST", "/v1/channel-watch/posts"): (200, {"accepted": True, "kind": "idea"})})
+    spy = Spy({("POST", "/v1/channel/posts"): (200, {"accepted": True, "kind": "idea"})})
     c = client(spy, env)
     token = pair(c)
     bearer = {"Authorization": f"Bearer {token}"}
@@ -102,7 +102,7 @@ def test_the_ingest_write_needs_both_the_service_token_and_the_paired_token_and_
     assert c.post("/api/ideas/channel/ingest", headers=SVC, json=POST).status_code == 401              # no paired token
     assert spy.calls == []
     r = c.post("/api/ideas/channel/ingest", headers={**SVC, **bearer}, json=POST)
-    assert r.status_code == 200 and r.json() == {"accepted": True, "kind": "idea"} and spy.calls == [("POST", "/v1/channel-watch/posts", None, POST)]
+    assert r.status_code == 200 and r.json() == {"accepted": True, "kind": "idea"} and spy.calls == [("POST", "/v1/channel/posts", None, POST)]
     assert c.post("/api/ideas/channel/ingest", headers={**SVC, **bearer}, content=b"not json").status_code == 422
     assert c.post("/api/ideas/channel/ingest", headers={**SVC, **bearer}, json=[1]).status_code == 422
 
@@ -121,13 +121,13 @@ def test_the_owners_card_reads_are_relayed_with_their_day(env):
     assert c.get("/api/ideas/channel-ideas").status_code == 200 and c.get("/api/ideas/channel-ideas?day=2026-11-19").status_code == 200
     assert c.get("/api/ideas/channel-report?day=2026-11-19").status_code == 200
     assert c.get("/api/ideas/channel-ideas?day=nope").status_code == 422
-    assert [(m, p, q) for m, p, q, _ in spy.calls] == [("GET", "/v1/channel-watch/ideas", None), ("GET", "/v1/channel-watch/ideas", {"day": "2026-11-19"}),
-                                                       ("GET", "/v1/channel-watch/report", {"day": "2026-11-19"})]
+    assert [(m, p, q) for m, p, q, _ in spy.calls] == [("GET", "/v1/channel/ideas", None), ("GET", "/v1/channel/ideas", {"day": "2026-11-19"}),
+                                                       ("GET", "/v1/channel/report", {"day": "2026-11-19"})]
 
 
 def test_an_ai_that_is_off_or_refuses_is_said_in_words(env):
-    off = Spy({("GET", "/v1/channel-watch/ideas"): (503, {"detail": "the AI service is not running"}),
-               ("GET", "/v1/channel-watch/report"): (500, {"detail": "boom"})})
+    off = Spy({("GET", "/v1/channel/ideas"): (503, {"detail": "the AI service is not running"}),
+               ("GET", "/v1/channel/report"): (500, {"detail": "boom"})})
     c = client(off, env)
     r = c.get("/api/ideas/channel-ideas")
     assert r.status_code == 503 and r.json()["detail"] == "the AI service is not running"
@@ -137,7 +137,7 @@ def test_an_ai_that_is_off_or_refuses_is_said_in_words(env):
 def test_a_missing_ai_client_token_is_a_503_and_no_request_is_sent(monkeypatch):
     import asyncio
     monkeypatch.setattr(cr, "_aiad", lambda: ("http://ai:8766", ""))
-    status, body = asyncio.run(cr.ask_ai("GET", "/v1/channel-watch/ideas"))
+    status, body = asyncio.run(cr.ask_ai("GET", "/v1/channel/ideas"))
     assert status == 503 and "no AI client token" in body["detail"]
 
 

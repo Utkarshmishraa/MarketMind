@@ -34,55 +34,55 @@ def body(post, **over):
 
 def test_a_post_comes_in_is_processed_and_the_ideas_read_shows_it_with_its_evidence(api):
     client, auth, _, now = api
-    r = client.post("/v1/channel-watch/posts", headers=auth, json=body(s.day_posts()[1], has_image=True, image_url="https://example.invalid/x.jpg", chat="Some channel"))
+    r = client.post("/v1/channel/posts", headers=auth, json=body(s.day_posts()[1], has_image=True, image_url="https://example.invalid/x.jpg", chat="Some channel"))
     assert r.status_code == 200 and r.json()["accepted"] is True and r.json()["kind"] == "idea"
-    ideas = client.get("/v1/channel-watch/ideas", headers=auth).json()
+    ideas = client.get("/v1/channel/ideas", headers=auth).json()
     assert ideas["label"] == "AI" and ideas["day"] == "2026-11-19" and ideas["decision_support_only"] is True
     item = ideas["items"][0]
     assert item["trade_id"] == "C20261119-101" and item["evidence"]["contract"]["tradingsymbol"] == "NIFTY26NOV23200CE"
     assert item["evidence"]["win_chance"]["label"] == "UNCALIBRATED" and "never a forecast" in ideas["words"]
-    assert client.get("/v1/channel-watch/ideas?day=2026-11-18", headers=auth).json()["items"] == []
+    assert client.get("/v1/channel/ideas?day=2026-11-18", headers=auth).json()["items"] == []
 
 
 def test_a_late_post_is_acknowledged_as_late_and_creates_no_idea(api):
     client, auth, _, now = api
     now[0] = s.at(15, 40)
-    r = client.post("/v1/channel-watch/posts", headers=auth, json=body(s.day_posts()[1]))
+    r = client.post("/v1/channel/posts", headers=auth, json=body(s.day_posts()[1]))
     assert r.status_code == 200 and r.json()["late"] is True and r.json()["accepted"] is False
-    assert client.get("/v1/channel-watch/ideas", headers=auth).json()["items"] == []
+    assert client.get("/v1/channel/ideas", headers=auth).json()["items"] == []
 
 
 def test_a_bad_post_is_refused_by_shape(api):
     client, auth, _, _ = api
-    assert client.post("/v1/channel-watch/posts", headers=auth, json={**body(s.day_posts()[1]), "post_id": "../x"}).status_code == 422
-    assert client.post("/v1/channel-watch/posts", headers=auth, json={**body(s.day_posts()[1]), "at": "not a date at all"}).status_code == 422
-    assert client.post("/v1/channel-watch/posts", headers=auth, json={**body(s.day_posts()[1]), "extra": 1}).status_code == 422
-    assert client.post("/v1/channel-watch/posts", headers=auth, json={**body(s.day_posts()[1]), "text": "x" * 8001}).status_code == 422
+    assert client.post("/v1/channel/posts", headers=auth, json={**body(s.day_posts()[1]), "post_id": "../x"}).status_code == 422
+    assert client.post("/v1/channel/posts", headers=auth, json={**body(s.day_posts()[1]), "at": "not a date at all"}).status_code == 422
+    assert client.post("/v1/channel/posts", headers=auth, json={**body(s.day_posts()[1]), "extra": 1}).status_code == 422
+    assert client.post("/v1/channel/posts", headers=auth, json={**body(s.day_posts()[1]), "text": "x" * 8001}).status_code == 422
 
 
 def test_the_routes_need_a_client_token_and_the_right_capability(api):
     client, auth, narrow, _ = api
-    assert client.get("/v1/channel-watch/window").status_code == 401
-    assert client.post("/v1/channel-watch/posts", json=body(s.day_posts()[1])).status_code == 401
-    assert client.get("/v1/channel-watch/ideas", headers=narrow).status_code == 200
-    assert client.post("/v1/channel-watch/posts", headers=narrow, json=body(s.day_posts()[1])).status_code == 403      # read only
+    assert client.get("/v1/channel/window").status_code == 401
+    assert client.post("/v1/channel/posts", json=body(s.day_posts()[1])).status_code == 401
+    assert client.get("/v1/channel/ideas", headers=narrow).status_code == 200
+    assert client.post("/v1/channel/posts", headers=narrow, json=body(s.day_posts()[1])).status_code == 403      # read only
 
 
 def test_the_window_route_is_the_extensions_heartbeat_and_the_status_says_reading(api):
     client, auth, _, now = api
-    w = client.get("/v1/channel-watch/window?who=extension", headers=auth).json()
+    w = client.get("/v1/channel/window?who=extension", headers=auth).json()
     assert w["in_window"] is True and w["state"] == "WATCHING" and w["start"].endswith("09:20:00+05:30") and w["end"].endswith("15:25:00+05:30")
-    assert client.get("/v1/channel-watch/status", headers=auth).json()["state"] == "WATCHING"
-    assert client.get("/v1/channel-watch/window?who=bad", headers=auth).status_code == 422
+    assert client.get("/v1/channel/status", headers=auth).json()["state"] == "WATCHING"
+    assert client.get("/v1/channel/window?who=bad", headers=auth).status_code == 422
 
 
 def test_the_report_route_returns_the_newest_row_or_none(api):
     client, auth, _, now = api
-    assert client.get("/v1/channel-watch/report", headers=auth).json()["report"] is None
+    assert client.get("/v1/channel/report", headers=auth).json()["report"] is None
     for post in s.day_posts():
         now[0] = post.at
-        client.post("/v1/channel-watch/posts", headers=auth, json=body(post))
+        client.post("/v1/channel/posts", headers=auth, json=body(post))
     now[0] = s.at(16, 30)
     ingest.runtime().tick()
-    rep = client.get("/v1/channel-watch/report", headers=auth).json()
+    rep = client.get("/v1/channel/report", headers=auth).json()
     assert rep["report"]["day"] == "2026-11-19" and rep["report"]["measured_on"] == 3 and rep["label"] == "AI"

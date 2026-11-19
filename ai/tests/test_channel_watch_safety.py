@@ -43,7 +43,7 @@ def test_the_only_http_calls_are_gets_over_an_allowlist():
 def test_the_ai_routes_hold_no_write_to_anything_but_the_watchs_own_store():
     body = code_only(TEXT["channel_routes.py"])
     assert set(re.findall(r"@app\.(get|post|put|patch|delete)\(", body)) == {"get", "post"}
-    assert re.findall(r'@app\.post\("([^"]+)"', body) == ["/v1/channel-watch/posts"]
+    assert re.findall(r'@app\.post\("([^"]+)"', body) == ["/v1/channel/posts"]
 
 
 def test_the_package_keeps_no_clock_time_of_the_session_and_the_window_comes_from_the_session_owner():

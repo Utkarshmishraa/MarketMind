@@ -2,7 +2,7 @@
 
 The live source is the owner's own Chrome: the extension in tools/channel-extension reads the one channel's DOM in the
 owner's logged-in web.telegram.org and POSTs each new message to the app's owner-only ingest route (ideas ->
-``POST /v1/channel-watch/posts``). It is not a class here: posts arrive through ``aiad.channel_watch.ingest``. No Telegram
+``POST /v1/channel/posts``). It is not a class here: posts arrive through ``aiad.channel_watch.ingest``. No Telegram
 credential exists anywhere in MarketMind.
 
 ``RecordedSource`` replays posts from a list or a file: the tests, and a replay of a past day through the whole chain.
