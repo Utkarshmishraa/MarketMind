@@ -26,20 +26,31 @@ _log = logging.getLogger(__name__)   # routed to the central Operations collecto
 # technical bounds, no trading value: one probe's own bound and the pause between probes of a source not answering yet
 TRY_S = 1.0
 EVERY_S = 0.5
+# T-4074 (live 19 Nov 22:14-22:32, every market-data restart): /health answered in 0.1 s while market data's first real
+# reads took 2-10 s (its history store prepared itself behind them), so the passes started at once and their reads
+# timed out. Market data is now asked for a real read, the index list (the first read ideas' own passes make, through
+# the history store), and given READ_TRY_S for it; a refusal is still an answer. Technical bounds, no trading value.
+MARKET_READ_PATH = "/api/market/indices"
+READ_TRY_S = 8.0
 
 Probe = Callable[[str], Awaitable[bool]]   # url -> True when the source gave any HTTP answer
 
 
+def try_s(url: str) -> float:
+    """One probe's own bound: a real read gets READ_TRY_S, a liveness read TRY_S."""
+    return READ_TRY_S if url.endswith(MARKET_READ_PATH) else TRY_S
+
+
 def sources_of(config) -> tuple[tuple[str, str], ...]:
     """(name, url) of ideas' start dependencies, by the same URL rules as its /health probes: market data
-    (INSIGHT_DATA_BASE_URL, its compose health read) and the broker (SERVER_INTERNAL_URL, its liveness)."""
+    (INSIGHT_DATA_BASE_URL, a real read: its index list, T-4074) and the broker (SERVER_INTERNAL_URL, its liveness)."""
     import os
     from ideas.loopback_url import require_loopback
     from ideas.market_client import INSIGHT_DATA_DEFAULT
     market = getattr(config, "insight_data_url", None) or INSIGHT_DATA_DEFAULT
     broker = require_loopback(getattr(config, "server_api_url", None) or os.getenv("SERVER_INTERNAL_URL"),
                               "http://127.0.0.1:8000", "SERVER_INTERNAL_URL")
-    return (("market data", f"{market.rstrip('/')}/health"), ("the broker", f"{broker.rstrip('/')}/health/live"))
+    return (("market data", f"{market.rstrip('/')}{MARKET_READ_PATH}"), ("the broker", f"{broker.rstrip('/')}/health/live"))
 
 
 def _names(names: list[str]) -> str:
@@ -65,7 +76,7 @@ class SourcesGate:
 
     async def _answers(self, url: str) -> bool:
         try:
-            return bool(await asyncio.wait_for(self.probe(url), TRY_S + 0.5))
+            return bool(await asyncio.wait_for(self.probe(url), try_s(url) + 0.5))
         except Exception:   # noqa: BLE001 - not answering yet (a timeout, a refused connection): asked again
             return False
 

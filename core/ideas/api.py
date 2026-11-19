@@ -149,7 +149,7 @@ def create_app(
     from ideas import startup_sources
 
     async def _source_answers(url: str) -> bool:
-        await market.client.get(url, timeout=startup_sources.TRY_S)   # any HTTP answer: the network works
+        await market.client.get(url, timeout=startup_sources.try_s(url))   # any HTTP answer: the network works
         return True
     sources = startup_sources.SourcesGate(
         startup_sources.sources_of(config), getattr(config, "startup_warm_seconds", 20.0), _source_answers,
