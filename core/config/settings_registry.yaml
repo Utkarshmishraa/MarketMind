@@ -6607,6 +6607,20 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: true
+  - name: edge_table
+    module: backtest.research.edge_model
+    args:
+    - build
+    schedule:
+      after_close_minutes: 30
+      hold: night
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 1800
+    max_retries: 1
+    kite_heavy: true
+    config_error_exit_codes:
+    - 2
   - name: forward_paper_trial
     module: backtest.tools.forward_paper_trial
     args:
