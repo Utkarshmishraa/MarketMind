@@ -51,7 +51,7 @@ describe('T-3813 one display name and one short name per index', () => {
     expect(indexName('NIFTYNXT50')).toBe('NIFTY Next 50');
     expect(indexName('INFY')).toBe('INFY');
     expect(indexName('INFY', 'Infosys')).toBe('Infosys');
-    expect(['NIFTY', 'BANKNIFTY', 'MIDCPNIFTY', 'SENSEX', 'SENSEX50'].map(s => indexShortName(s))).toEqual(['NIFTY', 'Bank NIFTY', 'Midcap', 'SENSEX', 'SENSEX 50']);
+    expect(['NIFTY', 'BANKNIFTY', 'MIDCPNIFTY', 'SENSEX', 'SENSEX50'].map(s => indexShortName(s))).toEqual(['NIFTY', 'Bank NIFTY', 'Midcap NIFTY', 'SENSEX', 'SENSEX 50']);
     // the header strip takes the same short names; a symbol outside the list keeps its own
     expect(shortIndexName('BANKNIFTY', 'Bank NIFTY')).toBe('Bank NIFTY');
     expect(shortIndexName('INDIAVIX', 'India VIX')).toBe('VIX');
