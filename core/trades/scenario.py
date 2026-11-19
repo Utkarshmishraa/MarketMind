@@ -25,10 +25,10 @@ import shared.session
 from shared.contracts import option_facts as of
 from shared.contracts import strategy_math as sm
 from shared.contracts.kite_names import is_index
+from shared.contracts.money import rupees
 from shared.contracts.kite_session import ACCOUNT_CHOICE_PATTERN, account_meta, account_scope
 from trades import portfolio_risk as pr
 from trades.at_open import underlying_name
-from trades.personal_rules import _fmt_rupees
 
 ROUTE = "/api/trades/personal/portfolio-risk/scenario"
 LABEL = ("SIMULATED: what your open positions would be worth after the move, volatility change and days you choose; "
@@ -188,7 +188,7 @@ def lines(view: dict) -> list[dict]:
         return [{"rank": "info", "text": "No open positions to simulate."}]
     if totals["complete"]:
         found.append({"rank": "info", "text": f"SIMULATED: if {_choice_words(view['inputs'])}, your open positions change by "
-                                              f"{_fmt_rupees(totals['change'])} (to {_fmt_rupees(totals['pnl_after'])} against "
+                                              f"{rupees(totals['change'], signed=True)} (to {rupees(totals['pnl_after'], signed=True)} against "
                                               "your entry prices)"})
     else:
         found.append({"rank": "info", "text": "No total: " + "; ".join(totals["unknown"])})
