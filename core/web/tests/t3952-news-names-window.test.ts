@@ -7,7 +7,7 @@
 // cards and both tiles are counted from it, and a window too large for it says so. Fails on the old code: one page,
 // no ideas in the read, ideas counted from the feed. SIMULATED stories.
 import {describe, expect, it} from 'vitest';
-import {groupBySymbol, holdingsAbout, HOLDINGS_NEWS_LIMIT, NAMES_NEWS_PAGES, namesOffsets, namesReadState, namesView} from '../components/ai/news/priority';
+import {ABOUT_MAX, groupBySymbol, holdingsAbout, HOLDINGS_NEWS_LIMIT, NAMES_NEWS_PAGES, namesOffsets, namesReadState, namesView} from '../components/ai/news/priority';
 import {newsKpis} from '../components/ai/news/news-screens';
 import type {StoryView} from '../components/ai/news/model';
 
@@ -21,6 +21,17 @@ describe('the names read covers the whole chosen window', () => {
     expect(holdingsAbout(MINE)).toBe('BEL,ITC,RELIANCE,SBIN');
     expect(holdingsAbout({positions: ['RELIANCE'], holdings: ['SBIN']})).toBe('RELIANCE,SBIN');
     expect(holdingsAbout({ideas: ['ITC']})).toBe('ITC');   // old: '' (no read at all for an account with ideas only)
+  });
+
+  it('never asks for more names than the broker takes: yours always, the ideas while they fit', () => {
+    const ideas = Array.from({length: 400}, (_, i) => `IDEASTOCK${String(i).padStart(3, '0')}`);
+    const asked = holdingsAbout({positions: ['RELIANCE', 'NIFTY'], holdings: ['SBIN', 'ZYDUSLIFE'], ideas}).split(',');
+    expect(asked.join(',').length).toBeLessThanOrEqual(ABOUT_MAX);
+    expect(ABOUT_MAX).toBeLessThan(2000);                                     // the broker's limit on `about`
+    expect(asked).toEqual(expect.arrayContaining(['RELIANCE', 'SBIN', 'ZYDUSLIFE', 'NIFTY', 'NIFTY 50']));
+    const taken = asked.filter((s) => s.startsWith('IDEASTOCK'));
+    expect(taken.length).toBeGreaterThan(100);
+    expect(taken).toEqual(ideas.slice(0, taken.length));                       // in name order, none skipped
   });
 
   it('takes every page of the window once the first page says how many stories it holds', () => {

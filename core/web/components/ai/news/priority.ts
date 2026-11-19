@@ -249,10 +249,21 @@ export function indexNames(symbol: string): string[] {
 }
 
 /** The symbols of your positions, holdings and today's ideas in one sorted `about` value (with each index's names):
- *  one stable read for both cards, whatever order the reads answered in. '' when you have none: nothing is asked. */
+ *  one stable read for both cards, whatever order the reads answered in. '' when you have none: nothing is asked.
+ *  The broker takes at most 2,000 characters of `about` (knowledge_controller): every stock you hold or trade is
+ *  always in it, the ideas' stocks in name order while they fit ABOUT_MAX (the rest are still counted from the feed). */
+export const ABOUT_MAX = 1900;
 export function holdingsAbout(mine: Pick<Mine, 'positions' | 'holdings' | 'ideas'>): string {
-  const own = [...(mine.positions || []), ...(mine.holdings || []), ...(mine.ideas || [])];
-  return [...new Set(own.flatMap((s) => [s, ...indexNames(s)]))].sort().join(',');
+  const names = (list: ReadonlyArray<string>) => list.flatMap((s) => [s, ...indexNames(s)]);
+  const asked = new Set(names([...(mine.positions || []), ...(mine.holdings || [])]));
+  let size = [...asked].join(',').length;
+  for (const name of names([...(mine.ideas || [])].sort())) {
+    if (asked.has(name)) continue;
+    if (size + 1 + name.length > ABOUT_MAX) break;
+    asked.add(name);
+    size += 1 + name.length;
+  }
+  return [...asked].sort().join(',');
 }
 
 /** The stories on one symbol of yours. An index is rarely tagged, so its headline names count; the bare word NIFTY
