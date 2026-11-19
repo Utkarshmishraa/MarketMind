@@ -44,7 +44,7 @@ import shared.session
 from ideas.clock import IST
 from ideas.ideas import my_strategies
 from ideas.ideas.option_lane import audit, check, contract as pick_contract, execution, fire, fire_context, open_cap, \
-    expansion_read, paper as lane_paper, qualify, qualify_read, record, rereads, shock_read, stages as st, watch
+    expansion_read, paper as lane_paper, qualify, qualify_read, record, refused_paper, rereads, shock_read, stages as st, watch
 from ideas.ideas.option_lane.bar_levels import BAR_LEVELS as _BAR_LEVELS, bar_levels as read_bar_levels   # noqa: F401
 from ideas.ideas.option_lane.scenarios import lane as scenario_lane, registry
 from ideas.ideas.option_lane.types import LaneDeps, LaneResult
@@ -235,11 +235,13 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     slots_now: set = set()   # T-3362: this close's alerts on one side (CE / PE) take one slot of the cap
     results = []
     for decision, _score in decisions:
+        was = None   # T-4012: the levels a still-alerted decision held before the list or the cap refused it
         full = (room is not None and room <= 0) or (close_room is not None and close_room <= 0)
         if decision.state == record.ALERTED and full:
             words = (f"Not alerted: today's list is full ({per_day} alerts)" if room is not None and room <= 0
                      else f"Not alerted: {per_close} better-scored alert(s) on this close")
             full = check.Verdict(False, qualify.LIST_FULL, True, words, dict(decision.verdict.facts))
+            was = refused_paper.levels_of(decision)
             decision = replace(decision, state=record.REFUSED, words=words, verdict=full, entry=None, stop=None,
                                targets=())
         elif decision.state == record.ALERTED and open_cap.full(open_now, cap, slots_now, decision.trigger.side,
@@ -247,10 +249,12 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
             words = open_cap.words(open_now, cap)
             capped = check.Verdict(False, check.OPEN_CAP, True, words,
                                    {**decision.verdict.facts, check.OPEN_CAP: {"open": open_now, "max": cap}})
+            was = refused_paper.levels_of(decision)
             decision = replace(decision, state=record.REFUSED, words=words, verdict=capped, entry=None, stop=None,
                                targets=())
         decision = replace(decision, fired_at=deps.clock(), work_s=deps.monotonic() - began, window_end=win.end,
                            hold_to_close=hold, stages={**stages.record(), "decisions": len(decisions)})
+        decision = refused_paper.mark(decision, deps.params, xcfg, was)   # T-4012: a refusal keeps its setup and levels
         decision = replace(decision, audit=audit.baseline(decision, book, qcfg, choices.get(decision.trigger.trigger_id),
                                                           xcfg, win, exit_at))
         written = await asyncio.to_thread(deps.recorder.record, decision)

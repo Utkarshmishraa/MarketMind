@@ -211,6 +211,34 @@ def _count(rows: list[dict], key: str) -> dict:
     return dict(sorted(out.items()))
 
 
+REFUSED_PAPER = "REFUSED_PAPER"   # = session_outcomes.REFUSED_PAPER
+
+
+def refused_summary(rows: list[dict]) -> dict:
+    """T-4012: what the lane's REFUSED setups did as paper trades, per refusing check (spread, oi, depth, price, ...): rows,
+    closed, target 1 first, stop first, and the closed rows' mean net R and net rupees per lot after costs (a descriptive
+    count, never a grade: it answers "did the refusal block winners?" once the sample is large enough, min_n)."""
+    out: dict[str, dict] = {}
+    for r in rows:
+        if r.get("provenance") != REFUSED_PAPER:
+            continue
+        cell = out.setdefault(str(r.get("refused_check") or "UNKNOWN"),
+                              {"rows": 0, "closed": 0, "t1_before_stop": 0, "stop_first": 0, "net_r": [], "net_rupees": []})
+        cell["rows"] += 1
+        cell["closed"] += r.get("status") == "CLOSED"
+        cell["t1_before_stop"] += r.get("outcome") == "T1_BEFORE_STOP"
+        cell["stop_first"] += r.get("outcome") == "STOP_FIRST"
+        for key, name in (("net_r", "net_r"), ("net_rupees_1_lot", "net_rupees")):
+            if r.get("status") == "CLOSED" and r.get(key) is not None:
+                cell[name].append(float(r[key]))
+    for cell in out.values():
+        r, m = cell.pop("net_r"), cell.pop("net_rupees")
+        cell.update(priced=len(r), mean_net_r=round(sum(r) / len(r), 3) if r else None,
+                    net_rupees_1_lot=round(sum(m), 2) if m else None)
+    return {"label": "Refused (paper): setups the options lane refused, scored as paper; in no live total",
+            "by_check": dict(sorted(out.items()))}
+
+
 def score(rows: list[dict], cfg: dict | None = None) -> dict:
     """Cells over the LIVE rows of the ledger (any rows: dicts with the paper_ledger columns)."""
     cfg = cfg or _settings()
@@ -223,6 +251,7 @@ def score(rows: list[dict], cfg: dict | None = None) -> dict:
         groups.setdefault(key, []).append(r)
     cells = [{**dict(zip(CELL_KEYS, key)), **score_cell(group, cfg)} for key, group in sorted(groups.items())]
     return {"cells": cells, "split": split, "excluded_non_live": excluded, "live_rows": len(live),
+            "refused_paper": refused_summary(rows),
             "min_n": int(cfg["min_n"]), "min_n_source": "config/validation.yaml reporting.min_n",
             "multiple_comparisons": MULTIPLE_COMPARISONS}
 

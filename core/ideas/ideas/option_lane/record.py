@@ -27,7 +27,7 @@ from ideas.clock import IST
 from ideas.inbox import ALERT_ONLY
 from ideas.ideas.lifecycle import HOLD_TO_CLOSE, HOLD_TO_NEXT_OPEN, HOLD_UNTIL, holds_overnight, open_idea, stable_id
 from ideas.ideas.messages import IDEA_LINES_KEY, NOT_OFFERED_EVENT, exit_plan_line
-from ideas.ideas.option_lane import agree, paper as lane_paper
+from ideas.ideas.option_lane import agree, paper as lane_paper, refused_paper
 from ideas.ideas.option_lane.check import Verdict
 from ideas.ideas.option_lane.fire import MY_STRATEGY, Trigger
 from ideas.ideas.option_lane.row_label import label
@@ -76,6 +76,7 @@ class Decision:
     context: dict | None = None          # T-3362: fire-time facts (fire_context: risk, IV, decay, results, market)
     stop_note: str | None = None         # review 17 Nov P0: the plan stop is capped (options.OptionLevels.stop_note)
     stages: dict | None = None           # T-4012: the close's per-stage timing record (stages.Stages.record)
+    refused_paper: dict | None = None    # T-4012: a refusal's setup facts and levels (refused_paper.mark)
 
     @property
     def maturity_words(self) -> str:
@@ -149,6 +150,8 @@ def _log(conn, mode: str, d: Decision, idea_id: str | None = None, event_id: str
     t = d.trigger
     facts = dict(d.verdict.facts) if d.verdict else {}
     levels = {"entry": d.entry, "stop": d.stop, "targets": list(d.targets)}
+    if d.refused_paper:   # T-4012: what a refused setup would have been, for every refusal (priced or not)
+        levels["setup"] = d.refused_paper
     if d.audit is not None:
         facts["audit"] = d.audit
         levels["time_exit"] = (d.audit.get("levels") or {}).get("time_exit")
@@ -182,7 +185,7 @@ def record(store, d: Decision) -> dict:
     """Write one decision; returns {state, idea_id, event_id, inbox} (``inbox``: the new Desk row or None)."""
     t = d.trigger
     session = t.bar_close_at.astimezone(IST).date()
-    row_label = label(d)
+    row_label = label(d if d.state in (ALERTED, PAPER) else replace(d, entry=None, stop=None, targets=()))
     with store.connect() as conn:
         if d.state != RETRY and decided(conn, store.mode, session.isoformat(), t.trigger_id):
             return {"state": "DUPLICATE", "idea_id": None, "event_id": None, "inbox": None}
@@ -203,8 +206,9 @@ def record(store, d: Decision) -> dict:
         if d.state != ALERTED and d.verdict is not None and d.verdict.failed in LOG_ONLY_CHECKS:
             # T-3291: a trigger that did not qualify, or past the session's short list, is the lane log's alone: the
             # Desk keeps the short list (no "Not alerted" row for each of them), the log keeps every reason
-            _log(conn, store.mode, d)
-            return {"state": d.state, "idea_id": None, "event_id": None, "inbox": None}
+            idea_id = refused_paper.write(store, conn, d, row_label, _lane_facts(d, row_label))
+            _log(conn, store.mode, d, idea_id=idea_id)
+            return {"state": d.state, "idea_id": idea_id, "event_id": None, "inbox": None}
         contract = contract_payload(d.contract) if d.contract is not None else None
         facts = _lane_facts(d, row_label)
         paper = d.state == PAPER
@@ -214,11 +218,12 @@ def record(store, d: Decision) -> dict:
                 conn, event_id=event_id, source="IDEAS", category="OPTION_IDEA", title=f"{row_label} · {d.words}",
                 message="\n".join([row_label, d.words, DECISION_SUPPORT]),
                 payload={"event_type": NOT_OFFERED_EVENT, "mode": "ALERT", "kind": "OPTION", "symbol": t.root,
-                         "side": "BUY", "contract": contract, "price": d.entry, PAYLOAD_KEY: facts,
+                         "side": "BUY", "contract": contract, "price": None, PAYLOAD_KEY: facts,
                          "detail": {"reason": "option_lane", "why": d.words, "bar_time": t.bar_close_at.isoformat()}},
                 symbol=t.root, event_at=t.bar_close_at.isoformat(), status=ALERT_ONLY)
-            _log(conn, store.mode, d, event_id=event_id)
-            return {"state": d.state, "idea_id": None, "event_id": event_id, "inbox": item}
+            idea_id = refused_paper.write(store, conn, d, row_label, facts)   # T-4012: a priced refusal is measured as paper
+            _log(conn, store.mode, d, idea_id=idea_id, event_id=event_id)
+            return {"state": d.state, "idea_id": idea_id, "event_id": event_id, "inbox": item}
         idea = open_idea(
             idea_id=stable_id("option_lane", "idea", t.trigger_id), kind="OPTION", symbol=t.root, side="BUY",
             family=t.family, horizon="OPTION", entry=d.entry, entry_at=t.bar_close_at, stop=d.stop,

@@ -123,7 +123,10 @@ COLUMNS = ("idea_id", "session", "provenance", "basis", "family", "rule_version"
 # Tracker position id (the join key to the owner's fill). Only the LIVE ledger table has them (paper_replay keeps
 # COLUMNS); older ledger files get them by ALTER TABLE on the next write.
 # T-3132: exit_level: the level a stop exit was hit at (initial or trailing), so its overrun reads from the row.
-LINK_COLUMNS = (("taken", "INTEGER"), ("take_basis", "TEXT"), ("position_id", "TEXT"), ("exit_level", "REAL"))
+# T-4012: refused_check / refused_reason: a setup the options lane refused and the ledger scores as paper (provenance
+# REFUSED_PAPER), the lane's check that refused it (spread, oi, ...) and its words; NULL on every other row.
+LINK_COLUMNS = (("taken", "INTEGER"), ("take_basis", "TEXT"), ("position_id", "TEXT"), ("exit_level", "REAL"),
+                ("refused_check", "TEXT"), ("refused_reason", "TEXT"))
 LEDGER_COLUMNS = COLUMNS + tuple(name for name, _ in LINK_COLUMNS)
 
 
@@ -509,7 +512,8 @@ def paper_row(row: dict, session: str, costs_cfg: dict | None, tape, alert_quote
                 cost_basis = "COSTS_UNAVAILABLE"
     backtest = (row.get("gates") or {}).get("backtest") or {}
     take = take_of(row)
-    return {**take, "exit_level": to_float((row.get("stop_slippage") or {}).get("stop")), "idea_id": row["idea_id"], "session": session, "provenance": row.get("provenance") or "UNKNOWN",
+    return {**take, "refused_check": row.get("refused_check"), "refused_reason": row.get("refused_reason"),
+            "exit_level": to_float((row.get("stop_slippage") or {}).get("stop")), "idea_id": row["idea_id"], "session": session, "provenance": row.get("provenance") or "UNKNOWN",
             "basis": "PAPER", "family": row.get("family") or "UNKNOWN",
             "rule_version": row.get("rule_version") or "pre-T-828",
             "gate_verdict": backtest.get("verdict") or "NONE", "gate_code": backtest.get("code"),

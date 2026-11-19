@@ -166,7 +166,8 @@ def test_a_refusal_is_one_not_alerted_row_with_its_quote_and_never_a_sound(store
     rows = _rows(store, "SELECT * FROM notification_inbox")
     assert len(rows) == 1 and rows[0]["status"] == "ALERT_ONLY"
     assert rows[0]["title"].endswith("Not alerted: spread 4% (max 1%)") and "ask 26" in rows[0]["title"]
-    assert not _rows(store, "SELECT * FROM ideas")
+    (paper,) = _rows(store, "SELECT * FROM ideas")   # T-4012: the refusal's levels are kept as a silent paper idea
+    assert json.loads(paper["payload_json"])["silent_reasons"]["*"]["reason"] == "lane_refused"
     assert all(a["severity"] == "info" for a in _rows(store, "SELECT * FROM alerts"))
     _run(lane, 11)
     assert len(_rows(store, "SELECT * FROM option_lane_log")) == 1   # refused once, never re-decided

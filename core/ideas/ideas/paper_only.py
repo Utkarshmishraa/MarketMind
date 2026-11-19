@@ -26,6 +26,12 @@ LANE_LABEL = "Paper"
 LANE_REASON = "Paper: this rule is being measured before it alerts"
 LANE_SILENT = "lane_paper"   # the idea's silent reason (Idea.silent_reasons["*"]) of a lane source in paper mode
 LANE_MODE = "paper"          # = option_lane.watch.PAPER_MODE: the lane facts' ``mode`` of such a row
+# T-4012 (19 Nov 2026 scorecard: 57 % of lane decisions were refused or missed and carried no levels, so no refusal could
+# be tested): a setup the lane REFUSED (spread, open interest, depth, volume, quality, a full list or cap) is stored as a
+# silent paper idea at the levels it would have had (option_lane/refused_paper.py), labelled and scored by the paper
+# ledger under its own provenance (session_outcomes.REFUSED_PAPER: in no live total), never an alert
+REFUSED_LABEL = "Refused (paper)"
+REFUSED_SILENT = "lane_refused"   # the idea's silent reason (Idea.silent_reasons["*"]; its ``why`` is the refusal in words)
 GROUP, LANE_GROUP = "paper_only", "paper"   # the Desk's why-none groups (desk_action.NOT_READY_WORDS)
 
 
@@ -46,6 +52,12 @@ def is_option_idea(item: dict) -> bool:
     return any(str(row.get("kind") or "").upper() == "OPTION" and bool(row.get("idea_id")) for row in (pay, item))
 
 
+def refused_paper(item: dict) -> bool:
+    """A setup the lane refused, kept as a silent paper idea for the paper ledger (REFUSED_SILENT)."""
+    silent = item.get("silent_reasons") if isinstance(item, dict) and isinstance(item.get("silent_reasons"), dict) else {}
+    return isinstance(silent.get("*"), dict) and silent["*"].get("reason") == REFUSED_SILENT
+
+
 def lane_paper(item: dict) -> bool:
     """A row of an options lane source in paper mode: an inbox row whose lane facts say ``mode: paper``, or the idea
     itself (silent with LANE_SILENT)."""
@@ -56,7 +68,7 @@ def lane_paper(item: dict) -> bool:
     if isinstance(lane, dict) and lane.get("mode") == LANE_MODE:
         return True
     silent = item.get("silent_reasons") if isinstance(item.get("silent_reasons"), dict) else {}
-    return isinstance(silent.get("*"), dict) and silent["*"].get("reason") == LANE_SILENT
+    return isinstance(silent.get("*"), dict) and silent["*"].get("reason") in (LANE_SILENT, REFUSED_SILENT)
 
 
 def _global(item: dict) -> bool:
@@ -69,7 +81,10 @@ def applies(item: dict) -> bool:
 
 
 def reason(item: dict) -> str:
-    """The row's paper reason: the global switch's while it is on, else its lane source's."""
+    """The row's paper reason: a refused setup's own (its refusal in words), else the global switch's while it is on,
+    else its lane source's."""
+    if refused_paper(item):
+        return f"{REFUSED_LABEL}: {item['silent_reasons']['*'].get('why') or 'refused by the lane'}"
     return REASON if _global(item) else LANE_REASON
 
 
@@ -81,7 +96,8 @@ def group(item: dict) -> str:
 def stamp(item: dict) -> dict:
     """Label a paper-only row in place (every list and detail read carries it); a no-op for other rows."""
     if applies(item):
-        item["paper_only"] = {"label": LABEL if _global(item) else LANE_LABEL, "reason": reason(item)}
+        item["paper_only"] = {"label": REFUSED_LABEL if refused_paper(item) else LABEL if _global(item) else LANE_LABEL,
+                              "reason": reason(item)}
     return item
 
 

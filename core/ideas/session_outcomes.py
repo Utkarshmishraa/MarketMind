@@ -46,6 +46,7 @@ from ideas.clock import parse_aware
 _log = logging.getLogger(__name__)
 SCHEMA = "session_outcomes/1"
 LIVE = "LIVE"
+REFUSED_PAPER = "REFUSED_PAPER"   # T-4012: a setup the options lane refused, measured as paper (never in a live total)
 OUTCOMES = ("T1_BEFORE_STOP", "STOP_FIRST", "EXPIRED", "OPEN", "NOT_ENTERED")
 NOTE = ("Decision support, not orders. Outcome = first of target 1 / stop after the entry alert. R and rupees are the ACTUAL "
         "result at the idea's own exit (a T1 touch moves the stop to cost and books nothing), on the traded price; rupees "
@@ -86,7 +87,21 @@ def provenance(idea: dict, store_mode: str, outcome_row: dict | None) -> str:
     for key in _FLAG_KEYS:
         if idea.get(key) is True:
             return names[key.upper()]
-    return LIVE
+    from ideas.ideas import paper_only
+    return REFUSED_PAPER if paper_only.refused_paper(idea) else LIVE
+
+
+def refused_of(idea: dict) -> dict:
+    """T-4012: {refused_check, refused_reason} of a refused-paper idea (the lane's check that refused it and its words, from
+    the idea's silent reason and its first event's lane facts), else both None."""
+    none = {"refused_check": None, "refused_reason": None}
+    from ideas.ideas import paper_only
+    if not paper_only.refused_paper(idea):
+        return none
+    lane = next((e["detail"]["option_lane"] for e in idea.get("events") or []
+                 if isinstance((e.get("detail") or {}).get("option_lane"), dict)), {})
+    return {"refused_check": (lane.get("refused_paper") or {}).get("failed_check"),
+            "refused_reason": idea["silent_reasons"]["*"].get("why")}
 
 
 def _json(text):
@@ -533,7 +548,7 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
         "expiry": contract.get("expiry"),   # T-3370 (c): the paper ledger settles an index option held into it
         "kind": idea.get("kind"), "side": side, "family": idea.get("family"), "horizon": idea.get("horizon"),
         OVERNIGHT_GAP_ENTRY: gap_entry,
-        "provenance": provenance(idea, store_mode, stored), "status": idea.get("status"),
+        "provenance": provenance(idea, store_mode, stored), **refused_of(idea), "status": idea.get("status"),
         "triggered_at": idea.get("entry_at"), "entry_at": entry_ev["at"] if entry_ev else None,
         "entry": entry, "stop": stop, "targets": targets, "lot_size": to_float(lot_size),
         "levels_valid": issue is None, "levels_issue": issue,
