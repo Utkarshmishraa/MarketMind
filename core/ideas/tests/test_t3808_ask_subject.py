@@ -210,3 +210,56 @@ def test_unread_positions_are_said_once_and_anyone_but_the_owner_gets_no_positio
     c2, calls2 = client(ideas=(IDEA,))
     other = card(c2, "tell me about target and sl", headers={})
     assert "view" not in calls2 and set(other["items"]) == {"live_ideas"}
+
+
+def _on(row: dict, letter: str, label: str) -> dict:
+    return {**row, "account": {"id": letter.lower(), "letter": letter, "label": label, "role": "book"}}
+
+
+def test_t4188_every_kite_accounts_open_leg_is_listed_and_names_its_account():
+    """Live 19 Nov 2026: 'target and sl' listed only Account B's open leg and left out Account A's, naming no account. Old
+    code: the Trades view was read for the main book alone, and rows never carried an account."""
+    served = [_on(NIFTY_ROW, "A", "Account A (tracked)"), _on(PAGE_ROW, "B", "Account B (main)")]
+    rows, why = ask_subject.position_rows(view(*served))
+    assert why is None and [r["account"] for r in rows] == ["Account A (tracked)", "Account B (main)"]
+    # a one-account machine serves no account on its rows: none is invented
+    assert "account" not in ask_subject.position_rows(view(NIFTY_ROW))[0][0]
+
+
+def test_t4188_the_ask_reads_the_trades_view_of_every_account(monkeypatch):
+    seen = {}
+
+    class Reply:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"parts": {}}
+
+    class Client:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def get(self, url, params=None):
+            seen.update(url=url, params=params)
+            return Reply()
+
+    import ideas.loopback_url as loopback
+    monkeypatch.setattr(loopback, "service_client", lambda *_a, **_k: Client())
+    app = FastAPI()
+    app.include_router(router_mod.build_router(Ideas(), Ban(), today_fn=lambda: DAY, now_fn=lambda: NOW,
+                                               tracker_url="http://trades.test"))
+    TestClient(app).get("/api/ideas/ask/evidence", params={"question": "tell me about target and sl"}, headers=OWNER)
+    assert seen["url"].endswith("/api/trades/personal/view") and seen["params"] == {"account": "both"}   # old: no account asked
+
+
+def test_t4188_a_contract_with_two_episodes_is_one_live_idea_its_newest():
+    """Live 19 Nov 2026: 'MUTHOOTFIN Dec 2600 Put' twice with different entry and stop (two episodes of one contract)."""
+    def episode(idea_id, entry, stop, at):
+        return {**IDEA, "idea_id": idea_id, "entry": entry, "stop": stop, "updated_at": at}
+    rows = ask_subject.idea_rows([episode("new", 94.15, 77.65, "2026-11-19T11:07:00+05:30"),
+                                  episode("old", 89.35, 88.25, "2026-11-19T10:15:00+05:30")])
+    assert [(r["idea_id"], r["entry"], r["stop"]) for r in rows] == [("new", 94.15, 77.65)]

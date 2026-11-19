@@ -157,3 +157,12 @@ def test_any_answer_drops_a_clumsy_sentence_and_its_markers(conn):
              "items": {"price": {"available": True, "last": 1090.5, "as_of": "2026-11-16T09:59:13+00:00"}}}
     out = ask.answer(conn, "mia", "tell me about SBIN", facts, run=model(LEAKED), symbol="SBIN")
     assert out["sentences"] == ["The price of SBIN is 1090.5 as of Mon 16 Nov, 15:29 IST."]
+
+
+def test_t4188_each_account_is_named_on_its_position_line(conn):
+    """Live 19 Nov 2026: 'target and sl' named no account and listed one account's leg only. Old code: no account on a line."""
+    a = {**NIFTY, "account": "Account A (tracked)"}
+    b = {**PAGE, "account": "Account B (main)"}
+    out = ask.answer(conn, "mia", QUESTION, own_facts(positions=(a, b)), run=model(""))
+    assert out["sentences"][0].startswith("Account A (tracked), NIFTY 17 Nov 25200 Call: entry 100.81")
+    assert out["sentences"][1].startswith("Account B (main), PAGEIND Nov 32000 Call: entry 302.40")

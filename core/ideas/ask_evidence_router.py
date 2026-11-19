@@ -335,7 +335,9 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
             raise RuntimeError("Trade Tracker URL not configured")
         from ideas.loopback_url import service_client
         async with service_client(ASK_CONTRACT_PART_S) as client:
-            r = await client.get(f"{tracker_url.rstrip('/')}/api/trades/personal/view")
+            # T-4188 (live 19 Nov 2026: 'target and sl' listed only Account B's open leg): every Kite account's open rows, each
+            # naming its account, never only the main book's
+            r = await client.get(f"{tracker_url.rstrip('/')}/api/trades/personal/view", params={"account": "both"})
         r.raise_for_status()
         return r.json()
 
