@@ -269,6 +269,8 @@ class NextUpScanner:
         self.error: str | None = None
         self._offset = 0
         self.shocks: dict = {}                   # T-3704: (symbol, side) -> [shock.Shock] of the session, oldest first
+        self.unusual: dict[str, list[dict]] = {}  # T-3763: symbol -> the flags of the candle that closed now (ideas.unusual_bars)
+        self.rs: dict = {}                        # T-3767: the relative-strength maps of the newest close ("15m" and "session")
 
     # -- when
 
@@ -371,7 +373,7 @@ class NextUpScanner:
             base = tuple((float(b.high) - float(b.low), float(b.volume or 0)) for b in earlier if b.session in kept)
             self.tapes[token] = Tape(opened, tuple((b.open, b.high, b.low, b.close, b.volume) for b in held), base=base)
         self.readings, self.nifty, self.picks, self.through = {}, None, [], None
-        self.shocks = {}
+        self.shocks, self.unusual, self.rs = {}, {}, {}
 
     async def scan(self, through: datetime) -> list[Pick]:
         session = through.astimezone(IST).date()
@@ -449,10 +451,33 @@ class NextUpScanner:
                 self.readings[symbol] = reading
         picks = rank(day, self.readings, levels, regime, self.nifty.change_pct if self.nifty else None)
         work["ranked"] = len(self.readings)
+        self.unusual = self._unusual(fresh, sched)
+        self.rs = self._relative_strength()
         found = self._shocks(fresh, sched) if day.shock is not None else 0
         if found:
             work["shocks"] = found
         return picks
+
+    def _relative_strength(self) -> dict:
+        """T-3767: the relative-strength maps of this close (shared.contracts.relative_strength.rs_map on the readings the scan already
+        holds): each name against its sector (the NSE industry of Day.sector) and the index, over the 15 minutes just closed and since
+        yesterday's close. A difference of returns in points; a sector needs MIN_SECTOR_NAMES scanned names."""
+        from shared.contracts import relative_strength as rsm
+        sectors = self.day.sector if self.day else {}
+        nifty = self.nifty
+        return {"15m": rsm.rs_map({s: r.momentum_pct for s, r in self.readings.items()}, sectors, nifty.momentum_pct if nifty else None),
+                "session": rsm.rs_map({s: r.change_pct for s, r in self.readings.items()}, sectors, nifty.change_pct if nifty else None)}
+
+    def _unusual(self, fresh: list, sched) -> dict[str, list[dict]]:
+        """T-3763: the flags of each name's candle that closed now, against its own last sessions at that time of day (the
+        nightly table, ideas.unusual_bars); only a name that gained a candle this close is judged, and only a flagged one is kept."""
+        from ideas import unusual_bars
+        body = unusual_bars.table()
+        out = {}
+        for symbol, token in fresh:
+            if symbol != "NIFTY" and (flags := unusual_bars.judge(symbol, self.tapes[token].candles[-1], sched, body)):
+                out[symbol] = flags
+        return out
 
     def _shocks(self, fresh: list, sched) -> int:
         """T-3704: each name's new candle judged by shock.detect against NIFTY's move since the open at that close;
@@ -492,8 +517,13 @@ class NextUpScanner:
         return {"at": self.through.isoformat(), "session": self.day.session.isoformat() if self.day else None,
                 "scanned": len(self.readings), "universe": len(self.day.names) if self.day else 0,
                 "regime": self.regime, "error": self.error,
+                # T-3767: how the sectors moved against the index at this close, in words ("rotation" or "all together"), with the counts
+                "day_shape": {w: (self.rs.get(k) or {}).get("dispersion") for w, k in (("session", "session"), ("fifteen_minutes", "15m"))},
                 "shortlist": [{"symbol": p.symbol, "side": p.side, "level": p.level, "level_kind": p.level_kind,
-                               "distance_pct": p.distance_pct, "score": p.score, "why": list(p.reasons), **self._facts(p.symbol)}
+                               "distance_pct": p.distance_pct, "score": p.score, "why": list(p.reasons), **self._facts(p.symbol),
+                               "unusual": self.unusual.get(p.symbol, []),   # T-3763: raw flags; words: ideas.unusual_bars.words
+                               "rs_vs_sector": ((self.rs.get("session") or {}).get("stocks") or {}).get(p.symbol, {}).get("rs_vs_sector"),   # T-3767
+                               "rs15_vs_sector": ((self.rs.get("15m") or {}).get("stocks") or {}).get(p.symbol, {}).get("rs_vs_sector")}
                               for p in self.picks]}
 
     def _facts(self, symbol: str) -> dict:

@@ -4,6 +4,8 @@
 // sentences sit in each card's detail popup. Words from lib/tomorrow-watchlist.ts; RESEARCH only.
 import {DetailPanel, Loading} from '@/components/ui';
 import {CLOSED_CHIP} from '@/lib/data-freshness';
+import {homeLine} from '@/components/opportunities/opportunities-model';
+import {dayTypeView} from './day-type-model';
 import PickRow, {PickGrid} from './PickRow';
 import {WatchlistItems, WatchlistResults} from './TomorrowWatchlist';
 import {watchlistView} from '@/lib/tomorrow-watchlist';
@@ -47,7 +49,26 @@ export function deskCard(view) {
   return {id: 'desk', title: 'Trade ideas', urgency: 'act', calm: !view.desk?.count,
     ...(closed ? {chip: <span className="ui-chip" data-tone="info" data-testid="desk-closed">{CLOSED_CHIP}</span>}
       : view.desk?.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
-    body: <p className={styles.line} data-testid="desk-waiting">{deskLine}</p>};
+    body: <><p className={styles.line} data-testid="desk-waiting">{deskLine}</p>{opportunityLine(view.opportunities)}{dayTypeBlock(view.dayType)}</>};
+}
+
+/** T-3761 / T-3762: the day-type call by the first hour, its record beside the base rate, or "no call" (RESEARCH counts, never advice). */
+function dayTypeBlock(body) {
+  const v = dayTypeView(body);
+  if (!v) return null;
+  return <div data-testid="home-day-type" data-state={v.state}>
+    <p className={styles.line}><strong>{v.title}</strong>{' · '}{v.head}</p>
+    {v.lines.map(l => <p key={l} className={styles.dim}>{l}</p>)}
+    {v.record.length ? <ul data-testid="home-day-type-record">{v.record.map(l => <li key={l} className={styles.dim}>{l}</li>)}</ul> : null}
+    {v.scored ? <p className={styles.dim}>{v.scored}</p> : null}
+    {v.label ? <p className={styles.dim}>{v.label}</p> : null}
+  </div>;
+}
+
+/** T-3765: Home's one opportunities line (the board is on Ideas): drawn only once its read has answered. */
+function opportunityLine(body) {
+  const line = homeLine(body);
+  return line ? <p className={styles.line} data-testid="home-opportunities" data-tone={line.tone}><a className={styles.dim} href="/ideas">{line.text} ›</a></p> : null;
 }
 
 const listBody = (wl, onPick, testId, head = null) => {

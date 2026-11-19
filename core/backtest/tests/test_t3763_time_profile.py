@@ -1,4 +1,4 @@
-"""T-3763: volume and range profile by time of day and the unusual-bar flag (backtest.research.time_profile). Hand-counted
+"""T-3763: volume and range profile by time of day and the unusual-bar flag (shared.contracts.time_profile). Hand-counted
 fixtures on mocked 5-minute bars; no store, no clock. The old code had no volume-by-time-of-day profile."""
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from backtest.research import time_profile as tp
+from shared.contracts import time_profile as tp
 from shared.contracts.bar import Bar
 from shared.session import IST
 

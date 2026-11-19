@@ -7,6 +7,7 @@ import {ideasBaseUrl} from '@/lib/backend-transport';
 import {QUERY_KEYS, useDataset} from '@/hooks/query-core';
 import {useMarketIndices} from '@/hooks/useMarketIndices';
 import {useHeldChoice} from '@/lib/held-choice';
+import {DAY_TYPE_PATH} from './day-type-model';
 
 // T-129: same-origin proxy in the browser (no direct :8001 call); internal URL on the server.
 export const ORCHESTRATOR_URL = ideasBaseUrl();
@@ -61,6 +62,12 @@ export const WATCHLIST_LIVE_PATH = '/api/ideas/premarket-plan/watchlist-live';
 export function useWatchlistLive(block, ms) {
   return useLiveQuery({key: ['orchestrator', WATCHLIST_LIVE_PATH], url: `${ORCHESTRATOR_URL}${WATCHLIST_LIVE_PATH}`, intervalMs: ms,
     market: true, enabled: block?.state === 'PAST'}).data;
+}
+
+/** T-3761 / T-3762: the day-type call by the first hour and its record (GET /api/ideas/day-type; the night's stored table and the
+ *  service's NIFTY 50 bars), for Home's Trade ideas card. Owner and tester screens only (the front door's private list). */
+export function useDayType(on = true) {
+  return useLiveQuery({key: ['orchestrator', DAY_TYPE_PATH], url: `${ORCHESTRATOR_URL}${DAY_TYPE_PATH}`, intervalMs: 60_000, market: true, enabled: on});
 }
 
 /** Owner 12 Nov 2026: the Next up scanner's shortlist (GET /api/ideas/next-up, from the ideas service's memory; it

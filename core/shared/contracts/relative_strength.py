@@ -1,5 +1,6 @@
-"""T-3767: the intraday relative-strength map (slice: the pure maths, the dispersion line, the turns and the leader record; the
-stream-bar reads, the sector membership feed and the Home drawer come after). RESEARCH / UNCALIBRATED, decision support only.
+"""T-3767: the intraday relative-strength map (the pure maths, the dispersion line, the turns and the leader record). It lives in
+shared.contracts because the ideas service reads it (the Next up scan's per-close map) and the research tests drive it; neither imports
+the other's package (T-3377). RESEARCH / UNCALIBRATED, decision support only.
 
 Relative strength here is a plain difference of window returns, in percentage points: a stock against its sector (the equal-weight
 mean return of the sector's members that have a return, at least ``MIN_SECTOR_NAMES`` of them), a stock against the index, and a

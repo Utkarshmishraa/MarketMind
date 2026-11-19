@@ -41,6 +41,7 @@ OLD_REFUSED = [re.compile(p) for p in (
     r"^/api/ideas/api/ideas/pretrade(?:/|$)",   # 18 Nov: new, owner-only from the start (T-3757 the check before you trade carries today's Room)
     r"^/api/ideas/api/ideas/channel(?:-ideas|-report)?(?:/|$)",   # 19 Nov: new, owner-only from the start (T-4238 the studied channel's ideas and the extension's calls)
     r"^/api/ideas/api/ideas/(?:changes|brief)(?:/|$)",   # 20 Nov: new, owner-only from the start (T-3755 what changed: lines on the owner's own open positions; T-3750 the briefs, from the owner-only plan)
+    r"^/api/ideas/api/ideas/(?:opportunities|day-type|coverage-matrix)(?:/|$)",   # 20 Nov: new, owner-only from the start (T-3765 / T-3761 / T-3721: the opportunity board, the day-type call, Research > Coverage)
     r"^/api/ideas/api/ideas/paper-capital(?:/|$)",   # 19 Nov: new, owner-only from the start (the paper ledger replayed on 1-5 lakh: a position-size read)
     r"^/api/ideas/api/operations/logs(?:/|$)",   # 12 Nov: new, owner-only from the start (T-3414 every service's log lines)
     r"^/api/ideas/api/system/kite-api(?:/|$)",   # 12 Nov: new, owner-only from the start (T-3418 the Kite API list and its switches)

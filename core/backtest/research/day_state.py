@@ -1,6 +1,7 @@
 """T-3761 / T-3762: what the market did after a state, and the day-type call by the first hour, as COUNTS on our own history.
-RESEARCH, UNCALIBRATED, never a gate and never an alert (D-013). Pure functions on one index's 1-minute bars; the store reads
-and the nightly job around them belong to their owners.
+RESEARCH, UNCALIBRATED, never a gate and never an alert (D-013). Pure functions on one index's bars; the call-time features
+(``session_record``) and the three classes (``bucket``) are shared.contracts.day_features, which the ideas service also reads for
+today's call; the store reads and the nightly job (backtest.tools.research_night) are around them.
 
 Day type (T-3762), definitions fixed before any figure (the ticket's pre-registration; the order is ours, stated here):
 
@@ -26,11 +27,10 @@ Every threshold below is an UNCALIBRATED convention, labelled as such wherever t
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from datetime import date, timedelta
 from statistics import median
 
 from backtest.baseline import wilson_interval
-from shared import session as session_clock
+from shared.contracts.day_features import bucket, pct as _pct
 
 LABEL = ("RESEARCH / UNCALIBRATED: counts on our own recorded index history; a base rate is how often something followed, "
          "not a forecast, and never blocks or approves an alert")
@@ -39,39 +39,8 @@ DAY_TYPES = (TREND_UP, TREND_DOWN, REVERSAL, RANGE)
 TREND_CLOSE_SHARE = 0.20        # pre-registered: the close in the top / bottom 20 % of the day's range
 TREND_RANGE_MULT = 1.2          # pre-registered: and a range above 1.2 x the 20-day median
 RANGE_HISTORY = 20              # sessions behind the "typical" range
-CALL_AFTER_OPEN_MINUTES = 60    # the call time: one hour after the open (10:15 on a normal day)
-OPENING_RANGE_MINUTES = 15
-GAP_FLAT_PCT = 0.30             # UNCALIBRATED: a gap smaller than this is "flat"
-DRIVE_STRONG = 0.50             # UNCALIBRATED: the first hour moved at least half a typical day range
 MIN_CALL_N = 30                 # UNCALIBRATED: earlier days a bucket needs before it may call
 MIN_STATE_N = 100               # T-3761: below this a state is "too rare to read"
-
-
-def _pct(a: float, b: float) -> float:
-    return (a - b) / b * 100.0
-
-
-def session_record(bars: list, day: date, prev_close: float | None = None, schedule=None) -> dict | None:
-    """One session's summary and its call-time features from the index's 1-minute bars (``ts`` aware, open/high/low/close).
-    None when the day has no bars or no session open. ``features`` is None when no bar closed before the call minute."""
-    rows = sorted((b for b in bars if b.ts.astimezone(session_clock.IST).date() == day), key=lambda b: b.ts)
-    opened = session_clock.session_open_at(day, schedule=schedule, any_day=True)
-    if not rows or opened is None:
-        return None
-    high, low = max(b.high for b in rows), min(b.low for b in rows)
-    out = {"session": day.isoformat(), "open": rows[0].open, "close": rows[-1].close, "high": high, "low": low,
-           "range_pct": _pct(high, low) if low > 0 else None, "prev_close": prev_close, "features": None}
-    cut = opened + timedelta(minutes=CALL_AFTER_OPEN_MINUTES)
-    early = [b for b in rows if b.ts < cut]
-    if early:
-        o_end = opened + timedelta(minutes=OPENING_RANGE_MINUTES)
-        o_rows = [b for b in early if b.ts < o_end] or early
-        out["call_price"] = early[-1].close
-        out["features"] = {
-            "gap_pct": _pct(rows[0].open, prev_close) if prev_close else None,
-            "drive_pct": _pct(early[-1].close, rows[0].open),
-            "opening_range_pct": _pct(max(b.high for b in o_rows), min(b.low for b in o_rows))}
-    return out
 
 
 def label_day(record: dict, earlier: list[dict]) -> str | None:
@@ -94,18 +63,6 @@ def label_day(record: dict, earlier: list[dict]) -> str | None:
         if (drive > 0 and not went_up) or (drive < 0 and went_up):
             return REVERSAL
     return RANGE
-
-
-def bucket(features: dict | None, typical_range_pct: float | None, typical_or_pct: float | None) -> tuple | None:
-    """The three classes the call reads: gap, first-hour drive against the typical range, opening range against its typical size."""
-    if not features or not typical_range_pct or not typical_or_pct or features.get("gap_pct") is None:
-        return None
-    gap = features["gap_pct"]
-    g = "gap_up" if gap >= GAP_FLAT_PCT else "gap_down" if gap <= -GAP_FLAT_PCT else "flat_open"
-    ratio = features["drive_pct"] / typical_range_pct
-    d = "drive_up" if ratio >= DRIVE_STRONG else "drive_down" if ratio <= -DRIVE_STRONG else "drive_weak"
-    o = "wide_open_range" if features["opening_range_pct"] >= typical_or_pct else "narrow_open_range"
-    return (g, d, o)
 
 
 def history(records: list[dict]) -> list[dict]:

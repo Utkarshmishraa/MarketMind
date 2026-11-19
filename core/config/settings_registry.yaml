@@ -6938,6 +6938,54 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: false
+  - name: time_profile
+    module: backtest.tools.research_night
+    args:
+    - time-profile
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 1800
+    max_retries: 0
+    kite_heavy: false
+    config_error_exit_codes:
+    - 2
+    require_output: false
+  - name: day_state
+    module: backtest.tools.research_night
+    args:
+    - day-state
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 0
+    kite_heavy: false
+    config_error_exit_codes:
+    - 2
+    require_output: false
+  - name: coverage
+    module: backtest.tools.research_night
+    args:
+    - coverage
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 0
+    kite_heavy: false
+    config_error_exit_codes:
+    - 2
+    require_output: false
   - name: mood_history
     module: ideas.mood.history_job
     args:
@@ -12952,6 +13000,10 @@ code_constants:
      meaning: "owner 12 Nov 2026: a momentum move of this % on the side scores the full momentum component (ordering only)"}
   - {file: core/ideas/opportunities.py, name: NEAR_PCT, class: TRADING_VALUE, value: 0.5, status: UNCALIBRATED,
      meaning: "T-3765 slice: a PROVEN or SMALL EDGE family within this % of its trigger counts as near on the opportunity board; when no row is near the board points to the silence card (an ordering and wording of a display list only, never an alert or a gate)"}
+  - {file: core/ideas/opportunities_router.py, class: OPERATIONS, names: ["GRADE_TTL_S"],
+     reason: "T-3765: how long the opportunity board keeps the Backtest page's family grades before reading them again (they change once a night when the run lands); plumbing of a display read, no trading value"}
+  - {file: core/ideas/unusual_bars.py, name: WINDOW, class: TRADING_VALUE, value: 20, status: UNCALIBRATED,
+     meaning: "T-3763: which stored time-of-day table a closing 5-minute bar is judged against, the last 20 sessions (the 60-session table is stored beside it); a bar above the name's own 95th percentile for that time of day is labelled unusual, information only (never an alert, a gate or a size)"}
   - {file: core/ideas/opportunities.py, class: DISPLAY, names: ["TOP"],
      reason: "T-3765 slice: how many ranked names the half-hourly opportunity snapshot stores; a count of a display list, no trading value"}
   - {file: core/ideas/ideas/next_up.py, name: VOLUME_BASE_MIN, class: TRADING_VALUE, value: 3, status: UNCALIBRATED,

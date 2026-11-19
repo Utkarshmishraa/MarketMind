@@ -1,4 +1,4 @@
-"""T-3761 / T-3762: day types, the call by the first hour and state base rates (backtest.research.day_state). Hand-counted
+"""T-3761 / T-3762: day types, the call by the first hour and state base rates (backtest.research.day_state; session_record and bucket: shared.contracts.day_features). Hand-counted
 fixtures on mocked 1-minute bars, no store, no clock. The old code had no day-type label, no call and no base-rate table."""
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from backtest.research import day_state as ds
+from shared.contracts import day_features as df
 from shared.contracts.bar import Bar
 from shared.session import IST
 
@@ -40,7 +41,7 @@ FLATDAY = [(0, 100.0), (60, 100.2), (200, 99.7), (374, 100.05)]
 
 
 def rec(day, points, prev_close=100.0):
-    return ds.session_record(day_bars(day, points), day, prev_close)
+    return df.session_record(day_bars(day, points), day, prev_close)
 
 
 def quiet_history(n=20):
@@ -78,12 +79,12 @@ def test_fewer_than_twenty_earlier_sessions_is_not_labelled():
 def test_the_call_features_use_only_bars_before_the_call_minute():
     day = weekdays(1)[0]
     a, b = day_bars(day, UP), day_bars(day, [(0, 100.0), (60, 101.5), (374, 90.0)])   # the day diverges after the first hour
-    ra, rb = ds.session_record(a, day, 99.0), ds.session_record(b, day, 99.0)
+    ra, rb = df.session_record(a, day, 99.0), df.session_record(b, day, 99.0)
     assert ra["features"] == rb["features"] and ra["call_price"] == rb["call_price"]
     assert ra["features"]["gap_pct"] == pytest.approx(100.0 / 99.0 * 100 - 100)
     assert ra["features"]["drive_pct"] == pytest.approx(1.5)
     assert ra["call_price"] == pytest.approx(101.5)                 # the close of the 10:14 bar, the last before 10:15
-    assert ds.session_record([], day) is None
+    assert df.session_record([], day) is None
 
 
 def test_history_labels_each_day_from_the_days_before_it_only():

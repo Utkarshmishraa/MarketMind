@@ -8,6 +8,7 @@ import {BEING_BUILT} from '@/components/ui/being-built-tabs';
 import ChannelReportLine from '@/components/desk/ChannelReportLine';
 import CompaniesTab from '@/components/research/CompaniesTab';
 import JumpRiskTab from '@/components/research/JumpRiskTab';
+import CoverageTab from '@/components/research/CoverageTab';
 
 // T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): Results (default), Test (?tab=test) and Paper
 // (?tab=paper; T-3633: the old /paper-ledger page is this tab); the old tab addresses redirect to their new page and card
@@ -23,6 +24,7 @@ export default async function ResearchPage({searchParams}) {
   // server, so the look-up found nothing and Simulations drew the Results tab under its own title)
   if (params.tab === 'jump-risk') return <JumpRiskTab />;
   if (params.tab === 'companies') return <CompaniesTab />;
+  if (params.tab === 'coverage') return <CoverageTab />;   // T-3721: which idea kinds alerted under which market condition
   if (params.tab !== 'insights' && BEING_BUILT[String(params.tab || '')]) return <BeingBuilt tab={params.tab} />;
   const {tab, family, card} = backtestProps(params);
   if (tab === 'paper') {

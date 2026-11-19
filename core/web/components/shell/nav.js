@@ -51,7 +51,8 @@ export const PAGE_TABS = Object.freeze({
     // within header.tabChars); each says "Being built" until its page lands (components/ui/BeingBuilt)
     {href: '/research?tab=simulations', label: 'Simulations', title: 'Simulation results: modelled outcomes (being built)'},
     {href: '/research?tab=jump-risk', label: 'Jump risk', title: 'Jumps, opening gaps and volatility per index and F&O stock. Measured from past day bars.'},
-    {href: '/research?tab=companies', label: 'Companies', title: 'Company results, orders and documents. Each figure with its source.'}],
+    {href: '/research?tab=companies', label: 'Companies', title: 'Company results, orders and documents. Each figure with its source.'},
+    {href: '/research?tab=coverage', label: 'Coverage', title: 'Which idea kinds alerted under which market condition, counted from recorded sessions'}],
   news: [{href: '/news', label: 'India', title: 'Stories about Indian markets'}, {href: '/news?tab=world', label: 'World', title: 'Global stories'},
     {href: '/news?tab=insights', label: 'Insights', title: 'Market mood of each index and your names, news by class, extracted facts'},
     {href: '/news?tab=drishti', label: 'Drishti', title: 'Drishti news labels against later returns, per company, newest items. Stored data, 0 credits'}],   // T-4119
