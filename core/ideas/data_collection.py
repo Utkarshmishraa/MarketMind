@@ -393,7 +393,57 @@ def raw_capture_line(engine: dict | None, phase: str = "session") -> dict | None
     return {"label": "Raw market capture", "word": str(raw["word"]), "tone": raw.get("level") or "check",
             "text": f"{raw.get('text') or ''}.{cover}{(' Check: ' + checks + '.') if checks else ''}".strip(),
             "subscribed": inst.get("subscribed"), "received": inst.get("received"),
-            "coverage_rows": coverage_rows(cov, phase)}
+            "coverage_rows": coverage_rows(cov, phase), "connection_rows": connection_rows(raw)}
+
+
+# collector/capture_pool.py KEY_WORDS: the word a capture connection carries when it runs on the same Kite key as the
+# collector's live stream (its engine connection). Read as data from the collector's status, never imported.
+ENGINE_KEY_WORD = "the engine's key"
+CONNECTION_STATE_WORDS = {"noreconnect": "stopped reconnecting", "idle": "not open"}
+
+
+def stream_account(raw: dict | None) -> dict | None:
+    """T-3856 (17 Nov 2026: the owner could not see which Kite key runs the live stream): the account whose key the
+    collector's live stream runs on, in the collector's own words: the engine connection's ``account`` when its status
+    says one, else the account of a capture connection on "the engine's key" (the same key by the collector's rule,
+    collector.StreamKeys). None when the status names neither: said as not reported, never guessed. Id, letter, label
+    and role only (shared.contracts.kite_session.account_meta)."""
+    from shared.contracts.kite_session import account_meta
+    conns = [c for c in (raw or {}).get("connections") or [] if isinstance(c, dict)]
+    named = ({str(c["account"]) for c in conns if c.get("connection") == 0 and c.get("account")}
+             or {str(c["account"]) for c in conns if c.get("key") == ENGINE_KEY_WORD and c.get("account")})
+    return account_meta(named.pop()) if len(named) == 1 else None
+
+
+def connection_rows(raw: dict | None) -> list[dict]:
+    """T-3856: one row per Kite WebSocket connection of the collector (raw_capture ``connections``: the live stream
+    first, then each capture connection), saying the account whose key it runs on, its state and what it holds."""
+    from shared.contracts.kite_session import account_meta
+    conns = [c for c in (raw or {}).get("connections") or [] if isinstance(c, dict)]
+    engine = stream_account(raw)
+    rows = []
+    for c in conns:
+        number = int(c.get("connection") or 0)
+        main = number == 0
+        account = engine if main else account_meta(str(c["account"])) if c.get("account") else None
+        state = str(c.get("state") or "not reported")
+        words = CONNECTION_STATE_WORDS.get(state, state)
+        open_now = state not in ("idle", "not reported")
+        if account:
+            short, where = account["label"], f"on {account['label']}"
+        elif main or open_now:
+            short, where = "Account not reported", "account not reported by the collector"
+        else:
+            short, where = "No account", "on no account"
+        name = "Live stream" if main else f"Capture connection {number}"
+        own = " (the collector engine's own Kite connection)" if main else ""
+        detail = str(c.get("detail") or "").strip()
+        note = f" ({detail})" if detail and not main else ""
+        rows.append({"key": f"connection-{number}", "label": name, "account": account, "value": f"{short} · {words}",
+                     "level": "info" if state in ("connected", "idle") else "watch",
+                     "text": f"{name}{own}: {where}, {words}, "
+                             f"{int(c.get('subscribed') or 0):,} instruments subscribed{note}."})
+    return rows
 
 
 def stream_facts(engine: dict | None, engine_error: str | None, today: str) -> dict:
@@ -412,6 +462,7 @@ def stream_facts(engine: dict | None, engine_error: str | None, today: str) -> d
         packets = int(ticks.get("accepted") or 0)
     connected = bool(capture.get("ticker_connected")) or (engine.get("ws") or {}).get("state") == "connected"
     return {"answered": True, "plan_day": plan.get("day"), "plan_note": plan.get("note"),
+            "account": stream_account(raw),   # T-3856: the Kite account whose key runs the live stream (None: not reported)
             "lists": {str(ex): int((row or {}).get("intended") or 0) for ex, row in (cov.get("by_exchange") or {}).items()},
             "connected": connected, "ws_state": (engine.get("ws") or {}).get("state"), "packets_today": packets,
             "last_update_age_s": updates.get("last_update_age_s", engine.get("last_tick_age_s")),
