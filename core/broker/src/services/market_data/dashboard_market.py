@@ -222,7 +222,7 @@ def _day_start(day):
 
 def _first_copy(filename):
     """T-4007: an NSE file with nothing stored here yet: its dated first copy in config/index_members.json (the list
-    whose source is this very file), served STALE-labelled until the daily read of the file replaces it."""
+    whose source is this very file), served with its own read day until the daily read of the file replaces it."""
     lists=_constituents()
     for key in lists.index_list_keys():
         got=lists.load_index_list(key)
