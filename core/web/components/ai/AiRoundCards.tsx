@@ -98,11 +98,10 @@ function liveCards(view: RoundsView): GridCard[] {
 /** The round cards for the page grid: info level (nothing here asks for an action). */
 export function aiRoundCards(view: RoundsView): GridCard[] {
   if (view.state !== 'ok') {
-    // T-4187 (live 19 Nov: the page ended with a loose "Nothing yet: Training rounds (none scored yet)" line): no round
-    // yet is a card of its own in the grid with its reason, not an orphan line after it
-    return [{id: 'rounds', title: 'Training rounds', urgency: 'info', state: view.state === 'na' ? 'na' : undefined,
-      reason: view.state === 'na' ? view.reason || undefined : undefined,
-      body: view.state === 'empty' ? <p className="ui-state" data-testid="ai-rounds-empty">{`No training round has been scored yet: ${view.reason}.`}</p> : null},
+    // T-3814 (live 17 Nov: "Nothing yet: Training rounds"): gathered into the grid's "Nothing yet" line, the title says why
+    return [{id: 'rounds', title: view.state === 'empty' ? 'Training rounds (none scored yet)' : 'Training rounds', urgency: 'info', state: view.state === 'na' ? 'na' : undefined,
+      reason: view.state === 'na' ? view.reason || undefined : undefined, empty: view.state === 'empty',   // UI refinement A6 / X20
+      body: view.state === 'empty' ? <p className="ui-state" data-testid="ai-rounds-empty">{`No rounds yet: ${view.reason}.`}</p> : null},
     ...liveCards(view)];
   }
   return [
