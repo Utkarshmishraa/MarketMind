@@ -55,7 +55,7 @@
 - T-3750 P1 (todo): Pre-market and after-close briefs on Home and News, scored at the close
 - … and 77 more (Development page)
 
-**Waits on the owner** (13; the Development page's Needs you rule):
+**Waits on the owner** (12; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - D-39 (todo): D Owner decision: should a My-strategy alert end when the underlying closes back under its signal candle's cl…
@@ -69,7 +69,6 @@
 - T-4067 (todo): Read BSE's official announcements feed (the current BSE read is refused and switched off)
 - T-4083 (todo): D: drive: nightly compaction while the stack rests, hourly disk-file samples, agent test copies out of the vh…
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
-- T-4145 (in review): [perf] market-data re-reads the whole day's option rows every recorded minute: Option chain reads of all 9 in…
 
 **In-session checks pending** (125; open tickets whose notes say Monday or in session):
 
