@@ -240,6 +240,13 @@ def decision_payload(model: dict, cfg: dict) -> dict:
     # T-3980 / T-3981: no direction, no one-sided reading and never ACTIVE from a chain that is not live in session or
     # untraded near the price (fail closed); the title says why
     silent = sg.no_word(model)
+    # T-4019 (hand-back of 17 Nov 2026: the decision and direction reads still scored on the price trend alone when no option
+    # position was read): the confluence read's own coverage rule (T-3980) applies here too: a read missing a whole
+    # directional group has no score, no direction and is never one-sided
+    cov = sg.coverage(model.get("components", []))
+    if not silent and cov["missing_groups"]:
+        silent = {"reason": f"{cov['read']} of {cov['total']} parts read; nothing read for "
+                            f"{', '.join(g.replace('_', ' ') for g in cov['missing_groups'])}, so no combined score and no direction"}
     if silent:
         title, desc, regime = f"No reading: {silent['reason']}"[:200], silent["reason"], "UNDETERMINED"
     return {"success": True, "symbol": model["symbol"], "spot_price": model["spot"], "atm_strike": model["atm"],

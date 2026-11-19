@@ -311,6 +311,17 @@ class Operations:
         self.writer.put((clean['event_id'], clean['timestamp'], clean['service'], clean['event'],
                          json.dumps(clean, allow_nan=False)))
 
+    def accept_batch(self, events) -> int:
+        """T-3970: ``accept`` for every event of a batch on the caller's one thread; the rows that were refused (an unknown
+        service, no identity, no time zone, a bad shape) are counted, never raised: one bad row never drops the others."""
+        rejected = 0
+        for event in events:
+            try:
+                self.accept(event)
+            except (ValueError, KeyError, TypeError, AttributeError):
+                rejected += 1
+        return rejected
+
     def close(self):
         """Flush queued telemetry (service shutdown)."""
         self.writer.close()
@@ -689,12 +700,9 @@ class Operations:
             if isinstance(parsed, list):
                 if not parsed or len(parsed) > BATCH_MAX_EVENTS:
                     raise HTTPException(422, 'Invalid telemetry batch')
-                rejected = 0
-                for event in parsed:
-                    try:
-                        await asyncio.to_thread(self.accept, event)
-                    except (ValueError, KeyError, TypeError, AttributeError):
-                        rejected += 1
+                # T-3970: the whole batch in ONE worker-thread hop (was one hop per event, up to 100 waits for a free thread
+                # of the busiest service's pool on every page load: the page's own timing post then answered 503 / late)
+                rejected = await asyncio.to_thread(self.accept_batch, parsed)
                 if rejected == len(parsed):
                     raise HTTPException(422, 'Invalid telemetry record')
                 return {'status': 'accepted', 'accepted': len(parsed) - rejected, 'rejected': rejected}

@@ -224,6 +224,16 @@ def _single_worker(directory: Path):
     return handle
 
 
+def failure_detail(exc: BaseException) -> str:
+    """T-3870: 'Type: message at file.py:line' (the innermost frame of the traceback), for the debug file. The message is
+    the exception's own text; a sample holds no credentials, ids or amounts (the module header)."""
+    tb = exc.__traceback__
+    while tb is not None and tb.tb_next is not None:
+        tb = tb.tb_next
+    where = f" at {Path(tb.tb_frame.f_code.co_filename).name}:{tb.tb_lineno}" if tb is not None else ""
+    return f"{type(exc).__name__}: {str(exc)[:300]}{where}"
+
+
 def start() -> None:
     global _worker
     if (_worker and _worker.is_alive()) or not shadow_on():
@@ -241,8 +251,11 @@ def start() -> None:
             except Exception as exc:  # noqa: BLE001 - logged; a failed sample must not stop the Server
                 state["last"] = time.monotonic()
                 from src.core.logging_config import get_logger
-                get_logger("server.gateway_shadow", component="KITE").event(
-                    "kite_gateway_shadow_failed", error_class=type(exc).__name__)
+                log = get_logger("server.gateway_shadow", component="KITE")
+                log.event("kite_gateway_shadow_failed", error_class=type(exc).__name__)
+                # T-3870 (17 Nov 08:02: 'error class AttributeError' and nothing else): the cause, with the file and line
+                # it was raised at, goes to the debug file; the owner's line stays plain
+                log.debug("kite_gateway_shadow_failed detail=%s", failure_detail(exc), exc_info=True)
             _stop.wait(LOOP_SECONDS)
 
     _worker = threading.Thread(target=loop, daemon=True, name="kite-gateway-shadow")

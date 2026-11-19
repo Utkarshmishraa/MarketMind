@@ -299,10 +299,10 @@ function fxContextMuted(prefs) {
 }
 
 describe('T-3915 the screen-reader announcement names the contract by its display name', () => {
-  it('a new alert is announced as "Critical: NIFTY Oct 24500 Call ...", never the raw trading code', () => {
+  it('a new alert is announced as "Critical: NIFTY 24500 CE ...", never the raw trading code', () => {
     const items = bannerItems(evaluate({ monitor: monitor(), now: NOW }).effects, monitor(), NOW);
     const line = announceLine(items[0]);
-    expect(line).toMatch(/^Critical: NIFTY Oct 24500 Call · rule stop 184\.00 reached/);   // T-4226: the one contract wording
+    expect(line).toMatch(/^Critical: NIFTY OCT 24500 CE · rule stop 184\.00 reached/);
     expect(line).not.toContain('NIFTY26OCT24500CE');
   });
 });

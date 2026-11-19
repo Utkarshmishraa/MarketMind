@@ -54,4 +54,10 @@ describe('settings rows do not claim "Blocks" without a gate, and say what an un
     expect(settingValue({id: 'ai.y', display: 'not set', value: null, origin: 'missing from file'}).text).toBe('Missing from its settings file');
     expect(settingValue({id: 'k', secret: true, secret_set: false}).text).toBe('not set');   // a secret stays set / not set
   });
+  it('T-3814: an unset value with a registry default says the default, in plain words (the 19 Nov AI page rows)', () => {
+    expect(settingValue({id: 'ops.ai_on_use', display: 'not set', value: null, origin: 'missing from file', default: '1', unit: '0 or 1'}).text)
+      .toBe('On by default (the settings file does not set it)');
+    expect(settingValue({id: 'ops.ai_idle_stop_minutes', display: 'not set', value: null, origin: 'missing from file', default: '20', unit: 'minutes'}).text)
+      .toBe('20 minutes by default (the settings file does not set it)');
+  });
 });

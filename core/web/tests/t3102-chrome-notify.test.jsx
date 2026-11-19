@@ -38,12 +38,12 @@ describe('the words', () => {
   it('holds kind, symbol and a plain status, and no price, P&L or alert title', () => {
     const {title, body} = CN.notificationText(eff({text: 'NIFTY: rule stop 184.00 reached · LTP 182.40', label: 'P&L -2500', detail: 'stop 184'}));
     expect(title).toBe('Stop hit. NIFTY');   // T-3832: the spoken line's words
-    expect(body).toBe('Needs you now.');
+    expect(body).toBe('');   // T-4239: no status filler under the event
     expect(`${title} ${body}`).not.toMatch(/\d|₹|P&L|LTP/);
   });
   it('T-3885: a contract is named as the cards name it (never the raw code), the strike its only figure', () => {
     const {title, body} = CN.notificationText(eff({tradingsymbol: 'NIFTY26NOV25200CE', text: 'NIFTY: rule stop 184.00 reached · LTP 182.40'}));
-    expect(title).toBe('Stop hit · NIFTY Nov 25200 Call');               // T-4226: the one contract wording; T-3832: 'Stop hit. NIFTY 25200 call'
+    expect(title).toBe('Stop hit · NIFTY NOV 25200 CE');               // T-3832: 'Stop hit. NIFTY 25200 call'
     expect(`${title} ${body}`.match(/\d+/g)).toEqual(['25200']);
   });
   it('drops a symbol that is really a sentence with a price', () => {
@@ -51,7 +51,7 @@ describe('the words', () => {
   });
   it('states an idea\'s verification', () => {
     expect(CN.notificationText(eff({event: 'NEW_IDEA', everyEvent: true, severity: 'warn'})).body).toMatch(/^Not verified/);
-    expect(CN.notificationText(eff({event: 'READY_VERIFIED', everyEvent: true, verified: true, severity: 'good'})).body).toBe('Every check passed.');
+    expect(CN.notificationText(eff({event: 'READY_VERIFIED', everyEvent: true, verified: true, severity: 'good'})).body).toBe('');   // T-4239: the title says it is ready
   });
 });
 

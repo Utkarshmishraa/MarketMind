@@ -8,7 +8,7 @@ import {ideasBaseUrl} from '@/lib/backend-transport';
 import {istClock} from '@/lib/ist-format';
 import {QUERY_KEYS, POLL_DEFAULTS} from '@/hooks/query-core';
 import GlanceRows from '@/components/ui/GlanceRows';
-import {DELIVERY_PATH, NEEDS_TAB, chromeState, disableChrome, enableChrome, onChromeState, sendChromeTest} from '@/components/alerts-global/chrome-notify';
+import {DELIVERY_PATH, NEEDS_TAB, chromeState, disableChrome, enableChrome, informationOn, onChromeState, sendChromeTest, setInformation} from '@/components/alerts-global/chrome-notify';
 import {SoundSettings} from '@/components/alerts-global/SoundSettings';   // T-3832: the alert sound rows of this card
 import styles from './SystemScreens.module.css';
 
@@ -54,6 +54,7 @@ export function faceRows(state, record, failed = false) {
 export function ChromeNotifyBody() {
   const state = useChromeState();
   const [note, setNote] = useState('');
+  const [information, setInformationState] = useState(() => informationOn());
   const record = useQuery({queryKey: QUERY_KEYS.chromeDelivery, queryFn: readDelivery, staleTime: 15_000, ...POLL_DEFAULTS, retry: false, refetchInterval: 60_000});
   if (record.data?.ownerOnly) return <p className="ui-state" data-testid="chrome-owner-only">The owner’s browser only</p>;
   const test = () => setNote(sendChromeTest() ? 'Test sent. Nothing? Check Windows settings.' : '');
@@ -61,7 +62,11 @@ export function ChromeNotifyBody() {
     <GlanceRows scope="chrome-notify" label="Chrome notifications" rows={faceRows(state, record.data, record.isError)} />
     <p className={styles.todo}>
       {state === 'on' ? <><button type="button" className="ui-btn" data-action="chrome-test" onClick={test}>Send a test</button>{' '}
-        <button type="button" className="ui-btn" data-action="chrome-off" onClick={disableChrome}>Turn off</button></>
+        <button type="button" className="ui-btn" data-action="chrome-off" onClick={disableChrome}>Turn off</button>{' '}
+        <button type="button" className="ui-btn" data-action="chrome-information" aria-pressed={information}
+          title="Target hits and entries found are information: no notice unless you turn this on"
+          onClick={() => { setInformation(!information); setInformationState(!information); }}>
+          {information ? 'Target hits and entries: on' : 'Target hits and entries: off'}</button></>
         : state === 'off' ? <button type="button" className="ui-btn" data-action="chrome-on" onClick={() => { enableChrome(); }}>Enable Chrome notifications</button> : null}
     </p>
     {note ? <p role="status" className="ui-state">{note}</p> : null}

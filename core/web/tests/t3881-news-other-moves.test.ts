@@ -46,4 +46,15 @@ describe('T-3881 other stocks show today’s move', () => {
     expect(view.other[OTHER_PRICED].move.reason).toBe(OTHER_NOT_PRICED);
     expect(view.other[0].move.reason).toBe(`The price read did not answer for ${view.other[0].symbol}.`);
   });
+
+  it('a close made from the recorded minute bars is said so on the row (the broker labels it closeFrom), a day bar is not', () => {
+    const prices = {prices: [
+      {symbol: 'ABB', ltp: 7070, close: 7000, priceBasis: 'DAY_CLOSE', priceAsOf: '2026-11-19T15:30:00+05:30', closeFrom: 'MINUTE_BARS'},
+      {symbol: 'ITC', ltp: 303, close: 300, priceBasis: 'DAY_CLOSE', priceAsOf: '2026-11-19T15:30:00+05:30', closeFrom: null}]};
+    const facts = moveFacts({prices, asked: ['ABB', 'ITC'], offMarket: true});
+    const view = groupBySymbol([story('ABB', 0), story('ITC', 1)], {...MINE, ...facts});
+    const by = Object.fromEntries(view.other.map((r) => [r.symbol, r.move]));
+    expect(by.ABB).toMatchObject({fromMinutes: true, session: 'Thu 19 Nov'});
+    expect(by.ITC.fromMinutes).toBeUndefined();
+  });
 });

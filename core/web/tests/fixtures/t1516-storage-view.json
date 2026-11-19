@@ -173,6 +173,7 @@
     "by": "the live-signals engine, once a day after the close (every day, weekends too)",
     "compacted_late": 0,
     "failed": [],
+    "kept": [],
     "kept_uncompacted": [],
     "removed": 1,
     "state": "ok",

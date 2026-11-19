@@ -191,7 +191,7 @@ def _log(conn, mode: str, d: Decision, idea_id: str | None = None, event_id: str
 def _lane_facts(d: Decision, row_label: str) -> dict:
     t = d.trigger
     return {"source": t.source, "source_words": SOURCE_WORDS.get(t.source, t.source), "grade": t.grade,
-            "level": t.level, "bar_close_at": t.bar_close_at.isoformat(), "fired_at": d.fired_at.isoformat(),
+            "level": t.level, "spot": t.spot, "bar_close_at": t.bar_close_at.isoformat(), "fired_at": d.fired_at.isoformat(),
             "delay_s": d.delay_s, "check": "passed" if d.state in (ALERTED, PAPER) else "failed", "state": d.state,
             "failed_check": d.verdict.failed if d.verdict else None, "words": d.words, "label": row_label,
             "quote": dict(d.verdict.facts) if d.verdict else {},

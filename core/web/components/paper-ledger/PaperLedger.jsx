@@ -12,7 +12,7 @@ import {usePaperLedger} from '@/hooks/usePaperLedger';
 import rFormat from '@/lib/r-format.js';   // T-2155: the one R text
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';
 import {fetchLedgerSession, simulationLabel} from './model';
-import {familyScoreRows} from './paper-board';
+import {familyScoreRows, judgedLabels} from './paper-board';
 import own from '@/components/backtesting/BacktestScreens.module.css';
 
 const ROWS_IN_CARD = 6;
@@ -62,7 +62,7 @@ function ScoreRows({rows, kind}) {
         <span className={own.num} aria-label={`${r.n} trades`}>{r.n}</span>
         <span className={own.num}>{r.judgedText}</span>
         <span className={own.chips}>{/* UI spec RP5: one unit in this column (R after costs); the hit rate, when shown, carries its own word */}
-          {r.judged.length ? r.judged.slice(0, 3).map(c => <span key={c.key} className={own.dim} data-testid="paper-family-judged">{c.split} <span className={own.fig} data-tone={c.tone}>{c.r || 'R not known'}</span>{c.hit ? ` · ${c.hit} hit target 1` : ''}</span>)
+          {r.judged.length ? judgedLabels(r.judged.slice(0, 3)).map(({cell: c, label}) => <span key={c.key} className={own.dim} data-testid="paper-family-judged">{label} <span className={own.fig} data-tone={c.tone}>{c.r || 'R not known'}</span>{c.hit ? ` · ${c.hit} hit target 1` : ''}</span>)
           : <span className={own.dim}>too few to judge</span>}</span>
       </button>
     </li>)}

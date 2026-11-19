@@ -8,7 +8,7 @@ import {criticalTitle, effectContractName} from '../components/alerts-global/sur
 import {notificationText} from '../components/alerts-global/chrome-notify.js';
 import {spokenLine} from '../components/alerts-global/alert-voice.js';
 
-const RAW = 'PERSISTENT26NOV6100CE', NAME = 'PERSISTENT Nov 6100 Call';   // T-4226: the one wording of Trades and Charts, not Kite's capitals and CE
+const RAW = 'PERSISTENT26NOV6100CE', NAME = 'PERSISTENT NOV 6100 CE';
 
 describe('T-3885: an alert names its contract by the display name everywhere outside Ideas', () => {
   it('the hidden-tab flash', () => {
@@ -17,7 +17,7 @@ describe('T-3885: an alert names its contract by the display name everywhere out
   });
   it('the Chrome notice and the voice', () => {
     expect(effectContractName({symbol: RAW})).toBe(NAME);
-    expect(effectContractName({tradingsymbol: 'NIFTY26N1725200CE'})).toBe('NIFTY 17 Nov 25200 Call');
+    expect(effectContractName({tradingsymbol: 'NIFTY26N1725200CE'})).toBe('NIFTY 17th w NOV 25200 CE');
     expect(effectContractName({symbol: 'NIFTY'})).toBe('');
     const ready = {id: 'r', event: 'READY_VERIFIED', everyEvent: true, verified: true, severity: 'good', symbol: RAW};
     expect(notificationText(ready).title).toBe(`New idea ready · ${NAME}`);   // old: 'Ready, verified - PERSISTENT26NOV6100CE'

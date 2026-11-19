@@ -96,6 +96,7 @@ by kind (`hotfix_plan.py walks_kind`); the dev gate's lane budget and the code-i
 | 28 | A backup restore into WSL (`/var/tmp`) filled D: to 0.2 GB on 16 Nov: Ubuntu went read-only, then would not start (`CreateInstance/E_FAIL`); the WSL disk and the live Docker disk both live on D: and never shrink by themselves | Check `Get-PSDrive D` first; restore large data to E: (never C:, owner 16 Nov); free D: by moving to E: or deleting only backups verified on E: (robocopy /L) |
 | 29 | `powershell.exe: Invalid argument` (also `cmd.exe`) for every Windows program started in WSL from a Linux folder (`/var/tmp`, `/tmp`, `/root`); the nightly suite of 16 Nov failed 7 tests of `tests/ops/test_volume_copy_rollback_fallback.py` this way (T-3712) | since the WSL crash of row 28 the share `\\wsl.localhost\Ubuntu-22.04\` does not answer (`Test-Path` False; `\\wsl$\Ubuntu-22.04\` True), and WSL hands a Windows program its caller's Linux folder through that share | start Windows programs from a Windows-drive folder (`cd /mnt/d/MarketMind` first; a test passes `cwd=` the program's own folder). Owner step, off-market with the stack resting: restart the PC (or `wsl --shutdown`) to bring the share back |
 | 30 | A deploy or `mm start` says `FAILED (Run-Docker exit 1)` while every service came up healthy (17 Nov 16:18, 19:30, 19:33 IST, T-4060) | after the up Run-Docker read a line from the jobs container with an inline `python -c "..."`: Windows PowerShell 5.1 drops the inner double quotes on the way to docker.exe, Python wrote a SyntaxError on stderr, and under ErrorAction Stop `2>&1` turns a stderr line into a terminating error | fixed: the reads after the up go through `Get-MmJobsLine` (DeployImages.ps1: plain words, never throws; a failed read is one plain line) and the line comes from `python -m jobs.cli rebuild-wait`. Never pass a quoted inline program to a native command from PowerShell |
+| 31 | A core test that passes in the repository fails in a plain WSL copy of `core/` alone, e.g. `jobs/tests/test_owner_17nov_deploy_rebuild_wait.py::test_at_the_cut_off_a_younger_request_starts_with_the_normal_pool` (18-19 Nov, T-4078) | `shared.session.freeze_anchors` reads the day hold's window ends from `MIA_FREEZE_START` / `MIA_FREEZE_END` (what the deploy passes a container), else from `scripts/mm_policy.py` and `deploy/ops.conf` beside `core/`; a copy of `core/` alone has neither, so the whole trading day counts as held | copy the whole repository (`git -c core.eol=lf archive <sha> \| tar -x -C /var/tmp/x`, known problem 13), or set the two variables in the test; that test now sets them itself |
 
 ## Which shell runs what
 
@@ -396,6 +397,19 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m ideas.alert_confidence_job --session <YYYY-MM-DD>"
 ```
 
+## Alert messages in the browser (T-4239, T-3734)
+
+A takeable idea and an alert that protects money reach you as a Chrome notification, the Alert box row and the spoken line, all
+worded by one function (`core/web/components/alerts-global/alert-notice.js`; the idea's facts come from `core/ideas/alerts/notice.py`).
+No bot, no phone service, nothing leaves the app (owner, 19 Nov 2026). It needs Chrome with a MarketMind tab open (System > Health >
+Chrome notifications > Enable). Target hits and entries found are information: no notice until System > Health > "Target hits and
+entries" is turned on. A protective alert repeats as the voice does; a takeable idea notifies only inside the session window.
+
+```powershell
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t4239_alert_notice_facts.py'
+# the Vitest file (copy to /var/tmp, see "One client unit-test file"): core/web/tests/t4239-alert-notice.test.jsx
+```
+
 ## The pullback model bench (T-3207)
 
 ```powershell
@@ -622,7 +636,10 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mn
   --exclude=./.next -cf - . | tar -C /var/tmp/vt/core/web -xf -`) and `core/config` beside it (`/var/tmp/vt/core/config`;
   the client imports `../../config/ui/*.json`: without it every chart file fails "Failed to load url"), then
   `PATH=/opt/node/bin:$PATH bash /mnt/d/MarketMind/scripts/collaboration-targeted.sh /var/tmp/vt/core/web tests/<file>.test.js` (it links node_modules that
-  match the lock, known problem 21) and delete the copy.
+  match the lock, known problem 21) and delete the copy. `tests/fact-homes.test.ts` (and any test that reads a Python
+  file by its repository path) also reads `core/ideas/regime_vocab.py`, `core/ideas/desk_view_kpis.py`,
+  `core/ideas/header_facts.py`, `core/trades/kite_check.py` and `core/trades/view_parts.py`: copy those files to the same
+  paths under `/var/tmp/vt/core/` too (T-4080), or it fails with "no such file" in a plain copy.
 - **T-1434 Backtest sample wording (verified 23 Oct; WSL, isolated Linux source copy, `core/web`):**
   `./node_modules/.bin/vitest run tests/t1403-page-screens.test.js --maxWorkers=2 --minWorkers=1`.
   The old `vitest run components/backtesting` filter selects no tests. For the mocked browser checks, from the
@@ -636,6 +653,7 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mn
   leftover `scripts/.tmp_*`, stale worktree records and merged local branches; `scripts/precheck.sh ops|all` runs it.
 - The gate's verdict line is `RELEASE GATE PASSED for <sha>` or `RELEASE GATE FAILED ... — do not push`; `mm deploy` reads it (T-1488).
 - The checkout has CRLF line endings: `test_t229` (LF endings) fails when run from `/mnt/d`, but passes inside the gate.
+- **Secret scan of the git history (T-3734, read-only, offline):** `python scripts/secret_scan.py [repo]` (Git Bash or PowerShell, about 1 minute for the 11,900 commits) walks every added line of every commit on every branch for private-key blocks, cloud / code-host / chat tokens and a credential-named variable with a long literal; prints commit, file, kind and the first four characters masked, never a value. Exit 0 clean, 1 findings (revoke at the provider first; rewriting history is the owner's call), 2 git unreadable. 19 Nov 2026: one finding in the whole history, a redaction test's fake key block (listed in `KNOWN_FIXTURES`). Test: `pytest tests/ops/test_t3734_secret_scan.py`.
 
 ## Board (Git Bash or PowerShell, repository root)
 
@@ -647,7 +665,22 @@ python -X utf8 scripts/tasks.py list --owner Codex
 python scripts/tasks.py export --check
 python scripts/tasks.py update T-123 --check '{"kind":"http","path":"/api/ideas/status","json":"status","expect":"== ready"}'
 python -X utf8 scripts/live_checks.py run [--record] [--any-time]
+python -X utf8 scripts/board_proposals.py propose [--day YYYY-MM-DD] [--since-days 3]
+python -X utf8 scripts/board_proposals.py apply --confirm [T-123 ...]
+python -X utf8 scripts/readiness_record.py [--day YYYY-MM-DD] [--offline]
 ```
+- T-3743 DONE proposals: `board_proposals.py propose` reads the evidence files of `local-data/live-checks/` (the runner's
+  `<day>.jsonl` and a hand sweep's `*-checks.jsonl`) and the board, and writes `local-data/live-checks/done-proposals.md`:
+  READY (newest evidence PASS, IN REVIEW, commit in the live build), NOT LIVE, FAILED, OTHER. `apply --confirm` moves the
+  READY tickets (or the named ones) to DONE with the evidence note through `tasks.py`; without `--confirm` it refuses.
+  No network, never a ticket that is not READY. Test: `tests/ops/test_t3743_board_proposals.py`.
+- T-3743 perf tickets: the watchdog's perf capture closes a `[perf]` ticket by itself after `PERF_AUTOCLOSE_SESSIONS` (5)
+  session days in a row within budget, each with at least `PERF_AUTOCLOSE_MIN_PROBES` (3) probes inside the session
+  (deploy/ops.conf; 0 sessions = off; "in session" is `shared.session`). Test: `tests/ops/test_t3743_perf_autoclose.py`.
+- T-3754 readiness record: `readiness_record.py` reads the live app's reliability read (GET only) and the host's own
+  records and writes `local-data/reviews/readiness-<day>.md` (the six gates: PASS only with evidence, an unread or
+  unknown criterion keeps a gate PARTIAL) and one row a day in `readiness-history.jsonl` (days in a row without a FAIL).
+  `--offline` reads no live app. Test: `tests/ops/test_t3754_readiness_record.py`.
 - T-2685 live checks: `--check '<json>'` (add/update; `none` removes) stores one validated check per ticket in the
   database and `docs/board.json` (not BOARD.md); kinds http / log / event, format in `scripts/live_checks.py`
   (`python scripts/live_checks.py validate '<json>'`). `live_checks.py run` GETs the live app read-only (one read at a

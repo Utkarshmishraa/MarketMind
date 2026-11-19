@@ -230,6 +230,30 @@ def test_part_a_route_over_budget_for_15_min_makes_the_same_kind_of_ticket_api_r
     assert pc.slow_rows([{"kind": "read", "name": "x", "over_s": 900}], T0)[0]["key"] == "[perf] read x"
 
 
+def test_t4147_a_key_over_budget_for_the_day_is_not_recovered(tmp_path, repo):
+    """19 Nov triage: 'Recovered: within budget for 24 h' was noted while the day's p95 (System > Slow pages) was over
+    budget: the recovery clock followed the probe and the 15-minute rule only. Part A's rows over budget in the recent
+    window or over the day now restart it."""
+    w = World(tmp_path, repo)
+    for i, at in enumerate(("2026-10-26T04:00:00Z", "2026-10-26T04:30:00Z")):
+        probe(w.probe_dir, at, [ATM])
+        w.step(T0 + i * 0.5 * H)
+    day_over = {"items": [{"kind": "read", "name": "atm-signals", "p95_ms": 700, "budget_ms": 500,
+                           "over_recent": False, "over_day": True, "incident": False, "over_s": 0}]}
+    w.slow = day_over
+    probe(w.probe_dir, "2026-10-27T05:30:00Z", [])
+    assert w.step(T0 + 29 * H)["tickets"] == []                     # no 15-minute incident: no new note either
+    probe(w.probe_dir, "2026-10-27T06:00:00Z", [])
+    w.slow = None
+    assert w.step(T0 + 30.1 * H)["tickets"] == [], "old: recovered, with the day still over budget"
+    probe(w.probe_dir, "2026-10-28T10:00:00Z", [])
+    assert w.step(T0 + 55 * H)["tickets"] == ["recovered T-002"]    # a whole day later with nothing over
+    assert pc.over_day_keys({"items": [{"kind": "api", "service": "market-data", "route": "/api/x", "over_day": True},
+                                       {"kind": "page", "name": "/ideas", "over_recent": True},
+                                       {"kind": "read", "name": "inbox"}]}) == {"[perf] api market-data /api/x",
+                                                                                "[perf] /ideas settled"}
+
+
 def test_open_ticket_matches_the_key_exactly_not_a_longer_key(tmp_path, repo):
     code, out = tasks_in(repo)(repo, ["add", "--owner", "Claude", "--title", "[perf] read atm-signals-extra over budget"])
     assert code == 0, out
