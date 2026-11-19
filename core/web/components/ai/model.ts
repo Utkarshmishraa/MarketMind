@@ -80,20 +80,16 @@ export interface HeaderView {
   overall: {state: ChipState; label?: string};
   degrading: string[];
   session: string | null;
-  kite: {state: ChipState; label: string; detail: string | null};
   watchdog: {state: ChipState; detail: string | null; title: string | null; memory: string | null};
   incidents: {state: ChipState; count: string | null; detail: string | null; latest: string | null};
   computedAt: string | null;
 }
 
-const KITE_CHIP: Record<string, ChipState> = {OK: 'OK', NEAR_LIMIT: 'WARN', AT_LIMIT: 'FAULT'};
-
+// T-3855: Kite API use is not mapped here. The header's top-level kite_usage.families are ONE account's counts
+// (kite_limiter.usage_by_key keeps them for a one-key machine); the one reader is System › Kite and accounts
+// (components/system/kite-usage.js), which shows every key by its account.
 export function mapHeader(header: OpsBoardHeader | undefined, computedAt?: string, labels: Record<string, string> = {}): HeaderView {
   const h = header || ({} as OpsBoardHeader);
-  const kite = rec(h.kite_usage);
-  const kiteStatus = str(kite.status);
-  const families = Object.entries(rec(kite.families))
-    .map(([name, f]) => `${name} ${fmtCount(rec(f).requests_last_hour) ?? '—'}/h`);
   const wd = rec(h.watchdog);
   const inc = rec(h.incidents_today);
   const latest = rec(list(inc.latest)[0]);
@@ -101,8 +97,6 @@ export function mapHeader(header: OpsBoardHeader | undefined, computedAt?: strin
     overall: overallChip(h.overall),
     degrading: list(h.degrading).map((id) => labels[String(id)] || String(id)),
     session: str(h.market_session),
-    kite: {state: (kiteStatus && KITE_CHIP[kiteStatus]) || 'UNAVAILABLE', label: kiteStatus ? kiteStatus.replace('_', ' ') : 'UNAVAILABLE',
-      detail: families.length ? families.join(' · ') : str(kite.reason)},
     watchdog: {state: healthChip(wd.status), detail: durationOrNull(wd.age_seconds) ? `checked ${durationOrNull(wd.age_seconds)} ago` : null,
       title: str(wd.reason), memory: str(wd.memory)},   // T-1665: the dev memory guard's plain line
     incidents: {state: healthChip(inc.status), count: fmtCount(inc.count),
