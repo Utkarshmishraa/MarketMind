@@ -9329,6 +9329,40 @@ settings:
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change; the owner decides.'
   note: 'First values chosen by the lead on 16-17 Nov 2026, no primary source and no calibration. Replay evidence (SIMULATED, one session, in-sample): local-data/live-checks/2026-11-17-index-expansion-replay.md.'
+- id: rules.family_standing_paper_only
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/family_standing.yaml
+    path: paper_only
+  default: [{"family": "MY_DEMA_10_20_15_BREAKDOWN", "decided": "owner, 19 Nov 2026 21:00", "after": "2026-11-19", "basis": "138 sent since 9 Nov, 17 % reached target 1, -1,024 per lot after costs (interval -1,422 to -627), 6 sessions; research grade no edge, forward t -1.6"}, {"family": "INTRADAY_44EMA_PULLBACK", "decided": "owner, 19 Nov 2026 21:00", "after": "2026-11-19", "basis": "43 sent since 9 Nov, 23 % reached target 1, -687 per lot after costs (interval -1,133 to -240), 5 sessions; backtest -643 / -553 a trade on 33,605 modelled trades, no edge"}, {"family": "MY_EMA_9_20_30_BREAKOUT", "decided": "owner, 19 Nov 2026 21:00", "after": "2026-11-19", "basis": "55 sent since 9 Nov, -74 per lot after costs, 8 sessions; research development t -7.1, forward 264 signals t -2.0, grade no edge"}, {"family": "MY_EMA_9_20_45_BREAKOUT", "decided": "owner, 19 Nov 2026 21:00", "after": "2026-11-19", "basis": "24 sent since 9 Nov, -661 per lot after costs, 6 sessions; research development t -8.0, forward 151 signals t -4.6, grade no edge"}]
+  label: Paper only rule families (the owner's list)
+  meaning: 'Owner 19 Nov 2026 21:00 (he accepted the lead''s recommendation, item 1 of the alert scorecard of 19 Nov 2026): the four rule families that lose on the measured record run on paper only while fixes are tested. A listed family keeps running, its ideas are still recorded and scored in the paper ledger and labelled "Paper only: no edge yet" on Ideas and in the Day review with their measured record, but it raises no takeable alert: no sound, no Chrome notification, no Take now row. It leaves the list only by an owner edit made after its paper record, on the sessions after `after`, passes the gate (ideas/family_standing.gate_passed: the paper part of the proof rule, ideas.yaml card_readiness type_proof_*). Never automatic.'
+  unit: list
+  range: 'each row: family (an idea family), decided (the owner''s decision, words), after (a date: paper only on sessions after it), basis (the measured record, words)'
+  risk_class: TRADING_RULE
+  status: OWNER_CHOICE
+  choice: 'The owner moved the four losing families to paper only (19 Nov 2026 21:00); no market claim. The measured record is in the scorecard of 19 Nov 2026 (local-data/analysis/alert-scorecard-2026-11-19.txt).'
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change; the owner decides.'
+- id: rules.family_standing_auto_demote
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/family_standing.yaml
+    path: auto_demote
+  default: {enabled: true, record_since: "2026-11-09"}
+  label: Automatic demotion of a losing rule family to paper only
+  meaning: 'Owner 19 Nov 2026 21:00: the rule written as code (ideas/family_standing.measured_loss). The nightly paper ledger run demotes a family to paper only when its record since `record_since` (the first session of the options lane) is a measured loss: at least validation.yaml reporting.min_n priced ideas on at least ideas.yaml card_readiness type_proof_min_sessions sessions and the 95 % session-clustered interval of its net rupees per lot after costs wholly below zero. It is promoted back only by the gate, on the ideas recorded since its demotion, never by a better week. The sample minimums are the existing ones, no value of its own.'
+  unit: block
+  range: 'enabled true/false; record_since a date'
+  risk_class: TRADING_RULE
+  status: OWNER_CHOICE
+  choice: 'A switch and the start of the lane''s record, no market claim; the thresholds are validation.yaml and ideas.yaml settings.'
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change; the owner decides.'
 - id: rules.option_lane_regime
   group: rules
   source:

@@ -84,7 +84,12 @@ describe('Sectors: a side with no sector is one line, not half the card', () => 
 describe('a page of cards ends clear of the floating Ask button', () => {
   const shell = read('../components/shell/Shell.module.css');
   const ask = read('../components/ask/AskMarketMind.module.css');
-  const px = (text, prop) => Number(new RegExp(`${prop}:\\s*(\\d+)px`).exec(text)?.[1]);
+  // a spacing value is a px number or one of the spacing tokens (--sp1 .. --sp6 = 2 4 6 8 12 16 px, core/config/ui/tokens.json)
+  const SP = {'--sp1': 2, '--sp2': 4, '--sp3': 6, '--sp4': 8, '--sp5': 12, '--sp6': 16};
+  const px = (text, prop) => {
+    const m = new RegExp(`${prop}:\\s*(?:(\\d+)px|var\\((--sp\\d)\\))`).exec(text);
+    return m ? (m[1] !== undefined ? Number(m[1]) : SP[m[2]]) : NaN;
+  };
   it('the end room comes from the layout config and reaches past the button', () => {
     const room = LAYOUT.askButton.endRoom;
     expect(read('../components/shell/Shell.jsx')).toMatch(/'--ask-end-room': `\$\{LAYOUT\.askButton\.endRoom\}px`/);

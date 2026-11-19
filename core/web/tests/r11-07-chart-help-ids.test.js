@@ -1,6 +1,6 @@
 // R11-07 (T-2702): the chart's help text explains the rule in words and cites no ticket id.
 import {describe, expect, it} from 'vitest';
-import {whyTexts} from '../components/chart/teaching.js';
+import {whyTexts} from '../lib/chart-teaching.js';
 
 describe('R11-07 chart help without ticket ids', () => {
   it('every help string keeps its meaning and has no ticket or rule id', () => {

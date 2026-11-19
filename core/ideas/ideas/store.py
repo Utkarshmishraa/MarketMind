@@ -17,6 +17,7 @@ from ideas.ideas.lifecycle import HOLD_UNTIL, STAGED_FAMILIES, Idea
 from ideas.ideas.idea_rows import bar_minutes
 from ideas.ideas.entries import late_words
 from ideas.ideas.messages import IDEA_LINES_KEY, LATE_DETAIL_KEY, MISSED_DETAIL_KEY, exit_plan_line, render
+from ideas import family_standing
 from ideas.ideas import my_strategies, paper_trials
 from shared.contracts.kite_names import index_root
 from shared.session import IST
@@ -510,9 +511,11 @@ class IdeaStore(IdeaMigrationsMixin, MarketRowsMixin, OfferChecksMixin, Position
                     # idea_notify_log) and also raises a labelled alert: information only, never approvable, never Ready
                     # D-013 (owner 12 Nov 2026): also the 44 EMA paper ideas (observe mode stores them silent with the
                     # paper_trial reason; they used to raise nothing). A submit-mode engine idea stays a normal card.
-                    trial = not test and (idea.family in paper_trials.FAMILIES or (
-                        paper_trials.is_trial(idea.family)
-                        and (idea.silent_reasons.get("*") or {}).get("reason") == paper_trials.SILENT_REASON))
+                    # owner 19 Nov 2026: not a paper only family (ideas/family_standing): measured and shown, no alert at all
+                    trial = not test and not (idea.silent_reasons.get("*") or {}).get(family_standing.SILENT_KEY) and (
+                        idea.family in paper_trials.FAMILIES or (
+                            paper_trials.is_trial(idea.family)
+                            and (idea.silent_reasons.get("*") or {}).get("reason") == paper_trials.SILENT_REASON))
                     if not idea.notify or event.event_id in idea.silent_events:
                         why = idea.silent_reasons.get(event.event_id) or (
                             idea.silent_reasons.get("*") if not idea.notify else None) or {"reason": "unknown"}

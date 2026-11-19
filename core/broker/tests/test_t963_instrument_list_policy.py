@@ -54,7 +54,7 @@ def test_every_reader_shares_one_fetch_per_exchange_and_day(dump):
     assert ic.symbol_index("NSE", "EQ")["RELIANCE"] == 738561
     assert data_fetcher._equity_tokens("NSE")["RELIANCE"] == 738561
     catalogue = dashboard_market.catalogue()
-    assert [r["symbol"] for r in catalogue["indices"]] == ["NIFTY 50"]
+    assert [r["symbol"] for r in catalogue["indices"] if r.get("exchange") != "BSE"] == ["NIFTY 50"]   # T-4008: plus the BSE rows
     assert catalogue["as_of"] == first["as_of"]          # the list's own fetch time, not this call's
     assert calls == ["NSE"]
 

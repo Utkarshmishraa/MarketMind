@@ -673,6 +673,24 @@ def kept_fresh(store, ledger, feedback: FeedbackStore, session: date) -> bool:
     return _body_from_disk(feedback, iso, session, data_key) is not None
 
 
+def _paper_only_labels(cards: list[dict], ledger, iso: str) -> None:
+    """Owner 19 Nov 2026: a card of a paper only family on a session after it went paper only says so ('Paper only: no edge
+    yet') with its measured record and what promotion takes (ideas/family_standing.views). Earlier sessions keep what
+    they were: sent. A failed read leaves the cards as they are (logged), never a failed review."""
+    from ideas import family_standing
+    try:
+        views = family_standing.views(ledger)
+    except Exception as exc:  # noqa: BLE001
+        _log.warning("day_review_standing_failed error=%s", type(exc).__name__)
+        return
+    for card in cards:
+        view = views.get(card.get("family"))
+        if view is not None and iso > view["after"]:
+            card["paper_only"] = {"label": view["label"], "record": view["record"], "promote": view["promote"],
+                                  "gate": view["gate"]}
+            card["state_words"] = view["label"]   # "In Ideas: Paper only: no edge yet"
+
+
 def _cards(store, ledger, session: date, costs_cfg, positions, positions_reason) -> dict:
     from ideas import session_outcomes
     iso = session.isoformat()
@@ -681,6 +699,7 @@ def _cards(store, ledger, session: date, costs_cfg, positions, positions_reason)
                                     positions_reason=positions_reason)
     live = [i for i in report["items"] if i.get("provenance") == LIVE]
     cards = [build_card(i, (ledger_by_id or {}).get(i.get("idea_id"))) for i in live]
+    _paper_only_labels(cards, ledger, iso)
     return {"cards": cards, "excluded_not_live": len(report["items"]) - len(live), "ledger_built_at": built_at,
             "outcome_basis": "the nightly paper ledger (1 lot each, net after costs)" if built_at else
             "the paper ledger is not built for this session yet (nightly job paper_ledger): session outcomes figures",
