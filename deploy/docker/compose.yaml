@@ -657,6 +657,12 @@ services:
       SIGNAL_ENGINE_URL: http://collector:8005   # T-1314: option quotes from the engine's live ticks first, REST fallback
       ORCHESTRATOR_API_BASE_URL: http://ideas:8001   # T-3418: the owner's Kite reader switches (GET /api/ideas/ui-prefs/switches)
       INSIGHT_HISTORY_STREAM_TAIL: "true"   # T-3457 (owner 16 Nov 2026 "Switch on"): today's missing bars from the live stream
+      # T-3962 (19 Nov 2026: the option chain snapshots held 8 sessions of their 5, the last clean-up 40 h old): the daily
+      # snapshot prune runs outside the change freeze (shared.session.change_freeze). Without the window ends the
+      # container holds the WHOLE trading day, so the prune ran only at 23:59 and not at all on a day the service was
+      # restarted late. From deploy/ops.conf FREEZE_START / FREEZE_END (Run-Docker.ps1), as ideas and jobs get them
+      MIA_FREEZE_START: ${MIA_FREEZE_START:-}
+      MIA_FREEZE_END: ${MIA_FREEZE_END:-}
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
