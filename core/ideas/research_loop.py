@@ -271,7 +271,7 @@ def search_step(*, session: str, families: list[tuple[str, str]], trades: Path, 
                      "dropped_not_development": meta.get("dropped_not_development"),
                      "baseline": rep.get("baseline"), "best": (rep.get("top") or [None])[0],
                      "walk_forward_selection": {k: (rep.get("walk_forward_selection") or {}).get(k)
-                                                for k in ("mean_oos_r", "baseline_mean_oos_r")},
+                                                for k in ("mean_oos_r", "baseline_mean_oos_r", "degenerate_folds")},
                      "pbo": (rep.get("pbo") or {}).get("pbo"), "candidates": len(found)})
     return {"families": rows, "candidates": candidates, "trades_fingerprint": fp, "pruned": pruned,
             "budget": {"max_minutes": max_minutes, "max_trials_per_family": max_trials,

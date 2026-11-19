@@ -12411,6 +12411,10 @@ code_constants:
      meaning: "owner 12 Nov 2026: Next up momentum = the close against the close this many 5-minute candles back"}
   - {file: core/ideas/ideas/next_up.py, name: MOMENTUM_FULL_PCT, class: TRADING_VALUE, value: 1.0, status: UNCALIBRATED,
      meaning: "owner 12 Nov 2026: a momentum move of this % on the side scores the full momentum component (ordering only)"}
+  - {file: core/ideas/opportunities.py, name: NEAR_PCT, class: TRADING_VALUE, value: 0.5, status: UNCALIBRATED,
+     meaning: "T-3765 slice: a PROVEN or SMALL EDGE family within this % of its trigger counts as near on the opportunity board; when no row is near the board points to the silence card (an ordering and wording of a display list only, never an alert or a gate)"}
+  - {file: core/ideas/opportunities.py, class: DISPLAY, names: ["TOP"],
+     reason: "T-3765 slice: how many ranked names the half-hourly opportunity snapshot stores; a count of a display list, no trading value"}
   - {file: core/ideas/ideas/next_up.py, name: VOLUME_BASE_MIN, class: TRADING_VALUE, value: 3, status: UNCALIBRATED,
      meaning: "owner 12 Nov 2026: the Next up volume surge needs at least this many earlier 5-minute candles today as its base"}
   - {file: core/ideas/ideas/next_up.py, name: VOLUME_FULL_X, class: TRADING_VALUE, value: 3.0, status: UNCALIBRATED,
