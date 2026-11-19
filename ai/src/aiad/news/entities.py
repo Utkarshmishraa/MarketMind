@@ -12,7 +12,10 @@ roundup headline ("PNB among 4 stocks", "Stocks to watch") is about the company 
 Answers, never a guess:
   RESOLVED    one company named (in the headline; or, with no company in the headline, one in a publisher's lede);
               a list headline only when it starts with that company
-  MULTIPLE    two or more companies named, or a list article that does not start with one: tied to none of them
+  MULTIPLE    two or more companies named, or a list article that does not start with one: tied to none of them.
+              T-3946 ("Shares of NSE surge to all-time high", its lede ending "... and BSE gets US approval", shown
+              under BSE): a headline that names another entity (sources.OTHER_NAMES, the instrument list's other
+              companies) and no traded company is that entity's story, so the company of its lede is a mention
   AMBIGUOUS   no company named, but a name two traded companies share is (universe.ambiguous_names): left unresolved
   MARKET      only an index or asset (Nifty, Sensex, gold) is named
   UNRESOLVED  nothing named
@@ -35,9 +38,8 @@ def _asset_symbols() -> frozenset[str]:
     return frozenset(symbol for _, symbol in universe._asset_names())
 
 
-def _first_each(text: str, keyword_map: list[tuple[str, str]]) -> list[tuple[int, str, str]]:
-    """(position, symbol, name) of every symbol `text` names, each once at its first position, in reading order."""
-    found = collector._matches(text, keyword_map)
+def _first_each(found: list[tuple[int, str, str]]) -> list[tuple[int, str, str]]:
+    """The name rule's matches (collector._scan) with each symbol once, at its first position, in reading order."""
     return sorted({t: (pos, t, name) for pos, t, name in reversed(found)}.values())
 
 
@@ -59,8 +61,10 @@ def resolve(headline: str, lede: str, keyword_map: list[tuple[str, str]], *, amb
     if google:   # a Google item's description is other outlets' headlines (T-1882), never its lede
         lede = ""
     assets = _asset_symbols()
-    head = _first_each(headline, keyword_map)
-    rest = [m for m in _first_each(lede, keyword_map) if m[1] not in {h[1] for h in head}] if lede else []
+    head_found, head_others = collector._scan(headline, keyword_map)
+    head = _first_each(head_found)
+    rest = ([m for m in _first_each(collector._matches(lede, keyword_map)) if m[1] not in {h[1] for h in head}]
+            if lede else [])
     markets = ([{"symbol": t, "name": n, "where": "headline", "confidence": "high"} for _, t, n in head if t in assets]
                + [{"symbol": t, "name": n, "where": "summary", "confidence": "medium"} for _, t, n in rest if t in assets])
     head, rest = [h for h in head if h[1] not in assets], [m for m in rest if m[1] not in assets]
@@ -70,7 +74,7 @@ def resolve(headline: str, lede: str, keyword_map: list[tuple[str, str]], *, amb
         answer = _answer("RESOLVED", head[0][1], [head[0][1]], "headline", "high")
     elif head:
         answer = _answer("MULTIPLE", None, [t for _, t, _ in head], "headline", None)
-    elif len(rest) == 1 and not is_list:
+    elif len(rest) == 1 and not is_list and not head_others:
         answer = _answer("RESOLVED", rest[0][1], [rest[0][1]], "summary", "medium")
     elif rest:
         answer = _answer("MULTIPLE", None, [t for _, t, _ in rest], "summary", None)

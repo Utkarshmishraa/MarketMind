@@ -23,7 +23,14 @@ NEAR_HOURS = 18      # reworded headlines older than this apart are a later stor
 EXACT_HOURS = 48     # the same headline repeated
 MAX_REPORTS = 12     # reports listed under one story (the count stays honest in provenance)
 
-_NOT_NEWS = re.compile(r"share price, stock price|live streaming|where to watch|live telecast|on tradingview, \d{4}", re.I)
+# T-3946 (live 19 Nov): an outlet's automatic price page per stock ("M&M Share Price Live Updates: M&M Shows Strong
+# Market Performance", joined on a read with Wipro's and Divis Labs' pages of the same template and shown under them)
+# and a bank's recruitment exam ("SBI Clerk Prelims Result 2026: Will SBI Announce the Result Today?", under SBIN)
+# are no market news.
+_NOT_NEWS = re.compile(r"share price, stock price|live streaming|where to watch|live telecast|on tradingview, \d{4}|"
+                       r"share price (today )?live\b|"
+                       r"\b(clerk|po|apprentice) (prelims|mains|result|exam|admit card|recruitment|notification|"
+                       r"scorecard|cut[- ]?off)|\badmit card\b|\bscorecard\b", re.I)
 _MARKET_WORD = re.compile(
     r"\b(stocks?|shares?|sensex|nifty|markets?|nse|bse|sebi|rbi|ipo|q[1-4]|fy\d*|profit|loss|revenue|earnings|results|"
     r"dividend|brokerages?|bank|banks|rupee|dollar|crude|oil|gold|silver|inflation|gdp|tariffs?|fed|bonds?|yields?|"

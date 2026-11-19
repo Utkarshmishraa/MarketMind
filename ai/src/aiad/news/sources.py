@@ -92,7 +92,19 @@ STATIC_KEYWORD_MAP: list[tuple[str, str]] = [
 # words, longest first), they take their words and tag nothing. Listed companies outside the traded universe come from
 # the instrument list itself (aiad.news.universe.other_names: "Mahindra Logistics", "SML Mahindra"); this list holds only
 # what no instrument list names.
-OTHER_NAMES: list[str] = ["anand mahindra", "kotak mahindra", "sbi clerk", "sbi po"]
+# T-3946 (live 19 Nov): "The Reserve Bank of India may raise rates" in a growth story's lede tagged BANKINDIA ("bank of
+# india" inside the central bank's name; the same for the other "... Bank of India" names no F&O list holds); "Shares
+# of NSE surge" took BSE from its lede (the unlisted exchange is the headline's subject); "SBI arrests two men in email
+# scam" is North Carolina's State Bureau of Investigation; "Mahindra Logistics shares plunge" was still under M&M with
+# a current name list (the instrument list's own name of that company did not block it), so it is named here too.
+OTHER_NAMES: list[str] = ["anand mahindra", "kotak mahindra", "sbi clerk", "sbi po",
+                          "reserve bank of india", "central bank of india", "exim bank of india",
+                          "export-import bank of india", "export import bank of india",
+                          "small industries development bank of india",
+                          "nse", "national stock exchange",
+                          "state bureau of investigation", "sbi arrests", "sbi agents", "sbi investigation",
+                          "sbi investigating", "sbi investigates",
+                          "mahindra logistics"]
 
 # Google India queries fallback (server market_config._DEFAULT_INDIA_QUERIES)
 DEFAULT_INDIA_QUERIES: list[str] = [

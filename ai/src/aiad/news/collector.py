@@ -232,10 +232,13 @@ _OTHER_ENTITY = re.compile(r"\s+(securities|life|cards?|mutual funds?|mf|amc|gen
 # company (BSE Ltd) and the exchange every Indian stock trades on. Written beside NSE, after "on/at/from" ("listed on
 # BSE"), or before an index, "-listed", a filing or a data word, it names the exchange, not the company, and tags
 # nothing. "BSE shares jump", "BSE Q2 profit" and "BSE Ltd" still name the company.
-_EXCHANGE_BEFORE = re.compile(r"(?<![a-z0-9])(nse\s*(/|&|,|-)\s*|nse (and|or) |(on|at|from|via)( the)? )$")
+# T-3946 (a Sensex close report under BSE Ltd): "the 30-share BSE benchmark", "BSE barometer" and "BSE gauge" are the
+# Sensex, the exchange's index, like "BSE Sensex".
+_EXCHANGE_BEFORE = re.compile(r"(?<![a-z0-9])(nse\s*(/|&|,|-)\s*|nse (and|or) |(on|at|from|via)( the)? |30[- ]share )$")
 _EXCHANGE_AFTER = re.compile(r"('s)?(\s*(/|&|,|-)\s*nse|\s+(and|or)\s+nse|\s+sensex|\s*-?\s*listed|\s+(filings?|"
                              r"500|100|200|midcap|smallcap|largecap|small ?cap|mid ?cap|index|indices|data|website|"
-                             r"portal|notice|circular|platform|sme|star mf|bulk deal|block deal|closing)"
+                             r"portal|notice|circular|platform|sme|star mf|bulk deal|block deal|closing|benchmark|"
+                             r"barometer|gauge)"
                              r")(?![a-z0-9])")
 
 
@@ -251,20 +254,28 @@ def mask_exchange_mentions(text: str) -> str:
     return out
 
 
-def _matches(body: str, keyword_map: list[tuple[str, str]]) -> list[tuple[int, str, str]]:
-    """(position, symbol, matched name) of every company or asset name in `body`, in reading order."""
+def _scan(body: str, keyword_map: list[tuple[str, str]]) -> tuple[list[tuple[int, str, str]], list[str]]:
+    """The one pass of the name rule over `body`: the (position, symbol, matched name) of every company or asset name
+    in reading order, and the names of the OTHER entities it names (T-3814: a name of the map with no symbol)."""
     n = _normalize(mask_exchange_mentions(body))
     taken: list[tuple[int, int]] = []
     found: list[tuple[int, str, str]] = []
+    others: list[str] = []
     for needle, ticker in sorted(keyword_map, key=lambda kv: len(kv[0]), reverse=True):
         for m in re.finditer(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", n):
             if any(m.start() < end and start < m.end() for start, end in taken):
                 continue
             taken.append((m.start(), m.end()))
-            if not ticker or _OTHER_ENTITY.match(n, m.end()):   # T-3814: another entity's name tags nothing
-                continue
-            found.append((m.start(), ticker, needle))
-    return sorted(found)
+            if not ticker:                                      # T-3814: another entity's name tags nothing
+                others.append(needle)
+            elif not _OTHER_ENTITY.match(n, m.end()):
+                found.append((m.start(), ticker, needle))
+    return sorted(found), others
+
+
+def _matches(body: str, keyword_map: list[tuple[str, str]]) -> list[tuple[int, str, str]]:
+    """(position, symbol, matched name) of every company or asset name in `body`, in reading order."""
+    return _scan(body, keyword_map)[0]
 
 
 def _infer_tickers(body: str, keyword_map: list[tuple[str, str]]) -> list[str]:
