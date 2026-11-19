@@ -6,12 +6,14 @@
 import {describe, expect, it} from 'vitest';
 import {
   DEFAULT_VOICE_PREFS, FAMILY_ORDER, FAMILY_TONES, IDEA_QUEUE_MAX, REPEAT_MAX, REPEAT_MS, SPEAKER_FAMILIES_BEYOND_ACT_NOW, VOICE_PREFS_KEY,
-  boundIdeas, createAlertVoice, drainVoice, dueRepeat, familyOf, groupLine, loadVoicePrefs, noteRepeat, pickVoice, readVoicePrefs, REPEATING_TRADE_EVENTS, repeatsWhileOpen,
+  boundIdeas, createAlertVoice, drainVoice, dueRepeat as dueRepeatIn, familyOf, groupLine, loadVoicePrefs, noteRepeat, pickVoice, readVoicePrefs, REPEATING_TRADE_EVENTS, repeatsWhileOpen,
   sampleLine, saveVoicePrefs, speakerEffects, speechAllowed, spokenContract, spokenLine, toneSeconds,
 } from '../components/alerts-global/alert-voice';
 import {evaluate} from '../components/alerts-global/model';
 
 const NOW = Date.parse('2026-11-17T05:00:00Z');   // 10:30 IST
+// a repeat is judged against the market state (owner 19 Nov 2026: tests/alert-quiet-after-close-19-nov.test.js); these older cases run in session
+const dueRepeat = (repeats, now, isOpen, held = [], market = 'open') => dueRepeatIn(repeats, now, isOpen, held, market);
 const stop = {id: 'stop', event: 'STOP_HIT', severity: 'critical', tradingsymbol: 'NIFTY26NOV25200CE', isNew: true, sound: 'siren', visual: 'flash'};
 const target = {id: 't1', event: 'TARGET_HIT', level: 1, severity: 'good', tradingsymbol: 'PAGEIND26NOV32000CE', symbol: 'PAGEIND', isNew: true, sound: 'coins', visual: 'flash'};
 const ready = (id, ts, rank = 1) => ({id, event: 'READY_VERIFIED', everyEvent: true, verified: true, rank, tradingsymbol: ts, firedAt: NOW, isNew: true, sound: 'double', visual: 'flash'});

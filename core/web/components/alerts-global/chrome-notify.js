@@ -20,7 +20,7 @@ import {ideasBaseUrl} from '@/lib/backend-transport';
 import {ALERT_FOCUS_EVENT, DESK_PATH, alertsHref, tradeLinkOf} from './alert-count';
 import fx from './fx';
 import {soundsToPlay} from './model';
-import {REPEAT_MAX, REPEAT_MS, repeatsWhileOpen, spokenContract, spokenLine} from './alert-voice';
+import {REPEAT_MAX, REPEAT_MS, repeatsWhileOpen, repeatsInMarket, soundsInMarket, spokenContract, spokenLine} from './alert-voice';
 import {alertMessage} from './alert-notice';
 import {LAYOUT} from '@/lib/ui-layout.js';
 
@@ -73,15 +73,20 @@ export const memberIds = (e) => (Array.isArray(e.members) && e.members.length ? 
  *  `quiet` = new alerts not shown, with the reason for the record. Owner 10 Nov 2026 ("make sure the window is not flooded
  *  with alerts"): an alert already notified today (`done`) never pops again; an information alert never pops; repeats of one
  *  alert kind on one contract are ONE notice; at most LAYOUT.alerts.notifyMax notices per read (every critical one always),
- *  the rest share one "+N more alerts" notice. Pure. */
-export function chromePlan(effects, now, freshMs, {done = new Set(), max = LAYOUT.alerts.notifyMax, informational = false} = {}) {
+ *  the rest share one "+N more alerts" notice. Owner 19 Nov 2026 (market state, ./alert-session.js): an alert in `outside` (the
+ *  market is closed: the panel lists it, nothing pops up or rings) is not shown and is recorded; one in `hold` (the market state is
+ *  not known yet) is neither shown nor marked, so it is judged again when the schedule arrives. Pure. */
+export function chromePlan(effects, now, freshMs, {done = new Set(), max = LAYOUT.alerts.notifyMax, informational = false, outside = new Set(), hold = new Set()} = {}) {
   const due = [], quiet = [];
   for (const e of soundsToPlay(effects)) {
     if (done.has(e.id) && memberIds(e).every((id) => done.has(id))) continue;
+    if (hold.has(e.id)) continue;
     const at = e.firedAt ?? e.at;
-    if (e.severity === 'info' || (isInformational(e) && !informational)) quiet.push({id: e.id, reason: 'information never pops up'});
-    // T-4239: a takeable idea notifies only inside the session window (the server's own answer, core/shared/session.py); an alert
-    // that protects money (alert-voice REPEATING_TRADE_EVENTS) never waits for it
+    if (outside.has(e.id)) quiet.push({id: e.id, reason: 'market closed: listed in the panel only'});
+    else if (e.severity === 'info' || (isInformational(e) && !informational)) quiet.push({id: e.id, reason: 'information never pops up'});
+    // T-4239: a takeable idea notifies only inside the session window (the server's own answer, core/shared/session.py) AND, with
+    // the market state above, only while the market is open; an alert that protects money (alert-voice REPEATING_TRADE_EVENTS)
+    // never waits for the server's flag, but it too only while the market is open (outside / hold above)
     else if (e.everyEvent && e.notice && e.notice.live === false && !repeatsWhileOpen(e)) quiet.push({id: e.id, reason: 'outside the session window'});
     else if (Number.isFinite(at) && now - at > freshMs) quiet.push({id: e.id, reason: 'too old when a tab read it'});
     else due.push(e);
@@ -205,13 +210,15 @@ export function minuteRoom(times, now, cap = LAYOUT.alerts.notifyPerMinute) {
 }
 
 /** Which protective alerts say themselves again now: still listed, not acknowledged, under REPEAT_MAX plays, REPEAT_MS after
- *  the last notice. An alert that is no longer in `effects`, is acknowledged or has had its plays leaves `repeats`. Pure on `repeats`. */
-export function dueRepeats(map, effects, now, isAcked = () => false) {
-  const due = [];
+ *  the last notice. An alert that is no longer in `effects`, is acknowledged or has had its plays leaves `repeats`. Owner 19 Nov 2026
+ *  (market state, ./alert-session.js): a trade alert repeats only while the market is open (paused otherwise, dropped with its day);
+ *  a system alert at any hour; no `market` = not open. Pure on `repeats`. */
+export function dueRepeats(map, effects, now, isAcked = () => false, market = 'unknown') {
+  const due = [], day = fx.istDayOf(now);
   for (const [id, r] of [...map]) {
     const e = (effects || []).find((x) => x.id === id);
-    if (!e || (e.why || []).includes('acknowledged') || isAcked(id) || r.plays >= REPEAT_MAX) { map.delete(id); continue; }
-    if (now >= r.next) due.push(e);
+    if (!e || (e.why || []).includes('acknowledged') || isAcked(id) || r.plays >= REPEAT_MAX || (!repeatsInMarket(e, 'closed') && r.day && r.day !== day)) { map.delete(id); continue; }
+    if (now >= r.next && repeatsInMarket(e, market)) due.push(e);
   }
   return due;
 }
@@ -227,14 +234,18 @@ function popup(e, monitor, repeat = false) {
 }
 
 /** The hook's one call, in the alert read (useGlobalAlerts ingest). `plays` = this tab owns sound; `readOnly` must be false.
- *  `isAcked(id)` = the owner has seen it (a protective alert stops repeating). */
-export function offerToChrome(effects, {plays, readOnly, monitor = null, now = Date.now(), isAcked = () => false}) {
+ *  `isAcked(id)` = the owner has seen it (a protective alert stops repeating). `market` = 'open' | 'closed' | 'unknown'
+ *  (./alert-session.js marketState; owner 19 Nov 2026): only system health notifies while the market is closed; while the state is
+ *  not known a protective trade alert (stop, plan exit ...) notifies once and never repeats (a silent stop is worse than one needless
+ *  notice), and the rest wait unmarked until the state is known (judged again on the next read). */
+export function offerToChrome(effects, {plays, readOnly, monitor = null, now = Date.now(), isAcked = () => false, market = 'unknown'}) {
   if (!plays || readOnly !== false) return;
   const state = chromeState();
   if (state === 'unsupported') return;
   const day = fx.istDayOf(now), done = readNotified(day);
   const informational = informationOn();
-  const {show: fresh, quiet} = chromePlan(effects, now, fx.CONFIG.fresh_seconds * 1000, {done, informational});
+  const idsOf = (m) => new Set(market === m ? (effects || []).filter((e) => !soundsInMarket(e, market)).map((e) => e.id) : []);
+  const {show: fresh, quiet} = chromePlan(effects, now, fx.CONFIG.fresh_seconds * 1000, {done, informational, outside: idsOf('closed'), hold: idsOf('unknown')});
   for (const q of quiet) if (!done.has(q.id)) { done.add(q.id); record(q.id, 'NOTIFY_NOT_SHOWN', q.reason); }
   let room = minuteRoom(sentAt, now);
   let wrote = false;
@@ -248,7 +259,7 @@ export function offerToChrome(effects, {plays, readOnly, monitor = null, now = D
     try {
       popup(e, monitor);
       sentAt.push(now); room -= 1;
-      if (repeatsWhileOpen(e) && e.flow !== 'group' && e.flow !== 'summary') repeats.set(e.id, {plays: 0, next: now + REPEAT_MS});
+      if (repeatsWhileOpen(e) && e.flow !== 'group' && e.flow !== 'summary') repeats.set(e.id, {plays: 0, next: now + REPEAT_MS, day});
       members.forEach((id) => record(id, 'NOTIFY_SHOWN', members.length > 1 || e.flow === 'group' || e.flow === 'summary' ? 'grouped' : ''));
     } catch (err) {
       console.warn('Chrome refused a notification', err);
@@ -256,7 +267,7 @@ export function offerToChrome(effects, {plays, readOnly, monitor = null, now = D
     }
   }
   if (state === 'on') {
-    for (const e of dueRepeats(repeats, effects, now, isAcked)) {   // protective alerts only (repeats holds no other kind)
+    for (const e of dueRepeats(repeats, effects, now, isAcked, market)) {   // protective alerts only (repeats holds no other kind)
       if (room <= 0 && e.severity !== 'critical') continue;
       try { popup(e, monitor, true); sentAt.push(now); room -= 1; const r = repeats.get(e.id); r.plays += 1; r.next = now + REPEAT_MS; } catch { repeats.delete(e.id); }
     }

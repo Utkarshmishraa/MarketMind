@@ -32,7 +32,7 @@ beforeEach(async () => {
 });
 afterEach(() => vi.unstubAllGlobals());
 const flush = () => new Promise(r => setTimeout(r, 0));
-const owner = {plays: true, readOnly: false, now: NOW};
+const owner = {plays: true, readOnly: false, now: NOW, market: 'open'};   // owner 19 Nov 2026: a trade alert notifies only while the market is open (tests/alert-quiet-after-close-19-nov.test.js)
 
 describe('the words', () => {
   it('holds kind, symbol and a plain status, and no price, P&L or alert title', () => {
