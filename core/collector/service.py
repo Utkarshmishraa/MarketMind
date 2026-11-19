@@ -656,7 +656,10 @@ class Engine:
         opened = _session_open_at(today)
         if self.warmup["state"] != "done" or opened is None or minute < opened + timedelta(minutes=1) or past_idle:
             return                                              # _backfill needs at least one closed minute of the session
-        if not self._credential_ready():
+        # T-3864: off the event loop. It is a blocking read of market-data's /health with a 3 s timeout, asked every
+        # session tick (10 s) while a late login is awaited; on the loop, a slow or restarting market-data stopped
+        # every tick and every answer of this service for up to 3 s each time.
+        if not await asyncio.to_thread(self._credential_ready):
             return
         self._warm_cred_missing = False
         emit("rewarm_after_late_login", day=today.isoformat())
@@ -792,7 +795,7 @@ class Engine:
                 await asyncio.to_thread(self._plan_raw_capture, self.raw_capture, day)
             except Exception as exc:
                 emit("raw_capture_plan_failed", error=type(exc).__name__)
-        self._warm_cred_missing = bool(self.auto_backfill and not self._credential_ready())
+        self._warm_cred_missing = bool(self.auto_backfill and not await asyncio.to_thread(self._credential_ready))
         self.warmup.update(state="loading history", done=0, total=len(self.runtimes), failed=0)
         sessions = self._sessions_needed()
         warm = self._mods["warmup"]

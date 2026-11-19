@@ -68,6 +68,32 @@ def test_rewarm_waits_for_a_closed_minute_and_stops_at_the_close(tmp_path, monke
     assert counts2 == [0]                                       # after idle_after nothing is re-warmed
 
 
+def test_the_login_check_never_runs_on_the_event_loop(tmp_path, monkeypatch):
+    """T-3864: the check is a blocking read of market-data's /health (3 s timeout), asked at the session start and then
+    every session tick while a late login is awaited. Old code: it ran on the event loop, so a slow or restarting
+    market-data stopped every tick and every answer of the collector for up to 3 s each time."""
+    import threading
+    seen = []
+    clock = [at(9, 46)]
+
+    def get(*_args, **_kwargs):
+        seen.append(threading.current_thread())
+        return type("Health", (), {"status_code": 200, "json": lambda self: {"kite_logged_in": False}})()
+    monkeypatch.setattr(httpx, "get", get)
+
+    async def run():
+        eng = engine(tmp_path, clock, [(None, None)])
+        await eng.start()
+        await eng._session_tick()                               # the session start asks once
+        clock[0] = at(10, 0)
+        await eng._session_tick()                               # the late-login check
+        await eng.shutdown()
+        return threading.current_thread()
+
+    loop_thread = asyncio.run(run())
+    assert len(seen) >= 2 and loop_thread not in seen
+
+
 def test_retry_window_uses_the_calendar():
     ts = lambda d, h, m: datetime(2026, 10, d, h, m, tzinfo=service.IST).timestamp()   # noqa: E731
     assert service.retry_window_open(ts(6, 8, 45), CAL) and service.retry_window_open(ts(6, 15, 44), CAL)
