@@ -137,7 +137,7 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 .chip[data-chip='phase'] { min-width: var(--chip-phase-w); --short-w: var(--chip-phaseShort-w); }
 .chip[data-chip='kite'] { min-width: var(--chip-kite-w); --short-w: var(--chip-kiteShort-w); }
 .chip[data-control='status-why'] { min-width: var(--chip-status-w); }
-.chip[data-tone='act'] { border-color: var(--actL); }
+.chip[data-tone='act'] { border-color: var(--actL); color: var(--act); }
 .chip[data-tone='crit'] { border-color: var(--critL); color: var(--crit); }
 .chip[data-tone='ok'] { color: var(--ok); }
 .dayLine { font-weight: 400; }
