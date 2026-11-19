@@ -143,3 +143,25 @@ def test_ticks_latest_answers_ready_json_with_the_same_body():
     assert set(body) == {"ws", "ticks", "subscribed", "refused", "as_of"} and body["refused"] == []
     assert body["ticks"]["7"] == _Col().watch_view([7])["ticks"]["7"] and body["subscribed"] == [7, 8]
     assert reply.media_type == "application/json"
+
+
+def test_a_failed_open_of_the_next_hour_file_loses_nothing_and_retires_the_old_file_once(tmp_path, monkeypatch):
+    """Review 19 Nov: the finished hour file went to the syncer but stayed the writer's current handle; when opening the
+    next hour's file failed (disk, permissions), the next append retired the same handle again and flushed it after the
+    syncer had closed it. Now the handle belongs to the syncer alone and the next append simply tries the open again."""
+    _Disk(monkeypatch)
+    w = SpoolWriter(tmp_path, fsync_every_s=3600, background_sync=True)
+    w.append(_tick(0, hour=10))
+    blocked = tmp_path / "spool" / DAY.isoformat() / "ticks-11.ndjson"
+    blocked.mkdir()                                   # opening it as a file fails
+    try:
+        w.append(_tick(1, hour=11))
+        raise AssertionError("the open should have failed")
+    except OSError:
+        pass
+    assert len(w._retired) == 1
+    assert w.sync_now() == 1 and w._retired == []     # the old file is fsynced and closed once
+    blocked.rmdir()
+    assert w.append(_tick(2, hour=11)) == 2           # the writer carries on in the new file
+    w.close()
+    assert list(replay_spool(tmp_path, DAY)) == [_tick(0, 10), _tick(2, 11)]

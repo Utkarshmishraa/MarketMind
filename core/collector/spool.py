@@ -386,7 +386,8 @@ class SpoolWriter:
         if self._fh is not None and self.background_sync:
             self._fh.flush()
             self._retired.append(self._fh)       # T-3864: the syncer fsyncs and closes the finished hour file
-            self._dirty = False
+            self._fh, self._path, self._dirty = None, None, False   # owned by the syncer now: a failed open below must
+            #                                                       not leave this handle to be retired a second time
         elif self._fh is not None:
             self._sync()
             self._fh.close()
