@@ -8,20 +8,9 @@
 import {useEffect, useState} from 'react';
 import PayoffChart from '@/components/trades/strategies/PayoffChart';
 import {isTrustedAppHostname} from '@/lib/backend-transport';
-import {deskApi} from '@/lib/desk-shared';
+import {addToBasket} from '@/lib/strategy-basket';
 import {exactMoney, fixed} from '@/lib/ui-core/money.js';
 import styles from './DeskView.module.css';
-
-/** The basket's address through the app's ideas proxy (the one rule of lib/desk-shared). */
-export const basketUrl = () => deskApi('/strategy-basket');
-
-async function addToBasket(alertId) {
-  const r = await fetch(basketUrl(), {method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({alert_id: alertId})});
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : `HTTP ${r.status}`);
-  return d;
-}
 
 /** "Max loss ₹5,000" or "not capped" in words; the same for the profit. */
 export const capText = value => (typeof value === 'number' ? exactMoney(value, {digits: 0}) : 'not capped');

@@ -7,7 +7,8 @@ import {renderToStaticMarkup} from 'react-dom/server';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/ideas', useRouter: () => ({push: () => {}}),
   useSearchParams: () => new URLSearchParams('')}));
-const {default: StrategyIdeaCard, capText, legText, moneyLines, basketUrl} = await import('../components/desk/StrategyIdeaCard.jsx');
+const {default: StrategyIdeaCard, capText, legText, moneyLines} = await import('../components/desk/StrategyIdeaCard.jsx');
+const {basketUrl} = await import('../lib/strategy-basket.js');
 const {caseCards} = await import('../components/desk/DeskView.jsx');
 
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim();
