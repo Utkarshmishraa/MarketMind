@@ -43,7 +43,10 @@ export function settingValue(row) {
 /** "120" + "seconds" -> "120 seconds"; only a plain number takes the unit. */
 export const withUnit = (text, unit) => (unit && /^-?\d[\d,.]*$/.test(String(text)) ? `${text} ${displayWords(unit)}` : text);
 
-export const settingLabel = row => displayWords(String(row?.label || row?.name || row?.key || row?.id || 'Setting').replace(/[._-]+/g, ' '));
+// T-3963 ('Stock in play: news in the last hours (advisory, RESEARCH)'): the registry's provenance word in a label reads
+// as a word, not as a shouted code
+export const settingLabel = row => displayWords(String(row?.label || row?.name || row?.key || row?.id || 'Setting').replace(/[._-]+/g, ' ')
+  .replace(/\b(RESEARCH|ADVISORY)\b/g, w => w.toLowerCase()));
 
 /** A setting row as the page shows it: label, value text or lines, the hover (anchored time, source) and its
  *  enforcement chip (never overridable, override with a written reason, advisory, not enforced...). */

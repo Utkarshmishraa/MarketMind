@@ -4,6 +4,7 @@ import {plainCode, plainLabel} from '@/lib/ui-core/plain-words.js';
 import {withoutCodes} from '@/lib/plain-words';
 import {istClock, istDate} from '@/lib/ist-format.js';
 import {LAYOUT} from '@/lib/ui-layout.js';
+import {PAGE_NAMES} from '@/lib/page-names';
 
 export const WINDOWS = Object.freeze([
   {id: '15m', label: 'Last 15 min'}, {id: '1h', label: 'Last hour'}, {id: 'today', label: 'Today'}, {id: 'custom', label: 'Custom'},
@@ -58,7 +59,7 @@ export const plainMessage = (text) => KNOWN_CODES.reduce((s, [rx, words]) => s.r
 // 503"; the whole-day log in raw monospace): ONE formatter turns a logged line into one plain sentence ("Ideas: settings
 // read slow, 805 ms against 500 ms, 14 times in 15 min"); the raw text stays in the row's details ("As logged") and
 // behind the whole-day log's "Raw lines" switch.
-const PATH_WORDS = {'config-context': 'settings', 'operations/board': 'status board', 'operations/logs': 'logs', 'session/mode': 'session',
+const PATH_WORDS = {'config-context': 'settings', 'desk/idea': 'idea', 'operations/board': 'status board', 'operations/logs': 'logs', 'session/mode': 'session',
   'premarket-plan': 'pre-market plan', 'view/system': 'System page', health: 'health check'};
 const STATE_WORDS = {DEGRADED: 'partly working', OK: 'OK', FAILED: 'failed', FAILING: 'failing', DOWN: 'down', UP: 'up', STALE: 'old',
   RECOVERED: 'recovered', TIMEOUT: 'timed out', SUCCESS: 'succeeded', SKIPPED: 'skipped', RUNNING: 'running'};
@@ -81,8 +82,25 @@ export function splitFields(text) {
 const pathWords = (path) => {
   const p = String(path || '').replace(/^\/+|\/+$/g, '');
   const hit = Object.keys(PATH_WORDS).find((k) => p === k || p.startsWith(`${k}/`) || p.endsWith(`/${k}`));
-  return hit ? PATH_WORDS[hit] : p.split(/[/_-]+/).filter(Boolean).join(' ');
+  // a route's placeholder ("{event_id}") is not a word
+  return hit ? PATH_WORDS[hit] : p.split('/').filter((w) => w && !/^\{.*\}$/.test(w)).join(' ').split(/[_-]+/).filter(Boolean).join(' ');
 };
+// T-3963 (live 17 Nov 2026, Logs warnings: 'api:market data service /api/kite/charges/legs ... (strategy-math 25)',
+// 'apiORCHESTRATOR /api/ideas/mood/indices'): a slow-read line names what was slow. Its `symbol` is one of
+// "read:<path>" (the browser's read), "api:<PROGRAM> <route>" (the service's own answer) or "page:<page id>".
+function slowSubject(symbol) {
+  const s = String(symbol || '');
+  const read = /^read:\/api\/([a-z-]+)\/(.+)$/.exec(s);
+  if (read) return `${serviceWord(read[1])}: ${pathWords(read[2])} read`;
+  const api = /^api:([A-Za-z_]+)\s+(\/\S*)$/.exec(s);
+  if (api) {
+    const who = programWord(api[1]);
+    return `${who.charAt(0).toUpperCase()}${who.slice(1)}: its ${pathWords(api[2].replace(/^\/api\/[a-z-]+\//, ''))} answer`;
+  }
+  const page = /^page:(.+)$/.exec(s);
+  if (page) return `${PAGE_NAMES[page[1]] || pathWords(page[1])} page`;
+  return null;
+}
 const secondsWords = (n) => (n >= 120 ? `${Math.round(n / 60)} min` : `${n} s`);
 const stateWords = (s) => s.replace(/\b[A-Z]{2,}\b/g, (w) => STATE_WORDS[w] ?? w);
 
@@ -95,15 +113,22 @@ export function plainLogText(text, service = '') {
   const {head, fields} = splitFields(s);
   let sentence = head;
   if (Object.keys(fields).length) {
-    const read = /^read:\/api\/([a-z-]+)\/(.+)$/.exec(fields.symbol || '');
-    const subject = read ? `${serviceWord(read[1])}: ${pathWords(read[2])} read` : [head, fields.symbol].filter(Boolean).join(' · ');
+    const named = slowSubject(fields.symbol);
+    const subject = named || [head, fields.symbol].filter(Boolean).join(' · ');
     let what = fields.error || fields.reason || fields.detail || '';
-    const slow = /takes (\d[\d,.]*) ?ms \(budget (\d[\d,.]*) ?ms\)/i.exec(what);
-    if (slow) what = `slow, ${slow[1]} ms against ${slow[2]} ms`;
+    // "takes 805 ms (budget 500 ms)", "answers in 6.1 s (budget 300 ms)", "takes 6.5 s to finish (budget 2.0 s)"
+    const slow = /(?:takes|answers in) (\d[\d,.]* ?(?:ms|s))(?: to finish)? \(budget (\d[\d,.]* ?(?:ms|s))\)/i.exec(what);
+    if (slow) what = `slow, ${slow[1]} against ${slow[2]}`;
+    // the line that ends an incident carries no reason: it says the read is back, and after how long
+    const back = !slow && Boolean(named) && !what && /\brecovered\b/i.test(head);
+    if (back) {
+      const over = Number(fields.over_s);
+      what = `back within its time${Number.isFinite(over) && over > 0 ? ` after ${secondsWords(Math.round(over))}` : ''}`;
+    }
     const count = Number(fields.count ?? fields.times ?? fields.occurrences);
     const windowS = Number(fields.window_s ?? fields.window_seconds);
     const times = Number.isFinite(count) && count > 1 ? `${count} times${Number.isFinite(windowS) && windowS > 0 ? ` in ${secondsWords(windowS)}` : ''}` : '';
-    sentence = slow ? `${subject} ${what}` : [subject, what].filter(Boolean).join(': ');
+    sentence = slow || back ? `${subject} ${what}` : [subject, what].filter(Boolean).join(': ');
     if (times) sentence += `, ${times}`;
   }
   sentence = stateWords(sentence)

@@ -20,8 +20,8 @@ describe('T-3809 slow pages and APIs', () => {
     expect(merged.map(i => i.kind)).toEqual(['read', 'read']);
     expect(merged[0].server.p95_ms).toBe(2214);
     const view = slowView({enabled: true, incidents: 0, items});
-    expect(view.rows.map(r => r.name)).toEqual(['Trades · personal strategy workbench', 'Ideas · mood indices']);
-    expect(view.rows[0].text).toContain('the service itself answers in');
+    expect(view.rows.map(r => r.name)).toEqual(['Ideas · mood indices', 'Trades · personal strategy workbench']);   // T-3963: slowest first
+    expect(view.rows[1].text).toContain('the service itself answers in');
   });
 
   it('review S4: a merged row keeps the service side incident, and an incident makes the card urgent', () => {
