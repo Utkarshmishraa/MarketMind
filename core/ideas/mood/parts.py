@@ -171,6 +171,22 @@ def positioning(chain: Any, atm: Any, cfg: dict, *, pcr_bias: str | None, buildu
     rows = strike_rows(chain)
     if not rows or not real(atm):
         return missing("positioning", "no option chain was served for this underlying", source=source, as_of=as_of)
+    # T-4032 (live 17 and 19 Nov 2026: NIFTY Next 50 voted "put-call ratio 0.274 leans down" on a chain with no contract
+    # traded and no change in open interest, SENSEX 50 read "balanced" with no open interest at all): a chain nobody
+    # holds or nobody traded today is not today's positioning. It has no reading and says why (zero is the floor: no
+    # liquidity cut-off is invented here).
+    held = {side: sum(leg(r, side, "openInterest") or 0 for r in rows) for side in ("CE", "PE")}
+    traded = {side: sum(leg(r, side, "totalTradedVolume") or 0 for r in rows) for side in ("CE", "PE")}
+    quiet = {"call_oi": int(held["CE"]), "put_oi": int(held["PE"]), "calls_traded": int(traded["CE"]),
+             "puts_traded": int(traded["PE"])}
+    if min(held.values()) <= 0:
+        return missing("positioning", "the served option chain holds no open positions on "
+                       + ("either side" if max(held.values()) <= 0 else "the call side" if held["CE"] <= 0 else "the put side")
+                       + ", so there is no option positioning to read", facts=quiet, source=source, as_of=as_of)
+    if min(traded.values()) <= 0:
+        return missing("positioning", "no " + ("call or put" if max(traded.values()) <= 0 else "call" if traded["CE"] <= 0 else "put")
+                       + " of the served option chain has traded today, so its open positions are not read as today's"
+                       " positioning", facts=quiet, source=source, as_of=as_of)
     oi = oi_change_near_money(rows, atm, int(c["oi_change_strikes_each_side"]))
     wl = walls(rows)
     iv_now = atm_iv(rows, atm)
