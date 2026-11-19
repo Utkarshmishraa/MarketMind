@@ -41,9 +41,10 @@ describe('T-4227: the restart counts name their windows', () => {
   const svc = {id: 'svc-web', title: 'Web', health: 'OK', reasons: [], startingSince: null,
     stats: [{key: 'restarts', value: '0'}, {key: 'stack_restarts', value: '4'}]};
   it('4 restarts in 24 h with the app, 3 of them today (the Daily reliability card)', () => {
-    expect(serviceRow(svc, {appToday: 3}).since).toBe('4 restarts with the app in 24 h (3 today)');
-    expect(serviceRow(svc, {appToday: 4}).since).toBe('4 restarts with the app in 24 h');
-    expect(serviceRow(svc).since).toBe('4 restarts with the app in 24 h');
+    const row = serviceRow(svc, {appToday: 3});
+    expect(row.since).toBe('4 app restarts in 24 h');   // six words at most on a face
+    expect(row.sinceTitle).toContain('3 of them today');
+    expect(serviceRow(svc).since).toBe('4 app restarts in 24 h');
   });
 });
 

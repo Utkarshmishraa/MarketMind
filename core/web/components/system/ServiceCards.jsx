@@ -54,14 +54,15 @@ export function serviceRow(svc, {memory = null, panel = null, restarts = null, a
       : restartsToday && restartsToday !== '0' ? `${restartsToday} restart${restartsToday === '1' ? '' : 's'} in 24 h`
         // T-4227 (live 19 Nov: Daily reliability '3 whole-app restarts this day', this table '4 restarts with the app'):
         // this table counts the last 24 h, the Daily reliability card the day since midnight; the row says both
-        : restartsToday === '0' ? (withApp && withApp !== '0' ? `${withApp} restart${withApp === '1' ? '' : 's'} with the app in 24 h${appToday !== null && appToday !== Number(withApp) ? ` (${appToday} today)` : ''}` : 'No restart in 24 h')
+        : restartsToday === '0' ? (withApp && withApp !== '0' ? `${withApp} app restart${withApp === '1' ? '' : 's'} in 24 h` : 'No restart in 24 h')
           // T-3809 (17 Nov: Jobs and Collector "Not known"): a service the board does not probe says when its
           // container started (the watchdog's memory sample carries Docker's start time)
           : memory?.started ? `Up since ${upSince(memory.started)}` : 'Not tracked';
   const error = svc.health === 'OK' || svc.health === 'RESTING' ? (svc.reasons[0] || 'None')
     : svc.message || svc.reasons[0] || 'No health answer';
   return {id: svc.id, name, title: svc.title, health: svc.health, tone: healthTone(svc.health),
-    state: `${healthWord(svc.health)}${svc.degrading ? ' · slowing' : ''}`, since, memory: memory ? memory.value : 'Not sampled yet',
+    state: `${healthWord(svc.health)}${svc.degrading ? ' · slowing' : ''}`, since,
+    sinceTitle: withApp && withApp !== '0' && appToday !== null ? `Restarts of the whole app in the last 24 h; ${appToday} of them today (the Daily reliability card counts the day).` : undefined, memory: memory ? memory.value : 'Not sampled yet',
     memoryWatch: memory?.level === 'watch', error: plainCode(error), panel};
 }
 
@@ -103,7 +104,7 @@ function ServicesTable({rows, byId}) {
   const columns = [
     {key: 'name', header: 'Service', render: r => <ServiceName row={r} svc={byId[r.id]} />, sortValue: r => r.title},
     {key: 'state', header: 'State', render: r => <Chip tone={r.tone}>{r.state}</Chip>, sortValue: r => r.tone},
-    {key: 'since', header: 'Since', render: r => r.since},
+    {key: 'since', header: 'Since', render: r => <span title={r.sinceTitle}>{r.since}</span>},
     {key: 'memory', header: 'Memory', render: r => (r.memoryWatch ? <Chip tone="act">{r.memory}</Chip> : r.memory)},
     // a glance on the face (at most six words); the whole sentence is the cell's tooltip and the row's drawer
     {key: 'error', header: 'Last error', render: r => <span title={r.error}>{glanceWords(r.error)}</span>},
