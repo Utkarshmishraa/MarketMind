@@ -37,7 +37,7 @@ import {useHeldChoice} from '@/lib/held-choice';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {byUrgency, orderedSections} from '@/lib/urgency';
 import {useShellSession} from '@/lib/shell-session';
-import { NOT_TRACKED, coverageLine, recordedSymbols, withServiceCoverage } from './lib/index-list';
+import { NOT_RECORDED, NOT_TRACKED, coverageLine, recordedSymbols, withServiceCoverage } from './lib/index-list';
 
 /** T-3984: the one quiet line for an index whose option positions market-data does not record. */
 export const notRecordedWords = symbol => `Option positions are not recorded for ${indexName(symbol)}.`;
@@ -526,15 +526,19 @@ export function TablesSection({ ctx, indices = null }) {
   const nearest = expiries[0] || data.chain?.data?.expiry || null;
   const [picked, setPicked] = useState(null);
   const expiry = picked && picked !== nearest && expiries.includes(picked) ? picked : null;   // null: the nearest
-  const picks = symbolPicks({ indices }).indices.filter(i => i.recorded);
+  // T-3995 (live 17 Nov 2026: the page's top row named 9 indices, this row 7): every index of the one list, in its order;
+  // one without recorded option data stays in the row, disabled and labelled, never dropped
+  const picks = symbolPicks({ indices }).indices;
   return (
     <section id="option-tables" className={`ui-card ${s.tablesSection}`} data-full-width="" data-testid="option-tables-section" aria-label={`Option tables · ${symbol}`}>
       <header className={`ui-card-head ${s.tablesHead}`} data-tables-head="">
         <h2 className="ui-card-title">Option tables · {symbol}</h2>
         <div role="group" aria-label="Index" className={s.tablesPicks}>
-          {picks.map(i => (
-            <Link key={i.symbol} href={researchHref(i.symbol, indices)} scroll={false} className="ui-btn" data-index={i.symbol}
+          {picks.map(i => (i.recorded
+            ? <Link key={i.symbol} href={researchHref(i.symbol, indices)} scroll={false} className="ui-btn" data-index={i.symbol} data-recorded="yes"
               aria-current={i.symbol === symbol ? 'page' : undefined} data-pressed={i.symbol === symbol ? 'yes' : undefined}>{i.label}</Link>
+            : <button key={i.symbol} type="button" className="ui-btn" data-index={i.symbol} data-recorded="no" disabled
+              title={`${i.label}: option data not recorded`}>{i.label} · {NOT_RECORDED.toLowerCase()}</button>
           ))}
         </div>
         <div role="group" aria-label="Expiry" className={s.tablesPicks}>
