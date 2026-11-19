@@ -60,7 +60,7 @@ export function happenedLine(r) {
   const parts = [at(r.target_1_at, 'target 1'), at(r.target_2_at, 'target 2'), at(r.target_3_at, 'target 3'), at(r.stop_at, 'stop touched'),
     r.exit_at ? `ended ${istClock(r.exit_at)}${r.exit_reason ? `: ${r.exit_reason}` : ''}` : (r.exit_reason || null)].filter(Boolean);
   const range = isNum(r.best_price) && isNum(r.worst_price) ? `best ${price(r.best_price)}, worst ${price(r.worst_price)} after entry` : null;
-  return [...parts, range].filter(Boolean).join(' · ') || (r.alerted ? 'Not decided yet' : DASH);
+  return [...parts, range].filter(Boolean).join(' · ') || (r.alerted ? (r.verdict === 'UNDECIDED' ? 'Outcome not stored yet' : 'Not decided yet') : DASH);   // T-4272: one wording with the verdict chip
 }
 
 const COLUMNS = [

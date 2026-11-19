@@ -43,6 +43,8 @@ describe('Trades > Day review', () => {
     expect(happenedLine(ROW())).toBe('target 1 13:20 · ended 15:20: target 1 was reached · best 470.00, worst 395.00 after entry');
     expect(happenedLine(ROW({alerted: false, target_1_at: null, exit_at: null, exit_reason: null, best_price: null, worst_price: null}))).toBe('—');
     expect(happenedLine(ROW({target_1_at: null, exit_at: null, exit_reason: null, best_price: null, worst_price: null}))).toBe('Not decided yet');
+    // T-4272: an undecided row's "what happened" no longer says "Not decided yet" beside a verdict of its own
+    expect(happenedLine(ROW({verdict: 'UNDECIDED', target_1_at: null, exit_at: null, exit_reason: null, best_price: null, worst_price: null}))).toBe('Outcome not stored yet');
     expect(levelsLine(ROW())).toBe('entry 410.50 · stop 380.00 (trailed up from 350.00 at 13:40) · T1 450.00 · T2 480.00');
   });
   it('draws the strip, the filters, the day buttons and the CSV link of the chosen cut', () => {
