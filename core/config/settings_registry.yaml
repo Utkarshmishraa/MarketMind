@@ -11324,6 +11324,54 @@ settings:
       direction: any
       legs: [{side: SELL, type: PE, lots: 1, strike: {rule: DELTA, target: 0.20}}, {side: BUY, type: PE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: -4}}, {side: SELL, type: CE, lots: 1, strike: {rule: DELTA, target: 0.20}}, {side: BUY, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 2, n: 4}}]
       exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: null}
+    LONG_STRANGLE:
+      direction: any
+      legs: [{side: BUY, type: CE, lots: 1, strike: {rule: ATM, n: 4}}, {side: BUY, type: PE, lots: 1, strike: {rule: ATM, n: -4}}]
+      exits: {target_pct: 50.0, target_of: DEBIT, stop_pct: 40.0, time_stop_sessions: 3}
+    IRON_BUTTERFLY:
+      direction: any
+      legs: [{side: SELL, type: CE, lots: 1, strike: {rule: ATM, n: 0}}, {side: SELL, type: PE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: 0}}, {side: BUY, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: 4}}, {side: BUY, type: PE, lots: 1, strike: {rule: FROM_LEG, leg: 1, n: -4}}]
+      exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: null}
+    REVERSE_IRON_CONDOR:
+      direction: any
+      legs: [{side: BUY, type: PE, lots: 1, strike: {rule: DELTA, target: 0.3}}, {side: SELL, type: PE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: -4}}, {side: BUY, type: CE, lots: 1, strike: {rule: DELTA, target: 0.3}}, {side: SELL, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 2, n: 4}}]
+      exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+    LONG_CALL_BUTTERFLY:
+      direction: any
+      legs: [{side: BUY, type: CE, lots: 1, strike: {rule: ATM, n: -4}}, {side: SELL, type: CE, lots: 2, strike: {rule: FROM_LEG, leg: 0, n: 4}}, {side: BUY, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 1, n: 4}}]
+      exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+    SHORT_CALL_BUTTERFLY:
+      direction: any
+      legs: [{side: SELL, type: CE, lots: 1, strike: {rule: ATM, n: -4}}, {side: BUY, type: CE, lots: 2, strike: {rule: FROM_LEG, leg: 0, n: 4}}, {side: SELL, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 1, n: 4}}]
+      exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+    LONG_PUT_BUTTERFLY:
+      direction: any
+      legs: [{side: BUY, type: PE, lots: 1, strike: {rule: ATM, n: 4}}, {side: SELL, type: PE, lots: 2, strike: {rule: FROM_LEG, leg: 0, n: -4}}, {side: BUY, type: PE, lots: 1, strike: {rule: FROM_LEG, leg: 1, n: -4}}]
+      exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+    LONG_CALL_CONDOR:
+      direction: any
+      legs: [{side: BUY, type: CE, lots: 1, strike: {rule: ATM, n: -6}}, {side: SELL, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: 4}}, {side: SELL, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 1, n: 4}}, {side: BUY, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 2, n: 4}}]
+      exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+    SHORT_CALL_CONDOR:
+      direction: any
+      legs: [{side: SELL, type: CE, lots: 1, strike: {rule: ATM, n: -6}}, {side: BUY, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: 4}}, {side: BUY, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 1, n: 4}}, {side: SELL, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 2, n: 4}}]
+      exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+    CALL_BACK_SPREAD:
+      direction: bull
+      legs: [{side: SELL, type: CE, lots: 1, strike: {rule: ATM, n: 0}}, {side: BUY, type: CE, lots: 2, strike: {rule: FROM_LEG, leg: 0, n: 4}}]
+      exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+    PUT_BACK_SPREAD:
+      direction: bear
+      legs: [{side: SELL, type: PE, lots: 1, strike: {rule: ATM, n: 0}}, {side: BUY, type: PE, lots: 2, strike: {rule: FROM_LEG, leg: 0, n: -4}}]
+      exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+    STRIP:
+      direction: bear
+      legs: [{side: BUY, type: CE, lots: 1, strike: {rule: ATM, n: 0}}, {side: BUY, type: PE, lots: 2, strike: {rule: FROM_LEG, leg: 0, n: 0}}]
+      exits: {target_pct: 50.0, target_of: DEBIT, stop_pct: 40.0, time_stop_sessions: 3}
+    STRAP:
+      direction: bull
+      legs: [{side: BUY, type: CE, lots: 2, strike: {rule: ATM, n: 0}}, {side: BUY, type: PE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: 0}}]
+      exits: {target_pct: 50.0, target_of: DEBIT, stop_pct: 40.0, time_stop_sessions: 3}
   label: Multi-leg research templates
   meaning: 'T-3529. Each template''s legs (side, type, lots, strike rule: ATM + n listed strikes, a modelled delta target, or n strikes from another leg), the signal direction it takes and its exits (target % of max profit or debit, stop % of max loss, time stop in sessions, expiry).'
   unit: block
@@ -11346,7 +11394,7 @@ settings:
     underlyings: [NIFTY, BANKNIFTY, SENSEX]
     every_minutes: 15
     min_days_to_expiry: 4
-    templates: [IRON_CONDOR, LONG_STRADDLE, BULL_CALL_DEBIT, BEAR_PUT_DEBIT, BULL_PUT_CREDIT, BEAR_CALL_CREDIT]
+    templates: [IRON_CONDOR, LONG_STRADDLE, BULL_CALL_DEBIT, BEAR_PUT_DEBIT, BULL_PUT_CREDIT, BEAR_CALL_CREDIT, LONG_STRANGLE, IRON_BUTTERFLY, LONG_CALL_BUTTERFLY, REVERSE_IRON_CONDOR, CALL_BACK_SPREAD, PUT_BACK_SPREAD, STRAP, STRIP]
     lots: 1
     max_loss_share_of_room: 1.0
   label: Strategy ideas in Ideas
@@ -12333,6 +12381,8 @@ code_constants:
      reason: "T-3551: the leg count market-data's basket-margin and strategy charges reads accept (1 to 50; market_data/basket_margin.legs_of, kite_charges.legs_of). Kite Connect v3 Margin calculation, https://kite.trade/docs/connect/v3/margins/ (retrieved 2026-11-14), states no limit on the orders of one basket; 50 is an ARCHITECT bound on one request's size, an interface limit, no trading value"}
   - {file: core/shared/contracts/strategy_math.py, class: OPERATIONS, names: ["DEFAULTS"],
      reason: "T-3527: the fallback copy of config/strategy_math.yaml used only when the file is unreadable (the registry rows rules.strategy_* hold the values and their status)"}
+  - {file: core/trades/at_open.py, name: FORWARD_MAX_BASIS, class: TRADING_VALUE, value: 0.05, status: UNCALIBRATED,
+     meaning: "T-3785: a parity forward further than this share (5 %) from the spot carried at the interest rate is read as a stale or one-sided quote, not a dividend and a futures basis, and the leg stays on the labelled approximate basis; a house sanity bound for an information-only model figure, no exchange source sets it"}
   - {file: core/backtest/core/stored_universe.py, name: TURNOVER_SESSIONS, class: TRADING_VALUE, value: 20, status: UNCALIBRATED,
      meaning: "T-2756: the sessions of the backtest liquidity universe's traded-value mean, the same 20 the live rule averages (ideas.ideas.equity.daily_contexts, min_avg_turnover_cr); a house value, no exchange source"}
   - {file: core/backtest/core/continuous.py, name: ROLL_WINDOW_SESSIONS, class: TRADING_VALUE, value: 3, status: UNCALIBRATED,
