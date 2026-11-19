@@ -66,9 +66,12 @@ const SIGN = r => (r > 0 ? `+${r}` : String(r));
 export function partRows(mood) {
   const record = mood?.record?.parts || {};
   return (mood?.parts || []).map(p => {
-    const lean = p.reading == null ? 'no reading' : p.reading > 0 ? 'bullish' : p.reading < 0 ? 'bearish' : 'neutral';
-    return {key: p.key, label: p.name, value: p.reading == null ? 'No data' : `${SIGN(p.reading)} ${lean}`,
-      tone: p.reading == null ? 'info' : p.reading > 0 ? 'ok' : p.reading < 0 ? 'dec' : 'info',
+    // T-3728 (live 19 Nov 2026: SENSEX 50 'balanced', NIFTY FPI 150 'leans down' on a chain with no open interest): a part the
+    // service could not read (a status other than OK, or no reading) draws no lean word, only the service's reason
+    const none = p.reading == null || (p.status != null && p.status !== 'OK');
+    const lean = none ? 'no reading' : p.reading > 0 ? 'bullish' : p.reading < 0 ? 'bearish' : 'neutral';
+    return {key: p.key, label: p.name, value: none ? 'No data' : `${SIGN(p.reading)} ${lean}`,
+      tone: none ? 'info' : p.reading > 0 ? 'ok' : p.reading < 0 ? 'dec' : 'info',
       sentence: inWords([p.reason, p.read_label ? `${cap(p.read_label)}${p.stale ? ', stale' : ''}.` : '', record[p.key]?.text]
         .filter(Boolean).join(' '))};
   });

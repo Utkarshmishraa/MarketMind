@@ -1026,11 +1026,13 @@ def build(result: dict | None, meta: dict | None = None, error: str | None = Non
     quiet = desk_view_silence.silence(rows, parts, result.get("as_of"),
                                       watch.get("scanner") if isinstance(watch, dict) else None,
                                       watch.get("clock") if isinstance(watch, dict) else None, plain)
-    return _body(rows, parts, meta, desk_view_kpis.kpis(result, rows), scanner, quiet)
+    from ideas import desk_view_thin
+    thin = desk_view_thin.thin_indices(rows, result.get("as_of"), plain)   # T-4006: an index too thin today says so once
+    return _body(rows, parts, meta, desk_view_kpis.kpis(result, rows), scanner, quiet, thin)
 
 
 def _body(rows: list[dict], parts: dict, meta: dict | None, kpis: list[dict], scanner: dict | None = None,
-          silence: dict | None = None) -> dict:
+          silence: dict | None = None, thin: list[dict] | None = None) -> dict:
     for row in rows:
         for key in ("idea_id", "contract_key", "rule"):   # internal: the merge keys (T-4054)
             row.pop(key, None)
@@ -1038,7 +1040,7 @@ def _body(rows: list[dict], parts: dict, meta: dict | None, kpis: list[dict], sc
             desk_view_kinds.classify(row, plain=plain)
     # no row counts here: the page counts the rows it is served (a stripped read must not count the owner's own rows);
     # owner 16 Nov 2026: ``kinds`` is the page's kind switcher (what each kind watches, its sides, what is not produced)
-    core = {"rows": rows, "parts": parts, "kpis": kpis, "scanner": scanner, "silence": silence,
+    core = {"rows": rows, "parts": parts, "kpis": kpis, "scanner": scanner, "silence": silence, "thin_indices": thin or [],
             "kinds": desk_view_kinds.catalogue_safe()}
     version = hashlib.sha1(json.dumps(core, sort_keys=True, default=str).encode()).hexdigest()[:16]
     return {"view": "desk", **core, "version": version,

@@ -33,7 +33,7 @@ function UnderFind({kind, names, onPick}) {
   </span>;
 }
 
-export default function KindSwitcher({sections, catalogue, kind = 'all', side = 'all', under = 'all', onChoose, tail = null}) {
+export default function KindSwitcher({sections, catalogue, kind = 'all', side = 'all', under = 'all', onChoose, tail = null, thin = []}) {
   const counts = kindCounts(sections);
   const k = catalogue?.[kind] || null;
   const sides = k ? sideChips(sections, catalogue, kind, under) : {chips: [], waiting: 0};
@@ -72,6 +72,8 @@ export default function KindSwitcher({sections, catalogue, kind = 'all', side = 
         </>} /> : null}
       </> : null}
     </div>
+    {/* T-4006: an index whose option ideas were cut for a thin quote says so once, from the server's own reasons */}
+    {thin.length ? <div data-testid="desk-thin-indices">{thin.map(t => <p key={t.id} className={styles.dim} data-under={t.id}>{t.text}</p>)}</div> : null}
     {gaps.length ? <div data-testid="desk-kind-gaps">{gaps.map(g => <p key={g} className={styles.dim}>{g}</p>)}</div> : null}
     {line ? <div data-testid="desk-kind-empty"><EmptyState title={line} /></div> : null}
   </div>;

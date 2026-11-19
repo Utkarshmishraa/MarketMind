@@ -90,6 +90,7 @@ export function useShellStatus() {
   const kiteAccountsQuery = useQuery({queryKey: QUERY_KEYS.kiteAccounts, queryFn: readKiteAccounts, enabled: kiteAccountsOn, retry: false,
     staleTime: KITE_ACCOUNTS_MS / 2, refetchInterval: kiteAccountsOn ? KITE_ACCOUNTS_MS : false});
   const [busy, setBusy] = useState(false);
+  const [startedAt] = useState(() => Date.now());   // T-3728: when this page's first read began (the grace of a failed first read)
   const client = useQueryClient();
 
   useEffect(() => { if (session !== undefined) publishShellSession(session); }, [session]);   // T-1510: the Charts Ideas list
@@ -122,7 +123,7 @@ export function useShellStatus() {
   const sessionAt = Math.max(sessionQ.dataUpdatedAt || 0, sessionQ.errorUpdatedAt || 0);
   // the status read's period now (the header clock turns amber after 3 missed polls: off-market they are a minute apart)
   const pollMs = Number(periodOf('sessionMode', undefined)) || SHELL_POLL_MS;
-  return {session, sessionAt: sessionAt || null, pollMs,
+  return {session, sessionAt: sessionAt || null, pollMs, startedAt,
     today: todayQ.isError ? null : todayQ.data,
     at: sessionAt || null, indices: indicesQuery.data ?? null, indicesAt: indicesQuery.dataUpdatedAt || null,
     indicesError: indicesQuery.error ? (indicesQuery.error.message || 'unreadable') : '', indicesErrorAt: indicesQuery.errorUpdatedAt || null,

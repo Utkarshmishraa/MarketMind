@@ -8,7 +8,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/research', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams('')}));
-const {recordedDaysCard, runsReadWords} = await import('../components/backtesting/BacktestTestDayRuns.jsx');
+const {recordedDaysCard, runsReadWords, testDayLine} = await import('../components/backtesting/BacktestTestDayRuns.jsx');
 const {DrawerProvider} = await import('../components/ui/Drawer.tsx');
 const {REVIEW} = await import('../lib/desk-shared');
 
@@ -17,10 +17,13 @@ const REFUSED = new Error('Test a day unavailable: MARKET_SESSION_LIVE. TEST dat
 describe('T-3955 a refused read of past runs', () => {
   it('says why once, without the reason code', () => {
     const words = runsReadWords(REFUSED);
-    expect(words).toBe('TEST data is off while the market session is live (pre-open to the F&O close).');
-    const line = REVIEW.TEST_DAY_TEXT.unavailable(words);
-    expect(line.match(/Test a day unavailable/g)).toHaveLength(1);
+    expect(words).toBe('Test a day is not available while the market is open');   // 19 Nov: the one plain sentence of the live-session refusal
+    const line = testDayLine(words);
+    expect(line).toBe('Test a day is not available while the market is open');   // once: no second 'Test a day unavailable' lead-in
     expect(line).not.toMatch(/MARKET_SESSION_LIVE|[A-Z]{3,}_[A-Z]{3,}/);
+    const doubled = new Error('Test a day unavailable: Test a day unavailable: MARKET_SESSION_LIVE. TEST data is off while the market session is live.');
+    expect(testDayLine(runsReadWords(doubled))).toBe('Test a day is not available while the market is open');   // the live card's own text
+    expect(testDayLine('timed out')).toBe(REVIEW.TEST_DAY_TEXT.unavailable('timed out'));
   });
 
   it('a read with no words still says something plain; a plain reason is kept whole', () => {
@@ -33,7 +36,7 @@ describe('T-3955 a refused read of past runs', () => {
   it('the Recorded days card says the runs could not be read, never that no day was tested', () => {
     const card = recordedDaysCard([], 'TEST', {}, null, REFUSED);
     expect(card.state).toBe('na');
-    expect(card.reason).toBe('Could not read past runs: TEST data is off while the market session is live (pre-open to the F&O close).');
+    expect(card.reason).toBe('Could not read past runs: Test a day is not available while the market is open');
     expect(card.body).toBeUndefined();
     expect(JSON.stringify(card)).not.toMatch(/No day tested yet/);
   });
