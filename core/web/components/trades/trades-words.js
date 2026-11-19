@@ -45,6 +45,12 @@ export function shortContract(name) {
   return s;
 }
 
+/** The contract's short name with a future said in words: "NIFTY JAN FUT" -> "NIFTY Jan future"; an option as
+ *  shortContract says it. The one contract wording of Portfolio risk and the Strategies titles. */
+export function contractWords(name) {
+  return shortContract(name).replace(/^(\S+) ([A-Z]{3}) FUT$/, (_, u, mon) => `${u} ${mon[0]}${mon.slice(1).toLowerCase()} future`);
+}
+
 /** Keep the gains, in a few words: "trail stop to 182.00 (locks +₹4,300.00 before charges)" (the service's stop and
  *  figure). T-3811 (live 17 Nov: "Stop keeps ₹7,678" beside "locks +₹7,943.00"): a stop already locking a gain names no
  *  second figure (the At the stop tile has it, after charges); a trail's figure says it is before charges. */

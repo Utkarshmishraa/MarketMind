@@ -22,7 +22,7 @@ import {trackerBaseUrl} from '@/lib/backend-transport';
 import {sessionPeriod} from '@/lib/poll-cadence';
 import {exactMoney, fixed, kpiMoney, signedNumber} from '@/lib/ui-core/money.js';
 import {istDateWeekday} from '@/lib/ist-format';
-import {amount, shortContract} from './trades-words';
+import {amount, contractWords, shortContract} from './trades-words';
 import {useAccountChoice, withAccount} from '@/lib/account-choice';
 import styles from './Trades.module.css';
 import {LAYOUT} from '@/lib/ui-layout.js';
@@ -66,8 +66,7 @@ const PROTECTION_LINE = /^Protection on (\S+) saves /;
  *  of ₹83,219 (₹40,649 less). It cost ₹31,434 and is worth ₹22,792 now." (the service's hedge figures, in words) */
 export function protectionWords(h) {
   const m = /^(long|short) (.+?) protected by (.+)$/.exec(String(h?.what || ''));
-  const named = n => shortContract(n).replace(/^(\S+) ([A-Z]{3}) FUT$/, (_, u, mon) => `${u} ${mon[0]}${mon.slice(1).toLowerCase()} future`);
-  const [base, cover] = m ? [named(m[2]), named(m[3])] : ['position', 'protection'];
+  const [base, cover] = m ? [contractWords(m[2]), contractWords(m[3])] : ['position', 'protection'];
   const worst = isNum(h?.worst_with) && isNum(h?.worst_without)
     ? `in the worst modelled move the pair loses ${kpiMoney(Math.abs(h.worst_with))} instead of ${kpiMoney(Math.abs(h.worst_without))}${isNum(h.saves) ? ` (${kpiMoney(Math.abs(h.saves))} less)` : ''}`
     : isNum(h?.saves) ? `it lowers the worst modelled loss by ${kpiMoney(Math.abs(h.saves))}` : 'its effect is not modelled';
