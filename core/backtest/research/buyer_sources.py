@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 from pathlib import Path
 from typing import Iterable
@@ -31,6 +32,23 @@ def paper_rows(path: str | Path) -> list[dict]:
                         "entry": _num(r["entry_fill"]) or _num(r["card_entry"]), "entry_fill_basis": r["entry_fill_basis"],
                         "exit_fill_basis": r["exit_fill_basis"], "gate_verdict": r["gate_verdict"], "tradingsymbol": r["tradingsymbol"]})
         return out
+    finally:
+        db.close()
+
+
+def idea_outcomes(path: str | Path) -> dict:
+    """Where OPTION ideas of the idea-outcome record end: counts by outcome, and for the ideas that were never entered the reason (the record's
+    ``state``: invalidated before entry, filtered out, never triggered, missed late, unscorable data). The share that never got a chance."""
+    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        outcome = dict(db.execute("SELECT outcome, COUNT(*) FROM idea_outcome_records WHERE kind = 'OPTION' GROUP BY outcome").fetchall())
+        reasons = dict(db.execute("SELECT state, COUNT(*) FROM idea_outcome_records WHERE kind = 'OPTION' AND outcome = 'NOT_ENTERED' "
+                                  "GROUP BY state ORDER BY 2 DESC").fetchall())
+        total = sum(outcome.values())
+        never = outcome.get("NOT_ENTERED", 0)
+        return {"ideas": total, "by_outcome": outcome, "never_entered": never, "never_entered_share": round(never / total, 4) if total else None,
+                "never_entered_by_state": reasons,
+                "label": "paper idea-outcome records of OPTION ideas (all provenances); an idea that never entered is not a loss, it is a trade the data or the rules never allowed"}
     finally:
         db.close()
 
@@ -63,6 +81,24 @@ def library_rows(payloads: dict[str, dict], per_try: dict[str, dict] | None = No
                             "search_t": corrected.get("t"), "beats_search": corrected.get("beats_search"),
                             "unit": "net % of the underlying (or futures) move per trade, not R"})
     return out
+
+
+def library_summary(rows: list[dict]) -> dict:
+    """How the library's lines look as a WHOLE against what chance alone would give: the share of lines with a positive mean, and the number with a
+    session-clustered |t| of at least 2 and 3 against the number expected if every line were pure noise (two-sided normal tails). A library whose lines
+    centre on zero and clear |t| >= 2 about as often as chance did is a library with no edge in it; the lines that clear the whole-search correction
+    (``beats_search``) are the only ones that count as more than a lucky draw."""
+    t = [r["t_cluster"] for r in rows if r.get("t_cluster") is not None]
+    n = len(t)
+
+    def tail(z: float) -> float:
+        return math.erfc(z / math.sqrt(2.0))   # P(|N(0,1)| >= z)
+    return {"lines": len(rows), "lines_with_t": n,
+            "positive_mean_share": round(sum(1 for r in rows if (r.get("mean_net_pct") or 0) > 0) / len(rows), 4) if rows else None,
+            "abs_t_ge_2": sum(1 for v in t if abs(v) >= 2), "abs_t_ge_2_expected_if_noise": round(n * tail(2.0), 1),
+            "abs_t_ge_3": sum(1 for v in t if abs(v) >= 3), "abs_t_ge_3_expected_if_noise": round(n * tail(3.0), 1),
+            "positive_t_ge_3": sum(1 for v in t if v >= 3),
+            "beats_whole_search": [f"{r['rule']} | {r['line']} | {r['reading']}" for r in rows if r.get("beats_search")]}
 
 
 def forward_trials(lines: Iterable[str]) -> list[dict]:

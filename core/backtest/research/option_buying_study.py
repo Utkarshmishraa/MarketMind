@@ -147,6 +147,20 @@ def never_a_chance(root: Path, stored_rows: list[dict]) -> dict:
     return out
 
 
+def paper_conditional(paper: list[dict]) -> dict:
+    """Time of day, day of week, premium level, regime and exit type of the paper option buys (no development / holdout split: a few weeks)."""
+    from datetime import datetime as _dt
+    for r in paper:
+        try:
+            at = _dt.fromisoformat(r["entry_at"])
+            minute = at.hour * 60 + at.minute
+            r["tod_min"], r["tod_bucket"], r["dow"] = float(minute - pf.SESSION_OPEN_MIN), pf.tod_bucket(minute), str(at.weekday())
+        except (TypeError, ValueError):
+            r["tod_min"], r["tod_bucket"], r["dow"] = float("nan"), "NA", "NA"
+        r["premium"] = r.get("entry") if r.get("entry") is not None else float("nan")
+    return buyer_filters.conditional(paper, ["tod_min", "premium"], ["tod_bucket", "dow", "regime", "exit_type", "entry_fill_basis"], "9999")
+
+
 def stored_report(root: Path, repo_core: Path, out: Path, paper_db: Path | None) -> dict:
     data = root / "backtest"
     raw = buyer_stats.read_rows(data / "trades.jsonl.gz")
@@ -173,6 +187,8 @@ def stored_report(root: Path, repo_core: Path, out: Path, paper_db: Path | None)
                                                           "cost_split": buyer_stats.cost_split(rows), "tail": buyer_stats.tail_share([r["net_r"] for r in rows]) if rows else None}
         for key, rows in sorted(buyer_stats.group(paper, lambda r: str(r.get("entry_fill_basis"))).items()):
             report["paper_ledger"]["by_entry_fill_basis"][key] = buyer_stats.summarise(rows, trials=trials_total)
+        report["paper_ledger"]["idea_outcomes"] = buyer_sources.idea_outcomes(paper_db)
+        report["paper_ledger"]["conditional"] = paper_conditional(paper)
         report["paper_ledger"]["by_exit_type"] = {k: buyer_stats.summarise(v, trials=trials_total) for k, v in sorted(buyer_stats.group(paper, lambda r: str(r.get("exit_type"))).items())}
     rules_dir = data / "research_rules"
     if rules_dir.exists():
@@ -181,6 +197,7 @@ def stored_report(root: Path, repo_core: Path, out: Path, paper_db: Path | None)
         report["research_library"] = {"label": "rules on the UNDERLYING or futures, net % per trade, development window only (the holdout is never read by the library); not option trades, not R",
                                       "search_correction": {k: search.get(k) for k in ("alpha", "best", "critical_t", "max_t", "max_naive_t", "p_spa_c", "tries")},
                                       "rows": buyer_sources.library_rows(payloads, search.get("per_try"))}
+        report["research_library"]["summary"] = buyer_sources.library_summary(report["research_library"]["rows"])
     ledger = data.parent / "forward_trials" / "ledger.jsonl.gz"
     if ledger.exists():
         with gzip.open(ledger, "rt", encoding="utf-8") as fh:

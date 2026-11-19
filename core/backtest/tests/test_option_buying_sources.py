@@ -49,3 +49,26 @@ def test_forward_trials_sum_sessions_per_variant():
     got = src.forward_trials(lines)
     assert len(got) == 1 and got[0]["sessions"] == 2 and got[0]["n"] == 3 and got[0]["net_total"] == 80.0
     assert got[0]["win_pct"] == pytest.approx(33.33, abs=0.01) and "SIMULATED" in got[0]["label"]
+
+
+def test_idea_outcomes_count_the_ideas_that_never_entered_and_why(tmp_path):
+    path = tmp_path / "ideas.sqlite3"
+    db = sqlite3.connect(path)
+    db.execute("CREATE TABLE idea_outcome_records (kind TEXT, outcome TEXT, state TEXT)")
+    db.executemany("INSERT INTO idea_outcome_records VALUES (?,?,?)",
+                   [("OPTION", "NOT_ENTERED", "FILTERED_OUT"), ("OPTION", "NOT_ENTERED", "FILTERED_OUT"), ("OPTION", "NOT_ENTERED", "NEVER_TRIGGERED"),
+                    ("OPTION", "STOP_FIRST", "STOP_HIT"), ("EQUITY", "NOT_ENTERED", "FILTERED_OUT")])
+    db.commit()
+    db.close()
+    got = src.idea_outcomes(path)
+    assert got["ideas"] == 4 and got["never_entered"] == 3 and got["never_entered_share"] == 0.75
+    assert got["never_entered_by_state"] == {"FILTERED_OUT": 2, "NEVER_TRIGGERED": 1}
+
+
+def test_library_summary_sets_the_t_counts_against_what_noise_gives():
+    rows = [{"rule": "R", "line": "l", "reading": str(i), "t_cluster": t, "mean_net_pct": 0.1 if t > 0 else -0.1, "beats_search": t > 5}
+            for i, t in enumerate([0.1, -0.3, 2.5, 3.2, 6.0, -2.2] + [0.5] * 994)]
+    got = src.library_summary(rows)
+    assert got["lines"] == 1000 and got["abs_t_ge_2"] == 4 and got["abs_t_ge_3"] == 2 and got["positive_t_ge_3"] == 2
+    assert got["abs_t_ge_2_expected_if_noise"] == pytest.approx(45.5, abs=0.2) and got["abs_t_ge_3_expected_if_noise"] == pytest.approx(2.7, abs=0.1)
+    assert got["beats_whole_search"] == ["R | l | 4"]
