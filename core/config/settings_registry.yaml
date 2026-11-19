@@ -12030,8 +12030,15 @@ settings:
     vix_jump:
       window_minutes: 15
       percentile: 90
+    iv_shift:
+      window_minutes: 15
+      percentile: 90
+    breadth_turn:
+      cross_share: 0.5
+      persistence_minutes: 5
+      full_size_gap: 0.25
   label: 'What changed: detectors'
-  meaning: 'How far past a level counts as a full-size break, and the window and percentile of an unusual 15-minute range and of a jump in India VIX.'
+  meaning: 'How far past a level counts as a full-size break, the window and percentile of an unusual 15-minute range, of a jump in India VIX and of a shift in at-the-money implied volatility, and when the share of names above their day average price has turned (the 50 % cross, the minutes it must hold).'
   unit: block
   range: see keys
   risk_class: DISPLAY
