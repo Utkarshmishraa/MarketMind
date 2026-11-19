@@ -280,6 +280,9 @@ class Operations:
         self.store.initialize()
         self.writer = writer or TelemetryWriter(self.store)
         self.evidence = getattr(self.repo, 'evidence', None)
+        from ideas import operations_logs
+        self.log_rows = operations_logs.LogRowCache()   # the Logs page's prepared rows, kept between its 15 s polls
+        self._summary_refresh = threading.Lock()      # one background summary refresh at a time (summary stale_ok)
         self.migration = None          # None = not finished (or not started); dict = the migration report
         self._migration_thread = None
 
@@ -372,16 +375,40 @@ class Operations:
                                     args).fetchall()
             return [json.loads(row['payload']) for row in rows]
 
-    def summary(self, flush: bool = True):
+    def summary(self, flush: bool = True, stale_ok: bool = False):
+        """``stale_ok`` (the system-status 5xx source, 19 Nov 2026: 'source http_5xx, timeout 2 s' at 18:48 and 18:57): an
+        expired answer is returned at once while ONE background thread computes the next, so a status read never waits
+        for the query or for the Kite usage read (the limiter files / market-data /health) behind it. The first read
+        after a start still computes."""
+        if stale_ok:
+            cached = getattr(self, '_summary_cache', None)
+            if cached and time.monotonic() - cached[0] >= self._summary_ttl() and self._summary_refresh.acquire(blocking=False):
+                def refresh():
+                    try:
+                        self._summary(flush)
+                    except Exception as exc:   # noqa: BLE001 - the stale answer stays; the next read tries again
+                        _log.warning('operations_summary_refresh_failed: %s', type(exc).__name__)
+                    finally:
+                        self._summary_refresh.release()
+                threading.Thread(target=refresh, name='operations-summary-refresh', daemon=True).start()
+            if cached:
+                return cached[1]
+        return self._summary(flush)
+
+    @staticmethod
+    def _summary_ttl() -> float:
+        try:
+            return float(os.getenv('OPERATIONS_SUMMARY_CACHE_SECONDS', '') or 10)
+        except ValueError:
+            return 10.0
+
+    def _summary(self, flush: bool = True):
         # T-250 V7: no payload is decoded in Python; SQL filters and extracts only service/duration/status, and the
         # result is cached for OPERATIONS_SUMMARY_CACHE_SECONDS (default 10) so several open dashboards share one query.
         # T-1466: flush=False (the system-status 5xx source) skips the queued-telemetry WRITE before the read: that write
         # waits on the writer's lock and the SQLite write lock, which is what can outlast a 2 s status budget under
         # market-hour load (the read itself takes ~15 ms on a full hour); its hour window misses at most one flush.
-        try:
-            ttl = float(os.getenv('OPERATIONS_SUMMARY_CACHE_SECONDS', '') or 10)
-        except ValueError:
-            ttl = 10.0
+        ttl = self._summary_ttl()
         cached = getattr(self, '_summary_cache', None)
         if cached and time.monotonic() - cached[0] < ttl:
             return cached[1]
@@ -733,7 +760,8 @@ class Operations:
             from shared.collector_state import watchdog_dir   # T-3475: the one reader of the watchdog folder
             try:
                 return await asyncio.to_thread(operations_logs.read, self.store.connect, watchdog_dir(), service=service,
-                                               level=level, since=since, until=until, q=q, limit=limit)
+                                               level=level, since=since, until=until, q=q, limit=limit,
+                                               cache=self.log_rows)
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
         @router.get('/logs/day')

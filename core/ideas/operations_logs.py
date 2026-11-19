@@ -145,20 +145,29 @@ def _redacted(value: Any) -> Any:
     return redact_text(value, 4000) if isinstance(value, str) else value
 
 
-def store_rows(conn, start: datetime, end: datetime, scan: int = SCAN_MAX,
-               deferred: dict | None = None) -> tuple[list[dict], bool]:
-    """The log rows of the window from operational_events, newest first; True when the scan cap was reached.
-    T-4147: with ``deferred`` (a dict) the rows carry no ``words`` yet: each row's (event, raw data) is put there under
-    ``id(row)`` for ``read`` to turn into words once the row is known to be shown (the wording and the redaction of
-    20,000 rows were most of a 6-hour search's 17 s on the live app)."""
-    rows = conn.execute(
+def fetch_raw(conn, start: datetime, end: datetime, limit: int) -> list:
+    """The stored payloads of the window, newest first, at most ``limit``: the only SQL of the Logs read."""
+    return conn.execute(
         "SELECT payload FROM operational_events WHERE timestamp >= ? AND timestamp < ?"
         f" AND event NOT IN ({','.join('?' * len(_SKIP_EVENTS))})"
         " AND (event <> 'http_request' OR CAST(json_extract(payload,'$.data.status') AS INTEGER) >= 500)"
         " ORDER BY timestamp DESC LIMIT ?",
-        (start.isoformat(), end.isoformat(), *_SKIP_EVENTS, scan + 1)).fetchall()
+        (start.isoformat(), end.isoformat(), *_SKIP_EVENTS, limit)).fetchall()
+
+
+class StoredRow(dict):
+    """One stored log row as the page keeps it (T-4147 + the Logs cache): parsed once, owner level set, its wording and
+    its redaction NOT yet done. ``held`` = (event, raw data); ``final`` = the redacted copy, built the first time the row is
+    shown or searched and then kept with the row (a cached row is never redacted twice); ``worded`` = its words are in
+    ``final``. Wording and redacting all 20,000 rows of a window were most of a 6-hour search's 17 s on the live app."""
+    __slots__ = ("held", "final", "worded")
+
+
+def rows_of(raw: list) -> list[StoredRow]:
+    """The log rows of stored payloads (a successful request row is no log line); pure Python, no connection held, no
+    redaction and no wording yet (``StoredRow``)."""
     out = []
-    for row in rows[:scan]:
+    for row in raw:
         try:
             record = json.loads(row[0])
         except (ValueError, TypeError):
@@ -170,15 +179,94 @@ def store_rows(conn, start: datetime, end: datetime, scan: int = SCAN_MAX,
             continue
         program = str(record.get("service") or "")
         rest = {k: v for k, v in data.items() if k not in ("message", "level", "logger")}
-        row = {"id": record.get("event_id"), "at": record.get("timestamp"), "kind": "log",
-               "service": SERVICE_OF.get(program, program.lower() or "unknown"), "program": program,
-               "level": level, "event": event, "message": _message(event, data),
-               "words": words_of(event, data) if deferred is None else None,
-               "logger": data.get("logger"), "request_id": record.get("request_id"), "data": rest}
-        if deferred is not None:
-            deferred[id(row)] = (event, data)
-        out.append(row)
-    return out, len(rows) > scan
+        item = StoredRow({"id": record.get("event_id"), "at": record.get("timestamp"), "kind": "log",
+                          "service": SERVICE_OF.get(program, program.lower() or "unknown"), "program": program,
+                          "level": level, "event": event, "message": _message(event, data), "words": None,
+                          "logger": data.get("logger"), "request_id": record.get("request_id"), "data": rest})
+        item["owner_level"] = row_owner_level(item)    # the level is stored beside the row, never inside redacted text
+        item.held, item.final, item.worded = (event, data), None, False
+        out.append(item)
+    return out
+
+
+def redacted_row(row: dict) -> dict:
+    """The row as the page shows it, strings redacted again on the way out. A stored row does it once and keeps it."""
+    if not isinstance(row, StoredRow):
+        return row
+    if row.final is None:
+        row.final = _redacted(row)
+    return row.final
+
+
+def finished_row(row: dict) -> dict:
+    """``redacted_row`` plus the owner's wording (a stored row's words are built only when it is shown). Pure."""
+    out = redacted_row(row)
+    if isinstance(row, StoredRow) and not row.worded:
+        out["words"] = words_of(*row.held)
+        row.worded = True
+    return out
+
+
+# Live 19 Nov 2026 (19:31 IST, the Logs page open, market closed): "Database orchestrator-observability.sqlite3 was slow:
+# connect took 2.1-4.9 s (working 0.8-1.8 s, in write no)" every minute or two, "Ideas refresh took 1.0-2.2 s ... building
+# the list" and a System status source timing out, all evening. The page polls this read every 15 s (hooks/useLogs). Each
+# poll read up to SCAN_MAX (20 000) rows of a 905 MB store and redacted and worded every one of them in pure Python (1.9 s
+# of CPU on a copy of the live store, 1.7 million regex calls), inside the open read and holding the interpreter against
+# the other threads. No lock was ever the cause: a WAL read waits for none and the lines said "in write no". The page now
+# keeps the rows it read (and, with each, the redaction and wording of the ones it showed): each poll reads only what is new.
+LOG_CACHE_OVERLAP_S = 180       # a poll re-reads this much before the last one: a row the writer's queue delivered late
+LOG_CACHE_FULL_S = 600          # every this many seconds the cache is rebuilt from the store (rows pruned or amended)
+
+
+class LogRowCache:
+    """The log rows of the newest live window, kept between polls (single flight: a second poll waits for the first and
+    then reads what it read). Only a window that ends now (no ``until``) comes through here.
+
+    ``rows`` newest first, each a ``StoredRow`` (parsed once; its redaction and words are made when it is first shown and
+    stay with it): every row of [built_from, through) up to ``scan`` rows. When more came in
+    the oldest were dropped (``capped_at`` = the oldest kept time): a window that starts before it is truncated, one that
+    starts after it is whole. A window that starts before ``built_from`` rebuilds the cache."""
+
+    def __init__(self, monotonic: Callable[[], float] | None = None) -> None:
+        import threading
+        import time
+        self._lock = threading.Lock()
+        self._monotonic = monotonic or time.monotonic
+        self.rows: list[StoredRow] | None = None
+        self.built_from: datetime | None = None
+        self.through: datetime | None = None
+        self.capped_at: str | None = None
+        self.full_at = 0.0
+        self.rebuilds = self.increments = 0
+
+    def read(self, connect: Callable, start: datetime, end: datetime, scan: int) -> tuple[list[StoredRow], bool]:
+        with self._lock:
+            now = self._monotonic()
+            incremental = (self.rows is not None and self.built_from is not None and start >= self.built_from
+                           and self.through is not None and end >= self.through and now - self.full_at < LOG_CACHE_FULL_S)
+            if incremental:
+                since = max(start, self.through - timedelta(seconds=LOG_CACHE_OVERLAP_S))
+                with connect() as conn:
+                    raw = fetch_raw(conn, since, end, scan + 1)
+                incremental = len(raw) <= scan      # a burst larger than the cap: rebuild
+            if incremental:
+                known = {r["id"] for r in self.rows if (r["at"] or "") >= since.isoformat()}
+                fresh = [r for r in rows_of(raw) if r["id"] not in known]
+                merged = sorted(fresh + self.rows, key=lambda r: r["at"] or "", reverse=True)
+                if len(merged) > scan:
+                    merged = merged[:scan]
+                    self.capped_at = merged[-1]["at"] or ""
+                self.rows, self.through = merged, end
+                self.increments += 1
+            else:
+                with connect() as conn:
+                    raw = fetch_raw(conn, start, end, scan + 1)
+                self.rows = rows_of(raw[:scan])
+                self.capped_at = (self.rows[-1]["at"] or "") if len(raw) > scan and self.rows else None
+                self.built_from, self.through, self.full_at = start, end, now
+                self.rebuilds += 1
+            lo = start.isoformat()
+            return [r for r in self.rows if (r["at"] or "") >= lo], bool(self.capped_at) and lo < self.capped_at
 
 
 def incident_rows(state_dir: Path, start: datetime, end: datetime) -> list[dict]:
@@ -410,7 +498,7 @@ def day_read(logs_dir: Path, *, day: str | None = None, service: str | None = No
 
 def read(connect: Callable, state_dir: Path, *, service: str | None = None, level: str | None = None,
          since: str | None = None, until: str | None = None, q: str | None = None, limit: int = DEFAULT_LIMIT,
-         now: datetime | None = None, scan: int = SCAN_MAX) -> dict[str, Any]:
+         now: datetime | None = None, scan: int = SCAN_MAX, cache: LogRowCache | None = None) -> dict[str, Any]:
     """The Logs page's one read (module doc). ``service``: comma-separated compose names; ``level``: the lowest level
     shown: an owner level (T-3807: ALERT = needs you, WARN = warnings and alerts, INFO = everything) or a Python level
     (WARNING = warnings, errors and critical). Every row carries its ``owner_level``. ValueError on a bad window or
@@ -424,15 +512,21 @@ def read(connect: Callable, state_dir: Path, *, service: str | None = None, leve
     services = {s.strip().lower() for s in (service or "").split(",") if s.strip()} or None
     query = (q or "").strip().lower()[:200] or None
     limit = max(1, min(int(limit), MAX_LIMIT))
-    deferred: dict = {}     # T-4147: id(stored row) -> (event, raw data): wording and redaction come once a row is known to be shown
-    with connect() as conn:
-        stored, truncated = store_rows(conn, start, end, scan, deferred)
-        extra = restart_rows(conn, start, end, state_dir)
+    if cache is not None and not until:
+        stored, truncated = cache.read(connect, start, end, scan)     # read once, new rows only (LogRowCache)
+        with connect() as conn:
+            extra = restart_rows(conn, start, end, state_dir)
+    else:
+        with connect() as conn:
+            raw = fetch_raw(conn, start, end, scan + 1)
+            extra = restart_rows(conn, start, end, state_dir)
+        stored, truncated = rows_of(raw[:scan]), len(raw) > scan     # parsed outside the open read
     extra += incident_rows(state_dir, start, end) + deploy_rows(state_dir, start, end)
-    rows = stored + [_redacted(r) for r in extra]    # restarts, incidents and deploys are few
-    rows.sort(key=lambda r: r["at"] or "", reverse=True)
-    for row in rows:
+    extra = [_redacted(r) for r in extra]    # restarts, incidents and deploys are few
+    for row in extra:
         row["owner_level"] = row_owner_level(row)    # the level is stored beside the row, never inside redacted text
+    rows = stored + extra
+    rows.sort(key=lambda r: r["at"] or "", reverse=True)
     # review 17 Nov (S7): one vocabulary on the page: counts and the pinned card by the three owner levels
     counts: dict[str, dict[str, int]] = {name: {} for name in SERVICES}
     for row in rows:
@@ -440,36 +534,21 @@ def read(connect: Callable, state_dir: Path, *, service: str | None = None, leve
         per[row["owner_level"]] = per.get(row["owner_level"], 0) + 1
     min_rank = _RANK[min_level] if min_level else None
     prefilter = bool(query) and _raw_prefilter_ok(query)
-    kept: dict[int, dict] = {}
-
-    def redacted(row: dict) -> dict:
-        if id(row) not in deferred:
-            return row
-        if id(row) not in kept:
-            kept[id(row)] = _redacted(row)
-        return kept[id(row)]
 
     def found(row: dict) -> bool:
-        """The search runs on the redacted row; the raw row decides first which rows are worth redacting."""
+        """The search runs on the redacted row; the raw row decides first which rows are worth redacting (T-4147)."""
         if not query:
             return True
-        if id(row) in deferred and prefilter and not _query_hit(row, query):
+        if isinstance(row, StoredRow) and prefilter and not _query_hit(row, query):
             return False
-        return _query_hit(redacted(row), query)
-
-    def finish(row: dict) -> dict:
-        out = redacted(row)
-        held = deferred.get(id(row))
-        if held is not None and out.get("words") is None:
-            out = kept[id(row)] = {**out, "words": words_of(*held)}
-        return out
+        return _query_hit(redacted_row(row), query)
     shown = [r for r in rows if _matches(r, services, min_rank, None) and at_least(r["owner_level"], owner_min) and found(r)]
     alerts = [r for r in rows if r["owner_level"] == "ALERT" and r["kind"] != "incident"
               and _matches(r, services, None, None) and found(r)]
     incidents = [r for r in rows if r["kind"] == "incident" and _matches(r, services, None, None) and found(r)]
-    items = [finish(r) for r in shown[:limit]]
-    alerts_out = [finish(r) for r in alerts[:PINNED_MAX]]
-    incidents_out = [finish(r) for r in incidents[:PINNED_MAX]]
+    items = [finished_row(r) for r in shown[:limit]]
+    alerts_out = [finished_row(r) for r in alerts[:PINNED_MAX]]
+    incidents_out = [finished_row(r) for r in incidents[:PINNED_MAX]]
     return {"generated_at": now.isoformat(),
             "window": {"since": start.isoformat(), "until": end.isoformat(), "label": label},
             "filters": {"service": sorted(services) if services else None, "level": owner_min or min_level, "q": query,

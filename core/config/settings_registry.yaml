@@ -12769,8 +12769,8 @@ code_constants:
      reason: "process exit code and report sizes (minimum reads per path, paths listed): plumbing with no trading value"}
   - {file: core/ideas/ai_demand.py, class: OPERATIONS, names: ["WRITE_EVERY_S"],
      reason: "T-3495: how often the AI use mark for the host watchdog is rewritten at most: plumbing with no trading value"}
-  - {file: core/ideas/operations_logs.py, class: OPERATIONS, names: ["DAY_SCAN_MAX_BYTES", "PINNED_MAX", "SCAN_MAX"],
-     reason: "T-3414: how many log rows the Logs read scans, returns and pins; T-3477: the bytes one Whole day answer reads: plumbing with no trading value"}
+  - {file: core/ideas/operations_logs.py, class: OPERATIONS, names: ["DAY_SCAN_MAX_BYTES", "LOG_CACHE_FULL_S", "LOG_CACHE_OVERLAP_S", "PINNED_MAX", "SCAN_MAX"],
+     reason: "T-3414: how many log rows the Logs read scans, returns and pins; T-3477: the bytes one Whole day answer reads; 19 Nov 2026: how far back a Logs poll re-reads and how often its kept rows are rebuilt (LogRowCache): plumbing with no trading value"}
   - {file: core/ideas/operations.py, class: OPERATIONS, names: ["SLOW_CACHE_SECONDS", "SLOW_SETTLED_SAVE_SECONDS", "SLOW_SETTLED_VERSION"],
      reason: "T-1661 dev tooling: how often the slow pages/APIs list and the 24 h request rows are recomputed (cache ages): plumbing with no trading value"}
   - {file: core/ideas/alert_history.py, class: OPERATIONS, names: ["MAX_TEXT", "SCAN_LIMIT", "SYNC_SECONDS"],
@@ -13003,7 +13003,7 @@ code_constants:
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/observed_signals.py, class: OPERATIONS, names: ["OUTCOME_SESSIONS", "OUTCOME_WORKER_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ops_board_history.py, class: DISPLAY, names: ["SPARKLINE_HOURS"],
+  - {file: core/ideas/ops_board_history.py, class: DISPLAY, names: ["SPARKLINE_HOURS", "SPARKLINE_SETTLE_S"],
      reason: "what a chart or report shows; it changes no idea, level or verdict"}
   - {file: core/ideas/ops_board.py, class: OPERATIONS, names: ["RECORDER_TIMEOUT_SECONDS"],
      reason: "T-2514: how long the board waits for the broker's session checks (the recorder item); unanswered is a watch item"}
