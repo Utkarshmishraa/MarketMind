@@ -72,7 +72,7 @@ export function OpenFile({row, now, canTrack = false, ladder = true}) {
         ? {label: 'Expired', value: price(row.expired?.settle_price), sub: 'settled', help: row.help || 'The contract has expired: settled at its last price, P&L final.'}
         : {label: 'Stop', value: price(row.stop), tone: row.stop == null ? 'act' : undefined,
           help: row.stop == null ? 'No stop is set for this position.' : 'The stop in force: yours, your GTT, or the rule stop.'},
-      {label: 'Target', value: price(row.target), help: 'The next target above the price now and the stop.'},
+      {label: 'Target', value: price(row.target), help: 'The next target still to be reached, beyond the price now and the stop.'},
       {label: 'Entry', value: price(row.entry), help: `Your average ${sideWord} price of the quantity still open.`},
       {label: 'Held', value: heldText(row.opened_at, now), sub: [qtyText(row), row.plan_exit ? `exit ${row.plan_exit}` : ''].filter(Boolean).join(' · '),
         help: [row.carried ? 'Carried from an earlier session.' : '', row.plan_exit ? 'Exit: the time you set to exit.' : ''].filter(Boolean).join(' ') || null},
