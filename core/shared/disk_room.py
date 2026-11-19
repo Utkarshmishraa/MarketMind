@@ -25,9 +25,19 @@ def free_floor_gb() -> float:
         return FREE_FLOOR_GB
 
 
+def _there(path: Path) -> bool:
+    """Whether ``path`` exists. A drive that is not attached (WSL: /mnt/e with the external disk unplugged) answers
+    ENODEV 'No such device' to a stat, which Path.exists() does not swallow (only 'not found'): that is 'not there'
+    too (19 Nov 2026: the restore-room tests failed on this machine with E: detached)."""
+    try:
+        return path.exists()
+    except OSError:
+        return False
+
+
 def _existing(path: Path) -> Path:
     path = path.absolute()
-    while not path.exists() and path.parent != path:
+    while not _there(path) and path.parent != path:
         path = path.parent
     return path
 
