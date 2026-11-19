@@ -21,7 +21,7 @@ from typing import Any, Callable
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 
-from trades import gtt_plan, kite_check, view_lines, view_parts, view_results
+from trades import copilot, gtt_plan, kite_check, view_lines, view_parts, view_results
 from shared.contracts import kite_session
 from trades.kite_calcs import BasketMargins
 from shared.contracts.kite_session import item_account
@@ -67,6 +67,18 @@ class TradesView:
         self._loop: asyncio.AbstractEventLoop | None = None
         self.task: asyncio.Future | None = None   # the last build started by a change
 
+    @staticmethod
+    def _with_copilot(item: dict, carry: Any, now: datetime) -> dict:
+        """The open row with its co-pilot block (T-3756 slice: trades/copilot.py, information only). A block that cannot be
+        made leaves the row without one (logged), never without the row."""
+        row = view_parts.open_row({**item, "carry_check": carry})
+        try:
+            row["copilot"] = copilot.block(row, item, now)
+        except Exception:  # noqa: BLE001 - the row stays; the co-pilot says nothing rather than something wrong
+            log.warning("copilot_block_failed id=%s", item.get("id"), exc_info=True)
+            row["copilot"] = None
+        return row
+
     # ── building ──
     def build(self) -> int:
         """Build every part now (one thread at a time); returns the view's version."""
@@ -78,8 +90,7 @@ class TradesView:
                 positions = self.tracker.positions(now, "all")
                 held = [i for i in positions.get("items") or [] if str(i.get("status")).upper() == "OPEN"]
                 carry = self._carry(held, now)
-                new["open"] = {"state": "ok", "rows": [view_parts.open_row({**i, "carry_check": carry.get(str(i.get("id")))})
-                                                       for i in held],
+                new["open"] = {"state": "ok", "rows": [self._with_copilot(i, carry.get(str(i.get("id"))), now) for i in held],
                                # T-3356: protective hedges, one net each; T-3397: + each pair's Kite margin
                                "groups": self.margins.annotate(positions.get("hedges") or [], positions.get("items") or [])}
                 new["sync"] = view_parts.sync_line(positions, orders_not_read=self.orders.books_not_read(now) if self.orders else None)
