@@ -32,6 +32,7 @@ import DeskRows, {rowUnderlying} from './DeskRows';
 import ReplaySlider from './ReplaySlider';
 import TakeThis from './TakeThis';
 import WaitingActions from './WaitingActions';
+import StrategyIdeaCard from './StrategyIdeaCard';
 import {isTrustedAppHostname} from '@/lib/backend-transport';
 import CardGrid from '@/components/ui/CardGrid';
 import FactRows from '@/components/ui/FactRows';
@@ -179,7 +180,9 @@ export function caseCards(row, {take = null, actions = null, now = null, mood = 
   // owner 16 Nov 2026: a hedge, an option sell and a holding review have their own card (kinds.js experimentalCard)
   const exp = experimentalCard(row);
   const facts = (exp ? exp.rest : rowFacts(row)).filter(f => !(take && TAKE_FACTS.has(f.name)) && !shown.has(f.name));
-  const legs = shown.has('legs') ? [] : rowLegs(row);
+  // T-4070: a Strategy idea with its explaining card shows its legs inside that card, not twice
+  const strategyCard = row.kind === 'strategy' && row.strategy ? row.strategy : null;
+  const legs = shown.has('legs') || strategyCard ? [] : rowLegs(row);
   const news = newsView(row);
   // T-3812 (owner 17 Nov 2026: three small cards and a large empty area): an index level or a pick whose facts are only
   // its levels draws them once, in Levels to watch; T-4056: its trade card keeps its place and says so in one line
@@ -205,6 +208,7 @@ export function caseCards(row, {take = null, actions = null, now = null, mood = 
     body: mood.loading ? <Loading label="Reading the market mood" lines={2} /> : <MoodBody mood={mood.mood} failed={mood.failed} symbol={mood.symbol} />});
   if (legs.length) cards.push({id: 'row-legs', title: 'Legs', urgency: 'info', count: legs.length,
     body: <ul className={styles.whyList} data-testid="desk-legs">{legs.map(l => <li key={l}>{l}</li>)}</ul>});
+  if (strategyCard) cards.push({id: 'row-strategy', title: 'The idea in plain words', urgency: 'info', body: <StrategyIdeaCard strategy={strategyCard} alertId={row.alert_id} />});
   if (actions) cards.push({id: 'row-actions', title: 'Did you take it?', urgency: 'act', body: actions});
   return cards;
 }

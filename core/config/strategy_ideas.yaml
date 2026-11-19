@@ -12,7 +12,11 @@ proposer:
   every_minutes: 15          # propose at the bar closes on this minute grid of the session, not every minute
   min_days_to_expiry: 4      # calendar days to the expiry chosen (the nearest listed expiry at least this far)
   # the research templates proposed; neutral ones every time, directional ones only on that day's NIFTY trend side
-  templates: [IRON_CONDOR, LONG_STRADDLE, BULL_CALL_DEBIT, BEAR_PUT_DEBIT, BULL_PUT_CREDIT, BEAR_CALL_CREDIT]
+  # T-4069 step A adds eight limited-risk structures to what is proposed (the other new researched ones stay research only
+  # until their paper record shows something): each is INFO, never takeable until certified and approved, like the six
+  templates: [IRON_CONDOR, LONG_STRADDLE, BULL_CALL_DEBIT, BEAR_PUT_DEBIT, BULL_PUT_CREDIT, BEAR_CALL_CREDIT,
+              LONG_STRANGLE, IRON_BUTTERFLY, LONG_CALL_BUTTERFLY, REVERSE_IRON_CONDOR, CALL_BACK_SPREAD, PUT_BACK_SPREAD,
+              STRAP, STRIP]
   lots: 1                    # lots per leg of one proposal (the template's ratios multiply it)
   # fits budget = the max loss is at most this share of today's Room left, and the Kite margin at most the free cash
   # (advisory, D-006: a label, never a gate)

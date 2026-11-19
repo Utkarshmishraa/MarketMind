@@ -5,7 +5,7 @@ import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
 
 import {PretradeCheckView} from '../components/market-insight/PretradeCheck';
-import {pretradeRows, pretradeUrl} from '../components/market-insight/pretrade-model';
+import {pretradeRows, pretradeUrl, recordCheck} from '../components/market-insight/pretrade-model';
 
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const BODY = {found: true, label: 'INFY 24 Nov 2026 1500 PE', lots: 2, quantity: 800,
@@ -46,5 +46,22 @@ describe('the check before you trade', () => {
     expect(pretradeUrl({contract: 'INFY26NOV1500PE', lots: '2', stop: '81.1'})).toMatch(/\/api\/ideas\/pretrade\?contract=INFY26NOV1500PE&lots=2&stop=81.1$/);
     expect(pretradeUrl({contract: 'INFY26NOV1500PE', lots: '0', stop: ''})).toMatch(/\/api\/ideas\/pretrade\?contract=INFY26NOV1500PE$/);
     expect(pretradeUrl({contract: 'X', lots: '1.5', stop: '-3'})).toMatch(/\?contract=X$/);
+  });
+
+  it('T-4087: a positive target and a hold of 1 to 60 days go in the address, nothing else', () => {
+    expect(pretradeUrl({contract: 'X', lots: '1', stop: '80', target: '120', holdDays: '3'})).toMatch(/\?contract=X&lots=1&stop=80&target=120&hold_days=3$/);
+    expect(pretradeUrl({contract: 'X', lots: '1', target: '-1', holdDays: '90'})).toMatch(/\?contract=X&lots=1$/);
+  });
+
+  it('T-4087: a found check is kept once through the record route; a check not found or a failed save sends nothing / says false', async () => {
+    const sent = [];
+    const send = async (url, init) => { sent.push([url, JSON.parse(init.body)]); return {ok: true}; };
+    expect(await recordCheck({found: true, contract: 'X', lines: []}, send)).toBe(true);
+    expect(sent).toHaveLength(1);
+    expect(sent[0][0]).toMatch(/\/api\/ideas\/pretrade\/record$/);
+    expect(sent[0][1].check.contract).toBe('X');
+    expect(await recordCheck({found: false}, send)).toBe(false);
+    expect(sent).toHaveLength(1);
+    expect(await recordCheck({found: true}, async () => { throw new Error('read only'); })).toBe(false);
   });
 });

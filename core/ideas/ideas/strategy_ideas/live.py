@@ -40,6 +40,7 @@ from shared.contracts import event_risk as er
 from shared.industry_members import IndustryMembers
 from ideas.server_address import broker_base_url
 from shared.contracts import strategy_math as sm
+from shared.contracts import structure_names as sn
 from shared.contracts.kite_names import option_is_index
 from shared.contracts.strike_rules import choose_legs
 from shared.session import IST
@@ -188,6 +189,7 @@ async def run_close(at: datetime, *, contracts: dict, spots: Callable[[str], Awa
                                  free_cash=(budget or {}).get("free_cash"), research=research, share=share,
                                  events=await events(underlying, date.fromisoformat(idea["expiry"])),
                                  certification=certification(name, underlying) if certification else None)
+            attached["trend"] = direction   # the day's NIFTY trend side that let a directional setup through (card: why now)
             if event_inputs is not None:
                 attached["event_risk"] = await risk_of(idea, at, event_inputs, model or sm.load_config(), schedule)
             with connect() as conn:
@@ -216,7 +218,7 @@ async def risk_of(idea: dict, at: datetime, event_inputs, model: dict, schedule)
         _log.warning("strategy_ideas_event_risk_failed error=%s", type(exc).__name__)
         inputs = {"reason": f"the event read failed ({type(exc).__name__})"}
     iv = idea.get("iv")
-    return er.context(what=card_mod.NAMES.get(idea["template"], "strategy"), underlying=idea["underlying"], legs=legs,
+    return er.context(what=sn.name_of(sn.structure_of_template(idea["template"]), "strategy"), underlying=idea["underlying"], legs=legs,
                       quote=sm.Quote(float(idea["spot"]), at), now=at, index=option_is_index(idea["underlying"]),
                       entry_at=None, expiry=expiry, inputs=inputs, cfg=model, schedule=schedule,
                       iv_now=round(float(iv) * 100, 2) if iv else None)

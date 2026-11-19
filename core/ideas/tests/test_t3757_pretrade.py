@@ -41,10 +41,12 @@ def lines(body):
 def test_every_line_is_present_with_its_as_of_and_source():
     body = check()
     got = lines(body)
-    assert list(got) == ["spread", "round_trip", "risk_share", "liquidity", "expiry", "ban", "events"]
-    for line in got.values():
-        assert line["state"] == "READ", line
-        assert line["as_of"] and line["source"], line
+    assert list(got) == ["spread", "round_trip", "risk_share", "liquidity", "depth", "iv", "iv_rank", "expected_move",
+                         "smile", "expiry", "rules", "ban", "events"]
+    new = ("depth", "iv", "iv_rank", "expected_move", "smile", "rules")   # T-4087: with no input held each says why, never a guess
+    for key, line in got.items():
+        assert line["state"] == ("NOT_READ" if key in new else "READ"), line
+        assert line["source"] and (line["as_of"] or key in new), line
     assert body["label"] == "INFY 24 Nov 2026 1500 PE" and body["blocks"] is False and body["information_only"] is True
 
 
@@ -130,6 +132,10 @@ class _Ban:
         return self.load
 
 
+async def no_rules(row, now):
+    return None, "no trades read in this test"
+
+
 def _client(rows=None, quote=None, ban=None, room_fail=False):
     async def catalogue():
         return [ROW] if rows is None else rows
@@ -145,7 +151,8 @@ def _client(rows=None, quote=None, ban=None, room_fail=False):
     app = FastAPI()
     app.include_router(build_router(catalogue, ban or _Ban(), quote_fn=quote_fn, judge_fn=lambda row, answer: JUDGED,
                                     room_fn=room_fn, events_fn=lambda row, now: EVENTS, max_age_fn=lambda: 60.0,
-                                    now_fn=lambda: NOW))
+                                    now_fn=lambda: NOW, vol_fn=lambda row, now: (None, "no chain in this test"),
+                                    rules_fn=no_rules))
     return TestClient(app)
 
 

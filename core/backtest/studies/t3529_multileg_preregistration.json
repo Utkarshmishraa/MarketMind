@@ -13,5 +13,16 @@
   "pricing": "REAL legs on stored option candles; otherwise the backtest's MODELLED Black-Scholes premium path; any MODELLED leg makes the unit MODELLED: screen only, never certifiable",
   "metrics": ["n", "max loss after costs", "return on max risk", "win rate", "expectancy in rupees with a session-bootstrap 95 % interval of the return on max risk", "max drawdown", "share of units REAL vs MODELLED", "coverage of contracts used", "incremental return on max risk over the control with a Welch 95 % interval"],
   "decision_rule": "a row may be proposed to the owner only when its layer is REAL_OPTION, each split holds at least proposal.min_units closed units and the confirmation incremental interval is above 0; certification and approval stay with the owner",
-  "trials": "one try per research row per research version in backtest.trial_ledger (source MULTILEG_RESEARCH)"
+  "trials": "one try per research row per research version in backtest.trial_ledger (source MULTILEG_RESEARCH)",
+  "addenda": [
+    {
+      "ticket": "T-4069",
+      "registered": "2026-11-19",
+      "status": "NOT CERTIFIED",
+      "why": "owner 17 Nov 2026: add every standard option structure; step A is the limited-risk option-only structures the engine already expresses. Registered before any result of these rows is read; the hypothesis, signals, splits, control, pricing, metrics and decision rule above apply unchanged to each.",
+      "templates": ["LONG_STRANGLE", "IRON_BUTTERFLY", "REVERSE_IRON_CONDOR", "LONG_CALL_BUTTERFLY", "SHORT_CALL_BUTTERFLY", "LONG_PUT_BUTTERFLY", "LONG_CALL_CONDOR", "SHORT_CALL_CONDOR", "CALL_BACK_SPREAD", "PUT_BACK_SPREAD", "STRIP", "STRAP"],
+      "template_values": "core/config/multileg_research.yaml (all UNCALIBRATED house choices fixed before any result is read)",
+      "note": "a research version covers the whole config, so the first run after this addendum is a new version for every row (the existing rows count one more try, as the trial ledger's version rule says)"
+    }
+  ]
 }

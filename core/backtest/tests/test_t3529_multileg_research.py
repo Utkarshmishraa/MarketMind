@@ -5,6 +5,8 @@ Old code: there was no multi-leg unit at all (a spread could not be replayed, pr
 compared with a control)."""
 from __future__ import annotations
 
+import json
+
 import random
 from datetime import date, datetime, timedelta
 
@@ -309,8 +311,11 @@ def test_a_control_draw_is_reproducible_and_never_a_signal_day():
 
 def test_the_config_and_preregistration_are_valid():
     assert ml.PREREGISTRATION.is_file()
-    assert set(CFG["templates"]) == {"BULL_CALL_DEBIT", "BEAR_PUT_DEBIT", "BULL_PUT_CREDIT", "BEAR_CALL_CREDIT",
-                                     "LONG_STRADDLE", "IRON_CONDOR"}
+    first_six = {"BULL_CALL_DEBIT", "BEAR_PUT_DEBIT", "BULL_PUT_CREDIT", "BEAR_CALL_CREDIT", "LONG_STRADDLE", "IRON_CONDOR"}
+    prereg = json.loads(ml.PREREGISTRATION.read_text(encoding="utf-8"))
+    # T-4069 step A: the twelve structures added 19 Nov 2026 are pre-registered in the addendum, before any result
+    assert set(CFG["templates"]) == first_six | set(prereg["addenda"][0]["templates"])
+    assert set(prereg["templates"]) == first_six and prereg["addenda"][0]["registered"] == "2026-11-19"
     bad = {**CFG, "templates": {"X": {**CFG["templates"]["IRON_CONDOR"], "legs": [
         {"side": "SELL", "type": "PE", "lots": 1, "strike": {"rule": "FROM_LEG", "leg": 0, "n": 1}}]}}}
     with pytest.raises(ml.ConfigError):

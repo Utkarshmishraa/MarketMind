@@ -38,6 +38,7 @@ OLD_REFUSED = [re.compile(p) for p in (
     r"^/api/ideas/api/ideas/alerts/delivery(?:/|$)",   # 6 Nov: new, owner-only from the start (T-3102 Chrome notification record)
     r"^/api/ideas/api/ideas/(?:jump-risk|companies)(?:/|$)",   # 17 Nov: new, owner-only from the start (T-3801 Research > Jump risk and Companies)
     r"^/api/ideas/api/ideas/mood(?:/|$)",   # 17 Nov: new, owner-only from the start (T-3747 the market mood, its four reads)
+    r"^/api/ideas/api/ideas/strategy-basket(?:/|$)",   # 19 Nov: new, owner-only from the start (T-4070 the owner's basket of Strategy ideas)
     r"^/api/ideas/api/ideas/pretrade(?:/|$)",   # 18 Nov: new, owner-only from the start (T-3757 the check before you trade carries today's Room)
     r"^/api/ideas/api/ideas/channel(?:-ideas|-report)?(?:/|$)",   # 19 Nov: new, owner-only from the start (T-4238 the studied channel's ideas and the extension's calls)
     r"^/api/ideas/api/ideas/(?:changes|brief)(?:/|$)",   # 20 Nov: new, owner-only from the start (T-3755 what changed: lines on the owner's own open positions; T-3750 the briefs, from the owner-only plan)
