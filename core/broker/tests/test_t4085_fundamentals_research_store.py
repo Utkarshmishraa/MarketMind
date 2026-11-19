@@ -64,3 +64,15 @@ def test_ownership_evidence_reads_the_filed_shareholding():
     assert get_ownership_evidence({"roePct": 12.0}) is None
     ev = get_ownership_evidence({"promoterHoldingPct": 55.0, "institutionalHoldingPct": 20.0})
     assert ev["promoterPct"] == 55.0 and ev["institutionalPct"] == 20.0 and ev["completion"] == 100
+
+
+def test_no_bars_says_kite_not_logged_in_apart_from_kite_has_no_bars(monkeypatch):
+    from src.services import data_fetcher
+    from src.services import holding_analysis_service as has
+
+    monkeypatch.setattr(has, "_load_candles", lambda *a, **k: [])
+    monkeypatch.setattr(data_fetcher, "_kite_logged_in", lambda: False)
+    assert "not logged in" in has.get_holding_analysis("TCS")["error"]
+    monkeypatch.setattr(data_fetcher, "_kite_logged_in", lambda: True)
+    err = has.get_holding_analysis("TCS")["error"]
+    assert "not logged in" not in err and "has no day bars" in err

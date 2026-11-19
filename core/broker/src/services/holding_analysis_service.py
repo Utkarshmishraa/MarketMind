@@ -419,6 +419,14 @@ def _active_levels_from_sr(sr_levels: list[dict], price: float) -> tuple[float |
 # Public API
 # ---------------------------------------------------------------------------
 
+def _no_bars_reason(symbol: str) -> str:
+    """Why there are no day bars, in words (T-4085): Kite not logged in is not the same as Kite having no bars."""
+    from src.services.data_fetcher import _kite_logged_in
+    if not _kite_logged_in():
+        return f"No day bars for {symbol}: Kite is not logged in, so its day bars cannot be read"
+    return f"No day bars for {symbol}: Kite is logged in but has no day bars for it"
+
+
 def get_holding_analysis(
     symbol: str,
     exchange_hint: str = "",
@@ -433,7 +441,7 @@ def get_holding_analysis(
         display_name=display_name,
     )
     if not bars:
-        return {"error": f"No day bars for {symbol}: Kite, the only candle source, could not be read or has none"}
+        return {"error": _no_bars_reason(symbol)}
 
     dates = [b["date"] for b in bars]
     opens  = np.array([float(b["open"])   for b in bars], dtype=float)
