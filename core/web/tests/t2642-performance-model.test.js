@@ -41,6 +41,14 @@ describe('T-2642 performance model', () => {
     expect(rows[0].params).toEqual({confirmation: 'market_now', result: 'passed'});
   });
 
+  it('T-4293: a check no closed idea passed says what that means, not "too few to judge"', () => {
+    const [row] = confirmationRows({blocks: {PAPER_LIVE: {incremental: [
+      {family: 'ALL', confirmation: 'backtest_gate', base: {n: 1092}, passed: {n: 0, sample: 'too few to judge'}, failed: {n: 1092, mean_net_r: -0.1}, delta_mean_net_r: null}]}}});
+    expect(row.face).toBe('none passed');
+    expect(row.change).toMatch(/cannot tell good ideas from bad ones yet.*never blocks an alert/);
+    expect(row.faceCounts).toBe('0 passed · 1092 failed');
+  });
+
   it('keeps replay and the modelled backtest on their own lines', () => {
     const lines = otherBlocks({blocks: {REPLAY: {status: 'UNAVAILABLE', reason: 'no REPLAY run stored'},
       MODELLED_BACKTEST: {status: 'OK', families: [{}, {}]}}});
