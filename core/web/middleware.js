@@ -5,6 +5,7 @@ import { testerPageAllowed } from './components/shell/nav';
 import { serviceWritePath, viewOnlyRefused } from './lib/service-write-routes';
 // T-1575: the proxied paths come from the one route table (lib/front-door-routes.json)
 import { isProxiedPath } from './lib/front-door.cjs';
+import { INGEST_DROP_HEADERS, isChannelIngest } from './lib/channel-ingest';
 import { OWNER_READ_HEADER, PRIVATE_LINE, canonicalPath, privateReadRefused, seesOwnerTrades } from './lib/owner-private.mjs';
 
 const LOOPBACK_ORIGIN = 'http://127.0.0.1:3000';
@@ -44,7 +45,9 @@ export async function middleware(request) {
   const hostProblem = hostRefusal(request.headers.get('host'));
   if (hostProblem) return refuse(403, `Refused: ${hostProblem}`);
 
-  const crossSite = crossSiteRefusal({
+  // T-4238: the channel extension's one write is authenticated by its Bearer token, not by a browser origin (lib/channel-ingest.js)
+  const channelIngest = isChannelIngest(request.method, pathname, request.headers.get('authorization'));
+  const crossSite = channelIngest ? null : crossSiteRefusal({
     method: request.method,
     origin: request.headers.get('origin'),
     secFetchSite: request.headers.get('sec-fetch-site'),
@@ -72,6 +75,7 @@ export async function middleware(request) {
   // Backends only accept loopback origins. The browser request has already passed the same-origin check;
   // rewrite the origin on same-origin service proxies while retaining the backend's existing protections.
   const headers = new Headers(request.headers);
+  if (channelIngest) for (const name of INGEST_DROP_HEADERS) headers.delete(name);
   // T-1768: only the web server's write proxy sets the loopback marker; a browser copy never gets past here
   // T-3045: the owner-read mark likewise; set below only for the owner on a proxied read
   const forged = headers.has(LOOPBACK_WRITE_HEADER) || headers.has(OWNER_READ_HEADER);

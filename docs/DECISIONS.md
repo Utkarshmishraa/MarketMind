@@ -6,7 +6,7 @@ Requirements are recorded as R-xxx in `docs/BOARD.md`. This file collects the de
 ## Safety and authority (permanent)
 | Decision | Why |
 |---|---|
-| No broker order placement, ever. Kite MCP is limited to a read-only allowlist, and order tools are permanently excluded | the user executes manually; the system is decision support |
+| No broker order placement by the running app; Kite MCP stays read-only and order tools stay excluded from it. Staged exception for readiness work only: section "Orders are staged and owner-gated" below (owner, 19 Nov 2026, D-015); the default is unchanged | the user executes manually; the system is decision support until the owner switches a stage on |
 | One Kite calculation is allowed beside the reads (owner, 31 Oct 2026, T-2509): Kite's order-margin calculation `POST /margins/orders` (Kite Connect v3 "Margin calculation", https://kite.trade/docs/connect/v3/margins/, retrieved 2026-10-31), read by `core/market_data/order_margin.py` and guarded by `tests/ops/test_t2498_no_order_path.py`. It calculates the margin one lot needs; it places, modifies and cancels nothing. T-3393 (12 Nov 2026): Kite's other read-only calculations are allowed by name only (same docs page, retrieved 2026-11-12): the charges calculation `POST /charges/orders` (virtual contract note) and the basket margin `POST /margins/basket` (hedge / spread margin); every calculation is sent by the one sender `core/market_data/kite_calculations.py`, which refuses any other path | the Desk Size card states what one lot of an option sell or a future needs; no order path exists |
 | Secrets only in the machine's env files. Never read, printed, logged or committed | credential leak risk; R-004 fix (host allowlist, https only) |
 | No order code and a read-only Kite allowlist; approval checks every alert's quality before it is shown as takeable; a strategy family goes live only when certified and approved by the owner (owner, 28 Oct 2026; replaces "approval first; trading mode SHADOW; signal engine observe-only") | the SHADOW / PAPER / ALERT mode was a label nothing acted on; the real rails are the missing order path and the certification (T-2122) |
@@ -436,3 +436,25 @@ it." This replaces the change freeze for the app stack (the 8 Oct row above and 
   build) never starts; the hold is read again after the wait and before the containers change.
 - **Retired:** the hotfix lane (its reduced check `hotfix-check.sh`, its evidence folder, its one-service / one-commit
   P0-P1 / shared-config rules) and the `mm hotfix` command: `mm deploy <sha> <service>` is the one way.
+
+## Orders are staged and owner-gated (owner, 19 Nov 2026, D-015): DESIGN PROPOSAL, NOT APPROVED, NO ORDER CODE EXISTS
+Owner, 19 Nov 2026 20:20 IST: "this has to change, else how are we going to algo and automated trading: we need to work
+towards readiness" (CLAUDE.md, "Orders are staged and owner-gated"). Nothing below is built; each stage needs the owner's
+written yes, and the gate numbers are in docs/ARCHITECTURE.md section 14 (UNCALIBRATED unless a source is cited there).
+- **Stage 0 (today):** the dry-run order path (core/trades/dry_run_*) builds the exact Kite request, answers it with a
+  SIMULATED response and sends nothing. It stays the only order code until stage 1 is approved.
+- **Stage 1:** an order layer in its OWN top-level package and compose project (`orders/`, never inside `core/` or `ai/`), OFF
+  by default, unreachable from a dev machine, every order approved by the owner one by one, tiny size, buy-side only.
+- **Stage 2:** supervised automation (orders sent inside hard limits, the owner watching and holding the kill switch), only
+  after the stage-1 gate passes and the owner switches it on.
+- **Every stage keeps:** one kill switch, per-order and daily limits, idempotent client order ids, reconciliation with the
+  broker, an append-only audit log, the session guard of core/shared/session.py, static-IP and algo-tag compliance from
+  primary sources (SEBI circular 4 Feb 2025 SEBI/HO/MIRSD/MIRSD-PoD/P/CIR/2025/0000013 and its extension 30 Sep 2025
+  SEBI/HO/MIRSD/MIRSD-PoD/P/CIR/2025/132, Kite Connect docs, Zerodha support).
+- **Safety tests move with the stage and are never weakened to pass:** an order call is allowed in exactly one file of the
+  order package (`orders/src/orders/kite_live.py`) and nowhere else; the current guards (tests/ops/test_t2498_no_order_path.py,
+  the MCP allow-list, the read-only order book) stay as they are until the owner approves stage 1, and the new guard set is
+  written in docs/ARCHITECTURE.md section 14.5.
+- **Superseded for the order path only (owner decision needed, not taken):** D-006 (personal limits are advisory) and D-013
+  (a backtest never blocks): an order's daily-loss, per-trade-risk, exposure and edge limits BLOCK it. Alerts and cards keep
+  D-006 and D-013 unchanged.

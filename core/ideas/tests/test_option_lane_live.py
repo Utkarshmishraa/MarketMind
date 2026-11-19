@@ -109,12 +109,82 @@ def test_one_lane_run_at_a_time_and_a_failure_is_shown_never_raised(store, monke
     asyncio.run(scenario())
 
 
-def test_the_worker_starts_the_lane_before_every_fast_pass():
+def test_the_lane_has_its_own_loop_and_the_fast_pass_worker_no_longer_starts_it():
+    """T-4012: the worker used to start the lane only when its loop came round (behind the scan check and the previous fast
+    pass of up to 75 s); now option_lane_worker starts it on every 1-minute close by itself."""
     service = Path(__file__).resolve().parents[1] / "ideas" / "service.py"
     tree = ast.parse(service.read_text(encoding="utf-8"))
-    worker = next(n for n in ast.walk(tree) if isinstance(n, ast.AsyncFunctionDef) and n.name == "worker")
-    calls = [n.func.attr for n in ast.walk(worker) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)]
-    assert "start_option_lane" in calls and calls.index("start_option_lane") < calls.index("_run_fast")
+
+    def calls(name: str) -> list[str]:
+        node = next(n for n in ast.walk(tree) if isinstance(n, ast.AsyncFunctionDef) and n.name == name)
+        return [n.func.attr for n in ast.walk(node) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)]
+    assert "start_option_lane" not in calls("worker") and "start_option_lane" in calls("option_lane_worker")
+    api = (Path(__file__).resolve().parents[1] / "api.py").read_text(encoding="utf-8")
+    assert 'sv.spawn("option_lane"' in api and "option_lane_worker" in api
+
+
+def test_the_lane_loop_starts_each_close_settle_seconds_after_it_whatever_the_fast_pass_does():
+    from types import SimpleNamespace
+    from ideas import clock as clk
+    from ideas.clock import IST
+    from ideas.ideas.service import IdeasService
+    now = [datetime(2026, 11, 17, 10, 0, 20, tzinfo=IST)]
+    started, naps, beats = [], [], []
+
+    class Stop(Exception):
+        pass
+
+    async def sleep(seconds):
+        naps.append(seconds)
+        now[0] += timedelta(seconds=seconds)
+
+    me = SimpleNamespace(clock=lambda: now[0], tuning=SimpleNamespace(bar_settle_s=5.0), _credentials_ready=lambda: True)
+
+    def start(at):
+        started.append(at)
+        if len(started) == 2:
+            raise Stop
+
+    me.start_option_lane = start
+    orig = clk.sleep
+    clk.sleep = sleep
+    try:
+        with pytest.raises(Stop):
+            asyncio.run(IdeasService.option_lane_worker(me, beat=lambda: beats.append(1)))
+    finally:
+        clk.sleep = orig
+    assert [at.strftime("%H:%M:%S") for at in started] == ["10:01:05", "10:02:05"]   # close + 5 s, then the next close
+    assert all(n <= 30.0 for n in naps) and len(beats) >= 2   # the heartbeat beats while it waits
+
+
+def test_the_lane_loop_does_not_start_a_close_while_credentials_are_missing():
+    from types import SimpleNamespace
+    from ideas import clock as clk
+    from ideas.clock import IST
+    from ideas.ideas.service import IdeasService
+    now = [datetime(2026, 11, 17, 10, 0, 20, tzinfo=IST)]
+    started = []
+    ready = iter([False, True])
+
+    class Stop(Exception):
+        pass
+
+    async def sleep(seconds):
+        now[0] += timedelta(seconds=seconds)
+
+    def start(at):
+        started.append(at)
+        raise Stop
+    me = SimpleNamespace(clock=lambda: now[0], tuning=SimpleNamespace(bar_settle_s=5.0), start_option_lane=start,
+                         _credentials_ready=lambda: next(ready))
+    orig = clk.sleep
+    clk.sleep = sleep
+    try:
+        with pytest.raises(Stop):
+            asyncio.run(IdeasService.option_lane_worker(me))
+    finally:
+        clk.sleep = orig
+    assert [at.strftime("%H:%M:%S") for at in started] == ["10:02:05"]   # the 10:01 close had no credentials: skipped
 
 
 def test_lane_modules_stay_small():

@@ -46,7 +46,9 @@ services:   # role name (docs/ARCHITECTURE.md section 1) -> code paths, top-leve
     packages: [jobs, backtest, strategy_lab, market_events, data_quality, fundamentals]
     routes: []
   # ai/ whole: its tests, docs and pinned requirements belong to the service they test and build (cleanup 17 Nov)
-  ai: {paths: [ai/], packages: [aiad], routes: [/v1/]}
+  # T-4238 (lead-authorised exception, owner 19 Nov 2026): the channel watch's Chrome extension is a plain folder (no build step) read by
+  # the owner in chrome://extensions; it belongs to the domain that receives its posts (ai, aiad.channel_watch)
+  ai: {paths: [ai/, tools/channel-extension/], packages: [aiad], routes: [/v1/]}
   # ops also owns the repo-wide guards and release checks (tests/ops/, run by scripts/guards.sh and the gate), the
   # Docker stack and host scripts (deploy/), the docs (docs/: the generated tables, rules sources, reviews), the
   # evidence records (evidence/, core/evidence/) and the agent skills (.claude/skills/) (cleanup 17 Nov 2026)
@@ -408,6 +410,22 @@ domains:
     writers: [core/shared/observability/]
     readers: "System"
     gap: "-"
+
+  # T-4238 (owner 19 Nov 2026: "i dont want any bot, chrome extension can be build to read that specific channel"): ONE read-only watcher of
+  # one studied Telegram option-alert channel. The owner's Chrome extension (tools/channel-extension) reads the channel's page and posts each
+  # new message to the app; ai parses it, checks the idea on our system (contract, takeable now, our families near it, the after-day check on
+  # our recorded bars) and shows the channel's MEASURED record beside ours (UNCALIBRATED, measured on N). No bot, no Telegram login or key, no
+  # order code; decision support only. ideas relays the owner-only reads and the extension's two token-checked calls (core/ideas/channel_router.py).
+  - id: channel_watch
+    domain: "Studied option-alert channel watch (read-only: posts from the owner's Chrome extension, parsed, checked on our system, measured; decision support only)"
+    owner: {service: ai, label: "ai (`aiad.channel_watch`), the one parser, evidence and store of the channel's posts", modules: [ai/src/aiad/channel_watch/]}
+    store: "`channel_watch.sqlite3` in the ai data folder (raw posts, one record per trade life, evidence, one report row a day; never committed, owner only at the front door); the channel's measured record `channel_base_rates.json` (aggregates of the R-117 audit store, no post text)"
+    db_files: [channel_watch.sqlite3]
+    writers: [ai/src/aiad/channel_watch/]
+    readers: "ideas (thin relay: GET /api/ideas/channel-ideas, /channel-report, the extension's GET /api/ideas/channel/window and POST /api/ideas/channel/ingest); web (owner-only Ideas card, Research day line)"
+    gap: "the extension's selectors for web.telegram.org were written without a live page: the first live day checks its self-test (badge FIX = selectors need updating)"
+    checks:
+      - {fact: sqlite_store}
 
   - id: news
     domain: "News ingestion, dedup and news store (T-1158/T-1159)"

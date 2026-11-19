@@ -17,6 +17,8 @@ from shared.contracts.kite_names import INDEX_SPOT_NAMES
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 _SKIPPED_SAID: set = set()   # (session, root): each skipped index said once a session, not on every close
+_READ_OK: set = set()        # (session, root): an index whose bars were read at least once this session
+_UNREAD_SAID: set = set()    # (session, root): an index whose bars were never readable, said once a session (T-4246)
 RULE = ("Index breakout/breakdown: a range expansion for this time of day through the session, opening-range or "
         "recent-swing level, judged on the index's own trend; NIFTY's regime not used")
 
@@ -67,6 +69,22 @@ async def lane_triggers(deps: LaneDeps, xcfg: dict | None, index_roots: tuple, d
             and (t.trigger_id in deps.pending or (t.root, t.side, t.source) not in waiting)]
 
 
+def _unreadable(day: date, root: str) -> None:
+    """T-4246: an index whose bars could not be read. One whose bars were read earlier this session lost a read that
+    worked (a real fault): a warning every time. One whose bars have never been readable this session (an index with no
+    recorded bars, such as NIFTY Next 50's) is said once a session and then left quiet, instead of a warning every
+    2-3 minutes: it waits for a later close either way."""
+    if (day, root) in _READ_OK:
+        _log.warning("option_lane_index_expansion_bars_unreadable root=%s", root)
+        return
+    if (day, root) in _UNREAD_SAID:
+        return
+    if len(_UNREAD_SAID) > 1000:
+        _UNREAD_SAID.clear()
+    _UNREAD_SAID.add((day, root))
+    _log.info("option_lane_index_expansion_skipped root=%s reason=no bars could be read for it this session", root)
+
+
 async def _triggers(deps: LaneDeps, xcfg: dict, index_roots: tuple, day: date, at: datetime, win, done: dict) -> list:
     judged, skipped = roots(deps, day, tuple(index_roots))
     for root, why in skipped.items():
@@ -91,8 +109,9 @@ async def _triggers(deps: LaneDeps, xcfg: dict, index_roots: tuple, day: date, a
     for i, root in enumerate(names):
         minutes, five, fifteen = got[i], got[n + i], got[2 * n + i]
         if any(isinstance(x, BaseException) for x in (minutes, five, fifteen)):   # this index waits for a later close
-            _log.warning("option_lane_index_expansion_bars_unreadable root=%s", root)
+            _unreadable(day, root)
             continue
+        _READ_OK.add((day, root))
         today = [b for b in minutes or [] if b.ts >= win.opened]
         candles = fire.closed_candles(today, int(xcfg["candle_minutes"]), win.opened, at, [])
         if len(candles) < 2:
