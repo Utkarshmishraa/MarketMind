@@ -12153,8 +12153,10 @@ settings:
     pinned: 5
     headline_max_chars: 90
     default_limit: 50
+    pass_seconds: 60
+    keep_days: 30
   label: 'What changed: feed shape'
-  meaning: 'Minutes the same change is not said again (unless it reversed), how many lines are pinned, the longest headline and the default list length.'
+  meaning: 'Minutes the same change is not said again (unless it reversed), how many lines are pinned, the longest headline, the default list length, how often the pass reads in session (seconds) and how many days its lines are kept.'
   unit: block
   range: see keys
   risk_class: DISPLAY
@@ -12620,6 +12622,10 @@ code_constants:
      reason: "T-3747 (review 17 Nov): the market mood's upstream read deadline (a slow source is a missing part, never a slow page) and how many stock moods it keeps in memory; plumbing of an information-only read, no trading value. T-4029: a read that waited this long for its build is logged with the reason"}
   - {file: core/ideas/mood/recorder.py, class: OPERATIONS, names: ["CONFIG_RETRY_SECONDS"],
      reason: "T-3747 (review 17 Nov): how long the mood recorder waits before reading an unreadable mood.yaml again (it cannot come from that file); plumbing, no trading value"}
+  - {file: core/ideas/brief_service.py, class: OPERATIONS, names: ["PASS_SECONDS"],
+     reason: "T-3750: how often the brief worker looks (to store the pre-market brief before the first candle opens, and to judge a past brief once its day candle has settled); plumbing of an information-only read, no trading value"}
+  - {file: core/ideas/changes/sources.py, class: OPERATIONS, names: ["PART_TIMEOUT_S"],
+     reason: "T-3755: how long one local-service read of the what-changed pass waits (the signal engine's bars, the trades service's positions); a slow source leaves its reading out of the pass, plumbing with no trading value"}
   - {file: core/backtest/sandbox/replay_vs_live.py, class: PROTOCOL, names: ["CLOSE_S"],
      reason: "Review C workstream A8 (17 Nov 2026): a replay alert matches a live one when it fires within one 1-minute close (60 s) of it; a report's matching tolerance, never a gate or a trading value"}
   - {file: core/ideas/alerts/news_sources.py, class: OPERATIONS, names: ["CHECK_SECONDS", "FETCH_TIMEOUT_S", "POLLS_SILENT", "SILENT_AFTER_MINUTES"],
