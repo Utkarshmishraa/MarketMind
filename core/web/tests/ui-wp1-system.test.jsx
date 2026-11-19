@@ -75,7 +75,7 @@ describe('A1 / A2 / ST6: AI record and settings in words', () => {
     const {enforcementChip} = await import('../components/settings/model');
     expect(['limits', 'ops', 'rules', 'data', 'engine'].map(groupWords)).toEqual(['Risk limits', 'Jobs and machine', 'Alert rules', 'Data', 'Idea engine']);
     expect(enforcementChip({id: 'x', enforcement: 'ADVISORY'}).label).toBe('Warns only');
-    expect(enforcementChip({id: 'x', enforcement: 'ENFORCED'}).label).toBe('Blocks');
+    expect(enforcementChip({id: 'x', enforcement: 'ENFORCED'}).label).toBe('In use by code');
   });
 });
 
