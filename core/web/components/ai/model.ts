@@ -62,9 +62,17 @@ export interface AiStatusView { kind: AiKind; text: string }
  * T-1296 (live 22 Oct: News said 'AI is off: not analysed' while the model answered): a slow status read is AI busy,
  * never AI off. `lastOkAt` = fetched_at of the last read that answered, so the trader sees how old the facts are.
  */
-export function aiStatus(ai: {state?: unknown; message?: unknown} | null | undefined, lastOkAt: string | null = null, now = Date.now()): AiStatusView {
+export function aiStatus(ai: {state?: unknown; message?: unknown} | null | undefined, lastOkAt: string | null = null, now = Date.now(),
+  model: {state?: unknown} | null = null): AiStatusView {
+  if (ai?.state === 'OK') return {kind: 'on', text: 'AI on'};
+  // T-3953 (live 17 Nov: News 'Stored · AI is off' while the AI page said 'Ready qwen3 8b'): when the activity report is
+  // not OK, the model's own check (GET /ai/model) decides, as on the AI page (ai-screens systemAiKpis). Unavailable or
+  // unread falls through to the activity report's words.
+  const word = typeof model?.state === 'string' ? model.state : '';
+  if (word === 'loaded') return {kind: 'on', text: 'AI on'};
+  if (word === 'idle') return {kind: 'on', text: 'AI on · the model loads on the first question'};
+  if (word === 'loading') return {kind: 'busy', text: 'AI starting'};
   if (!ai) return {kind: 'unknown', text: 'AI status not read yet'};
-  if (ai.state === 'OK') return {kind: 'on', text: 'AI on'};
   const message = str(ai.message);
   if (message && message.startsWith(AI_SLOW_PREFIX)) {
     const at = lastOkAt ? Date.parse(lastOkAt) : NaN;

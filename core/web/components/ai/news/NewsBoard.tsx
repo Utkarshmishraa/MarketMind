@@ -28,6 +28,7 @@ import AskAbout from '@/components/ask/AskAbout';
 import {newsQuery} from '@/hooks/useNews';
 import type {NewsPageBody} from '@/hooks/useNews';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
+import {useAiModel} from '@/hooks/useAiModel';
 import type {OpsBoard} from '@/hooks/useOpsBoard';
 import {useHoldings} from '@/hooks/useHoldings';
 import {useMarketIndices} from '@/hooks/useMarketIndices';
@@ -349,7 +350,8 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   const feed = focus ? {...mapped, stories: storiesOn(mapped.stories, focus, aliases) as StoryView[]} : mapped;
   if (focus) feed.matching = feed.stories.length;
   // T-1296: a slow AI status read is 'AI busy' with the age of the last good read, never 'AI is off'
-  const aiState = useAiStatus(ai.data);
+  // T-3953: the AI page's own model check (one React Query key) decides when the activity report is not OK
+  const aiState = useAiStatus(ai.data, useAiModel().data ?? null);
   const aiOff = !aiHidden && aiState.kind === 'off';
   const aiBusy = !aiHidden && aiState.kind === 'busy' ? aiState.text : '';
   const first = pages[0];
