@@ -57,6 +57,25 @@ queue:
 bulk_spread:
   enabled: true
   bench_seconds_after_429: 300
+# Quote and history spread across both keys (owner decision 19 Nov 2026, T-3857: "spread quotes across both Kite keys";
+# live 17 Nov: Account B's key took 1,500 quote reads an hour, 50 % of its 60/min, while Account A's quote budget sat idle).
+# With two keys logged in (shared.contracts.kite_session.logged_in_keys, the one rule), every quote read, and every
+# urgent / normal history read, goes on the key with the most free budget IN THAT FAMILY: the key whose next free slot in
+# the shared limiter (kite_limiter.rest_left, which a 429 rest also pushes out) plus this process's reads still waiting for
+# it is nearest; keys level (both idle) take turns. Each key spends only its own family budget, paced to its own target
+# above, so neither key goes past its documented limit (quote 1 req/s, historical 3 req/s per key:
+# https://kite.trade/docs/connect/v3/exceptions/, retrieved 2026-10-23); no key's limit is shared with the other.
+# A read answered 429 on its key is sent ONCE more on the other key (that key's own budget and rest apply; a second 429, a
+# resting other key or a busy queue leave the labelled RATE_LIMITED answer): one retry, never a storm. Bulk-lane history
+# keeps its own rotation above (bulk_spread). The stream stays on the collector's key (collector.py). A quote is a
+# stateless snapshot, so quotes need no key affinity; a candle read keeps its instrument on one key (the first one it
+# was placed on) unless that key's queue is more than sticky_slack_seconds longer than the best key's, so one
+# instrument's bars do not flip between two accounts' answers. enabled: false = the fixed routing (the book's key first).
+# UNCALIBRATED: an ARCHITECT choice (2 s, about one historical-slot queue of 4 reads), not tuned.
+read_spread:
+  enabled: true
+  families: [quote, historical]
+  sticky_slack_seconds: 2.0
 # Historical candles: the most calendar days asked of Kite in ONE request, by interval (T-1548, 24 Oct 2026). The one
 # place this cap lives: read through shared/contracts/kite_history.py by the server's live-chart pager
 # (chart_history_service) and backtest/tools/fetch_history.py; the other fetchers keep smaller chunk sizes of their

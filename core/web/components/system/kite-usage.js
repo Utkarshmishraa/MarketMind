@@ -16,15 +16,18 @@ export function kiteKeyRows(keys) {
     const use = Object.keys(SHORT).filter(f => fams[f]).map(f => `${SHORT[f]} ${fams[f].requests_last_minute ?? 0}/${fams[f].limit_per_minute}`);
     const moved = Number(k.moved_away_last_hour) || 0;
     const refused = Number(k.http_429_last_hour) || 0;
+    const placed = Number(k.spread_reads) || 0;      // T-3857: reads the free-budget choice put on this key since start
+    const took = Number(k.took_over_429) || 0;       // T-3857: reads it took over after the other key answered 429
     const out = k.logged_in === false;
     const tone = out ? 'action' : refused > 0 ? 'action' : TONE[k.status] || 'action';
     const busiest = Object.entries(fams).reduce((a, [f, r]) => (Number(r.busiest_percent_last_hour) > (a?.p ?? -1) ? {f, p: Number(r.busiest_percent_last_hour)} : a), null);
     return {
       id: `key-${k.account}`, name: k.label || k.account, tone, status: k.status,
-      text: out ? 'not logged in' : `${use.join(' · ')} a min${moved ? ` · ${moved} moved` : ''}${refused ? ` · ${refused} refused (429)` : ''}`,
+      text: out ? 'not logged in' : `${use.join(' · ')} a min${moved ? ` · ${moved} moved` : ''}${refused ? ` · ${refused} refused (429)` : ''}${took ? ` · took ${took} over after a 429` : ''}`,
       title: `${k.label || k.account} (${k.role === 'book' ? 'main book' : 'tracked'}): last minute ${use.join(', ') || 'no calls'} requests against Kite's limit per minute`
         + `${busiest ? `; busiest minute in the last hour ${busiest.p}% of the ${SHORT[busiest.f] || busiest.f} limit` : ''}`
-        + `; in the last hour ${moved} read${moved === 1 ? '' : 's'} moved to the other key (budget taken or 429), ${refused} answered 429 (too many requests).`
+        + `; in the last hour ${moved} read${moved === 1 ? '' : 's'} moved to the other key (its session ended), ${refused} answered 429 (too many requests).`
+        + (placed || took ? ` Since the service started: ${placed} quote and candle read${placed === 1 ? '' : 's'} placed here because this key had the most free budget, ${took} taken over after the other key answered 429.` : '')
         + (out ? ' Not logged in: its share of the request budget is missing and every read runs on the other key.' : ''),
     };
   });

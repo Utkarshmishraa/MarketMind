@@ -316,7 +316,9 @@ def reserve(family: str, now=time.time, account: str | None = None) -> float:
 # all spend the same key through the slot files above, so a 429 pushes that key's family slot (``<family>.next`` of
 # ``_budget_name``) to at least now + the rest: every process's next grant on that key waits it out. The read is never
 # moved to another key because of a 429 or a busy budget (committee review 13 Nov 2026, Kite Connect terms 2(a)/(b),
-# https://kite.trade/terms, retrieved 2026-11-13). ARCHITECT choices (spacing margins, not Kite rules): the rest without
+# https://kite.trade/terms, retrieved 2026-11-13), except the quote and urgent / normal history reads the owner put on
+# the key with the most free budget, retried once on the other key after a 429 (19 Nov 2026, T-3857, kite_limits.yaml
+# ``read_spread``; each key still spends only its own budget). ARCHITECT choices (spacing margins, not Kite rules): the rest without
 # Retry-After (T-3440: 1 s let the open burst hit 429 again at once) and the longest rest honoured.
 RATE_LIMIT_COOL_S = 3.0
 RATE_LIMIT_REST_MAX_S = 60.0

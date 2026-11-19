@@ -157,7 +157,8 @@ def test_review_a_busy_key_keeps_its_reads(keys, monkeypatch):
                         10.0 if account == "second" else 0.0, raising=False)
     kite = Kite()
     client = KiteClient(tmp, client=kite)
-    for _ in range(5):
+    client.read_spread = {**client.read_spread, "enabled": False}   # T-3857 (19 Nov 2026): with the spread on, a quote
+    for _ in range(5):                                              # goes on the freer key (test_t3857_read_spread.py)
         read(client, "/quote")
     assert kite.seen == ["tokM"] * 5 and granted == ["second"] * 5 and client.spills == {"session_ended": 0}
 
@@ -178,7 +179,8 @@ def test_review_a_429_rests_the_key_and_fails_labelled_never_moves(keys, monkeyp
     monkeypatch.setattr(kite_mod.asyncio, "sleep", sleep)
     kite = Kite({"tokM": [Reply(429, RATE._body, {"Retry-After": "30"}), Reply(429, RATE._body), OK]})
     client = KiteClient(tmp, client=kite)
-    with pytest.raises(KiteError) as first:
+    client.read_spread = {**client.read_spread, "enabled": False}   # T-3857 (19 Nov 2026): the spread retries a quote 429
+    with pytest.raises(KiteError) as first:                         # once on the other key; off = this fixed rule
         read(client, "/quote")
     assert first.value.status == "RATE_LIMITED" and first.value.retry_after == 30.0
     assert "not moved to another key" in str(first.value)
