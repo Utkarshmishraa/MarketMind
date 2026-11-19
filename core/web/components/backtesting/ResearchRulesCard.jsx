@@ -49,7 +49,8 @@ export function firedRow(v, body) {
   if (!n) return v.firedFace[0];
   const edge = groups.filter(g => g.level !== 'info').length;
   return {key: 'rr-fired', testId: 'research-rules-fired', label: 'Fired today', value: `${n.toLocaleString('en-IN')} signal${n === 1 ? '' : 's'}`,
-    level: edge ? 'watch' : 'info', sentence: `${n} research signals on ${v.session} from ${groups.length} rule line${groups.length === 1 ? '' : 's'}; `
+    // T-3963 ('4105 research signals on 2026-11-16'): the day in words, the count grouped
+    level: edge ? 'watch' : 'info', sentence: `${n.toLocaleString('en-IN')} research signals on ${istDateWeekday(v.session) || 'the last run'} from ${groups.length} rule line${groups.length === 1 ? '' : 's'}; `
       + `${edge} of them with an edge. Open "more" for the list. Research only: never an idea or an alert.`};
 }
 
@@ -89,7 +90,9 @@ export function countFacts(c) {
   const edge = c.proven + c.small;
   return [
     // T-3800: what each count is: the library's rules (your own setups among them), lines as the nightly run counts them
-    {key: 'rules', label: 'Rules', value: count(c.rules), foot: [c.mine ? `${c.mine} ${c.mine === 1 ? 'is your setup' : 'are your setups'}` : '', c.failed ? `${c.failed} did not run` : ''].filter(Boolean).join(' · ') || undefined},
+    // T-3958 ('Research rules with an edge 0 of 211' on the page's tile, 'Rules 233' here): the research rules are
+    // counted without your own setups, as the tile counts them; your setups are named beside the count
+    {key: 'rules', label: 'Research rules', value: count(c.rules - c.mine), foot: [c.mine ? `and ${c.mine} of your setups` : '', c.failed ? `${c.failed} did not run` : ''].filter(Boolean).join(' · ') || undefined},
     {key: 'scored', label: 'Lines scored', value: `${count(c.linesScored)} of ${count(c.linesRegistered)}`},
     {key: 'edge', label: 'Lines with an edge', value: count(edge), foot: `Proven ${c.proven} · Small edge ${c.small}`, tone: edge ? 'ok' : undefined},
     {key: 'none', label: 'Lines with no edge', value: count(c.none)},
