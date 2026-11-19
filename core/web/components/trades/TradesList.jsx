@@ -38,8 +38,8 @@ export function OpenRow({row, now, selected, onSelect}) {
       <span className={styles.facts}>
         <span>Entry <b className={styles.num}>{price(row.entry)}</b></span>
         <span data-testid="open-now" data-word={n.word}>Now <b className={styles.num}>{price(n.price)}</b> <small>{nowWords(n.word === 'last close' ? n : {word: n.word}, now)}</small></span>
-        <span>Stop <b className={styles.num}>{price(row.stop)}</b>{row.stop_of === 'pair' ? <small> on the future</small> : null}</span>
-        <span>Target <b className={styles.num}>{price(row.target)}</b>{row.plan_exit ? <small> exit {row.plan_exit}</small> : null}</span>
+        <span>{row.stop_of === 'pair' ? 'Pair stop' : 'Stop'} <b className={styles.num}>{price(row.stop)}</b>{row.stop_of === 'pair' ? <small> on the future, not this option</small> : null}</span>
+        {row.stop_of === 'pair' ? null : <span>Target <b className={styles.num}>{price(row.target)}</b>{row.plan_exit ? <small> exit {row.plan_exit}</small> : null}</span>}
         <span>{qtyText(row)}{row.product ? <small> {row.product}</small> : null}</span>
         <span>Held <b className={styles.num}>{heldText(row.opened_at, now)}</b></span>
       </span>

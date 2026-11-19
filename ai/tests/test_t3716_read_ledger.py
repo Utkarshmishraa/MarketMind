@@ -50,7 +50,7 @@ def test_an_ask_answer_that_passed_its_checks_is_one_answered_ai_read(conn):
 
 def test_an_ai_answer_replaced_by_marketminds_sentences_still_counts_as_withheld_not_as_exact(conn):
     out = ask.answer(conn, "mia", "tell me about target and sl", CARD, run=model("Your stop is at 7.77 and the target is 99."))
-    assert out["provider"] == ask_own.CODE_PROVIDER                      # what the owner was shown: code, labelled so
+    assert out["provider"] == ask_own.code_provider(ask_own.FAILED_CHECKS)                      # what the owner was shown: code, labelled so
     [(feature, provider, model_id, shown_by, status, sentences)] = rows(conn)
     assert (feature, provider, model_id, shown_by, status, sentences) == ("ask", "local", "qwen3:8b", "code", "withheld", 0)
     row = read_ledger.summary(conn)["rows"][0]

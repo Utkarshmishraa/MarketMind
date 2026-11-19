@@ -90,6 +90,13 @@ def open_unknown(items: list[dict]) -> str | None:
     return "; ".join(lines[:3]) + (f"; and {more} more" if more > 0 else "") + "."
 
 
+def first_stop(item: dict, stop: float | None) -> float | None:
+    """T-4254: the rule's first stop of an open leg when the stop in force is a trailed one, else None."""
+    levels = item.get("levels") or {}
+    first = parse_number(levels.get("stop")) if levels.get("status") == "AVAILABLE" else None
+    return first if first is not None and stop is not None and first != stop else None
+
+
 def open_row(item: dict) -> dict:
     now = now_block(item)
     risk = item.get("risk_now") or {}
@@ -119,10 +126,12 @@ def open_row(item: dict) -> dict:
             "pnl_pct": parse_number(item.get("pnl_pct")),
             "pnl_help": pnl_unknown(item, now["price"]),
             # T-4031: targets under the average after adds: the next target is the first one past the average
-            "stop": stop, "target": None if expired else (
+            "stop": stop, "target": None if expired or protection else (   # T-4256: a protection leg has no premium target
                 parse_number(verdict.get("next_target")) if verdict.get("reason") == "TARGETS_UNDER_AVERAGE"
                 else _next_target(item, now["price"], stop)),
             "plan_exit": None if expired else plan, "expired": expired,
+            # T-4254: where the stop in force started when the rule trailed it (None while it is the first stop)
+            "stop_first": None if protection or expired else first_stop(item, stop),
             "plan": {k: user.get(k) for k in ("stop", "targets", "exit_at", "source")},   # your own plan (the form)
             "opened_at": item.get("opened_at"), "carried": bool(item.get("carried")), "word": word,
             # owner 9 Nov 2026: one line each, its sentence behind the ?
