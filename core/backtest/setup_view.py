@@ -101,7 +101,7 @@ CHOICES = {"timeframe_minutes": [{"value": m, "label": f"{m} minutes"} for m in 
                             {"value": "next_close", "label": "the next session's close"}, {"value": "sessions", "label": "a number of sessions"},
                             {"value": "stop_target", "label": "the stop or target only"}],
            "supertrend.min_timeframe_minutes": [{"value": m, "label": f"{m} minutes"} for m in af.SUPERTREND_TIMEFRAMES],
-           "evaluate_at": [{"value": "entry", "label": "the entry (else the first card)"}, {"value": "card", "label": "the first card"}],
+           "evaluate_at": [{"value": "entry", "label": "the entry (or first card)"}, {"value": "card", "label": "the first card"}],
            "supertrend.flip_scope": [{"value": "all", "label": "every one"}, {"value": "any", "label": "at least one"}],
            "extras.nifty_day.side": [{"value": "with", "label": "with the idea"}, {"value": "against", "label": "against the idea"}],
            "extras.gap.side": [{"value": "with", "label": "with the idea"}, {"value": "against", "label": "against the idea"}, {"value": "none", "label": "no gap"}],
