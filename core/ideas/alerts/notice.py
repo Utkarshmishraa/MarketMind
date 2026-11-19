@@ -15,6 +15,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Callable
 
+from ideas import edge_record
 from ideas.alert_record import current_cells, kind_key, item_kind
 from ideas.alerts.alert_confidence import MIN_ALERTS
 
@@ -71,10 +72,12 @@ def record_of(row: dict, lookup: Callable[[str | None], dict | None] | None = No
 
 
 def facts_of(row: dict, now: datetime | None = None, in_session: Callable[[datetime], bool] | None = None,
-             lookup: Callable[[str | None], dict | None] | None = None) -> dict:
+             lookup: Callable[[str | None], dict | None] | None = None,
+             edge: Callable[[], dict | None] | None = None) -> dict:
     """The message facts of one idea's Desk row (keys left out when unknown): ``dir`` +1 / -1, ``rule`` and ``signal`` (the
     owner's own setup line) in words, ``entry`` / ``top`` / ``stop`` / ``stop_note`` / ``targets`` (the stop IN FORCE with
-    where it was trailed from), ``at`` the signal's own time, ``since`` the move since it in %, ``record``, and ``live``: inside
+    where it was trailed from), ``at`` the signal's own time, ``since`` the move since it in %, ``record``, ``edge`` (the backtest edge grade and trade count of the setup, ideas/edge_record.py, left out
+    without a table row: the full sentence is on the Ideas card) and ``live``: inside
     the session window of the one session owner (shared.session via ideas.market_context), the only time a takeable idea notifies."""
     from ideas.ideas import desk_action
     from ideas.ideas.desk_action import _check, _direction_of, _pay, levels_of, stop_shown
@@ -95,7 +98,7 @@ def facts_of(row: dict, now: datetime | None = None, in_session: Callable[[datet
         "rule": str(mine["name"]) if mine.get("name") else str(family).replace("_", " ").lower().capitalize() if family else None,
         "signal": str(mine["line"]) if mine.get("line") else None,
         "entry": levels["entry"], "top": top, "stop": _num(stop), "stop_note": note or None, "targets": targets or None,
-        "at": row.get("event_at"), "since": since, "record": record_of(row, lookup),
+        "at": row.get("event_at"), "since": since, "record": record_of(row, lookup), "edge": edge_record.for_alert(row, edge),
         "live": (in_session or _in_session)(now or desk_action.clk.now()),
     }
     return {k: v for k, v in out.items() if v is not None}

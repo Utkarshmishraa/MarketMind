@@ -8,7 +8,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from ideas import edge_table_router as route
+from ideas import edge_record, edge_table_router as route
 from shared.contracts import edge_table as et
 
 
@@ -26,7 +26,7 @@ TABLE = {"schema": et.SCHEMA, "generated_at": "2026-11-19T20:00:00+00:00", "labe
 
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
-    route._kept.clear()
+    edge_record._kept.clear()
     monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path))
     app = FastAPI()
     app.include_router(route.build_router())

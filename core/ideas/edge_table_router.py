@@ -13,39 +13,14 @@ stored results (``shared.contracts.edge_table.LABEL``): it gates, sizes and bloc
 from __future__ import annotations
 
 import logging
-import os
-from pathlib import Path
 
 from fastapi import APIRouter, Query
 
+from ideas.edge_record import data_root, load   # the one cached read, shared with the card and the alert (ideas/edge_record.py)
 from shared.contracts import edge_table as et
 
 _log = logging.getLogger(__name__)
 DEFAULT_LEVELS = ("family", "paper_family")
-_kept: dict = {}   # file path -> ((mtime_ns, size), table): the table is re-read only when the file moved
-
-
-def data_root() -> Path | None:
-    value = os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
-    return Path(value) if value else None
-
-
-def load(root: Path | None) -> tuple[dict | None, str | None]:
-    if root is None:
-        return None, "no backtest data root is configured"
-    path = et.path(root)
-    try:
-        st = path.stat()
-    except OSError:
-        return et.read(root)   # the reader names why (missing / unreadable)
-    stamp = (st.st_mtime_ns, st.st_size)
-    held = _kept.get(str(path))
-    if held and held[0] == stamp:
-        return held[1], None
-    table, why = et.read(root)
-    if table is not None:
-        _kept[str(path)] = (stamp, table)
-    return table, why
 
 
 def build_router() -> APIRouter:
