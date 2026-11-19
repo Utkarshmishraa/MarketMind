@@ -1,0 +1,349 @@
+#!/usr/bin/env python3
+"""Algo readiness report (owner question 19 Nov 2026: "how ready are we towards automated algo trading, portfolio
+optimisation, money management and lot sizing?"). INFORMATION ONLY.
+
+It prints one matrix (component -> PASS / PARTIAL / NOT READY / NOT MEASURED with its evidence and gap) and the numeric
+gate (criterion, threshold, where the threshold comes from, how it is measured here, the value now), from READ-ONLY
+GETs of the live app (default http://127.0.0.1:4000, the one front door). It is not a gate: nothing reads its result,
+it changes no setting and no order. MarketMind never places, modifies or cancels a broker order (CLAUDE.md); this
+script has no HTTP method but GET, imports no Kite client and holds no credential.
+
+Honest labels: a threshold marked CITED comes from a file or source named beside it; every other threshold is a
+PROPOSAL (UNCALIBRATED) for the owner to decide, never a market rule. A source that does not answer is NOT MEASURED,
+never a guessed pass.
+
+Usage:  python scripts/algo_readiness.py [--base http://127.0.0.1:4000] [--json]
+Test:   tests/ops/test_algo_readiness.py (mocked reads, no network)."""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import urllib.error
+import urllib.request
+from typing import Any, Callable
+
+BASE = "http://127.0.0.1:4000"
+TIMEOUT_SECONDS = 60
+PASS, PARTIAL, NOT_READY, NOT_MEASURED = "PASS", "PARTIAL", "NOT READY", "NOT MEASURED"
+LABEL = ("ALGO READINESS (information only): no order is placed, modified or cancelled by this report or by any part "
+         "of MarketMind; thresholds marked UNCALIBRATED are proposals for the owner, not market rules")
+CITED_VALIDATION = "CITED: core/config/validation.yaml"
+PROPOSAL = "UNCALIBRATED proposal"
+SIZING_RISK_PCT = 1.0   # proposal only: the fixed fraction of capital one trade may risk (UNCALIBRATED, owner decides)
+
+# the gate: (id, stage, criterion, threshold text, source, how it is measured here)
+GATE = (
+    ("G0.1", "G0 start building (shadow only)", "owner decisions recorded: account, capital, max daily loss, families",
+     "4 of 4 recorded", PROPOSAL, "owner answer on the board; risk-budget 'confirmed' flag"),
+    ("G0.2", "G0 start building (shadow only)", "decision that supersedes D-006 / D-013 for the automation path only "
+     "(a daily-loss and a per-trade limit that BLOCK an order)", "recorded", PROPOSAL, "docs/DECISIONS.md row"),
+    ("G0.3", "G0 start building (shadow only)", "a family worth automating, or the owner's written choice to build the "
+     "plumbing first", "1 family at SMALL EDGE or better, or owner note", PROPOSAL, "research-loop tiers"),
+    ("G1.1", "G1 shadow -> tiny live (owner approves each order)", "deflated Sharpe of the family", ">= 0.95",
+     CITED_VALIDATION + " backtest_gate.dsr_min (convention of Bailey and Lopez de Prado 2014, not set by the paper)",
+     "backtest gate report / research-loop PROVEN tier"),
+    ("G1.2", "G1 shadow -> tiny live (owner approves each order)", "labelled trades of the family, development and holdout",
+     ">= 200 each, >= 40 sessions", CITED_VALIDATION + " minimum_sample", "backtest families view"),
+    ("G1.3", "G1 shadow -> tiny live (owner approves each order)", "forward paper sessions of the family", ">= 60",
+     PROPOSAL, "paper-scorecard sessions"),
+    ("G1.4", "G1 shadow -> tiny live (owner approves each order)", "forward paper net R per trade, lower 95% bound",
+     "> 0", PROPOSAL, "research-loop report best[].expectancy_r_ci"),
+    ("G1.5", "G1 shadow -> tiny live (owner approves each order)", "live paper record vs replay of the same sessions",
+     "no group flagged (fdr q 0.10)", "CITED: research-loop drift basis", "research-loop drift.flagged"),
+    ("G1.6", "G1 shadow -> tiny live (owner approves each order)", "shadow dry-run sessions with orders built, 0 duplicate "
+     "orders, every refusal explained", ">= 20 sessions", PROPOSAL, "/api/trades/dry-run/summary per session"),
+    ("G1.7", "G1 shadow -> tiny live (owner approves each order)", "capital vs the smallest lot's stop loss at the "
+     f"proposed risk of {SIZING_RISK_PCT:g}% per trade", "capital >= worst 1-lot loss / risk fraction", PROPOSAL,
+     "risk-budget equity; worst closed dry-run loss"),
+    ("G1.8", "G1 shadow -> tiny live (owner approves each order)", "order-path controls built and drilled: price band "
+     "or circuit check, market-hours guard, broker reconciliation, restart recovery, service-down stops orders",
+     "5 of 5, drill logged", PROPOSAL, "tests plus a drill log"),
+    ("G1.9", "G1 shadow -> tiny live (owner approves each order)", "Kite static IP registered for order calls",
+     "registered", "CITED: support.zerodha.com static-ip (mandatory for API orders from 1 Apr 2026)",
+     "owner action; not readable here"),
+    ("G2.1", "G2 tiny live -> supervised automation", "live fills at tiny size", ">= 100 fills, >= 40 sessions", PROPOSAL,
+     "broker order book (read-only)"),
+    ("G2.2", "G2 tiny live -> supervised automation", "real slippage per fill vs the modelled slippage",
+     "mean <= 1.5 x modelled over >= 30 fills", PROPOSAL, "dry-run model vs order-history fills"),
+    ("G2.3", "G2 tiny live -> supervised automation", "live net R per trade, lower 95% bound", "> 0", PROPOSAL,
+     "personal record / order history"),
+    ("G2.4", "G2 tiny live -> supervised automation", "unexplained order, position or fill differences vs the broker",
+     "0 over 20 sessions", PROPOSAL, "reconciliation job (not built)"),
+    ("G2.5", "G2 tiny live -> supervised automation", "limit breaches and max drawdown", "0 breaches; drawdown <= the "
+     "owner's cap", PROPOSAL, "risk engine log (not built)"),
+    ("G2.6", "G2 tiny live -> supervised automation", "orders per second", "<= 1 (the exchange threshold for "
+     "registration is 10 a second)", "CITED: SEBI circular 4 Feb 2025 para I(c); threshold value: Zerodha Z-Connect "
+     "6 May 2025 and kite.trade forum (NSE circular text UNVERIFIED)", "pacing config min_seconds_between_orders"),
+)
+
+
+# -- reads ----------------------------------------------------------------------------------------------------------
+def http_get(base: str, path: str) -> Any | None:
+    """One GET of the live app: the parsed JSON, or None when it does not answer or answers something unreadable."""
+    request = urllib.request.Request(base.rstrip("/") + path, method="GET", headers={"Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:   # noqa: S310 (fixed local origin)
+            return json.loads(response.read().decode("utf-8"))
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+
+
+def gather(get: Callable[[str], Any | None]) -> dict:
+    """Every read the matrix needs (GET only). ``dry_run`` maps a session to its dry-run summary."""
+    scorecard = get("/api/ideas/paper-scorecard")
+    sessions = [str(s) for s in ((scorecard or {}).get("sessions") or [])]
+    return {"research": get("/api/ideas/research-loop"), "scorecard": scorecard,
+            "risk_budget": get("/api/ideas/risk-budget"), "families": get("/api/ideas/backtest/view/families"),
+            "dry_run": {s: get(f"/api/trades/dry-run/summary?session={s}") for s in sessions}}
+
+
+# -- measures (pure) ------------------------------------------------------------------------------------------------
+def _dict(value: Any) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _num(value: Any) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def edge_measure(research: Any) -> dict:
+    """What the research loop says about edge: idea types on paper and proven, grade counts of the research cells, the
+    nightly search's candidates and the best paper family with its interval."""
+    r = _dict(research)
+    if not r:
+        return {}
+    lines = _dict(r.get("report")).get("lines") or []
+    match = next((re.search(r"(\d+) idea types on paper; (\d+) proven", str(x)) for x in lines
+                  if re.search(r"idea types on paper", str(x))), None)
+    cells = _dict(r.get("research_rules")).get("market_cells") or []
+    tiers: dict[str, int] = {}
+    for cell in cells:
+        tier = str(_dict(cell).get("tier") or "?")
+        tiers[tier] = tiers.get(tier, 0) + 1
+    best = [_dict(b) for b in (_dict(r.get("report")).get("best") or [])]
+    top = max(best, key=lambda b: _num(b.get("expectancy_r")) if _num(b.get("expectancy_r")) is not None else -9,
+              default={})
+    drift = _dict(r.get("drift"))
+    return {"types_on_paper": int(match.group(1)) if match else None, "types_proven": int(match.group(2)) if match else None,
+            "cell_tiers": tiers, "cells": len(cells), "tries": _dict(r.get("research_rules")).get("tries_counted"),
+            "candidates_tonight": len(r.get("candidates") or []), "drift_flagged": drift.get("flagged"),
+            "best_family": top.get("family"), "best_r": _num(top.get("expectancy_r")),
+            "best_ci": top.get("expectancy_r_ci"), "best_closed": top.get("closed")}
+
+
+def dry_run_measure(dry_run: Any) -> dict:
+    """Shadow dry-run record over the sessions asked: sessions with orders, refusals, simulated fills, mean slippage
+    and the worst closed idea (gross rupees, one lot as the ledger sized it)."""
+    sessions = {s: _dict(v) for s, v in _dict(dry_run).items() if _dict(v)}
+    if not sessions:
+        return {}
+    with_orders = {s: v for s, v in sessions.items() if (_num(v.get("orders_built")) or 0) > 0}
+    worst = None
+    for v in with_orders.values():
+        for idea in v.get("ideas") or []:
+            loss = _num(_dict(idea).get("gross_rupees"))
+            if loss is not None and (worst is None or loss < worst):
+                worst = loss
+    slips = [_num(v.get("slippage_points_mean")) for v in with_orders.values()]
+    slips = [s for s in slips if s is not None]
+    return {"sessions_read": len(sessions), "sessions_with_orders": len(with_orders),
+            "orders_built": sum(int(_num(v.get("orders_built")) or 0) for v in with_orders.values()),
+            "orders_refused": sum(int(_num(v.get("orders_refused")) or 0) for v in with_orders.values()),
+            "simulated_fills": sum(int(_num(v.get("simulated_fills")) or 0) for v in with_orders.values()),
+            "slippage_points_mean": round(sum(slips) / len(slips), 4) if slips else None,
+            "worst_closed_gross_rupees": worst, "orders_sent": sum(int(_num(v.get("orders_sent")) or 0)
+                                                                   for v in sessions.values())}
+
+
+def capital_measure(risk_budget: Any, worst_loss: float | None) -> dict:
+    """The capital base and what the smallest lot's worst closed loss means against it, plus the capital a fixed fraction
+    of SIZING_RISK_PCT per trade would need."""
+    equity = _num(_dict(risk_budget).get("equity"))
+    out = {"equity": equity, "enforced": _dict(risk_budget).get("enforced"), "worst_loss": worst_loss}
+    if equity and worst_loss is not None and worst_loss < 0:
+        out["worst_loss_pct_of_equity"] = round(-worst_loss / equity * 100, 1)
+        out["capital_needed_for_risk_pct"] = round(-worst_loss / (SIZING_RISK_PCT / 100.0))
+    return out
+
+
+def certified_families(families: Any) -> int | None:
+    rows = _dict(_dict(families).get("families")).get("rows")
+    if not isinstance(rows, list):
+        return None
+    return sum(1 for r in rows if str(_dict(r).get("certification") or "").upper() in ("CERTIFIED", "APPROVED"))
+
+
+# -- the matrix -----------------------------------------------------------------------------------------------------
+def _row(component: str, status: str, evidence: str, gap: str) -> dict:
+    return {"component": component, "status": status, "evidence": evidence, "gap": gap}
+
+
+def matrix(reads: dict) -> list[dict]:
+    edge, dry = edge_measure(reads.get("research")), dry_run_measure(reads.get("dry_run"))
+    cap = capital_measure(reads.get("risk_budget"), dry.get("worst_closed_gross_rupees"))
+    paper_sessions = len(_dict(reads.get("scorecard")).get("sessions") or []) if reads.get("scorecard") else None
+    certified = certified_families(reads.get("families"))
+    rows: list[dict] = []
+
+    if not edge:
+        rows.append(_row("Edge (a family with out-of-sample edge)", NOT_MEASURED, "research-loop did not answer",
+                         "start the stack and re-run"))
+    else:
+        proven = edge["types_proven"] or 0
+        no_edge = edge["cell_tiers"].get("NO EDGE", 0)
+        status = PASS if proven and (certified or 0) else NOT_READY
+        rows.append(_row(
+            "Edge (a family with out-of-sample edge)", status,
+            f"{edge['types_on_paper']} idea types on paper, {proven} proven; {no_edge} of {edge['cells']} research cells NO EDGE "
+            f"(none PROVEN or SMALL EDGE); {edge['tries']} tries counted; certified families: {certified}; "
+            f"candidates tonight: {edge['candidates_tonight']}; best paper family {edge['best_family']} "
+            f"{edge['best_r']} R, interval {edge['best_ci']} (n {edge['best_closed']})",
+            "no family reaches deflated Sharpe >= 0.95 or a positive lower bound; EMA44 is negative after all costs"))
+
+    if paper_sessions is None:
+        rows.append(_row("Forward paper record", NOT_MEASURED, "paper-scorecard did not answer", "re-run"))
+    else:
+        need = 60
+        status = PASS if paper_sessions >= need else (PARTIAL if paper_sessions >= need // 2 else NOT_READY)
+        rows.append(_row("Forward paper record", status,
+                         f"{paper_sessions} paper sessions on file (6-19 Nov 2026); drift flagged: {edge.get('drift_flagged')}",
+                         f"proposal {need} sessions per family (UNCALIBRATED); per-family trade counts are far lower"))
+
+    if not dry:
+        rows.append(_row("Execution realism", NOT_MEASURED, "dry-run summary did not answer", "re-run"))
+    else:
+        rows.append(_row(
+            "Execution realism (spread, slippage, fills)", PARTIAL if dry["simulated_fills"] else NOT_READY,
+            f"dry-run: {dry['sessions_with_orders']} session(s) with orders, {dry['orders_built']} built, "
+            f"{dry['orders_refused']} refused, {dry['simulated_fills']} simulated fills, mean slippage "
+            f"{dry['slippage_points_mean']} points (SIMULATED), orders actually sent: {dry['orders_sent']}",
+            "slippage is a model on recorded quotes; no real fill exists to compare (NOT MEASURED); modelled option prices "
+            "are an upper bound (recorded prices lost about 94-261 rupees more per trade)"))
+
+    rows += [
+        _row("Order-path safety", PARTIAL,
+             "built in the dry-run path: kill switch (dry_run_only), one order per idea-leg (duplicate guard), pacing >= 1 s, "
+             "20 entries and 500000 rupees a day, Kite-shaped request with tag, stop or GTT with every entry; guard tests "
+             "tests/ops/test_t2498_no_order_path.py (no order call anywhere)",
+             "missing: price-band or circuit check, session-open guard, freeze-quantity slicing, market protection, 429 "
+             "handling, broker reconciliation of system-sent orders, restart recovery against the broker, idempotent ids "
+             "at Kite (tags are 20 characters, ids come from Kite)"),
+        _row("Risk engine", NOT_READY if cap.get("enforced") is not True else PARTIAL,
+             f"risk-budget enforced: {cap.get('enforced')} (personal limits are advisory, D-006; backtests never block, D-013); "
+             "alert-quality gates fail closed; portfolio stress and correlation exist for the owner's own positions",
+             "no daily-loss, per-trade-risk, portfolio-heat or expiry-day limit that blocks an order; needs a new "
+             "owner decision for the automation path"),
+    ]
+    sizing = (f"equity {cap.get('equity')} rupees (Kite margins); worst closed 1-lot dry-run loss {cap.get('worst_loss')} "
+              f"= {cap.get('worst_loss_pct_of_equity')}% of equity; capital needed for {SIZING_RISK_PCT:g}% risk per trade "
+              f"{cap.get('capital_needed_for_risk_pct')} rupees") if cap.get("equity") else "capital figure not readable"
+    rows += [
+        _row("Money management and lot sizing", NOT_READY,
+             "lot sizes by date from the catalogue; Kite margin and charges calculations (read-only); fixed-fraction and "
+             "Kelly reports in core/backtest/core/sizing.py (report only, martingale refused); " + sizing,
+             "no live sizing rule (risk percent removed, T-882); the smallest lot risks more than any sensible fraction of "
+             "the current capital; per-index and per-stock caps not defined"),
+        _row("Portfolio optimisation", NOT_READY,
+             "inputs: index and stock correlations and betas (portfolio_risk), volatility, Monte Carlo and jump simulation "
+             "(core/backtest/quant), stress tables",
+             "no allocator; no usable strategy return series (a few families, weeks of paper) to estimate covariance; "
+             "optimising on this history would fit noise"),
+        _row("Data integrity", PARTIAL,
+             "capture check and recovery (live_reconcile, capture_recover), one session owner (core/shared/session.py: "
+             "holidays, special sessions, closing auction), F&O membership point in time",
+             "bhavcopy gaps 2016 and 2021 listed; recovery is a fill from history, a loss still not recovered is an alert; "
+             "option prices in backtests are modelled"),
+        _row("Monitoring and alerting", PARTIAL,
+             "host watchdog heals services, morning go/no-go, capture and perf alerts, /api/trades/health",
+             "nothing stops an order when a service or the feed is down, because no order path exists; needs a dead-man switch "
+             "and a feed-freshness check inside the order path"),
+        _row("Infrastructure", NOT_READY,
+             "Docker stack on the owner's PC; Kite allows one session per API key (a dev login logs the live machine out); "
+             "two accounts are registered",
+             "static IP for order calls is mandatory since 1 Apr 2026 (Zerodha) and is not registered yet (owner: shared at "
+             "the weekend); a home connection needs a fixed address or a hosted egress; one change per calendar week"),
+        _row("Security", PARTIAL,
+             "secrets only in the server's Kite env file; no order code in any service (guard); read-only Kite allowlist",
+             "an order-capable token is a new class of secret: separate key, order service isolated, never in the web app"),
+        _row("Compliance and audit logs", PARTIAL,
+             "every dry-run order stored with request, simulated response, tag and refusal reason",
+             "exchange algo-ID tagging is done by the broker (SEBI 4 Feb 2025 para II b); how Kite exposes it is UNVERIFIED"),
+        _row("Owner operating process", NOT_READY,
+             "decision support only; owner approves nothing that sends an order today",
+             "approval step per order, daily start and stop ritual, and the decisions in the roadmap are not defined"),
+    ]
+    return rows
+
+
+def gate_current(reads: dict) -> dict[str, str]:
+    """The value now of each measurable gate criterion; anything not measurable here says NOT MEASURED."""
+    edge, dry = edge_measure(reads.get("research")), dry_run_measure(reads.get("dry_run"))
+    cap = capital_measure(reads.get("risk_budget"), dry.get("worst_closed_gross_rupees"))
+    sessions = len(_dict(reads.get("scorecard")).get("sessions") or []) if reads.get("scorecard") else None
+    certified = certified_families(reads.get("families"))
+    cur = {g[0]: NOT_MEASURED for g in GATE}
+    cur["G0.1"] = "0 of 4 recorded (risk-budget confirmed: " + str(_dict(reads.get("risk_budget")).get("confirmed")) + ")"
+    cur["G0.2"] = "not recorded (D-006 and D-013 stand)"
+    if edge:
+        cur["G0.3"] = f"{edge['types_proven']} proven types; research cells {edge['cell_tiers']}"
+        cur["G1.1"] = f"0 families at DSR >= 0.95 ({edge['types_proven']} proven; certified: {certified})"
+        cur["G1.4"] = f"best {edge['best_family']} {edge['best_r']} R, interval {edge['best_ci']}"
+        cur["G1.5"] = f"flagged: {edge['drift_flagged']}"
+    if certified is not None:
+        cur["G1.2"] = f"certified families (the gate's own verdict on these samples): {certified}"
+    if sessions is not None:
+        cur["G1.3"] = f"{sessions} paper sessions (family counts lower)"
+    if dry:
+        cur["G1.6"] = f"{dry['sessions_with_orders']} session(s) with orders"
+        cur["G2.6"] = "1 per second by config (dry run); no live order exists"
+    if cap.get("capital_needed_for_risk_pct"):
+        cur["G1.7"] = f"capital {cap['equity']} vs needed {cap['capital_needed_for_risk_pct']}"
+    cur["G1.8"] = "0 of 5 built"
+    cur["G1.9"] = "pending (owner: shared at the weekend); not readable here"
+    cur["G2.1"] = "0 live fills (no order path)"
+    cur["G2.2"] = "0 real fills; dry-run slippage is simulated"
+    cur["G2.4"] = "reconciliation not built"
+    cur["G2.5"] = "risk engine not built"
+    return cur
+
+
+def build(reads: dict) -> dict:
+    rows = matrix(reads)
+    cur = gate_current(reads)
+    counts: dict[str, int] = {}
+    for r in rows:
+        counts[r["status"]] = counts.get(r["status"], 0) + 1
+    return {"label": LABEL, "orders": "none: this report only reads", "counts": counts, "matrix": rows,
+            "gate": [{"id": g[0], "stage": g[1], "criterion": g[2], "threshold": g[3], "source": g[4], "measured_by": g[5],
+                      "current": cur[g[0]]} for g in GATE]}
+
+
+def text(report: dict) -> str:
+    out = [report["label"], "", "READINESS MATRIX  " + "  ".join(f"{k}: {v}" for k, v in sorted(report["counts"].items()))]
+    for r in report["matrix"]:
+        out += [f"[{r['status']:<12}] {r['component']}", f"    evidence: {r['evidence']}", f"    gap:      {r['gap']}"]
+    out += ["", "GATE (thresholds CITED or UNCALIBRATED proposals)"]
+    stage = None
+    for g in report["gate"]:
+        if g["stage"] != stage:
+            stage = g["stage"]
+            out.append(stage)
+        out += [f"  {g['id']} {g['criterion']}", f"      threshold: {g['threshold']}  [{g['source']}]",
+                f"      now: {g['current']}"]
+    return "\n".join(out)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--base", default=BASE)
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args(argv)
+    report = build(gather(lambda path: http_get(args.base, path)))
+    print(json.dumps(report, indent=1) if args.json else text(report))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
