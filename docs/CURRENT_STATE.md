@@ -26,7 +26,7 @@
 - 19 Nov 16:05 IST · `9cc2dd05` · collector deployed, check passed · collector at 9cc2dd05; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (90):
+**Open P0/P1 tickets** (92):
 
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
 - T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
@@ -53,7 +53,7 @@
 - T-3753 P1 (in review): Owner hand-over: one current runbook page, local development from VS Code on replay data, an architecture wal…
 - T-3755 P1 (in review): What changed: a live feed of what moved for your positions, then your watch names, then the market, each line…
 - T-3756 P1 (in review): Position co-pilot: for every open position the plan, what would invalidate it, distance to stop and target in…
-- … and 65 more (Development page)
+- … and 67 more (Development page)
 
 **Waits on the owner** (9; the Development page's Needs you rule):
 
@@ -67,7 +67,7 @@
 - T-3967 (todo): Kite API list puts 'Orders and trades' and 'Publisher (offsite orders)' under 'Future'
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 
-**In-session checks pending** (76; open tickets whose notes say Monday or in session):
+**In-session checks pending** (77; open tickets whose notes say Monday or in session):
 
 - T-3734 (in review): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
 - T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
@@ -94,7 +94,7 @@
 - T-3870 (in review): Broker reads lose their source while ideas restarts (News watch list) and the Kite gateway shadow fails witho…
 - T-3875 (in progress): Trades calls MIDCPNIFTY stale and cannot value futures while market-data serves the price live
 - T-3879 (in progress): Mood says no GIFT NIFTY was read while every page header shows GIFT Nifty live
-- … and 51 more (Development page)
+- … and 52 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
