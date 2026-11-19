@@ -37,12 +37,15 @@ import shared.session
 from config_cache import load_yaml
 from ideas.ideas.strategy_ideas import card as card_mod, post, propose as pp
 from shared.contracts import event_risk as er
+from shared.contracts.industry_members import IndustryMembers
 from shared.contracts import strategy_math as sm
 from shared.contracts.kite_names import option_is_index
 from shared.contracts.strike_rules import choose_legs
 from shared.session import IST
 
 _log = logging.getLogger(__name__)   # routed through shared.observability by the service setup
+INDUSTRY = IndustryMembers()   # T-4230: the NSE industry read, once a day, for the event scope rule
+INDUSTRY_READ_TIMEOUT_S = 3.0
 CONFIG_DIR = Path(__file__).resolve().parents[3] / "config"
 RESEARCH = Path("backtest") / "multileg_research" / "latest.json"   # under the backtest data root (multileg_research.OUT)
 CERTIFICATION = Path("backtest") / "multileg_quotes" / "certification.json"   # the same root (multileg_certify.REPORT)
@@ -193,6 +196,15 @@ async def run_close(at: datetime, *, contracts: dict, spots: Callable[[str], Awa
     return {"at": at.isoformat(), "posted": posted, "skipped": skipped, "direction": direction}
 
 
+def scope_events(body: dict, at: datetime) -> dict:
+    """T-4230: the event inputs cut to the events that move each name (``event_risk.moves_name``, the rule Portfolio risk and
+    the carry check use): an industry-scoped release is not an event of a bank's or a financial index's strategy. One
+    HTTP read of the broker's member list a day (never in a loop on the event loop: call from a thread)."""
+    from ideas.holding_review import server_url
+    day = at.astimezone(IST).date()
+    return er.scope_inputs(body, lambda name: INDUSTRY.of(name, day, server_url(), INDUSTRY_READ_TIMEOUT_S))
+
+
 async def risk_of(idea: dict, at: datetime, event_inputs, model: dict, schedule) -> dict:
     """The event risk of one proposal: its legs priced at the live book they were proposed on (their IV is solved from
     it), the underlying at the proposal's spot, no entry yet (news since the read's own start)."""
@@ -284,6 +296,9 @@ class LiveStrategyIdeas:
             body = await asyncio.to_thread(rd.inputs, [root], expiry, start, at, daily_bars=svc.store.daily_bars,
                                            news=rd.news_reader(at), iv_before=rd.iv_reader(IV_READ_TIMEOUT_S),
                                            cfg=model, schedule=deps.schedule)
+            # T-4230: the same one rule as Portfolio risk (event_risk.moves_name): an industry-scoped release (the EIA's
+            # petroleum report) is not an event of a bank's or a financial index's strategy
+            body = await asyncio.to_thread(scope_events, body, at)
             return body["symbols"].get(root.upper())
 
         await asyncio.to_thread(self._follow_open, at, deps)
