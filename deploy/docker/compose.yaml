@@ -70,6 +70,7 @@ x-python-defaults: &python-defaults
     PYTHONUNBUFFERED: "1"
     MARKETMIND_DOCKER_NETWORK: "1"
     MIA_LOG_FORMAT: text   # T-1138: docker logs read as plain sentences; structured events go to the central collector
+    MIA_HTTP_LINES: notable   # T-4220: an HTTP answer says a console line only when it is a write, a 4xx / 5xx or over its budget
     MIA_KITE_LIMITER_DIR: /var/lib/mia/kite-limiter
     # T-770: the Operations collector, not each container's own loopback.
     MARKET_TELEMETRY_URL: http://ideas:8001/api/ideas/operations/events
