@@ -40,8 +40,9 @@ def test_a_holding_review_reads_in_plain_words():
     row = desk_view.review_row(REVIEW)
     nums = {n["name"]: n["value"] for n in row["numbers"]}
     assert nums == {"Stop": "699.88 (5.3% below the price)", "Target": "929.64 (your average cost, +25.8%)",
-                    "Chance": "34% within about 1 year"}
+                    "How often in its past": "34% within about 1 year"}   # T-4267: never labelled a Chance
     assert row["lines"] == ["In this stock's past, 199 of 582 days like today went on to reach the target within about 1 year.",
+                            "Neighbouring days share one path, so these are far fewer separate cases than the count.",
                             "Rises this size took about 11 months at the median; 3 in 4 came within about 2 years.",
                             "Reviewed after the close of Mon 16 Nov"]
     assert not any("sessions" in x or "2026-11-16" in x for x in row["lines"] + list(nums.values()))

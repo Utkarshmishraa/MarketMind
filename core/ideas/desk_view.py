@@ -813,6 +813,7 @@ def review_numbers(review: dict) -> tuple[list[dict], list[str]]:
         chance = f"{100 * _num(rec['odds_year']):.0f}% within {year_words}"
         lines = [f"In this stock's past, {int(_num(rec.get('reached_year')) or 0):,} of {int(_num(rec.get('starts')) or 0):,} "
                  f"days like today went on to reach the target within {year_words}.",
+                 "Neighbouring days share one path, so these are far fewer separate cases than the count.",   # T-4267
                  f"Rises this size took {_time_words(rec.get('median'), year) or 'an unknown time'} at the median; "
                  f"3 in 4 came within {_time_words(rec.get('p75'), year) or 'an unknown time'}."]
     elif rec.get("state") == "NOT_SEEN":
@@ -822,7 +823,7 @@ def review_numbers(review: dict) -> tuple[list[dict], list[str]]:
         lines = [f"How long such a rise takes: {plain(short['horizon'])}"] if short.get("horizon") else []
     if chance is None and short.get("odds"):
         chance = plain(short.get("odds"))
-    return _numbers(("Stop", stop_text), ("Target", target_text), ("Chance", chance)), lines
+    return _numbers(("Stop", stop_text), ("Target", target_text), ("How often in its past", chance)), lines   # T-4267: not a "Chance": the days overlap
 
 
 def review_row(review: dict) -> dict:
