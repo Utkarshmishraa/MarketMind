@@ -24,23 +24,24 @@ const ACT = Array.from({length: 6}, (_, i) => ({key: `idea:A${i}`, band: 'act', 
   label: `Buy NIFTY NOV ${25000 + i * 100} CE (SIMULATED)`, status: 'Ready', numbers: [], idea_kind: 'index_options', side: 'call', underlying: 'NIFTY'}));
 const INFO = Array.from({length: 3}, (_, i) => ({key: `lane:I${i}`, band: 'info', group: 'stock_option', kind: 'setup', label: `Buy SIMX${i} NOV 50 CE`,
   status: 'Not alerted', numbers: [], idea_kind: 'stock_options', side: 'call', underlying: `SIMX${i}`}));
-// the top line as core/ideas/desk_view_kpis.py serves it for these rows (Not ready = the idea rows outside Act now)
+// the top line as core/ideas/desk_view_kpis.py serves it for these rows (T-3825 reopened 19 Nov 2026: Watch and Info are
+// the two groups, row for row; was 'Not ready 13', the idea rows alone, beside a head that read 24)
 const BODY = {view: 'desk', version: 'v1', rows: [...ACT, ...WATCH, ...INFO], parts: {},
   kpis: [{key: 'take', label: 'Take now', value: '6'}, {key: 'running', label: 'Running', value: '0'},
-    {key: 'not_ready', label: 'Not ready', value: '13'}, {key: 'alerts', label: 'Alerts sent today', value: '442'}]};
+    {key: 'watch', label: 'Watch', value: '24'}, {key: 'info', label: 'Info', value: '3'},
+    {key: 'alerts', label: 'Alerts and updates recorded today', value: '442'}]};
 
 describe('the Watch head says what its count is made of', () => {
   const sections = deskSections(BODY);
   const watch = sections.find(s => s.id === 'watch');
 
-  it('names each kind of row, the parts add up to the head count and its ideas are the top line\'s Not ready', () => {
+  it('names each kind of row, the parts add up to the head count and the top line says the same number', () => {
     expect(watch.rows).toHaveLength(24);
     expect(bandMix(watch)).toBe('13 ideas, 7 index levels, 4 watch-list names');
     const parts = bandMix(watch).split(', ').map(p => Number(p.split(' ')[0]));
     expect(parts.reduce((a, b) => a + b, 0)).toBe(watch.rows.length);
-    const notReady = kpiLine(BODY).find(k => k.key === 'not_ready').text;
-    expect(notReady).toBe('Not ready 13');
-    expect(parts[0]).toBe(Number(notReady.split(' ').pop()));
+    expect(kpiLine(BODY).find(k => k.key === 'watch').text).toBe(`Watch ${watch.rows.length}`);
+    expect(kpiLine(BODY).find(k => k.key === 'info').text).toBe(`Info ${sections.find(s => s.id === 'info').rows.length}`);
     expect(watch.rows.filter(r => r.kind === 'idea')).toHaveLength(parts[0]);   // and the idea cards it lists
   });
 
