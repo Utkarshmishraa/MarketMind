@@ -22,6 +22,41 @@ describe the retired WSL layout and are kept as history until each section is re
 | Nightly snapshot and daily cleanup | `deploy/docker/Install-NightlySnapshot.ps1`, `deploy/docker/Install-DailyCleanup.ps1` |
 | Backup to an external disk | `Backup-MarketMind-Data.cmd` |
 
+## 0a. The routines, one page each (owner hand-over, T-3753)
+
+The goal: you run, change and push MarketMind alone from VS Code. Each routine below is one short entry: when, which
+command (by its row in [docs/COMMANDS.md](COMMANDS.md); this guide never copies a command), what a good result looks
+like and when to stop and ask. A routine that changes here changes in its own section further down, not in a second page.
+
+| Routine | When | Run (row in COMMANDS.md "Start here") | A good result | Stop and ask when |
+|---|---|---|---|---|
+| Morning | every trading day before 09:15 | `start` | every service healthy, go/no-go GO, then the Kite login link (section 1) | a service stays unhealthy after two minutes, or go/no-go says NO-GO |
+| Release | after a feature is finished | `guards`, `impact`, then `gate`, then `deploy` (or `release`, which does gate + app + collector) | `RELEASE GATE PASSED <sha>`, then DEPLOYED, smoke passed | the gate fails: read the first failing test, never skip it; never weaken a guard |
+| Roll back | a deploy behaves badly | `rollback` (section 4) | the previous commit runs again, named in the record | market-data is involved in session: it needs your written reason (`-OwnerReason`) |
+| Collector deploy | only off-market, only for capture changes | `deploy collector` | collector healthy, ticks flowing | any time between 08:15 and 15:45 on a trading day: it is refused, with no override |
+| Restore | a data volume is lost or wrong | the "Data volumes" section of COMMANDS.md (restore to the E: drive, never C:) | the restored copy is read-only checked before anything replaces live data | free space on D: is under 150 GB (a restore into the VM once filled the drive, known problem 28) |
+| Night rest | by itself after the after-close chain | `rest` (the watchdog runs it) | System > Jobs shows the chain finished, the stack is down | `rest_held` stays set: read the chain summary (section 3) |
+
+**One change, end to end, from VS Code** (the test of this hand-over). Every step is a row of COMMANDS.md:
+1. Make a ticket first (`python scripts/tasks.py add ...`, the Board section). Work in your own git worktree on a
+   temporary branch (never on `main`, never push to `main`).
+2. Change the code with a test that fails on the old behaviour (the Tests section: run only the tests of the area).
+3. Before you hand it back: `guards` and `impact` on the worktree must print `GUARDS PASSED <sha>` and
+   `PRECHECK PASSED <sha>`.
+4. Merge into `develop`, run `gate` on that exact commit, then `deploy` it (in the session hold the deploy restarts only
+   the services the change reaches).
+5. Check it live (http://127.0.0.1:4000): read the page the change touches, scroll it, press its buttons; only then
+   move the ticket to DONE with the evidence (`tasks.py update ... --status DONE --note ...`).
+6. Push `develop` and raise the develop to main pull request; you merge it.
+
+**Local development without Kite.** `dev up` starts the local copy on http://localhost:3000 with recorded replay data
+(Dev section of COMMANDS.md). A development machine never logs in to Kite: it allows one session per key and a login
+there would log the live machine out.
+
+**Never, in any routine:** place, change or cancel an order (the system has no such code); paste a token or password
+into a note or a ticket; run `wsl --shutdown` inside the session hold; delete a data volume to free space.
+The trader learning track (what the figures mean) is education only and never personal advice.
+
 ## 1. Every market morning (before 09:15 IST)
 
 1. Run **one command**: `.\scripts\mm.ps1 start` (or `morning`; T-2063). It starts the local AI (Ollama) and the
