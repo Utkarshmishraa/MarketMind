@@ -42,6 +42,56 @@ def rss_kb() -> dict:
     return out
 
 
+CGROUP_ROOT = "/sys/fs/cgroup"
+
+
+def _read_int(path: str) -> int | None:
+    try:
+        with open(path, encoding="ascii") as handle:
+            return int(handle.read().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def cgroup_mb(root: str = CGROUP_ROOT) -> dict:
+    """T-4228: the container's own memory count in MB, the figure the kernel's limit and ``docker stats`` work on (cgroup v2,
+    else v1); {} where there is no cgroup. ``cgroup_total_mb`` is everything charged to the container, page cache included;
+    ``cgroup_working_set_mb`` is that minus the inactive file pages (what the kernel drops first, and the number ``docker
+    stats`` shows); ``cgroup_anon_mb`` / ``cgroup_file_mb`` / ``cgroup_shmem_mb`` / ``cgroup_kernel_mb`` say what it is made
+    of. A process's resident set (``rss_kb``) misses the cache of files it read and the kernel's own memory for it."""
+    total = _read_int(f"{root}/memory.current")
+    stat_path, prefix = f"{root}/memory.stat", ""
+    if total is None:
+        total = _read_int(f"{root}/memory/memory.usage_in_bytes")
+        stat_path, prefix = f"{root}/memory/memory.stat", "total_"
+    if total is None:
+        return {}
+    stat: dict[str, int] = {}
+    try:
+        with open(stat_path, encoding="ascii") as handle:
+            for line in handle:
+                name, _, value = line.partition(" ")
+                try:
+                    stat[name] = int(value)
+                except ValueError:
+                    continue
+    except OSError:
+        pass
+
+    def pick(*names: str) -> int:
+        for name in names:
+            for key in (prefix + name, name):
+                if key in stat:
+                    return stat[key]
+        return 0
+    mb = 1048576.0
+    inactive = pick("inactive_file")
+    return {"cgroup_total_mb": round(total / mb, 1), "cgroup_working_set_mb": round(max(total - inactive, 0) / mb, 1),
+            "cgroup_anon_mb": round(pick("anon", "rss") / mb, 1), "cgroup_file_mb": round(pick("file", "cache") / mb, 1),
+            "cgroup_inactive_file_mb": round(inactive / mb, 1), "cgroup_shmem_mb": round(pick("shmem") / mb, 1),
+            "cgroup_kernel_mb": round(pick("kernel", "slab") / mb, 1)}
+
+
 def trim() -> dict:
     """Give free glibc memory back to the system (from a worker thread). What it did: {"trim_ms", "trim_freed_mb"};
     {} when this C library cannot. Never raises."""
