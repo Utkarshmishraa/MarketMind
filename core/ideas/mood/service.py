@@ -47,7 +47,8 @@ CALLER = "ideas-mood"
 UPSTREAM_S = 3.0   # technical: one upstream read's deadline (a slow source is a missing part, never a slow page)
 STOCK_CACHE_MAX = 400   # technical: kept stock moods (oldest dropped first)
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
-STOCK_POSITIONING_GAP = "option chains are recorded for the indices only (no stock chain is stored)"
+SOURCE_DOWN = ("INSIGHT_UNREACHABLE", "KITE_SESSION_EXPIRED")   # ideas.market_context: the source did not answer
+STOCK_POSITIONING_GAP ="option chains are recorded for the indices only (no stock chain is stored)"
 CONFIG_OFF = {"label": comp.NO_DATA, "available": False, "information_only": True,
               "reason": "the market mood is off: its settings could not be read"}
 
@@ -550,7 +551,12 @@ class MoodService:
         if not isinstance(ctx, dict):
             return False
         if not ctx.get("available"):
-            return True
+            # T-3748 (live 19 Nov 2026 08:05, before the open: option positioning for NIFTY and Bank NIFTY only): a
+            # source that did not answer (market-data not up yet after the morning start, Kite logged out) was kept as
+            # this point's answer, off-market until the next session's first read point. Only an answer about the index
+            # itself is settled; a source that did not answer is asked again on the next build, through the shared
+            # context's own cache and its Kite-login pause (no read of its own per minute).
+            return ctx.get("reason") not in SOURCE_DOWN
         at, point = _parse(ctx.get("as_of")), self._point_at(now)
         if point is None or at is None:
             return at is not None
@@ -592,6 +598,8 @@ class MoodService:
                             + (f", the first at {first[0][0]}" if first else ""), source="market-data")
         elif isinstance(ctx, dict) and ctx.get("reason") == "CHAIN_NOT_SERVED":
             pos = P.missing("positioning", "no option chain is served for this index", source="market-data")
+        elif isinstance(ctx, dict) and ctx.get("reason") == "KITE_SESSION_EXPIRED":
+            pos = P.missing("positioning", "the option chain is not read while Kite is logged out", source="market-data")
         else:
             pos = P.missing("positioning", "the option chain could not be read now", source="market-data")
         pos["refresh"] = MINUTE if root in mc.warm_symbols() else POINTS

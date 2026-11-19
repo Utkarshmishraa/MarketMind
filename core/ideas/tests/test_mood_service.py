@@ -370,6 +370,50 @@ def test_t3834_a_part_carries_one_time_and_an_old_read_point_answer_is_stale_and
     assert "Market mood:" in again["chip"] and again["not_this"].startswith("The market's day so far, not this contract.")
 
 
+class MorningInputs(FakeInputs):
+    """Before the open on Tue 17 Nov: Midcap NIFTY's first chain read finds the source down, the later ones answer with
+    Monday's close."""
+
+    def __init__(self, first_reason):
+        super().__init__("2026-11-16T15:29:00+05:30")
+        self.first_reason = first_reason
+
+    async def option_context(self, root, fresh=False):
+        if root != "MIDCPNIFTY":
+            return await super().option_context(root, fresh)
+        self.chain_reads.append(root)
+        if len(self.chain_reads) == 1:
+            return {"symbol": root, "available": False, "reason": self.first_reason}, None
+        analytics, chain = nifty_chain(self.stamp)
+        return mc.build_context(root, analytics, chain, {"previous_close": 25000.0}, None, None, mc.load_config(), clk.now()), chain
+
+
+def test_t3748_a_source_that_was_down_at_the_first_read_is_asked_again_not_kept_until_the_next_read_point(tmp_path, monkeypatch):
+    """Live 19 Nov 2026 08:05 (before the open): option positioning for NIFTY and Bank NIFTY only. Old code: 'the source
+    did not answer' was kept as the read point's answer, so an index the context does not warm had no positioning until
+    09:30 (one chain read, still unavailable on the next build)."""
+    monkeypatch.setattr(mc, "warm_symbols", lambda: ("NIFTY", "BANKNIFTY"))
+
+    def builds(inputs, n=3):
+        svc = ms.MoodService(inputs, store=rec.MoodStore(tmp_path / f"{inputs.first_reason}.sqlite3"),
+                             history=rec.MoodStore(tmp_path / "none" / "h.sqlite3", read_only=True))
+        out = []
+        for minute in range(5, 5 + n):
+            svc._cache.clear()
+            with clk.use(clk.ManualClock(at(8, minute))):
+                out.append(asyncio.run(svc.index_mood("MIDCPNIFTY"))["parts"][0])
+        return out
+    for reason, said in (("INSIGHT_UNREACHABLE", "the option chain could not be read now"),
+                         ("KITE_SESSION_EXPIRED", "the option chain is not read while Kite is logged out")):
+        inputs = MorningInputs(reason)
+        first, second, third = builds(inputs)
+        assert first["status"] == "UNAVAILABLE" and first["reason"] == said
+        assert second["status"] == "OK" and second["read_label"] == "as of the close"
+        assert third["status"] == "OK" and inputs.chain_reads.count("MIDCPNIFTY") == 2   # then kept: no read per build
+    settled = MorningInputs("NO_OPTION_DATA")    # an answer about the index itself stays this point's answer
+    assert [p["status"] for p in builds(settled)] == ["UNAVAILABLE"] * 3 and settled.chain_reads.count("MIDCPNIFTY") == 1
+
+
 def test_t3748_an_index_without_a_company_list_has_no_breadth_count_never_the_whole_markets(tmp_path, monkeypatch):
     """Live 19 Nov 2026: Midcap NIFTY, SENSEX, BANKEX, NIFTY FPI 150 and SENSEX 50 each said '45 up, 172 down of 218'
     (the whole F&O market) as their breadth. Old code: the part read 'whole F&O market (...): 22 up, 0 down of 22' at
