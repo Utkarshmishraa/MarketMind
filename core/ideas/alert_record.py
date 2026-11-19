@@ -310,6 +310,16 @@ def refresh(path: str | Path) -> bool:
     return got is not None
 
 
+def current_cells(key: str | None) -> dict | None:
+    """T-4239: the grouped cells of one kind from the current table ({sent, paper: {n, t1, net_rs, modelled, last}, min_n}), the
+    figures the chips are worded from, for the idea alert's message facts (ideas/alerts/notice.py). None before the first refresh,
+    when unreadable, or when the kind has no scored idea."""
+    with _lock:
+        got, floor = _cache.get("current"), _cache.get("current_min_n")
+    cells = ((got or {}).get("kinds") or {}).get(key or "")
+    return {**cells, "min_n": floor} if cells and floor is not None else None
+
+
 def current_view(item: Mapping) -> dict | None:
     """view() of an Ideas queue item from the current table; None before the first refresh or when unreadable. The
     rows carry nothing extra: the served /monitor body keeps its size (each row is worded where it is drawn)."""

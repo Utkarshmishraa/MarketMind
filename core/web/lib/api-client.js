@@ -139,6 +139,11 @@ export function getDrishtiIntelligence(days) {
   return readJson(`/api/broker/news/drishti/intelligence?days=${encodeURIComponent(days)}`, 'the Drishti view');
 }
 
+/** T-3749: the measured past effect of each kind of official filing over `days` days (stored filings and recorded closes). */
+export function getEventClasses(days) {
+  return readJson(`/api/broker/news/event-classes?days=${encodeURIComponent(days)}`, 'the filing kinds view');
+}
+
 /** T-3611 step 8: the news and macro event studies' last run (RESEARCH, NOT CERTIFIED). */
 export function getEventStudies() {
   return readJson(`${ideasBaseUrl()}/api/ideas/backtest/event-studies`, 'the event studies');

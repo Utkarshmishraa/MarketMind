@@ -4,7 +4,7 @@ MarketMind is one repository with two top folders. **core** (`core/`, once MIA, 
 data, ideas decisions and risk, trade tracking and the dashboards. **ai** (`ai/`, once AIAD) is the local AI backend.
 Both run as one Docker stack on the owner's
 Windows machine: the live app on http://127.0.0.1:4000, the local copy on http://localhost:3000.
-MarketMind is decision support only: **the system never places, modifies or cancels a broker order.**
+MarketMind is decision support today and is being made ready for automated trading in stages (owner, 19 Nov 2026): **the running system places, modifies or cancels no broker order until the owner switches a stage on** (see Orders below).
 
 New session? Read in this order: this file → `docs/COMMANDS.md` (the one verified command list, with its Known
 problems) → `docs/CURRENT_STATE.md` → `docs/BOARD.md` (status block + your tickets). Deeper: `docs/ARCHITECTURE.md`,
@@ -34,8 +34,14 @@ problems) → `docs/CURRENT_STATE.md` → `docs/BOARD.md` (status block + your t
   `python scripts/tasks.py add|update ...` and commit docs/board.json + docs/BOARD.md with the change.
 
 ## Non-negotiable rules (details and reasons: `docs/DECISIONS.md`)
-- **No order execution.** `place_order`, `modify_order` and `cancel_order` are never called. Kite MCP is limited
-  to a read-only allowlist.
+- **Orders are staged and owner-gated (owner, 19 Nov 2026: "this has to change, else how are we going to algo and automated trading: we need to work towards readiness").**
+  Default and today: `place_order`, `modify_order` and `cancel_order` are never called by the running app and Kite MCP is limited to a
+  read-only allowlist. Readiness work is wanted and allowed: stage 0 (now) the dry-run order path that builds the exact Kite request and
+  logs it; stage 1 an order layer in its OWN service and package (never inside core services or ai/), switched OFF by default, unreachable
+  from a dev machine, per-order owner approval; stage 2 supervised automation only after the readiness gate passes and the owner
+  switches it on. Every stage keeps: kill switch, per-order and daily limits, idempotent order ids, reconciliation with the broker,
+  an audit log, market-hours/session guard (core/shared/session.py), static-IP/algo-ID compliance (primary sources only). The safety
+  tests move with the stage; they are never weakened to pass, and an order call outside the order service still fails the guards.
 - **No credential exposure.** Secrets live only on the machine, in the server's Kite env file
   (`SERVER_KITE_ENV_FILE`: `/opt/mia/server/data/.env.local` in the broker container, on the host
   `local-data/docker/server-state/.env.local`). Never read, print, log or commit them.

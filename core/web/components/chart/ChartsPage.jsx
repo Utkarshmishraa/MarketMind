@@ -8,7 +8,7 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {useDataset} from '@/hooks/query-core';
 import {useAgeNow} from '@/components/ui/use-now';
-import {researchLoopQuery} from '@/components/backtesting/research-loop-read';
+import {researchFiredQuery} from '@/components/backtesting/research-loop-read';
 import {useShellSession} from '@/lib/shell-session';
 import {CHART_DEFAULT, chooseRange, chooseTimeframe, rangeForTimeframe} from '@/lib/chart-history';
 import {chainLink, chartLinkSearch, chartLinkTimeframe, drawnLines, parseChartLink, replayLines, replayNote} from './display';
@@ -99,7 +99,7 @@ export default function ChartsPage({config: given = null}) {
   const sectorMap = useSectorMap();
   const listLive = useWatchlistLive(planRead.data?.tomorrow_watchlist, 60_000);
   const nextUp = useNextUp();
-  const loopRead = useQuery(researchLoopQuery());
+  const loopRead = useQuery(researchFiredQuery());
   const tickers = useDataset('stockList');
   const session = useShellSession();
 

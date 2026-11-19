@@ -254,8 +254,10 @@ def evidence_for(question: str, subject: str | None, facts: dict[str, Any], earl
     if ask_own.is_own(facts):   # T-3808: only the facts that answer; what cannot be answered is said once, by code
         evidence = {"purpose": trade_desk.ASK_PURPOSE, "note": NOTE, "own_question": True,
                     "data_mode": facts.get("data_mode") or trade_desk.LIVE_LABEL, "session": facts.get("session"),
-                    "subject": ask_own.OWN_SUBJECT, "facts_as_of": ask_own.app_time(facts.get("as_of")),
-                    "facts": ask_own.own_evidence(facts, present)}
+                    "subject": ask_own.RECORD_SUBJECT if ask_own.is_record(facts) else ask_own.OWN_SUBJECT,
+                    "facts_as_of": ask_own.app_time(facts.get("as_of")), "facts": ask_own.own_evidence(facts, present)}
+        if ask_own.is_record(facts):   # T-3778: the figures are the trades service's record read; the model only words them
+            evidence["record_question"] = True
         if facts.get("not_answered"):
             evidence["not_answered"] = str(facts["not_answered"])
         if earlier:

@@ -58,6 +58,8 @@ export function SoundButton() {
 
 // T-2126: the owner's Restart button inside a service alert: System's own restart help (T-1519: why, cost, command, a
 // confirmed request the host watchdog decides), loaded only when opened. Never offered for the collector in session.
+// T-4237: an idea alert's signal (rule, signal candle, lag, move since, a small chart), read and drawn only once its details are opened (RailSignal)
+const RailSignal = lazy(() => import('./RailSignal'));
 const RestartHelp = lazy(() => import('../system/ServiceRestart').then((m) => ({default: m.RestartHelp})));
 export function ServiceRestartControl({service, readOnly}) {
   const session = useShellSession();
@@ -102,7 +104,8 @@ function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, onOpen = nu
     <span className={styles.when} title={item.at ? timestampAge(item.at, now).title || undefined : undefined}>{view.time}</span>
   </>;
   const record = Array.isArray(item.record) ? item.record : [];
-  const extra = item.number || item.service || item.snoozedUntil || record.length;
+  const signal = Boolean(item.desk && !item.trade && item.kind === 'idea' && item.focus && item.event !== 'IDEA_GROUP' && item.event !== 'IDEA_TAKEN');
+  const extra = item.number || item.service || item.snoozedUntil || record.length || signal;
   return (
     <li className={styles.item} data-tier={item.tier} data-alert={item.id} data-event={item.event}>
       {/* owner 17 Nov 2026: one line per alert: the contract's name, its state word and the time; the line itself opens
@@ -120,6 +123,7 @@ function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, onOpen = nu
               {/* how past alerts of this kind did after the fact: a label, never the alert's word, tier or sound */}
               {record.length ? <div className={styles.line} data-testid="alert-record">{record.map((c) =>
                 <Chip key={c.text} tone={c.tone}>{c.text}</Chip>)}</div> : null}
+              {signal ? <Suspense fallback={null}><RailSignal eventId={item.focus} /></Suspense> : null}
               {item.service ? <ServiceRestartControl service={item.service} readOnly={readOnly} /> : null}
               {item.snoozedUntil ? <div className={styles.line} data-testid="alert-snoozed-until">Snoozed until {hm(item.snoozedUntil)} IST</div> : null}
               {seeable || snoozable.length || dismissable ? <div className={styles.actions}>

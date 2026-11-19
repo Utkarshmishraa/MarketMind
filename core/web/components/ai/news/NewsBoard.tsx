@@ -56,9 +56,9 @@ const toneOf = (pct: number | null) => (pct === null ? 'info' : pct > 0 ? 'up' :
 
 /** A stock's move, coloured by direction with its sign (never colour alone), with the closed session it belongs to; "move
  *  n/a" only when unknown, with the reason on hover. */
-export function Move({pct, session = '', reason = ''}: {pct: number | null; session?: string; reason?: string}) {
+export function Move({pct, session = '', reason = '', fromMinutes = false}: {pct: number | null; session?: string; reason?: string; fromMinutes?: boolean}) {
   const t = movePct(pct);
-  return t ? <span className={`ui-tone ${own.move}`} data-tone={toneOf(pct)} data-testid="news-move" title={`${t} ${session ? `on ${session}, the last session` : 'today'}`}>{t}{session ? ` · ${session}` : ''}</span>
+  return t ? <span className={`ui-tone ${own.move}`} data-tone={toneOf(pct)} data-testid="news-move" title={`${t} ${session ? `on ${session}, the last session` : 'today'}${fromMinutes ? ' · the close is the last recorded minute of the session' : ''}`}>{t}{session ? ` · ${session}` : ''}</span>
     : <span className={own.moveNa} data-testid="news-move" title={reason || MOVE_UNAVAILABLE}>move n/a · {moveWhyShort(reason)}</span>;
 }
 
@@ -103,7 +103,7 @@ export function SymbolDetail({row}: {row: SymbolRow}) {
   const {lead, rest} = leadStories(row.stories);
   return <div className={own.detail} data-testid="news-symbol-detail" data-symbol={row.symbol}>
     <p className={own.facts}>
-      {row.move.pct === null ? <span className={own.moveNa}>{row.move.reason || MOVE_UNAVAILABLE}</span> : <><Move pct={row.move.pct} session={row.move.session} />{row.move.session ? '' : ' today'}</>}
+      {row.move.pct === null ? <span className={own.moveNa}>{row.move.reason || MOVE_UNAVAILABLE}</span> : <><Move pct={row.move.pct} session={row.move.session} fromMinutes={row.move.fromMinutes} />{row.move.session ? '' : ' today'}</>}
       <span>· {row.why}</span>
       <span>· {row.stories.length} {row.stories.length === 1 ? 'story' : 'stories'}</span>
       <ContractLink contract={{symbol: row.symbol, exchange: 'NSE', kind: 'EQUITY'}} className="ui-btn" title={`${row.symbol}: quick view (chart, price, levels)`}>Chart and price</ContractLink>
@@ -155,7 +155,7 @@ export function SymbolRows({rows, now}: {rows: SymbolRow[]; now: number}) {
           onClick={() => drawer.open({id: `news:symbol:${row.symbol}`, title: `${row.symbol} · ${TIE_WORD[row.tie]}`, body: <SymbolDetail row={row} />})}>
           <span className={own.line1}>
             <span className={own.sym}>{row.symbol}</span>
-            <Move pct={row.move.pct} session={row.move.session} reason={row.move.reason} />
+            <Move pct={row.move.pct} session={row.move.session} reason={row.move.reason} fromMinutes={row.move.fromMinutes} />
             <RowChips chips={symbolChips(row)} />
             <span className={own.count}>{row.stories.length > 1 ? `${row.stories.length} stories` : ''}</span>
             {top ? <time className={own.time} dateTime={row.newestAt || undefined} title={top.publishedTitle}>{rowTime(row.newestAt, now)}</time> : null}

@@ -46,6 +46,7 @@ MAX_SYMBOLS = 3
 MARKET_INDEX = "NIFTY 50"     # a market-wide Indian story names no stock: its price line is the index's
 LOOKBACK_DAYS = 7             # recorded days read before the first report (a long weekend, a holiday)
 WATCH_SECONDS = 15 * 60       # the AI service's news run; the list changes slower than that
+WATCH_RETRY_SECONDS = 60      # T-3870: a part still unread after a start-up (ideas restarting) is asked again after this
 IDEAS_TIMEOUT_SECONDS = 2.0
 _MINUTES = {"minute": 1, "5minute": 5}
 
@@ -60,10 +61,11 @@ def _not_yet(key: str, reason: str | None) -> dict:
             "price": {"status": "NONE", "note": None, "moves": []}}
 
 
-def _read_ai(key: str) -> tuple[dict | None, str | None]:
+def _read_ai(key: str, owner: bool = False) -> tuple[dict | None, str | None]:
     if not ai_gateway.configured():
         return None, "The AI service is not configured on this machine"
-    future = _pool.submit(ai_gateway.request, "GET", f"/v1/news/items/{key}/briefing", timeout=AI_TIMEOUT_SECONDS)
+    future = _pool.submit(ai_gateway.request, "GET", f"/v1/news/items/{key}/briefing",
+                         params={"owner": "true"} if owner else None, timeout=AI_TIMEOUT_SECONDS)
     try:
         response = future.result(timeout=AI_TIMEOUT_SECONDS + 0.5)
     except FutureTimeout:
@@ -210,9 +212,10 @@ def _lines(known: dict) -> list[dict]:
             for line in known.get("lines") or []]
 
 
-def get_briefing(item_id: str, now: datetime | None = None) -> dict:
-    """The drawer's answer, at once. Holds no personal data."""
-    body, why = _read_ai(item_id)
+def get_briefing(item_id: str, now: datetime | None = None, owner: bool = False) -> dict:
+    """The drawer's answer, at once. Holds no personal data. T-4234: ``owner`` (the front door's owner mark) lets ai
+    answer for an owner-only source's story (BSE); for anyone else ai answers 404 for one."""
+    body, why = _read_ai(item_id, owner)
     if body is None:
         return _not_yet(item_id, why)
     known = body.get("known") or {}
@@ -340,6 +343,12 @@ def watch_list(*, holdings: Any = None, positions: Any = None, ideas: Any = None
 
 def _push_watch() -> None:
     watch = watch_list()
+    if watch["missing"]:
+        # T-3870 (17 Nov: 'News watch read failed: ConnectError' at 03:37, 06:50, 08:02 and 11:02, each while ideas was
+        # restarting): a part with no read yet leaves its names out of this list; the next push is WATCH_RETRY_SECONDS
+        # away, not a whole WATCH_SECONDS
+        with _watch_lock:
+            _watch_at["last"] = time.monotonic() - (WATCH_SECONDS - WATCH_RETRY_SECONDS)
     if len(watch["missing"]) == len(WATCH_PARTS):
         _log.info("news_watch_not_sent reason=no_part_read")   # the AI service keeps its last list
         return
