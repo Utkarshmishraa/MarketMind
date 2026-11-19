@@ -15,7 +15,8 @@ const block = (over = {}) => ({alerts: 9, t1: 3, stopped: 4, time_positive: 1, t
   paper_net: 1250.5, base: {net: 820.0, judged: 8, win: 0.5}, stress: {net: -310.0, judged: 8, win: 0.38}, ...over});
 const body = {status: 'OK', session: '2026-11-11', label: 'SIMULATED / PAPER', totals: block(),
   splits: {regime: {uptrend: block({alerts: 6}), sideways: block({alerts: 3})},
-    family: {INTRADAY_BREAKDOWN: block({alerts: 2})}, scenario: {'Range (the live sideways rule)': block({alerts: 3})}},
+    family: {INTRADAY_BREAKDOWN: block({alerts: 2})}, scenario: {'Range (the live sideways rule)': block({alerts: 3})},
+    kind: {'Index options': block({alerts: 5}), 'Stock options': block({alerts: 4})}},
   sessions: ['2026-11-11']};
 const CODES = /INTRADAY_BREAKDOWN|time_positive|paper_net|uptrend|T-\d/;
 
@@ -27,7 +28,8 @@ describe('scorecardView', () => {
     expect(v.headline).toBe('9 alerts · 3 reached target 1 · 4 stopped · 1 time exit · 1 still open');
     expect(v.total).toMatchObject({alerts: 9, t1: 3, stopped: 4, timeUp: 1, open: 1, baseTone: 'gain', stressTone: 'loss'});
     expect(v.total.stress.startsWith('−') || v.total.stress.startsWith('-')).toBe(true);
-    expect(v.splits.map(s => s.label)).toEqual(['By NIFTY trend', 'By idea type', 'By scenario']);
+    expect(v.splits.map(s => s.label)).toEqual(['By NIFTY trend', 'By idea type', 'By scenario', 'By kind of option']);   // T-3746
+    expect(v.splits[3].rows.map(r => [r.name, r.alerts, r.win])).toEqual([['Index options', 5, '50%'], ['Stock options', 4, '50%']]);
     expect(v.splits[0].rows.map(r => r.name)).toEqual(['Uptrend', 'Sideways']);
   });
   it('no file yet and no read are said, never zeros', () => {
@@ -44,7 +46,7 @@ describe('usePaperScorecardCard', () => {
     const html = render(card);
     expect(card.id).toBe('lane-scorecard');
     expect(html).toContain('Simulated and paper: no order placed');
-    expect((html.match(/data-testid="scorecard-row"/g) || []).length).toBe(3 + 1 + 2 + 1 + 1);   // face 3, drawer 1 + 2 + 1 + 1
+    expect((html.match(/data-testid="scorecard-row"/g) || []).length).toBe(3 + 1 + 2 + 1 + 1 + 2);   // face 3, drawer 1 + 2 + 1 + 1 + 2 (T-3746: by kind of option)
     expect(html).not.toMatch(CODES);
   });
   it('loading and a failed read say so', () => {

@@ -1,24 +1,24 @@
 /* T-1594 Backtest · Day review: the list column's cards and the drawer facts, on the layout tokens only. The list column
    (.ui-list) is the one scroll owner; a card never scrolls inside. */
 .screen { height: 100%; min-height: 0; }
-.head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--f12); }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp3); font-size: var(--f12); }
 .nav { display: flex; gap: 10px; margin-left: auto; }
 .nav a { color: var(--up); }
 .dim { color: var(--muted); font-size: var(--f12); font-weight: 400; }
-.group { display: flex; flex-direction: column; gap: 6px; }
-.groupTitle { margin: 6px 0 0; font-size: var(--f14); font-weight: 600; }
-.card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 6px 8px; display: flex;
-  flex-direction: column; gap: 4px; min-width: 0; }
+.group { display: flex; flex-direction: column; gap: var(--sp3); }
+.groupTitle { margin: var(--sp3) 0 0; font-size: var(--f14); font-weight: 600; }
+.card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: var(--sp3) var(--sp4); display: flex;
+  flex-direction: column; gap: var(--sp2); min-width: 0; }
 .card[data-reviewed='no'] { border-left: 3px solid var(--act); }
 .card[data-reviewed='yes'] { border-left: 3px solid var(--line); }
-.title { all: unset; min-height: 0; cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; }
+.title { all: unset; min-height: 0; cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp3); min-width: 0; }
 .title:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .contract { font-weight: 700; font-size: var(--f14); overflow-wrap: break-word; }
 .line { margin: 0; font-size: var(--f12); color: var(--muted); }
-.marks, .tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.marks, .tags { display: flex; flex-wrap: wrap; gap: var(--sp2); }
 .mark, .tag { font: inherit; font-size: var(--f12); border: 1px solid var(--line); border-radius: var(--radius); background: transparent;
-  color: var(--text); padding: 2px 8px; cursor: pointer; min-height: 0; height: auto; line-height: 1.4; }
-.tag { color: var(--muted); padding: 1px 6px; }
+  color: var(--text); padding: var(--sp1) var(--sp4); cursor: pointer; min-height: 0; height: auto; line-height: 1.4; }
+.tag { color: var(--muted); padding: 1px var(--sp3); }
 /* T-1951: phone touch targets (marks and tags measured 20-26 px on real phones): the one touch floor in lib/ui-core/ui.css */
 .mark[aria-pressed='true'] { border-color: var(--focus); font-weight: 700; }
 .mark[data-verdict='worked'][aria-pressed='true'] { color: var(--ok); border-color: var(--ok); }
@@ -28,14 +28,14 @@
 .mark:focus-visible, .tag:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .saved { margin: 0; font-size: var(--f12); color: var(--ok); }
 .err { margin: 0; font-size: var(--f12); color: var(--crit); }
-.drawer { display: flex; flex-direction: column; gap: 6px; }
+.drawer { display: flex; flex-direction: column; gap: var(--sp3); }
 .label { margin: 0; font-size: var(--f12); color: var(--act); }
-.sub { margin: 8px 0 2px; font-size: var(--f14); }
-.facts { margin: 0; display: grid; gap: 2px; font-size: var(--f12); }
-.facts div { display: grid; grid-template-columns: minmax(0, 11em) minmax(0, 1fr); gap: 8px; }
+.sub { margin: var(--sp4) 0 var(--sp1); font-size: var(--f14); }
+.facts { margin: 0; display: grid; gap: var(--sp1); font-size: var(--f12); }
+.facts div { display: grid; grid-template-columns: minmax(0, 11em) minmax(0, 1fr); gap: var(--sp4); }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; overflow-wrap: break-word; }
-.noteForm { display: flex; flex-direction: column; gap: 4px; font-size: var(--f12); margin-top: 8px; }
+.noteForm { display: flex; flex-direction: column; gap: var(--sp2); font-size: var(--f12); margin-top: var(--sp4); }
 .noteForm textarea { font: inherit; font-size: var(--f12); color: var(--text); background: var(--panel); border: 1px solid var(--line);
-  border-radius: var(--radius); padding: 4px; resize: vertical; }
-.noteRow { display: flex; align-items: center; gap: 8px; }
+  border-radius: var(--radius); padding: var(--sp2); resize: vertical; }
+.noteRow { display: flex; align-items: center; gap: var(--sp4); }
