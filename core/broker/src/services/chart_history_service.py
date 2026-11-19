@@ -70,7 +70,7 @@ RANGE_DAYS: dict[str, int] = {"1D": 1, "5D": 7, "1M": 31, "3M": 92, "6M": 183, "
 RANGE_INTERVALS: dict[str, list[str]] = {
     "1D": ["minute", "5minute", "15minute", "60minute"],
     "5D": ["minute", "5minute", "15minute", "60minute", "day"],
-    "1M": ["5minute", "15minute", "60minute", "day"],
+    "1M": ["minute", "5minute", "15minute", "60minute", "day"],   # T-4141: the page offers 1m for 1M (60 days of minute candles)
     "3M": ["15minute", "60minute", "day"],
     "6M": ["60minute", "day"],
     "1Y": ["60minute", "day"],
@@ -742,6 +742,52 @@ def session_gap(cached: list[dict], interval: str, checked_through: int = 0) -> 
     return None
 
 
+# T-4201 (RELIANCE 15m, Range 5D, 19 Nov 2026: 10 candles for 17 Nov and none for 18 Nov): session_gap looks inside the
+# NEWEST session only, so a session before it that was stored partly (a read cut short) or never (a day the process was
+# down) stayed missing for good. The sessions between the first and the newest held day are checked too. Per (cache
+# dir, symbol, interval) the session days already asked of Kite by this process (a bar Kite does not have is not asked
+# again; a restart asks once more), and at most PAST_GAP_DAYS_PER_READ days per read so one chart never queues a long
+# run of Kite pages (UNCALIBRATED technical bounds, not market values).
+_GAP_DAYS_CHECKED: dict[tuple, set[str]] = {}
+PAST_GAP_DAYS_PER_READ = 3
+MINUTE_GAP_HELD_SHARE = 0.5   # 1-minute bars: an illiquid stock has no bar in a quiet minute, so a day is a gap only below this share
+
+
+def past_session_gaps(cached: list[dict], interval: str, from_dt: datetime, to_dt: datetime,
+                      checked_days: set[str] = frozenset(), limit: int = PAST_GAP_DAYS_PER_READ,
+                      ) -> list[tuple[str, datetime, datetime]]:
+    """Sessions strictly between the first and the newest held day, inside [from, to], whose bars the cache does not
+    hold: [(IST day, window start UTC, window end UTC)], oldest first, at most ``limit``, none already asked
+    (``checked_days``). A session's grid runs from its continuous open to the continuous close of stocks (shared.session
+    through market_state_service: the day's own era, a special session its own times; a day the calendar cannot say is
+    not checked); the days are the exchange calendar's trading days. Intraday intervals only. A bar of 5 minutes or
+    more missing anywhere on the grid, or half of the 1-minute grid, makes the day a gap."""
+    if not cached or interval == "day" or interval not in INTERVAL_MINUTES:
+        return []
+    from src.services import market_state_service as ms
+    step = INTERVAL_MINUTES[interval] * 60
+    first_day = _ist(datetime.fromtimestamp(cached[0]["time"], timezone.utc)).date()
+    newest_day = _ist(datetime.fromtimestamp(cached[-1]["time"], timezone.utc)).date()
+    day = max(first_day + timedelta(days=1), _ist(from_dt).date())   # the first held day is the head read's (missing_windows)
+    last_day = min(newest_day - timedelta(days=1), _ist(to_dt).date())
+    held_by_day: dict[date, set[int]] = {}
+    for c in cached[bisect.bisect_left(cached, int(datetime.combine(day, datetime.min.time(), IST).timestamp()), key=_time):]:
+        held_by_day.setdefault(datetime.fromtimestamp(c["time"], IST).date(), set()).add(c["time"])
+    out: list[tuple[str, datetime, datetime]] = []
+    while day <= last_day and len(out) < limit:
+        if day.isoformat() not in checked_days and ms.is_trading_day(day) is True:
+            opened, closed = ms.session_open_at(day, "CM_CAS"), ms.session_close_at(day, "CM_CAS")
+            if opened is not None and closed is not None:
+                grid = range(int(opened.timestamp()), int(closed.timestamp()), step)
+                held = held_by_day.get(day, set())
+                missing = sum(1 for t in grid if t not in held)
+                if missing and (missing > len(grid) * (1 - MINUTE_GAP_HELD_SHARE) if interval == "minute" else True):
+                    out.append((day.isoformat(), opened.astimezone(timezone.utc),
+                                datetime.fromtimestamp(grid[-1] + step, timezone.utc)))
+        day += timedelta(days=1)
+    return out
+
+
 def missing_windows(cached: list[dict], interval: str, from_dt: datetime, to_dt: datetime,
                     gap_from: datetime | None = None) -> list[tuple[datetime, datetime]]:
     """Which parts of [from, to] the cache cannot answer. The tail after the newest cached candle is always
@@ -853,6 +899,8 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
     gap = session_gap(cached, interval, _GAP_CHECKED.get(tail_key, 0))
     windows = missing_windows(cached, interval, from_dt, to_dt, gap_from=gap)
     gap_asked = gap is not None and any(start == gap for start, _end in windows)
+    past_gaps = past_session_gaps(cached, interval, from_dt, to_dt, _GAP_DAYS_CHECKED.get(tail_key, set()))   # T-4201
+    windows = windows + [(start, end) for _day, start, end in past_gaps]
     gap_through = cached[-1]["time"] if cached else 0   # a gap read asks Kite for every bar up to the newest held one
     fetched_before = _TAIL_FETCHED.get(tail_key)
     if fetched_before is None and cached:   # T-1928: a final tail read kept by an earlier process
@@ -950,6 +998,8 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                                                                  reset=reset)
                 if closed_end_asked is not None:   # T-3051: the closed sessions up to today's first bar are in the cache
                     _CLOSED_DAYS_READ[tail_key] = closed_end_asked
+                if past_gaps and not reset:   # T-4201: these sessions were asked of Kite; a bar it lacks is not asked again
+                    _GAP_DAYS_CHECKED.setdefault(tail_key, set()).update(day for day, _s, _e in past_gaps)
                 if gap_asked and not reset:   # every bar of the session up to the newest one was asked of Kite
                     _GAP_CHECKED[tail_key] = max(_GAP_CHECKED.get(tail_key, 0), int(gap_through))
                 if any(end == to_dt for _start, end in windows):   # only a read that asked for the tail refreshes it
