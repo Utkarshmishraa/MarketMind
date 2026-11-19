@@ -11,15 +11,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime
 
+from market_data.options import IST   # the one IST zone
 from shared import memory_trim
 
 _log = logging.getLogger(__name__)
-IST = timezone(timedelta(hours=5, minutes=30))   # the owner clock for what /health says
 
 # Bytes one entry holds, tracemalloc on Python 3.11.18 (test_t4076_memory_budget measures each again; rounded up).
 # UNCALIBRATED technical weights, no trading value.
@@ -92,18 +91,10 @@ def budget_mb() -> dict:
 
 
 def limit_sqlite_heap(mb: float = SQLITE_HEAP_MB) -> int:
-    """T-4043: SQLite's soft heap limit for the whole process (``PRAGMA soft_heap_limit``,
-    https://sqlite.org/pragma.html#pragma_soft_heap_limit: global, not per connection): past it SQLite frees page
-    caches of idle connections. Returns the limit now in force, bytes (0 = none). Never raises."""
-    try:
-        conn = sqlite3.connect(":memory:")
-        try:
-            conn.execute(f"PRAGMA soft_heap_limit = {int(mb * 1e6)}").fetchall()
-            return int(conn.execute("PRAGMA soft_heap_limit").fetchone()[0])
-        finally:
-            conn.close()
-    except sqlite3.Error:
-        return 0
+    """T-4043: SQLite's soft heap limit for the whole process (shared.memory_trim.sqlite_soft_heap_limit: global, all
+    connections together): past it SQLite frees page caches of idle connections. Returns the limit now in force, bytes
+    (0 = none, or SQLite's library cannot be opened by name). Never raises."""
+    return memory_trim.sqlite_soft_heap_limit(int(mb * 1e6)) or 0
 
 
 def pin_worker_threads(threads: int = WORKER_THREADS) -> None:
