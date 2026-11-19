@@ -63,6 +63,7 @@ import asyncio
 import json
 import logging
 import os
+import shutil
 import threading
 import time
 import zlib
@@ -134,6 +135,17 @@ CALLER_COUNTS = ("requests", "hits", "misses", "coalesced", "upstream_calls", "d
 DEFAULT_MAX_DISK_MB = 256.0     # INSIGHT_HISTORY_DAYS_MAX_MB; 23 Oct replay: ~1.6 MB per 94 session minutes of decisions reads
 
 ROW_OVERHEAD_BYTES = 160        # key columns and SQLite row/index overhead, counted toward the disk bound
+# T-3962 (live 19 Nov: the history cache file was 415 MB against its 256 MB bound): the bound counts the pieces' payload
+# bytes, and an evicted piece's pages stayed in the file for good (SQLite never shrinks a file on DELETE; the touch
+# updates rewrite whole rows, so freed pages pile up). The file now has auto_vacuum=INCREMENTAL
+# (https://sqlite.org/pragma.html#pragma_auto_vacuum): free pages are handed back after an eviction, at most this many
+# per write. A file made before this has auto_vacuum NONE, which only a VACUUM can change: it is converted ONCE, off
+# market (HistoryDays.upkeep), when the disk has VACUUM_DISK_FACTOR times the file's size free. UNCALIBRATED technical
+# bounds, no trading value.
+INCREMENTAL_VACUUM = 2          # SQLite's value of PRAGMA auto_vacuum for INCREMENTAL
+VACUUM_STEP_PAGES = 16_384      # free pages returned per write (64 MB at 4 KB pages)
+VACUUM_KEEP_PAGES = 256         # free pages left for reuse (1 MB): below this nothing is returned
+VACUUM_DISK_FACTOR = 3          # the one-time VACUUM needs its temporary copy and the log: this times the file free
 # Owner 16 Nov 2026 (audit 17 Nov, offender 2): batch callers' pieces (BATCH_CALLERS) hold at most this share of the disk
 # bound, least recently used first, before any other piece is evicted for them. Since T-3781 the batch tools ask whole
 # days, so their pieces are stored: the backtest's night fetch alone re-reads ~8 days of ~750 names' 5-minute and ~225
@@ -373,6 +385,10 @@ class DiskStore:
         self.asked_rows = 0
         self.evicted = 0
         self.write_errors = 0           # T-3019: writes no read awaits are counted here (/health disk_errors)
+        self.auto_vacuum: int | None = None   # T-3962: the file's PRAGMA auto_vacuum once opened (2 = INCREMENTAL)
+        self.vacuum: dict = {"state": "not needed"}   # T-3962: the one-time conversion's outcome (/health)
+        self.vacuum_returned_pages = 0  # T-3962: free pages handed back after evictions, since start
+        self._shrunk = 0                # T-3962: free pages to give back once the write just made has committed
 
     def _connect(self):
         from shared.observability.sqlite_pool import pooled_connection
@@ -380,7 +396,14 @@ class DiskStore:
 
     def _ready(self, conn) -> None:
         if self.bytes is None:
+            if conn.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()[0] == 0:
+                # T-3962: only a file with no table takes it, and the WAL header the pool wrote already needs the
+                # (instant, empty-file) VACUUM to apply it
+                conn.commit()
+                conn.execute("PRAGMA auto_vacuum = INCREMENTAL")
+                conn.execute("VACUUM")
             conn.executescript(self.SCHEMA)
+            self.auto_vacuum = int(conn.execute("PRAGMA auto_vacuum").fetchone()[0])
             # flags of pieces deleted meanwhile (by an older image after a rollback) are cleared
             conn.execute("DELETE FROM history_days_batch WHERE NOT EXISTS (SELECT 1 FROM history_days d WHERE "
                          "d.token = history_days_batch.token AND d.interval = history_days_batch.interval AND "
@@ -523,6 +546,19 @@ class DiskStore:
                 self.bytes += size - (int(old[0]) if old else 0)
                 self.batch_bytes += (size if flag else 0) - (int(old[0]) if was_batch else 0)
             self._trim(conn)
+        if self._shrunk:
+            self._give_back()
+
+    def _give_back(self) -> None:
+        """T-3962: ``PRAGMA incremental_vacuum(n)`` after the write committed. It frees ONE page per statement step and
+        Python's ``execute`` steps once (measured, SQLite 3.37: 1 page of 1,000), so it runs through ``executescript``,
+        which steps to the end; then a checkpoint, because in WAL mode the file only shrinks when the log is copied."""
+        pages, self._shrunk = self._shrunk, 0
+        with self._connect() as conn:
+            conn.commit()
+            conn.executescript(f"PRAGMA incremental_vacuum({int(pages)});")
+            conn.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchall()
+        self.vacuum_returned_pages += pages
 
     def holds_token(self, token: str) -> bool:
         """T-2639: True when any piece of ``token`` with bars is stored."""
@@ -574,6 +610,52 @@ class DiskStore:
             self._evict(conn, "SELECT d.token, d.interval, d.oi, d.day, d.bytes, b.token IS NOT NULL AS batch FROM "
                               "history_days d LEFT JOIN history_days_batch b USING (token, interval, oi, day) ORDER BY "
                               "batch DESC, d.used_at", lambda: self.bytes <= int(self.max_bytes * 0.9))
+        self._shrink(conn)
+
+    def _shrink(self, conn) -> None:
+        """T-3962: the free pages an eviction left go back to the file system (INCREMENTAL auto_vacuum), at most
+        VACUUM_STEP_PAGES a write; a file not yet converted keeps them (upkeep converts it off market)."""
+        if self.auto_vacuum != INCREMENTAL_VACUUM:
+            return
+        free = int(conn.execute("PRAGMA freelist_count").fetchone()[0])
+        if free > VACUUM_KEEP_PAGES:
+            self._shrunk = min(free - VACUUM_KEEP_PAGES, VACUUM_STEP_PAGES)   # given back after this write commits
+
+    def file_bytes(self) -> int | None:
+        """The database file's size on disk (the WAL beside it is not counted)."""
+        try:
+            return os.stat(self.path).st_size
+        except OSError:
+            return None
+
+    def convert_to_incremental(self, free_bytes=None) -> dict:
+        """T-3962, writer thread, off market only (HistoryDays.upkeep): a file made without auto_vacuum is converted once
+        by ``PRAGMA auto_vacuum = INCREMENTAL`` then ``VACUUM`` (https://sqlite.org/lang_vacuum.html: the file is rebuilt
+        in a temporary copy, so the disk must hold about twice its size, and in WAL mode the log grows by its size).
+        Skipped with its reason, and written on /health, when the disk is short; readers go on (WAL). Never raises."""
+        began = time.monotonic()
+        try:
+            with self._connect() as conn:
+                self._ready(conn)
+                if self.auto_vacuum == INCREMENTAL_VACUUM:
+                    self.vacuum = {"state": "not needed"}
+                    return self.vacuum
+                before = self.file_bytes() or 0
+                free = (free_bytes or (lambda path: shutil.disk_usage(path).free))(self.path.parent)
+                if free < VACUUM_DISK_FACTOR * before:
+                    self.vacuum = {"state": "skipped", "reason": "the disk has too little free space for the rebuild",
+                                   "file_bytes": before, "free_bytes": int(free)}
+                    return self.vacuum
+                conn.commit()                                   # VACUUM cannot run inside a transaction
+                conn.execute("PRAGMA auto_vacuum = INCREMENTAL")
+                conn.execute("VACUUM")
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()   # the rebuilt file reaches the main file
+                self.auto_vacuum = int(conn.execute("PRAGMA auto_vacuum").fetchone()[0])
+                self.vacuum = {"state": "done", "seconds": round(time.monotonic() - began, 1), "file_bytes_before": before,
+                               "file_bytes_after": self.file_bytes()}
+        except Exception as exc:   # noqa: BLE001 - the file stays as it was; /health says why, the next start tries again
+            self.vacuum = {"state": "failed", "reason": type(exc).__name__}
+        return self.vacuum
 
     def _evict(self, conn, query: str, done) -> None:
         for key in conn.execute(query).fetchall():
@@ -674,12 +756,26 @@ class HistoryDays:
                 "disk": None if disk is None else {"path": disk.path.name, "bytes": disk.bytes,
                                                    "max_bytes": disk.max_bytes, "evicted": disk.evicted,
                                                    "batch_bytes": disk.batch_bytes, "batch_max_bytes": disk.batch_max,
-                                                   "asked_rows": disk.asked_rows},
+                                                   "asked_rows": disk.asked_rows,
+                                                   "file_bytes": disk.file_bytes(),   # T-3962: the file, not the payload
+                                                   "auto_vacuum": disk.auto_vacuum, "vacuum": dict(disk.vacuum),
+                                                   "vacuum_returned_pages": disk.vacuum_returned_pages},
                 "by_caller": {name: dict(row) for name, row in sorted(self.by_caller.items())},
                 "limits": {"max_memory_candles": self.max_memory_candles, "max_exact_candles": self.max_exact_candles,
                            "max_batch_candles": self.max_batch_candles, "today_ttl_seconds": TODAY_TTL_SECONDS,
                            "complete_grace_seconds": HISTORY_COMPLETE_GRACE_SECONDS,
                            "keyed_by": "token, interval, oi, day"}}
+
+    async def upkeep(self) -> None:
+        """T-3962: off market only (no bar has opened since a close: shared.session), a disk file made before
+        auto_vacuum was set is converted once, on its writer thread. Called every minute by the service's upkeep loop;
+        a no-op in session, once converted, and after one try per process (a skipped or failed try is on /health)."""
+        disk = self.disk
+        if disk is None or disk.auto_vacuum == INCREMENTAL_VACUUM or disk.vacuum.get("state") in ("done", "skipped", "failed"):
+            return
+        if self._quiet(self._now()) is None:
+            return
+        await disk.run(disk.convert_to_incremental)
 
     # -- memory -----------------------------------------------------------------------------------------------------
     def _unbatch(self, key: tuple) -> None:
