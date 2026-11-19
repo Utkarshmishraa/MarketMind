@@ -120,7 +120,7 @@ def test_the_sources_read_serves_each_feeds_last_good_read(api, news_env):   # n
 # --- reopened 19 Nov 2026 (live check: 19 of 594 served stories carried company chips the resolver had not given) ---
 BANKS = NAMES + [("bajaj finance", "BAJFINANCE"), ("varun beverages", "VBL"), ("marico", "MARICO"),
                  ("asian paints", "ASIANPAINT"), ("swiggy", "SWIGGY")]
-MAX_HEAD = "Max Healthcare among 10 Nifty stocks rallied up to 22% in 1 month. Did you miss the rally?"
+MAX_HEAD = "Kaynes Technology among 10 Nifty stocks rallied up to 22% in 1 month. Did you miss the rally?"
 
 
 def _report(key: str, title: str, summary: str = "", symbols: list[str] | None = None, source_id: str = "et-markets",
