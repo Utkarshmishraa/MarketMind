@@ -7,7 +7,7 @@ VIX, the day of the week, the event day, the prior day's range and the premium l
 instant). Direction-signed features are positive when the move is IN the trade's direction (CE = up, PE = down).
 
 Proxies, said plainly: the stored row does not keep the level the signal broke. ``dist_ema44`` (distance of the spot from the 44-period EMA of
-5-minute closes, the level the 44 EMA family trades), ``dist_range60`` (beyond the first-hour range edge, only after 10:15) and ``dist_prev_day``
+5-minute closes, the level the 44 EMA family trades), ``dist_range60`` (beyond the first-hour range edge, only once that hour is over) and ``dist_prev_day``
 (beyond the prior day's high or low) stand for it; ``entry_spread_pct`` is the measured half-spread the backtest's friction table gives the entry (class x
 time x premium band, % of the premium; ``option_charges.friction_for``), known before the entry: the STORED slippage of a trade is NOT used, because
 it includes the exit side, which depends on how the trade ended (a stop pays more than a time exit): that would leak the outcome into the feature. ``event_day`` is read from the committed official calendar and exists only for the sessions that calendar
@@ -23,9 +23,11 @@ from typing import Sequence
 import numpy as np
 
 import shared.session
+from shared.contracts import indicators
 
 TOD_EDGES = ((0, "0-45"), (45, "45-105"), (105, "105-225"), (225, "225-315"), (315, "315+"))   # minutes after the session's own open (UNCALIBRATED)
-RESAMPLE_MINUTES = [15, 30]
+FAST_BAR_MINUTES = 15
+RESAMPLE_MINUTES = {"trend15": FAST_BAR_MINUTES, "trend30": 2 * FAST_BAR_MINUTES}   # feature -> bar length
 RANGE_WINDOW = 20     # bars of the signal-candle average
 RANGE_FIRST_BARS = 12  # the first 60 minutes of 5-minute bars
 EMA_FAST, EMA_SLOW, EMA_LEVEL = 9, 20, 44
@@ -38,16 +40,9 @@ FEATURES = {   # name -> kind, in the order of the study
 }
 
 
-def ema(values: np.ndarray, period: int) -> np.ndarray:
-    """EMA with alpha 2/(period+1), seeded with the first value."""
-    out = np.empty(len(values))
-    if not len(values):
-        return out
-    alpha = 2.0 / (period + 1)
-    out[0] = values[0]
-    for i in range(1, len(values)):
-        out[i] = alpha * values[i] + (1 - alpha) * out[i - 1]
-    return out
+def trend_average(values: np.ndarray, period: int) -> np.ndarray:
+    """The one EMA of the product (``shared.contracts.indicators.ema``, SMA-seeded) as an array, NaN until it has a full window."""
+    return np.array([float("nan") if v is None else v for v in indicators.ema([float(x) for x in values], period)], dtype=float)
 
 
 @lru_cache(maxsize=None)
@@ -85,8 +80,8 @@ class Series:
         local = [b.ts.astimezone(ist) for b in bars]
         self.day = [x.date() for x in local]
         self.minute = np.array([x.hour * 60 + x.minute for x in local], dtype=int)
-        self.ema_level = ema(self.c, EMA_LEVEL) if n else self.c
-        self.resampled = {m: self._resample(m) for m in RESAMPLE_MINUTES}
+        self.ema_level = trend_average(self.c, EMA_LEVEL) if n else self.c
+        self.resampled = {m: self._resample(m) for m in RESAMPLE_MINUTES.values()}
 
     def _resample(self, minutes: int) -> dict:
         """Completed ``minutes``-bars anchored at 09:15: (completion epoch, close) with EMA 9 and 20 of the closes."""
@@ -101,7 +96,7 @@ class Series:
         if key is not None:
             done.append(last[0]); close.append(last[1])
         c = np.array(close, dtype=float)
-        return {"done": np.array(done, dtype=float), "ema_f": ema(c, EMA_FAST), "ema_s": ema(c, EMA_SLOW), "close": c}
+        return {"done": np.array(done, dtype=float), "ema_f": trend_average(c, EMA_FAST), "ema_s": trend_average(c, EMA_SLOW), "close": c}
 
     def last_complete(self, entry_epoch: float) -> int:
         """Index of the last 5-minute bar whose close is at or before ``entry_epoch`` (-1 when none)."""
@@ -188,7 +183,7 @@ def pre_entry(row: dict, series: Series, daily: Daily | None, vix: Daily | None,
             out["sig_range_x"] = float((series.h[i] - series.l[i]) / rng)
         if vol > 0:
             out["sig_vol_x"] = float(series.v[i] / vol)
-    for minutes, key in ((15, "trend15"), (30, "trend30")):
+    for key, minutes in RESAMPLE_MINUTES.items():
         r = series.resampled[minutes]
         k = int(np.searchsorted(r["done"], _epoch(entry_at), side="right")) - 1
         if k >= EMA_SLOW and r["ema_s"][k] > 0:
