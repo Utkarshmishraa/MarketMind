@@ -2,6 +2,7 @@
 // Backtest > Research loop from GET /api/ideas/research-loop (core/ideas/research_loop.py). Pure: no fetch, no clock.
 // RESEARCH / SIMULATED: a candidate is a proposal on modelled trades; nothing applies until the owner approves, and
 // nothing here places, modifies or cancels an order.
+import {familyName} from '@/lib/plain-words';
 
 export const RESEARCH_LOOP_PATH = '/api/ideas/research-loop';
 
@@ -19,7 +20,11 @@ const PARAM_WORDS = {
   cost_r_max: v => `skip if costs exceed ${v} R`,
 };
 
-const name = (family, side) => `${String(family || '').replace(/_/g, ' ').toLowerCase().replace(/^./, c => c.toUpperCase())} ${side || ''}`.trim();
+/** T-3963 (live 19 Nov 2026: 'Trial banknifty st30 CE · 0 tried' in Details): an idea type and its side, the family by
+ *  the ONE display-name map (lib/plain-words familyName; 'Staged breakout CE' stays). One helper for the research loop
+ *  and the tuning card (each had its own copy that only lower-cased the key). */
+export const typeName = (family, side) => `${familyName(family)} ${side || ''}`.trim();
+const name = typeName;
 const r = v => (typeof v === 'number' && Number.isFinite(v) ? `${v >= 0 ? '+' : ''}${v.toFixed(2)} R` : 'unknown');
 
 /** "first target at 1.5 R; no entry in the first 15 minutes" from a candidate's changed parameters. */

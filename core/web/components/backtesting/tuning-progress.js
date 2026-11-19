@@ -3,11 +3,10 @@
 // the research loop's stored nights, the owner's decisions, and the committed studies scored with their pre-registered
 // bars, core/backtest/study_results.py). Pure: no fetch, no clock; every figure and verdict comes from the server.
 // Faces are glance rows (a short label, a 1-3 word answer); the sentence is the row's tooltip and drawer.
-import {changeWords} from './research-loop';
+import {changeWords, typeName as name} from './research-loop';
 import {percentOf, sentenceMoney} from '@/lib/ui-core/money.js';
 
 const r = v => (typeof v === 'number' && Number.isFinite(v) ? `${v >= 0 ? '+' : ''}${v.toFixed(2)} R` : 'unknown');
-const name = (family, side) => `${String(family || '').replace(/_/g, ' ').toLowerCase().replace(/^./, c => c.toUpperCase())} ${side || ''}`.trim();
 const VERDICT = {SUPPORTED: ['Supported', 'info'], 'NOT PROVEN': ['Not proven', 'watch'], CANDIDATE: ['Candidate', 'act']};
 const verdict = v => VERDICT[v] || [String(v || 'Unknown'), 'unknown'];
 
