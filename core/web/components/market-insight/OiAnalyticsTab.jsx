@@ -7,7 +7,8 @@ import { DASH, enumLabel, isNum, lakhs, price, strike as fmtStrike } from './lib
 import { expiryDay } from './model';
 import { fixed } from '@/lib/ui-core/money.js';
 import { TIMELINE_PCR_WINDOW, pcrBand } from './lib/labels';
-import { PCR_ALL_WORDS, WALLS_CAVEAT, pcrLine } from './options-model';
+import { NOT_TRADED, NOT_TRADED_MORE, PCR_ALL_WORDS, WALLS_CAVEAT, pcrLine, untradedNearPrice } from './options-model';
+import { NO_TRADES, readMark } from './lib/read-marks';
 import { hmText } from '@/lib/market-calendar';
 import { chainWalls } from '@/lib/option-context';
 import { tradingWindow } from '@/lib/trading-window';
@@ -315,6 +316,18 @@ export function ChartPair({ children }) {
   </div>;
 }
 
+/**
+ * T-4225 (live 19 Nov 2026, BANKEX: 'Most put positions at 71700 · clear lead' and 'Puts vs calls 1.14' on a chain with no
+ * trades near the price; the top tiles were right): the page's one read-marks reading (lib/read-marks.js, the tiles'
+ * rule: options-model untradedNearPrice) decides whether this card may state its walls and ratio. -> {untraded, walls,
+ * ratio} where a figure that may not be stated is 'Not traded' with the reason, never a number.
+ */
+export function oiFigures(d) {
+  const mark = readMark(d);
+  const untraded = mark?.word === NO_TRADES || untradedNearPrice(d);
+  return { untraded, mark, said: NOT_TRADED };
+}
+
 export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
   const [mode, setMode] = useState('total');
   const [smode, setSmode] = useState('composite');
@@ -323,6 +336,7 @@ export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
   const walls = chainWalls(d);   // T-2507 audit M9: the one walls reader
   const pressure = d.pressure || null;
   const pt = pcrTone(d.pcr);
+  const { untraded, said } = oiFigures(d);
   return (
     <div className={s.column}>
       <div className={s.colHead}>
@@ -335,14 +349,14 @@ export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
         {/* T-3813 (owner 17 Nov 2026: the top tiles said "positions", these said "OI", "PCR", "ATM ±20" for the same
             figures): the page's one vocabulary (options-model: Puts vs calls over all recorded strikes, Most put / call
             positions at); the terms are explained once, in the page's glossary */}
-        <Stat label={`Puts vs calls · ${PCR_ALL_WORDS}`} value={fixed(d.pcr, 2)} tone={pt.tone}
-          sub={pcrLine(d.pcr, d.pcr_atm_5) || DASH} />
-        <Stat label="Share of open positions" value={oiShareText(pressure) || DASH}
-          sub={oiShareText(pressure) ? `over ${PCR_ALL_WORDS}` : 'Not reported'} />
-        <Stat label="Most put positions at" value={walls.put ? fmtStrike(walls.put.strike) : DASH} sub={wallSub(walls.put)} />
-        <Stat label="Most call positions at" value={walls.call ? fmtStrike(walls.call.strike) : DASH} sub={wallSub(walls.call)} />
+        <Stat label={`Puts vs calls · ${PCR_ALL_WORDS}`} value={untraded ? 'Not traded' : fixed(d.pcr, 2)} tone={untraded ? undefined : pt.tone}
+          sub={untraded ? said : pcrLine(d.pcr, d.pcr_atm_5) || DASH} />
+        <Stat label="Share of open positions" value={untraded ? 'Not traded' : oiShareText(pressure) || DASH}
+          sub={untraded ? said : oiShareText(pressure) ? `over ${PCR_ALL_WORDS}` : 'Not reported'} />
+        <Stat label="Most put positions at" value={untraded ? 'Not traded' : walls.put ? fmtStrike(walls.put.strike) : DASH} sub={untraded ? said : wallSub(walls.put)} />
+        <Stat label="Most call positions at" value={untraded ? 'Not traded' : walls.call ? fmtStrike(walls.call.strike) : DASH} sub={untraded ? said : wallSub(walls.call)} />
       </div>
-      {walls.put || walls.call ? <p className={s.caveat}>{WALLS_CAVEAT}</p> : null}
+      {untraded ? <p className={s.caveat}>{NOT_TRADED_MORE}</p> : walls.put || walls.call ? <p className={s.caveat}>{WALLS_CAVEAT}</p> : null}
       <ChartPair>
       <Panel title={`${indexName(symbol)} intraday OI timeline (${timelineSumWords(d.timeline)})`}
         actions={<BtnGroup label="Timeline mode" value={mode} onChange={setMode} options={[['total', 'Total'], ['change', 'Change'], ['diff', 'Net diff']]} />}>

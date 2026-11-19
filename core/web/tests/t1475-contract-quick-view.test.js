@@ -15,7 +15,7 @@ import {mapStory} from '../components/ai/news/model';
 
 const NOW = Date.parse('2026-10-23T12:03:00+05:30');
 const sec = hms => Math.floor(Date.parse(`2026-10-23T${hms}+05:30`) / 1000);
-const LEG = {id: 'O1', status: 'OPEN', tradingsymbol: 'KALYANKJIL26OCT530PE', exchange: 'NFO', display_name: 'KALYANKJIL OCT 530 PE (SIMULATED)',
+const LEG = {id: 'O1', status: 'OPEN', tradingsymbol: 'KALYANKJIL26OCT530PE', exchange: 'NFO', display_name: 'KALYANKJIL Oct 530 Put (SIMULATED)',
   kind: 'OPTION', side: 'BUY', quantity: 1500, avg_price: 6.6, opened_at: '2026-10-23T05:50:00Z', anchor_entry: 6.6,
   levels: {status: 'AVAILABLE', stop: 4.05, current_stop: 4.05, targets: [8.7, 10.85]},
   level_sources: {mia: {stop: 4.05, initial_stop: 4.05, targets: [8.7, 10.85]}, yours: {gtt_stop: 5, gtt_target: 12, own_stop: null}},
@@ -25,7 +25,7 @@ const LEG = {id: 'O1', status: 'OPEN', tradingsymbol: 'KALYANKJIL26OCT530PE', ex
 describe('quickContract: one clean contract shape from every opener', () => {
   it('keeps a Kite symbol, a known exchange, ids and facts; drops anything else', () => {
     const c = quickContract({...LEG, positionId: 'O1', facts: {oi: 7900000, iv: 11.8, bid: 120.4, ask: 120.6}});
-    expect(c).toMatchObject({key: 'pos:O1', symbol: 'KALYANKJIL26OCT530PE', exchange: 'NFO', positionId: 'O1', label: 'KALYANKJIL OCT 530 PE (SIMULATED)'});
+    expect(c).toMatchObject({key: 'pos:O1', symbol: 'KALYANKJIL26OCT530PE', exchange: 'NFO', positionId: 'O1', label: 'KALYANKJIL Oct 530 Put (SIMULATED)'});
     expect(c.facts).toMatchObject({oi: 7900000, iv: 11.8, bid: 120.4, ask: 120.6, ltp: null});
     expect(quickContract({symbol: '<img onerror=x>'})).toBeNull();
     expect(quickContract({symbol: 'NFO:NIFTY26O2025000CE'})).toMatchObject({symbol: 'NIFTY26O2025000CE', exchange: 'NFO'});
@@ -100,7 +100,7 @@ describe('what the quick view shows', () => {
   });
   it('the whole view: title, price, links with status, full-chart link', () => {
     const v = quickViewModel({contract: c, position: LEG, idea: {idea_id: 'I9', status: 'ACTIVE', symbol: 'KALYANKJIL'}, nowMs: NOW, staleSeconds: 120});
-    expect(v.title).toBe('KALYANKJIL OCT 530 PE (SIMULATED)');
+    expect(v.title).toBe('KALYANKJIL Oct 530 Put (SIMULATED)');
     expect(v.ltp).toMatchObject({text: '6.87', chip: ''});
     expect(v.links.map(l => [l.kind, l.status])).toEqual([['Your trade', 'OPEN'], ['Idea', 'ACTIVE']]);
     expect(v.chartHref).toBe('/charts?trade=O1');

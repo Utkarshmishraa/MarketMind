@@ -26,3 +26,16 @@ export function whyTexts(t = {}) {
     levels: `Previous day, opening range, swings, 20-day and 52-week high and low, from the candles. ${NOT_SIGNAL}`,
   };
 }
+
+/**
+ * T-4225 (live 19 Nov 2026: RELIANCE 15m has no 15:15 candle while NIFTY has one): the footer under the chart. A stock
+ * trades only in the closing auction (CM_CAS, the schedule's own times), so it has NO candle from the auction's start;
+ * the index keeps its last value and draws flat (hatched) candles. `inZone` = how many drawn candles fall in the zone: a
+ * stock chart that has some keeps the plain footer. -> the line, from the zone's own times.
+ */
+export function freezeFooter(z, inZone = 0) {
+  if (!z) return '';
+  if (z.kind === 'cas' && !inZone) return z.endsAtNow ? `No stock candle from ${z.startText}: stocks trade only in the closing auction, until ${z.endText}`
+    : `No stock candle ${z.startText}–${z.endText}: stocks trade only in the closing auction`;
+  return z.endsAtNow ? `Frozen ${z.startText}–now: closing auction` : `Closing auction ${z.startText}–${z.endText}: hatched candles`;
+}
