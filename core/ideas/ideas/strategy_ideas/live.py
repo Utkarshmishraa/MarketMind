@@ -45,7 +45,6 @@ from shared.session import IST
 
 _log = logging.getLogger(__name__)   # routed through shared.observability by the service setup
 INDUSTRY = IndustryMembers()   # T-4230: the NSE industry read, once a day, for the event scope rule
-INDUSTRY_READ_TIMEOUT_S = 3.0
 CONFIG_DIR = Path(__file__).resolve().parents[3] / "config"
 RESEARCH = Path("backtest") / "multileg_research" / "latest.json"   # under the backtest data root (multileg_research.OUT)
 CERTIFICATION = Path("backtest") / "multileg_quotes" / "certification.json"   # the same root (multileg_certify.REPORT)
@@ -202,7 +201,7 @@ def scope_events(body: dict, at: datetime) -> dict:
     HTTP read of the broker's member list a day (never in a loop on the event loop: call from a thread)."""
     from ideas.holding_review import server_url
     day = at.astimezone(IST).date()
-    return er.scope_inputs(body, lambda name: INDUSTRY.of(name, day, server_url(), INDUSTRY_READ_TIMEOUT_S))
+    return er.scope_inputs(body, lambda name: INDUSTRY.of(name, day, server_url(), 3.0))   # a bounded read; no member list = no cut
 
 
 async def risk_of(idea: dict, at: datetime, event_inputs, model: dict, schedule) -> dict:
