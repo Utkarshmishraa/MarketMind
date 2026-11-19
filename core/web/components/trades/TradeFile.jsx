@@ -81,7 +81,9 @@ export function OpenFile({row, now, canTrack = false, ladder = true}) {
     <dl className={styles.signals} data-testid="trade-signals">
       <div><dt>Keep gains</dt><dd title={row.keep?.help || 'Nothing to keep yet: the stop is below your entry and no target is reached.'}>{row.keep ? keepText(row.keep) : DASH}</dd></div>
       <div><dt>Last alert</dt><dd title={row.alert?.help || undefined}>{row.alert ? `${eventName(row.alert.type)} · ${whenText(row.alert.at, now)}` : DASH}</dd></div>
-      <div><dt>GIFT NIFTY read</dt><dd title={row.gift?.help || undefined}>{row.gift?.word || DASH}</dd></div>
+      {/* T-3934 (live 17 Nov, in session: "GIFT NIFTY read —" on every position): the read is a before-the-open
+          estimate; with none for this leg the row is left out, as on the list row, never a dash */}
+      {row.gift?.word ? <div data-testid="gift-read"><dt>GIFT NIFTY read</dt><dd title={row.gift.help || undefined}>{row.gift.word}</dd></div> : null}
     </dl>
     {/* owner 12 Nov 2026: no My stop / Targets / Exit at form here; the stop and targets come from Kite (GTT) and the rules */}
     <GttPlanBlock plan={row.gtt_plan} now={now} />
