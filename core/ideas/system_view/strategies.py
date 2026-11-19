@@ -877,7 +877,7 @@ def collect(store, now: datetime, *, registry_base: Path | None = None) -> dict:
     schedule = shared.session.load()
     phase, _ = data_collection.phase_of(now, schedule)
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="strategies-collector") as pool:
-        asked = pool.submit(data_collection._engine_health)
+        asked = pool.submit(lambda: data_collection._engine_health())   # the one GET /health reader
         return _collect_rest(store, now, registry_base, schedule, phase, asked, ops_board)
 
 
