@@ -127,7 +127,8 @@ def checked_sentences(text: str, evidence: Any) -> tuple[list[str], str | None]:
 def own_answer(sentences: list[str], withheld: str | None, evidence: dict[str, Any]) -> tuple[list[str], bool]:
     """T-3808: (the sentences of an answer about your own trades, written by code?). The model's when two to four clean
     sentences passed every check; otherwise MarketMind's own sentences from the figures (each still checked)."""
-    if not withheld and 1 <= len(sentences) <= OWN_MAX_SENTENCES:
+    rows = sum(len((part or {}).get("rows") or []) for part in (evidence.get("facts") or {}).values() if isinstance(part, dict))
+    if not withheld and 1 <= len(sentences) <= max(OWN_MAX_SENTENCES, min(rows, OWN_MAX_ROWS)):   # one sentence per open position
         return sentences, False
     built = [s for s in ask_own.template_sentences(evidence.get("facts") or {}) if not sentence_problem(s, evidence)]
     return built, True
@@ -140,6 +141,7 @@ def own_code_provider(text: str | None) -> dict[str, Any]:
 
 
 OWN_MAX_SENTENCES = 4
+OWN_MAX_ROWS = 8   # a display cap: the most sentences an answer about many positions may run to
 
 
 # T-2458: the words a sentence must share with a library row (besides a figure) for that row to be cited; a few
