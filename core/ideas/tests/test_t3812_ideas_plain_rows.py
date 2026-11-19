@@ -47,6 +47,14 @@ def test_a_holding_review_reads_in_plain_words():
     assert not any("sessions" in x or "2026-11-16" in x for x in row["lines"] + list(nums.values()))
 
 
+def test_a_holding_that_was_not_reviewed_does_not_say_it_was_reviewed():
+    """T-4266 (live review 20 Nov 2026): 'Not reviewed' beside 'Reviewed after the close of Thu 19 Nov'."""
+    row = desk_view.review_row({"symbol": "SHIPWAVES", "state": "NOT_REVIEWED", "session": "2026-11-19", "reasons": ["no day bars stored for SHIPWAVES"]})
+    assert row["status"] == "Not reviewed"
+    assert not any("Reviewed after" in x for x in row["lines"])
+    assert "no day bars stored for SHIPWAVES" in row["why"]
+
+
 def test_time_words():
     assert desk_view._time_words(3, 252) == "3 trading days"
     assert desk_view._time_words(59, 252) == "about 3 months"
