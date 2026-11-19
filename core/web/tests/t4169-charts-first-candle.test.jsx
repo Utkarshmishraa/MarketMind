@@ -6,7 +6,7 @@ import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {candleSession} from '../lib/market-day';
 import {lastCandleText} from '../components/chart/model';
-import {whyTexts} from '../components/chart/teaching';
+import {whyTexts} from '../lib/chart-teaching';
 import {levelName, paintPriceLines} from '../components/chart/display';
 import {QueryClient} from '@tanstack/react-query';
 import {MOOD_READ_RETRIES} from '../hooks/useMood';
@@ -65,7 +65,7 @@ describe('T-3993 the closing-auction help says what a stock and the index do, fr
   it('a stock has no candle from the auction start; the index keeps a flat candle', () => {
     const text = whyTexts({freezeStart: '15:15', freezeEnd: '15:35', auctionStart: '15:15', auctionEnd: '15:35', foClose: '15:40'}).frozen;
     expect(text).toContain('Stocks trade only in the closing auction 15:15–15:35: no stock candle then');
-    expect(text).toContain('The index holds its last value 15:15–15:35');
+    expect(text).toContain('The index stays flat until its close prints');   // T-3993: the live data: flat to 15:27, the close printed at 15:28
     expect(text.length).toBeLessThan(170);
     expect(text).toContain('Options trade to 15:40');
     expect(text).not.toContain('so the index freezes too');

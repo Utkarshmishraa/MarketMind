@@ -43,7 +43,7 @@ vi.mock('@/hooks/query-core', async (orig) => ({...(await orig()), useServedSche
 vi.mock('@/hooks/useServiceRestart', () => ({useRestartState: () => read({}), useRequestRestart: () => ({mutate() {}, isPending: false})}));
 vi.mock('@/lib/shell-session', async (orig) => ({...(await orig()), useShellSession: () => null}));
 vi.mock('@/hooks/useAiModel', () => ({useAiModel: () => read(F.model), useStartAi: () => ({mutate() {}, isPending: false, error: null})}));
-vi.mock('@/hooks/usePaperLedger', () => ({usePaperLedger: () => read(F.paper), usePaperToday: () => ({data: undefined}), usePaperScorecard: () => ({data: undefined})}));
+vi.mock('@/hooks/usePaperLedger', () => ({usePaperLedger: () => read(F.paper), usePaperToday: () => ({data: undefined}), usePaperScorecard: () => ({data: undefined}), usePaperCapital: () => ({data: undefined})}));   // owner 19 Nov 2026: its own test is paper-capital.test.jsx
 vi.mock('@/hooks/usePerformance', () => ({usePerformance: () => read(F.performance), useResearchSummary: () => read(F.summary)}));   // T-2642
 vi.mock('@/components/backtesting/ResearchLoop', () => ({useResearchLoopCard: () => null, postAction: async () => ({})}));   // T-2733 (own test)
 vi.mock('@/hooks/useTestMode', () => ({useTestMode: () => ({status: null})}));

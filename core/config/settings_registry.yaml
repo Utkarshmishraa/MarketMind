@@ -7981,6 +7981,31 @@ settings:
   enforcement_evidence: 'backtest/core/sizing.py family_sizing (gate report "sizing" block) and refuse_martingale (engine run and gate report): labels only; no gate, alert or approval reads it.'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: ops.paper_capital
+  group: ops
+  source:
+    kind: yaml
+    file: core/config/paper_capital.yaml
+    path: paper_capital
+  default:
+    scenarios_rupees: [100000, 200000, 300000, 400000, 500000]
+    default_rupees: 100000
+    risk_per_trade_pct: 0.5
+    heat_cap_pct: 2.0
+    daily_loss_limit_pct: 2.0
+    sessions: 25
+    month_sessions: 21
+  label: Paper capital scenarios
+  meaning: 'The capitals (1 to 5 lakh) the stored paper ledger is replayed on, with the rules of each replay: the share of the capital risked per trade (0.5 %), the most risk open at once (2 %) and the booked loss in a day after which no new paper entry is taken (2 %). Lots = floor(risk budget / (stop distance x lot size)), minimum 0, so an idea whose one lot risks more than the budget is shown as not affordable with the reason. The default is 1 lakh, the owner''s first real capital. A report only: it never sizes an alert, a gate or an order.'
+  unit: block
+  range: 'capitals above 0; risk_per_trade_pct above 0, at most 1; heat cap and daily loss limit above 0'
+  risk_class: DISPLAY
+  status: OWNER_CHOICE
+  choice: 'Owner 19 Nov 2026 21:00: "start with 1, 2, 3, 4, 5 lakh capital as the investment amount; initially when automated trading starts I will start with 1 lakh". Risk per trade 0.5 % is the top of the owner preference of ops.backtest_sizing (0.25-0.5 %, T-4129). The heat cap (2 %) and the daily loss limit (2 %) are UNCALIBRATED: no exchange, SEBI or broker source sets them (SEBI/HO/MIRSD/MIRSD-PoD-1/P/CIR/2023/73 only mandates the F&O loss-statistics disclosure; Zerodha Varsity calls 1-3 % a thumb rule); advisory in a paper replay, never a gate (D-006).'
+  enforcement: ADVISORY
+  enforcement_evidence: 'ideas/paper_capital.py replay and GET /api/ideas/paper-capital: PAPER / SIMULATED figures only; no gate, alert, approval or order reads it.'
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.backtest_blackout
   group: ops
   source:

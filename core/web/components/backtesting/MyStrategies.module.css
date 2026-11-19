@@ -1,33 +1,33 @@
 /* T-1245 My strategies: form layout only; cards, chips and states come from components/ui. Tokens from globals.css. */
-.wrap { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.banner { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; color: var(--muted); font-size: var(--f12); }
+.wrap { display: flex; flex-direction: column; gap: var(--sp5); min-width: 0; }
+.banner { display: flex; align-items: center; gap: var(--sp4); flex-wrap: wrap; margin: 0; color: var(--muted); font-size: var(--f12); }
 .form fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
-.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--sp4); }
 .fields label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: var(--f12); min-width: 0; }
-.form select, .form input { min-width: 0; padding: 2px 6px; border: 1px solid var(--border); border-radius: var(--r-control); background: var(--surface); color: var(--text); font: inherit; font-size: var(--f14); }
-.conditions { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
-.condition { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: var(--f14); }
+.form select, .form input { min-width: 0; padding: var(--sp1) var(--sp3); border: 1px solid var(--border); border-radius: var(--r-control); background: var(--surface); color: var(--text); font: inherit; font-size: var(--f14); }
+.conditions { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp3); }
+.condition { display: flex; align-items: center; gap: var(--sp3); flex-wrap: wrap; font-size: var(--f14); }
 .condition input[type='number'] { width: 80px; }
 .condIndex { color: var(--muted); min-width: 1.5em; }
-.operand { display: inline-flex; gap: 4px; flex-wrap: wrap; }
-.actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.actions button, .form button { padding: 0 8px; line-height: 18px; font-size: var(--f12); border: 1px solid var(--line); border-radius: var(--r-control); background: var(--panel2); color: var(--text); font-weight: 600; cursor: pointer; }   /* T-2491: compact, the .ui-btn size */
+.operand { display: inline-flex; gap: var(--sp2); flex-wrap: wrap; }
+.actions { display: flex; gap: var(--sp4); flex-wrap: wrap; align-items: center; }
+.actions button, .form button { padding: 0 var(--sp4); line-height: 18px; font-size: var(--f12); border: 1px solid var(--line); border-radius: var(--r-control); background: var(--panel2); color: var(--text); font-weight: 600; cursor: pointer; }   /* T-2491: compact, the .ui-btn size */
 .primary { background: var(--accent) !important; color: var(--accent-ink) !important; border-color: var(--accent) !important; }
-.link { background: none !important; border: 0 !important; color: var(--text); text-decoration: underline; padding: 0 4px !important; font-weight: 400 !important; }
+.link { background: none !important; border: 0 !important; color: var(--text); text-decoration: underline; padding: 0 var(--sp2) !important; font-weight: 400 !important; }
 .form fieldset:disabled { opacity: .7; }
 .problems { margin: 0; color: var(--danger); font-size: var(--f12); }
-.problems ul { margin: 4px 0 0; padding-left: 18px; }
+.problems ul { margin: var(--sp2) 0 0; padding-left: 18px; }
 .cards { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.rules { margin: 0 0 6px; padding-left: 18px; font-size: var(--f14); }
-.versions { margin: 4px 0 0; padding-left: 18px; font-size: var(--f12); color: var(--muted); }
-.runHead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 6px; font-size: var(--f12); }
-.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px; margin: 0 0 6px; font-variant-numeric: tabular-nums; }
-.facts div { display: flex; flex-direction: column; gap: 2px; }
+.rules { margin: 0 0 var(--sp3); padding-left: 18px; font-size: var(--f14); }
+.versions { margin: var(--sp2) 0 0; padding-left: 18px; font-size: var(--f12); color: var(--muted); }
+.runHead { display: flex; align-items: center; gap: var(--sp4); flex-wrap: wrap; margin: 0 0 var(--sp3); font-size: var(--f12); }
+.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: var(--sp3); margin: 0 0 var(--sp3); font-variant-numeric: tabular-nums; }
+.facts div { display: flex; flex-direction: column; gap: var(--sp1); }
 .facts dt { color: var(--muted); font-size: var(--f12); }
 .facts dd { margin: 0; font-size: var(--f14); font-weight: 600; }
 /* T-3242: a My strategy card's face (MyStrategyCards): badges, then a compact row of key numbers that wraps by the card's width */
-.faceBadges { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 6px; }
-.faceFacts { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px 10px; margin: 0 0 4px; font-variant-numeric: tabular-nums; }
+.faceBadges { display: flex; flex-wrap: wrap; gap: var(--sp2); margin: 0 0 var(--sp3); }
+.faceFacts { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: var(--sp3) 10px; margin: 0 0 var(--sp2); font-variant-numeric: tabular-nums; }
 .faceFacts div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .faceFacts dt { color: var(--muted); font-size: var(--f12); }
 .faceFacts dd { margin: 0; font-size: var(--f14); font-weight: 600; overflow-wrap: break-word; }

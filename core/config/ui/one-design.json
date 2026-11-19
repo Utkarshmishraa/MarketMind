@@ -28,9 +28,6 @@
    "inlineStyle": 4
   },
   "components/ai/AiBoard.module.css": {
-   "spacePx": 3
-  },
-  "components/ai/AiPage.module.css": {
    "spacePx": 1
   },
   "components/ai/AiRoundCards.tsx": {
@@ -38,7 +35,7 @@
   },
   "components/ai/AiRounds.module.css": {
    "gridRule": 1,
-   "spacePx": 7
+   "spacePx": 1
   },
   "components/ai/news/News.module.css": {
    "spacePx": 19
@@ -48,11 +45,11 @@
   },
   "components/ask/AskMarketMind.module.css": {
    "gridRule": 3,
-   "spacePx": 22
+   "spacePx": 6
   },
   "components/backtesting/BacktestScreens.module.css": {
    "gridRule": 8,
-   "spacePx": 38
+   "spacePx": 7
   },
   "components/backtesting/BacktestTestDayRuns.jsx": {
    "table": 1
@@ -63,14 +60,14 @@
   },
   "components/backtesting/DayReview.module.css": {
    "gridRule": 1,
-   "spacePx": 18
+   "spacePx": 2
   },
   "components/backtesting/FamilyDetail.jsx": {
    "table": 2
   },
   "components/backtesting/MyStrategies.module.css": {
    "gridRule": 3,
-   "spacePx": 29
+   "spacePx": 8
   },
   "components/backtesting/MyStrategyCards.jsx": {
    "table": 1
@@ -82,17 +79,17 @@
    "table": 1
   },
   "components/backtesting/Review.module.css": {
-   "spacePx": 14
+   "spacePx": 3
   },
   "components/backtesting/SetupTest.jsx": {
    "inlineStyle": 2
   },
   "components/backtesting/SetupTest.module.css": {
    "gridRule": 3,
-   "spacePx": 29
+   "spacePx": 4
   },
   "components/backtesting/StrategyRegister.module.css": {
-   "spacePx": 6
+   "spacePx": 1
   },
   "components/chart/ChartCards.jsx": {
    "inlineStyle": 1
@@ -108,7 +105,7 @@
   },
   "components/chart/ContractQuickView.module.css": {
    "gridRule": 2,
-   "spacePx": 7
+   "spacePx": 1
   },
   "components/chart/LiveChart.module.css": {
    "innerScroll": 1
@@ -117,18 +114,18 @@
    "inlineStyle": 1
   },
   "components/chart/PairedChart.module.css": {
-   "spacePx": 7
+   "spacePx": 1
   },
   "components/dashboard/Dashboard.module.css": {
    "gridRule": 5,
-   "spacePx": 44
+   "spacePx": 9
   },
   "components/dashboard/IndexSpark.jsx": {
    "inlineStyle": 2
   },
   "components/dashboard/TomorrowWatchlist.module.css": {
    "gridRule": 1,
-   "spacePx": 10
+   "spacePx": 3
   },
   "components/dashboard/parts.jsx": {
    "inlineStyle": 8
@@ -165,7 +162,7 @@
   "components/market-insight/MarketInsight.module.css": {
    "fontPx": 1,
    "gridRule": 5,
-   "spacePx": 27
+   "spacePx": 14
   },
   "components/market-insight/OiAnalyticsTab.jsx": {
    "inlineStyle": 11
@@ -178,9 +175,6 @@
   },
   "components/market-insight/Questions.jsx": {
    "inlineStyle": 12
-  },
-  "components/market-insight/ResearchPage.module.css": {
-   "spacePx": 6
   },
   "components/market-insight/SignalRadarTab.jsx": {
    "inlineStyle": 2
@@ -202,7 +196,7 @@
   },
   "components/paper-ledger/PaperToday.module.css": {
    "gridRule": 1,
-   "spacePx": 7
+   "spacePx": 1
   },
   "components/personal/CopyKiteSymbol.module.css": {
    "spacePx": 1
@@ -234,14 +228,14 @@
   },
   "components/shell/Shell.module.css": {
    "gridRule": 3,
-   "spacePx": 51,
+   "spacePx": 19,
    "innerScroll": 1
   },
   "components/shell/market-panel.js": {
    "nonSharedIcon": 2
   },
   "components/system/ResearchOperations.module.css": {
-   "spacePx": 14
+   "spacePx": 4
   },
   "components/system/ServiceCards.jsx": {
    "ownPiece": 1
@@ -251,15 +245,15 @@
   },
   "components/system/StorageCards.module.css": {
    "gridRule": 1,
-   "spacePx": 7
+   "spacePx": 1
   },
   "components/system/SystemScreens.module.css": {
    "gridRule": 3,
-   "spacePx": 38
+   "spacePx": 7
   },
   "components/system/accounts/Accounts.module.css": {
    "gridRule": 2,
-   "spacePx": 15
+   "spacePx": 7
   },
   "components/trades/ExecutionBlock.jsx": {
    "table": 1

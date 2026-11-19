@@ -151,10 +151,13 @@ export default function StrikeLabTab({ symbols, session, now }) {
   const datesQ = useInsight(INSIGHT_QUERIES.buildupDates(symbols[0]));
   const dates = datesQ.data?.dates || [];
   useEffect(() => { if (!date && dates.length) setDate(dates[0]); }, [dates, date]);
+  // T-4191 (live 19 Nov: NIFTY FPI 150 page, a second panel "strike quadrant" drew NIFTY 50's strikes): an index in no
+  // pair is read alone; the second column exists, and is read, only for a pair
+  const pair = symbols.length > 1;
   const live1 = useInsight(INSIGHT_QUERIES.buildupStrikes(symbols[0], range, mode === 'LIVE'));
-  const live2 = useInsight(INSIGHT_QUERIES.buildupStrikes(symbols[1], range, mode === 'LIVE'));
+  const live2 = useInsight(INSIGHT_QUERIES.buildupStrikes(symbols[1], range, mode === 'LIVE' && pair));
   const tl1 = useInsight(INSIGHT_QUERIES.buildupTimeline(symbols[0], range, date, mode === 'LIVE' ? 60000 : 0));
-  const tl2 = useInsight(INSIGHT_QUERIES.buildupTimeline(symbols[1], range, date, mode === 'LIVE' ? 60000 : 0));
+  const tl2 = useInsight(INSIGHT_QUERIES.buildupTimeline(symbols[1], range, date, mode === 'LIVE' ? 60000 : 0, pair));
   const steps = (tl1.data?.timeline || []).length;
   useEffect(() => {
     if (!playing || !steps) return undefined;
@@ -162,5 +165,5 @@ export default function StrikeLabTab({ symbols, session, now }) {
     return () => clearInterval(id);
   }, [playing, steps]);
   return <StrikeLabView {...{ symbols, mode, setMode, range, setRange, filter, setFilter, dates, date, setDate: d => { setDate(d); setIdx(Number.MAX_SAFE_INTEGER); },
-    cols: [{ live: live1, timeline: tl1 }, { live: live2, timeline: tl2 }], idx, setIdx, playing, setPlaying, isOpen, session, now }} />;
+    cols: pair ? [{ live: live1, timeline: tl1 }, { live: live2, timeline: tl2 }] : [{ live: live1, timeline: tl1 }], idx, setIdx, playing, setPlaying, isOpen, session, now }} />;
 }

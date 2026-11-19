@@ -10,7 +10,7 @@ const files = [
   '../components/chart/ChartToolbar.jsx',
   '../components/chart/ChartRail.jsx',
   '../components/chart/rail-model.js',
-  '../components/chart/teaching.js',
+  '../lib/chart-teaching.js',
 ];
 
 describe('R11 chart wording is plain', () => {
