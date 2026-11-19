@@ -24,6 +24,7 @@ from statistics import median
 from typing import Any, Callable
 
 from shared.contracts import strategy_math as sm
+from shared.contracts.kite_names import index_spot_name
 from shared.contracts.money import rupees
 from shared.session import IST
 
@@ -54,7 +55,7 @@ def event_key(event: dict) -> str:
 # names and not a bank is the economics of that content, not a measured move (the ideas read's own history: a median
 # gap of 0.03 % on BAJAJFINSV, n 2). Never hides on doubt: a name whose industry is not known keeps every event.
 INDUSTRY_RELEASES = {"US_EIA_WPSR": "Oil Gas & Consumable Fuels"}
-INDEX_INDUSTRY = {"BANKNIFTY": "Financial Services", "FINNIFTY": "Financial Services"}   # their members' NSE industry
+FINANCIAL_INDEXES = ("NIFTY BANK", "NIFTY FIN SERVICE", "BANKEX")   # spot names (kite_names): every member is Financial Services
 
 
 def _industry_key(value: Any) -> str:
@@ -65,7 +66,7 @@ def moves_name(event: dict, root: str | None, industry: str | None = None) -> bo
     """Does this scheduled ``event`` move ``root`` (an underlying, ``industry`` its NSE industry when known)? The ONE rule
     of the Portfolio risk event list and the carry check (both read ``scope_inputs``)."""
     scope = INDUSTRY_RELEASES.get(event_key(event))
-    mine = industry or INDEX_INDUSTRY.get(str(root or "").strip().upper())
+    mine = industry or ("Financial Services" if index_spot_name(root) in FINANCIAL_INDEXES else None)
     return scope is None or not mine or _industry_key(scope) == _industry_key(mine)
 
 
