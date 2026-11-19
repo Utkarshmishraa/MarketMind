@@ -39,6 +39,15 @@ const m2mDayLabel = (label: unknown): string => `M2M before charges · ${label |
 export const AFTER_LABEL = 'Today after charges';
 const afterDayLabel = (label: unknown): string => `After charges · ${label || 'last session'}`;
 
+/** The session the totals' figures belong to (the service's calendar): the week's end of the one account's block, or,
+ *  under Both (``accounts``, T-3419), of the first account's block, which has the same session. T-4219 follow-up (live
+ *  19 Nov: Both's "Closed · Thu 19 Nov" listed 301 trades of many days while Account B alone said 23): under Both the
+ *  list had no session and filtered nothing. null when no block has one. */
+export function sessionOf(part: Served | null | undefined): string | null {
+  const blocks: Served[] = Array.isArray(part?.accounts) ? part.accounts : part ? [part] : [];
+  return blocks.map((b) => b?.week?.to).find((to) => typeof to === 'string' && to) || null;
+}
+
 /** "3 trades · 2 won · 1 lost" (the counts the service sent). */
 export function tradesWords(t: Served = {}): string {
   if (!isNum(t.trades)) return '';

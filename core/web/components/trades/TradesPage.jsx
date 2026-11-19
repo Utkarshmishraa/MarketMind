@@ -14,7 +14,7 @@ import {useNow} from '@/components/ui/use-now';
 import {useOwnerTradesAccess} from '@/lib/use-shell-status';
 import {useShellSession} from '@/lib/shell-session';
 import {PRIVATE_LINE} from '@/lib/owner-private.mjs';
-import {totalsKpis} from '@/lib/trade-totals';
+import {sessionOf, totalsKpis} from '@/lib/trade-totals';
 import {rowsOf, viewScope} from '@/lib/trades-view';
 import {useAccountChoice} from '@/lib/account-choice';
 import AccountSelector from '@/components/ui/AccountSelector';
@@ -51,8 +51,14 @@ export const POSITION_HELP = 'How to read this: P&L is from your entry, before c
 // tiles a phone needs first lead the strip: P&L, Today (Kite M2M), Open P&L, Won / lost; the rest follow.
 // WP-1: KpiStrip's phone limit (show 4, the rest behind "More") folds the tail once it lands.
 const PHONE_FIRST = ['today', 'm2m', 'open', 'wonlost'];
+// T-4219 follow-up (live 19 Nov: Both showed no "Today after charges"): the strip draws at most layout.json kpiMax tiles,
+// and under Both each account has its own, so the six that fit are each account's P&L from entry, its Kite M2M and its
+// day after charges (the figure the owner reads), the Open P&L tiles after them; one account's order is unchanged.
+const BOTH_FIRST = ['today', 'm2m', 'after', 'open', 'wonlost'];
 export function phoneOrder(kpis) {
-  const rank = k => { const i = PHONE_FIRST.indexOf(String(k.id).replace(/-[a-z]+$/, '')); return i < 0 ? PHONE_FIRST.length : i; };
+  const both = kpis.some(k => /^(today|m2m|after|open|week)-[a-z]+$/.test(String(k.id)));
+  const first = both ? BOTH_FIRST : PHONE_FIRST;
+  const rank = k => { const i = first.indexOf(String(k.id).replace(/-[a-z]+$/, '')); return i < 0 ? first.length : i; };
   return [...kpis].map((k, i) => [k, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([k]) => k);
 }
 
@@ -162,7 +168,7 @@ function OwnerTrades() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  const [seen, markSeen] = useReviewSeen(view?.parts?.totals?.week?.to || null);   // REVIEW READY (this browser only)
+  const [seen, markSeen] = useReviewSeen(sessionOf(view?.parts?.totals));   // REVIEW READY (this browser only)
   // on History a picked trade opens with its own facts on Today, where the trade file lives
   const select = id => { markSeen(id); return tab === 'history' ? router.push(`/trades?trade=${encodeURIComponent(id)}`) : setSelectedId(id); };
   async function onSync() {
