@@ -79,6 +79,21 @@ class TradesView:
             row["copilot"] = None
         return row
 
+    @staticmethod
+    def _same_bets(held: list[dict], rows: list[dict]) -> None:
+        """T-3776 slice: open legs that are one bet (the same underlying, leaning the same way) say so in their co-pilot block
+        ("Same bet as your Bank NIFTY call"). A label only; a correlated other underlying needs the correlation read and is
+        left for the next slice."""
+        from shared.contracts import same_bet
+        items = [{"key": str(i.get("id")), "underlying": i.get("underlying"),
+                  "name": same_bet.bet_name(i.get("underlying"), i.get("kind"), i.get("option_type")), "source": "position",
+                  "direction": same_bet.direction(i.get("kind"), i.get("option_type"), i.get("side"))} for i in held]
+        found = same_bet.same_bets(items)
+        for row in rows:
+            mine = found.get(str(row.get("id")))
+            if mine and isinstance(row.get("copilot"), dict):
+                row["copilot"]["same_bet"] = mine["label"]
+
     # ── building ──
     def build(self) -> int:
         """Build every part now (one thread at a time); returns the view's version."""
@@ -90,7 +105,9 @@ class TradesView:
                 positions = self.tracker.positions(now, "all")
                 held = [i for i in positions.get("items") or [] if str(i.get("status")).upper() == "OPEN"]
                 carry = self._carry(held, now)
-                new["open"] = {"state": "ok", "rows": [self._with_copilot(i, carry.get(str(i.get("id"))), now) for i in held],
+                rows = [self._with_copilot(i, carry.get(str(i.get("id"))), now) for i in held]
+                self._same_bets(held, rows)
+                new["open"] = {"state": "ok", "rows": rows,
                                # T-3356: protective hedges, one net each; T-3397: + each pair's Kite margin
                                "groups": self.margins.annotate(positions.get("hedges") or [], positions.get("items") or [])}
                 new["sync"] = view_parts.sync_line(positions, orders_not_read=self.orders.books_not_read(now) if self.orders else None)

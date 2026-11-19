@@ -74,7 +74,7 @@ export function copilotLine(row) {
     ? `${word} ${fmt(g.premium)}${isNum(g.pct) ? ` (${g.pct.toFixed(1)}%)` : ''}${isNum(g.underlying_points) ? `, about ${Math.round(g.underlying_points).toLocaleString('en-IN')} points on ${indexName(row.underlying, row.underlying) || 'the underlying'}` : ''}` : null);
   const hour = c.decay && isNum(c.decay.per_hour_rupees)
     ? `time ${c.decay.per_hour_rupees < 0 ? 'costs' : 'pays'} about ${sentenceMoney(Math.abs(c.decay.per_hour_rupees))} an hour (modelled)` : null;
-  const parts = [gap(c.distance?.to_stop, 'To stop'), gap(c.distance?.to_target, 'to target'), hour].filter(Boolean);
+  const parts = [gap(c.distance?.to_stop, 'To stop'), gap(c.distance?.to_target, 'to target'), hour, c.same_bet || null].filter(Boolean);   // T-3776: 'Same bet as your Bank NIFTY call'
   return parts.length ? {text: parts.join(' · '), tone: c.quality === 'LIVE' ? 'info' : 'act',
     help: [c.label, c.distance?.points_basis, c.decay?.basis].filter(Boolean).join(' ')} : null;
 }

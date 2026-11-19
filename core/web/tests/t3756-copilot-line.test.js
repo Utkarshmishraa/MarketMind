@@ -17,6 +17,10 @@ describe('T-3756 the Co-pilot line of an open position', () => {
     expect(line.help).toMatch(/never an order/);
     expect(line.text).not.toMatch(/\b(buy|sell|exit now|book)\b/i);
   });
+  it('T-3776: says when the position is the same bet as another of yours, alone or after the figures', () => {
+    expect(copilotLine({copilot: {...BLOCK, distance: null, decay: null, same_bet: 'Same bet as your Bank NIFTY call'}}).text).toBe('Same bet as your Bank NIFTY call');
+    expect(copilotLine({underlying: 'BANKNIFTY', copilot: {...BLOCK, same_bet: 'Same bet as your Bank NIFTY call'}}).text).toMatch(/an hour \(modelled\) · Same bet as your Bank NIFTY call$/);
+  });
   it('a sold option says time pays, a stale price is amber, and a missing figure is simply left out', () => {
     const sold = copilotLine({copilot: {...BLOCK, quality: 'STALE', distance: {to_stop: null, to_target: null}, decay: {per_hour_rupees: 30}}});
     expect(sold.text).toBe('time pays about ₹30 an hour (modelled)');
