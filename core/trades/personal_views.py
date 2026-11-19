@@ -525,7 +525,8 @@ class ViewsMixin:
                                                adv.get("cooldown_after_loss_minutes"), past)
                          if adv.get("guardrails_enabled") else [])
                 blocks[account] = {"kept_today": kept, "after_exit": keep_gains.after_exit(acct_records, now, window, record),
-                                   "gave_back_sessions": sessions, "keep_advisories": lines}
+                                   "gave_back_sessions": sessions, "keep_advisories": lines,
+                                   "advisories_for": past}   # T-4268: the earlier session the lines are about (None = today's)
         return {**blocks[book], "by_account": blocks}
 
     _hist_split: tuple | None = None

@@ -31,7 +31,7 @@ import RecordByKind, {RECORD_TITLE} from './RecordByKind';   // T-3760: your rec
 import {historyCards, journalCards, useTradesHistory} from './history/history-cards';
 import {useDataset, useServedSchedule} from '@/hooks/query-core';
 import {extraKpis, oneCountTotals, shortKpiLabels} from './trades-extras';
-import {DayNotes, hasDayNotes} from './ListExtras';
+import {DayNotes, advisoryPastDay, hasDayNotes} from './ListExtras';
 import TradebookImport from './TradebookImport';
 import PullbackRead from './PullbackRead';
 import PortfolioRisk from './PortfolioRisk';
@@ -119,7 +119,9 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
   const recover = selected?.kind === 'open' && canTrack ? [{id: 'recovery', title: RECOVERY_TITLE,
     body: <PositionRecovery positionId={selected.row.id} />}] : [];
   // UI spec TO12 (16 Nov: the re-entry fact was loose amber text above the list): the day's advisory lines, act now, first
-  const advisories = hasDayNotes(parts.notes, now) ? [{id: 'advisories', title: 'Today’s advisories', urgency: 'act',
+  // T-4268: lines about an earlier session (before today's first read) are that day's note, not an act-now card for today
+  const pastDay = advisoryPastDay(parts.notes);
+  const advisories = hasDayNotes(parts.notes, now) ? [{id: 'advisories', title: pastDay ? `Advisories from ${pastDay}` : 'Today’s advisories', urgency: pastDay ? 'info' : 'act',
     body: <DayNotes notes={parts.notes} now={now} />, footer: 'Advisory only: nothing is blocked'}] : [];
   // T-3755: what changed for your open positions (the position lines of the ideas service's feed), under the alerts; the owner's read
   const changes = canTrack ? [{id: 'what-changed', title: 'What changed', chip: <Chip tone="info">Experimental</Chip>, body: <WhatChanged tier="position" now={now} />}] : [];
