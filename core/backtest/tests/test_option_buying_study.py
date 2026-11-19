@@ -172,7 +172,7 @@ def test_features_do_not_move_when_a_later_bar_changes():
     bars = _day_bars(d1, closes1) + _day_bars(d2, closes2)
     daily = [_Bar(datetime(2025, 3, 3, tzinfo=IST), 100, 108, 99, 107)]
     daily[0].session = d1
-    row = {"entry_at": "2025-03-04T11:00:00+05:30", "session": "2025-03-04", "side": "CE", "expiry": "2025-03-27", "strike": 110.0,
+    row = {"entry_at": "2025-03-04T11:00:00+05:30", "session": "2025-03-04", "side": "CE", "expiry": "2025-03-27", "strike": 110.0, "symbol": "TATASTEEL",
            "entry": 3.0, "slippage_rupees": 15.0, "quantity": 100, "iv": 0.3}
     base = pf.pre_entry(row, pf.Series(bars, IST), pf.Daily(daily), None)
     later = [b for b in bars]
@@ -183,7 +183,7 @@ def test_features_do_not_move_when_a_later_bar_changes():
         assert v == again[k] or (v != v and again[k] != again[k]), k
     assert base["tod_min"] == 105.0 and base["tod_bucket"] == "105-225" and base["dte_days"] == 23.0
     assert base["gap_pct"] == pytest.approx((105 / 107 - 1) * 100)   # the day's open against the prior close, not a later bar
-    assert base["premium_spread_pct"] == pytest.approx(5.0)
+    assert base["entry_spread_pct"] > 0 and "premium_spread_pct" not in base   # the measured entry half-spread, never the stored (exit-dependent) slippage
 
 
 def test_pe_features_are_signed_by_the_trades_direction():

@@ -84,7 +84,7 @@ def thresholds(dev: Sequence[dict]) -> dict:
     def q(name: str, p: float) -> float | None:
         v = [r[name] for r in dev if _isnum(r.get(name))]
         return float(np.quantile(v, p)) if len(v) >= 100 else None
-    return {"spread_pct_p33": q("premium_spread_pct", 1 / 3), "dist_ema44_p50": q("dist_ema44", 0.5), "vix_pct_p50": q("vix_pct", 0.5),
+    return {"spread_pct_p33": q("entry_spread_pct", 1 / 3), "dist_ema44_p50": q("dist_ema44", 0.5), "vix_pct_p50": q("vix_pct", 0.5),
             "sig_vol_p50": q("sig_vol_x", 0.5)}
 
 
@@ -93,8 +93,8 @@ def _le(value, limit) -> bool:
 
 
 FILTERS: dict[str, tuple[str, Callable[[dict, dict], bool]]] = {
-    "narrow_spread": ("modelled slippage over premium in the lowest development third",
-                      lambda r, t: _le(r.get("premium_spread_pct"), t["spread_pct_p33"])),
+    "narrow_spread": ("measured entry half-spread (% of premium) in the lowest development third",
+                      lambda r, t: _le(r.get("entry_spread_pct"), t["spread_pct_p33"])),
     "first_90_minutes": ("entry within 90 minutes of the open", lambda r, t: _isnum(r.get("tod_min")) and r["tod_min"] <= 90),
     "before_1300": ("entry before 13:00 (time-of-day cutoff)", lambda r, t: _isnum(r.get("tod_min")) and r["tod_min"] <= 225),
     "volume_confirm": ("signal candle volume at or above the development median against its own 20-bar average (entry confirmation)",

@@ -40,7 +40,7 @@ STUDY_CELLS = {   # name -> (family, layer, sides): the cells large enough to be
     "44EMA|REAL_OPTION|ALL": ("INTRADAY_44EMA_PULLBACK", "REAL_OPTION", ("CE", "PE")),
 }
 NUMERIC_BUCKETS = ("tod_min", "dte_days", "moneyness_pct", "iv", "vix_pct", "gap_pct", "sig_range_x", "sig_vol_x", "trend15", "dist_ema44",
-                   "dist_range60", "premium", "premium_spread_pct", "prev_range_pct")
+                   "dist_range60", "premium", "entry_spread_pct", "prev_range_pct")
 CATEGORICAL_BUCKETS = ("tod_bucket", "dow", "expiry_day", "regime", "alignment", "side")
 
 
@@ -215,6 +215,9 @@ def load_table(path: Path) -> list[dict]:
         for k, kind in pf.FEATURES.items():
             if kind == "num" and r.get(k) is None:
                 r[k] = float("nan")
+        if r.get("entry_spread_pct") is None or r.get("entry_spread_pct") != r.get("entry_spread_pct"):   # a table built before the feature existed
+            if r.get("entry") and r.get("entry_at") and r.get("layer") != "EQUITY":
+                r["entry_spread_pct"] = pf.entry_spread_pct(r.get("symbol"), float(r["entry"]), datetime.fromisoformat(r["entry_at"]))
         if r.get("tod_min") == r.get("tod_min"):   # the bucket always follows the current edges (a table built under older edges is re-bucketed)
             r["tod_bucket"] = pf.tod_bucket(r["tod_min"])
     return rows

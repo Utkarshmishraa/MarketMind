@@ -8,8 +8,9 @@ instant). Direction-signed features are positive when the move is IN the trade's
 
 Proxies, said plainly: the stored row does not keep the level the signal broke. ``dist_ema44`` (distance of the spot from the 44-period EMA of
 5-minute closes, the level the 44 EMA family trades), ``dist_range60`` (beyond the first-hour range edge, only after 10:15) and ``dist_prev_day``
-(beyond the prior day's high or low) stand for it; ``premium_spread_pct`` is the stored modelled slippage over the premium, not a measured spread
-(a MODELLED premium has no quote). ``event_day`` is read from the committed official calendar and exists only for the sessions that calendar
+(beyond the prior day's high or low) stand for it; ``entry_spread_pct`` is the measured half-spread the backtest's friction table gives the entry (class x
+time x premium band, % of the premium; ``option_charges.friction_for``), known before the entry: the STORED slippage of a trade is NOT used, because
+it includes the exit side, which depends on how the trade ended (a stop pays more than a time exit): that would leak the outcome into the feature. ``event_day`` is read from the committed official calendar and exists only for the sessions that calendar
 covers (NaN before its first date). Every feature is UNCALIBRATED research.
 """
 from __future__ import annotations
@@ -33,7 +34,7 @@ FEATURES = {   # name -> kind, in the order of the study
     "tod_min": "num", "tod_bucket": "cat", "dow": "cat", "dte_days": "num", "expiry_day": "cat", "moneyness_pct": "num",
     "iv": "num", "vix_prev": "num", "vix_pct": "num", "atr_pct": "num", "gap_pct": "num", "prev_range_pct": "num",
     "sig_range_x": "num", "sig_vol_x": "num", "trend15": "num", "trend30": "num", "dist_ema44": "num", "dist_range60": "num",
-    "dist_prev_day": "num", "premium": "num", "premium_spread_pct": "num", "event_day": "cat",
+    "dist_prev_day": "num", "premium": "num", "entry_spread_pct": "num", "event_day": "cat",
 }
 
 
@@ -122,6 +123,13 @@ class Daily:
         return bisect.bisect_left(self.day, session) - 1
 
 
+def entry_spread_pct(symbol: str | None, premium: float, at: datetime) -> float:
+    """The measured half-spread of the entry side, % of the premium (friction table cell of the class, time and premium band); NaN when unmeasured."""
+    import option_charges
+    cell = option_charges.friction_for(symbol, premium, at)
+    return float(cell["pct"]) if cell and cell.get("pct") is not None else float("nan")
+
+
 def event_days(calendar: dict | None) -> tuple[set[str], str | None]:
     """(official event dates, the first date the calendar covers) from config/event_calendar.yaml's parsed ``events``."""
     days = {str(e.get("date")) for e in (calendar or {}).get("events", []) if e.get("date")}
@@ -195,8 +203,7 @@ def pre_entry(row: dict, series: Series, daily: Daily | None, vix: Daily | None,
     entry = row.get("entry")
     if entry:
         out["premium"] = float(entry)
-        if row.get("slippage_rupees") is not None and row.get("quantity"):
-            out["premium_spread_pct"] = float(row["slippage_rupees"]) / (float(row["quantity"]) * float(entry)) * 100.0
+        out["entry_spread_pct"] = entry_spread_pct(row.get("symbol"), float(entry), entry_at)
     days, first_day = events
     if first_day is not None and row["session"] >= first_day:
         out["event_day"] = "1" if row["session"] in days else "0"

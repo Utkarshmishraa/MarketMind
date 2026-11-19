@@ -30,7 +30,7 @@ def _rows(n_sessions=500, per=4, seed=2, planted=0.0, holdout_effect=None):
             net = -0.15 + (effect if early else 0.0) + rng.normal(0, 1.0)
             rows.append({"session": s, "net_r": net, "gross_r": net + 0.15, "cost_r": 0.15, "tod_min": 30.0 if early else 200.0,
                          "premium": 8.0, "dte_days": 5.0, "market_trend": "RANGE", "dist_ema44": rng.normal(), "vix_pct": rng.random(),
-                         "premium_spread_pct": rng.random() * 4, "entry_at": s + "T10:00:00+05:30", "symbol": "X"})
+                         "entry_spread_pct": rng.random() * 4, "entry_at": s + "T10:00:00+05:30", "symbol": "X"})
     return rows, hold
 
 
