@@ -242,6 +242,14 @@ tree once it passed (room for the largest one only) and writes its receipt `rest
 changed. Off-market only (shared.session), at most every `deploy/ops.conf` `EXTERNAL_DRILL_EVERY_DAYS` (7) days after a
 passed drill; a failed one is tried again the next night, keeps its scratch folder for inspection and raises a plain
 incident (one `external_drill` line in `local-data/snapshots/nightly.jsonl`). Run it by hand off-market with `--force`.
+T-3789 (19 Nov 2026): a whole drill takes about 3 h and runs last in the 04:30 task, behind a snapshot of over 2 h, so a
+weekday night leaves it 90-115 min (17 Nov: stopped at the pre-open and written down as failed; 18 and 19 Nov: not
+started). It is now done in parts over the nights it needs: it starts when 30 min or more are left before the hold
+(`Nightly-Snapshot.ps1 -DrillMinMinutes`), is told that time (`--budget-minutes`), records every manifest folder that
+restored and verified at once (`continues` in the receipt) and, stopped for the market or its time, reads "restore
+drill in progress: N of M parts" (waiting, never failed). The next night restores only the remaining parts of the same
+copies while they are still on the drive (the drive keeps the newest 2), else it starts again with the newest; it
+passes only when every part of every kind passed, and a real fault fails it as before.
 
 What each backup holds, and which one a recovery needs (16 Nov 2026):
 
