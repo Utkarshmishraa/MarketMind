@@ -212,6 +212,17 @@ def _spearman(a: np.ndarray, b: np.ndarray) -> float | None:
     return float(np.corrcoef(ra, rb)[0, 1])
 
 
+def _pbo(rules: dict, sessions: np.ndarray) -> dict:
+    """Probability of backtest overfitting (CSCV, ``strategy_lab.stats.pbo_cscv``) across the grid: per calendar month the rule's mean net R; how often
+    the rule that is best in half of the months is at or below the median of the grid in the other half. Rules that cannot run on every path are left out."""
+    from strategy_lab.stats import pbo_cscv
+    months = np.array([str(s)[:7] for s in sessions])
+    matrix = {}
+    for name, (r, _) in rules.items():
+        matrix[name] = {m: float(np.mean(r[months == m])) for m in sorted(set(months.tolist()))}
+    return pbo_cscv(matrix, 8) if matrix else {"state": "UNAVAILABLE", "reason": "no rule runs on every path"}
+
+
 def grid_study(paths: Sequence[Path], cost: CostFn, *, rules: Sequence[dict] = GRID, holdout_from: str = HOLDOUT_FROM, reps: int = 300,
                seed: int = 20261119, min_train: int = MIN_TRAIN) -> dict:
     """Every rule of ``rules`` on every path, split at ``holdout_from``: the baseline, the train-best rule read once on the holdout, the
@@ -251,6 +262,7 @@ def grid_study(paths: Sequence[Path], cost: CostFn, *, rules: Sequence[dict] = G
         out["train_best"] = {**read(best["name"]), "train_mean_r": best["train_mean_r"], "n_train": best["n_train"]}
     pairs = np.array([(r["train_mean_r"], r["holdout_mean_r"]) for r in candidates if r["holdout_mean_r"] is not None], dtype=float)
     out["rank_correlation_train_vs_holdout"] = _spearman(pairs[:, 0], pairs[:, 1]) if len(pairs) else None
+    out["pbo"] = _pbo({name: (t["r"], t["ok"]) for name, t in table.items() if name != rule_name(BASELINE) and t["ok"].all()}, sessions)
     out["rules_with_holdout_range_above_zero"] = [r["name"] for r in candidates if (r.get("holdout_ci_low") or -1) > 0]
     hm = [r["holdout_mean_r"] for r in candidates if r["holdout_mean_r"] is not None]
     out["holdout_mean_r_over_rules"] = ({"best": max(hm), "median": float(np.median(hm)), "worst": min(hm),

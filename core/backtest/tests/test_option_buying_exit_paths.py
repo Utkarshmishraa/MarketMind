@@ -83,6 +83,8 @@ def test_grid_study_reads_the_train_best_rule_once_on_the_holdout():
     # random walks: no rule has an edge, so the rule picked on the train data does worse on the holdout than it did on the train data
     assert res["train_best"]["train_mean_r"] > res["train_best"]["holdout_mean_r"]
     assert res["holdout_mean_r_over_rules"]["of"] == 30
+    # PBO of a grid of rules with no edge: the best in half the months is about as likely to be below the median as above it in the other half
+    assert res["pbo"]["state"] == "OK" and 0.2 <= res["pbo"]["pbo"] <= 0.8
 
 
 def test_excursions_count_the_share_that_reach_a_gain_before_the_stop():
