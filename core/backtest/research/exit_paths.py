@@ -96,7 +96,8 @@ def from_capture(record: dict) -> Path | None:
         uc = np.array([u[3] for u in under[start:]], dtype=float)
     return Path([t for t, _ in bars[start:]], ohlc[:, 0], ohlc[:, 1], ohlc[:, 2], ohlc[:, 3], float(entry), float(stop), row.get("t1"),
                 entry_at, row.get("side"), row["session"], int(row.get("lot_size") or record["contract"]["lot"]), uc,
-                row.get("underlying_invalidation"), {"symbol": row.get("symbol"), "iv": row.get("iv"), "contract": record.get("contract")})
+                row.get("underlying_invalidation"), {"symbol": row.get("symbol"), "iv": row.get("iv"), "contract": record.get("contract"),
+                                          "stored_net_r": (row["net_rupees"] / row["risk_rupees"] if row.get("net_rupees") is not None and row.get("risk_rupees") else None)})
 
 
 # ── walkers: -> legs [(weight, exit_price, exit_index, reason)] ─────────────────────────────────────────────────
@@ -275,6 +276,21 @@ def theta_drag_r(p: Path, exit_index: int, rate: float, expiry_close_hour: float
     t0, t1 = p.ts[0], p.ts[exit_index] + _td(minutes=5)
     side = c.get("type") or ("CE" if p.side == "CE" else "PE")
     return (bs_price(s0, float(c["strike"]), years(t1), float(iv), rate, side) - bs_price(s0, float(c["strike"]), years(t0), float(iv), rate, side)) / p.r0
+
+
+def baseline_check(paths: Sequence[Path], cost: CostFn, tolerance: float = 0.05) -> dict:
+    """How faithfully the walker reproduces the stored result: the plan exit's net R from the path against the trade's own stored net R (the
+    engine's label on the same bars and the same cost model). A reconstruction that does not match its own source is not evidence."""
+    diffs = []
+    for p in paths:
+        stored, mine = p.meta.get("stored_net_r"), net_r(p, BASELINE, cost)
+        if stored is not None and mine is not None and not math.isnan(mine):
+            diffs.append(mine - stored)
+    if not diffs:
+        return {"n": 0}
+    d = np.array(diffs)
+    return {"n": len(d), "mean_difference_r": float(d.mean()), "mean_abs_difference_r": float(np.abs(d).mean()), "share_within_tolerance": float((np.abs(d) <= tolerance).mean()),
+            "tolerance_r": tolerance}
 
 
 # ── excursion and hold-time descriptions (no rule) ─────────────────────────────────────────────────────────────────

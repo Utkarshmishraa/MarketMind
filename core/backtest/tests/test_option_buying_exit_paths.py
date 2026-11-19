@@ -103,3 +103,24 @@ def test_theta_drag_is_negative_and_larger_closer_to_expiry():
     assert far < 0 and near < far   # the same 200 minutes cost more R one day before expiry than three weeks before
     no_under = _path([(100, 101, 99, 100)])
     assert ep.theta_drag_r(no_under, 0, 0.065) is None
+
+
+def test_baseline_check_compares_the_walker_with_the_stored_label():
+    a = _path([(100, 112, 99, 111)])
+    a.meta = {"stored_net_r": 1.0}
+    b = _path([(100, 101, 80, 85)])
+    b.meta = {"stored_net_r": -1.0}
+    c = _path([(100, 104, 99, 103), (103, 111, 102, 108)])
+    c.meta = {"stored_net_r": 0.5}   # the walker says +1.0: a mismatch the check must show
+    got = ep.baseline_check([a, b, c], _free)
+    assert got["n"] == 3 and got["share_within_tolerance"] == pytest.approx(2 / 3) and got["mean_abs_difference_r"] == pytest.approx(0.5 / 3)
+
+
+def test_from_capture_starts_at_the_fill_bar_and_keeps_the_stored_result():
+    rec = {"row": {"entry_at": "2025-03-04T10:05:00+05:30", "entry": 100.0, "stop": 90.0, "t1": 110.0, "side": "CE", "session": "2025-03-04", "lot_size": 100,
+                   "net_rupees": 500.0, "risk_rupees": 1000.0, "symbol": "X", "iv": 0.3},
+           "bars": [["2025-03-04T10:00:00+05:30", 99, 101, 98, 100], ["2025-03-04T10:05:00+05:30", 100, 104, 99, 103], ["2025-03-04T10:10:00+05:30", 103, 111, 102, 108]],
+           "under": [None, [10, 11, 9, 10, 1], [10, 12, 9, 11, 1]], "contract": {"lot": 100}}
+    p = ep.from_capture(rec)
+    assert len(p.c) == 2 and p.o[0] == 100 and p.meta["stored_net_r"] == 0.5 and p.under_close.tolist() == [10.0, 11.0]
+    assert ep.from_capture({**rec, "row": {**rec["row"], "entry_at": "2025-03-04T11:00:00+05:30"}}) is None   # no bar at or after the entry instant

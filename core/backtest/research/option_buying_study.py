@@ -250,10 +250,12 @@ def features_report(table: list[dict], out: Path, reps: int = oos_r2.REPS) -> di
 
 def exits_report(capture: Path, out: Path, costs: dict, rate: float, reps: int = 300) -> dict:
     paths = []
-    for record in buyer_stats.read_rows(capture):
-        p = exit_paths.from_capture(record)
-        if p is not None:
-            paths.append(p)
+    files = sorted(capture.glob("*.jsonl")) if capture.is_dir() else [capture]   # one file per symbol, or one file
+    for file in files:
+        for record in buyer_stats.read_rows(file):
+            p = exit_paths.from_capture(record)
+            if p is not None:
+                paths.append(p)
     cost = exit_paths.walked_cost_fn(costs)
     study = exit_paths.grid_study(paths, cost, reps=reps)
     theta = []
@@ -262,6 +264,7 @@ def exits_report(capture: Path, out: Path, costs: dict, rate: float, reps: int =
         t = exit_paths.theta_drag_r(p, j, rate)
         if t is not None:
             theta.append(t)
+    study["baseline_check"] = exit_paths.baseline_check(paths, cost)
     study["excursions"] = exit_paths.excursions(paths)
     study["theta_drag_r_to_the_plan_exit"] = ({"n": len(theta), "mean": float(np.mean(theta)), "median": float(np.median(theta)), "p10": float(np.quantile(theta, 0.1)),
                                                "basis": "Black-Scholes decay with the spot and the IV frozen at the entry, on the plan exit of each path"} if theta else None)
