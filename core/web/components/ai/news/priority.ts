@@ -70,12 +70,13 @@ export const underlyingOf = (tradingsymbol: unknown): string => {
 const symbolSet = (list: ReadonlyArray<unknown>, derive = false) => new Set(list
   .map((s) => (derive ? underlyingOf(s) : String(s ?? '').trim().toUpperCase())).filter(Boolean));
 
-/** Symbols of the open Kite positions (GET /kite/positions net rows with a quantity): the underlying of each contract. */
-export function positionSymbols(kiteBody: unknown): string[] {
-  const net = (kiteBody as {net?: unknown[]} | null | undefined)?.net;
-  return [...symbolSet((Array.isArray(net) ? net : [])
-    .filter((r) => r && typeof r === 'object' && Number((r as {quantity?: unknown}).quantity) !== 0)
-    .map((r) => (r as {tradingsymbol?: unknown}).tradingsymbol), true)];
+/** T-4286: underlyings of the open positions of EVERY Kite account: the rows of the trades service's open part, read for
+ *  both accounts (hooks/useTradesView useOpenTradeRows; the same rows Home and Trades list). A row names its underlying;
+ *  a row without one falls back to its contract name. */
+export function positionSymbols(openRows: ReadonlyArray<unknown> | null | undefined): string[] {
+  return [...symbolSet((Array.isArray(openRows) ? openRows : [])
+    .filter((r) => r && typeof r === 'object' && Number((r as {qty?: unknown}).qty ?? 1) !== 0)
+    .map((r) => (r as {underlying?: unknown}).underlying || (r as {symbol?: unknown}).symbol), true)];
 }
 
 /** Symbols of the held shares (Kite holdings rows). */

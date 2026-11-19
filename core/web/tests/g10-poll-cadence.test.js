@@ -10,7 +10,6 @@ import {publishShellSession} from '../lib/shell-session';
 import {datasetQuery, periodOf} from '../hooks/query-core';
 import {liveQueryOptions} from '../lib/use-live-query';
 import {alertsPollMs, ALERTS_POLL_MS} from '../components/alerts-global/model';
-import {kitePositionsQuery} from '../hooks/kite-positions';
 import {OPEN_PERIOD_MS, QUIET_PERIOD_MS} from '../hooks/useTradesView';
 import {INSIGHT_QUERIES} from '../hooks/useMarketInsight';
 import {timelineTicks, timelineWindow} from '../components/market-insight/OiAnalyticsTab.jsx';
@@ -47,11 +46,9 @@ describe('the one poll cadence (lib/poll-cadence)', () => {
     expect(sessionPeriod(OPEN_PERIOD_MS)).toBe(1000);
     expect(sessionPeriod(QUIET_PERIOD_MS)).toBe(15_000);
     expect(positions.refetchInterval(pos)).toBe(15_000);   // the Charts rail and quick views: the load as before
-    expect(kitePositionsQuery().refetchInterval()).toBe(15_000);
     at(NIGHT);
     expect(sessionPeriod(OPEN_PERIOD_MS)).toBe(OFF_MARKET_POLL_MS);   // old: 1 s prices at any hour
     expect(positions.refetchInterval(pos)).toBe(OFF_MARKET_POLL_MS);
-    expect(kitePositionsQuery().refetchInterval()).toBe(OFF_MARKET_POLL_MS);   // old: 15 s (a server -> Kite read)
     // the Trades page's own reads an hour at night: one view read every 15 min (was 3,600 + 720 + 240)
     expect(3_600_000 / sessionPeriod(OPEN_PERIOD_MS)).toBe(4);
   });

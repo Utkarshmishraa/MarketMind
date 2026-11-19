@@ -14,8 +14,8 @@ import type {StoryView} from '../components/ai/news/model';
 
 const story = (key: string, title: string, symbols: string[] = [], at = '2026-11-06T10:00:00+05:30') =>
   ({key, id: key, title, symbols, publishedAt: at, india: false, outletCount: 1}) as unknown as StoryView;
-const KITE = {net: ['FORCEMOT26NOV19000CE', 'HEROMOTOCO26NOV5500PE', 'M&M26NOV3300CE', 'TORNTPHARM26NOV4800CE', 'NIFTY26N1125000CE', 'BANKNIFTY26NOV56000PE']
-  .map((tradingsymbol) => ({tradingsymbol, quantity: 75}))};
+const KITE = ['FORCEMOT26NOV19000CE', 'HEROMOTOCO26NOV5500PE', 'M&M26NOV3300CE', 'TORNTPHARM26NOV4800CE', 'NIFTY26N1125000CE', 'BANKNIFTY26NOV56000PE']
+  .map((symbol) => ({symbol, qty: 75}));
 const POSITIONS = positionSymbols(KITE);
 const STORIES = [
   story('hero', 'F&O: Analyst recommends Bull spread strategy on Hero MotoCorp, PNB', ['HEROMOTOCO', 'PNB']),
