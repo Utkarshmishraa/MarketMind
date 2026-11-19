@@ -278,4 +278,5 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
             return await build_live()
 
     router.watchlist_live = watchlist_live   # T-3287: the Desk view's Watch band reads the same one answer
+    router.plan = service.plan   # T-3755 / T-3750: the what-changed pass and the briefs read this same one plan (its cached build), never their own
     return router
