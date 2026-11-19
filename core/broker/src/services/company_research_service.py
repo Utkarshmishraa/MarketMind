@@ -94,7 +94,72 @@ def _normalize_symbol(symbol: str) -> str:
 
 
 
-def get_evidence_coverage(symbol: str, fundamentals: dict | None = None) -> list[dict[str, Any]]:
+def latest_fundamentals(symbol: str) -> dict | None:
+    """The company figures the Position Intelligence checks read, from the research store only (T-4085: no third-party
+    finance site). Returns None when the store holds no snapshot for the symbol, so every check stays "no data".
+
+    A snapshot row is a filing-period figure set (research_fundamental_snapshots); percent columns stay percent.
+    Growth is this period against the snapshot one year earlier (period end within ``_YEAR_TOLERANCE_DAYS`` of a year
+    back), both read from the store: no growth is shown when that year-ago row is missing. Nothing here is a price
+    multiple, an analyst view or a governance score: the store holds none."""
+    try:
+        symbol_up = _normalize_symbol(symbol)
+        ensure_research_schema()
+        with connect_db(_db_path(), timeout=5) as conn:
+            rows = conn.execute(
+                "SELECT period_end, revenue, pat, eps, roe, roce, debt_to_equity, operating_margin, promoter_holding, "
+                "fii_holding, dii_holding FROM research_fundamental_snapshots WHERE symbol = ? "
+                "ORDER BY period_end DESC", (symbol_up,)).fetchall()
+            profile = conn.execute(
+                "SELECT sector, industry FROM research_company_profiles WHERE symbol = ?", (symbol_up,)).fetchone()
+    except Exception as exc:   # a missing or locked store reads as "no data", said in the log
+        _log.warning("latest fundamentals: store read failed: %s", type(exc).__name__)
+        return None
+    if not rows:
+        return None
+    latest = rows[0]
+    out: dict[str, Any] = {"source": "research_store", "periodEnd": latest[0]}
+    for key, value in (("roePct", latest[4]), ("roce", latest[5]), ("debtToEquity", latest[6]),
+                       ("operatingMarginPct", latest[7]), ("promoterHoldingPct", latest[8])):
+        if value is not None:
+            out[key] = float(value)
+    if latest[9] is not None or latest[10] is not None:
+        institutions = (latest[9] or 0.0) + (latest[10] or 0.0)
+        out["institutionalHoldingPct"] = float(institutions)
+    if latest[1] and latest[2] is not None:
+        out["profitMarginPct"] = round(float(latest[2]) / float(latest[1]) * 100.0, 2)
+    year_ago = _year_ago_row(rows)
+    if year_ago is not None:
+        if latest[1] is not None and year_ago[1]:
+            out["revenueGrowthPct"] = round((float(latest[1]) / float(year_ago[1]) - 1.0) * 100.0, 2)
+        if latest[2] is not None and year_ago[2] and float(year_ago[2]) > 0:
+            out["earningsGrowthPct"] = round((float(latest[2]) / float(year_ago[2]) - 1.0) * 100.0, 2)
+    if profile:
+        out["sector"], out["industry"] = profile[0], profile[1]
+    return out
+
+
+_YEAR_TOLERANCE_DAYS = 20
+
+
+def _year_ago_row(rows):
+    """The snapshot one year before the newest (period end within the tolerance of 365 days back), or None."""
+    from datetime import date
+    try:
+        newest = date.fromisoformat(str(rows[0][0])[:10])
+    except ValueError:
+        return None
+    for row in rows[1:]:
+        try:
+            gap = (newest - date.fromisoformat(str(row[0])[:10])).days
+        except ValueError:
+            continue
+        if abs(gap - 365) <= _YEAR_TOLERANCE_DAYS:
+            return row
+    return None
+
+
+def get_evidence_coverage(symbol: str) -> list[dict[str, Any]]:
     """
     Returns actual evidence coverage for each decision layer by querying all
     available data stores (research pipeline + market intelligence).
@@ -139,30 +204,12 @@ def get_evidence_coverage(symbol: str, fundamentals: dict | None = None) -> list
         filled = sum(1 for v in financial_fields if v is not None)
         fund_score = round(filled / 7 * 100)
 
-    # ── Supplemental fundamentals from yfinance when research DB has no data ──
-    if not fund_row and fundamentals:
-        yf_fund_keys = ("trailingPE", "forwardPE", "returnOnEquity", "revenueGrowth",
-                        "earningsGrowth", "debtToEquity", "operatingMargins")
-        filled_yf = sum(1 for k in yf_fund_keys if fundamentals.get(k) is not None)
-        if filled_yf > 0:
-            fund_score = round(filled_yf / len(yf_fund_keys) * 100)
-
     # ── Ownership (from research pipeline: promoter/FII/DII) ───────────────
     ownership_score = 0
     if fund_row:
         ownership_fields = fund_row[7:]  # promoter_holding, fii_holding, dii_holding
         filled = sum(1 for v in ownership_fields if v is not None)
         ownership_score = round(filled / 3 * 100)
-
-    # ── Supplemental ownership from yfinance when research DB has no data ──
-    if not fund_row and fundamentals:
-        try:
-            from src.services.decision_evidence_service import get_ownership_evidence
-            yf_ownership = get_ownership_evidence(fundamentals)
-            if yf_ownership:
-                ownership_score = int(yf_ownership.get("completion") or 100)
-        except Exception as exc:   # R11-20: said, not swallowed; the layer stays at its research score
-            _log.warning("evidence coverage: ownership evidence failed: %s", type(exc).__name__)
 
     # ── Governance (from research company profile) ─────────────────────────
     governance_score = 0
@@ -172,16 +219,6 @@ def get_evidence_coverage(symbol: str, fundamentals: dict | None = None) -> list
             governance_score = 60 if mgmt_list else 30
         except (json.JSONDecodeError, TypeError):
             governance_score = 30
-
-    # ── Supplemental governance from yfinance when research DB has no data ──
-    if not profile_row and fundamentals:
-        try:
-            from src.services.decision_evidence_service import get_governance_evidence
-            yf_governance = get_governance_evidence(fundamentals)
-            if yf_governance:
-                governance_score = int(yf_governance.get("completion") or 100)
-        except Exception as exc:   # R11-20: said, not swallowed; the layer stays at its research score
-            _log.warning("evidence coverage: governance evidence failed: %s", type(exc).__name__)
 
     # ── News + Management commentary (from market_events / decision_evidence) ──
     # These use the live news scanner's output — once any news has been indexed
