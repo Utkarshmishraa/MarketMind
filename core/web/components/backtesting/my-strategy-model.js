@@ -71,8 +71,11 @@ export function strategyFace(s) {
 
 /** A rupee figure with its sign, or 'not yet' (shared by the face and the Details lines). */
 export const moneyOrWait = v => (num(v) ? sentenceMoney(v, {sign: true}) : 'not yet');
+/** T-3969 ('10 trades, –' then '₹5,729' on the next line): a line may break between a minus or plus sign and '₹' (both
+ *  prefix characters in Unicode line breaking), so a word joiner (U+2060, invisible) keeps the sign with its amount. */
+export const keepSignWithAmount = text => String(text).replace(/([−+-])₹/g, '$1\u2060₹');
 const sideFact = (key, label, side, rupees) => ({key, label,
-  value: side ? `${side.trades} trade${side.trades === 1 ? '' : 's'}${side.trades ? `, ${moneyOrWait(rupees)}` : ''}` : 'not known'});
+  value: side ? `${side.trades} trade${side.trades === 1 ? '' : 's'}${side.trades ? `, ${keepSignWithAmount(moneyOrWait(rupees))}` : ''}` : 'not known'});
 
 /** The day card's face: the three sides of the closed session and the setups' signals, each a short number. */
 export function daySummary(day) {
