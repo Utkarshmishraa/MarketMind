@@ -22,7 +22,7 @@
 - 19 Nov 09:09 IST · `a85f0aa3` · partial: deployed web, broker, ideas, trades, market-data, jobs, ai; waiting for after the session: collector; collector drift (2): core/config/mood.yaml, core/config/ui · collector at a85f0aa3; no ticket names this commit
 - 19 Nov 09:08 IST · `a85f0aa3` · deployed in session (web,broker,ideas,trades,market-data,jobs,ai), check passed · T-3783, T-3791, T-3794, T-3795, T-3803, T-3810, T-3821, T-3823, T-3829, T-3853, T-3854, T-3868, T-3881, T-3887, T-3899, T-3900, T-3920, T-3923, T-3924, T-3926, T-3931, T-3932, T-3933, T-3934, T-3935, T-3939, T-3940, T-3946, T-3947, T-3968, T-4033, T-4035, T-4036, T-4060, T-4061, T-4072, T-4082, T-4088, T-4103
 - 19 Nov 08:43 IST · `6a8272ae` · never started: refused in session (collector would keep running the old code of core/ideas/alerts/news_context.py, core/ideas/research_ · every service at 6a8272ae; no ticket names this commit
-- 19 Nov 08:14 IST · `66cda2d3` · deployed, check passed · T-3877, T-3937, T-3969, T-4022, T-4144
+- 19 Nov 08:14 IST · `66cda2d3` · deployed, check passed · T-3877, T-3937, T-4022, T-4144, T-4161
 - 19 Nov 06:28 IST · `215603b3` · collector deployed, check passed · collector at 215603b3; no ticket names this commit
 <!-- status:live:end -->
 
@@ -55,7 +55,7 @@
 - T-3737 P1 (todo): Data and capture correctness program: repairs, BSE as a first-class market, capture capacity on two keys, col…
 - … and 92 more (Development page)
 
-**Waits on the owner** (12; the Development page's Needs you rule):
+**Waits on the owner** (14; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - D-39 (todo): D Owner decision: should a My-strategy alert end when the underlying closes back under its signal candle's cl…
@@ -68,9 +68,11 @@
 - T-3892 (todo): Three My-strategy families with one trigger triple every decision and flood the alert log
 - T-3967 (todo): Kite API list puts 'Orders and trades' and 'Publisher (offsite orders)' under 'Future'
 - T-4067 (todo): Read BSE's official announcements feed (the current BSE read is refused and switched off)
+- T-4083 (todo): D: drive: nightly compaction while the stack rests, hourly disk-file samples, agent test copies out of the vh…
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
+- T-4145 (in review): [perf] market-data re-reads the whole day's option rows every recorded minute: Option chain reads of all 9 in…
 
-**In-session checks pending** (129; open tickets whose notes say Monday or in session):
+**In-session checks pending** (128; open tickets whose notes say Monday or in session):
 
 - T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
 - T-3734 (todo): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
@@ -83,7 +85,7 @@
 - T-3788 (in review): backup and disk follow-ups from the 17 Nov review (stale disk facts line, replaced folders, child time limit,…
 - T-3791 (in review): [perf] read portfolio-risk over budget
 - T-3802 (in review): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
-- T-3804 (todo): WSL sized for the time of day: small in market hours, large for the night jobs, switched automatically
+- T-3804 (in review): WSL sized for the time of day: small in market hours, large for the night jobs, switched automatically
 - T-3809 (todo): System page clean: every failed, late or over-limit item of 17 Nov fixed at its cause (external copy, stores…
 - T-3810 (in review): [perf] api ideas /api/ideas/mood/indices over budget
 - T-3823 (in review): [perf] api trades /api/trades/personal/portfolio-risk over budget
@@ -97,7 +99,7 @@
 - T-3848 (in progress): 'Check against Kite · match' is one combined check shown identically under A, B and Both
 - T-3851 (in progress): A stale stored token of the main account blocks account reads instead of using the logged-in Account A
 - T-3852 (in review): Readiness and System > Kite call the main account 'second / further' and do not watch Account A
-- … and 104 more (Development page)
+- … and 103 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in

@@ -146,6 +146,23 @@ function listParts(el: HTMLElement): {list: number; rest: number} | null {
   return {list: Math.ceil(bottom + (parseFloat(getComputedStyle(body).paddingBottom) || 0)), rest: Math.ceil(rest)};
 }
 
+/** T-3948 reopened (live 19 Nov 2026: with a search on News the cards stayed as tall as before the search: Companies
+ *  760 px with 632 px empty; watch 232 px for one 90 px line): an elastic scroll card has a height in pixels set by the
+ *  levelling, so the card's own box never changes when its list does and the observer of the card's size never fired:
+ *  the grid was not placed again after a search, a filter or a new answer. The lists themselves are watched: each
+ *  child of the body of every scroll card and of every card that still carries a set height. A list that is replaced
+ *  (rows by an empty line) reports its removal, the grid is placed again and the new child is watched from then on. */
+export function watchLists(ro: {observe: (el: Element) => void; unobserve: (el: Element) => void}, cards: ReadonlyArray<HTMLElement>, watched: Set<Element>): void {
+  const now = new Set<Element>();
+  for (const el of cards) {
+    if (!el.hasAttribute('data-scroll') && !el.style.height) continue;
+    const body = el.querySelector(':scope > [data-card-body]');
+    for (const kid of Array.from(body?.children || [])) now.add(kid);
+  }
+  for (const kid of [...watched]) if (!now.has(kid)) { ro.unobserve(kid); watched.delete(kid); }
+  for (const kid of now) if (!watched.has(kid)) { ro.observe(kid); watched.add(kid); }
+}
+
 interface Flow { cols: number; ids: string[]; heights: number[]; places: {col: number; top: number; w: number}[] }
 
 function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: number | null, sig: string) {
@@ -169,6 +186,8 @@ function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: numbe
       flow.current = read ? {cols: read.cols, ids: els.map((el) => el.dataset.card || ''), heights: heightsOf(els), places: read.places} : null;
       return undefined;
     }
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => place()) : null;
+    const watched = new Set<Element>();
     const place = () => {
       const gap = parseFloat(getComputedStyle(grid).columnGap) || LAYOUT.gap;
       const els = cards();
@@ -207,10 +226,10 @@ function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: numbe
         const filled = fill ? 'true' : '';
         if ((el.dataset.fill || '') !== filled) { if (filled) el.dataset.fill = filled; else delete el.dataset.fill; }
       });
+      if (ro) watchLists(ro, els, watched);   // T-3948: a card with a set height reports nothing itself when its list changes
     };
     place();
-    if (typeof ResizeObserver !== 'function') return undefined;
-    const ro = new ResizeObserver(place);
+    if (!ro) return undefined;
     cards().forEach((el) => ro.observe(el));
     return () => ro.disconnect();
   }, [gridRef, cols, sig]);

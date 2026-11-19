@@ -456,4 +456,4 @@ def test_t4143_every_choice_label_fits_its_select():
     from backtest import setup_view
     labels = [c["label"] for rows in setup_view.CHOICES.values() for c in rows]
     assert max(len(text) for text in labels) <= 26, max(labels, key=len)
-    assert {"value": "entry", "label": "the entry (or first card)"} in setup_view.CHOICES["evaluate_at"]
+    assert {"value": "entry", "label": "the entry"} in setup_view.CHOICES["evaluate_at"]

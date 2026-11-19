@@ -287,6 +287,13 @@ def mask_exchange_mentions(text: str) -> str:
     return out
 
 
+def _named_elsewhere(needle: str, text: str) -> bool:
+    """T-3814 reopened: `needle` is a short name another body elsewhere also goes by (sources.NAME_ELSEWHERE) and
+    `text` (normalised) says the story is about that body."""
+    return any(re.search(rf"(?<![a-z0-9]){re.escape(word)}(?![a-z0-9])", text)
+               for word in cfg.NAME_ELSEWHERE.get(needle, ()))
+
+
 def _scan(body: str, keyword_map: list[tuple[str, str]]) -> tuple[list[tuple[int, str, str]], list[str]]:
     """The one pass of the name rule over `body`: the (position, symbol, matched name) of every company or asset name
     in reading order, and the names of the OTHER entities it names (T-3814: a name of the map with no symbol)."""
@@ -299,7 +306,7 @@ def _scan(body: str, keyword_map: list[tuple[str, str]]) -> tuple[list[tuple[int
             if any(m.start() < end and start < m.end() for start, end in taken):
                 continue
             taken.append((m.start(), m.end()))
-            if not ticker:                                      # T-3814: another entity's name tags nothing
+            if not ticker or _named_elsewhere(needle, n):       # T-3814: another entity's name tags nothing
                 others.append(needle)
             elif not _OTHER_ENTITY.match(n, m.end()):
                 found.append((m.start(), ticker, needle))

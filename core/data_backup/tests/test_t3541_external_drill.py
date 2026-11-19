@@ -141,7 +141,97 @@ def test_the_market_opening_mid_drill_stops_it(root, tmp_path):  # noqa: F811
         calls.append(now)
         return None if len(calls) == 1 else "market hours"
     r = sn.external_drill(drive, NOW, held=opens)
-    assert r["ok"] is False and r["problems"][0].startswith("stopped before")
+    # T-3789 (19 Nov 2026): a stop for the market is a pause, never a failed restore (17 Nov: "restore drill FAILED ...
+    # stopped before aiad-state: market hours" after the snapshot and 3 of 9 volumes had verified)
+    assert r["ok"] is None and "in progress: 0 of 1 parts" in r["skipped"] and "stopped before" in r["skipped"]
+
+
+# ── T-3789 (19 Nov 2026): the drill is done in parts over the nights it needs ─────────────────────────────────────────
+def market_after(parts: int):
+    """The market opens after ``parts`` parts were started (held is asked once before the run and once per part)."""
+    asked = []
+
+    def held(now):
+        asked.append(now)
+        return None if len(asked) <= parts + 1 else "market hours"
+    return held
+
+
+def counted_drill(monkeypatch):
+    calls, real = [], sn.drill
+
+    def drill(backup, scratch, **kw):
+        calls.append(Path(backup).name)
+        return real(backup, scratch, **kw)
+    monkeypatch.setattr(sn, "drill", drill)
+    return calls
+
+
+def test_a_drill_the_market_stopped_continues_the_next_night_with_the_remaining_parts(root, tmp_path, monkeypatch):  # noqa: F811
+    drive, snap = drive_with_copy(root, tmp_path)
+    vols = volume_backup_copy(root, drive)
+    calls = counted_drill(monkeypatch)
+    first = sn.external_drill(drive, NOW, held=market_after(2))          # the snapshot and one volume fit the night
+    assert first["ok"] is None and "in progress: 2 of 3 parts restored and verified" in first["skipped"]
+    assert first["continues"]["copies"] == [snap.name, vols.name] and len(calls) == 2
+    assert json.loads((drive / sn.DRILL_RECEIPT).read_text(encoding="utf-8")) == first
+    assert not list(drive.glob("restore-drill-2*")), "everything restored so far verified: nothing kept"
+    assert sn.drill_check(drive, NOW + timedelta(days=1)) == {"due": True}
+    second = sn.external_drill(drive, NOW + timedelta(days=1), held=OFF)
+    assert second["ok"] is True and len(calls) == 3, "only the remaining volume was restored"
+    assert [(c["kind"], c["ok"]) for c in second["copies"]] == [("snapshot", True), ("volume-backup", True)]
+    assert second["files"] == 6 and second["databases"] == 3    # the whole of both copies is accounted for
+    assert sn.external_drill(drive, NOW + timedelta(days=2), held=OFF)["skipped"].startswith("the last drill passed")
+
+
+def test_the_time_before_the_hold_is_a_budget_and_a_run_cut_mid_part_keeps_the_earlier_parts(root, tmp_path, monkeypatch):  # noqa: F811
+    drive, snap = drive_with_copy(root, tmp_path)
+    volume_backup_copy(root, drive)
+    real, seen, clock = sn.drill, [], [0.0]
+
+    def slow(backup, scratch, **kw):                             # every part takes 1000 s
+        clock[0] += 1000
+        return real(backup, scratch, **kw)
+    monkeypatch.setattr(sn, "drill", slow)
+    paused = sn.external_drill(drive, NOW, held=OFF, clock=lambda: clock[0], budget_seconds=1500)
+    assert paused["ok"] is None and "the time this run had before the market-hours hold was used" in paused["skipped"]
+    assert len(paused["continues"]["done"]) == 2, "no further part starts after the budget; the verified ones are kept"
+    # the caller's limit ends the process while the second part restores: the first part is already on the drive
+    (drive / sn.DRILL_RECEIPT).unlink()
+
+    def cut(backup, scratch, **kw):
+        seen.append(backup)
+        if len(seen) == 2:
+            raise KeyboardInterrupt
+        return real(backup, scratch, **kw)
+    monkeypatch.setattr(sn, "drill", cut)
+    with pytest.raises(KeyboardInterrupt):
+        sn.external_drill(drive, NOW, held=OFF)
+    kept = json.loads((drive / sn.DRILL_RECEIPT).read_text(encoding="utf-8"))
+    assert kept["ok"] is None and [d["copy"] for d in kept["continues"]["done"]] == [snap.name]
+    monkeypatch.setattr(sn, "drill", real)
+    assert sn.external_drill(drive, NOW + timedelta(days=1), held=OFF)["ok"] is True
+
+
+def test_a_fault_found_after_a_pause_still_fails_and_rotated_copies_start_again(root, tmp_path, monkeypatch):  # noqa: F811
+    drive, snap = drive_with_copy(root, tmp_path)
+    vols = volume_backup_copy(root, drive)
+    assert sn.external_drill(drive, NOW, held=market_after(1))["ok"] is None
+    stored = next(p for p in (vols / "jobs-state" / "data").rglob("*") if p.is_file())
+    stored.write_bytes(stored.read_bytes() + b"x")
+    failed = sn.external_drill(drive, NOW + timedelta(days=1), held=OFF)
+    assert failed["ok"] is False and all(p.startswith(vols.name) for p in failed["problems"])
+    # a paused drill whose copy has left the drive (the newest 2 are kept) starts again with the newest copies
+    stored.write_bytes(stored.read_bytes()[:-1])
+    (drive / sn.DRILL_RECEIPT).unlink()
+    assert sn.external_drill(drive, NOW, held=market_after(1))["ok"] is None
+    (snap / "COPIED_FROM").unlink()
+    newer = drive / "PC-snapshot-20261115-043000"
+    sn.snapshot(root, newer, compress=True)
+    (newer / "COPIED_FROM").write_text("D:\\local-data\\snapshots\\20261115-043000", encoding="utf-8")
+    calls = counted_drill(monkeypatch)
+    again = sn.external_drill(drive, NOW + timedelta(days=1), held=OFF)
+    assert again["ok"] is True and again["copy"].startswith(newer.name) and len(calls) == 3
 
 
 def test_a_scratch_inside_the_copy_is_refused(root, tmp_path):  # noqa: F811

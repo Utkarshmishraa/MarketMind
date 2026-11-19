@@ -133,18 +133,23 @@ const TONE_RANK = {crit: 3, act: 2, dec: 2};
  * ("2 to check") with the worst tone, "All OK" when none does, "…" while the checks are read. Pure.
  */
 export function statusSummary(v, {chrome = null} = {}) {
-  const items = [
+  // T-4164 (live 19 Nov 2026: 'All OK' on a phone while the PC said '1 to check' at the same minute): the count is the
+  // app's own checks alone, the same number on every screen. This browser's Chrome alerts (only a desktop browser has
+  // them: chromeSign) are not a count of the app: off or blocked, they are named in their own words when nothing else
+  // needs a look, they still colour the button, and their line stays first in the popover.
+  const system = [
     {id: 'data', tone: v.data.tone},
     {id: 'ready', tone: v.ready.state === 'ok' ? 'ok' : v.ready.tone},
     // money at the stops is red on its own line, but it is a fact, not a fault: only a risk that cannot be known needs a look
     {id: 'risk', tone: v.risk.state === 'unavailable' ? 'act' : 'ok'},
-    ...(chrome ? [{id: 'chrome', tone: chrome.tone}] : []),
-  ];
-  const look = items.filter((i) => TONE_RANK[i.tone]);
+  ].filter((i) => TONE_RANK[i.tone]);
+  const own = chrome && TONE_RANK[chrome.tone] ? [{id: 'chrome', tone: chrome.tone}] : [];
+  const look = [...system, ...own];
   const worst = look.reduce((w, i) => (TONE_RANK[i.tone] > (TONE_RANK[w] || 0) ? i.tone : w), '');
   // while the checks are read nothing is counted yet: '…', never a count that drops a moment later
   if (v.ready.state === 'pending') return {text: '…', tone: 'info', look: []};
-  return {text: look.length ? `${look.length} to check` : 'All OK', tone: worst || 'ok', look: look.map((i) => i.id)};
+  const text = system.length ? `${system.length} to check` : own.length ? chrome.short || chrome.text : 'All OK';
+  return {text, tone: worst || 'ok', look: look.map((i) => i.id)};
 }
 
 /** One row per index (last, change %, direction cue, age) and the panel's honest state. */

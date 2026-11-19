@@ -112,11 +112,15 @@ def write_gate_cache(trades: list[dict], regime_rows: list[dict], config: dict, 
 
 class RejectedWriter:
     """Streams rejected-candidate lines (already serialized by the workers, in the serial order) to a temporary file
-    and replaces the artifact atomically on a clean exit; on an error the previous artifact stays."""
+    and replaces the artifact atomically on a clean exit; on an error the previous artifact stays. T-4095: with
+    ``publish_on_exit=False`` (the replay) a clean exit only closes the temporary file, and the caller calls
+    ``publish()`` once the run is known valid or ``discard()`` when it is not, so a run that publishes no trades file
+    never replaces the rejected-candidates file either (the two are read together)."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, publish_on_exit: bool = True) -> None:
         self.path = Path(path)
         self.tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+        self.publish_on_exit = publish_on_exit
         self.count = 0
         self.no_premium: dict[tuple[str, str], int] = {}   # T-3166: (layer, family) -> PREMIUM_UNAVAILABLE_OR_STALE rows
 
@@ -140,10 +144,16 @@ class RejectedWriter:
 
     def __exit__(self, kind, value, tb) -> None:
         self.handle.close()
-        if kind is None:
-            self.tmp.replace(self.path)
-        else:
-            self.tmp.unlink(missing_ok=True)
+        if kind is not None:
+            self.discard()
+        elif self.publish_on_exit:
+            self.publish()
+
+    def publish(self) -> None:
+        self.tmp.replace(self.path)
+
+    def discard(self) -> None:
+        self.tmp.unlink(missing_ok=True)
 
 
 def compute_line(summary: dict) -> str:
@@ -242,8 +252,8 @@ def replay_inputs(root, config: dict, now=None):
 
 
 def invalidated(root, config: dict, changed: list[str], gate: bool) -> str:
-    """P0: a replay whose inputs changed while it ran publishes nothing (no trades file, statistics, gate cache or
-    coverage record) and records why in backtest/run_invalidated.json; a gate run queues a clean rebuild for the jobs
+    """P0: a replay whose inputs changed while it ran publishes nothing (no trades file, rejected-candidates file,
+    statistics, gate cache or coverage record) and records why in backtest/run_invalidated.json; a gate run queues a clean rebuild for the jobs
     loop (stale_check.request_rebuild). The finished units stay in the unit store, each under its own input digest, so
     the recompute reuses every unit whose inputs did not change. Returns the plain line."""
     import json
@@ -407,7 +417,8 @@ def main(argv: list[str] | None = None) -> int:
         data = config.get("data") or {}
         summary: dict = {}
         # T-971: rejected candidates stream to disk in the serial order (they were held in memory for the whole run)
-        with RejectedWriter(root / data.get("rejected_candidates_file", "backtest/rejected_candidates.jsonl")) as rows:
+        with RejectedWriter(root / data.get("rejected_candidates_file", "backtest/rejected_candidates.jsonl"),
+                            publish_on_exit=False) as rows:
             trades = engine.run(config, root, args.symbols, args.intervals, args.layers,
                                 progress=lambda line: print(line, flush=True), regime_rows=regime_rows,
                                 rejected_candidates=rows, not_evaluated=not_evaluated, workers=args.workers,
@@ -417,8 +428,10 @@ def main(argv: list[str] | None = None) -> int:
         manifest = summary.pop("input_manifest", None) or manifest
         changed = input_guard.changed_inputs(manifest, root, config) if manifest is not None else []
         if changed:   # the replay read a mixed set of inputs: nothing published, a clean recompute queued
+            rows.discard()   # T-4095: its rejected candidates neither (the stored file stays the stored trades' own)
             print(invalidated(root, config, changed, args.gate), file=sys.stderr, flush=True)
             return 1
+        rows.publish()
         engine.write_trades(trades, root / data.get("trades_file", "backtest/trades.jsonl"))
         validation = load_validation()
         params = load_params()

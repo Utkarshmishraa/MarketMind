@@ -179,12 +179,15 @@ export default function AtmSignalsTable({ data, error, loading, session, now, on
   const missing = entries.length && !entry ? notRecordedLine(symbol) : '';
   const pageIndices = (indices || []).filter(i => i.recorded).map(i => i.symbol);
   const uncovered = entries.length ? pageIndices.filter(x => !entries.some(e => e.symbol === x)) : [];
+  // T-4052 (live 19 Nov 2026: 'Top rule matches (4 indices)' on a page of 7 recorded indices): the tab says how many of
+  // the page's recorded indices this read covers ('4 of 7 indices'); the tab itself names the ones it does not
+  const covered = uncovered.length ? `${pageIndices.length - uncovered.length} of ${pageIndices.length}` : String(entries.length);
   return (
     <Panel title="Live ATM ± 2 signals & strike matrix"
       actions={<span className="ui-chip" data-tone={chipTone(data?.status === 'OK' ? 'live' : 'watch')}>{entries.length ? `${indexName(symbol)} · ${entry ? 'read' : 'not recorded'}` : 'no data'}</span>}>
       <p className={`${s.small} ${s.muted}`}>ATM ± 2 strikes (ATM-2 … ATM+2) | total OI, ΔOI {entry ? changeWindowText(entry) : 'since the first snapshot of the session'}, strike PCR, net OI difference and the OTT rule engine. {RULE_MATCH}; scores and cut-offs ({entry?.cutoffs ? `score ${entry.cutoffs.rule_score_min} / ${entry.cutoffs.short_buildup_score_min}, band ${entry.cutoffs.band_high_at_least} / ${entry.cutoffs.band_medium_at_least}` : 'score 65 / 55, band 85 / 70'}) are {UNCALIBRATED}. Patterns are readings, never orders.</p>
       <div className={s.headerGroup}>
-        <BtnGroup label="ATM signals view" value={mode} onChange={setMode} options={MODES.map(([v, t]) => [v, v === 'TOP' && entries.length ? `${t} (${entries.length} indices)` : t])} />
+        <BtnGroup label="ATM signals view" value={mode} onChange={setMode} options={MODES.map(([v, t]) => [v, v === 'TOP' && entries.length ? `${t} (${covered} indices)` : t])} />
       </div>
       <DataStateBar data={data} error={error} loading={loading} session={session} now={now} />
       {!entries.length ? <EmptyState state="waiting" what="the ATM ± 2 option chain and OTT indicators" />

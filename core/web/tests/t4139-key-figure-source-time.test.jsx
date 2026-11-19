@@ -6,6 +6,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {kpiBasisFacts} from '../lib/ui-core/fact-format';
 import {healthKpis, healthSummary} from '../components/system/health-summary.js';
 import {strategyKpis} from '../components/system/strategies-model';
+import {KITE_SOURCES, kiteAccountsKpis} from '../components/system/kite-accounts-model';
 import BODY from './fixtures/mvp028-strategy-status.json';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/research', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams('')}));
@@ -67,6 +68,18 @@ describe('T-4139 System key figures', () => {
   it('the health summary hands the storage measure’s time on', () => {
     expect(healthSummary({board: {computed_at: 'x'}, storage: {measured_at: '2026-11-17T00:30:00+00:00', backups: []}}).storageAt).toBe('2026-11-17T00:30:00+00:00');
     expect(healthSummary({board: null}).storageAt).toBeNull();
+  });
+  // Remainder (live 19 Nov 2026): the Kite tab's two tiles had no read time and one named a field as its source. Fails on
+  // the old code: no asOf on either tile, 'operations board header.kite_usage'.
+  it('Kite and accounts: both tiles carry the status board’s time and a source in plain words', () => {
+    const at = '2026-11-17T06:07:30+00:00';
+    const usage = {status: 'OK', families: {quote: {status: 'OK', limit_per_second: 1, last_minute: {per_second: 0.2, percent_of_limit: 20}}}};
+    const tiles = kiteAccountsKpis({state: {code: 'CONNECTED', tone: 'ok', validUntil: '06:00 tomorrow', line: 'Logged in.'}, usage, at});
+    for (const k of tiles) { stated(popup(k)); expect(k.asOf).toBe(at); expect(k.source).not.toMatch(/header\.|_|\bGET\b/); }
+    expect(tiles.map(k => k.source)).toEqual([KITE_SOURCES.login, KITE_SOURCES.use]);
+    expect(kpiView(tiles[0], NOW, true).ageText).toBe('');   // a login state is not a market value: no closed-market age
+    // before the board answers no tile claims a time
+    for (const k of kiteAccountsKpis({state: null, usage: undefined})) expect(k.asOf).toBeUndefined();
   });
   it('Settings: the lane’s tiles carry the time the service computed the read; a tile with no value claims none', () => {
     const tiles = strategyKpis(BODY);

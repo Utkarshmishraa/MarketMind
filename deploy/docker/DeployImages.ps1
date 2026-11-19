@@ -359,6 +359,21 @@ function Format-MmRebuildWaitLine {
     return "Backtest: when the rebuild starts could not be read from the jobs service (exit $Exit); its log says it (docker logs of the jobs service)."
 }
 
+function Get-MmFailureReason {
+    # T-4154 (19 Nov 2026): a start that failed printed only "FAILED (Run-Docker exit 1)": mm.ps1 shows Run-Docker's
+    # lines through a word filter, and the line that said why did not always carry one of its words (17 Nov: the
+    # reason was in mm-start.log's neighbour, the Run-Docker transcript). From ALL of a failed child's lines: the first
+    # line that names the failure (a PowerShell error's first line; its '+ ...', 'At ...:line' and CategoryInfo lines
+    # are only its stack), else the last line that is not such a stack line; '' when it printed nothing.
+    param([string[]]$Lines = @())
+    $plain = @($Lines | ForEach-Object { "$_".Trim() } | Where-Object { $_ -and $_ -notmatch '^(\+|At line|At .*\.ps1:\d+|CategoryInfo|FullyQualifiedErrorId|~+$)' })
+    if (-not $plain.Count) { return '' }
+    $named = @($plain | Where-Object { $_ -match 'error|fail|refus|could not|cannot|exception|denied|not found|no such|missing|timed out|is not ' })
+    $line = if ($named.Count) { $named[0] } else { $plain[-1] }
+    if ($line.Length -gt 300) { $line = $line.Substring(0, 300) }
+    return $line
+}
+
 function Save-MmShaTags {
     # After a build: tag each freshly built marketmind/<service>:<Tag> image as :<sha8> too
     param([Parameter(Mandatory)] [string[]]$Services, [Parameter(Mandatory)] [string]$Sha8, [string]$Tag = 'prod')

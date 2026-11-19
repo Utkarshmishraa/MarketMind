@@ -55,7 +55,10 @@ param(
     # 0 = no limit (tests pass a value)
     [int]$TaskLimitMinutes = -1,
     # review 17 Nov (2nd): the pause between the 3 tries of the hold rule (tests pass 0)
-    [ValidateRange(0, 300)] [int]$HoldRetrySeconds = 30
+    [ValidateRange(0, 300)] [int]$HoldRetrySeconds = 30,
+    # T-3789 (19 Nov 2026): the restore check of the drive starts when at least this much time is left before the
+    # market-hours hold. UNCALIBRATED (first value): on 17 Nov the snapshot part and 3 volumes verified in about 100 min
+    [ValidateRange(1, 600)] [int]$DrillMinMinutes = 30
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -245,8 +248,8 @@ function Invoke-NightlyChild {
     # session): a step never starts inside the market-hours hold (state 'waiting', it runs the next night) and is stopped
     # when the hold begins (the time left is its limit).
     # Review 17 Nov: the task host's end stops only a -Long step (the restore drill), never a copy to the external drive
-    # (the owner's rule: E: holds a backup at all times); -NeedMs: a -Long step that cannot finish before the next hold
-    # is not started (it waits for a night with time, before a day off).
+    # (the owner's rule: E: holds a backup at all times); -NeedMs: a -Long step is not started with less time than
+    # this before the next hold (T-3789: the restore drill needs DrillMinMinutes; it is done in parts over the nights).
     param([Parameter(Mandatory)] $Row, [Parameter(Mandatory)] [string]$Exe, [string[]]$Arguments = @(), [switch]$Long,
           [double]$NeedMs = 0)
     $window = Get-StepWindow
@@ -264,8 +267,8 @@ function Invoke-NightlyChild {
     }
     if ($Long -and $NeedMs -gt 0 -and $window.limitMs -gt 0 -and $window.limitMs -lt $NeedMs) {
         $Row.state = 'waiting'
-        $Row.detail = "not started: $([int]($window.limitMs / 60000)) min left before the market-hours hold and it needs about " +
-                      "$([int]($NeedMs / 60000)) min; it runs on a night with time (before a day off)"
+        $Row.detail = "not started: $([int]($window.limitMs / 60000)) min left before the market-hours hold and it needs at least " +
+                      "$([int]($NeedMs / 60000)) min; it runs the next night"
         return
     }
     try { $c = Invoke-MmHiddenChild -Exe $Exe -Arguments $Arguments -CapMs $window.limitMs -LimitWhy $window.limitWhy }
@@ -494,7 +497,13 @@ if ($DrillCommand -and $CopyScript) {
             $drillRow.detail = "not run: $($due.skipped)"
             if ("$($due.skipped)" -match 'not connected') { $drillRow.state = 'waiting' } else { $drillRow.exit = 0 }
         } else {
-            Invoke-NightlyChild -Row $drillRow -Exe $DrillCommand -Arguments $drillArgs -Long -NeedMs (Get-DrillNeedMs)
+            # T-3789 (19 Nov 2026: "not started: 113 min left ... it needs about 180 min" every weekday night, so the
+            # restore from the drive stayed unproven): the drill is done in parts over the nights it needs. It starts
+            # whenever DrillMinMinutes are left before the hold, is told that time (it starts no further part after
+            # it, 10 min kept for the part in hand) and keeps every verified part; the next night continues.
+            $drillWindow = Get-StepWindow
+            if ($drillWindow.limitMs -gt 0) { $drillArgs += @('--budget-minutes', "$([int][Math]::Max(1, $drillWindow.limitMs / 60000 - 10))") }
+            Invoke-NightlyChild -Row $drillRow -Exe $DrillCommand -Arguments $drillArgs -Long -NeedMs ($DrillMinMinutes * 60000.0)
         }
     } finally {
         $env:PYTHONPATH = $savedPath
@@ -503,11 +512,14 @@ if ($DrillCommand -and $CopyScript) {
     $receipt = $null; if ("$($drillRow.detail)".StartsWith('{')) { try { $receipt = $drillRow.detail | ConvertFrom-Json } catch { } }
     if ($receipt) {
         $drillRow.detail = if ($receipt.ok -eq $true) { "restore drill passed: $($receipt.copy): $($receipt.files) files, $($receipt.databases) databases, $($receipt.rows) rows" }
+                           elseif ($null -eq $receipt.ok -and $receipt.continues) { "restore drill $($receipt.skipped)" }
                            elseif ($null -eq $receipt.ok) { "not run: $($receipt.skipped)" }
                            else { "restore drill FAILED on $($receipt.copy): $((@($receipt.problems) | Select-Object -First 2) -join '; ') (receipt $external\restore-drill.json)" }
     }
     # the drive not connected is never a good night (the same rule as storage_survey: "not connected" waits)
     if ($receipt -and $null -eq $receipt.ok -and "$($receipt.skipped)" -match 'not connected') { $drillRow.state = 'waiting'; $drillRow.exit = $null }
+    # T-3789: a drill in progress is not a passed night either: it waits (its age alone escalates, Write-StepOverdue)
+    if ($receipt -and $null -eq $receipt.ok -and $receipt.continues) { $drillRow.state = 'waiting'; $drillRow.exit = $null }
     Add-Content -LiteralPath $log -Value ($drillRow | ConvertTo-Json -Compress) -Encoding utf8
     Write-StepOverdue 'external_drill' 'restore check of the copies on the external drive' (($every + 3) * 24) -OnlyAge
     if ($drillRow.state -ne 'waiting' -and $drillRow.exit -ne 0) { Write-NightlyIncident 'external_drill' "The restore check of the backups on the external drive failed: $($drillRow.detail). Run it again (off-market): python -m data_backup.snapshot external-drill --target $external --scratch-root E:\MarketMind-restore --force" }

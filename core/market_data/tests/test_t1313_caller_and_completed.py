@@ -168,6 +168,9 @@ def test_the_caller_header_reaches_the_kite_market_request_event(tmp_path, monke
                         headers={"X-MarketMind-Caller": "orchestrator"}).status_code == 200
         assert http.get("/api/market/historical/2/minute", params=params).status_code == 200
         body = http.get("/health").json()
-    callers = [f["caller"] for e, f in sink.events if e == "kite_market_request" and f["endpoint_family"] == "historical"]
-    assert callers == ["orchestrator", "unknown"]
+    # T-3872: answered calls are counted per caller and written when the window ends (here: at shutdown)
+    callers = {f["caller"]: f["calls"] for e, f in sink.events
+               if e == "kite_market_request_window" and f["endpoint_family"] == "historical"}
+    assert callers == {"orchestrator": 1, "unknown": 1}
+    assert not [e for e, _ in sink.events if e == "kite_market_request"]     # no row per answered call
     assert set(body["historical_cache"]["by_caller"]) == {"orchestrator", "unknown"}

@@ -98,6 +98,15 @@ function mainFailure(ai: OpsBoardAi | undefined | null) {
 /** the AI page KPIs (spec 6.9). T-3578 (14 Nov app review: history read as current): the tiles of now first (AI, GPU memory
  * free), then the past ones, each label naming its period (Answer time and Slowest answers 24 h, Errors 24 h, Answers with
  * sources 7 days: T-2507 8.3). */
+/** T-4164 (live 19 Nov 2026: the AI tile's popup said "Source: ai.runtime.state"): where each tile's figure comes from,
+ *  in plain words (the popup's Source line), never the field's path in the answer. */
+export const AI_SOURCES = Object.freeze({
+  status: 'The AI service’s own status check',
+  model: 'The AI service’s check of its model',
+  activity: 'The AI service’s record of its requests, last 24 hours',
+  checks: 'The AI service’s answer checks, last 7 days',
+  gpu: 'The AI service’s reading of the graphics card',
+});
 const NOW_FIRST = ['ai', 'gpu', 'p50', 'p95', 'errors', 'pass'];
 const nowFirst = (k: AiKpi[]) => NOW_FIRST.map((id) => k.find((x) => x.id === id)!).filter(Boolean);
 // T-3814 (live 17 Nov: "Answers with sources, 7 days 75 %" beside "Idea answers 208 · 144 with sources", 69 %): this
@@ -122,21 +131,21 @@ export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelChec
     const aiKpi: AiKpi = m
       ? {id: 'ai', label: 'AI now', value: MODEL_WORD[m.state!] || m.state!, change: m.state === 'loaded' ? shortModel(m.models?.[0]?.name || null) || 'model loaded'
         : m.state === 'idle' ? 'start on need' : undefined, state: m.state === 'loaded' ? 'ok' : 'info',
-        help: 'Is the local AI ready (its own model check). Trading never waits on it.', source: 'GET /ai/model state', asOf: null}
+        help: 'Is the local AI ready (its own model check). Trading never waits on it.', source: AI_SOURCES.model, asOf: null}
       : model?.state === 'unavailable'   // T-1329: neither the activity report nor the model check answered: not "Off"
         ? {id: 'ai', label: 'AI now', value: null, reason: 'the AI status check did not answer', state: 'info',
-          help: 'Is the local AI ready. Trading never waits on it.', source: 'GET /ai/model state', asOf: null}
+          help: 'Is the local AI ready. Trading never waits on it.', source: AI_SOURCES.model, asOf: null}
         : {id: 'ai', label: 'AI now', value: ai ? 'Off' : null, change: ai ? 'on demand' : undefined, state: 'info', loading: !ai,
-          help: 'Is the local AI ready. Trading never waits on it.', source: 'ai.runtime.state', asOf: null};
+          help: 'Is the local AI ready. Trading never waits on it.', source: AI_SOURCES.status, asOf: null};
     const off = (id: string, label: string, help: string, source: string): AiKpi =>
       ({...offKpi(id, label, help, source, ai), ...(activityWhy ? {reason: activityWhy, loading: false} : {})});
     return nowFirst([
       aiKpi,
-      off('p50', 'Answer time, 24 h', 'How long a typical answer took in the last 24 h', 'ai.latency.p50_seconds'),
-      off('p95', 'Slowest answers, 24 h', 'The slowest 1 in 20 answers in the last 24 h', 'ai.latency.p95_seconds'),
-      off('errors', 'Errors, 24 h', ERRORS_HELP, 'ai.errors.error_rate'),
-      off('pass', PASS_LABEL, PASS_HELP, 'ai.usefulness.validation.pass_rate'),
-      off('gpu', 'GPU memory free now', 'Free graphics memory for the model now', 'ai.runtime.gpus[0].vram_free'),
+      off('p50', 'Answer time, 24 h', 'How long a typical answer took in the last 24 h', AI_SOURCES.activity),
+      off('p95', 'Slowest answers, 24 h', 'The slowest 1 in 20 answers in the last 24 h', AI_SOURCES.activity),
+      off('errors', 'Errors, 24 h', ERRORS_HELP, AI_SOURCES.activity),
+      off('pass', PASS_LABEL, PASS_HELP, AI_SOURCES.checks),
+      off('gpu', 'GPU memory free now', 'Free graphics memory for the model now', AI_SOURCES.gpu),
     ]);
   }
   const state = str(runtime.state);
@@ -149,24 +158,24 @@ export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelChec
   const total = fmtBytes(gpu.vram_total);
   return nowFirst([
     {id: 'ai', label: 'AI now', value: (state && RUNTIME_WORD[state]) || state || 'Unknown', change: shortModel(loadedModel(ai)) || (state === 'READY' ? 'on need' : 'no model'),
-      state: state === 'READY' ? 'ok' : 'act', help: 'Is the local AI ready. Trading never waits on it.', source: 'ai.runtime.state', ...base},
+      state: state === 'READY' ? 'ok' : 'act', help: 'Is the local AI ready. Trading never waits on it.', source: AI_SOURCES.status, ...base},
     {id: 'p50', label: 'Answer time, 24 h', value: secs(latency.p50_seconds), unit: 's', change: 'typical', help: 'How long a typical answer took in the last 24 h',
-      source: 'ai.latency.p50_seconds', ...base, ...answerTime(latency.p50_seconds)},
+      source: AI_SOURCES.activity, ...base, ...answerTime(latency.p50_seconds)},
     {id: 'p95', label: 'Slowest answers, 24 h', value: secs(latency.p95_seconds), unit: 's', change: '1 in 20', numeric: num(latency.p95_seconds),
-      rules: [{op: '>', value: 20, state: 'act'}], help: 'The slowest 1 in 20 answers in the last 24 h', source: 'ai.latency.p95_seconds', ...base, ...answerTime(latency.p95_seconds)},
+      rules: [{op: '>', value: 20, state: 'act'}], help: 'The slowest 1 in 20 answers in the last 24 h', source: AI_SOURCES.activity, ...base, ...answerTime(latency.p95_seconds)},
     {id: 'errors', label: 'Errors, 24 h', value: errRate === null ? null : (errRate * 100).toFixed(1), unit: '%',
       change: (failure ? CAUSE_TILE[failure.code] : undefined) ?? errCount,
       numeric: errRate === null ? null : errRate * 100, rules: [{op: '>', value: 5, state: 'act'}],
       reason: errRate === null ? (offWords || 'the activity report has no error rate')
         : [failure ? `${errCount} failed in 24 h. Main cause in the 7-day record: ${failure.words}.` : '', offWords].filter(Boolean).join(' ') || undefined,
-      help: ERRORS_HELP, source: 'ai.errors.error_rate', ...base},
+      help: ERRORS_HELP, source: AI_SOURCES.activity, ...base},
     {id: 'pass', label: PASS_LABEL, value: pass === null ? null : fixed(pass * 100, 0), unit: '%', change: checkedOf(validation) || '7 days', numeric: pass === null ? null : pass * 100,
       rules: [{op: '<', value: 50, state: 'crit'}, {op: '<', value: 70, state: 'act'}],
       reason: pass === null ? 'no answer was checked in 7 days' : undefined,
-      help: PASS_HELP, source: 'ai.usefulness.validation.pass_rate', ...base},
+      help: PASS_HELP, source: AI_SOURCES.checks, ...base},
     {id: 'gpu', label: 'GPU memory free now', value: fmtBytes(gpu.vram_free)?.replace(/ (GB|MB)$/, '') ?? null,
       unit: fmtBytes(gpu.vram_free) ? (/MB$/.test(fmtBytes(gpu.vram_free) || '') ? 'MB' : 'GB') : undefined, change: total ? `of ${total}` : undefined,
-      reason: gpu.vram_free === undefined ? 'no GPU reported' : undefined, help: 'Free graphics memory for the model now', source: 'ai.runtime.gpus[0].vram_free', ...base},
+      reason: gpu.vram_free === undefined ? 'no GPU reported' : undefined, help: 'Free graphics memory for the model now', source: AI_SOURCES.gpu, ...base},
   ]);
 }
 

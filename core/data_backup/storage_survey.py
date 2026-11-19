@@ -177,8 +177,12 @@ def retention(spec: dict, config_dir: Path | None) -> dict:
     (days unless the registry says otherwise, e.g. a size cap in MB). T-2972: "day_basis": "utc" marks a store whose
     clean-up removes whole UTC days while its dates are read as IST days (the view allows that one day's spill)."""
     spec = spec or {}
-    return {**_retention(spec, config_dir), "unit": spec.get("unit") or "days",
-            "day_basis": spec.get("day_basis") or "ist"}
+    out = {**_retention(spec, config_dir), "unit": spec.get("unit") or "days",
+           "day_basis": spec.get("day_basis") or "ist"}
+    # T-3789 (19 Nov 2026): a store whose old day leaves in two steps holds that many sessions more by its own rule
+    if isinstance(spec.get("pending_sessions"), int) and spec["pending_sessions"] > 0:
+        out.update(pending_sessions=spec["pending_sessions"], pending_why=str(spec.get("pending_why") or ""))
+    return out
 
 
 def _retention(spec: dict, config_dir: Path | None) -> dict:

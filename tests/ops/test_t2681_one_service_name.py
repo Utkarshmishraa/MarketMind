@@ -51,6 +51,8 @@ OLD_REFUSED = [re.compile(p) for p in (
     r"|evidence|history|paper-trades|paper-today|option-guide|paper-ledger/sessions|performance/records)(?:/|$)",
     r"^/api/ideas/api/ideas/ideas(?:/(?!(?:status|stock-profiles|why-quiet)(?:/|$))[^/]+(?:/.*)?)?$",
     r"^/api/trades/api/trades/active(?:/|$)", r"^/api/trades/api/trades/trades(?:/|$)",
+    r"^/api/trades/api/trades/dry-run(?:/|$)",   # 19 Nov: new (T-4130), owner-only from the start (the owner's dry-run orders and their simulated results)
+    r"^/api/broker/news/drishti(?:/|$)",   # 19 Nov: new (T-4119), owner-only from the start (the Drishti news view, a licensed feed)
     r"^/api/broker/(?:wealth/(?:recommendations|signals)|tickers/(?:alerts|crossovers|[^/]+/analysis))(?:/|$)",
 )]
 # 8 Nov: + desk/view, new and served stripped from the start (T-3266: the Desk's one prepared read holds the owner's

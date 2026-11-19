@@ -162,19 +162,19 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
             close = getattr(data, "aclose", None)   # T-3510: the one engine client (a test double may have none)
             if close is not None:
                 await close()
+            _app.state.kite_use.flush()             # T-3872: the open window's counts are written before the stop
 
     app = FastAPI(title="Insight data (Kite)", lifespan=lifespan)
     app.state.data, app.state.store, app.state.recorder, app.state.sources = data, store, recorder, sources
 
     from shared.observability.client import configure
     telemetry = configure("INSIGHT_DATA")
-    data.kite.request_observer = lambda **fields: telemetry.emit(
-        "kite_market_request", endpoint_family=fields["family"], status=fields["status"],
-        duration_ms=fields["duration_ms"], caller=fields.get("caller", "unknown"),   # T-1313: who used the budget
-        **({"error_type": fields["error_type"]} if fields.get("error_type") else {}),   # T-2064: which Kite refusal
-        **{k: fields[k] for k in ("lane", "queue_wait_ms") if k in fields})   # T-1976: its lane and slot wait
-    # T-1976: one market_data_upstream row per Kite-backed read (caller, key, cache outcome, queue wait, data age)
-    data.kite.upstream_observer = lambda **fields: telemetry.emit("market_data_upstream", **fields)
+    # T-3872: Kite calls (T-1313 who used the budget, T-1976 its lane and slot wait) and Kite-backed reads (T-1976:
+    # caller, cache outcome, queue wait, data age) are counted and written once per group per window; a call Kite
+    # did not answer 200 (T-2064: which refusal) and a failed read keep their own row (market_data.kite_use)
+    from market_data.kite_use import KiteUse
+    kite_use = app.state.kite_use = KiteUse(telemetry.emit)
+    data.kite.request_observer, data.kite.upstream_observer = kite_use.request, kite_use.upstream
     # T-2273: a history read's missing bars of today from the collector's stream first; default off until proven live
     from market_data.stream_tail import from_environment
     data.kite.stream_tail = from_environment(lambda: getattr(data.kite, "_master", None))

@@ -1,0 +1,44 @@
+{
+  "title": "Cash stocks: scheme-of-arrangement (demerger) ex-dates the backtest's stored bars step across (T-4134)",
+  "rule": "From a recorded ex-date on, part of the business has left the share. The stored Kite bars before it are on another scale (HEG: close 728.25 on 4 Sep 2026, open 260 on 7 Sep 2026), so the series the backtest reads starts at the stock's latest recorded ex-date (backtest.core.scheme_days, Cache._checked): no indicator and no position crosses it. No adjustment factor is assumed.",
+  "add_a_day": "Only with the exchange's own circular or notice for that action (URL, title, date, retrieved). The symbol is the stock's current Kite symbol (the bar store's folder name).",
+  "days": {
+    "HEGAM": [
+      {
+        "day": "2026-09-07",
+        "action": "Composite scheme of arrangement of HEG Limited: the graphite business demerged into HEG Graphite Limited (1 share for 1), Bhilwara Energy merged in; record date 7 Sep 2026. Traded as HEG until 21 Sep 2026, HEGAM (HEG Advanced Materials Limited) from 22 Sep 2026.",
+        "stored_step": "day bars: 2026-09-04 close 728.25 -> 2026-09-07 open 260 (x0.357)",
+        "sources": [
+          {
+            "title": "Metropolitan Stock Exchange circular MSE/LIST/19667/2026, Trade for Trade - HEG Limited (HEG): Trade for Trade segment (series BE) and the pre-open call auction from 7 Sep 2026, pursuant to Scheme of Arrangement, action as per the primary exchange",
+            "url": "https://www.msei.in/SX-Content/Circulars/2026/September/Circular-19667.pdf",
+            "date": "2026-09-02",
+            "retrieved": "2026-11-19",
+            "read": "the PDF itself"
+          },
+          {
+            "title": "NSE circular NSE/CML/76106, special pre-open session for HEG Limited on 7 Sep 2026 (demerger of the graphite business into HEG Graphite Limited)",
+            "url": "https://nsearchives.nseindia.com/content/circulars/CML76106.pdf",
+            "date": "2026-09-01",
+            "retrieved": "2026-11-19",
+            "read": "the search index's text of it; the PDF did not open from this machine (timeout)"
+          },
+          {
+            "title": "NSE circular NSE/CML/76359, change of name and symbol: HEG Limited (HEG) to HEG Advanced Materials Limited (HEGAM) from 22 Sep 2026",
+            "url": "https://nsearchives.nseindia.com/corporate/smamodia_16092026174640_CML76359.pdf",
+            "date": "2026-09-16",
+            "retrieved": "2026-11-19",
+            "read": "the search index's text of it; the PDF did not open from this machine (timeout)"
+          },
+          {
+            "title": "BSE notice 20260902-12, HEG Ltd: record date for the demerger",
+            "url": "https://www.bseindia.com/downloads/UploadDocs/Notices/20260902-12/20260902-12.pdf",
+            "date": "2026-09-02",
+            "retrieved": "2026-11-19",
+            "read": "the search index's text of it; the PDF did not open from this machine (HTTP 403)"
+          }
+        ]
+      }
+    ]
+  }
+}

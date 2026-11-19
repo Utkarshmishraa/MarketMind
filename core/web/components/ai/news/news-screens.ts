@@ -8,10 +8,12 @@
 // Each stock's move today is on its row. Counting and wording only: stories, tickers and India channels come from the
 // server; moves from Kite / the price read.
 import type {NewsPageBody} from '@/hooks/useNews';
+import {storedReadWhy} from './intel';
 import {failedSources, failureCounts, type FailedSource, type StoryView} from './model';
 import {type NewsView, type SymbolRow} from './priority';
 
-type Body = NewsPageBody & {fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: unknown[]; sources?: unknown[]}};
+type Body = NewsPageBody & {fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: unknown[]; sources?: unknown[]};
+  freshness?: {source?: string | null; reason?: string | null} | null};
 export interface NewsKpi {
   id: string; label: string; value: string | null; unit?: string; change?: string; changeValue?: number; changeKind?: 'price' | 'money';
   reason?: string; loading?: boolean;
@@ -67,9 +69,11 @@ export interface NewsKpiInput {
   failed?: boolean;
   now?: number;
   closed?: boolean;
+  /** T-3952: set when the window holds more stories on your names than the names read took (`read` of `total`) */
+  namesCut?: {read: number; total: number};
 }
 
-export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {stories, view, mineState = 'ok', aiOff = false, aiBusy = '', failed = false, now = Date.now(), closed = false}: NewsKpiInput): NewsKpi[] {
+export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {stories, view, mineState = 'ok', aiOff = false, aiBusy = '', failed = false, now = Date.now(), closed = false, namesCut}: NewsKpiInput): NewsKpi[] {
   const bodies = pages.filter(Boolean) as Body[];
   const first = bodies[0];
   const [[i0, l0, h0, s0], [i1, l1, h1, s1], [i2, l2, h2, s2], [i3, l3, h3, s3], [i4, l4, h4, s4]] = IDS;
@@ -81,7 +85,10 @@ export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {storie
   const ing = first.ingestion || {};
   const failures = failedSources(ing, first.fetchedAt);
   const outlets = ing.sourceCount === undefined ? null : Number(ing.sourceCount);
-  const feed = aiOff ? ['Stored', 'AI is off', 'act'] : ing.refreshing ? ['Refreshing', 'reading sources', 'info']
+  // T-3953: a read answered from the older stored headlines is never "OK all read"; the tile says why in the page's words
+  const stored = first.freshness?.source === 'server-store';
+  const feed = aiOff ? ['Stored', 'AI is off', 'act'] : stored ? ['Stored', storedReadWhy(first.freshness?.reason).short, 'act']
+    : ing.refreshing ? ['Refreshing', 'reading sources', 'info']
     : failures.length ? ['Partial', `${failures.length} failed`, 'act']
       : aiBusy ? ['OK', aiBusy, 'info'] : ['OK', outlets ? `${outlets} outlets` : 'all read', 'ok'];
   // T-3814 (owner 17 Nov 2026: "Partial · 2 failed" said nothing): the tile's hover names the kinds that failed; its
@@ -101,7 +108,9 @@ export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {storie
   const count = (id: string, label: string, help: string, source: string, rows: ReadonlyArray<SymbolRow>, tone: NewsKpi['state']): NewsKpi =>
     (mineState === 'none' ? {id, label, value: null, reason: noneWhy, help, source, ...base}
       : {id, label, value: String(rows.length), unit: rows.length === 1 ? 'stock' : 'stocks',
-        change: `${stories_(rows)} ${stories_(rows) === 1 ? 'story' : 'stories'}`, state: rows.length ? tone : 'info', help, source, ...base});
+        change: `${stories_(rows)} ${stories_(rows) === 1 ? 'story' : 'stories'}`, state: rows.length ? tone : 'info', help, source, ...base,
+        // T-3952: counted from the newest stories only when the window holds more than the names read takes
+        ...(namesCut ? {reason: `Counted from the newest ${namesCut.read} of ${namesCut.total} stories on your names in this window`} : {})});
   // a line that says "no story" is not a stock in the news
   return [count(i0, l0, h0, s0, view.mine.filter((r) => r.stories.length), 'act'), count(i1, l1, h1, s1, view.watch, 'dec'), marketKpi, newestKpi, feedKpi];
 }
