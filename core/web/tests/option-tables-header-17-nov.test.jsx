@@ -33,16 +33,17 @@ const INDICES = INDEX_LIST.map(i => ({symbol: i.symbol, label: i.label, exchange
 const tags = (h, attr) => [...h.matchAll(new RegExp(`<[^>]*${attr}="[^"]*"[^>]*>`, 'g'))].map(m => m[0]);
 
 describe('Option tables header', () => {
-  it('T-3996: the chosen expiry chip is marked selected and only it; the module gives the mark its own face', () => {
+  it('T-3996: the chosen expiry chip is marked selected and only it; the shared pressed look gives the mark its face (T-4140)', () => {
     const chips = tags(head(), 'data-expiry');
     expect(chips).toHaveLength(3);
     const marked = chips.filter(c => /data-pressed="yes"/.test(c));
     expect(marked).toHaveLength(1);
     expect(marked[0]).toMatch(/data-expiry="2026-10-13"/);
     expect(marked[0]).toMatch(/aria-pressed="true"/);
-    const css = read('components/market-insight/InsightScreen.module.css');
-    expect(css).toMatch(/\.tablesPicks > \[data-pressed='yes'\][^{]*\{[^}]*background:/);
-    expect(read('components/market-insight/ResearchPage.module.css')).toMatch(/\.indexRow > \[data-pressed='yes'\][^{]*\{[^}]*background:/);
+    expect(marked[0]).toMatch(/class="ui-btn"/);
+    // T-4140: the face is the shared button's one pressed rule; the pickers keep no copy of it
+    expect(read('lib/ui-core/ui.css')).toMatch(/\.ui-btn\[data-pressed='yes'\][^{]*\{[^}]*background:/);
+    for (const own of ['components/market-insight/InsightScreen.module.css', 'components/market-insight/ResearchPage.module.css']) expect(read(own), own).not.toMatch(/data-pressed|Picks > \[aria-pressed/);
   });
 
   it('T-3995: the Option tables row lists every index of the one list, as the top row does; unrecorded ones disabled and labelled', () => {
