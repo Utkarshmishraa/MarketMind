@@ -217,7 +217,12 @@ def index_of(legs: list[dict], payloads: dict[str, dict], underlying: str | None
     return kinds.pop() if len(kinds) == 1 else None
 
 
+# Perf capture 18 Nov 2026 (ideas' event-risk read: p50 0.25 s, p95 0.76 s, each inside a Trades page read): the
+# workbench (the stored strategies' underlyings) and the portfolio risk card (the open legs') ask different questions
+# in the same minute and the cache held ONE entry, so each asker threw the other's answer away and nearly every page
+# poll paid for a new event read. Each question now keeps its own answer for FEED_REUSE_S.
 _EVENT_CACHE: dict[tuple, tuple[float, dict]] = {}
+_EVENT_LOCK = threading.Lock()
 
 
 def ideas_event_risk(symbols: list[str], until: date, since: datetime, now: datetime) -> dict:
@@ -228,7 +233,8 @@ def ideas_event_risk(symbols: list[str], until: date, since: datetime, now: date
     base = os.getenv("ORCHESTRATOR_API_BASE_URL", "http://127.0.0.1:8001").rstrip("/")
     params = {"symbols": ",".join(symbols), "until": until.isoformat(), "since": since.isoformat()}
     key = tuple(sorted(params.items()))
-    held = _EVENT_CACHE.get(key)
+    with _EVENT_LOCK:
+        held = _EVENT_CACHE.get(key)
     if held is not None and time.monotonic() - held[0] < FEED_REUSE_S:
         return held[1]
     try:
@@ -240,8 +246,11 @@ def ideas_event_risk(symbols: list[str], until: date, since: datetime, now: date
     except (httpx.HTTPError, ValueError) as exc:
         return {"contract": er.CONTRACT, "symbols": {},
                 "reason": f"the event read could not be reached ({type(exc).__name__})"}
-    _EVENT_CACHE.clear()   # one entry: the newest question
-    _EVENT_CACHE[key] = (time.monotonic(), body)
+    at = time.monotonic()
+    with _EVENT_LOCK:   # one entry per question still inside its reuse time (an older answer is never served)
+        for old in [k for k, (kept_at, _) in _EVENT_CACHE.items() if at - kept_at >= FEED_REUSE_S]:
+            del _EVENT_CACHE[old]
+        _EVENT_CACHE[key] = (at, body)
     return body
 
 
