@@ -61,12 +61,16 @@ export function IndexToday({row, phase, spark, can, selected, onSelect, prev = n
   const name = indexName(row);
   const rangeAvailable = isNum(row.low) && isNum(row.high) && (Number(row.high) > Number(row.low) || !['EARLY', 'PREOPEN'].includes(phase?.id));
   const lastSession = Boolean(row.move_label);   // the card's title names the session (Dashboard.jsx indexBlockCards)
+  // T-4257 (20 Nov 2026, market closed: Low / High (last session) read "—"): the plan's pdh / pdl are the first source, the row's own
+  // last_session high and low the second (againstYesterday reads the same two), so the tile never shows a dash for a session it knows
+  const sessionLevels = {low: isNum(prev?.low) ? prev.low : isNum(row.last_session?.low) ? Number(row.last_session.low) : null,
+    high: isNum(prev?.high) ? prev.high : isNum(row.last_session?.high) ? Number(row.last_session.high) : null};
   return (
     <div className={styles.idx} data-index={row.symbol}>
       <IndexDayLine symbol={row.symbol} closes={spark} previous={row.previous_close} price={reading ? null : row.last} className={styles.spark} />
       {/* T-3799: an index whose five-minute line is not served says so in words, never a flat or invented line */}
       {!reading && Array.isArray(spark) && spark.length < 2 ? <p className={styles.dim} data-testid="index-no-line">No day line recorded for this index yet</p> : null}
-      {lastSession ? <RangeBar low={prev?.low} high={prev?.high} last={row.last} what="Last session" />
+      {lastSession ? <RangeBar low={sessionLevels.low} high={sessionLevels.high} last={row.last} what="Last session" />
         : <RangeBar low={row.low} high={row.high} last={row.last} open={row.open} prevHigh={prev?.high} prevLow={prev?.low} reading={reading} />}
       {/* UI WP-2 (spec H10, review 16 Nov: monospace sentences over three lines): four small fact tiles of the one tile
           grid (Low, High, Previous close, From open), numbers in tabular figures */}
@@ -74,8 +78,8 @@ export function IndexToday({row, phase, spark, can, selected, onSelect, prev = n
           a row showing the last session (move_label) shows that session's low, high and move, labelled so; the low and
           high are the plan's (backdrop pdl / pdh), the only read that serves them; "—" where no read does */}
       <div data-testid="index-levels">{lastSession ? <FactTiles label="Last session's levels" tiles={[
-        {key: 'low', label: 'Low (last session)', value: isNum(prev?.low) ? price(prev.low) : null},
-        {key: 'high', label: 'High (last session)', value: isNum(prev?.high) ? price(prev.high) : null},
+        {key: 'low', label: 'Low (last session)', value: isNum(sessionLevels.low) ? price(sessionLevels.low) : null},
+        {key: 'high', label: 'High (last session)', value: isNum(sessionLevels.high) ? price(sessionLevels.high) : null},
         {key: 'prev', label: 'Close before it', value: isNum(row.previous_close) ? price(row.previous_close) : null},
       ]} /> : <FactTiles label="Today's levels" tiles={[
         {key: 'low', label: 'Low', value: rangeAvailable ? price(row.low) : null},
