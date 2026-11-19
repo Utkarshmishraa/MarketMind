@@ -23,4 +23,5 @@ def test_a_not_offered_row_says_why():
                    "title": "Trailing stop hit · NIFTY26N1725300CE", "fired_at": "2026-11-09T05:01:00+00:00"}])
     assert rows["alert:N1"]["label"] == "Not offered · FINNIFTY NOV 28350 CE"
     assert rows["alert:N1"]["why"] == "Not alerted: spread 1.18% (max 1%)"   # old: None (an empty detail)
-    assert rows["alert:T1"]["why"] is None   # its title only names the kind and the contract
+    # its title only names the kind and the contract: the card says so (reopened 19 Nov: never an empty card)
+    assert rows["alert:T1"]["why"] == desk_view.ALERT_SAYS_NO_MORE

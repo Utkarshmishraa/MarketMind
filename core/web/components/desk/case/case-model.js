@@ -9,6 +9,17 @@ export const AI_PATH = ideaId => `/api/ideas/desk/ai/explain?idea_id=${encodeURI
 export const PROCESS_PATH = ideaId => `/api/ideas/list/${encodeURIComponent(ideaId)}/process?mode=live`;
 export const SIZE_PATH = '/api/ideas/risk-budget/size';
 
+/** T-4171 (live 19 Nov 2026: '▲ Buy' led a put idea, an up arrow on a bearish trade): what the case head says you do.
+ *  An option names what is bought or sold ('Buy put', 'Sell call') with no arrow, because the trade's side and the
+ *  market's direction differ for a put; a stock keeps its arrow ('▲ Buy', '▼ Sell'). '' without a side. */
+export function sideWords(side, optionType) {
+  if (!side) return '';
+  const sell = String(side).toUpperCase() === 'SELL';
+  const type = String(optionType || '').toUpperCase();
+  if (type === 'CE' || type === 'PE') return `${sell ? 'Sell' : 'Buy'} ${type === 'CE' ? 'call' : 'put'}`;
+  return sell ? '▼ Sell' : '▲ Buy';
+}
+
 /** The idea's event id of a Desk row ("idea:E1" -> "E1"); null for another kind of row. */
 export function eventIdOf(row) {
   if (!row || row.kind !== 'idea') return null;

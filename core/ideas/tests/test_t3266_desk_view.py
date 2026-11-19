@@ -253,13 +253,14 @@ def test_now_is_the_live_price_else_the_last_close_with_its_time_never_no_last_p
 
 
 def test_owner_10nov_the_kpi_line_keeps_only_the_desks_own_figures():
-    """Owner 10 Nov 2026 ("show each fact once"): the Desk's KPI line is Take now · Running · Not ready · Alerts sent today (T-3825); open
+    """Owner 10 Nov 2026 ("show each fact once"): the Desk's KPI line is Take now · Running · Watch · Info · Alerts and updates recorded today (T-3825); open
     positions and open risk are on Trades and NIFTY / BANK NIFTY are the header ticker's, so the view serves no
     positions, risk, NIFTY day or index line. Old code: six KPIs and an index line under the header ticker."""
     body = desk_view.build(monitor_result(alert_stats={"level": "green", "total": 51}), {"version": "m1"})
     kpis = {k["key"]: (k["label"], k["value"]) for k in body["kpis"]}
     # T-3825: the two parts of Act now, then the ideas outside it (was Ready · Alerts today · Not alerted)
-    assert kpis == {"take": ("Take now", "3"), "running": ("Running", "0"), "not_ready": ("Not ready", "2"),
-                    "alerts": ("Alerts sent today", "51")}
+    in_band = lambda name: str(sum(1 for r in body["rows"] if r["band"] == name))   # noqa: E731
+    assert kpis == {"take": ("Take now", "3"), "running": ("Running", "0"), "watch": ("Watch", in_band("watch")),
+                    "info": ("Info", in_band("info")), "alerts": ("Alerts and updates recorded today", "51")}
     assert "index" not in body and "index" not in body["parts"]
     assert not [s for s in strings(body) if CODE.search(s)]

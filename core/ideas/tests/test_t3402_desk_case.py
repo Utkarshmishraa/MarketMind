@@ -99,7 +99,8 @@ def test_index_levels_and_watch_list_picks_say_what_they_alert_on():
                                                              "triggers": [{"level": 717.0, "side": "CE", "state": "open"}]}}}
     body = _body([], watch={"levels": {"NIFTY": (25384.8, 25142.95)}, "live": live})
     nifty = _case(body, "level:NIFTY")
-    assert nifty["why"][0] == "A call (CE) alert fires when a NIFTY candle closes above 25,384.80, the last session's high."
+    # T-4171: the index by its card's own name (was the raw root: 'a MIDCPNIFTY candle' under 'Midcap NIFTY')
+    assert nifty["why"][0] == "A call (CE) alert fires when a NIFTY 50 candle closes above 25,384.80, the last session's high."
     assert [lv["value"] for lv in nifty["levels"]] == ["25,384.80", "25,142.95"] and nifty["chart"] == {"symbol": "NIFTY"}
     pick = _case(body, "pick:KALYANKJIL")
     assert pick["why"] == ["Setup: CE, bullish", "A CE alert fires when KALYANKJIL closes a candle above 717.00.",

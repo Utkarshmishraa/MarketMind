@@ -24,7 +24,7 @@ import AiNote from './AiNote';
 import OptionWallsLine from './OptionWallsLine';
 import ProcessNote from './ProcessNote';
 import SizeCard from './SizeCard';
-import {CARD_NAMES, IDEA_KEY, IDEA_PATH, PROCESS_PATH, caseCardIds, servedCard, sizeTitle, urgencyOf} from './case-model';
+import {CARD_NAMES, IDEA_KEY, IDEA_PATH, PROCESS_PATH, caseCardIds, servedCard, sideWords, sizeTitle, urgencyOf} from './case-model';
 import styles from './Case.module.css';
 
 /** The idea's case read (one per selected idea; the server keeps it until the idea changes). */
@@ -81,7 +81,7 @@ function CaseHead({idea}) {
     strike: c.strike, optionType: c.optionType, underlying: c.contract ? c.symbol : null});
   const copySearch = () => (find ? copyPlainText(find.search).catch(() => {}) : null);
   return <div className={styles.head} data-testid="idea-case-head">
-    {h.side ? <span data-field="direction">{h.side === 'SELL' ? '▼ Sell' : '▲ Buy'}</span> : null}
+    {h.side ? <span data-field="direction">{sideWords(h.side, c.optionType)}</span> : null}
     {find ? <span data-field="kite-name" data-testid="case-kite-name">{find.name}</span> : null}
     {find?.segment ? <span className="ui-chip" data-tone="mute" data-field="segment" title="Exchange segment">{find.segment}</span> : null}
     {find?.expiry ? <span className="ui-chip" data-tone="mute" data-field="expiry">{find.expiry}</span> : null}

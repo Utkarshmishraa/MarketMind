@@ -67,14 +67,28 @@ describe('Desk: Take this?', () => {
     expect(text(plain)).toContain('Why now Proven family');
     expect(plain).not.toContain('take-this');
   });
-  it('MM-MVP-028: shows one trace line with the strategy, the short config hash and the quote time it used', () => {
-    const row = {...ROW, setting: {...ROW.setting, strategy_id: 'option lane', config_hash: '225165d800cb', quote_at: '09:42'}};
+  it('MM-MVP-028: one trace line says the quote the alert was judged on, in plain words', () => {
+    // T-3812 reopened (live 19 Nov 2026: 'Used options lane baseline regime router · settings a68c44b8b1f9' on a sent
+    // idea): the rule set's internal name and the settings fingerprint are served for the record, never drawn
+    const row = {...ROW, setting: {...ROW.setting, strategy_id: 'options lane baseline regime router', config_hash: 'a68c44b8b1f9', quote_at: '09:42'}};
     const s = takeSummary({row, idea: IDEA, size: SIZE});
-    expect(s.trace).toBe('Used option lane · settings 225165d800cb · quote 09:42');
+    expect(s.trace).toBe('Judged on its quote of 09:42');
     expect(takeStrings(s).join(' ')).not.toMatch(CODE);
-    expect(text(render(<TakeView summary={s} />))).toMatch(/Used option lane · settings 225165d800cb · quote 09:42/);
+    const drawn = text(render(<TakeView summary={s} />));
+    expect(drawn).toMatch(/Judged on its quote of 09:42/);
+    expect(drawn).not.toMatch(/regime router|a68c44b8b1f9|settings/);
     expect(traceLine(ROW)).toBe('');
-    expect(traceLine({setting: {quote_at: '09:42'}})).toBe('Used quote 09:42');
+    expect(traceLine({setting: {strategy_id: 'options lane baseline regime router', config_hash: 'a68c44b8b1f9'}})).toBe('');
+  });
+  it('T-3842 reopened: a sent idea that can no longer be taken says the row\'s own reason, not the case read\'s', () => {
+    // live 19 Nov 2026: the row served 'signal gone ...' and the card drew the case read's line instead
+    const gone = 'Was ready at 09:35. No longer takeable since 09:39: signal gone: NIFTY closed 25,150.20 at 09:39, back over the 25,141.80 it broke';
+    const row = {...ROW, status: 'No longer takeable', part: 'running', why: gone};
+    const s = takeSummary({row, idea: IDEA, size: SIZE});
+    expect(s.answer.word).toBe('Not yet');
+    expect(s.why).toBe(gone);
+    expect(text(render(<TakeView summary={s} />))).toContain('signal gone: NIFTY closed 25,150.20 at 09:39');
+    expect(takeSummary({row: {...ROW, part: 'take'}, idea: IDEA, size: SIZE}).why).toBe('Ready - verified: Proven family · all checks pass');
   });
   it('puts the served setting among the screen words', () => {
     expect(screenStrings({rows: [ROW]}, null)).toContain('NIFTY uptrend · Opening range retest · Experimental');

@@ -4,6 +4,7 @@
 // This file only counts and filters the served rows by kind, side and underlying, and says why a kind is empty.
 // Pure: no DOM, fetch, storage or clock. Retires the 13 Nov instrument / side / index buttons (T-3462, T-3660).
 import {INDEX_LIST, indexRoot} from '@/lib/indices';
+import {istDateWeekday} from '@/lib/ist-format';
 
 /** The switcher, in the owner's order. */
 export const KINDS = Object.freeze([['index_options', 'Index options'], ['stock_options', 'Stock options'],
@@ -65,6 +66,28 @@ const keep = (row, kind, side, under) => (kind === 'all' || rowKind(row) === kin
 export const kindSections = (sections, kind = 'all', side = 'all', under = 'all') => (sections || [])
   .map(s => ({...s, rows: s.rows.filter(r => keep(r, kind, kind === 'all' ? 'all' : side, kind === 'all' ? 'all' : under))}));
 
+/** T-3637 (owner 15 Nov 2026: off-market Ideas was one small card and an empty page): with the market closed and nothing
+ *  to act on or watch, the list is what is set up for the next open (every live row, open) and the last session's ideas
+ *  with their outcomes (the server's review of the session in hand, `?review=today`), labelled 'Last session'. Its keys
+ *  are kept apart from the live rows'. In session, or with a row to act on or watch, the bands stay as they are. */
+export function offMarketSections(sections, review, closed) {
+  const live = sections || [];
+  if (!closed || live.some(s => (s.id === 'act' || s.id === 'watch') && s.rows.length)) return live;
+  const last = (Array.isArray(review?.rows) ? review.rows : []).filter(r => r && r.kind !== 'level' && r.kind !== 'pick')
+    .map(r => ({...r, key: `last:${r.key}`}));
+  const day = review?.session ? istDateWeekday(review.session) : '';
+  return [{id: 'next', title: 'Set for the next open', open: true, rows: live.flatMap(s => s.rows)},
+    {id: 'last', title: `Last session${day ? ` · ${day}` : ''}`, open: true, rows: last}];
+}
+
+/** T-4056 reopened (live 19 Nov 2026, before the open: choosing 'Stocks' swapped Act now / Watch / Info for 'Set for
+ *  the next open' / 'Last session', because the off-market swap was decided on the rows left after the choice): which
+ *  groups the page draws is decided on every idea (`base`), then the kind, side and underlying choice filters their
+ *  rows. The same groups, in the same places, under every choice; a group with nothing under the choice stays, empty. */
+export function pageSections(base, pick, review, closed) {
+  return kindSections(offMarketSections(base, review, closed), pick?.kind, pick?.side, pick?.under);
+}
+
 const allRows = sections => (sections || []).flatMap(s => s.rows);
 
 /** Row counts of every kind button (All counts every row). */
@@ -81,8 +104,8 @@ const MIX_WORDS = Object.freeze([['idea', 'idea', 'ideas'], ['level', 'index lev
 
 /** T-4033 (live 17 Nov 2026: the head read "Watch 24" over 13 Buy cards while the top line said "Not ready 13"): what a
  *  band's count is made of when it is not ideas alone: "13 ideas, 7 index levels, 4 watch-list names". The parts add up
- *  to the band's count, and its ideas are the top line's Not ready (the server counts the same rows: kind 'idea' outside
- *  Act now). '' for a band of one kind of row (the count says it all), an empty band, and Act now (its own two parts). */
+ *  to the band's count, which is the top line's Watch (or Info) figure under 'All' (T-3825: the server counts the same
+ *  rows). '' for a band of one kind of row (the count says it all), an empty band, and Act now (its own two parts). */
 export function bandMix(band) {
   const rows = band && band.id !== 'act' && Array.isArray(band.rows) ? band.rows : [];
   const known = new Set(MIX_WORDS.map(([kind]) => kind));

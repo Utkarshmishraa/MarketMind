@@ -80,6 +80,7 @@ def as_of_label(as_of: datetime | None, now: datetime, schedule=None, stale: boo
 
 
 MINUTE, POINTS = "each minute", "at the fixed read times"   # a part's refresh (T-3834)
+ONCE = "once, before the open"   # T-4163: today's overnight estimate, kept from its last pre-open read
 
 
 def part_read_label(at: datetime, now: datetime, schedule=None) -> str:
@@ -246,6 +247,7 @@ class MoodService:
         self._chain_reads: dict[str, tuple] = {}   # non-warmed index -> (read point, context, chain, final)
         self._fetched: dict[str, datetime] = {}    # cache key -> when its value was read (a part's own time)
         self._members: dict[str, tuple] = {}       # index -> (day, member list body) / (day, point, None) after a failure
+        self._gift_kept: tuple[str, dict, str] | None = None   # T-4163: (IST day, today's pre-open estimate, its read time)
         # T-4029: the every-index list (GET /mood/indices) is served from its last build while one build replaces it
         # behind the read, as long as that build still says what a compose of its parts would say now (_still_current)
         from ideas.read_flights import KeptAnswers
@@ -471,6 +473,8 @@ class MoodService:
         sched, f = self._sched(), self.cfg["freshness"]
         if not mc.in_session(now, sched):
             return mc.closed_market_since(at, now, sched) is None
+        if refresh == ONCE:   # T-4163: today's pre-open estimate is read once; it is today's until the session ends
+            return at.astimezone(IST).date() != now.astimezone(IST).date()
         if refresh == POINTS:
             point = self._point_at(now)
             if point is None:
@@ -529,8 +533,14 @@ class MoodService:
         if root in mc.warm_symbols():
             return await self.inputs.option_context(root)
         point = self.breadth_point(now)
+        if point is None:
+            # T-4163 (live 19 Nov 2026 09:25: six indices 'Read at 09:00-09:04, stale'): in session before the first read
+            # point, the read kept from before the open (the last close's chain) is not today's read. It was served as
+            # this session's positioning, flagged stale, until 09:30; now the index says its chain is read at the fixed
+            # times, as it does after a start in session
+            return {"symbol": root, "available": False, "reason": "NOT_READ_YET"}, None
         kept = self._chain_reads.get(root)
-        if point is not None and (kept is None or kept[0] != point or not kept[3]):
+        if kept is None or kept[0] != point or not kept[3]:
             async with self._locks.setdefault(f"chain:{root}", asyncio.Lock()):
                 kept = self._chain_reads.get(root)
                 if kept is None or kept[0] != point or not kept[3]:
@@ -608,12 +618,34 @@ class MoodService:
         if spot is None and isinstance(row, dict) and P.real(row.get("last")):
             spot = float(row["last"])
         window_end = mood_config.anchor_at(self.cfg["cues"]["valid_until"], today, sched)
-        parts = [pos, breadth, self._volatility(indices, root, pos),
-                 P.cues(indices.get("gift_nifty"), self.cfg, today=today.isoformat(),
-                        in_window=bool(window_end and mc.in_session(now, sched) and now < window_end),
-                        macro_counts=self._macro_counts(news_items), as_of=self._read_time("indices")),
+        gift, gift_at, kept_gift = self._gift_today(indices.get("gift_nifty"), today.isoformat())
+        cue = P.cues(gift, self.cfg, today=today.isoformat(),
+                     in_window=bool(window_end and mc.in_session(now, sched) and now < window_end),
+                     macro_counts=self._macro_counts(news_items), as_of=gift_at)
+        if kept_gift:
+            cue["refresh"] = ONCE
+            if cue.get("reading") is not None:
+                cue["reason"] += f", read before the open at {_parse(gift_at).astimezone(IST):%H:%M}"
+        parts = [pos, breadth, self._volatility(indices, root, pos), cue,
                  self._news_part(news_items, root, index=True, day=today.isoformat())]
         return self._finish(root, "index", parts, spot, now)
+
+    def _gift_today(self, gift: Any, today: str) -> tuple[Any, str | None, bool]:
+        """T-4163 (live 19 Nov 2026: before the open the cue said it 'counts only in the first hour', at 09:24 that the
+        estimate 'is now of the next open ... not counted': it never counted). Market-data serves ONE GIFT NIFTY estimate,
+        and from today's open it is of the next session (T-3879), so the pre-open estimate of today is gone exactly when
+        its window opens. The last estimate of today's open read before that is kept here for the day and used once the
+        served one names another session. -> (the estimate to judge, its read time, True when it is the kept one). Kept
+        in memory only: after a restart in the first hour there is none and the cue says so, as before."""
+        g = gift if isinstance(gift, dict) else {}
+        read_at = self._read_time("indices")
+        if str(g.get("target_session") or "") == today and g.get("status") == "OK" and P.real(g.get("implied_gap_pct")):
+            self._gift_kept = (today, dict(g), read_at)
+            return gift, read_at, False
+        kept = self._gift_kept
+        if kept is not None and kept[0] == today and kept[2] and str(g.get("target_session") or "") not in ("", today):
+            return kept[1], kept[2], True
+        return gift, read_at, False
 
     # ── stocks (F&O only, cached per symbol) ────────────────────────────────────────────────────────────────────────
     async def stock_moods(self, symbols: list[str]) -> list[dict]:
