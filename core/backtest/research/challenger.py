@@ -208,8 +208,19 @@ def _hold_lock(root: Path | None):
     return handle, handle is not None
 
 
+def _read_inputs(root: Path):
+    """T-4095: the backtest input lock, shared, for the whole tuning (backtest.core.input_guard: the settled-close
+    re-read holds it exclusive while it rewrites the stored bars). (handle, why not) without waiting."""
+    from backtest.core import input_guard
+    handle = input_guard.take(root, exclusive=False, role="lane challenger")
+    if handle is None:
+        return None, ("the settled-close re-read is writing the stored bars ("
+                      f"{input_guard.holder_line(input_guard.holder(root), input_guard.wall_now())})")
+    return handle, None
+
+
 def main(argv=None, *, tune: Callable | None = None, yielding: Callable[..., str | None] | None = None,
-         lock: Callable | None = None) -> int:
+         lock: Callable | None = None, inputs: Callable | None = None) -> int:
     parser = argparse.ArgumentParser(description="The options lane's nightly challenger (SIMULATED; nothing applied).")
     parser.add_argument("--session", required=True)
     parser.add_argument("--csv", help="a lane_matrix table (default: the newest in <out>/matrix)")
@@ -247,6 +258,11 @@ def main(argv=None, *, tune: Callable | None = None, yielding: Callable[..., str
     held, ok = (lock or _hold_lock)(Path(data_dir)) if why is None else (None, False)
     if why is None and not ok:
         why = "a backtest run took the run lock"
+    reading = None
+    if why is None:
+        reading, why = (inputs or _read_inputs)(Path(data_dir))
+        if why is not None and held is not None and hasattr(held, "close"):
+            held.close()
     if why is not None:
         body = {**stamp, "verdict": YIELDED, "reason": why, "decision": "nothing run; the next night tries again"}
         write(body, Path(out_dir))
@@ -258,8 +274,9 @@ def main(argv=None, *, tune: Callable | None = None, yielding: Callable[..., str
         from backtest.research import tuning
         md, out = (tune or tuning.run)(SimpleNamespace(csv=str(matrix), data_dir=str(data_dir), session=args.session))
     finally:
-        if held is not None and hasattr(held, "close"):
-            held.close()
+        for handle in (reading, held):
+            if handle is not None and hasattr(handle, "close"):
+                handle.close()
     progress.finish()
     body = challenge(out["results"], args.session, live_rule_hash())
     body["matrix"] = {"path": str(matrix), "sha256": hashlib.sha256(matrix.read_bytes()).hexdigest()}
