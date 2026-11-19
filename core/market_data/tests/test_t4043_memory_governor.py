@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 from market_data import history_api, history_days as hd, memory_budget
@@ -40,38 +39,50 @@ def _record(store: SnapshotStore, symbol: str, minute: int) -> None:
 
 # ── SQLite's page caches: one limit for all of them ──────────────────────────────────────────────────────────────
 
-def _readers(path, threads: int) -> ThreadPoolExecutor:
-    """``threads`` live worker threads, each read the whole store through its own pooled connection (a fresh store object
-    each, so no day memo answers instead of SQLite) and keeps the connection (it lives as long as its thread)."""
-    pool = ThreadPoolExecutor(max_workers=threads)
-    gate = threading.Barrier(threads)
+# A fresh interpreter per measurement: SQLite's counter is process-wide, so every connection other tests left behind would
+# count (and a soft limit cannot take pages a connection is using). 12 live worker threads each read the whole store
+# through a connection of their own (a fresh store object each, so no day memo answers instead of SQLite).
+_MEASURE = """
+import json, sys, threading
+from concurrent.futures import ThreadPoolExecutor
+from market_data import memory_budget
+from market_data.snapshots import SnapshotStore
+from shared import memory_trim
 
-    def read(_):
-        gate.wait(30)                                   # every task on a thread of its own
-        return len(SnapshotStore(path).chain_rows("NIFTY", days=[DAY]))
-    assert all(n > 0 for n in pool.map(read, range(threads)))
-    return pool
+path, limit_mb = sys.argv[1], float(sys.argv[2])
+memory_budget.limit_sqlite_heap(limit_mb)
+pool, gate = ThreadPoolExecutor(max_workers=12), threading.Barrier(12)
+
+
+def read(_):
+    gate.wait(30)
+    return len(SnapshotStore(path).chain_rows("NIFTY", days=["2026-11-18"]))
+assert all(n > 0 for n in pool.map(read, range(12)))
+print(json.dumps({"sqlite_mb": memory_trim.sqlite_mb()["sqlite_mb"], "limit": memory_budget.limit_sqlite_heap(limit_mb)}))
+"""
+
+
+def _measure(path, limit_mb: float) -> dict:
+    import json
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    out = subprocess.run([sys.executable, "-c", _MEASURE, str(path), str(limit_mb)], capture_output=True, text=True,
+                         check=True, timeout=300, cwd=Path(__file__).resolve().parents[2],
+                         env={**os.environ, "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)})
+    return json.loads(out.stdout.strip().splitlines()[-1])
 
 
 def test_sqlite_page_caches_of_many_threads_stay_inside_one_limit(tmp_path):
     store = SnapshotStore(tmp_path / "s.db")
     for m in range(240):
         _record(store, "NIFTY", m)
-    memory_budget.limit_sqlite_heap(0)                  # none: how the service ran
-    try:
-        pool = _readers(tmp_path / "s.db", 12)
-        free_run = memory_trim.sqlite_mb()["sqlite_mb"]
-        pool.shutdown()
-        assert free_run > 8.0, f"12 threads x a 2 MB page cache each: {free_run} MB"      # the old behaviour, measured
-        limit = 4.0
-        assert memory_budget.limit_sqlite_heap(limit) == int(limit * 1e6)
-        pool = _readers(tmp_path / "s.db", 12)
-        held = memory_trim.sqlite_mb()["sqlite_mb"]
-        pool.shutdown()
-        # the process also holds other tests' connections (a few MB, outside the limit's reach: pages in use): so a margin
-        assert held <= limit + 4.0 and held < 0.5 * free_run, (held, free_run)   # old code: no limit, ~2 MB x 12 threads
-    finally:
-        memory_budget.limit_sqlite_heap(memory_budget.SQLITE_HEAP_MB)
+    free_run = _measure(tmp_path / "s.db", 0)          # no limit: how the service ran
+    assert free_run["limit"] == 0 and free_run["sqlite_mb"] > 8.0, free_run      # 12 threads x a page cache of up to 2 MB
+    limited = _measure(tmp_path / "s.db", 4.0)
+    assert limited["limit"] == 4_000_000, limited
+    assert limited["sqlite_mb"] <= 4.0 + 1.0 < free_run["sqlite_mb"], (limited, free_run)   # old code: no limit at all
 
 
 def test_the_worker_pool_is_pinned_whatever_the_host_cpu_count():
