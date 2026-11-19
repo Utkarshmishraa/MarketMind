@@ -54,15 +54,19 @@ export function caseStrings(idea) {
 }
 
 // ── the old Desk's keys (desk-view.js KEY_HELP / deskKeyOf / keyHelpLines / typingIn), moved back ──
-export const KEY_HELP = Object.freeze([['j / ↓, k / ↑', 'next / previous row'], ['Enter', 'into the case file'],
-  ['1 … 9', "bring the case file's card in that place into view (flash): 1 is the first card shown"],
+export const KEY_HELP = Object.freeze([['j / ↓, k / ↑', 'next / previous row'], ['Enter', "open the selected idea's details"],
+  ['1 … 9', "bring the idea's card in that place into view (flash): 1 is the first card shown"],
   ['Esc', 'clear the flash · back to the list · close the chart or a popover'], ['c', 'copy the Kite symbol'],
   ['f', 'open the chart (reference only)'], ['g then 1-3', 'jump to a section: 1 Act now, 2 Watch, 3 Info'], ['?', 'this sheet']]);
 
+// T-3937 (help sheet: 'bring the The option trade card', keys for 9 of 14 cards): a card is named as titled, in quotes
+// (no doubled article), and the cards past the ninth are listed as having no number key
 export function keyHelpLines(cardTitles) {
-  const titles = (cardTitles || []).map(t => String(t || '').trim()).filter(Boolean).slice(0, 9);
-  const cards = titles.length ? titles.map((t, i) => [String(i + 1), `bring the ${t} card into view (flash)`])
-    : [['1 … 9', 'with a row selected, bring its case file’s cards into view (flash) in the order shown: select a row first to see their names here']];
+  const all = (cardTitles || []).map(t => String(t || '').trim()).filter(Boolean);
+  const titles = all.slice(0, 9), rest = all.slice(9);
+  const cards = titles.length ? [...titles.map((t, i) => [String(i + 1), `bring “${t}” into view (flash)`]),
+    ...(rest.length ? [[`${titles.length + 1} …`, `no number key for ${rest.map(t => `“${t}”`).join(', ')}: scroll to ${rest.length === 1 ? 'it' : 'them'}`]] : [])]
+    : [['1 … 9', 'with a row selected, bring its cards into view (flash) in the order shown: select a row first to see their names here']];
   return KEY_HELP.flatMap(line => (/^1 … \d$/.test(line[0]) ? cards : [line]));
 }
 

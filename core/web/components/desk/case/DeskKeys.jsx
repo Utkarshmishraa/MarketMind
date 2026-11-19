@@ -78,6 +78,8 @@ export function useDeskKeys(ctx) {
   useEffect(() => { if (ctx.selected && document.activeElement?.closest?.('[data-testid="desk-row"]')) rowButton(ctx.selected)?.focus(); }, [ctx.selected]);
 }
 
+export const SOUND_HELP = 'Sound: the on / off button in the app’s header; each alert type’s tone and voice, the volume and the voice are on System › Health, card Chrome notifications. Alerts/day: Settings.';
+
 /** The help sheet (the old Desk's ? popover): keys, sound, the tour and the glossary. */
 export function DeskHelp({onTour, cardTitles = []}) {
   const drawer = useDrawer();
@@ -85,7 +87,8 @@ export function DeskHelp({onTour, cardTitles = []}) {
     <h3>Keys (no key approves or rejects)</h3>
     <dl className={styles.keys}>{keyHelpLines(cardTitles).map(([k, v]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{v}</dd></div>)}</dl>
     <h3>Sound, alerts/day</h3>
-    <p className={styles.state}>Sound: one on / off button in the app&apos;s header (loudness = your system volume). Alerts/day: Settings.</p>
+    {/* T-3937: per-family tones, volume and voice live on System › Health, Chrome notifications (components/alerts-global/SoundSettings) */}
+    <p className={styles.state} data-testid="desk-help-sound">{SOUND_HELP}</p>
     <h3>Tour</h3>
     <button type="button" className="ui-btn" data-testid="desk-tour-start" onClick={() => { drawer.close(); onTour(); }}>
       {`Take the tour (${TOUR.STEPS.length} steps)`}</button>
