@@ -5,6 +5,7 @@
 export const CHIP_GLOSSARY = [
   ['Blocks · no override', 'A gate that blocks with no override.', 'The F&O ban, the quote against the levels, the expiry and the market session.', 'the risk settings'],
   ['Blocks · unless you write a reason', 'A gate that blocks unless you write a reason.', 'The reason has a minimum length and is logged and reviewed; e.g. the chase limit or the spread.', 'the risk settings'],
+  ['In use by code', 'Code reads this value and acts on it; it is not a gate on an idea.', 'A schedule, a limit or what is delivered.', 'the settings registry'],
   ['Warns only', 'Shown, never blocks.', 'Information only: it gates nothing.', 'owner decision: personal limits are advisory'],
   ['No effect', 'Shown, and not a protection.', 'No code reads it, or no blocking path does; changing it changes nothing.', 'the settings registry'],
 ];

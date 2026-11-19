@@ -60,6 +60,12 @@ STATIC_KEYWORD_MAP: list[tuple[str, str]] = [
     ("power grid", "POWERGRID"), ("ntpc", "NTPC"), ("ongc", "ONGC"),
     ("coal india", "COALINDIA"),
     ("maruti", "MARUTI"), ("mahindra", "M&M"), ("m&m", "M&M"),
+    # T-4218 (live 19 Nov 2026: the NSE filing of "Mahindra & Mahindra Financial Services Limited" shown under M&M): the
+    # instrument list abbreviates that company's name ("MAHINDRA & MAHINDRA FIN SERV"), so its full name did not match
+    # and "mahindra & mahindra" (M&M) took the story. Its names, for M&MFIN while it is traded; OTHER_NAMES blocks them
+    # when it is not.
+    ("mahindra & mahindra financial services", "M&MFIN"), ("mahindra finance", "M&MFIN"),
+    ("m&m financial services", "M&MFIN"), ("m&m finance", "M&MFIN"),
     ("bajaj auto", "BAJAJ-AUTO"), ("bajaj finance", "BAJFINANCE"),
     ("sun pharma", "SUNPHARMA"), ("dr reddy", "DRREDDY"),
     ("cipla", "CIPLA"), ("ultratech", "ULTRACEMCO"),
@@ -107,7 +113,9 @@ OTHER_NAMES: list[str] = ["anand mahindra", "kotak mahindra", "sbi clerk", "sbi 
                           "sbi investigating", "sbi investigates", "north carolina sbi",
                           "japan's sbi", "japan’s sbi", "sbi shinsei", "sbi vc trade", "sbi remit", "sbi sumishin",
                           "sbi digital asset",
-                          "mahindra logistics"]
+                          "mahindra logistics",
+                          "mahindra & mahindra financial services", "mahindra finance", "m&m financial services",
+                          "m&m finance", "mahindra & mahindra financial", "mahindra & mahindra fin"]
 
 # T-3814 reopened (live 19 Nov 2026: SBIN led with "South Korea's Samsung SDI to Roll Out AI Diagnostics 'SBI' Across
 # SBB ESS Line" and held "SBI headquarters expansion in Raleigh"): a stock's short name that another body elsewhere

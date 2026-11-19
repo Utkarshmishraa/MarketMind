@@ -20,6 +20,11 @@ export function settingValue(row) {
   // copy of it, used only for plain values
   const raw = row?.value !== null && typeof row?.value === 'object' ? row.value : (row?.display ?? row?.value);
   if (raw === null || raw === undefined || raw === '') return {text: 'Not recorded', lines: null, title: ''};
+  // T-4218 (AI settings rows 'not set · Blocks'): the ideas service read no value for this setting and the registry holds
+  // no default for it; the row says that, never a bare 'not set' beside a claim of what it does
+  if (raw === 'not set' && !row?.secret) {
+    return {text: row?.origin === 'missing from file' ? 'Missing from its settings file' : 'Not set · no default is recorded for it', lines: null, title: ''};
+  }
   if (typeof raw === 'object' && !Array.isArray(raw)) {
     const resolved = {};
     const titles = [];

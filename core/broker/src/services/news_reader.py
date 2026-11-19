@@ -137,6 +137,9 @@ def to_legacy_page(body: dict) -> dict:
 # most _timeout(); (2) after a call that did not answer, ai is not asked again for AIAD_RETRY_SECONDS: the stored
 # headlines are served at once, labelled STALE with the same reason. One retry per window finds ai back.
 AIAD_RETRY_SECONDS = 60.0
+# T-4217 (live 19 Nov 2026, 16:05-16:22: ai answered HTTP 429 to the broker's reads and News printed "No configured news
+# sources responded"): a 429 is ai's budget per calling service, not a failure of its news; the page says so in these words
+SLOW_DOWN = "the AI service asked us to slow down"
 _DOWN: dict[str, Any] = {}          # {"until": monotonic deadline, "why": reason}
 _POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="aiad-news")
 
@@ -168,6 +171,13 @@ def _from_aiad(params: dict) -> tuple[dict | None, str]:
         _DOWN.update(until=time.monotonic() + AIAD_RETRY_SECONDS, why=why)
         return None, why
     _DOWN.clear()
+    if response.status_code == 429:   # T-4217: ai's budget per calling service; ask again after its Retry-After, serve what we hold
+        try:
+            wait = min(60.0, max(1.0, float(getattr(response, "headers", {}).get("Retry-After") or AIAD_RETRY_SECONDS)))
+        except (TypeError, ValueError, AttributeError):
+            wait = AIAD_RETRY_SECONDS
+        _DOWN.update(until=time.monotonic() + wait, why=SLOW_DOWN)
+        return None, SLOW_DOWN
     if response.status_code != 200:
         return None, f"AI service refused the news read (HTTP {response.status_code})"
     try:
@@ -239,6 +249,12 @@ def _page(params: dict) -> tuple[dict | None, str]:
     try:
         page = _PAGES.get(key).value
     except _NoPage as exc:
+        held = _PAGES.peek(key) if str(exc) == SLOW_DOWN else None
+        if held is not None:   # T-4217: the last page ai gave, labelled, beats the old store (empty since its writer went)
+            at = held.measured_at.isoformat(timespec="seconds")
+            return {**held.value, "items": list(held.value["items"]),
+                    "freshness": {**held.value["freshness"], "status": "STALE",
+                                  "reason": f"{SLOW_DOWN}: showing the last headlines it gave, read {at}"}}, ""
         return None, str(exc)
     return {**page, "items": list(page["items"])}, ""
 
@@ -280,6 +296,7 @@ def _stored(reason: str, **kw: Any) -> dict:
     payload["freshness"] = {"status": "STALE", "source": "server-store",
                             "asOf": market_feed.stored_as_of(),
                             "reason": f"{LOCAL_COPY_NEWS} (read-only)" if local
+                            else f"{reason}: showing stored headlines (read-only)" if reason == SLOW_DOWN
                             else f"{reason}; showing the last stored headlines (read-only)", "contract": None}
     return payload
 

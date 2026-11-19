@@ -39,7 +39,7 @@ import {plain, plainText} from '@/lib/plain-words';
 import {ContractLink} from '@/components/chart/quick-view-context';
 import {useAiStatus} from '../useAiStatus';
 import {ACCEPTED_LAG, countLine, failureCounts, FIRST_OFFSETS, FIRST_PAGE_SIZE, mapFeed, pageLimit, rowTime, WINDOWS, type StoryView} from './model';
-import {groupBySymbol, holdingsAbout, HOLDINGS_NEWS_LIMIT, leadStories, movePct, moveFacts, MOVE_UNAVAILABLE, namesOffsets, namesReadState, namesView, symbolsNeedingPrice, TIE_WORD, widelyReported, type HoldingsRead, type SymbolRow} from './priority';
+import {groupBySymbol, holdingsAbout, HOLDINGS_NEWS_LIMIT, leadStories, movePct, moveFacts, MOVE_UNAVAILABLE, moveWhyShort, namesOffsets, namesReadState, namesView, symbolsNeedingPrice, TIE_WORD, widelyReported, type HoldingsRead, type SymbolRow} from './priority';
 import StoryBriefing from './StoryBriefing';
 import {useNewsMine} from './useNewsMine';
 import {newsCardPlan, newsKpis, ROWS_IN_CARD, worldCardPlan, worldKpis, type CardPlan} from './news-screens';
@@ -59,7 +59,7 @@ const toneOf = (pct: number | null) => (pct === null ? 'info' : pct > 0 ? 'up' :
 export function Move({pct, session = '', reason = ''}: {pct: number | null; session?: string; reason?: string}) {
   const t = movePct(pct);
   return t ? <span className={`ui-tone ${own.move}`} data-tone={toneOf(pct)} data-testid="news-move" title={`${t} ${session ? `on ${session}, the last session` : 'today'}`}>{t}{session ? ` · ${session}` : ''}</span>
-    : <span className={own.moveNa} data-testid="news-move" title={reason || MOVE_UNAVAILABLE}>move n/a</span>;
+    : <span className={own.moveNa} data-testid="news-move" title={reason || MOVE_UNAVAILABLE}>move n/a · {moveWhyShort(reason)}</span>;
 }
 
 /** T-3099: the honest line when the feeds gave no text: what exists, and where the rest is. */
@@ -462,7 +462,7 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   const firstBody = bodies[0] as (NewsPageBody & {freshness?: {status?: string; source?: string; reason?: string; asOf?: string}}) | undefined;
   const state = newsState({error: first.isError ? (first.error instanceof Error ? first.error.message : 'read failed') : '',
     total: Number(firstBody?.total || 0), matching: feed.matching, items: bodies.flatMap((b) => (b?.items || []) as Array<{marks?: unknown}>),
-    freshness: firstBody?.freshness || null, filtersOn: filtersOn(filters) || Boolean(search.trim()) || Boolean(focus)});
+    freshness: firstBody?.freshness || null, filtersOn: filtersOn(filters) || Boolean(search.trim()) || Boolean(focus), focus: focus || undefined});
   const top = <>{toolbar}{first.isPending ? null : <NewsStateChip state={state} />}</>;
   const label = tab === 'india' ? 'News · India' : 'News · World';
   return (

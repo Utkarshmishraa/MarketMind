@@ -27,6 +27,19 @@ export const OTHER_PRICED = 14;
 /** why an other stock further down the card has no move (its hover) */
 export const OTHER_NOT_PRICED = `Prices are read for your own stocks, today’s ideas and the first ${OTHER_PRICED} other stocks.`;
 
+/** T-4218 (live 19 Nov 2026: holdings and ideas rows said "move n/a" and the reason was on hover only): the reason in two
+ *  or three words, drawn beside "move n/a", from the reason the row carries. */
+export function moveWhyShort(reason?: string | null): string {
+  const r = String(reason || '');
+  if (!r || r === MOVE_UNAVAILABLE) return 'not read yet';
+  if (r === OTHER_NOT_PRICED) return 'not priced here';
+  if (/failed/i.test(r)) return 'price read failed';
+  if (/still being read|not been read/i.test(r)) return 'not read yet';
+  if (/market is closed/i.test(r)) return 'no close stored';
+  if (/no price|stored price|no earlier close|did not answer/i.test(r)) return 'no quote';
+  return 'not read yet';
+}
+
 /** `session`: the closed session the move belongs to ("Fri 6 Nov"), empty for today's; `reason`: why it is not known. */
 export interface StockMove {pct: number | null; text: string; session?: string; reason?: string}
 /** `note`: the plain line of a symbol of yours with no story (it was checked, or why it could not be). */
@@ -215,7 +228,7 @@ function rowOf(symbol: string, list: ReadonlyArray<StoryView>, mine: Mine): Symb
   const sorted = [...list].sort(newestFirst);
   const pct = mine.moves?.has(symbol) ? (mine.moves.get(symbol) as number) : null;
   const note = mine.notes?.get(symbol) || {};
-  const reason = note.reason || (tie === 'other' ? OTHER_NOT_PRICED : MOVE_UNAVAILABLE);
+  const reason = note.reason || (tie === 'other' ? OTHER_NOT_PRICED : `The price of ${symbol} has not been read yet.`);
   return {symbol, tie, ties: ties.length ? ties : ['other'], why: ties.length === 2 && ties[0] === 'position' && ties[1] === 'holding'
     ? `You hold ${symbol} and have an open position in it` : WHY[tie](symbol),
   move: {pct, text: moveText(pct, note.session), session: note.session || '', reason: pct === null ? reason : ''},

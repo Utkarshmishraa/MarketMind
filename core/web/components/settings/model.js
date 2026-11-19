@@ -224,7 +224,7 @@ export function enforcementChip(row, gate, check = CHECK_FOR[row?.id]) {
     if (row?.id === 'rules.risk_gate_mode') {
       return row.value === 'enforce' ? make('ENFORCED', 'Blocks when unsure', 'ok') : make('ADVISORY', `Warns only (${row.value ?? 'mode unknown'})`, 'act');
     }
-    return make('ENFORCED', 'Blocks', 'ok');
+    return make('ENFORCED', 'In use by code', 'ok');   // T-4218: not every enforced row is a gate; only a gate check says Blocks
   }
   if (enf === 'ADVISORY') {
     if (row?.id === 'limits.guardrails_enabled' && row.value === false) return make('ADVISORY_OFF', 'Warns only · off', 'mute');

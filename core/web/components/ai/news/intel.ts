@@ -61,7 +61,9 @@ export function storedReadWhy(reason?: string | null): {text: string; short: str
   const r = String(reason || '');
   if (/local copy/i.test(r)) return {text: 'Stored news, not refreshed on the local copy', short: 'local copy, not refreshed'};
   if (/AI is off|not configured|unreachable/i.test(r)) return {text: 'AI is off, so the news store was not read', short: 'AI is off'};
-  if (/store could not be read/i.test(r)) return {text: 'The news store could not answer this read', short: 'store gave no answer'};
+  // T-4217: ai's budget per calling service (HTTP 429), said as it is, with the stored headlines that stand in
+  if (/slow down/i.test(r)) return {text: 'The AI service asked us to slow down', short: 'AI asked us to slow down'};
+  if (/store could not be read/i.test(r))return {text: 'The news store could not answer this read', short: 'store gave no answer'};
   if (/timeout|deadline|timed out/i.test(r)) return {text: 'This news read took too long', short: 'read took too long'};
   return {text: 'The news service gave no usable answer to this read', short: 'no usable answer'};
 }
@@ -70,6 +72,8 @@ export interface FeedFacts {
   error?: string; total: number; matching: number; items: Array<{marks?: unknown}>;
   freshness?: {status?: string | null; source?: string | null; reason?: string | null; asOf?: string | null} | null;
   filtersOn: boolean;
+  /** the index or stock the page is narrowed to (?symbol=), named when it has no stories */
+  focus?: string;
 }
 export type NewsStateId = 'ok' | 'none-found' | 'none-available' | 'source-unavailable' | 'stale' | 'pending';
 
@@ -89,7 +93,10 @@ export function newsState(f: FeedFacts): {id: NewsStateId; text: string; pending
       text: `${why} · ${f.items.length ? 'showing older stored headlines only' : 'no stored headlines for this choice'}`};
   }
   if (!f.total && !f.filtersOn) return {id: 'none-available', text: 'No news available yet · the feed has stored none', pending};
-  if (f.filtersOn && (!f.total || !f.matching)) return {id: 'none-found', text: 'No news found for these filters', pending};
+  if (f.filtersOn && (!f.total || !f.matching)) {
+    // T-4217: the service answered and holds no story for this index or stock in the window: said so, not "no usable answer"
+    return {id: 'none-found', text: f.focus ? `No stories for ${f.focus} in this window` : 'No news found for these filters', pending};
+  }
   if (fresh.status === 'STALE') {
     const at = fresh.asOf && Number.isFinite(Date.parse(fresh.asOf)) ? ` · last update ${istDateTime(fresh.asOf)} IST` : '';
     return {id: 'stale', text: `News data stale${at}${pend}`, pending};

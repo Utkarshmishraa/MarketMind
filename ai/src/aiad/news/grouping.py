@@ -31,6 +31,13 @@ _NOT_NEWS = re.compile(r"share price, stock price|live streaming|where to watch|
                        r"share price (today )?live\b|"
                        r"\b(clerk|po|apprentice) (prelims|mains|result|exam|admit card|recruitment|notification|"
                        r"scorecard|cut[- ]?off)|\badmit card\b|\bscorecard\b", re.I)
+# T-4218 (live 19 Nov 2026: the newest SBIN story was a Hindi Zee Business promo): an item whose headline is written mostly
+# in another script (Hindi video and promo pages) cannot be matched to a company by the name rule, which reads Latin
+# names, and this page is English; and a promo asks to subscribe, download an app or join a channel.
+_NON_LATIN = re.compile(r"[Ͱ-῿⺀-￯]")
+_LATIN = re.compile(r"[A-Za-z]")
+_PROMO = re.compile(r"\b(subscribe (to|now|and)|download (the |our )?(\w+ ){0,3}app|join (our |us on )?(telegram|whatsapp)|"
+                    r"follow us on|click here to|watch (the )?video)\b", re.I)
 _MARKET_WORD = re.compile(
     r"\b(stocks?|shares?|sensex|nifty|markets?|nse|bse|sebi|rbi|ipo|q[1-4]|fy\d*|profit|loss|revenue|earnings|results|"
     r"dividend|brokerages?|bank|banks|rupee|dollar|crude|oil|gold|silver|inflation|gdp|tariffs?|fed|bonds?|yields?|"
@@ -132,8 +139,10 @@ def is_not_news(story: dict) -> bool:
     """A price page, a sports stream or a chart widget; or a general feed's story with no market subject (NDTV Profit's
     feed also carries film and sport). A story naming a stock always stays."""
     title = str(story.get("title") or "")
-    if _NOT_NEWS.search(title):
+    if _NOT_NEWS.search(title) or _PROMO.search(title):
         return True
+    if len(_NON_LATIN.findall(title)) > len(_LATIN.findall(title)):
+        return True   # T-4218: a headline mostly in another script (the page and the name rule are English)
     if story.get("topic") in ROUTINE and official.is_official(story.get("source_id")):
         return True   # T-3609: a fund NAV, a newspaper copy or a compliance certificate is a filing, not market news
     feeds = (story.get("provenance") or {}).get("feed_ids") or [story.get("source_id")]

@@ -25,6 +25,13 @@ export interface NewsKpi {
   asOf?: string | null; staleAfterS?: number; state?: 'ok' | 'act' | 'crit' | 'dec' | 'info'; help: string; source: string;
 }
 
+/** T-4218 (live 19 Nov 2026: "Partial · 2 failed" named nothing): the failed feeds by name, the first three and how many
+ *  more. The tile's line has room for "2 failed" only, so the names are in its hover; the drawer names each source with
+ *  its reason. */
+export function failedNamesLine(failures: ReadonlyArray<FailedSource>): string {
+  return `${failures.slice(0, 3).map((f) => f.source).join(', ')}${failures.length > 3 ? ` +${failures.length - 3} more` : ''}`;
+}
+
 /** The stale limit of the feed: it is re-read every minute; 15 minutes without a fetch is stale. */
 export const NEWS_STALE_AFTER_S = 900;
 
@@ -93,7 +100,7 @@ export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {storie
       : aiBusy ? ['OK', aiBusy, 'info'] : ['OK', outlets ? `${outlets} outlets` : 'all read', 'ok'];
   // T-3814 (owner 17 Nov 2026: "Partial · 2 failed" said nothing): the tile's hover names the kinds that failed; its
   // drawer names each source, why, its last good answer and what the reader misses
-  const failedWhat = failures.length && !aiOff && !ing.refreshing ? `Failed: ${failureCounts(failures)} · open for each source and what it costs` : undefined;
+  const failedWhat = failures.length && !aiOff && !ing.refreshing ? `Failed: ${failedNamesLine(failures)} (${failureCounts(failures)}) · open for each source and what it costs` : undefined;
   const feedKpi: NewsKpi = {id: i4, label: l4, value: feed[0], change: feed[1], reason: failedWhat, state: feed[2] as NewsKpi['state'], help: h4, source: s4, failures, outlets, ...base};
   const marketKpi: NewsKpi = {id: i2, label: l2, value: String(view.market.length), unit: view.market.length === 1 ? 'story' : 'stories', state: 'info', help: h2, source: s2, ...base};
   const newest = agoParts(newestOf(stories), now);

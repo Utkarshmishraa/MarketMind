@@ -28,8 +28,8 @@ describe('the Feed tile and drawer name what failed and what it costs', () => {
   it('counts the failures by kind on the tile\'s hover', () => {
     const feed = newsKpis([{fetchedAt: '2026-11-17T02:59:00Z', ingestion, items: []} as any],
       {stories: [], view: {mine: [], watch: [], other: [], market: []}, now: NOW}).find((k) => k.id === 'feed');
-    // old: "3 failed" and nothing more
-    expect(feed).toMatchObject({value: 'Partial', change: '3 failed', reason: 'Failed: 2 Google searches · 1 official · open for each source and what it costs'});
+    // old: "3 failed" and nothing more; T-4218: the hover names the feeds
+    expect(feed).toMatchObject({value: 'Partial', change: '3 failed', reason: 'Failed: Google India Feed 003, Google Global Feed 024, NSE board meetings (2 Google searches · 1 official) · open for each source and what it costs'});
   });
   it('says why in plain words, since when, and what the reader misses', () => {
     const [google, , nse] = failedSources(ingestion, '2026-11-17T02:59:00Z');
