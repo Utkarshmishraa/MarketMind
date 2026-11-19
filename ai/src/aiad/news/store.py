@@ -336,7 +336,26 @@ def _tag_evidence(map_key: int, keyword_map: list[tuple[str, str]], google: bool
     return held
 
 
-def verified_tags(stories: list[dict]) -> list[dict]:
+def _tag_context() -> tuple:
+    """The name list the resolver reads (map, its shared names, a key for the kept answers), looked up once per read: a
+    lookup per story was 77 microseconds each (the universe file's path, the name list's copies) over every story."""
+    from aiad.news import sources
+
+    keyword_map = sources.keyword_ticker_map()
+    return keyword_map, tuple(sources.ambiguous_names()), hash(tuple(keyword_map))
+
+
+def _tags_of(story: dict, ctx: tuple) -> dict:
+    """The resolver's answer for one stored story (kept per text: _tag_evidence)."""
+    from aiad.news import collector, official
+
+    keyword_map, shared, map_key = ctx
+    source_id = story.get("source_id", "")
+    return _tag_evidence(map_key, keyword_map, collector.is_google_item(source_id, story.get("url") or ""),
+                         story.get("title", ""), story.get("summary", ""), official.is_filing(source_id), shared)
+
+
+def verified_tags(stories: list[dict], ctx: tuple | None = None) -> list[dict]:
     """T-1882: each story's stock tags re-checked against its own headline and lede on every read, so a tag stored by an
     older collector (Google's related-coverage list, a joined report's stocks, "SBI Securities" as SBIN) is dropped
     without waiting for the story to be seen again.
@@ -349,16 +368,10 @@ def verified_tags(stories: list[dict]) -> list[dict]:
     ARE the resolver's answer of today, whatever the stored row holds, so the chips and the ``entity`` can never
     disagree; a company a news provider linked the story to (T-4118, Drishti names every company of a roundup) is
     served as a mention, never a tag."""
-    from aiad.news import collector, official, sources
-
-    keyword_map = sources.keyword_ticker_map()
-    shared = tuple(sources.ambiguous_names())
-    map_key = hash(tuple(keyword_map))
+    ctx = ctx or _tag_context()
     out = []
     for story in stories:
-        source_id = story.get("source_id", "")
-        tags = _tag_evidence(map_key, keyword_map, collector.is_google_item(source_id, story.get("url") or ""),
-                             story.get("title", ""), story.get("summary", ""), official.is_filing(source_id), shared)
+        tags = _tags_of(story, ctx)
         stored = list(story.get("symbols") or [])
         kept = list(tags["symbols"])
         linked = [e["symbol"] for e in provider_links(story)]
@@ -421,10 +434,12 @@ def recent_runs(conn: sqlite3.Connection, limit: int = 20) -> list[dict]:
              "new": r[6], "error_count": len(json.loads(r[7] or "[]"))} for r in rows]
 
 
-def ingestion(conn: sqlite3.Connection) -> dict:
-    """The last run's counts and errors, and (T-3609) each official and publisher feed's own health."""
+def ingestion(conn: sqlite3.Connection, now: datetime | None = None) -> dict:
+    """The last run's counts and errors, and (T-3609) each official and publisher feed's own health, as of ``now`` (the
+    page's own clock: a page asked for a given time judged the feeds by the wall clock, so a fixed-clock test of a feed's
+    health passed on its day only until 45 minutes had gone by)."""
     from aiad.news import health
-    sources = health.view(conn)
+    sources = health.view(conn, now)
     last = conn.execute("SELECT run_at, source_ok, source_total, raw, errors_json FROM news_runs ORDER BY run_at DESC LIMIT 1").fetchone()
     ok = conn.execute("SELECT MAX(run_at) FROM news_runs WHERE status = 'OK'").fetchone()
     if not last:
@@ -473,7 +488,7 @@ def symbol_counts(conn: sqlite3.Connection, *, window_hours: int = 24, now: date
             row["stories"] += 1
             if story["_ts"] > row["_ts"]:
                 row.update(latest_at=story["_at"], _ts=story["_ts"])
-    info = ingestion(conn)
+    info = ingestion(conn, now)
     last_ok = epoch_of(info.get("last_ok_at"))
     if last_ok is None:
         status, reason = "UNAVAILABLE", "no news has been ingested by the AI service yet"
@@ -530,10 +545,32 @@ def _window_groups(conn: sqlite3.Connection, hours: int, now: datetime) -> list[
         return groups
 
 
+_VISIBLE: dict[tuple[bool, int], tuple[list, list, list]] = {}   # (owner, id(window)) -> (window, visible groups, news groups)
+_VISIBLE_MAX = 6    # a few windows by two readers; the oldest goes first, and a news run drops them all (warm_default_window)
+
+
+def _visible_news(window: list, owner: bool) -> tuple[list, list]:
+    """The window's groups this reader may see, and of those the ones that are news. Pure in the window, so they are kept
+    for the window object (a read of every page of a long list, and every window switch, redid it for ~4,000 groups each:
+    owner-only check and the not-news patterns, about 0.1 s a page). A new window object replaces the entry."""
+    from aiad.news import grouping
+
+    held = _VISIBLE.get((owner, id(window)))
+    if held is not None and held[0] is window:
+        return held[1], held[2]
+    visible = window if owner else [g for g in window if public_view(g[0]) is not None]
+    news = [g for g in visible if not grouping.is_not_news(g[0])]
+    while len(_VISIBLE) >= _VISIBLE_MAX:
+        del _VISIBLE[next(iter(_VISIBLE))]
+    _VISIBLE[(owner, id(window))] = (window, visible, news)
+    return visible, news
+
+
 def warm_default_window(conn: sqlite3.Connection, now: datetime) -> None:
     """After a news run: the page's default window is ready before the next read; the other windows are let go."""
     for key in [k for k in _WINDOWS if k[0] == str(db_path()) and k[1] != DEFAULT_WINDOW_HOURS]:
         del _WINDOWS[key]
+    _VISIBLE.clear()   # the old windows' groups are let go with them
     _window_groups(conn, DEFAULT_WINDOW_HOURS, now)
 
 
@@ -566,7 +603,7 @@ def story_group(conn: sqlite3.Connection, key: str, now: datetime | None = None)
     return [story]
 
 
-def _about(story: dict, terms: list[str]) -> bool:
+def _about(story: dict, terms: list[str], ctx: tuple | None = None) -> bool:
     """A story that names one of `terms`: by its stock tags, or (an index is rarely tagged) as a word of its headline.
     T-3571: "NSE/BSE" in a headline names the exchange, not BSE Ltd (collector.mask_exchange_mentions)."""
     from aiad.news import collector
@@ -576,7 +613,7 @@ def _about(story: dict, terms: list[str]) -> bool:
     stored = set(terms) & set(story.get("symbols") or [])
     # T-4174: a stored tag is only a lead (an older collector, an older name list); the resolver's answer of today
     # decides, as it does for the tags the page serves (verified_tags), so the total and the page agree
-    if stored and stored & set(verified_tags([story])[0]["symbols"]):
+    if stored and stored & set(_tags_of(story, ctx or _tag_context())["symbols"]):
         return True
     title = collector.mask_exchange_mentions(str(story.get("title") or "")).upper()
     return bool(_headline_words(tuple(terms)).search(title))
@@ -606,10 +643,7 @@ def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = Fal
     from aiad.news import grouping, marks
 
     now = now or datetime.now(UTC)
-    window = _window_groups(conn, max(24, min(720, window_hours)), now)
-    if not owner:
-        window = [g for g in window if public_view(g[0]) is not None]
-    news = [g for g in window if not grouping.is_not_news(g[0])]
+    window, news = _visible_news(_window_groups(conn, max(24, min(720, window_hours)), now), owner)
 
     def count(s: dict) -> int:
         return int((s.get("provenance") or {}).get("source_count") or 0)
@@ -631,17 +665,20 @@ def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = Fal
         candidates = [g for g in candidates if g[0].get("symbols")]
     terms = [t.strip().upper() for t in str(about or "").split(",") if t.strip()]
     if terms:
-        candidates = [g for g in candidates if _about(g[0], terms)]
+        ctx = _tag_context()
+        candidates = [g for g in candidates if _about(g[0], terms, ctx)]
     candidates = marks.apply_filters(conn, candidates, now, category=category, severity=severity,
                                      official_only=official_only, source=source, sector=sector)
     # the tags of each report are re-checked here (verified_tags: only the page, it is the slow part), then joined
     cut = candidates[offset: offset + limit]
-    paged = [{**grouping.merged_story(verified_tags(g[1])), "marks": m} for g, m in zip(cut, marks.marks_for(conn, cut, now))]
+    tag_ctx = _tag_context()
+    paged = [{**grouping.merged_story(verified_tags(g[1], tag_ctx)), "marks": m}
+             for g, m in zip(cut, marks.marks_for(conn, cut, now))]
     if not owner:
         paged = [public_view(s) for s in paged]
     has_more = offset + limit < len(candidates)
     merged = [g[0] if owner else public_view(g[0]) for g in candidates]
-    info = ingestion(conn)
+    info = ingestion(conn, now)
     if not owner:
         info["sources"] = [s for s in info["sources"] if not s.get("owner_only")]
     from aiad.news import universe
