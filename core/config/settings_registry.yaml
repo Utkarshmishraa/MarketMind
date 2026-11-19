@@ -10877,6 +10877,32 @@ settings:
   enforcement_evidence: 'shared/contracts/kite_session.py load_accounts (a malformed block, or any field other than id, label and role, is an import error); core/trades/tests/test_t3311_second_kite_account.py; core/market_data/tests/test_t3391_two_keys.py.'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change. A second account also needs its own Kite Connect app, its session file and a daily login (local-data/reviews/2026-11-12-second-kite-account.md).'
+- id: data.kite_read_spread
+  group: data
+  source:
+    kind: yaml
+    file: core/config/kite_limits.yaml
+    path: read_spread
+  default:
+    enabled: true
+    families: [quote, historical]
+    sticky_slack_seconds: 2.0
+  label: Quotes and history on the Kite key with the most free budget
+  meaning: 'Owner decision 19 Nov 2026 (T-3857, "spread quotes across both Kite keys"): with two keys logged in, every quote read and every urgent / normal history read goes on the key whose queue in that family is shortest (each key spends only its own budget, data.kite_limits per key); a read answered 429 is sent once more on the other key. Bulk history keeps data.kite_bulk_spread. families: which endpoint classes are spread. sticky_slack_seconds: a candle read keeps its instrument on one key unless that key''s queue is this much longer. enabled false = the fixed routing (the book''s key first, a 429 never moves). One key logged in = as before.'
+  unit: switch; list; seconds
+  range: enabled true or false; families a non-empty list of quote, historical; 0 <= sticky_slack_seconds <= 60
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'T-3857 (19 Nov 2026): The owner''s switch and decision; sticky_slack_seconds is an ARCHITECT value (UNCALIBRATED), operations not a market claim.'
+  enforcement: ENFORCED
+  enforcement_evidence: 'market_data/kite.py load_read_spread (a missing or malformed block is an error at start), KiteClient._send / _by_free_budget; core/market_data/tests/test_t3857_read_spread.py.'
+  decided_by: USER
+  evidence:
+  - url: https://kite.trade/docs/connect/v3/exceptions/
+    title: 'Kite Connect 3 / API documentation: Exceptions and errors, API rate limit (Quote 1req/second, Historical candle 3req/second; 429 Too many requests)'
+    retrieved: '2026-10-23'
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'The switch is the owner''s (default on). sticky_slack_seconds 2 is an ARCHITECT value, not tuned: tune from /health kite_keys.read_spread and each key''s quote use.'
 - id: data.kite_bulk_spread
   group: data
   source:
