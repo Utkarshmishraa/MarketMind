@@ -15,8 +15,8 @@ describe('FT-32 one IST stamp', () => {
 
 describe('FT-40 event labels are words', () => {
   it('humanises enum names', () => {
-    expect(eventName('PERSONAL_OPENED')).toBe('Personal opened');
-    expect(eventName('TRAIL_MOVED')).toBe('Trail moved');
+    expect(eventName('PERSONAL_OPENED')).toBe('Position opened');   // T-4170: plain words, not the service's code word
+    expect(eventName('TRAIL_MOVED')).toBe('Stop trailed');
     expect(eventName(undefined)).toBe(DASH);
   });
 });

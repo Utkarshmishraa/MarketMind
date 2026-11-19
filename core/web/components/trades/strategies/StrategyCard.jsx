@@ -202,7 +202,20 @@ export function strategyTitle(s) {
   if (legs.length === 1) return `${names[0]} · ${sides[0]}`;
   const root = String(s?.underlying || '');
   const short = n => (root && n.startsWith(`${root} `) ? n.slice(root.length + 1) : n);
+  // T-4170 (live 19 Nov: Strategies headed the pair "long Jan future + long Jan 60000 Put" while Open called the same
+  // pair "protective put"): a protective pair takes the market's name, the one Open uses (core/trades/hedges.py label)
+  const pair = protectiveName(s?.structure);
+  if (pair) return [`${root} ${pair}`.trim(), names.map(short).join(' + ')].join(' · ');
   return [root, names.map((n, i) => `${sides[i]} ${short(n)}`).join(' + ')].filter(Boolean).join(' · ');
+}
+
+const PROTECTIVE = {'LONG_FUTURE + LONG_PUT': 'protective put', 'LONG_EQUITY + LONG_PUT': 'protective put',
+  'SHORT_FUTURE + LONG_CALL': 'protective call', 'SHORT_EQUITY + LONG_CALL': 'protective call'};
+/** "protective put" / "protective call" for a base leg held with the bought option that covers it (either leg order),
+ *  the name the Open list gives the pair; null for any other structure. */
+export function protectiveName(structure) {
+  const parts = String(structure || '').split(' + ').filter(Boolean);
+  return parts.length === 2 ? PROTECTIVE[parts.join(' + ')] || PROTECTIVE[[...parts].reverse().join(' + ')] || null : null;
 }
 
 /** UI spec TS4: the lines of every card's "Ahead" (the forward view) once, in their first order, for one page card. */

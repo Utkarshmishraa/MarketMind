@@ -11,7 +11,7 @@ from typing import Any
 from shared.contracts import kite_session
 from shared.contracts.kite_session import account_meta, book_account, item_account
 from shared.contracts.session_date import IST
-from trades import view_file, view_lines
+from trades import fills_basis, view_file, view_lines
 from trades.personal_config import tracked_tag
 from trades.personal_rules import _parse
 from shared.contracts.numeric import parse_number
@@ -160,7 +160,7 @@ def closed_row(item: dict) -> dict:
             "r": parse_number(item.get("r_net")) if parse_number(item.get("r_net")) is not None else parse_number(item.get("r_multiple")),
             "entry_at": item.get("entry_at"), "exit_at": item.get("exit_at"), "day": _ist_day(item.get("exit_at")),
             "word": word,
-            "help": None if net is not None else (item.get("net_since_entry_reason") or "Its fills were not read."),
+            "help": None if net is not None else closed_unknown(item, entry, exit_),
             # owner 11 Nov 2026: the old list's Rule broken and No stop chips count these
             "broken": [c.get("label") or c.get("id") for c in ((item.get("review") or {}).get("checks") or [])
                        if isinstance(c, dict) and c.get("status") == "BROKEN"],
@@ -168,6 +168,20 @@ def closed_row(item: dict) -> dict:
             "gtt": (item.get("gtt_plan") or {}).get("vs"),   # T-3420: You vs the system's shadow GTT plan
             # T-3391: a tracked account's closed leg is labelled and kept out of the book's week
             **({"account": tag} if (tag := tracked_tag(item.get("position_key"))) else {})}
+
+
+def closed_unknown(item: dict, entry: float | None, exit_: float | None) -> str:
+    """Why a closed row has no net. T-4170 (live 19 Nov: "Net not known: ... (entry, exit or quantity unknown)" beside
+    "In 34.00 · Out 30.00 · 275 qty"): when the row shows its In, Out and quantity the missing part is the trade's
+    Kite fills (so its charges and exact result), never those three; the line says so and gives what they come to
+    before charges, labelled an estimate. Any other reason is the tracker's own."""
+    reason = item.get("net_since_entry_reason") or "Its fills were not read."
+    qty = parse_number(item.get("quantity"))
+    if reason != fills_basis.NO_FILLS_PNL_REASON or entry is None or exit_ is None or not qty:
+        return reason
+    gross = round(_sign(item.get("side")) * (exit_ - entry) * abs(qty), 2)
+    return ("its Kite fills were not read, so its charges and exact result are not known. From the In and Out shown: "
+            f"about {'+' if gross >= 0 else '-'}{view_file._money(gross)} before charges (an estimate)")
 
 
 def week_start(session: str) -> date:
