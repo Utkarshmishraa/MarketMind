@@ -10,10 +10,11 @@ Three rules, one module:
 - **The input lock** ``<data root>/backtest/.inputs.lock`` (a flock). The re-read holds it EXCLUSIVE for its whole run
   (it takes it before its first Kite read: market-data serves one settled read per token and session, so a read whose
   write would then be refused is lost). A replay (``backtest.core.cli run``: the after-close backtest_run, a deploy's
-  rebuild, a run by hand) holds it SHARED for its whole run. Both ask without waiting: busy = a plain refusal, the
-  scheduler asks again later (no wait loop here). The OS drops a flock when its process ends, crash or kill included,
-  so a dead holder never blocks; the body names the holder (pid, role, since) for the plain line and its age. Nothing
-  else takes it: market-data, the collector and the live services never wait on it.
+  rebuild, a run by hand) holds it SHARED for its whole run, and so does the options lane's nightly challenger for its
+  tuning (T-4095, ``backtest.research.challenger``). All ask without waiting: busy = a plain refusal, the scheduler asks
+  again later (no wait loop here). The OS drops a flock when its process ends, crash or kill included, so a dead holder
+  never blocks; the body names the holder (pid, role, since) for the plain line and its age. Nothing else takes it:
+  market-data, the collector and the live services never wait on it.
 - **The settled dependency** (``replay_wait``): while the session's re-read is due (shared.session.day_close_reread_due)
   and has not COMPLETED, and from ``REREAD_LEAD_MINUTES`` before it becomes due, a replay waits. Complete is only the
   re-read's own progress record (``REREAD_PROGRESS``, written by the job itself, so it survives a scheduler or container

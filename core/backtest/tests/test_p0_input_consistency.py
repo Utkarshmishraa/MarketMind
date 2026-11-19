@@ -152,8 +152,12 @@ def _changing_run(tmp_path, monkeypatch, *, change: bool):
     unit = incremental.UnitStore(tmp_path / "units", {"shared": "s", "parts": {}, "part_layers": {}, "part_symbols": {},
                                                      "gate_config_version": "v"})
 
+    rejected = tmp_path / "backtest" / "rejected_candidates.jsonl"
+    rejected.write_text('{"run": "the stored one"}\n', encoding="utf-8")   # T-4095: the last valid run's file
+
     def fake_run(config, root, symbols, intervals, layers, progress, regime_rows, rejected_candidates,
                  not_evaluated, **compute):
+        rejected_candidates.extend([{"layer": "EQUITY", "family": "X", "reason_code": "THIS_RUN"}])
         unit.save("EQUITY", "day", "INFY", {"trades": [], "trade_days": [], "rejected": [], "rejected_days": [],
                                             "gaps": [], "spans": [], "digest": "d"})
         if change:   # a writer outside the lock (a fetch run by hand) corrects a close mid-run
@@ -180,6 +184,10 @@ def test_a_file_changed_during_the_replay_invalidates_the_run_and_nothing_is_pub
     assert code == 1
     assert written == {} and gate == [] and not (tmp_path / "backtest" / "trades.jsonl").exists()
     assert queued == [("v9", "inputs changed during the run")]              # a clean recompute is queued
+    # T-4095: the rejected candidates of the invalid run are not published either (old code replaced the file while
+    # the trades file stayed the earlier run's, and the regime report and the metrics pack read the two together)
+    assert (tmp_path / "backtest" / "rejected_candidates.jsonl").read_text(encoding="utf-8") == '{"run": "the stored one"}\n'
+    assert not (tmp_path / "backtest" / "rejected_candidates.jsonl.tmp").exists()
     record = json.loads((tmp_path / "backtest" / "run_invalidated.json").read_text(encoding="utf-8"))
     assert any("universe/day/ACC.json" in line for line in record["changed"])
     # the finished unit stays reusable: kept under its own input digest, never deleted by the invalidation
@@ -190,6 +198,7 @@ def test_an_unchanged_run_publishes_as_before(tmp_path, monkeypatch):
     code, written, gate, queued, _ = _changing_run(tmp_path, monkeypatch, change=False)
     assert code == 0 and written and gate == [1] and queued == []
     assert not (tmp_path / "backtest" / "run_invalidated.json").exists()
+    assert "THIS_RUN" in (tmp_path / "backtest" / "rejected_candidates.jsonl").read_text(encoding="utf-8")
 
 
 def test_the_check_reuses_the_checkpoint_manifest(tmp_path):

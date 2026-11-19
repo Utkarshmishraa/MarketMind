@@ -38,7 +38,7 @@ from shared.contracts.kite_history import CONTINUOUS_SOURCE, READJUST_OVERLAP_DA
 from shared.contracts.option_contract import Contract
 from shared.session import IST
 from shared.contracts.bar import Bar, bars_from_kite
-from backtest.core import data_root, file_name, load_config
+from backtest.core import data_root, file_name, load_config, scheme_days
 from backtest.kite_session import MESSAGE as KITE_SESSION_MESSAGE, KiteSessionInvalid, raise_if_session_invalid
 
 log = logging.getLogger("backtest.core")
@@ -489,7 +489,8 @@ class Cache:
 
     def _checked(self, kind: str, symbol: str, rows: list[list]) -> list[list]:
         """T-2799: the merged series without invalid bars (``valid_candles``) and without the bars from before the
-        instrument's own series starts (``listing_start``) and (T-2811) without the intraday sessions whose bars are
+        instrument's own series starts (``listing_start``; T-4134: or its latest recorded scheme-of-arrangement ex-date,
+        ``scheme_days``) and (T-2811) without the intraday sessions whose bars are
         another instrument's (``foreign_sessions`` against the daily bars); what was dropped is kept in ``refused``
         (the coverage report prints it), never dropped silently."""
         index = _is_index(self.config, symbol)
@@ -499,12 +500,21 @@ class Cache:
         if in_range:
             kept = [r for r in kept if str(r[0])[:10] not in foreign]
         cut = listing_start(kept, index) if kind in INTERVAL_MINUTES or kind == "day" else None
+        # T-4134: the stock's latest recorded scheme-of-arrangement (demerger) ex-date: the stored bars before it are
+        # the company before the scheme, on another scale (HEG 728 -> 260 on 7 Sep 2026), so the series starts there
+        scheme = (scheme_days.series_start(symbol)
+                  if not index and (kind in INTERVAL_MINUTES or kind == "day") else None)
+        if scheme and (cut is None or scheme > cut):
+            cut = scheme
+        else:
+            scheme = None
         before = [r for r in kept if str(r[0])[:10] < cut] if cut else []
         if before:
             kept = kept[len(before):]
         if refused or before or in_range:
             self.refused[(kind, symbol)] = {"invalid": len(refused), "invalid_sample": refused[:3],
                                             "before_listing": len(before), "series_start": cut,
+                                            **({"scheme_day": scheme} if scheme and before else {}),
                                             **({"foreign_sessions": len(foreign), "foreign_bars": len(in_range),
                                                 "foreign_first": min(foreign), "foreign_last": max(foreign),
                                                 "foreign_sample": foreign[min(foreign)]} if in_range else {})}
