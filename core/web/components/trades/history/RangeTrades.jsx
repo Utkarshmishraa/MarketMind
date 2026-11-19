@@ -17,7 +17,7 @@ import {DEFAULT_ACCOUNT, withAccount} from '@/lib/account-choice';
 import {executionPattern} from '../execution';
 import FactTiles from '@/components/ui/FactTiles';
 import {ClosedFile} from '../TradeFile';
-import {amount, tone, whenText} from '../trades-words';
+import {amount, shortContract, tone, whenText} from '../trades-words';
 import styles from './History.module.css';
 import {Chip} from '@/components/ui';
 import DayInput from '@/components/ui/DayInput';
@@ -81,7 +81,7 @@ export default function RangeTrades({now = Date.now(), account = DEFAULT_ACCOUNT
           {sel ? <div data-testid="range-file"><ClosedFile row={sel} now={now} /></div> : null}
           {v.rows.length ? <ul className={styles.rangeList} data-testid="range-rows" aria-label="Trades in this range">{v.rows.map(r => <li key={r.id}>
             <button type="button" className={styles.rangeRow} aria-pressed={picked === r.id} data-word={r.word} onClick={() => setPicked(p => (p === r.id ? null : r.id))}>
-              <strong>{r.name}</strong> <span className={styles.rangeMoney} data-tone={tone(r.net)}>{amount(r.net)}</span>
+              <strong title={r.name}>{shortContract(r.name)}</strong> <span className={styles.rangeMoney} data-tone={tone(r.net)}>{amount(r.net)}</span>
               <span className={styles.rangeWhen}>{whenText(r.exit_at, now)}{r.account?.label ? ` · ${r.account.label}` : ''}</span></button>
           </li>)}</ul> : <p className={styles.dim}>No trades closed in this range. A day with no rows had no trades recorded; it is not a zero result.</p>}
         </>}

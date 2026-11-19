@@ -5,9 +5,9 @@
 // group card. Fixed SIMULATED data, no clock, no pixels.
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
-import {nextAction, planLine} from '../components/trades/trades-extras';
+import {nextAction, openPositions, planLine} from '../components/trades/trades-extras';
 import {priceLadder} from '../components/trades/price-ladder';
-import {HedgeGroup, OpenRow, openOrder, openPositions} from '../components/trades/TradesList';
+import {HedgeGroup, OpenRow, openOrder} from '../components/trades/TradesList';
 
 const CODE = /\bT-\d|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/;
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
@@ -58,7 +58,8 @@ describe('Trades: a hedged pair is one position', () => {
     expect(words).toMatch(/Break-even 58,526\.40/);
     expect(words).toMatch(/Covered below 60,000\.00/);
     expect(words).toMatch(/Protection paid .* worth/);
-    expect(words).toMatch(/Protection · BANKNIFTY JAN 60000 PE/);
+    expect(words).toMatch(/Protection · BANKNIFTY Jan 60000 Put/);   // T-3939: the page's one short contract name
+    expect(words).toMatch(/long BANKNIFTY JAN FUT protected by BANKNIFTY Jan 60000 Put/);
     expect(words).not.toMatch(CODE);
   });
   // owner 12 Nov 2026 ("values in card are not matching"): the put's ladder priced the pair stop 24,810 (a future's

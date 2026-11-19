@@ -35,7 +35,12 @@ function rungTitle(r, now) {
 export function TargetsCard({row, now}) {
   const lad = priceLadder(row);
   const moves = Array.isArray(row.file?.stop_moves) ? row.file.stop_moves : [];
-  const net = lad.rungs.some(r => r.netPerLot != null);
+  // T-3933 (live 17 Nov: Net / lot filled for Target 1-3, empty for Target 4..12): the column is drawn when every
+  // target on the ladder has its net per lot (the service's profit steps), never half filled; without it for some
+  // target the column is left out
+  const has = r => r.netPerLot != null;
+  const targetRungs = lad.rungs.filter(r => r.kind === 'target' && !r.missing);
+  const net = targetRungs.length ? targetRungs.every(has) : lad.rungs.some(has);
   const steps = lad.rungs.filter(r => r.kind === 'step');   // UI spec TO8: the per-lot milestones behind a fold
   const rung = r => <div key={r.key} role="row" className={styles.ladderRow} data-kind={r.kind} data-missing={r.missing ? 'true' : undefined}
     data-reached={r.reachedAt ? 'true' : undefined} data-testid={`ladder-${r.key}`} title={rungTitle(r, now)}>

@@ -116,18 +116,27 @@ def partial_exit(item: dict) -> str | None:
     return " · ".join([held, sold, f"open {sign(open_)} gross" if open_ is not None else "open not known"])
 
 
+def target_hits(item: dict) -> dict[int, dict]:
+    """{target number: its recorded hit {n, at, level, traded}} of one leg: the tracker's ``level_hits.targets``
+    (personal_rules.recorded_hits: a LIST of hits, each with its number ``n``). T-3887 (live 17 Nov: every passed
+    target of the ladder and of Ask's own-trade facts had no hit time): the list was read as a {number: hit} mapping,
+    a shape the tracker never serves, so no hit was ever found."""
+    hits = (item.get("level_hits") or {}).get("targets") if isinstance(item.get("level_hits"), dict) else None
+    return {h["n"]: h for h in hits or [] if isinstance(h, dict) and isinstance(h.get("n"), int)} \
+        if isinstance(hits, list) else {}
+
+
 def targets(item: dict) -> list[dict]:
     """Each target with the time it was reached (the recorded level hits), so a level reached and left is never shown
     as still to come."""
     levels = item.get("levels") if isinstance(item.get("levels"), dict) else {}
-    hits = ((item.get("level_hits") or {}).get("targets") or {}) if isinstance(item.get("level_hits"), dict) else {}
+    hits = target_hits(item)
     out = []
     for n, value in enumerate(levels.get("targets") or [], start=1):
         price = parse_number(value)
         if price is None:
             continue
-        hit = hits.get(n) or hits.get(str(n)) if isinstance(hits, dict) else None
-        out.append({"n": n, "price": price, "hit_at": (hit or {}).get("at") if isinstance(hit, dict) else None})
+        out.append({"n": n, "price": price, "hit_at": (hits.get(n) or {}).get("at")})
     # owner 12 Nov 2026 ("Nifty fut targets are not available"): the targets the rule's extension will add after the
     # last one is reached (trades.target_extension.planned), shown from the start and labelled planned
     plan = levels.get("planned") if isinstance(levels.get("planned"), dict) else {}

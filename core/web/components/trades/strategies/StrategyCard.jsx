@@ -9,7 +9,7 @@ import {DataTable, Chip} from '@/components/ui';
 import styles from './Strategies.module.css';
 import PayoffChart from './PayoffChart';
 import {RecoveryBody} from './RecoveryCard';   // owner 15 Nov 2026: chance to recover by expiry
-import {breakevenWords, chargesWords, closedGreeksWords, greekRows, inputLabels, legFacts, marginWords, netWords, movePct, pnlWords, points, moneyOrWord, stressTable,
+import {breakevenWords, chargesWords, closedGreeksWords, greekRows, inputLabels, legFacts, legName, marginWords, netWords, movePct, pnlWords, points, moneyOrWord, stressTable,
   whyUnknown} from './strategy-words';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {useFold} from '@/components/ui/use-viewer-prefs';
@@ -188,10 +188,21 @@ function StrategyFace({strategy, kind = 'confirmed', onConfirm = null, onDissolv
 const KIND_CHIP = {suggestion: ['Suggested', 'watch'], single: ['Single leg', 'mute']};
 export const INFO_FOOTER = 'Information only · no orders';
 
-/** UI spec TS3 (16 Nov: "Suggested grouping: long future + long p…" cut, then the same words in the body): the title is
- *  "BANKNIFTY · long future + long put"; whether it is a suggestion or a single leg is the chip. */
+const SIDE_WORD = {BUY: 'long', SELL: 'short'};
+/** UI spec TS3 (16 Nov: "Suggested grouping: long future + long p…" cut, then the same words in the body): the title
+ *  names the card; whether it is a suggestion or a single leg is the chip. T-3931 (live 17 Nov: four cards all titled
+ *  "NIFTY · long call", the strike only inside): the title names each leg's contract, its expiry and strike in the
+ *  page's short words: "NIFTY Nov 25150 Call · long", "BANKNIFTY · long Jan future + long Jan 60000 Put". Legs that
+ *  name no contract keep the structure's words ("NIFTY · long call + short call"). */
 export function strategyTitle(s) {
-  return [s?.underlying, structureWords(s?.structure) || 'legs'].filter(Boolean).join(' · ');
+  const legs = Array.isArray(s?.legs) ? s.legs : [];
+  const names = legs.map(legName);
+  const sides = legs.map(l => SIDE_WORD[String(l?.transaction_side || '').toUpperCase()]);
+  if (!legs.length || names.some(n => !n) || sides.some(w => !w)) return [s?.underlying, structureWords(s?.structure) || 'legs'].filter(Boolean).join(' · ');
+  if (legs.length === 1) return `${names[0]} · ${sides[0]}`;
+  const root = String(s?.underlying || '');
+  const short = n => (root && n.startsWith(`${root} `) ? n.slice(root.length + 1) : n);
+  return [root, names.map((n, i) => `${sides[i]} ${short(n)}`).join(' + ')].filter(Boolean).join(' · ');
 }
 
 /** UI spec TS4: the lines of every card's "Ahead" (the forward view) once, in their first order, for one page card. */

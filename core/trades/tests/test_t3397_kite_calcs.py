@@ -147,14 +147,14 @@ def _items():
     return items
 
 
-def test_the_pair_legs_are_asked_as_one_basket_and_a_tracked_pair_is_not_asked():
+def test_the_pair_legs_are_asked_as_one_basket_and_legs_of_two_accounts_are_not_asked():
     items = _items()
     by_id = {i["id"]: i for i in items}
     nifty = next(g for g in hedges.annotate(items) if g["underlying"] == "NIFTY")
     assert basket_legs(nifty, by_id) == (["NFO:NIFTY26JANFUT:BUY:75:NRML", "NFO:NIFTY26JAN25000PE:BUY:75:NRML"], None)
     by_id["nf"] = {**by_id["nf"], "account": {"id": "mother", "label": "Mother"}}
-    legs, why = basket_legs(nifty, by_id)
-    assert legs is None and "tracked account" in why
+    legs, why = basket_legs(nifty, by_id)   # T-3853: a tracked account's own pair is asked on its key; a mix is not
+    assert legs is None and "two Kite accounts" in why
     by_id["nf"] = {**by_id["nf"], "account": None, "product": None}
     assert basket_legs(nifty, by_id)[0] is None
 

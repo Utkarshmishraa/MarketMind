@@ -295,13 +295,29 @@ def kite_calcs_router(clock: Callable[[], float] = time.monotonic, transport: ht
 
 
 # ── the hedged pair's margin ──
+def _leg_accounts(group: dict, items_by_id: dict) -> set[str]:
+    """The tracked-account ids of a group's legs ("" for a leg of the main book: it carries no ``account`` tag)."""
+    tags = [(items_by_id.get(str(leg_id)) or {}).get("account") for leg_id in group.get("legs") or []]
+    return {str(tag.get("id") or "") if isinstance(tag, dict) else "" for tag in tags}
+
+
+def basket_account(group: dict, items_by_id: dict) -> str | None:
+    """T-3853: the Kite account whose own key prices the group's legs: a tracked account's id (the legs' ``account``
+    tag); None for the main book's legs (market-data's default key, as before)."""
+    ids = _leg_accounts(group, items_by_id)
+    return (next(iter(ids)) or None) if len(ids) == 1 else None
+
+
 def basket_legs(group: dict, items_by_id: dict) -> tuple[list[str] | None, str | None]:
-    """The basket-margin legs (EXCHANGE:SYMBOL:SIDE:QUANTITY:PRODUCT) of one hedge group, or (None, plain reason)."""
+    """The basket-margin legs (EXCHANGE:SYMBOL:SIDE:QUANTITY:PRODUCT) of one hedge group, or (None, plain reason).
+    T-3853 (live 17 Nov: Account A's pair said "a tracked account's pair: Kite's margin is read for your own account
+    only" with A's key logged in): a tracked account's legs are asked too, on that account's own key (basket_account);
+    only legs of two accounts in one group are refused (a margin is one account's)."""
+    if len(_leg_accounts(group, items_by_id)) > 1:
+        return None, "the legs are in two Kite accounts: Kite's margin is one account's"
     specs = []
     for leg_id in group.get("legs") or []:
         item = items_by_id.get(str(leg_id)) or {}
-        if item.get("account"):
-            return None, "a tracked account's pair: Kite's margin is read for your own account only"
         qty = abs(int(parse_number(item.get("quantity")) or 0))
         side = "SELL" if str(item.get("side") or "").upper() == "SELL" or (parse_number(item.get("quantity")) or 0) < 0 else "BUY"
         product = str(item.get("product") or "").upper()
@@ -318,13 +334,21 @@ def basket_legs(group: dict, items_by_id: dict) -> tuple[list[str] | None, str |
     return specs, None
 
 
-def margin_block(body: dict) -> dict:
-    """market-data's basket margin -> the pair card's lines. Pure."""
+def margin_block(body: dict, pair: bool = True) -> dict:
+    """market-data's basket margin -> the card's lines. Pure. T-3853 (live 17 Nov: "Margin for the pair ...; the
+    legs alone ..., so the hedge saves Rs 0.00" for five single calls and no pair): ``pair`` False = legs that are not
+    one hedged pair (an account's open legs): "Margin for these legs", and a saving is said only when there is one."""
     initial, final, benefit = (parse_number(body.get(k)) for k in ("initial", "final", "benefit"))
-    return {"state": "ok", "margin": final, "without_hedge": initial, "benefit": benefit,
-            "line": (f"Margin for the pair {_fmt_rupees(final, signed=False)}; the legs alone "
-                     f"{_fmt_rupees(initial, signed=False)}, so the hedge saves {_fmt_rupees(benefit, signed=False)}"),
-            "basis": "Kite's basket margin calculation of the pair (a calculation; nothing is ordered)",
+    if pair:
+        line = (f"Margin for the pair {_fmt_rupees(final, signed=False)}; the legs alone "
+                f"{_fmt_rupees(initial, signed=False)}, so the hedge saves {_fmt_rupees(benefit, signed=False)}")
+    else:
+        line = f"Margin for these legs {_fmt_rupees(final, signed=False)}" + (
+            f"; each leg alone adds up to {_fmt_rupees(initial, signed=False)}, so holding them together saves "
+            f"{_fmt_rupees(benefit, signed=False)}" if benefit is not None and benefit > 0 else "")
+    return {"state": "ok", "margin": final, "without_hedge": initial, "benefit": benefit, "line": line,
+            "basis": f"Kite's basket margin calculation of {'the pair' if pair else 'these legs'} (a calculation; "
+                     "nothing is ordered)",
             "note": MARGIN_NOTE, "fetched_at": body.get("fetched_at")}
 
 
@@ -341,8 +365,10 @@ class BasketMargins:
         self._reading: set[tuple] = set()
         self._lock = threading.Lock()
 
-    def _read(self, legs: list[str]) -> dict:
+    def _read(self, legs: list[str], account: str | None = None, pair: bool = True) -> dict:
         params = [("leg", leg) for leg in legs] + [("consider_positions", "false")]
+        if account:   # T-3853: a tracked account's legs on that account's own key
+            params.append(("account", account))
         try:
             with httpx.Client(transport=self.transport, timeout=httpx.Timeout(8.0, connect=1.0)) as client:
                 response = client.get(market_data_client.basket_margin_url(), params=params,
@@ -352,7 +378,11 @@ class BasketMargins:
             except ValueError:
                 body = None
             if response.status_code == 200 and isinstance(body, dict) and parse_number(body.get("final")) is not None:
-                return margin_block(body)
+                if account and body.get("account") != account:
+                    # an answer that does not name the account was priced on another key (a market-data that does
+                    # not know ``account`` yet ignores it): never shown as this account's margin
+                    return not_read("this account's margin was not read on its own Kite key")
+                return margin_block(body, pair)
             return not_read(why_not(response.status_code, body))
         except httpx.HTTPError as exc:
             log.warning("kite_calcs_basket_failed error=%s", type(exc).__name__)
@@ -360,7 +390,8 @@ class BasketMargins:
 
     def _refresh(self, key: tuple) -> None:
         try:
-            value = self._read(list(key))
+            account, pair, *legs = key
+            value = self._read(legs, account, pair)
             with self._lock:
                 old = self._kept.get(key)
                 self._kept[key] = (self.clock(), value)
@@ -371,8 +402,8 @@ class BasketMargins:
             with self._lock:
                 self._reading.discard(key)
 
-    def get(self, legs: list[str]) -> dict:
-        key = tuple(legs)
+    def get(self, legs: list[str], account: str | None = None, pair: bool = True) -> dict:
+        key = (account, pair, *legs)
         with self._lock:
             kept = self._kept.get(key)
             start = (kept is None or self.clock() - kept[0] >= MARGIN_SECONDS) and key not in self._reading
@@ -380,14 +411,18 @@ class BasketMargins:
                 self._reading.add(key)
         if start:
             self.spawn(lambda: self._refresh(key))
-        return kept[1] if kept is not None else {"state": "reading", "word": "being read",
-                                                  "reason": "Kite's margin for the pair is being read"}
+        return kept[1] if kept is not None else {
+            "state": "reading", "word": "being read",
+            "reason": f"Kite's margin for {'the pair' if pair else 'these legs'} is being read"}
 
     def annotate(self, groups: list[dict], items: list[dict]) -> list[dict]:
-        """Each group with its ``margin`` block (a copy; the groups from trades.hedges are not changed)."""
+        """Each group with its ``margin`` block (a copy; the groups from trades.hedges are not changed). A group of
+        trades.hedges (it names its ``protection_ids``) is worded as the pair; any other as its legs (T-3853)."""
         by_id = {str(i.get("id")): i for i in items or [] if isinstance(i, dict)}
         out = []
         for group in groups or []:
             legs, reason = basket_legs(group, by_id)
-            out.append({**group, "margin": self.get(legs) if legs else not_read(reason)})
+            pair = bool(group.get("protection_ids"))
+            out.append({**group, "margin": (self.get(legs, basket_account(group, by_id), pair) if legs
+                                            else not_read(reason))})
         return out

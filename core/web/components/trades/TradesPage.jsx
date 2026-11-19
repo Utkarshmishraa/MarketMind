@@ -73,7 +73,7 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
   if (tab === 'history') {
     // UI spec TH8 (16 Nov: a second tab row "Performance / Journal and evening notes" inside History): one grid, the
     // performance cards then the journal's
-    const journal = journalCards({schedule, notes: <EveningNotes />, importer: <TradebookImport />});
+    const journal = journalCards({schedule, notes: <EveningNotes />, importer: <TradebookImport choices={view?.choices} />});
     const results = parts.results?.state === 'ok' ? parts.results.performance || null : null;
     const perf = history ? historyCards({history, fallback: results, schedule})
       : results ? [{id: 'performance', title: 'Performance · last 30 days', w: 2, body: <Performance perf={results} />}] : [];   // T-3284

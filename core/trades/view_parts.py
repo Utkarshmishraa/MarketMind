@@ -51,12 +51,18 @@ def now_block(item: dict) -> dict:
 def _next_target(item: dict, ltp: float | None, stop: float | None = None) -> float | None:
     """The next target to reach: beyond the price now AND beyond the stop in force. T-3811 (live 17 Nov: "Stop 125.25
     Target 125.25"): a trailing stop moved up to a target's price makes that target the stop, never the next target."""
-    targets = [t for t in (parse_number(v) for v in ((item.get("levels") or {}).get("targets") or [])) if t is not None]
-    if not targets:
+    numbered = [(n, t) for n, t in enumerate((parse_number(v) for v in ((item.get("levels") or {}).get("targets") or [])),
+                                             start=1) if t is not None]
+    if not numbered:
         return None
+    # T-3922 (live 17 Nov, NIFTY 17 Nov 25000 Call: "Target 2 hit 11:17", price back at 447.50, Target still T2
+    # 452.45): a target recorded as reached stays reached when the price comes back under it (the verdict's rule and
+    # the ladder's): the next target is the first one NOT yet reached
+    reached = view_file.target_hits(item)
     s = _sign(item.get("side"))
-    ahead = [t for t in targets if (ltp is None or s * (t - ltp) > 0) and (stop is None or s * (t - stop) > 0)]
-    return (min(ahead, key=lambda t: s * t) if ahead else targets[-1])
+    ahead = [t for n, t in numbered if n not in reached
+             and (ltp is None or s * (t - ltp) > 0) and (stop is None or s * (t - stop) > 0)]
+    return (min(ahead, key=lambda t: s * t) if ahead else numbered[-1][1])
 
 
 def open_row(item: dict) -> dict:

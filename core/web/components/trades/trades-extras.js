@@ -172,13 +172,30 @@ const PLAN_WORDS = Object.freeze({
   OK: ['Within your daily limit', 'ok'], NEAR: ['Near your daily limit: no new risk', 'act'],
   OVER: ['Over your daily limit: stop for today', 'crit'], NO_LIMIT: ['No daily limit set', 'info'],
 });
+/** Owner 12 Nov 2026: open rows split into hedged pairs (each with its legs) and the positions on their own. */
+export function openPositions(groups, rows) {
+  const byId = new Map((rows || []).map(r => [String(r.id), r]));
+  const inPair = new Set();
+  const pairs = (groups || []).map(g => {
+    const legs = (g.legs || []).map(id => byId.get(String(id))).filter(Boolean);
+    legs.forEach(r => inPair.add(String(r.id)));
+    return {group: g, legs};
+  }).filter(p => p.legs.length);   // a filter that hides every leg hides the pair
+  return {pairs, alone: (rows || []).filter(r => !inPair.has(String(r.id)))};
+}
+
 /** Today against your plan, one line: the served room state in words and how many open positions need you now.
- *  Advisory (D-006): it never blocks a trade. -> {text, tone} or null before the view lands. */
-export function planLine({open = [], riskDay = null} = {}) {
+ *  Advisory (D-006): it never blocks a trade. -> {text, tone} or null before the view lands.
+ *  T-3932 (live 17 Nov: "Open 2" beside "1 of 4 open needs action now"): the count is in POSITIONS, the unit of the
+ *  list's Open count: a hedged pair (`groups`, the open part's groups) is one position, and it needs you when one of
+ *  its legs does. */
+export function planLine({open = [], groups = [], riskDay = null} = {}) {
   const room = roomToday(riskDay);
   const [limit, tone] = PLAN_WORDS[room.state] || ['Daily limit not known', 'act'];
-  const due = open.filter(r => nextAction(r).now).length;
-  const act = open.length ? (due ? `${due} of ${open.length} open need${due === 1 ? 's' : ''} action now` : `${open.length} open: hold`) : 'No open position';
+  const positions = openPositions(groups, open);
+  const units = [...positions.alone.map(r => [r]), ...positions.pairs.map(p => p.legs)];
+  const due = units.filter(legs => legs.some(r => nextAction(r).now)).length;
+  const act = units.length ? (due ? `${due} of ${units.length} open need${due === 1 ? 's' : ''} action now` : `${units.length} open: hold`) : 'No open position';
   return {text: `${limit} · ${act}`, tone: tone === 'ok' && due ? 'act' : tone};
 }
 

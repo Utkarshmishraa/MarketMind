@@ -9,6 +9,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import {exactMoney} from '@/lib/ui-core/money.js';
 import {istDateTime} from '@/lib/ist-format';
 import {adherenceNote, gaveBackRows} from './history-model';
+import {shortContract} from '../trades-words';
 import styles from './History.module.css';
 
 const DASH = '—';
@@ -68,7 +69,7 @@ export function FixList({fixes, findings}) {
       <div>Rule: {f.rule}</div>
       <div>Avg net of these {exactMoney(f.effect?.expectancy_flagged, {sign: true})} vs {exactMoney(f.effect?.expectancy_rest, {sign: true})} for the rest (n={f.effect?.n_rest}) · impact <b data-tone="down">{exactMoney(f.impact_inr, {sign: true})}</b></div>
       <details><summary>Show the {(f.trades || []).length} trades</summary>
-        <ul>{(f.trades || []).map(t => <li key={t.id}>{(istDateTime(t.entry_at) || DASH)} · {t.name} · <span data-tone={tone(t.pnl)}>{exactMoney(t.pnl, {sign: true})}</span>{isNum(t.r) ? ` · ${rText(t.r)} (gross)` : ''}</li>)}</ul>
+        <ul>{(f.trades || []).map(t => <li key={t.id}>{(istDateTime(t.entry_at) || DASH)} · {shortContract(t.name)} · <span data-tone={tone(t.pnl)}>{exactMoney(t.pnl, {sign: true})}</span>{isNum(t.r) ? ` · ${rText(t.r)} (gross)` : ''}</li>)}</ul>
       </details>
     </li>)}</ol> : <EmptyState title="Nothing to fix yet" reason="No behaviour check has enough closed trades with a cost to you yet. A finding shows here once a check has its minimum number of trades." />}
     {all.length ? <details><summary className={styles.dim}>All checks ({all.length})</summary>

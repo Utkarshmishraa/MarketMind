@@ -2,7 +2,9 @@
 // test read them). Every figure comes from the trades service's workbench read (GET /api/trades/personal/strategy-workbench);
 // nothing is computed here but its wording. Unknown is said as unknown with its reason, never 0; an unlimited loss or
 // profit is said in words. These are descriptions of a structure, never an instruction to trade.
-import {NO_VALUE, exactMoney, signedNumber} from '@/lib/ui-core/money.js';
+import {NO_VALUE, exactMoney, fixed, signedNumber} from '@/lib/ui-core/money.js';
+import {kiteDisplayName} from '@/lib/personal-trades';
+import {contractWords} from '../trades-words';
 
 export const UNLIMITED = 'UNLIMITED';
 export const UNKNOWN = 'Unknown';
@@ -41,11 +43,19 @@ export function legFacts(leg) {
     symbol: leg?.tradingsymbol || NO_VALUE};
 }
 
-/** The breakevens in words: "25,060" / "24,800 and 25,400" / "None in range" / Unknown. */
+/** The breakevens in words: "25,060" / "24,800 and 25,400" / "None in range" / Unknown. T-3931 (live 17 Nov:
+ *  "Breakeven 25,377.3"): a level that is not a whole number is a price, said with two decimals ("25,377.30"). */
 export function breakevenWords(payoff) {
   if (!payoff || payoff.state !== 'ok' || !Array.isArray(payoff.breakevens)) return UNKNOWN;
   if (!payoff.breakevens.length) return 'None (the result never crosses zero)';
-  return payoff.breakevens.map(b => Number(b).toLocaleString('en-IN', {maximumFractionDigits: 2})).join(' and ');
+  return payoff.breakevens.map(b => (Number.isInteger(Number(b)) ? Number(b).toLocaleString('en-IN') : fixed(Number(b)))).join(' and ');
+}
+
+/** One leg's contract in the page's short words ("NIFTY Nov 25150 Call", "BANKNIFTY Jan future"; a share: its
+ *  symbol), from its Kite trading symbol; '' when the leg names none. */
+export function legName(leg) {
+  const symbol = String(leg?.tradingsymbol || '').trim();
+  return symbol ? contractWords(kiteDisplayName({tradingsymbol: symbol, underlying: leg?.underlying || undefined})) : '';
 }
 
 // the quality of the inputs, in words (strategy_math QUALITY_ORDER)

@@ -21,19 +21,36 @@ export function strategyKpis(workbench, risk, {loading = false} = {}) {
   // underlyings the book total could not include are named; never a partial sum here
   const gaps = (risk?.greeks?.by_underlying || []).filter(u => !isNum(u.delta_rupees_1pct)).map(u => u.underlying);
   const why = risk ? (gaps.length ? `Not modelled for ${gaps.join(', ')} (no usable price), so no total` : undefined) : 'Portfolio risk not read yet';
-  const margins = Object.entries(risk?.margin || {}).filter(([, m]) => m?.state === 'ok' && isNum(m.margin));
+  // T-3931 (live 17 Nov: under Both "Margin now ₹1.55 L" was Account B's alone, unnamed): with more than one account
+  // the tile names the account whose margin it shows and says the others beside it (their own figure, or not read);
+  // accounts are never added together
+  const accounts = Object.entries(risk?.margin || {});
+  const margins = accounts.filter(([, m]) => m?.state === 'ok' && isNum(m.margin));
+  const accountName = ([id, m]) => m?.account?.label || id;
+  const others = margins.length ? accounts.filter(([id]) => id !== margins[0][0])
+    .map(a => `${accountName(a)}: ${a[1]?.state === 'ok' && isNum(a[1].margin) ? kpiMoney(a[1].margin) : a[1]?.word || 'not read'}`) : [];
+  // T-3931 (live 17 Nov: "4 · 0 grouped · 4 single legs" over two hedged pairs): the tile counts what the page draws:
+  // your grouped strategies, the groupings suggested to you (the hedged pairs of the Open tab) and the legs on no
+  // card of their own (strategyCards' rule: a leg on a grouping is not a single leg again)
+  const onCard = new Set([...(workbench?.suggestions || []), ...(workbench?.strategies || [])]
+    .flatMap(s => (s?.legs || []).map(l => l?.leg_key)).filter(Boolean));
+  const single = (workbench?.single_legs || []).filter(s => !(s?.legs || []).length || !(s.legs || []).every(l => onCard.has(l?.leg_key))).length;
+  const count = (k, one, many) => (k ? `${k} ${k === 1 ? one : many}` : '');
   const worst = risk?.stress?.worst;
   const delta = risk?.greeks?.total?.delta_rupees_1pct;
   return [
-    {id: 'strategies', label: 'Strategies', loading: loading && !workbench, value: workbench ? String(n('strategies') + n('single_legs')) : null,
-      change: workbench ? `${n('strategies')} grouped · ${n('single_legs')} single legs` : '', help: 'Your grouped strategies and each open leg on its own.'},
+    {id: 'strategies', label: 'Strategies', loading: loading && !workbench, value: workbench ? String(n('strategies') + n('suggestions') + single) : null,
+      change: workbench ? [count(n('strategies'), 'grouped', 'grouped'), count(n('suggestions'), 'suggested grouping', 'suggested groupings'),
+        `${single} single leg${single === 1 ? '' : 's'}`].filter(Boolean).join(' · ') : '',
+      help: 'Your grouped strategies, the groupings suggested to you (such as a hedged pair) and each open leg on its own.'},
     {id: 'waiting', label: 'Waiting for you', loading: loading && !workbench, value: workbench ? String(n('suggestions')) : null,
       change: 'suggested groupings', help: 'Groupings MarketMind suggests; you confirm or leave them. Nothing is sent to Kite.'},
     {id: 'delta', label: 'If the index moves 1 %', value: isNum(delta) ? kpiMoney(delta, {sign: true}) : null, reason: isNum(delta) ? undefined : why || 'Not known',
       help: 'All open legs together, modelled (the portfolio risk read).'},
     {id: 'worst', label: 'Worst modelled change', value: isNum(worst?.change) ? kpiMoney(worst.change, {sign: true}) : null,
       change: worst?.what || '', reason: isNum(worst?.change) ? undefined : why || 'Not modelled yet', help: 'The worst stress scenario of the open legs, modelled; not a forecast.'},
-    {id: 'margin', label: margins.length > 1 ? `Margin now · ${margins[0][1].account?.label || margins[0][0]}` : 'Margin now', value: margins.length ? kpiMoney(margins[0][1].margin) : null,
+    {id: 'margin', label: margins.length && accounts.length > 1 ? `Margin now · ${accountName(margins[0])}` : 'Margin now', value: margins.length ? kpiMoney(margins[0][1].margin) : null,
+      change: others.join(' · '),
       reason: margins.length ? undefined : why || 'Margin not read', help: 'Kite’s margin for the open legs of one account; accounts are never added together.'},
   ];
 }

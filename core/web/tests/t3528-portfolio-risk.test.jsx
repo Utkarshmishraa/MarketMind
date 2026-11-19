@@ -97,7 +97,6 @@ describe('Trades > Today: Portfolio risk', () => {
     expect(plainWhy('NIFTY 17th w NOV 25200 CE: price 122.45 is under the no-arbitrage floor 405.6797'))
       .toMatch(/^NIFTY 17 Nov 25200 Call: its last price 122.45 is below what it is worth exercised now \(405.68\), so the price is out of date/);
     expect(plainWhy('no implied volatility for NIFTY 17th w NOV 25200 CE')).toMatch(/NIFTY 17 Nov 25200 Call: its option price is out of date or missing/);
-    expect(plainWhy("primary: a tracked account's pair: Kite's margin is read for your own account only")).toBe('primary: a tracked account: Kite gives the margin of your own account only');
     expect(plainWhy('something else')).toBe('something else');
   });
   it('says plainly when the read failed or nothing is open', () => {

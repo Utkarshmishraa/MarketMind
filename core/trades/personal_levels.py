@@ -983,12 +983,30 @@ class LevelsMixin:
             except ValueError:
                 expiry = None
             g = self._greek_inputs(pos)
-            return option_facts.profit_steps(
-                avg=parse_number(pos.get("avg_price")), lot=g["lot"], ltp=g["premium"],
-                targets=(pos.get("levels") or {}).get("targets") or [], costs=costs_cfg or {},
-                cfg=type(self)._tf_cfg, now=now, side=pos.get("side"), option_type=g["side"], strike=g["strike"],
-                expiry=expiry, spot=g["spot"], iv_pct=g["iv_pct"], symbol=pos.get("underlying"),
-                exchange=pos.get("exchange"), tick=parse_number(pos.get("tick_size")))
+            # T-3933 (live 17 Nov: the ladder's Net / lot filled for Target 1-3 only, empty for Target 4..12): every
+            # target the ladder shows gets its step: the rule's extended ones and the planned grid (view_file.targets)
+            planned = target_extension.planned(pos, self._extend_cfg()) or {}
+            targets = [t for t in [*((pos.get("levels") or {}).get("targets") or []), *(planned.get("targets") or [])]
+                       if parse_number(t) is not None]
+
+            def steps(some: list) -> dict:
+                return option_facts.profit_steps(
+                    avg=parse_number(pos.get("avg_price")), lot=g["lot"], ltp=g["premium"], targets=some,
+                    costs=costs_cfg or {}, cfg=type(self)._tf_cfg, now=now, side=pos.get("side"),
+                    option_type=g["side"], strike=g["strike"], expiry=expiry, spot=g["spot"], iv_pct=g["iv_pct"],
+                    symbol=pos.get("underlying"), exchange=pos.get("exchange"), tick=parse_number(pos.get("tick_size")))
+            out = steps(targets)
+            # the one builder words only the first targets of a call (T1-T3): the ones after them are asked the same
+            # way, from where the last answer ended, and numbered on (same charges, same delta read; no second
+            # arithmetic here, and no copy of the builder's own limit)
+            done = sum(1 for s in out["steps"] if s.get("kind") == "TARGET")
+            while 0 < done < len(targets):
+                more = [s for s in steps(targets[done:])["steps"] if s.get("kind") == "TARGET"]
+                if not more:
+                    break
+                out["steps"] += [{**s, "label": f"T{done + int(s['label'][1:])}"} for s in more]
+                done += len(more)
+            return out
         except Exception:  # noqa: BLE001 - information only: a failed build leaves the card without steps
             log.warning("profit_steps_failed id=%s", pos.get("id"), exc_info=True)
             return None
