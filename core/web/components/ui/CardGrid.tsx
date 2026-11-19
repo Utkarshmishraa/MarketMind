@@ -435,7 +435,7 @@ export default function CardGrid({cards, label = 'Cards'}: {cards: GridCard[]; h
               title="Drag to move this card (or focus it and use the arrow keys)" onPointerDown={pointerMove(c.id)} onKeyDown={keyMove(c.id)} /> : null} />))}
       </div>
       {fullRows.length ? <div className="ui-full-rows" data-full-rows="">{fullRows.map((c) => <FullRowCard key={c.id} c={c} now={now} offMarket={offMarket} />)}</div> : null}
-      {emptyCards.length ? <p className="ui-grid-empty" data-grid-empty="">Nothing yet: {emptyCards.map((c) => c.title).join(' · ')}</p> : null}
+      {emptyCards.length ? <p className="ui-card ui-grid-empty" data-grid-empty="">Nothing yet: {emptyCards.map((c) => c.title).join(' · ')}</p> : null}
       <p className="ui-sr" aria-live="polite">{said}</p>
     </>
   );

@@ -221,7 +221,7 @@
 .inlineBtn { margin-left: 8px; min-height: 22px; padding: 1px 8px; font-size: var(--f12); }
 .readoutRow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }   /* T-1051: readout, legend, table and About share ONE row */
 .readoutRow > p { flex: 0 1 auto; min-width: 0; margin: 0; overflow-wrap: break-word; }
-.readoutRow > .legend { flex: 1 1 0; }   /* owner 16 Nov 2026: wraps, never cut */
+.readoutRow > .legend { flex: 1 1 16em; min-width: min(100%, 16em); }   /* owner 16 Nov 2026: wraps, never cut; T-4229 (375 px: the caption was 23 px wide, one letter a line): it wraps to its own line before it is narrower than a readable line */
 .readoutRow > .about { flex: none; }
 .readoutRow:has(> .about[open]) { flex-wrap: wrap; }
 .readoutRow > .about[open] { flex: 1 1 100%; }

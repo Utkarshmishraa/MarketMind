@@ -69,8 +69,10 @@ function levelsLine(oi, spot) {
   if (!w.call && !w.put) return 'The option positions are not read yet.';
   const at = istClock(oi?.timestamp);
   const where = k => (isNum(spot) ? `, ${ptsAway(k - spot)} ${k >= spot ? 'above' : 'below'}` : '');
-  const watch = [w.call ? `${numberText(w.call.strike)} (most calls${where(w.call.strike)})` : '',
-    w.put ? `${numberText(w.put.strike)} (most puts${where(w.put.strike)})` : ''].filter(Boolean).join(' and ');
+  // T-4229 (live 19 Nov, NIFTY FPI 150: both walls at 1570): one strike with the most calls and the most puts is said once
+  const watch = w.call && w.put && w.call.strike === w.put.strike ? `${numberText(w.call.strike)} (most calls and most puts${where(w.call.strike)})`
+    : [w.call ? `${numberText(w.call.strike)} (most calls${where(w.call.strike)})` : '',
+      w.put ? `${numberText(w.put.strike)} (most puts${where(w.put.strike)})` : ''].filter(Boolean).join(' and ');
   const pays = [w.call ? `a close above ${numberText(w.call.strike)} puts the calls open there in the money` : '',
     w.put ? `a close below ${numberText(w.put.strike)} puts the puts open there in the money` : ''].filter(Boolean).join('; ');
   const pain = isNum(oi?.max_pain) ? ` Max pain ${numberText(oi.max_pain)}.` : '';

@@ -84,10 +84,12 @@ describe('Home: every index chip with a company list draws the same cards in the
       }
       // T-4162 (live 19 Nov 2026: three near-empty cards with the same line): the day card and Events keep their places,
       // the map's card says the list is missing, once; no Biggest moves or Sectors card
-      expect(ids(cards)).toEqual(reference.filter(id => !['moves', 'sectors'].includes(id)));
+      // T-4056 (reopened live 19 Nov: 11 / 9 cards by chip): the same cards in the same order, Biggest moves and Sectors
+      // keep their places with a short line; the map's card says the list is missing, once
+      expect(ids(cards)).toEqual(reference);
       const said = cards.filter(c => c.state === 'na');
-      expect(said.map(c => c.id)).toEqual(['heat']);
-      expect(said[0].reason).toMatch(new RegExp(`^${INDEX_LIST.find(i => i.symbol === index).label} has no company list recorded yet`));
+      expect(said.map(c => c.id)).toEqual(['moves', 'sectors', 'heat']);
+      expect(said.find(c => c.id === 'heat').reason).toMatch(new RegExp(`^${INDEX_LIST.find(i => i.symbol === index).label} has no company list recorded yet`));
     });
   }
   it('an index of one sector names its sector in one line', () => {

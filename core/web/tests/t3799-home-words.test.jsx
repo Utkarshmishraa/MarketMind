@@ -81,7 +81,8 @@ describe('an index with no company list', () => {
     const {ui, view} = viewOf('SENSEX50', none);
     const cards = indexBlockCards({view, ui, set, universe: none, now: at('08:20:00')});
     // T-4162 (was T-4056's three company cards, each with the same line): one card says it, once
-    expect(cards.map(c => c.id)).toEqual(['index-today', 'heat', 'events']);
+    // T-4056 (reopened 19 Nov): the same cards as every index; Biggest moves and Sectors keep their places with a short line
+    expect(cards.map(c => c.id)).toEqual(['index-today', 'moves', 'sectors', 'heat', 'events']);
     const card = cards.find(c => c.id === 'heat');
     expect(card).toMatchObject({state: 'na', title: 'SENSEX 50 companies'});
     expect(card.reason).toMatch(/^SENSEX 50 has no company list recorded yet/);

@@ -238,7 +238,12 @@ export function indexBlockCards({view, ui, set, universe, sparks = {}, now = Dat
   // map's place (the block keeps its three columns: the day card, Events, this line); its Biggest moves and Sectors
   // cards are not drawn
   const named = ui.index === ALL ? picked : index.label;
-  const cards = noList ? [today, {id: 'heat', title: `${named} companies`, urgency: 'info', state: 'na', reason: noListReason(named)}]
+  // T-4056 (reopened live 19 Nov: the list drew 11 / 9 cards by chip): the same cards in the same order for every choice;
+  // an index with no company list says it once, in the map's card; Biggest moves and Sectors keep their places with a
+  // short line (they are never drawn as full cards, `na` cards are one line tall)
+  const needsList = {state: 'na', urgency: 'info', reason: 'Needs a company list'};
+  const cards = noList ? [today, {id: 'moves', title: 'Biggest moves', ...needsList}, {id: 'sectors', title: 'Sectors', ...needsList},
+    {id: 'heat', title: `${named} companies`, urgency: 'info', state: 'na', reason: noListReason(named)}]
     : [today,
       markUpdating({id: 'moves', title: `Biggest moves · ${dataIndex}`, urgency: 'info', ...heatAge,
         body: pending ? <Loading label="Reading the company prices" lines={3} />

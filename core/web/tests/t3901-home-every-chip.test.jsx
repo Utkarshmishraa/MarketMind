@@ -63,9 +63,9 @@ describe('every chip keeps the layout rule (layout.json grid)', () => {
       if (!listed) {
         // T-4162 (was T-4056's three company cards, each saying the list is missing): the day card, Events and ONE card
         // in the map's place saying it once; the page draws no second "companies" card
-        expect(cards.map(c => c.id)).toEqual(['index-today', 'heat', 'events']);
+        expect(cards.map(c => c.id)).toEqual(['index-today', 'moves', 'sectors', 'heat', 'events']);   // T-4056 reopened: the same cards
         const label = INDEX_LIST.find(i => i.symbol === index).label;
-        expect(cards[1].reason).toMatch(new RegExp(`^${label} has no company list recorded yet`));
+        expect(cards.find(c => c.id === 'heat').reason).toMatch(new RegExp(`^${label} has no company list recorded yet`));
         const page = renderToStaticMarkup(<DashboardView view={view} ui={ui} set={set} universe={universe} now={NOW} />);
         expect(page.match(/companies<\/h3>/g)).toHaveLength(1);
         expect(page.match(/no company list recorded yet/g)).toHaveLength(1);

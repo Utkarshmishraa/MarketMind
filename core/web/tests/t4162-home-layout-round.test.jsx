@@ -35,11 +35,11 @@ const blockOf = (index, universe) => {
 describe('an index with no company list says so once', () => {
   const cards = blockOf('SENSEX', none);
   it('one card in the map\'s place carries the line; no Biggest moves or Sectors card repeats it', () => {
-    expect(cards.map(c => c.id)).toEqual(['index-today', 'heat', 'events']);
+    expect(cards.map(c => c.id)).toEqual(['index-today', 'moves', 'sectors', 'heat', 'events']);   // T-4056: the same cards as every index
     const html = renderToStaticMarkup(<IndexBlock value="SENSEX" onChoose={noop} cards={cards} cols={3} />);
     expect(html.match(/has no company list recorded yet/g)).toHaveLength(1);
     expect(html).toContain(noListReason('SENSEX'));
-    expect(html).not.toMatch(/data-card="(moves|sectors)"/);
+    expect(html).toContain('Needs a company list');   // the two short cards keep their places
   });
   it('the line names what is missing with it', () => {
     expect(noListReason('SENSEX')).toBe('SENSEX has no company list recorded yet, so it has no heatmap, biggest moves or sectors');

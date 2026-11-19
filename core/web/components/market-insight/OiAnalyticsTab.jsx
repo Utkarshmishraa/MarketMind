@@ -337,6 +337,7 @@ export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
   const pressure = d.pressure || null;
   const pt = pcrTone(d.pcr);
   const { untraded, said } = oiFigures(d);
+  const sameWall = Boolean(walls.put && walls.call && walls.put.strike === walls.call.strike);   // T-4229: said once
   return (
     <div className={s.column}>
       <div className={s.colHead}>
@@ -353,8 +354,12 @@ export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
           sub={untraded ? said : pcrLine(d.pcr, d.pcr_atm_5) || DASH} />
         <Stat label="Share of open positions" value={untraded ? 'Not traded' : oiShareText(pressure) || DASH}
           sub={untraded ? said : oiShareText(pressure) ? `over ${PCR_ALL_WORDS}` : 'Not reported'} />
-        <Stat label="Most put positions at" value={untraded ? 'Not traded' : walls.put ? fmtStrike(walls.put.strike) : DASH} sub={untraded ? said : wallSub(walls.put)} />
-        <Stat label="Most call positions at" value={untraded ? 'Not traded' : walls.call ? fmtStrike(walls.call.strike) : DASH} sub={untraded ? said : wallSub(walls.call)} />
+        {sameWall && !untraded
+          ? <Stat label="Most put and call positions at" value={fmtStrike(walls.put.strike)} sub="the same strike has the most of both" />
+          : <>
+            <Stat label="Most put positions at" value={untraded ? 'Not traded' : walls.put ? fmtStrike(walls.put.strike) : DASH} sub={untraded ? said : wallSub(walls.put)} />
+            <Stat label="Most call positions at" value={untraded ? 'Not traded' : walls.call ? fmtStrike(walls.call.strike) : DASH} sub={untraded ? said : wallSub(walls.call)} />
+          </>}
       </div>
       {untraded ? <p className={s.caveat}>{NOT_TRADED_MORE}</p> : walls.put || walls.call ? <p className={s.caveat}>{WALLS_CAVEAT}</p> : null}
       <ChartPair>

@@ -158,9 +158,12 @@ export function crowdingWords(oi) {
   if (!w.put || !w.call) return null;
   const gap = isNum(w.rangePts) ? w.rangePts : Math.abs(w.call.strike - w.put.strike);
   const pcr = isNum(oi?.pcr) ? ` Puts vs calls over ${PCR_ALL_WORDS} ${fixed(oi.pcr, 2)}: ${pcrWords(oi.pcr)}.` : '';
+  // T-4229: the same strike for both is said once, not as two walls
+  const same = w.put.strike === w.call.strike;
   return {
-    lead: `Most put and most call positions: ${numberText(gap)} pts apart.`,
-    more: `Most put positions at ${numberText(w.put.strike)}, most call positions at ${numberText(w.call.strike)}.${pcr}`,
+    lead: same ? `Most put and most call positions are at the same strike, ${numberText(w.put.strike)}.` : `Most put and most call positions: ${numberText(gap)} pts apart.`,
+    more: same ? `Most put and most call positions are both at ${numberText(w.put.strike)}.${pcr}`
+      : `Most put positions at ${numberText(w.put.strike)}, most call positions at ${numberText(w.call.strike)}.${pcr}`,
     caveat: w.caveat || WALLS_CAVEAT,
   };
 }
