@@ -9,7 +9,7 @@
 // The index answer is the shell's one /api/market/indices read (hooks/useMarketIndices, no timer of this page).
 // Decides nothing: no Approve/Reject, no buy/sell words; the research drawer opens on demand only.
 import {useEffect, useMemo, useState} from 'react';
-import {PageLayout, useDrawer, AgeChip, useAgeNow, useNow, DetailPanel, ReadError, Loading, ChoiceChips, FactRows, markUpdating} from '@/components/ui';
+import {PageLayout, Chip, useDrawer, AgeChip, useAgeNow, useNow, DetailPanel, ReadError, Loading, ChoiceChips, FactRows, markUpdating} from '@/components/ui';
 import {INDEX_ROOTS, NOT_RECORDED, everyIndex, indexEntry} from '@/lib/indices';
 import {PanelCard, useGridCols} from '@/components/ui/CardGrid';
 import {gridColsFor, spanLimit} from '@/lib/ui-core/breakpoint';
@@ -19,7 +19,7 @@ import {ALL, HOME_INDEX_DEFAULT, heatProvider, homeIndexChoices, indexLinks, kno
 import {lastGoodText} from '@/lib/read-failure';
 import {ageOf} from '@/components/ui/KpiStrip';
 import {useNews} from '@/hooks/useNews';
-import {dashboardPollIntervals, useIndexCatalogue, useIndexUniverse, useInsightIndices, useSectorMap, useWatchlistLive} from './useDashboardData';
+import {dashboardPollIntervals, useIndexCatalogue, useIndexUniverse, useInsightIndices, useDayType, useSectorMap, useWatchlistLive} from './useDashboardData';
 import {LIVE_PHASES, useIndexSparks} from './IndexSpark';
 import styles from './Dashboard.module.css';
 import {
@@ -38,6 +38,9 @@ import {EventsBody, GlossaryBody, HeatBody, HeatControls, IndexToday, MoversBody
 import ResearchDrawer from './ResearchDrawer';
 import PhaseCard, {phaseCardView} from './PhaseCard';
 import {deskCard, watchlistCards} from './pickCards';
+import {nowCard} from './NowCard';
+import WhatChanged from '@/components/changes/WhatChanged';
+import Brief, {briefTitle} from '@/components/changes/Brief';
 import {heatFocus, useHeatFocus} from './heatFocus';
 import {indexTiles} from './drawerTiles';
 import {useAiHidden} from '@/lib/ai-visibility';
@@ -45,6 +48,7 @@ import KiteAlerts from './KiteAlerts';
 import GlanceRows from '@/components/ui/GlanceRows';
 import MoodLine from '@/components/mood/MoodLine';
 import {useOwnerTradesAccess} from '@/lib/use-shell-status';
+import {useOpportunities} from '@/components/opportunities/useOpportunities';
 
 const LAST_CLOSE_KEY = 'mia.dash.last-close.v1';
 const FOCUS_INDEX = 'NSE:NIFTY 500';   // the sector map of every pick (the heatmap's own member list)
@@ -300,6 +304,17 @@ export function dashboardCards({view, ui, set, sparks = {}, pagePhase = 'session
   // T-2555: the info cards (the phase card, the watchlist) come after every card above in the page order and their sizes
   // follow the plan, so they join once those reads have answered (appended after the others, they move nothing drawn)
   if (pending) return finish(cards);
+  // T-3759: the Now card (the questions of this hour of the session) is built from the plan, the GIFT NIFTY read and the
+  // index quote, so it joins once those have answered, like the info cards (nothing drawn moves)
+  const nowStrip = nowCard(view);
+  if (nowStrip) cards.push(nowStrip);
+  // T-3755 / T-3750 (the owner's cards, each with its own read): what changed for your positions, the names you watch and the
+  // market, and the brief of the hour (before the open; after the close once the market has closed). Both experimental.
+  if (view.ownerKite) {
+    cards.push({id: 'changes', title: 'What changed', urgency: 'watch', chip: <Chip tone="info">Experimental</Chip>, body: <WhatChanged now={now} />});
+    const kind = pagePhase === 'closed' ? 'aftermarket' : 'premarket';
+    cards.push({id: 'brief', title: briefTitle(kind), urgency: 'info', chip: <Chip tone="info">Experimental</Chip>, body: <Brief kind={kind} />});
+  }
   // UI WP-2 (spec H14): off-market the evening recap leads the watch cards (then the watchlist, how it did, events, the
   // indices: core/config/ui/order.json dashboard.closed)
   if (view.phaseCard) cards.push({id: 'phase', title: view.phaseCard.title, urgency: pagePhase === 'closed' ? 'watch' : 'info',
@@ -529,7 +544,9 @@ function DashboardLive({config}) {
     closeDate: closeSnapshot.date,
   } : universe;
   const ownerKite = access === 'owner';   // T-3397: Your Kite alerts is the owner's card alone
-  const view = {...buildView({config, now, insight, universe: displayUniverse, catalogue, monitor, plan, news, ui, ideasPrivate}), watchlistLive, ownerKite,
+  const opportunities = useOpportunities(!ideasPrivate);   // T-3765: Home's one opportunities line (the board is on Ideas)
+  const dayType = useDayType(!ideasPrivate);   // T-3761: the day-type call and its record, in the Trade ideas card
+  const view = {...buildView({config, now, insight, universe: displayUniverse, catalogue, monitor, plan, news, ui, ideasPrivate}), watchlistLive, ownerKite, opportunities: opportunities.data, dayType: dayType.data,
     sectorOf: sym => sectorMap.get(sym) || universe.items.find(i => i.symbol === sym)?.sector || ''};
   if (showLastClose) view.heatFresh = {...view.heatFresh, stale: false, closed: true,
     text: `last close · ${dayLabel(closeSnapshot.date)}`, title: `Company values from the last session close · ${dayLabel(closeSnapshot.date)}`};

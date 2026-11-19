@@ -554,7 +554,7 @@ def wire(*, supervisor: Any, repo: Any, manager: Any, operations: Any, config: A
                                    **segment_reads(session_engine.schedule))),
         Source("incidents", incidents_source(state_dir / "incidents.jsonl", clock)),
         Source("watchdog", watchdog_source(state_dir / "status.json", clock)),
-        Source("http_5xx", http_errors_source(lambda: operations.summary(flush=False), clock)),   # T-1466: no write
+        Source("http_5xx", http_errors_source(lambda: operations.summary(flush=False, stale_ok=True), clock)),   # T-1466: no write; 19 Nov: never waits for the query
     ]
 
     def context(at: datetime) -> dict[str, Any]:

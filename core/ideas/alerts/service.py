@@ -23,7 +23,7 @@ import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from typing import Iterable
 
-from ideas.alerts import config as service_config, signal_groups
+from ideas.alerts import config as service_config, never_alerted, signal_groups
 from ideas.alerts.model import (DISMISSED, DUPLICATE, ESCALATE, FIRE, NOOP, NOT_ALERT, NOTIFYING, OPEN_STATES,
                                        RANK, REFIRE, REFRESH, RESOLVE, SUPPRESS, Fact, alert_key, data_age, decide,
                                        effective_state, expires_at, legacy_alert_ids, parse_time, shown_kind, split_key,
@@ -388,7 +388,8 @@ def report_inbox_row(conn: sqlite3.Connection, item: dict, now: datetime | None 
 
 
 def _report_row_fact(conn: sqlite3.Connection, fact: Fact, tiers: dict | None, now: datetime | None, bus) -> dict:
-    return report_in(conn, tracked_idea(conn, linked_trade(conn, grouped(conn, fact, now or _now(), (tiers or {}).get("signal_groups")))), now, bus)
+    fact = tracked_idea(conn, linked_trade(conn, grouped(conn, fact, now or _now(), (tiers or {}).get("signal_groups"))))
+    return report_in(conn, never_alerted.note(conn, fact), now, bus)   # T-4012: a stop of an idea never alerted says so
 
 
 def grouped(conn: sqlite3.Connection, fact: Fact, now: datetime, cfg: dict | None) -> Fact:
@@ -556,6 +557,7 @@ def current_keys(conn: sqlite3.Connection, ids: Iterable[str]) -> dict[str, str]
 # append-only log. Written by the tab that owns sound and read back on System. No row at all = no owner tab handled it.
 NOTIFY_SHOWN, NOTIFY_CLICKED, NOTIFY_NOT_SHOWN = "NOTIFY_SHOWN", "NOTIFY_CLICKED", "NOTIFY_NOT_SHOWN"
 DELIVERY_ACTIONS = (NOTIFY_SHOWN, NOTIFY_CLICKED, NOTIFY_NOT_SHOWN)
+BLOCKED_REASON = "blocked by Chrome"   # the reason web/components/alerts-global/chrome-notify.js records when Chrome denies the site
 
 
 def record_delivery(conn: sqlite3.Connection, key: str, action: str, reason: str = "", now: datetime | None = None) -> bool:
@@ -600,6 +602,9 @@ def delivery_read(conn: sqlite3.Connection, session: str, key: str | None = None
             "today": {"alerts": len(chains), "shown": sum(1 for c in chains if c["shown_at"]),
                       "clicked": sum(1 for c in chains if c["clicked_at"]),
                       "not_shown": sum(1 for c in chains if c["not_shown"] and not c["shown_at"]),
+                      # T-3896: a browser Chrome blocked is counted even when another tab showed the firing (it was
+                      # missed there); the owner sees how many firings found a blocked browser
+                      "blocked": sum(1 for c in chains if c["not_shown"] == BLOCKED_REASON),
                       "seen": sum(1 for c in chains if c["shown_at"] and c["seen_at"]),
                       "no_record": len(chains) - len(handled)}}
 

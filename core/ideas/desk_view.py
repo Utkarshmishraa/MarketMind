@@ -38,7 +38,7 @@ from ideas.ideas import desk_row_kinds
 from ideas.ideas.strategy_ideas.card import LINE_MAX
 from shared.contracts.alert_types import NEWS_SOURCE_SILENT, STRATEGY_IDEA
 from shared.contracts.numeric import finite_number as _num
-from shared.contracts.kite_names import INDEX_LABELS, INDEX_SPOT_NAMES
+from shared.contracts.kite_names import INDEX_LABELS, INDEX_SPOT_NAMES, contract_name
 from ideas.desk_view_words import ACT, BANDS, INFO, WATCH, WHY_MAX, _first, _numbers, _parse, _stamp, plain, price
 
 AGREEMENT_NONE = 1   # T-3651: a row without a second opinion sorts with "measuring" (ideas/alerts/second_opinion.TILT)
@@ -107,21 +107,6 @@ def _changed_words(row: dict) -> str | None:
     return f"at {clock}" if ended else f"since {clock}"
 
 
-def contract_name(tradingsymbol: Any, underlying: Any = None, display: Any = None) -> str | None:
-    """T-3915 (live 17 Nov 2026: 134 Info rows read 'Buy BANKNIFTY26DEC62300CE' while Act now read 'Buy MIDCPNIFTY NOV
-    14375 CE'): the one name a Desk row gives a contract: its display name when served, else the Kite display name of
-    its tradingsymbol (shared.contracts.kite_names: 'NIFTY 17th w NOV 25300 CE', 'BANKNIFTY DEC 62300 CE'), else the
-    symbol as it is (a stock, an index); an index root is said as its plain name (T-3915 reopened: 'Midcap NIFTY
-    DEC 14100 CE', not 'MIDCPNIFTY ...'). None when there is nothing to name."""
-    from shared.contracts import kite_names
-    if display:
-        return kite_names.trader_name(str(display))
-    symbol = str(tradingsymbol or "").strip()
-    if not symbol:
-        return None
-    parsed = kite_names.parse_tradingsymbol(symbol, str(underlying or "") or None)
-    return (kite_names.trader_name(kite_names.kite_display_name(parsed["underlying"], None, None, None, symbol))
-            if parsed else symbol)
 
 
 def idea_label(item: dict) -> str:
@@ -312,9 +297,25 @@ def lane_row(entry: dict) -> dict:
                              ("Outcome", plain(entry.get("status")) or "Not alerted")),
            "at": entry.get("at"), "idea_id": entry.get("idea_id"), "kind": "setup",   # its idea's alert row is not repeated
            "contract_key": lane_key(entry), "rule": entry.get("rule")}   # T-4054: one card per contract (internal)
-    if row["why"]:   # its reason in the case's own Why card, with the underlying's chart (as every idea's case)
-        row["case"] = {"why": [row["why"]], "levels": [], "chart": {"symbol": symbol} if symbol else None}
+    levels = ended_case_levels(entry.get("levels"), "premium")
+    if row["why"] or levels:   # its reason in the case's own Why card, with the underlying's chart (as every idea's case)
+        row["case"] = {"why": [row["why"]] if row["why"] else [], "levels": levels,
+                       "chart": {"symbol": symbol} if symbol else None}
     return desk_view_kinds.classify(row, plain=plain, underlying=symbol)
+
+
+def ended_case_levels(levels: Any, unit: str = "") -> list[dict]:
+    """T-4231: the case's Levels card of an ended idea (level_check.ended_levels, stamped on its row): the entry, the final stop
+    with where it started, every target with 'reached' on the ones the idea hit. ``unit``: "premium" for an option. Empty
+    when the row has none."""
+    from ideas import desk_view_case
+    if not isinstance(levels, dict):
+        return []
+    out = [desk_view_case._level("entry", "Entry", levels.get("entry"), unit),
+           desk_view_case._level("stop", "Final stop", levels.get("stop"), plain(levels.get("stop_note")) or unit)]
+    out += [desk_view_case._level(f"t{i + 1}", f"T{i + 1}", t.get("price"), "reached" if t.get("reached") else unit)
+            for i, t in enumerate(levels.get("targets") or []) if isinstance(t, dict)]
+    return [x for x in out if x]
 
 
 AGREE_FACT = "Rules that agree"
@@ -378,6 +379,8 @@ def lifecycle_row(entry: dict) -> dict:
            "label": plain(entry.get("label")) or "Idea", "status": plain(entry.get("status")) or "Ended", "numbers": [],
            "why": plain(entry.get("words"), WHY_MAX) or None, "at": entry.get("since"), "idea_id": entry.get("idea_id"),
            "kind": "setup"}
+    if (levels := ended_case_levels(entry.get("levels"))):   # T-4231: an ended idea keeps its entry, final stop and targets
+        row["case"] = {"why": [row["why"]] if row["why"] else [], "levels": levels, "chart": None}
     news_row(row, entry.get("news_context"))
     opinion_row(row, entry.get("second_opinion"))
     return row
@@ -532,7 +535,10 @@ def strategy_row(alert: dict, card: dict, seen: bool) -> dict:
             "certification": plain(desk_view_kinds.certification_words(idea), LINE_MAX * 2),
             "case": {"why": [plain(x, LINE_MAX) for x in card.get("risks") or [] if isinstance(x, str)],
                      "levels": levels, "chart": {"symbol": symbol} if symbol else None},
-           "facts": facts, "legs": legs}
+           "facts": facts, "legs": legs,
+            # T-4070: the card that explains itself (ideas.ideas.strategy_ideas.card.sections) and the alert it saves to the basket from
+            "strategy": card.get("sections") if isinstance(card.get("sections"), dict) else None,
+            "alert_id": alert.get("alert_id")}
     return desk_view_kinds.classify(row, plain=plain, underlying=symbol or idea.get("underlying") or "", side=side)
 
 
@@ -1002,11 +1008,30 @@ def _tilt(row: dict) -> int:
     return int(row.get("agreement", AGREEMENT_NONE)) if row.get("band") == ACT else AGREEMENT_NONE
 
 
+def standing_rows(rows: list[dict], standing: dict | None) -> list[dict]:
+    """Owner 19 Nov 2026 21:00: a paper only family's idea row (a paper row that is not takeable) is served with its measured
+    record, what promotion takes and where the gate stands (``paper_standing``; ideas/family_standing.views), the record as
+    its first line, so Ideas shows it under Paper only. A sent card of the family that is still running (Act now, Sent) is
+    not changed: it was alerted before the decision. Rows in place; returns ``rows``."""
+    from ideas import desk_view_facts
+    for row in rows:
+        view = (standing or {}).get(row.get("family")) if row.get("kind") == "idea" else None
+        if view is None or row.get("band") == ACT or row.get("part") == needs_you.RUNNING:
+            continue
+        row["status"] = "Paper"
+        row["paper_standing"] = {"label": plain(view["label"]), "record": plain(view["record"], 160),
+                                 "promote": plain(view["promote"], 400), "gate": plain(view["gate"]),
+                                 "source": view["source"]}
+        row["lines"] = [plain(view["record"], 160), *(x for x in row.get("lines", []) if x != view["record"])][:desk_view_facts.LINES_MAX]
+    return rows
+
+
 def build(result: dict | None, meta: dict | None = None, error: str | None = None, watch: dict | None = None,
-          priority: dict | None = None) -> dict:
+          priority: dict | None = None, standing: dict | None = None) -> dict:
     """The Desk view body from one monitor build ``result`` (or the reason it could not be read) and the Watch band's
     inputs (``watch``, T-3287). Owner 10 Nov 2026: no index line (the header ticker has NIFTY and BANK NIFTY).
-    ``priority``: the night's paper priority list ({family: entry}, ideas/ideas/priority_list.py; owner 12 Nov 2026)."""
+    ``priority``: the night's paper priority list ({family: entry}, ideas/ideas/priority_list.py; owner 12 Nov 2026).
+    ``standing``: the paper only families' views ({family: ideas/family_standing.views}, owner 19 Nov 2026)."""
     from ideas import desk_view_kpis
     watching, p_watch = _part(_watch, watch)
     experimental, p_exp = _part(_experimental, watch)   # owner 16 Nov 2026: hedges, option sells, holding reviews
@@ -1017,6 +1042,7 @@ def build(result: dict | None, meta: dict | None = None, error: str | None = Non
         return _body(rank([*watching, *experimental]), {**parts, "watch": p_watch, "experimental": p_exp}, meta, [],
                      scanner)
     ideas, p_ideas = _part(_ideas, result, priority)
+    standing_rows(ideas, standing)
     listed = {r["idea_id"] for r in ideas if r.get("idea_id")}
     alerts, p_alerts = _part(_alerts, result, listed, {r["contract_key"] for r in ideas if r.get("contract_key")})
     rows = rank([*ideas, *alerts, *watching, *experimental])
@@ -1028,11 +1054,21 @@ def build(result: dict | None, meta: dict | None = None, error: str | None = Non
                                       watch.get("clock") if isinstance(watch, dict) else None, plain)
     from ideas import desk_view_thin
     thin = desk_view_thin.thin_indices(rows, result.get("as_of"), plain)   # T-4006: an index too thin today says so once
-    return _body(rows, parts, meta, desk_view_kpis.kpis(result, rows), scanner, quiet, thin)
+    return _body(rows, parts, meta, desk_view_kpis.kpis(result, rows), scanner, quiet, thin, positions_read(result))
+
+
+def positions_read(result: dict | None) -> dict | None:
+    """T-4111 (1): when the positions on the Desk are the last good Tracker read (T-4077: a build whose read was slow),
+    {state, read_at, words} as the monitor build labelled it ('positions as of 10:12, slow to answer'); None when they
+    were just read, so a normal view carries nothing extra."""
+    read = (result or {}).get("active_read")
+    if not isinstance(read, dict) or not read.get("read_at"):
+        return None
+    return {"state": str(read.get("state") or "LAST_GOOD"), "read_at": read["read_at"], "words": plain(str(read.get("words") or ""))}
 
 
 def _body(rows: list[dict], parts: dict, meta: dict | None, kpis: list[dict], scanner: dict | None = None,
-          silence: dict | None = None, thin: list[dict] | None = None) -> dict:
+          silence: dict | None = None, thin: list[dict] | None = None, positions: dict | None = None) -> dict:
     for row in rows:
         for key in ("idea_id", "contract_key", "rule"):   # internal: the merge keys (T-4054)
             row.pop(key, None)
@@ -1041,7 +1077,7 @@ def _body(rows: list[dict], parts: dict, meta: dict | None, kpis: list[dict], sc
     # no row counts here: the page counts the rows it is served (a stripped read must not count the owner's own rows);
     # owner 16 Nov 2026: ``kinds`` is the page's kind switcher (what each kind watches, its sides, what is not produced)
     core = {"rows": rows, "parts": parts, "kpis": kpis, "scanner": scanner, "silence": silence, "thin_indices": thin or [],
-            "kinds": desk_view_kinds.catalogue_safe()}
+            "kinds": desk_view_kinds.catalogue_safe(), "positions": positions}
     version = hashlib.sha1(json.dumps(core, sort_keys=True, default=str).encode()).hexdigest()[:16]
     return {"view": "desk", **core, "version": version,
             "source": {"monitor_version": (meta or {}).get("version"), "monitor_built_at": (meta or {}).get("built_at")},

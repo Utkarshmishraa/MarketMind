@@ -310,6 +310,34 @@ def test_owner_7_nov_a_stock_with_no_close_quote_gets_its_recorded_close_with_no
     assert by["NOTHELD"]["priceBasis"] == "NONE" and by["NOTHELD"]["ltp"] == 0   # an older day is never this session's close
 
 
+def test_t3881_a_stock_with_no_day_bar_gets_its_close_from_the_recorded_minute_bars_and_says_so(monkeypatch, creds):
+    """Live 19 Nov 2026 16:2x: RELIANCE, ITC and M&M (no day bar held, no Kite close) read 'move n/a' on News while Home
+    showed their move. The session's last minute bar against the session before it is their close, labelled."""
+    clock = Clock(at(2026, 10, 23, 16, 10))
+    monkeypatch.setattr(lp, "_now", lambda: clock.now)
+    monkeypatch.setattr(lp, "_DAY_CLOSE", {"final": None, "quotes": {}})
+    monkeypatch.setattr(lp, "_DAY_CLOSE_FAILURES", auth.FailureMemory(clock=clock.monotonic))
+    monkeypatch.setattr(lp, "_candle_close", lambda sym: None)
+    monkeypatch.setattr(lp, "_load_snapshot", lambda: [])
+    monkeypatch.setattr(auth, "verify_token", lambda: True)
+    monkeypatch.setattr(ms, "resolve_data_mode", lambda: {"mode": "historical", "isOpen": False, "kiteConfigured": True})
+    monkeypatch.setattr(lp, "_client", lambda: SimpleNamespace(get=lambda url, params=None, timeout=None: httpx.Response(
+        200, json={"quotes": []}, request=httpx.Request("GET", url))))
+
+    def recorded(url, params=None, headers=None, timeout=None):
+        minutes = {"ABC": [["2026-10-22T09:15:00+0530", 99, 100, 98, 99.5, 10], ["2026-10-22T15:29:00+0530", 99.5, 100.5, 99, 100.0, 12],
+                           ["2026-10-23T09:15:00+0530", 101, 103, 100.5, 102, 20], ["2026-10-23T15:29:00+0530", 104, 105, 103, 104.5, 30]],
+                   "ONEDAY": [["2026-10-23T09:15:00+0530", 101, 103, 100.5, 102, 20]]}   # no earlier session held
+        return httpx.Response(200, json={"provider": "RECORDED", "bars": {"day": [], "minute": minutes[params["symbol"]]}},
+                              request=httpx.Request("GET", url))
+    monkeypatch.setattr(lp.http_clients, "shared", lambda name, timeout: SimpleNamespace(get=recorded))
+    by = {p["symbol"]: p for p in lp.get_live_prices(["ABC", "ONEDAY"])["prices"]}
+    abc = by["ABC"]
+    assert (abc["ltp"], abc["close"], abc["open"], abc["high"], abc["low"], abc["volume"]) == (104.5, 100.0, 101, 105, 100.5, 50)
+    assert abc["priceBasis"] == "DAY_CLOSE" and abc["closeFrom"] == "MINUTE_BARS"
+    assert by["ONEDAY"]["priceBasis"] == "NONE" and by["ONEDAY"]["closeFrom"] is None   # no earlier close: no move, no guess
+
+
 # ── kite_auth_service: token check memory ────────────────────────────────────────────────────────────────────────
 
 def test_rejected_token_is_remembered_until_the_credentials_change(monkeypatch, creds):

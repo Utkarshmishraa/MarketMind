@@ -1,0 +1,294 @@
+# The after-deploy live-check pack (T-3743). Format and rules: scripts/live_check_pack.py (read only: GET, docker logs, file stat).
+# One evidence line per ticket comes out, "T-xxxx | PASS|FAIL|NEEDS-NEXT-SESSION | what, where, what was seen, HH:MM IST".
+# Routes and shapes were read from the merged code on develop (19 Nov 2026 night batch). The owner's two requests of 19 Nov that
+# carry no ticket are filed under the nearest one (paper capital: T-3746, the Paper page; paper only families: T-1589, the
+# automatic demotion of a family): the lead may re-file the line when the ticket is closed.
+schema: live_check_pack/1
+checks:
+  # ── Trades > Day review and the day table (T-3975) ───────────────────────────────────────────────────────────────────
+  - id: day-table
+    ticket: T-3975
+    what: Day review table of the last completed session
+    kind: http
+    path: /api/ideas/day-review/table
+    asserts:
+      - {json: schema, expect: "== day_table/1"}
+      - {json: label, expect: "contains SIMULATED", note: label}
+      - {json: columns.#, expect: "> 0", note: columns}
+      - {json: summary, expect: exists}
+      - {json: rows, expect: exists}
+  - id: day-table-csv
+    ticket: T-3975
+    what: Day table CSV link answers
+    kind: http
+    path: /api/ideas/day-review/table.csv
+  - id: personal-day-review
+    ticket: T-3975
+    what: Trades Day review, your own closed trades of the day (facts, not advice)
+    kind: http
+    path: /api/ideas/personal/day-review
+    asserts:
+      - {json: mode, expect: "== READ_ONLY"}
+      - {json: label, expect: "contains not advice"}
+      - {json: advice, expect: "contains never places"}
+  - id: day-review-card
+    ticket: T-3975
+    what: Day review of the Ideas desk is labelled PAPER / SIMULATED
+    kind: http
+    path: /api/ideas/day-review
+    asserts:
+      - {json: schema, expect: "== day_review/1"}
+      - {json: label, expect: "contains SIMULATED"}
+      - {json: decision_support_only, expect: "== true"}
+
+  # ── Paper capital (owner request 19 Nov, filed under T-3746) ─────────────────────────────────────────────────────────
+  - id: paper-capital-default
+    ticket: T-3746
+    what: Paper capital replay at the default capital is labelled SIMULATED and places no order
+    kind: http
+    path: /api/ideas/paper-capital
+    asserts:
+      - {json: status, expect: "== OK"}
+      - {json: simulated, expect: "== true"}
+      - {json: basis, expect: "== PAPER"}
+      - {json: label, expect: "contains SIMULATED"}
+      - {json: orders, expect: "contains never places"}
+      - {json: scenarios.#, expect: "== 5", note: capital scenarios}
+  - id: paper-capital-1-lakh
+    ticket: T-3746
+    what: Paper capital of 1 lakh uses the risk-based lots and the UNCALIBRATED heat cap
+    kind: http
+    path: /api/ideas/paper-capital?capital=100000
+    asserts:
+      - {json: capital_rupees, expect: "== 100000"}
+      - {json: rules.risk_per_trade_pct, expect: "> 0"}
+      - {json: rules.heat_and_daily_limit_status, expect: "contains UNCALIBRATED"}
+      - {json: sessions.count, expect: "> 0"}
+    max_ms: 8000
+
+  # ── The four paper only families (owner decision 19 Nov 21:00, filed under T-1589) ──────────────────────────────────
+  - id: paper-only-standing
+    ticket: T-1589
+    what: Ideas desk rows of the four paper only families carry their measured record (paper_standing)
+    kind: http
+    path: /api/ideas/desk/view
+    asserts:
+      - {json: "rows[family=MY_DEMA_10_20_15_BREAKDOWN&status=Paper].paper_standing.record", expect: exists, missing_item: needs_next_session, note: DEMA 10/20 15-min breakdown}
+      - {json: "rows[family=INTRADAY_44EMA_PULLBACK&status=Paper].paper_standing.record", expect: exists, missing_item: needs_next_session, note: 44 EMA pullback}
+      - {json: "rows[family=MY_EMA_9_20_30_BREAKOUT&status=Paper].paper_standing.record", expect: exists, missing_item: needs_next_session, note: EMA 9/20/30 breakout}
+      - {json: "rows[family=MY_EMA_9_20_45_BREAKOUT&status=Paper].paper_standing.record", expect: exists, missing_item: needs_next_session, note: EMA 9/20/45 breakout}
+  - id: paper-only-config
+    ticket: T-1589
+    what: Paper only list and the automatic demotion rule are in the deployed config
+    kind: file
+    path: core/config/family_standing.yaml
+    contains: MY_EMA_9_20_45_BREAKOUT
+  - id: paper-only-no-alert
+    ticket: T-1589
+    what: Ideas service reports no failed paper standing read
+    kind: log
+    container: marketmind-prod-ideas
+    since: 30m
+    pattern: desk_view_standing_failed|paper_capital_failed|paper_ledger_scores_failed
+    expect: absent
+
+  # ── Day review reads and failures in the log (T-3975) ────────────────────────────────────────────────────────────────
+  - id: day-review-no-failure
+    ticket: T-3975
+    what: Ideas service reports no failed Day review or day table build
+    kind: log
+    container: marketmind-prod-ideas
+    since: 30m
+    pattern: day_review_failed|day_review_refresh_failed|day_table_lane_unreadable
+    expect: absent
+
+  # ── Your watch list on the server (T-3758) ───────────────────────────────────────────────────────────────────────────
+  - id: personal-watch
+    ticket: T-3758
+    what: Server-side watch list answers in its shape (read only, evidence only)
+    kind: http
+    path: /api/trades/personal/watch
+    asserts:
+      - {json: source, expect: "== TRACKER_STORE"}
+      - {json: evidence_only, expect: "== true"}
+      - {json: max, expect: "> 0"}
+      - {json: count, expect: ">= 0"}
+      - {json: items, expect: exists}
+
+  # ── Research notebook and rule governance (T-3774, T-3751) ───────────────────────────────────────────────────────────
+  - id: research-notebook
+    ticket: T-3774
+    what: Research notebook register is built and labelled RESEARCH, NOT CERTIFIED
+    kind: http
+    path: /api/ideas/backtest/view/notebook
+    asserts:
+      - {json: tab, expect: "== notebook"}
+      - {json: notebook.state, expect: "== OK"}
+      - {json: notebook.label, expect: "contains NOT CERTIFIED"}
+      - {json: notebook.count, expect: "> 0", note: rules in the register}
+      - {json: notebook.rows, expect: exists, note: register rows}
+  - id: calibration-due
+    ticket: T-3751
+    what: Settings overview carries the calibration-due report
+    kind: http
+    path: /api/ideas/settings-overview
+    asserts:
+      - {json: calibration_due, expect: exists}
+      - {json: count, expect: "> 0", note: settings}
+    max_ms: 3000
+
+  # ── System: strategies timing, 5xx source, slow reads (T-3809, T-3963) ───────────────────────────────────────────────
+  - id: system-strategies
+    ticket: T-3809
+    what: System > Strategies part is prepared, available and carries its build timing
+    kind: http
+    path: /api/ideas/view/system/strategies
+    asserts:
+      - {json: parts.strategies.status, expect: "== AVAILABLE"}
+      - {json: parts.strategies.build_ms, expect: "< 3000", note: build time ms}
+      - {json: parts.strategies.age_s, expect: ">= 0", note: age s}
+      - {json: parts.strategies.body.verdict.word, expect: exists, note: verdict}
+  - id: system-logs-read
+    ticket: T-3809
+    what: Operations logs list answers quickly
+    kind: http
+    path: /api/ideas/operations/logs
+    asserts:
+      - {json: items, expect: exists}
+      - {json: matched, expect: ">= 0"}
+    max_ms: 3000
+
+  # ── Home: BSE index rows (T-4008) ────────────────────────────────────────────────────────────────────────────────────
+  - id: bse-catalogue-sensex
+    ticket: T-4008
+    what: Home index catalogue has the SENSEX row with its company list
+    kind: http
+    path: /api/broker/kite/dashboard/indices
+    asserts:
+      - {json: "indices[provider_symbol=BSE:SENSEX].has_members", expect: "== true", note: SENSEX row}
+      - {json: "indices[provider_symbol=BSE:BANKEX].has_members", expect: "== true", note: BANKEX row}
+      - {json: "indices[provider_symbol=BSE:SNSX50].has_members", expect: "== true", note: SENSEX 50 row}
+  - id: bse-members-sensex
+    ticket: T-4008
+    what: SENSEX company list holds its 30 companies, priced on NSE
+    kind: http
+    path: /api/broker/kite/dashboard/members?symbol=BSE%3ASENSEX
+    asserts:
+      - {json: status, expect: "== AVAILABLE"}
+      - {json: members.#, expect: "== 30", note: companies}
+      - {json: price_exchange, expect: "== NSE"}
+
+  # ── Data collection: each index's last tick (T-4232) ─────────────────────────────────────────────────────────────────
+  - id: index-feed-rows
+    ticket: T-4232
+    what: Data collection card lists every watched index
+    kind: http
+    path: /api/ideas/operations/data-collection
+    asserts:
+      - {json: schema, expect: "== mm.data_collection.v1"}
+      - {json: index_rows.#, expect: ">= 6", note: indices listed}
+      - {json: "index_rows[key=BANKNIFTY].label", expect: "== Bank NIFTY"}
+  - id: index-feed-last-tick
+    ticket: T-4232
+    what: In session the first index row shows its last tick time
+    kind: http
+    path: /api/ideas/operations/data-collection
+    when: session
+    asserts:
+      - {json: "index_rows[key=NIFTY].value", expect: "contains last tick"}
+      - {json: "index_rows[key=BANKNIFTY].text", expect: exists, note: Bank NIFTY text}
+
+  # ── Ideas speed and stability (T-4038, T-4147) ───────────────────────────────────────────────────────────────────────
+  - id: desk-view-fast
+    ticket: T-4038
+    what: Ideas desk view answers within its budget
+    kind: http
+    path: /api/ideas/desk/view
+    asserts:
+      - {json: view, expect: "== desk"}
+      - {json: rows, expect: exists}
+      - {json: disclaimer, expect: "contains Nothing here places an order"}
+    max_ms: 1500
+  - id: watchlist-live
+    ticket: T-4038
+    what: Tomorrow's watch list live read answers and is labelled RESEARCH
+    kind: http
+    path: /api/ideas/premarket-plan/watchlist-live
+    asserts:
+      - {json: label, expect: "== RESEARCH"}
+      - {json: decision_support_only, expect: "== true"}
+    max_ms: 6000
+  - id: web-quiet-console
+    ticket: T-4147
+    what: Web server console shows its working summary line and no uncaught error
+    kind: log
+    container: marketmind-prod-web
+    since: 15m
+    pattern: "Working: answered"
+    expect: present
+    when: session
+
+  # ── Alerts: market-state rules and one notice (T-4239) ───────────────────────────────────────────────────────────────
+  - id: alert-market-state-files
+    ticket: T-4239
+    what: Alert surfaces read the one session check (alert-session.js marketState)
+    kind: file
+    path: core/web/components/alerts-global/alert-session.js
+    contains: marketState
+  - id: alert-notice-file
+    ticket: T-4239
+    what: The one alert notice formatter is deployed
+    kind: file
+    path: core/web/components/alerts-global/alert-notice.js
+    contains: alertMessage
+  - id: alerts-no-failure
+    ticket: T-4239
+    what: Ideas service shows no Python traceback in the alert service after the deploy
+    kind: log
+    container: marketmind-prod-ideas
+    since: 30m
+    pattern: Traceback
+    expect: absent
+
+  # ── Production readiness record and host jobs (T-3754, T-4083, T-3743) ───────────────────────────────────────────────
+  - id: readiness-record
+    ticket: T-3754
+    what: Readiness record script is in the deployed tree
+    kind: file
+    path: scripts/readiness_record.py
+    min_bytes: 1000
+  - id: disk-file-samples
+    ticket: T-4083
+    what: Nightly snapshot log is current (the stack's rest chain ran)
+    kind: file
+    path: local-data/snapshots/nightly.jsonl
+    max_age_h: 36
+  - id: watchdog-alive
+    ticket: T-3743
+    what: Host watchdog status file is fresh in session
+    kind: file
+    path: local-data/docker/watchdog/status.json
+    max_age_h: 0.5
+    when: session
+  - id: deploy-record
+    ticket: T-3743
+    what: Deploy record of the live build is current
+    kind: file
+    path: local-data/deploy-smoke/desired.json
+    min_bytes: 100
+  - id: stack-no-traceback
+    ticket: T-3743
+    what: Trades and market-data services show no Python traceback after the deploy
+    kind: log
+    container: marketmind-prod-trades
+    since: 30m
+    pattern: Traceback
+    expect: absent
+  - id: market-data-no-traceback
+    ticket: T-3743
+    what: Market-data service shows no Python traceback after the deploy
+    kind: log
+    container: marketmind-prod-market-data
+    since: 30m
+    pattern: Traceback
+    expect: absent

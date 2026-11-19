@@ -11,7 +11,7 @@ vi.mock('next/navigation', () => ({usePathname: () => '/trades', useRouter: () =
   useSearchParams: () => new URLSearchParams('')}));
 const {eventName} = await import('../lib/personal-trades');
 const {MoreDetails} = await import('../components/trades/OpenFacts.jsx');
-const {protectiveName, strategyTitle} = await import('../components/trades/strategies/StrategyCard.jsx');
+const {strategyTitle} = await import('../components/trades/strategies/StrategyCard.jsx');
 
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 
@@ -40,21 +40,22 @@ describe('T-4170 event names are plain words, never the service\'s code words', 
 
 describe('T-4170 Strategies names a protective pair as Open does', () => {
   const leg = (tradingsymbol, underlying, extra = {}) => ({leg_key: tradingsymbol, transaction_side: 'BUY', tradingsymbol, underlying, ...extra});
-  it('a future with the bought put that covers it is a protective put', () => {
-    const pair = {underlying: 'BANKNIFTY', structure: 'LONG_FUTURE + LONG_PUT', legs: [leg('BANKNIFTY27JANFUT', 'BANKNIFTY'), leg('BANKNIFTY27JAN60000PE', 'BANKNIFTY')]};
+  it('legs the service recognises as a standard structure take its name (protective put, spread, condor ...)', () => {
+    const pair = {underlying: 'BANKNIFTY', structure: 'LONG_FUTURE + LONG_PUT', recognised: {id: 'PROTECTIVE_PUT', name: 'protective put'},
+      legs: [leg('BANKNIFTY27JANFUT', 'BANKNIFTY'), leg('BANKNIFTY27JAN60000PE', 'BANKNIFTY')]};
     expect(strategyTitle(pair)).toBe('BANKNIFTY protective put · Jan future + Jan 60000 Put');   // old: "BANKNIFTY · long Jan future + long Jan 60000 Put"
-    expect(strategyTitle(pair)).toMatch(/^BANKNIFTY protective put/);   // the Open list's label: "BANKNIFTY protective put"
+    const call = {underlying: 'BANKNIFTY', structure: 'SHORT_FUTURE + LONG_CALL', recognised: {id: 'PROTECTIVE_CALL', name: 'protective call'},
+      legs: [leg('BANKNIFTY27JANFUT', 'BANKNIFTY', {transaction_side: 'SELL'}), leg('BANKNIFTY27JAN60000CE', 'BANKNIFTY')]};
+    expect(strategyTitle(call)).toMatch(/^BANKNIFTY protective call · /);
+    const condor = {underlying: 'NIFTY', structure: 'LONG_PUT + SHORT_PUT + SHORT_CALL + LONG_CALL', recognised: {id: 'IRON_CONDOR', name: 'iron condor'},
+      legs: [leg('NIFTY26NOV24000PE', 'NIFTY'), leg('NIFTY26NOV24500PE', 'NIFTY', {transaction_side: 'SELL'}),
+        leg('NIFTY26NOV25500CE', 'NIFTY', {transaction_side: 'SELL'}), leg('NIFTY26NOV26000CE', 'NIFTY')]};
+    expect(strategyTitle(condor)).toMatch(/^NIFTY iron condor · Nov 24000 Put \+ Nov 24500 Put \+ /);
   });
-  it('a short future with a bought call is a protective call; either leg order; shares too', () => {
-    expect(protectiveName('SHORT_FUTURE + LONG_CALL')).toBe('protective call');
-    expect(protectiveName('LONG_PUT + LONG_FUTURE')).toBe('protective put');
-    expect(protectiveName('LONG_EQUITY + LONG_PUT')).toBe('protective put');
-  });
-  it('any other structure keeps its own words', () => {
-    expect(protectiveName('LONG_CALL + SHORT_CALL')).toBeNull();
-    expect(protectiveName('LONG_FUTURE + SHORT_CALL')).toBeNull();
-    expect(protectiveName('LONG_PUT')).toBeNull();
-    const spread = {underlying: 'NIFTY', structure: 'LONG_CALL + SHORT_CALL', legs: [leg('NIFTY26NOV25000CE', 'NIFTY'), leg('NIFTY26NOV25300CE', 'NIFTY', {transaction_side: 'SELL'})]};
+  it('legs the service could not name keep their own words', () => {
+    const spread = {underlying: 'NIFTY', structure: 'LONG_CALL + SHORT_CALL', recognised: {id: null, name: null, why: 'x'},
+      legs: [leg('NIFTY26NOV25000CE', 'NIFTY'), leg('NIFTY26NOV25300CE', 'NIFTY', {transaction_side: 'SELL'})]};
     expect(strategyTitle(spread)).toBe('NIFTY · long Nov 25000 Call + short Nov 25300 Call');
+    expect(strategyTitle({...spread, recognised: undefined})).toBe('NIFTY · long Nov 25000 Call + short Nov 25300 Call');
   });
 });

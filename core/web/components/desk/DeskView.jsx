@@ -32,15 +32,17 @@ import DeskRows, {rowUnderlying} from './DeskRows';
 import ReplaySlider from './ReplaySlider';
 import TakeThis from './TakeThis';
 import WaitingActions from './WaitingActions';
+import StrategyIdeaCard from './StrategyIdeaCard';
 import {isTrustedAppHostname} from '@/lib/backend-transport';
 import CardGrid from '@/components/ui/CardGrid';
 import FactRows from '@/components/ui/FactRows';
 import Loading from '@/components/ui/Loading';
 import KindSwitcher from './KindSwitcher';
+import OpportunitiesSection from '@/components/opportunities/OpportunitiesBoard';
 import {KIND_IDS, experimentalCard, kindCatalogue, pageSections, rowFacts, rowKind, rowLegs, thinLines, tradeTitle} from './kinds';
 import {MoodBadge, WithMoods} from '@/components/mood/MoodLine';
 import {ageText, caseView, whyTitleOf, decisionFacts, isMeasuredOnly, moodView, newsView, rowTitle, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
-  needsYouCount, onlyMine, partLines, replaySteps, rowsAt, scannerLine, toneOf} from './desk-view-model';
+  needsYouCount, onlyMine, partLines, positionsLine, replaySteps, rowsAt, scannerLine, toneOf} from './desk-view-model';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import styles from './DeskView.module.css';
 
@@ -178,7 +180,9 @@ export function caseCards(row, {take = null, actions = null, now = null, mood = 
   // owner 16 Nov 2026: a hedge, an option sell and a holding review have their own card (kinds.js experimentalCard)
   const exp = experimentalCard(row);
   const facts = (exp ? exp.rest : rowFacts(row)).filter(f => !(take && TAKE_FACTS.has(f.name)) && !shown.has(f.name));
-  const legs = shown.has('legs') ? [] : rowLegs(row);
+  // T-4070: a Strategy idea with its explaining card shows its legs inside that card, not twice
+  const strategyCard = row.kind === 'strategy' && row.strategy ? row.strategy : null;
+  const legs = shown.has('legs') || strategyCard ? [] : rowLegs(row);
   const news = newsView(row);
   // T-3812 (owner 17 Nov 2026: three small cards and a large empty area): an index level or a pick whose facts are only
   // its levels draws them once, in Levels to watch; T-4056: its trade card keeps its place and says so in one line
@@ -204,6 +208,7 @@ export function caseCards(row, {take = null, actions = null, now = null, mood = 
     body: mood.loading ? <Loading label="Reading the market mood" lines={2} /> : <MoodBody mood={mood.mood} failed={mood.failed} symbol={mood.symbol} />});
   if (legs.length) cards.push({id: 'row-legs', title: 'Legs', urgency: 'info', count: legs.length,
     body: <ul className={styles.whyList} data-testid="desk-legs">{legs.map(l => <li key={l}>{l}</li>)}</ul>});
+  if (strategyCard) cards.push({id: 'row-strategy', title: 'The idea in plain words', urgency: 'info', body: <StrategyIdeaCard strategy={strategyCard} alertId={row.alert_id} />});
   if (actions) cards.push({id: 'row-actions', title: 'Did you take it?', urgency: 'act', body: actions});
   return cards;
 }
@@ -320,17 +325,19 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
     const head = rootRef.current?.querySelector('[data-testid="desk-case"]');
     if (selected && surface && head) surface.scrollTop += caseRevealDelta(surface.getBoundingClientRect(), head.getBoundingClientRect());
   }, [selected]);
-  const lines = partLines(body), next = scannerLine(body, now);
+  const lines = partLines(body), next = scannerLine(body, now), positionsRead = positionsLine(body);
   const head = <div className={styles.head}>
     {error && body ? <p className={styles.warn} role="status" data-testid="desk-read-stale">{`Could not read Ideas just now; these rows are the last view read. ${lastGoodText(updatedAt)}`}</p> : null}
     {lines.map(l => <p key={l.key} className={styles.warn} role="alert" data-testid="desk-part-error">{l.text}</p>)}
     {!live && body?.day?.text ? <p className={styles.dim} data-testid="desk-day">{body.day.text}</p> : null}
+    {positionsRead ? <p className={styles.dim} data-testid="desk-positions-read">{positionsRead}</p> : null}
     {next ? <p className={styles.dim} data-testid="desk-scanner">{next}</p> : null}
     {/* owner 17 Nov 2026 ("why so many buttons"): My strategy only and Keys and tour end the kind row, not rows of their own */}
     <KindSwitcher sections={base} catalogue={catalogue} kind={pick.kind} side={pick.side} under={pick.under} onChoose={choose} thin={thinLines(body, pick.kind, pick.under)}
       tail={<>{mineCount || mine ? <button type="button" className="ui-btn" aria-pressed={mine} data-testid="my-strategy-filter" onClick={() => setMine(on => !on)}>
         {mine ? 'Show all ideas' : `My strategy only (${mineCount})`}</button> : null}{live ? tools : null}</>} />
     {mode?.kind === 'replay' ? <ReplaySlider steps={steps} at={replayAt} onAt={setReplayAt} /> : null}
+    {live ? <OpportunitiesSection /> : null}
   </div>;
   const list = !body ? (error ? <div data-testid="desk-read-error"><ReadError what="Ideas" lastGood={lastGoodText(updatedAt)} onRetry={onRetry} /></div>
     : <p role="status" data-testid="desk-loading">Reading Ideas…</p>)

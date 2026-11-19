@@ -384,17 +384,17 @@ def _extra_limits(facts: dict, cfg: dict) -> Verdict | None:
 
 def retry_over(verdict: Verdict, bar_close_at: datetime, now: datetime, cfg: dict) -> Verdict:
     """A failed price read is retried only while its trigger candle is at most ``max_retry_closes`` one-minute closes
-    old; the read that fails at that age ends it (final: recorded and shown, no sound). An alert never arrives minutes or
-    hours after its candle."""
+    old; the read that fails at that age ends it (final: recorded and shown, no sound)."""
     if verdict.failed != PRICE or verdict.final:
         return verdict
-    closes_old = math.floor((now - bar_close_at).total_seconds() / 60)
-    limit = int(cfg["max_retry_closes"])
-    if closes_old < limit:
-        return verdict
-    # T-4006: the row says why the reads failed; a quote that stayed old is a contract that barely trades
+    closes_old, limit = math.floor((now - bar_close_at).total_seconds() / 60), int(cfg["max_retry_closes"])
+    return verdict if closes_old < limit else ended(verdict, READ_ENDED.format(limit), cfg)
+
+
+def ended(verdict: Verdict, said: str, cfg: dict) -> Verdict:
+    """A price read that ends for good (final PRICE): ``said`` and why (T-4006: an old quote = a thin contract)."""
     at, age = _stamp(verdict.facts.get("quote_at")), verdict.facts.get("quote_age_s")
     why = (f"its quote did not change since {at.astimezone(IST):%H:%M:%S} ({age:.0f} s, max {cfg['quote_max_age_s']:g} s):"
            f" {THIN_CONTRACT}" if at is not None and age is not None and age > cfg["quote_max_age_s"]
            else verdict.words.split(": ", 1)[-1])
-    return Verdict(False, PRICE, True, f"{READ_ENDED.format(limit)} ({why})", verdict.facts)
+    return Verdict(False, PRICE, True, f"{said} ({why})", verdict.facts)

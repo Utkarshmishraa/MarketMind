@@ -168,6 +168,9 @@ interface Flow { cols: number; ids: string[]; heights: number[]; places: {col: n
 function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: number | null, sig: string, placed: string) {
   // T-2555: where the CSS flow drew the cards before the width was known; the first placement keeps it (keepFlow)
   const flow = useRef<Flow | null>(null);
+  // owner 19 Nov 2026 ('this section is flickering too hard'): the column each card has now, so a small change in one
+  // card's height does not regroup the page (balanceColumns opts.keep / layout.json grid.stayCost)
+  const drawn = useRef<{cols: number; at: Map<string, number>} | null>(null);
   useIsoLayoutEffect(() => {
     const grid = gridRef.current;
     if (!canMeasure(grid)) return undefined;   // the CSS flow draws the cards
@@ -211,8 +214,11 @@ function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: numbe
       // owner 19 Nov 2026 (T-4229): the best fit by measured height (balanceColumns); a card the viewer dragged stays put
       const pinned = new Set<number>();
       (JSON.parse(placed) as string[]).forEach((id) => { const at = els.findIndex((el) => el.dataset.card === id); if (at >= 0) pinned.add(at); });
+      const ids = els.map((el) => el.dataset.card || '');
+      const keep = drawn.current && drawn.current.cols === cols ? ids.map((id) => drawn.current?.at.get(id)) : null;
       const places = levelColumns(kept || planned, heights, cols, gap, {move: !kept, fillMax: LAYOUT.grid.fillMax, elastic,
-        moveCost: LAYOUT.grid.moveCost, holeMax: LAYOUT.grid.holeMax, pinned}).places;
+        moveCost: LAYOUT.grid.moveCost, holeMax: LAYOUT.grid.holeMax, pinned, keep, stayCost: LAYOUT.grid.stayCost}).places;
+      drawn.current = {cols, at: new Map(ids.map((id, i) => [id, places[i].col]))};
       els.forEach((el, i) => {
         const p = places[i];
         const h = Math.ceil(p.h ?? heights[i]);

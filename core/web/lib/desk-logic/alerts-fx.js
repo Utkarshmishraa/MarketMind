@@ -274,6 +274,7 @@
         // T-3092: an idea's rank and direction for applyFlow, its exposure line
         ...(everyEvent ? {group: a.signal_group || null, rank: fin(a.rank) ? Number(a.rank) : null, direction: str(a.direction), exposure: str(a.direction_exposure), orderNote: str(a.order_note), verified, lapsed, priority: priorityOf(a.priority),
           news: newsOf(a.news),   // T-3611 step 5: the sent alert's news context (a warning, never its state)
+          notice: a.card && a.card.notice && typeof a.card.notice === 'object' ? a.card.notice : null,   // T-4239: the facts the one message is worded from (components/alerts-global/alert-notice.js)
           firedAt: Number.isFinite(Date.parse(a.fired_at)) ? Date.parse(a.fired_at) : (Number.isFinite(at) ? at : null)} : {})});
     }
     // T-911: the Desk checks are evaluated by the one alert service on the server (monitor alerts_derived: one id per
@@ -341,7 +342,7 @@
         parts: {subject: e.symbol ? `${e.symbol}:` : '', message: e.detail || e.label || def.label, late: e.late ? ` · ${e.lateText}` : ''},
         type: e.type || '', at: Number.isFinite(e.at) ? e.at : null, ideaId: e.ideaId || '', detail: e.detail || '',   // T-1115: the app banner reads a trailed stop's detail
         visual: 'none', sound: null, period_ms: timing.period_ms, count: timing.count, dedupe: e.dedupe, why: [], isNew, everyEvent: Boolean(def.everyEvent),
-        ...(def.everyEvent ? {group: e.group || null, rank: e.rank ?? null, direction: e.direction || '', exposure: e.exposure || '', orderNote: e.orderNote || '', verified: Boolean(e.verified), lapsed: Boolean(e.lapsed), priority: e.priority || null, news: e.news || null, firedAt: e.firedAt ?? null} : {})};
+        ...(def.everyEvent ? {group: e.group || null, rank: e.rank ?? null, direction: e.direction || '', exposure: e.exposure || '', orderNote: e.orderNote || '', verified: Boolean(e.verified), lapsed: Boolean(e.lapsed), priority: e.priority || null, news: e.news || null, notice: e.notice || null, firedAt: e.firedAt ?? null} : {})};
       out.push(eff);
       if (ctx.acked(e.id)) { eff.why.push('acknowledged'); continue; }
       // server alerts: critical and target hit stay until acknowledged; everything else fades from the highlight after transient_hold_seconds

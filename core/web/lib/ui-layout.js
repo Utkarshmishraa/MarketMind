@@ -52,6 +52,8 @@ export const LAYOUT = deepFreeze({
     "fillMax": 48,
     "_balance": "Owner 19 Nov 2026 ('still many gaps are visible': Option chain 157-167 px under the left and middle columns at 1366 and 1673, Home at 1673 x 908 a large empty area under the middle and right columns, the Option chain's first block 120-150 px empty under 'Find a contract' and 'Ask about this'; T-4052, T-3948, T-3936, T-4229): the columns are the best fit by measured height. After the reading-order placement a card goes to another column, or two cards swap columns, while that makes the columns end closer together (a wide card's empty space under it counts as spread too); the cards of one column keep the reading order and a card the viewer dragged stays where he put it. moveCost = the px of spread a card must save to leave the column the reading order gave it (so a page that already ends together is drawn exactly in the reading order). The last card of a short column then grows by the gap that is left, up to fillMax (the card's content area gets that much room, never a tall empty card). Rule: lib/ui-core/breakpoint.ts balanceColumns / levelColumns, components/ui/CardGrid.",
     "moveCost": 12,
+    "_stay": "Owner 19 Nov 2026 ('this section is flickering too hard', News > Insights): the best fit is a hill climb, so a pixel or two of change in one card's measured height (a chip arriving, text rounding, one more line) could land on another, equally good grouping and a third of the cards jumped to another column. stayCost = the px of spread the best fit must save over the grouping just drawn before any card changes column: a page already laid out keeps its columns through small changes. Rule: lib/ui-core/breakpoint.ts balanceColumns (opts.keep, opts.stayCost), components/ui/CardGrid.",
+    "stayCost": 36,
     "_openOnLoad": "Owner 16 Nov 2026: every card opens with its details shown on every load; the fold button folds it for this visit only and nothing is remembered, so no saved state hides a card face on load (components/ui/CardGrid; the old per-viewer card fold memory, T-2114 useFoldMap, is retired). Fold-outs inside a card may start closed.",
     "openOnLoad": true,
     "bodyMaxVh": 70,
@@ -59,9 +61,10 @@ export const LAYOUT = deepFreeze({
     "bodyMinVh": 30
   },
   "alerts": {
-    "_about": "Owner 10 Nov 2026 ('make sure the window is not flooded with alerts'; 9 Nov peak: 67 alerts in one minute, 33 new ideas and 34 ready). boxVisible: the most rows the Alert box shows at once (every critical row always; the rest behind 'Show N more'); notifyMax: the most Chrome notifications one read pops, the others share one summary notice. Repeats of one contract fold into one row with a count. Rules: components/alerts-global/alert-box.js visibleRows, chrome-notify.js chromePlan.",
+    "_about": "Owner 10 Nov 2026 ('make sure the window is not flooded with alerts'; 9 Nov peak: 67 alerts in one minute, 33 new ideas and 34 ready). boxVisible: the most rows the Alert box shows at once (every critical row always; the rest behind 'Show N more'); notifyMax: the most Chrome notifications one read pops, the others share one summary notice; notifyPerMinute (T-4239): the most Chrome notifications one tab shows in any minute, every critical one always. Repeats of one contract fold into one row with a count. Rules: components/alerts-global/alert-box.js visibleRows, chrome-notify.js chromePlan.",
     "boxVisible": 5,
-    "notifyMax": 3
+    "notifyMax": 3,
+    "notifyPerMinute": 6
   },
   "touchTarget": 44,
   "header": {
@@ -218,6 +221,14 @@ export const LAYOUT = deepFreeze({
     "paneMinH": 320,
     "singleMinH": 360,
     "belowH": 56
+  },
+  "snippet": {
+    "_about": "T-4237 (owner 19 Nov 2026: an idea shows its details but not where and when the breakout happened): the signal chart snippet on an idea's case card and its alert row (components/chart/TriggerSnippet). candles = the candles of the underlying it shows (the last ones, ending at now); lead = the candles drawn before the signal candle when the signal is older than that window (the window then starts lead candles before it, never longer than maxCandles); paneH = the height of one pane in px (the underlying on top, the option below when it has candles), compactPaneH = the same in the alert row.",
+    "candles": 40,
+    "lead": 8,
+    "maxCandles": 90,
+    "paneH": 128,
+    "compactPaneH": 96
   },
   "chartSearch": {
     "_about": "T-2170 (owner 29 Oct: one scroll area per page, the shell's main content container): the Charts page's stock search list never scrolls inside. shown = the matches listed at first (the list is as tall as its rows); step = how many more each 'Show more' press adds; typing narrows the list and starts again at shown.",

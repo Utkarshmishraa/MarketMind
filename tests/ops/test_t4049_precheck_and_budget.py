@@ -231,6 +231,14 @@ def _real_lane(tmp_path, hog_count: int):
             h.kill()
         for h in hogs:
             h.wait()
+    # Nightly 19 Nov (55d3fc4c, failed twice): the first at-rest record (three calibrations in the first second) was itself taken while
+    # other lanes of the nightly loaded the same CPUs (0.428 s where the hogs' own 2x on a quiet machine is 0.43 s), so the hogs'
+    # load read as none. The record is the fastest of ALL calibrations, the ones taken after the hogs are gone included, the
+    # same rule the real cache applies over many runs.
+    rest_cal = min([rest_cal] + [lb.calibrate(procs) for _ in range(5)])
+    cache = tmp_path / "cal-after.json"
+    lb.slowdown(rest_cal, "k", cache)
+    budget = rest_cal * 1.5
     factor, _ = lb.slowdown((before + after) / 2, "k", cache)
     assert factor > 1.2, (factor, before, after, rest_cal)   # the load is seen
     ok, line = lb.judge("lane", wall, budget, factor)

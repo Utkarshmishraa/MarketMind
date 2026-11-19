@@ -15,7 +15,10 @@ const SERVICE = {ideas: 'Ideas', trades: 'Trades', market: 'Market data', 'marke
 // T-3963 (live 17 Nov 2026: 'Ideas · desk idea {event id}', 'Option-chart · candles {symbol}', 'Kite · zerodha candles
 // history', 'Kite · zerodha chart mine'): a route's placeholder is not a word, a service's other name is not said after
 // it, and "mine" is the owner's own list
-const PART_WORDS = {mine: 'yours', desk: 'Ideas page', zerodha: 'Kite', kite: 'Kite'};
+// T-3963 (live 19 Nov: 'Market data · buildup lab timeline Bank NIFTY', 'Price vs oi · data'): the Option chain tools by the
+// names the page gives them
+const PART_WORDS = {mine: 'yours', desk: 'Ideas page', zerodha: 'Kite', kite: 'Kite', 'buildup-lab': 'build-up by strike',
+  'price-vs-oi': 'price vs positions', 'smart-oi': 'position flow', oi: 'positions'};
 const isPlaceholder = w => /^\{.*\}$|^:\w+$|^%7B.*%7D$/i.test(w);
 /** UI refinement S3 (review of 16 Nov 2026: "Mine", "View", "History" with no context): a read as "Service · part". */
 export function readName(i) {

@@ -60,6 +60,24 @@ by kind (`hotfix_plan.py walks_kind`); the dev gate's lane budget and the code-i
 | (System › Health) **Restart…** on a failing service card | T-1519, not an `mm` verb: the button asks the host watchdog (POST `/api/ideas/system/restart` on ideas through the web write proxy, service token; one request file, no Docker in any container); the watchdog runs `docker restart marketmind-prod-<service>` on its next run under its own rules (services.json name; collector / jobs / ideas refused 08:15-15:45 IST on trading days without the in-session tick; `OWNER_RESTART_BUDGET` per hour, `deploy/ops.conf`) and writes `local-data\docker\watchdog
 | (HTTP) `GET /ai/model`, `POST /ai/model/warm` | T-1221 / T-1271, the board's Start AI card (`/ai`), not an `mm` verb. Server :8000 relays to ai `GET /v1/model` / `POST /v1/model/warm` with the server's ai client token (capability `model/warm`). `GET` = model state `loaded\|idle\|loading\|unavailable` + `checked_at` (read-only; ai off = `unavailable`, never an error). `POST` (a write: the T-1190 service token, added by the web proxy) starts ONE background load in Ollama (the same load as `ai-router warm`; never starts or stops a container); 202 = started, 429 = one is running or one ran under a minute ago. The server sends core's calendar answer for today (`session_day`, `trading_day` from `core/shared/session.py`), so on an NSE holiday the model is kept only for the idle keep-alive (`AIAD_KEEP_ALIVE`, 30m), on a session day to the end the caller tells ai (`session_until`; else the end the watchdog told, G9). A start also clears today's `mm ai off` marker. Read from the PC through the web app (T-1575: the server publishes no port): `curl.exe -s http://127.0.0.1:4000/api/broker/ai/model`. Automatic: `deploy/docker/watchdog.py` loads the model with `ai-router warm --until <end>` on verified session days inside its warm window (the one hold rule over `AI_WARM_START`/`AI_WARM_END` = `CM_CAS.open-20m`/`FO.close+5m`: 08:55-15:45 IST on a regular day, 14:00-15:50 on Muhurat; G9) unless `mm ai off` ran today: off writes `local-data\docker\aiad-state\ai-manual-off` (the IST day) and the watchdog leaves the model off for the rest of that day's window; `mm ai on` or Start AI removes it. |
 
+### Channel watch (T-4238, owner 19 Nov 2026: "i dont want any bot, chrome extension can be build to read that specific channel")
+
+A read-only watcher of ONE studied Telegram option-alert channel. No bot, no Telegram login, no api id or key exists anywhere: the owner's own
+Chrome, logged in to web.telegram.org, runs a small extension that only LOOKS at the channel's page (it never sends, clicks, scrolls or marks
+anything read; it does nothing on any other chat) and hands each new message to the app. The app checks each new idea on our system and
+shows the evidence and the measured chances on Ideas (the owner-only "Channel ideas" card) and one line on Research (Paper > Day review).
+Decision support only; new command rows below were run in tests only until the first live day.
+
+| Step | Command / action |
+|---|---|
+| 1. Load the extension (once) | Chrome: `chrome://extensions` > turn on Developer mode > Load unpacked > pick the folder `tools/channel-extension` (plain files, no build step). Open its Options once: type the channel name as the page shows it (a part of it is enough; a group with topics matches on the group or the topic name). |
+| 2. Pair it | Open the app's **System > Settings** and press **Pair the channel extension**: the app makes its OWN local token on first use (kept in the ideas service's data folder, `channel-token`; not a Telegram credential, nothing to create by hand) and the extension, which watches that page, takes it and the app address by itself. If no extension answers, the card says so: copy the token (Show / Copy) and paste it in the extension's Options ("Test the connection" says whether the app takes it). Only the owner can make it (an owner write at the front door); "Make a new token" replaces it. |
+| 3. Switch the watch on | After the first deploy that carries this change, apply core's new ai capabilities once: `Run-Docker.ps1 -Action aiad-token` (idempotent: it sets the `mia` client's list, now with `channel/read` and `channel/ingest`; without it the ai service answers 403 to the channel relay). Then `AIAD_CHANNEL_WATCH=1` for the `ai` service (default 0 = off: the ingest answers "off" and keeps nothing), then restart ai. Optional: `AIAD_CHANNEL_WINDOW_START` / `AIAD_CHANNEL_WINDOW_END` (session-owner anchors, defaults `CM_CAS.open+5m` and `FO.close-15m`: 09:20 to 15:25 in the current era), `AIAD_CHANNEL_MAX_POST_AGE_MINUTES`, `AIAD_CHANNEL_MIN_SAMPLE`, `AIAD_CHANNEL_TAKEABLE_SLACK_PCT`, `AIAD_CHANNEL_QUOTE_MAX_AGE_SECONDS`, `AIAD_CHANNEL_FAMILY_WINDOW_MINUTES` (each has its registry row). |
+| 4. Open the channel | Open the channel in web.telegram.org (`/a` or `/k`, any tab of the same Chrome; the extension reads only what the page has rendered and never scrolls it; a message the channel edits is read again by its id). The toolbar badge says: ON reading, WAIT outside the window, OFF not on the channel, FIX "selectors need updating" (Telegram changed its page: edit `SELECTORS` in `tools/channel-extension/reader.js`, nothing is sent meanwhile), ERR the app is not reachable or refused the token, SET open the options. The extension asks the app for the window every minute (the card says "Waiting for the Chrome extension" when it stops). |
+| The channel's measured record | `PYTHONPATH=ai/src:core python -m aiad.channel_watch.base_rates build local-data/research/alert-channel-audit --out local-data/models/eval/channel_base_rates.json` (WSL, `/opt/marketmind/aiad/.venv`): counts the R-117 audit store into setup buckets (aggregates only, no post text; the AI container reads the eval folder read-only). Without it the card says "no measured record is built yet". |
+| Replay a recorded day | `ai-router channel replay <posts.json>` (a JSON list of `post_id, at, text, reply_to` of one day; the price at the post is our recorded 1-minute bar, never a live quote). `ai-router channel status` prints the watch's state. |
+| Tests | `ai`: `pytest tests/test_channel_watch_*.py` (WSL, `PYTHONPATH=src`); core: `pytest ideas/tests/test_t4238_channel_router.py`; web: Vitest `tests/t4238-channel-*.test.*` (the extension's DOM reader runs on saved synthetic page fixtures); ops: none (the pairing token is the app's own, made by the ideas service). |
+
 ### Known problems (add a line whenever a command fails for an environment reason, and fix `mm.ps1` in the same commit)
 
 | # | Symptom | Cause | Fix (in `mm.ps1`) |
@@ -96,6 +114,7 @@ by kind (`hotfix_plan.py walks_kind`); the dev gate's lane budget and the code-i
 | 28 | A backup restore into WSL (`/var/tmp`) filled D: to 0.2 GB on 16 Nov: Ubuntu went read-only, then would not start (`CreateInstance/E_FAIL`); the WSL disk and the live Docker disk both live on D: and never shrink by themselves | Check `Get-PSDrive D` first; restore large data to E: (never C:, owner 16 Nov); free D: by moving to E: or deleting only backups verified on E: (robocopy /L) |
 | 29 | `powershell.exe: Invalid argument` (also `cmd.exe`) for every Windows program started in WSL from a Linux folder (`/var/tmp`, `/tmp`, `/root`); the nightly suite of 16 Nov failed 7 tests of `tests/ops/test_volume_copy_rollback_fallback.py` this way (T-3712) | since the WSL crash of row 28 the share `\\wsl.localhost\Ubuntu-22.04\` does not answer (`Test-Path` False; `\\wsl$\Ubuntu-22.04\` True), and WSL hands a Windows program its caller's Linux folder through that share | start Windows programs from a Windows-drive folder (`cd /mnt/d/MarketMind` first; a test passes `cwd=` the program's own folder). Owner step, off-market with the stack resting: restart the PC (or `wsl --shutdown`) to bring the share back |
 | 30 | A deploy or `mm start` says `FAILED (Run-Docker exit 1)` while every service came up healthy (17 Nov 16:18, 19:30, 19:33 IST, T-4060) | after the up Run-Docker read a line from the jobs container with an inline `python -c "..."`: Windows PowerShell 5.1 drops the inner double quotes on the way to docker.exe, Python wrote a SyntaxError on stderr, and under ErrorAction Stop `2>&1` turns a stderr line into a terminating error | fixed: the reads after the up go through `Get-MmJobsLine` (DeployImages.ps1: plain words, never throws; a failed read is one plain line) and the line comes from `python -m jobs.cli rebuild-wait`. Never pass a quoted inline program to a native command from PowerShell |
+| 31 | A core test that passes in the repository fails in a plain WSL copy of `core/` alone, e.g. `jobs/tests/test_owner_17nov_deploy_rebuild_wait.py::test_at_the_cut_off_a_younger_request_starts_with_the_normal_pool` (18-19 Nov, T-4078) | `shared.session.freeze_anchors` reads the day hold's window ends from `MIA_FREEZE_START` / `MIA_FREEZE_END` (what the deploy passes a container), else from `scripts/mm_policy.py` and `deploy/ops.conf` beside `core/`; a copy of `core/` alone has neither, so the whole trading day counts as held | copy the whole repository (`git -c core.eol=lf archive <sha> \| tar -x -C /var/tmp/x`, known problem 13), or set the two variables in the test; that test now sets them itself |
 
 ## Which shell runs what
 
@@ -203,6 +222,17 @@ docker exec -e "MIA_FREEZE_START=$($fz.FREEZE_START)" -e "MIA_FREEZE_END=$($fz.F
 # add --apply after reading the dry run. Tests (WSL, from core): pytest collector/tests/test_t3001_repair_bars.py collector/tests/test_t3190_repair_from_archive.py collector/tests/test_t3190_repair_sub_minute_gap.py
 ```
 
+## Per-root data-quality row and index steps (T-3737 D-6, T-4180)
+
+Read-only, past sessions, no Kite. The nightly `data_quality.reconcile_day` also writes `<data>/reconcile/sla-<session>.json` (per
+index root: index minutes held, first-bar delay, option holes inside each contract's own span, bars failing the candle check; a
+measurement, UNCALIBRATED, no target). The coverage report lists an index's overnight steps over 10 % (`index_steps`) for review.
+
+```powershell
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m data_quality.reconcile_day --session 2026-11-18 --sla-only"
+# Tests (WSL, from core): pytest data_quality/tests/test_t3737_root_sla.py backtest/tests/test_t4180_index_steps.py
+```
+
 ## Real NSE F&O daily prices 2016 onward (T-3449)
 
 NSE's public daily F&O bhavcopy (no Kite, no login) into the inbox `local-data/bhavcopy-inbox/fo`, then into the store
@@ -308,6 +338,12 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m back
 # (0 credits): ai-router news drishti-saved D:\MarketMind\local-data\drishti\discovery\20261118T191545Z. Tests (WSL): ai:
 # pytest tests/test_t4119_drishti_intel.py; core: pytest broker/tests/test_t4119_drishti_relay.py
 # market_data/tests/test_t3109_recorded.py; web Vitest file tests/t4119-drishti-view.test.tsx
+# T-4119 (19 Nov, sentiment reads, 0 credits, stored data only): ai GET /v1/news/drishti/reads?symbols=A,B&days=3&aggregate=true
+# (per company / an index's members, with the measured value of the labels), the company facts of a saved run (loaded by the
+# same `ai-router news drishti-saved <run folder>`: run it AGAIN after the deploy so stored stories gain their category and the
+# results / calls / filings / block deals are kept), the known-before read in /v1/news/context. Tests (WSL): ai: pytest
+# tests/test_t4119_drishti_reads.py tests/test_t4119_drishti_intel.py; core: pytest ideas/tests/test_t4119_news_sentiment.py
+# ideas/tests/test_mood_service.py ideas/tests/test_t3611_alert_news_context.py; web Vitest file tests/t4119-drishti-view.test.tsx
 # T-3610 / step 9 (broker VADER sentiment and the unread ticker reads deleted): core/broker pytest tests/test_retired_reads_and_tables.py
 # T-3367: a library rule's cached development figure reruns only when its own cost, development bars or detector code changes; the night's
 # latest.json says why per rule (development_rerun_because). Tests (WSL, from core): pytest backtest/tests/test_t3367_research_cache_key.py
@@ -396,6 +432,19 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m ideas.alert_confidence_job --session <YYYY-MM-DD>"
 ```
 
+## Alert messages in the browser (T-4239, T-3734)
+
+A takeable idea and an alert that protects money reach you as a Chrome notification, the Alert box row and the spoken line, all
+worded by one function (`core/web/components/alerts-global/alert-notice.js`; the idea's facts come from `core/ideas/alerts/notice.py`).
+No bot, no phone service, nothing leaves the app (owner, 19 Nov 2026). It needs Chrome with a MarketMind tab open (System > Health >
+Chrome notifications > Enable). Target hits and entries found are information: no notice until System > Health > "Target hits and
+entries" is turned on. A protective alert repeats as the voice does; a takeable idea notifies only inside the session window.
+
+```powershell
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t4239_alert_notice_facts.py'
+# the Vitest file (copy to /var/tmp, see "One client unit-test file"): core/web/tests/t4239-alert-notice.test.jsx
+```
+
 ## The pullback model bench (T-3207)
 
 ```powershell
@@ -424,6 +473,10 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider shared/observability/tests/test_t4131_http_chain.py ideas/tests/test_t4131_market_events_layers.py ideas/tests/test_market_events.py market_data/tests/test_t827_replay_service.py'
 # T-4132 the chain on trades and broker (headers, error shape, hidden portfolio bodies, budgets, broker body limit)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider trades/tests/test_t4132_http_chain.py shared/observability/tests/test_t4131_http_chain.py && cd broker && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_t4132_http_chain.py'
+# Paper capital 1-5 lakh (owner 19 Nov 2026): the paper ledger replayed on each capital (risk-budget lots, cash, heat cap, daily loss limit), GET /api/ideas/paper-capital (web Vitest file tests/paper-capital.test.jsx)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_paper_capital.py'
+# What changed feed and the pre-market / after-close briefs (T-3755 slices 1-2, T-3750 slice 1): the detectors, store, pass, GET /api/ideas/changes and GET /api/ideas/brief (web Vitest file tests/t3755-changes-brief.test.jsx)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3755_changes.py ideas/tests/test_t3755_changes_feed.py ideas/tests/test_t3750_briefs.py'
 # Ops / Docker / policy tests (repository root)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops'
 # T-1515 page speed: endpoint budgets (core/config/ui/perf-budget.json apiP95Ms / pages.desk.refreshP95Ms), the list
@@ -467,6 +520,8 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core/broker && 
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core/broker && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -s -p no:cacheprovider tests/test_t3272_chart_view.py'
 # T-3273 the Research page's one prepared read per tab GET /api/ideas/backtest/view/{families,my-strategies,research-rules,run} (parts kept in memory, a changed input rebuilt behind the read, the grade, the equity curves in their own process, the timing on fixed data printed with -s); web Vitest file tests/t3273-backtest-page.test.jsx ("One client unit-test file" bullet)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -s -p no:cacheprovider ideas/tests/test_t3273_backtest_view.py'
+# T-4244 the Research rules tab's 13 MB library is encoded once per file state (http_perf.KeptJson) and a big body's gzip is kept by its digest (counted work, no timing)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t4244_research_tab_kept_bytes.py ideas/tests/test_t2677_off_loop_bodies.py'
 # Owner 7 Nov: the pullback read: the AI's checks and record (ai), the trigger, facts and panel data (trades), the after-close score (jobs); web Vitest file tests/pullback-read.test.jsx.
 # T-3623: the verdict by numbers (numeric model, or the base rate with time and distance for an index), the base rate in the prompt, read-by-read record against 'fails' every time, hallucination count (AI page card: web Vitest tests/t1403-ai-screens.test.ts)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/ai && PYTHONPATH=src TMPDIR=/dev/shm /opt/marketmind/aiad/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_pullback_read.py tests/test_t3207_pullback_model.py tests/test_t3623_pullback_verdict.py'
@@ -511,7 +566,7 @@ python -m backtest.tools.pullback_model_bench --data <backup>/replay-data/data/b
 python -m backtest.tools.pullback_testset --work /var/tmp/<own>/work --out <worktree>/ai/src/aiad/intelligence/pullback_testset.jsonl
 # Score prompt versions by hand (report only; --record <aiad.sqlite3> records and may promote): the same throwaway AI-image container as the measure step above, python -m aiad.intelligence.pullback_eval --off-market [--version v2] [--limit 20]
 # LoRA data and plan, no training (full training needs torch/peft/transformers/bitsandbytes and the full Qwen3-8B weights, not on this PC): python -m aiad.intelligence.pullback_lora --off-market --dry-run --out <folder>
-# Hand-run checks (read-only, off-market, from core with the core venv): python -m collector.first_bar_compare --store <collector data root> --session YYYY-MM-DD --kite fut.json (T-3071: an index future's first 1-minute bar against Kite's candle); python -m trades.console_compare <tradebook.csv> --day YYYY-MM-DD (a Zerodha Console Tradebook day against the Tracker's fills); python -m backtest.selection.cli build|train|report (the SHADOW selection-model research pipeline, T-184; no live effect)
+# Hand-run checks (read-only, off-market, from core with the core venv): python -m collector.first_bar_compare --store <collector data root> --session YYYY-MM-DD --kite fut.json (T-3071: an index future's first 1-minute bar against Kite's candle); python -m trades.console_compare <tradebook.csv>; T-3752: the owner's Console tradebook CSVs of an inbox folder paired into round trips, gross before charges, read-only: `python -m trades.console_import <inbox folder> [--out trips.json]` (tests: trades/tests/test_t3752_console_import.py) --day YYYY-MM-DD (a Zerodha Console Tradebook day against the Tracker's fills); python -m backtest.selection.cli build|train|report (the SHADOW selection-model research pipeline, T-184; no live effect)
 # T-3623 hand-run fine-tune tools (off-market, GPU, the training venv /opt/marketmind/lora-venv; usage in each module's docstring): ai/src/aiad/intelligence/pullback_lora_train.py (QLoRA run), pullback_lora_gguf.py (GGUF for Ollama import), pullback_lora_serve.py (Ollama-shaped scorer on 127.0.0.1:11436), python -m aiad.intelligence.setup_scorecard / pullback_replay / pullback_audit / dev_panel / alert_lessons / overnight_report / round3_review (round 3 evaluation and the experiment folder)
 # T-3111 alert truth: liquidity alerts on open legs only, a failed read never opens one, real hold words, history acks through the alert, stored Ideas verdicts and the day's story (web Vitest file tests/t3111-delivery.test.js)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3111_alert_truth.py'
@@ -622,7 +677,10 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mn
   --exclude=./.next -cf - . | tar -C /var/tmp/vt/core/web -xf -`) and `core/config` beside it (`/var/tmp/vt/core/config`;
   the client imports `../../config/ui/*.json`: without it every chart file fails "Failed to load url"), then
   `PATH=/opt/node/bin:$PATH bash /mnt/d/MarketMind/scripts/collaboration-targeted.sh /var/tmp/vt/core/web tests/<file>.test.js` (it links node_modules that
-  match the lock, known problem 21) and delete the copy.
+  match the lock, known problem 21) and delete the copy. `tests/fact-homes.test.ts` (and any test that reads a Python
+  file by its repository path) also reads `core/ideas/regime_vocab.py`, `core/ideas/desk_view_kpis.py`,
+  `core/ideas/header_facts.py`, `core/trades/kite_check.py` and `core/trades/view_parts.py`: copy those files to the same
+  paths under `/var/tmp/vt/core/` too (T-4080), or it fails with "no such file" in a plain copy.
 - **T-1434 Backtest sample wording (verified 23 Oct; WSL, isolated Linux source copy, `core/web`):**
   `./node_modules/.bin/vitest run tests/t1403-page-screens.test.js --maxWorkers=2 --minWorkers=1`.
   The old `vitest run components/backtesting` filter selects no tests. For the mocked browser checks, from the
@@ -636,6 +694,7 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mn
   leftover `scripts/.tmp_*`, stale worktree records and merged local branches; `scripts/precheck.sh ops|all` runs it.
 - The gate's verdict line is `RELEASE GATE PASSED for <sha>` or `RELEASE GATE FAILED ... — do not push`; `mm deploy` reads it (T-1488).
 - The checkout has CRLF line endings: `test_t229` (LF endings) fails when run from `/mnt/d`, but passes inside the gate.
+- **Secret scan of the git history (T-3734, read-only, offline):** `python scripts/secret_scan.py [repo]` (Git Bash or PowerShell, about 1 minute for the 11,900 commits) walks every added line of every commit on every branch for private-key blocks, cloud / code-host / chat tokens and a credential-named variable with a long literal; prints commit, file, kind and the first four characters masked, never a value. Exit 0 clean, 1 findings (revoke at the provider first; rewriting history is the owner's call), 2 git unreadable. 19 Nov 2026: one finding in the whole history, a redaction test's fake key block (listed in `KNOWN_FIXTURES`). Test: `pytest tests/ops/test_t3734_secret_scan.py`.
 
 ## Board (Git Bash or PowerShell, repository root)
 
@@ -647,7 +706,29 @@ python -X utf8 scripts/tasks.py list --owner Codex
 python scripts/tasks.py export --check
 python scripts/tasks.py update T-123 --check '{"kind":"http","path":"/api/ideas/status","json":"status","expect":"== ready"}'
 python -X utf8 scripts/live_checks.py run [--record] [--any-time]
+python -X utf8 scripts/live_check_pack.py run|dry-run|validate [--ticket T-123 ...]
+python -X utf8 scripts/board_proposals.py propose [--day YYYY-MM-DD] [--since-days 3]
+python -X utf8 scripts/board_proposals.py apply --confirm [T-123 ...]
+python -X utf8 scripts/readiness_record.py [--day YYYY-MM-DD] [--offline]
 ```
+- T-3743 DONE proposals: `board_proposals.py propose` reads the evidence files of `local-data/live-checks/` (the runner's
+  `<day>.jsonl` and a hand sweep's `*-checks.jsonl`) and the board, and writes `local-data/live-checks/done-proposals.md`:
+  READY (newest evidence PASS, IN REVIEW, commit in the live build), NOT LIVE, FAILED, OTHER. `apply --confirm` moves the
+  READY tickets (or the named ones) to DONE with the evidence note through `tasks.py`; without `--confirm` it refuses.
+  No network, never a ticket that is not READY. Test: `tests/ops/test_t3743_board_proposals.py`.
+- T-3743 perf tickets: the watchdog's perf capture closes a `[perf]` ticket by itself after `PERF_AUTOCLOSE_SESSIONS` (5)
+  session days in a row within budget, each with at least `PERF_AUTOCLOSE_MIN_PROBES` (3) probes inside the session
+  (deploy/ops.conf; 0 sessions = off; "in session" is `shared.session`). Test: `tests/ops/test_t3743_perf_autoclose.py`.
+- T-3754 readiness record: `readiness_record.py` reads the live app's reliability read (GET only) and the host's own
+  records and writes `local-data/reviews/readiness-<day>.md` (the six gates: PASS only with evidence, an unread or
+  unknown criterion keeps a gate PARTIAL) and one row a day in `readiness-history.jsonl` (days in a row without a FAIL).
+  `--offline` reads no live app. Test: `tests/ops/test_t3754_readiness_record.py`.
+- T-3743 live-check pack: after a deploy `live_check_pack.py run` reads the checks of `scripts/live_check_pack.yaml` (a
+  route + JSON assertions, a `docker logs --since` pattern, a stored-file age) and prints one line per ticket in the board
+  row's words (`T-3975 | PASS|FAIL|NEEDS-NEXT-SESSION | what, where, seen, HH:MM IST`) for the lead's `tasks.py update
+  --status`. GET / docker logs / file stat only, never a write; `when: session` checks are NEEDS-NEXT-SESSION off-market
+  (`shared.session` through `live_checks.phase_at`); `dry-run` lists the reads and makes none; exit 1 on a FAIL. Test:
+  `tests/ops/test_t3743_live_check_pack.py`.
 - T-2685 live checks: `--check '<json>'` (add/update; `none` removes) stores one validated check per ticket in the
   database and `docs/board.json` (not BOARD.md); kinds http / log / event, format in `scripts/live_checks.py`
   (`python scripts/live_checks.py validate '<json>'`). `live_checks.py run` GETs the live app read-only (one read at a

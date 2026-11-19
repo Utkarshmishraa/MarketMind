@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime
+from typing import Any
 
 MONTHS = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
 _WEEKLY_CODES = {**{str(n): n for n in range(1, 10)}, "O": 10, "N": 11, "D": 12}
@@ -245,3 +246,19 @@ def kite_display_name(underlying, expiry, strike, option_type, tradingsymbol=Non
         parts.append(format_strike(strike))
     parts.append(kind)
     return " ".join(parts)
+
+
+def contract_name(tradingsymbol: Any, underlying: Any = None, display: Any = None) -> str | None:
+    """T-3915 (live 17 Nov 2026: 134 Info rows read 'Buy BANKNIFTY26DEC62300CE' while Act now read 'Buy MIDCPNIFTY NOV
+    14375 CE'): the one name a Desk row, an alert and the Day review give a contract (moved here from ideas.desk_view so the engine path does not reach the Desk view): its display name when served, else the Kite display name of
+    its tradingsymbol (shared.contracts.kite_names: 'NIFTY 17th w NOV 25300 CE', 'BANKNIFTY DEC 62300 CE'), else the
+    symbol as it is (a stock, an index); an index root is said as its plain name (T-3915 reopened: 'Midcap NIFTY
+    DEC 14100 CE', not 'MIDCPNIFTY ...'). None when there is nothing to name."""
+    if display:
+        return trader_name(str(display))
+    symbol = str(tradingsymbol or "").strip()
+    if not symbol:
+        return None
+    parsed = parse_tradingsymbol(symbol, str(underlying or "") or None)
+    return (trader_name(kite_display_name(parsed["underlying"], None, None, None, symbol))
+            if parsed else symbol)

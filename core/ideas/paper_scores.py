@@ -21,8 +21,13 @@ through pre-registered variants and the existing promote / backtest gate, approv
 """
 from __future__ import annotations
 
+import json
+from datetime import date
 from functools import lru_cache
+from pathlib import Path
 from statistics import median
+
+import yaml
 
 from ideas import reward_risk
 from ideas.paper_ledger import DECIDED, LABEL, LIVE, NOTE, SCHEMA_VERSION, PaperLedger
@@ -37,6 +42,26 @@ CELL_KEYS = ("family", "rule_version", "gate_verdict", "split")
 def _settings() -> dict:
     from backtest.baseline import settings
     return settings()
+
+
+def catalogue_lot(symbol: str, session: str | None) -> tuple[int | None, str | None]:
+    """The lot of ``symbol`` in the dated NSE lots file (stocks, backtest/data/fo_lots.json) or the instrument table
+    (indices, config/instruments.yaml, which may be stale: labelled). Never raises: (None, None) when unknown."""
+    try:
+        # the instrument table is read as its file (not through ideas.instruments: that module reaches the market
+        # client, and this one is on the engine path through my_strategies)
+        table = yaml.safe_load((Path(__file__).resolve().parents[1] / "config" / "instruments.yaml").read_text(encoding="utf-8"))
+        for row in table.get("instruments") or []:
+            if str(symbol) in (row.get("instrument_id"), row.get("option_root"), row.get("kite_option_name")) and row.get("lot_size"):
+                return int(row["lot_size"]), "instrument table (config, may be stale)"
+        from backtest.core.data import FoLots
+        path = Path(__file__).resolve().parents[1] / "backtest" / "data" / "fo_lots.json"
+        lots = FoLots(json.loads(path.read_text(encoding="utf-8")))
+        day = date.fromisoformat(str(session))
+        found = lots.lot(str(symbol), day, day)
+        return (found[0], f"NSE F&O bhavcopy lot file ({found[1].lower()})") if found else (None, None)
+    except Exception:   # a lookup that cannot run is a missing cross-check, never a failed read
+        return None, None
 
 
 def split_of(sessions: list[str]) -> tuple[dict[str, str], dict]:
@@ -180,6 +205,20 @@ def _clustered_lower_bound(groups: tuple, samples: int, ci_level: float, seed: i
     return None if ci is None else round(float(ci[0]), 2)
 
 
+def reporting_settings(validation: dict | None = None) -> dict:
+    """validation.yaml ``reporting`` over its documented defaults, the one reader (backtest.baseline.settings)."""
+    return {**_settings(), **(validation or {})}
+
+
+def session_interval(values: list[float], sessions: list[str], cfg: dict) -> tuple[float, float] | None:
+    """The session-clustered bootstrap interval (cfg: reporting ci_level, bootstrap_samples, bootstrap_seed; whole sessions
+    resampled) of the mean of ``values``; None below two values (the one bootstrap, backtest/baseline.expectancy_interval)."""
+    from backtest.baseline import expectancy_interval
+    ci = expectancy_interval(values, sessions, int(cfg["bootstrap_samples"]), float(cfg["ci_level"]),
+                             int(cfg["bootstrap_seed"])).get("ci")
+    return (float(ci[0]), float(ci[1])) if ci else None
+
+
 _TYPE_CACHE: dict = {}
 
 
@@ -211,6 +250,34 @@ def _count(rows: list[dict], key: str) -> dict:
     return dict(sorted(out.items()))
 
 
+REFUSED_PAPER = "REFUSED_PAPER"   # = session_outcomes.REFUSED_PAPER
+
+
+def refused_summary(rows: list[dict]) -> dict:
+    """T-4012: what the lane's REFUSED setups did as paper trades, per refusing check (spread, oi, depth, price, ...): rows,
+    closed, target 1 first, stop first, and the closed rows' mean net R and net rupees per lot after costs (a descriptive
+    count, never a grade: it answers "did the refusal block winners?" once the sample is large enough, min_n)."""
+    out: dict[str, dict] = {}
+    for r in rows:
+        if r.get("provenance") != REFUSED_PAPER:
+            continue
+        cell = out.setdefault(str(r.get("refused_check") or "UNKNOWN"),
+                              {"rows": 0, "closed": 0, "t1_before_stop": 0, "stop_first": 0, "net_r": [], "net_rupees": []})
+        cell["rows"] += 1
+        cell["closed"] += r.get("status") == "CLOSED"
+        cell["t1_before_stop"] += r.get("outcome") == "T1_BEFORE_STOP"
+        cell["stop_first"] += r.get("outcome") == "STOP_FIRST"
+        for key, name in (("net_r", "net_r"), ("net_rupees_1_lot", "net_rupees")):
+            if r.get("status") == "CLOSED" and r.get(key) is not None:
+                cell[name].append(float(r[key]))
+    for cell in out.values():
+        r, m = cell.pop("net_r"), cell.pop("net_rupees")
+        cell.update(priced=len(r), mean_net_r=round(sum(r) / len(r), 3) if r else None,
+                    net_rupees_1_lot=round(sum(m), 2) if m else None)
+    return {"label": "Refused (paper): setups the options lane refused, scored as paper; in no live total",
+            "by_check": dict(sorted(out.items()))}
+
+
 def score(rows: list[dict], cfg: dict | None = None) -> dict:
     """Cells over the LIVE rows of the ledger (any rows: dicts with the paper_ledger columns)."""
     cfg = cfg or _settings()
@@ -223,6 +290,7 @@ def score(rows: list[dict], cfg: dict | None = None) -> dict:
         groups.setdefault(key, []).append(r)
     cells = [{**dict(zip(CELL_KEYS, key)), **score_cell(group, cfg)} for key, group in sorted(groups.items())]
     return {"cells": cells, "split": split, "excluded_non_live": excluded, "live_rows": len(live),
+            "refused_paper": refused_summary(rows),
             "min_n": int(cfg["min_n"]), "min_n_source": "config/validation.yaml reporting.min_n",
             "multiple_comparisons": MULTIPLE_COMPARISONS}
 

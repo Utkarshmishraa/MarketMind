@@ -408,6 +408,8 @@ def build(ctx: SimpleNamespace) -> None:
             await asyncio.to_thread(mark_readiness, store, items)
             from ideas import news_in_play   # T-2778: the advisory "stock in play" label (RESEARCH, never a gate)
             await news_in_play.mark(items)
+            from ideas import news_sentiment   # T-4119: the Drishti news-flow lines and company facts (information only)
+            await news_sentiment.mark(items)
         is_full = full or actionable_row
         if use_cache and mode == "live" and store is live:
             await _shared_rows(store, items, mode, is_full)
@@ -749,7 +751,8 @@ def build(ctx: SimpleNamespace) -> None:
                             bid, ask = q.get("bid"), q.get("ask")
                             spread = (ask - bid) if all(isinstance(v, (int, float)) and not isinstance(v, bool)
                                                         for v in (bid, ask)) and ask >= bid > 0 else None
-                            item["sizing"] = _rb.item_sizing(sizing_budget[1], sizing_budget[0], subject,
+                            item["sizing"] = _rb.item_sizing(sizing_budget[1], sizing_budget[0],
+                                                             {**subject, "horizon": (idea or {}).get("horizon")},   # T-4155: the charges' basis
                                                              item.get("backtest"), daily=sizing_budget[2],
                                                              rr_basis=str((risk.get("entry") or {}).get("rr_basis")
                                                                           or "t1").lower(), spread=spread,

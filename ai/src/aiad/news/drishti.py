@@ -136,6 +136,7 @@ def to_report(row: dict, universe: set[str], keyword_map: list[tuple[str, str]])
         "macroFactors": collector._infer_factors(body),
         "marketCapBucket": collector._infer_market_cap_bucket("IN", linked, body),
         "providerSentiment": sentiment if sentiment in SENTIMENTS else None,
+        "providerCategory": (dc.known(row.get("article_type")) or "")[:80] or None,
         "licence": "PROVIDER_API",
     }
 
@@ -179,9 +180,11 @@ def load_saved(conn: sqlite3.Connection, folder: Path, *, holder: str = "drishti
         kept = history.record(conn, reports, at)
     finally:
         store.release_lease(conn, holder, datetime.now(UTC))
-    log.info("news_drishti_saved_loaded folder=%s reports=%s new_stories=%s credits=0", folder.name, len(reports),
-             len(new))
-    return {"status": "LOADED", "reports": len(reports), "new": len(new), "history": kept, "credits": 0}
+    from aiad.news import drishti_facts   # T-4119: the run's results, calls, filings and block deals (company facts)
+    facts = drishti_facts.load_saved(conn, folder)
+    log.info("news_drishti_saved_loaded folder=%s reports=%s new_stories=%s facts=%s new_facts=%s credits=0", folder.name,
+             len(reports), len(new), facts["facts"], facts["new"])
+    return {"status": "LOADED", "reports": len(reports), "new": len(new), "history": kept, "facts": facts, "credits": 0}
 
 
 def _record(conn: sqlite3.Connection, checks: list[dict]) -> None:

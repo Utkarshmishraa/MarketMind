@@ -11,7 +11,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {DrawerProvider} from '../components/ui/Drawer';
 import {drishtiCards} from '../components/ai/news/DrishtiView';
-import {fitRows, fitTiles, freshnessRows, itemRows, kpiList, labelRows, LABEL_LINE, moodOf, nameRows, noteLines, recordRows, ret, retCell,
+import {categoryRows, fitRows, fitTiles, freshnessRows, itemRows, kpiList, labelRows, LABEL_LINE, moodOf, nameRows, noteLines, recordRows, ret, retCell,
   sampleLine, shareRows, viewState} from '../components/ai/news/drishti-view';
 import {BODY} from './fixtures/drishti-body';
 import {drishtiQueryOptions} from '../hooks/useDrishtiIntel';
@@ -92,6 +92,36 @@ describe('T-4119 the Drishti view in plain words', () => {
       {key: 'next_3', label: 'Next 3 sessions', value: null, unit: '', foot: 'not enough items (n 1)', tone: 'calm'}]);
   });
 
+  // T-4119 (owner 19 Nov 2026: do the labels predict moves, and which kinds of story carry information): each label says what
+  // the record concludes with its 95% range, a stretch of too few sessions is never called a result, and every provider
+  // category has its own signed row (a positive label followed by a rise is above zero).
+  it('each label says what the record concludes, with the 95% range of its next-session move', () => {
+    const [pos, neg, neu] = recordRows(BODY);
+    expect(pos).toMatchObject({verdict: 'Too few to judge', verdictTone: 'act', interval: '▼ −0.10% to ▲ +2.56%'});
+    expect(neg).toMatchObject({verdict: 'Too few to judge', interval: '—'});
+    expect(neu).toMatchObject({verdict: 'No direction to judge', verdictTone: 'info'});
+    const edge = {...BODY, record: {...BODY.record!, positive: {...BODY.record!.positive!, next_1: {state: 'EDGE' as const, word: 'measured edge', n: 80, sessions: 25}}}};
+    expect(recordRows(edge)[0]).toMatchObject({verdict: 'Measured edge', verdictTone: 'ok'});
+    expect(recordRows({...BODY, record: undefined})[0]).toMatchObject({verdict: 'Not judged yet', verdictTone: 'info'});
+  });
+
+  it('enough stories over too few sessions is "too early to judge", never a result', () => {
+    const early = {...BODY, sample: {...BODY.sample!, small: false, warning: null, scored_next_1: 332, sessions: 6}};
+    expect(sampleLine(early)).toEqual({small: true, text: '332 scored items over only 6 sessions: too early to judge; at least 20 are needed'});
+    expect(drishtiCards(early)[0].urgency).toBe('watch');
+    const enough = {...BODY, sample: {...BODY.sample!, small: false, warning: null, scored_next_1: 332, sessions: 25}};
+    expect(sampleLine(enough)).toEqual({small: false, text: '332 scored items (next session)'});
+  });
+
+  it('the research table has one signed row per provider category with its labels, reads, hit rate, range and verdict', () => {
+    const [fin, none] = categoryRows(BODY);
+    expect(fin).toMatchObject({category: 'Financial Performance', stories: 3, labels: '2 positive · 1 negative · 0 neutral', reads: '2',
+      next1: {text: '▲ +0.42%', tone: 'up'}, next3: {text: 'no scored items', tone: 'info'}, hit: '100%', interval: '▼ −0.20% to ▲ +1.04%',
+      verdict: 'Too few to judge', verdictTone: 'act'});
+    expect(none).toMatchObject({category: 'Not recorded', reads: '0', hit: '—', interval: '—'});
+    expect(categoryRows({...BODY, by_category: undefined})).toEqual([]);
+  });
+
   it('a company shows the label most of its stories carry, with its share', () => {
     expect(moodOf({positive: 8, negative: 0, neutral: 6}, {positive: 8 / 14, negative: 0, neutral: 6 / 14})).toEqual({word: 'Mostly positive 57%', tone: 'ok'});
     expect(moodOf({positive: 1, negative: 1, neutral: 0}, {positive: 0.5, negative: 0.5, neutral: 0})).toEqual({word: 'Mixed', tone: 'info'});
@@ -104,13 +134,16 @@ describe('T-4119 the Drishti view in plain words', () => {
 
   it('draws the cards: the record table with the sample chip and the label line, the fit tiles, paged lists, freshness', () => {
     const cards = drishtiCards(BODY);
-    expect(cards.map((c) => c.id)).toEqual(['drishti-record', 'drishti-fit', 'drishti-names', 'drishti-items', 'drishti-freshness']);
+    expect(cards.map((c) => c.id)).toEqual(['drishti-record', 'drishti-categories', 'drishti-fit', 'drishti-names', 'drishti-items', 'drishti-freshness']);
     expect(cards[0].urgency).toBe('watch');   // too few scored stories to judge: the card says Watch in the one urgency words
-    expect(drishtiCards({...BODY, sample: {...BODY.sample!, small: false, warning: null}})[0].urgency).toBe('info');
+    expect(drishtiCards({...BODY, sample: {...BODY.sample!, small: false, warning: null, sessions: 25}})[0].urgency).toBe('info');
     const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><DrawerProvider>
       {cards.map((c) => <div key={c.id}>{c.chip}{c.body}{c.footer}</div>)}</DrawerProvider></QueryClientProvider>);
     expect(html).toContain('too few to judge');
     expect(html).toContain('Provider label, context not a signal.');
+    expect(cards[1].title).toBe('Which kinds of story carry information');   // the research table by provider category
+    expect(html).toContain('Financial Performance');
+    expect(html).toContain('Too few to judge');                          // the record's own word for each label
     expect(html).toContain('SIMULATED Infosys wins a large deal');
     expect(html).toMatch(/class="ui-chip" data-tone="ok"[^>]*>Positive</);   // a label's chip is green
     expect(html).toMatch(/class="ui-tone [^"]*" data-tone="up"[^>]*>▲ \+1\.23%/);   // the move in its direction colour
@@ -123,10 +156,10 @@ describe('T-4119 the Drishti view in plain words', () => {
   });
 
   it('an empty window and a window with nothing scored give plain reasons, never a blank card', () => {
-    const empty = drishtiCards({...BODY, per_name: [], items: [], regression: undefined, by_sentiment: undefined, freshness: undefined});
+    const empty = drishtiCards({...BODY, per_name: [], items: [], regression: undefined, by_sentiment: undefined, by_category: undefined, freshness: undefined});
     const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><DrawerProvider>
       {empty.map((c) => <div key={c.id}>{c.body}</div>)}</DrawerProvider></QueryClientProvider>);
-    for (const reason of ['no label has a scored story in this window yet', 'not enough scored stories for a fit yet',
+    for (const reason of ['no story carries a provider category yet', 'no label has a scored story in this window yet', 'not enough scored stories for a fit yet',
       'no company is named in a stored story yet', 'no Drishti story is stored yet', 'no read of the provider is recorded']) expect(html).toContain(reason);
   });
 

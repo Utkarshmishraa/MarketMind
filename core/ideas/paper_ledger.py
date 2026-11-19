@@ -123,7 +123,10 @@ COLUMNS = ("idea_id", "session", "provenance", "basis", "family", "rule_version"
 # Tracker position id (the join key to the owner's fill). Only the LIVE ledger table has them (paper_replay keeps
 # COLUMNS); older ledger files get them by ALTER TABLE on the next write.
 # T-3132: exit_level: the level a stop exit was hit at (initial or trailing), so its overrun reads from the row.
-LINK_COLUMNS = (("taken", "INTEGER"), ("take_basis", "TEXT"), ("position_id", "TEXT"), ("exit_level", "REAL"))
+# T-4012: refused_check / refused_reason: a setup the options lane refused and the ledger scores as paper (provenance
+# REFUSED_PAPER), the lane's check that refused it (spread, oi, ...) and its words; NULL on every other row.
+LINK_COLUMNS = (("taken", "INTEGER"), ("take_basis", "TEXT"), ("position_id", "TEXT"), ("exit_level", "REAL"),
+                ("refused_check", "TEXT"), ("refused_reason", "TEXT"))
 LEDGER_COLUMNS = COLUMNS + tuple(name for name, _ in LINK_COLUMNS)
 
 
@@ -509,7 +512,8 @@ def paper_row(row: dict, session: str, costs_cfg: dict | None, tape, alert_quote
                 cost_basis = "COSTS_UNAVAILABLE"
     backtest = (row.get("gates") or {}).get("backtest") or {}
     take = take_of(row)
-    return {**take, "exit_level": to_float((row.get("stop_slippage") or {}).get("stop")), "idea_id": row["idea_id"], "session": session, "provenance": row.get("provenance") or "UNKNOWN",
+    return {**take, "refused_check": row.get("refused_check"), "refused_reason": row.get("refused_reason"),
+            "exit_level": to_float((row.get("stop_slippage") or {}).get("stop")), "idea_id": row["idea_id"], "session": session, "provenance": row.get("provenance") or "UNKNOWN",
             "basis": "PAPER", "family": row.get("family") or "UNKNOWN",
             "rule_version": row.get("rule_version") or "pre-T-828",
             "gate_verdict": backtest.get("verdict") or "NONE", "gate_code": backtest.get("code"),
@@ -706,6 +710,25 @@ def run(store, ledger: PaperLedger, session: date, costs_cfg: dict | None, tape_
     return out
 
 
+def _family_standing(ledger: PaperLedger, out: list[dict]) -> None:
+    """Owner 19 Nov 2026: after the build, the nightly demotion / promotion rule of ideas/family_standing.py (a family whose
+    record is a measured loss goes paper only; one comes back only through the gate). The job only (``main``), never a
+    replay or a test of ``run``. A failure is stated in the job line and the log, never hidden; the ledger is already stored."""
+    if not out:
+        return
+    try:
+        from ideas import family_standing
+        from ideas.ideas import card_readiness
+        from shared.contracts.ideas_params import load_params
+        moved = family_standing.refresh(ledger, card_readiness.settings(load_params()))
+        out[-1]["family_standing"] = [(m["family"], m["state"]) for m in moved]
+        for m in moved:
+            _log.warning("family_standing_changed family=%s state=%s reason=%s", m["family"], m["state"], m["reason"])
+    except Exception as exc:  # noqa: BLE001 - reported, see above
+        _log.warning("family_standing_failed error=%s", type(exc).__name__)
+        out[-1]["family_standing_error"] = type(exc).__name__
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="T-829 nightly paper ledger (PAPER / SIMULATED; never an order).")
     parser.add_argument("--session", required=True, help="IST session date YYYY-MM-DD")
@@ -732,6 +755,7 @@ def main(argv=None) -> int:
     ledger = PaperLedger(Path(args.ledger) if args.ledger else ledger_path(db))
     written = run(store, ledger, session, costs_cfg, args.tapes, refresh_open=not args.no_refresh_open)
     mine = written[-1]
+    _family_standing(ledger, written)
     # Owner 16 Nov 2026: the multi-leg Strategy ideas' paper record (ideas/paper_multileg.py, its own table in this file)
     # and their certification report; the job only (never a replay or a test of run()). A failure is stated in the job
     # line and the log, never hidden: the single-leg rows above are already stored.
@@ -746,7 +770,10 @@ def main(argv=None) -> int:
               f"{mine['open_rows']} open)" + (f"; re-settled {len(written) - 1} earlier session(s)" if len(written) > 1 else "")
               + (f"; held track {mine['held_rows']} rows" if mine.get("held_rows") is not None
                  else f"; held track FAILED ({mine.get('held_error')})")
-              + multileg_words(mine.get("multileg")))
+              + multileg_words(mine.get("multileg"))
+              + (f"; now paper only / promoted: {', '.join(f'{f} {st}' for f, st in mine['family_standing'])}"
+                 if mine.get("family_standing") else "")
+              + (f"; paper only rule FAILED ({mine['family_standing_error']})" if mine.get("family_standing_error") else ""))
     report_job(mine["rows"], mine["rows"], mine["rows"], detail=detail)
     print(detail)
     return 0

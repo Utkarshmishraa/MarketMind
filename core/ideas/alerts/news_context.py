@@ -273,6 +273,10 @@ def view(rows: list[dict] | None, evidence: dict | None, ai_set_up: bool = True)
     text = " · ".join(WORDS.get(x, x.lower().replace("_", " ")) for x in labels[:2])
     if risk:
         text += f" ({risk['detail'][:120]})"
+    from ideas import news_sentiment   # T-4119: the Drishti news flow known when the alert was sent, with its measured value
+    flow = news_sentiment.alert_words(((head or {}).get("context") or {}).get("drishti"), (evidence or {}).get("direction"))
+    if flow:
+        text += f" · {flow}"
     # T-3900 (17 Nov: the news read timed out and the alert went out with nothing saying so): an alert built without
     # its news context says the news was not read, and when it was tried
     tried = head["read_at"] if head and head["label"] == UNAVAILABLE else None
@@ -282,7 +286,7 @@ def view(rows: list[dict] | None, evidence: dict | None, ai_set_up: bool = True)
         text += " (news not read: no AI service is set up on this machine)"
     later = [{"at": r["read_at"], "words": r["words"], "links": _links(r["context"])} for r in rows if r["phase"] == LATER]
     return {"kind": "news_warning", "label": labels[0], "labels": labels, "text": text,
-            "tone": TONES.get(labels[0], "mute"), "links": _links(head["context"]) if head else [],
+            "tone": TONES.get(labels[0], "mute"), "links": _links(head["context"]) if head else [], "sentiment": flow,
             "read_for": head["read_for"] if head else None, "store_status": head["store_status"] if head else None,
             "status": "unavailable" if UNAVAILABLE in labels else "pending" if PENDING in labels else "read",
             "tried_at": tried, "later": later, "note": NOTE}

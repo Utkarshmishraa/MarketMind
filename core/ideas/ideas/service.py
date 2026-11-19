@@ -809,8 +809,7 @@ class IdeasService(BarReads, DailyRefresh, IdeaCommit, StopWatchPass, LeasePass,
                         await self.scan()
                         beat()
                     started = self.clock()
-                    self.start_option_lane(started)   # T-3266: the options alert lane, its own task per close
-                    self.next_up.start(started)   # the Next up shortlist, its own task per 5-minute close
+                    self.next_up.start(started)   # (T-4012: the options lane has its own loop, option_lane_worker)   # the Next up shortlist, its own task per 5-minute close
                     await self._run_fast()
                     if self.state.get("state") != "FAILED":
                         self.state["error"] = None
@@ -824,6 +823,22 @@ class IdeasService(BarReads, DailyRefresh, IdeaCommit, StopWatchPass, LeasePass,
                 await wait((due - self.clock()).total_seconds())
         finally:
             slow.cancel()
+
+    async def option_lane_worker(self, beat: Callable[[], None] | None = None) -> None:
+        """T-4012 (owner 19 Nov 2026: alert time 113 s at p95 against 10 s): the options lane's OWN loop. It starts
+        ``bar_settle_s`` after every 1-minute bar close and nothing else sets its time: before, ``worker`` started it only
+        when its loop came round, behind the scan check and the previous fast pass (a pass of up to ``fast_budget_s`` that
+        overran a close started the lane for that close late). The lane's pass is its own task (LiveLane.start): a run
+        still going is left to finish, as before. The heartbeat beats at least every 30 s while it waits."""
+        beat = beat or (lambda: None)
+        while True:
+            beat()
+            due = next_bar_close(self.clock(), 1) + timedelta(seconds=self.tuning.bar_settle_s)
+            while (left := (due - self.clock()).total_seconds()) > 0:
+                await clk.sleep(min(30.0, left))
+                beat()
+            if self._credentials_ready():
+                self.start_option_lane(self.clock())
 
     async def _sweep_untracked(self) -> None:
         """T-1886: end untracked ideas at most every UNTRACKED_SWEEP_S, before the credentials check: the sweep needs

@@ -14,8 +14,8 @@ import type {Column, GridCard} from '@/components/ui';
 import {ContractLink} from '@/components/chart/quick-view-context';
 import {DRISHTI_WINDOWS, useDrishtiIntel} from '@/hooks/useDrishtiIntel';
 import {safeHttpUrl} from '@/lib/safe-url';
-import {fitTiles, freshnessRows, itemRows, kpiList, LABEL_LINE, nameRows, noteLines, recordRows, sampleLine, viewState,
-  type DrishtiBody, type ItemRow, type NameRow, type RecordRow, type MoveCell} from './drishti-view';
+import {categoryRows, fitTiles, freshnessRows, itemRows, kpiList, LABEL_LINE, nameRows, noteLines, recordRows, sampleLine, viewState,
+  type CategoryRow, type DrishtiBody, type ItemRow, type NameRow, type RecordRow, type MoveCell} from './drishti-view';
 import own from './News.module.css';
 
 /** A price move in its direction colour (the arrow and the sign say it too). */
@@ -29,8 +29,24 @@ const RECORD_COLUMNS: Column<RecordRow>[] = [
   {key: 'hit', header: 'Right direction', label: 'Right direction', render: (r) => r.hit, align: 'end'},
   {key: 'random', header: 'Same names, random days', label: 'Same names, random days', render: (r) => <Move cell={r.random} />, align: 'end'},
   {key: 'edge', header: 'Label adds', label: 'Label adds', render: (r) => r.edge, align: 'end'},
+  {key: 'interval', header: 'Next session, 95% range', label: 'Next session, 95% range', render: (r) => r.interval, align: 'end'},
+  {key: 'verdict', header: 'What the record says', label: 'What the record says', render: (r) => <Chip tone={r.verdictTone} data-testid="drishti-verdict">{r.verdict}</Chip>},
 ];
-const RECORD_FACE = ['word', 'next1', 'next3', 'reads'];
+const RECORD_FACE = ['word', 'next1', 'next3', 'verdict'];
+
+const CATEGORY_COLUMNS: Column<CategoryRow>[] = [
+  {key: 'category', header: 'Kind of story', sortValue: (r) => r.category, render: (r) => <span className={own.cell}>
+    <span className={own.cellHead}>{r.category}</span><span className={own.cellSub}>{r.labels}</span></span>},
+  {key: 'stories', header: 'Stories', render: (r) => r.stories, sortValue: (r) => r.stories, align: 'end'},
+  {key: 'next1', header: 'Next session, label right?', label: 'Next session, label right?', align: 'end', sortValue: (r) => r.sort1,
+    render: (r) => <Move cell={r.next1} />},
+  {key: 'reads', header: 'Reads', render: (r) => r.reads, align: 'end'},
+  {key: 'hit', header: 'Right direction', label: 'Right direction', render: (r) => r.hit, align: 'end'},
+  {key: 'interval', header: '95% range', render: (r) => r.interval, align: 'end'},
+  {key: 'next3', header: 'Next 3 sessions, label right?', label: 'Next 3 sessions, label right?', render: (r) => <Move cell={r.next3} />, align: 'end'},
+  {key: 'verdict', header: 'What the record says', label: 'What the record says', render: (r) => <Chip tone={r.verdictTone}>{r.verdict}</Chip>},
+];
+const CATEGORY_FACE = ['category', 'next1', 'verdict'];
 
 const NAME_COLUMNS: Column<NameRow>[] = [
   {key: 'symbol', header: 'Company', sortValue: (r) => r.symbol, render: (r) => <span className={own.cell}>
@@ -70,7 +86,7 @@ const ITEM_FACE = ['time', 'title', 'sentiment', 'effects'];
 export function drishtiCards(body: DrishtiBody): GridCard[] {
   const sample = sampleLine(body);
   const notes = noteLines(body);
-  const names = nameRows(body), items = itemRows(body), record = recordRows(body), fit = fitTiles(body), fresh = freshnessRows(body);
+  const categories = categoryRows(body), names = nameRows(body), items = itemRows(body), record = recordRows(body), fit = fitTiles(body), fresh = freshnessRows(body);
   return [
     {id: 'drishti-record', title: 'How the labels did', urgency: sample.small ? 'watch' as const : 'info' as const, calm: !sample.small, w: 2,
       chip: <Chip tone={sample.small ? 'act' : 'info'} data-testid="drishti-sample">{sample.text}</Chip>,
@@ -79,6 +95,13 @@ export function drishtiCards(body: DrishtiBody): GridCard[] {
       footer: <><p className="ui-state">{LABEL_LINE}.{notes.length ? ` ${notes.join(' · ')}.` : ''}</p>
         <p className="ui-state">Against the market: the company's move minus the equal-weight move of all companies.</p>
         <p className="ui-state">Random days: the same companies on other sessions, for comparison.</p></>},
+    {id: 'drishti-categories', title: 'Which kinds of story carry information', urgency: 'info' as const, calm: true, count: categories.length,
+      body: <DataTable columns={CATEGORY_COLUMNS} rows={categories} rowKey={(r) => r.category} label="Each provider category's record against the market"
+        face={CATEGORY_FACE} initialSort={{key: 'stories', dir: 'desc'}} empty={<EmptyLine reason="no story carries a provider category yet" />} />,
+      footer: <><p className="ui-state">Label right: a positive label then a rise, or a negative one then a fall.</p>
+        <p className="ui-state">Neutral stories have no direction: they are only counted.</p>
+        <p className="ui-state">Not recorded: stored before the category was kept.</p>
+        <p className="ui-state">They gain one when the saved answers are loaded again.</p></>},
     {id: 'drishti-fit', title: 'Does the label predict the move?', urgency: 'info' as const, calm: true,
       body: fit.length ? <FactTiles tiles={fit} label="Label score against return" /> : <EmptyLine reason="not enough scored stories for a fit yet" />,
       footer: <><p className="ui-state">A straight-line fit of the return on the label (+1 positive, 0 neutral, −1 negative).</p>

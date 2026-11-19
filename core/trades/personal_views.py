@@ -149,6 +149,8 @@ class ViewsMixin:
 
     _at_open_spots = None     # market-data's off-market underlying prices (at_open.SpotReader, cached 60 s)
 
+    _at_open_forwards = None  # T-3785: each open leg's expiry forward (at_open.ForwardReader, cached 60 s)
+
     def _at_open(self, items: list[dict], now: datetime, vols: dict) -> dict | None:
         """T-2764: the expected-open block and each open leg's ``at_open`` (trades.at_open); None when it cannot be built
         (information only: a failure never fails the positions read)."""
@@ -157,13 +159,17 @@ class ViewsMixin:
             if type(self)._at_open_reader is None:
                 type(self)._at_open_reader = at_open.EstimateReader()
                 type(self)._at_open_spots = at_open.SpotReader()
+                type(self)._at_open_forwards = at_open.ForwardReader()
             estimate = type(self)._at_open_reader.get()
             # off-market the collector has no underlying LTP: market-data's last close / last price stands in (labelled)
             wanted = at_open.needed_spots(items)
             spots = type(self)._at_open_spots.get(wanted) if wanted else {}
             # owner 5 Nov 2026: the underlying level at each level of the Targets & stop table (same inputs)
-            at_open.attach_underlying_at(items, now, vols, spots)
-            block = at_open.attach(items, estimate, now, vols, spots)
+            # T-3785: the parity forward of each leg's expiry (labelled approximate where market-data has no pair)
+            wanted_forwards = at_open.needed_forwards(items)
+            forwards = type(self)._at_open_forwards.get(wanted_forwards) if wanted_forwards else {}
+            at_open.attach_underlying_at(items, now, vols, spots, forwards)
+            block = at_open.attach(items, estimate, now, vols, spots, forwards)
             # T-3217: the GIFT NIFTY read of the next open per leg (with / against), its held-back record and time
             from trades import gift_read
             block["gift_read"] = gift_read.attach(items, estimate, now)

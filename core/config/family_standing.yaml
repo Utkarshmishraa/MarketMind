@@ -1,0 +1,47 @@
+# Which idea families are PAPER ONLY (read by ideas/family_standing.py; one reader, ideas service + the nightly paper ledger).
+#
+# Paper only means: the rule keeps running, its ideas keep being recorded and scored in the paper ledger (so the evidence keeps
+# growing, the Day review labels them, Ideas shows them under Paper only with their measured record), but it raises NO takeable
+# alert: no sound, no Chrome notification, no Take now row. Nothing is switched off ("improve, never switch off").
+#
+# Two ways a family is paper only:
+#   paper_only   the owner's own list (below). A family leaves it only by an owner edit made after its paper record passes the gate
+#                (family_standing.gate_passed: the paper part of the proof rule, ideas.yaml card_readiness type_proof_*, on the ideas
+#                recorded while it was paper only). Never automatic.
+#   auto_demote  the rule written as code (family_standing.measured_loss): a family whose rolling paper record since `record_since`
+#                is a measured loss (the 95 % session-clustered interval of its net rupees per lot after costs lies wholly below
+#                zero) over at least validation.yaml reporting.min_n priced ideas and ideas.yaml card_readiness type_proof_min_sessions
+#                sessions is demoted by the nightly paper ledger run (an append-only row of `family_standing` in the ledger file) and
+#                is promoted back only by the gate, never by a better-looking week.
+#
+# Owner decision, 19 Nov 2026 21:00 IST (he accepted the lead's recommendation, item 1 of the alert scorecard of 19 Nov 2026,
+# local-data/analysis/alert-scorecard-2026-11-19.txt): move the four losing live rule families to paper only while the research
+# agents test fixes; promote each back once a variant passes the gate. Sample at the decision (since 9 Nov, the options lane
+# only): DEMA 10/20 15 min 138 ideas over 6 sessions; 44 EMA 43 over 5; EMA 9/20/30 55 over 8; EMA 9/20/45 24 over 6. Two of them
+# (DEMA 15, 44 EMA) are below zero in the session-clustered interval but under the 10-session minimum, so they are listed here by
+# the owner's decision, not by the automatic rule; the other two are listed on the research record (development and forward t
+# negative, grade NO EDGE). The scorecard lists no other family with its interval wholly below zero over 30 priced ideas AND 10
+# sessions, so none is added. The families of the old engine (15 Oct - 6 Nov, replaced by the lane) are outside `record_since`.
+schema_version: 1
+auto_demote:
+  enabled: true
+  # the first session of the options lane (decided = sent): the old engine's ideas are another rule and never count against
+  # the lane's families. UNCALIBRATED owner choice; move it only with a new rule version.
+  record_since: "2026-11-09"
+paper_only:
+  - family: MY_DEMA_10_20_15_BREAKDOWN
+    decided: "owner, 19 Nov 2026 21:00"
+    after: "2026-11-19"   # paper only from the next session; the day of the decision was alerted as before
+    basis: "138 sent since 9 Nov, 17 % reached target 1, -1,024 per lot after costs (interval -1,422 to -627), 6 sessions; research grade no edge, forward t -1.6"
+  - family: INTRADAY_44EMA_PULLBACK
+    decided: "owner, 19 Nov 2026 21:00"
+    after: "2026-11-19"   # paper only from the next session; the day of the decision was alerted as before
+    basis: "43 sent since 9 Nov, 23 % reached target 1, -687 per lot after costs (interval -1,133 to -240), 5 sessions; backtest -643 / -553 a trade on 33,605 modelled trades, no edge"
+  - family: MY_EMA_9_20_30_BREAKOUT
+    decided: "owner, 19 Nov 2026 21:00"
+    after: "2026-11-19"   # paper only from the next session; the day of the decision was alerted as before
+    basis: "55 sent since 9 Nov, -74 per lot after costs, 8 sessions; research development t -7.1, forward 264 signals t -2.0, grade no edge"
+  - family: MY_EMA_9_20_45_BREAKOUT
+    decided: "owner, 19 Nov 2026 21:00"
+    after: "2026-11-19"   # paper only from the next session; the day of the decision was alerted as before
+    basis: "24 sent since 9 Nov, -661 per lot after costs, 6 sessions; research development t -8.0, forward 151 signals t -4.6, grade no edge"

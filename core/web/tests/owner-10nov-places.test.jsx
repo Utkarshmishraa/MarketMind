@@ -55,7 +55,7 @@ describe('Trades: each thing at its old place', () => {
   const history = {period: 'month', setPeriod() {}, data: null, error: '', at: null, retry() {}};
   it('Today: the selected trade only with its own facts (the check against Kite is the list\'s folded footer)', () => {
     const ids = tradesCards({view, selected: open, now: NOW, history, tab: 'today'}).map(c => c.id);
-    expect(ids).toEqual(['trade', 'targets', 'pullback', 'alerts', 'portfolio-risk']);   // UI spec TO6: the ladder is its own card   // owner 13 Nov 2026: Alerts on your trades right below the Pullback read; T-3528: Portfolio risk under them
+    expect(ids).toEqual(['trade', 'targets', 'pullback', 'alerts', 'portfolio-risk', 'scenario', 'your-day']);   // UI spec TO6: the ladder is its own card   // owner 13 Nov 2026: Alerts on your trades right below the Pullback read; T-3528: Portfolio risk under them; T-3771: What if under it
   });
   it('History: one view at a time, Performance (the default) or the journal, as the old page', () => {
     const perf = tradesCards({view, selected: open, now: NOW, history, tab: 'history'}).map(c => c.id);
@@ -64,6 +64,6 @@ describe('Trades: each thing at its old place', () => {
     expect(perf).toEqual(['results', 'record-by-kind', 'gtt-vs', 'performance','gave-back', 'fix', 'checks', 'day-review', 'charges', 'range', 'notes', 'journal', 'import']);   // UI spec TH8: one grid   // owner 11 Nov: Trades in a range (the old From / To); T-3397 (owner 12 Nov): Kite's charges check on History
   });
   it('the header has the History tab again', () => {
-    expect(PAGE_TABS.trades.map(t => t.label)).toEqual(['Open', 'History', 'Strategies', 'Holdings']);   // T-3527: + Strategies
+    expect(PAGE_TABS.trades.map(t => t.label)).toEqual(['Open', 'History', 'Day review', 'Strategies', 'Holdings']);   // T-3527: + Strategies; owner 19 Nov: + Day review
   });
 });

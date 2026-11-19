@@ -19,7 +19,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from aiad.api.jobs import DEFAULT_DEADLINE_SECONDS, MAX_ANSWER_WAIT_SECONDS, JobManager, answer_budget
-from aiad.api import knowledge_routes, model_rounds_routes, pullback_routes, second_opinion_routes
+from aiad.api import channel_routes, knowledge_routes, model_rounds_routes, pullback_routes, second_opinion_routes
 from aiad.api.sse import stream_sync_events
 from aiad.core.doctor import run_doctor
 from aiad.hardware.detector import snapshot
@@ -241,6 +241,7 @@ def create_app(
     second_opinion_routes.register(app, client_guard=client_guard, require_capability=require_capability,
                                    state_dir=lambda: database.parent / "second_opinion")
     model_rounds_routes.register(app, client_guard=client_guard)   # T-3650: the AI page's training rounds (read-only)
+    channel_routes.register(app, client_guard=client_guard, require_capability=require_capability)   # T-4238: the channel watch's reads
 
     def job_view(job) -> dict:
         view: dict = {"job_id": job.job_id, "status": job.status}
@@ -597,7 +598,7 @@ def create_app(
         return {"status": "OK", "since": moment.isoformat(), "items": items}
 
     @app.get("/v1/news/events/{event_id}")
-    def news_event(event_id: str, client: str = Depends(client_guard)) -> dict:
+    def news_event(event_id: str, owner: bool = False, client: str = Depends(client_guard)) -> dict:
         """T-3611 step 8: one event as known now (aiad.news.marks.event_view): its status, every linked article version
         with its role (corrections and denials are rows of their own), published vs first-seen times, what it reaches."""
         import sqlite3
@@ -612,7 +613,7 @@ def create_app(
         try:
             conn = news_store.connect()
             try:
-                body = news_marks.event_view(conn, event_id, datetime.now(UTC))
+                body = news_marks.event_view(conn, event_id, datetime.now(UTC), owner=owner)
             finally:
                 conn.close()
         except sqlite3.Error as exc:
@@ -661,11 +662,78 @@ def create_app(
         try:
             conn = news_store.connect()
             try:
-                return {"store_status": "OK", **drishti_intel.view(conn, datetime.now(UTC), days=days)}
+                now = datetime.now(UTC)
+                body = drishti_intel.view(conn, now, days=days)
+                from aiad.news import drishti_reads
+                if body.get("status") != "EMPTY" and days == drishti_reads.RECORD_DAYS:   # T-4119: the record the reads quote
+                    drishti_reads.save_record(conn, body, now)
+                return {"store_status": "OK", **body}
             finally:
                 conn.close()
         except sqlite3.Error as exc:
             return {"store_status": "UNAVAILABLE", "schema": drishti_intel.SCHEMA, "label": drishti_intel.LABEL,
+                    "reason": _news_unreadable(exc)}
+
+    @app.get("/v1/news/drishti/reads")
+    def news_drishti_reads(symbols: str, days: int = 3, aggregate: bool = False,
+                           client: str = Depends(client_guard)) -> dict:
+        """T-4119: the Drishti sentiment read of each asked company (comma list, at most 400) and, with ``aggregate``, of
+        their distinct stories together (an index's members): counts by provider label, newest, recency-weighted score,
+        the stored company facts (results, calls, filings, block deals) and the MEASURED value of the labels (the News ›
+        Drishti table's verdict: edge / no edge / too early). Stored data only: 0 credits, no Kite call. Information only."""
+        import re
+        import sqlite3
+        from datetime import UTC, datetime
+
+        from aiad.news import drishti_intel, drishti_reads
+        from aiad.news import store as news_store
+
+        require_capability(client, "news/read")
+        names = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+        if not names or len(names) > drishti_reads.MAX_SYMBOLS or not all(re.fullmatch(r"[A-Z0-9&\-]{1,30}", s) for s in names):
+            raise HTTPException(status_code=422, detail="symbols must be 1 to 400 NSE symbols, comma separated")
+        if not 1 <= days <= 30:
+            raise HTTPException(status_code=422, detail="days must be 1 to 30")
+        try:
+            conn = news_store.connect()
+            try:
+                return {"store_status": "OK", **drishti_reads.reads(conn, datetime.now(UTC), names, days=days,
+                                                                    aggregate=aggregate)}
+            finally:
+                conn.close()
+        except sqlite3.Error as exc:
+            return {"store_status": "UNAVAILABLE", "schema": drishti_reads.SCHEMA, "label": drishti_intel.LABEL,
+                    "reason": _news_unreadable(exc)}
+
+    @app.get("/v1/news/event_classes")
+    def news_event_classes(days: int = 90, symbol: str = "", client: str = Depends(client_guard)) -> dict:
+        """T-3749 (slice): the MEASURED past effect of each kind of official filing (aiad.news.event_classes): n filings,
+        next-session and next-3-session return against the traded universe with a seeded placebo, from stored public
+        filings and market-data's recorded closes (0 credits, no Kite call). With ``symbol``: that name's resolved
+        filings of the last 24 hours, each with its kind's measured effect. Context, never a signal or a gate."""
+        import sqlite3
+        from datetime import UTC, datetime
+
+        from aiad.news import event_classes
+        from aiad.news import store as news_store
+
+        require_capability(client, "news/read")
+        if not 1 <= days <= 180:
+            raise HTTPException(status_code=422, detail="days must be 1 to 180")
+        if symbol and not re.fullmatch(r"[A-Z0-9&\-]{1,30}", symbol.strip().upper()):
+            raise HTTPException(status_code=422, detail="symbol must be an NSE symbol")
+        now = datetime.now(UTC)
+        try:
+            conn = news_store.connect()
+            try:
+                body = event_classes.cached_view(conn, now, days=days)
+                if symbol:
+                    return {"store_status": "OK", **event_classes.today_for(conn, symbol, now, body)}
+                return {"store_status": "OK", **body}
+            finally:
+                conn.close()
+        except sqlite3.Error as exc:
+            return {"store_status": "UNAVAILABLE", "schema": event_classes.SCHEMA, "label": event_classes.LABEL,
                     "reason": _news_unreadable(exc)}
 
     @app.get("/v1/news/items/{key}")
@@ -685,7 +753,7 @@ def create_app(
         return story
 
     @app.get("/v1/news/items/{key}/briefing")
-    def news_briefing(key: str, client: str = Depends(client_guard)) -> dict:
+    def news_briefing(key: str, owner: bool = False, client: str = Depends(client_guard)) -> dict:
         """T-3109: a story's briefing as stored right now (its checked summary, earlier related stories), at once: a read
         never waits for a model. A missing one is asked for (bounded queue); "no briefing yet" is an answer, not an error."""
         import sqlite3
@@ -699,7 +767,8 @@ def create_app(
         try:
             conn = news_store.connect()
             try:
-                body = news_briefing_module.view(conn, key)
+                # T-4234: an owner-only source's story (BSE) has no briefing for anyone else, even with its key
+                body = news_briefing_module.view(conn, key) if news_store.visible(conn, key, owner=owner) else None
             finally:
                 conn.close()
         except sqlite3.Error as exc:

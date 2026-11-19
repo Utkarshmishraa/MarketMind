@@ -613,6 +613,7 @@ def build_story(cluster: list[dict]) -> dict:
         "rank_score": compute_rank(len(counted), rep.get("publishedAt")),
         "topic": (rep.get("topic") or {}).get("topic"),   # T-3609: an official item's filing topic (aiad.news.taxonomy)
         "provider_sentiment": rep.get("providerSentiment"),   # T-4118: a provider's own label, as given
+        "provider_category": rep.get("providerCategory"),   # T-4119: the provider's own story category, as given
     }
 
 

@@ -52,7 +52,8 @@ def test_the_central_bank_in_a_lede_is_not_bank_of_india():
 
 def test_a_headline_about_another_entity_does_not_take_the_company_of_its_lede():
     got = tags(NSE_HIGH, NSE_HIGH_LEDE)
-    assert got["symbols"] == [] and got["mentions"] == ["BSE"]             # old: symbols ['BSE'] (RESOLVED, summary)
+    # old: symbols ['BSE'] (RESOLVED, summary). T-4084: the lede names the Bankex index, tagged as any index the lede names
+    assert got["symbols"] == ["BANKEX"] and got["mentions"] == ["BSE"]
     assert got["entity"]["status"] == "MULTIPLE" and got["entity"]["symbol"] is None
     sml = tags("SML Mahindra Rights Issue Details: ₹1,450 crore offer opens on 24 November",
                "Mahindra & Mahindra, the promoter, will subscribe to its full entitlement.")
@@ -67,7 +68,7 @@ def test_the_sensex_as_the_bse_benchmark_is_the_index_not_bse_ltd():
                "The 30-share BSE benchmark rose 420 points; the BSE barometer had slipped on Monday.")
     assert "BSE" not in got["symbols"] and "BSE" not in got["mentions"]    # old: mentions ['BSE'], and BSE's story
     assert tags("Markets close higher", "The 30-share BSE benchmark rose 420 points.")["symbols"] == []   # old: ['BSE']
-    assert tags("BSE gets US regulator's approval to offer BANKEX futures")["symbols"] == ["BSE"]
+    assert tags("BSE gets US regulator's approval to offer BANKEX futures")["symbols"] == ["BSE", "BANKEX"]   # T-4084: the index too
 
 
 def test_other_bodies_called_sbi_and_mahindra_logistics_tag_nothing():
@@ -75,6 +76,33 @@ def test_other_bodies_called_sbi_and_mahindra_logistics_tag_nothing():
     assert tags("NC State Bureau of Investigation: SBI agents charge former deputy", google=True)["symbols"] == []
     assert tags("Mahindra Logistics shares plunge 14% after MD and CEO Hemant Sikka resigns")["symbols"] == []
     assert tags("SBI shares rise as ETF inflows pick up")["symbols"] == ["SBIN"]
+
+
+def test_a_mutual_fund_scheme_filing_is_not_the_fund_houses_parent_company():
+    """Live 19 Nov 2026, BSE's announcements feed: 190 "SBI ... Fund - Direct Plan: SBIMF FORTNIGHTLY PORTFOLIO" filings
+    stood under State Bank of India ("sbi" is the bank's short name). The filer is the scheme."""
+    for title in ("SBI Dividend Yield Fund - Direct Plan - Growth: SBIMF FORTNIGHTLY PORTFOLIO 15/11/2026",
+                  "SBI Nifty 50 Equal Weight ETF: SBIMF FORTNIGHTLY PORTFOLIO 15/11/2026",
+                  "SBI Fixed Maturity Plan (FMP) - Series 41 (1498 Days) Reg Growth: SBIMF FORTNIGHTLY PORTFOLIO"):
+        got = collector.story_tags(False, title, "", NAMES, filing=True)
+        assert got["symbols"] == [] and got["entity"]["status"] == "UNRESOLVED", title    # old: ['SBIN'] / ['NIFTY50']
+    # the bank's own filings keep their company
+    assert collector.story_tags(False, "State Bank Of India: Confirmation of Redemption/Payment of Interest and "
+                                "Principal", "", NAMES, filing=True)["symbols"] == ["SBIN"]
+
+
+def test_about_does_not_count_a_stored_tag_the_resolver_no_longer_gives():
+    """T-4174: about=M&M listed 'Mahindra & Mahindra Financial Services Limited: ...' through its stored M&M tag."""
+    from aiad.news import store
+    old = {"title": "Mahindra & Mahindra Financial Services Limited: Analyst/Investor Meet Para A-XBRL",
+           "summary": "", "source_id": "bse-announcements", "symbols": ["M&M"]}
+    assert not store._about(old, ["M&M"])
+    assert store._about({**old, "title": "Mahindra & Mahindra Limited: Analyst/Investor Meet"}, ["M&M"])
+    # a story joined from several reports is about the company ANY of them names today (its tags are their union)
+    lead = {"title": "Banks rally on rate cut hopes", "summary": "", "source_id": "mint-markets", "symbols": ["SBIN"]}
+    other = {"title": "State Bank of India Q2 profit rises 12%", "summary": "", "source_id": "et-markets", "symbols": ["SBIN"]}
+    assert not store._about(lead, ["SBIN"])                           # alone, the lead names nothing
+    assert store._about(lead, ["SBIN"], reports=[lead, other])        # joined: the page serves SBIN, so about= finds it
 
 
 def _row(key, title, at):

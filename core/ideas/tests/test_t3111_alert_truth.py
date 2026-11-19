@@ -69,7 +69,7 @@ def test_a_legs_title_comes_from_the_kind(store):
         service.report_liquidity_in(conn, [_leg(_quote(5.0, verdict="THIN"))], T0)
         got = _alerts(conn)
     assert got[LIQUIDITY_WORSENED]["title"] == "Hard to exit · SIMULATED X NOV 100 CE"
-    assert got[LIQUIDITY_WORSENED]["severity"] == "action"
+    assert got[LIQUIDITY_WORSENED]["severity"] == "info"   # T-4012: a wide spread alone is information, no sound
 
 
 # ── item 2: our failed read is not a thin book ──────────────────────────────────────────────────────────────────────
@@ -102,6 +102,7 @@ def test_a_real_no_bid_with_a_good_lookup_still_fires(store):
     with store.connect() as conn:
         service.report_liquidity_in(conn, [_leg(real)], T0)
         assert _alerts(conn)[LIQUIDITY_WORSENED]["state"] == "FIRING"
+        assert _alerts(conn)[LIQUIDITY_WORSENED]["severity"] == "action"   # T-4012: no bid at all stays an action
 
 
 def test_a_quote_without_a_side_is_still_found_by_its_tradingsymbol(monkeypatch):

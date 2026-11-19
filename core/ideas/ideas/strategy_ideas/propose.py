@@ -42,6 +42,10 @@ class Book:
     at: datetime | None
 
 
+def _iso(at: datetime | None) -> str | None:
+    return at.isoformat() if at is not None else None
+
+
 def wanted(template: dict, direction: int | None) -> bool:
     """A neutral template (direction any) always; a directional one only on the day's trend side (+1 bull, -1 bear)."""
     side = template.get("direction")
@@ -96,7 +100,7 @@ def propose(name: str, template: dict, *, underlying: str, spot: float, contract
                            exchange=c.kite_exchange, tradingsymbol=c.tradingsymbol))
         rows.append({"side": spec["side"], "type": c.option_type, "strike": float(c.strike), "lots": n,
                      "lot_size": int(c.lot_size), "price": price, "tradingsymbol": c.tradingsymbol,
-                     "exchange": c.kite_exchange})
+                     "exchange": c.kite_exchange, "quoted_at": _iso(books[c.tradingsymbol].at)})
         quoted.append(books[c.tradingsymbol].at)
     pay = sm.payoff(legs)
     if pay.get("unavailable"):

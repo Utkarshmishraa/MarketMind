@@ -245,4 +245,9 @@ def extras(item: dict, group: str, ready: bool, as_of: Any, plain) -> dict:
     out = {"chips": chips, "lines": [x for x in lines if x][:LINES_MAX]}
     if (where := setting(item, plain)):
         out["setting"] = where
+    from ideas import news_sentiment   # T-4119: the news-flow sentence, company facts and the against-the-flow chip
+    flow_chips, flow_lines = news_sentiment.display(item, plain)
+    if flow_lines:
+        out["chips"] = chips + flow_chips
+        out["news_sentiment"] = {"lines": flow_lines, "against": bool(flow_chips)}
     return out

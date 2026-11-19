@@ -76,6 +76,10 @@ SPACE: dict[str, list[float]] = {
     "cost_r_max": [9, 0.1, 0.2],
 }
 BASELINE = {k: v[0] for k, v in SPACE.items()}
+# T-4179: a test fold whose MEAN net R per trade is beyond this is not a result, it is a broken trade in the fold (the
+# PE 44 EMA search averaged one at -2.67 trillion R: a stop at the entry makes the risk, and so R, unbounded). UNCALIBRATED:
+# a trade cannot lose more than its stop plus modelled costs and no tested rule earns 25 times its risk on average.
+MAX_FOLD_ABS_R = 25.0
 TOUCHES_EXIT = ("t1_r", "stop_mult", "runner_mult", "partial_at_t1", "time_exit_min")
 
 
@@ -501,12 +505,14 @@ def fold_names(rows: list[dict]) -> list[str]:
 def score(result: dict, folds: list[str], min_trades: int, min_fold_trades: int) -> dict:
     b = result["blocks"]
     per = {f: (b[f][1] / b[f][0] if f in b and b[f][0] else None) for f in folds}
+    degenerate = {f: x for f, x in per.items() if x is not None and not abs(x) <= MAX_FOLD_ABS_R}
+    per = {f: (None if f in degenerate else x) for f, x in per.items()}   # a degenerate fold is named, never averaged in
     ns = {f: (b[f][0] if f in b else 0) for f in folds}
     total = sum(ns.values())
     eligible = total >= min_trades and all(n >= min_fold_trades for n in ns.values()) and bool(folds)
     vals = [x for x in per.values() if x is not None]
     return {"n_test": total, "fold_r": {f: (round(x, 4) if x is not None else None) for f, x in per.items()},
-            "fold_n": ns, "eligible": eligible,
+            "fold_n": ns, "eligible": eligible, "degenerate_folds": {f: round(x, 4) for f, x in degenerate.items()},
             "objective": round(sum(vals) / len(vals), 4) if eligible and vals else None,
             "positive_share": round(sum(x > 0 for x in vals) / len(vals), 3) if vals else None,
             "worst_fold": round(min(vals), 4) if vals else None}
@@ -572,6 +578,14 @@ def report(out: Path, family: str, side: str, min_trades: int = 300, min_fold_tr
         wf.append({"fold": f, "chosen": best["trial_id"], "in_sample_r": round(best_r, 4),
                    "oos_r": round(b[1] / b[0], 4) if b and b[0] else None, "oos_n": b[0] if b else 0,
                    "baseline_oos_r": round(bb[1] / bb[0], 4) if bb and bb[0] else None})
+    degenerate = []   # T-4179: a fold beyond MAX_FOLD_ABS_R is named here and left out of both means
+    for w in wf:
+        for key, who in (("oos_r", "the chosen variant"), ("baseline_oos_r", "the rule in force")):
+            if w[key] is not None and not abs(w[key]) <= MAX_FOLD_ABS_R:
+                degenerate.append({"fold": w["fold"], "of": who, "mean_r": w[key],
+                                   "reason": f"mean net R per trade beyond +-{MAX_FOLD_ABS_R:g}: a broken trade in the "
+                                             "fold, left out of the average"})
+                w[key] = None
     oos = [w["oos_r"] for w in wf if w["oos_r"] is not None]
     bos = [w["baseline_oos_r"] for w in wf if w["baseline_oos_r"] is not None]
     matrix = {x["trial_id"]: {f: x["fold_r"][f] for f in folds if x["fold_r"].get(f) is not None} for x in scored}
@@ -580,7 +594,8 @@ def report(out: Path, family: str, side: str, min_trades: int = 300, min_fold_tr
             "attempts": attempts, "done": len(done), "statuses": _count(r.get("status") for r in rows),
             "folds": folds, "fdr_q": q, "sharpe_variance": var, "baseline": _brief(base),
             "walk_forward_selection": {"folds": wf, "mean_oos_r": round(sum(oos) / len(oos), 4) if oos else None,
-                                       "baseline_mean_oos_r": round(sum(bos) / len(bos), 4) if bos else None},
+                                       "baseline_mean_oos_r": round(sum(bos) / len(bos), 4) if bos else None,
+                                       "degenerate_folds": degenerate},
             "pbo": pbo, "top": [_brief(x) for x in ranked[:12]],
             "candidates": [_brief(x) for x in ranked if x["status"] == "CANDIDATE"]}
 

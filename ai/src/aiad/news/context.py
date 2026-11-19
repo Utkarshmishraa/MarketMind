@@ -23,7 +23,7 @@ event window (ideas/ideas/event_check.py) and is added there, not here.
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from aiad.news import history
 
@@ -128,6 +128,26 @@ def build(known: dict, symbol: str, side: str | None, at: datetime, *, breaking_
             "classifier_note": "rule-based labels and modelled relations, UNCALIBRATED; information only"}
 
 
+def drishti_known(conn: sqlite3.Connection, at: datetime, symbol: str) -> dict | None:
+    """T-4119: the Drishti sentiment read of a company and its stored company facts as they were known at ``at`` (stories
+    first seen and facts stored by then; aiad.news.drishti_reads), with the measured value of the labels. None for an index
+    (its members are asked for by the mood, not here) or when nothing can be read: a missing read never changes a label."""
+    from aiad.news import drishti_reads
+
+    sym = str(symbol or "").strip().upper()
+    if not sym or entity_key(sym).startswith("INDEX:"):
+        return None
+    when = at if at.tzinfo else at.replace(tzinfo=UTC)
+    try:
+        body = drishti_reads.reads(conn, when, [sym], days=3, loaded_by=when, refresh=False)
+    except Exception:  # noqa: BLE001 - information only: the alert context goes on without it
+        return None
+    return {"read": body["names"].get(sym), "facts": body.get("facts", {}).get(sym), "record": body["record"],
+            "label": body["label"]}
+
+
 def read(conn: sqlite3.Connection, at: datetime, symbol: str, side: str | None, *,
          lookback_hours: int = LOOKBACK_HOURS) -> dict:
-    return build(history.known_before(conn, at, lookback_hours=lookback_hours), symbol, side, at)
+    body = build(history.known_before(conn, at, lookback_hours=lookback_hours), symbol, side, at)
+    body["drishti"] = drishti_known(conn, at, symbol)
+    return body

@@ -146,5 +146,5 @@ def test_t3180_a_stock_named_only_in_a_direct_feeds_text_is_found_and_a_google_l
     title, lede = "Software results round-up", "Infosys raised its guidance for the year."
     direct = collector.story_tags(False, title, lede, STATIC)["symbols"]
     google = collector.story_tags(True, title, lede, STATIC)["symbols"]
-    assert store._about({"title": title, "symbols": direct}, ["INFY"])
+    assert store._about({"title": title, "summary": lede, "symbols": direct}, ["INFY"])   # T-4174: the story's lede re-checks the tag
     assert not store._about({"title": title, "symbols": google}, ["INFY"])

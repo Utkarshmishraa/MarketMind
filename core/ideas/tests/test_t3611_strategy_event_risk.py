@@ -184,7 +184,10 @@ def test_the_desk_strategy_card_shows_the_event_risk_lines(inputs):
     assert all(" up on this iron condor (" in s["line"] for s in risk["scheduled"])
     lines = card_mod.event_lines({"event_risk": risk, "events": {"state": "EVENT_IN_WINDOW", "events": []}})
     assert lines and lines[0].startswith("US CPI release 18 Nov: a 1.5% gap = ") and lines[0].endswith("(house size)")
-    assert all(len(x) <= card_mod.LINE_MAX for x in lines)
+    # owner 16 Nov 2026 / T-4070: a long line is wrapped at a word onto the next line, never cut with an ellipsis
+    wrapped = card_mod._flat(lines)
+    assert all(len(x) <= card_mod.LINE_MAX for x in wrapped) and " ".join(wrapped) == " ".join(lines)
+    assert not any("…" in x for x in wrapped)
 
 
 def test_the_event_risk_route_reads_once_for_the_named_underlyings(monkeypatch):

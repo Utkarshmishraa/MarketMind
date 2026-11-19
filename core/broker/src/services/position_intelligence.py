@@ -403,115 +403,48 @@ def _momentum_return_checks(candles: list[dict]) -> list[dict]:
 
 
 def _fundamental_checks(fundamentals: dict | None, last: float) -> list[dict]:
-    """Fundamental checks from yfinance .info (best-effort). All optional."""
+    """Fundamental checks from the research store's filed figures (percent as stored; T-4085, no third-party finance
+    site). Each is "no data" when the store holds no figure for it. No price multiple, beta or analyst view: the store
+    holds none, and a number nobody measured is not shown."""
     checks: list[dict] = []
     f = fundamentals or {}
 
-    # PE ratio
-    pe = f.get("trailingPE") or f.get("forwardPE")
-    if pe:
-        if pe <= 0:
-            v, note = "caution", f"Negative/no earnings (PE {pe:.1f})"
-        elif pe < 25:
-            v, note = "bullish", f"Reasonable valuation (PE {pe:.1f})"
-        elif pe < 60:
-            v, note = "neutral", f"Elevated valuation (PE {pe:.1f})"
-        else:
-            v, note = "caution", f"Very expensive (PE {pe:.1f})"
-        checks.append(_mk("pe", "PE Ratio", "valuation", round(pe, 1), v, note, 1.2))
-    else:
-        checks.append(_na("pe", "PE Ratio", "valuation"))
-
-    # PEG
-    peg = f.get("pegRatio") or f.get("trailingPegRatio")
-    if peg:
-        v = "bullish" if 0 < peg < 1.2 else "neutral" if peg < 2 else "caution"
-        checks.append(_mk("peg", "PEG Ratio", "valuation", round(peg, 2), v,
-                          f"PEG {peg:.2f} — growth-adjusted valuation", 1.0))
-    else:
-        checks.append(_na("peg", "PEG Ratio", "valuation"))
-
-    # ROE
-    roe = f.get("returnOnEquity")
+    roe = f.get("roePct")
     if roe is not None:
-        roe_pct = roe * 100 if abs(roe) < 5 else roe
-        v = "bullish" if roe_pct >= 15 else "neutral" if roe_pct >= 8 else "caution"
-        checks.append(_mk("roe", "Return on Equity", "fundamental", f"{roe_pct:.1f}%", v,
-                          f"ROE {roe_pct:.1f}%", 1.1))
+        v = "bullish" if roe >= 15 else "neutral" if roe >= 8 else "caution"
+        checks.append(_mk("roe", "Return on Equity", "fundamental", f"{roe:.1f}%", v, f"ROE {roe:.1f}%", 1.1))
     else:
         checks.append(_na("roe", "Return on Equity", "fundamental"))
 
-    # Revenue growth
-    rg = f.get("revenueGrowth")
+    rg = f.get("revenueGrowthPct")
     if rg is not None:
-        rg_pct = rg * 100 if abs(rg) < 5 else rg
-        v = "bullish" if rg_pct > 10 else "neutral" if rg_pct > 0 else "bearish"
-        checks.append(_mk("rev_growth", "Revenue Growth", "fundamental", f"{rg_pct:+.1f}%", v,
-                          f"Revenue growth {rg_pct:+.1f}% YoY", 1.1))
+        v = "bullish" if rg > 10 else "neutral" if rg > 0 else "bearish"
+        checks.append(_mk("rev_growth", "Revenue Growth", "fundamental", f"{rg:+.1f}%", v,
+                          f"Revenue growth {rg:+.1f}% on the year-ago filing", 1.1))
     else:
         checks.append(_na("rev_growth", "Revenue Growth", "fundamental"))
 
-    # Earnings growth
-    eg = f.get("earningsGrowth") or f.get("earningsQuarterlyGrowth")
+    eg = f.get("earningsGrowthPct")
     if eg is not None:
-        eg_pct = eg * 100 if abs(eg) < 5 else eg
-        v = "bullish" if eg_pct > 10 else "neutral" if eg_pct > 0 else "bearish"
-        checks.append(_mk("earn_growth", "Earnings Growth", "fundamental", f"{eg_pct:+.1f}%", v,
-                          f"Earnings growth {eg_pct:+.1f}%", 1.1))
+        v = "bullish" if eg > 10 else "neutral" if eg > 0 else "bearish"
+        checks.append(_mk("earn_growth", "Earnings Growth", "fundamental", f"{eg:+.1f}%", v,
+                          f"Profit growth {eg:+.1f}% on the year-ago filing", 1.1))
     else:
         checks.append(_na("earn_growth", "Earnings Growth", "fundamental"))
 
-    # Debt to equity
     de = f.get("debtToEquity")
     if de is not None:
-        de_val = de / 100 if de > 5 else de   # yfinance reports as % sometimes
-        v = "bullish" if de_val < 0.5 else "neutral" if de_val < 1.5 else "caution"
-        checks.append(_mk("debt", "Debt / Equity", "fundamental", round(de_val, 2), v,
-                          f"D/E {de_val:.2f}", 1.0))
+        v = "bullish" if de < 0.5 else "neutral" if de < 1.5 else "caution"
+        checks.append(_mk("debt", "Debt / Equity", "fundamental", round(de, 2), v, f"D/E {de:.2f}", 1.0))
     else:
         checks.append(_na("debt", "Debt / Equity", "fundamental"))
 
-    # Profit margin (cash flow proxy)
-    pm = f.get("profitMargins")
+    pm = f.get("profitMarginPct")
     if pm is not None:
-        pm_pct = pm * 100 if abs(pm) < 5 else pm
-        v = "bullish" if pm_pct > 12 else "neutral" if pm_pct > 3 else "caution"
-        checks.append(_mk("margin", "Profit Margin", "fundamental", f"{pm_pct:.1f}%", v,
-                          f"Net margin {pm_pct:.1f}%", 0.9))
+        v = "bullish" if pm > 12 else "neutral" if pm > 3 else "caution"
+        checks.append(_mk("margin", "Profit Margin", "fundamental", f"{pm:.1f}%", v, f"Net margin {pm:.1f}%", 0.9))
     else:
         checks.append(_na("margin", "Profit Margin", "fundamental"))
-
-    # Beta
-    beta = f.get("beta")
-    if beta:
-        v = "bullish" if beta < 1.0 else "neutral" if beta < 1.5 else "caution"
-        checks.append(_mk("beta", "Beta", "risk", round(beta, 2), v,
-                          f"Beta {beta:.2f} — {'defensive' if beta<1 else 'market-like' if beta<1.5 else 'aggressive'}", 1.0))
-    else:
-        checks.append(_na("beta", "Beta", "risk"))
-
-    # Analyst target vs price
-    tgt = f.get("targetMeanPrice")
-    if tgt and last:
-        upside = _pct(tgt, last)
-        v = "bullish" if upside > 10 else "neutral" if upside > -5 else "bearish"
-        checks.append(_mk("analyst_target", "Analyst Target", "fundamental", f"₹{tgt:.0f}", v,
-                          f"{upside:+.1f}% to mean analyst target", 1.0))
-    else:
-        checks.append(_na("analyst_target", "Analyst Target", "fundamental"))
-
-    # Analyst rating
-    rec = f.get("recommendationKey")
-    if rec:
-        if rec in ("buy", "strong_buy"):
-            v, note = "bullish", f"Analyst consensus: {rec.replace('_',' ').title()}"
-        elif rec in ("sell", "strong_sell", "underperform"):
-            v, note = "bearish", f"Analyst consensus: {rec.replace('_',' ').title()}"
-        else:
-            v, note = "neutral", f"Analyst consensus: {rec.replace('_',' ').title()}"
-        checks.append(_mk("analyst_rating", "Analyst Rating", "fundamental", rec, v, note, 0.9))
-    else:
-        checks.append(_na("analyst_rating", "Analyst Rating", "fundamental"))
 
     return checks
 
@@ -692,34 +625,6 @@ def _weighted_recommendation_confidence(
             }
             for component in components
         ],
-    }
-
-
-def _analyst_coverage(fundamentals: dict | None, last_price: float) -> dict:
-    f = fundamentals or {}
-    analyst_count = int(f.get("numberOfAnalystOpinions") or 0)
-    target_mean = f.get("targetMeanPrice")
-    target_low = f.get("targetLowPrice")
-    target_high = f.get("targetHighPrice")
-    recommendation_key = str(f.get("recommendationKey") or "").lower() or None
-    recommendation_mean = f.get("recommendationMean")
-
-    upside = None
-    if target_mean and last_price:
-        upside = round((float(target_mean) - float(last_price)) / float(last_price) * 100.0, 1)
-
-    return {
-        "analystCount": analyst_count,
-        "recommendationKey": recommendation_key,
-        "recommendationMean": round(float(recommendation_mean), 2) if recommendation_mean is not None else None,
-        "targetMean": round(float(target_mean), 2) if target_mean is not None else None,
-        "targetLow": round(float(target_low), 2) if target_low is not None else None,
-        "targetHigh": round(float(target_high), 2) if target_high is not None else None,
-        "upsidePct": upside,
-        "buyCount": None,
-        "holdCount": None,
-        "sellCount": None,
-        "source": "yfinance_fundamentals_snapshot",
     }
 
 
@@ -1114,7 +1019,6 @@ def build_position_intelligence(
         investment_readiness,
     )
     confidence = confidence_model["confidence"]
-    analyst_coverage = _analyst_coverage(fundamentals, last)
     signal_profile = _build_signal_profile(
         decision,
         overall,
@@ -1159,7 +1063,6 @@ def build_position_intelligence(
             "management": management,
             "overall": overall,
         },
-        "analystCoverage": analyst_coverage,
         "signalProfile": signal_profile,
         "scenarios": scenarios,
         "scenarioCalibration": {

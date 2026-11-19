@@ -136,12 +136,16 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     from trades.personal_routes import personal_router
     from trades.pullback_read import pullback_router
     _personal = PersonalTracker(_repo)  # personal trades: the user's own positions, evidence only (PERSONAL)
+    from trades.order_history import OrderRecorder
+    _orders = OrderRecorder(_repo, _personal.cfg)   # T-977: shares the personal sync's the server / Orchestrator settings
     from trades.trades_view import TradesView, trades_view_router
+    from trades.option_forwards import ChainForwards
     from trades.carry_check import CarryCheck
     from trades.strategy_workbench import ideas_event_risk as _event_read
     _carry = CarryCheck(_personal, events=_event_read)   # T-3772: the carry check, once a session at the carry time
-    _view = TradesView(_personal, carry=_carry)   # owner 8 Nov 2026: the Trades page's one prepared read, rebuilt on change
+    _view = TradesView(_personal, carry=_carry, orders=_orders, forwards=ChainForwards())   # owner 8 Nov 2026: the Trades page's one prepared read, rebuilt on change
     _carry.on_built = lambda: _view.on_change("carry_check")
+    _orders.on_books_changed = lambda: _view.on_change("order_book")   # T-4081: the sync line names an unread order book
     from trades.analytics_router import PreparedAnalytics, analytics_router
     _analytics = PreparedAnalytics(_personal)   # owner 10 Nov 2026: Performance by period, prepared when trades change
     # T-261 (ADR-2): the Tracker's loops run under the same supervisor as the Orchestrator's: a crash is logged with its
@@ -177,8 +181,6 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
                     supervisor.report("dry_run_orders", error)
                 await asyncio.sleep(_dry_run.poll_seconds())
 
-    from trades.order_history import OrderRecorder
-    _orders = OrderRecorder(_repo, _personal.cfg)   # T-977: shares the personal sync's the server / Orchestrator settings
 
     # T-3020: the pages' first reads are built once at start-up through this app (shared/startup_warm.py, the one
     # runner); /health/live and /health/ready answer 503 "warming" until it ended or its bound passed
@@ -274,6 +276,8 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         return build_info('tracker')
     from trades.manual_trades import manual_trades_router
     app.include_router(manual_trades_router(_repo))  # T-166: evidence only, never a trading decision
+    from trades.personal_watch import personal_watch_router
+    app.include_router(personal_watch_router(_repo))  # T-3758: your own watch list on the server (evidence only, never an idea or an order)
     app.include_router(personal_router(_personal))  # personal trades: never a decision, never in risk_day
     app.include_router(trades_view_router(_view))  # owner 8 Nov 2026: the Trades page's one read, from memory
     app.include_router(analytics_router(_analytics))  # owner 9 Nov (restored): Performance by period, calendar, R buckets, rule adherence, what to fix; read-only
@@ -294,8 +298,12 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     app.include_router(workbench_router(Workbench(_strategies, events=ideas_event_risk, day_range=DayRanges(),
                                                   last_close=LastCloses())))  # T-3527: payoff, Greeks, stress, margin (read only)
     from trades.portfolio_risk import PortfolioRisk, portfolio_risk_router
-    app.include_router(portfolio_risk_router(PortfolioRisk(_personal, _strategies, events=ideas_event_risk,
-                                                           last_close=LastCloses())))  # T-3528: portfolio risk, information only
+    _risk = PortfolioRisk(_personal, _strategies, events=ideas_event_risk, last_close=LastCloses())
+    app.include_router(portfolio_risk_router(_risk))  # T-3528: portfolio risk, information only
+    from trades.scenario import scenario_router
+    from trades.day_score import DayScore, day_score_router
+    app.include_router(day_score_router(DayScore(_personal)))  # T-3769: your day, scored (midday check-in, post-market review)
+    app.include_router(scenario_router(_risk))  # T-3771: your open book under a chosen gap, IV change or days passing (SIMULATED)
     from trades.kite_calcs import kite_calcs_router
     app.include_router(kite_calcs_router())  # T-3397: the charges check and your Kite alerts (market-data reads, read only)
 

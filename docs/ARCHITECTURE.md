@@ -151,6 +151,7 @@ The table is generated from `docs/architecture/owners.yaml` (the one ownership f
 | Market calendar and session schedule | `core/shared/session.py` + `config/session_schedule.yaml` | git | all | read in 15+ client files (T-904) |
 | Schedules (batch jobs) | jobs (`batches.yaml`, its `loop:` section is the only schedule, T-1162) | - | - | ai news clock runs in ai outside batches.yaml (listed exception; T-1178 superseded) |
 | Logs | `shared.observability` (one plain-text format) | central collector | System | - |
+| Studied option-alert channel watch (read-only: posts from the owner's Chrome extension, parsed, checked on our system, measured; decision support only) | ai (`aiad.channel_watch`), the one parser, evidence and store of the channel's posts | `channel_watch.sqlite3` in the ai data folder (raw posts, one record per trade life, evidence, one report row a day; never committed, owner only at the front door); the channel's measured record `channel_base_rates.json` (aggregates of the R-117 audit store, no post text) | ideas (thin relay: GET /api/ideas/channel-ideas, /channel-report, the extension's GET /api/ideas/channel/window and POST /api/ideas/channel/ingest); web (owner-only Ideas card, Research day line) | the extension's selectors for web.telegram.org were written without a live page: the first live day checks its self-test (badge FIX = selectors need updating) |
 | News ingestion, dedup and news store (T-1158/T-1159) | ai (`aiad.news`), the one writer (T-1257: no switch, no server collector) | ai `news.sqlite3` (aiad.news.v1, one dedup key) + RAG | server /news read adapter (`news_reader.py`); ai off = last stored server headlines (news.db, `market_feed.py` read-only), labelled STALE; the local copy runs no writer and says so | market_events from ai news T-1259 |
 | AI analysis | ai, optional | ai stores | server and ideas adapters (degrade when off) | AI-off wording: T-1195 |
 | Screens (every page a person opens; owner 22 Oct: one role per component, no page in two places) | web (core/web) only; ai is backend only (models, news ingestion, knowledge/RAG, AI APIs) | - | the owner (browser, phone over Tailscale) | - |
@@ -364,7 +365,7 @@ Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests che
   recorded day from the button.
 - **Automatic tuning with one-click approval** (T-1346): nightly candidate search, holdout scored once, forward paper
   track; only proven winners reach the owner, whose click is the only switch.
-- **Option alerts** are on (`OPTION_PAPER_ONLY` default OFF, owner 27 Oct, live).
+- **Option alerts** are on (the global `OPTION_PAPER_ONLY` switch was deleted, T-3744; a lane source in paper mode alone is labelled "Paper").
 
 ## 9a. Alert lifecycle: never alerted and then untold; looking forward (T-3549, owner 14 Nov 2026)
 Owner rule: the user is never alerted and then has the alert removed; an alert sounds only after its checks held, and
@@ -829,9 +830,9 @@ inventory test):
 | --- | ---: | ---: | --- |
 | Web Next.js pages | 14 | — | web client views |
 | Web Next.js API | 0 pages | 11 across 8 route modules | same-origin controllers |
-| Server FastAPI | — | 78 declarations | Server |
-| Orchestrator FastAPI | — | 167 declarations | Orchestrator |
-| Trade Tracker FastAPI | — | 43 declarations | Tracker |
+| Server FastAPI | — | 79 declarations | Server |
+| Orchestrator FastAPI | — | 186 declarations | Orchestrator |
+| Trade Tracker FastAPI | — | 48 declarations | Tracker |
 | Insight Data FastAPI | — | 49 declarations | Insight Data |
 
 Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.
@@ -839,7 +840,7 @@ Waves: 1, the Settings credential save: Complete as part of the broker feature e
 DTOs.
 The migration remains incomplete: waves 3–6 are still open (portfolio and trades, market insight and charts, the
 remaining pages, the Python routers).
-The migration is complete only when all 15 pages and all 365 declared HTTP handlers are accounted for in their target
+The migration is complete only when all 15 pages and all 367 declared HTTP handlers are accounted for in their target
 layers.
 
 ## 13. Target map: one role per module and service (T-4131, owner 19 Nov 2026)
@@ -878,12 +879,150 @@ radius first, the protected capture last, nothing that another agent holds that 
 | 1 | jobs: `core/market_events` | download the scheduled market events, keep the last good copy, answer as-of queries | controllers `cli`, `combined_oi`; services `service`, `mwpl_service`, `ban_retry`; repository `repository`; DTOs `dto`; adapters `sources`, `releases` (T-4131 done) | no HTTP app | stays the reference slice |
 | 1 | market-data: `market_data/replay.py` (REPLAY app) | serve one recorded session's option quotes off-hours | one module (routes + tape reads) | installed (T-4131, first app) | split controller / service with the market-data API |
 | 2 | jobs: `fundamentals`, `data_quality`, `strategy_lab` | company facts; data checks; strategy configs | mixed modules | no HTTP app | the same split as market_events, one package per ticket |
-| 3 | market-data (`market_data/api.py`) | Kite REST market data: quotes, instruments, history, option chain | routes in `api.py` call domain modules; SQL in `snapshots` / `history_days` modules | exception | chain, then routes to controller modules; a deploy in session needs the owner's reason, so off-market |
+| 3 | market-data (`market_data/api.py`) | Kite REST market data: quotes, instruments, history, option chain | routes in `api.py` call domain modules; SQL in `snapshots` / `history_days` modules | installed (T-4132; account, margin, charges and Kite diagnostics bodies hidden) | routes to controller modules; a deploy in session needs the owner's reason, so off-market |
 | 4 | trades (`trades/api.py`) | the owner's positions, fills, P&L, strategies (monitor only, never decide) | routers + `fills_basis`, `strategies` | installed (T-4132; every `/api/trades` body hidden) | the route handlers' SQL moves into `trades.storage` |
 | 5 | broker (`broker/src/app_factory.py`) | Kite session, login and account reads; chart cache | already `controllers/`, `services/`, `dto/` | installed (T-4132; portfolio, account and Kite bodies hidden; body limit = its largest upload) | the controller SQL left in services moves to repositories |
-| 6 | ideas (`ideas/api.py`) | decisions, gates, alerts, the approval inbox | routers under `ideas/ideas/router`; T-4133 split the files over 1000 lines by role, the code moved as it was: the idea store into `store.py` (class + save path) with `store_schema` (DTO), `store_rows` (logic) and the repository parts `store_migrations`, `store_market`, `store_offers`, `store_links`, `store_reads`; `desk_row_kinds`, `desk_why_none`, `desk_view_words`, `research_drift`, `alert_review_tags`, `ops_board_history`, `monitor_settings`, `quote_rules` out of their parents. Still over 1000: the alerts service (its one-writer guard, T-911, names one file), `liquidity.py` (the quote fetches; backtest imports it) and `api.py` (one `create_app` closure: the router moves) | exception | chain first (one change, every route), then one router at a time with its repository |
+| 6 | ideas (`ideas/api.py`) | decisions, gates, alerts, the approval inbox | routers under `ideas/ideas/router`; T-4133 split the files over 1000 lines by role, the code moved as it was: the idea store into `store.py` (class + save path) with `store_schema` (DTO), `store_rows` (logic) and the repository parts `store_migrations`, `store_market`, `store_offers`, `store_links`, `store_reads`; `desk_row_kinds`, `desk_why_none`, `desk_view_words`, `research_drift`, `alert_review_tags`, `ops_board_history`, `monitor_settings`, `quote_rules` out of their parents. Still over 1000: the alerts service (its one-writer guard, T-911, names one file), `liquidity.py` (the quote fetches; backtest imports it) and `api.py` (one `create_app` closure: the router moves) | installed (T-4132, outside the service-token guard and the frame headers so a refused write also gets its ids and the Desk's frame headers are kept; the capital and risk reads are hidden) | one router at a time with its repository |
 | 7 | ai (`ai/src/aiad/api/app.py`) | local AI: models, news ingestion, RAG, AI APIs | its own folder rules (`ai/AGENTS.md`) | exception | chain through the shared package once ai's image carries it |
 | 8 | collector (`collector/service.py`) | the one Kite WebSocket, observe-only | engine + its HTTP face | exception | last, off-market only (`mm deploy collector`), never in the session hold |
 
 The web app (`core/web`) keeps section 12's page / feature-client / controller rules; its own chain is the Next.js
 server's and is not part of this map.
+
+## 14. Order layer (DESIGN ONLY, owner approval needed before any order code; D-015, owner 19 Nov 2026)
+Nothing in this section exists in code. Values are UNCALIBRATED proposals unless a source is named; a source marked
+UNVERIFIED was not read in full. Stage 0 is today's dry-run path (core/trades/dry_run_*); stage 1 is this layer with the
+owner approving every order; stage 2 is supervised automation. The default of the running app stays: no order.
+
+### 14.1 Where it lives and how it stays unreachable
+- **Own package and service:** top-level `orders/` (beside `core/` and `ai/`), compose service `orders` in its own compose
+  project `<stack>-orders` (`deploy/docker/compose.orders.yaml`, profile `orders-live`), like the collector's own project: no
+  app deploy, rollback or `--remove-orphans` touches it. It imports only `shared` (session, observability, connect_db) from
+  core; nothing in `core/` or `ai/` imports `orders`. No published port; the web app reaches it only through one
+  owner-private route listed in `core/web/lib/front-door-routes.json`.
+- **Off by default, three locks:** (1) the service is not in any default `up`, in the dev environment or in the dev gate's
+  image set; (2) it refuses to start unless `ORDERS_ENABLED=true` (never committed true) AND the live-machine marker file
+  matches AND the Kite token file exists (a dev machine has no token, CLAUDE.md "No Kite on the dev machine"); (3) an owner
+  "arm for today" record, valid for one IST session date and ended at the session close, is needed before the first send.
+- **Token:** the same daily Kite session as today (one session per API key, so no second login). The orders container mounts
+  the server's Kite env file read-only, only when enabled on the live machine; the web app and the other services never see
+  it. Which of the two registered Kite accounts carries orders is an owner decision (14.7).
+- **Modes:** the `Gateway` interface has two implementations. `SimulatedGateway` (SHADOW: the stage-0 fill model, no network)
+  and `KiteLiveGateway` (`orders/src/orders/kite_live.py`, the ONLY file that may hold an order call or an HTTP client for
+  orders), imported lazily only when mode is LIVE and all three locks pass. SHADOW runs the same intent, risk, state-machine,
+  reconciliation and audit code against the dry-run recorder, so the code that sends is the code that was shadowed.
+
+### 14.2 Interface to Kite (Kite Connect v3 docs https://kite.trade/docs/connect/v3/orders/ and /exceptions/, retrieved 19 Nov 2026)
+- Calls: place `POST /orders/regular`, modify `PUT /orders/regular/{order_id}`, cancel `DELETE /orders/regular/{order_id}`; read
+  order book, trades, positions, margins by GET. Stage 1 uses variety `regular`, products MIS / NRML (CNC later), order types
+  LIMIT and SL only (a MARKET or SL-M order needs `market_protection`, a non-zero value or -1: Zerodha's replies on the Kite
+  forum, March-April 2026), validity DAY, buy-side options only (defined risk), one lot. `autoslice` false; above the freeze
+  quantity the order is refused in stage 1.
+- **Algo tag and static IP (primary sources):** SEBI circular 4 Feb 2025 (SEBI/HO/MIRSD/MIRSD-PoD/P/CIR/2025/0000013) paras I(b)
+  and II(b): algo orders carry the exchange's unique identifier and the BROKER tags them; para I(c): a self-built algo is registered
+  with the exchange only above the specified orders-per-second threshold, which the brokers' standards forum sets (footnote 2);
+  para I(d): API access only through a client-specific key and a static IP whitelisted by the broker. Timeline: applicable
+  1 Aug 2025, extended to 1 Oct 2025 (29 Jul 2025 circular), glide path and full applicability 1 Apr 2026 (SEBI/HO/MIRSD/MIRSD-PoD/P/CIR/2025/132,
+  30 Sep 2025, paras 4 and 8). Zerodha: static IP mandatory for API order placement from 1 Apr 2026, order endpoints only, at
+  least one and up to two IPs, one change per calendar week, family sharing only for spouse, dependent children and dependent
+  parents (support.zerodha.com static-ip article). The value 10 orders per second per client and "register only above it" are
+  from Zerodha's Z-Connect post of 6 May 2025 and its Kite forum replies; the NSE circular NSE/INVG/67858 (5 May 2025) and the
+  exchanges' operational modalities of 22 Jul 2025 were NOT opened (UNVERIFIED). Our own ceiling is 1 order a second.
+  Our `tag` (alphanumeric, at most 20 characters, Kite docs) identifies the intent; how Zerodha attaches the exchange algo ID
+  is UNVERIFIED and is a question for Zerodha support before stage 1.
+- **Rate limits (Kite docs, exceptions page):** 10 orders a second, 400 a minute, 5000 a day, 25 modifications per order, 429 when
+  over. Ours: token bucket 1 a second, 30 a minute, 100 a day, at most 3 modifications per order (proposal).
+- **MIS auto square-off (Zerodha support, retrieved 19 Nov 2026):** 15:12 CAS stocks, 15:25 other stocks, 15:26 F&O, plus 50 rupees
+  and GST per squared-off order; the risk team may change it. The layer allows no new MIS entry after a configured time before
+  that (proposal 15:00, through shared.session) and flattens its own MIS positions earlier (proposal 15:15).
+
+### 14.3 Order lifecycle, idempotency, failure handling
+- **Order ids:** Kite has no idempotency key. The layer's ledger holds a UNIQUE `intent_key` (idea, leg, session) written in state
+  INTENDED before anything is sent; the Kite `tag` is derived from it (stage 0's `order_tag`); a second intent with the same key
+  is refused; the same instrument and side within a short window needs an owner override. Nothing is ever re-sent blind.
+- **State machine** (forward-only, a table of allowed transitions, each transition one audit row): INTENDED, APPROVED (stage 1: the
+  owner's single-use approval bound to the hash of the exact request; it expires after a proposed 120 s or when the price moves
+  past a band), RISK_PASSED, SENDING, ACCEPTED (Kite order id; OPEN or TRIGGER PENDING), PARTIAL, FILLED, CANCELLED, REJECTED,
+  EXPIRED; and SEND_UNKNOWN, RECONCILING, HALTED.
+- **Failures:** reject (record the reason, count it, no automatic retry; three rejects in ten minutes halt the layer); partial fill
+  (track the remainder; stage 1 cancels it after a configured time); timeout, 5xx or network loss on a send is SEND_UNKNOWN: the
+  order book is searched by tag first, and only a confirmed absence after a grace period marks it NOT_SENT; 429 is a back-off, not
+  a reject; an expired token (Kite expires it daily, sometimes early), a static-IP rejection, market-closed errors and an
+  unreadable broker state HALT new orders and alert the owner.
+
+### 14.4 Pre-trade checks (all in code, all fail CLOSED, in this order, each result stored with the order)
+Kill switch off; armed for today; session open and a trading day through core/shared/session.py (an unverified day is refused;
+no entry in the pre-open or the closing auction; special sessions and holidays from that one owner); quote fresh (proposal 5 s)
+and feed healthy; price band (limit within a proposed 1 % of the last price, inside the day range and the instrument's circuit
+or LPP limits, on the tick); quantity a multiple of the lot size of that date and at most the freeze quantity; per-order value
+and lots; per-day order count, entry value and loss; per-underlying and total exposure and premium at risk; open-position count;
+margin: Kite's basket margin calculation (the read-only calculation already allowed) fits available margin with a buffer;
+duplicate guard; expiry-day rule (no new entry in the expiring contract after a proposed time; no short options in stages 1 and
+2a; the SEBI expiry-day circular kept in docs/rules-sources/sebi-cir-2025-76-expiry-day.pdf was not re-read, UNVERIFIED);
+daily-loss, drawdown, reject-streak and reconciliation-mismatch halts. These limits BLOCK orders; D-006 and D-013 stay as they
+are for alerts and cards.
+
+### 14.5 Kill switch, reconciliation, audit
+- **Kill switch:** one flag, read before every call and enforced again inside the gateway. Set by the owner (web button, CLI
+  `mm orders kill`) or automatically (daily loss, drawdown, mismatch, stale feed, lost heartbeat, reject streak). Effect: no new
+  place or modify; every working non-terminal order is cancelled; positions are not closed unless the owner chose flatten (a
+  closing order skips entry checks but not rate limit, session or audit). Reset only by the owner, with a reason.
+- **Reconciliation:** at start before the layer accepts any intent (restart recovery is the same path: replay the ledger, then
+  compare), then every 30 s in session (5 s after a send until the order is terminal; proposals): order book, trades, positions and
+  margins against the ledger. Mismatch classes: a broker order with our tag and no ledger row (orphan), ledger SENT and no broker
+  order, status, quantity or price difference, net-position difference, fill difference. Any unresolved mismatch HALTS new orders.
+- **Audit log:** append-only (UPDATE and DELETE refused by triggers, a hash chain over the rows), the exact request as sent (no token
+  or header secrets), the exact raw response, approver, check results, code version, IST and UTC times; copied daily to E:.
+  SQLite through `connect_db()`, logging through `shared.observability`.
+
+### 14.6 Tests that must exist, and the new guard set
+Tests before the stage they belong to is switched on: state-machine transition table (every illegal move refused); idempotency
+(the same intent twice sends once; a crash between INTENDED and SENDING, and between SENDING and ACCEPTED, recovers without a
+duplicate); SEND_UNKNOWN resolves by tag; the kill switch blocks every gateway call and cancels working orders; every pre-trade
+check fails closed on missing input and on an unverified clock (fixed clock, MM_NOW only under tests); price band, tick, lot,
+freeze, margin and expiry-day cases; the rate limiter against Kite's published numbers; each reconciliation mismatch class halts;
+restart recovery drill; the audit log refuses update and delete and detects a broken chain; SHADOW never imports `kite_live`;
+the request is exactly the Kite field list; an approval is single-use, expires and is bound to the request hash; a dev machine
+refuses to start; 429, token expiry and IP-rejection handling.
+New guards (written now; the existing guards are NOT weakened): (a) tests/ops/test_t2498_no_order_path.py gains one allowance:
+order names and Kite order writes are permitted only in `orders/src/orders/kite_live.py`; the scan also walks `orders/` and still
+fails for every other file including the rest of `orders/`; a canary test proves a planted `place_order` in core/ or ai/ fails;
+(b) tests/ops/test_orders_isolation.py: nothing in core/ or ai/ imports `orders`, `orders` imports only `shared` from core,
+`kite_live` is imported only by the gateway factory and only lazily, the `orders` service is absent from every default compose
+file, the dev environment and the dev gate, has no published port and `restart: "no"`, and no committed file sets `ORDERS_ENABLED`
+true; (c) test_t490_kite_live_machine_only extended: the orders token path is unreadable off the live machine and the service
+refuses to start; (d) the Kite MCP allow-list test is unchanged (orders never go through MCP); (e) web guards: no web file names an
+order call, and the only order-related web write is the owner-private approval route in the front-door table; (f)
+tests/impact-always.txt keeps every current `safety` line and adds `safety` lines for (a), (b), (c) and the package's own
+kill-switch, idempotency and risk tests, and any change under `orders/` selects all of them (a rule in scripts/hotfix_plan.py); the
+dev gate and the release gate learn the new top-level folder; `docs/architecture/owners.yaml` gets an `orders` domain (the lead's file).
+
+### 14.7 Gate criteria (UNCALIBRATED proposals unless CITED; live values: `python scripts/algo_readiness.py`)
+- **Before development of stage 1 starts:** owner decisions recorded (account, capital, max daily loss, per-trade risk, drawdown stop,
+  families, static IP host, the D-006 / D-013 carve-out for the order path, CLAUDE.md wording); Zerodha support's answers on the algo
+  ID and registration; the NSE circular text read; the Kite static IP registered (owner, pending).
+- **Edge (CITED core/config/validation.yaml):** deflated Sharpe >= 0.95; labelled trades >= 200 in development and in the untouched
+  holdout, >= 40 sessions, session-clustered t >= 3 in both; PROVEN also needs a forward record of 12+ months at t >= 2 (research
+  library tiers). Proposals: forward paper >= 60 sessions and >= 100 closed trades per family, net R per trade after all costs with
+  a lower 95 % bound > 0, live-versus-replay drift not flagged.
+- **Shadow (SHADOW through the order-layer code):** >= 20 consecutive sessions, 0 duplicate intents, 0 unexplained refusals, 0 crashes,
+  restart drill passed 5 times with 0 duplicates; fill-model error on >= 30 of the owner's own real fills: mean real slippage
+  <= 1.5 x modelled; capital >= worst one-lot loss / per-trade risk fraction.
+- **Stage 1 to stage 2 (tiny live, one lot, the owner approves each order):** >= 40 sessions and >= 100 fills; broker-side rejected-order
+  rate <= 2 % and 0 rejects caused by our own rules (band, lot, margin); unresolved reconciliation mismatches = 0 over 20 consecutive
+  sessions and each transient one resolved within 60 s; real-fill net R per trade with a lower 95 % bound > 0; max daily loss (owner
+  decides, proposal 2 % of capital) never breached; per-trade risk (proposal 1 % of capital; if one lot exceeds it the capital is
+  too small, the rule stays); drawdown stop (proposal 10 % peak to trough) halts until the owner re-arms; kill-switch and
+  token-expiry drills passed.
+- **Capital (owner, 19 Nov 2026 21:00: the first automated capital is 1 lakh):** the paper-capital replay
+  (`GET /api/ideas/paper-capital`, core/config/paper_capital.yaml) shows that at 1 lakh and 0.5 % risk (500 rupees) one lot's stop
+  risk (median about 3,262 rupees, as reported by the replay on 19 Nov; the route is not on the live build yet) exceeds the risk
+  budget, the heat cap and the 2 % daily loss limit (both UNCALIBRATED), so almost nothing is tradable by rule. Before stage 1
+  the owner decides: a larger capital (about 650,000 rupees for the median lot at 0.5 %), a larger per-trade risk, or a narrower
+  set of cheaper contracts; the order layer's daily entry-value cap must be at most the capital (the stage-0 cap of 500,000 rupees
+  exceeds 1 lakh).
+- **Orders per second:** our ceiling 1 a second; the threshold above which exchange registration applies is 10 a second per client
+  (Zerodha, UNVERIFIED against the NSE text).
+- **Owner decisions:** account, capital, max daily loss, per-trade risk, drawdown stop, which families, long options only or also
+  short, MIS or NRML, static IP host (home fixed address or a hosted egress; cloud is on hold), the D-006 / D-013 carve-out, who may
+  approve (this PC only or the phone).

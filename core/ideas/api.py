@@ -86,7 +86,7 @@ def create_app(
     from ideas.events import DecisionEvents
     decision_events = DecisionEvents()
     from ideas.operations import Operations
-    from shared.observability.client import configure, RequestTelemetry
+    from shared.observability.client import configure
     from ideas.operations import probe_targets
     operations = Operations(repo, probe_targets(config.insight_data_url, config.port, config.trade_tracker_url),
                             insight_base=config.insight_data_url)
@@ -149,7 +149,7 @@ def create_app(
     from ideas import startup_sources
 
     async def _source_answers(url: str) -> bool:
-        await market.client.get(url, timeout=startup_sources.TRY_S)   # any HTTP answer: the network works
+        await market.client.get(url, timeout=startup_sources.try_s(url))   # any HTTP answer: the network works
         return True
     sources = startup_sources.SourcesGate(
         startup_sources.sources_of(config), getattr(config, "startup_warm_seconds", 20.0), _source_answers,
@@ -212,8 +212,16 @@ def create_app(
                 ideas_service.slow_hold = warm.wait_settled   # T-4077: the first slow pass waits for the start-up warm
                 sv.spawn("ideas_worker", lambda: ideas_service.worker(beat=lambda: sv.beat("ideas_worker")),
                          max_silence=900)
+                # T-4012: the options lane starts on every 1-minute close by itself, never behind the fast pass
+                sv.spawn("option_lane", lambda: ideas_service.option_lane_worker(beat=lambda: sv.beat("option_lane")),
+                         required=False, max_silence=300)
                 # P4: a worker that beats while every fast pass fails is alive but DEGRADED (/health/ready degraded)
                 sv.add_degraded_check("ideas_fast_pass", ideas_service.fast_pass_degraded)
+                if _changes_worker.enabled():   # T-3755: the what-changed pass, in session only (shared.session), reads only
+                    sv.spawn("brief_feed", lambda: app.state.brief_service.worker(
+                        lambda s: sv.nap("brief_feed", s), sv.reporter("brief_feed")), required=False, max_silence=900)
+                    sv.spawn("changes_feed", lambda: app.state.changes_worker.worker(
+                        lambda s: sv.nap("changes_feed", s), sv.reporter("changes_feed")), required=False, max_silence=600)
                 sv.spawn("picks_board", lambda: app.state.picks_service.worker(sleep=lambda s: sv.nap("picks_board", s)),
                          required=False, max_silence=600)   # R-093 (same switch as the ideas worker)
                 from ideas.ideas import early_exit as early_exit_module   # M-002: early-exit warnings are evaluated here, not by a browser GET
@@ -300,13 +308,18 @@ def create_app(
     @app.exception_handler(ProviderError)
     async def provider_failure(_, exc: ProviderError):
         return JSONResponse(status_code=503, content={"detail": str(exc), "status": exc.status.value})
-    app.add_middleware(RequestTelemetry, client=telemetry)
-    from shared.observability.web_guard import install_cross_site_guard
-    install_cross_site_guard(app)  # T-089: foreign sites cannot POST to approve, toggle or refresh
     from shared.observability.service_token import install_service_token_guard
     install_service_token_guard(app, 'ideas')  # T-1190: every write needs the machine's service token
     from ideas.security_guards import install_security_headers
     install_security_headers(app)  # T-290 FT-36: frame-ancestors / X-Frame-Options
+    # T-4132: the one HTTP chain (shared.observability.http_chain): request id and the http_request row (RequestTelemetry),
+    # one console line per answer with the perf-budget.json ideas budget, security headers, the 1 MiB body limit, the
+    # cross-site guard (T-089: foreign sites cannot POST to approve, toggle or refresh) and the one error shape (``detail``
+    # kept). Installed AFTER the two lines above on purpose: it is then outside them, so a refused write also gets its
+    # ids and its row, and the frame-ancestors / SAMEORIGIN headers set just above are kept (the chain adds its own
+    # defaults only where a header is absent; installed before them it would have put DENY first).
+    from shared.observability.http_chain import install_http_chain
+    install_http_chain(app, service="ideas", telemetry=telemetry)
     from shared.observability.version import build_info, install_version_route
     install_version_route(app, 'orchestrator')
 
@@ -384,6 +397,8 @@ def create_app(
     app.include_router(ideas_router := build_ideas_router(config, ideas_service, idea_store))
     from ideas.desk_view_router import build_router as build_desk_view_router, detail_reader as desk_detail_reader, watch_inputs   # T-3266: the Desk's one prepared read
     from ideas.alert_history import with_idea_alerts
+    from ideas import family_standing
+    from ideas.paper_ledger import PaperLedger, ledger_path
     alert_history = None   # built with its router below; the idea case reads it at click time (T-3921)
     watch_live: dict = {}   # T-3287: the premarket router's watchlist-live read, set once that router is built below
     app.include_router(build_desk_view_router(ideas_router.monitor_snapshot, getattr(idea_store, "change_bus", None),
@@ -391,6 +406,8 @@ def create_app(
                                               watch=lambda: watch_inputs(watch_live.get("read"), idea_store,
                                                                          datetime.now(timezone.utc),
                                                                          ideas_service.next_up.view),
+                                              # owner 19 Nov 2026: the paper only families' measured record beside their rows
+                                              standing=lambda: family_standing.views(PaperLedger(ledger_path(config.database_path))),
                                               # T-3921: the case's "This idea's alerts" reads the session's alert history (alert_history is set below)
                                               detail=with_idea_alerts(lambda event_id: desk_detail_reader(ideas_router, event_id),
                                                                       lambda: alert_history)))
@@ -405,6 +422,7 @@ def create_app(
     from ideas.personal_day_review import build_router as build_day_review_router; app.include_router(build_day_review_router(getattr(config, "trade_tracker_url", None), idea_store, config.database_path))   # T-1323 evening review: your trades vs core's paper ideas, facts only, read-only
     from ideas.holding_review import build_router as build_holding_review_router; app.include_router(build_holding_review_router(config.database_path))   # T-3427 holding review per account (RESEARCH, not advice), the after-close job's kept answer, read-only
     from ideas.jump_risk.router import build_router as build_jump_risk_router; app.include_router(build_jump_risk_router())   # T-3801 Research > Jump risk: the after-close job's stored run, read-only (information only)
+    from ideas.channel_router import build_router as build_channel_router; app.include_router(build_channel_router(data_dir=Path(config.database_path).parent))   # T-4238 channel watch: the owner's Ideas card reads and the Chrome extension's two calls (token), relayed to ai; nothing talks to Telegram
     from ideas.companies_router import build_router as build_companies_router; app.include_router(build_companies_router())   # T-3801 Research > Companies: the company research store, read-only (information only)
     from ideas.personal_prices_router import build_router as build_personal_prices_router; app.include_router(build_personal_prices_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: live position prices (Kite stream) for the desk, read-only
     from ideas.ask_evidence_router import build_router as build_ask_router; app.include_router(build_ask_router(idea_store, ban_list_store, repo=repo, tracker_url=getattr(config, "trade_tracker_url", None)))   # T-2450 Ask MarketMind: the facts card (no AI, read-only) + the checked ai answer
@@ -413,23 +431,50 @@ def create_app(
     from ideas.premarket_plan_router import build_router as build_premarket_plan_router; app.include_router(premarket_router := build_premarket_plan_router(repo, idea_store, app.state.picks_service, ban_list_store, market, config))   # T-337 game plan, read-only
     from ideas.mood.service import build_router as build_mood_router, shared_service as mood_service; app.include_router(build_mood_router(idea_store, market)); app.state.mood_service = lambda: mood_service(market, idea_store)   # T-3747 market mood per index and stock, information only (never a gate)
     watch_live["read"] = premarket_router.watchlist_live   # T-3287: the Desk's Watch band
+    # T-3755 what changed (owner only at the front door): stored items, a supervised pass in session, one read route; tables made at startup
+    from ideas.changes import worker as _changes_worker
+    from ideas.changes.router import build_router as build_changes_router
+    from ideas.changes.service import ChangesFeed
+    from ideas.changes.sources import LiveSources
+    from ideas.changes.store import ChangeStore
+    from ideas.instruments import get_registry as _instrument_registry
+    changes_store = ChangeStore(repo)
+    changes_feed = ChangesFeed(changes_store)
+    app.include_router(build_changes_router(changes_feed))
+    _index_of = lambda i: _instrument_registry().get(i)   # noqa: E731
+    # T-3750 the pre-market and after-close briefs (owner only at the front door): stored once before the open, judged at the close
+    from ideas import brief_service, premarket_plan as _pp
+    brief_store = brief_service.BriefStore(repo)
+    app.state.brief_service = brief_service.BriefService(
+        brief_store, premarket_router.plan, lambda symbol: idea_store.daily_bars(_pp.DAILY_SYMBOLS[symbol]),
+        lambda: {i: getattr(_index_of(i), "display_name", None) or i for i in _pp.INDICES})
+    app.include_router(brief_service.build_router(app.state.brief_service))
+    app.state.changes_worker = _changes_worker.ChangesWorker(
+        changes_feed, LiveSources(premarket_router.plan, getattr(config, "trade_tracker_url", None),
+                                  lambda i: getattr(_index_of(i), "zerodha_token", None),
+                                  mood_fn=lambda root: app.state.mood_service().index_mood(root)),
+        display_name=lambda i: getattr(_index_of(i), "display_name", None) or i)
     from ideas.quote_tape_router import build_router as build_quote_tape_router; app.include_router(build_quote_tape_router())   # T-977 recorded book at a moment (Tracker execution facts), read-only
     from ideas.paper_ledger_router import build_router as build_paper_ledger_router; app.include_router(build_paper_ledger_router(config.database_path))   # T-829/T-830 paper ledger (PAPER / SIMULATED), read-only
     from ideas.alert_review_router import build_router as build_alert_review_router; app.include_router(build_alert_review_router(config.database_path))   # T-1343 nightly alert review flaw board (PAPER / SIMULATED), read-only
     from ideas.day_review_router import build_router as build_day_review_feedback_router; app.include_router(build_day_review_feedback_router(idea_store, config.database_path, getattr(config, "trade_tracker_url", None)))   # T-1594 Day review: the session's cards after the close + the owner's marks (PAPER / SIMULATED)
-    from ideas.backtest_view import build_router as build_backtest_view_router; app.include_router(build_backtest_view_router(config.database_path, idea_store))   # T-3273 Backtest page: one prepared read per tab (families, my-strategies owner only, research-rules), read-only
+    from ideas.backtest_view import build_router as build_backtest_view_router; app.include_router(backtest_view_router := build_backtest_view_router(config.database_path, idea_store))   # T-3273 Backtest page: one prepared read per tab (families, my-strategies owner only, research-rules), read-only
+    from ideas import opportunities_router; app.include_router(opportunities_router.build_router(ideas_service.next_up.view, lambda: opportunities_router.families_body(backtest_view_router.backtest_view)))   # T-3765 the opportunity board (RESEARCH, read-only): the scanner's shortlist ranked by its rule family's grade
+    from ideas import day_call_router; from ideas.ideas.index_targets import NIFTY as _NIFTY; app.include_router(day_call_router.build_router(lambda start: ideas_service.cache.bars(_NIFTY.token, "5m", start)))   # T-3761 / T-3762 Home's day-type call and its record (RESEARCH counts, read-only)
+    from ideas import coverage_router; app.include_router(coverage_router.build_router())   # T-3721 Research > Coverage: the after-close job's stored matrix (RESEARCH, read-only)
     from ideas.backtest_summary import build_router as build_backtest_summary_router; app.include_router(build_backtest_summary_router())   # T-2873 the owner go-live button and its press record
     from ideas.day_runs_router import build_router as build_day_runs_router; app.include_router(build_day_runs_router())   # T-1392 Test a day: the runner via the jobs spool + the read-only TEST API (SIMULATED)
     from ideas.setup_test_router import build_router as build_setup_test_router; app.include_router(build_setup_test_router())   # T-3103 Backtest > Test a setup: owner only, through the jobs spool; never changes an alert
     from ideas.user_strategies_router import build_router as build_user_strategies_router; app.include_router(build_user_strategies_router())   # T-1242/T-1245 the user's own strategies: RESEARCH / USER, strategy_lab store only
     from ideas.why_quiet import build_router as build_why_quiet_router; app.include_router(build_why_quiet_router(idea_store))   # T-1060 why no alert: per family, ideas vs alerts vs held back, read-only
     from ideas.alert_acks import AlertAcks; from ideas.alert_acks_router import build_router as build_alert_acks_router; app.include_router(build_alert_acks_router(alert_acks := AlertAcks(repo))); alert_acks.change_bus = decision_events   # T-283 ack/snooze + session mode
+    from ideas.strategy_basket_router import build_router as build_strategy_basket_router; app.include_router(build_strategy_basket_router(idea_store))   # T-4070 the owner's basket of Strategy ideas: a saved plan, owner only, no broker contact, no order code
     from ideas.alerts.router import build_router as build_alerts_router; app.include_router(build_alerts_router(idea_store, alert_acks))   # T-911 the one alert read API (Desk, app shell, ai) + ack by alert id
     from ideas.alert_history import AlertHistory, default_source, default_states, idea_contracts; from ideas.alert_history_router import build_router as build_alert_history_router; app.include_router(build_alert_history_router(alert_history := AlertHistory(repo, default_source(idea_store), states=default_states(idea_store), contracts=idea_contracts(idea_store)))); alert_history.change_bus = decision_events   # R-101 alert history + daily alert cap
     # T-948: the tables these routes keep are created once at startup (lifespan), so a first GET never writes.
     from ideas import ai_validation as _aiad_validation, capital_snapshot as _capital_snapshot, observed_signals as _observed
     app.state.startup_schema = (lambda: _aiad_validation.ensure_schema(repo), alert_acks.ensure, alert_history.ensure,
-                                signal_gateway.ensure_schema, lambda: _observed.initialize(idea_store),
+                                signal_gateway.ensure_schema, changes_store.ensure, brief_store.ensure, lambda: _observed.initialize(idea_store),
                                 app.state.picks_service.initialize, lambda: _capital_snapshot.initialize(repo))
 
     @app.get('/api/ideas/ban-list')
@@ -499,8 +544,9 @@ def create_app(
     from ideas.settings_overview import router as settings_overview_router; app.include_router(settings_overview_router(config))   # R-091: read-only settings catalogue
     from ideas.config_context import router as config_context_router; app.include_router(config_context_router())   # T-1208: the web's one config/context read (schedule, calendar, rules, facts, Insight context), read-only
     from ideas.risk_budget_router import build_router as build_risk_budget_router; app.include_router(build_risk_budget_router(repo, getattr(config, "trade_tracker_url", None), config.insight_data_url))   # T-323 / T-400: computed sizing display, no enforcement
-    from ideas.pretrade_router import build_router as build_pretrade_router; app.include_router(build_pretrade_router(watch_market.catalogue, ban_list_store))   # T-3757: the check before you trade on one option contract, information only (no advice, no block, no order)
+    from ideas.pretrade_router import build_router as build_pretrade_router; app.include_router(build_pretrade_router(watch_market.catalogue, ban_list_store, record_store=idea_store))   # T-3757: the check before you trade on one option contract, information only (no advice, no block, no order)
     from ideas.research_loop_router import build_router as build_research_loop_router; app.include_router(build_research_loop_router(repo, config.database_path))   # T-2733 research loop: read + owner-only approve / reject / roll back (ui_prefs)
+    from ideas.edge_table_router import build_router as build_edge_table_router; app.include_router(build_edge_table_router())   # owner 19 Nov 2026: the pre-registered edge estimate of every family and setup (read only, a file the jobs step edge_table writes)
     from ideas.runtime_switches import build_router as build_switches_router; app.include_router(build_switches_router(repo))   # T-2430: the owner's live option-bar switches (ui_prefs; owner-only POST), read every pass
     from ideas.system_view.kite_api import build_router as build_kite_api_router; app.include_router(build_kite_api_router())   # T-3418: the owner's Kite API list (switches, one-call test), owner only
 

@@ -235,6 +235,10 @@ def last_cleanup(spec: dict | None, root: Path, vols: list[str]) -> dict | None:
     return {**base, "state": "ok" if body.get("ok") is True else "failed", "at": body.get("at"),
             "removed": len(body.get("removed") or []), "compacted_late": len(body.get("compacted_late") or []),
             "kept_uncompacted": list(body.get("kept_uncompacted") or [])[:20],
+            # T-3962: the days a clean-up kept ON PURPOSE with the reason (the raw capture's retention.json ``kept``:
+            # {day: reason}), so the page can say why the store holds more than its rule, never "may not be running"
+            "kept": [{"day": str(d), "reason": str(r)[:160]} for d, r in sorted((body.get("kept") or {}).items())[:10]]
+            if isinstance(body.get("kept"), dict) else [],
             "failed": [{"day": str(f.get("day")), "error": str(f.get("error"))[:160]} for f in failed[:10] if isinstance(f, dict)]}
 
 

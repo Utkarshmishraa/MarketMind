@@ -49,10 +49,11 @@ describe('Chrome notifications never flood', () => {
     expect(CN.memberIds(show[0])).toEqual(['r0-0', 'r0-1', 'r0-2']);
   });
   it('a later read pops nothing again for what was already shown or summarised', () => {
-    CN.offerToChrome([...ready, stop], {plays: true, readOnly: false, now: NOW});
+    CN.offerToChrome([...ready, stop], {plays: true, readOnly: false, now: NOW, market: 'open'});
     const first = shown.length;
+    expect(first).toBeGreaterThan(0);   // the market state is given: not held back
     expect(first).toBeLessThanOrEqual(LAYOUT.alerts.notifyMax);
-    CN.offerToChrome([...ready, stop], {plays: true, readOnly: false, now: NOW + 5000});
+    CN.offerToChrome([...ready, stop], {plays: true, readOnly: false, now: NOW + 5000, market: 'open'});
     expect(shown.length).toBe(first);
   });
 });

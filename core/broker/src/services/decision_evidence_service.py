@@ -252,52 +252,29 @@ def get_historical_evidence(strategies: list[dict]) -> dict | None:
 
 
 def get_ownership_evidence(fundamentals: dict | None) -> dict | None:
+    """Promoter and institutional holding (percent) from the research store's latest snapshot; None when it holds none."""
     f = fundamentals or {}
-    insider = f.get("heldPercentInsiders")
-    institutional = f.get("heldPercentInstitutions")
-    if insider is None and institutional is None:
+    promoter = f.get("promoterHoldingPct")
+    institutional = f.get("institutionalHoldingPct")
+    if promoter is None and institutional is None:
         return None
-    insider_pct = round(float(insider or 0) * 100, 1)
-    institutional_pct = round(float(institutional or 0) * 100, 1)
+    promoter_pct = round(float(promoter or 0), 1)
+    institutional_pct = round(float(institutional or 0), 1)
     score = 50
     if institutional_pct >= 30:
         score += 15
-    if insider_pct >= 5:
+    if promoter_pct >= 5:
         score += 10
-    if insider_pct <= 1 and institutional_pct <= 5:
+    if promoter_pct <= 1 and institutional_pct <= 5:
         score -= 15
     score = max(0, min(100, score))
     return {
         "score": score,
-        "label": f"Insider {insider_pct:.1f}% · Institutional {institutional_pct:.1f}%",
-        "note": "Ownership concentration from latest fundamentals snapshot.",
+        "label": f"Promoter {promoter_pct:.1f}% · Institutional {institutional_pct:.1f}%",
+        "note": "Ownership concentration from the latest filed shareholding in the research store.",
         "completion": 100,
-        "insiderPct": insider_pct,
+        "promoterPct": promoter_pct,
         "institutionalPct": institutional_pct,
-    }
-
-
-def get_governance_evidence(fundamentals: dict | None) -> dict | None:
-    f = fundamentals or {}
-    risk_fields = [
-        f.get("auditRisk"),
-        f.get("boardRisk"),
-        f.get("compensationRisk"),
-        f.get("shareHolderRightsRisk"),
-        f.get("overallRisk"),
-    ]
-    scored = [int(value) for value in risk_fields if value is not None]
-    if not scored:
-        return None
-    avg_risk = sum(scored) / len(scored)
-    # Yahoo governance risks are 1 (best) to 10 (worst).
-    score = round(max(0, min(100, 100 - avg_risk * 9.5)))
-    return {
-        "score": score,
-        "label": f"Governance risk {avg_risk:.1f}/10",
-        "note": "Derived from audit, board, compensation, rights, and overall governance risk metrics.",
-        "completion": 100,
-        "averageRisk": round(avg_risk, 2),
     }
 
 
@@ -338,6 +315,5 @@ def collect_decision_evidence(
         "news": news,
         "historical": get_historical_evidence(strategies),
         "ownership": get_ownership_evidence(fundamentals),
-        "governance": get_governance_evidence(fundamentals),
         "management": get_management_commentary_evidence(news),
     }

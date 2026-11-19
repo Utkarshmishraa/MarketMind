@@ -121,15 +121,36 @@ def _first(row: dict, *keys):
     return None
 
 
+def _slow_items(body) -> list:
+    return body if isinstance(body, list) else next(
+        (body[k] for k in ("items", "rows", "slow") if isinstance(body, dict) and isinstance(body.get(k), list)), [])
+
+
+def over_day_keys(body) -> set[str]:
+    """T-4147 (19 Nov triage: 'Recovered: within budget for 24 h' was written while System > Slow pages still listed the key
+    over budget for the day): the keys of part A's rows that are over budget in the recent window OR over the day
+    (``over_recent`` / ``over_day``, the p95 rule of shared.observability.page_timing), however long (the 15 minutes of
+    ``slow_rows`` only start a ticket). A key listed here is not within budget: its recovery clock restarts."""
+    out = set()
+    for row in _slow_items(body):
+        if not isinstance(row, dict) or not (row.get("over_day") or row.get("over_recent")):
+            continue
+        kind = str(row.get("kind", "read")).lower()
+        kind = kind if kind in ("page", "api") else "read"
+        name = f"{row['service']} {row['route']}" if kind == "api" and row.get("service") and row.get("route") \
+            else _first(row, "name", "page", "read")
+        if name:
+            out.add({"page": f"[perf] {name} settled", "api": f"[perf] api {name}"}.get(kind, f"[perf] read {name}"))
+    return out
+
+
 def slow_rows(body, now: float) -> list[dict]:
     """Rows of part A's route over budget for SLOW_ROUTE_OVER_S, as probe-style over rows. Accepted row fields: kind
     (page | read | api), name (or page / read; for api: service + route), ms (or p95_ms / latest_ms), budget_ms (or
     budgetMs), and over_since (ISO) or over_s (seconds over budget). Keys match the probe's: "[perf] <page> settled",
     "[perf] read <name>", "[perf] api <service> <route>"."""
-    rows = body if isinstance(body, list) else next(
-        (body[k] for k in ("items", "rows", "slow") if isinstance(body, dict) and isinstance(body.get(k), list)), [])
     out = []
-    for row in rows:
+    for row in _slow_items(body):
         if not isinstance(row, dict):
             continue
         kind = str(row.get("kind", "read")).lower()
@@ -230,10 +251,78 @@ def recovery_step(root: Path, state: dict, now: float, tasks=run_tasks) -> list[
     return done
 
 
+# ---------------------------------------------------------------------------------------------------- auto-close (T-3743)
+# T-3743 (owner 7 Nov "make everything automatic"; roadmap Phase 0-1): a perf ticket closes by itself after
+# PERF_AUTOCLOSE_SESSIONS session days in a row within budget. A "session day" is a day in which at least
+# PERF_AUTOCLOSE_MIN_PROBES probes (or slow-list reads) ran INSIDE the session as the one session owner sees it
+# (``in_session`` is the watchdog's freeze_now(...)["held"]: shared.session through scripts/mm_policy.py, never a clock rule
+# here); a day with the key over budget in any of them is not clean. The newest days must all be after the key's last
+# over-budget time. UNCALIBRATED first values (5 is the ticket's own number; 3 probes = about 1.5 h of session at the
+# 30-minute probe), set in deploy/ops.conf (0 sessions = off). Standard library only.
+SESSION_KEEP_DAYS = 21
+
+
+def record_session(state: dict, at: float, *, in_session: bool, probed: bool, over_keys: set[str]) -> None:
+    """Count one measurement (a probe, or a slow-list read) of the session day ``at`` falls on; nothing outside the session."""
+    if not in_session:
+        return
+    day = datetime.fromtimestamp(at, IST).date().isoformat()
+    days = state.setdefault("session_days", {})
+    row = days.setdefault(day, {"probes": 0, "over_keys": []})
+    row["probes"] += int(probed)
+    row["over_keys"] = sorted(set(row["over_keys"]) | set(over_keys))
+    for old in sorted(days)[:-SESSION_KEEP_DAYS]:
+        days.pop(old)
+
+
+def clean_days(state: dict, key: str, need: int, min_probes: int) -> list[str]:
+    """The newest ``need`` session days (oldest first) that are enough to close ``key``, else []: each has at least
+    ``min_probes`` measurements, none over budget for the key, and each is later than the key's last over-budget day;
+    an unmeasured or too thinly measured day between them breaks the run (they must be the newest session days)."""
+    last_over = _ts((state.get("tickets") or {}).get(key, {}).get("last_over_at"))
+    since = datetime.fromtimestamp(last_over, IST).date().isoformat() if last_over is not None else ""
+    days = [(d, r) for d, r in sorted((state.get("session_days") or {}).items()) if r.get("probes", 0) >= min_probes]
+    newest = days[-need:]
+    if len(newest) < need or any(key in r.get("over_keys", []) or d <= since for d, r in newest):
+        return []
+    return [d for d, _ in newest]
+
+
+def autoclose_step(root: Path, state: dict, now: float, conf: dict, tasks=run_tasks) -> list[str]:
+    """Close each ticketed key that has been within budget for PERF_AUTOCLOSE_SESSIONS clean session days. The close
+    note names the days and where the numbers are. A ticket the lead already closed is only forgotten."""
+    try:
+        need = int(str(conf.get("PERF_AUTOCLOSE_SESSIONS", 5)).strip())
+    except ValueError:
+        need = 5
+    if need <= 0:
+        return []
+    min_probes = _num(conf, "PERF_AUTOCLOSE_MIN_PROBES", 3)
+    done = []
+    for key, mine in list((state.get("tickets") or {}).items()):
+        days = clean_days(state, key, need, min_probes)
+        if not days:
+            continue
+        tid = open_ticket(root, key)
+        if tid is None:
+            state["tickets"].pop(key, None)
+            continue
+        note = (f"Auto-closed {datetime.fromtimestamp(now, IST):%d %b %H:%M} IST: within budget in each of the last {need} "
+                f"session days ({', '.join(days)}; at least {min_probes} probes each, inside the session, "
+                "local-data/perf-probe/ and the watchdog's perf-capture.json). A later over-budget reading files it again.")
+        code, out = tasks(root, ["update", tid, "--status", "DONE", "--note", note])
+        if code == 0:
+            state["tickets"].pop(key, None)
+            done.append(f"closed {tid}")
+        else:
+            mine["error"] = out[-300:]
+    return done
+
+
 # ---------------------------------------------------------------------------------------------------- one run
 
 def perf_step(conf: dict, state_dir: Path, probe_dir: Path, root: Path, now: float, *, dry_run: bool, paused: bool | str,
-              port: int, launch=launch_probe, slow_reader=read_slow, tasks=run_tasks) -> dict:
+              port: int, launch=launch_probe, slow_reader=read_slow, tasks=run_tasks, in_session=None) -> dict:
     """One watchdog run's perf capture. Never raises for a missing file; returns a short summary for the report."""
     if not enabled(conf):
         return {"enabled": False}
@@ -257,11 +346,15 @@ def perf_step(conf: dict, state_dir: Path, probe_dir: Path, root: Path, now: flo
     if dry_run:
         return note
     over: list[dict] = []
+    seen_over: set[str] = set()      # T-3743: every key over budget in this run's measurements, streak or not
+    measured = probed = False
     latest = _read_json(probe_dir / "latest.json")
     if latest.get("at") and latest.get("at") != state.get("last_evaluated_at") and not latest.get("error"):
         state["last_evaluated_at"] = latest["at"]
         streaks = state.get("streaks") or {}
         rows = {r["key"]: r for r in latest.get("over") or [] if isinstance(r, dict) and r.get("key")}
+        seen_over |= set(rows)
+        measured = probed = bool(latest.get("results"))   # a probe that measured nothing proves nothing
         state["streaks"] = {k: int(streaks.get(k, 0)) + 1 for k in rows}   # a key within budget starts again at 0
         for k in rows:   # any over-budget probe restarts a ticketed key's 24 h recovery clock
             if k in (state.get("tickets") or {}):
@@ -273,10 +366,23 @@ def perf_step(conf: dict, state_dir: Path, probe_dir: Path, root: Path, now: flo
         state["slow_read_at"] = _iso(now)
         body = slow_reader(port)
         if body is not None:
+            for k in over_day_keys(body):   # T-4147: over budget for the day is not 'within budget': restart its 24 h clock
+                if k in (state.get("tickets") or {}):
+                    state["tickets"][k]["last_over_at"] = _iso(now)
             seen = {r["key"] for r in over}
-            over += [r for r in slow_rows(body, now) if r["key"] not in seen]
+            slow = slow_rows(body, now)
+            seen_over |= {r["key"] for r in slow}
+            measured = True
+            over += [r for r in slow if r["key"] not in seen]
     for row in over:
         note["tickets"].append(f"{row['key']}: {ticket_step(root, row, state, now, tasks)}")
     note["tickets"] += recovery_step(root, state, now, tasks)
+    if in_session is not None and measured:   # T-3743: the session days within budget, and the close after enough of them
+        try:
+            record_session(state, now, in_session=bool(in_session(datetime.fromtimestamp(now, timezone.utc))),
+                           probed=probed, over_keys=seen_over)
+        except Exception as exc:   # noqa: BLE001 - an unreadable session reader only means: no close counted
+            note["session_count"] = f"not counted: {type(exc).__name__}"
+        note["tickets"] += autoclose_step(root, state, now, conf, tasks)
     _write_atomic(state_file, state)
     return note

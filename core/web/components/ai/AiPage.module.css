@@ -2,4 +2,4 @@
    the shared glance rows (components/ui/GlanceRows). */
 .screen { height: 100%; min-height: 0; }
 /* T-3637: the AI settings under the Local model card's start button */
-.sub { margin: 8px 0 4px; font-size: var(--f14); }
+.sub { margin: var(--sp4) 0 var(--sp2); font-size: var(--f14); }

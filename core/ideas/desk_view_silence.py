@@ -3,6 +3,8 @@ page says so plainly, with the time it was true, and names what would change it,
 
 * price: the Next up scanner's nearest names to their watch level (ideas/ideas/next_up.py: the level, the side it is
   crossed on and the % still to go), nearest first, never one already at its level;
+* levels (T-4086): the indices the options lane watches, each with the last session's high and low a candle must close
+  past before an option alert can fire (the Watch rows' own numbers);
 * checks: the ideas on watch (the Watch band in its served order) and the one check each still waits for (its row's
   own reason, the same words as its card);
 * time: when the session closes, or when the next one opens (shared.session, the one session owner).
@@ -22,6 +24,7 @@ from shared.contracts.numeric import finite_number as _num
 TITLE = "Nothing qualifies right now"
 PRICE_SHOWN = 2    # nearest scanner names named on the card (display count only, no trading value)
 IDEAS_SHOWN = 2    # ideas on watch named on the card (display count only, no trading value)
+LEVELS_SHOWN = 2   # T-4086 (3): index levels named on the card (display count only, no trading value)
 SIDE_WORD = {"CE": "above", "PE": "below"}   # the scanner's side: a call-side level is crossed upward, a put-side down
 SEGMENT = "FO"   # the ideas are F&O ideas: their market opens and closes with F&O continuous trading (shared.session)
 _SIDE_WORD = re.compile(r"^(?:Buy|Sell)\s+")    # the idea label's side word (desk_view.idea_label)
@@ -69,6 +72,25 @@ def _price_lines(scanner: Any) -> list[str]:
     return [text for _d, text in sorted(near, key=lambda x: x[0])[:PRICE_SHOWN]]
 
 
+def _level_lines(rows: list[dict]) -> list[str]:
+    """T-4086 (3): the indices the options lane watches, each with the two levels a candle must close past before an option
+    alert can fire (the Watch rows' own numbers: the last session's high above, its low below), in the rows' order."""
+    from shared.contracts.kite_names import INDEX_LABELS
+    out = []
+    for row in rows:
+        if row.get("group") != "index_level" or row.get("band") != "watch":
+            continue
+        levels = {n.get("name"): n.get("value") for n in row.get("numbers") or [] if isinstance(n, dict)}
+        high, low = levels.get("CE above"), levels.get("PE below")
+        if not high or not low:
+            continue   # no levels stored: the row says so itself; nothing is invented here
+        name = INDEX_LABELS.get(str(row.get("label")), str(row.get("label") or ""))
+        out.append(f"{name}: a candle closing above {high} or below {low} starts an option alert")
+        if len(out) == LEVELS_SHOWN:
+            break
+    return out
+
+
 def _idea_lines(rows: list[dict]) -> list[str]:
     out = []
     for row in rows:
@@ -91,10 +113,11 @@ def silence(rows: list[dict], parts: dict, as_of: Any, scanner: Any = None, cloc
     if any(r.get("band") == "act" and r.get("part") == "take" for r in rows):
         return None
     changes = [{"kind": "price", "text": plain(t)} for t in _price_lines(scanner)]
+    changes += [{"kind": "level", "text": plain(t)} for t in _level_lines(rows)]
     changes += [{"kind": "check", "text": plain(t)} for t in _idea_lines(rows)]
     if isinstance(clock, dict) and clock.get("text"):
         changes.append({"kind": "time", "text": plain(clock["text"])})
     return {"title": TITLE, "as_of": as_of, "changes": changes,
             "none_named": None if changes else "No level, check or time is near enough to name yet",
-            "basis": "The scanner's nearest levels, the checks the ideas on watch still wait for, and the session times. "
+            "basis": "The scanner's nearest levels, the index levels, the checks the ideas on watch still wait for, and the session times. "
                      "Not a recommendation."}

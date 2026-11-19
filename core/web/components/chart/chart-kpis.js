@@ -31,7 +31,7 @@ export const CHART_KPI_HELP = Object.freeze({
   stop: 'How far the price is from the stop in force on your trade, and the rupees you lose if it fills there, from the trades service. Red means the price is past your stop: look at the trade in Trades now.',
   t1: 'How far the price is from your trade’s first target, and the rupees there, from the trades service. It is never red; green means the target is reached.',
   range: 'The high and low of the candles this chart shows, from its closed candles; the index’s whole-day range is on Home. It is never red; it is a range, not a signal.',
-  volume: 'How many shares, or option units (lots × lot size), traded in the shown session, from the chart’s closed candles; an index has none. It is never red; a thin volume can mean wider spreads and harder exits.',
+  volume: 'How many shares, or option and futures units (lots × lot size), traded in the shown session, from the chart’s closed candles; an index has none. It is never red; a thin volume can mean wider spreads and harder exits.',
   above: 'How far the price is below the nearest level drawn above it (yesterday, opening range, 20-day, 52-week, swing or idea levels), from the chart’s levels. Never red.',
   below: 'How far the price is above the nearest level drawn below it, from the chart’s levels. Never red.',
   change: 'The index’s change from the shown session’s first candle open, from its candles. Never red.',
@@ -76,6 +76,7 @@ export function changeFromOpen(s, price, today = null) {
  */
 export function chartKpis({d, view, staleSeconds, loading = false, lines = null}) {
   const option = Boolean(view?.option);
+  const derivative = option || view?.basis === 'contract';   // T-4019: a future's volume is units too (lots x lot size), never shares
   const s = candleSession(d?.closed);   // T-2507 audit M13: the one candle-session summary
   const last = finite(d?.lastPrice);
   const age = d?.age || {};
@@ -145,7 +146,7 @@ export function chartKpis({d, view, staleSeconds, loading = false, lines = null}
       : {id: 'range', label: 'Chart high-low', value: null, reason: 'no closed candle yet', help: CHART_KPI_HELP.range, source: 'candles high / low'},
     d?.indexSeries ? {id: 'change', label: closedPrice ? 'Last session, from the open' : 'From the open', value: fromOpen === null ? null : `${fromOpen > 0 ? '+' : ''}${fromOpen.toFixed(2)} %`, changeValue: fromOpen ?? undefined, changeKind: 'price',
       reason: fromOpen === null ? (s && todayKey && istDateKey(new Date(s.lastTime * 1000)) < todayKey ? "waiting for today's first candle" : 'no closed candle yet') : undefined, state: 'info', help: CHART_KPI_HELP.change, detail: `Change: ${CHANGE_BASIS_HELP}`, source: 'candles open · price', ...base}
-      : s ? {id: 'volume', label: 'Volume today', value: kpiQty(s.volume), unit: option ? 'units' : 'shares', state: 'info', help: CHART_KPI_HELP.volume, detail: volumeDetail(s.volume, option, t), source: 'candles volume', ...base}
+      : s ? {id: 'volume', label: 'Volume today', value: kpiQty(s.volume), unit: derivative ? 'units' : 'shares', state: 'info', help: CHART_KPI_HELP.volume, detail: volumeDetail(s.volume, derivative, t), source: 'candles volume', ...base}
         : {id: 'volume', label: 'Volume today', value: null, reason: 'no closed candle yet', help: CHART_KPI_HELP.volume, source: 'candles volume'},
   ];
 }

@@ -3,6 +3,7 @@
     GET /api/ideas/backtest/view/families        the families table, each family's detail and the details drawer
     GET /api/ideas/backtest/view/my-strategies   the owner's live setups and the day against his trades (owner only)
     GET /api/ideas/backtest/view/research-rules  the nightly research rule library
+    GET /api/ideas/backtest/view/notebook        T-3774: the research notebook, one register of every rule tested or waiting
     GET /api/ideas/backtest/view/run             tonight's run only (the header line of the Test a day / Test a setup tabs)
 
 Root cause it fixes (page analysis 8 Nov: Backtest 61 files, three page reads plus one per tab, strategy-register 2.0 s):
@@ -32,11 +33,11 @@ from fastapi import APIRouter, HTTPException, Request
 
 from config_cache import _stats
 from ideas import ask_contract, backtest_view_parts as parts
-from ideas.http_perf import off_loop_json
+from ideas.http_perf import KeptJson, off_loop_json
 
 _log = logging.getLogger(__name__)
 VIEW_PATH = "/api/ideas/backtest/view"
-TABS = ("families", "my-strategies", "research-rules", "run")   # run: the header line only (Test a day / Test a setup)
+TABS = ("families", "my-strategies", "research-rules", "notebook", "run")   # run: the header line only (Test a day / Test a setup)
 OWNER_ONLY = "Only the owner's own browser can read My strategies."
 REGISTER_MAX_AGE_S = 300.0   # the register's watched-signal counts move in session: rebuilt behind the read at most this often
 RETRY_KEY = "backtest_view_retry"   # T-3545: config/ideas.yaml, a failed part's retry pacing
@@ -227,6 +228,7 @@ class BacktestView:
         self.register = Part("register", self._register_stamp, self._register_build, **paced)
         self.curves = Part("curves", self._curves_stamp, self._curves_build, wait_first=False, **paced)
         self.mine = Part("my-strategies", self._mine_stamp, self._mine_build, **paced)
+        self.library_json = KeptJson("research_rules")   # T-4244: the 13 MB library's JSON text, kept per library state
 
     # ---- inputs
     async def summary(self) -> dict:
@@ -343,6 +345,9 @@ class BacktestView:
         elif name == "research-rules":
             body["research_rules"] = parts.research_tab(research)
             body["live_vs_kite"] = self.live_vs_kite()
+        elif name == "notebook":   # T-3774: a slim register of the library's rules (the library itself is 5 MB)
+            from ideas import research_notebook
+            body["notebook"] = research_notebook.build(research)
         body["parts"] = said
         body["rebuilding"] = sorted(k for k, v in said.items() if v.get("rebuilding")) + (["backtest"] if summary and summary.get("rebuilding") else [])
         return body
@@ -368,6 +373,9 @@ def build_router(trading_db: "str | Path", live=None, view: BacktestView | None 
             raise HTTPException(404, f"no Backtest tab {tab!r}")
         if tab == "my-strategies" and request.headers.get(ask_contract.OWNER_READ_HEADER) != "1":
             raise HTTPException(403, OWNER_ONLY)
-        return await prepared.tab(tab)
+        body = await prepared.tab(tab)
+        if tab == "research-rules":   # T-4244: the library is encoded once per file state, not on every read
+            return await asyncio.to_thread(prepared.library_json.body, body)
+        return body
 
     return router

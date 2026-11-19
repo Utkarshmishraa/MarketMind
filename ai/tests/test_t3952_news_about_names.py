@@ -22,7 +22,7 @@ STORIES = [
     {"title": "M&M shares surge 5% after Q2 results", "symbols": ["M&M"]},
     {"title": "SBI Holdings forms alliance with Japan's Ceres", "symbols": []},
     {"title": "Crude oil slips below 60 dollars", "symbols": []},
-    {"title": "", "symbols": ["ITC"]},
+    {"title": "ITC Q2 profit rises 6%", "symbols": ["ITC"]},
 ]
 NAMES = ["SBIN", "ITC", "M&M", "BSE", "NIFTY", "NIFTY BANK", "BANKNIFTY", "RELIANCE", "M", "NIFTY 50"]
 
@@ -42,4 +42,5 @@ def test_sixty_names_are_one_search_per_story():
     assert store._headline_words(tuple(names)) is pattern          # compiled once for the read's every story and page
     assert store._about({"title": "BSE shares jump 8%", "symbols": []}, names)
     assert not store._about({"title": "Live NSE/BSE updates", "symbols": []}, names)
-    assert store._about({"title": "Results today", "symbols": ["NAME59"]}, names)
+    # T-4174: a stored tag the resolver no longer gives is not an answer of today
+    assert not store._about({"title": "Results today", "symbols": ["NAME59"]}, names)

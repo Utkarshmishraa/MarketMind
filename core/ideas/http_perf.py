@@ -12,6 +12,7 @@ import asyncio
 import hashlib
 import json
 import os
+import threading
 import time
 from collections import OrderedDict
 from typing import Any
@@ -20,6 +21,13 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, Response
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.middleware.gzip import GZipMiddleware, GZipResponder
+
+GZIP_KEEP_MIN_BYTES = 512_000      # a body this big is worth keeping its compressed bytes
+GZIP_KEEP_MAX_BYTES = 4_000_000    # ... unless the compressed result is bigger than this (memory)
+GZIP_KEEP_ENTRIES = 4
+_GZIP_KEPT: OrderedDict = OrderedDict()   # (blake2b of the plain body, level) -> compressed bytes
+_GZIP_LOCK = threading.Lock()
+
 
 class OffLoopGZipResponder(GZipResponder):
     """T-2677: Starlette's gzip responder, but a whole (single-message) body is compressed in a worker thread.
@@ -30,6 +38,26 @@ class OffLoopGZipResponder(GZipResponder):
     keeps serving. Same level, same headers (Vary, Content-Encoding, Content-Length), same decoded bytes; streamed
     bodies and small or excluded ones take Starlette's own path unchanged."""
 
+    def _compressed(self, raw: bytes) -> bytes:
+        """The gzip of ``raw`` (worker thread). T-4244 (the Research rules tab: a 13 MB body, 0.9 MB gzipped, level 9 took
+        ~0.27 s of every read of an unchanged library, 1.3 s with the machine busy): the compressed bytes of a big body are
+        kept by the body's own digest, so the same bytes again are compressed once. Same bytes out as compressing them."""
+        if len(raw) < GZIP_KEEP_MIN_BYTES:
+            return self.apply_compression(raw, more_body=False)
+        key = (hashlib.blake2b(raw, digest_size=16).digest(), getattr(self.gzip_file, "compresslevel", None))
+        with _GZIP_LOCK:
+            hit = _GZIP_KEPT.get(key)
+            if hit is not None:
+                _GZIP_KEPT.move_to_end(key)
+                return hit
+        body = self.apply_compression(raw, more_body=False)
+        if len(body) <= GZIP_KEEP_MAX_BYTES:
+            with _GZIP_LOCK:
+                _GZIP_KEPT[key] = body
+                while len(_GZIP_KEPT) > GZIP_KEEP_ENTRIES:
+                    _GZIP_KEPT.popitem(last=False)
+        return body
+
     async def send_with_compression(self, message) -> None:
         if (message["type"] != "http.response.body" or self.started or self.content_encoding_set
                 or self.content_type_is_excluded or message.get("more_body", False)
@@ -37,7 +65,7 @@ class OffLoopGZipResponder(GZipResponder):
             await super().send_with_compression(message)
             return
         self.started = True
-        body = await asyncio.to_thread(self.apply_compression, message.get("body", b""), more_body=False)
+        body = await asyncio.to_thread(self._compressed, message.get("body", b""))
         headers = MutableHeaders(raw=self.initial_message["headers"])
         headers.add_vary_header("Accept-Encoding")
         if body != message["body"]:
@@ -97,6 +125,40 @@ def json_body(content: Any) -> Response:
     except TypeError:
         return Response(content=JSONResponse(jsonable_encoder(content)).body, media_type="application/json")
     return Response(content=raw.encode("utf-8"), media_type="application/json")
+
+
+class KeptJson:
+    """T-4244 (Research rules tab, live 19 Nov 2026: the one value ``key`` is the 13 MB research library, the rest of the body
+    a few KB that change with every read): ``body(content)`` is ``json_body(content)`` byte for byte, but the JSON text of
+    ``content[key]`` is kept by the value's IDENTITY (the same object while its source file is unchanged,
+    config_cache.memo_by_stat), so a repeat read encodes only the small rest (the full encode held the GIL ~0.12 s a read).
+    Call from a worker thread. A value that is not a plain dict or list, or a body json cannot write as is, takes json_body."""
+
+    _MARK_PREFIX = "kept-json-value-"
+
+    def __init__(self, key: str) -> None:
+        self.key = key
+        self._mark = self._MARK_PREFIX + os.urandom(8).hex()   # no body can hold it by chance
+        self.held: tuple[Any, str] | None = None   # (the value, its JSON text)
+        self.lock = threading.Lock()
+
+    def body(self, content: Any) -> Response:
+        big = content.get(self.key) if isinstance(content, dict) else None
+        if not isinstance(big, (dict, list)):
+            return json_body(content)
+        try:
+            with self.lock:
+                held = self.held
+            if held is None or held[0] is not big:
+                held = (big, json.dumps(big, ensure_ascii=False, allow_nan=False, indent=None, separators=(",", ":")))
+                with self.lock:
+                    self.held = held
+            rest = json.dumps({**content, self.key: self._mark}, ensure_ascii=False, allow_nan=False, indent=None,
+                              separators=(",", ":"))
+        except TypeError:
+            return json_body(content)
+        raw = rest.replace(json.dumps(self._mark), held[1], 1)
+        return Response(content=raw.encode("utf-8"), media_type="application/json")
 
 
 async def json_off_loop(content: Any) -> Response:

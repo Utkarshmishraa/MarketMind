@@ -95,7 +95,8 @@ def test_stories_about_the_company_keep_their_tag():
     assert main("Mahindra & Mahindra Limited: Analysts/Institutional Investor Meet/Con. Call Updates") == ["M&M"]
     assert main("Mahindra’s electric three-wheeler business eyes IPO in 18 months") == ["M&M"]
     assert main("Kotak Mahindra Bank Q2 profit rises 12%") == ["KOTAKBANK"]
-    assert main("BSE gets US regulator's approval to offer BANKEX futures") == ["BSE"]
+    # T-4084: BANKEX is an index the app follows and is tagged now; the company stays BSE (the exchange's own news)
+    assert main("BSE gets US regulator's approval to offer BANKEX futures") == ["BSE", "BANKEX"]
     assert main("SBI Share Price Live Updates: SBI Stock Details") == ["SBIN"]
     assert main("SBI shares rise as ETF inflows pick up") == ["SBIN"]
     assert main("State Bank of India: Outcome of Board Meeting") == ["SBIN"]

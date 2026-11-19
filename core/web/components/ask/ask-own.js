@@ -3,7 +3,7 @@
 // page's open row, core/trades/view_parts.py open_row, read by the ideas service's Ask facts) or the idea store's, said
 // with the Trades page's own formatters (components/trades/trades-words.js); nothing is computed here. Pure: no DOM,
 // no fetch. Decision support only: nothing here places, changes or approves an order.
-import {DASH, keepText, price, shortContract, whenText} from '@/components/trades/trades-words';
+import {amount, DASH, keepText, price, shortContract, whenText} from '@/components/trades/trades-words';
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const line = (label, value, detail = null) => ({label, value: value || DASH, detail});
@@ -48,14 +48,31 @@ export function ideaBlocks(part, now) {
     ]}));
 }
 
+/** T-3778: one block per kind of your record (the trades service's record read, as the Trades page's record card): trades,
+ *  won and lost, the net after charges, and the win rate only when the kind has enough trades (else its own note). */
+export function recordBlocks(part, now) {
+  if (!part || part.available === false) return [];
+  const source = [part.source, part.as_of ? `read ${whenText(part.as_of, now)}` : null].filter(Boolean).join(' · ');
+  return (part.accounts || []).flatMap((a, i) => (a.rows || []).map((r, k) => ({
+    key: `record-${i}-${k}`, kind: 'record', title: [a.account, r.words].filter(Boolean).join(' · '), fullName: r.words,
+    word: r.enough ? 'enough trades' : 'too few to read a rate', source, lines: [
+      line('Trades', isNum(r.trades) ? String(r.trades) : null),
+      line('Won / lost', isNum(r.wins) && isNum(r.losses) ? `${r.wins} / ${r.losses}` : null),
+      line('Net after charges', amount(r.net_total)),
+      ...(isNum(r.avg_net) ? [line('Average per trade', amount(r.avg_net))] : []),
+      ...(isNum(r.worst_loss) ? [line('Worst loss', amount(-Math.abs(r.worst_loss)))] : []),
+      line('Win rate', isNum(r.win_rate) ? `${Math.round(r.win_rate * 100)}%` : (r.note || null)),
+    ]})));
+}
+
 /** The whole card of a question about your own trades: its blocks, the one line of what it could not answer, and the
  *  clarifying question with its choices (each asks again about that one). */
 export function ownCard(facts, now = Date.now()) {
   const items = facts?.items || {};
-  return {blocks: [...positionBlocks(items.positions, now), ...ideaBlocks(items.live_ideas, now)],
+  return {blocks: [...positionBlocks(items.positions, now), ...ideaBlocks(items.live_ideas, now), ...recordBlocks(items.record, now)],
     notAnswered: facts?.not_answered || null,
     clarify: facts?.clarify ? {question: facts.clarify.question,
       choices: (facts.clarify.choices || []).filter((c) => c && c.symbol).map((c) => ({...c, label: shortContract(c.label || c.symbol)}))} : null};
 }
 
-export const isOwn = (facts) => facts?.subject === 'own';
+export const isOwn = (facts) => facts?.subject === 'own' || facts?.subject === 'record';   // T-3778: your record is your own data too

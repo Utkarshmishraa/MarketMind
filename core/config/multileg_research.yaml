@@ -64,3 +64,91 @@ templates:
       - {side: SELL, type: CE, lots: 1, strike: {rule: DELTA, target: 0.20}}
       - {side: BUY, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 2, n: 4}}
     exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: null}
+  # T-4069 step A (owner 17 Nov 2026, "add all such technique"): the limited-risk option-only structures of NSE's Options
+  # Trading Strategies course and the usual ones it leaves out. Names, views and plain words: shared/contracts/
+  # structure_names.py. Strikes by listed-strike steps from the at-the-money strike (the chooser, not rupees), exits as
+  # the six above (UNCALIBRATED house choices). Structures with a back-spread / strip / strap profit that is not capped
+  # have no profit target (the payoff says UNLIMITED): they exit on the stop and the time stop only.
+  LONG_STRANGLE:
+    direction: any
+    legs:
+      - {side: BUY, type: CE, lots: 1, strike: {rule: ATM, n: 4}}
+      - {side: BUY, type: PE, lots: 1, strike: {rule: ATM, n: -4}}
+    exits: {target_pct: 50.0, target_of: DEBIT, stop_pct: 40.0, time_stop_sessions: 3}
+  IRON_BUTTERFLY:
+    direction: any
+    legs:
+      - {side: SELL, type: CE, lots: 1, strike: {rule: ATM, n: 0}}
+      - {side: SELL, type: PE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: 0}}
+      - {side: BUY, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: 4}}
+      - {side: BUY, type: PE, lots: 1, strike: {rule: FROM_LEG, leg: 1, n: -4}}
+    exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: null}
+  REVERSE_IRON_CONDOR:
+    direction: any
+    legs:
+      - {side: BUY, type: PE, lots: 1, strike: {rule: DELTA, target: 0.30}}
+      - {side: SELL, type: PE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: -4}}
+      - {side: BUY, type: CE, lots: 1, strike: {rule: DELTA, target: 0.30}}
+      - {side: SELL, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 2, n: 4}}
+    exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+  LONG_CALL_BUTTERFLY:
+    direction: any
+    legs:
+      - {side: BUY, type: CE, lots: 1, strike: {rule: ATM, n: -4}}
+      - {side: SELL, type: CE, lots: 2, strike: {rule: FROM_LEG, leg: 0, n: 4}}
+      - {side: BUY, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 1, n: 4}}
+    exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+  SHORT_CALL_BUTTERFLY:
+    direction: any
+    legs:
+      - {side: SELL, type: CE, lots: 1, strike: {rule: ATM, n: -4}}
+      - {side: BUY, type: CE, lots: 2, strike: {rule: FROM_LEG, leg: 0, n: 4}}
+      - {side: SELL, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 1, n: 4}}
+    exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+  LONG_PUT_BUTTERFLY:
+    direction: any
+    legs:
+      - {side: BUY, type: PE, lots: 1, strike: {rule: ATM, n: 4}}
+      - {side: SELL, type: PE, lots: 2, strike: {rule: FROM_LEG, leg: 0, n: -4}}
+      - {side: BUY, type: PE, lots: 1, strike: {rule: FROM_LEG, leg: 1, n: -4}}
+    exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+  LONG_CALL_CONDOR:
+    direction: any
+    legs:
+      - {side: BUY, type: CE, lots: 1, strike: {rule: ATM, n: -6}}
+      - {side: SELL, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: 4}}
+      - {side: SELL, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 1, n: 4}}
+      - {side: BUY, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 2, n: 4}}
+    exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+  SHORT_CALL_CONDOR:
+    direction: any
+    legs:
+      - {side: SELL, type: CE, lots: 1, strike: {rule: ATM, n: -6}}
+      - {side: BUY, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: 4}}
+      - {side: BUY, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 1, n: 4}}
+      - {side: SELL, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 2, n: 4}}
+    exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+  CALL_BACK_SPREAD:
+    direction: bull
+    legs:
+      - {side: SELL, type: CE, lots: 1, strike: {rule: ATM, n: 0}}
+      - {side: BUY, type: CE, lots: 2, strike: {rule: FROM_LEG, leg: 0, n: 4}}
+    exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+  PUT_BACK_SPREAD:
+    direction: bear
+    legs:
+      - {side: SELL, type: PE, lots: 1, strike: {rule: ATM, n: 0}}
+      - {side: BUY, type: PE, lots: 2, strike: {rule: FROM_LEG, leg: 0, n: -4}}
+    exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+  STRIP:
+    direction: bear
+    legs:
+      - {side: BUY, type: CE, lots: 1, strike: {rule: ATM, n: 0}}
+      - {side: BUY, type: PE, lots: 2, strike: {rule: FROM_LEG, leg: 0, n: 0}}
+    exits: {target_pct: 50.0, target_of: DEBIT, stop_pct: 40.0, time_stop_sessions: 3}
+  STRAP:
+    direction: bull
+    legs:
+      - {side: BUY, type: CE, lots: 2, strike: {rule: ATM, n: 0}}
+      - {side: BUY, type: PE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: 0}}
+    exits: {target_pct: 50.0, target_of: DEBIT, stop_pct: 40.0, time_stop_sessions: 3}

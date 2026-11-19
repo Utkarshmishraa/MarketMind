@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 1340" role="img" aria-label="Batches: the jobs container&#x27;s day, the evening chain after the close and the night chain, in run order." font-family="system-ui, sans-serif" class="mm-diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 1412" role="img" aria-label="Batches: the jobs container&#x27;s day, the evening chain after the close and the night chain, in run order." font-family="system-ui, sans-serif" class="mm-diagram">
 <title>Batches: the jobs container&#x27;s day, the evening chain after the close and the night chain, in run order.</title>
 <defs><marker id="arch-batches-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
 <text class="mm-t mm-strong" x="10" y="18" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">One weekday (IST), 7 Sep 2026 to 6 Dec 2026</text>
@@ -232,94 +232,112 @@
 <text class="mm-t mm-small mm-crit-text" x="588" y="976" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="994" text-anchor="start" font-size="12" fill="currentColor">44</text>
 <text class="mm-t mm-small" x="34" y="994" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="994" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">forward_paper_trial</text>
-<text class="mm-t mm-small mm-muted" x="252" y="994" text-anchor="start" font-size="12" fill="currentColor">records the session&#x27;s forward paper trials (simulated) at night</text>
+<text class="mm-t mm-small mm-strong" x="76" y="994" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">edge_table</text>
+<text class="mm-t mm-small mm-muted" x="252" y="994" text-anchor="start" font-size="12" fill="currentColor">the measured edge of every family and setup, one file the ideas service reads</text>
 <text class="mm-t mm-small mm-muted" x="548" y="994" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
 <text class="mm-t mm-small mm-crit-text" x="588" y="994" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1012" text-anchor="start" font-size="12" fill="currentColor">45</text>
 <text class="mm-t mm-small" x="34" y="1012" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1012" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">test_day_run</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1012" text-anchor="start" font-size="12" fill="currentColor">runs the session as a whole recorded test day (Test a day)</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1012" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">forward_paper_trial</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1012" text-anchor="start" font-size="12" fill="currentColor">records the session&#x27;s forward paper trials (simulated) at night</text>
 <text class="mm-t mm-small mm-muted" x="548" y="1012" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
 <text class="mm-t mm-small mm-crit-text" x="588" y="1012" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1030" text-anchor="start" font-size="12" fill="currentColor">46</text>
 <text class="mm-t mm-small" x="34" y="1030" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1030" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">run_retention</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1030" text-anchor="start" font-size="12" fill="currentColor">older Test a day / setup runs leave D: behind a verified E: copy</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1030" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">test_day_run</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1030" text-anchor="start" font-size="12" fill="currentColor">runs the session as a whole recorded test day (Test a day)</text>
+<text class="mm-t mm-small mm-muted" x="548" y="1030" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
+<text class="mm-t mm-small mm-crit-text" x="588" y="1030" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1048" text-anchor="start" font-size="12" fill="currentColor">47</text>
 <text class="mm-t mm-small" x="34" y="1048" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1048" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">user_strategies_replay</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1048" text-anchor="start" font-size="12" fill="currentColor">your own strategies, research only</text>
-<text class="mm-t mm-small mm-muted" x="548" y="1048" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
-<text class="mm-t mm-small mm-crit-text" x="588" y="1048" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1048" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">run_retention</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1048" text-anchor="start" font-size="12" fill="currentColor">older Test a day / setup runs leave D: behind a verified E: copy</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1066" text-anchor="start" font-size="12" fill="currentColor">48</text>
 <text class="mm-t mm-small" x="34" y="1066" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1066" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">lab_strategies_replay</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1066" text-anchor="start" font-size="12" fill="currentColor">the research strategies S01-S03 on development sessions, research only</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1066" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">user_strategies_replay</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1066" text-anchor="start" font-size="12" fill="currentColor">your own strategies, research only</text>
 <text class="mm-t mm-small mm-muted" x="548" y="1066" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
 <text class="mm-t mm-small mm-crit-text" x="588" y="1066" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1084" text-anchor="start" font-size="12" fill="currentColor">49</text>
 <text class="mm-t mm-small" x="34" y="1084" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1084" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">fo_eod_load</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1084" text-anchor="start" font-size="12" fill="currentColor">loads the NSE F&amp;O end-of-day files from the inbox into the F&amp;O store the option research rows read</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1084" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">lab_strategies_replay</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1084" text-anchor="start" font-size="12" fill="currentColor">the research strategies S01-S03 on development sessions, research only</text>
 <text class="mm-t mm-small mm-muted" x="548" y="1084" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
 <text class="mm-t mm-small mm-crit-text" x="588" y="1084" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1102" text-anchor="start" font-size="12" fill="currentColor">50</text>
 <text class="mm-t mm-small" x="34" y="1102" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1102" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">research_rules</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1102" text-anchor="start" font-size="12" fill="currentColor">the research rule library: each pre-registered rule on development and forward sessions, its tier and where it fired today</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1102" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">fo_eod_load</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1102" text-anchor="start" font-size="12" fill="currentColor">loads the NSE F&amp;O end-of-day files from the inbox into the F&amp;O store the option research rows read</text>
 <text class="mm-t mm-small mm-muted" x="548" y="1102" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
 <text class="mm-t mm-small mm-crit-text" x="588" y="1102" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1120" text-anchor="start" font-size="12" fill="currentColor">51</text>
 <text class="mm-t mm-small" x="34" y="1120" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1120" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">decay_monitor</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1120" text-anchor="start" font-size="12" fill="currentColor">CUSUM decay warning per research rule (forward signal minus control vs development, VIX buckets, event days masked); never switches off</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1120" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">research_rules</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1120" text-anchor="start" font-size="12" fill="currentColor">the research rule library: each pre-registered rule on development and forward sessions, its tier and where it fired today</text>
+<text class="mm-t mm-small mm-muted" x="548" y="1120" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
+<text class="mm-t mm-small mm-crit-text" x="588" y="1120" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1138" text-anchor="start" font-size="12" fill="currentColor">52</text>
 <text class="mm-t mm-small" x="34" y="1138" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1138" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">alert_confidence</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1138" text-anchor="start" font-size="12" fill="currentColor">the confidence label&#x27;s figures from the forward record</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1138" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">decay_monitor</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1138" text-anchor="start" font-size="12" fill="currentColor">CUSUM decay warning per research rule (forward signal minus control vs development, VIX buckets, event days masked); never switches off</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1156" text-anchor="start" font-size="12" fill="currentColor">53</text>
 <text class="mm-t mm-small" x="34" y="1156" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1156" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">second_opinion_retrain</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1156" text-anchor="start" font-size="12" fill="currentColor">the weekly retrain of the alerts&#x27; market-data second opinion</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1156" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">alert_confidence</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1156" text-anchor="start" font-size="12" fill="currentColor">the confidence label&#x27;s figures from the forward record</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1174" text-anchor="start" font-size="12" fill="currentColor">54</text>
 <text class="mm-t mm-small" x="34" y="1174" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1174" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">pullback_outcomes</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1174" text-anchor="start" font-size="12" fill="currentColor">what happened after each AI pullback read</text>
-<text class="mm-t mm-small mm-crit-text" x="588" y="1174" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1174" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">second_opinion_retrain</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1174" text-anchor="start" font-size="12" fill="currentColor">the weekly retrain of the alerts&#x27; market-data second opinion</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1192" text-anchor="start" font-size="12" fill="currentColor">55</text>
 <text class="mm-t mm-small" x="34" y="1192" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1192" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">pullback_prompt_eval</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1192" text-anchor="start" font-size="12" fill="currentColor">score the AI pullback read&#x27;s prompt versions on the fixed test set</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1192" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">pullback_outcomes</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1192" text-anchor="start" font-size="12" fill="currentColor">what happened after each AI pullback read</text>
+<text class="mm-t mm-small mm-crit-text" x="588" y="1192" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1210" text-anchor="start" font-size="12" fill="currentColor">56</text>
 <text class="mm-t mm-small" x="34" y="1210" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1210" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">fundamentals_refresh</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1210" text-anchor="start" font-size="12" fill="currentColor">reads a small watchlist&#x27;s new company filings politely, has the AI pull out order and results facts, and checks each order book adds up</text>
-<text class="mm-t mm-small mm-muted" x="548" y="1210" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1210" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">pullback_prompt_eval</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1210" text-anchor="start" font-size="12" fill="currentColor">score the AI pullback read&#x27;s prompt versions on the fixed test set</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1228" text-anchor="start" font-size="12" fill="currentColor">57</text>
 <text class="mm-t mm-small" x="34" y="1228" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1228" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">fundamentals_news</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1228" text-anchor="start" font-size="12" fill="currentColor">has the AI pull facts out of the stored news of your watch names (holdings and today&#x27;s ideas), with their links, and unknown where not said</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1228" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">fundamentals_refresh</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1228" text-anchor="start" font-size="12" fill="currentColor">reads a small watchlist&#x27;s new company filings politely, has the AI pull out order and results facts, and checks each order book adds up</text>
+<text class="mm-t mm-small mm-muted" x="548" y="1228" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1246" text-anchor="start" font-size="12" fill="currentColor">58</text>
 <text class="mm-t mm-small" x="34" y="1246" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1246" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">jump_risk</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1246" text-anchor="start" font-size="12" fill="currentColor">measures each index&#x27;s and F&amp;O stock&#x27;s jumps, overnight gaps and volatility from the stored day bars for Research &gt; Jump risk (information only)</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1246" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">fundamentals_news</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1246" text-anchor="start" font-size="12" fill="currentColor">has the AI pull facts out of the stored news of your watch names (holdings and today&#x27;s ideas), with their links, and unknown where not said</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1264" text-anchor="start" font-size="12" fill="currentColor">59</text>
 <text class="mm-t mm-small" x="34" y="1264" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1264" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">mood_history</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1264" text-anchor="start" font-size="12" fill="currentColor">rebuilds the market mood&#x27;s option-positioning reads of past sessions from the stored option chains, with what followed, for the mood&#x27;s measured record</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1264" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">jump_risk</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1264" text-anchor="start" font-size="12" fill="currentColor">measures each index&#x27;s and F&amp;O stock&#x27;s jumps, overnight gaps and volatility from the stored day bars for Research &gt; Jump risk (information only)</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1282" text-anchor="start" font-size="12" fill="currentColor">60</text>
 <text class="mm-t mm-small" x="34" y="1282" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1282" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">research_loop</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1282" text-anchor="start" font-size="12" fill="currentColor">bounded search, live-vs-backtest drift, morning research report, candidates for approval</text>
-<text class="mm-t mm-small mm-muted" x="548" y="1282" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
-<text class="mm-t mm-small mm-crit-text" x="588" y="1282" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1282" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">time_profile</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1282" text-anchor="start" font-size="12" fill="currentColor">stores, per index and F&amp;O stock, what a normal volume and range is for each 5-minute slot of the day, so a bar that is big for the hour can be called out (information only)</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1300" text-anchor="start" font-size="12" fill="currentColor">61</text>
 <text class="mm-t mm-small" x="34" y="1300" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1300" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">fo_bhavcopy_fetch</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1300" text-anchor="start" font-size="12" fill="currentColor">fetches the session&#x27;s NSE F&amp;O end-of-day file into the inbox if NSE has published it, else the next night (never waits)</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1300" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">day_state</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1300" text-anchor="start" font-size="12" fill="currentColor">labels NIFTY 50&#x27;s past days (trend, reversal, range), keeps the call each opening pattern would make by the first hour and how often those calls were right (information only)</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1318" text-anchor="start" font-size="12" fill="currentColor">62</text>
 <text class="mm-t mm-small" x="34" y="1318" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1318" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">chain_summary</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1318" text-anchor="start" font-size="12" fill="currentColor">checks every job, writes the summary, then the host rests</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1318" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">coverage</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1318" text-anchor="start" font-size="12" fill="currentColor">counts which idea kinds alerted under which market condition over the recorded sessions, for Research &gt; Coverage (information only)</text>
+<text class="mm-t mm-small mm-muted" x="14" y="1336" text-anchor="start" font-size="12" fill="currentColor">63</text>
+<text class="mm-t mm-small" x="34" y="1336" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1336" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">mood_history</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1336" text-anchor="start" font-size="12" fill="currentColor">rebuilds the market mood&#x27;s option-positioning reads of past sessions from the stored option chains, with what followed, for the mood&#x27;s measured record</text>
+<text class="mm-t mm-small mm-muted" x="14" y="1354" text-anchor="start" font-size="12" fill="currentColor">64</text>
+<text class="mm-t mm-small" x="34" y="1354" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1354" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">research_loop</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1354" text-anchor="start" font-size="12" fill="currentColor">bounded search, live-vs-backtest drift, morning research report, candidates for approval</text>
+<text class="mm-t mm-small mm-muted" x="548" y="1354" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
+<text class="mm-t mm-small mm-crit-text" x="588" y="1354" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
+<text class="mm-t mm-small mm-muted" x="14" y="1372" text-anchor="start" font-size="12" fill="currentColor">65</text>
+<text class="mm-t mm-small" x="34" y="1372" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1372" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">fo_bhavcopy_fetch</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1372" text-anchor="start" font-size="12" fill="currentColor">fetches the session&#x27;s NSE F&amp;O end-of-day file into the inbox if NSE has published it, else the next night (never waits)</text>
+<text class="mm-t mm-small mm-muted" x="14" y="1390" text-anchor="start" font-size="12" fill="currentColor">66</text>
+<text class="mm-t mm-small" x="34" y="1390" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1390" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">chain_summary</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1390" text-anchor="start" font-size="12" fill="currentColor">checks every job, writes the summary, then the host rests</text>
 </svg>

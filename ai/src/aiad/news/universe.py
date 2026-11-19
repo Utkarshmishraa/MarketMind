@@ -143,6 +143,22 @@ def path() -> Path:
     return default_data_dir() / "news_universe.json"
 
 
+# T-4238: ai's ONE place that names market-data's list and history routes (tests/ops/architecture/test_t2643_market_data_url_one_rule.py:
+# ai is its own image without core/shared). The channel watch builds its two paths here instead of writing them again.
+INSTRUMENTS_ROUTE = "/api/market/instruments"
+HISTORY_ROUTE = "/api/market/historical"
+
+
+def instruments_path(exchange: str) -> str:
+    """The route of one exchange's Kite instrument list on market-data."""
+    return f"{INSTRUMENTS_ROUTE}/{exchange}"
+
+
+def historical_path(token: int, interval: str) -> str:
+    """The route of one contract's held candles of ``interval`` on market-data."""
+    return f"{HISTORY_ROUTE}/{int(token)}/{interval}"
+
+
 def _http_fetch(base_url: str) -> Fetch:
     from aiad.intelligence.connectors.core import validate_base_url   # private-network service names only
     base = validate_base_url(base_url)
@@ -174,6 +190,11 @@ def _has_other_names(target: Path) -> bool:
 # T-3837: the last rebuild attempt of this process (the news job and the API share it): the News page says when the list
 # is due and the last try failed, so a wrong-company tag is never unexplained.
 _last_failure: dict = {}
+
+
+def last_rebuild_failed() -> bool:
+    """T-4080: the last rebuild attempt of this process failed (the news clock then asks again sooner)."""
+    return bool(_last_failure)
 
 
 def _due(target: Path, built: datetime | None, now: datetime) -> bool:

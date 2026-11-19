@@ -30,12 +30,13 @@ export function eventIdOf(row) {
 // the old Desk's card order (desk-view.js CARD_ORDER) and names (CARD_NAMES)
 // T-3828 (owner 17 Nov 2026, the MIDCPNIFTY card: 'Against the plan ... not yet' and the type's negative record sat at the
 // bottom while the head said Act now): what speaks against the idea comes right after the decision, before sizing
-export const CARD_ORDER = Object.freeze(['decision', 'plan', 'past', 'size', 'levels', 'exit-liquidity', 'strike', 'events', 'ai', 'process']);
-export const CARD_NAMES = Object.freeze({decision: 'Decision', size: 'Money needed per lot', levels: 'Trade levels',
+// T-4237 (owner 19 Nov 2026): the signal card (where and when the breakout happened, the rule, the lag) comes with the decision
+export const CARD_ORDER = Object.freeze(['decision', 'signal', 'plan', 'past', 'size', 'levels', 'exit-liquidity', 'strike', 'events', 'ai', 'process']);
+export const CARD_NAMES = Object.freeze({decision: 'Decision', signal: 'Signal and chart', size: 'Money needed per lot', levels: 'Trade levels',
   'exit-liquidity': 'Exit liquidity', plan: 'Against the plan', past: 'Past results', strike: 'Option strike context',
   events: "This idea's alerts", ai: 'AI note', process: 'Your process note'});
 // the urgency band of each card (act now: decide, what speaks against it, size; watch: levels; information: the rest)
-const URGENCY = Object.freeze({decision: 'act', plan: 'act', past: 'act', size: 'act', levels: 'watch', 'exit-liquidity': 'watch'});
+const URGENCY = Object.freeze({decision: 'act', signal: 'act', plan: 'act', past: 'act', size: 'act', levels: 'watch', 'exit-liquidity': 'watch'});
 const BAND_RANK = Object.freeze({act: 0, watch: 1, info: 2});
 /** T-3923 (live 17 Nov 2026: a Watch idea's Money card wore the badge "Act now"): a case card is never more urgent
  *  than its idea's band on the list. `band`: the selected row's served band; unknown = the card's own urgency. */
@@ -52,6 +53,7 @@ export const sizeTitle = unit => (unit === 'share' || unit === 'shares' ? 'Money
 export function caseCardIds(idea) {
   if (!idea) return [];
   const ids = new Set((Array.isArray(idea.cards) ? idea.cards : []).map(c => c && c.id).filter(Boolean));
+  if (idea.trigger) ids.add('signal');   // T-4237: served for an entry idea (core/ideas/desk_view_trigger.py)
   if (idea.size) ids.add('size');
   if (idea.strike) ids.add('strike');
   if (idea.idea_id) { ids.add('ai'); ids.add('process'); }
@@ -71,6 +73,8 @@ export function caseStrings(idea) {
     for (const n of c.notes || []) out.push(n.text);
     for (const e of c.items || []) out.push(e.text);
   }
+  const t = idea?.trigger;
+  if (t) out.push(t.lines?.rule, t.lines?.signal, t.late?.word, t.late?.why);   // T-4237
   return out.filter(Boolean);
 }
 

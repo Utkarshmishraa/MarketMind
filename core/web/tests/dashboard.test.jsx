@@ -441,7 +441,7 @@ describe('one canonical dashboard', () => {
 // (NIFTY 50 today, Bank NIFTY today, Events), then info (Sectors, Biggest moves, Heatmap, the phase card).
 // T-1765 keeps the heatmap wide beside one-column cards on the grids layout.json lists.
 describe('T-2507 Dashboard cards in urgency order (act now, watch, info)', () => {
-  const ACT = ['desk'], WATCH = ['every-index', 'events', 'provisional'], INFO = ['phase'];
+  const ACT = ['desk'], WATCH = ['every-index', 'events', 'provisional'], INFO = ['phase', 'now'];   // T-3759: the Now card is an info card
   const level = id => (ACT.includes(id) ? 0 : WATCH.includes(id) ? 1 : INFO.includes(id) ? 2 : 3);
   it('puts every watch card before every info card on every grid and phase; the index cards are not grid cards', () => {
     const view = buildView(inputs(ist(D, '11:00:00')));
@@ -454,6 +454,13 @@ describe('T-2507 Dashboard cards in urgency order (act now, watch, info)', () =>
       expect(ids[0], at).toBe('desk');
       for (const id of INDEX_BLOCK) expect(ids, `${at}: ${id} is in the index block`).not.toContain(id);
     }
+  });
+  // T-3759: the Now card is one of the page's cards, titled by the stage of the session the served phase gives
+  it('T-3759: the Now card follows the session: a stage title, one row per question', () => {
+    const view = buildView(inputs(ist(D, '11:00:00')));
+    const card = dashboardCards({view, ui, set, universe, pagePhase: 'session'}).find(c => c.id === 'now');
+    expect(card?.title).toMatch(/^Now · (The open|The first hour|Midday|The last hour)$/);
+    expect(renderToStaticMarkup(<main>{card.body}</main>)).toContain('data-testid="now-strip"');
   });
   // T-3799 (owner 17 Nov 2026: "select the index at top then scroll to the bottom to see the heatmap"): the chosen
   // index's day, moves, sectors and heatmap sit together in the index block with the switcher, before the grid
@@ -577,7 +584,7 @@ describe('T-2507 the Dashboard cards (design 8.2)', () => {
   it('urgency order: Trade ideas, then the watch cards (indices, events), then the information cards', () => {
     const view = withPlan('11:00:00').view;
     const ids = dashboardCards({ view, ui, set, universe, cols: 2 }).map(c => c.id);
-    expect(ids).toEqual(['desk', 'every-index', 'events', 'provisional', 'phase']);
+    expect(ids).toEqual(['desk', 'every-index', 'events', 'provisional', 'now', 'phase']);   // T-3759: the Now card, an info card, before the phase card
     // T-3799: the chosen index's cards lead the page in the index block (sectors only with more than one sector)
     expect(indexBlockCards({ view, ui, set, universe }).map(c => c.id)).toEqual(['index-today', 'moves', 'sectors', 'heat', 'events']);
   });

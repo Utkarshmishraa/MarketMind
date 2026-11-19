@@ -141,6 +141,7 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `backtest_certify` | `backtest.core.certify` | close + 30 min | trading days | latest | 60 min | - |
 | `backtest_stale_rebuild` | `backtest.core.stale_check` | close + 30 min | trading days | latest | 90 min | - |
 | `backtest_verdicts` | `backtest.core.live_verdict` | close + 30 min | trading days | latest | 30 min | - |
+| `edge_table` | `backtest.research.edge_model` | close + 30 min | trading days | latest | 30 min | - |
 | `forward_paper_trial` | `backtest.tools.forward_paper_trial` | close + 30 min | trading days | each | 60 min | - |
 | `test_day_run` | `backtest.sandbox.day_runs` | close + 30 min | trading days | latest | 125 min | - |
 | `run_retention` | `backtest.sandbox.run_retention` | close + 30 min | trading days | latest | 15 min | - |
@@ -156,6 +157,9 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `fundamentals_refresh` | `fundamentals.job` | close + 30 min | trading days | latest | 30 min | - |
 | `fundamentals_news` | `fundamentals.news_stream` | close + 30 min | trading days | latest | 30 min | - |
 | `jump_risk` | `ideas.jump_risk.job` | close + 30 min | trading days | latest | 15 min | - |
+| `time_profile` | `backtest.tools.research_night` | close + 30 min | trading days | latest | 30 min | - |
+| `day_state` | `backtest.tools.research_night` | close + 30 min | trading days | latest | 15 min | - |
+| `coverage` | `backtest.tools.research_night` | close + 30 min | trading days | latest | 15 min | - |
 | `mood_history` | `ideas.mood.history_job` | close + 30 min | trading days | latest | 30 min | - |
 | `research_loop` | `ideas.research_loop` | close + 30 min | trading days | latest | 165 min | - |
 | `fo_bhavcopy_fetch` | `backtest.tools.fo_bhavcopy` | close + 30 min | trading days | latest | 10 min | - |

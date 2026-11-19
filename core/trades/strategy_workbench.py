@@ -33,6 +33,8 @@ import shared.session
 from shared.contracts import event_risk as er
 from shared.contracts import strategy_legs as sl
 from shared.contracts import strategy_math as sm
+from shared.contracts import structure_names as sn
+from shared.industry_members import IndustryMembers
 from shared.contracts.kite_history import family_reads_per_second
 from shared.contracts.kite_names import option_is_index
 from shared.contracts import kite_session
@@ -225,7 +227,7 @@ _EVENT_CACHE: dict[tuple, tuple[float, dict]] = {}
 _EVENT_LOCK = threading.Lock()
 
 
-_MEMBERS: dict[str, Any] = {"day": None, "by_symbol": {}}
+_MEMBERS = IndustryMembers()   # T-4230: the one industry read (shared), also used by the ideas Desk strategy cards
 
 
 def _industry_of(root: str, today: date) -> str | None:
@@ -233,18 +235,7 @@ def _industry_of(root: str, today: date) -> str | None:
     (pullback_read.sector_fact), read once a day; None when it is not known (an index, a name not on the list, a read
     that failed: never kept, asked again) so that no event is cut on doubt."""
     from trades.pullback_read import SECTOR_LIST, broker_base
-    if _MEMBERS["day"] != today.isoformat():
-        try:
-            got = httpx.get(f"{broker_base()}/kite/dashboard/members", params={"symbol": SECTOR_LIST},
-                            timeout=FEED_TIMEOUT_S)
-            members = got.json().get("members") if got.status_code == 200 else None
-        except (httpx.HTTPError, ValueError, AttributeError):
-            members = None
-        if not members:
-            return None
-        _MEMBERS.update(day=today.isoformat(), by_symbol={str(m.get("symbol") or "").upper(): m.get("sector")
-                                                          for m in members if isinstance(m, dict) and m.get("sector")})
-    return _MEMBERS["by_symbol"].get(str(root or "").upper())
+    return _MEMBERS.of(root, today, broker_base(), FEED_TIMEOUT_S, SECTOR_LIST)
 
 
 def ideas_event_risk(symbols: list[str], until: date, since: datetime, now: datetime) -> dict:
@@ -475,7 +466,7 @@ class Workbench:
         events = self._warm(now, schedule, view, payloads, self._events(view["strategies"], payloads, now))
 
         def joined(s: dict, risk: dict | None = None) -> dict:
-            return {**s, "math": strategy_math(s["legs"], payloads, now, cfg=cfg, schedule=schedule,
+            return {**s, "recognised": recognise(with_quantities(s["legs"], payloads)), "math": strategy_math(s["legs"], payloads, now, cfg=cfg, schedule=schedule,
                                                margin=self.kite.margin, charges=self.kite.charges,
                                                underlying=s.get("underlying"), events=risk,
                                                entry_at=entry_of(s, payloads) if risk is not None else None,
@@ -494,7 +485,7 @@ class Workbench:
                     legs.append(singles.get(key) or {"leg_key": key})
             ok = all("instrument_type" in leg for leg in legs)
             structure = " + ".join(sl.exposure(leg) for leg in legs) if ok else None
-            suggestions.append({**s, "legs": legs, "structure": structure,
+            suggestions.append({**s, "legs": legs, "structure": structure, "recognised": recognise(with_quantities(legs, payloads)) if ok else None,
                                 "math": strategy_math(legs, payloads, now, cfg=cfg, schedule=schedule, margin=None,
                                                       margin_reason=SUGGESTION_MARGIN,
                                                       underlying=s.get("underlying"),
@@ -503,6 +494,27 @@ class Workbench:
         return {"as_of": _iso(now), "contract": sl.CONTRACT, "label": LABEL, "information_only": True,
                 "margin_note": sm.MARGIN_NOTE, "strategies": strategies, "single_legs": single_legs,
                 "suggestions": suggestions, "unreadable_legs": view["unreadable_legs"]}
+
+
+def with_quantities(legs: list[dict], payloads: dict[str, dict]) -> list[dict]:
+    """The legs with the quantity of the personal position each references (a stored strategy leg holds only its lots
+    ratio): the classifier then compares real quantities, e.g. a base leg against the option that covers it."""
+    out = []
+    for leg in legs:
+        pos = payloads.get(str(leg.get("leg_ref"))) if leg.get("ref_kind") == PERSONAL else None
+        qty = parse_number((pos or {}).get("quantity"))
+        out.append({**leg, "quantity": abs(qty)} if qty and not leg.get("quantity") else leg)
+    return out
+
+
+def recognise(legs: list[dict]) -> dict:
+    """T-4069: the standard structure these legs form together (the ONE classifier research and Strategy ideas name
+    theirs with, shared.contracts.structure_names): {id, name, view, loss, words, legs} or {id: None, why} (partly matched
+    legs stay apart, never a near guess). Information only."""
+    try:
+        return sn.classify(legs)
+    except (KeyError, TypeError, ValueError) as exc:   # a leg that cannot be read is said, never guessed
+        return {"id": None, "name": None, "why": f"a leg could not be read ({type(exc).__name__})"}
 
 
 def workbench_router(bench: Workbench) -> APIRouter:
