@@ -8,7 +8,7 @@ import SideSection from '@/components/ui/SideSection';
 import {plain} from '@/lib/plain-words';
 import {usePageHelpLines} from '@/components/ui/use-page-help';
 import {MANUAL_WATCH_ID, MY_TRADES_ID} from './rail-model';
-import {SIDE_WORDS} from './evening-lists';
+import {SIDE_WORDS} from '@/lib/chart-evening-lists';
 import styles from './LiveChart.module.css';
 
 /** Owner 10 Nov 2026 (too many ?): the manual watch's line is in About this page, not behind a ? of its own. */
