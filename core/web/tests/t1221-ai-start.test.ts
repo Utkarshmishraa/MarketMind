@@ -35,8 +35,8 @@ describe('T-1221 Start AI', () => {
     expect(loaded).toMatch(/>Model<\/span><b[^>]*>qwen3\.5:9b<\/b>/);
     expect(loaded).toMatch(/title="The model is loaded\." aria-haspopup="dialog"/);
     // T-3814 (live 17 Nov: "Start AI" beside "Loaded"): the button says there is nothing to start, above the rows
-    expect(button(loaded)?.[1]).toBe('Loaded: nothing to start');
-    expect(loaded.indexOf('Loaded: nothing to start')).toBeLessThan(loaded.indexOf('>Model<'));
+    expect(button(loaded)?.[1]).toBe('Loaded and ready');   // T-3964: plain, no 'nothing to start'
+    expect(loaded.indexOf('Loaded and ready')).toBeLessThan(loaded.indexOf('>Model<'));
     expect(loaded).toMatch(/>Now<\/span><b[^>]*>answers now<\/b>/);   // was "Why: Loaded"
     const starting = view({model: {state: 'idle', checked_at: at} as AiModelState, starting: true});
     expect(button(starting)?.[1]).toBe('Starting AI...');

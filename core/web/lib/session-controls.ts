@@ -142,6 +142,8 @@ function switchRows(switches: Served | null | undefined): ControlRow[] {
       id, name: title, state: !sw ? 'unknown' : current === 'off' || current === 'kite_history' ? 'off' : 'on',
       value: sw ? `${word(sw.value)}${changed}` : switches === null ? 'not reported (ideas service unreachable)' : 'checking…',
       affects, change: 'Here, by you only (one saved value for every device); viewers see it but cannot change it.',
+      // T-3964: the line beside the select says only what the select does not ('Off (AI shown)' once, not twice)
+      note: sw ? changed.replace(/^ · /, '') : '',
       detail: '', writable: Boolean(sw), readOnly: sw ? null : 'no-endpoint', switchName: name,
       choices: sw ? Object.keys(labels) : [], labels, selected: current,
     };

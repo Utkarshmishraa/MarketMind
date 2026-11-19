@@ -29,7 +29,7 @@ export function modelReason(word: string): string {
 }
 
 /** T-3814: the button's words per state (pressable only when idle) and the Now row's short answer. */
-export const BUTTON_WORD: Record<string, string> = {idle: 'Start AI', loading: 'Starting AI...', loaded: 'Loaded: nothing to start',
+export const BUTTON_WORD: Record<string, string> = {idle: 'Start AI', loading: 'Starting AI...', loaded: 'Loaded and ready',
   checking: 'Checking…', unavailable: 'Start AI (state not known)'};
 export const NOW_WORD: Record<string, string> = {loaded: 'answers now', idle: 'loads on Start AI or the first question',
   loading: 'loading, up to a minute', checking: 'checking', unavailable: 'the status check did not answer'};
