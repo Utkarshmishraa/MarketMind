@@ -53,6 +53,10 @@ CONSOLE_BODY = 160                     # body characters shown on the console li
 # in the shown part is redacted whole; redacting all CAPTURE_BYTES cost ~0.3 ms on every 4 KB market-data quote answer
 REDACT_WINDOW = 2 * CONSOLE_BODY
 HIDDEN = "[hidden]"
+# T-4220 (live 19 Nov 2026: 124 'GET /health' lines in 10 minutes in market-data's docker logs): a health or readiness probe
+# that answered fine and within its budget says nothing on the console; the heartbeat still counts it, and a slow,
+# refused or failed probe is still a line. Probes are the stack's own checks (watchdog, compose), not a user's reads.
+QUIET_PROBE_PATHS = frozenset({"/health", "/health/live", "/health/ready", "/healthz", "/ready", "/live"})
 EVENT = "http_answer"                  # the console line's event (console only: RequestTelemetry keeps the row)
 # T-4132: every trades route (/api/trades/...) and every broker route that carries the owner's positions, holdings,
 # margins, orders, GTTs, fills, portfolios, accounts or the Kite session (all of /kite/ but the index dashboard reads),
@@ -118,6 +122,11 @@ def body_text(raw: bytes, path: str, *, total: int | None = None) -> str:
     if more or len(shown) > CONSOLE_BODY:
         return shown[:CONSOLE_BODY] + f"... ({size:,} bytes)"
     return shown
+
+
+def quiet_probe(method: str, path: str, status: int, over: bool) -> bool:
+    """True for a successful, in-budget GET or HEAD of a health / readiness route: no console line (T-4220)."""
+    return method in ("GET", "HEAD") and path.rstrip("/") in QUIET_PROBE_PATHS and status < 400 and not over
 
 
 def answer_line(method: str, target: str, status: int, ms: float, budget: float, rid: str, *,
@@ -209,6 +218,8 @@ class RequestLog:
                            sent=body_text(bytes(state["in"]), path, total=state["in_n"]),
                            answered="(stream)" if state["stream"] else
                            body_text(bytes(state["out"]), path, total=state["out_n"]))
+        if quiet_probe(method, path, state["status"], over):
+            return
         level = logging.WARNING if state["status"] >= 500 or over else logging.INFO
         _log.log(level, EVENT, extra={"log_event": EVENT, "log_fields": {"line": line}, "mm_console_only": True})
 
