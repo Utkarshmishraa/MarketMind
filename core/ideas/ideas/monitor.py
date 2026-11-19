@@ -827,12 +827,21 @@ def report_overdue(store, positions_by_id: dict[str, dict], now: datetime) -> in
     the alerts fired."""
     from ideas.alerts import service as alert_service
     entered_links = store.links(states=("ENTERED",))
+
+    def can_exit(pos: dict | None) -> bool:
+        """Trades follow-up of 19 Nov (live: "Plan exit overdue" and the Critical bar at 15:50, after the options closed at 15:30):
+        "your plan says exit" is said only while the contract's own session is open (shared.session), so it is a thing
+        the owner can do; a position still held at the close gets the one re-fire at the next open. A day the session
+        owner cannot verify is unknown, never closed (``_market_open`` None)."""
+        return _market_open(now, (pos or {}).get("kind")) is not False
+
     held = [link for link in entered_links
-            if (positions_by_id.get(link["position_id"]) or {}).get("status") == "OPEN"]
+            if (positions_by_id.get(link["position_id"]) or {}).get("status") == "OPEN"
+            and can_exit(positions_by_id.get(link["position_id"]))]
     linked = {link["position_id"] for link in entered_links}
     # T-1906 (T-1035 slice 2): an own trade (no link) with the owner's plan gets the same one re-fire
     own = [(pid, pos) for pid, pos in positions_by_id.items()
-           if pid not in linked and pos.get("status") == "OPEN" and _own_plan_end(pos, now) is not None]
+           if pid not in linked and pos.get("status") == "OPEN" and can_exit(pos) and _own_plan_end(pos, now) is not None]
     if not held and not own:
         return 0
     ideas = store.ideas_by_id(link["idea_id"] for link in held) if held else {}
