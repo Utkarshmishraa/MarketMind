@@ -322,6 +322,50 @@ def test_engine_bars_are_stamped_with_the_minute_they_closed_and_a_lagging_serie
     assert sources.bars_of([], now) == []
 
 
+class _Client:
+    """A stand-in for service_client(): an async context manager whose get() answers one fixed reply."""
+    def __init__(self, reply):
+        self.reply, self.asked = reply, []
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def get(self, url, **kw):
+        self.asked.append(url)
+        return self.reply
+
+
+def test_live_sources_read_the_engines_closed_bars_of_the_indexs_token_from_the_sessions_open(monkeypatch):
+    asked = {}
+
+    class Engine:
+        async def minute_bars(self, client, token, since):
+            asked.update(token=token, since=since)
+            return ([candle((OPEN + timedelta(minutes=i)).astimezone(timezone.utc), 100.0 + i) for i in range(3)], None, None)
+    live = sources.LiveSources(None, None, lambda i: {"NIFTY": 256265}.get(i), engine=Engine())
+    monkeypatch.setattr(sources, "service_client", lambda timeout: _Client(None))
+    got = run(live.index_bars("NIFTY", OPEN + timedelta(minutes=3)))
+    assert asked["token"] == 256265 and asked["since"].astimezone(IST).strftime("%H:%M") == "09:15"   # the session's own open (shared.session)
+    assert [b["c"] for b in got] == [100.0, 101.0, 102.0]
+    assert run(live.index_bars("SENSEX", OPEN)) is None                                                 # no token: no read
+
+
+def test_live_sources_read_only_open_positions_with_the_verdict_word_of_each(monkeypatch):
+    body = {"items": [{"id": "p1", "name": "NIFTY 25000 call", "status": "OPEN", "verdict": {"action": "HOLD"}},
+                      {"id": "p2", "display_name": "Reliance", "verdict": {"action": "EXIT"}},
+                      {"id": "p3", "name": "Old leg", "status": "CLOSED", "verdict": {"action": "EXIT"}}]}
+    client = _Client(SimpleNamespace(status_code=200, json=lambda: body))
+    monkeypatch.setattr(sources, "service_client", lambda timeout: client)
+    live = sources.LiveSources(None, "http://trades:8002/", lambda i: None)
+    assert run(live.positions()) == [{"id": "p1", "name": "NIFTY 25000 call", "action": "HOLD"}, {"id": "p2", "name": "Reliance", "action": "EXIT"}]
+    assert client.asked == ["http://trades:8002/api/trades/personal/positions"]
+    monkeypatch.setattr(sources, "service_client", lambda timeout: _Client(SimpleNamespace(status_code=503, json=lambda: {})))
+    assert run(live.positions()) is None and run(sources.LiveSources(None, None, lambda i: None).positions()) is None
+
+
 # --- the route ---------------------------------------------------------------------------------------------------------
 
 def test_the_route_serves_the_view_and_refuses_a_bad_tier_or_time(feed, monkeypatch):
