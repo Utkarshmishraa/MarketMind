@@ -66,7 +66,10 @@ EVENT = "http_answer"                  # the console line's event (console only:
 PRIVATE_BODY_PATHS = re.compile(
     r"/(trades|tracker|journal|trade-journal|tradebook|portfolios?|portfolio-analysis|positions|holdings|funds|"
     r"margins|orders|gtts?|pnl|accounts?|active|credentials|personal|mine|notes|screenshots)(/|$)"
-    r"|/kite/(?!dashboard/)|/diagnostics/kite(/|$)", re.I)
+    r"|/kite/(?!dashboard/)|/diagnostics/kite(/|$)"
+    # T-4132 (ideas): the owner's capital and risk figures (cash at the start of the day, the daily budget, the size a trade
+    # would take, the day review and the pre-trade read)
+    r"|/(risk-day|risk-budget|day-review|pretrade)(/|$)", re.I)
 SECURITY_HEADERS = (
     (b"x-content-type-options", b"nosniff"),
     (b"x-frame-options", b"DENY"),
@@ -127,6 +130,22 @@ def body_text(raw: bytes, path: str, *, total: int | None = None) -> str:
 def quiet_probe(method: str, path: str, status: int, over: bool) -> bool:
     """True for a successful, in-budget GET or HEAD of a health / readiness route: no console line (T-4220)."""
     return method in ("GET", "HEAD") and path.rstrip("/") in QUIET_PROBE_PATHS and status < 400 and not over
+
+
+# T-4220 / T-4132 (live 19 Nov 2026: "broker, trades and market-data request lines are still raw HTTP access lines";
+# market-data 3,806 lines in 15 minutes; ideas would add the busiest app): MIA_HTTP_LINES chooses which answers say a
+# console line. "all" (the code default: development, tests) = every one; "notable" (the Docker stack sets it) = only what
+# a reader acts on: a write (POST, PUT, PATCH, DELETE), a 4xx or 5xx answer, one over its budget. A fast successful read
+# is no line: the heartbeat ("Working: answered 749 requests in the last 15 min (9 slow, 0 failed)") counts it.
+HTTP_LINES_ENV = "MIA_HTTP_LINES"
+
+
+def says_line(method: str, status: int, over: bool, mode: str | None = None) -> bool:
+    """Whether this answer writes a console line under ``mode`` (default: the MIA_HTTP_LINES environment, "all")."""
+    mode = (os.environ.get(HTTP_LINES_ENV, "") if mode is None else mode).strip().lower()
+    if mode != "notable":
+        return True
+    return method not in ("GET", "HEAD", "OPTIONS") or status >= 400 or over
 
 
 def answer_line(method: str, target: str, status: int, ms: float, budget: float, rid: str, *,
@@ -218,7 +237,7 @@ class RequestLog:
                            sent=body_text(bytes(state["in"]), path, total=state["in_n"]),
                            answered="(stream)" if state["stream"] else
                            body_text(bytes(state["out"]), path, total=state["out_n"]))
-        if quiet_probe(method, path, state["status"], over):
+        if quiet_probe(method, path, state["status"], over) or not says_line(method, state["status"], over):
             return
         level = logging.WARNING if state["status"] >= 500 or over else logging.INFO
         _log.log(level, EVENT, extra={"log_event": EVENT, "log_fields": {"line": line}, "mm_console_only": True})

@@ -58,3 +58,25 @@ def test_the_quiet_rule_is_for_a_good_in_budget_read_probe_only():
     assert not quiet_probe("GET", "/health", 500, False)     # failed: said
     assert not quiet_probe("POST", "/health", 200, False)
     assert not quiet_probe("GET", "/api/health-report", 200, False)
+
+
+def test_notable_mode_says_only_writes_failures_and_slow_answers_and_all_mode_says_everything():
+    from shared.observability.http_chain import says_line
+    assert says_line("GET", 200, False, mode="all") and says_line("GET", 200, False, mode="")
+    assert not says_line("GET", 200, False, mode="notable")           # a fast successful read: counted by the heartbeat
+    assert not says_line("HEAD", 304, False, mode="notable")
+    assert says_line("POST", 200, False, mode="notable")              # a write is an event
+    assert says_line("GET", 404, False, mode="notable") and says_line("GET", 503, False, mode="notable")
+    assert says_line("GET", 200, True, mode="notable")                # over its budget
+
+
+def test_the_chain_follows_the_environment_and_the_stack_sets_notable(caplog, monkeypatch):
+    from pathlib import Path
+    monkeypatch.setenv("MIA_HTTP_LINES", "notable")
+    caplog.set_level(logging.INFO, logger="http")
+    client = TestClient(make_app())
+    client.get("/api/market/indices")
+    client.get("/health/ready")                                       # 503: said
+    assert [x.split(" answered ")[0] for x in said(caplog)] == ["GET /health/ready"]
+    compose = (Path(__file__).resolve().parents[4] / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8")
+    assert "MIA_HTTP_LINES: notable" in compose
