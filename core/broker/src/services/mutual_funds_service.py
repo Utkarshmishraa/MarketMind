@@ -23,7 +23,9 @@ from src.services import market_state_service
 
 _log = logging.getLogger(__name__)
 
-_TTL_SECONDS = 60
+# T-4146: a fund's NAV changes once a day and the book only when the owner places a fund order elsewhere, while each read
+# is two Kite calls (404 ms median live, 17-19 Nov 2026): kept 15 minutes, not 1. UNCALIBRATED technical value.
+_TTL_SECONDS = 900
 _CACHE: dict[str, dict] = {}
 _FREQUENCIES = ("monthly", "weekly", "quarterly")
 

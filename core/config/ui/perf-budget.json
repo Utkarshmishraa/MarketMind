@@ -52,6 +52,16 @@
     {"service": "ideas", "route": "/api/ideas/session/mode", "path": "/api/ideas/session/mode"},
     {"service": "broker", "route": "/news", "path": "/api/broker/news?limit=20"}
   ],
+  "_aboutKitePassThrough": "T-4146 (19 Nov triage, one cause for 7 perf tickets): a route that only passes a question on to Kite is as fast as Kite answers, so the 500 ms API budget can never hold for it. Its own budgetMs below is set from what was MEASURED on the live app 17-19 Nov 2026 (in-app timing and perf probe medians, p95 for the cold history reads), about 1.5 times the median and over the cold p95 where that is what the route does; UNCALIBRATED: a measured value, not a rule of the exchange. shared.observability.page_timing.api_budget (the in-app timing, the route console line, the perf capture) reads it after the route's apiReads budget; the browser reads of the same routes are named in reads (read name = the last path segment: history, mine, mutual-funds, basket-margin, legs). A warm answer from a held cache stays far under it; these numbers only stop Kite's own answer time from filing a ticket every day.",
+  "kitePassThrough": [
+    {"service": "market-data", "route": "/api/kite/charges/legs", "budgetMs": 1500, "medianMs": 900},
+    {"service": "market-data", "route": "/api/kite/basket-margin", "budgetMs": 1500, "medianMs": 960},
+    {"service": "market-data", "route": "/api/market/historical/{instrument_token}/{interval}", "budgetMs": 3000, "coldP95Ms": 2500},
+    {"service": "broker", "route": "/zerodha/candles/history", "budgetMs": 3000, "coldP95Ms": 2500},
+    {"service": "broker", "route": "/zerodha/chart/view/mine", "budgetMs": 3000, "coldP95Ms": 2100},
+    {"service": "broker", "route": "/zerodha/holdings/mutual-funds", "budgetMs": 1000, "medianMs": 404}
+  ],
+  "reads": {"history": 3000, "mine": 3000, "mutual-funds": 1000, "basket-margin": 1500, "legs": 1500},
   "capture": {
     "_about": "T-1661 part A, the in-app timing (on only while deploy/ops.conf PERF_CAPTURE_ENABLED=1; retire: docs/ARCHITECTURE.md section 11 'Retire the dev perf capture'): the rule numbers of the browser beacon (core/web/lib/page-timing.js) and of GET /api/ideas/operations/slow. Budgets are the shared names above: a page's settled time pages[name].settledMs / defaults.settledMs (null = not budgeted), a browser read reads[name] / reads.default / defaults.readMs, a service route its apiReads budgetMs / apiP95Ms[service] (else defaults.readMs). A view is settled when its last data read finished and no read started for settleQuietMs. Over budget = the sample-weighted nearest-rank p95 of a window above the budget with at least minSamples page views / reads (apiMinSamples requests for a route); INCIDENT = over budget over the last windowMinutes with at least incidentMinSamples (apiIncidentMinSamples). Computed in memory over windowMinutes and windowHours (at most 7 days), never stored; the raw rows stay in the operations log under its own retention.",
     "settleQuietMs": 1000,
