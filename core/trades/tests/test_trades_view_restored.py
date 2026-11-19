@@ -14,7 +14,9 @@ ITEM = {**OPEN, "carried": True, "booked_today": 1200.0, "booked_earlier": -300.
         "risk_now": {"stop": 92.0, "risk_at_stop": 4200.4, "r_multiple_now": 0.8},
         "time_facts": {"expires_today": False, "dte_trading": 2, "mis_applies": True, "mis_square_off_at": "2026-11-06T15:20:00+05:30",
                        "plan_exit_applies": False, "carry": {"expiry": "2026-11-11", "sessions_left": 2}, "theta_label": "x"},
-        "level_hits": {"targets": {"1": {"at": "2026-11-06T10:05:00+05:30"}}},
+        # the tracker's shape (personal_rules.recorded_hits): a list of hits, each with its target number
+        "level_hits": {"targets_hit": 1, "targets": [{"n": 1, "at": "2026-11-06T10:05:00+05:30", "level": 105.0,
+                                                      "traded": 105.4}]},
         "user_plan": {"exit_at": "15:00", "moves": [{"from": 90.0, "to": 92.0, "at": "2026-11-06T10:10:00+05:30", "who": "you"}]},
         "profit_steps": {"steps": [{"label": "T1", "premium": 105.0, "net_per_lot": 310.0}], "underlying_label": "approx."},
         "broker_gtt": {"status": "ACTIVE", "triggers": [92.0, 135.0], "secret": "no"},
