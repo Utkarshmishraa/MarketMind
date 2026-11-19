@@ -94,7 +94,7 @@
 - T-3848 (in progress): 'Check against Kite · match' is one combined check shown identically under A, B and Both
 - T-3851 (in progress): A stale stored token of the main account blocks account reads instead of using the logged-in Account A
 - T-3856 (in review): The owner cannot see which key runs the live stream and each capture connection
-- T-3857 (todo): Every quote runs on Account B's key while Account A's quote budget sits idle
+- T-3857 (in review): Every quote runs on Account B's key while Account A's quote budget sits idle
 - T-3858 (in review): Before login, market-data keeps calling Kite charges for strategy legs with a dead token
 - T-3864 (in review): The collector stops answering for a moment at bar closes: quote and chart reads fall back to Kite REST (108 t…
 - … and 57 more (Development page)
