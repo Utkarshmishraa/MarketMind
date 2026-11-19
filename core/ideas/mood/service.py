@@ -46,9 +46,6 @@ _log = logging.getLogger(__name__)
 CALLER = "ideas-mood"
 UPSTREAM_S = 3.0   # technical: one upstream read's deadline (a slow source is a missing part, never a slow page)
 STOCK_CACHE_MAX = 400   # technical: kept stock moods (oldest dropped first)
-# technical: the longest ?symbols= of one stocks read. A page asks for every stock it shows in one read; the whole F&O
-# list (about 220 names, 4-12 letters and a comma each) fits with room, and it stays well under a URL's usual 8 KB
-STOCKS_QUERY_MAX = 4000
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
 STOCK_POSITIONING_GAP = "option chains are recorded for the indices only (no stock chain is stored)"
 CONFIG_OFF = {"label": comp.NO_DATA, "available": False, "information_only": True,
@@ -792,7 +789,9 @@ def build_router(idea_store=None, market=None, service: MoodService | None = Non
         return {"items": await s.all_indices(), "information_only": True} if s else {**CONFIG_OFF, "items": []}
 
     @api.get("/api/ideas/mood/stocks")
-    async def stocks(symbols: str = Query("", max_length=STOCKS_QUERY_MAX)):
+    # a page asks for every stock it shows in one read: the request-size bound takes the whole F&O list (about 220
+    # names, 4-12 letters and a comma each) and stays well under a URL's usual 8 KB (it was 1200, about 130 names)
+    async def stocks(symbols: str = Query("", max_length=4000)):
         s = svc()
         if not s:
             return {**CONFIG_OFF, "items": []}
