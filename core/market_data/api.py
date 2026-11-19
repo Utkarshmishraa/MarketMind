@@ -117,7 +117,14 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
 
     @asynccontextmanager
     async def lifespan(_app):
-        stop_trim = memory_trim.start_periodic(memory_trim.PERIODIC_SECONDS, "market-data")   # T-2943: free glibc memory goes back
+        from market_data import memory_budget
+        memory_budget.pin_worker_threads()         # T-4043: the thread pool no longer follows the host's CPU count
+        memory_budget.limit_sqlite_heap()          # T-4043: all SQLite page caches together stay inside one limit
+        loop = asyncio.get_running_loop()
+
+        def upkeep() -> None:   # T-4043 / T-3962: memory governor and the history file's upkeep, on the loop, once a minute
+            loop.call_soon_threadsafe(lambda: asyncio.ensure_future(memory_budget.govern_once(data, store)))
+        stop_trim = memory_trim.start_periodic(memory_trim.PERIODIC_SECONDS, "market-data", after=upkeep)   # T-2943: free glibc memory goes back
         async def recorded():
             CALLER.set("insight-recorder")          # T-1313: its Kite reads are tagged (this task's own context)
             await recorder.run()
