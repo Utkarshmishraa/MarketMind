@@ -55,7 +55,7 @@
 - T-3754 P1 (todo): Production gate record: two clean weeks of sessions, the readiness checklist all PASS, a final outside review
 - … and 67 more (Development page)
 
-**Waits on the owner** (12; the Development page's Needs you rule):
+**Waits on the owner** (11; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - D-39 (todo): D Owner decision: should a My-strategy alert end when the underlying closes back under its signal candle's cl…
@@ -66,7 +66,6 @@
 - T-3790 (in review): the alert note is written from the code template, not by a language model; the unused explainer model referen…
 - T-3892 (todo): Three My-strategy families with one trigger triple every decision and flood the alert log
 - T-3967 (todo): Kite API list puts 'Orders and trades' and 'Publisher (offsite orders)' under 'Future'
-- T-4067 (todo): Read BSE's official announcements feed (the current BSE read is refused and switched off)
 - T-4083 (todo): D: drive: nightly compaction while the stack rests, hourly disk-file samples, agent test copies out of the vh…
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 
