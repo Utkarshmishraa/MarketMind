@@ -19,7 +19,7 @@ import { exactMoney, fixed, signedNumber } from '@/lib/ui-core/money.js';
 import { formatOiLakh } from './oi-format';
 import { addCutWords, doiBar, ivSmileModel } from './lib/charts';
 import { axisPct } from '@/lib/chart-scale';
-import { AGREEMENT_NOTE, MODEL_IV_LABEL, PCR_BAND, RULE_MATCH, SCORE_NOTE, UNCALIBRATED, modelIvNote, patternName, patternText } from './lib/labels';
+import { AGREEMENT_NOTE, ivBasisLine, ivLabel, PCR_BAND, RULE_MATCH, SCORE_NOTE, UNCALIBRATED, modelIvNote, patternName, patternText } from './lib/labels';
 import { CODES } from '@/lib/plain-words';
 import { indexName } from '@/lib/indices';
 
@@ -323,9 +323,10 @@ export function Q3View({ ctx }) {
   ];
   return (
     <View answer={<AnswerCard id="q3" ctx={ctx} facts={facts} drawers={['pvo']} query={data.chain} />}>
-      <MiCard name="iv" className={s.grow1} title={<span title={modelIvNote(chain?.iv_basis)}>{MODEL_IV_LABEL} ⓘ</span>} infoLabel="Model IV" tag={<span className="ui-chip" data-tone="dec" data-state="MODEL" title={modelIvNote(chain?.iv_basis)}>Modelled</span>}
+      <MiCard name="iv" className={s.grow1} title={<span title={modelIvNote(chain?.iv_basis)}>{ivLabel(chain?.iv_basis)} ⓘ</span>} infoLabel="Model IV" tag={<span className="ui-chip" data-tone="dec" data-state="MODEL" title={modelIvNote(chain?.iv_basis)}>Modelled</span>}
         info={`${modelIvNote(chain?.iv_basis)} Per strike, calls and puts, from the loaded chain.`}>
         <IvSmile chain={chain} frozen={frozen.frozen} contract={contract} />
+        {chain ? <p className={s.caveat} data-testid="iv-basis">{ivBasisLine(chain.iv_basis)}</p> : null}
       </MiCard>
     </View>
   );
