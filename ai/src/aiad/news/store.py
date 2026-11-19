@@ -130,14 +130,12 @@ def provider_links(story: dict) -> list[dict]:
 
 
 def _with_provider_links(old: dict, new: dict) -> tuple[list[str], list[dict]]:
-    """The newest tags plus the companies a provider linked the story to before (T-4118: a later feed's tags never drop
-    them)."""
-    symbols, evidence = list(new.get("symbols") or []), list(new.get("symbol_evidence") or [])
-    for link in provider_links(old):
-        if link["symbol"] not in symbols:
-            symbols.append(link["symbol"])
-            evidence.append(link)
-    return symbols, evidence
+    """The newest tags, and with their evidence the companies a provider linked the story to, now or before (T-4118: a
+    later feed's tags never drop the links). T-3738: a link is evidence only, never one of the story's ``symbols``;
+    those are the resolver's answer."""
+    evidence = [e for e in new.get("symbol_evidence") or [] if not isinstance(e, dict) or e.get("where") != "provider"]
+    links = {link["symbol"]: link for link in provider_links(old) + provider_links(new)}
+    return list(new.get("symbols") or []), evidence + list(links.values())
 
 
 def merge_stories(old: dict, new: dict, *, keep_first: bool = True) -> dict:
@@ -290,12 +288,16 @@ def _tag_evidence(map_key: int, keyword_map: list[tuple[str, str]], google: bool
 def verified_tags(stories: list[dict]) -> list[dict]:
     """T-1882: each story's stock tags re-checked against its own headline and lede on every read, so a tag stored by an
     older collector (Google's related-coverage list, a joined report's stocks, "SBI Securities" as SBIN) is dropped
-    without waiting for the story to be seen again. A read only removes tags, never adds one.
+    without waiting for the story to be seen again.
     Owner 16 Nov 2026 (collector.TAG_VERSION 2): a stored tag that is not the story's main stock now (a list article's
     other stocks) is served as a mention, and the served copy says ``tags_corrected`` when its tags differ from the
     stored row's; the stored row keeps its own tags and ``tag_version`` (history is never re-labelled in place).
     T-3738: the read also serves the one resolver's ``entity`` (aiad.news.entities), the same answer the tags come
-    from (an exchange filing resolved from its company part), so a story with no main stock says why in words."""
+    from (an exchange filing resolved from its company part), so a story with no main stock says why in words.
+    T-3738 (reopened 19 Nov 2026: served stories carried company chips the resolver had not given): the served tags
+    ARE the resolver's answer of today, whatever the stored row holds, so the chips and the ``entity`` can never
+    disagree; a company a news provider linked the story to (T-4118, Drishti names every company of a roundup) is
+    served as a mention, never a tag."""
     from aiad.news import collector, official, sources
 
     keyword_map = sources.keyword_ticker_map()
@@ -306,15 +308,12 @@ def verified_tags(stories: list[dict]) -> list[dict]:
         source_id = story.get("source_id", "")
         tags = _tag_evidence(map_key, keyword_map, collector.is_google_item(source_id, story.get("url") or ""),
                              story.get("title", ""), story.get("summary", ""), official.is_filing(source_id), shared)
-        found = {e["symbol"]: dict(e) for e in tags["symbol_evidence"]}
-        # T-4118: a company a news provider linked the story to is the provider's own evidence, not a text match, so
-        # the text check never drops it
-        found.update({e["symbol"]: e for e in provider_links(story) if e["symbol"] not in found})
         stored = list(story.get("symbols") or [])
-        kept = [s for s in stored if s in found]
-        mentions = [m for m in tags["mentions"] if m not in kept][:8]
-        out.append({**story, "symbols": kept, "symbol_evidence": [found[s] for s in kept], "mentions": mentions,
-                    "entity": dict(tags["entity"]), "tags_corrected": kept != stored})
+        kept = list(tags["symbols"])
+        linked = [e["symbol"] for e in provider_links(story)]
+        mentions = [m for m in dict.fromkeys([*tags["mentions"], *linked]) if m not in kept][:8]
+        out.append({**story, "symbols": kept, "symbol_evidence": [dict(e) for e in tags["symbol_evidence"]],
+                    "mentions": mentions, "entity": dict(tags["entity"]), "tags_corrected": kept != stored})
     return out
 
 
