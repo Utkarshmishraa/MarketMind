@@ -52,14 +52,15 @@ def test_kite_index_spellings_resolve_and_unverified_indices_are_flagged(monkeyp
     assert market.membership_file('NIFTY SMLCAP 100')=='ind_niftysmallcap100list.csv'
     assert market.membership_file('NIFTY TOTAL MKT')=='ind_niftytotalmarket_list.csv'
     assert market.membership_file('NIFTY BANK')=='ind_niftybanklist.csv'
-    assert market.membership_file('NIFTY MID SELECT') is None
+    assert market.membership_file('NIFTY MID SELECT')=='ind_niftymidcapselect_list.csv'   # T-4007 (was: no list)
+    assert market.membership_file('NIFTY MICROCAP250') is None
     rows={'exchange':'NSE','provider':'KITE','instruments':[
         {'instrument_token':'1','tradingsymbol':'NIFTY BANK','name':'','segment':'INDICES'},
-        {'instrument_token':'2','tradingsymbol':'NIFTY MID SELECT','name':'','segment':'INDICES'},
+        {'instrument_token':'2','tradingsymbol':'NIFTY MICROCAP250','name':'','segment':'INDICES'},
         {'instrument_token':'3','tradingsymbol':'INDIA VIX','name':'','segment':'INDICES'}]}
     with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200,json=rows))) as client:
         flags={r['symbol']:r['has_members'] for r in market.catalogue(client)['indices']}
-    assert flags=={'NIFTY BANK':True,'NIFTY MID SELECT':False,'INDIA VIX':False}
+    assert flags=={'NIFTY BANK':True,'NIFTY MICROCAP250':False,'INDIA VIX':False}
 
 
 def test_t1328_pending_quotes_are_pending_and_a_failed_batch_is_served_from_held_rows(monkeypatch):

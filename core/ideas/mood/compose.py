@@ -1,7 +1,7 @@
 """The mood label: a transparent, weighted vote of the parts' readings (config/mood.yaml weights and label cut-offs).
 
-score = sum(weight x reading) / sum(weight) over the parts that read their data (readings -2 .. +2). A part may carry
-its own ``weight`` (an index's breadth read across the whole F&O market counts at breadth.market_wide_weight).
+score = sum(weight x reading) / sum(weight) over the parts that read their data (readings -2 .. +2); every part counts
+at its config weight (an index's breadth is its own companies' or it is not counted: no half-weight market stand-in).
 The word is the score's place on the scale (T-3834, owner 17 Nov 2026: "Strongly bullish" was said for +1.0 of 2):
   |score| >= strong_at         -> Strongly bullish / Strongly bearish (only near the end of the scale)
   |score| >= lean_at           -> Bullish / Bearish
@@ -29,8 +29,7 @@ NOT_MEASURED = "Not measured against outcomes yet."
 
 
 def weight_of(p: dict, weights: dict) -> float:
-    own = p.get("weight")
-    return float(own) if isinstance(own, (int, float)) and not isinstance(own, bool) else float(weights.get(p["key"], 0))
+    return float(weights.get(p["key"], 0))
 
 
 def word(score: float | None, cfg: dict) -> str | None:
