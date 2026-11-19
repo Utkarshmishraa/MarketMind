@@ -634,6 +634,50 @@ class SnapshotStore:
         with self.connect() as conn:
             return self._select_rows(conn, symbol, ids, days, expiry, strikes)
 
+    def chain_totals(self, symbol: str, day: str, expiry: str, strikes: tuple[float, float] | None = None) -> dict[int, dict]:
+        """{snapshot_id: {"ce_oi", "pe_oi", "ce_vol", "pe_vol"}} of one day and expiry, the legs' totals summed by SQLite
+        (optionally only strikes in the inclusive range): what the positions trend needs, without building a dict of
+        every option row of the day (T-4145 follow-up: ~30,000 rows per index by the close). A snapshot whose call or put
+        open interest is all empty is left out, as history_api._totals did. Held per day while unchanged and brought
+        up to a newer version from the new snapshots alone (like chain_rows); the returned dict is shared: never change it."""
+        symbol = symbol.upper()
+
+        def sums(conn, after: int | None) -> dict[int, dict]:
+            where, args = ["s.symbol = ?", "s.expiry = ?", "r.side IN ('CE', 'PE')"], [symbol, expiry]
+            if after is not None:
+                where.append("s.id > ?")
+                args.append(after)
+            clause, day_args = _days_clause("s.captured_at", [day])
+            where.append(clause)
+            args += day_args
+            if strikes:
+                where.append("r.strike BETWEEN ? AND ?")
+                args += list(strikes)
+            got: dict[int, dict] = {}
+            for sid, side, oi, volume in conn.execute(
+                    "SELECT s.id, r.side, SUM(r.oi), SUM(r.volume) FROM chain_rows r JOIN chain_snapshots s "
+                    "ON s.id = r.snapshot_id WHERE " + " AND ".join(where) + " GROUP BY s.id, r.side", args):
+                row = got.setdefault(sid, {"ce_oi": None, "pe_oi": None, "ce_vol": None, "pe_vol": None})
+                row[f"{side.lower()}_oi"], row[f"{side.lower()}_vol"] = oi, volume
+            return {sid: row for sid, row in got.items() if row["ce_oi"] is not None and row["pe_oi"] is not None}
+
+        def read(conn, _day):
+            out = sums(conn, None)
+            return out, len(out)
+
+        def extend(conn, _day, held_version, held, version, held_rows):
+            if held_version[1] is None:
+                return None
+            added = conn.execute(
+                "SELECT count(*) FROM chain_snapshots WHERE symbol = ? AND captured_at >= ? AND captured_at < ? AND id > ?",
+                (symbol, *day_range(day), held_version[1])).fetchone()[0]
+            if not added or held_version[0] + added != version[0]:
+                return None
+            more = sums(conn, held_version[1])
+            return {**held, **more}, held_rows + len(more)
+        with self.connect() as conn:
+            return self._day_read(conn, ("totals", symbol, day, expiry, strikes), symbol, day, read, extend)
+
     @staticmethod
     def _select_rows(conn, symbol: str, ids, days, expiry, strikes, after: int | None = None) -> dict[int, dict]:
         where, args = ["s.symbol = ?"], [symbol]
@@ -699,21 +743,21 @@ class SnapshotStore:
             # day under an OLDER snapshot (a smaller newest id) can never be answered again; it stayed until the LRU
             # bound pushed it out (a read for another strike range, range or kind of the same day kept its whole-day
             # rows). Dropped now; a read under a newer version, if another thread already holds one, stays.
-            # T-4145: held option rows ("rows") are the exception: their next read brings them up to the newer
+            # T-4145: held option rows ("rows") and their totals ("totals") are the exception: their next read brings them up to the newer
             # version from the new snapshots alone (chain_rows' extend), so they CAN be answered again. They stay,
             # counted in the one row bound (DAY_READ_MAX_ROWS, memory_budget snapshot_day_rows) and in the strike
             # ranges kept per symbol, day and expiry, least recently used first; rows the bound cannot hold are
             # read whole again as before.
             newest = version[1] or 0
             for stale in [k for k, held in self._day_reads.items()
-                          if k[0] != "rows" and k[1] == symbol and k[2] == day and (held[0][1] or 0) < newest]:
+                          if k[0] not in ("rows", "totals") and k[1] == symbol and k[2] == day and (held[0][1] or 0) < newest]:
                 self._day_rows -= self._day_reads.pop(stale)[2]
             evicted = 0
             cap = self._day_cap()
             if rows <= cap:
                 self._day_reads[key] = (version, value, rows)
                 self._day_rows += rows
-                if key[0] == "rows":   # T-4043: at most DAY_READ_RANGES_KEPT strike ranges of one symbol, day, expiry
+                if key[0] in ("rows", "totals"):   # T-4043: at most DAY_READ_RANGES_KEPT strike ranges of one symbol, day, expiry
                     ranges = [k for k in self._day_reads if k[0] == "rows" and k[:4] == key[:4]]
                     for gone in ranges[:max(0, len(ranges) - DAY_READ_RANGES_KEPT)]:   # least recently used first
                         self._day_rows -= self._day_reads.pop(gone)[2]

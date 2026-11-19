@@ -75,8 +75,21 @@ class FakeStore:
     def chain_headers(self, symbol, days):
         return list(self.heads)
 
-    def chain_rows(self, symbol, days=None, expiry=None, strikes=None):
-        return self.rows
+    def chain_rows(self, symbol, days=None, expiry=None, strikes=None, ids=None):
+        """The store's three shapes: explicit snapshot ids, whole days, an inclusive strike range."""
+        out = {i: r for i, r in self.rows.items() if ids is None or i in ids}
+        if strikes:
+            out = {i: {k: v for k, v in r.items() if strikes[0] <= k <= strikes[1]} for i, r in out.items()}
+        return out
+
+    def chain_totals(self, symbol, day, expiry, strikes=None):
+        """The SQL sums of SnapshotStore.chain_totals, computed from the same rows."""
+        out = {}
+        for i, rows in self.chain_rows(symbol, strikes=strikes).items():
+            sums = {f"{s.lower()}_{f}": sum(v[s][f] for v in rows.values() if v.get(s) and v[s].get(f) is not None)
+                    for s in ("CE", "PE") for f in ("oi", "volume")}
+            out[i] = {"ce_oi": sums["ce_oi"], "pe_oi": sums["pe_oi"], "ce_vol": sums["ce_volume"], "pe_vol": sums["pe_volume"]}
+        return out
 
 
 @pytest.fixture

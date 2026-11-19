@@ -68,7 +68,8 @@ def test_sqlite_page_caches_of_many_threads_stay_inside_one_limit(tmp_path):
         pool = _readers(tmp_path / "s.db", 12)
         held = memory_trim.sqlite_mb()["sqlite_mb"]
         pool.shutdown()
-        assert held <= limit + 1.0 < free_run, (held, free_run)   # old code: no limit, ~2 MB x 12 threads
+        # the process also holds other tests' connections (a few MB, outside the limit's reach: pages in use): so a margin
+        assert held <= limit + 4.0 and held < 0.5 * free_run, (held, free_run)   # old code: no limit, ~2 MB x 12 threads
     finally:
         memory_budget.limit_sqlite_heap(memory_budget.SQLITE_HEAP_MB)
 
@@ -190,8 +191,7 @@ def _session(tmp_path, governed: bool) -> tuple[float, dict, SnapshotStore]:
     for minute in range(90):
         for symbol in symbols:
             _record(store, symbol, minute)
-            history_api.price_vs_oi(store, symbol, None, DAY, 1)
-            history_api.smart_oi(store, symbol, 5, DAY, "ALL")
+            history_api.buildup_timeline(store, symbol, 5, DAY, 5)     # holds every option row of the day, as the model does
         peak = max(peak, resident())
         if governed:
             memory_budget.relieve(data, store, resident(), 50.0, state, now=minute * 60.0)
@@ -210,5 +210,5 @@ def test_a_long_session_of_nine_indexes_stays_under_the_share_of_the_limit(tmp_p
     assert peak <= memory_budget.SHED_SHARE * 50.0 + 3.0 and peak < peak_free, (peak, peak_free)
     assert state["sheds"] >= 1 and state["released_mb"] > 0
     fresh = SnapshotStore(tmp_path / "held" / "s.db")
-    assert (history_api.price_vs_oi(store, "SENSEX", None, DAY, 1)["series"]
-            == history_api.price_vs_oi(fresh, "SENSEX", None, DAY, 1)["series"])
+    assert (history_api.buildup_timeline(store, "SENSEX", 5, DAY, 5)["timeline"]
+            == history_api.buildup_timeline(fresh, "SENSEX", 5, DAY, 5)["timeline"])

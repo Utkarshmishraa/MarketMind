@@ -101,18 +101,16 @@ def test_a_history_view_in_a_new_minute_reads_only_the_new_snapshots(tmp_path, r
     store = SnapshotStore(path, clock=lambda: NOW)
     for m in range(30):
         _record(store, m)
-    history_api.price_vs_oi(store, "NIFTY", None, DAY, 1)
-    history_api.smart_oi(store, "NIFTY", 5, DAY, "ALL")
-    assert read_from_sqlite == [(None, 30)]                         # both views share the one whole-day read
+    history_api.buildup_timeline(store, "NIFTY", 5, DAY, 5)         # the view that still needs every option row of the day
+    history_api.buildup_timeline(store, "NIFTY", 3, DAY, 5)
+    assert read_from_sqlite == [(None, 30)]                         # both share the one whole-day read
     read_from_sqlite.clear()
     _record(store, 30)
-    body = history_api.price_vs_oi(store, "NIFTY", None, DAY, 1)
-    trend = history_api.smart_oi(store, "NIFTY", 5, DAY, "ALL")
+    body = history_api.buildup_timeline(store, "NIFTY", 5, DAY, 5)
     assert [n for _, n in read_from_sqlite] == [1], f"old: the whole day again ({read_from_sqlite})"
     assert read_from_sqlite[0][0] is not None
     fresh = SnapshotStore(path)
-    assert body["series"] == history_api.price_vs_oi(fresh, "NIFTY", None, DAY, 1)["series"] and len(body["series"]) == 31
-    assert trend["candles"] == history_api.smart_oi(fresh, "NIFTY", 5, DAY, "ALL")["candles"]
+    assert body["timeline"] == history_api.buildup_timeline(fresh, "NIFTY", 5, DAY, 5)["timeline"] and body["timeline"]
 
 
 def test_a_strike_range_read_over_two_days_extends_today_and_keeps_the_earlier_day(tmp_path, read_from_sqlite):
