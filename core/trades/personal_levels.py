@@ -25,6 +25,8 @@ from trades.personal_rules import (_fmt_rupees, _iso, _parse, advisory_limits, e
 from shared.contracts.numeric import parse_number
 from urllib.parse import quote
 
+PROFIT_STEP_TARGETS = 3   # shared.contracts.option_facts.profit_steps words three targets a call (T1-T3)
+
 
 class LevelsMixin:
     def _quote_ok(self, quote_at: datetime | None, now: datetime) -> bool:
@@ -983,12 +985,26 @@ class LevelsMixin:
             except ValueError:
                 expiry = None
             g = self._greek_inputs(pos)
-            return option_facts.profit_steps(
-                avg=parse_number(pos.get("avg_price")), lot=g["lot"], ltp=g["premium"],
-                targets=(pos.get("levels") or {}).get("targets") or [], costs=costs_cfg or {},
-                cfg=type(self)._tf_cfg, now=now, side=pos.get("side"), option_type=g["side"], strike=g["strike"],
-                expiry=expiry, spot=g["spot"], iv_pct=g["iv_pct"], symbol=pos.get("underlying"),
-                exchange=pos.get("exchange"), tick=parse_number(pos.get("tick_size")))
+            # T-3933 (live 17 Nov: the ladder's Net / lot filled for Target 1-3 only, empty for Target 4..12): every
+            # target the ladder shows gets its step: the rule's extended ones and the planned grid (view_file.targets)
+            planned = target_extension.planned(pos, self._extend_cfg()) or {}
+            targets = [t for t in [*((pos.get("levels") or {}).get("targets") or []), *(planned.get("targets") or [])]
+                       if parse_number(t) is not None]
+
+            def steps(some: list) -> dict:
+                return option_facts.profit_steps(
+                    avg=parse_number(pos.get("avg_price")), lot=g["lot"], ltp=g["premium"], targets=some,
+                    costs=costs_cfg or {}, cfg=type(self)._tf_cfg, now=now, side=pos.get("side"),
+                    option_type=g["side"], strike=g["strike"], expiry=expiry, spot=g["spot"], iv_pct=g["iv_pct"],
+                    symbol=pos.get("underlying"), exchange=pos.get("exchange"), tick=parse_number(pos.get("tick_size")))
+            out = steps(targets[:PROFIT_STEP_TARGETS])
+            # the one builder words three targets a call (T1-T3): the later ones are asked the same way, three at a
+            # time, and numbered on (same charges, same delta read; no second arithmetic here)
+            for start in range(PROFIT_STEP_TARGETS, len(targets), PROFIT_STEP_TARGETS):
+                out["steps"] += [{**s, "label": f"T{start + int(s['label'][1:])}"}
+                                 for s in steps(targets[start:start + PROFIT_STEP_TARGETS])["steps"]
+                                 if s.get("kind") == "TARGET"]
+            return out
         except Exception:  # noqa: BLE001 - information only: a failed build leaves the card without steps
             log.warning("profit_steps_failed id=%s", pos.get("id"), exc_info=True)
             return None

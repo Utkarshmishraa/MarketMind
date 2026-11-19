@@ -17,7 +17,8 @@ const NOW = Date.parse('2026-11-06T11:00:00+05:30');
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim();
 const FILE = {targets: [{n: 1, price: 105, hit_at: '2026-11-06T10:05:00+05:30'}, {n: 2, price: 120, hit_at: null}],
   stop_moves: [{from: 90, to: 92, at: '2026-11-06T10:10:00+05:30', who: 'you'}],
-  profit_steps: {steps: [{label: 'T1', premium: 105, net_per_lot: 310}], underlying_label: 'approx.'},
+  // T-3933: the service sends a step for every target of the ladder (T1 and T2 here)
+  profit_steps: {steps: [{label: 'T1', premium: 105, net_per_lot: 310}, {label: 'T2', premium: 120, net_per_lot: 1435}], underlying_label: 'approx.'},
   time: {expires_today: false, dte_trading: 2, mis_applies: true, mis_square_off_at: '2026-11-06T15:20:00+05:30'},
   gtt: {status: 'ACTIVE', triggers: [92, 135]}, state_line: 'Holding above the stop; T1 reached',
   events: [{type: 'OPENED', at: '2026-11-06T09:40:00+05:30', price: 100, summary: null}]};
