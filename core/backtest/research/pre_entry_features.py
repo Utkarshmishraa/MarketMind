@@ -16,12 +16,15 @@ from __future__ import annotations
 
 import bisect
 from datetime import date, datetime
+from functools import lru_cache
 from typing import Sequence
 
 import numpy as np
 
-SESSION_OPEN_MIN = 9 * 60 + 15
-TOD_EDGES = ((9 * 60 + 15, "0915-1000"), (10 * 60, "1000-1100"), (11 * 60, "1100-1300"), (13 * 60, "1300-1430"), (14 * 60 + 30, "1430-close"))
+import shared.session
+
+TOD_EDGES = ((0, "0-45"), (45, "45-105"), (105, "105-225"), (225, "225-315"), (315, "315+"))   # minutes after the session's own open (UNCALIBRATED)
+RESAMPLE_MINUTES = [15, 30]
 RANGE_WINDOW = 20     # bars of the signal-candle average
 RANGE_FIRST_BARS = 12  # the first 60 minutes of 5-minute bars
 EMA_FAST, EMA_SLOW, EMA_LEVEL = 9, 20, 44
@@ -46,10 +49,17 @@ def ema(values: np.ndarray, period: int) -> np.ndarray:
     return out
 
 
-def tod_bucket(minute_of_day: int) -> str:
+@lru_cache(maxsize=None)
+def open_minute(day: date) -> int:
+    """Minute of the day the session's intraday grid opens, from the one session owner (special sessions included)."""
+    opened = shared.session.grid_open(day)
+    return opened.hour * 60 + opened.minute
+
+
+def tod_bucket(minutes_after_open: float) -> str:
     label = TOD_EDGES[0][1]
     for edge, name in TOD_EDGES:
-        if minute_of_day >= edge:
+        if minutes_after_open >= edge:
             label = name
     return label
 
@@ -75,14 +85,14 @@ class Series:
         self.day = [x.date() for x in local]
         self.minute = np.array([x.hour * 60 + x.minute for x in local], dtype=int)
         self.ema_level = ema(self.c, EMA_LEVEL) if n else self.c
-        self.resampled = {m: self._resample(m) for m in (15, 30)}
+        self.resampled = {m: self._resample(m) for m in RESAMPLE_MINUTES}
 
     def _resample(self, minutes: int) -> dict:
         """Completed ``minutes``-bars anchored at 09:15: (completion epoch, close) with EMA 9 and 20 of the closes."""
         done, close = [], []
         key, last = None, None
         for i in range(len(self.t)):
-            k = (self.day[i], (self.minute[i] - SESSION_OPEN_MIN) // minutes)
+            k = (self.day[i], (self.minute[i] - open_minute(self.day[i])) // minutes)
             if k != key and key is not None:
                 done.append(last[0]); close.append(last[1])
             key = k
@@ -131,8 +141,9 @@ def pre_entry(row: dict, series: Series, daily: Daily | None, vix: Daily | None,
     spot = float(series.c[i])
     local = entry_at.astimezone(series.ist)
     minute = local.hour * 60 + local.minute
-    out["tod_min"] = float(minute - SESSION_OPEN_MIN)
-    out["tod_bucket"] = tod_bucket(minute)
+    after_open = minute - open_minute(session)
+    out["tod_min"] = float(after_open)
+    out["tod_bucket"] = tod_bucket(after_open)
     out["dow"] = str(session.weekday())
     expiry = row.get("expiry")
     if expiry:

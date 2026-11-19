@@ -181,7 +181,7 @@ def test_features_do_not_move_when_a_later_bar_changes():
     again = pf.pre_entry(row, pf.Series(later, IST), pf.Daily(daily), None)
     for k, v in base.items():
         assert v == again[k] or (v != v and again[k] != again[k]), k
-    assert base["tod_min"] == 105.0 and base["tod_bucket"] == "1100-1300" and base["dte_days"] == 23.0
+    assert base["tod_min"] == 105.0 and base["tod_bucket"] == "105-225" and base["dte_days"] == 23.0
     assert base["gap_pct"] == pytest.approx((105 / 107 - 1) * 100)   # the day's open against the prior close, not a later bar
     assert base["premium_spread_pct"] == pytest.approx(5.0)
 

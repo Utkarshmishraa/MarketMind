@@ -154,7 +154,8 @@ def paper_conditional(paper: list[dict]) -> dict:
         try:
             at = _dt.fromisoformat(r["entry_at"])
             minute = at.hour * 60 + at.minute
-            r["tod_min"], r["tod_bucket"], r["dow"] = float(minute - pf.SESSION_OPEN_MIN), pf.tod_bucket(minute), str(at.weekday())
+            after = minute - pf.open_minute(at.date())
+            r["tod_min"], r["tod_bucket"], r["dow"] = float(after), pf.tod_bucket(after), str(at.weekday())
         except (TypeError, ValueError):
             r["tod_min"], r["tod_bucket"], r["dow"] = float("nan"), "NA", "NA"
         r["premium"] = r.get("entry") if r.get("entry") is not None else float("nan")
@@ -214,6 +215,8 @@ def load_table(path: Path) -> list[dict]:
         for k, kind in pf.FEATURES.items():
             if kind == "num" and r.get(k) is None:
                 r[k] = float("nan")
+        if r.get("tod_min") == r.get("tod_min"):   # the bucket always follows the current edges (a table built under older edges is re-bucketed)
+            r["tod_bucket"] = pf.tod_bucket(r["tod_min"])
     return rows
 
 
