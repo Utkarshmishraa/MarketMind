@@ -33,6 +33,8 @@ export function shortIndexName(symbol, name) {
 }
 const PRICE = new Intl.NumberFormat('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const num = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
+/** How long a page with no index prices yet counts a failed first read as still being read. */
+export const FIRST_READ_GRACE_MS = 8_000;
 export const CLOSED_PHASES = new Set(['CLOSED', 'HOLIDAY', 'EARLY', 'POSTAUCTION']);
 
 /** "IN SESSION · 3 h 19 m left", "CLOSED · opens in 14 h", "PRE-OPEN · opens in 9 min"; the clock is in the header. */
@@ -189,7 +191,11 @@ export function indicesView(status, now, phase) {
     const name = index.label;
     const prev = lastSession(r);
     const priced = r && (prev || Number.isFinite(num(r.last)));
-    const row = priced ? make(name, prev ? prev.close : r.last, prev ? prev.change_pct : r.percent_change, r.timestamp || observed, prev, prev ? prev.change : r.change)
+    // T-3728 (live 19 Nov 2026: the first seconds after a page load read "Not recorded" for every index): until the index
+    // read has answered nothing is known about any index, so a row says it is being read, never "not recorded"
+    const row = !body ? {name, last: '—', lastValue: null, change: '', tone: 'info', age: '—', ageState: 'unavailable',
+      title: `${name}: reading the price`}
+      : priced ? make(name, prev ? prev.close : r.last, prev ? prev.change_pct : r.percent_change, r.timestamp || observed, prev, prev ? prev.change : r.change)
       : {name, last: NOT_RECORDED, lastValue: null, change: '', tone: 'info', age: '—', ageState: 'unavailable', notRecorded: true,
         title: `${name}: ${NOT_RECORDED} yet (no price from the index feed)`};
     return {...row, symbol: index.symbol, short: shortIndexName(index.symbol, name)};
@@ -208,7 +214,10 @@ export function indicesView(status, now, phase) {
   const age = sharedAge(list, staleAfterS);
   // one short line (it fits the rail); the full sentence and the server's reason are its title
   let state = 'live', warn = '', warnTitle = '';
-  if (!body && status?.indicesError) {
+  // T-3728: a first read that failed a moment ago still reads as being read until the page has waited a few seconds
+  // (`startedAt`, the shell's first render): "Prices not readable yet" is for a read that stays unanswered
+  const waiting = !body && Number.isFinite(status?.startedAt) && Number.isFinite(now) && now - status.startedAt < FIRST_READ_GRACE_MS;
+  if (!body && status?.indicesError && !waiting) {
     state = 'unreadable';
     warn = 'Prices not readable yet';
     warnTitle = `Index prices could not be read: ${status.indicesError}`;
