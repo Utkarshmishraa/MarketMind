@@ -278,3 +278,85 @@ def test_the_disk_budget_warns_on_system_before_the_disks_fill(tmp_path):
     view = raw.stats()
     assert view["disk_budget"]["level"] == "act" and view["level"] == "act" and view["word"] == "Disk nearly full"
     assert any("external drive" in line for line in view["checks"])
+
+
+# -- T-4245 (live 19 Nov 2026: 'raw day 2026-11-13: 3 instruments with valid rows have no bar' every night; the day stayed whole
+# and raw_retention FAILED): contracts whose only ticks lay at 15:16-15:39 had no bar because the offline rebuild put every
+# instrument on the stock session (to 15:15), while the live collector builds a future or option on the FO session -------------
+
+def raw_day_at(tmp_path: Path, times: dict, day: date = DAY):
+    """A compacted raw day where each token's packets arrive only at the given (hour, minute) times."""
+    cache, root = tmp_path / "insight", tmp_path / "market_minds"
+    _csv(cache, "NFO", day, NFO)
+    _csv(cache, "NSE", day, NSE)
+    spool = RawSpool(root, clock=lambda: ist(day.year, day.month, day.day, 9, 20).timestamp())
+    for n, (hh, mm) in enumerate(times.pop("steady")):
+        at = ist(day.year, day.month, day.day, hh, mm, 5)
+        spool.append(at.timestamp(), 0, [packet(1001, 24050.0, at, n)])
+    for token, slots in times.items():
+        for n, (hh, mm) in enumerate(slots):
+            at = ist(day.year, day.month, day.day, hh, mm, 5)
+            spool.append(at.timestamp(), 0, [packet(token, PRICE[token], at, n)])
+    spool.close()
+    compact_day(root, day, ins.IdentityBook.for_day(cache, day, ("NSE", "NFO")))
+    return cache, root
+
+
+def reduced_bars(root: Path, day: date = DAY):
+    return pq.read_table(root / "raw" / f"date={day}" / "reduced" / rr.BARS_FILE).to_pylist()
+
+
+def test_an_option_that_only_ticked_in_the_last_minutes_gets_bars_on_the_derivatives_session(tmp_path):
+    """The root cause: 15:16-15:39 is inside the FO continuous session, so the contract has bars, none is lost."""
+    _cache, root = raw_day_at(tmp_path, {"steady": [(10, 0), (10, 1)], 2001: [(15, 16), (15, 24), (15, 39)]})
+    ledger(root)
+    out = rr.apply(root, TODAY, 10, 2.0, named, outbox=tmp_path / "outbox")
+    assert out["reduced"] == [DAY.isoformat()] and not out["failed"]
+    bars = [b for b in reduced_bars(root) if b["token"] == 2001]
+    assert [b["ts_open"].astimezone(ist(2026, 10, 26, 0, 0).tzinfo).strftime("%H:%M") for b in bars] == ["15:16", "15:24", "15:39"]
+    record = rr.read_reduced(root, DAY)
+    assert record["instruments"]["no_bar_by_design"] == 0
+
+
+def test_a_contract_whose_valid_rows_are_all_outside_its_session_is_no_bar_by_design_and_does_not_stop_the_day(tmp_path):
+    # RELIANCE option: only a 08:50 pre-open packet and a 15:55 after-close one; the future trades normally
+    _cache, root = raw_day_at(tmp_path, {"steady": [(10, 0), (10, 1)], 2001: [(8, 50), (15, 55)]})
+    ledger(root)
+    originals = raw_day_files(root, DAY)
+    out = rr.apply(root, TODAY, 10, 2.0, named, outbox=tmp_path / "outbox")
+    assert out["reduced"] == [DAY.isoformat()] and not out["failed"]
+    assert raw_day_files(root, DAY) == originals                  # nothing deleted without the archive and the external copy
+    record = rr.read_reduced(root, DAY)
+    assert record["instruments"]["no_bar_by_design"] == 1
+    assert record["instruments"]["no_bar_by_design_sample"] == ["NFO:RELIANCE26NOV1400CE"]
+    assert not [b for b in reduced_bars(root) if b["token"] == 2001]
+    # it still has its per-minute summary and its raw rows are counted in the reduced copy
+    summary = pq.read_table(root / "raw" / f"date={DAY}" / "reduced" / rr.SUMMARY_FILE).to_pylist()
+    assert {s["token"] for s in summary if s["token"] == 2001} == {2001}
+
+
+def test_an_instrument_that_traded_in_session_but_has_no_bar_still_fails_closed(tmp_path, monkeypatch):
+    """A REAL missing bar: valid rows inside the session and no bar built stops the day, nothing is written."""
+    from collector import raw_candles as rc
+    _cache, root = raw_day_at(tmp_path, {"steady": [(10, 0), (10, 1)], 2001: [(10, 5), (10, 6)]})
+    ledger(root)
+    real = rc.candles_from_raw
+
+    def lose_reliance(rows, tfs=("1m", "5m", "15m")):
+        return {k: v for k, v in real(rows, tfs).items() if "RELIANCE" not in k}
+    monkeypatch.setattr(rc, "candles_from_raw", lose_reliance)
+    originals = raw_day_files(root, DAY)
+    out = rr.apply(root, TODAY, 10, 2.0, named, outbox=tmp_path / "outbox")
+    assert out["reduced"] == [] and "1 instruments with valid rows have no bar" in out["failed"][0]["error"]
+    assert raw_day_files(root, DAY) == originals and not (root / "raw" / f"date={DAY}" / "reduced").exists()
+
+
+def test_a_day_with_no_session_schedule_never_excuses_a_missing_bar(monkeypatch):
+    from collector import raw_candles as rc
+    from collector.types import Tick
+    before_open = ist(2026, 10, 26, 8, 50).astimezone(UTC)
+    tick = Tick(token=1, symbol="X", ts_exchange=before_open, ts_recv=before_open, ltp=1.0, volume_cum=0, ltq=0,
+                prev_close=None, last_trade_time=None)
+    assert rc.can_form_bar(tick, "FO") is False                 # a known day: a pre-open tick forms no bar
+    monkeypatch.setattr(rc, "session_window", lambda day, segment="CM_CAS": None)
+    assert rc.can_form_bar(tick, "FO") is True                  # no schedule for the day: the builder fails closed, so nothing is excused
