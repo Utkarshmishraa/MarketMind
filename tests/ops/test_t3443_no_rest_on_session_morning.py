@@ -123,3 +123,59 @@ def test_the_morning_start_of_the_day_still_runs_after_a_rest_of_the_day_before(
     out = rc.start_decision(at(FRI, 8, 0), window=window, rested="2026-11-12", stack_up=False, maintenance=False,
                             attempts=[])
     assert out["action"] == "start"
+
+
+# ── T-3899 (17 Nov 2026 08:01:39 IST): the same window for a rest run by hand ───────────────────────────────────────
+# rest-log.jsonl: "rest" of session 2026-11-16 at 08:01:39, then "start ... after the morning start 08:00 IST, stack not
+# up" at 08:01:43; the collector was back at 08:03. It was `mm rest` by hand (to shrink the WSL VM for the session,
+# before T-3804 did that by itself): do_rest refused only inside the change freeze (from 08:15), so between
+# MORNING_START and FREEZE_START it stopped everything and the watchdog's morning start undid it at once.
+class HandHost:
+    def __init__(self, now: datetime):
+        self.clock, self.lines, self.commands, self.started = now, [], [], []
+
+    def run(self, argv, timeout=3600):
+        self.commands.append(list(argv))
+        return 0, "done"
+
+    def start(self, argv):
+        self.started.append(argv)
+
+    def now(self):
+        return self.clock
+
+    def say(self, line):
+        self.lines.append(line)
+
+
+def hand_rest(when: datetime, tmp_path: Path):
+    host = HandHost(when)
+    freeze = rc.POLICY.freeze_at(when, CONF, schedule=SCHEDULE)["held"]
+    code = rc.do_rest(host, "2026-11-12", state_dir=tmp_path / "state", freeze_held=freeze, conf=CONF,
+                      schedule=SCHEDULE, smoke_dir=tmp_path / "smoke")
+    return code, host
+
+
+@pytest.mark.parametrize("hh,mm", [(8, 0), (8, 1), (8, 14)])
+def test_t3899_a_rest_by_hand_after_the_morning_start_of_a_trading_day_is_refused(tmp_path, hh, mm):
+    assert rc.POLICY.freeze_at(at(FRI, hh, mm), CONF, schedule=SCHEDULE)["held"] is False   # before the freeze: old code rested
+    code, host = hand_rest(at(FRI, hh, mm), tmp_path)
+    assert code == 2 and host.commands == [] and host.started == []            # nothing stopped, no nightly suite
+    assert rc.read_marker(tmp_path / "state", rc.RESTING_FILE) is None and rows(tmp_path / "state") == []
+    assert host.lines == ["refused: 2026-11-13 is a trading day and its morning start (08:00 IST) has passed: the stack "
+                          "stays up until 15:45 IST (the watchdog would start it again at once). The night rest comes "
+                          "after the after-close chain."]
+
+
+def test_t3899_a_rest_by_hand_before_the_morning_start_and_at_night_is_as_before(tmp_path):
+    for n, when in enumerate((at(FRI, 7, 59), at(THU, 23, 30), at(FRI, 18, 0))):
+        code, host = hand_rest(when, tmp_path / str(n))
+        assert code == 0 and host.commands[0][-2:] == ["-Action", "down"], when
+        assert rc.read_marker(tmp_path / str(n) / "state", rc.RESTING_FILE)["session"] == "2026-11-12"
+
+
+def test_t3899_the_watchdog_and_the_hand_rest_read_the_same_window():
+    for when, held in ((at(FRI, 7, 59), False), (at(FRI, 8, 0), True), (at(FRI, 15, 44), True), (at(FRI, 15, 45), False)):
+        assert rc.trading_day_hold(when, CONF, SCHEDULE)["held"] is held, when
+    sat = at(FRI, 9, 0) + timedelta(days=1)
+    assert rc.trading_day_hold(sat, CONF, SCHEDULE)["held"] is False              # not a session: a hand rest runs
