@@ -10,6 +10,8 @@
 // finger dragged sideways pans the chart (horzTouchDrag); a vertical swipe still scrolls the page, because the chart box
 // is `touch-action: pan-y` with `overscroll-behavior: contain` (LiveChart.module.css .frame), so no gesture on the chart
 // drags the page sideways or chains into the document.
+import { istDateKey } from './ist-format';
+
 // The few chart-library calls used here, written out (the library is imported in one place only: lib/chart-library.js).
 export type LogicalRange = {from: number; to: number};
 type TimeScale = {getVisibleRange?: () => unknown; getVisibleLogicalRange?: () => LogicalRange | null;
@@ -85,6 +87,36 @@ export function defaultWindow(times: readonly unknown[] | null | undefined, rang
   if (!Array.isArray(times) || !times.length || !Number.isFinite(rangeStart)) return null;
   const from = times.findIndex(t => Number(t) >= rangeStart);
   return from < 0 ? null : { from, to: times.length - 1 + rightOffset };
+}
+
+/**
+ * T-4257 (owner 20 Nov 2026: "charts load far behind, not the current value, way back data on initial load"): whether the
+ * range's own first bar is among the drawn bars (a bar at or after `rangeStart`). It is not while the range's first candle
+ * is still forming (Range 1D in the first minutes of a session: the forming bar is not drawn, only the sessions before it
+ * are): `defaultWindow` then has no window, and the chart used to fit every loaded candle, six sessions ending yesterday,
+ * and never opened on today when its first candle closed. Without a finite `rangeStart` nothing is owed (true). Pure.
+ */
+export function rangeStartDrawn(times: readonly unknown[] | null | undefined, rangeStart: unknown): boolean {
+  if (!Number.isFinite(rangeStart)) return true;
+  return Array.isArray(times) && times.some(t => Number(t) >= (rangeStart as number));
+}
+
+/**
+ * T-4257: the window of the newest drawn session (its first bar to the newest bar plus the right offset), for a range whose
+ * own first bar is not drawn yet: what is current, never every loaded candle. Null when the bars are not intraday (one bar a
+ * day has no session to open on) or none are drawn. Pure.
+ */
+function newestSessionWindow(times: readonly unknown[] | null | undefined, rightOffset: number = 0): LogicalRange | null {
+  if (!Array.isArray(times) || !times.length) return null;
+  const day = (t: unknown) => istDateKey(Number(t) * 1000);
+  const last = day(times[times.length - 1]);
+  const from = times.findIndex(t => day(t) === last);
+  return from < 0 || from === times.length - 1 ? null : { from, to: times.length - 1 + rightOffset };
+}
+
+/** T-4257: the window a chart opens on: the range's own (`defaultWindow`), else, while its first bar is not drawn yet, the newest drawn session. */
+export function openingWindow(times: readonly unknown[] | null | undefined, rangeStart: unknown, rightOffset: number = 0): LogicalRange | null {
+  return defaultWindow(times, rangeStart as number, rightOffset) ?? (Number.isFinite(rangeStart) && !rangeStartDrawn(times, rangeStart) ? newestSessionWindow(times, rightOffset) : null);
 }
 
 /**

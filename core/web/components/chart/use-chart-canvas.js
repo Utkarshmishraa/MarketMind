@@ -7,7 +7,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {fixed} from '@/lib/ui-core/money.js';
 import {istDateTimeLong, istTickFormatter} from '@/lib/ist-format';
-import {barsInserted, chartInteractionOptions, defaultWindow, setLogicalRange, stepCrosshairIndex, visibleTimeRange, wireChartInteraction, wireTouchPan, zoomChart} from '@/lib/chart-interaction';
+import {barsInserted, chartInteractionOptions, openingWindow, rangeStartDrawn, setLogicalRange, stepCrosshairIndex, visibleTimeRange, wireChartInteraction, wireTouchPan, zoomChart} from '@/lib/chart-interaction';
 import {createLineSeriesAdder} from '@/lib/chart-line-series';
 import {loadChartLibrary} from '@/lib/chart-library';
 import {TREND_LINE_STYLE, indicatorColor, needsOlder, seriesPoints, trendBreakMarkers} from '@/lib/chart-history';
@@ -69,7 +69,7 @@ export function useChartCanvas({decided, timeSync, d, drawnLive, pairAlign, alig
   const containerRef = useRef(null), chartRef = useRef(null), seriesRef = useRef({}), linesRef = useRef([]), markersRef = useRef(null);
   const derivedRef = useRef(null), crossRef = useRef(null), armedRef = useRef(false), olderRef = useRef(onOlder);
   const stretchRef = useRef({on: {}, other: false}), resetRef = useRef(() => {}), pendingFocus = useRef(null);
-  const fitKey = useRef(''), drawnBars = useRef(null), replayScrolled = useRef(false), focusPainted = useRef(null);
+  const fitKey = useRef(''), owedWindow = useRef(''), drawnBars = useRef(null), replayScrolled = useRef(false), focusPainted = useRef(null);
   const [ready, setReady] = useState(false);
   const [paintedKey, setPaintedKey] = useState('');
   const [readout, setReadout] = useState('');
@@ -192,8 +192,12 @@ export function useChartCanvas({decided, timeSync, d, drawnLive, pairAlign, alig
     // T-3886: a new view opens on its range's window (1D: today's session), as Fit does; the earlier context stays to the
     // left. A pair's shared bar times arrive after that paint and put bars between the drawn ones: the SAME window opens
     // again on them (it was a fit of every loaded candle: six sessions on 1D) until the trader moves the chart
-    const first = fitKey.current !== viewKey, times = bars.map(c => c.time);
-    if (d.closed.length && (first || (pairAlign && !armedRef.current && barsInserted(drawnBars.current, times)))) { resetRef.current(!first); fitKey.current = viewKey; }
+    // T-4257 (owner 20 Nov: "charts load far behind"): a range whose first candle is still forming is OWED its window; the newest
+    // drawn session opens meanwhile (never every loaded candle) and the range's own window opens once its first bar is drawn
+    const first = fitKey.current !== viewKey, times = bars.map(c => c.time), idle = !armedRef.current;
+    if (d.closed.length && (first || (idle && (owedWindow.current === viewKey || (pairAlign && barsInserted(drawnBars.current, times)))))) {
+      resetRef.current(!first); fitKey.current = viewKey; owedWindow.current = rangeStartDrawn(times, rangeStart) ? '' : viewKey;
+    }
     drawnBars.current = {count: times.length, last: times.at(-1)};
     if (replayLink && !replayScrolled.current && d.closed.length && d.closed[0].time <= replayLink.at && d.closed.at(-1).time >= replayLink.at) {
       replayScrolled.current = true;
@@ -230,7 +234,7 @@ export function useChartCanvas({decided, timeSync, d, drawnLive, pairAlign, alig
       setFocusedLevel(null);
       try { chart.priceScale('right').setAutoScale(true); } catch { /* not laid out yet */ }
     }
-    const win = defaultWindow((seriesRef.current.candle?.data() || []).map(b => b.time), rangeStart, RIGHT_OFFSET);
+    const win = openingWindow((seriesRef.current.candle?.data() || []).map(b => b.time), rangeStart, RIGHT_OFFSET);
     if (!setLogicalRange(chart, win)) chart.timeScale().fitContent();
   };
   const onZoom = useCallback(direction => {
