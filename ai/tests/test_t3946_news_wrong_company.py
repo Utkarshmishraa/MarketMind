@@ -52,7 +52,8 @@ def test_the_central_bank_in_a_lede_is_not_bank_of_india():
 
 def test_a_headline_about_another_entity_does_not_take_the_company_of_its_lede():
     got = tags(NSE_HIGH, NSE_HIGH_LEDE)
-    assert got["symbols"] == [] and got["mentions"] == ["BSE"]             # old: symbols ['BSE'] (RESOLVED, summary)
+    # old: symbols ['BSE'] (RESOLVED, summary). T-4084: the lede names the Bankex index, tagged as any index the lede names
+    assert got["symbols"] == ["BANKEX"] and got["mentions"] == ["BSE"]
     assert got["entity"]["status"] == "MULTIPLE" and got["entity"]["symbol"] is None
     sml = tags("SML Mahindra Rights Issue Details: ₹1,450 crore offer opens on 24 November",
                "Mahindra & Mahindra, the promoter, will subscribe to its full entitlement.")
@@ -67,7 +68,7 @@ def test_the_sensex_as_the_bse_benchmark_is_the_index_not_bse_ltd():
                "The 30-share BSE benchmark rose 420 points; the BSE barometer had slipped on Monday.")
     assert "BSE" not in got["symbols"] and "BSE" not in got["mentions"]    # old: mentions ['BSE'], and BSE's story
     assert tags("Markets close higher", "The 30-share BSE benchmark rose 420 points.")["symbols"] == []   # old: ['BSE']
-    assert tags("BSE gets US regulator's approval to offer BANKEX futures")["symbols"] == ["BSE"]
+    assert tags("BSE gets US regulator's approval to offer BANKEX futures")["symbols"] == ["BSE", "BANKEX"]   # T-4084: the index too
 
 
 def test_other_bodies_called_sbi_and_mahindra_logistics_tag_nothing():
