@@ -21,7 +21,10 @@ through pre-registered variants and the existing promote / backtest gate, approv
 """
 from __future__ import annotations
 
+import json
+from datetime import date
 from functools import lru_cache
+from pathlib import Path
 from statistics import median
 
 from ideas import reward_risk
@@ -37,6 +40,24 @@ CELL_KEYS = ("family", "rule_version", "gate_verdict", "split")
 def _settings() -> dict:
     from backtest.baseline import settings
     return settings()
+
+
+def catalogue_lot(symbol: str, session: str | None) -> tuple[int | None, str | None]:
+    """The lot of ``symbol`` in the dated NSE lots file (stocks, backtest/data/fo_lots.json) or the instrument table
+    (indices, config/instruments.yaml, which may be stale: labelled). Never raises: (None, None) when unknown."""
+    try:
+        from ideas.instruments import get_registry
+        inst = get_registry().config_instrument(str(symbol))
+        if inst is not None and inst.lot_size:
+            return int(inst.lot_size), "instrument table (config, may be stale)"
+        from backtest.core.data import FoLots
+        path = Path(__file__).resolve().parents[1] / "backtest" / "data" / "fo_lots.json"
+        lots = FoLots(json.loads(path.read_text(encoding="utf-8")))
+        day = date.fromisoformat(str(session))
+        found = lots.lot(str(symbol), day, day)
+        return (found[0], f"NSE F&O bhavcopy lot file ({found[1].lower()})") if found else (None, None)
+    except Exception:   # a lookup that cannot run is a missing cross-check, never a failed read
+        return None, None
 
 
 def split_of(sessions: list[str]) -> tuple[dict[str, str], dict]:

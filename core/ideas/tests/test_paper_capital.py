@@ -147,9 +147,11 @@ def test_the_endpoint_returns_the_chosen_capital_and_every_scenario(tmp_path):
     assert [s["capital_rupees"] for s in body["scenarios"]] == [100000, 200000, 300000, 400000, 500000]
     assert body["scenarios"][0]["risk_budget"]["net_rupees"] == 1500.0 and body["scenarios"][1]["risk_budget"]["lots"] == 11
     assert body["rules"]["heat_and_daily_limit_status"].startswith("UNCALIBRATED")
+    assert set(body["family_names"]) == {"X", "Y"} and all(body["family_names"].values())   # a plain name for every family
     assert body["sessions"] == {"from": DAY, "to": DAY, "count": 1}
     nifty = [i for i in body["instruments"] if i["symbol"] == "NIFTY"][0]
     assert nifty["one_lot_risk_rupees"] == 100 and "100000" in nifty["pass_by_capital"]
+    assert nifty["lot_size"] == 10 and nifty["lot_check"] == "differs"   # the recorded lot is cross-checked with the instrument table
     assert client.get("/api/ideas/paper-capital?capital=5").status_code == 422
     default = client.get("/api/ideas/paper-capital").json()
     assert default["capital_rupees"] == 100000

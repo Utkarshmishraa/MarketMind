@@ -25,10 +25,8 @@ loss limit): they are shown with the result.
 from __future__ import annotations
 
 import heapq
-import json
 import re
 from collections import Counter, defaultdict
-from datetime import date
 from pathlib import Path
 from statistics import median
 
@@ -36,6 +34,7 @@ import yaml
 
 from ideas import clock as clk
 from ideas.paper_ledger import LABEL, LIVE, PaperLedger, equity_notional, equity_quantity
+from ideas.paper_scores import catalogue_lot   # the one ideas module allowed to read the backtest package (owners.yaml, T-3004)
 from shared.contracts.numeric import to_float
 
 SCHEMA = "paper_capital/1"
@@ -250,24 +249,6 @@ def window(conn, sessions: int) -> tuple[list[str], list[dict]]:
     return sorted(names), [dict(r) for r in cur]
 
 
-def _catalogue_lot(symbol: str, session: str | None) -> tuple[int | None, str | None]:
-    """The lot of ``symbol`` in the dated NSE lots file (stocks, backtest/data/fo_lots.json) or the instrument table
-    (indices, config/instruments.yaml, which may be stale: labelled). Never raises: (None, None) when unknown."""
-    try:
-        from ideas.instruments import get_registry
-        inst = get_registry().config_instrument(str(symbol))
-        if inst is not None and inst.lot_size:
-            return int(inst.lot_size), "instrument table (config, may be stale)"
-        from backtest.core.data import FoLots
-        path = Path(__file__).resolve().parents[1] / "backtest" / "data" / "fo_lots.json"
-        lots = FoLots(json.loads(path.read_text(encoding="utf-8")))
-        day = date.fromisoformat(str(session))
-        found = lots.lot(str(symbol), day, day)
-        return (found[0], f"NSE F&O bhavcopy lot file ({found[1].lower()})") if found else (None, None)
-    except Exception:   # a lookup that cannot run is a missing cross-check, never a failed read
-        return None, None
-
-
 def instruments(rows: list[dict], capitals: list[float], cfg: dict, limit: int = 30) -> list[dict]:
     """Per underlying (option BUY ideas with a figure): the lot, what one lot costs and risks (medians), the capital where
     one lot fits the risk budget, and for each capital how many of its ideas pass the size test (one lot within the risk
@@ -282,7 +263,7 @@ def instruments(rows: list[dict], capitals: list[float], cfg: dict, limit: int =
     for symbol, items in by.items():
         risks, costs = [u["risk"] for u in items], [u["cost"] for u in items]
         latest = max(items, key=lambda u: u["at"])
-        cat, source = _catalogue_lot(symbol, latest["session"])
+        cat, source = catalogue_lot(symbol, latest["session"])
         out.append({"symbol": symbol, "ideas": len(items), "lot_size": latest["recorded_lot"],
                     "catalogue_lot": cat, "catalogue_source": source,
                     "lot_check": None if cat is None else ("same" if cat == latest["recorded_lot"] else "differs"),
@@ -293,6 +274,21 @@ def instruments(rows: list[dict], capitals: list[float], cfg: dict, limit: int =
                                         for c in capitals}})
     out.sort(key=lambda r: (-r["ideas"], r["symbol"]))
     return out[:limit]
+
+
+def family_names(families: list[str]) -> dict[str, str]:
+    """{family: plain name}: the family register's labels and the My strategy setups' names, else the name derived from the
+    id (never a bare register id on screen). A file that cannot be read gives none of its names."""
+    from ideas.ideas.paper_today import derived_name
+    names: dict[str, str] = {}
+    try:
+        from ideas.desk_view_trigger import family_names as register_names
+        names.update(register_names())
+        from ideas.ideas import my_strategies
+        names.update({s.family: s.name for s in my_strategies.parse_file().strategies if s.name})
+    except Exception:   # an unreadable file: its families take the derived name
+        pass
+    return {f: names.get(f) or derived_name(f) for f in families}
 
 
 def view(ledger: PaperLedger, capital: float | None = None) -> dict:
@@ -329,6 +325,7 @@ def view(ledger: PaperLedger, capital: float | None = None) -> dict:
                       "order": "ideas are taken in entry-time order and compete for cash and open risk"},
             "sessions": {"from": names[0], "to": names[-1], "count": len(names)},
             "total": chosen["total"], "families": chosen["families"],
+            "family_names": family_names([f["family"] for f in chosen["families"]]),
             "one_lot_each": replay(rows, capital, cfg, ONE_LOT)["total"],
             "scenarios": table, "scenario_rupees": capitals,
             "instruments": instruments(rows, capitals, cfg),
