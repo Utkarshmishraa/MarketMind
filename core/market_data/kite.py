@@ -81,6 +81,15 @@ REFUSED = "REFUSED"
 # 429; the key that answered 429 leaves the bulk rotation for kite_limits.yaml ``bulk_spread.bench_seconds_after_429``
 # (logged once); a 403 TokenException hands the read on as before; one key logged in = exactly as before; urgent and
 # normal reads keep the fixed routing above. ``bulk_spread.enabled`` (default on, owner) turns the spreading off.
+# Owner decision 19 Nov 2026 (T-3857, "spread quotes across both Kite keys"), after the 17 Nov finding that Account B's key
+# took every quote while A's quote budget sat idle: QUOTE reads (every lane) and urgent / normal HISTORY reads go on the
+# logged-in key with the most free budget in their family (``_by_free_budget``), each key through its OWN family budget, so
+# no key exceeds its own documented limit; a read answered 429 is sent ONCE more on the other key (never a storm: one
+# retry, that key's own rest and budget apply, else the labelled RATE_LIMITED answer stands). This replaces the
+# committee review's "never moves on 429" for these reads only (the owner's decision, with the per-key budgets above as the
+# reason); account reads, bulk history (D2 above) and one-key machines keep the rules above. kite_limits.yaml ``read_spread``.
+READ_SPREAD_FAMILIES = ("quote", "historical")
+HISTORY_PATH = "/instruments/historical"
 RATE_LIMIT_WAIT_MAX_S = 5.0
 RATE_LIMITED = "RATE_LIMITED"
 # T-3506: market-data's own queue for a Kite slot was full or waited past the caller lane's limit (kite_limits.yaml
@@ -137,6 +146,26 @@ def load_bulk_spread(path: Path | None = None) -> dict:
     if isinstance(bench, bool) or not isinstance(bench, (int, float)) or not 0 < bench <= 3600:
         raise ValueError(f"{path}: bulk_spread.bench_seconds_after_429 must be a number in (0, 3600]")
     return {"enabled": block["enabled"], "bench_seconds_after_429": float(bench)}
+
+
+def load_read_spread(path: Path | None = None) -> dict:
+    """Owner decision 19 Nov 2026 (T-3857): kite_limits.yaml ``read_spread``: ``enabled`` (true / false), ``families``
+    (a non-empty list of quote / historical) and ``sticky_slack_seconds`` (a number in [0, 60]). A missing or malformed
+    block is an error."""
+    import yaml
+    import kite_limiter
+    path = path or kite_limiter.LIMITS_FILE
+    block = (yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}).get("read_spread")
+    if not isinstance(block, dict) or not isinstance(block.get("enabled"), bool):
+        raise ValueError(f"{path}: read_spread needs enabled: true|false, families and sticky_slack_seconds")
+    families = block.get("families")
+    if (not isinstance(families, list) or not families
+            or any(f not in READ_SPREAD_FAMILIES for f in families)):
+        raise ValueError(f"{path}: read_spread.families must be a non-empty list of {', '.join(READ_SPREAD_FAMILIES)}")
+    slack = block.get("sticky_slack_seconds")
+    if isinstance(slack, bool) or not isinstance(slack, (int, float)) or not 0 <= slack <= 60:
+        raise ValueError(f"{path}: read_spread.sticky_slack_seconds must be a number in [0, 60]")
+    return {"enabled": block["enabled"], "families": tuple(families), "sticky_slack_seconds": float(slack)}
 
 
 log = logging.getLogger(__name__)
@@ -281,6 +310,14 @@ class KiteClient:
         self._bulk_turn = 0
         self._bulk_benched: dict[str, float] = {}
         self.bulk_spread_by_account: dict[str, int] = {}
+        # owner decision 19 Nov 2026 (T-3857): quote and urgent / normal history reads go on the key with the most free
+        # budget; per account, the reads placed on it by that choice and the reads it took over after the other key's 429
+        self.read_spread = load_read_spread()
+        self._spread_turn = 0
+        self._waiting: dict[tuple[str, str], int] = {}      # (account, family) -> reads of this process waiting for a slot
+        self._affinity: dict[str, str] = {}                  # instrument token -> the key its candle reads stay on
+        self.read_spread_by_account: dict[str, int] = {}
+        self.took_over_by_account: dict[str, int] = {}
         from market_data.history_days import HistoryDays
         # T-1520: history held by (token, interval, day): completed days kept on disk, today's completed bars only,
         # one Kite call per missing range, identical misses in flight share it.
@@ -491,12 +528,31 @@ class KiteClient:
                   and self.bulk_spread["enabled"] and len(keys) > 1)
         if spread:
             keys = self._bulk_rotation(keys)
+        # owner decision 19 Nov 2026 (T-3857): the key with the most free budget in the family; one retry after a 429
+        placed = (not spread and account is None and send is None and len(keys) > 1 and self.read_spread["enabled"]
+                  and family in self.read_spread["families"] and (family == "quote" or path.startswith(HISTORY_PATH)))
+        if placed:
+            keys = self._by_free_budget(keys, family, path)
+        first_429: tuple[httpx.Response, str] | None = None
         while True:
-            account, api_key, token, fingerprint = self._pick(keys)
             try:
-                await self._rest(family, account)
-                r = await self._send_on(account, api_key, token, fingerprint, path, params, family, lane, send)
+                account, api_key, token, fingerprint = self._pick(keys)
+            except KiteError:
+                if first_429 is not None:               # the one retry has no usable key: the first answer stands
+                    return first_429
+                raise
+            slot = (account, family)
+            self._waiting[slot] = self._waiting.get(slot, 0) + 1
+            try:
+                try:
+                    await self._rest(family, account)
+                    r = await self._send_on(account, api_key, token, fingerprint, path, params, family, lane, send)
+                except KiteError:
+                    if first_429 is None:
+                        raise
+                    return first_429                    # the retry could not be sent (resting key, busy queue): RATE_LIMITED
             finally:
+                self._waiting[slot] -= 1
                 # T-3858: a re-try of a rejected token is over (answered or not): its answer says what the token is
                 # now (a 403 TokenException starts a new window below or in _answer; a 200 forgets the rejection)
                 self._rechecks.pop(fingerprint, None)
@@ -507,9 +563,17 @@ class KiteClient:
                 self._note("http_429", account)
                 if spread:
                     self._bench(account)
-                # committee review 13 Nov 2026: the key rests; the read is answered RATE_LIMITED, never re-sent elsewhere.
+                # committee review 13 Nov 2026: the key rests; the read is answered RATE_LIMITED, never re-sent elsewhere
+                # (except the spread reads below, owner decision 19 Nov 2026).
                 # T-3441: the rest goes in the key's shared slot, so every process waits it out on this key
                 self._rest_key(family, account, r)
+                if placed and first_429 is None and others:
+                    # owner decision 19 Nov 2026 (T-3857): ONE retry on the other key, through its own budget and rest
+                    first_429 = (r, fingerprint)
+                    keys = others
+                    self.took_over_by_account[others[0][0]] = self.took_over_by_account.get(others[0][0], 0) + 1
+                    self._note_http(family, "resent")
+                    continue
                 return r, fingerprint
             if r.status_code == 403 and _error_type(r) == "TokenException" and others:
                 self._set_rejected(fingerprint, True)    # T-3391: this key's session ended; the other key reads it
@@ -518,6 +582,34 @@ class KiteClient:
                 keys = others
                 continue
             return r, fingerprint
+
+    def _by_free_budget(self, keys: list[tuple[str, str, str]], family: str, path: str) -> list[tuple[str, str, str]]:
+        """Owner decision 19 Nov 2026 (T-3857): ``keys`` with the key that has the most free budget in ``family`` first,
+        the rest after it by the same measure. A key's queue is the seconds until its next free slot in the shared limiter
+        (``kite_limiter.rest_left``: every process's grants and any 429 rest) plus this process's reads still waiting for a
+        slot, one slot's spacing each. The smallest queue wins; keys level (both idle) take turns, the lane's own order
+        first. A candle read keeps its instrument on one key (``_affinity``) unless that key's queue is longer than the
+        best one's by more than ``sticky_slack_seconds``; a quote is a stateless snapshot and has no affinity. A key whose
+        token Kite rejected is left to ``_pick`` (it skips it)."""
+        import kite_limiter
+        keys = [k for k in keys if not self._is_rejected(hashlib.sha256(k[2].encode()).hexdigest()[:16])] or keys
+        step = kite_limiter.interval(family)
+        queue = {k[0]: kite_limiter.rest_left(family, None if k[0] == PRIMARY_ACCOUNT else k[0])
+                 + self._waiting.get((k[0], family), 0) * step for k in keys}
+        best = min(queue.values())
+        level = [k for k in keys if queue[k[0]] - best < 1e-3]
+        subject = path.split("/")[3] if family == "historical" and path.count("/") >= 3 else None
+        chosen = level[self._spread_turn % len(level)]
+        self._spread_turn += 1
+        kept = self._affinity.get(subject) if subject else None
+        if kept in queue and queue[kept] - best <= self.read_spread["sticky_slack_seconds"]:
+            chosen = next(k for k in keys if k[0] == kept)
+        if subject:
+            if len(self._affinity) > QUOTE_CACHE_PRUNE_AT:   # the same bound as the quote cache's (a universe of symbols)
+                self._affinity.clear()                   # a bound on memory; a placement is only a preference
+            self._affinity[subject] = chosen[0]
+        self.read_spread_by_account[chosen[0]] = self.read_spread_by_account.get(chosen[0], 0) + 1
+        return [chosen] + sorted((k for k in keys if k is not chosen), key=lambda k: queue[k[0]])
 
     def _bulk_rotation(self, keys: list[tuple[str, str, str]]) -> list[tuple[str, str, str]]:
         """Owner decision D2: the keys of one bulk history read, the next key in the round-robin first. A key benched

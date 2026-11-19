@@ -171,12 +171,16 @@ def test_urgent_and_normal_lanes_are_never_spread(keys, caller):
     assert client.bulk_spread_by_account == {}
 
 
-def test_bulk_quotes_and_account_reads_are_never_spread(keys):
+def test_bulk_quotes_are_not_in_the_bulk_history_rotation(keys):
+    """Bulk QUOTES are not this rotation (T-3857, 19 Nov 2026: quotes go on the key with the most free budget, own test
+    file test_t3857_read_spread.py): the bulk history counters stay empty. Account reads never move."""
     _, _, tmp = keys
     kite = Kite()
     client = KiteClient(tmp, client=kite)
     reads(client, 3, path="/quote")
-    assert kite.seen == ["tokA"] * 3                                # bulk lane, tracked key first, fixed (not history)
+    assert kite.seen == ["tokA", "tokB", "tokA"] and client.bulk_spread_by_account == {}
+    reads(client, 2, path="/user/margins")
+    assert kite.seen[3:] == ["tokB", "tokB"]                        # account reads: the book's key alone
 
 
 def test_the_switch_off_keeps_the_fixed_bulk_routing(keys, monkeypatch):

@@ -723,9 +723,14 @@ def key_counters(kite) -> dict:
     calls = getattr(kite, "calls_by_account", {}) or {}
     moved = getattr(kite, "spills_by_account", {}) or {}
     limited = getattr(kite, "rate_limited_by_account", {}) or {}
+    placed = getattr(kite, "read_spread_by_account", {}) or {}
+    took = getattr(kite, "took_over_by_account", {}) or {}
+    # owner decision 19 Nov 2026 (T-3857): reads the free-budget choice placed on the key, reads it took over after the
+    # other key's 429
     return {a.id: {"logged_in": a.id in logged, "calls_since_start": calls.get(a.id, 0),
                    "moved_away": dict(moved.get(a.id) or {"session_ended": 0}),
-                   "http_429": limited.get(a.id, 0)} for a in ACCOUNTS}
+                   "http_429": limited.get(a.id, 0), "spread_reads": placed.get(a.id, 0),
+                   "took_over_429": took.get(a.id, 0)} for a in ACCOUNTS}
 
 
 def kite_keys_status(kite, usage: dict | None = None) -> dict:
@@ -741,17 +746,24 @@ def kite_keys_status(kite, usage: dict | None = None) -> dict:
     counters = key_counters(kite)
     rows = [{"account": a.id, "label": a.label, "role": a.role, "logged_in": a.id in logged,
              "calls": calls.get(a.id, 0), "moved_away": counters[a.id]["moved_away"],
-             "http_429": counters[a.id]["http_429"], "use": use.get(a.id),
+             "http_429": counters[a.id]["http_429"], "spread_reads": counters[a.id]["spread_reads"],
+             "took_over_429": counters[a.id]["took_over_429"], "use": use.get(a.id),
              "note": None if a.id in logged else
              (f"{a.label} is not logged in: its share of the Kite request budget is missing"
               + (", every read runs on the other key" if logged else ""))} for a in ACCOUNTS]
     spread = getattr(kite, "bulk_spread", None) or {}
+    reads = getattr(kite, "read_spread", None) or {}
     return {"accounts": rows, "running_on": next((r["label"] for r in rows if order and r["account"] == order[0]), None),
             "moved_reads": dict(getattr(kite, "spills", {}) or {}),
             # owner decision D2: bulk history reads handed to each key in turn, and the keys out of the turn after a 429
             "bulk_history_spread": {"enabled": bool(spread.get("enabled")),
                                     "reads_by_account": dict(getattr(kite, "bulk_spread_by_account", {}) or {}),
-                                    "benched": sorted(getattr(kite, "_bulk_benched", {}) or {})}}
+                                    "benched": sorted(getattr(kite, "_bulk_benched", {}) or {})},
+            # owner decision 19 Nov 2026 (T-3857): quote and urgent / normal history reads go on the key with the most
+            # free budget in their family
+            "read_spread": {"enabled": bool(reads.get("enabled")), "families": list(reads.get("families") or ()),
+                            "reads_by_account": dict(getattr(kite, "read_spread_by_account", {}) or {}),
+                            "took_over_429_by_account": dict(getattr(kite, "took_over_by_account", {}) or {})}}
 
 
 def kite_reset_day(now=None) -> str:

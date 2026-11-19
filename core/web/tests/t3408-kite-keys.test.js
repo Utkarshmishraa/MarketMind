@@ -29,6 +29,15 @@ describe('Kite API use per key', () => {
     expect(rows[1].title).toContain('1 answered 429');
   });
 
+  it('T-3857: a key that took reads over after the other key answered 429 says so, and its title names the spread', () => {
+    const out = { ...USAGE, keys: [{ ...USAGE.keys[0], spread_reads: 12, took_over_429: 2 }, { ...USAGE.keys[1], spread_reads: 9 }] };
+    const rows = kiteUsageRows(out);
+    expect(rows[0].text).toBe('Quotes 3/60 · History 150/180 · Other 4/600 a min · 2 moved · took 2 over after a 429');
+    expect(rows[0].title).toContain('12 quote and candle reads placed here because this key had the most free budget, 2 taken over');
+    expect(rows[1].text).not.toContain('took');                           // nothing taken over: the line is unchanged
+    expect(rows[1].title).toContain('9 quote and candle reads placed here');
+  });
+
   it('a key not logged in says so; one key keeps the three family rows', () => {
     const out = { ...USAGE, keys: [USAGE.keys[0], { ...USAGE.keys[1], logged_in: false }] };
     expect(kiteUsageRows(out)[1]).toMatchObject({ text: 'not logged in', tone: 'action' });

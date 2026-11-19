@@ -72,6 +72,8 @@ def test_t3408_market_data_notes_spills_and_429s_on_the_key_and_health_shows_eac
     monkeypatch.setattr(kite_limiter, "acquire", acquire)
     kite = Kite({"tokB": [RATE, OK]})
     client = KiteClient(shared_dir, client=kite)
+    client.read_spread = {**client.read_spread, "enabled": False}          # T-3857 (19 Nov 2026) moves a quote 429 to the
+                                                                            # other key; with the switch off it never does
 
     async def go():
         CALLER.set("ideas")
