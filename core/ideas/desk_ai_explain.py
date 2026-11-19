@@ -236,18 +236,22 @@ def build_router(live_store, *, answer_fn: Callable[..., Awaitable[dict]] | None
         ev = idea_evidence(idea, {"mode": mode.upper(), "note": "no computed review requested for this short explanation"},
                            quote)
         out = await _answer(EXPLAIN_IDEA_Q, ev, "desk_explain")
-        explainer = await explainer_for(idea["idea_id"])
         if contradicts_direction(out.get("answer", ""), ev["idea"].get("direction")):
-            return {**unavailable("the AI answer named the opposite market view of this card, so it is not shown"),
-                    **explainer}
+            return unavailable("the AI answer named the opposite market view of this card, so it is not shown")
         # T-2671: the quote this answer was written from, so a cached read can tell when the card moved on
         return finish(out.get("answer", ""), out, {"subject": {"idea_id": idea["idea_id"]},
-                                                   "quote_basis": quote_basis(ev["idea"]["card_state"]), **explainer})
+                                                   "quote_basis": quote_basis(ev["idea"]["card_state"])})
+
+    # T-3790 (live 17 and 19 Nov 2026: the code-template note never reached the reader): the template is written by code
+    # in ai, with no language model, so it is read apart from the model-written note - never inside its generation, never
+    # behind the one-model-request lock - and rides on every answer of the route (ready, pending, off, unavailable).
+    # cards: (alert, score) -> (clock, card or None); a card that came is kept CACHE_SECONDS, a failed read FAILED_HOLD_S.
+    cards: dict[tuple, tuple[float, dict | None]] = {}
 
     async def explainer_for(idea_id: str) -> dict:
         """T-3656: {"explainer": block} of the idea's newest alert snapshot ({} while the explainer is off or the idea
-        has no snapshot). The verdict is the numeric score's; the Round 3 explainer only adds words (or "explanation
-        unavailable"). Runs inside the one generation worker, so the GPU still takes one model request at a time."""
+        has no snapshot). The verdict is the numeric score's; ai's code template only adds words (or "explanation
+        unavailable")."""
         from ideas.alerts import second_opinion as so
         if so.settings().get("explainer", "owner") == "off":
             return {}
@@ -258,8 +262,17 @@ def build_router(live_store, *, answer_fn: Callable[..., Awaitable[dict]] | None
         snap = await asyncio.to_thread(read)
         if snap is None:
             return {}
-        card = (await asyncio.to_thread(explain_fn, snap["facts"], snap["score"])
-                if so.numeric_verdict(snap["score"]) else None)   # review C F-6: no measured skill, no AI call
+        card = None
+        if so.numeric_verdict(snap["score"]):   # review C F-6: no measured skill, no words asked for
+            key = (snap["alert_id"], json.dumps(snap["score"], sort_keys=True, default=str))
+            hit = cards.get(key)
+            if hit and clock() - hit[0] < (CACHE_SECONDS if hit[1] is not None else FAILED_HOLD_S):
+                card = hit[1]
+            else:
+                card = await asyncio.to_thread(explain_fn, snap["facts"], snap["score"])
+                if len(cards) >= CACHE_MAX:
+                    cards.clear()
+                cards[key] = (clock(), card)
         return {"explainer": so.explainer_block(snap, card)}
 
     async def generate(make: Callable[[], Awaitable[dict | None]]) -> dict | None:
@@ -367,14 +380,13 @@ def build_router(live_store, *, answer_fn: Callable[..., Awaitable[dict]] | None
     @router.get("/api/ideas/desk/ai/explain")
     async def desk_ai_explain(request: Request, idea_id: str = Query(min_length=1, max_length=120),
                               mode: str = Query(default="live", pattern="^live$")):
-        """The note, with the T-3656 explainer block only for a viewer the owner-only flag lets see it (the web server
-        marks the owner's read: ask_contract.OWNER_READ_HEADER)."""
+        """The note, with the T-3656 explainer block (the code-template note, T-3790) only for a viewer the owner-only
+        flag lets see it (the web server marks the owner's read: ask_contract.OWNER_READ_HEADER)."""
         from ideas.alerts import second_opinion as so
         from ideas.ask_contract import OWNER_READ_HEADER
         body = await explain_answer(idea_id, mode)
-        if isinstance(body, dict) and "explainer" in body and not so.explainer_shown(
-                so.settings(), request.headers.get(OWNER_READ_HEADER) == "1"):
-            body = {k: v for k, v in body.items() if k != "explainer"}
+        if isinstance(body, dict) and so.explainer_shown(so.settings(), request.headers.get(OWNER_READ_HEADER) == "1"):
+            body = {**body, **await explainer_for(idea_id)}   # T-3790: on every answer, the model's note ready or not
         return body
 
     async def explain_answer(idea_id: str, mode: str):
