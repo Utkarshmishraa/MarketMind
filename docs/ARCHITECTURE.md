@@ -1013,6 +1013,13 @@ dev gate and the release gate learn the new top-level folder; `docs/architecture
   decides, proposal 2 % of capital) never breached; per-trade risk (proposal 1 % of capital; if one lot exceeds it the capital is
   too small, the rule stays); drawdown stop (proposal 10 % peak to trough) halts until the owner re-arms; kill-switch and
   token-expiry drills passed.
+- **Capital (owner, 19 Nov 2026 21:00: the first automated capital is 1 lakh):** the paper-capital replay
+  (`GET /api/ideas/paper-capital`, core/config/paper_capital.yaml) shows that at 1 lakh and 0.5 % risk (500 rupees) one lot's stop
+  risk (median about 3,262 rupees, as reported by the replay on 19 Nov; the route is not on the live build yet) exceeds the risk
+  budget, the heat cap and the 2 % daily loss limit (both UNCALIBRATED), so almost nothing is tradable by rule. Before stage 1
+  the owner decides: a larger capital (about 650,000 rupees for the median lot at 0.5 %), a larger per-trade risk, or a narrower
+  set of cheaper contracts; the order layer's daily entry-value cap must be at most the capital (the stage-0 cap of 500,000 rupees
+  exceeds 1 lakh).
 - **Orders per second:** our ceiling 1 a second; the threshold above which exchange registration applies is 10 a second per client
   (Zerodha, UNVERIFIED against the NSE text).
 - **Owner decisions:** account, capital, max daily loss, per-trade risk, drawdown stop, which families, long options only or also

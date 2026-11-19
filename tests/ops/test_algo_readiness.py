@@ -79,6 +79,39 @@ def test_dry_run_measure_counts_only_sessions_with_orders_and_finds_the_worst_lo
     assert measure["worst_closed_gross_rupees"] == -4200.0 and measure["orders_sent"] == 0
 
 
+def _paper_capital(capital=100000):
+    return {"status": "OK", "capital_rupees": capital, "sessions": {"count": 25},
+            "rules": {"risk_per_trade_pct": 0.5, "risk_budget_rupees": capital * 0.005, "heat_cap_pct": 2.0,
+                      "daily_loss_limit_pct": 2.0},
+            "total": {"ideas": 200, "taken": 12, "skipped": {"NOT_AFFORDABLE_RISK": 150}, "net_rupees": 900.0,
+                      "max_drawdown_pct": 1.5, "worst_day": {"session": "2026-11-12", "rupees": -800.0, "pct": -0.8}},
+            "instruments": [{"symbol": "NIFTY", "ideas": 8, "one_lot_risk_rupees": 3262,
+                             "pass_by_capital": {"100000": 1, "200000": 8}},
+                            {"symbol": "X", "ideas": 2, "one_lot_risk_rupees": 400, "pass_by_capital": {"100000": 2}}]}
+
+
+def test_a_one_lakh_start_shows_one_lot_over_the_risk_budget_heat_cap_and_daily_loss_limit():
+    pc = ar.paper_capital_measure(_paper_capital())
+    assert pc["risk_budget"] == 500.0 and pc["daily_loss_limit_rupees"] == 2000.0 and pc["heat_cap_rupees"] == 2000.0
+    assert pc["median_one_lot_risk"] == 3262
+    assert pc["capital_for_median_lot"] == round(3262 / 0.005)
+    assert pc["one_lot_over_daily_limit"] is True and pc["one_lot_over_heat_cap"] is True
+    assert (pc["option_ideas"], pc["option_ideas_one_lot_fits"]) == (10, 3)
+    reads = _reads()
+    reads["paper_capital"] = _paper_capital()
+    report = ar.build(reads)
+    money = next(r for r in report["matrix"] if r["component"].startswith("Money management"))
+    assert "paper capital 100000" in money["evidence"] and "3262" in money["evidence"]
+    assert "paper capital 100000 vs 652400" in next(g for g in report["gate"] if g["id"] == "G1.7")["current"]
+
+
+def test_a_missing_or_not_ok_paper_capital_read_is_not_measured_never_guessed():
+    assert ar.paper_capital_measure(None) == {}
+    assert ar.paper_capital_measure({"status": "UNAVAILABLE"}) == {}
+    money = next(r for r in ar.build(_reads())["matrix"] if r["component"].startswith("Money management"))
+    assert "NOT MEASURED" in money["evidence"]
+
+
 def test_the_risk_engine_is_not_ready_while_limits_are_advisory():
     assert _status(ar.build(_reads()), "Risk engine") == ar.NOT_READY
 

@@ -106,6 +106,7 @@ def gather(get: Callable[[str], Any | None]) -> dict:
     sessions = [str(s) for s in ((scorecard or {}).get("sessions") or [])]
     return {"research": get("/api/ideas/research-loop"), "scorecard": scorecard,
             "risk_budget": get("/api/ideas/risk-budget"), "families": get("/api/ideas/backtest/view/families"),
+            "paper_capital": get("/api/ideas/paper-capital"),
             "dry_run": {s: get(f"/api/trades/dry-run/summary?session={s}") for s in sessions}}
 
 
@@ -178,6 +179,37 @@ def capital_measure(risk_budget: Any, worst_loss: float | None) -> dict:
     return out
 
 
+def paper_capital_measure(view: Any) -> dict:
+    """The owner's paper capital scenario (GET /api/ideas/paper-capital: the stored paper ledger replayed on 1-5 lakh with
+    fixed-fraction risk): the chosen capital's risk budget, ideas taken and skipped, drawdown and worst day, and what one
+    lot risks against the risk budget, the heat cap and the daily loss limit. {} when the read is missing or not OK
+    (the live build may not carry the route yet): NOT MEASURED, never guessed."""
+    v = _dict(view)
+    if v.get("status") != "OK":
+        return {}
+    capital, rules, total = _num(v.get("capital_rupees")), _dict(v.get("rules")), _dict(v.get("total"))
+    instruments = [_dict(i) for i in v.get("instruments") or []]
+    ideas = sum(int(_num(i.get("ideas")) or 0) for i in instruments)
+    passing = sum(int(_num(_dict(i.get("pass_by_capital")).get(str(int(capital or 0)))) or 0) for i in instruments)
+    risks: list[float] = []
+    for i in instruments:
+        risks += [_num(i.get("one_lot_risk_rupees")) or 0.0] * int(_num(i.get("ideas")) or 0)
+    risks.sort()
+    median_risk = risks[len(risks) // 2] if risks else None
+    heat = capital * (_num(rules.get("heat_cap_pct")) or 0) / 100 if capital else None
+    daily = capital * (_num(rules.get("daily_loss_limit_pct")) or 0) / 100 if capital else None
+    pct = _num(rules.get("risk_per_trade_pct"))
+    return {"capital": capital, "risk_pct": pct, "risk_budget": _num(rules.get("risk_budget_rupees")),
+            "heat_cap_rupees": heat, "daily_loss_limit_rupees": daily, "ideas": _num(total.get("ideas")),
+            "taken": _num(total.get("taken")), "skipped": total.get("skipped"),
+            "net_rupees": _num(total.get("net_rupees")), "max_drawdown_pct": _num(total.get("max_drawdown_pct")),
+            "worst_day": total.get("worst_day"), "sessions": _dict(v.get("sessions")).get("count"),
+            "option_ideas": ideas, "option_ideas_one_lot_fits": passing, "median_one_lot_risk": median_risk,
+            "capital_for_median_lot": round(median_risk / (pct / 100)) if median_risk and pct else None,
+            "one_lot_over_daily_limit": bool(median_risk and daily and median_risk > daily),
+            "one_lot_over_heat_cap": bool(median_risk and heat and median_risk > heat)}
+
+
 def certified_families(families: Any) -> int | None:
     rows = _dict(_dict(families).get("families")).get("rows")
     if not isinstance(rows, list):
@@ -247,15 +279,27 @@ def matrix(reads: dict) -> list[dict]:
              "no daily-loss, per-trade-risk, portfolio-heat or expiry-day limit that blocks an order; needs a new "
              "owner decision for the automation path"),
     ]
-    sizing = (f"equity {cap.get('equity')} rupees (Kite margins); worst closed 1-lot dry-run loss {cap.get('worst_loss')} "
+    pc = paper_capital_measure(reads.get("paper_capital"))
+    if pc:
+        paper = (f"paper capital {pc['capital']:.0f} rupees at {pc['risk_pct']}% risk (budget {pc['risk_budget']} rupees): "
+                 f"{pc['taken']} of {pc['ideas']} ideas taken in {pc['sessions']} sessions, skipped {pc['skipped']}; "
+                 f"net {pc['net_rupees']} rupees, max drawdown {pc['max_drawdown_pct']}%, worst day {pc['worst_day']}; "
+                 f"median one-lot stop risk {pc['median_one_lot_risk']} rupees vs heat cap {pc['heat_cap_rupees']} and daily "
+                 f"loss limit {pc['daily_loss_limit_rupees']} rupees (both UNCALIBRATED); {pc['option_ideas_one_lot_fits']} of "
+                 f"{pc['option_ideas']} option ideas fit one lot in the risk budget; capital where the median lot fits "
+                 f"{pc['capital_for_median_lot']} rupees")
+    else:
+        paper = "paper-capital scenarios NOT MEASURED (GET /api/ideas/paper-capital missing: not on the live build yet)"
+    sizing = paper + "; " + ((f"equity {cap.get('equity')} rupees (Kite margins); worst closed 1-lot dry-run loss {cap.get('worst_loss')} "
               f"= {cap.get('worst_loss_pct_of_equity')}% of equity; capital needed for {SIZING_RISK_PCT:g}% risk per trade "
-              f"{cap.get('capital_needed_for_risk_pct')} rupees") if cap.get("equity") else "capital figure not readable"
+              f"{cap.get('capital_needed_for_risk_pct')} rupees") if cap.get("equity") else "Kite equity not readable")
     rows += [
         _row("Money management and lot sizing", NOT_READY,
              "lot sizes by date from the catalogue; Kite margin and charges calculations (read-only); fixed-fraction and "
              "Kelly reports in core/backtest/core/sizing.py (report only, martingale refused); " + sizing,
-             "no live sizing rule (risk percent removed, T-882); the smallest lot risks more than any sensible fraction of "
-             "the current capital; per-index and per-stock caps not defined"),
+             "no live sizing rule (risk percent removed, T-882); the smallest lot risks more than the risk budget, the heat "
+             "cap and the daily loss limit of a 1 lakh start, so one stopped-out lot breaches the day limit; the dry-run "
+             "caps (20 entries, 500000 rupees a day) exceed the capital; per-index and per-stock caps not defined"),
         _row("Portfolio optimisation", NOT_READY,
              "inputs: index and stock correlations and betas (portfolio_risk), volatility, Monte Carlo and jump simulation "
              "(core/backtest/quant), stress tables",
@@ -309,7 +353,11 @@ def gate_current(reads: dict) -> dict[str, str]:
     if dry:
         cur["G1.6"] = f"{dry['sessions_with_orders']} session(s) with orders"
         cur["G2.6"] = "1 per second by config (dry run); no live order exists"
-    if cap.get("capital_needed_for_risk_pct"):
+    pc = paper_capital_measure(reads.get("paper_capital"))
+    if pc and pc.get("capital_for_median_lot"):
+        cur["G1.7"] = (f"paper capital {pc['capital']:.0f} vs {pc['capital_for_median_lot']} for the median lot at "
+                       f"{pc['risk_pct']}% risk; {pc['option_ideas_one_lot_fits']} of {pc['option_ideas']} option ideas fit")
+    elif cap.get("capital_needed_for_risk_pct"):
         cur["G1.7"] = f"capital {cap['equity']} vs needed {cap['capital_needed_for_risk_pct']}"
     cur["G1.8"] = "0 of 5 built"
     cur["G1.9"] = "pending (owner: shared at the weekend); not readable here"
