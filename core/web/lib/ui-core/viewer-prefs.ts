@@ -79,6 +79,28 @@ export function applyOrder<T>(items: readonly T[] | null | undefined, saved: rea
   return list.map((x) => (rank.has(idOf(x)) ? known[k++] : x));
 }
 
+/**
+ * The cards the viewer placed himself (owner 19 Nov 2026: the grid's best fit keeps a card he dragged where he put it).
+ * `shown` = the cards in the order drawn, `page` = in the page's own order. A saved order only says where every card
+ * stands, so the cards he moved are the ones outside the longest run that still keeps the page's order: the others
+ * never moved relative to each other. Returns the ids; empty when the order is the page's own.
+ */
+export function placedByViewer<T>(shown: readonly T[], page: readonly T[]): Set<T> {
+  const rank = new Map<T, number>(page.map((id, i) => [id, i]));
+  const seq = shown.map((id) => rank.get(id) ?? -1);
+  // longest increasing subsequence of the page ranks in the drawn order (n is a page's card count: a few dozen at most)
+  const len: number[] = [], prev: number[] = [];
+  let bestEnd = -1;
+  seq.forEach((v, i) => {
+    len[i] = 1; prev[i] = -1;
+    for (let j = 0; j < i; j += 1) if (seq[j] < v && len[j] + 1 > len[i]) { len[i] = len[j] + 1; prev[i] = j; }
+    if (bestEnd < 0 || len[i] > len[bestEnd]) bestEnd = i;
+  });
+  const kept = new Set<number>();
+  for (let i = bestEnd; i >= 0; i = prev[i]) kept.add(i);
+  return new Set(shown.filter((_, i) => !kept.has(i)));
+}
+
 /** The id list with `id` moved to index `to` (clamped). Unchanged when the id is not in it. */
 export function moveTo<T>(ids: readonly T[], id: T, to: number): T[] {
   const from = ids.indexOf(id);
