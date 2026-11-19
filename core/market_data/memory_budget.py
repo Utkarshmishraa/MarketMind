@@ -64,7 +64,7 @@ SHED_COOLDOWN_S = 180.0
 CGROUP_LIMIT_FILES = ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes")
 # What the governor did since start, for /health ``memory.governor`` (keys starting with _ are private).
 # T-4228: ``last_rss_mb`` is the figure the governor acted on: the larger of the process's resident set and the container's
-# working set (``basis`` says which); ``last_cgroup_mb`` is the container's working set alone.
+# unreclaimable memory (``basis`` says which); ``last_cgroup_mb`` is the container's unreclaimable memory alone.
 GOVERNOR: dict = {"sheds": 0, "last_shed": None, "released_mb": 0.0, "last_rss_mb": None, "limit_mb": None,
                   "last_cgroup_mb": None, "basis": None, "_at": None, "_noted_at": None}
 # T-4228: how often the governor says, in one line, that the container is near its limit with nothing it can let go of.
@@ -156,27 +156,30 @@ def relieve(data, store, rss_mb: float | None, limit_mb: float | None, state: di
 
 
 def measured_mb(rss_mb: float | None, cgroup: dict) -> tuple[float | None, str | None]:
-    """T-4228: the figure the governor acts on, MB, and its basis. The kernel's limit is checked against the container's
-    cgroup memory (page cache and the kernel's own memory for the container included; live 19 Nov 16:30: docker stats 593 of
-    640 MiB while the process's resident set read 289 MB, and the governor, which read only the resident set, saw nothing).
-    So it is the larger of the two: the working set (total minus the inactive file pages the kernel drops first, the number
-    ``docker stats`` shows) and the resident set. None when neither can be read."""
-    working = cgroup.get("cgroup_working_set_mb")
-    if rss_mb is None and working is None:
+    """T-4228: the figure the governor acts on, MB, and its basis. The kernel's out-of-memory kill is decided on the
+    container's cgroup memory, not on the process's resident set (live 19 Nov 16:30: docker stats 593 of 640 MiB while the
+    resident set read 289 MB, and the governor, which read only the resident set, saw nothing): the resident set misses the
+    kernel's own memory for the container and shared memory. So it is the larger of the resident set and the cgroup's
+    UNRECLAIMABLE memory (the total minus the clean page cache the kernel drops before it kills anything). The page cache
+    itself is not governed: it fills the container's free memory by design, so a shed (which cannot free a cache page)
+    would only keep the history and day-row caches at half size all day; it is reported (``docker stats`` shows it) and
+    noted in the log. None when neither figure can be read."""
+    kill = cgroup.get("cgroup_unreclaimable_mb")
+    if rss_mb is None and kill is None:
         return None, None
-    if working is not None and (rss_mb is None or working > rss_mb):
-        return working, "cgroup"
+    if kill is not None and (rss_mb is None or kill > rss_mb):
+        return kill, "cgroup"
     return rss_mb, "rss"
 
 
-def _note_unsheddable(state: dict, now: float, measured: float, limit: float, cgroup: dict) -> None:
-    """One plain line, at most every UNSHEDDABLE_NOTE_S, when the container is at the shed share and no cache had anything
-    to give: what the memory is made of (so the next reading is not a guess)."""
+def _note_pressure(state: dict, now: float, measured: float, limit: float, cgroup: dict, *, why: str) -> None:
+    """One plain line, at most every UNSHEDDABLE_NOTE_S: the container's memory is at the shed share (by ``why``) and what
+    it is made of, so the next reading is not a guess."""
     if state.get("_noted_at") is not None and now - state["_noted_at"] < UNSHEDDABLE_NOTE_S:
         return
     state["_noted_at"] = now
-    _log.warning("Market data memory is %.0f MB of its %.0f MB and no cache holds anything to let go: %.0f MB of program "
-                 "memory, %.0f MB of file cache, %.0f MB of kernel memory", measured, limit,
+    _log.warning("Market data memory is %.0f MB of its %.0f MB%s: %.0f MB of program memory, %.0f MB of file cache, "
+                 "%.0f MB of kernel memory", measured, limit, why,
                  cgroup.get("cgroup_anon_mb", 0.0), cgroup.get("cgroup_file_mb", 0.0), cgroup.get("cgroup_kernel_mb", 0.0))
 
 
@@ -193,11 +196,15 @@ async def govern_once(data, store, *, rss=lambda: memory_trim.rss_kb().get("rss"
         group = cgroup() or {}
         used, basis = measured_mb(rss_kb / 1024 if rss_kb else None, group)
         limit_mb, now = limit(), clock()
-        GOVERNOR["last_cgroup_mb"], GOVERNOR["basis"] = group.get("cgroup_working_set_mb"), basis
+        GOVERNOR["last_cgroup_mb"], GOVERNOR["basis"] = group.get("cgroup_unreclaimable_mb"), basis
         if relieve(data, store, used, limit_mb, GOVERNOR, now) is not None:
             await asyncio.to_thread(memory_trim.trim)
         elif used is not None and limit_mb and used >= SHED_SHARE * limit_mb:
-            _note_unsheddable(GOVERNOR, now, used, limit_mb, group)
+            _note_pressure(GOVERNOR, now, used, limit_mb, group, why=" and no cache holds anything to let go")
+        elif limit_mb and (group.get("cgroup_working_set_mb") or 0.0) >= SHED_SHARE * limit_mb:
+            # what `docker stats` shows is over the share, but it is page cache the kernel drops: nothing to shed (T-4228)
+            _note_pressure(GOVERNOR, now, group["cgroup_working_set_mb"], limit_mb, group,
+                           why=" by docker stats, most of it file cache the kernel drops when it needs the room")
     except asyncio.CancelledError:
         raise
     except Exception as exc:   # noqa: BLE001

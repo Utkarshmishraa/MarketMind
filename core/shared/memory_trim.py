@@ -58,7 +58,10 @@ def cgroup_mb(root: str = CGROUP_ROOT) -> dict:
     else v1); {} where there is no cgroup. ``cgroup_total_mb`` is everything charged to the container, page cache included;
     ``cgroup_working_set_mb`` is that minus the inactive file pages (what the kernel drops first, and the number ``docker
     stats`` shows); ``cgroup_anon_mb`` / ``cgroup_file_mb`` / ``cgroup_shmem_mb`` / ``cgroup_kernel_mb`` say what it is made
-    of. A process's resident set (``rss_kb``) misses the cache of files it read and the kernel's own memory for it."""
+    of. ``cgroup_unreclaimable_mb`` is the total minus the file pages the kernel can drop (file pages that are not shared
+    memory): what the kernel's out-of-memory kill is decided on, because it reclaims clean page cache first and kills
+    only when nothing reclaimable is left. A process's resident set (``rss_kb``) misses the cache of files it read and the
+    kernel's own memory for it."""
     total = _read_int(f"{root}/memory.current")
     stat_path, prefix = f"{root}/memory.stat", ""
     if total is None:
@@ -86,7 +89,9 @@ def cgroup_mb(root: str = CGROUP_ROOT) -> dict:
         return 0
     mb = 1048576.0
     inactive = pick("inactive_file")
+    reclaimable = max(pick("file", "cache") - pick("shmem"), 0)
     return {"cgroup_total_mb": round(total / mb, 1), "cgroup_working_set_mb": round(max(total - inactive, 0) / mb, 1),
+            "cgroup_unreclaimable_mb": round(max(total - reclaimable, 0) / mb, 1),
             "cgroup_anon_mb": round(pick("anon", "rss") / mb, 1), "cgroup_file_mb": round(pick("file", "cache") / mb, 1),
             "cgroup_inactive_file_mb": round(inactive / mb, 1), "cgroup_shmem_mb": round(pick("shmem") / mb, 1),
             "cgroup_kernel_mb": round(pick("kernel", "slab") / mb, 1)}
