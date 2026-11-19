@@ -46,6 +46,9 @@ _log = logging.getLogger(__name__)
 CALLER = "ideas-mood"
 UPSTREAM_S = 3.0   # technical: one upstream read's deadline (a slow source is a missing part, never a slow page)
 STOCK_CACHE_MAX = 400   # technical: kept stock moods (oldest dropped first)
+# technical: the longest ?symbols= of one stocks read. A page asks for every stock it shows in one read; the whole F&O
+# list (about 220 names, 4-12 letters and a comma each) fits with room, and it stays well under a URL's usual 8 KB
+STOCKS_QUERY_MAX = 4000
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
 STOCK_POSITIONING_GAP = "option chains are recorded for the indices only (no stock chain is stored)"
 CONFIG_OFF = {"label": comp.NO_DATA, "available": False, "information_only": True,
@@ -636,14 +639,22 @@ class MoodService:
         return now if mc.in_session(now, self._sched()) else shared.session.quiet_since(now, self._sched())
 
     async def stocks(self, symbols: list[str]) -> list[dict]:
+        """The mood of every asked F&O stock. T-3924 / T-4036 (live 17 Nov 2026: 'No market mood for LICHSGFIN: it is
+        read for the indices and F&O stocks only', the same for POLYCAB, both F&O stocks): the page asks for all its
+        stocks in one read, sorted by name, and the answer was cut to the first ``serve.max_stocks``, so every name
+        past the 40th in the alphabet was silently left out and read as "not an F&O stock". No asked F&O name is
+        dropped now: the ones not kept are built ``serve.max_stocks`` at a time, one batch after another (never a burst
+        on market-data), each kept ``serve.cache_seconds`` as before."""
         fno = set(await asyncio.to_thread(self.inputs.fno_names))
         clean = [s for s in dict.fromkeys(s.strip().upper() for s in symbols)
-                 if _SYMBOL.match(s) and not is_index(s) and s in fno][: int(self.cfg["serve"]["max_stocks"])]
+                 if _SYMBOL.match(s) and not is_index(s) and s in fno]
         ttl, at = self._ttl(), clk.monotonic()
         missing = [s for s in clean if not (s in self._stocks and at - self._stocks[s][0] < ttl)]
         if missing:
-            for m in await self.stock_moods(missing):
-                self._stocks[m["symbol"]] = (clk.monotonic(), m)
+            batch = max(1, int(self.cfg["serve"]["max_stocks"]))
+            for start in range(0, len(missing), batch):
+                for m in await self.stock_moods(missing[start:start + batch]):
+                    self._stocks[m["symbol"]] = (clk.monotonic(), m)
             for old in sorted(self._stocks, key=lambda k: self._stocks[k][0])[: max(0, len(self._stocks) - STOCK_CACHE_MAX)]:
                 del self._stocks[old]
         return [self._stocks[s][1] for s in clean if s in self._stocks]
@@ -781,7 +792,7 @@ def build_router(idea_store=None, market=None, service: MoodService | None = Non
         return {"items": await s.all_indices(), "information_only": True} if s else {**CONFIG_OFF, "items": []}
 
     @api.get("/api/ideas/mood/stocks")
-    async def stocks(symbols: str = Query("", max_length=1200)):
+    async def stocks(symbols: str = Query("", max_length=STOCKS_QUERY_MAX)):
         s = svc()
         if not s:
             return {**CONFIG_OFF, "items": []}
