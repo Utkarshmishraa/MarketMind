@@ -159,3 +159,32 @@ def test_best_and_worst_price_after_the_alert_come_from_the_recorded_excursions_
     assert row["taken"] is True and row["your_trade"] == "you took this trade" and row["result_basis"] == "paper ledger, after costs"
     short = dt.card_row("2026-11-19", {**base, "side": "SELL"})
     assert (short["best_price"], short["worst_price"]) == (96.0, 111.0)                      # a sold option gains as the price falls
+
+
+def test_the_after_close_step_stores_the_finished_sessions_table_without_the_page_and_not_before_the_close(day, monkeypatch):
+    """Owner 19 Nov 2026 (Trades day review): the table was stored only when the page read it. The nightly paper_ledger step stores it."""
+    from ideas.ideas.option_lane import record
+    from ideas.tests.test_t1594_day_review import ist
+    s, ledger, marks, _v, _t = day
+    monkeypatch.setattr(record, "session_setups", lambda store, session: LANE)
+    assert marks.kept_table(DAY.isoformat()) is None                                              # nobody opened the page
+    dr.invalidate()
+    early = dt.keep_after_close(s, ledger, marks, DAY, costs_cfg=load_costs(), now=ist(DAY, "14:00"))
+    assert early["kept"] is False and marks.kept_table(DAY.isoformat()) is None                  # the day is not finished before the close
+    dr.invalidate()
+    got = dt.keep_after_close(s, ledger, marks, DAY, costs_cfg=load_costs(), now=AFTER_CLOSE)
+    assert got == {"kept": True, "rows": 7, "reason": None}
+    kept = marks.kept_table(DAY.isoformat())
+    assert kept["schema"] == dt.SCHEMA and len(kept["rows"]) == 7 and {r["row_key"] for r in kept["rows"]} >= {"idea:WIN", "lane:t-missed"}
+
+
+def test_the_job_line_says_when_the_day_table_was_kept_or_failed(day, monkeypatch, tmp_path):
+    s, ledger, marks, _v, _t = day
+    mine = {}
+    monkeypatch.setattr(dt, "keep_after_close", lambda *a, **k: (_ for _ in ()).throw(OSError("disk")))
+    pl._keep_day_table(s, ledger, s.database_path, DAY, load_costs(), mine)
+    assert mine["day_table"] == {"kept": False, "error": "OSError"}                              # stated, never hidden; the ledger is already stored
+    assert pl.day_table_words(mine["day_table"]) == "; day table FAILED (OSError)"
+    assert pl.day_table_words({"kept": True, "rows": 7}) == "; day table kept (7 rows)"
+    assert pl.day_table_words({"kept": False, "reason": "the session is not finished"}) == "; day table not kept (the session is not finished)"
+    assert pl.day_table_words(None) == ""

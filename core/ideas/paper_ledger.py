@@ -729,6 +729,28 @@ def _family_standing(ledger: PaperLedger, out: list[dict]) -> None:
         out[-1]["family_standing_error"] = type(exc).__name__
 
 
+def _keep_day_table(store, ledger: PaperLedger, db: Path, session: date, costs_cfg: dict | None, mine: dict) -> None:
+    """Owner 19 Nov 2026 (Trades day review): the session's day table is stored by this after-close step, once its outcomes are in the
+    ledger, so the research code reads every finished session's table without anyone opening the page (ideas/day_table.keep_after_close).
+    The job only (``main``), never a replay or a test of ``run``. A failure is stated in the job line and the log, never hidden."""
+    try:
+        from ideas import day_review, day_table
+        marks = day_review.FeedbackStore(day_review.feedback_path(db))
+        mine["day_table"] = day_table.keep_after_close(store, ledger, marks, session, costs_cfg=costs_cfg)
+    except Exception as exc:  # noqa: BLE001 - reported, see above
+        _log.warning("paper_ledger_day_table_failed session=%s error=%s", session.isoformat(), type(exc).__name__, exc_info=True)
+        mine["day_table"] = {"kept": False, "error": type(exc).__name__}
+
+
+def day_table_words(got: dict | None) -> str:
+    """The job line's part for the stored day table."""
+    if not got:
+        return ""
+    if got.get("error"):
+        return f"; day table FAILED ({got['error']})"
+    return f"; day table kept ({got['rows']} rows)" if got.get("kept") else f"; day table not kept ({got.get('reason')})"
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="T-829 nightly paper ledger (PAPER / SIMULATED; never an order).")
     parser.add_argument("--session", required=True, help="IST session date YYYY-MM-DD")
@@ -766,11 +788,13 @@ def main(argv=None) -> int:
         _log.warning("paper_ledger_multileg_failed session=%s error=%s", session.isoformat(), type(exc).__name__,
                      exc_info=True)
         mine["multileg"] = {"error": type(exc).__name__}
+    _keep_day_table(store, ledger, db, session, costs_cfg, mine)
     detail = (f"paper ledger {mine['session']}: {mine['rows']} entered ideas ({mine['live_rows']} LIVE, "
               f"{mine['open_rows']} open)" + (f"; re-settled {len(written) - 1} earlier session(s)" if len(written) > 1 else "")
               + (f"; held track {mine['held_rows']} rows" if mine.get("held_rows") is not None
                  else f"; held track FAILED ({mine.get('held_error')})")
               + multileg_words(mine.get("multileg"))
+              + day_table_words(mine.get("day_table"))
               + (f"; now paper only / promoted: {', '.join(f'{f} {st}' for f, st in mine['family_standing'])}"
                  if mine.get("family_standing") else "")
               + (f"; paper only rule FAILED ({mine['family_standing_error']})" if mine.get("family_standing_error") else ""))

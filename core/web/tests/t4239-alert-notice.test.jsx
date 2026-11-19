@@ -56,6 +56,17 @@ describe('the one message', () => {
     expect(m.lines.length + 1).toBeLessThanOrEqual(8);
     expect(m.spoken).toBe('New idea ready. NIFTY 25300 call.');
   });
+  it('the backtest edge grade is one short line after the record, left out without a record (owner 19 Nov 2026)', () => {
+    const m = NM.alertMessage(idea({notice: {...NOTICE, edge: {grade: 'no edge', n: 138}}}));
+    expect(m.lines.at(-1)).toBe('Record: no edge yet (n 138)');
+    expect(m.line).not.toMatch(/Record:/);   // the Alert box row keeps levels and times only
+    expect(NM.edgeLine({grade: 'small edge', n: 466})).toBe('Record: small edge (n 466)');
+    expect(NM.edgeLine({grade: 'PROVEN', n: 900})).toBe('Record: proven edge (n 900)');
+    expect(NM.edgeLine({grade: 'not tested', n: 12})).toBe('Record: not tested (n 12)');
+    expect(NM.edgeLine({grade: 'invented', n: 5})).toBe('');   // only the table's grade words
+    expect(NM.edgeLine(null)).toBe('');
+    expect(NM.alertMessage(idea()).lines.some(l => l.startsWith('Record:'))).toBe(false);
+  });
   it('a line with no facts is left out and nothing is invented', () => {
     const thin = idea({notice: {dir: -1, entry: 50, at: SIGNAL, record: {state: 'none'}, live: true}, firedAt: Date.parse(SIGNAL)});
     const m = NM.alertMessage(thin);
