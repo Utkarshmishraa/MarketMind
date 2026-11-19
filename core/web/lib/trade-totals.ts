@@ -74,6 +74,9 @@ export function m2mSource(t: Served = {}): string | undefined {
 export function afterSource(t: Served = {}): string | undefined {
   if (!isNum(t.after_charges)) return undefined;
   const move = t.m2m_source === 'kite' ? 'Kite M2M' : 'M2M from your fills';
+  // live 19 Nov: Account A's "+47,046 less ₹0 charges" read as an unread figure; the service's charges are the sum of
+  // today's orders' charges, so zero is "no order of this account today" (a figure not read is null and says why)
+  if (isNum(t.charges) && t.charges === 0) return `${move} · no orders today, so no charges`;
   return isNum(t.charges) ? `${move} less ${kpiMoney(t.charges)} charges` : move;
 }
 

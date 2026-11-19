@@ -8,7 +8,7 @@ import {renderWithQuery} from './support/render-query.jsx';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/trades', useRouter: () => ({push: () => {}}),
   useSearchParams: () => new URLSearchParams('')}));
-const {sessionOf, totalsKpis} = await import('../lib/trade-totals');
+const {afterSource, sessionOf, totalsKpis} = await import('../lib/trade-totals');
 const {default: TradesList} = await import('../components/trades/TradesList.jsx');
 const {phoneOrder} = await import('../components/trades/TradesPage.jsx');
 
@@ -37,6 +37,11 @@ describe('Trades under Both', () => {
   it('the six tiles Both draws include each account\'s Today after charges', () => {
     const ids = phoneOrder(totalsKpis(BOTH)).slice(0, 6).map(t => t.id);
     expect(ids).toEqual(['today-a', 'today-b', 'm2m-a', 'm2m-b', 'after-a', 'after-b']);   // old: ... 'open-a', 'open-b'
+  });
+
+  it('zero charges are said as "no orders today", not as an unread figure', () => {
+    expect(afterSource({after_charges: 47045.75, m2m_source: 'kite', charges: 0})).toBe('Kite M2M · no orders today, so no charges');
+    expect(afterSource({after_charges: 610, m2m_source: 'kite', charges: 40})).toMatch(/^Kite M2M less ₹40/);   // unchanged
   });
 
   it('one account keeps its order', () => {
