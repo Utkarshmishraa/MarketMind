@@ -71,7 +71,7 @@ describe('T-3410 one row of tabs', () => {
 
   it('on a phone every tab keeps its own room and touch height, so two tabs never run together', () => {
     const narrow = css.slice(css.indexOf('@media (max-width: 1023px)'));
-    expect(narrow).toMatch(/\.navs > :global\(\.ui-tabs\) \{[^}]*gap: 4px/);
+    expect(narrow).toMatch(/\.navs > :global\(\.ui-tabs\) \{[^}]*gap: (?:4px|var\(--sp2\))/);   // --sp2 is 4 px (the spacing scale)
     expect(narrow).toMatch(/\.navs :global\(\.ui-tab\) \{[^}]*min-height: var\(--touch-target\); padding: 0 10px;/);
   });
 });

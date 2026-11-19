@@ -68,6 +68,9 @@ export function rowBias(row, mark) {
   return isMarkWord(given) ? markLabel(given) : enumLabel(given);
 }
 
+/** The most-crowded put strike and call strike are one and the same strike (a thin chain, or a pin). */
+export const sameWall = sm => isNum(sm?.strong_support) && sm.strong_support === sm.strong_resistance;
+
 export function ConfluenceSummary({ data, nearest = null }) {
   const pageSpot = useContext(PageSpotContext);
   const sm = data?.summary || {};
@@ -85,8 +88,11 @@ export function ConfluenceSummary({ data, nearest = null }) {
       value: <><span className="ui-chip" data-tone={chipTone(lean.tone)} data-lean-word="">{enumLabel(lean.word)}</span>{lean.score !== null ? ` ${fixed(lean.score, 1)}` : ''}</>, unit: lean.score !== null ? '/100' : undefined,
       foot: lines(lean.note ? ['partial', '', <strong data-testid="confluence-partial">{lean.note}</strong>] : null, ['pcr', `Corridor PCR (ATM ± ${data?.range ?? DASH} strikes); confluence score of untested weights`, <>Puts vs calls, near the price ({near}): <strong>{fixed(sm.corridor_pcr, 2)}</strong></>],
         ['diff', '', <>Change in open puts minus calls: <strong>{sm.corridor_oi_chg_diff_formatted || DASH}</strong></>]) },
-    { key: 'most', label: 'Most open positions', value: `${fmtStrike(sm.strong_support)} / ${fmtStrike(sm.strong_resistance)}`,
-      foot: lines(['puts', '', <>Puts: <strong>{fmtStrike(sm.strong_support)}</strong></>], ['calls', '', <>Calls: <strong>{fmtStrike(sm.strong_resistance)}</strong></>]) },
+    // T-4191 (live 19 Nov: NIFTY FPI 150 'Most open positions 1570 / 1570', Puts 1570, Calls 1570): one strike holding the
+    // most puts and the most calls is said once, as one fact
+    { key: 'most', label: 'Most open positions', value: sameWall(sm) ? fmtStrike(sm.strong_support) : `${fmtStrike(sm.strong_support)} / ${fmtStrike(sm.strong_resistance)}`,
+      foot: sameWall(sm) ? lines(['same', '', <>Puts and calls are both most open at this one strike</>])
+        : lines(['puts', '', <>Puts: <strong>{fmtStrike(sm.strong_support)}</strong></>], ['calls', '', <>Calls: <strong>{fmtStrike(sm.strong_resistance)}</strong></>]) },
     { key: 'flow', label: 'Call and put flow', value: sm.ce_positioning || sm.pe_positioning ? 'Calls · Puts' : null,
       foot: lines(['ce', '', `Calls: ${sm.ce_positioning || DASH}`], ['pe', '', `Puts: ${sm.pe_positioning || DASH}`]) },
     { key: 'trend', label: 'Trend', value: enumLabel(i1.state),

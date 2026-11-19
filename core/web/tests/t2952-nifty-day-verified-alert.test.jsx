@@ -26,7 +26,7 @@ describe('T-3092: the rail lists every idea and states its status', () => {
     const alerts = [row('V1', 'READY_TO_TAKE', {ready: true, text: 'Ready, verified'}), row('A1', 'ACTIVATED', {ready: false, text: `Not verified: ${AGAINST.text}`})];
     const box = alertBox({now: NOW, monitor: {alerts, active: [], alerts_derived: [], queue: {items: [VERIFIED, AGAINST_DAY]}}});
     expect(box.items.find(i => i.id === 'k-V1')).toMatchObject({word: 'READY, VERIFIED', tier: 'dec'});
-    expect(box.items.find(i => i.id === 'k-V1').line).toMatch(/^Ready, verified/);
+    expect(box.items.find(i => i.id === 'k-V1').line).not.toMatch(/Ready, verified/);   // T-4239: the row's own word says it; no repeat in its line
     expect(box.items.find(i => i.id === 'k-A1').line).toMatch(/^Not verified: /);
     expect(box.needYou).toBe(2);
   });

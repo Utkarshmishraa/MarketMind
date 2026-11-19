@@ -161,14 +161,17 @@ def test_an_index_without_a_chain_or_a_company_list_says_both_plainly(tmp_path):
 def test_stock_mood_counts_only_parts_that_apply_and_main_subject_news(tmp_path):
     api, _ = client(tmp_path, MON_LIVE)
     with clk.use(clk.ManualClock(LIVE_AT)):
-        items = api.get("/api/ideas/mood/stocks", params={"symbols": "TCS,NIFTY,NOTFNO,bad sym"}).json()["items"]
+        body = api.get("/api/ideas/mood/stocks", params={"symbols": "TCS,NIFTY,NOTFNO,bad sym"}).json()
+        items = body["items"]
     assert [i["symbol"] for i in items] == ["TCS"]    # indices, non-F&O and invalid names are no stock reads
     parts = {p["key"]: p for p in items[0]["parts"]}
     assert set(parts) == {"breadth", "volatility", "news", "sentiment", "price"} and items[0]["confidence"].endswith("of 5 parts")
     # T-4119: the provider's labels are shown with their measured state and, not being a measured edge yet, not counted
     assert parts["sentiment"]["status"] == "NOT_ENOUGH_DATA" and parts["sentiment"]["reading"] is None
     assert parts["sentiment"]["facts"]["lean"] == "negative" and "shown, not counted" in parts["sentiment"]["reason"]
-    assert items[0]["not_applicable"][0]["reason"] == ms.STOCK_POSITIONING_GAP
+    # T-4155: the parts that never apply to a stock are said once for the read, not 400 bytes in each stock's mood
+    assert "not_applicable" not in items[0]
+    assert body["not_applicable"][0]["reason"] == ms.STOCK_POSITIONING_GAP and body["not_applicable"][1]["key"] == "cues"
     assert parts["news"]["facts"]["stories"] == 1
     assert parts["news"]["facts"]["class_effects"]["RESULTS"]["status"] == "NOT_ENOUGH_DATA"
     assert parts["breadth"]["reason"].startswith("market backdrop")

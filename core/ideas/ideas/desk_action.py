@@ -39,6 +39,7 @@ only: nothing here approves, sizes or orders anything; the approve route keeps i
 """
 from __future__ import annotations
 
+import logging
 from datetime import date, datetime
 
 from ideas import clock as clk
@@ -47,6 +48,7 @@ from shared.contracts.money import rupees
 from shared.contracts.numeric import finite_number as _num
 from ideas.ideas.desk_row_kinds import INDEX_OPTION, QUOTED_KINDS, _hhmm, _pay, _price, asset_lane, kind_of, sign_of
 from ideas.ideas.desk_why_none import LANE_GROUP
+_log = logging.getLogger(__name__)
 
 
 TAKE, WATCH = "TAKE", "WATCH"
@@ -138,7 +140,7 @@ def stop_shown(item: dict) -> tuple[float | None, str, str]:
     the trailed stop with where it started ("1,359.30 (trailed up from 1,167.30 at 10:42)"), the stop alone for an idea that
     never trailed, "final stop ... ended at HH:MM" for an ended one. A row without the pair shows its own event's stop.
     Display only: R:R, risk for one lot and the take check stay on ``levels_of`` (the stop at entry is the idea's risk)."""
-    from ideas.ideas.level_check import stop_note, stop_words
+    from shared.contracts.stop_words import stop_note, stop_words
     pair = item.get("stop_pair") if isinstance(item.get("stop_pair"), dict) else None
     now = _num(pair.get("stop_now")) if pair else None
     if pair and now is not None and now > 0:
@@ -839,7 +841,20 @@ def _alert_card(row: dict) -> dict:
             **({"stop_note": note} if note else {}),
             "payload": {"event_type": pay.get("event_type"), "price": pay.get("price"), "detail": {"stop": stop}},
             **({"risk_1_lot": {"text": risk["text"]}} if isinstance(risk, dict) and isinstance(risk.get("text"), str) else {}),
-            **_record_of(row)}
+            **_record_of(row), **_notice_of(row)}
+
+
+def _notice_of(row: dict) -> dict:
+    """T-4239: the facts the alert's message is worded from (ideas/alerts/notice.py), one small block on the card; never
+    raises into the feed (a row that cannot be read has no notice, so its message falls back to its plain words)."""
+    from ideas.alerts import notice
+    if row.get("desk_action") != TAKE:   # only a verified (takeable) idea is worded as a message: the /monitor body keeps its T-566 budget
+        return {}
+    try:
+        return {"notice": notice.facts_of(row)}
+    except Exception:  # noqa: BLE001 - the card is served without the block
+        _log.warning("alert_notice_facts_failed", exc_info=True)
+        return {}
 
 
 def _record_of(row: dict) -> dict:

@@ -142,6 +142,12 @@ def session_open_at(day: date, segment: str = "CM_CAS") -> datetime | None:
     return _schedule_module().session_open_at(day, segment, _schedule())
 
 
+def session_close_at(day: date, segment: str = "CM_CAS") -> datetime | None:
+    """IST datetime where ``segment``'s CONTINUOUS trading ends on ``day`` (shared.session ``close_time``: CM_CAS 15:15 in
+    the closing-auction era); None when ``day`` is not a verified trading day or no era covers it."""
+    return _schedule().at(day, _schedule().close_time(day, segment))
+
+
 def day_bar_final_at(day: date) -> datetime | None:
     """When ``day``'s day candle became final: the end of its last trading phase plus the bar settle (the instant
     ``bars_final_at(..., day_bars=True)`` gives for that day). None when no schedule era covers the day."""

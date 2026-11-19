@@ -47,7 +47,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
 import sys
 from dataclasses import dataclass
 from datetime import datetime
@@ -56,6 +55,7 @@ from statistics import median
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from shared.contracts.indicators import atr as atr_series, sma
+from ideas.server_address import broker_base_url
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
@@ -434,17 +434,12 @@ def view(body: dict | None, account: str | None = None) -> dict:
 
 
 # ── job inputs (I/O) ─────────────────────────────────────────────────────────────────────────────────────────────────
-def server_url() -> str:
-    docker = os.getenv("MARKETMIND_DOCKER_NETWORK") == "1"
-    return (os.getenv("SERVER_INTERNAL_URL") or ("http://broker:8000" if docker else "http://127.0.0.1:8000")).rstrip("/")
-
-
 def read_holdings(account: str) -> tuple[list[dict] | None, str | None]:
     """(rows, None) or (None, why): the broker's read-only holdings of one account. The body is never logged."""
     import httpx
     from shared.observability.service_token import service_headers
     try:
-        response = httpx.get(f"{server_url()}/zerodha/holdings", params={"account": account}, timeout=60,
+        response = httpx.get(f"{broker_base_url()}/zerodha/holdings", params={"account": account}, timeout=60,
                              headers=service_headers())
     except httpx.HTTPError as exc:
         return None, f"broker unreachable ({type(exc).__name__})"

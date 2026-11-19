@@ -33,6 +33,7 @@ import shared.session
 from shared.contracts import event_risk as er
 from shared.contracts import strategy_legs as sl
 from shared.contracts import strategy_math as sm
+from shared.industry_members import IndustryMembers
 from shared.contracts.kite_history import family_reads_per_second
 from shared.contracts.kite_names import option_is_index
 from shared.contracts import kite_session
@@ -225,7 +226,7 @@ _EVENT_CACHE: dict[tuple, tuple[float, dict]] = {}
 _EVENT_LOCK = threading.Lock()
 
 
-_MEMBERS: dict[str, Any] = {"day": None, "by_symbol": {}}
+_MEMBERS = IndustryMembers()   # T-4230: the one industry read (shared), also used by the ideas Desk strategy cards
 
 
 def _industry_of(root: str, today: date) -> str | None:
@@ -233,18 +234,7 @@ def _industry_of(root: str, today: date) -> str | None:
     (pullback_read.sector_fact), read once a day; None when it is not known (an index, a name not on the list, a read
     that failed: never kept, asked again) so that no event is cut on doubt."""
     from trades.pullback_read import SECTOR_LIST, broker_base
-    if _MEMBERS["day"] != today.isoformat():
-        try:
-            got = httpx.get(f"{broker_base()}/kite/dashboard/members", params={"symbol": SECTOR_LIST},
-                            timeout=FEED_TIMEOUT_S)
-            members = got.json().get("members") if got.status_code == 200 else None
-        except (httpx.HTTPError, ValueError, AttributeError):
-            members = None
-        if not members:
-            return None
-        _MEMBERS.update(day=today.isoformat(), by_symbol={str(m.get("symbol") or "").upper(): m.get("sector")
-                                                          for m in members if isinstance(m, dict) and m.get("sector")})
-    return _MEMBERS["by_symbol"].get(str(root or "").upper())
+    return _MEMBERS.of(root, today, broker_base(), FEED_TIMEOUT_S, SECTOR_LIST)
 
 
 def ideas_event_risk(symbols: list[str], until: date, since: datetime, now: datetime) -> dict:

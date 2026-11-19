@@ -385,7 +385,8 @@ def news(counts: dict | None, cfg: dict, *, window_hours: int, scope: str, effec
                     source="AI news store", as_of=as_of)
     net = counts["tone"]["POSITIVE"] - counts["tone"]["NEGATIVE"]
     reading = scaled(net, float(c["lean_net"]), float(c["strong_net"]))
-    reason = (f"{counts['stories']} stories in {window_hours} h: {counts['tone']['POSITIVE']} positive, "
+    # T-4055 (live 19 Nov 2026: "1 stories in 24 h")
+    reason = (f"{counts['stories']} {'story' if counts['stories'] == 1 else 'stories'} in {window_hours} h: {counts['tone']['POSITIVE']} positive, "
               f"{counts['tone']['NEGATIVE']} negative")
     return part("news", reading, reason, facts=facts, source="AI news store", as_of=as_of)
 

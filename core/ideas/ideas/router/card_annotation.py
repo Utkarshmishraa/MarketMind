@@ -751,7 +751,8 @@ def build(ctx: SimpleNamespace) -> None:
                             bid, ask = q.get("bid"), q.get("ask")
                             spread = (ask - bid) if all(isinstance(v, (int, float)) and not isinstance(v, bool)
                                                         for v in (bid, ask)) and ask >= bid > 0 else None
-                            item["sizing"] = _rb.item_sizing(sizing_budget[1], sizing_budget[0], subject,
+                            item["sizing"] = _rb.item_sizing(sizing_budget[1], sizing_budget[0],
+                                                             {**subject, "horizon": (idea or {}).get("horizon")},   # T-4155: the charges' basis
                                                              item.get("backtest"), daily=sizing_budget[2],
                                                              rr_basis=str((risk.get("entry") or {}).get("rr_basis")
                                                                           or "t1").lower(), spread=spread,

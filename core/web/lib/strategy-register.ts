@@ -1,5 +1,7 @@
 // Owner 22 Oct 2026: Settings lists every rule and strategy with how well it is doing and how it is being improved.
-// View model for GET /api/ideas/strategy-register (orchestrator/strategy_register.py). MAPPING ONLY: every stage,
+// View model for the strategy register rows the Research page's families tab receives inside its one prepared read
+// (GET /api/ideas/backtest/view/families, ideas/backtest_view.py -> strategy_register.compute; the register has no route
+// of its own since T-3273). MAPPING ONLY: every stage,
 // interval, verdict and trend arrives from the server; this file turns them into words and formatted numbers and never
 // computes a statistic. Ticket ids in server text go to tooltips (owner R-105), never into visible text.
 import {plainWords, refsTitle} from '@/components/settings/model';

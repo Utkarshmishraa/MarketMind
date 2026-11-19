@@ -154,6 +154,38 @@ def test_a_recheck_after_the_close_changes_and_says_nothing(caplog, monkeypatch)
     assert signal_hold.desk_check(item, facts, t(14, 10))[1] == signal_hold.UNCHECKED_GROUP
 
 
+# T-4074 (review of kept_on_disk's format-tag exception): the kept re-checks are read back by the tag KEPT_FORMAT, not by the
+# build, so a deploy keeps the session's re-checks. A change of an entry's shape without a new tag would read back entries of
+# the old shape: this pin fails then, and its message says what to do.
+KEPT_SHAPES = {"signal-recheck/1": {"session", "kind", "state", "reason", "since", "checked_at", "judged_to"}}
+
+
+def test_t4074_a_change_of_the_kept_entrys_shape_needs_a_new_format_tag():
+    shape = set(signal_hold._entry(DAY, "level_breakout", "HOLDS", t(14, 0)))
+    assert signal_hold.KEPT_FORMAT in KEPT_SHAPES, "bump KEPT_FORMAT and add its shape here"
+    assert shape == KEPT_SHAPES[signal_hold.KEPT_FORMAT], (
+        "the kept entry's fields changed: give signal_hold.KEPT_FORMAT a new tag (old files are then ignored) and pin the new shape")
+
+
+@pytest.mark.parametrize("before_state, announced", [("UNKNOWN", False), ("NONE", False), ("HOLDS", True)])
+def test_t4074_a_recheck_coming_back_from_unknown_is_not_announced_as_a_change(caplog, monkeypatch, before_state, announced):
+    """T-4074: an in-session restart (or a read that could not run) left the entry UNKNOWN; the next real judgement is the
+    state coming back, not the signal changing, so it logs no 'recheck changed' line. A change between two real
+    judgements (HOLDS to FAILED) is still said."""
+    monkeypatch.setattr("ideas.ideas.option_lane.check.settings", lambda params: {"pick_candle_minutes": 5,
+                                                                                 "min_minutes_left": 15})
+    rows = [{"idea_id": "IDEA-APOLLO", "source": "index", "family": "F", "symbol": "APOLLOHOSP", "side": "CE",
+             "level": 8800.0, "bar_close_at": t(11, 0).isoformat()}]
+    bars = [Bar(t(9, 15) + timedelta(minutes=i), 8781.5, 8782, 8781, 8781.5, 10) for i in range(325)]   # under the level
+    signal_hold.HOLDS["IDEA-APOLLO"] = {"session": "2026-11-17", "kind": "level_breakout", "state": before_state, "reason": "",
+                                        "since": None, "checked_at": t(14, 0).isoformat(), "judged_to": None}
+    with caplog.at_level(logging.INFO, logger=signal_hold.__name__):
+        assert asyncio.run(signal_hold.refresh(t(14, 40), _deps(rows, bars), signal_hold.HOLDS)) == 1
+    assert signal_hold.HOLDS["IDEA-APOLLO"]["state"] == "FAILED"
+    said = [r.getMessage() for r in caplog.records if "signal_recheck_changed" in r.getMessage()]
+    assert bool(said) is announced, said
+
+
 def test_the_rechecks_survive_a_restart(tmp_path, caplog):
     kept = DiskKept(tmp_path / "ideas-kept-views", build=signal_hold.KEPT_FORMAT)
     signal_hold.HOLDS.update({

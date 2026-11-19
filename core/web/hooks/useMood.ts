@@ -7,6 +7,7 @@ import {useQuery} from '@tanstack/react-query';
 import {ideasBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {isIndex} from '@/lib/indices.js';
+import {sessionPeriod} from '@/lib/poll-cadence';
 
 const POLL_MS = 60_000;     // the server keeps one read per underlying per minute in session (config/mood.yaml serve)
 const TIMEOUT_MS = 6_000;   // the server answers within its upstream deadlines; past this the chip says not available
@@ -14,7 +15,10 @@ const TIMEOUT_MS = 6_000;   // the server answers within its upstream deadlines;
 // T-4004 (live 17 Nov, first open of Charts: 'Market mood: not available' beside the Option chain's 'Strongly bullish', fine a
 // minute later): the first read of a cold mood can run past TIMEOUT_MS; one quick second read before the card says it could not be read
 export const MOOD_READ_RETRIES = 1;
-const opts = {retry: MOOD_READ_RETRIES, retryDelay: 1_500, staleTime: 50_000, refetchInterval: POLL_MS, refetchIntervalInBackground: false} as const;
+// T-4147 (19 Nov triage: the mood polled every 60 s off-market, nothing it reads can change): the one session-aware period
+// (lib/poll-cadence sessionPeriod: the poll's own in session or unknown, the slow off-market cadence otherwise)
+export const moodPollMs = (): number => sessionPeriod(POLL_MS) as number;
+export const MOOD_OPTIONS = {retry: MOOD_READ_RETRIES, retryDelay: 1_500, staleTime: 50_000, refetchInterval: moodPollMs, refetchIntervalInBackground: false} as const;
 const read = (path: string) => getJson<any>(`${ideasBaseUrl()}${path}`, {maxAgeMs: 50_000, timeoutMs: TIMEOUT_MS});
 const clean = (symbols: readonly string[]) =>
   [...new Set(symbols.map(s => String(s || '').trim().toUpperCase()).filter(Boolean))].sort();
@@ -24,13 +28,13 @@ export const moodStocksKey = (list: readonly string[]) => ['orchestrator', '/api
 
 /** Every index's mood in one read (Home's index cards, the Option chain header, index rows). */
 export function useMoodIndices(enabled = true) {
-  return useQuery({queryKey: MOOD_INDICES_KEY, enabled, ...opts, queryFn: () => read('/api/ideas/mood/indices')});
+  return useQuery({queryKey: MOOD_INDICES_KEY, enabled, ...MOOD_OPTIONS, queryFn: () => read('/api/ideas/mood/indices')});
 }
 
 /** The moods of a page's stocks in one read (F&O stocks only; the server drops any other name). */
 export function useMoodStocks(symbols: readonly string[]) {
   const list = clean(symbols);
-  return useQuery({queryKey: moodStocksKey(list), enabled: list.length > 0, ...opts,
+  return useQuery({queryKey: moodStocksKey(list), enabled: list.length > 0, ...MOOD_OPTIONS,
     queryFn: () => read(`/api/ideas/mood/stocks?symbols=${encodeURIComponent(list.join(','))}`)});
 }
 
@@ -47,6 +51,6 @@ export function useMoodMap(symbols: readonly string[]) {
 
 /** The News › Insights model; the owner's watch and position names are read on the server, never sent from here. */
 export function useMoodInsights() {
-  return useQuery({queryKey: ['orchestrator', '/api/ideas/mood/insights'], ...opts,
+  return useQuery({queryKey: ['orchestrator', '/api/ideas/mood/insights'], ...MOOD_OPTIONS,
     queryFn: () => getJson<any>(`${ideasBaseUrl()}/api/ideas/mood/insights`, {maxAgeMs: 50_000, timeoutMs: 20_000})});
 }

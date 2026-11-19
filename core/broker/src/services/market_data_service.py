@@ -1041,14 +1041,7 @@ def analyze_ticker(symbol: str, exchange: str = "NSE") -> dict:
         }
         try:
             from src.services.company_research_service import get_evidence_coverage
-            # Load yfinance fundamentals to supplement the DB-only research coverage
-            yf_fundamentals: dict | None = None
-            try:
-                from src.services.holding_analysis_service import _load_fundamentals
-                yf_fundamentals = _load_fundamentals(symbol, exchange)
-            except Exception:
-                pass
-            result["decisionCoverage"] = get_evidence_coverage(symbol, fundamentals=yf_fundamentals)
+            result["decisionCoverage"] = get_evidence_coverage(symbol)
         except Exception:
             result["decisionCoverage"] = []
         result["decisionEnvelope"] = build_technical_decision_envelope(result)

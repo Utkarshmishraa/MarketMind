@@ -420,7 +420,9 @@ def machine_item(watchdog: dict | None) -> dict[str, Any]:
         return _item("machine", INFO, "Machine memory: not measured (the host watchdog has not reported it)",
                      glance="Not measured")
     if m.get("level") == "high":
-        return _item("machine", WATCH, m["line"], glance="Memory high")
+        # T-3809: the row that says why pages and services can answer slowly while the PC is short of memory (the Overall
+        # tile names the slow parts; this names a cause that is not theirs to fix)
+        return _item("machine", WATCH, f"{m['line']} Pages and services can answer slower while it stays high.", glance="Memory high")
     if m.get("level") == "ok":
         return _item("machine", INFO, m["line"], glance="Fine")
     return _item("machine", INFO, m["line"], glance="Not measured")

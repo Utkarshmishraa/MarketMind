@@ -16,7 +16,7 @@ const HELP = 'The options lane\'s last-session alerts: what each did, at paper, 
 export const COLUMNS = Object.freeze([
   {key: 'alerts', head: 'Alerts', face: true}, {key: 't1', head: 'Target 1', face: true}, {key: 'stopped', head: 'Stopped', face: true},
   {key: 'timeUp', head: 'Time +'}, {key: 'timeDown', head: 'Time −'}, {key: 'open', head: 'Open'},
-  {key: 'paper', head: 'Paper ₹', tone: 'paperTone', face: true}, {key: 'base', head: 'Base ₹', tone: 'baseTone'},
+  {key: 'paper', head: 'Paper ₹', tone: 'paperTone', face: true}, {key: 'win', head: 'Win % (base)'}, {key: 'base', head: 'Base ₹', tone: 'baseTone'},
   {key: 'stress', head: 'Stress ₹', tone: 'stressTone'}]);
 
 const TABLE = [{key: 'name', header: 'Group', render: r => <span data-testid="scorecard-row">{r.name}</span>},

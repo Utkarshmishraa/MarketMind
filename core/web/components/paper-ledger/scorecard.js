@@ -9,7 +9,8 @@ import {familyName, scenarioName} from '../backtesting/model.js';
 
 export const SCORECARD_TITLE = 'Lane alerts: session scorecard';
 export const SCORECARD_NOTE = 'Simulated and paper: no order placed';
-const SPLIT_WORDS = {scenario: 'By scenario', regime: 'By NIFTY trend', family: 'By idea type'};
+// T-3746 (2): the track record by kind of option (index options and stock options), the nightly card's own split
+const SPLIT_WORDS = {scenario: 'By scenario', regime: 'By NIFTY trend', family: 'By idea type', kind: 'By kind of option'};
 const REGIME_WORDS = {uptrend: 'Uptrend', downtrend: 'Downtrend', sideways: 'Sideways', unknown: 'Trend unknown'};
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 const toneOf = v => (!isNum(v) || v === 0 ? 'none' : v > 0 ? 'gain' : 'loss');
@@ -19,6 +20,7 @@ export function scoreRow(name, b = {}) {
   return {name, alerts: b.alerts ?? 0, t1: b.t1 ?? 0, stopped: b.stopped ?? 0, timeUp: b.time_positive ?? 0,
     timeDown: b.time_negative ?? 0, open: b.open ?? 0, unknown: b.unknown ?? 0,
     paper: sentenceMoney(b.paper_net, {sign: true}), paperTone: toneOf(b.paper_net),
+    win: isNum(b.base?.win) ? `${Math.round(b.base.win * 100)}%` : '—',   // the share of judged alerts that made money at base prices
     base: sentenceMoney(b.base?.net, {sign: true}), baseTone: toneOf(b.base?.net), stress: sentenceMoney(b.stress?.net, {sign: true}), stressTone: toneOf(b.stress?.net)};
 }
 

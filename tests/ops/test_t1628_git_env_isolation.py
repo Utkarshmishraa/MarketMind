@@ -94,7 +94,10 @@ def test_strip_and_sandbox_remove_every_redirect(tmp_path):
 
 def test_git_writers_leave_an_inherited_git_dir_untouched(decoy, tmp_path):
     writers = [str(p) for p in _writers()]
-    run = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-x", *writers],
+    # T-4078 (4): not the loaded-machine lane test of test_t4049: it starts CPU hogs and judges wall time, so run nested
+    # inside this test (itself beside other suites) it tripped under load; it is a timing test and runs alone in the gate
+    run = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-x",
+                          "-k", "not a_real_lane_on_a_loaded_machine", *writers],
                          cwd=tmp_path, env=decoy["env"], capture_output=True, text=True, timeout=900)
     # T-2579: the inner run's failure lines first (the gate log keeps the E lines of this assertion), then its tail
     why = [x for x in run.stdout.splitlines() if x.startswith(("FAILED ", "ERROR ", "E  "))]
@@ -157,3 +160,9 @@ def test_gate_and_validation_bridge_run_the_check():
     bridge = (ROOT / "scripts" / "collaboration-wsl-check.sh").read_text(encoding="utf-8")
     assert bridge.index("GIT_*) unset") < bridge.index('git init -q "$work"')
     assert 'MARKETMIND_GUARD_GIT_CONFIG="$(cd "$objects/.." && pwd)/config"' in bridge
+
+
+def test_the_nested_run_leaves_out_the_loaded_lane_test_and_that_test_still_exists():
+    # T-4078 (4): the exclusion names a real test (a rename must not silently put the CPU hogs back into the nested run)
+    assert "def test_a_real_lane_on_a_loaded_machine" in (OPS / "test_t4049_precheck_and_budget.py").read_text(encoding="utf-8")
+    assert '"not a_real_lane_on_a_loaded_machine"' in Path(__file__).read_text(encoding="utf-8")

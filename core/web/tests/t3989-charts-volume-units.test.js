@@ -9,6 +9,12 @@ describe('T-3989: Charts option volume is units, contracts only from the served 
     expect(v.unit).toBe('units');
     expect(v.detail).toContain('2,290 contracts of 175');
   });
+  it('T-4019: a future (or a contract opened by its code) says units too, never shares', () => {
+    const volume = view => chartKpis({d: {closed, lastPrice: 100, age: {tone: 'LIVE', secs: 3}}, view, staleSeconds: 60}).find(k => k.id === 'volume');
+    expect(volume({option: false, basis: 'contract', trade: {status: 'CLOSED', kind: 'FUTURE', lot_size: 30}}).unit).toBe('units');   // old: shares
+    expect(volume({option: false, basis: 'contract', trade: null}).detail).toContain('units (contracts × lot size)');
+    expect(volume({option: false, basis: 'spot', trade: null}).unit).toBe('shares');   // a stock stays shares
+  });
   it('without a served lot no contract count is made up', () => {
     expect(volumeDetail(400750, true, null)).not.toMatch(/contracts of/);
     expect(volumeDetail(400750, false, null)).not.toMatch(/units/);
