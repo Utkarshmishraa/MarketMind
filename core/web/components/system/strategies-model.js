@@ -30,6 +30,8 @@ export function strategyKpis(body, {failed = false, reason = '', loading = false
   const when = body.session_is_today ? 'today' : body.session ? `on ${dayWords(body.session) || body.session}` : 'today';
   const cov = ok(body.collector) ? body.collector.coverage : null;
   const regime = body.regime || {};
+  // T-4139: every tile carries the time the service computed this read (its popup's "As of")
+  const at = body.computed_at ? {asOf: body.computed_at, closed: false} : {};
   return [
     {id: 'verdict', label: 'Lane now', value: v.word || '—', state: v.tone === 'act' ? 'crit' : v.tone === 'watch' ? 'act' : 'ok', help: v.text, source: SOURCE},
     {id: 'alerts', label: 'Alerts', value: n(v.alerts ?? 0), change: when, state: 'info', help: `Lane alerts ${when}.`, source: SOURCE},
@@ -41,7 +43,7 @@ export function strategyKpis(body, {failed = false, reason = '', loading = false
     ok(regime) ? {id: 'regime', label: 'NIFTY regime', value: regime.word || '—', change: regime.last_change ? `since ${istClock(regime.last_change.at) || ''}`.trim() : '',
       state: regime.tone === 'act' ? 'crit' : 'info', help: regime.reason || regime.text, source: SOURCE}
       : {id: 'regime', label: 'NIFTY regime', value: null, reason: regime.reason || 'could not be read', source: SOURCE},
-  ];
+  ].map(k => (k.value === null ? k : {...k, ...at}));
 }
 
 const reasonRows = (reasons, key) => (reasons || []).map((r, i) => ({key: `${key}-${i}`, label: r.text, value: n(r.count), level: 'info', sentence: `${r.text}: ${n(r.count)}`}));

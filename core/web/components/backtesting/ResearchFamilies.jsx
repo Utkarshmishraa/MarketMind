@@ -81,13 +81,28 @@ export function summaryKpis({mine, research, families}) {
   const loading = Boolean(mine.isPending && research.isPending);
   const s = resultsSummary({strategies: mine.data?.my_strategies?.strategies, switchRows: mine.data?.switch_list,
     research: research.data?.research_rules?.state === 'OK' ? research.data.research_rules : null, backtestFinished: families.data?.run?.backtest?.finished_at});
+  // T-4139 (the popups said 'Source: not stated', 'As of: time not known'): each figure names the read it comes from and
+  // carries the time this page read it (the query's own time). Results of a run, not market values: no closed-market age.
+  const from = (query, source) => ({source, closed: false, ...(query?.dataUpdatedAt > 0 ? {asOf: query.dataUpdatedAt} : {})});
   const tile = (id, label, value, extra = {}) => ({id, label, help: SUMMARY_HELP, loading, value: loading ? null : value, ...extra});
   return [
-    tile('live', 'My strategies live', s.live == null ? null : n(s.live), {reason: s.live == null ? 'My strategies not read' : undefined}),
-    tile('edge', 'Live with an edge', s.liveEdge == null ? null : n(s.liveEdge), {state: s.liveEdge ? 'ok' : 'info', reason: s.liveEdge == null ? 'My strategies not read' : undefined}),
-    tile('rules', 'Research rules with an edge', `${s.ruleEdges} of ${n(s.rules)}`),
-    tile('lines', 'Research lines scored', s.lines == null ? null : `${n(s.linesScored)} of ${n(s.lines)}`, {reason: s.lines == null ? 'Research rules not read' : undefined}),
-    tile('night', 'Research last night', day(s.researchNight)),
-    tile('backtest', 'Backtest last run', day(s.backtestFinished)),
+    tile('live', 'My strategies live', s.live == null ? null : n(s.live), {reason: s.live == null ? 'My strategies not read' : undefined,
+      ...from(mine, SUMMARY_SOURCES.live)}),
+    tile('edge', 'Live with an edge', s.liveEdge == null ? null : n(s.liveEdge), {state: s.liveEdge ? 'ok' : 'info', reason: s.liveEdge == null ? 'My strategies not read' : undefined,
+      ...from(mine, SUMMARY_SOURCES.edge)}),
+    tile('rules', 'Research rules with an edge', `${s.ruleEdges} of ${n(s.rules)}`, from(mine, SUMMARY_SOURCES.rules)),
+    tile('lines', 'Research lines scored', s.lines == null ? null : `${n(s.linesScored)} of ${n(s.lines)}`, {reason: s.lines == null ? 'Research rules not read' : undefined,
+      ...from(research, SUMMARY_SOURCES.lines)}),
+    tile('night', 'Research last night', day(s.researchNight), from(research, SUMMARY_SOURCES.night)),
+    tile('backtest', 'Backtest last run', day(s.backtestFinished), from(families, SUMMARY_SOURCES.backtest)),
   ];
 }
+/** Where each Results key figure comes from, in the page's own words (the tile's popup). */
+export const SUMMARY_SOURCES = Object.freeze({
+  live: 'Your strategies and their live switches',
+  edge: 'Your live strategies, graded by the last backtest',
+  rules: 'Research rules on the switch list, graded by the nightly research run',
+  lines: 'The nightly research run: lines scored of the lines registered',
+  night: 'The nightly research run',
+  backtest: 'The nightly backtest run',
+});
