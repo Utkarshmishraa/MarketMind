@@ -188,7 +188,7 @@ describe('option charts', () => {   // T-2507 L: the index chart is Charts' (the
     const t = R(<OptionChartView symbol="NIFTY" setSymbol={noop} optionType="CE" setOptionType={noop} strike={25000} setStrike={noop}
       active={F.q(F.ACTIVE)} candles={F.q(F.CANDLES)} atm={atm} {...base} />);
     for (const part of ['25000', 'ATM', '₹120.5', '▲ OTT', 'NIFTY 50 25000 CE (5-min option chart)', 'Distance from OTT', '+3.25 pts', 'Long buildup',
-      'OTT line: not available', 'Option ADX', 'ADX not available per option', 'NIFTY 50 25000 CE · 5-minute candles']) expect(t).toContain(part);
+      'OTT line: not drawn (the service sends its reading, not the line)', 'Above its OTT', 'Option ADX', 'ADX not available per option', 'NIFTY 50 25000 CE · 5-minute candles']) expect(t).toContain(part);
     expect(ottFor(F.ATM, 'NIFTY', 25000, 'PE').opt_above_ott).toBe(false);
     expect(optionCandles(F.CANDLES)).toHaveLength(2);
     // T-1510: the option is never shown alone: its index sits on top in the one paired chart

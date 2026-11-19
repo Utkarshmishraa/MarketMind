@@ -233,7 +233,8 @@ export function healthSummary({board, batch, storage, failed = {}, session = nul
   const ranked = [...items].sort((a, b) => RANK[a.urgency] - RANK[b.urgency] || at(a) - at(b));
   const act = items.filter(x => x.urgency === 'act').length;
   const watch = items.filter(x => x.urgency === 'watch').length;
-  return {items: ranked, act, watch, fine: items.length - act - watch, tone: act ? 'crit' : watch ? 'act' : 'ok', board: board || null};
+  return {items: ranked, act, watch, fine: items.length - act - watch, tone: act ? 'crit' : watch ? 'act' : 'ok', board: board || null,
+    storageAt: storage?.measured_at || null};   // T-4139: the Backups tile's read time
 }
 
 const levelOf = items => (items.some(x => x.urgency === 'act') ? 'act' : items.some(x => x.urgency === 'watch') ? 'watch' : 'info');
@@ -280,8 +281,14 @@ export function healthKpis(summary, ready = true, stages = null) {
   const byId = Object.fromEntries(summary.items.map(x => [x.id, x]));
   const verdict = sessionVerdict(stages?.body || null, {reason: stages?.reason || '', cautions: tradingCautions(summary)});
   // T-3961: the tile's popup said 'As of: Time not known'; the staged readiness carries its own time
+  // T-4139: every tile carries the time its read was computed (the status board's, the storage measure's for Backups),
+  // so no popup says 'As of: time not known'. A state of the system, not a market value: no closed-market age.
+  const at = time => (time ? {asOf: time, closed: false} : {});
+  const boardAt = summary.board?.computed_at || null;
   const readyKpi = {id: 'ready', label: 'Ready to trade', state: verdict.tone, value: verdict.value, change: verdict.change,
-    help: verdict.help, source: 'System › Health › Session stages', ...(stages?.body?.as_of ? {asOf: stages.body.as_of} : {})};
+    help: verdict.help, source: 'System › Health › Session stages', ...at(stages?.body?.as_of || boardAt)};
+  const SOURCES = {kite: 'The status board: the Kite login reading', services: 'The status board: each service’s health check',
+    jobs: 'The job scheduler’s record of tonight’s jobs', backups: 'The storage measure: each backup’s last result'};
   const tile = (id, label) => {
     const x = byId[id];
     if (!x) return {id, label, value: null, loading: !summary.board, reason: summary.board ? 'not in the server\'s readiness answer' : undefined, source};
@@ -289,7 +296,7 @@ export function healthKpis(summary, ready = true, stages = null) {
     const value = fig ? fig.value : x.word;
     const change = fig ? fig.change : '';
     return {id, label, value, change: String(change || '').length <= 20 ? change : '', state: TONE[x.level] || 'info',
-      help: [x.text, fig?.help].filter(Boolean).join(' '), source};
+      help: [x.text, fig?.help].filter(Boolean).join(' '), source: SOURCES[id] || source, ...at(id === 'backups' ? summary.storageAt || null : boardAt)};
   };
   return [readyKpi, tile('kite', 'Kite'), tile('services', 'Services'), tile('jobs', 'Tonight’s jobs'), tile('backups', 'Backups')];
 }

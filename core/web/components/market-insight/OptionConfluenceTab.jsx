@@ -61,7 +61,9 @@ export function ConfluenceSummary({ data, nearest = null }) {
   const near = `${data?.range ?? DASH} strikes each side`;
   const expiry = data?.expiry ? expiryDay(data.expiry) : '';
   const lean = confluenceLean(data, nearest);
-  const lines = (...xs) => <>{xs.filter(Boolean).map(([key, title, body]) => <span key={key} className={s.statSub} title={title || undefined}>{body}</span>)}</>;
+  // T-4002 (live 17 Nov 2026: 'Price against max pain: AboveBetween the largest put and call strikes: 72%'): each
+  // reading under a tile is its own line (a block), never inline spans that run into each other
+  const lines = (...xs) => <>{xs.filter(Boolean).map(([key, title, body]) => <div key={key} className={s.statSub} data-tile-line={key} title={title || undefined}>{body}</div>)}</>;
   const tiles = [
     { key: 'price', label: `${data?.symbol ? indexName(data.symbol) : ''} price`, value: `₹${price(data?.spot_price, 1)}`,
       foot: `Strike at the price ${fmtStrike(data?.atm_strike)} · step ${data?.strike_step ?? DASH} pts${expiry ? ` · expiry ${expiry}` : ''}` },

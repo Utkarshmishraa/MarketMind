@@ -30,7 +30,9 @@ export function runLine(run, now = Date.now()) {
   const backtest = !bt.finished_at ? 'Backtest not run'
     : rebuilding ? `Results are being rebuilt (last built ${istDateWeekday(bt.finished_at)} ${istClock(bt.finished_at)})`
       : `Backtest ${istDateWeekday(bt.finished_at)} ${istClock(bt.finished_at)}`;
-  const ruleDay = rr.built_at ? istDateWeekday(rr.built_at) : rr.session ? istDateWeekday(`${rr.session}T12:00:00+05:30`) || rr.session : '';
+  // T-3958 ('rules last run Tue 17 Nov' here, 'Last run Mon 16 Nov' on the Research rules card): one day for the run,
+  // the session it covers (the card's); the time it was built only where the read names no session
+  const ruleDay = rr.session ? istDateWeekday(`${rr.session}T12:00:00+05:30`) || rr.session : rr.built_at ? istDateWeekday(rr.built_at) : '';
   const research = rr.state === 'OK' ? `rules last run ${ruleDay || 'day not known'}` : 'research rules could not be read';
   const problems = [rr.failed ? `${rr.failed} failed` : '', rr.waiting ? `${rr.waiting} run next night` : ''].filter(Boolean).join(', ');
   const bad = status.kind === 'unavailable' || rr.state !== 'OK' || rr.failed;

@@ -6,7 +6,7 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {firedGroups, libraryCounts, ruleLineRows, tradesOn} from '../components/backtesting/research-rules.js';
-import {countFacts, familyOf, researchCard} from '../components/backtesting/ResearchRulesCard.jsx';
+import {countFacts, familyOf, firedRow, researchCard} from '../components/backtesting/ResearchRulesCard.jsx';
 import ResearchRuleBrowser, {PAGE_ROWS, filterLines, sectionsOf} from '../components/backtesting/ResearchRuleBrowser.jsx';
 import DataTable, {pagedCount} from '../components/ui/DataTable.tsx';
 import {DrawerProvider} from '../components/ui/Drawer.tsx';
@@ -69,11 +69,15 @@ describe('T-3800 Research rules: a list to read, never one endless page', () => 
     const full = renderToStaticMarkup(<DrawerProvider>{card.full}</DrawerProvider>);
     expect((full.match(/data-testid="research-rule-fired"/g) || []).length).toBe(1);   // 60 signals of one rule line: one row
     expect(firedGroups(BODY.fired)[0]).toMatchObject({signals: 60, word: 'No edge'});
+    // T-3963 ('4105 research signals on 2026-11-16'): the day in words, on the group's sentence and on the face row
+    expect(firedGroups(BODY.fired)[0].sentence).toContain('60 signals on Mon 16 Nov');
+    expect(firedGroups(BODY.fired)[0].sentence).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+    expect(firedRow({session: '2026-11-16', firedFace: []}, BODY).sentence).toMatch(/^60 research signals on Mon 16 Nov from 1 rule line/);
     const c = libraryCounts(BODY);
     expect(c).toMatchObject({rules: 43, lines: 42, small: 1, none: 40, waiting: 1, failed: 1, fired: 60, session: '2026-11-16'});
-    expect(countFacts(c).map(t => [t.label, t.value])).toEqual([['Rules', '43'], ['Lines scored', '41 of 42'], ['Lines with an edge', '1'], ['Lines with no edge', '40'],
+    expect(countFacts(c).map(t => [t.label, t.value])).toEqual([['Research rules', '42'], ['Lines scored', '41 of 42'], ['Lines with an edge', '1'], ['Lines with no edge', '40'],
       ['Lines not scored yet', '1'], ['Signals today', '60'], ['Last run', 'Mon 16 Nov']]);
-    expect(countFacts(c)[0].foot).toBe('1 is your setup · 1 did not run');
+    expect(countFacts(c)[0].foot).toBe('and 1 of your setups · 1 did not run');   // T-3958: the rules without your own setups, as the page's tile counts them
     // the nightly run's own count of the lines (its coverage) when it sends one: the page's KPI says the same figure
     expect(countFacts(libraryCounts({...BODY, coverage: {lines_scored: 265, lines_registered: 5479}}))[1].value).toBe('265 of 5,479');
   });

@@ -26,6 +26,15 @@ export function pcrWords(pcr) {
   return lean > 0 ? 'more puts' : 'more calls';
 }
 
+/** T-4002 (live 17 Nov 2026, Midcap NIFTY: '0.77 · nearest ±5 strikes: 1.25 · more calls', the word of the whole chain
+ *  beside the near ratio, which says more puts): each ratio carries its own word. The whole chain's word first (it
+ *  reads with the tile's value), then the near ratio with its own in brackets. */
+export function pcrLine(pcr, atm5) {
+  const nearWord = pcrWords(atm5);
+  const near = isNum(atm5) ? `${PCR_ATM5_WORDS}: ${fixed(atm5, 2)}${nearWord ? ` (${nearWord})` : ''}` : '';
+  return [pcrWords(pcr), near].filter(Boolean).join(' · ');
+}
+
 /**
  * The five KPIs (design 8.2): Nearest strike (with its expiry), Most put positions at, Most call positions at, Puts vs
  * calls (all recorded strikes, and the nearest ±5 strikes when read), Straddle premium · nearest strike. `oiQuery` is {data, error, loading}; `closed` = the session is not open
@@ -66,6 +75,8 @@ export function untradedNearPrice(oi, steps = 2) {
   return near.length > 0 && !near.some(r => r.ce_oi > 0 && r.pe_oi > 0);
 }
 export const NOT_TRADED = 'No trades near the price: no open positions on both sides there';
+/** T-4019: what the cards say instead of crowded strikes, a ratio or a straddle on such a chain. */
+export const NOT_TRADED_MORE = 'Crowded strikes, puts vs calls and the straddle are not stated: far strikes or old quotes only.';
 const FROM_POSITIONS = ['puts', 'calls', 'pcr', 'straddle'];
 
 export function optionsKpis({ symbol, oiQuery, staleAfter = null, closed = false, expiry = null, withheld = '' }) {
@@ -108,7 +119,7 @@ function kpiTiles({ symbol, oiQuery, staleAfter, closed, expiry, withheld }) {
       help: OPTIONS_KPI_HELP.calls,
       source: src('the strike with the most open call positions and how far it leads') }),
     kpi('pcr', `Puts vs calls · ${PCR_ALL_WORDS}`, isNum(oi?.pcr) ? fixed(oi.pcr, 2) : null, {
-      change: [isNum(oi?.pcr_atm_5) ? `${PCR_ATM5_WORDS}: ${fixed(oi.pcr_atm_5, 2)}` : '', pcrWords(oi?.pcr)].filter(Boolean).join(' · '), state: 'info',
+      change: pcrLine(oi?.pcr, oi?.pcr_atm_5), state: 'info',
       help: OPTIONS_KPI_HELP.pcr,
       detail: `${PCR_ALL_WORDS}: ${isNum(oi?.pcr) ? fixed(oi.pcr, 2) : 'not reported'} · ${PCR_ATM5_WORDS}: ${isNum(oi?.pcr_atm_5) ? fixed(oi.pcr_atm_5, 2) : 'not reported'}`,
       source: src('open puts divided by open calls over all recorded strikes, and the nearest ±5 strikes when read') }),
@@ -123,6 +134,8 @@ function kpiTiles({ symbol, oiQuery, staleAfter, closed, expiry, withheld }) {
 /** "What this means": one line on the face (the gap between the crowded strikes, in plain words); the strikes themselves
  *  and puts vs calls are KPI tiles (one home per fact, T-2507 L), so they are only in the card's drawer with the caveat. */
 export function crowdingWords(oi) {
+  // T-4019: a chain not traded near the price states no crowded strikes and no puts vs calls (the tiles' rule, T-3981)
+  if (untradedNearPrice(oi)) return { lead: `${NOT_TRADED}.`, more: NOT_TRADED_MORE, caveat: '' };
   const w = chainWalls(oi);
   if (!w.put || !w.call) return null;
   const gap = isNum(w.rangePts) ? w.rangePts : Math.abs(w.call.strike - w.put.strike);
@@ -257,6 +270,7 @@ export function changeLead(entry, { since = '', closed = false } = {}) {
  * gap between them. -> {text}; null without both strikes.
  */
 export function roomLead(oi, { spot = null } = {}) {
+  if (untradedNearPrice(oi)) return { text: `${NOT_TRADED}. No room to a crowded strike is stated.`, untraded: true };   // T-4019
   const w = chainWalls(oi);
   if (!w.put || !w.call) return null;
   if (!isNum(spot)) {

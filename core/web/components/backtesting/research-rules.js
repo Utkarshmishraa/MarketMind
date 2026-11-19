@@ -5,6 +5,7 @@
 // RESEARCH · NOT CERTIFIED: a research rule never makes an idea, an alert or an order.
 import {fixed, signedNumber} from '@/lib/ui-core/money.js';
 import {LAYOUT} from '@/lib/ui-layout.js';
+import {istDateWeekday} from '@/lib/ist-format';
 import {ruleName} from './research-cells';
 
 const TIERS = {PROVEN: ['Proven', 'act'], 'SMALL EDGE': ['Small edge', 'watch'], 'NO EDGE': ['No edge', 'info'],
@@ -238,7 +239,7 @@ export function firedGroups(fired) {
     if (!g.symbols.includes(`${x.symbol} ${x.side}`)) g.symbols.push(`${x.symbol} ${x.side}`);
     by.set(k, g);
   }
-  return [...by.values()].map(g => ({...g, sentence: `RESEARCH: ${g.title} — ${g.lineWords}: ${g.signals} signal${g.signals === 1 ? '' : 's'} on ${g.day} `
+  return [...by.values()].map(g => ({...g, sentence: `RESEARCH: ${g.title} — ${g.lineWords}: ${g.signals} signal${g.signals === 1 ? '' : 's'} on ${istDateWeekday(g.day) || g.day} `
     + `(${g.symbols.join(', ')}). ${g.word}: ${g.figures}. Not an idea or an alert.`}))
     .sort((a, b) => (RANK[a.tier] ?? 3) - (RANK[b.tier] ?? 3) || b.signals - a.signals || a.rule.localeCompare(b.rule));
 }
@@ -252,9 +253,16 @@ export function libraryCounts(body) {
   const cov = b?.coverage || {};
   const numOr = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
   // T-3800: the lines scored as the nightly run counts them (its coverage: every registered line), the page's KPI figure too
+  const linesScored = numOr(cov.lines_scored, lines.length - count(['NOT SCORED YET']));
+  const linesRegistered = numOr(cov.lines_registered, lines.length);
+  // T-3958 (live 17 Nov 2026: 'Lines scored 265 of 5,479' beside 'Lines not scored yet 4,976', 238 short): the lines not
+  // scored are counted on the same basis as the lines scored (the run's coverage of every registered line), so the two
+  // add up to the total; the read's own rows (which leave out lines of rules that did not run) only without a coverage
+  const covered = typeof cov.lines_scored === 'number' && typeof cov.lines_registered === 'number';
   return {rules: rules.length, mine: rules.filter(r => String(r.name || '').startsWith('MY_')).length,
-    linesScored: numOr(cov.lines_scored, lines.length - count(['NOT SCORED YET'])), linesRegistered: numOr(cov.lines_registered, lines.length),
+    linesScored, linesRegistered,
     lines: lines.length, proven: count(['PROVEN']), small: count(['SMALL EDGE']), none: count(['NO EDGE']),
-    waiting: count(['NOT SCORED YET']), failed: rules.filter(r => r.state === 'FAILED' || r.state === 'UNAVAILABLE').length,
+    waiting: covered ? Math.max(0, linesRegistered - linesScored) : count(['NOT SCORED YET']),
+    failed: rules.filter(r => r.state === 'FAILED' || r.state === 'UNAVAILABLE').length,
     fired: Array.isArray(b?.fired) ? b.fired.length : 0, session: DAY(b?.session), minutes: typeof b?.minutes === 'number' ? b.minutes : null};
 }
