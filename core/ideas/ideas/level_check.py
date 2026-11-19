@@ -77,6 +77,26 @@ def stop_pair(idea: dict) -> dict:
     return {"stop_now": now, "stop_initial": initial, "stop_trailed": trailed, "stop_moved_at": moved, "ended_at": ended}
 
 
+def ended_levels(idea: dict) -> dict | None:
+    """T-4231 (live 19 Nov 2026: eleven 'Ended' Desk rows with an empty Levels card): what an ended idea keeps on its Desk row, read
+    from the idea as stored: ``entry`` (the entry event's price, else the stored one), ``stop`` and ``stop_note`` (the final stop
+    and where it started: stop_pair + shared.contracts.stop_words), ``targets`` [{price, reached}] (a target is reached when a
+    TARGET_n_HIT event of the idea says so). None when the idea has no levels at all. Pure; nothing is rewritten."""
+    from shared.contracts.stop_words import stop_note
+    events = [e for e in idea.get("events") or [] if isinstance(e, dict) and not e.get("void_reason")]
+    entry_ev = _entry_event(idea)
+    entry = to_float((entry_ev or {}).get("price")) or to_float(idea.get("entry"))
+    pair = stop_pair(idea)
+    reached = {target_number(str(e.get("type") or "")) for e in events} - {None}
+    targets = [{"price": p, "reached": i + 1 in reached} for i, p in enumerate(to_float(t) for t in idea.get("targets") or [])
+               if p is not None and p > 0]
+    stop = pair["stop_now"] if isinstance(pair["stop_now"], (int, float)) and pair["stop_now"] > 0 else None
+    entry = entry if entry is not None and entry > 0 else None
+    if entry is None and stop is None and not targets:
+        return None
+    return {"entry": entry, "stop": stop, "stop_note": stop_note(pair), "targets": targets}
+
+
 def annotate_levels(idea: dict) -> dict:
     """Add ``levels_valid`` / ``levels_issue`` / ``initial_stop`` / ``stop_trailed`` / ``stop_moved_at`` to an idea dict (read time)."""
     entry_ev = _entry_event(idea)

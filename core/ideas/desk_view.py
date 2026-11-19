@@ -312,9 +312,25 @@ def lane_row(entry: dict) -> dict:
                              ("Outcome", plain(entry.get("status")) or "Not alerted")),
            "at": entry.get("at"), "idea_id": entry.get("idea_id"), "kind": "setup",   # its idea's alert row is not repeated
            "contract_key": lane_key(entry), "rule": entry.get("rule")}   # T-4054: one card per contract (internal)
-    if row["why"]:   # its reason in the case's own Why card, with the underlying's chart (as every idea's case)
-        row["case"] = {"why": [row["why"]], "levels": [], "chart": {"symbol": symbol} if symbol else None}
+    levels = ended_case_levels(entry.get("levels"), "premium")
+    if row["why"] or levels:   # its reason in the case's own Why card, with the underlying's chart (as every idea's case)
+        row["case"] = {"why": [row["why"]] if row["why"] else [], "levels": levels,
+                       "chart": {"symbol": symbol} if symbol else None}
     return desk_view_kinds.classify(row, plain=plain, underlying=symbol)
+
+
+def ended_case_levels(levels: Any, unit: str = "") -> list[dict]:
+    """T-4231: the case's Levels card of an ended idea (level_check.ended_levels, stamped on its row): the entry, the final stop
+    with where it started, every target with 'reached' on the ones the idea hit. ``unit``: "premium" for an option. Empty
+    when the row has none."""
+    from ideas import desk_view_case
+    if not isinstance(levels, dict):
+        return []
+    out = [desk_view_case._level("entry", "Entry", levels.get("entry"), unit),
+           desk_view_case._level("stop", "Final stop", levels.get("stop"), plain(levels.get("stop_note")) or unit)]
+    out += [desk_view_case._level(f"t{i + 1}", f"T{i + 1}", t.get("price"), "reached" if t.get("reached") else unit)
+            for i, t in enumerate(levels.get("targets") or []) if isinstance(t, dict)]
+    return [x for x in out if x]
 
 
 AGREE_FACT = "Rules that agree"
@@ -378,6 +394,8 @@ def lifecycle_row(entry: dict) -> dict:
            "label": plain(entry.get("label")) or "Idea", "status": plain(entry.get("status")) or "Ended", "numbers": [],
            "why": plain(entry.get("words"), WHY_MAX) or None, "at": entry.get("since"), "idea_id": entry.get("idea_id"),
            "kind": "setup"}
+    if (levels := ended_case_levels(entry.get("levels"))):   # T-4231: an ended idea keeps its entry, final stop and targets
+        row["case"] = {"why": [row["why"]] if row["why"] else [], "levels": levels, "chart": None}
     news_row(row, entry.get("news_context"))
     opinion_row(row, entry.get("second_opinion"))
     return row

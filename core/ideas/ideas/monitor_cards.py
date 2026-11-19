@@ -439,6 +439,7 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
     _stamp_stops(store, lanes)
     if (ended := _stamp_lifecycle(store, lanes, session)):
         why["lifecycle_rows"] = ended
+    _stamp_ended_levels(store, why)
     if (agree := _lane_agree(store, session)):   # T-4054: the rules that agree on each lane alert (the card names them)
         why["agree"] = agree
     if live_pass:   # T-3111: why_none lived only in this read; the verdict and failing check are kept when they change
@@ -472,6 +473,26 @@ def _stamp_stops(store, lanes: dict[str, list[dict]]) -> None:
             if idea is not None:
                 pair = stop_pair(idea)
                 item["stop_pair"] = {**pair, "note": stop_note(pair)}
+
+
+def _stamp_ended_levels(store, why: dict) -> None:
+    """T-4231: each ended or missed idea's Desk row (queue.why_none lane_rows and lifecycle_rows, the ones with an idea) carries
+    ``levels`` = level_check.ended_levels of its idea as stored, so its case shows entry, final stop and targets instead of an
+    empty Levels card. An unreadable store leaves the rows as they are."""
+    from ideas.ideas.level_check import ended_levels
+    rows = [r for key in ("lane_rows", "lifecycle_rows") for r in why.get(key) or [] if isinstance(r, dict) and r.get("idea_id")]
+    if not rows:
+        return
+    try:
+        ideas = store.ideas_by_id({str(r["idea_id"]) for r in rows})
+    except Exception:  # noqa: BLE001 - the rows show no levels this build; the next build reads the store again
+        _log.warning("ended_levels_unreadable", exc_info=True)
+        return
+    for row in rows:
+        idea = ideas.get(str(row["idea_id"]))
+        levels = ended_levels(idea) if idea is not None else None
+        if levels is not None:
+            row["levels"] = levels
 
 
 def _send_streak(store, failed: bool) -> None:
