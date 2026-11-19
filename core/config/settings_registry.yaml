@@ -3074,6 +3074,23 @@ settings:
   enforcement_evidence: 'core/trades/carry_check.py reads it through shared.session; core/trades/tests/test_t3772_carry_check.py (the time rule).'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant; needs a Tracker restart outside market hours.'
+- id: trades.midday_check_at
+  group: alerts
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.midday_check.at
+  default: '12:30'
+  label: When the midday check-in of your day starts
+  meaning: 'T-3769: from this time of day (IST, or a shared.session anchor) until the close, Trades shows the midday check-in of your own day: your open book, what changed since the open, and one line from your own record. Facts only: no advice, no limit, no order. The time is your wish, not a market rule.'
+  unit: time of day (IST) or session anchor
+  range: HH:MM inside the session, or a shared.session anchor
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/day_score.py reads it through shared.session; core/trades/tests/test_t3769_day_score.py (the time rule).'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant; needs a Tracker restart outside market hours.'
 - id: alerts.personal_account_reads
   group: alerts
   source:
@@ -12611,6 +12628,14 @@ code_constants:
   # GUARD: ideas/tests/test_settings_registry.py (settings_overview.code_constant_problems).
   scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/strategy_math.py", "core/shared/contracts/kite_api_catalogue.py", "core/shared/contracts/nifty_day.py", "core/shared/contracts/slot_volume.py", "core/shared/contracts/forward_events.py", "core/shared/contracts/daily_context.py", "core/broker/src/services/signal_params.py", "core/broker/src/services/news_reader.py"]   # T-3023: DailyContext moved here from core/ideas; T-3552: the forward event calendar; T-3503: slot_volume moved here from core/ideas; T-3210: the news page keeper; T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
   constants:
+  - {file: core/trades/awareness.py, class: DISPLAY, names: ["ALERTS_KEPT"],
+     reason: "T-3775: how many of a leg's newest events an ADD or EXIT awareness snapshot lists (the trade file's own EVENTS_KEPT); a size bound of an evidence record, never a trading value"}
+  - {file: core/trades/awareness.py, class: PROTOCOL, names: ["VERSION"],
+     reason: "T-3775: the version number of the awareness snapshot's JSON shape, so a later reader knows which facts a row holds; not a setting and never a trading value"}
+  - {file: core/trades/day_score.py, class: DISPLAY, names: ["HISTORY_DAYS"],
+     reason: "T-3769: how many calendar days of your own closed trades stand behind the one behaviour line of Your day (its record); a read window of an information-only line, never a gate or a trading value"}
+  - {file: core/trades/scenario.py, class: DISPLAY, names: ["LIMITS"],
+     reason: "T-3771: the bounds of the three choices of the What if read (move %, volatility points, trading days); input limits of a SIMULATED, information-only read, served in the answer so the page draws its fields from them; never a trading value"}
   - {file: core/trades/dry_run_orders.py, class: PROTOCOL, names: ["TAG_MAX"],
      reason: "T-4130: Kite Connect v3 Orders, the order tag is alphanumeric, at most 20 characters (https://kite.trade/docs/connect/v3/orders/, field list retrieved 2026-11-12); a request-format limit of the dry-run order, never a trading value"}
   - {file: core/backtest/core/engine.py, class: OPERATIONS, names: ["LATE_START_DAYS"],
