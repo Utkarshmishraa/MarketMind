@@ -26,7 +26,13 @@ export function dayTypeView(body) {
   const record = (body.record || []).slice(0, RECORD_SHOWN).map(r => r.line).filter(Boolean);
   const sample = body.sample || {};
   const years = [sample.scored_from, sample.scored_to].map(d => String(d || '').slice(0, 4));
-  const scored = sample.scored_sessions ? `Scored on ${sample.scored_sessions} past sessions (${years[0]} to ${years[1]}); ${sample.no_call ?? 0} of them had no call.` : '';
+  // T-4258 (live 20 Nov 2026: 'Scored on 1556 past sessions; 1556 of them had no call'): a model that never called says that, in one
+  // plain sentence, instead of a count that reads like a record
+  const days = Number(sample.days ?? sample.scored_sessions) || 0;
+  const neverCalled = Boolean(sample.scored_sessions) && Number(sample.no_call ?? 0) >= days;
+  const scored = !sample.scored_sessions ? ''
+    : neverCalled ? 'This model has not made a call on any past session yet.'
+    : `Scored on ${sample.scored_sessions} past sessions (${years[0]} to ${years[1]}); ${sample.no_call ?? 0} of them had no call.`;
   return {state, title: body.title || 'Day type call', head, lines, record, scored, label: researchLabel(body.label),
     tone: state === 'CALLED' ? 'info' : 'mute'};
 }
