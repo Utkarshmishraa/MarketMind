@@ -200,7 +200,7 @@ def paper_capital_measure(view: Any) -> dict:
     daily = capital * (_num(rules.get("daily_loss_limit_pct")) or 0) / 100 if capital else None
     pct = _num(rules.get("risk_per_trade_pct"))
     return {"capital": capital, "risk_pct": pct, "risk_budget": _num(rules.get("risk_budget_rupees")),
-            "heat_cap_rupees": heat, "daily_loss_limit_rupees": daily, "ideas": _num(total.get("ideas")),
+            "heat_cap_rupees": heat, "day_limit_rupees": daily, "ideas": _num(total.get("ideas")),
             "taken": _num(total.get("taken")), "skipped": total.get("skipped"),
             "net_rupees": _num(total.get("net_rupees")), "max_drawdown_pct": _num(total.get("max_drawdown_pct")),
             "worst_day": total.get("worst_day"), "sessions": _dict(v.get("sessions")).get("count"),
@@ -285,7 +285,7 @@ def matrix(reads: dict) -> list[dict]:
                  f"{pc['taken']} of {pc['ideas']} ideas taken in {pc['sessions']} sessions, skipped {pc['skipped']}; "
                  f"net {pc['net_rupees']} rupees, max drawdown {pc['max_drawdown_pct']}%, worst day {pc['worst_day']}; "
                  f"median one-lot stop risk {pc['median_one_lot_risk']} rupees vs heat cap {pc['heat_cap_rupees']} and daily "
-                 f"loss limit {pc['daily_loss_limit_rupees']} rupees (both UNCALIBRATED); {pc['option_ideas_one_lot_fits']} of "
+                 f"loss limit {pc['day_limit_rupees']} rupees (both UNCALIBRATED); {pc['option_ideas_one_lot_fits']} of "
                  f"{pc['option_ideas']} option ideas fit one lot in the risk budget; capital where the median lot fits "
                  f"{pc['capital_for_median_lot']} rupees")
     else:

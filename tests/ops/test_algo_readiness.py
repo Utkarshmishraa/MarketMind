@@ -92,7 +92,7 @@ def _paper_capital(capital=100000):
 
 def test_a_one_lakh_start_shows_one_lot_over_the_risk_budget_heat_cap_and_daily_loss_limit():
     pc = ar.paper_capital_measure(_paper_capital())
-    assert pc["risk_budget"] == 500.0 and pc["daily_loss_limit_rupees"] == 2000.0 and pc["heat_cap_rupees"] == 2000.0
+    assert pc["risk_budget"] == 500.0 and pc["day_limit_rupees"] == 2000.0 and pc["heat_cap_rupees"] == 2000.0
     assert pc["median_one_lot_risk"] == 3262
     assert pc["capital_for_median_lot"] == round(3262 / 0.005)
     assert pc["one_lot_over_daily_limit"] is True and pc["one_lot_over_heat_cap"] is True
