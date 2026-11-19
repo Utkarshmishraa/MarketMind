@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {addManualWatchItem, manualWatchKey, normalizeManualWatch, readManualWatch, removeManualWatchItem, writeManualWatch} from '../components/chart/manual-watch';
+import {addManualWatchItem, clearLegacyWatch, manualWatchKey, normalizeManualWatch, readLegacyWatch, removeManualWatchItem} from '../components/chart/manual-watch';
 
 describe('Charts manual watch', () => {
   it('normalizes symbols, rejects unsupported records and keeps the first duplicate', () => {
@@ -16,21 +16,25 @@ describe('Charts manual watch', () => {
   });
 
   it('adds newest first, de-duplicates by exchange and keeps the list bounded', () => {
-    const base = Array.from({length: 14}, (_, i) => ({kind: 'stock', symbol: `SYM${i}`, label: `Sym ${i}`}));
+    const base = Array.from({length: 64}, (_, i) => ({kind: 'stock', symbol: `SYM${i}`, label: `Sym ${i}`}));
     const list = addManualWatchItem(base, {kind: 'stock', symbol: 'NIFTY26OCT25200CE', exchange: 'NFO'});
-    expect(list).toHaveLength(12);
+    expect(list).toHaveLength(60);   // T-3758: the server's bound
     expect(list[0]).toEqual({kind: 'stock', symbol: 'NIFTY26OCT25200CE', label: 'NIFTY26OCT25200CE', exchange: 'NFO'});
     expect(addManualWatchItem(list, list[0])).toEqual(list);
     expect(manualWatchKey(list[0])).not.toBe(manualWatchKey({kind: 'stock', symbol: list[0].symbol}));
   });
 
-  it('removes one watched chart and safely reads/writes browser storage', () => {
+  it('removes one watched chart; the old browser list is read once and its key deleted (T-3758)', () => {
     const store = new Map();
-    const storage = {getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value)};
+    const storage = {getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value), removeItem: key => store.delete(key)};
     const items = normalizeManualWatch([{kind: 'index', symbol: 'NIFTY'}, {kind: 'stock', symbol: 'INFY'}]);
-    writeManualWatch(storage, items);
-    expect(readManualWatch(storage)).toEqual(items);
+    storage.setItem('marketmind.chart.manual-watch.v1', JSON.stringify(items));
+    expect(readLegacyWatch(storage)).toEqual(items);
+    clearLegacyWatch(storage);
+    expect(readLegacyWatch(storage)).toEqual([]);
+    expect(store.size).toBe(0);
     expect(removeManualWatchItem(items, manualWatchKey(items[0]))).toEqual([items[1]]);
-    expect(readManualWatch({getItem: () => '{broken'})).toEqual([]);
+    expect(readLegacyWatch({getItem: () => '{broken'})).toEqual([]);
+    expect(() => clearLegacyWatch({removeItem: () => { throw new Error('blocked'); }})).not.toThrow();
   });
 });
