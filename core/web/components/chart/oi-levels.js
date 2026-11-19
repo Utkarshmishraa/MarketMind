@@ -8,6 +8,7 @@ import {CONTEXT_NOTE, OI_LEARN, OI_NO_CHAIN, chainContext} from '@/lib/option-co
 import {signedNumber} from '@/lib/ui-core/money.js';
 import {chartColor} from '@/lib/chart-palette';
 import {CHAIN_INDEX_SYMBOLS, fmtQty} from './model';
+import {indexName} from '@/lib/indices';   // T-3994: the notes name the index, never its code
 
 /** The switches of the toolbar's "Option chain" group (kind 'oi'; all off until the viewer turns one on). T-2507 L: plain
  *  labels (the terms OI wall, max pain and PCR are in each switch's tooltip and Help). */
@@ -43,8 +44,8 @@ export function oiOverlay(body, {on = OI_DEFAULT, symbol = null, nowMs = Date.no
   if (!wanted) return {...empty, state: 'off', note: ''};
   if (!symbol) return {...empty, state: 'unavailable', note: `Option-chain levels: ${OI_NO_CHAIN}.`};
   if (!body) {
-    return error ? {...empty, state: 'error', note: `Option chain of ${symbol} unavailable (${error}); no OI levels drawn.`}
-      : {...empty, state: 'loading', note: `Reading the ${symbol} option chain…`};
+    return error ? {...empty, state: 'error', note: `Option chain of ${indexName(symbol)} unavailable (${error}); no OI levels drawn.`}
+      : {...empty, state: 'loading', note: `Reading the ${indexName(symbol)} option chain…`};
   }
   const {stale, closed, asOf, label, facts} = chainContext(body, {nowMs, staleAfterS});
   const missing = [];
@@ -66,7 +67,7 @@ export function oiOverlay(body, {on = OI_DEFAULT, symbol = null, nowMs = Date.no
     else missing.push('maxPain');
   }
   if (on.pcr && facts.pcr === null) missing.push('pcr');
-  const parts = [`OI levels of ${symbol}${facts.expiry ? ` (expiry ${facts.expiry})` : ''} ${label}${stale ? ' (dashed lines)' : ''}`];
+  const parts = [`OI levels of ${indexName(symbol)}${facts.expiry ? ` (expiry ${facts.expiry})` : ''} ${label}${stale ? ' (dashed lines)' : ''}`];
   if (on.pcr && facts.pcr !== null) parts.push(`PCR ${facts.pcr.toFixed(2)}`);
   if (missing.length) parts.push(`not in this chain answer: ${missing.map(m => OI_TOGGLES.find(t => t.id === m).label).join(', ')}`);
   parts.push(CONTEXT_NOTE);

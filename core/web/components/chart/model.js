@@ -9,6 +9,7 @@ import { TIMEFRAMES, aggregateWeeks, serverInterval } from '@/lib/chart-history'
 import { dayLabel, dayStatus, eraFor, hmText, nearestSession } from '@/lib/market-calendar';
 import { sessionTimes } from '@/lib/session-phase';
 import { chartColor } from '@/lib/chart-palette';
+import { kiteDisplayName } from '@/lib/personal-trades';
 import { ALL_INDICES, CHAIN_INDEX_SYMBOLS, isIndexSymbol } from './quick-contract';
 
 // T-1697: the index list lives in the light ./quick-contract.js (Trades reads it without this model)
@@ -59,7 +60,8 @@ export function resolveView(selection, positions) {
   const label = ALL_INDICES.find(i => i.symbol === symbol)?.label || (typeof sel.label === 'string' && sel.label.trim() ? sel.label.trim().slice(0, 120) : symbol);   // T-1510: a Desk row keeps its name
   // T-1475: a contract opened from the quick view keeps its exchange (an NFO / BFO option's candles need it); no CAS freeze
   const exchange = !idx && HISTORY_EXCHANGES.includes(String(sel.exchange || '').toUpperCase()) ? String(sel.exchange).toUpperCase() : null;
-  if (exchange && exchange !== 'NSE') return { chartSymbol: symbol, title: label, trade: null, option: false, basis: 'contract', indexSeries: false, freezeKind: null, ideasSymbol: symbol, exchange };
+  // T-3994: a contract opened by its Kite code alone is named as Kite names it ('TITAN NOV 4950 CE'), never by the code
+  if (exchange && exchange !== 'NSE') return { chartSymbol: symbol, title: label === symbol ? kiteDisplayName({ tradingsymbol: symbol }) || symbol : label, trade: null, option: false, basis: 'contract', indexSeries: false, freezeKind: null, ideasSymbol: symbol, exchange };
   return { chartSymbol: symbol, title: label, trade: null, option: false, basis: 'spot', indexSeries: idx, freezeKind: idx ? 'index' : 'cas', ideasSymbol: symbol };
 }
 
