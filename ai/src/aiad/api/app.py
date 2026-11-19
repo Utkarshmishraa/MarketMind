@@ -280,6 +280,7 @@ def create_app(
         """T-2450 Ask MarketMind: core's facts in, the answer's checked sentences out (each passed the wording guard and
         the figure check), with library sources and the provider label. Runs as one high-priority job behind the
         single-inference lock (the same queue and request log as every analysis). Never an order, never advice."""
+        from aiad.api.model_warm import ensure_warm
         from aiad.intelligence import ask
         from aiad.intelligence.contracts import IntelligenceResult
 
@@ -301,6 +302,7 @@ def create_app(
             return IntelligenceResult(request_id=req.request_id, domain=req.domain, task=req.task, status="unavailable",
                                       warnings=["the local AI did not answer in time; the facts above are complete"])
 
+        ensure_warm(model_warmer)   # T-4254: a cold model is loaded first, not left to pass the Ask's deadline
         conn = open_db()
         try:
             return ask.answer(conn, client, body.question, body.facts, run=run, conversation_id=body.conversation_id,
@@ -318,6 +320,7 @@ def create_app(
         gate and observation record (core.local_run.run_task_stream); the request log row is written as for a job.
         When nothing can be streamed (cloud first, no local model now) the job's own function answers inside the lock
         already held. Never an order, never advice."""
+        from aiad.api.model_warm import ensure_warm
         from aiad.intelligence import ask, runner
         from aiad.intelligence.contracts import IntelligenceResult
 
@@ -363,6 +366,7 @@ def create_app(
 
             def events():
                 try:
+                    ensure_warm(model_warmer)   # T-4254: a cold model is loaded first, not left to pass the Ask's deadline
                     yield from ask.answer_stream(conn, client, body.question, body.facts, stream=stream, run=run,
                                                  conversation_id=body.conversation_id, symbol=body.symbol,
                                                  search=knowledge.search_knowledge)

@@ -144,3 +144,32 @@ class ModelWarmer:
         thread = self._thread
         if thread is not None:
             thread.join(timeout)
+
+
+# T-4254 (owner 20 Nov 2026: the first Ask after the model was unloaded to free RAM passed its deadline and was answered by code
+# alone): an Ask loads the model first when it is not resident and waits for it, up to this long. A technical bound under the
+# Ask's own 110 s, not a trading value.
+ASK_WARM_WAIT_S = 45.0
+ASK_WARM_POLL_S = 1.0
+
+
+def ensure_warm(warmer: ModelWarmer, wait_s: float = ASK_WARM_WAIT_S, *, sleep: Callable[[float], None] = time.sleep,
+                clock: Callable[[], float] = time.monotonic) -> str:
+    """Make sure the local model is resident before an Ask runs (``ask on use``, the same load as the Start AI button).
+    Returns the state word at the end: ``loaded`` at once or after the load; ``unavailable`` when Ollama does not answer
+    (nothing to warm); ``idle`` / ``loading`` when the wait ran out (the Ask then runs and queues behind the load).
+    Never raises: a failed read or start leaves the Ask to run as before."""
+    try:
+        word = warmer.state()["state"]
+        if word in ("loaded", "unavailable"):
+            return word
+        warmer.start()   # refused while one load runs or ran under a minute ago: the wait below covers that load
+        deadline = clock() + wait_s
+        while clock() < deadline:
+            sleep(ASK_WARM_POLL_S)
+            word = warmer.state()["state"]
+            if word in ("loaded", "unavailable"):
+                break
+        return word
+    except Exception:  # noqa: BLE001 - warming is a courtesy to the Ask, never a reason for it to fail
+        return "unknown"

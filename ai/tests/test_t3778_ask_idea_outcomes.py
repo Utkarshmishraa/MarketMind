@@ -62,7 +62,7 @@ def test_a_checked_model_answer_is_kept_and_labelled_ai(conn):
 def test_an_average_the_record_does_not_hold_is_never_shown_the_code_sentences_say_not_enough(conn):
     invented = "Your gap fade ideas average Rs 777 per lot, a strong edge."      # no such figure in the card
     out = ask.answer(conn, "mia", QUESTION, idea_facts(), run=model(invented))
-    assert out["provider"] == ask_own.CODE_PROVIDER and out["withheld"] is None
+    assert out["provider"] == ask_own.code_provider(ask_own.FAILED_CHECKS) and out["withheld"] is None
     assert out["sentences"] == [
         "Staged breakout (option bought): 64 ideas, over 21 days, on average Rs 412.50 per lot (+0.18 R) after costs.",
         "Gap fade (option bought): 9 ideas, over 4 days, Not enough ideas yet to read an average (9 of 30 ideas)."]
@@ -71,7 +71,7 @@ def test_an_average_the_record_does_not_hold_is_never_shown_the_code_sentences_s
 
 def test_no_model_answer_still_gives_the_figures_by_code(conn):
     out = ask.answer(conn, "mia", QUESTION, idea_facts(), run=model(""))
-    assert out["provider"] == ask_own.CODE_PROVIDER
+    assert out["provider"] == ask_own.code_provider(ask_own.NO_ANSWER)
     assert out["sentences"][0].startswith("Staged breakout (option bought): 64 ideas")
 
 

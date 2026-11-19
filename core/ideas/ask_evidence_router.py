@@ -590,7 +590,7 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
         return part, positions, live
 
     async def own_facts(named: str | None, asked: str | None, owner: bool, day: str, at: datetime,
-                        started: float) -> dict[str, Any] | None:
+                        started: float, question: str | None = None) -> dict[str, Any] | None:
         """T-3808: a question about a trade's levels with no contract named: each open position (the Trades page's
         figures) and each live idea, narrowed to the share or index the question names; nothing open: one clarifying
         question. Only parts that answer are listed; what cannot be answered is said once."""
@@ -599,6 +599,8 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
         if not focus and asked and any(ask_subject.is_on(r, asked) for r in [*positions, *live]):
             focus = asked   # the panel's carried subject narrows only when something open is on it
         shown_p, shown_i = ask_subject.narrowed(positions, focus), ask_subject.narrowed(live, focus)
+        if shown_p and not focus and not ask_subject.mentions_ideas(question):
+            shown_i = []   # T-4254: a question naming no instrument answers for the OPEN positions only, never 16 more ideas
         items: dict[str, Any] = {}
         if shown_p:
             items["positions"] = {**part, "rows": shown_p}
@@ -632,7 +634,7 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
             if ask_subject.asks_about_record(question):   # T-3778: your record by kind, before the open-trade levels
                 return await record_facts(owner, day, at, started)
             if ask_subject.asks_about_own(question):
-                card = await own_facts(named, asked, owner, day, at, started)
+                card = await own_facts(named, asked, owner, day, at, started, question)
                 if card is not None:
                     return card
                 note = f"You have no open trade or live idea on {named}."

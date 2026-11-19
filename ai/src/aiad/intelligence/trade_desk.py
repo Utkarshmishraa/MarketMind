@@ -118,9 +118,15 @@ ASK_OWN_RULES = (
     "targets (the target ladder; hit_at is when one was reached), risk (the money at the stop, its text says what the "
     "stop keeps or risks), keep (what keeping the gains would move), word (its state, e.g. hold or stop hit) and, when "
     "there are two Kite accounts, account (whose position it is: name it for each one, and never leave one out). "
-    "'live_ideas' holds each open idea's entry, stop and targets. In two to four plain sentences say, for each one, "
-    "the entry, the stop and the next target, what the stop keeps or risks, and its state, with figures exactly as "
-    "given and times as given. No headings, no labels, no list markers, no numbers in brackets. Never say what to do."
+    "to_stop and to_target are how far the stop and the next target are from the price now (rupees and percent; "
+    "'passed by' when the price is already beyond it) and stop_first is where a moved stop started. A row with a "
+    "'protection' block is a hedge: say what it protects, its cost, what it is worth now and its days to expiry, and "
+    "never call its future_stop_level this option's stop or give it a target. "
+    "'live_ideas' holds each open idea's entry, stop and targets (stop_words says where a moved stop started). In "
+    "two to four plain sentences, or one short sentence for each open position when there are more, say, for each "
+    "one, the stop and how far it is, the next target and how far it is, what the stop keeps or risks, and its "
+    "state, with figures exactly as given and times as given. No headings, no labels, no list markers, no numbers "
+    "in brackets. Never say what to do."
 )
 
 # Rehearsal 9 Oct 2026: the desk answer echoed raw evidence keys ("decisions_today", "focus"). The prompt says not to;
