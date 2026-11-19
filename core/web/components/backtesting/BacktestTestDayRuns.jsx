@@ -80,11 +80,21 @@ export function summariesOf(body) {
   return out;
 }
 
+export const TEST_DAY_LIVE = 'Test a day is not available while the market is open';
+
+/** The one sentence of a failed Test a day read or run: a reason that already names Test a day is said as it is, any other
+ *  reason follows the lead-in once. */
+export const testDayLine = words => (/^Test a day\b/i.test(words) ? words : REVIEW.TEST_DAY_TEXT.unavailable(words));
+
 /** T-3955 (live 17 Nov 2026 in session: 'Test a day unavailable: Test a day unavailable: MARKET_SESSION_LIVE. TEST data
  *  is off...'): why the read of past runs failed, in the server's own sentence, said once: its repeated lead-in and its
  *  reason code are dropped (the code is never on screen). */
 export function runsReadWords(error) {
-  const said = String(error?.message || '').trim().replace(/^(?:Test a day unavailable:\s*)+/i, '').replace(/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+[.:]?\s*/, '').trim();
+  const raw = String(error?.message || '').trim();
+  // T-3955 reopened (live 19 Nov 2026: 'Test a day unavailable: Test a day unavailable: MARKET_SESSION_LIVE ...' in the Run a
+  // recorded day card): the service refuses Test a day while the market session is live; that is one plain sentence
+  if (/\bMARKET_SESSION_LIVE\b/.test(raw)) return TEST_DAY_LIVE;
+  const said = raw.replace(/^(?:Test a day unavailable:\s*)+/i, '').replace(/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+[.:]?\s*/, '').trim();
   return said || 'the service did not answer';
 }
 
@@ -161,7 +171,7 @@ export function useTestDayCards() {
       if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : `HTTP ${response.status}`);
       setMessage(REVIEW.TEST_DAY_TEXT.queued);
       runs.refetch();
-    } catch (error) { setMessage(REVIEW.TEST_DAY_TEXT.failed(error.message)); }
+    } catch (error) { setMessage(REVIEW.TEST_DAY_TEXT.failed(runsReadWords(error))); }   // the reason once, in words, never its code
     finally { setBusy(false); }
   };
   // T-2642 Part 8: a recorded day replayed (the one vocabulary); the server's own TEST label stays the run's name
@@ -178,7 +188,7 @@ export function useTestDayCards() {
         ...(view.run.disabled && view.run.title ? [{key: 'why', testId: 'test-day-why', label: 'Run now', value: 'Not now', level: 'watch', sentence: view.run.title}] : []),
       ]} />
       {runs.error ? null : <p className={own.line} data-testid="test-day-pick">{view.days.length ? 'Run a day from its row' : 'No recorded day yet'}</p>}
-      {runs.error ? <p className={own.said} data-ok="no" role="status" data-testid="test-day-unavailable">{REVIEW.TEST_DAY_TEXT.unavailable(runsReadWords(runs.error))}</p> : null}
+      {runs.error ? <p className={own.said} data-ok="no" role="status" data-testid="test-day-unavailable">{testDayLine(runsReadWords(runs.error))}</p> : null}
       {message ? <p className={own.said} role="status">{message}</p> : null}
     </section>},
     // T-2532: one glance row per run (day, state); what it found is the row's sentence; a finished run opens in Ideas.
