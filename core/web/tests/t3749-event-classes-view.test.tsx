@@ -22,7 +22,7 @@ describe('the filing kinds in plain words', () => {
     expect(results).toMatchObject({words: 'Results', filings: 40, scored: 34, verdict: 'Higher than random days', tone: 'up'});
     expect(results.next1).toContain('1.23%');
     expect(order).toMatchObject({scored: 2, verdict: 'Too few to judge', next3: 'not scored yet', random: 'none'});
-    expect(JSON.stringify(kindRows(BODY))).not.toMatch(/ABOVE_PLACEBO|TOO_FEW|RESULTS|ORDER_WIN\b(?!")/);   // no code on screen
+    expect(JSON.stringify(kindRows(BODY).map(({kind, ...shown}) => shown))).not.toMatch(/ABOVE_PLACEBO|TOO_FEW|RESULTS|ORDER_WIN/);   // no code on screen
   });
   it('says why there is nothing to show', () => {
     expect(eventClassState(null)).toMatchObject({id: 'unavailable'});
