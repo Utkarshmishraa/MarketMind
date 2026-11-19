@@ -8,7 +8,7 @@ from ideas.ideas import equity as eq
 from shared.contracts.daily_context import DailyContext
 from shared.contracts.ideas_params import load_params
 from ideas.ideas.idea_rows import idea_from_stored
-from ideas.ideas.store import idea_payload
+from ideas.ideas.store_rows import idea_payload
 from ideas.ideas.lifecycle import open_idea
 
 PARAMS = load_params()

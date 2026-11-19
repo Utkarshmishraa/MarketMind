@@ -1,5 +1,5 @@
 'use client';
-// A family's rules and live record from the strategy register (lib/strategy-register.js registerView), moved here from the
+// A family's rules and live record from the strategy register (lib/strategy-register.ts registerView), moved here from the
 // old register cards (owner 22 Oct 2026; T-3273: the register is a part of each family's detail): its facts as glance rows,
 // the owner's go-live button per backtest side (T-2873: off by default, disabled with the reason until the side holds a
 // passing certificate, a confirm step, then the state after; POST /api/ideas/backtest/go-live, owner only; never an

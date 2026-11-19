@@ -158,6 +158,25 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     _personal.beat = lambda: supervisor.beat("personal_sync")
     _personal.report = supervisor.reporter("personal_sync")   # T-1002: pass outcomes -> one incident per streak
     personal_silence = max(_PERSONAL_SILENCE_MIN, 3 * max(_personal.cfg.poll_seconds, 5))
+    from trades.dry_run_router import DryRunFeed, dry_run_router, session_now
+    _dry_run = DryRunFeed(_repo)   # T-4130: the dry-run order path (built, never sent; SIMULATED responses)
+
+    async def dry_run_pass():
+        """T-4130: every poll_seconds, the current session's new paper entries and exits become dry-run orders
+        (trades/dry_run_book.py). A failed pass is reported; nothing is ever sent."""
+        async with httpx.AsyncClient(timeout=20) as client:
+            while True:
+                supervisor.beat("dry_run_orders")
+                try:
+                    await _dry_run.pass_once(client, session_now(datetime.now(timezone.utc)).isoformat())
+                    supervisor.report("dry_run_orders")
+                except Exception as error:
+                    import logging
+                    logging.getLogger(__name__).warning('tracker_dry_run_failed',
+                                                        extra={'error_class': type(error).__name__})
+                    supervisor.report("dry_run_orders", error)
+                await asyncio.sleep(_dry_run.poll_seconds())
+
     from trades.order_history import OrderRecorder
     _orders = OrderRecorder(_repo, _personal.cfg)   # T-977: shares the personal sync's the server / Orchestrator settings
 
@@ -194,6 +213,9 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         _orders.report = supervisor.reporter("order_history")   # T-1002
         supervisor.spawn("order_history", _orders.worker, required=False,
                          max_silence=max(_PERSONAL_SILENCE_MIN, 3 * _orders.poll_seconds))
+        # T-4130: not required for readiness (a stopped dry run hides no live fact)
+        supervisor.spawn("dry_run_orders", dry_run_pass, required=False,
+                         max_silence=max(_PERSONAL_SILENCE_MIN, 3 * _dry_run.poll_seconds()))
         warm.start(asgi_getter(app_))   # T-3020: last, so the reads find every loop and the migrated store in place
         try:
             yield
@@ -234,14 +256,16 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         description="Paper trade log and P&L for MarketMind.",
         lifespan=lifespan,
     )
-    from shared.observability.client import RequestTelemetry
-    app.add_middleware(RequestTelemetry, client=telemetry)
     app.state.supervisor = supervisor   # T-261: readiness/tests read the loop states
     app.state.startup_warm = warm       # T-3020: readiness/tests read the warm pass
-    from shared.observability.web_guard import install_cross_site_guard
-    install_cross_site_guard(app)
     from shared.observability.service_token import install_service_token_guard
     install_service_token_guard(app, 'trades')  # T-1190: every write needs the machine's service token
+    # T-4132: the one HTTP chain (shared.observability.http_chain: the request id and http_request row, one console
+    # line per answer with its perf-budget.json budget, every /api/trades body hidden, security headers, the 1 MiB
+    # body limit, the cross-site guard, the one error shape). Installed after the token guard, so the guard's 401 also
+    # passes through the chain (the chain's layers are outermost).
+    from shared.observability.http_chain import install_http_chain
+    install_http_chain(app, service="trades", telemetry=telemetry)
     from shared.observability.version import install_version_route
     install_version_route(app, 'tracker')
     @app.get("/api/trades/version", include_in_schema=False)
@@ -255,6 +279,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     app.include_router(analytics_router(_analytics))  # owner 9 Nov (restored): Performance by period, calendar, R buckets, rule adherence, what to fix; read-only
     from trades.record_by_kind import RecordByKind, record_router
     app.include_router(record_router(RecordByKind(_personal)))  # T-3760: your record per kind of trade (your own, not advice)
+    app.include_router(dry_run_router(_dry_run))  # T-4130: dry-run orders, SIMULATED, nothing sent
     app.include_router(pullback_router(_personal))  # owner 7 Nov: the Pullback read panel, stored reads only
     from trades.at_open import holdings_router
     app.include_router(holdings_router(_personal))  # T-2959: the holdings at the GIFT NIFTY implied open (RESEARCH)

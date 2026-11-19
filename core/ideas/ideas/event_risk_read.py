@@ -33,9 +33,10 @@ KINDS = ("MACRO_RELEASE", "RBI_MPC_DECISION", "RESULTS", "BOARD_MEETING")
 
 def _store_events(start: date, end: date, now: datetime, events_dir: Path | None) -> tuple[list[dict], str | None]:
     try:
-        from market_events import store as me_store
-        directory = Path(events_dir) if events_dir else me_store.data_dir()
-        rows = me_store.events_between(start, end, as_of=now, event_types=KINDS, directory=directory)
+        from market_events.repository import data_dir
+        from market_events.service import events_between
+        directory = Path(events_dir) if events_dir else data_dir()
+        rows = events_between(start, end, as_of=now, event_types=KINDS, directory=directory)
     except Exception as exc:   # noqa: BLE001 - said as unread, never "no event"
         return [], f"market event downloads unreadable ({type(exc).__name__})"
     out = []

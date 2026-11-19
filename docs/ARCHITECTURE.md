@@ -139,6 +139,7 @@ The table is generated from `docs/architecture/owners.yaml` (the one ownership f
 | Personal trades (actual fills, P&L) | trades (`trades/fills_basis.py`) | tracker SQLite | Ideas (read-only evidence), web | GAP: link stored 3 ways (T-1044, blocked); notes in server `trade_journal.py` |
 | Desk-to-trade association | target: trades, INFERRED/CONFIRMED | tracker SQLite | Ideas | written by ideas (idea_position_links) and trades (personal_idea_link_events, idea_match): T-1044 (blocked) |
 | Strategies (one parent, its legs, its events; the owner confirms groupings) | trades (`trades/strategies.py`) | tracker SQLite (strategy_instances, strategy_legs, strategy_events) | web (owner-only), ideas (later phases) | - |
+| Order intents (dry run only: the Kite order request built, never sent) | trades (`trades/dry_run_orders.py`) | tracker SQLite (dry_run_orders, append-only, mode DRY_RUN) | web (later), the owner through /api/trades/dry-run | no live mode by design (CLAUDE.md: no order execution) |
 | Strategy configs, research, certification | jobs (`backtest`, `strategy_lab`) + `core/config` | trial and certification ledgers | ideas (backtest gate) | no single registry; CERTIFIED cell needs owner approval: T-1152 |
 | Company research: identity, versioned statements, order books, metric calculators, filing intake | jobs (`core/fundamentals`, after-close job `fundamentals_refresh`) | `fundamentals.sqlite3` in the jobs-state volume (facts and short quotes only, no document bodies) | ideas, read-only (fundamentals.view: GET /api/ideas/companies*, Research > Companies, T-3801); the extraction it stores comes from ai (POST /v1/news/extract) | audit 2026-11-16 Phase 0, owner 16 Nov 'work on missing': replaces the broker research_* store later (retire = delete) |
 | Market mood per index and per F&O stock: its measurable parts, the label and its measured record (information only, never a gate) | ideas (`ideas/mood/`) | `mood.sqlite3` in the ideas data folder (live fixed-time reads, wall and IV marks, news events per class); `mood_history.sqlite3` in jobs-state (reads rebuilt from the chain archive by the after-close job mood_history, run by jobs, read-only in ideas) | ideas (GET /api/ideas/mood*); web (News Insights, Home, Option chain, Charts, the Ideas chip) | home (T-3747/T-3748): ideas owns what is shown with ideas; market-data owns the data. The mood reads market-data, ai and the stored day bars over their routes and owns only the composition and its record |
@@ -225,6 +226,12 @@ Volumes are listed in `deploy/docker/data-volumes.json`, stores in `core/config/
   lifecycle / outbox (migration 4) and first_seen / closed_at (migration 5), snapshot day reads range `captured_at`
   instead of `LIKE 'day%'`, alert acks read the last two sessions on an `acked_at` index, journal idea-id expression
   index. Before/after in the T-2125 / T-2130 index audit docs.
+- **Dry-run order book** (T-4130, owner 19 Nov 2026, algo readiness): `dry_run_orders` in `tracker.sqlite3` (Tracker
+  migration 19), written only by `core/trades/dry_run_book.py`: for each idea the paper ledger entered or exited, the
+  exact Kite order request (or protective GTT) built by `core/trades/dry_run_orders.py` (the one owner of order intents)
+  and its SIMULATED response, mode `DRY_RUN` only (a CHECK), one order per idea and leg (unique index), append-only
+  (triggers). Its input is the ideas service's paper-ledger session read over HTTP. NOTHING IS SENT: no live mode exists,
+  the kill switch `tracker.dry_run_orders.dry_run_only` (default true) can only refuse. Read: `/api/trades/dry-run/*`.
 - **NSE F&O end-of-day prices** (T-3449, research only): `<data root>/fo_eod/fo_eod.sqlite3`, written only by the
   backtest tools run by hand or by the night jobs: `fo_bhavcopy.py` (tables `fo_eod`, `fo_files`, from NSE's published
   F&O bhavcopy files) and `fo_iv.py` (`fo_iv`, `fo_term`: Black-76 implied volatility from those prices). Read by the
@@ -488,6 +495,11 @@ copies, never the live store); the options lane's regime router reads the backte
 Import exception deleted 12 Nov (T-3004): the batch result file contract moved to `shared.contracts.batch_result`, so
 the paper ledger no longer imports the jobs package. Eleven ideas -> backtest/jobs exceptions remain (gate version,
 lookup, freshness, batch health); they need a jobs-written state file with a fail-closed reader.
+
+Store added 19 Nov (T-4117/T-4118, v2 folded in): ai's `drishti.sqlite3` (aiad.providers.drishti: the Drishti credit
+ledger, reservations and answer cache; domain ai_analysis) and Drishti news as one more source of the one news writer,
+OFF by default (AIAD_NEWS_DRISHTI). Open: the Drishti key file is not mounted into the ai container (owner decision on
+where the machine-only file lives), so nothing is sent until it is.
 
 Exceptions deleted 15 Nov (T-3023): the session-options job and the nightly Kite archive read the option chains from
 market-data's verified nightly archive (`shared.contracts.snapshot_archive`, the read side of `market_data.archive`),
@@ -811,9 +823,9 @@ inventory test):
 | --- | ---: | ---: | --- |
 | Web Next.js pages | 14 | — | web client views |
 | Web Next.js API | 0 pages | 11 across 8 route modules | same-origin controllers |
-| Server FastAPI | — | 77 declarations | Server |
+| Server FastAPI | — | 78 declarations | Server |
 | Orchestrator FastAPI | — | 167 declarations | Orchestrator |
-| Trade Tracker FastAPI | — | 40 declarations | Tracker |
+| Trade Tracker FastAPI | — | 43 declarations | Tracker |
 | Insight Data FastAPI | — | 49 declarations | Insight Data |
 
 Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.
@@ -823,3 +835,49 @@ The migration remains incomplete: waves 3–6 are still open (portfolio and trad
 remaining pages, the Python routers).
 The migration is complete only when all 15 pages and all 365 declared HTTP handlers are accounted for in their target
 layers.
+
+## 13. Target map: one role per module and service (T-4131, owner 19 Nov 2026)
+Owner, 19 Nov 2026 night: every module and service has one role, and the v2 POC standards (request and response
+logs, timings with budgets, one error shape, security middleware; v2 ADR-0002 and ADR-0003) apply to every service.
+Ownership stays `docs/architecture/owners.yaml` (section 2); this map says how each owner's code is layered and in
+which order the services move. Guard: `tests/ops/architecture/test_t4131_layers.py` (in the guard manifest).
+
+**Layers inside a service** (the v2 rule, kept to the existing package names; never a move only to match the picture):
+
+| Layer | Holds | Never holds |
+|---|---|---|
+| controller (a FastAPI router or a command line) | parse the request or the arguments, call ONE service function, map the answer to a DTO and a status (or a printed line) | SQL, file reads and writes, HTTP calls to providers, business rules |
+| service | the business rules, one named action per function; plain Python, tested without HTTP | SQL, direct file I/O, FastAPI request objects, another service's private package |
+| repository | every read and write of the service's store (SQLite through `connect_db()` / `Repository.connect()`, or files), returning DTOs | rules, HTTP |
+| DTO | the shapes (TypedDict / pydantic) and the rules that belong to a shape (conversion, identity) | I/O of any kind, the clock |
+| adapter | one outside system (NSE, Kite, the release calendars, another service's HTTP API) | rules about what to do with its answer |
+
+Every public function, class and module has a docstring that says what it does for the user, what it reads and
+writes, and what makes it fail.
+
+**One HTTP chain for every FastAPI app** (`shared.observability.http_chain.install_http_chain`, extending what
+existed; logging stays in `shared.observability`), outermost first: `RequestTelemetry` (request and correlation id,
+the `http_request` row), `RequestLog` (one plain console line per request and answer with the correlation id, the
+route time and its budget from `core/config/ui/perf-budget.json` through `page_timing.api_budget`; secrets and the
+portfolio and account bodies hidden; colour only on a terminal), `SecurityHeaders`, `BodyLimit` (1 MiB unless the
+service sets its own; 413), the existing cross-site guard, and the one error shape (`shared.observability.errors`:
+`{action, outcome, reason, hint, detail}`; `detail` keeps FastAPI's old field while callers move to `reason`). Each
+service keeps its own auth (service tokens, the web proxy's session).
+
+**Per service: its one role, its layers today, its migration order** (the moves: T-4132). Order rule: smallest blast
+radius first, the protected capture last, nothing that another agent holds that night, each service in its own release.
+
+| # | Service (owners.yaml) | One role | Layers today | Chain | Next step |
+|---|---|---|---|---|---|
+| 1 | jobs: `core/market_events` | download the scheduled market events, keep the last good copy, answer as-of queries | controllers `cli`, `combined_oi`; services `service`, `mwpl_service`, `ban_retry`; repository `repository`; DTOs `dto`; adapters `sources`, `releases` (T-4131 done) | no HTTP app | stays the reference slice |
+| 1 | market-data: `market_data/replay.py` (REPLAY app) | serve one recorded session's option quotes off-hours | one module (routes + tape reads) | installed (T-4131, first app) | split controller / service with the market-data API |
+| 2 | jobs: `fundamentals`, `data_quality`, `strategy_lab` | company facts; data checks; strategy configs | mixed modules | no HTTP app | the same split as market_events, one package per ticket |
+| 3 | market-data (`market_data/api.py`) | Kite REST market data: quotes, instruments, history, option chain | routes in `api.py` call domain modules; SQL in `snapshots` / `history_days` modules | exception | chain, then routes to controller modules; a deploy in session needs the owner's reason, so off-market |
+| 4 | trades (`trades/api.py`) | the owner's positions, fills, P&L, strategies (monitor only, never decide) | routers + `fills_basis`, `strategies` | installed (T-4132; every `/api/trades` body hidden) | the route handlers' SQL moves into `trades.storage` |
+| 5 | broker (`broker/src/app_factory.py`) | Kite session, login and account reads; chart cache | already `controllers/`, `services/`, `dto/` | installed (T-4132; portfolio, account and Kite bodies hidden; body limit = its largest upload) | the controller SQL left in services moves to repositories |
+| 6 | ideas (`ideas/api.py`) | decisions, gates, alerts, the approval inbox | routers under `ideas/ideas/router`; T-4133 split the files over 1000 lines by role, the code moved as it was: the idea store into `store.py` (class + save path) with `store_schema` (DTO), `store_rows` (logic) and the repository parts `store_migrations`, `store_market`, `store_offers`, `store_links`, `store_reads`; `desk_row_kinds`, `desk_why_none`, `desk_view_words`, `research_drift`, `alert_review_tags`, `ops_board_history`, `monitor_settings`, `quote_rules` out of their parents. Still over 1000: the alerts service (its one-writer guard, T-911, names one file), `liquidity.py` (the quote fetches; backtest imports it) and `api.py` (one `create_app` closure: the router moves) | exception | chain first (one change, every route), then one router at a time with its repository |
+| 7 | ai (`ai/src/aiad/api/app.py`) | local AI: models, news ingestion, RAG, AI APIs | its own folder rules (`ai/AGENTS.md`) | exception | chain through the shared package once ai's image carries it |
+| 8 | collector (`collector/service.py`) | the one Kite WebSocket, observe-only | engine + its HTTP face | exception | last, off-market only (`mm deploy collector`), never in the session hold |
+
+The web app (`core/web`) keeps section 12's page / feature-client / controller rules; its own chain is the Next.js
+server's and is not part of this map.

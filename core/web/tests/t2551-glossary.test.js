@@ -1,10 +1,10 @@
-// T-2551 (owner 31 Oct): ONE glossary for the trader's pages (lib/glossary.js), no dead entries, plain words.
-//  - every entry's term is still drawn: one of its `seen` words is found in its page's sources (lib/glossary.js itself
+// T-2551 (owner 31 Oct): ONE glossary for the trader's pages (lib/glossary.ts), no dead entries, plain words.
+//  - every entry's term is still drawn: one of its `seen` words is found in its page's sources (lib/glossary.ts itself
 //    and the teaching files excluded), and every Options entry is named by a question the page renders (TEACH terms) or a
 //    <Term id>, so a deleted question cannot keep its terms alive;
 //  - every text is one or two plain sentences without the banned codes, file names or ticket ids;
 //  - the old copies (dashboard/teaching.js, personal/teaching.js GLOSSARY, market-insight/teach.js GLOSSARY) are gone.
-// Fails on the old code: lib/glossary.js did not exist and the copies held dead terms (Kite cash and lots, Volatility
+// Fails on the old code: lib/glossary.ts did not exist and the copies held dead terms (Kite cash and lots, Volatility
 // context, Data age, the unused question q5) and codes ("PCR and its window", "ATM ±2", "OI concentration (wall)").
 import {describe, expect, it} from 'vitest';
 import fs from 'node:fs';
@@ -31,7 +31,7 @@ function sources(dirs) {
 
 describe('T-2551 the one glossary', () => {
   it('has no dead entry: each term is still drawn on its pages', async () => {
-    const {GLOSSARY} = await import('../lib/glossary.js');
+    const {GLOSSARY} = await import('../lib/glossary');
     expect(GLOSSARY.length).toBeGreaterThan(15);   // owner 8-9 Nov: Trades and the Desk explain each figure behind its own ?, so their entries went
     const src = Object.fromEntries(Object.entries(PAGE_DIRS).map(([p, dirs]) => [p, sources(dirs)]));
     const dead = GLOSSARY.filter(g => !g.pages.some(p => g.seen.some(w => src[p].includes(w)))).map(g => g.id);
@@ -39,7 +39,7 @@ describe('T-2551 the one glossary', () => {
   });
 
   it('every Options entry is named by a question the page renders, and every named term exists', async () => {
-    const {glossaryFor, glossaryEntry} = await import('../lib/glossary.js');
+    const {glossaryFor, glossaryEntry} = await import('../lib/glossary');
     const {TEACH} = await import('../components/market-insight/teach.js');
     const {QUESTION_VIEWS} = await import('../components/market-insight/Questions.jsx');
     const shown = Object.keys(TEACH).filter(id => QUESTION_VIEWS[id]);
@@ -51,7 +51,7 @@ describe('T-2551 the one glossary', () => {
   });
 
   it('says each term in one or two plain sentences, no codes', async () => {
-    const {GLOSSARY} = await import('../lib/glossary.js');
+    const {GLOSSARY} = await import('../lib/glossary');
     const bad = {};
     for (const g of GLOSSARY) {
       const p = [];
@@ -80,7 +80,7 @@ describe('T-2551 the one glossary', () => {
   // code: M.GLOSSARY / glossaryText / LOCAL_GLOSSARY / WHY_BY_CHIP existed and glossaryFor('desk') listed five entries.
   it('the Desk model holds no glossary and no entry is tagged for the retired Desk words', async () => {
     expect(fs.existsSync(path.join(ROOT, 'lib/desk-logic/desk-model.js'))).toBe(false);   // T-3266: the whole model is gone
-    const {glossaryFor} = await import('../lib/glossary.js');
+    const {glossaryFor} = await import('../lib/glossary');
     expect(glossaryFor('desk')).toEqual([]);
   });
 });

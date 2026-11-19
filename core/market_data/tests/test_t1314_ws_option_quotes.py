@@ -2,16 +2,11 @@
 at ~80%): a contract with a fresh, two-sided signal-engine tick is answered from it with NO Kite REST call; a stale,
 one-sided or missing tick, an engine failure or a closed market falls back to REST. SIMULATED Kite and ticks."""
 import asyncio
-import time
 from datetime import datetime
 
 from market_data import chain as chain_mod
 from market_data.chain import InsightData, engine_base
 from market_data.domain.chain_view import FEED_REST, FEED_WS, tick_quote
-import pytest
-
-pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
-
 try:
     from .test_option_quote import NOW, StockKite
 except ImportError:                                                     # pragma: no cover
@@ -45,10 +40,12 @@ def setup(monkeypatch, ticks=None, fail=False, now=NOW):
 
 def test_a_fresh_tick_answers_without_a_kite_rest_call(monkeypatch):
     data, kite, asked = setup(monkeypatch, {"1": tick()})
-    started = time.perf_counter()
     result = asyncio.run(data.option_quotes([SYMBOL]))
-    assert time.perf_counter() - started < 0.1
+    # T-4137: what T-1314 proves is the path, not a wall-clock time (the old 0.1 s bound failed at 0.101 s under the
+    # precheck's load; the SIMULATED Kite answers at once, so the clock never measured a REST wait): no Kite /quote
+    # call, no contract queued for a REST fetch, no fetch ever started to wait on
     assert kite.quotes == [] and asked == [[1]]                         # old code: one Kite /quote call, up to 2.0 s
+    assert data._optquote_wanted == {} and data._optquote_flights._flights == []
     body = result["quotes"][SYMBOL]
     assert body["feed"] == FEED_WS and body["source"] == "KITE_LIVE" and body["provider"] == "KITE"
     assert body["timestamp"] == "2026-10-05T10:59:59+05:30"

@@ -2,7 +2,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import StatusChip from '../components/ui/StatusChip';
 import {FamilyRules} from '../components/backtesting/FamilyRules.jsx';
-import {backtestView, changelogView, liveView, registerView, stageChip, trendView} from '../lib/strategy-register.js';
+import {backtestView, changelogView, liveView, registerView, stageChip, trendView} from '../lib/strategy-register';
 import {REGISTER} from './e2e/support/strategy-register-fixture';
 
 // Owner 22 Oct 2026: the app lists rules and strategies with their results and rule changes; T-2507 (design 3): their one

@@ -76,12 +76,12 @@ def test_the_equity_quote_route_is_gone():
 
 def test_the_approve_path_and_its_written_reason_are_gone():
     """T-2138 (after T-2127) and owner 5 Nov 2026: the approve route, its Decision body, the written-reason override
-    and the HELD_BACKTEST release are deleted; liquidity.thin_only reads desk_action, never an approval state. The
+    and the HELD_BACKTEST release are deleted; quote_rules.thin_only reads desk_action, never an approval state. The
     adopt-after-entry route keeps its own override_reason (LinkAdopt)."""
     import inspect
     from pathlib import Path
 
-    from ideas.ideas import liquidity
+    from ideas.ideas import quote_rules
     from ideas.ideas.router import inbox_decisions, links
     from ideas.inbox import Inbox
     assert "also_from" not in inspect.signature(Inbox.decide).parameters
@@ -90,7 +90,7 @@ def test_the_approve_path_and_its_written_reason_are_gone():
     assert "override_reason" in links.LinkAdopt.model_fields   # adoption keeps its own reason (still used)
     source = "".join(p.read_text(encoding="utf-8") for p in Path(inbox_decisions.__file__).parent.glob("*.py"))
     assert "also_from" not in source and "released_from" not in source
-    thin = inspect.getsource(liquidity.thin_only)
+    thin = inspect.getsource(quote_rules.thin_only)
     assert 'item.get("approval")' not in thin and '"OVERRIDE"' not in thin
     assert "desk_action.verdict" in thin
     web = Path(__file__).resolve().parents[2] / "web"

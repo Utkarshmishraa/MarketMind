@@ -49,6 +49,7 @@ const HIT_TYPES = new Set(['STOP_HIT', 'TRAILING_STOP_HIT']);
 const STOP_CHANGE_TYPES = new Set(['TRAIL_MOVED', 'STOP_TRAILED', 'STOP_TO_COST', 'USER_STOP_MOVED']);
 const eventType = e => String((e && (e.type || e.event_type)) || '').toUpperCase();
 const eventAt = e => Date.parse((e && (e.at || e.event_at)) || '');
+/** @param {unknown} row @param {{sameSession?: (at: unknown) => boolean}} [opts] */
 function stopReachedNow(row, {sameSession} = {}) {
   const r = obj(row) || {};
   const stop = stopInForce(r).stop;

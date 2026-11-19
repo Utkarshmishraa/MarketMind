@@ -54,6 +54,12 @@ def _asset_names() -> list[tuple[str, str]]:
     return list(sources.STATIC_KEYWORD_MAP[start:])
 
 
+def stock_symbols() -> list[str]:
+    """T-4118: the traded stocks the tagger knows now (the keyword map's symbols without the market and asset names)."""
+    assets = {s for _, s in _asset_names()}
+    return sorted({s for _, s in sources.keyword_ticker_map() if s and s not in assets})
+
+
 def company_names(name: str) -> list[str]:
     """The names a story uses for a company: its full name and its name without filler words, never one generic word."""
     full = re.sub(r"\s+", " ", re.sub(r"[.,()]", " ", str(name or "").lower())).strip()

@@ -64,6 +64,8 @@ PHRASES = {
     # T-3417: the backtest rebuild's start / heartbeat / finish / stop, each a ready sentence (field `line`)
     'backtest_rebuild_started': '{line}', 'backtest_rebuild_heartbeat': '{line}',
     'backtest_rebuild_finished': '{line}', 'backtest_rebuild_stopped': '{line}',
+    # T-4131: the HTTP chain's request/answer line (shared.observability.http_chain.answer_line), a ready sentence
+    'http_answer': '{line}',
     'backtest_gate_verdict': 'Gate {outcome} for {family} on {symbol}: {reason} ({mode})',   # T-3807: the policy hash stays central
     'desk_action': 'Ideas {action} on {symbol}',
     'ws_connected': 'Kite live feed connected',

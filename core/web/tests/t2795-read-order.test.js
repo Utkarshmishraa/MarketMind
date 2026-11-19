@@ -1,14 +1,14 @@
 // T-2795: the Desk opened ~17 reads in one burst over HTTP/1.1 (6 connections per origin, one held by the event stream),
 // so the cheap header reads queued in the browser behind the heavy lists. The browser's GETs now go out in one read
-// order (lib/read-order.js): header facts first and always with a free connection, nothing dropped (T-3266: the 'later'
+// order (lib/read-order.ts): header facts first and always with a free connection, nothing dropped (T-3266: the 'later'
 // lane went with the old Desk's low-priority panels). Behaviour on mocked fetches.
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {backendFetch, resetReadOrder} from '../lib/api-client.js';
-import {FIRST_PATHS, MAX_IN_FLIGHT, createReadScheduler, laneOf} from '../lib/read-order.js';
-import {SWITCHES_PATH} from '../lib/session-controls.js';
-import {CONFIG_CONTEXT_PATH} from '../lib/config-context.js';
-import {SHELL_HEALTH_PATH} from '../lib/shell-health.js';
-import {TEST_MODE_PATH} from '../lib/test-mode.js';
+import {FIRST_PATHS, MAX_IN_FLIGHT, createReadScheduler, laneOf} from '../lib/read-order';
+import {SWITCHES_PATH} from '../lib/session-controls';
+import {CONFIG_CONTEXT_PATH} from '../lib/config-context';
+import {SHELL_HEALTH_PATH} from '../lib/shell-health';
+import {TEST_MODE_PATH} from '../lib/test-mode';
 import {DATASETS, QUERY_KEYS, SHELL_MACHINE_PATH} from '../hooks/query-core';
 
 afterEach(() => { vi.unstubAllGlobals(); resetReadOrder(); });

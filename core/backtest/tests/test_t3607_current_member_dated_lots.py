@@ -83,7 +83,7 @@ def test_a_current_member_replays_on_the_lot_printed_by_each_session_not_todays(
 
     chains: list = []
 
-    def contracts(underlying, session, spot, step, model, lot_of):
+    def contracts(underlying, session, spot, step, model, lot_of, tick=None):   # T-4125: the contract tick
         chains.append((session, lot_of(JUL)))
         return []
 

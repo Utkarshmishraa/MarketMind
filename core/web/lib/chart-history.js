@@ -190,7 +190,7 @@ export function buildLevelLines(levels, { candles = [], visible = null, ideas = 
   [['ORH', lv.or_high], ['ORL', lv.or_low]].forEach(([k, v]) => add(out, 'orb', k, `${k} ${v == null ? '' : price(v)}`, v));
   [['20D H', lv.high_20d], ['20D L', lv.low_20d], ['52W H', lv.high_52w], ['52W L', lv.low_52w]]
     .forEach(([k, v]) => add(out, 'long', k, `${k} ${v == null ? '' : price(v)}`, v));
-  const inView = t => !visible || (t >= visible.from && t <= visible.to);
+  const inView = t => !visible || (t >= /** @type {any} */ (visible).from && t <= /** @type {any} */ (visible).to);
   const swings = (lv.swings || []).filter(s => inView(s.time));
   for (const kind of ['swing_high', 'swing_low']) {
     swings.filter(s => s.kind === kind).slice(-swingsPerSide).forEach(s => {
@@ -383,7 +383,7 @@ export function trendLines(swings, candles = [], {currentTime = null, daily = fa
     if (!a || !b || Number(b.time) <= Number(a.time)) return;
     let line = lineFrom(a, b, noun);
     if (line.broken !== null) {
-      const after = (swings || []).filter(s => s && s.kind === kind && Number(s.time) >= line.broken)
+      const after = (swings || []).filter(s => s && s.kind === kind && Number(s.time) >= /** @type {number} */ (line.broken))
         .sort((x, y) => Number(x.time) - Number(y.time)).slice(-2);
       if (after.length === 2 && Number(after[1].time) > Number(after[0].time)) line = lineFrom(after[0], after[1], noun);
     }

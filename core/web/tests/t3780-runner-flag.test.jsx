@@ -4,7 +4,7 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
 import {WatchlistItems} from '../components/dashboard/TomorrowWatchlist';
-import {pickView} from '../lib/tomorrow-watchlist.js';
+import {pickView} from '../lib/tomorrow-watchlist';
 
 const FLAG = 'Strong runner: down 8.0% today, top 5% of the day\'s moves; kept although outside the top 12';
 const pick = runner => ({symbol: 'RUNNER', plain: {direction: 'Down', runner, why: 'Opened lower.', also: []}});

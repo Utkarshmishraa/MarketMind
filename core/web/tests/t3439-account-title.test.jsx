@@ -6,7 +6,7 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 
-import {accountTitle} from '../lib/account-choice.js';
+import {accountTitle} from '../lib/account-choice';
 
 const B = {account: 'second', label: 'Account B (main)', primary: false, role: 'book', connected: true};
 const C = {account: 'third', label: 'Account C', primary: false, role: 'tracked', connected: true};

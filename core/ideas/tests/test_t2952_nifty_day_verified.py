@@ -20,6 +20,7 @@ import pytest
 
 from ideas.alerts import facts
 from ideas.ideas import card_readiness, desk_action, market_now
+from ideas.ideas import desk_why_none
 from shared.contracts.ideas_params import load_params
 from ideas.tests.test_t2014_side_cap_and_direction import _config, _option, _save, store  # noqa: F401
 from ideas.tests.proof_fixtures import with_days
@@ -164,7 +165,7 @@ def test_why_none_names_the_day(rcfg):
     seen = []
     desk_action.stamp({"items": [{**card, card_readiness.NOW_KEY: fact}]}, seen=seen)
     assert [g for _, g in seen] == ["against_day"]
-    assert "not with the NIFTY day" in desk_action.why_none(seen, at2("12:05"))["text"]
+    assert "not with the NIFTY day" in desk_why_none.why_none(seen, at2("12:05"))["text"]
 
 
 # ── T-2953: verified only alert ───────────────────────────────────────────────────────────────────────────────────────

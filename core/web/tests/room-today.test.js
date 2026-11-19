@@ -1,8 +1,8 @@
-// Committee review 13 Nov 2026: lib/room-today.js words the server's Room today. Action 6: with two Kite accounts it names
+// Committee review 13 Nov 2026: lib/room-today.ts words the server's Room today. Action 6: with two Kite accounts it names
 // the account it covers (the risk-day `scope`). Action 2: an open risk the server could not total is "at least" its
 // measured legs, the unmeasured ones named, never blank. Mocked risk-day bodies; no clock (the session is passed in).
 import {describe, expect, it} from 'vitest';
-import {roomToday} from '../lib/room-today.js';
+import {roomToday} from '../lib/room-today';
 
 const body = {realised_net: -2000, open_risk: 30000, room_today: {state: 'OK', limit: 50000, used: 32000, left: 18000, losses_in_a_row: 1}};
 

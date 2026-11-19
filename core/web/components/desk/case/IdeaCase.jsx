@@ -76,7 +76,7 @@ function CaseHead({idea}) {
     optionType: c.optionType, expiry: c.expiry, timeframe: c.timeframe, at: c.at, what: 'alert', entry: c.entry,
     stop: c.stop, t1: c.t1});
   const contract = quickContract(idea);
-  // T-3826: the contract as Kite lists it, its segment and expiry date, and the text Kite's search finds (lib/kite-find.js)
+  // T-3826: the contract as Kite lists it, its segment and expiry date, and the text Kite's search finds (lib/kite-find.ts)
   const find = kiteFind({tradingsymbol: c.contract || h.symbol, exchange: c.exchange || h.exchange, expiry: c.expiry,
     strike: c.strike, optionType: c.optionType, underlying: c.contract ? c.symbol : null});
   const copySearch = () => (find ? copyPlainText(find.search).catch(() => {}) : null);

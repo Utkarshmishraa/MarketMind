@@ -126,8 +126,17 @@ engine:
   # the three forward paper trials on their own rule code (ideas/ideas/paper_trials.py). Evidence rows only.
   families: [BREAKOUT, PULLBACK, INTRADAY_44EMA_PULLBACK, TRIAL_NIFTY_ORB60, TRIAL_NIFTY_GAPDOWN_GO,
              TRIAL_BANKNIFTY_ST30]
-  # MODELLED layer intervals. 5minute = the long period; minute = the finer, shorter period.
-  underlying_intervals: [5minute, minute]
+  # MODELLED layer bar basis: ONE interval per run (T-4124, quant study 20 Nov 2026: [5minute, minute] stored every
+  # signal of the 1-minute span twice, 22,994 second rows). The 5-minute series already holds the sessions only in the
+  # 1-minute archive, resampled (data.intraday_bars); engine.run refuses two intervals.
+  underlying_intervals: [5minute]
+  # T-4125: what a labelled trade needs to be booked (engine.booking_refusal); settings registry backtest.booking.
+  # A trade whose fill is not above its stop (no risk, no R) is never booked. An option entry under this many ticks of
+  # its contract (Rs 0.05 when the instrument master gives none) is never booked: on a 0.16 premium a 0.15 stop sat
+  # one paisa away and stop fills reached -11 R. UNCALIBRATED: 20 ticks = Rs 1.00, where the 17.5 % premium floor
+  # (ideas.yaml options.min_risk_pct) still spans 3-4 ticks.
+  booking:
+    min_entry_premium_ticks: 20
   # REAL_OPTION layer: the option families on recorded 1-minute premiums.
   real_option: true
   # Outcome horizon and ambiguous-bar rule come from config/validation.yaml `labelling` (one source of truth);
@@ -338,7 +347,15 @@ engine:
     enabled: true
     source_interval: 5minute             # cached interval read (1-minute archive sessions join, resampled)
     bar_minutes: 15                      # the live scanner's interval (ideas/ideas/service.py)
-    universe: total_market               # total_market (fetch.total_market_catalogue) or fo
+    # T-4128 (20 Nov 2026 backtest quant study: the equity families read a survivor-only universe): fo_history = each
+    # session's own F&O-eligible set from the NSE F&O bhavcopy store (a stock with stock futures that day; names since
+    # removed included), built before the run (backtest.core.fo_eligibility) into fo_eligibility.file; trades say
+    # universe_basis FO_EOD_FUTURES; an eligible stock without candle data is NOT_EVALUATED (NO_REPLAY_BARS) and counted
+    # (run summary equity_universe). Other values: total_market (fetch.total_market_catalogue) or fo (today's list).
+    universe: fo_history
+    fo_eligibility:
+      file: catalogue/fo_eod_eligibility.json.gz
+      store: fo_eod/fo_eod.sqlite3       # under the data root (backtest.tools.fo_bhavcopy load)
     min_daily_sessions: 60               # fewer cached daily bars -> symbol skipped
     notional_rupees: 100000              # quantity = floor(notional / entry), at least 1 (UNCALIBRATED sizing)
     # Labelling horizon (T-1581): each idea's own holding period, the live time limit (ideas.yaml equity.flash /
@@ -361,6 +378,16 @@ engine:
       from: "2025-10-01"
       until: "2026-10-13"                # the day before the first NIFTY Total Market snapshot
       lookback_days: 60                  # calendar days of bars read before ``from`` for the 20-session average
+
+# T-4129 (20 Nov 2026 backtest quant study: quarter Kelly tripled the drawdown of fixed 1 %; doubling after a loss ruined
+# 2-100 % of one-year paths): the gate report shows every family at fixed-fraction risk per trade on this equity figure
+# (owner preference, settings registry ops.backtest_sizing), Kelly as information only (at most this cap of f*, and 0
+# while the deflated Sharpe test says no proven edge). Martingale or doubling sizing anywhere in this file is refused
+# (backtest.core.sizing). Reports only: no alert or quantity reads it.
+sizing:
+  equity_rupees: 1000000
+  risk_fractions: [0.0025, 0.005]
+  kelly_cap: 0.25
 
 stats:
   # Statistics are computed per (symbol, family, side), per (family, side) across the universe and per

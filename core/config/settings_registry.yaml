@@ -3287,6 +3287,192 @@ settings:
   decided_by: ARCHITECT
   note: 'T-3420 (owner 12 Nov 2026 23:00, shadow first). No primary source and no measured GTT fill yet; calibrate from the recorded shadow events against your own exits.'
   how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Plans already built keep their levels.'
+- id: trades.dry_run_enabled
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.dry_run_orders.enabled
+  default: true
+  label: 'Dry-run orders on'
+  meaning: 'Whether the trades service builds the Kite order request a live system would send for each idea the paper ledger entered or exited, with a SIMULATED response, in the dry-run book (Trades API /api/trades/dry-run). Nothing is ever sent.'
+  unit: on/off
+  range: 'true/false'
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'T-1023: an on / off switch of a record that is never sent; a choice, not a market value to fit.'
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
+  decided_by: USER
+  note: 'T-4130 (owner 19 Nov 2026 night: algo readiness before the static IP).'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Orders already in the dry-run book stay as built.'
+- id: trades.dry_run_only
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.dry_run_orders.dry_run_only
+  default: true
+  label: 'Kill switch: dry run only'
+  meaning: 'THE KILL SWITCH. true (the default) = dry run only. false does NOT turn on a live mode (no live mode exists in the code): every order is then refused ("live mode does not exist") and nothing is built.'
+  unit: on/off
+  range: 'true (false refuses everything)'
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
+  decided_by: USER
+  note: 'T-4130. CLAUDE.md: MarketMind never places, modifies or cancels an order; this switch can only stop the dry run, never send.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Orders already in the dry-run book stay as built.'
+- id: trades.dry_run_min_seconds_between_orders
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.dry_run_orders.min_seconds_between_orders
+  default: 1
+  label: 'Dry-run order spacing'
+  meaning: 'At least this many seconds between two dry-run orders (send times are spaced, never bunched); below 1 second the settings are refused and nothing is built. Kite allows 10 order requests a second.'
+  unit: seconds
+  range: '>= 1'
+  risk_class: SAFETY_LIMIT
+  status: UNVALIDATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
+  decided_by: USER
+  evidence:
+  - url: https://kite.trade/docs/connect/v3/exceptions/
+    title: 'Kite Connect v3: Exceptions and errors (API rate limit)'
+    retrieved: '2026-11-12'
+  note: 'T-4130, owner brief: at most 1 order a second, below the 10 a second of SEBI''s retail-algo threshold (the SEBI circular was not re-read here: UNVALIDATED). Kite''s order rate (10 a second, 400 a minute, 5,000 a day) is the evidence below, retrieved for the Kite API list.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Orders already in the dry-run book stay as built.'
+- id: trades.dry_run_max_pacing_seconds
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.dry_run_orders.max_pacing_seconds
+  default: 60
+  label: 'Dry-run entry spacing limit'
+  meaning: 'An entry whose spaced send time would come more than this many seconds after its planned time is refused (RATE_LIMIT); a stop or an exit is only spaced, never refused.'
+  unit: seconds
+  range: '>= 0'
+  risk_class: SAFETY_LIMIT
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
+  decided_by: ARCHITECT
+  note: 'T-4130. An entry a minute late is no longer the idea''s entry. No measured send delay yet.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Orders already in the dry-run book stay as built.'
+- id: trades.dry_run_max_entry_orders_per_day
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.dry_run_orders.max_entry_orders_per_day
+  default: 20
+  label: 'Dry-run entries per day (owner preference)'
+  meaning: 'At most this many dry-run entry orders a session; later entries are refused (ENTRY_COUNT_CAP). A stop or an exit of an entered position is never refused by it.'
+  unit: orders
+  range: '>= 0'
+  risk_class: SAFETY_LIMIT
+  status: DECISION_PENDING
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
+  decided_by: USER
+  note: 'T-4130: an OWNER PREFERENCE, not a market rule; no exchange, SEBI or broker rule sets it. 20 is a placeholder until the owner names his number.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Orders already in the dry-run book stay as built.'
+- id: trades.dry_run_max_entry_value_rupees_per_day
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.dry_run_orders.max_entry_value_rupees_per_day
+  default: 500000
+  label: 'Dry-run entry value per day (owner preference)'
+  meaning: 'At most this much entry-order value (limit price x quantity) a session; an entry that would pass it is refused (ENTRY_VALUE_CAP). Stops and exits are never refused by it.'
+  unit: rupees
+  range: '>= 0'
+  risk_class: SAFETY_LIMIT
+  status: DECISION_PENDING
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
+  decided_by: USER
+  note: 'T-4130: an OWNER PREFERENCE, not a market rule. Rs 5,00,000 is a placeholder until the owner names his number.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Orders already in the dry-run book stay as built.'
+- id: trades.dry_run_lots_per_order
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.dry_run_orders.lots_per_order
+  default: 1
+  label: 'Dry-run lots per entry'
+  meaning: 'Lots in each dry-run entry; quantity = these lots x the lot size the paper ledger recorded for that idea''s date (the paper ledger prices 1 lot).'
+  unit: lots
+  range: 'whole number >= 1'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
+  decided_by: USER
+  note: 'T-4130. Kept at the paper ledger''s 1 lot so the dry run and paper results compare.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Orders already in the dry-run book stay as built.'
+- id: trades.dry_run_limit_buffer_pct
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.dry_run_orders.limit_buffer_pct
+  default: 0.5
+  label: 'Dry-run limit distance'
+  meaning: 'A LIMIT entry or exit sits this far past its planned price toward a fill, and a stop-loss order''s limit this far past its trigger; a fill past the limit stays unfilled in the simulation.'
+  unit: percent
+  range: '0-5'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
+  decided_by: ARCHITECT
+  note: 'T-4130. No measured fill of a limit order yet; the dry-run book''s unfilled count is the data to set it.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Orders already in the dry-run book stay as built.'
+- id: trades.dry_run_tick
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.dry_run_orders.tick
+  default: 0.05
+  label: 'Dry-run price step'
+  meaning: 'Every dry-run price is rounded to this step (a BUY limit up, a SELL limit down, a stop trigger toward the position).'
+  unit: rupees
+  range: '0.01-1'
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
+  decided_by: ARCHITECT
+  note: 'T-4130. 0.05 is a multiple of every NSE / BSE F&O tick (stock options on underlyings below Rs 250 tick 0.01, NSE/FAOP/70382); the contract''s own tick is not on the paper row.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Orders already in the dry-run book stay as built.'
+- id: trades.dry_run_poll_seconds
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.dry_run_orders.poll_seconds
+  default: 300
+  label: 'Dry-run read interval'
+  meaning: 'How often the trades service reads the paper ledger''s session for new entries and exits to build dry-run orders for.'
+  unit: seconds
+  range: '> 0'
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'T-1023: how often a record is read; plumbing, not a market value to fit.'
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
+  decided_by: ARCHITECT
+  note: 'T-4130. Plumbing: the paper ledger is written in the session and at night.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Orders already in the dry-run book stay as built.'
 - id: alerts.personal_quote_age
   group: alerts
   source:
@@ -7417,6 +7603,7 @@ settings:
     track_record_months: 6
     report_file: backtest/gate_report.json
     pbo_max_groups: 8
+    dsr_min: 0.95
     trial_budget_per_family_year: 15
     regime_consistency:
       min_sessions: 20
@@ -7431,6 +7618,24 @@ settings:
   enforcement: ADVISORY
   enforcement_evidence: Gate eligibility thresholds; the backtest gate is advisory (shown, never holding).
   decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: ops.backtest_dsr_min
+  group: ops
+  source:
+    kind: yaml
+    file: core/config/validation.yaml
+    path: backtest_gate.dsr_min
+  default: 0.95
+  label: 'Deflated Sharpe: level for a proven edge'
+  meaning: 'The gate report and the research library grade a family "no proven edge" while its deflated Sharpe ratio (the probability that its Sharpe beats the expected best of the N trials tried in the family) is below this level. A reported grade only: it never holds, gates or sends an alert (D-013).'
+  unit: probability
+  range: 0-1
+  risk_class: DISPLAY
+  status: OWNER_CHOICE
+  choice: 'T-4127 (19 Nov 2026): owner preference. The method is Bailey and Lopez de Prado 2014 ("The Deflated Sharpe Ratio: Correcting for Selection Bias, Backtest Overfitting and Non-Normality", Journal of Portfolio Management 40(5), 94-107, doi:10.3905/jpm.2014.40.5.094); the 95 % level is the usual confidence convention, not a value the paper sets, and was not re-read from the paper in this change.'
+  enforcement: ADVISORY
+  enforcement_evidence: 'backtest/core/certify.py dsr_block (gate report dsr_families and each candidate cell''s dsr_family) and backtest/research/grading.py DSR_MIN (research library PROVEN check): labels only; no gate, alert or approval reads it.'
+  decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.backtest_stats
   group: ops
@@ -7614,7 +7819,10 @@ settings:
     enabled: true
     source_interval: 5minute
     bar_minutes: 15
-    universe: total_market
+    universe: fo_history
+    fo_eligibility:
+      file: catalogue/fo_eod_eligibility.json.gz
+      store: fo_eod/fo_eod.sqlite3
     min_daily_sessions: 60
     notional_rupees: 100000
     point_in_time_universe:
@@ -7627,7 +7835,8 @@ settings:
       until: '2026-10-13'
       lookback_days: 60
   label: Backtest equity
-  meaning: 'Equity backtest bar size, notional and universe. T-2756: stored_universe = the house liquidity rule on stored
+  meaning: 'Equity backtest bar size, notional and universe. T-4128: fo_history = each session''s own F&O-eligible set
+    (stock futures listed that day in the NSE F&O bhavcopy store, removed names included), never today''s list. T-2756: stored_universe = the house liquidity rule on stored
     daily bars for 1 Oct 2025 to 13 Oct 2026, labelled STORED_DAILY_SURVIVORS: it cannot see delisted stocks, so its trades
     never count toward a certification.'
   unit: block
@@ -7637,6 +7846,27 @@ settings:
   note: 'T-1023 (6 Nov 2026): design or operations value: backtest plumbing (bar size, notional, universe files); not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
   enforcement: ENFORCED
   decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: ops.backtest_sizing
+  group: ops
+  source:
+    kind: yaml
+    file: core/config/backtest.yaml
+    path: sizing
+  default:
+    equity_rupees: 1000000
+    risk_fractions: [0.0025, 0.005]
+    kelly_cap: 0.25
+  label: Backtest sizing in reports
+  meaning: 'The gate report shows every family''s backtest at a fixed share of this equity risked per trade (0.25 % and 0.5 %), so a drawdown reads in rupees and percent. Kelly is shown for information only, at most a quarter of it, and 0 while the deflated Sharpe test says no proven edge. Doubling the stake after a loss (martingale) is refused. A report only: it never sizes an alert or a trade.'
+  unit: block
+  range: 'equity_rupees > 0; risk_fractions 0-0.01; kelly_cap above 0, at most 0.25'
+  risk_class: DISPLAY
+  status: OWNER_CHOICE
+  choice: 'T-4129 (19 Nov 2026): owner preference from the 20 Nov 2026 backtest quant study (v2 archive research-docs/2026-11-20-backtest-quant.md: 0.25-0.5 % fixed fraction, no Kelly until a real-premium edge passes the deflated Sharpe test, martingale refused). The Rs 10 lakh equity figure is a placeholder for the owner to set; it scales rupees only, never the percentages.'
+  enforcement: ADVISORY
+  enforcement_evidence: 'backtest/core/sizing.py family_sizing (gate report "sizing" block) and refuse_martingale (engine run and gate report): labels only; no gate, alert or approval reads it.'
+  decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.backtest_blackout
   group: ops
@@ -7750,6 +7980,24 @@ settings:
   decided_by: USER
   how_to_change: 'Edit history_from in core/config/backtest.yaml; the next nightly rebuild recomputes every stored backtest result from the new date. Ask your developer or assistant.'
   note: 'Owner 13 Nov 2026 (~08:40 IST): "to cut short our time we should backtest only from 2018-2026". An owner choice to shorten the nightly rebuild and research runs, not a market fact, so NOT_APPLICABLE. The 13 Nov research run read development 2016-06..2021-12 and confirmation 2022-01..2024-04-29; development is now 2018-01-01..2021-12-31, the confirmation window and the research holdout (2024-04-30) are unchanged.'
+- id: backtest.booking
+  group: ops
+  source:
+    kind: yaml
+    file: core/config/backtest.yaml
+    path: engine.booking
+  default: {min_entry_premium_ticks: 20}
+  label: Backtest trade booking floor
+  meaning: 'What a labelled backtest trade needs before it is stored (T-4125). A trade whose fill is not above its stop has no risk and no R, and is never booked. An option trade (MODELLED or REAL_OPTION layer) whose entry premium is under this many price ticks of its contract (the instrument master tick, else Rs 0.05) is never booked either: on such a premium the stop cannot sit on the tick grid, and stop fills reached -11 R. A refused trade is written to the rejected candidates with its reason, never counted in a result.'
+  unit: ticks
+  range: 1-1000 ticks
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'backtest/core/engine.py booking_refusal / book: every MODELLED, REAL_OPTION and EQUITY trade row passes it before it is stored; Context.booking reads engine.booking.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit engine.booking in core/config/backtest.yaml; the next backtest rebuild recomputes every stored result. Ask your developer or assistant.'
+  note: 'Quant study 20 Nov 2026 (v2 archive research-docs/2026-11-20-backtest-quant.md): sub-tick premiums (0.16 entry, 0.15 stop) gave -11 R stop fills and dominated the 44 EMA family''s tail; 14 trades had risk <= 0. 20 ticks (Rs 1.00 at 0.05) is the lead''s choice so that the 17.5 % premium floor of the option rule still spans 3-4 ticks; no market data was fitted to it, so UNCALIBRATED.'
 - id: safety.host_guard
   group: safety
   source:
@@ -8591,7 +8839,7 @@ settings:
     path: sessions
   default:
     watch_from: 08:45
-    idle_after: '15:40'
+    idle_after: FO.close
     close_grace_seconds: 2
   label: Engine session times
   meaning: When the engine starts watching and goes idle (IST).
@@ -11205,6 +11453,167 @@ settings:
   enforcement_evidence: ai/src/aiad/news/extract.py daily_cap, _take_call; ai/tests/test_news_extract.py
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.drishti_news_switch
+  group: data
+  source:
+    kind: env
+    name: AIAD_NEWS_DRISHTI
+    service: ai
+  default: '0'
+  label: Drishti news (paid provider switch)
+  meaning: 'T-4118: 1 = the one news writer also asks Drishti /v1/news for the traded universe, next to the scraped feeds (which stay). 0 (default) = nothing is read, no key is touched and no request is sent. Every call goes through the Drishti credit guard.'
+  unit: switch
+  range: 0 or 1
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'Owner 19 Nov 2026: off until the owner switches it on; a paid source, no market value.'
+  enforcement: ENFORCED
+  enforcement_evidence: ai/src/aiad/news/drishti.py enabled, run_if_due; ai/tests/test_t4118_drishti_news.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.drishti_news_every_days
+  group: data
+  source:
+    kind: env
+    name: AIAD_NEWS_DRISHTI_EVERY_DAYS
+    service: ai
+  default: '3'
+  label: Drishti news cadence (days)
+  meaning: 'T-4118: one Drishti news pass every this many days, for the IST days since the last cadence (the `to` date sent is the day after the last wanted day: Drishti reads a bare date as 00:00 IST, measured 19 Nov 2026).'
+  unit: days
+  range: 1-30
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'Owner 19 Nov 2026 (every 3-4 days within the credit plan): a credit budget choice, no market value.'
+  enforcement: ENFORCED
+  enforcement_evidence: ai/src/aiad/news/drishti.py every_days, due; ai/tests/test_t4118_drishti_news.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.drishti_news_pages
+  group: data
+  source:
+    kind: env
+    name: AIAD_NEWS_DRISHTI_PAGES
+    service: ai
+  default: '1'
+  label: Drishti news pages per 20-symbol group
+  meaning: 'T-4118: pages of up to 50 items asked per group of 20 symbols (Drishti takes at most 20 symbols a request); 1 credit per page with results, an empty page is free.'
+  unit: pages
+  range: 1-5
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'A credit budget choice (the capability matrix: one page held a day of news for 20 names); no market value.'
+  enforcement: ENFORCED
+  enforcement_evidence: ai/src/aiad/news/drishti.py pages_per_group; ai/tests/test_t4118_drishti_news.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Provider facts (retrieved 18 Nov 2026): at most 20 symbols a request, https://drishti.manasija.in/docs/guides/pagination-filtering; news 1 credit per page with results, https://drishti.manasija.in/docs/pricing.'
+- id: data.drishti_news_run_credits
+  group: data
+  source:
+    kind: env
+    name: AIAD_NEWS_DRISHTI_RUN_CREDITS
+    service: ai
+  default: '20'
+  label: Drishti news credits per run (hard cap)
+  meaning: 'T-4118: the most one Drishti news pass may spend (estimates reserved before sending); a group past it is not asked and is recorded NOT_CHECKED.'
+  unit: credits
+  range: 0-300
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'Owner preference (about 11 groups of 20 x 1 page for the traded universe today); no market value.'
+  enforcement: ENFORCED
+  enforcement_evidence: ai/src/aiad/providers/drishti/reserve.py refusal; ai/tests/test_t4117_drishti_guard.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.drishti_grant_credits
+  group: data
+  source:
+    kind: env
+    name: AIAD_DRISHTI_GRANT_CREDITS
+    service: ai
+  default: '1000'
+  label: Drishti credit grant (Sandbox plan)
+  meaning: 'T-4117: the credits of the plan; our own balance is this grant less our ledger, and the lower of it and the balance Drishti reports is the one used.'
+  unit: credits
+  range: 0-1000000
+  risk_class: OPERATIONS
+  status: VALIDATED
+  enforcement: ENFORCED
+  enforcement_evidence: ai/src/aiad/providers/drishti/client.py open_balance; ai/tests/test_t4117_drishti_guard.py
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Provider fact: the Sandbox plan credits, https://drishti.manasija.in/docs/pricing (retrieved 18 Nov 2026); the account balance read 1,000 before the first run (19 Nov 2026).'
+- id: data.drishti_reserve_credits
+  group: data
+  source:
+    kind: env
+    name: AIAD_DRISHTI_RESERVE_CREDITS
+    service: ai
+  default: '700'
+  label: Drishti reserve floor (credits never spent)
+  meaning: 'T-4117: no billable call is sent when it could take the balance below this; with the 1,000 grant the first phase spends at most 300 (the v2 spend is counted). A balance not read refuses every billable call.'
+  unit: credits
+  range: 0-1000000
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'Owner decision 19 Nov 2026 (owner preference): first phase at most 300 of the 1,000 Sandbox grant; a spend budget, no market value.'
+  enforcement: ENFORCED
+  enforcement_evidence: ai/src/aiad/providers/drishti/reserve.py refusal; ai/tests/test_t4117_drishti_guard.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.drishti_daily_credits
+  group: data
+  source:
+    kind: env
+    name: AIAD_DRISHTI_DAILY_CREDITS
+    service: ai
+  default: '300'
+  label: Drishti daily credit cap (all runs, per UTC day)
+  meaning: 'T-4117: estimates sent plus open reservations of every run and process in one UTC day never pass this.'
+  unit: credits
+  range: 0-1000000
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'Owner preference 19 Nov 2026 (v2 D-008): never more than the phase in one day; a spend budget, no market value.'
+  enforcement: ENFORCED
+  enforcement_evidence: ai/src/aiad/providers/drishti/reserve.py refusal; ai/tests/test_t4117_drishti_guard.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.drishti_warn_spent
+  group: data
+  source:
+    kind: env
+    name: AIAD_DRISHTI_WARN_SPENT
+    service: ai
+  default: '200,250'
+  label: Drishti spend warnings (credits spent of the grant)
+  meaning: 'T-4117: a warning line in the ai log when the grant spent passes each level.'
+  unit: credits
+  range: comma-separated numbers
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'Owner preference 19 Nov 2026: early warnings before the 300-credit phase stops; no market value.'
+  enforcement: ADVISORY
+  enforcement_evidence: ai/src/aiad/providers/drishti/client.py warn_spent; ai/tests/test_t4117_drishti_guard.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.drishti_key_file
+  group: data
+  source:
+    kind: env
+    name: AIAD_DRISHTI_ENV_FILE
+    service: ai
+    secret: true
+  label: Drishti API key (env file path)
+  meaning: 'Secret. The path of a KEY=VALUE env file holding DRISHTI_API_KEY; only whether it is set is shown. The key is never read from the process environment, never logged, stored or returned. Not set = nothing is sent.'
+  unit: secret
+  range: set / not set
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Owner decision pending: which machine-only file the ai service reads (none is mounted into ai today).'
 - id: data.jump_risk_measure
   group: data
   source:
@@ -11865,6 +12274,8 @@ code_constants:
   # GUARD: ideas/tests/test_settings_registry.py (settings_overview.code_constant_problems).
   scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/strategy_math.py", "core/shared/contracts/kite_api_catalogue.py", "core/shared/contracts/nifty_day.py", "core/shared/contracts/slot_volume.py", "core/shared/contracts/forward_events.py", "core/shared/contracts/daily_context.py", "core/broker/src/services/signal_params.py", "core/broker/src/services/news_reader.py"]   # T-3023: DailyContext moved here from core/ideas; T-3552: the forward event calendar; T-3503: slot_volume moved here from core/ideas; T-3210: the news page keeper; T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
   constants:
+  - {file: core/trades/dry_run_orders.py, class: PROTOCOL, names: ["TAG_MAX"],
+     reason: "T-4130: Kite Connect v3 Orders, the order tag is alphanumeric, at most 20 characters (https://kite.trade/docs/connect/v3/orders/, field list retrieved 2026-11-12); a request-format limit of the dry-run order, never a trading value"}
   - {file: core/backtest/core/engine.py, class: OPERATIONS, names: ["LATE_START_DAYS"],
      reason: "T-3806 (review S3, 17 Nov 2026): an underlying whose first real option bar comes more than 30 days after the REAL_OPTION layer's earliest is listed in the run summary (before_layer_data.late_start) as a capture to check; report-only, never a gate, a count or a trading value"}
   - {file: core/ideas/jump_risk/job.py, class: PROTOCOL, names: ["EXIT_CONFIG"], reason: "T-3801: the jump-risk job's exit code for an unreadable config, a missing idea database or no stored day bars, the jobs runner's config_error_exit_codes convention."}
@@ -11906,8 +12317,8 @@ code_constants:
      meaning: "T-3423 / T-3424: missing cash sessions in a row that mark an F&O exit and re-entry in a continuous futures series (shorter than one monthly contract's life); the series is split there, no rule bridges it"}
   - {file: core/backtest/core/continuous.py, name: MATCH_PCT, class: TRADING_VALUE, value: 0.25, status: UNCALIBRATED,
      meaning: "T-3411: Kite's continuous futures close (at its own adjustment factor) within this % of a dated NSE contract's close means Kite held that contract that session (15 Nov 2026 copy: the index closes matched NSE's exactly, stocks a median 0.003 % off); a research heuristic"}
-  - {file: core/broker/src/services/news_reader.py, class: OPERATIONS, names: ["AIAD_RETRY_SECONDS", "DEFAULT_WINDOW_HOURS", "KEEPER_TICK_SECONDS", "LONG_WINDOW_TIMEOUT_SECONDS", "MAX_PAGE", "PAGE_FRESH_SECONDS", "PAGE_KEEP_READ_WITHIN_SECONDS", "PAGE_KEEP_SECONDS", "PAGE_STALE_SECONDS"],
-     reason: "T-3210: the AI news read's timeouts, page size, kept-page windows and its keeper's pacing: plumbing with no trading value"}
+  - {file: core/broker/src/services/news_reader.py, class: OPERATIONS, names: ["AIAD_RETRY_SECONDS", "DEFAULT_WINDOW_HOURS", "KEEPER_TICK_SECONDS", "LONG_WINDOW_TIMEOUT_SECONDS", "MAX_PAGE", "PAGE_FRESH_SECONDS", "PAGE_KEEP_READ_WITHIN_SECONDS", "PAGE_KEEP_SECONDS", "PAGE_STALE_SECONDS", "DRISHTI_VIEW_TIMEOUT"],
+     reason: "T-3210: the AI news read's timeouts, page size, kept-page windows and its keeper's pacing; T-4119: the Drishti view's longer wait (its first open reads the traded universe's recorded closes): plumbing with no trading value"}
   - {file: core/broker/src/services/signal_params.py, name: SIGNAL_PARAMS, class: TRADING_VALUE, value: {"breakout_score_threshold": 1.2, "buy_score_threshold": 0.75, "buy_watch_score_threshold": 0.4, "watch_score_threshold": 0.1, "watch_negative_score_threshold": -0.35, "book_profit_watch_score_threshold": -0.75, "sell_score_threshold": -1.2, "rsi_oversold_strong_weight": 0.3, "rsi_oversold_weight": 0.15, "rsi_neutral_weight": 0.05, "rsi_overbought_weight": 0.2, "rsi_overbought_strong_weight": 0.3, "macd_positive_weight": 0.3, "sma200_trend_weight": 0.25, "sma50_trend_weight": 0.2, "sma20_trend_weight": 0.15, "bollinger_extreme_weight": 0.2, "support_proximity_weight": 0.2, "resistance_proximity_weight": 0.2, "breakout_confirmation_weight": 0.65, "breakout_confirmation_volume_ratio": 1.5, "breakout_confirmation_pct_change": 2.5, "entry_adverse_day_watch_pct": -2.0, "entry_adverse_day_block_pct": -5.0, "entry_risk_reward_watch_floor": 1.5, "entry_risk_reward_block_floor": 1.0, "entry_resistance_gap_watch_pct": 2.0, "entry_resistance_gap_block_pct": 1.0, "entry_day_chase_watch_pct": 6.0, "entry_day_chase_block_pct": 9.0, "entry_rsi_watch_threshold": 75.0, "entry_rsi_block_threshold": 80.0, "entry_exceptional_volume_ratio": 3.0, "entry_exceptional_breakout_quality_floor": 0.8, "confidence_penalty_rsi_watch_threshold": 75.0, "confidence_penalty_rsi_block_threshold": 85.0, "confidence_penalty_day_move_watch_pct": 8.0, "confidence_penalty_day_move_block_pct": 15.0, "confidence_penalty_support_distance_watch_pct": 8.0, "confidence_penalty_support_distance_block_pct": 12.0, "confidence_penalty_near_52w_high_pct": 1.5, "confidence_penalty_rsi_watch": 0.06, "confidence_penalty_rsi_block": 0.12, "confidence_penalty_day_move_watch": 0.06, "confidence_penalty_day_move_block": 0.12, "confidence_penalty_support_distance_watch": 0.05, "confidence_penalty_support_distance_block": 0.1, "confidence_penalty_near_52w_high": 0.05, "confidence_penalty_exceptional_relief_factor": 0.5, "breakout_close_buffer_pct": 0.15, "breakout_close_near_high_pct": 1.5, "breakout_quality_confidence_floor": 0.76, "breakout_market_breadth_floor": 0.48, "breakout_sector_strength_floor": 0.5, "indicator_single_cap": 0.35}, status: UNCALIBRATED,
      meaning: "T-2455 (owner 30 Oct 2026): the server technical-scan score weights and entry-gate limits (market_data_service; T-3610: the scanner's alert confidence floors are deleted with it). Frozen at the last calibrated state (the code defaults; the live parameter store held no saved profile) when the old signal calibration stack was retired; no primary source, never backtest certified, so UNCALIBRATED and advisory scan context only"}
   - {file: core/ideas/alerts/ops_facts.py, class: DISPLAY, names: ["NAMES_SHOWN", "SPANS_SHOWN"],
@@ -11938,7 +12349,7 @@ code_constants:
      meaning: "T-3760: a hold of this many minutes or more (not overnight) is a long hold; a reporting bucket for the owner's own record (display only, nothing is decided on it); house value, no exchange source"}
   - {file: core/ideas/backtest_freshness.py, name: PARTIAL_CURRENT_MAX_SHORT_SERIES, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
      meaning: "T-2079: up to this many series a few bars short in the newest session, backtest results read current with a note"}
-  - {file: core/ideas/alert_review.py, name: TAPE_WINDOW_S, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
+  - {file: core/ideas/alert_review_tags.py, name: TAPE_WINDOW_S, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
      meaning: "seconds around an event a recorded quote may price it"}
   - {file: core/backtest/core/data.py, name: LISTING_GAP_SESSIONS, class: TRADING_VALUE, value: 20, status: UNCALIBRATED,
      meaning: "T-2799: a hole of at least this many exchange sessions followed by a jump beyond LISTING_JUMP ends the bars that are not this instrument's (before a listing / a reused token); the read path drops the bars before it. Evidence heuristic of the 5 Nov coverage report (holes seen: 235-1522 sessions), not a market rule"}
@@ -12210,9 +12621,9 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/chain_symbols.py, class: OPERATIONS, names: ["READ_TIMEOUT_SECONDS", "SERVED_TTL_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ideas/store.py, class: OPERATIONS, names: ["EVENTS_MEMO_MAX"],
+  - {file: core/ideas/ideas/store_reads.py, class: OPERATIONS, names: ["EVENTS_MEMO_MAX"],
      reason: "T-2940: how many ideas' compact events a compact read keeps in memory (a cache bound; no trading value)"}
-  - {file: core/ideas/ideas/store.py, class: OPERATIONS, names: ["OWN_LEVELS_OPEN_MAX"],
+  - {file: core/ideas/ideas/store_schema.py, class: OPERATIONS, names: ["OWN_LEVELS_OPEN_MAX"],
      reason: "T-1491: how many open ideas on their own stored levels one slow pass reads (a read bound; no trading value)"}
   - {file: core/ideas/day_review.py, class: OPERATIONS, names: ["BY_MAX", "CACHE_MAX_SESSIONS", "DISK_MAX_SESSIONS", "CACHE_TTL_S", "LOOKBACK_DAYS", "NOTE_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -12248,7 +12659,9 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/strategy_ideas/card.py, class: DISPLAY, names: ["LINE_MAX"],
      reason: "T-3612: the owner's line length of a Strategy idea's Desk card (under 100 characters): presentation, no trading value"}
-  - {file: core/ideas/desk_view.py, class: OPERATIONS, names: ["INFO_ALERTS_MAX", "WHY_MAX"],
+  - {file: core/ideas/desk_view.py, class: OPERATIONS, names: ["INFO_ALERTS_MAX"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/desk_view_words.py, class: OPERATIONS, names: ["WHY_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/desk_view_days.py, class: OPERATIONS, names: ["DAYS_KEPT", "REVIEW_TODAY_SECONDS"],
      reason: "T-3293: how many replayed runs and reviewed sessions the Desk keeps in memory, and how often the session in hand is read again: plumbing with no trading value"}
@@ -12272,11 +12685,13 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/liquidity.py, class: OPERATIONS, names: ["EQUITY_QUOTE_TIMEOUT_S", "MARKET_DATA_SERVE_WINDOW_S", "MAX_BATCH", "NO_WAIT_MS", "QUOTE_FEED_WAIT_S", "QUOTE_FEED_TTL_SECONDS", "REASK_S", "TAPE_LOOKBACK_SESSIONS", "WARM_HOLD_S", "WARM_TICK_S", "WS_NOWAIT_TIMEOUT"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ideas/monitor.py, class: OPERATIONS, names: ["FEED_REUSE_MAX_SECONDS", "HELD_QUOTE_BUDGET_S", "QUALITY_TTL_SECONDS", "TRACKER_WAIT_S"],
+  - {file: core/ideas/ideas/monitor.py, class: OPERATIONS, names: ["TRACKER_WAIT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ideas/monitor.py, class: OPERATIONS, names: ["SEND_FAILED_PASSES", "LANE_FAILED_CLOSES"],
+  - {file: core/ideas/ideas/monitor_settings.py, class: OPERATIONS, names: ["FEED_REUSE_MAX_SECONDS", "HELD_QUOTE_BUDGET_S", "QUALITY_TTL_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/ideas/monitor_settings.py, class: OPERATIONS, names: ["SEND_FAILED_PASSES", "LANE_FAILED_CLOSES"],
      reason: "T-3740 (review A F-12, F-19): how many worker passes in a row with a ready alert not sent, and how many options lane closes in a row that failed, raise the Ideas monitoring alert; health counts with no trading value"}
-  - {file: core/ideas/ideas/monitor.py, class: PROTOCOL, names: ["EVENT_STAGE"],
+  - {file: core/ideas/ideas/monitor_settings.py, class: PROTOCOL, names: ["EVENT_STAGE"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/ideas/pass_record.py, class: OPERATIONS, names: ["KEEP_DAYS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -12352,7 +12767,7 @@ code_constants:
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/observed_signals.py, class: OPERATIONS, names: ["OUTCOME_SESSIONS", "OUTCOME_WORKER_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ops_board.py, class: DISPLAY, names: ["SPARKLINE_HOURS"],
+  - {file: core/ideas/ops_board_history.py, class: DISPLAY, names: ["SPARKLINE_HOURS"],
      reason: "what a chart or report shows; it changes no idea, level or verdict"}
   - {file: core/ideas/ops_board.py, class: OPERATIONS, names: ["RECORDER_TIMEOUT_SECONDS"],
      reason: "T-2514: how long the board waits for the broker's session checks (the recorder item); unanswered is a watch item"}

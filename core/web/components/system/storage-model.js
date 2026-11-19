@@ -5,7 +5,7 @@
 // measured time goes to the KPI strip as asOf, so the one age rule applies. Unit-tested in
 // tests/t1516-storage-model.test.js; its cards are StorageCards.jsx (System › Settings).
 import {plain, plainText} from '@/lib/plain-words';
-import {sizeText} from '@/lib/ui-core/size.js';
+import {sizeText} from '@/lib/ui-core/size';
 import {istClock, istDate} from '@/lib/ist-format';   // the one IST format
 
 const list = v => (Array.isArray(v) ? v : []);

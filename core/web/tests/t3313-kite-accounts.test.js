@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GET as kiteLogin } from '../app/api/kite/login/route.js';
 import { callbackAccount, consumeRequestToken } from '../app/kite-callback/consume.js';
 import { completeKiteWithSavedSecret, saveKiteAppCredentials } from '../lib/api-client.js';
-import { kiteAccountParam } from '../lib/server/broker/broker-controller.js';
+import { kiteAccountParam } from '../lib/server/broker/broker-controller';
 
 afterEach(() => vi.unstubAllGlobals());
 

@@ -25,7 +25,7 @@ CODE_PROVIDER = {"name": "marketmind", "model": None, "location": "code",
                  "label": "Written by MarketMind from the facts above (no AI) · not advice"}
 OWN_SUBJECT = "your open positions and live ideas"
 
-# the facts card's own headings (core/web lib/ask-marketmind.js factRows / FACT_LABEL)
+# the facts card's own headings (core/web lib/ask-marketmind.ts factRows / FACT_LABEL)
 _HEADINGS = ("Price", "Levels", "Market trend", "Live idea", "Live ideas", "Backtest", "Ban list", "Newest stories",
              "Your position", "Your positions", "Contract", "Events before expiry", "What must happen", "Whole market",
              "Facts")

@@ -7,7 +7,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {jobRows, jobsCardPlan} from '../components/system/jobs-model';
 import {jobRowsBody} from '../components/system/JobRows';
 import {DrawerProvider} from '../components/ui/Drawer';
-import {screenGuardHits} from '../lib/plain-words.js';
+import {screenGuardHits} from '../lib/plain-words';
 
 const job = (id, status) => ({id: `scheduler-${id}`, name: `After-close: ${id.replace(/_/g, ' ')}`, status, last_run_at: '2026-11-16T12:30:00Z'});
 const HEALTH = {jobs: [], chain: {}, scheduler_jobs: []};
@@ -63,7 +63,7 @@ describe('K2 / K3 / K5: one source for the saved key; setup folds once logged in
 
 describe('A1 / A2 / ST6: AI record and settings in words', () => {
   it('the pullback record says the AI rate beside the simple guess, and is act now while below it', async () => {
-    const {pullbackCard} = await import('../components/ai/ai-screens');
+    const {pullbackCard} = await import('../components/ai/ai-screens.ts');
     const {aiCardUrgency} = await import('../components/ai/AiPage');
     const card = pullbackCard({pullback: {versus_fails: {local: {n: 144, right: 39, fails_right: 116}}, grounding: {}}});
     expect(card.rows.slice(0, 2).map(r => [r.label, r.value])).toEqual([['AI right', '27 % (39 of 144)'], ['Always saying "fails"', '81 % (116 of 144)']]);
@@ -91,7 +91,7 @@ describe('ST4: each storage problem is listed once', () => {
 
 describe('OC2: an untracked read in words', () => {
   it('says "Not tracked for this index", no internal phrase', async () => {
-    const {insightRelayInvalidDto} = await import('../lib/server/market-insight/relay-dto.js');
+    const {insightRelayInvalidDto} = await import('../lib/server/market-insight/relay-dto');
     expect(insightRelayInvalidDto().detail).toBe('Not tracked for this index');
   });
 });
@@ -133,7 +133,7 @@ describe('S3 / S8 / S9 / ST5 / K4 / A3 / A8: the remaining System and AI rows', 
   });
 
   it('A3: one model status; A8: sources grouped under each answer', async () => {
-    const {modelStatus, sourcesCard} = await import('../components/ai/ai-screens');
+    const {modelStatus, sourcesCard} = await import('../components/ai/ai-screens.ts');
     expect(modelStatus('READY', [])).toBe('Ready · loads on first question');
     expect(modelStatus('READY', ['qwen3:8b'])).toBe('Loaded · Qwen 3 (8B)');
     const card = sourcesCard({retrieval: {window_days: 7, answers: 2, with_sources: 1, latest: [{at: '2026-11-16T05:00:00Z', question: 'Why NIFTY fell?',

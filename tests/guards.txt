@@ -8,6 +8,7 @@
 # is listed twice. One repo-relative file, directory or glob pattern per line (each must match); '#' starts a comment.
 
 # the code index guards (ownership, imports, UI maths, citations, clock seam, store mounts; T-1233..T-1241, T-1706)
+# (T-4121: test_t4121_session_times_from_owner.py, zero-tolerance exchange session times outside shared.session, runs here)
 tests/ops/architecture
 
 # settings registry and test-limit keys (T-1241 lane, T-400)
@@ -80,6 +81,7 @@ tests/ops/test_t2588_no_control_chars.py   # no control character (a lost backsl
 tests/ops/test_t3505_non_public_files_stay_out.py   # machine names, paid reference alerts, personal screenshots stay in local-data
 tests/ops/test_mvp_031_capture_isolation.py   # MVP 031: raw capture is the collector's alone (walks core/ and core/collector)
 core/trades/tests/test_t3528_portfolio_risk.py   # T-3528: no gate or order path imports the portfolio risk read (walks core/)
+core/trades/tests/test_t4130_dry_run_orders.py   # T-4130: only the one module builds a Kite order request; nothing transmits (walks core/)
 core/ideas/tests/test_t3385_one_tariff_formula.py   # T-3385: no futures / equity charge arithmetic outside option_charges (walks core/)
 # 14 Nov 2026: the backtest fingerprint lists match the gate closure (a file reached by the backtest but not hashed means a stale cache); read by source, so the import-based impact selection can miss them
 core/backtest/tests/test_t1358_fingerprint.py

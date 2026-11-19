@@ -5,7 +5,7 @@
 // Finished this week (by area). Every card says its priority in a word (urgent, high, normal, low, no priority) and the
 // open sections are sorted by it. Second: the full searchable list. Third: the architecture as it runs now (the
 // generated drawings, T-1611; it has no route of its own; the hand-drawn target pictures were retired 1 Nov 2026).
-// Every derived word comes from lib/dev-board-view.js; the task database (scripts/tasks.py -> docs/BOARD.md) stays
+// Every derived word comes from lib/dev-board-view.ts; the task database (scripts/tasks.py -> docs/BOARD.md) stays
 // the one source and this page is read-only.
 import {useEffect, useMemo, useState} from 'react';
 import {DrawerEntry} from '@/components/ui/Drawer';

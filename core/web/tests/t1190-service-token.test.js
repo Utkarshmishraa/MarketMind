@@ -7,9 +7,9 @@ import { NextRequest } from 'next/server';
 import { middleware } from '../middleware.js';
 import { serviceWritePath } from '../lib/service-write-routes.js';
 import { SERVICE_TOKEN_HEADER, readServiceToken, serviceTokenHeaders } from '../lib/server/service-token.server.js';
-import { createWriteProxyService } from '../lib/server/service-write/write-proxy-service.server.js';
-import { writeTarget, writeProxyController } from '../lib/server/service-write/write-proxy-controller.js';
-import { createBrokerService } from '../lib/server/broker/broker-service.server.js';
+import { createWriteProxyService } from '../lib/server/service-write/write-proxy-service.server';
+import { writeTarget, writeProxyController } from '../lib/server/service-write/write-proxy-controller';
+import { createBrokerService } from '../lib/server/broker/broker-service.server';
 
 const tokenFile = (value) => {
   const path = join(mkdtempSync(join(tmpdir(), 'mm-t1190-')), 'service-token');

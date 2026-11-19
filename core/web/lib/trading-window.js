@@ -1,10 +1,11 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-906 (SSOT-06): the span in which a user's fill can be valid, read from the session schedule
 // (config/session_schedule.yaml, parsed by the server config loaders). It mirrors core/market_schedule.py
 // Schedule.trading_window, which the Trade Tracker uses to check the same fill: the earliest continuous open and the
 // latest end of continuous trading or of a closing auction over all segments of the day's era (closing-auction era:
 // F&O trades to its own close, after the cash close). No clock literal: a missing schedule or era gives null.
 import {eraFor, hm, hmText, nearestSession} from './market-calendar.js';
-import {phaseAt} from './session-phase.js';
+import {phaseAt} from './session-phase';
 import {istDateWeekday} from './ist-format.js';   // R11-30: the one IST weekday date ("Mon 19 Oct")
 
 /** {open, close} minutes after midnight IST plus 'HH:MM' texts, or null when the schedule cannot say. */

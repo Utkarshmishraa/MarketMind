@@ -1,7 +1,7 @@
 // T-3414 (owner 12 Nov 2026): the Logs page's words and figures from GET /api/ideas/operations/logs. Pure: no fetch,
 // no DOM. The server decides levels, services and windows; this only names them in plain words.
 import {plainCode, plainLabel} from '@/lib/ui-core/plain-words.js';
-import {withoutCodes} from '@/lib/plain-words.js';
+import {withoutCodes} from '@/lib/plain-words';
 import {istClock, istDate} from '@/lib/ist-format.js';
 import {LAYOUT} from '@/lib/ui-layout.js';
 

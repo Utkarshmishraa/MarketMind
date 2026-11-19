@@ -1,4 +1,4 @@
-"""T-962: The server's chart session VWAP is the one formula (ideas/ideas/series.py session_vwap: typical price x
+"""T-962: The server's chart session VWAP is the one formula (shared/contracts/indicators.py session_vwap: typical price x
 volume, cumulative, reset at each IST session date, empty while the session volume is 0). The server cannot import the
 Orchestrator; since T-958 both read shared/contracts/indicators.py session_vwap, and the chart's adapter
 wilder_indicators.session_vwap is still held to the shared fixture the owner produced

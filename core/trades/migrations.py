@@ -7,6 +7,7 @@ applies each one in its own transaction and refuses a database newer than this c
 from __future__ import annotations
 
 from shared.observability.sqlite_migrations import Migration
+from trades.dry_run_book import SCHEMA as DRY_RUN_SCHEMA
 from trades.keep_gains import migrate_day_by_account
 from trades.strategies import SCHEMA as STRATEGY_SCHEMA, SCHEMA_V15 as STRATEGY_SCHEMA_V15
 from trades.trade_advice import migrate_payload_advice
@@ -149,4 +150,8 @@ MIGRATIONS = (
         "account_id TEXT NOT NULL, built_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (session, position_id))",
         "CREATE INDEX IF NOT EXISTS idx_carry_reads_position ON carry_reads(position_id, session)",
     )),
+    # T-4130 (owner 19 Nov 2026 night, algo readiness): the dry-run order book (trades.dry_run_book): every Kite order
+    # request MarketMind built and did NOT send, with its SIMULATED response, mode DRY_RUN (a CHECK allows no other),
+    # one simulated order per idea and leg (unique index), append-only (triggers refuse UPDATE and DELETE). A new table.
+    Migration(19, "dry-run order book: built, never sent (T-4130)", sql=DRY_RUN_SCHEMA),
 )

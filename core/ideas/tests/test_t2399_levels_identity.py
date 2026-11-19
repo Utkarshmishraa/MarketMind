@@ -9,7 +9,8 @@ two-run tests fail on the code before the change."""
 from __future__ import annotations
 
 from ideas.ideas.messages import LEVELS_CORRECTED_EVENT
-from ideas.ideas.store import IdeaStore, card_levels, pass_levels
+from ideas.ideas.store import IdeaStore
+from ideas.ideas.store_rows import card_levels, pass_levels
 from ideas.tests.test_monitor_links import at
 from ideas.tests.test_t2014_side_cap_and_direction import _config, _option, _save, store  # noqa: F401
 

@@ -3,7 +3,7 @@
 // card body (no tiles), FactSource printed the source code and the raw as-of text. SIMULATED rows, fixed clock. T-2507: the Morning brief and Evening recap drawers left with their cards.
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {factTile, sourceWords, stampWords} from '../lib/ui-core/fact-format.js';
+import {factTile, sourceWords, stampWords} from '../lib/ui-core/fact-format';
 import {SCREEN_FORBIDDEN_SOURCE} from '../lib/ui-core/plain-words.js';
 import {indexTiles} from '../components/dashboard/drawerTiles.js';
 import {FactTiles} from '../components/ui';

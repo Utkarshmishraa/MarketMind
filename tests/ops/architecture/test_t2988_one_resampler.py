@@ -18,8 +18,8 @@ NAMES = {"resample", "resample15", "bucket_open", "bucket_bars", "bucket_start",
          "five_minute_bars", "_five_minute_highs", "_five_minute_ohlc", "_buckets", "roll_up", "aggregate",
          "group_by_bucket", "make_bars"}
 PENDING = {
-    ("core/collector/bars.py", "aggregate"): "adapter (T-3248): collector Bar shape over engine_bars.resample (BUCKET_GRID); dedupe, the clip at the close, source and tick counts stay the caller's; imported by backtest/core/ema44.py",
-    ("core/collector/replay_walk.py", "roll_up"): "adapter (T-3248): 5m -> 15m/60m over engine_bars.resample (BUCKET_GRID); imported by backtest/core/ema44.py",
+    ("core/collector/bars.py", "aggregate"): "adapter (T-3248): collector Bar shape over engine_bars.resample (bars.bucket_grid per date, T-4121); dedupe, the clip at the close, source and tick counts stay the caller's; imported by backtest/core/ema44.py",
+    ("core/collector/replay_walk.py", "roll_up"): "adapter (T-3248): 5m -> 15m/60m over engine_bars.resample (bars.bucket_grid per date, T-4121); imported by backtest/core/ema44.py",
     ("core/ideas/bar_source.py", "bucket_open"): "adapter: raises UnknownSessionGrid and returns UTC; called by backtest/sandbox/ports.py and ideas/alert_review.py",
     ("core/ideas/bar_source.py", "resample"): "adapter: Candle shape + the unknown-day log over engine_bars.resample",
     ("core/backtest/core/data.py", "resample"): "adapter: backtest Bar shape over engine_bars.resample (FETCH_START)",

@@ -71,7 +71,8 @@ from backtest.core.stats import (LABELLED, cell_metrics, certify_exit, certifyin
                                       known_as_of, layer_key, month_folds)
 from backtest.splits import (calibration_sessions, embargo_sessions, embargoed_split, horizon_embargo,
                                load_validation, widen_embargo)
-from strategy_lab.stats import deflated_sharpe_from_returns, pbo_cscv
+from backtest.core.stats import SESSION_MOMENT_KEYS
+from strategy_lab.stats import deflated_sharpe, deflated_sharpe_from_returns, pbo_cscv
 
 CERTIFIED, FAILED = "CERTIFIED", "FAILED"
 SURVIVORS_ONLY = "SURVIVORS_ONLY"
@@ -163,7 +164,7 @@ def regime_consistency(rows: list[dict], cfg: dict | None) -> tuple[list[tuple[s
 def _summary(metrics: dict) -> dict:
     keys = ("n", "t1_rate", "break_even_t1_rate", "expectancy", "ci_low", "ci_high", "p_value", "stressed_expectancy",
             "max_dd", "max_dd_r", "t_stat", "t_stat_sessions", "wf_positive_share", "wf_folds", "from_session", "to_session",
-            "sessions", "symbols")
+            "sessions", "symbols") + SESSION_MOMENT_KEYS
     return {k: metrics.get(k) for k in keys if metrics.get(k) is not None}
 
 
@@ -213,6 +214,79 @@ def trial_sharpe(development: dict | None) -> float | None:
         return None
 
 
+# T-4127: the Deflated Sharpe grade of a family (report only: never a gate, never the certification verdict, D-013)
+DSR_PASS, DSR_NO_EDGE = "passes the deflated Sharpe test", "no proven edge"
+DSR_LABEL = ("Deflated Sharpe ratio (Bailey and Lopez de Prado 2014): the probability that the family's per-session "
+             "Sharpe beats the expected best Sharpe of the N trials tried in the family; report only, never a gate")
+
+
+def dsr_threshold(validation: dict | None = None) -> float:
+    """validation.yaml ``backtest_gate.dsr_min`` (settings registry ops.backtest_dsr_min), the one value; a
+    ``validation`` dict without it (a test's own block) reads the committed file."""
+    value = ((validation or {}).get("backtest_gate") or {}).get("dsr_min")
+    return float(value if value is not None else load_validation()["backtest_gate"]["dsr_min"])
+
+
+def dsr_block(moments: dict, trials: int, variance: float | None, threshold: float,
+              variance_basis: str | None = None) -> dict:
+    """The DSR of one trial from its STORED session-level moments (``sr_session``, ``sr_n``, ``sr_skew``,
+    ``sr_kurtosis``) against ``trials`` trials whose Sharpe ratios have ``variance``. Without a measured variance
+    (fewer than 2 trial Sharpes known) the null variance 1/T is used, the unskilled trial's sampling variance (the
+    v2 backtest-quant study's method), and ``variance_basis`` says so. ``grade``: DSR_PASS at or above ``threshold``,
+    DSR_NO_EDGE below it or when the DSR cannot be computed (a grade never fails open)."""
+    sr, n = moments.get("sr_session"), moments.get("sr_n")
+    skew, kurt = moments.get("sr_skew"), moments.get("sr_kurtosis")
+    base = {"label": DSR_LABEL, "threshold": threshold, "trials": int(trials), "unit": "per-session summed R",
+            "note": "report only: never a gate"}
+    if sr is None or skew is None or kurt is None or not n or int(n) < 3:
+        return {**base, "state": "UNAVAILABLE", "grade": DSR_NO_EDGE,
+                "reason": f"needs the session-level Sharpe, skew and kurtosis over >= 3 sessions ({n or 0} sessions)"}
+    if variance is None or variance <= 0:
+        variance, variance_basis = 1.0 / int(n), "null variance 1/T (fewer than 2 trial Sharpe ratios known)"
+    got = deflated_sharpe(float(sr), int(n), float(skew), float(kurt), max(int(trials), 1), float(variance))
+    if got.get("state") != "OK":
+        return {**base, **got, "trials": int(trials), "grade": DSR_NO_EDGE}
+    return {**base, **got, "trials": int(trials),
+            "variance_basis": variance_basis or "variance of the family's trial Sharpe ratios",
+            "grade": DSR_PASS if got["dsr"] >= threshold else DSR_NO_EDGE}
+
+
+def family_trial_stats(rows: list[dict]) -> dict[str, dict]:
+    """{family: {"trials": rows of the family, "sharpes": their stored session-level Sharpe ratios}} of trial-ledger
+    rows. A row stored before T-4127 has no ``sr_session``: it counts as a trial, its Sharpe is unknown."""
+    out: dict[str, dict] = {}
+    for row in rows:
+        family = row.get("family")
+        if not family:
+            continue
+        stats = out.setdefault(family, {"trials": 0, "sharpes": []})
+        stats["trials"] += 1
+        dev = row.get("development")
+        sr = dev.get("sr_session") if isinstance(dev, dict) else None
+        if isinstance(sr, (int, float)) and math.isfinite(sr):
+            stats["sharpes"].append(float(sr))
+    return out
+
+
+def dsr_families(entries: list[dict]) -> list[dict]:
+    """One row per family that reached development: the family's best cell by DSR (the cell a selection would pick;
+    the deflation already counts every trial of the family), with its grade."""
+    best: dict[str, dict] = {}
+    for e in entries:
+        block = (e.get("development") or {}).get("dsr_family")
+        if not block:
+            continue
+        row = {"family": e["family"], "side": e["side"], "market_regime": e["market_regime"], "layer": e["layer"],
+               "status": e.get("status"), **{k: block.get(k) for k in (
+                   "state", "dsr", "sharpe", "sr0", "observations", "skew", "kurtosis", "trials", "sharpe_variance",
+                   "variance_basis", "trials_basis", "threshold", "grade", "reason")}}
+        held = best.get(e["family"])
+        if held is None or (row.get("dsr") if row.get("dsr") is not None else -1.0) > (
+                held.get("dsr") if held.get("dsr") is not None else -1.0):
+            best[e["family"]] = row
+    return [{**row, "label": DSR_LABEL} for _, row in sorted(best.items())]
+
+
 def _variance(values: list[float]) -> float | None:
     if len(values) < 2:
         return None
@@ -223,11 +297,13 @@ def _variance(values: list[float]) -> float | None:
 def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, library: dict, config_version: str,
             recorded: Callable[[tuple], dict | None], repeat: set | None = None, now: datetime | None = None,
             prior_trials: int = 0, spent: Callable[[tuple, list[str]], set[str]] | None = None,
-            prior_trial_sharpes: list[float] | None = None, prior_trial_months: list[dict] | None = None) -> dict:
+            prior_trial_sharpes: list[float] | None = None, prior_trial_months: list[dict] | None = None,
+            prior_family: dict[str, dict] | None = None, family_cells: dict[str, int] | None = None) -> dict:
     """Pure certification pass. ``recorded(key)`` returns the first recorded certification of a cell (any config
     version, or None); ``spent(key, sessions)`` which of ``sessions`` the cell's holdout already spent (any config
     version; default: all of them once ``recorded`` finds a record). ``prior_trials`` / ``prior_trial_sharpes`` come
-    from the trial ledger of earlier runs. Returns {"records": rows to write, "cells": status of every candidate cell,
+    from the trial ledger of earlier runs; ``prior_family`` is family_trial_stats of that ledger and ``family_cells`` the
+    gate cache's trials per family (T-4127: the family's DSR counts the larger of the two). Returns {"records": rows to write, "cells": status of every candidate cell,
     "trials": the cumulative trial count across runs, "fdr_trials": tests in this run's FDR}."""
     from backtest.core.gate_rules import screen_only, threshold_reasons
 
@@ -328,6 +404,23 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
     for key, (entry, _rows, _first, _hold, _used) in dev_ok.items():
         entry["development"]["deflated_sharpe"] = _dsr(dev_series.get(key), cumulative_trials, sharpe_variance,
                                                        len(sharpes))
+    # T-4127: the Deflated Sharpe grade of every cell that reached development, against the trials of its family
+    threshold = dsr_threshold(validation)
+    family_now = family_trial_stats(trial_results)
+    for row in trial_results:
+        dev_block = row.get("development")
+        if not isinstance(dev_block, dict):
+            continue
+        fam = row["family"]
+        before = (prior_family or {}).get(fam) or {"trials": 0, "sharpes": []}
+        ledger_n = before["trials"] + family_now[fam]["trials"]
+        cell_n = int((family_cells or {}).get(fam) or 0)
+        block = dsr_block(dev_block, max(ledger_n, cell_n),
+                          _variance(before["sharpes"] + family_now[fam]["sharpes"]), threshold)
+        block["trials_basis"] = (f"gate cache cells of the family ({cell_n})" if cell_n > ledger_n else
+                                 f"certification trials of the family across runs ({ledger_n})")
+        dev_block["dsr_family"] = block
+        dev_block["dsr_grade"] = block["grade"]
     records = []
     for key, (entry, rows, first, cell_hold, used) in dev_ok.items():
         if key not in passing:
@@ -360,6 +453,7 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
     trial_rows = [{"evaluated_at": stamp, "config_version": config_version,
                    "family": row["family"], "side": row["side"], "market_regime": row["market_regime"],
                    "layer": row["layer"], "status": row["status"], "trial_number": int(prior_trials) + index + 1,
+                   "family_trials": ((row.get("development") or {}).get("dsr_family") or {}).get("trials"),
                    "development": row.get("development"),
                    "month_r": dev_months.get((row["family"], row["side"], row["market_regime"], row["layer"]))}
                   for index, row in enumerate(trial_results)]
@@ -370,7 +464,7 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
     return {"records": records, "cells": results, "trials": cumulative_trials, "fdr_trials": len(p_values),
             "prior_trials": int(prior_trials), "run_trials": len(trial_results),
             "trial_sharpe_variance": sharpe_variance, "trial_sharpes": len(sharpes),
-            "trial_ledger": trial_rows, "pbo": pbo,
+            "trial_ledger": trial_rows, "pbo": pbo, "dsr_families": dsr_families(results), "dsr_min": threshold,
             "split_rule": split_result["rule"], "certify_exit": judged_exit,
             "embargo_sessions": split_result["embargo_sessions"],
             "development": {"from": dev[0] if dev else None, "to": dev[-1] if dev else None, "sessions": len(dev)},
@@ -473,6 +567,7 @@ def cell_report(store, version: str, gate: dict, library: dict) -> list[dict]:
     from backtest.core import gate_store
     from backtest.core.gate_rules import layer_type, screen_only, threshold_reasons
     layers = set((gate.get("layers") or {}).values())
+    threshold = dsr_threshold()
     out = []
     for c in store.cells(version):
         if c["scope"] != "UNIVERSE" or c["layer"] not in layers:
@@ -488,7 +583,9 @@ def cell_report(store, version: str, gate: dict, library: dict) -> list[dict]:
                     "thresholds": "PASS" if not reasons else "HOLD", "reasons": [r[0] for r in reasons],
                     "certification": cert["verdict"] if cert else None,
                     # T-1152: APPROVED / CERTIFIED_NOT_APPROVED (only a CERTIFIED cell can be approved)
-                    "approval": approval_state(cert), "approval_ref": (cert or {}).get("approval_ref")})
+                    "approval": approval_state(cert), "approval_ref": (cert or {}).get("approval_ref"),
+                    # T-4127: the cell's DSR from its stored moments against its family's gate-cache trials
+                    "dsr_family": dsr_block(c, int(c.get("family_trials") or 0), None, threshold)})
     return out
 
 
@@ -531,7 +628,8 @@ def run(root: Path, certify_cells: bool = True, repeat: set | None = None) -> di
                              spent=lambda key, sessions: store.spent_holdout(*key, sessions),
                              prior_trial_sharpes=[s for s in (trial_sharpe(r.get("development")) for r in prior)
                                                   if s is not None],
-                             prior_trial_months=[r.get("month_r") for r in prior])
+                             prior_trial_months=[r.get("month_r") for r in prior],
+                             prior_family=family_trial_stats(prior), family_cells=store.family_trials(version))
             for record in result["records"]:
                 store.record_certification(record)
             trial_ledger.append_jsonl(root / vgate.get("certification_ledger", "backtest/certifications.jsonl"),
@@ -541,6 +639,9 @@ def run(root: Path, certify_cells: bool = True, repeat: set | None = None) -> di
             report["certification"]["recorded"] = len(result["records"])
             report["certification"]["trial_budget"] = trial_ledger.budget(
                 prior + result["trial_ledger"], vgate.get("trial_budget_per_family_year"))
+        # T-4129: every family at fixed-fraction risk, Kelly information only (0 without a proven edge); refuses martingale
+        from backtest.core import sizing
+        report["sizing"] = sizing.family_sizing(trades, bt, (report.get("certification") or {}).get("dsr_families"))
         split = validation.get("split") or {}
         report["cells"] = cell_report(store, version, gate, library)
         report["track_record"] = track_record(trades, bt, gate, library, int(vgate.get("track_record_months", 0)),
@@ -578,6 +679,13 @@ def format_report(report: dict) -> str:
         if over:
             lines.append("  WARNING trial budget exceeded (warning only): " + ", ".join(
                 f"{c['family']} {c['year']} {c['trials']}/{c['budget']}" for c in over))
+        lines.append(f"  deflated Sharpe by family (report only, never a gate; below {cert.get('dsr_min')} = "
+                     f"{DSR_NO_EDGE}; Bailey and Lopez de Prado 2014):")
+        for f in cert.get("dsr_families") or []:
+            lines.append(f"    {f['family']:<19} {f['side']:<4} {f['layer']:<17} DSR {f.get('dsr')} "
+                         f"(SR/session {f.get('sharpe')}, expected max SR {f.get('sr0')}, T {f.get('observations')}, "
+                         f"skew {f.get('skew')}, kurtosis {f.get('kurtosis')}, N {f.get('trials')}) -> {f['grade']}"
+                         + (f" ({f['reason']})" if f.get("reason") else ""))
         for c in cert.get("cells") or []:
             lines.append(f"    {c['family']:<19} {c['side']:<4} {c['market_regime']:<22} {c['layer']:<17} {c['status']}"
                          + (f"  ({'; '.join(c.get('reasons') or [])})" if c.get("reasons") else ""))
@@ -586,7 +694,12 @@ def format_report(report: dict) -> str:
     lines.append(f"  universe cells: {len(report.get('cells') or [])}, policy-eligible (thresholds + certified + owner approved) {len(eligible)}; policy status only, not evidence of strategy edge")
     for c in report.get("cells") or []:
         lines.append(f"    {c['family']:<19} {c['side']:<4} {c['regime_key']:<33} n={c['n']:<5} "
-                     f"{c['thresholds']:<4} cert {c['certification'] or '-':<9} {','.join(c['reasons'])}")
+                     f"{c['thresholds']:<4} cert {c['certification'] or '-':<9} "
+                     f"DSR {(c.get('dsr_family') or {}).get('dsr', '-')} {(c.get('dsr_family') or {}).get('grade', '')} "
+                     f"{','.join(c['reasons'])}")
+    if report.get("sizing"):
+        from backtest.core.sizing import format_lines
+        lines += format_lines(report["sizing"])
     tr = report.get("track_record") or {}
     total = tr.get("total") or {}
     lines.append(f"  as-of track record ({len(tr.get('months') or [])} months): "

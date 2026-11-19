@@ -12,7 +12,7 @@ import { accessRole, trustedWriter, LOOPBACK_WRITE_HEADER } from '../lib/host-gu
 import {
   PEER_HEADER, PEER_LOCAL, PEER_OTHER, createPeerStamp, defaultRouteInterfaces, ingressAddresses, normalizeAddress, peerIsLocal,
 } from '../lib/peer-trust.mjs';
-import { createWriteProxyService } from '../lib/server/service-write/write-proxy-service.server.js';
+import { createWriteProxyService } from '../lib/server/service-write/write-proxy-service.server';
 
 // The web container as compose.yaml builds it: eth0 on the backend network (internal, no default route), eth1 on
 // host-ingress (the published port's network, the default route).

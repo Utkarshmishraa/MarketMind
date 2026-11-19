@@ -2,20 +2,20 @@
 // shell's one status hook (lib/use-shell-status.js: session mode, WS stream, the lean board view, the ONE
 // /api/market/indices poll) and the shared risk-day read (/api/ideas/risk-day open_risk + its open legs; no maths
 // here). The strip, in this order: Session "In session · 3 h 19 m left" (+ the holiday or special-session line) · Kite
-// "Kite OK until 06:00" (T-2514: the server's kite item of header.readiness, lib/readiness.js kiteItem) · Data "Prices 2 s · capture OK" (lib/data-freshness.js, the reader of the board's header.data;
-// the status read age is its tooltip) · Ready (lib/readiness.js headerReadiness, the reader of header.readiness) · Open risk "3 open · ₹16,394 at stops" · Alerts (alerts-global/alert-count.js)
-// · the index rows. Open risk is lib/open-risk.js openRiskTotal (the one reader; never a P&L figure). Unit-tested in
+// "Kite OK until 06:00" (T-2514: the server's kite item of header.readiness, lib/readiness.ts kiteItem) · Data "Prices 2 s · capture OK" (lib/data-freshness.ts, the reader of the board's header.data;
+// the status read age is its tooltip) · Ready (lib/readiness.ts headerReadiness, the reader of header.readiness) · Open risk "3 open · ₹16,394 at stops" · Alerts (alerts-global/alert-count.js)
+// · the index rows. Open risk is lib/open-risk.ts openRiskTotal (the one reader; never a P&L figure). Unit-tested in
 // tests/shell.test.jsx and tests/t2507-header-strip.test.js.
 import {ageOf, quoteStaleLimit} from '../../lib/ui-core/age.js';
 import {ageText, istClock, timestampAge} from '../../lib/ist-format';
-import {openRiskTotal} from '../../lib/open-risk.js';
-import {changeTone} from '../../lib/ui-core/kpi-state.js';
+import {openRiskTotal} from '../../lib/open-risk';
+import {changeTone} from '../../lib/ui-core/kpi-state';
 import {countdown, phaseShort} from './model';
-import {shellPhase} from '../../lib/session-phase.js';
-import {KITE_TOKEN, kiteValidUntil} from '../../lib/kite-state.js';
+import {shellPhase} from '../../lib/session-phase';
+import {KITE_TOKEN, kiteValidUntil} from '../../lib/kite-state';
 import {dayLabel, hmText, specialSession} from '../../lib/market-calendar.js';
-import {dataFreshness} from '../../lib/data-freshness.js';
-import {headerReadiness, kiteItem} from '../../lib/readiness.js';
+import {dataFreshness} from '../../lib/data-freshness';
+import {headerReadiness, kiteItem} from '../../lib/readiness';
 import {LAST_SESSION_SOURCE, lastSessionLabel} from '../../lib/last-session';
 import {LAYOUT} from '../../lib/ui-layout.js';
 import {signedNumber} from '../../lib/ui-core/money.js';

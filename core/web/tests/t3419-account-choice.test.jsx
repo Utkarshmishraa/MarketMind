@@ -8,10 +8,10 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
-import {DEFAULT_ACCOUNT, ACCOUNT_KEY, readAccountChoice, saveAccountChoice, withAccount} from '../lib/account-choice.js';
+import {DEFAULT_ACCOUNT, ACCOUNT_KEY, readAccountChoice, saveAccountChoice, withAccount} from '../lib/account-choice';
 import AccountSelector from '../components/ui/AccountSelector.jsx';
-import {totalsKpis, TODAY_LABEL} from '../lib/trade-totals.js';
-import {getTradesView, mergeView, viewScope} from '../lib/trades-view.js';
+import {totalsKpis, TODAY_LABEL} from '../lib/trade-totals';
+import {getTradesView, mergeView, viewScope} from '../lib/trades-view';
 import {extraKpis} from '../components/trades/trades-extras.js';
 import Results from '../components/trades/Results.jsx';
 import {OpenRow} from '../components/trades/TradesList.jsx';

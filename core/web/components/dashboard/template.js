@@ -5,7 +5,7 @@
 // tests/dashboard.test.jsx.
 import {isNum, nextEvent, withoutUnavailable} from './model';
 import {signedNumber, moveText} from '../../lib/ui-core/money.js';
-import {monitorSymbolSets, storiesAbout, storiesMentioning} from '../../lib/story-match.js';
+import {monitorSymbolSets, storiesAbout, storiesMentioning} from '../../lib/story-match';
 
 /** T-2567: each KPI tile's (?) text, the one place: what the number is and where it comes from, then what to do when it
  *  is amber or red. Plain words only (tests/t2567-kpi-help.test.js). */
@@ -19,11 +19,11 @@ export const DASHBOARD_KPI_HELP = Object.freeze({
 });
 
 const n = v => Number(v);
-// the phases before the open (lib/session-phase.js ids): the market trend is said once, in the Morning brief (T-2860)
+// the phases before the open (lib/session-phase.ts ids): the market trend is said once, in the Morning brief (T-2860)
 const BEFORE_OPEN = new Set(['EARLY', 'PREOPEN']);
 
 /** News on the trader's own trades and waiting ideas: the count of stories that name one of their symbols (the one
- *  story matcher, lib/story-match.js); the stories themselves are read on the News page. */
+ *  story matcher, lib/story-match.ts); the stories themselves are read on the News page. */
 export function newsView(news, monitor) {
   const body = news?.data || null;
   const items = Array.isArray(body?.items) ? body.items : [];

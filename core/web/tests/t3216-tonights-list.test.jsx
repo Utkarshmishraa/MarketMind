@@ -4,7 +4,7 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
 import {WatchlistResults} from '../components/dashboard/TomorrowWatchlist';
-import {onListLine, resultsView} from '../lib/tomorrow-watchlist.js';
+import {onListLine, resultsView} from '../lib/tomorrow-watchlist';
 
 const FACT = {label: "On tonight's list (#3 of 12)", words: "On tonight's list", rank: 3, count: 12, session: '2026-11-06'};
 const GROUPS = "Ideas on the list's names: 7, 2 made money, 5 lost, together +₹7,970 per lot (+₹1,139 an idea). "

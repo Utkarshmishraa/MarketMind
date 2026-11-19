@@ -17,7 +17,7 @@ async function load() {
   Object.defineProperty(doc, 'hidden', {get: () => hidden});
   const fetch = vi.fn(async () => new Response(null, {status: 204}));
   vi.stubGlobal('window', win); vi.stubGlobal('document', doc); vi.stubGlobal('fetch', fetch);
-  const t = await import('../lib/telemetry.js');
+  const t = await import('../lib/telemetry');
   return {t, win, doc, fetch, hide: h => { hidden = h; doc.dispatchEvent(new Event('visibilitychange')); }};
 }
 

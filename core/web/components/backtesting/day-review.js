@@ -3,10 +3,10 @@
 // this only orders, groups and words them. Unknown stays unknown (never 0); PAPER figures keep their label.
 import {kpiMoney, sentenceMoney, NO_VALUE} from '../../lib/ui-core/money.js';
 import {istClock, istDateWeekday, istDateTime} from '../../lib/ist-format.js';
-import {plainText} from '../../lib/plain-words.js';
+import {plainText} from '../../lib/plain-words';
 import rFormat from '../../lib/r-format.js';
 import {familyName} from './model';
-import {nearbyText} from '../../lib/idea-match-words.js';
+import {nearbyText} from '../../lib/idea-match-words';
 
 const list = v => (Array.isArray(v) ? v : []);
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);

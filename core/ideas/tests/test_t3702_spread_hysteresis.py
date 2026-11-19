@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from ideas import desk_view
+from ideas import desk_view_words
 from ideas.alerts import lifecycle, service
 from ideas.clock import IST
 from ideas.ideas import desk_action, monitor_cards
@@ -150,14 +151,14 @@ def test_a_sent_alert_confirming_again_stays_in_act_with_its_first_alert_time(st
     desk_action.stamp({"items": [item]}, {})
     monitor_cards._stamp_lifecycle(store, {"items": [item]}, SESSION)
     row = desk_view.idea_row(item, "items")
-    assert (row["status"], row["band"]) == ("No longer takeable", desk_view.ACT)
+    assert (row["status"], row["band"]) == ("No longer takeable", desk_view_words.ACT)
     assert row["why"] == "Alert sent 10:02; spread 2.2% at 10:03"
     assert _pass(store, ev, 1.7, at("10:05:00")) == {}                  # takeable again, not yet confirmed
     item = _row(store, ev, 1.7, at("10:05:05"))
     desk_action.stamp({"items": [item]}, {})
     monitor_cards._stamp_lifecycle(store, {"items": [item]}, SESSION)
     row = desk_view.idea_row(item, "items")
-    assert (row["status"], row["band"]) == ("Confirming again", desk_view.ACT), "old code: Confirming, in Watch"
+    assert (row["status"], row["band"]) == ("Confirming again", desk_view_words.ACT), "old code: Confirming, in Watch"
     assert row["why"].startswith("Confirming again. Alert sent 10:02")
 
 

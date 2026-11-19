@@ -2,7 +2,7 @@
 // per tab (GET /api/ideas/backtest/view/<tab>, core/ideas/backtest_view.py). Pure: no fetch, no clock of its own;
 // every grade, figure and state is the server's. Labels and numbers on the face, one status word; a sentence only in
 // a row's "?" or its detail. A part the server could not read is said so, with its reason, never shown as empty.
-import {backtestStatus} from '@/lib/ui-core/backtest-status.js';
+import {backtestStatus} from '@/lib/ui-core/backtest-status';
 import {fixed, percentOf, sentenceMoney} from '@/lib/ui-core/money.js';
 import {durationText} from '@/lib/ui-core/age.js';
 import {istClock, istDate, istDateWeekday} from '@/lib/ist-format';
@@ -101,7 +101,7 @@ export function gapRows(row) {
   ];
 }
 
-/** The register row of a family for its rules and go-live (lib/strategy-register.js registerView), or null. */
+/** The register row of a family for its rules and go-live (lib/strategy-register.ts registerView), or null. */
 export function registerRowOf(row) {
   const reg = row.raw?.register;
   return reg ? registerView({families: [reg]}).rows[0] || null : null;

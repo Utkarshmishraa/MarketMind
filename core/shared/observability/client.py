@@ -148,6 +148,8 @@ class CentralHandler(logging.Handler):
         # The Operations collector is the INDEX (T-251): message and traceback are kept after redaction (the same
         # text goes to journald through JsonLineHandler, the lossless copy). Plain INFO records without an event
         # name or fields stay in journald only (34k empty rows/day, performance report V10).
+        if getattr(record, 'mm_console_only', False):
+            return   # T-4131: the HTTP chain's console line; RequestTelemetry's http_request row is its central copy
         event = getattr(record, 'log_event', 'application_log')
         fields = getattr(record, 'log_fields', {})
         if event == 'application_log' and not fields and \
@@ -165,7 +167,7 @@ class CentralHandler(logging.Handler):
 
 # Attributes every LogRecord carries; anything else on a record came from `extra=` (T-1002).
 _STANDARD_RECORD_ATTRS = frozenset(logging.LogRecord('', 0, '', 0, '', (), None).__dict__) | {
-    'message', 'asctime', 'taskName', 'log_event', 'log_fields', 'mm_ref'}
+    'message', 'asctime', 'taskName', 'log_event', 'log_fields', 'mm_ref', 'mm_console_only'}
 
 
 def record_ref(record) -> str:
@@ -555,7 +557,8 @@ class RequestTelemetry:
             if response_started:
                 raise
             from starlette.responses import JSONResponse
-            response = JSONResponse({'detail': 'request_cancelled', 'reason': 'server_shutting_down'}, status_code=503)
+            from shared.observability.errors import CANCELLED_DETAIL, CANCELLED_REASON
+            response = JSONResponse({'detail': CANCELLED_DETAIL, 'reason': CANCELLED_REASON}, status_code=503)
             await response(scope, receive, observed_send)
         finally:
             def decoded(sample, count):

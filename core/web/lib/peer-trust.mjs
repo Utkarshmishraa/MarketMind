@@ -67,6 +67,7 @@ export function peerIsLocal(localAddress, ingress) {
  * it to 'local' or 'other' from req.socket.localAddress. The ingress addresses are re-read every 30 s (a network
  * attached later counts after that); a read error leaves only loopback local.
  */
+/** @param {{networkInterfaces?: any, readRoutes?: any, now?: () => number}} [opts] */
 export function createPeerStamp({ networkInterfaces, readRoutes, now = () => Date.now() } = {}) {
   let cached = null;
   let readAt = -Infinity;

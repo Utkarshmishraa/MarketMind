@@ -32,7 +32,7 @@ function _pageName() {
   return window.location?.pathname || 'unknown';
 }
 
-// T-2795: the browser's GETs go out in the one read order (lib/read-order.js: header facts first, low-priority panels
+// T-2795: the browser's GETs go out in the one read order (lib/read-order.ts: header facts first, low-priority panels
 // after the first reads settled); writes, streams and the server's own reads go straight out
 let readOrder = null;
 /** Tests: forget the read order's queue (the next browser GET makes a fresh one). */
@@ -85,6 +85,7 @@ async function aiFetch(path) {
 
 // T-3099: region, linkedOnly and about are filtered by the server before it cuts the page (the page of a tab is a page of
 // that tab's stories, not of everything); the News page's India tab asks for Indian stories only.
+/** @param {{[key: string]: any, signal?: AbortSignal}} [opts] */
 export async function getMarketNews({ offset = 0, limit = 60, refresh = false, windowHours = 72, region = 'ALL', linkedOnly = false, about = '',
   category = '', severity = '', officialOnly = false, source = '', sector = '', signal } = {}) {
   const params = new URLSearchParams({
@@ -133,6 +134,11 @@ export function getNewsExposure(symbol) {
   return readJson(`/api/broker/news/exposure/${encodeURIComponent(symbol)}`, 'the exposure links');
 }
 
+/** T-4119: News › Drishti, every Drishti measure over `days` days (stored data and recorded prices only, 0 credits). */
+export function getDrishtiIntelligence(days) {
+  return readJson(`/api/broker/news/drishti/intelligence?days=${encodeURIComponent(days)}`, 'the Drishti view');
+}
+
 /** T-3611 step 8: the news and macro event studies' last run (RESEARCH, NOT CERTIFIED). */
 export function getEventStudies() {
   return readJson(`${ideasBaseUrl()}/api/ideas/backtest/event-studies`, 'the event studies');
@@ -145,6 +151,7 @@ const BACKTEST_VIEW = Object.freeze({
   'research-rules': base => `${base}/api/ideas/backtest/view/research-rules`,
   run: base => `${base}/api/ideas/backtest/view/run`,
 });
+/** @param {string} tab @param {{signal?: AbortSignal}} [opts] */
 export async function getBacktestView(tab, {signal} = {}) {
   const path = BACKTEST_VIEW[tab];
   if (!path) throw new Error(`No Research tab ${tab}`);

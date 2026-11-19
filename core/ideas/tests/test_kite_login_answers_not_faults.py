@@ -23,6 +23,7 @@ from shared.contracts.kite_session import LoginBackoff
 from shared.observability.client import RequestTelemetry
 from shared.observability.ops_minutes import minute_stats
 from ideas import ops_board
+from ideas import ops_board_history
 from ideas.operations import Operations
 from ideas.storage import Repository
 
@@ -102,7 +103,7 @@ def test_baseline_and_minute_figures_use_the_same_reading(tmp_path):
     now = datetime(2026, 10, 24, 1, 0, tzinfo=timezone.utc)
     _fill(ops, now - timedelta(days=1, minutes=30))
     with ops.store.connect() as conn:
-        base = ops_board.baseline(conn, now)["INSIGHT_DATA"]
+        base = ops_board_history.baseline(conn, now)["INSIGHT_DATA"]
         minutes = [r for r in minute_stats(conn, "2026-10-23T00:00", "2026-10-23T01:00") if r["service"] == "INSIGHT_DATA"]
     assert base["sample_size"] == 102 and base["rate_5xx"] == round(2 / 222, 4)
     assert sum(r["server_errors"] for r in minutes) == 2

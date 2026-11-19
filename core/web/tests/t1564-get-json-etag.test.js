@@ -2,7 +2,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {createReadTransport} from '../lib/backend-transport';
 import {getJson} from '../lib/get-json';
 
-// T-1564: the web app's one getJson (lib/get-json.js, through desk-poll.js createReader: the same conditional GET as the
+// T-1564: the web app's one getJson (lib/get-json.ts, through desk-poll.js createReader: the same conditional GET as the
 // Desk) sends the last ETag and reuses the last body on a 304, so polls of the list reads no longer re-download unchanged
 // 0.3-1 MB bodies. Old code: no If-None-Match was ever sent (cache 'no-store' only) and a 304 would have been an error.
 // In the browser the same reader runs in the leader tab of the data hub; here (no window) getJson reads directly.

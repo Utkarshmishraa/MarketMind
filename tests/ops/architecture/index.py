@@ -68,6 +68,12 @@ DATA_PATH_TEXT = re.compile(r"(?:^|/)(?:server|orchestrator|trade_tracker|replay
 WALL_CLOCK_READS = {"datetime.datetime.now", "datetime.datetime.utcnow", "datetime.datetime.today", "datetime.date.today",
                     "time.time", "time.time_ns", "time.monotonic", "time.monotonic_ns", "time.perf_counter",
                     "time.perf_counter_ns", "time.sleep", "asyncio.sleep"}
+# T-4131: the text of an SQL statement (a string constant, docstrings excluded) and the direct file reads / writes
+SQL_TEXT = re.compile(r"^\s*(SELECT\s.+\sFROM\s|INSERT\s+(OR\s+\w+\s+)?INTO\s|UPDATE\s+\w+\s+SET\s|DELETE\s+FROM\s|"
+                      r"CREATE\s+(TABLE|INDEX|UNIQUE|VIEW|TRIGGER)\s|REPLACE\s+INTO\s|ALTER\s+TABLE\s|DROP\s+TABLE\s)",
+                      re.S)   # upper-case keywords, as this repository writes SQL (prose stays out)
+IO_CALLS = {"open", "read_text", "write_text", "read_bytes", "write_bytes"}
+JSON_IO = {"load", "dump"}
 # shared helpers that read the wall clock when called with no time argument (a call with one is a conversion)
 WALL_CLOCK_HELPERS = {"shared.contracts.session_date.ist_today", "ideas.ban_list.ist_today"}
 
@@ -93,6 +99,12 @@ class PyFile:
     clock_reads: list[tuple[int, str, str]] = field(default_factory=list)  # (line, read, enclosing function) T-1388
     loads: set[str] = field(default_factory=set)                       # modules imported anywhere (T-1388 closure)
     data_paths: list[tuple[int, str]] = field(default_factory=list)    # (line, path) T-2519 old folder + data folder
+    apps: list[tuple[int, str]] = field(default_factory=list)          # (line, enclosing function) T-4131 FastAPI(...)
+    chain_installs: list[int] = field(default_factory=list)            # T-4131 install_http_chain(...) calls
+    sql: list[int] = field(default_factory=list)                       # T-4131 SQL statement text (not docstrings)
+    io_calls: list[tuple[int, str]] = field(default_factory=list)      # T-4131 (line, open|read_text|...|json.dump)
+    undocumented: list[tuple[int, str]] = field(default_factory=list)  # T-4131 public def / class without a docstring
+    module_doc: bool = True                                            # T-4131 the module has a docstring
 
 
 @dataclass
@@ -292,6 +304,7 @@ def _adjacent_parts(node: ast.AST) -> list[tuple[str, str]]:
 def scan_python(rel: str, text: str, service: str | None) -> PyFile:
     tree = ast.parse(text, filename=rel)
     out = PyFile(rel, service)
+    out.module_doc = ast.get_docstring(tree) is not None
     out.clock_reads = _clock_reads(tree)
     out.loads = _loads(tree, rel)
     docstrings = _docstring_ids(tree)
@@ -302,6 +315,11 @@ def scan_python(rel: str, text: str, service: str | None) -> PyFile:
     def visit(node: ast.AST, func: str) -> None:
         for child in ast.iter_child_nodes(node):
             name = child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else func
+            if (isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                    and (not child.name.startswith("_") or child.name == "__init__")
+                    and not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and ast.get_docstring(child) is None):
+                out.undocumented.append((child.lineno, child.name))
             for first, second in _adjacent_parts(child):
                 if first in OLD_DATA_FOLDERS and DATA_PART.match(second):
                     out.data_paths.append((child.lineno, f"{first}/{second}"))
@@ -321,6 +339,12 @@ def scan_python(rel: str, text: str, service: str | None) -> PyFile:
             elif isinstance(child, ast.Call):
                 callee = _name(child.func)
                 owner = child.func.value if isinstance(child.func, ast.Attribute) else None
+                if callee == "FastAPI":
+                    out.apps.append((child.lineno, func))
+                elif callee == "install_http_chain":
+                    out.chain_installs.append(child.lineno)
+                if callee in IO_CALLS or (callee in JSON_IO and _name(owner) == "json"):
+                    out.io_calls.append((child.lineno, f"json.{callee}" if callee in JSON_IO else callee))
                 if (callee == "connect" and _name(owner) == "sqlite3") or callee == "connect_db":
                     out.sqlite_opens.append(child.lineno)
                 elif callee in {"KiteConnect", "KiteTicker"}:
@@ -332,6 +356,8 @@ def scan_python(rel: str, text: str, service: str | None) -> PyFile:
                     out.notifier.append((child.lineno, func))
                 if "api.kite.trade" in child.value:
                     out.kite.append((child.lineno, "rest_url"))
+                if SQL_TEXT.match(child.value):
+                    out.sql.append(child.lineno)
                 for db in DB_NAME.findall(child.value):
                     out.db_names.add(db.rsplit("/", 1)[-1])
                 if not any(c.isspace() for c in child.value) and DATA_PATH_TEXT.search(child.value):   # not prose

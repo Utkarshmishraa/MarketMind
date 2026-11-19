@@ -3,7 +3,7 @@ import {getJson} from '../lib/get-json';
 
 // T-1105 (live 19 Oct 09:38): scroll-back passed a time limit (number) where fetch needs an AbortSignal, so every
 // "load older candles" threw "Failed to convert value to 'AbortSignal'". The chart now reads through the one getJson
-// (lib/get-json.js; its own copy is gone), which takes a time limit or the caller's AbortSignal.
+// (lib/get-json.ts; its own copy is gone), which takes a time limit or the caller's AbortSignal.
 const ok = () => new Response('{"candles":[]}', {headers: {'content-type': 'application/json'}});
 afterEach(() => vi.unstubAllGlobals());
 

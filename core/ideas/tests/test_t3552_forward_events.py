@@ -12,7 +12,8 @@ from datetime import date, datetime, timedelta
 import shared.session
 from ideas.ideas import event_check
 from market_events import sources as src
-from market_events.store import IST, merge_events
+from market_events.dto import IST
+from market_events.service import merge_events
 from shared.contracts import forward_events as fe
 from shared.contracts import forward_view
 
@@ -204,7 +205,7 @@ def test_a_moved_corporate_action_is_revised_not_doubled():
 
 
 def test_the_shipped_config_reads_nse_corporate_actions():
-    from market_events.store import load_config
+    from market_events.repository import load_config
     cfg = load_config()["sources"]["nse_corporate_actions"]
     assert cfg["enabled"] and cfg["url"].startswith("https://www.nseindia.com/api/corporates-corporateActions")
     assert timedelta(0) <= NOW - datetime.fromisoformat(FRESH)

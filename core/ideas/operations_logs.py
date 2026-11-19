@@ -194,7 +194,7 @@ def deploy_rows(state_dir: Path, start: datetime, end: datetime) -> list[dict]:
 def restart_rows(conn, start: datetime, end: datetime) -> list[dict]:
     """Service restarts the 60 s probe reports show (ops_board.restart_events, the one restart rule): INFO when the
     whole stack restarted together (a deploy, the morning start), WARNING when one service restarted on its own."""
-    from ideas.ops_board import restart_events
+    from ideas.ops_board_history import restart_events
     _, events = restart_events(conn, start - timedelta(minutes=3), end)
     out = []
     for event in events:

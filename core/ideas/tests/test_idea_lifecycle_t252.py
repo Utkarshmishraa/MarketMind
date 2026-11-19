@@ -14,7 +14,9 @@ from ideas.ideas.evidence import compute_outcome, entry_evidence
 from ideas.ideas.lifecycle import Idea
 from shared.session import IST
 from shared.contracts.bar import Bar
-from ideas.ideas.store import DOUBLE_LIFECYCLE, IdeaStore, second_lifecycle_start
+from ideas.ideas.store import IdeaStore
+from ideas.ideas.store_rows import second_lifecycle_start
+from ideas.ideas.store_schema import DOUBLE_LIFECYCLE
 
 DAY = date(2026, 10, 6)
 CONTRACT = {"tradingsymbol": "X26OCT105CE", "instrument_token": 9, "underlying": "X", "expiry": "2026-10-27",

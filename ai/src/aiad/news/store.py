@@ -121,7 +121,23 @@ def release_lease(conn: sqlite3.Connection, holder: str, now: datetime) -> None:
 
 # T-3609 (audit 14 Nov: a re-fetch rewrote a story's publish time and text): what the story said when first stored is
 # kept; a later version of a report lives in aiad.news.history (news_observations), never over the original.
-ORIGINAL_FIELDS = ("source_id", "url", "title", "publisher", "published_at", "summary", "topic")
+ORIGINAL_FIELDS = ("source_id", "url", "title", "publisher", "published_at", "summary", "topic", "provider_sentiment")
+
+
+def provider_links(story: dict) -> list[dict]:
+    """T-4118: the symbol evidence a news provider gave (Drishti names every company of a story), kept as given."""
+    return [dict(e) for e in story.get("symbol_evidence") or [] if isinstance(e, dict) and e.get("where") == "provider"]
+
+
+def _with_provider_links(old: dict, new: dict) -> tuple[list[str], list[dict]]:
+    """The newest tags plus the companies a provider linked the story to before (T-4118: a later feed's tags never drop
+    them)."""
+    symbols, evidence = list(new.get("symbols") or []), list(new.get("symbol_evidence") or [])
+    for link in provider_links(old):
+        if link["symbol"] not in symbols:
+            symbols.append(link["symbol"])
+            evidence.append(link)
+    return symbols, evidence
 
 
 def merge_stories(old: dict, new: dict, *, keep_first: bool = True) -> dict:
@@ -131,8 +147,9 @@ def merge_stories(old: dict, new: dict, *, keep_first: bool = True) -> dict:
     po, pn = old.get("provenance") or {}, new.get("provenance") or {}
     union = {f: list(dict.fromkeys((po.get(f) or []) + (pn.get(f) or []))) for f in ("feed_ids", "sources", "display_sources")}
     kept = {f: old[f] for f in ORIGINAL_FIELDS if old.get(f)} if keep_first else {}
+    symbols, evidence = _with_provider_links(old, new)
     merged = {**old, **new, **kept, "ingested_at": old["ingested_at"], "dedup_key": old["dedup_key"],
-              "symbols": list(new.get("symbols") or []), "symbol_evidence": list(new.get("symbol_evidence") or []),
+              "symbols": symbols, "symbol_evidence": evidence,
               "mentions": list(new.get("mentions") or []),
               "provenance": {**po, **pn, **union, "source_count": len(union["sources"]),
                              "cluster_size": max(int(po.get("cluster_size") or 1), int(pn.get("cluster_size") or 1))}}
@@ -290,6 +307,9 @@ def verified_tags(stories: list[dict]) -> list[dict]:
         tags = _tag_evidence(map_key, keyword_map, collector.is_google_item(source_id, story.get("url") or ""),
                              story.get("title", ""), story.get("summary", ""), official.is_filing(source_id), shared)
         found = {e["symbol"]: dict(e) for e in tags["symbol_evidence"]}
+        # T-4118: a company a news provider linked the story to is the provider's own evidence, not a text match, so
+        # the text check never drops it
+        found.update({e["symbol"]: e for e in provider_links(story) if e["symbol"] not in found})
         stored = list(story.get("symbols") or [])
         kept = [s for s in stored if s in found]
         mentions = [m for m in tags["mentions"] if m not in kept][:8]

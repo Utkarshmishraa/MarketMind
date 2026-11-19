@@ -12,7 +12,7 @@ import pytest
 
 from ideas.alerts import service
 from ideas.clock import IST
-from ideas.ideas import desk_action
+from ideas.ideas import desk_why_none
 from ideas.ideas.option_lane import check, fire, record, shock, watch
 from ideas.ideas.store import IdeaStore
 from shared.contracts.option_contract import Contract
@@ -115,16 +115,16 @@ def test_budgets_and_caps_count_only_alerts_sent_or_confirming(store):
 
 def test_the_desk_row_of_an_unsent_decision_says_not_sent_never_alert_sent(store):
     written = record.record(store, _alerted(_trigger("MY_EMA_9_20_30_BREAKOUT")))
-    (row,) = [r for r, _ in desk_action.lane_setups(record.session_setups(store, DAY.isoformat()), [])]
-    assert row[desk_action.LANE_ROW_KEY]["status"] == "Confirming"
-    assert "Alert sent" not in row[desk_action.LANE_ROW_KEY]["words"]
+    (row,) = [r for r, _ in desk_why_none.lane_setups(record.session_setups(store, DAY.isoformat()), [])]
+    assert row[desk_why_none.LANE_ROW_KEY]["status"] == "Confirming"
+    assert "Alert sent" not in row[desk_why_none.LANE_ROW_KEY]["words"]
     _end_unsent(store, written["idea_id"])
-    ((row, group),) = desk_action.lane_setups(record.session_setups(store, DAY.isoformat()), [])
-    lane = row[desk_action.LANE_ROW_KEY]
+    ((row, group),) = desk_why_none.lane_setups(record.session_setups(store, DAY.isoformat()), [])
+    lane = row[desk_why_none.LANE_ROW_KEY]
     assert lane["status"] == "Not alerted", "old code: Ended"
     assert lane["words"] == "Decided at 15:15, not sent: the premium fell through the stop"
-    assert group == desk_action.NOT_SENT_GROUP and group in desk_action.NOT_READY_WORDS
+    assert group == desk_why_none.NOT_SENT_GROUP and group in desk_why_none.NOT_READY_WORDS
     _mark_sent(store, written["idea_id"])   # a sent one keeps its words
-    (row,) = [r for r, _ in desk_action.lane_setups(record.session_setups(store, DAY.isoformat()), [])]
-    assert row[desk_action.LANE_ROW_KEY]["status"] == "Ended"
-    assert row[desk_action.LANE_ROW_KEY]["words"].startswith("Alerted; the idea has ended.")
+    (row,) = [r for r, _ in desk_why_none.lane_setups(record.session_setups(store, DAY.isoformat()), [])]
+    assert row[desk_why_none.LANE_ROW_KEY]["status"] == "Ended"
+    assert row[desk_why_none.LANE_ROW_KEY]["words"].startswith("Alerted; the idea has ended.")

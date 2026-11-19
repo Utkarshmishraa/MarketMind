@@ -163,6 +163,18 @@ def news_exposure(symbol: str) -> dict:
     return body
 
 
+@router.get("/news/drishti/intelligence")
+def news_drishti_intelligence(days: int = Query(default=30, ge=1, le=180)) -> dict:
+    """T-4119: the News page's Drishti view (ai's read over stored data and market-data's recorded closes): 0 credits,
+    no Kite call. Provider labels are context, not a signal. No personal data."""
+    from src.services import news_reader
+
+    status, body = news_reader.get_drishti_intelligence(days)
+    if status != 200:
+        raise HTTPException(status_code=status if status == 422 else 404, detail="No Drishti view for that window")
+    return body
+
+
 @router.get("/news/{item_id}", response_model=NewsDetailResponse)
 def news_item(
     item_id: str,

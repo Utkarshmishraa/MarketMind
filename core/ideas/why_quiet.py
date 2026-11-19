@@ -150,25 +150,25 @@ def summarize(ideas: list[dict], notify: list[dict], gates: dict[str, dict],
 
 
 def idea_lane(kind: str | None, symbol: str | None) -> str:
-    """T-2951: an idea's asset lane from its stored kind and symbol (the Desk rows' desk_action.asset_lane words)."""
-    from ideas.ideas import desk_action
-    return desk_action.asset_lane({"payload": {"kind": kind or "", "symbol": symbol or ""}})
+    """T-2951: an idea's asset lane from its stored kind and symbol (the Desk rows' desk_row_kinds.asset_lane words)."""
+    from ideas.ideas import desk_row_kinds
+    return desk_row_kinds.asset_lane({"payload": {"kind": kind or "", "symbol": symbol or ""}})
 
 
 def by_lane(ideas: list[dict], notify: list[dict], gates: dict[str, dict], holds: dict[str, str]) -> dict:
     """Pure (tested): T-2951 (5 Nov: 19 index option ideas among 824 stock-option ideas): the same per-family summary
     for each asset lane on its own (index options first), so the index ideas' counts are never buried. A notify-log row
     takes its idea's lane; one whose idea is not stored takes its segment's (STOCK, else OTHER)."""
-    from ideas.ideas import desk_action
+    from ideas.ideas import desk_row_kinds
     lane_of = {i.get("idea_id"): idea_lane(i.get("kind"), i.get("symbol")) for i in ideas}
     out = {}
-    for lane in desk_action.ASSET_LANES:
+    for lane in desk_row_kinds.ASSET_LANES:
         mine = [i for i in ideas if lane_of.get(i.get("idea_id")) == lane]
         logs = [r for r in notify if lane_of.get(r.get("idea_id"),
                                                  "STOCK" if str(r.get("segment") or "").upper() == "STOCK" else "OTHER") == lane]
         if mine or logs:
             rows = summarize(mine, logs, gates, holds)
-            out[lane] = {"label": desk_action.ASSET_LANE_WORDS[lane], "families": rows,
+            out[lane] = {"label": desk_row_kinds.ASSET_LANE_WORDS[lane], "families": rows,
                          **{k: sum(r[k] for r in rows) for k in ("setups", "alerted", "held", "waiting")}}
     return out
 

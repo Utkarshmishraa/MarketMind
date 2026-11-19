@@ -16,6 +16,7 @@ from ideas import stage_timing
 from ideas.inbox import HELD_BACKTEST
 from ideas import clock as clk
 from ideas.ideas import monitor, monitor_cards, monitor_positions
+from ideas.ideas import monitor_settings
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
@@ -32,7 +33,7 @@ def option_quality() -> dict:
     """T-1335: risk.yaml option_quality (the gate's own spread / volume / OI limits), re-read at most every 30 s. The
     open legs' exit facts were judged with no limits ({}), so every leg read NO_QUOTE ("limit missing"); cards and
     positions now follow ONE rule. Unreadable: {} (the quote then says the limit is missing: fail closed, never OK)."""
-    if _QUALITY["limits"] is not None and clk.monotonic() - _QUALITY["at"] < monitor.QUALITY_TTL_SECONDS:
+    if _QUALITY["limits"] is not None and clk.monotonic() - _QUALITY["at"] < monitor_settings.QUALITY_TTL_SECONDS:
         return _QUALITY["limits"]
     try:
         from shared.contracts import risk_rules
@@ -82,6 +83,7 @@ async def _exit_values(state: dict, quotes, now: datetime, watch: bool = False) 
     from the SAME answers (no other quote request), for the worker pass's liquidity alerts. ``watch`` (the worker pass)
     also reads the cards when no leg is open: the annotation that follows then finds them in the cache."""
     from ideas.ideas import liquidity
+    from ideas.ideas import quote_rules
     rows = [r for r in state.get("active") or [] if _option_leg(r)]
     cards = [(item, (item.get("payload") or {}).get("contract")) for item in state.get("pending") or []]
     cards = [(item, c) for item, c in cards if isinstance(c, dict) and c.get("tradingsymbol")
@@ -119,7 +121,7 @@ async def _exit_values(state: dict, quotes, now: datetime, watch: bool = False) 
                                       limits, now)
         if quote is None:
             built["reasons"] = [answer[1] if isinstance(answer, tuple) and answer[1] else "no live quote"]
-            built["facts"] = liquidity.quote_facts(built)
+            built["facts"] = quote_rules.quote_facts(built)
         row["exit_liquidity"] = {"facts": built["facts"], "as_of": built.get("as_of"), "source": built.get("source"),
                                  "verdict": built.get("verdict")}
         row["exit_read"] = alert_facts.exit_read(built if quote else None, hard_factor)   # T-3201: a field of the position's state line
@@ -294,12 +296,12 @@ def monitoring_causes(store, state: dict, tracker_reason: str | None) -> list[st
     approved = [r for r in state.get("active") or [] if r.get("link") and not r.get("closing")]
     if approved and all(r.get("quote_stale") for r in approved):
         causes.append("APPROVED_DATA_STALE")
-    if int(getattr(store, "ready_send_failures", 0) or 0) >= monitor.SEND_FAILED_PASSES:   # review A F-19
-        causes.append(monitor.READY_SEND_CAUSE)
-    if int(getattr(store, "option_lane_failed_closes", 0) or 0) >= monitor.LANE_FAILED_CLOSES:   # review A F-12
-        causes.append(monitor.LANE_FAILED_CAUSE)
+    if int(getattr(store, "ready_send_failures", 0) or 0) >= monitor_settings.SEND_FAILED_PASSES:   # review A F-19
+        causes.append(monitor_settings.READY_SEND_CAUSE)
+    if int(getattr(store, "option_lane_failed_closes", 0) or 0) >= monitor_settings.LANE_FAILED_CLOSES:   # review A F-12
+        causes.append(monitor_settings.LANE_FAILED_CAUSE)
     if getattr(store, "option_lane_stalled", False) is True:   # review A F-12
-        causes.append(monitor.LANE_STALLED_CAUSE)
+        causes.append(monitor_settings.LANE_STALLED_CAUSE)
     return causes
 
 
@@ -335,9 +337,9 @@ async def held_display_quotes(store, cfg: dict, now: datetime) -> dict[str, dict
         rows = await asyncio.to_thread(monitor_cards.held_rows, store, cfg, now)
         if not rows:
             return {}
-        await asyncio.wait_for(liquidity.attach_display_quotes(rows, {HELD_BACKTEST}, now), monitor.HELD_QUOTE_BUDGET_S)
+        await asyncio.wait_for(liquidity.attach_display_quotes(rows, {HELD_BACKTEST}, now), monitor_settings.HELD_QUOTE_BUDGET_S)
     except asyncio.TimeoutError:
-        why = f"the quote read did not answer within {monitor.HELD_QUOTE_BUDGET_S:g} s on this refresh"
+        why = f"the quote read did not answer within {monitor_settings.HELD_QUOTE_BUDGET_S:g} s on this refresh"
         for item in rows:
             if not isinstance(item.get("quote_display"), dict) and liquidity._display_contract(item, liquidity.market_closed(now)) is not None:
                 item["quote_display"] = liquidity.display_quote((None, why), now)

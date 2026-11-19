@@ -11,7 +11,7 @@ The series: per rule line, the day's mean net after costs of the rule's primary 
   session BEFORE the day, ``backtest.tools.vix_history``; edges in config). A bucket with fewer than ``min_bucket_days`` days uses the
   whole development span's mu and sigma (said per day as ``basis``).
 * Event days masked in both spans: market-wide RBI policy / Union Budget days and index expiry days from the stored sources
-  (market_events store, config/event_calendar.yaml, session_schedule special sessions). The series is daily, so an expiry day is masked
+  (market_events repository, config/event_calendar.yaml, session_schedule special sessions). The series is daily, so an expiry day is masked
   whole (the afternoon cannot be cut out of a daily figure). Days before the sources begin are not masked: the count is reported.
 * CUSUM (Page 1954, Biometrika 41(1/2) 100-115, https://doi.org/10.1093/biomet/41.1-2.100): one-sided for a fall of the edge,
   z = (x - mu_b) / sigma_b, S = max(0, S - z - k), breach when S > h. k and h in config/validation.yaml ``decay_monitor``: UNCALIBRATED.
@@ -159,7 +159,7 @@ def masked_days(start: str, end: str, cfg: dict, *, events_dir: Path | None = No
     counts: dict = {}
     types = set(cfg["mask_event_types"])
     try:
-        from market_events.store import events_between
+        from market_events.service import events_between
         got = [e for e in events_between(start, end, directory=events_dir)
                if e["event_type"] in types and (e.get("symbol") is None or e["event_type"] == "EXPIRY")
                and (e["event_type"] != "EXPIRY" or str(e.get("symbol") or "").upper() in cfg["expiry_underlyings"])]

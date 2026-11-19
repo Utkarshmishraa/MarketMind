@@ -4,8 +4,8 @@ Layers (never mixed):
 - REAL_OPTION: the option families (the 44 EMA rule and the paper trials, ``choose_contract`` /
   ``premium_levels``) on real Kite option candles of the live contracts in the cached NFO catalogue. Kite keeps no candles for expired contracts, so this layer covers only
   the sessions where a live contract already traded (typically the last 2-3 months).
-- MODELLED: the same engines on the underlying's own candles (5-minute over the long period, 1-minute over the
-  short one) with a modelled contract (configured expiry calendar, strike grid from the current catalogue) whose
+- MODELLED: the same engines on the underlying's own candles (ONE bar basis per run, T-4124: 5-minute, the sessions
+  only in the 1-minute archive resampled into it; one row per signal) with a modelled contract (configured expiry calendar, strike grid from the current catalogue) whose
   premium is Black-Scholes-priced from the underlying with a realised-volatility IV proxy. The premium levels
   are the engine's own (invalidation-mapped stop and R targets), so a modelled T1/stop touch is the underlying-equivalent level being reached.
 
@@ -39,7 +39,7 @@ from ideas.ideas.equity import daily_contexts
 from shared.contracts.daily_context import DailyContext
 from ideas.ideas.lifecycle import fills_next_open, time_limit_sessions
 from shared.contracts.option_facts import bs_price
-from ideas.ideas.options import choose_contract, premium_levels, same_day_exit_due
+from ideas.ideas.options import OPTION_TICK_FALLBACK, choose_contract, premium_levels, round_premium, same_day_exit_due
 from shared.contracts.option_contract import Contract
 from shared.contracts.ideas_params import load_params
 from shared.contracts.indicators import ema
@@ -50,6 +50,7 @@ from ideas.ideas import cash_short, paper_trials
 from ideas.ideas.simulate import contract_payload
 from backtest.core import (FO_LIST_MONTHLY, MODELLED, REAL_OPTION, STORED_DAILY_SURVIVORS, data_root, ema44,
                           history_from, load_config, premium_basis)
+from backtest.core import fo_eligibility
 from backtest.core import stored_universe as stored_universe_build
 from backtest.core.data import (INTERVAL_MINUTES, Cache, FoLots, by_session, exited_fo_stocks,
                                 fo_list_span, fo_lots, fo_monthly_list, intraday_bars,
@@ -178,6 +179,23 @@ def strike_step(underlying: str, session: date, ref_spot: float, spot0: float, m
     return nice_step(base * spot0 / ref_spot), FALLBACK_STRIKE
 
 
+MASTER_TICK, FALLBACK_TICK = "INSTRUMENT_MASTER_TICK", "NSE_OPTION_TICK_FALLBACK"
+
+
+def option_tick(session: date, spot0: float,
+                listed: "list[Contract] | Callable[[], list[Contract]] | None" = None) -> tuple[float, str]:
+    """T-4125: (price tick, tick_basis) of a MODELLED contract on ``session``: the Kite instrument master's tick_size of
+    the listed contract nearest the open's spot (nearest expiry) in the NFO catalogue snapshot in force at that open
+    (``listed``, ``listed_at_open``), labelled INSTRUMENT_MASTER_TICK; without one (snapshots before 19 Nov 2026 did not
+    keep the tick) Rs 0.05, a valid price under every NSE option tick regime (ideas.ideas.options.OPTION_TICK_FALLBACK,
+    NSE FAOP70382 cited there), labelled NSE_OPTION_TICK_FALLBACK."""
+    live = [c for c in (listed() if callable(listed) else listed) or [] if c.expiry >= session and c.tick_size]
+    if live:
+        near = min(live, key=lambda c: (c.expiry, abs(float(c.strike) - spot0)))
+        return float(near.tick_size), MASTER_TICK
+    return OPTION_TICK_FALLBACK, FALLBACK_TICK
+
+
 def dated_lot(underlying: str, expiry: date, model: dict, current: int) -> tuple[int, str]:
     """(lot size, lot_size_basis) of a MODELLED contract expiring on ``expiry``. T-2496: the NSE lot of that contract
     from ``lot_sizes`` (NIFTY 75 / 50 / 25 / 75 / 65 over the years); today's catalogue lot ``current`` where no row
@@ -231,9 +249,10 @@ def modelled_name(underlying: str, expiry: date, strike: float | str, side: str)
 
 
 def modelled_contracts(underlying: str, session: date, spot: float, step: float, model: dict,
-                       lot_of: Callable[[date], tuple[int, str] | None]) -> list[Contract]:
+                       lot_of: Callable[[date], tuple[int, str] | None], tick: float | None = None) -> list[Contract]:
     """The synthetic chain of ``session``. ``lot_of`` (T-3127 / T-3607, ``lot_reader``): the lot of the contract
-    expiring on a date as known that session; an expiry it has no lot for gets no contracts."""
+    expiring on a date as known that session; an expiry it has no lot for gets no contracts. ``tick`` (T-4125,
+    ``option_tick``): every contract's price tick, so its premiums are exchange prices."""
     centre = atm_strike(spot, step)   # T-967: the one ATM rule (an exact midpoint goes to the higher strike)
     k = int(model.get("strikes_each_side", 15))
     out = []
@@ -249,7 +268,7 @@ def modelled_contracts(underlying: str, session: date, spot: float, step: float,
             for side in ("CE", "PE"):
                 name = modelled_name(underlying, expiry, strike, side)
                 out.append(Contract(f"{name}~MODEL", modelled_token(name, session), underlying,
-                                    expiry, strike, side, size))
+                                    expiry, strike, side, size, tick_size=tick))
     return out
 
 
@@ -325,16 +344,20 @@ def iv_level(vol: float | IvPath) -> float:
 def premium_bars(underlying: list[Bar], contract: Contract, vol: float | IvPath, rate: float, minutes: int) -> list[Bar]:
     """Black-Scholes premium bars from underlying bars (CE high from the underlying high, PE high from its low).
     Time to expiry is measured at each bar's close; volume is the underlying's (activity proxy). ``vol``: a constant
-    IV, or (T-2735) an ``IvPath`` priced at each price's own IV."""
+    IV, or (T-2735) an ``IvPath`` priced at each price's own IV. T-4125: a contract that carries its ``tick_size`` (every
+    MODELLED contract, ``option_tick``) is priced on that tick (an exchange price; a premium under half a tick is 0),
+    never a sub-tick price such as 0.16 that made -11 R stop fills; one without a tick keeps 2 decimals."""
     expiry = contract.expiry_at().astimezone(IST)   # T-492 / T-3595: the schedule's index or stock option instant
     ce = contract.option_type == "CE"
     sigma = vol if callable(vol) else (lambda s: vol)
+    tick = contract.tick_size
+    on_tick = (lambda v: round_premium(v, tick=tick)) if tick else (lambda v: round(v, 2))
     out = []
     for b in underlying:
         years = max((expiry - (b.ts + timedelta(minutes=minutes))).total_seconds() / (365 * 86400), 1e-6)
         price = lambda s: bs_price(s, contract.strike, years, sigma(s), rate, contract.option_type)
         hi, lo = (price(b.high), price(b.low)) if ce else (price(b.low), price(b.high))
-        out.append(Bar(b.ts, round(price(b.open), 2), round(hi, 2), round(lo, 2), round(price(b.close), 2), b.volume))
+        out.append(Bar(b.ts, on_tick(price(b.open)), on_tick(hi), on_tick(lo), on_tick(price(b.close)), b.volume))
     return out
 
 
@@ -357,6 +380,93 @@ def bar_fill(filled: dict[date, str], window: list[date]) -> dict:
     return {"bar_fill": {"sessions": [s.isoformat() for s in used], "sources": sorted({filled[s] for s in used}),
                          "basis": "Kite bars already on disk for a session the backtest cache lacked; replaced by the "
                                   "next Kite fetch"}}
+
+
+def session_day(at: datetime) -> date:
+    """T-4126: the trading session an instant belongs to (shared.session.session_of: an instant after the close, on a
+    weekend or a holiday belongs to the session before it); its IST date where the schedule cannot say (an unverified
+    year of the history: a bar only exists inside a session, so its IST date is that session)."""
+    return shared.session.session_of(at) or at.astimezone(IST).date()
+
+
+def daily_pnl(bars: list[Bar], fill: float | None, exit_price: float | None, exit_at: datetime | str | None,
+              quantity: int, direction: int, net: float | None) -> tuple[str | None, list[dict]]:
+    """T-4126 (the quant study of 20 Nov 2026: a 10-session trade booked all its P&L on its entry day, so the daily P&L,
+    the worst day and the drawdown of a multi-session family were wrong): (exit_session, the trade's P&L by the day it
+    is marked or exited). Each session the trade is held over closes at the close of that session's last bar on the
+    labelled path (``bars``, real prices, ``direction`` +1 long / -1 short); the exit session takes the rest, so costs
+    land on the exit day and the days always sum to ``net``. A gap is therefore booked on the session it opens.
+    (None, []) for a trade without a net figure."""
+    if net is None or fill is None or exit_price is None or exit_at is None:
+        return None, []
+    exit_at = datetime.fromisoformat(exit_at) if isinstance(exit_at, str) else exit_at
+    exit_day = session_day(exit_at)
+    last: dict[date, Bar] = {}
+    for b in bars:
+        if b.ts <= exit_at:
+            day = b.session   # a bar's own session (bars exist only inside a session)
+            if day not in last or b.ts > last[day].ts:
+                last[day] = b
+    out, prev, booked = [], float(fill), 0.0
+    for day in sorted(d for d in last if d < exit_day):
+        mark = float(last[day].close)
+        rupees = round(direction * (mark - prev) * quantity, 2)
+        out.append({"session": day.isoformat(), "rupees": rupees})
+        prev, booked = mark, booked + rupees
+    out.append({"session": exit_day.isoformat(), "rupees": round(float(net) - booked, 2)})
+    return exit_day.isoformat(), out
+
+
+def pnl_fields(bars: list[Bar], fill, exit_price, exit_at, quantity: int, direction: int, net) -> dict:
+    """The row columns of ``daily_pnl``: ``exit_session`` and ``daily_pnl`` [{session, rupees}]."""
+    exit_session, days = daily_pnl(bars, fill, exit_price, exit_at, quantity, direction, net)
+    return {"exit_session": exit_session, "daily_pnl": days}
+
+
+# T-4125: a trade is booked only with a positive risk to its stop and, on an option layer, an entry premium of at least
+# backtest.yaml engine.booking.min_entry_premium_ticks ticks of its contract (settings registry backtest.booking).
+NON_POSITIVE_RISK, PREMIUM_BELOW_MINIMUM = "NON_POSITIVE_RISK", "PREMIUM_BELOW_MINIMUM"
+
+
+def booking_refusal(row: dict, booking: dict, tick: float | None = None) -> tuple[str, str] | None:
+    """T-4125 (quant study 20 Nov 2026: 14 trades with risk_rupees <= 0, a market fill at or under the stop, and sub-tick
+    premiums whose stop fills reached -11 R): (reason_code, reason) why a labelled trade row must not be booked, or None.
+    A trade with no risk to its stop has no R and is never booked; an option entry under ``min_entry_premium_ticks``
+    ticks (``tick``: the contract's own, else Rs 0.05) is a premium the tick grid cannot hold a stop under."""
+    risk = row.get("risk_rupees")
+    if (risk is not None and float(risk) <= 0) or (risk is None and row.get("net_rupees") is not None):
+        return NON_POSITIVE_RISK, (f"the fill {row.get('entry')} is not above the stop {row.get('stop')} (risk "
+                                   f"{risk}): no risk to the stop means no R, so the trade is never booked")
+    ticks = (booking or {}).get("min_entry_premium_ticks")
+    step = float(tick) if tick else OPTION_TICK_FALLBACK
+    entry = row.get("entry")
+    if (ticks is not None and row.get("layer") in (MODELLED, REAL_OPTION) and entry is not None
+            and float(entry) < float(ticks) * step - 1e-9):
+        return PREMIUM_BELOW_MINIMUM, (f"entry premium {entry} is under {ticks} ticks of {step} (backtest.yaml "
+                                       "engine.booking.min_entry_premium_ticks): the stop cannot be placed on the tick "
+                                       "grid without a fill far beyond it, so the trade is never booked")
+    return None
+
+
+def book(trades: list[dict], row: dict | None, booking: dict, tick: float | None, rejected: list[dict] | None,
+         layer: str, interval: str, symbol: str, candidate: dict) -> bool:
+    """T-4125: append ``row`` to ``trades`` unless ``booking_refusal`` refuses it; a refused row is a rejected candidate
+    with its reason and the row as its counterfactual (study data, never in stats or the gate). -> booked."""
+    if row is None:
+        return False
+    refused = booking_refusal(row, booking, tick)
+    if refused is None:
+        trades.append(row)
+        return True
+    at = datetime.fromisoformat(row["entry_at"]) if row.get("entry_at") else None
+    _record_rejection(rejected, layer, interval, symbol, candidate, refused[0], refused[1], at, counterfactual=row)
+    return False
+
+
+def trial_signal_id(family: str, symbol: str, side: str, entry_at: datetime) -> str:
+    """T-4124: the stable id of one paper-trial signal (family, underlying, side, entry instant), so every MODELLED row
+    carries an ``engine_signal_id`` (the 44 EMA rows carry the live rule's own)."""
+    return hashlib.sha256(f"{family}|{symbol}|{side}|{entry_at.isoformat()}".encode("utf-8")).hexdigest()[:16]
 
 
 EXIT_REASONS = {"TARGET_1_HIT": "TARGET", "STOP_HIT": "STOP", "TRAILING_STOP_HIT": "TRAILING_STOP",
@@ -392,7 +502,9 @@ def _walked_trade(layer: str, interval: str, symbol: str, session: date, idea, c
             "strike": contract.strike, "outcome": label["outcome"], "net_rupees": label["net_rupees"],
             "gross_rupees": label["gross_rupees"], "cost_rupees": label["cost_rupees"],
             "time_to_t1_minutes": label["time_to_t1_minutes"], "ambiguous": False, "exit_reason": reason,
-            "first_touch_at": label["first_touch_at"], "label_horizon": label_horizon(idea.family, labelling), **extra,
+            "first_touch_at": label["first_touch_at"], "label_horizon": label_horizon(idea.family, labelling),
+            "engine_signal_id": trial_signal_id(idea.family, symbol, side, idea.entry_at),   # T-4124
+            **pnl_fields([], idea.entry, float(final.price), final.at, qty, 1, label["net_rupees"]), **extra,   # T-4126
             MANAGED_EXIT: {k: label[k] for k in ("outcome", "exit_reason", "net_rupees", "gross_rupees", "cost_rupees",
                                                  "net_r_multiple")}}
 
@@ -474,6 +586,8 @@ def _trade(layer: str, interval: str, symbol: str, family: str, side: str, sessi
             "first_touch_at": label.get("first_touch_at"), "label_horizon": label_horizon(family, labelling), **extra,
             # T-3715: the path figures of the stop/target label (report only: the metrics pack's MAE / MFE, time held)
             "mae_r": label.get("mae_r"), "mfe_r": label.get("mfe_r"), "exit_at": path_exit_at(label, bars),
+            # T-4126: the P&L by the day it is marked or exited (a long premium: direction +1)
+            **pnl_fields(bars, fill, label.get("exit_price"), path_exit_at(label, bars), qty, 1, label["net_rupees"]),
             **managed_fields(entry, stop, targets, contract, bars, entry_at, session, minutes, costs, labelling,
                              entry_order)}
 
@@ -604,6 +718,7 @@ class Context:
                           "plan_exit_spec": (self.params.get("plan_exit") or {}).get("spec")}
         self.horizon = int(self.labelling.get("horizon_sessions", 2))
         self.lots = int(engine.get("lots", 1))
+        self.booking = engine.get("booking") or {}   # T-4125: the booking floor (settings registry backtest.booking)
         self.model = modelled_settings(config)
         self.equity = engine.get("equity") or {}
         self.families = set(engine.get("families") or ())
@@ -902,6 +1017,7 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
     compute (None = all); earlier sessions are skipped entirely (the caller keeps their stored outputs; it only
     resumes where no earlier trade's horizon or busy window reaches, see ``backtest.core.incremental``)."""
     cache, model = ctx.cache, ctx.model
+    booking = getattr(ctx, "booking", None) or {}   # T-4125
     symbol = nse_symbol(underlying, ctx.config)
     minutes = 5 if interval == "5minute" else 1
     # sessions only in the 1-minute archive join the long series as resampled 5-minute bars (T-1741: after the newest
@@ -978,7 +1094,8 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
         spot0 = bars[0].open
         step, strike_basis = strike_step(underlying, session, ref_spot, spot0, model,   # T-2496: NSE interval
                                          lambda: listed_at_open(ctx, underlying, session))   # T-2903
-        contracts = modelled_contracts(underlying, session, spot0, step, model, lot_of)
+        tick, tick_basis = option_tick(session, spot0, lambda: listed_at_open(ctx, underlying, session))   # T-4125
+        contracts = modelled_contracts(underlying, session, spot0, step, model, lot_of, tick)
         lot_basis = (lambda c, of=lot_of: of(c.expiry)[1])   # T-2496 / T-3127 / T-3607
         memo: dict[str, list[Bar]] = {}
 
@@ -996,7 +1113,8 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
         extra = {"iv": round(iv_level(vol), 4), "iv_source": iv_source, "regime": regime(session),
                  "data_basis": f"underlying {interval} bars, Black-Scholes premium; synthetic strike grid"
                               + ("" if minutes <= 1 else f"; pullback entry above the last completed {minutes}-minute bar high"),
-                 "strike_basis": strike_basis, "strike_step": step, "fo_membership_basis": fo_basis}
+                 "strike_basis": strike_basis, "strike_step": step, "fo_membership_basis": fo_basis,
+                 "tick_size": tick, "tick_basis": tick_basis}
         def enter_on(signal, family: str, candidate: dict, busy: datetime | None, more: dict) -> datetime | None:
             """The one option entry of a same-day signal (the 44 EMA family): -> the busy time."""
             at = signal.confirmed_at
@@ -1023,7 +1141,9 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
                            levels.entry, levels.stop, list(levels.targets), contract, labelled, minutes, ctx.costs,
                            ctx.labelling, ctx.lots, {**extra, **fields, **cut, **more}, entry_order=MARKET,
                            lot_basis=lot_basis(contract))
-            trades.append(trade)
+            if not book(trades, trade, booking, tick, rejected_candidates, MODELLED, interval, underlying,
+                        {**candidate, "contract": _contract_inputs(contract)}):   # T-4125: never booked
+                return busy
             return (datetime.fromisoformat(trade["first_touch_at"]) if trade.get("first_touch_at")
                     else shared.session.fetch_end(session if cut else window[-1]).astimezone(IST))   # T-492
 
@@ -1046,8 +1166,8 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
             row = _walked_trade(MODELLED, interval, underlying, session, idea, contract, ctx.costs, ctx.labelling,
                                 ctx.lots, {**extra, **_horizon_fields([session], 1), **bar_fill(filled, [session])},
                                 lot_basis=lot_basis(contract))   # the label of the lot the contract was sized on
-            if row is not None:
-                trades.append(row)
+            book(trades, row, booking, tick, rejected_candidates, MODELLED, interval, underlying,
+                 {"family": idea.family, "entry_at": idea.entry_at, "contract": _contract_inputs(contract)})   # T-4125
     return trades
 
 
@@ -1125,6 +1245,7 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
     NOT_EVALUATED (CONTRACT_NOT_CAPTURED). A session with neither is NOT_EVALUATED (recorded in ``not_evaluated`` with
     its reason) and skipped; a later catalogue is never used."""
     cache = ctx.cache
+    booking = getattr(ctx, "booking", None) or {}   # T-4125
     symbol = nse_symbol(underlying, ctx.config)
     minutes_bars = cache.bars("minute", symbol)
     daily = cache.daily(symbol)
@@ -1273,7 +1394,9 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
                            {**base, **fields, "months_to_expiry": round((contract.expiry - session).days / 30, 1),
                             **cut, **more},
                            entry_order=MARKET)
-            trades.append(trade)
+            if not book(trades, trade, booking, contract.tick_size, rejected_candidates, REAL_OPTION, "minute",
+                        underlying, {**candidate, "contract": _contract_inputs(contract)}):   # T-4125: never booked
+                return busy
             return (datetime.fromisoformat(trade["first_touch_at"]) if trade.get("first_touch_at")
                     else shared.session.fetch_end(session if cut else last_day).astimezone(IST))   # T-492
 
@@ -1296,8 +1419,8 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
             row = _walked_trade(REAL_OPTION, "minute", underlying, session, idea, contract, ctx.costs, ctx.labelling,
                                 ctx.lots, {**base, **_horizon_fields([session], 1),
                                            "months_to_expiry": round((contract.expiry - session).days / 30, 1)})
-            if row is not None:
-                trades.append(row)
+            book(trades, row, booking, contract.tick_size, rejected_candidates, REAL_OPTION, "minute", underlying,
+                 {"family": idea.family, "entry_at": idea.entry_at, "contract": _contract_inputs(contract)})   # T-4125
     current["session"] = None
     for session in sorted(uncaptured):
         _record_not_evaluated(not_evaluated, REAL_OPTION, underlying, session, CONTRACT_NOT_CAPTURED)
@@ -1364,6 +1487,8 @@ def equity_universe(ctx: "Context", symbols: list[str] | None = None) -> list[st
     point-in-time liquidity universe that has cached daily bars."""
     if symbols:
         return list(symbols)
+    if ctx.equity.get("universe") == fo_eligibility.UNIVERSE:   # T-4128: stocks with stock futures on a tested day
+        return [s for s in fo_universe_names(ctx) if _has_daily(ctx.cache, s)]
     if ctx.equity.get("universe", "total_market") == "total_market":
         names = total_market_symbols(ctx.cache.root, ctx.config, all_snapshots=True)
         for extra in (liquidity_universe(ctx.cache.root, ctx.config), stored_universe(ctx.cache.root, ctx.config)):
@@ -1373,6 +1498,45 @@ def equity_universe(ctx: "Context", symbols: list[str] | None = None) -> list[st
         if names:
             return names
     return [u for u in ctx.cache.underlyings() if nse_symbol(u, ctx.config) == u]  # stocks only
+
+
+def fo_universe_names(ctx: "Context") -> list[str]:
+    """T-4128: every stock eligible (stock futures listed) on a tested session, from the fo_eod universe; [] unbuilt."""
+    elig = _fo_universe(ctx)
+    return fo_eligibility.tested_names(elig, ctx.history_from) if elig is not None else []
+
+
+def _fo_universe(ctx: "Context"):
+    """T-4128: the built fo_eod eligibility universe (fo_eligibility.FoEligibility); None when not built."""
+    root = getattr(ctx.cache, "root", None)
+    return fo_eligibility.universe(root, ctx.config) if root else None
+
+
+def _record_fo_no_bars(elig, symbol: str, held: set, since: date, sink) -> None:
+    """T-4128: every session from ``since`` ``symbol`` was F&O-eligible that ``held`` (its bar sessions) lacks is
+    NOT_EVALUATED (NO_REPLAY_BARS): counted, never dropped, never given made-up bars."""
+    for a, b in (elig.runs.get(symbol, ()) if elig is not None else ()):
+        for k in range(a, b + 1):
+            if elig.days[k] >= since and elig.days[k] not in held:
+                _record_not_evaluated(sink, EQUITY, symbol, elig.days[k], NO_REPLAY_BARS)
+
+
+def record_fo_universe_excluded(ctx: "Context", stocks: list[str], sink: dict) -> dict:
+    """T-4128: a stock eligible on a tested session that the run cannot replay (no daily bars held) is NOT_EVALUATED
+    (NO_REPLAY_BARS) on each eligible session, never dropped; returns the counts the run summary reports."""
+    elig = _fo_universe(ctx)
+    if elig is None:
+        return {"basis": fo_eligibility.FO_EOD_FUTURES, "state": "NOT_BUILT", "eligible": 0, "replayed": 0,
+                "excluded_no_bars": 0, "excluded": []}
+    names = fo_eligibility.tested_names(elig, ctx.history_from)
+    replayed = set(stocks)
+    excluded = [s for s in names if s not in replayed]
+    for symbol in excluded:
+        _record_fo_no_bars(elig, symbol, set(), ctx.history_from, sink)
+    return {"basis": fo_eligibility.FO_EOD_FUTURES, "state": "BUILT",
+            "from": elig.days[0].isoformat() if elig.days else None,
+            "until": elig.days[-1].isoformat() if elig.days else None, "eligible": len(names),
+            "replayed": len(names) - len(excluded), "excluded_no_bars": len(excluded), "excluded": excluded}
 
 
 def _stored_universe_stocks(ctx: "Context") -> list[str]:
@@ -1498,6 +1662,8 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
     if not raw or len(daily) < int(eq.get("min_daily_sessions", 60)):
         if not raw:   # T-2756: a stored-universe member without replay bars is counted, never dropped
             _record_no_replay_bars(ctx, survivors, symbol, set(), ctx.history_from, not_evaluated)
+        if eq.get("universe") == fo_eligibility.UNIVERSE:   # T-4128: the same for an F&O-eligible stock
+            _record_fo_no_bars(_fo_universe(ctx), symbol, set(), ctx.history_from, not_evaluated)
         return []
     bars = resample(raw, minutes)
     grouped = by_session(bars)
@@ -1509,7 +1675,18 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
     _record_no_replay_bars(ctx, survivors, symbol, set(sessions), first, not_evaluated)
     eligible_sessions = None
     universe_basis: dict[date, str] = {}
-    if eq.get("universe", "total_market") == "total_market":
+    if eq.get("universe") == fo_eligibility.UNIVERSE:   # T-4128: that day's stock-futures set, never today's list
+        eligible_sessions = set()
+        elig = _fo_universe(ctx)
+        for session in run_sessions:
+            if elig is None or not elig.defined(session):
+                _record_not_evaluated(not_evaluated, EQUITY, symbol, session, NO_POINT_IN_TIME_UNIVERSE)
+                continue
+            universe_basis[session] = fo_eligibility.FO_EOD_FUTURES
+            if elig.member(symbol, session):
+                eligible_sessions.add(session)
+        _record_fo_no_bars(elig, symbol, set(sessions), first, not_evaluated)   # eligible, no bars: counted
+    elif eq.get("universe", "total_market") == "total_market":
         eligible_sessions = set()
         liquid = liquidity_universe(ctx.cache.root, ctx.config) if getattr(ctx.cache, "root", None) else None
         for session in run_sessions:
@@ -1583,7 +1760,9 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
                              idea.entry_at, ctx.costs, ctx.labelling, minutes,
                              next_open=fills_next_open("EQUITY", idea.horizon))   # T-2802: the equity layer
         fill = label["entry"]   # T-2645: the next bar's open after the card (planned_entry: the card's price)
-        trades.append({"quantity": quantity, "lot_size_basis": "NOTIONAL", "slippage_rupees": label["slippage_rupees"],
+        exit_at = label.get("first_touch_at") or (max(b.ts for b in horizon_bars)
+                                                  if horizon_bars and label.get("exit_price") is not None else None)
+        row = {"quantity": quantity, "lot_size_basis": "NOTIONAL", "slippage_rupees": label["slippage_rupees"],
                        "risk_rupees": round(abs(fill - idea.stop) * quantity, 2),
                        "reward_rupees": round(abs(idea.targets[0] - fill) * quantity, 2),
                        "layer": EQUITY, "interval": f"{minutes}minute", "symbol": symbol, "family": idea.family,
@@ -1598,7 +1777,12 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
                        "horizon": idea.horizon, "label_horizon": f"{span}_SESSIONS", "regime": regime(session),
                        "data_basis": f"stock {source} bars resampled to {minutes}-minute, cash P&L",
                        "universe_basis": universe_basis.get(session), **_horizon_fields(window, span),
-                       **bar_fill(filled, window)})
+                       **bar_fill(filled, window),
+                       # T-4126: the P&L by the day it is marked or exited (a 10-session Flash buy over its sessions)
+                       **pnl_fields(horizon_bars, fill, label.get("exit_price"), exit_at, quantity,
+                                    DIRECTION[idea.side], label["net_rupees"])}
+        book(trades, row, getattr(ctx, "booking", None) or {}, None, rejected_candidates, EQUITY, f"{minutes}minute",
+             symbol, idea)   # T-4125: a fill at the stop (no risk) is never booked
     return trades
 
 
@@ -1765,6 +1949,29 @@ def regime_labeller(ctx: Context) -> Callable[[date], str | None]:
 
 # ── run ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
+# T-4124 (quant study 20 Nov 2026: the MODELLED layer ran on 5-minute AND 1-minute bars over the same sessions, so every
+# signal of the short 1-minute span was stored twice, 22,994 second rows, and any count or sum over trades.jsonl was up
+# to 54 % too high). The 5-minute series already holds the sessions only in the 1-minute archive (data.intraday_bars),
+# so a run replays the MODELLED layer on ONE bar basis (backtest.yaml engine.underlying_intervals, 5minute; the row's
+# ``interval`` and ``data_basis`` state it) and stores one row per signal.
+ONE_BAR_BASIS = ("the MODELLED layer replays one bar basis per run (T-4124: two intervals stored every signal twice); "
+                 "give one interval (backtest.yaml engine.underlying_intervals / --intervals)")
+
+
+def one_row_per_signal(trades: list[dict]) -> None:
+    """T-4124: raise when two rows of one layer and symbol carry the same ``engine_signal_id`` (a signal stored twice)."""
+    seen: set[tuple] = set()
+    for row in trades:
+        sid = row.get("engine_signal_id")
+        if sid is None:
+            continue
+        key = (row.get("layer"), row.get("symbol"), sid)
+        if key in seen:
+            raise ValueError(f"signal {sid} of {row.get('symbol')} is stored twice in the {row.get('layer')} layer "
+                             f"(second row on {row.get('interval')} bars): one row per signal (T-4124)")
+        seen.add(key)
+
+
 def run(config: dict | None = None, root: Path | None = None, symbols: list[str] | None = None,
         intervals: list[str] | None = None, layers: list[str] | None = None,
         progress: Callable[[str], None] | None = None, regime_rows: list | None = None,
@@ -1784,14 +1991,18 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
     from backtest.core import incremental as inc
     started = clock_monotonic()
     config = config or load_config()
+    from backtest.core.sizing import refuse_martingale
+    refuse_martingale(config, "backtest.yaml")   # T-4129: a run never starts on martingale or doubling sizing
     root = Path(root or data_root(config) or "")
     cache = Cache(root, config)
     ctx = Context(config, cache)
     engine = config.get("engine") or {}
     par = config.get("parallel") or {}
-    intervals = intervals or list(engine.get("underlying_intervals") or ["5minute", "minute"])
+    intervals = intervals or list(engine.get("underlying_intervals") or ["5minute"])
     layers = layers or (([REAL_OPTION] if engine.get("real_option", True) else []) + [MODELLED]
                         + ([EQUITY] if ctx.equity.get("enabled") else []))
+    if MODELLED in layers and len(set(intervals)) != 1:
+        raise ValueError(ONE_BAR_BASIS)
     universe = symbols or cache.underlyings()
     tasks: list[tuple] = []
     if MODELLED in layers or REAL_OPTION in layers:
@@ -1802,7 +2013,9 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
         tasks += [("FO", u, tuple(intervals), (MODELLED,)) for u in exited]
     stocks: list[str] = []
     if EQUITY in layers and ctx.families & set(EQUITY_FAMILIES):
-        if ctx.equity.get("universe", "total_market") == "total_market":   # T-2756: before the units and the checkpoint key
+        if ctx.equity.get("universe") == fo_eligibility.UNIVERSE:   # T-4128: before the units and the checkpoint key
+            fo_eligibility.ensure(ctx, progress=progress)
+        elif ctx.equity.get("universe", "total_market") == "total_market":   # T-2756: before the units and the checkpoint key
             stored_universe_build.ensure(ctx, _stored_universe_stocks(ctx), only_if_missing=bool(symbols), progress=progress)
         stocks = equity_universe(ctx, symbols)
         tasks += [("EQ", s) for s in stocks]
@@ -1845,11 +2058,14 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
                 progress(f"equity {j}/{len(stocks)} {task[1]}: {len(found)} trades")
 
     inc.compute_units(config, root, tasks, workers, store, full, merge, checkpoint=checkpoint, progress=progress)
+    one_row_per_signal(trades)   # T-4124: fails closed on a second row of one signal
     if checkpoint is not None and checkpoint.reset_reason:
         counts["checkpoint_reset"] = checkpoint.reset_reason
     if checkpoint is not None:
         checkpoint.clear()   # every unit is merged: the next run starts fresh (and resumes from the store as before)
-    if stocks and not symbols:
+    if EQUITY in layers and ctx.equity.get("universe") == fo_eligibility.UNIVERSE and not symbols:
+        counts["equity_universe"] = record_fo_universe_excluded(ctx, stocks, gaps)   # T-4128: excluded, with a count
+    elif stocks and not symbols:
         record_unreplayed_members(ctx, stocks, gaps)   # T-1582: liquidity members without replay bars are counted
     if MODELLED in layers and not symbols:
         record_unreplayed_fo_members(ctx, list(universe) + exited, gaps)   # T-2756 / T-3127: left, and not replayed

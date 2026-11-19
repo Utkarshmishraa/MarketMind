@@ -2,7 +2,7 @@
 core/web/lib/ui-core/plain-words.js ruleStopOn). The stored codes and field names keep their names."""
 from __future__ import annotations
 
-from ideas.ideas import store
+from ideas.ideas import store_schema as store
 from ideas.outcome_records import STATES
 from shared.contracts.notify_format import format_message
 

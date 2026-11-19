@@ -25,6 +25,7 @@ from datetime import date, datetime, time as dtime, timedelta, timezone
 from typing import Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
 
 from functools import lru_cache
+from itertools import groupby
 
 import shared.session
 from shared.contracts.engine_bars import bucket_open, resample
@@ -37,15 +38,15 @@ log = logging.getLogger("collector.bars")
 IST = timezone(timedelta(hours=5, minutes=30), "IST")
 UTC = timezone.utc
 # Bucket GRID of the 5m/15m/60m bars (Kite stamps intraday candles on a 09:15 IST grid on a regular session). NOT the
-# session open: the open is the schedule's (``session_open_at``). Audit F5 (24 Oct 2026): whether Kite anchors the
-# 15m/60m candles of a special session that opens off this grid (Muhurat Sun 8 Nov 2026, continuous from 14:20) at
-# 09:15 or at 14:20 is UNVERIFIED (no Kite/NSE document found); the grid stays 09:15 until a primary source says
-# otherwise. On such a day the first bucket that starts before the open is incomplete and never becomes a closed bar
-# (``_combine``), and ``grid_note`` reports it on /health, so it is never a silent wrong bar.
-BUCKET_GRID_ANCHOR = dtime(9, 15)
-# T-3248: that grid as the one resampler's explicit anchor (shared.contracts.engine_bars, T-2988). One fixed 09:15 IST
-# instant: every bucket length (5, 15, 60) divides a day, so it puts every date's buckets on that date's 09:15 grid.
-BUCKET_GRID = datetime(2026, 1, 1, 9, 15, tzinfo=IST)
+# session open: the open is the schedule's (``session_open_at``). T-4121: the grid is the session owner's
+# (shared.session.bar_grid_anchor: the REGULAR era's continuous open of the date, a special session left out), never a
+# literal here. Audit F5 (24 Oct 2026): whether Kite anchors the 15m/60m candles of a special session that opens off
+# this grid (Muhurat Sun 8 Nov 2026, continuous from 14:20) at 09:15 or at 14:20 is UNVERIFIED (no Kite/NSE document
+# found); the grid stays the regular one until a primary source says otherwise. On such a day the first bucket that
+# starts before the open is incomplete and never becomes a closed bar (``_combine``), and ``grid_note`` reports it on
+# /health, so it is never a silent wrong bar.
+# T-3248: that grid is the one resampler's explicit anchor (shared.contracts.engine_bars, T-2988), one IST instant per
+# date (``bucket_grid``); every bucket length (5, 15, 60) divides a day, and no bucket spans two dates.
 # T-360: the continuous-session END is NOT a constant: it comes from config/session_schedule.yaml for the bar's date
 # (09:15-15:30 before 3 Aug 2026; 09:15-15:15 for F&O stocks and the published index from then on: closing auction).
 SEGMENT = "CM_CAS"                       # engine universe: F&O stocks; indices share the same continuous window
@@ -57,6 +58,7 @@ def use_schedule(schedule) -> None:
     """Install a schedule (tests: a fake one); None reloads the configured file."""
     _SCHEDULE[:] = [schedule] if schedule is not None else []
     session_window.cache_clear()
+    bucket_grid.cache_clear()
 
 
 def current_schedule():
@@ -77,6 +79,13 @@ def session_window(day: date, segment: str = SEGMENT) -> Optional[Tuple[dtime, d
 TF_MINUTES = {"5m": 5, "15m": 15, "60m": 60}
 
 
+@lru_cache(maxsize=2048)
+def bucket_grid(day: date) -> datetime:
+    """T-4121: the IST instant ``day``'s 5m / 15m / 60m buckets count from (shared.session.bar_grid_anchor of the
+    installed schedule: 09:15 IST in every era so far)."""
+    return datetime.combine(day, shared.session.bar_grid_anchor(day, schedule=_schedule()), IST)
+
+
 def session_open_at(day: date, segment: str = SEGMENT) -> Optional[datetime]:
     """IST datetime of the continuous-session open on ``day`` from the schedule (a served special session uses its own
     windows: Muhurat 8 Nov 2026 = 14:20). None when no era covers the day: callers fail closed (no opening range, no
@@ -92,7 +101,7 @@ def grid_note(day: date) -> Optional[dict]:
     opened = session_open_at(day)
     if opened is None:
         return None
-    off = int((opened - datetime.combine(day, BUCKET_GRID_ANCHOR, IST)).total_seconds() // 60)
+    off = int((opened - bucket_grid(day)).total_seconds() // 60)
     off_grid = [tf for tf, n in TF_MINUTES.items() if off % n]
     if not off_grid:
         return None
@@ -153,8 +162,9 @@ def in_session(ts_ist: datetime, segment: str = SEGMENT) -> bool:
 
 # --- bucket arithmetic (T-3248: the grid is shared.contracts.engine_bars'; the clip at the close is the collector's) --
 def tf_open(ts_open: datetime, tf: str) -> datetime:
-    """Open (IST) of the tf bucket holding the 1m bar that opens at ``ts_open``, on the 09:15 grid (``BUCKET_GRID``)."""
-    return bucket_open(to_ist(ts_open), TF_MINUTES[tf], BUCKET_GRID)
+    """Open (IST) of the tf bucket holding the 1m bar that opens at ``ts_open``, on its date's grid (``bucket_grid``)."""
+    at = to_ist(ts_open)
+    return bucket_open(at, TF_MINUTES[tf], bucket_grid(at.date()))
 
 
 def clipped_end(start: datetime, tf: str) -> datetime:
@@ -186,6 +196,15 @@ def _combine(symbol: str, tf: str, start: datetime, group: Sequence[Bar]) -> Bar
                complete=complete)
 
 
+def resample_by_day(rows: Sequence["_Row"], minutes: int) -> list:
+    """The one resampler (shared.contracts.engine_bars.resample) over rows already in time order, each date on its own
+    grid (``bucket_grid``, T-4121); oldest first, as ``resample``."""
+    out: list = []
+    for day, group in groupby(rows, key=lambda r: r.open_time.date()):
+        out += resample(list(group), minutes, bucket_grid(day))
+    return out
+
+
 def aggregate(bars_1m: Sequence[Bar], tf: str, include_partial: bool = False) -> List[Bar]:
     """1m -> tf bars (09:15-anchored, Kite compatible) through the one resampler (T-3248). The input need not be sorted;
     duplicates by ``ts_open`` keep the last one given. A completed bucket requires every closed minute from its start
@@ -199,7 +218,7 @@ def aggregate(bars_1m: Sequence[Bar], tf: str, include_partial: bool = False) ->
         if in_session(ts):
             by_open[ts] = b
     out: List[Bar] = []
-    for bucket in resample([_Row(b, ts) for ts, b in sorted(by_open.items())], TF_MINUTES[tf], BUCKET_GRID):
+    for bucket in resample_by_day([_Row(b, ts) for ts, b in sorted(by_open.items())], TF_MINUTES[tf]):
         group = [r.bar for r in bucket.rows]
         combined = _combine(group[0].symbol, tf, bucket.at, group)
         if combined.complete or include_partial:

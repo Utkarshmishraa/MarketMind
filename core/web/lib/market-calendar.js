@@ -64,9 +64,9 @@ export function tradingSessions(from, to, sessionDays) {
   if (!isIsoDay(from) || !isIsoDay(to) || !answersOf(sessionDays) || to < from) return null;
   let n = 0;
   for (let d = from, i = 0; d <= to && i < 400; d = addDays(d, 1), i += 1) {
-    const state = dayState(sessionDays, d);
+    const state = dayState(sessionDays, /** @type {string} */ (d));
     if (state === 'OPEN') n += 1;
-    else if (!CLOSED.has(state)) return null;
+    else if (!CLOSED.has(/** @type {string} */ (state))) return null;
   }
   return n;
 }
@@ -85,7 +85,7 @@ export function expiryWords(info) {
   const after = Number.isInteger(left) ? left - (info.todayOpen === false ? 0 : 1) : null;
   const date = info.label ? ` · ${info.label}` : '';
   if (after === 1) return info.calendarDaysLeft === undefined || info.calendarDaysLeft === 1 ? `Expires tomorrow${date}` : `Expires next session${date}`;
-  if (Number.isInteger(after) && after >= 2) return `Expires in ${after} sessions${date}`;
+  if (Number.isInteger(after) && /** @type {number} */ (after) >= 2) return `Expires in ${after} sessions${date}`;
   return `Expires ${info.label}`;
 }
 
@@ -136,9 +136,9 @@ export function sessionStep(sessionDays, iso, step = 1) {
   let d = iso;
   for (let i = 0; i < 20; i += 1) {
     d = addDays(d, step);
-    const st = dayState(sessionDays, d);
+    const st = dayState(sessionDays, /** @type {string} */ (d));
     if (st === 'OPEN') return {day: d, missing: null};
-    if (!CLOSED.has(st)) return {day: null, missing: d};
+    if (!CLOSED.has(/** @type {string} */ (st))) return {day: null, missing: d};
   }
   return {day: null, missing: d};
 }

@@ -1,5 +1,5 @@
 // T-1928 / T-2008: the ONE "a poll repeating is not loading" rule of page timing, shared by the in-app beacon
-// (lib/page-timing.js) and the smoke / perf probe (scripts/page-timing.cjs). A read of a path this view already had
+// (lib/page-timing.ts) and the smoke / perf probe (scripts/page-timing.cjs). A read of a path this view already had
 // answered is that path's poll repeating (the open positions' live prices every 1 s start inside the quiet gap of the
 // last answer, so the view "loaded" until a timer slipped: live 29 Oct, Trades 10-20 s in the probe while every read
 // took < 0.6 s), not the page loading. Only the first answer of each path counts, plus any read of it started before

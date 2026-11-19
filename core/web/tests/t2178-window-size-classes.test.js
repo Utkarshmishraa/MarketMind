@@ -5,7 +5,7 @@ import {describe, expect, it} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import {LAYOUT} from '../lib/ui-layout.js';
-import {breakpointFor, fluidCols} from '../lib/ui-core/breakpoint.js';
+import {breakpointFor, fluidCols} from '../lib/ui-core/breakpoint';
 
 describe('window size classes', () => {
   it('a phone (384 x 853) is compact: the phone layout', () => {

@@ -17,7 +17,7 @@ import Shell from '../components/shell/Shell.jsx';
 import PersonalTrades from '../components/trades/TradesPage.jsx';
 import {QUERY_KEYS, useOwnerReadOpen} from '../hooks/query-core';
 import {PRIVATE_LINE} from '../lib/owner-private.mjs';
-import {AI_HIDDEN_SWITCH, AI_SWITCH_KEY} from '../lib/ai-visibility.js';
+import {AI_HIDDEN_SWITCH, AI_SWITCH_KEY} from '../lib/ai-visibility';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const TESTER = ['Home', 'Ideas', 'Trades', 'Option chain', 'Charts', 'News', 'Research', 'AI'];   // owner 16 Nov 2026: all but System

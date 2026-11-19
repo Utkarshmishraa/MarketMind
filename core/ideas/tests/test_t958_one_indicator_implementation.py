@@ -5,7 +5,7 @@
     TA-Lib MACD seeding (histogram from index 33), population-sd Bollinger, typical-price VWAP with session reset,
     the T-875 Supertrend fixture and the audit oracle's ADX.
 (2) Every former core copy now returns exactly the shared result (bit for bit): the signal engine's Python path and its
-    streaming IndicatorSeries, the ideas engine's Bar adapters and direct imports, the Orchestrator technical snapshot
+    streaming IndicatorSeries, the ideas engine's direct imports (T-4122: its Bar adapters deleted), the Orchestrator technical snapshot
     and the option chart projection. The server side is checked in broker/tests/test_wilder_indicators.py.
 SIMULATED data only."""
 from __future__ import annotations
@@ -176,19 +176,13 @@ def test_signal_engine_python_path_and_streaming_equal_the_shared_module():
 
 
 def test_ideas_engine_reads_the_shared_module():
-    from ideas.ideas import early_exit, equity, series
-    from shared.contracts.bar import Bar
+    from ideas.ideas import early_exit, equity
     from backtest.core import engine
     from backtest.selection import regime
     assert equity.ema is MI.ema and equity.rsi is MI.rsi and equity.macd is MI.macd
     assert early_exit.ema is MI.ema and engine.ema is MI.ema and regime.ema is MI.ema and regime.adx is MI.adx   # T-2496: regime's own ADX deleted
-    for gone in ("ema", "rsi", "wilder", "macd_histogram", "true_range"):
-        assert not hasattr(series, gone), f"ideas.series.{gone} is a retired copy (T-958)"
-    rows = walk(400)
-    h, l, c, v = cols(rows)
-    bars = [Bar(T0 + timedelta(minutes=5 * i), r[0], r[1], r[2], r[3], r[4]) for i, r in enumerate(rows)]
-    assert series.atr(bars, 14) == MI.atr(h, l, c, 14)
-    assert series.session_vwap(bars) == MI.session_vwap(h, l, c, v, [b.session for b in bars])
+    assert equity.atr is MI.atr and early_exit.session_vwap is MI.session_vwap   # T-4122: ideas/series.py deleted
+    assert importlib.util.find_spec("ideas.ideas.series") is None
 
 
 def test_orchestrator_snapshot_and_option_chart_read_the_shared_module():

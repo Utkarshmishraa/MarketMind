@@ -12,11 +12,11 @@ import {Chip, useDrawer} from '@/components/ui';
 import {getJson} from '@/lib/get-json';
 import {deskApi} from '@/lib/desk-shared';
 import {plainText} from '@/lib/plain-words';
-import {valueFreshness} from '@/lib/data-freshness.js';
+import {valueFreshness} from '@/lib/data-freshness';
 import {istDateWeekday} from '@/lib/ist-format';
 
 // UI spec RT6 (16 Nov: "Saved reports · refreshed 2026-11-07", 9 days old, no stale mark): the day in words ("Sat 7 Nov")
-// and the shared freshness chip (lib/data-freshness.js valueFreshness: off-market "Closed · as of close", in session
+// and the shared freshness chip (lib/data-freshness.ts valueFreshness: off-market "Closed · as of close", in session
 // STALE once older than a day and a half)
 const SAVED_STALE_S = 36 * 3600;
 export function savedChip(refreshed, session, now = Date.now()) {

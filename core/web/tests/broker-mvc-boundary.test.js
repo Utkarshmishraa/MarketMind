@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { brokerController } from '../lib/server/broker/broker-controller.js';
-import { brokerService, createBrokerService } from '../lib/server/broker/broker-service.server.js';
-import { kiteCredentialsDto } from '../lib/server/broker/broker-dto.js';
+import { brokerController } from '../lib/server/broker/broker-controller';
+import { brokerService, createBrokerService } from '../lib/server/broker/broker-service.server';
+import { kiteCredentialsDto } from '../lib/server/broker/broker-dto';
 
 const ROOT = join(__dirname, '..');
 const ROUTES = join(ROOT, 'app', 'api', 'kite');   // T-2508 R2: the web's Kite handlers, outside the /api/broker proxy
@@ -26,7 +26,7 @@ describe('broker API MVC boundary', () => {
     const violations = routes.flatMap((path) => {
       const source = readFileSync(path, 'utf8');
       const issues = [];
-      if (!source.includes("from '@/lib/server/broker/broker-controller.js'")) issues.push('missing controller');
+      if (!source.includes("from '@/lib/server/broker/broker-controller'")) issues.push('missing controller');
       if (/\bfetch\s*\(/.test(source)) issues.push('performs upstream I/O');
       if (/\b(?:NextResponse|Response)\.json\s*\(/.test(source)) issues.push('maps HTTP responses');
       const methods = [...source.matchAll(/export\s+(?:const\s+(GET|POST|PUT|PATCH|DELETE)\s*=|(?:async\s+)?function\s+(GET|POST|PUT|PATCH|DELETE)\b)/g)];

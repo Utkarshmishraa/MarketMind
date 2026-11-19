@@ -1,6 +1,6 @@
 # Market event calendar download (T-012). Read by `python -m market_events.cli`.
 # Nothing here is a trading rule: the events are context (results, board meetings, F&O ban, RBI MPC,
-# Kite-listed expiries) that selection/news features may query with `market_events.store.events_between`.
+# Kite-listed expiries) that selection/news features may query with `market_events.service.events_between`.
 # Every stored event carries `known_at` (when the information was public / first seen by us) so
 # back-tests can ask "what was known at time T" without look-ahead.
 
@@ -9,7 +9,7 @@
 data_dir: orchestrator/data/market_events   # git-ignored runtime folder
 
 # Cache of raw HTTP responses (polite: a re-run within `cache_ttl_minutes` re-uses the cached body).
-# With MARKET_EVENTS_DIR set the cache is <MARKET_EVENTS_DIR>/cache (T-1640, market_events.store.cache_dir).
+# With MARKET_EVENTS_DIR set the cache is <MARKET_EVENTS_DIR>/cache (T-1640, market_events.repository.cache_dir).
 cache_dir: orchestrator/data/market_events/cache
 cache_ttl_minutes: 120
 

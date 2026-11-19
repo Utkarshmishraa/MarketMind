@@ -2,9 +2,9 @@
 // displayed as independent buttons so user can click and close and open them from one place"): the ONE toolbar of the
 // Charts page. Every line, pane and level the chart can draw is its own on / off button, in labelled groups of one row
 // set; the old More menu (and its duplicate quick switches) is gone. The switches are display choices kept per viewer
-// (lib/ui-core/viewer-prefs.js, storage passed in); they never reach a service, an idea or a trade. Pure: no DOM.
+// (lib/ui-core/viewer-prefs.ts, storage passed in); they never reach a service, an idea or a trade. Pure: no DOM.
 import {LEVEL_GROUPS, LEVEL_GROUPS_DEFAULT} from '@/lib/chart-history';
-import {TOGGLE_KEY} from '@/lib/ui-core/viewer-prefs.js';
+import {TOGGLE_KEY} from '@/lib/ui-core/viewer-prefs';
 import {CHART_INDICATORS, CHART_INDICATORS_DEFAULT} from './catalogue';
 import {SHOW_DEFAULT, SHOW_GROUPS} from './display';
 import {OI_DEFAULT, OI_TOGGLES, oiReason} from './oi-levels';

@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient
 
 from ideas.api import create_app
 from ideas.ideas import desk_action, liquidity, monitor, monitor_build
+from ideas.ideas import monitor_settings
 from shared.session import IST
 from ideas.ideas.stream_leases import lease_targets
 from ideas.tests.test_backtest_gate import gate_root, live_store  # noqa: F401
@@ -107,7 +108,7 @@ def test_the_quote_step_never_changes_a_lane_row(tmp_path, cells, monkeypatch): 
     async def hangs(*a, **k):
         await asyncio.sleep(30)
     monkeypatch.setattr(liquidity, "prefetch_contract_quotes", hangs)
-    monkeypatch.setattr(monitor, "HELD_QUOTE_BUDGET_S", 0.05)
+    monkeypatch.setattr(monitor_settings, "HELD_QUOTE_BUDGET_S", 0.05)
     bodies = _bodies(tmp_path)
     assert [_lanes(b) for b in bodies] == before
     for row in bodies[1]["queue"]["held"]:   # a slow read is said, never a silent blank

@@ -286,7 +286,7 @@ def _links_auto_alert(conn) -> None:
     """T-1338: rebuild idea_position_links with link_basis AUTO_ALERT allowed and approved_at nullable (an automatic
     link was never approved). Every row and column is copied as it is; a database without the table is left alone
     (IdeaStore.initialize creates it with the current schema)."""
-    from ideas.ideas.store import _LINKS_INDEXES, _LINKS_TABLE
+    from ideas.ideas.store_schema import _LINKS_INDEXES, _LINKS_TABLE
     row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='idea_position_links'").fetchone()
     if row is None or "AUTO_ALERT" in (row[0] or ""):
         return

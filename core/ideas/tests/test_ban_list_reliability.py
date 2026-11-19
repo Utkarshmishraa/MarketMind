@@ -11,7 +11,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from market_events import ban_retry, cli, sources as src
+from market_events import ban_retry, cli, service, sources as src
 from ideas import api, batch_health
 from ideas.ban_list import BanListStore, normalise_symbols
 from ideas.tests.test_batch_health import _snapshot
@@ -93,7 +93,7 @@ def test_all_attempts_fail_is_bounded_and_unavailable(tmp_path):
         raise httpx.ReadTimeout("timed out", request=request)
 
     recorded = []   # T-396: the failed attempt is recorded in the Orchestrator (mocked here, never a real port)
-    results = cli.download(ban_config(tmp_path), only=["nse_fo_ban"], http=http(handler, sleeps), now=lambda: FETCHED,
+    results = service.download(ban_config(tmp_path), only=["nse_fo_ban"], http=http(handler, sleeps), now=lambda: FETCHED,
                            push_transport=httpx.MockTransport(lambda r: recorded.append(r) or httpx.Response(200, json={})))
     assert results["nse_fo_ban"]["status"] == "UNAVAILABLE" and "ReadTimeout" in results["nse_fo_ban"]["error"]
     assert [r.url.path for r in recorded] == ["/api/ideas/ban-list/attempts"]
@@ -110,7 +110,7 @@ def test_success_pushes_once_with_header_date(tmp_path):
         pushed.append(json.loads(request.content))
         return httpx.Response(200, json={"set": 3})
 
-    results = cli.download(ban_config(tmp_path), only=["nse_fo_ban"],
+    results = service.download(ban_config(tmp_path), only=["nse_fo_ban"],
                            http=http(lambda r: httpx.Response(200, text=CSV), []), now=lambda: FETCHED,
                            push_transport=httpx.MockTransport(orchestrator))
     assert results["nse_fo_ban"]["status"] == "OK" and results["nse_fo_ban"]["trade_date"] == "2026-10-06"
@@ -127,7 +127,7 @@ def test_empty_ban_list_is_a_loaded_list(tmp_path):
         pushed.append(json.loads(request.content))
         return httpx.Response(200, json={"set": 0})
 
-    results = cli.download(ban_config(tmp_path), only=["nse_fo_ban"],
+    results = service.download(ban_config(tmp_path), only=["nse_fo_ban"],
                            http=http(lambda r: httpx.Response(200, text=body), []), now=lambda: FETCHED,
                            push_transport=httpx.MockTransport(orchestrator))
     assert results["nse_fo_ban"]["status"] == "OK" and pushed == [{"symbols": [], "as_of": "2026-10-06", "source": "NSE"}]

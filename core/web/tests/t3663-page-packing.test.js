@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {LAYOUT} from '../lib/ui-layout.js';
-import {fluidCols, gridColsFor, pageColsCap, placeCards, spanLimit} from '../lib/ui-core/breakpoint.js';
+import {fluidCols, gridColsFor, pageColsCap, placeCards, spanLimit} from '../lib/ui-core/breakpoint';
 
 const WEB = path.join(__dirname, '..');
 const read = rel => fs.readFileSync(path.join(WEB, rel), 'utf8');
@@ -89,7 +89,7 @@ describe('T-3663 one packing rule for every page (System is the reference)', () 
     const grid = read('components/ui/CardGrid.tsx');
     expect(grid).toMatch(/placeCards\(heights, els\.map\(wantOf\), cols, gap, LAYOUT\.grid\)/);
     expect(grid).not.toMatch(/fillRows/);
-    expect(read('lib/ui-core/breakpoint.js')).not.toMatch(/export function fillRows/);
+    expect(read('lib/ui-core/breakpoint.ts')).not.toMatch(/export function fillRows/);
     const pages = ['components/ai/news/NewsBoard.tsx', 'components/backtesting/ResultsTab.jsx', 'components/trades/strategies/StrategiesView.jsx'];
     for (const f of pages) expect(read(f), f).not.toMatch(/<PageLayout[^>]*\bfill\b(?!=)/);
     expect(read('components/ui/PageLayout.tsx')).not.toMatch(/\bfill\b/);

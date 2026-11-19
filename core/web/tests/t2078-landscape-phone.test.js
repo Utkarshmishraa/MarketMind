@@ -1,5 +1,5 @@
 // T-2078 (live 26 Oct / 29 Oct: phones held sideways, 781 x 304, 806 x 331 and 800 x 384, kept desktop columns, the
-// 280 px rail and a desktop-fraction drawer). One window size class decides the phone (lib/ui-core/breakpoint.js
+// 280 px rail and a desktop-fraction drawer). One window size class decides the phone (lib/ui-core/breakpoint.ts
 // breakpointFor / phoneMediaQuery from layout.json bp.phone); these checks find the places that bypassed it. Layout
 // numbers come from the one layout config, never literals of the test's own.
 import {readdirSync, readFileSync} from 'node:fs';
@@ -7,7 +7,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 import {LAYOUT} from '../lib/ui-layout.js';
-import {breakpointFor, phoneMediaQuery} from '../lib/ui-core/breakpoint.js';
+import {breakpointFor, phoneMediaQuery} from '../lib/ui-core/breakpoint';
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cssFiles = dir => readdirSync(dir, {withFileTypes: true}).flatMap(e => {

@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 "use strict";
 // T-2507 / T-2509 W (design 8.1 / 8.4.3 / 8.2 Desk, owner 31 Oct 2026): the Desk's Size card, "Money needed per lot":
 // what 1 lot needs, what it risks to the stop, how many lots your cash (or margin) covers and how many today's room
@@ -9,7 +10,7 @@
 // SELECTED idea only (POST /api/ideas/risk-budget/size with exchange, tradingsymbol, kind and side:
 // margin_per_lot, margin_as_of, lots_that_fit_by_margin, or null with unavailable.margin); a list row's block never
 // carries it, so it says "margin read for the selected idea". Today's room is the server's room_today
-// (lib/room-today.js). Segment-generic: the kind and side come from the idea, never an option-buy default. Pure.
+// (lib/room-today.ts). Segment-generic: the kind and side come from the idea, never an option-buy default. Pure.
 (function () {
   const {accountCash} = require('../account-cash.js');
   const {sentenceMoney} = require('../ui-core/money.js');

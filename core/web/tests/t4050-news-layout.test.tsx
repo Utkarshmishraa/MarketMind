@@ -12,7 +12,7 @@ import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryObserver} from '@tanstack/react-query';
 import {LAYOUT} from '../lib/ui-layout.js';
-import {levelColumns, placeCards} from '../lib/ui-core/breakpoint.js';
+import {levelColumns, placeCards} from '../lib/ui-core/breakpoint';
 import {mapStory} from '../components/ai/news/model';
 import {groupBySymbol, holdingLines} from '../components/ai/news/priority';
 import {newsCardPlan, worldCardPlan} from '../components/ai/news/news-screens';

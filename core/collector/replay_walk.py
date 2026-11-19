@@ -12,9 +12,8 @@ from collections import deque
 from datetime import date, datetime, timedelta
 from typing import Callable, Iterator, Optional, Sequence
 
-from shared.contracts.engine_bars import resample
 
-from .bars import BUCKET_GRID, TF_MINUTES, _Row, _combine, clipped_end, in_session, to_ist
+from .bars import TF_MINUTES, _Row, _combine, clipped_end, in_session, resample_by_day, to_ist
 from .indicators import IndicatorSeries
 from .types import Bar, MarketContext, Snapshot
 
@@ -23,13 +22,13 @@ BAR_MINUTES = 5
 
 def roll_up(bars5: Sequence[Bar], tf: str) -> list[Bar]:
     """Complete ``tf`` bars from closed 5-minute bars, on the engine's own 09:15 grid through the one resampler (T-3248:
-    ``bars.BUCKET_GRID``; each bucket clipped at the close, ``bars.clipped_end``). For a history held only as 5-minute
+    ``bars.bucket_grid`` of each date; each bucket clipped at the close, ``bars.clipped_end``). For a history held only as 5-minute
     bars (the long backtest series); ``bars.aggregate`` does the same from 1-minute bars. A bucket missing any of its
     5-minute bars is no bar (fail closed)."""
     step = timedelta(minutes=BAR_MINUTES)
     rows = [_Row(b, to_ist(b.ts_open)) for b in sorted(bars5, key=lambda x: x.ts_open) if in_session(to_ist(b.ts_open))]
     out = []
-    for bucket in resample(rows, TF_MINUTES[tf], BUCKET_GRID):
+    for bucket in resample_by_day(rows, TF_MINUTES[tf]):
         start, group = bucket.at, [r.bar for r in bucket.rows]
         want = int((clipped_end(start, tf) - start) / step)
         if len(group) == want and all(to_ist(b.ts_open) == start + i * step for i, b in enumerate(group)):

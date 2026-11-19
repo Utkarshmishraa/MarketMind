@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 import carry from '../lib/carry-words.js';
-import {backtestView} from '../lib/strategy-register.js';
+import {backtestView} from '../lib/strategy-register';
 
-const files = ['../lib/carry-words.js', '../lib/strategy-register.js'];
+const files = ['../lib/carry-words.js', '../lib/strategy-register.ts'];
 
 describe('R11-13 one money format in carry words and the strategy register', () => {
   for (const file of files) {

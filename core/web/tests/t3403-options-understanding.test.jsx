@@ -13,7 +13,7 @@ import {directionMeter} from '../components/market-insight/direction-meter.js';
 import {nearPriceLead} from '../components/market-insight/options-model.js';
 import {CARD_MEANINGS, FACE_TERMS, firstUses, termsIn} from '../components/market-insight/page-words.js';
 import {gridCards, optionsScreen, withTermNotes} from '../components/market-insight/InsightScreen.jsx';
-import {glossaryEntry} from '../lib/glossary.js';
+import {glossaryEntry} from '../lib/glossary';
 import {FIXTURE_RENDERERS, SCREEN_DATA} from './market-insight-screen-fixtures.jsx';
 import {renderWithQuery} from './support/render-query';
 import {BANNED_CASED} from './support/plain-words-guard';

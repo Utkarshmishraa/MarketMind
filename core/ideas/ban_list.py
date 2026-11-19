@@ -449,18 +449,18 @@ def ban_state(store: BanListStore, *, today: date, trading_day: bool | None, cal
 def fetch_now(store: BanListStore, events_config: dict, *, trigger: str = "RETRY", http=None,
               now: Callable[[], datetime] | None = None) -> dict:
     """One polite fetch of NSE fo_secban.csv in this process (the "Retry NSE fetch" button), through the same
-    download + parse code as the timer (market_events.cli: one request, slot timeout), then the list is stored here
+    download + parse code as the timer (market_events.service: one request, slot timeout), then the list is stored here
     with its provenance and the attempt is recorded either way. Returns the attempt row. T-1640: the event store
     belongs to the jobs service (read-only here), so this path never writes it; the next timer slot updates it."""
-    from market_events import cli as events_cli   # lazy: keeps the Orchestrator import light
+    from market_events import service as events_service   # lazy: keeps the Orchestrator import light
 
     clock = now or (lambda: datetime.now(timezone.utc))
     attempted = clock()
     cfg = (events_config.get("sources") or {}).get("nse_fo_ban") or {}
     url = cfg.get("url") or ""
     try:
-        results = events_cli.download(events_config, only=["nse_fo_ban"], http=http, now=lambda: attempted,
-                                      push=False, ban_slot=True, trigger=trigger, store_events=False)
+        results = events_service.download(events_config, only=["nse_fo_ban"], http=http, now=lambda: attempted,
+                                          push=False, ban_slot=True, trigger=trigger, store_events=False)
         result = results.get("nse_fo_ban") or {"status": "UNAVAILABLE", "reason": "nse_fo_ban is disabled in market_events.yaml"}
     except Exception as exc:  # noqa: BLE001 - any failure is a FAILED attempt with its reason, never a silent pass
         result = {"status": "UNAVAILABLE", "reason": f"{type(exc).__name__}: {str(exc)[:200]}"}

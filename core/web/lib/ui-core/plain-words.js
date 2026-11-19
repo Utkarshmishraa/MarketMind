@@ -1,6 +1,6 @@
 // T-1473 (owner, 23 Oct 21:00: "on UI we still have no understandable text, can we get them removed and put meaningful
 // context instead"): the ONE place that turns internal codes, config file names and field names into words a trader
-// reads. Web and Desk share this file: the web imports it (lib/plain-words.js); the Desk loads it as /ui-core/plain-words.js
+// reads. Web and Desk share this file: the web imports it (lib/plain-words.ts); the Desk loads it as /ui-core/plain-words.js
 // (ui-kpi.js imports it; a module script in index.html hands it to the classic Desk scripts as MIA_PLAIN). A pure ES
 // module like the rest of lib/ui-core (no DOM, no imports). Display only: it never changes a status value the server
 // sends, a trading value or a rule; callers keep the raw code in a title tooltip (plain(s).title).
@@ -252,7 +252,7 @@ export function plainText(raw) {
   if (raw === null || raw === undefined) return raw;
   if (typeof raw !== 'string') return raw;
   let s = raw;
-  for (const [rx, words] of PHRASES) s = s.replace(rx, words);
+  for (const [rx, words] of PHRASES) s = s.replace(/** @type {any} */ (rx), /** @type {any} */ (words));
   if (!/[_.]|UNCALIBRATED|UNVALIDATED|not measured|name match|unversioned/.test(s) && !s.match(STATUS_RX)) return s;
   s = s.replace(FILE_RX, (m, path) => {
     const file = path ? m.slice(0, m.length - path.length).trim() : m;

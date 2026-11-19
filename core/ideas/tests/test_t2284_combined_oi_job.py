@@ -15,7 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from jobs import jobs as batch_jobs, loop
-from market_events import combined_oi
+from market_events import mwpl_service as combined_oi
 from market_events import sources as src
 from ideas import api
 from ideas.ban_list import BanListStore

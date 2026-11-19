@@ -6,7 +6,7 @@
 // everything else is information.
 import {istClock, istDateKey, istDateWeekday} from '@/lib/ist-format';
 import {percentOf} from '@/lib/ui-core/money.js';
-import {sizeFromMb} from '@/lib/ui-core/size.js';
+import {sizeFromMb} from '@/lib/ui-core/size';
 
 const rec = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const list = v => (Array.isArray(v) ? v : []);

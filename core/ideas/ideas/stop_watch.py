@@ -13,6 +13,7 @@ import shared.session
 from shared.observability.incidents import IncidentLog
 from ideas import clock as clk
 from ideas.ideas import liquidity
+from ideas.ideas import quote_rules
 from ideas.ideas.lifecycle import STAGED_FAMILIES
 from shared.contracts.ideas_params import QuoteAgeNotConfigured, quote_max_age_seconds
 
@@ -20,7 +21,7 @@ _log = logging.getLogger(__name__)
 
 # T-939: what one live option quote says about an ACTIVE staged idea's stop (work order only, never an exit by itself)
 STOP_CROSSED, STOP_CLEAR, STOP_STALE, STOP_UNAVAILABLE = "CROSSED", "CLEAR", "STALE", "UNAVAILABLE"
-_LIVE_QUOTE_SOURCES = liquidity._LIVE   # the option gate's own live-feed list (one source)
+_LIVE_QUOTE_SOURCES = quote_rules._LIVE   # the option gate's own live-feed list (one source)
 
 
 def _stamp(value) -> datetime | None:

@@ -70,7 +70,7 @@ IMPLEMENTATION_FILES = (
     "shared/session.py", "option_charges.py", "quote_tape.py", "ideas/ideas/cash_short.py", "ideas/ideas/equity.py",
     "ideas/ideas/evidence.py", "ideas/ideas/lifecycle.py",
     "ideas/ideas/options.py", "shared/contracts/ideas_params.py",
-    "ideas/ideas/series.py", "ideas/ideas/simulate.py",
+    "ideas/ideas/simulate.py",   # T-4122: ideas/ideas/series.py deleted (its two Bar adapters; callers call shared)
     "shared/contracts/bar.py", "shared/contracts/option_contract.py",   # T-3022: the Bar and Contract types (moved from ideas)
     "shared/contracts/ambiguous_bar.py",   # review C A6: the one ambiguous_bar_rule reader (lifecycle, outcomes)
     "shared/contracts/daily_context.py",   # T-3023: the DailyContext type (moved from ideas/ideas/equity.py)
@@ -85,6 +85,8 @@ IMPLEMENTATION_FILES = (
     "data_quality/__init__.py", "data_quality/validate.py",   # T-2799: the one candle check the data read runs
     "backtest/core/gate_store.py", "backtest/core/incremental.py", "backtest/core/stats.py",
     "backtest/core/stored_universe.py",   # T-2756: the one liquidity rule; the stored-bars universe it builds
+    "backtest/core/fo_eligibility.py",   # T-4128: the equity universe of each session from the fo_eod store
+    "backtest/core/sizing.py",   # T-4129: the martingale refusal every run checks; the gate report's sizing block
     "backtest/data/fo_list_monthly.json",   # T-2756: the monthly NSE F&O lists fo_member reads
     "backtest/data/fo_lots.json",   # T-3127: the dated NSE lots an exited F&O stock is scaled by
     "backtest/baseline.py",
@@ -173,7 +175,11 @@ CELL_COLUMNS = ("scope", "symbol", "family", "side", "regime_key", "layer", "con
                 "t_stat", "t_stat_sessions", "wf_positive_share",
                 "wf_folds", "break_even_t1_rate", "median_reward_risk", "from_session", "to_session", "sessions",
                 "symbols", "peer_source", "peer_n", "peer_expectancy", "peer_ci_low", "shrunk_expectancy", "as_of",
-                "run_id", "generated_at")
+                "run_id", "generated_at",
+                # T-4127: the Deflated Sharpe inputs of the cell (session-level P&L) and the trials of its family
+                "sr_session", "sr_n", "sr_skew", "sr_kurtosis", "family_trials")
+DSR_CELL_COLUMNS = {"sr_session": "REAL", "sr_n": "INTEGER", "sr_skew": "REAL", "sr_kurtosis": "REAL",
+                    "family_trials": "INTEGER"}
 REGIME_COLUMNS = ("session", "nifty_trend", "adx", "ema_slope_atr", "vix_level", "vix_percentile", "vix_state",
                   "breadth")
 
@@ -186,6 +192,7 @@ CREATE TABLE IF NOT EXISTS cells (
     wf_folds INTEGER, break_even_t1_rate REAL, median_reward_risk REAL, from_session TEXT, to_session TEXT,
     sessions INTEGER, symbols INTEGER, peer_source TEXT, peer_n INTEGER, peer_expectancy REAL, peer_ci_low REAL,
     shrunk_expectancy REAL, as_of TEXT, run_id TEXT NOT NULL, generated_at TEXT NOT NULL,
+    sr_session REAL, sr_n INTEGER, sr_skew REAL, sr_kurtosis REAL, family_trials INTEGER,
     PRIMARY KEY (symbol, family, side, regime_key, layer, config_version));
 CREATE INDEX IF NOT EXISTS cells_version_scope ON cells (config_version, scope);
 CREATE TABLE IF NOT EXISTS certifications (
@@ -649,6 +656,9 @@ class GateStore:
                 conn.execute("ALTER TABLE cells ADD COLUMN t_stat_sessions INTEGER")
             if "max_dd_r" not in columns:   # T-878: drawdown in R; old rows stay NULL -> MISSING_STAT -> HOLD
                 conn.execute("ALTER TABLE cells ADD COLUMN max_dd_r REAL")
+            for name, kind in DSR_CELL_COLUMNS.items():   # T-4127: NULL on older rows (their DSR is UNAVAILABLE)
+                if name not in columns:
+                    conn.execute(f"ALTER TABLE cells ADD COLUMN {name} {kind}")
             # T-1155: the exact holdout sessions an evaluation looked at (NULL on older rows: their sessions_range is
             # used). T-1152: the owner's approval reference of a CERTIFIED cell (NULL = not approved -> HOLD
             # NOT_APPROVED). Nullable additions only; no row is rewritten.
@@ -725,6 +735,13 @@ class GateStore:
         with self.connect() as conn:
             rows = conn.execute(sql, tuple(v for _, v in where)).fetchall()
         return [dict(r) for r in rows]
+
+    def family_trials(self, config_version: str) -> dict[str, int]:
+        """T-4127: {family: trials} of one config version, as finish_run stored them on its cells."""
+        with self.connect() as conn:
+            rows = conn.execute("SELECT family, MAX(family_trials) FROM cells WHERE config_version = ? "
+                                "AND family_trials IS NOT NULL GROUP BY family", (config_version,)).fetchall()
+        return {r[0]: int(r[1]) for r in rows}
 
     def regime(self, session: str) -> dict | None:
         with self.connect() as conn:

@@ -58,7 +58,7 @@ async function failedCard(el, what, url) {
 describe('T-2558 the shared failed-read face', () => {
   it('names what is missing, the last good data in IST and Retry; no raw reason', async () => {
     const {default: ReadError} = await import('../components/ui/ReadError');
-    const {lastGoodText} = await import('../lib/read-failure.js');
+    const {lastGoodText} = await import('../lib/read-failure');
     const onRetry = vi.fn();
     const el = <ReadError what="the alert history" lastGood={lastGoodText('2026-11-02T05:00:00Z')} onRetry={onRetry} />;
     const html = renderToStaticMarkup(el);

@@ -11,7 +11,7 @@ import {installMiniDom} from './support/mini-dom.js';
 
 const urls = vi.hoisted(() => []);
 const T0 = 1_761_709_500;   // a 15-minute bar (SIMULATED day)
-vi.mock('../lib/get-json.js', () => ({getJson: async (url) => {
+vi.mock('../lib/get-json', () => ({getJson: async (url) => {
   urls.push(url);
   const older = url.includes('before=');
   const start = older ? T0 - 26 * 900 : T0;

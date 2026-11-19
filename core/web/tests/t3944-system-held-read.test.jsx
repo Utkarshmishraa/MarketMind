@@ -11,7 +11,7 @@ import BOARD_LIVE from './fixtures/t1623-board-live-24-oct.json';
 import STORAGE from './fixtures/t1516-storage-view.json';
 import {servedReadiness} from './support/served-readiness.js';
 import {codesOnScreen, viewOf} from './support/system-view';
-import {heldRead, partOf} from '../lib/system-view-part.js';
+import {heldRead, partOf} from '../lib/system-view-part';
 
 const F = vi.hoisted(() => ({views: {}}));
 vi.mock('@/hooks/useSystemView', async (orig) => ({...(await orig()), useSystemView: (name) => F.views[name]}));

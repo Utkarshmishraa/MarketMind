@@ -3,7 +3,7 @@
 // view, static render. Fails on the old code: no import card, no importTradebook.
 import {describe, expect, it, vi} from 'vitest';
 import {renderWithQuery} from './support/render-query.jsx';
-import {importTradebook} from '../lib/personal-trades.js';
+import {importTradebook} from '../lib/personal-trades';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/trades', useRouter: () => ({push: () => {}}),
   useSearchParams: () => new URLSearchParams('')}));

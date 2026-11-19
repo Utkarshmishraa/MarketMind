@@ -19,7 +19,7 @@ import json
 from collections import Counter
 from typing import Any
 
-from ideas.desk_view import ACT, INFO, WATCH, plain, price
+from ideas.desk_view_words import ACT, INFO, WATCH, plain, price
 from shared.contracts.numeric import finite_number as _num
 from ideas.clock import hhmm_of
 

@@ -53,7 +53,7 @@ def shown_last_note(row: dict, at, shown_last_from: str) -> str:
 
 def low_cost(row: dict, limit: float) -> bool:
     """T-3153: the row is an option whose class's measured half-spread is at or under ``limit``. An unmeasured class: no."""
-    from ideas.ideas.desk_action import _pay, kind_of
+    from ideas.ideas.desk_row_kinds import _pay, kind_of
     from option_charges import class_half_spread
     if kind_of(row) != "OPTION":
         return False

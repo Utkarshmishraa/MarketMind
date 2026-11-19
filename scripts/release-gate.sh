@@ -289,7 +289,7 @@ declare -A PYSHARDS=([orch]="$GATE_ORCH_SHARDS") PYDEF=()
 # gate (exit 2): it can never drop silently out of a precheck.
 area_of() {
   case "$1" in
-    clientbuild|cliente2e|vitest|djs|nodetest|e2enode) echo client ;;
+    clientbuild|cliente2e|vitest|webtsc|djs|nodetest|e2enode) echo client ;;
     orch|orch-plan|orch-s[0-9]*|server|mia[0-9]*|insight|restart|replay|aiad) echo python ;;
     ops|dockerctx|winps) echo ops ;;
     *) echo none ;;
@@ -476,6 +476,9 @@ job winps 1 "" "Windows script tests (deploy/docker/tests)" win_script_tests
 # vitest is shorter than the build: they fill the slots after the long suites.
 if [ "$WEB_ON" = 1 ]; then
   job vitest 1 "" "mia-client vitest" run "mia-client vitest" "$WEB_C" timeout 600 ./node_modules/.bin/vitest run
+  # T-4123: the change-impact gate's web type check (scripts/web-typecheck.cjs: tsconfig.json as next build, then the
+  # JSDoc check of tsconfig.checkjs.json) in the full gate too; after the build, which may rewrite tsconfig.json
+  job webtsc 1 "$web_deps" "web type check" run "web type check" "$WEB_C" timeout 300 node "$WEB/scripts/web-typecheck.cjs" .
 else job vitest 0 "" "mia-client vitest" printf '%s\n' "[SKIP] mia-client vitest — no node_modules at $CLIENT_NM" "[SKIP] client e2e — no node_modules at $CLIENT_NM"; fi
 
 # The order of the failed-suite list in the final line (jobs not listed here follow in start order).

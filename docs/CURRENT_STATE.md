@@ -20,13 +20,13 @@
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
 - 18 Nov 16:01 IST · `3f908438` · collector deployed, check passed · collector at 3f908438; no ticket names this commit
-- 18 Nov 15:56 IST · `3f908438` · deployed, check passed · T-4077
+- 18 Nov 15:56 IST · `3f908438` · deployed, check passed · T-4077, T-4123
 - 18 Nov 12:02 IST · `30fd7c41` · partial: deployed web, broker, ideas, trades, market-data, jobs, ai; waiting for after the session: collector · collector at 30fd7c41; no ticket names this commit
 - 18 Nov 12:02 IST · `30fd7c41` · deployed in session (web,broker,ideas,trades,market-data,jobs,ai), check passed · T-4094, T-4102, T-4105
 - 18 Nov 11:17 IST · `9b2ac748` · never started: refused in session (collector would keep running the old code of core/backtest/core/cli.py, core/backtest/core/data.py,  · every service at 9b2ac748; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (137):
+**Open P0/P1 tickets** (149):
 
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
@@ -37,6 +37,9 @@
 - T-3802 P0 (in review): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
 - T-3844 P0 (in review): Trades stops reading the main account (B) whenever Account A's Kite read fails
 - T-4094 P0 (in review): Backtest replay and the settled-close reread never overlap; a run whose inputs changed is invalidated
+- T-4116 P0 (todo): Fold v2 into this app (owner 19 Nov night): v2 work moves here by planned slices; v2 repo frozen as reference
+- T-4117 P0 (in review): Drishti provider in ai: credit guard (300-credit phase, 700 reserve, live balance first), atomic reservations…
+- T-4130 P0 (in review): Dry-run order path for algo readiness: build the exact Kite order request for each approved paper trade, log…
 - T-3394 P1 (todo): OWNER DECISION next week: separate, switched-off order service for live tests (per-trade owner approval, hard…
 - T-3647 P1 (in review): Training and job logs in plain words (owner 15 Nov: logs must always be user-understandable)
 - T-3673 P1 (in progress): FABLE FULL REVIEW + FUTURE ROADMAP: one ticket holding every future requirement (owner 16 Nov)
@@ -50,10 +53,7 @@
 - T-3732 P1 (in review): machine and pipeline: parallel heavy runs by capacity (max 4), checks once per tree, idle-process reaper, no…
 - T-3733 P1 (in progress): every file has one role: remove unused files, dead routes, duplicates and old names (MIA, AIAD); split the si…
 - T-3735 P1 (in review): Performance program: every slow read and page back under its budget for 5 sessions in a row
-- T-3737 P1 (todo): Data and capture correctness program: repairs, BSE as a first-class market, capture capacity on two keys, col…
-- T-3738 P1 (in review): News facts honest on screen: one symbol rule from the resolver, and an alert when an official source goes emp…
-- T-3740 P1 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
-- … and 112 more (Development page)
+- … and 124 more (Development page)
 
 **Waits on the owner** (9; the Development page's Needs you rule):
 
@@ -67,7 +67,7 @@
 - T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 
-**In-session checks pending** (184; open tickets whose notes say Monday or in session):
+**In-session checks pending** (185; open tickets whose notes say Monday or in session):
 
 - T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
 - T-3734 (todo): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
@@ -94,7 +94,7 @@
 - T-3844 (in review): Trades stops reading the main account (B) whenever Account A's Kite read fails
 - T-3845 (in progress): Order book and order history read only Account A, so the main account's orders are never seen
 - T-3846 (in review): Broker GTT triggers read only from Account A and matched to both accounts' legs by symbol
-- … and 159 more (Development page)
+- … and 160 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in

@@ -7,7 +7,7 @@ Pure functions, no I/O, nothing wired into routing yet:
   evidence may only hold (``backtest.core.gate_rules.screen_only``), so it can neither keep a cell alive nor
   suspend it. Too few real trades is INSUFFICIENT_SAMPLE, never ACTIVE by default.
 * :func:`model_error` - MODELLED versus REAL_OPTION net P&L on the same entries (same underlying, family, side,
-  session, entry time and interval): the Black-Scholes model error the 05 review asks to report every day.
+  session and entry time; ``interval`` names the MODELLED bar basis): the Black-Scholes model error the 05 review asks to report every day.
 
 The trailing window has no primary-source value: 50 is the review 05 starting value (section 10 recommendation 7),
 UNCALIBRATED, and every caller passes it explicitly. Decision support only: nothing here sizes, approves, routes or
@@ -61,8 +61,9 @@ def decay_status(ci_low: float | None, trades: Iterable[dict], window: int) -> d
 
 
 def _pair_key(row: dict) -> tuple:
-    return (row.get("symbol"), row.get("family"), row.get("side"), row.get("session"), row.get("entry_at"),
-            row.get("interval"))
+    """One entry: symbol, family, side, session and entry time. T-4124: not the bar interval, since the MODELLED layer
+    has one bar basis (5-minute) and REAL_OPTION its 1-minute premiums; a signal is the same entry on either."""
+    return (row.get("symbol"), row.get("family"), row.get("side"), row.get("session"), row.get("entry_at"))
 
 
 def model_error(trades: Iterable[dict]) -> dict[str, Any]:
@@ -82,7 +83,7 @@ def model_error(trades: Iterable[dict]) -> dict[str, Any]:
     for k in keys:
         m, r = modelled[k], real[k]
         pairs.append({"symbol": k[0], "family": k[1], "side": k[2], "session": k[3], "entry_at": k[4],
-                      "interval": k[5], "modelled_net": float(m["net_rupees"]), "real_net": float(r["net_rupees"]),
+                      "interval": m.get("interval"), "modelled_net": float(m["net_rupees"]), "real_net": float(r["net_rupees"]),
                       "error": round(float(m["net_rupees"]) - float(r["net_rupees"]), 2),
                       "same_outcome": m.get("outcome") == r.get("outcome"),
                       "same_strike": m.get("strike") == r.get("strike")})

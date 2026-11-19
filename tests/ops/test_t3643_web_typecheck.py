@@ -126,3 +126,49 @@ def test_the_verdict_records_the_type_checks_seconds_and_the_estimate_counts_it(
     assert "for id in vitest node winps browser tsc; do" in GATE
     est = GATE[GATE.index("selection_estimate() {"):GATE.index("guards_jobs_for() {")]
     assert '[ -z "$(get TYPECHECK)" ] || total=' in est
+
+
+# T-4123: the JSDoc check of the client's JavaScript (tsconfig.checkjs.json: checkJs on lib/ first) runs after the next
+# build check, in the change-impact gate's job and in the full gate. Each test fails on the old code: the check read
+# tsconfig.json alone (checkJs off), so a JSDoc type error in lib/*.js passed, and the full gate had no web type check.
+def _js_client(tmp_path: Path, files: dict[str, str]) -> Path:
+    checkjs = (ROOT / "core" / "web" / "tsconfig.checkjs.json").read_text(encoding="utf-8")
+    s = _client(tmp_path, {"tsconfig.checkjs.json": checkjs, "lib/format.ts": "export const f = 1;\n", **files})
+    (s / "core" / "web" / "node_modules").symlink_to(_typescript_install(), target_is_directory=True)
+    return s
+
+
+def _check(s: Path) -> subprocess.CompletedProcess:
+    return subprocess.run(["node", str(s / "scripts" / "web-typecheck.cjs"), "."], cwd=s / "core" / "web",
+                          capture_output=True, text=True, timeout=300,
+                          env={**os.environ, "PATH": f"/opt/node/bin:{os.environ['PATH']}"})
+
+
+BAD_JS = "/** @param {number} n */\nexport const twice = (n) => n * 2;\nexport const x = twice('one');\n"
+
+
+def test_a_jsdoc_type_error_in_lib_javascript_fails_the_check(tmp_path):
+    out = _check(_js_client(tmp_path, {"lib/twice.js": BAD_JS}))
+    assert out.returncode == 1, out.stdout
+    assert "[PASS] web type check" in out.stdout                       # next build's own check still passes
+    assert "lib/twice.js" in out.stdout and "[FAIL] web JSDoc check: 1 error(s)" in out.stdout, out.stdout
+
+
+def test_a_file_still_on_the_backlog_and_clean_javascript_pass(tmp_path):
+    out = _check(_js_client(tmp_path, {"lib/twice.js": "// @ts-nocheck T-4123 backlog\n" + BAD_JS,
+                                       "lib/plain.js": "/** @param {number} n */\nexport const half = (n) => n / 2;\n"}))
+    assert out.returncode == 0, out.stdout
+    assert "[PASS] web JSDoc check:" in out.stdout and "0 errors (tsconfig.checkjs.json, checkJs)" in out.stdout
+
+
+def test_the_client_has_the_jsdoc_config_and_the_full_gate_runs_the_check_after_the_build(tmp_path):
+    cfg = json.loads((ROOT / "core" / "web" / "tsconfig.checkjs.json").read_text(encoding="utf-8"))
+    assert cfg["extends"] == "./tsconfig.json" and cfg["compilerOptions"]["checkJs"] is True
+    assert "lib/**/*" in cfg["include"]
+    main = json.loads((ROOT / "core" / "web" / "tsconfig.json").read_text(encoding="utf-8"))["compilerOptions"]
+    assert main["strict"] is True and main["allowJs"] is True                # .ts / .tsx stay strict, as next build
+    from gate_harness import job_table
+    job = job_table(tmp_path).jobs["webtsc"]
+    assert job.deps == ("clientbuild",), job
+    assert job.command == ("run", "web type check", "$WEB/core/web", "timeout", "300", "node",
+                           "$WEB/scripts/web-typecheck.cjs", "."), job.command

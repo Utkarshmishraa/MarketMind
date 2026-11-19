@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 // T-586 follow-up + T-1565 (owner 24 Oct, data-architecture review steps 2, 4, 5): ONE reader of the backends per
 // browser, not per tab. Every MIA tab of this origin runs a hub; the hubs elect ONE leader over a BroadcastChannel with
 // a heartbeat (the oldest VISIBLE tab; with every tab hidden, the oldest tab). The leader alone fetches (through the one
@@ -299,7 +300,7 @@ export function getDataHub() {
       EventSource: window.EventSource, document, window, origin: window.location.origin, now: hubClock(window),
       setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window),
       setInterval: window.setInterval.bind(window), clearInterval: window.clearInterval.bind(window)});
-    // the header's Refresh (lib/mia-refresh.js) reads fresh: registered first, so the kept answers are gone before any
+    // the header's Refresh (lib/mia-refresh.ts) reads fresh: registered first, so the kept answers are gone before any
     // page's own refresh listener re-reads
     window.addEventListener(MIA_REFRESH_EVENT, () => browserHub && browserHub.dropAll());
     // a write this tab made (api-client's BACKEND_WRITE_EVENT) can change any read: the next read of each is a request,

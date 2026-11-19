@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 
 from ideas import desk_view
+from ideas import desk_view_words
 from ideas.alerts import facts
 from ideas.ideas import desk_action, paper_only
 from ideas.ideas.option_lane import execution, expansion, fire, record, runner, shock, watch
@@ -87,7 +88,7 @@ def test_in_paper_mode_a_passing_decision_is_tracked_as_an_alert_but_raises_none
     verdict = desk_action.verdict(item, "items")
     assert verdict["desk_action"] == desk_action.WATCH and verdict["watch_reason"] == paper_only.LANE_REASON
     row = desk_view.idea_row({**paper_only.stamp(dict(item)), **verdict}, "items")
-    assert row["status"] == "Paper" and row["band"] == desk_view.WATCH and row["why"].startswith("Paper: this rule")
+    assert row["status"] == "Paper" and row["band"] == desk_view_words.WATCH and row["why"].startswith("Paper: this rule")
     # one record per leg, as an alert: the next close decides nothing again
     assert [r for r in asyncio.run(runner.run_bar_close(_at(10, 36, 2), _deps(store, _at(10, 36, 2), pending,
                                                                                mode=watch.PAPER_MODE)))

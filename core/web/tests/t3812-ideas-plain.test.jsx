@@ -11,7 +11,7 @@ import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {groupByReason, groupHead, moodView, rowTitle} from '../components/desk/desk-view-model.js';
 import {MOOD_INDICES_KEY} from '../hooks/useMood';
 import {installMiniDom} from './support/mini-dom.js';
-import {readFold, writeFold} from '../lib/ui-core/viewer-prefs.js';
+import {readFold, writeFold} from '../lib/ui-core/viewer-prefs';
 import {NIFTY_MOOD, STOCK_MOOD} from './fixtures/mood-insights.js';
 
 const NOW = Date.parse('2026-11-17T08:25:00+05:30');   // Tue 17 Nov, before the open

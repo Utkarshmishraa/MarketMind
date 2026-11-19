@@ -332,10 +332,27 @@ def _file_rows(path: Path) -> int:
     return 1
 
 
+def _in_regular_session(local, minutes):
+    """T-4121: per row, is the bar inside its date's regular session [open, close] (shared.session, CM_NONCAS, the
+    era of the date; a date no era covers keeps no bar: fail closed)."""
+    import shared.session
+    sched = shared.session.load()
+    days = local.dt.date
+    bounds = {}
+    for day in days.dropna().unique():
+        w = sched.window(day, "CM_NONCAS", any_day=True)
+        bounds[day] = (w[0].hour * 60 + w[0].minute, w[1].hour * 60 + w[1].minute) if w else (1, 0)
+    lo = days.map({d: b[0] for d, b in bounds.items()}).fillna(1)
+    hi = days.map({d: b[1] for d, b in bounds.items()}).fillna(0)
+    return (minutes >= lo) & (minutes <= hi)
+
+
 def sanitize(frame, intraday: bool = True):
     """Owner 19 Oct ("sanitize the market data we have as per our need"): one layout for every bar file. Prices are
-    never changed: duplicates (same symbol and time) are dropped, rows are sorted, bars outside 09:15-15:30 IST are
-    dropped, and a flat bar with zero volume is FLAGGED (suspect=True), not removed."""
+    never changed: duplicates (same symbol and time) are dropped, rows are sorted, bars outside the day's regular
+    session (T-4121: shared.session, the CM_NONCAS continuous window of the bar's own date, open and close bar
+    included: 09:15-15:30 IST in every era so far) are dropped, and a flat bar with zero volume is FLAGGED
+    (suspect=True), not removed."""
     import pandas as pd
     if frame is None or frame.empty:
         return frame
@@ -343,7 +360,7 @@ def sanitize(frame, intraday: bool = True):
     stamp = pd.to_datetime(out["ts"], utc=True, errors="coerce")
     local = stamp.dt.tz_convert("Asia/Kolkata")
     minutes = local.dt.hour * 60 + local.dt.minute
-    keep = stamp.notna() & ((minutes >= 555) & (minutes <= 930) if intraday else True)
+    keep = stamp.notna() & (_in_regular_session(local, minutes) if intraday else True)
     out = out[keep]
     out["suspect"] = (out["open"] == out["high"]) & (out["high"] == out["low"]) & (out["low"] == out["close"])         & (out["volume"].fillna(0) == 0)
     return out.sort_values(["symbol", "ts"]).reset_index(drop=True)

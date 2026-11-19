@@ -27,6 +27,7 @@ export function durationOrNull(seconds) {
 
 // T-2113: `stale` = the source's own verdict (e.g. the Tracker day net: a price older than its quote age in the session);
 // true marks the value STALE whatever its age here, so a page never calls a figure fresh that its source calls stale.
+/** @param {{asOf?: any, now?: any, staleAfterS?: any, closed?: boolean, stale?: boolean}} [opts] */
 export function ageOf({asOf, now, staleAfterS, closed = false, stale = false} = {}) {
   const at = toMs(asOf);
   const clock = toMs(now);

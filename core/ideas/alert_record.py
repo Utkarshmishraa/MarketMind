@@ -81,15 +81,15 @@ def record_kind(rec: Mapping) -> str | None:
 
 def item_kind(item: Mapping) -> str | None:
     """The kind of one Ideas queue item (an idea alert's inbox row)."""
-    from ideas.ideas import desk_action
+    from ideas.ideas import desk_row_kinds
     from ideas.ideas.priority_list import family_of
-    pay = desk_action._pay(dict(item))
+    pay = desk_row_kinds._pay(dict(item))
     contract = pay.get("contract") if isinstance(pay.get("contract"), dict) else {}
-    lane = desk_action.asset_lane(dict(item))
-    index = True if lane == desk_action.INDEX_OPTION else False if lane in (desk_action.STOCK_OPTION, desk_action.STOCK) else None
-    kind = desk_action.kind_of(dict(item))
+    lane = desk_row_kinds.asset_lane(dict(item))
+    index = True if lane == desk_row_kinds.INDEX_OPTION else False if lane in (desk_row_kinds.STOCK_OPTION, desk_row_kinds.STOCK) else None
+    kind = desk_row_kinds.kind_of(dict(item))
     return kind_key(family_of(dict(item)), index, _contract(kind, contract.get("tradingsymbol"), contract.get("option_type")),
-                    desk_action.sign_of(dict(item)) < 0)
+                    desk_row_kinds.sign_of(dict(item)) < 0)
 
 
 # ── the grouped table (pure) ─────────────────────────────────────────────────────────────────────────────────────

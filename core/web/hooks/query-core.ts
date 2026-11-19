@@ -3,7 +3,7 @@
 // - polls use refetchInterval with refetchIntervalInBackground false, so React Query's focusManager pauses them while
 //   the tab is hidden (document visibilitychange) and resumes them when it is visible again;
 // - `select` hands a component only its slice, and it re-renders only when that slice changes;
-// - reads go through lib/get-json.js (the one JSON read: the tab's data hub, one leader tab per browser, ETag 304s and
+// - reads go through lib/get-json.ts (the one JSON read: the tab's data hub, one leader tab per browser, ETag 304s and
 //   list deltas underneath, the request telemetry of lib/api-client backendFetch).
 import {useContext, useEffect, useSyncExternalStore} from 'react';
 import {QueryClientContext, useQuery, type QueryClient, type UseQueryResult} from '@tanstack/react-query';
@@ -37,6 +37,7 @@ export const QUERY_KEYS = {
   aiModel: ['ai-model'] as const,   // T-1221: GET /ai/model on the server (hooks/useAiModel.ts)
   aiRounds: ['ai-model-rounds'] as const,   // T-3650: GET /ai/model/rounds on the server (hooks/useAiRounds.ts)
   news: (params: Record<string, string | number | boolean>) => ['news', params] as const,
+  drishtiIntel: (days: number) => ['broker', '/api/broker/news/drishti/intelligence', days] as const,   // T-4119
   // Trades (owner 8 Nov 2026: its one view is hooks/useTradesView.ts) and Market insight (hooks/useMarketInsight.ts); the
   // positions are a dataset (DATASET keys below)
   personalTrade: (id: string, rev: string) => ['tracker-personal-trades', 'trade', id, rev] as const,   // T-2241: one closed trade's file
@@ -77,7 +78,7 @@ export const POLL_DEFAULTS = {
 
 // ── T-586 follow-up (owner 24 Oct): ONE shared hook per dataset, ONE poller per browser ────────────────────────────
 // Every page, the shell and the Charts list read these datasets through useDataset(name) (canonical key DATASET_KEYS
-// [name]; no page keeps a copy of its own). Each read goes through lib/get-json.js -> the tab's data hub: the leader tab
+// [name]; no page keeps a copy of its own). Each read goes through lib/get-json.ts -> the tab's data hub: the leader tab
 // of the browser fetches (ETag / delta) and broadcasts, so N tabs make one request per period; a broadcast answer lands
 // in every tab's cache at once (useDataHubBridge). Push first: while the Orchestrator event stream is open, a dataset an
 // event names (desk-poll.js CHANGE_PATHS) polls only at PUSH_SAFETY_MS and its change event re-reads it at once. Polls

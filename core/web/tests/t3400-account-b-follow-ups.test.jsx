@@ -6,7 +6,7 @@
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {AuctionWarning} from '../components/portfolio/PortfolioPage.jsx';
-import {TRADES_KPI_HELP, TODAY_LABEL, dayWords, totalsKpis} from '../lib/trade-totals.js';
+import {TRADES_KPI_HELP, TODAY_LABEL, dayWords, totalsKpis} from '../lib/trade-totals';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/trades', useRouter: () => ({push: () => {}}),
   useSearchParams: () => new URLSearchParams('')}));

@@ -1,7 +1,7 @@
 // T-1612 (owner 24 Oct 2026: the Development board means something to a trader, not a Jira table): the view logic in
-// lib/dev-board-view.js. Fixed clock; board rows shaped like GET /development/board items.
+// lib/dev-board-view.ts. Fixed clock; board rows shaped like GET /development/board items.
 import {describe, expect, it} from 'vitest';
-import {AREAS, boardView, latestDate, daysSince, plainTitle, areaOf, goalOf, recommendation, viewRow, ageText, recordedDay} from '../lib/dev-board-view.js';
+import {AREAS, boardView, latestDate, daysSince, plainTitle, areaOf, goalOf, recommendation, viewRow, ageText, recordedDay} from '../lib/dev-board-view';
 import {internalTokens} from '../lib/ui-core/plain-words.js';
 
 const NOW = Date.parse('2026-10-24T12:00:00+05:30');

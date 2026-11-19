@@ -74,3 +74,11 @@ def test_a_stock_nothing_is_known_of_answers_empty(tmp_path):
     http, kite = client(tmp_path)
     body = http.get("/api/market/recorded", params={"symbol": "NOPE", **RANGE}).json()
     assert body["token"] is None and body["bars"] == {"minute": [], "5minute": [], "day": []} and not kite.candle_cache.asked
+
+
+def test_t4119_one_interval_reads_only_that_interval(tmp_path):
+    """T-4119: the News page's Drishti view asks day closes only; the old route sent a month of minute bars per name."""
+    http, kite = client(tmp_path)
+    body = http.get("/api/market/recorded", params={"symbol": "SBIN", "interval": "day", **RANGE}).json()
+    assert body["bars"] == {"day": []} and {a[1] for a in kite.candle_cache.asked} == {"day"}
+    assert http.get("/api/market/recorded", params={"symbol": "SBIN", "interval": "week", **RANGE}).status_code == 422

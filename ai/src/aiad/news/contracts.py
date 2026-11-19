@@ -69,7 +69,7 @@ class SymbolEvidence(BaseModel):
     model_config = ConfigDict(extra="forbid")
     symbol: str
     name: str
-    where: Literal["headline", "summary"]
+    where: Literal["headline", "summary", "provider"]   # T-4118: provider = the news provider linked it (Drishti)
     confidence: Literal["high", "medium"]
 
 
@@ -141,6 +141,9 @@ class NewsEvidence(BaseModel):
     market_cap_bucket: str = "LARGE"
     india_impact: list[dict[str, str]] = Field(default_factory=list)
     rank_score: float = 0.0
+    # T-4118: the news provider's own sentiment label, kept as given (Drishti: positive / negative / neutral); None for
+    # every other source. Never mapped onto the rule-based labels (aiad.news.labels).
+    provider_sentiment: str | None = Field(default=None, max_length=20)
     topic: str | None = None   # T-3609: an official filing's topic from its subject line (aiad.news.taxonomy); None otherwise
     # T-3099, set on a read, never stored. detail: SOURCE_TEXT = `summary` is the feed's own text; HEADLINE_ONLY = the
     # feeds gave only the headline. published_at is the newest report's time, first_reported_at the oldest's.

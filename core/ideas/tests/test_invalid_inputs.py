@@ -24,6 +24,7 @@ from ideas import option_guide as og
 from ideas import risk_budget as rb
 from ideas.ideas import early_exit as ee
 from ideas.ideas import liquidity, picks_rows, picks_scoring, risk_gate
+from ideas.ideas import quote_rules
 from shared.session import IST
 from shared.contracts.bar import Bar
 
@@ -312,7 +313,7 @@ def test_liquidity_control_clean_quote_is_ok():
 def test_liquidity_bad_leg_field_is_never_ok(field, value):
     q = liquidity.build_quote(chain(ce=leg(**{field: value})), CONTRACT, LIMITS, LQ_NOW)
     assert q["verdict"] in ("NO_QUOTE", "THIN"), (field, value, q["verdict"])
-    assert liquidity.block_reason(q) is not None
+    assert quote_rules.block_reason(q) is not None
 
 
 @bad
@@ -383,7 +384,7 @@ def test_real_quote_path_is_not_the_conftest_stub():
                          ids=["http503", "wrong-symbol", "string-body", "list-body", "empty-body", "network-error"])
 def test_real_quote_path_fails_closed_on_unusable_chains(body, code, boom):
     q = _real_quote(body, code, boom)
-    assert q["verdict"] == "NO_QUOTE" and liquidity.block_reason(q).startswith("Liquidity NO_QUOTE")
+    assert q["verdict"] == "NO_QUOTE" and quote_rules.block_reason(q).startswith("Liquidity NO_QUOTE")
 
 
 @pytest.mark.parametrize("symbol", [None, "", "bad symbol!", "x" * 40, 123])

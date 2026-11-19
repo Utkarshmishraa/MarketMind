@@ -11,13 +11,13 @@ import Shell, {pageViewportBounds} from '../components/shell/Shell.jsx';
 import Strip, { clockView, istHeaderClock } from '../components/shell/Strip.jsx';
 import { indicesView, kiteChip, marketPanelView, sessionView } from '../components/shell/market-panel.js';
 import { INDEX_LIST } from '../lib/indices.js';
-import { openRiskTotal as openRiskView } from '../lib/open-risk.js';
+import { openRiskTotal as openRiskView } from '../lib/open-risk';
 import { documentTitleFor, isTypingTarget, PAGES, pageFor, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
 import { NO_ORDERS_LINE, countdown, phaseShort } from '../components/shell/model.js';
-import { shellPhase } from '../lib/session-phase.js';
+import { shellPhase } from '../lib/session-phase';
 import { INDICES_SESSION_MS, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
 import { servedReadiness } from './support/served-readiness.js';
-import { OFF_MARKET_POLL_MS } from '../lib/poll-cadence.js';
+import { OFF_MARKET_POLL_MS } from '../lib/poll-cadence';
 import {datasetQuery, QUERY_KEYS} from '../hooks/query-core';
 import { configContext } from './support/config-context.js';
 
@@ -158,7 +158,7 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
     expect(pageTabs('/system', '', true).map(t => t.label)).toEqual(['Health', 'Kite and accounts', 'Settings', 'Logs', 'Dev board']);
     expect(pageTabs('/system', '', true).find(t => t.active).label).toBe('Health');
     expect(pageTabs('/ai', '', true)).toEqual([]);
-    expect(pageTabs('/news', 'tab=knowledge', true).map(t => t.label)).toEqual(['India', 'World', 'Insights']);   // T-2448: no Knowledge tab; UI refinement section 19: Insights
+    expect(pageTabs('/news', 'tab=knowledge', true).map(t => t.label)).toEqual(['India', 'World', 'Insights', 'Drishti']);   // T-2448: no Knowledge tab; UI refinement section 19: Insights; T-4119: Drishti
     expect(pageTabs('/system', '', false).map(t => t.label)).not.toContain('Dev board');
     expect(pageTabs('/system', '', true).map(t => t.label)).toContain('Dev board');
     expect(pageTabs('/trades?tab=holdings').find(t => t.active).label).toBe('Holdings');

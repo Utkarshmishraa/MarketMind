@@ -25,8 +25,7 @@ import sqlite3
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Callable
-from shared.contracts.indicators import ema
-from ideas.ideas.series import session_vwap
+from shared.contracts.indicators import ema, session_vwap
 from shared.session import IST
 from shared.contracts.bar import Bar
 from ideas import clock as clk
@@ -225,7 +224,8 @@ def _cause_vwap_ema(trade, bars, ctx):
     after = {i for i, b in enumerate(sess) if b.ts + ctx["step"] > trade["entry_at"]}
     if last not in after:
         return "no bar has closed since entry"
-    levels = (("VWAP", session_vwap(sess)),   # T-962: the one session VWAP (resets each IST session)
+    levels = (("VWAP", session_vwap([b.high for b in sess], [b.low for b in sess], [b.close for b in sess],   # T-962/T-4122
+                                    [b.volume for b in sess], [b.session for b in sess])),   # resets each IST session
               (f"EMA{cfg['ema_period']}", ema([b.close for b in sess], cfg["ema_period"])))
     hit = []
     for name, series in levels:
@@ -286,7 +286,8 @@ def _cause_index(trade, bars, ctx):
     n = cfg["confirm_bars"]
     if len(sess) < n + 1:
         return "no closed index bars"
-    vw = session_vwap(sess)   # T-962: the one session VWAP
+    vw = session_vwap([b.high for b in sess], [b.low for b in sess], [b.close for b in sess],   # T-962/T-4122: the one
+                     [b.volume for b in sess], [b.session for b in sess])                  # session VWAP
     side = lambda i: None if vw[i] is None else usign * (sess[i].close - vw[i])   # noqa: E731
     at_entry = [i for i, b in enumerate(sess) if b.ts + step <= trade["entry_at"]]
     if not at_entry or side(at_entry[-1]) is None:

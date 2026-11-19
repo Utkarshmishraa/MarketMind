@@ -19,7 +19,7 @@ def minutes(name: str) -> dict[str, dict[str, list]]:
     return by_day
 
 
-def crossings(name: str, level: float, after: str = "09:15", direction: str = "up") -> list[tuple[str, str, list]]:
+def crossings(name: str, level: float, after: str = "00:00", direction: str = "up") -> list[tuple[str, str, list]]:
     """First minute per session at/after `after` whose range reaches `level` coming from the other side."""
     found = []
     for day, bars in sorted(minutes(name).items()):

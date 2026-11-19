@@ -16,7 +16,7 @@
 import Link from 'next/link';
 import {istClock as hm, timestampAge} from '@/lib/ist-format';   // R11-26: the one IST clock (24-hour HH:MM)
 import {Fragment, lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {sameData} from '@/lib/ui-core/same-data.js';
+import {sameData} from '@/lib/ui-core/same-data';
 import {alertBox, checkedView, inSegment, membersOf, SEGMENTS, segmentCounts, visibleRows} from './alert-box';
 import {bellView, displayContract, newActNow, railRows} from './surfaces';
 import AlertHistory from './AlertHistory';

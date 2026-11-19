@@ -14,7 +14,6 @@ from ideas.candles import Candle, CandleBuffer, CandleManager
 from shared.contracts import indicators as MI
 from shared.contracts.bar import Bar
 from ideas.indicators import compute_snapshot, minimum_candles
-from ideas.ideas import series as S
 from collector import indicators as SE
 
 UTC = timezone.utc
@@ -151,7 +150,7 @@ def test_rsi_is_100_without_losses_not_none():
 def test_atr_is_none_until_the_wilder_seed_exists():
     rows = walk(60)
     bars = [Bar(T0 + timedelta(minutes=5 * i), o, h, l, c, 1) for i, (o, h, l, c) in enumerate(rows)]
-    a = S.atr(bars)
+    a = MI.atr([b.high for b in bars], [b.low for b in bars], [b.close for b in bars])
     assert a[:13] == [None] * 13 and a[13] == pytest.approx(ref_atr(rows)[13], abs=1e-9)
 
 
@@ -161,7 +160,6 @@ def test_shared_module_ideas_and_signal_engine_agree_on_ema_rsi_atr():
     rows = walk(1200)
     closes, highs, lows = [r[3] for r in rows], [r[1] for r in rows], [r[2] for r in rows]
     cs = candles(rows)
-    bars = [Bar(T0 + timedelta(minutes=5 * i), o, h, l, c, 1) for i, (o, h, l, c) in enumerate(rows)]
 
     def same(a, b, tol=1e-6):
         assert len(a) == len(b)
@@ -177,7 +175,6 @@ def test_shared_module_ideas_and_signal_engine_agree_on_ema_rsi_atr():
     same(SE.rsi_wilder(closes, 14), ref_rsi(closes))
     same(MI.rsi(closes, 14), ref_rsi(closes))
     same(SE.atr_wilder(highs, lows, closes, 14), ref_atr(rows))
-    same(S.atr(bars, 14), ref_atr(rows))
     snap = compute_snapshot(cs, "NIFTY")   # the Orchestrator snapshot reads the same shared maths
     assert snap.ema_200 == pytest.approx(ref_ema(closes, 200)[-1], abs=1e-6)
     assert snap.rsi == pytest.approx(ref_rsi(closes)[-1], abs=1e-6)

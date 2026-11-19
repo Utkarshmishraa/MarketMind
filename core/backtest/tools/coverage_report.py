@@ -256,7 +256,14 @@ def point_in_time(root: Path, config: dict) -> dict:
     bhav = root / str(pit.get("bhavcopy_dir") or "cm_bhavcopy")
     liquid = liquidity_universe(root, config)
     survivors = stored_universe(root, config)
+    from backtest.core import fo_eligibility
+    elig = fo_eligibility.universe(root, config)
     return {"nfo_catalogue_first_snapshot": first("nfo_options"),
+            # T-4128: the equity universe of each session from the NSE F&O bhavcopy (stock futures that day)
+            "fo_eod_eligibility": (None if elig is None else
+                                   {"file": str(elig.path), "first": str(elig.first), "last": str(elig.until),
+                                    "stocks": len(elig.runs), "selected": fo_eligibility.selected(config),
+                                    "basis": fo_eligibility.FO_EOD_FUTURES}),
             "total_market_first_snapshot": first(Path(str((config.get("fetch") or {}).get(
                 "total_market_catalogue") or "catalogue/nifty_total_market.json")).stem),
             "cm_bhavcopy_files": len(list(bhav.glob("*"))) if bhav.is_dir() else 0,

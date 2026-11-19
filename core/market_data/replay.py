@@ -21,6 +21,7 @@ import shared.session
 
 from market_data.options import IST
 from quote_tape import REPLAY_SOURCE, TAPE_FILES, TapeReplay
+from shared.observability.http_chain import install_http_chain
 
 MAX_REPLAY_QUOTES = 100   # the live route's per-call limit (chain.MAX_OPTION_QUOTES)
 
@@ -51,6 +52,9 @@ def create_replay_app(tape_dir: Path | str, clock: ReplayClock) -> FastAPI:
     tape = TapeReplay(paths)
     label = f"REPLAY of {session}: recorded quotes, Kite is never contacted"
     app = FastAPI(title="Insight data (REPLAY)")
+    # T-4131: the first app on the one HTTP chain (request lines, route budgets, error shape, security headers, body
+    # limit); no telemetry client: the REPLAY process writes no Operations rows
+    install_http_chain(app, service="market-data")
     app.state.tape, app.state.clock = tape, clock
 
     def replay_meta() -> dict:

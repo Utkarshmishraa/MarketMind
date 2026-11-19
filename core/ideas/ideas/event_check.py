@@ -287,7 +287,7 @@ def shared_inputs(*, events_dir: Path | None = None, calendar_path: Path | None 
     NFO universe, holidays, horizon sessions, the session schedule). T-927: a list annotation reads them once and
     passes the dict to every for_card(shared=...); for_card without it reads them itself. Raises on a read failure
     (the caller then lets each card read and report it, as before)."""
-    from market_events import store as me_store
+    from market_events import repository as me_store
     from market_events.sources import load_universe
     from shared.contracts import option_facts
     config = me_store.load_config()
@@ -349,11 +349,12 @@ def read_day_store(start: date, now: datetime, events_dir: Path | None = None) -
     """The market_events downloads dated from ``start`` for DAY_EVENTS_STORE_DAYS, as known at ``now`` (no look-ahead).
     (None, reason) when the store cannot be read or holds no download."""
     try:
-        from market_events import store as me_store
+        from market_events import repository as me_store
+        from market_events.service import events_between
         directory = Path(events_dir) if events_dir else me_store.data_dir()
         if not me_store.EventStore(directory).sources():
             return None, "no market event downloads are stored (the nightly market_events download has not run here)"
-        return me_store.events_between(start, start + timedelta(days=DAY_EVENTS_STORE_DAYS), as_of=now,
+        return events_between(start, start + timedelta(days=DAY_EVENTS_STORE_DAYS), as_of=now,
                                        directory=directory), None
     except Exception as exc:   # noqa: BLE001 - display input: unreadable is said, never "no event"
         return None, f"market event downloads unreadable ({type(exc).__name__})"
@@ -535,7 +536,7 @@ def forward_feed(symbols: Iterable[str], until: date, *, now: datetime, ban_stor
     """The forward_events feed for ``symbols`` from today (IST) to ``until``, plus each symbol's next listed expiry
     (so the caller can set its horizon) and the master rows of ``tradingsymbols``. ``ban_store``:
     ideas.ban_list.BanListStore (None = the ban list is UNKNOWN). Raises only on a broken config (the router says so)."""
-    from market_events import store as me_store
+    from market_events import repository as me_store
     from shared.contracts import forward_events as fe
     from shared.contracts import forward_view, option_facts
     day = now.astimezone(IST).date()

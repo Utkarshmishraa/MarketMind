@@ -76,7 +76,7 @@
       const r = await fetchFn(target, init);
       if (r.status === 304 && memo) { memo.notModified += 1; return memo.data; }
       if (!r.ok) {
-        const err = new Error(`HTTP ${r.status}`);
+        const err = /** @type {Error & {status?: number, detail?: string}} */ (new Error(`HTTP ${r.status}`));
         err.status = r.status;
         try { const b = await r.json(); if (b && b.detail) err.detail = String(b.detail); } catch { /* no JSON body */ }
         throw err;

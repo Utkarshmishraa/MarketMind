@@ -61,7 +61,7 @@ def _reader():
 
 def registered_end(registered: str) -> datetime:
     """The end of the registered day (IST): an item first seen by then is never a unit."""
-    from market_events.store import IST
+    from shared.session import IST
     return datetime.combine(date.fromisoformat(registered) + timedelta(days=1), datetime.min.time(), IST)
 
 
@@ -100,7 +100,7 @@ def run(root: Path) -> dict:
     from backtest import research_rules as rr
     from backtest import trial_ledger
     from backtest.research import search_correction as sc
-    from market_events.store import events_between
+    from market_events.service import events_between
     from shared.contracts.session_date import ist_today
     prereg_bytes = es.PREREGISTRATION.read_bytes()
     prereg = json.loads(prereg_bytes)

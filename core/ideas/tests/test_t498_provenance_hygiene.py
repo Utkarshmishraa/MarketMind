@@ -14,7 +14,8 @@ from ideas.ideas.option_levels import atr_levels, level_inputs, levels_from_inpu
 from shared.contracts.option_contract import Contract
 from shared.contracts.ideas_params import load_params
 from shared.session import IST
-from ideas.ideas.store import APPEND_ONLY_MESSAGE, IdeaStore
+from ideas.ideas.store import IdeaStore
+from ideas.ideas.store_schema import APPEND_ONLY_MESSAGE
 
 LEVELS = load_params()["option_levels"]
 CONTRACT = Contract("X26OCT105CE", 105, "X", date(2026, 10, 27), 105.0, "CE", 100)

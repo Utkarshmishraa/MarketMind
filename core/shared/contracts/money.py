@@ -1,7 +1,7 @@
 """T-2823: the ONE server money formatter (every service's plain text: reasons, card lines, alert texts, briefs).
 
 Rupees are written with the rupee sign and Indian digit grouping, the same as the web client's ``numberText(v, '₹')``
-(core/web/lib/ui-core/fact-format.js): a minus sign (U+2212) for a loss, whole rupees from ₹100 up, paise kept below
+(core/web/lib/ui-core/fact-format.ts): a minus sign (U+2212) for a loss, whole rupees from ₹100 up, paise kept below
 ₹100. A price (a premium, an entry, a stop) keeps its paise at any size. Display only: nothing here changes a value.
 """
 from __future__ import annotations

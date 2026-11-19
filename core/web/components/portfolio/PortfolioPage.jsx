@@ -29,7 +29,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
 import {ContractLink} from '@/components/chart/quick-view-context';
 import {useShellSession} from '@/lib/shell-session';
-import {beforeOpenLine} from '@/lib/ui-core/empty-words.js';
+import {beforeOpenLine} from '@/lib/ui-core/empty-words';
 
 // T-913: the session state comes from the one client session check (lib/trading-window marketSession over the schedule +
 // holiday calendar of GET /api/ideas/config-context). An unknown session (schedule unreadable) counts as open.

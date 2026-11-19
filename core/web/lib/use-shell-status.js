@@ -76,7 +76,7 @@ export function useShellStatus() {
   // T-1431: the config/context read THROWS when it fails, so the last good answer is kept and re-read every 10 s
   const contextQuery = useQuery({queryKey: QUERY_KEYS.configContext, queryFn: () => fetchConfigContext(),
     staleTime: 15_000, refetchOnWindowFocus: false, retry: false, refetchInterval: shellContextRefetch});
-  // T-3111: read on a timer too, also while hidden: the tab must learn that a new build went live (Shell, lib/build-watch.js)
+  // T-3111: read on a timer too, also while hidden: the tab must learn that a new build went live (Shell, lib/build-watch.ts)
   const machineQuery = useQuery({queryKey: QUERY_KEYS.shellMachine, queryFn: fetchShellMachine,
     staleTime: 15_000, refetchOnWindowFocus: false, retry: false, refetchInterval: BUILD_WATCH_MS, refetchIntervalInBackground: true});
   const operationsQuery = useDataset('shellHealth', {select: shellHealthOf});   // T-1697 / T-2509: the board's header facts
@@ -131,6 +131,6 @@ export function useShellStatus() {
     operations: operationsQuery.data, operationsPending: operationsQuery.isPending, operationsError: operationsQuery.isError,
     // T-2132: what the failed health read answered (the front door's 503 names a service that is not answering)
     operationsErrorInfo: operationsQuery.isError && operationsQuery.error
-      ? {status: operationsQuery.error.status ?? null, message: String(operationsQuery.error.message || '')} : null,
+      ? {status: /** @type {any} */ (operationsQuery.error).status ?? null, message: String(operationsQuery.error.message || '')} : null,
     busy, reload};
 }

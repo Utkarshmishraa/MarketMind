@@ -17,7 +17,7 @@ it cannot show IV changes, so variant A is judged on the REAL_OPTION layer first
 
 Exit simulation reuses ideas.ideas.lifecycle.step_option (stop_first ambiguous bars, gap-through-stop fills
 at the open) on 1-minute premium bars after the activation bar. Every trade still open is closed at the close of
-the last bar ending by SESSION_EXIT (config/early_exit.yaml last_exit_ist 15:15). Costs: option_charges.costs_for
+the last bar ending by session_exit (config/early_exit.yaml last_exit_ist "INDEX.close", shared.session). Costs: option_charges.costs_for
 (config/costs.yaml, 1 lot; slippage = its fallback % of premium per side). Every multiple and time below that is not
 from a cited source is marked "to calibrate".
 
@@ -48,7 +48,17 @@ from shared.contracts.option_facts import bs_price, implied_vol
 from shared.session import IST
 from shared.contracts.bar import Bar
 
-SESSION_EXIT = time(15, 15)          # config/early_exit.yaml last_exit_ist (repo value)
+SESSION_EXIT_AT = "INDEX.close"     # config/early_exit.yaml last_exit_ist (repo value), a shared.session anchor (T-4121)
+
+
+def session_exit(day: date) -> time:
+    """T-4121: the last exit of ``day`` from the session owner (the index continuous close of the day's era: 15:15
+    from 3 Aug 2026, 15:30 before it and from 7 Dec 2026); was a copied time(15, 15)."""
+    import shared.session
+    t = shared.session.resolve_time(SESSION_EXIT_AT, day)
+    if t is None:
+        raise shared.session.ScheduleError(f"no session era covers {day}: no last exit")
+    return t
 
 
 @functools.lru_cache(maxsize=None)
@@ -140,7 +150,7 @@ class Candidate:
     targets: list[float]
     spot_activation: float
     atr: float
-    premium: list[Bar]               # 1-minute premium bars after the activation bar, ending by SESSION_EXIT
+    premium: list[Bar]               # 1-minute premium bars after the activation bar, ending by session_exit(day)
     # T-596 (D-19): the IDEA's underlying invalidation and the underlying 1-minute path over the same window
     u_invalidation: float | None = None
     underlying: list[Bar] = field(default_factory=list)
@@ -249,7 +259,7 @@ def variant_levels(c: Candidate, spec: dict, params: dict) -> tuple[float, list[
     else:
         _o, _close, _mins = fo_session(c.activated_at.date())
         scale = math.sqrt(minutes_left(c.activated_at, _close) / _mins) if spec.get("sqrt") else 1.0
-        decay = DECAY_SHARE * minutes_left(c.activated_at, SESSION_EXIT) if pricing == "activation_decay" else 0.0
+        decay = DECAY_SHARE * minutes_left(c.activated_at, session_exit(c.activated_at.astimezone(IST).date())) if pricing == "activation_decay" else 0.0
         got = levels_at(c.entry, c.spot_activation, c.contract, c.activated_at, c.atr, params, min(scale, 1.0), decay)
         if got is None:
             return "no valid ladder"
@@ -275,7 +285,7 @@ def _idea(c: Candidate, stop: float, targets: list[float]) -> Idea:
 
 
 def run_lifecycle(c: Candidate, stop: float, targets: list[float], params: dict) -> tuple[float, str, list]:
-    """(exit price, reason, events) of step_option over the window; open at SESSION_EXIT -> last close."""
+    """(exit price, reason, events) of step_option over the window; open at session_exit -> last close."""
     idea = _idea(c, stop, targets)
     for bar in c.premium:
         step_option(idea, bar, 1, params)
@@ -539,7 +549,9 @@ class Acc:
         return out
 
 
-TIME_BUCKETS = (("09:15-10:30", "09:15", "10:30"), ("10:30-12:30", "10:30", "12:30"), ("12:30-15:15", "12:30", "15:16"))
+# (label, from, to) on the activation's HH:MM; the first bucket runs from the open (nothing activates before it, so its
+# lower bound is the day's start, not a copied session time; T-4121)
+TIME_BUCKETS = (("09:15-10:30", "00:00", "10:30"), ("10:30-12:30", "10:30", "12:30"), ("12:30-15:15", "12:30", "15:16"))
 
 
 def summarise(rows: list[dict], skipped: dict[str, int], with_base: bool = False) -> dict:

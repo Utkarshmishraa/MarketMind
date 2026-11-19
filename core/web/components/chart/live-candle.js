@@ -15,7 +15,7 @@
 // session or an answer for another day: no bucket, so no forming candle (the closed candles stay drawn and the chart says
 // so, liveCandleNote), never a guessed bucket.
 import { istNow } from '@/lib/market-calendar.js';
-import { sessionTimes } from '@/lib/session-phase.js';
+import { sessionTimes } from '@/lib/session-phase';
 import { shellSessionSnapshot } from '@/lib/shell-session';
 import { INTERVAL_SECONDS } from './model';
 

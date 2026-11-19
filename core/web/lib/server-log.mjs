@@ -72,7 +72,7 @@ export function createWebLog({write = (text) => process.stdout.write(`${text}\n`
     const seen = open.get(key);
     if (seen) { seen.count += 1; return false; }
     if (open.size >= MAX_KEYS) {
-      const [oldKey, oldest] = open.entries().next().value;
+      const [oldKey, oldest] = /** @type {[any, any]} */ (open.entries().next().value);
       close(oldest).forEach(emit);
       open.delete(oldKey);
     }

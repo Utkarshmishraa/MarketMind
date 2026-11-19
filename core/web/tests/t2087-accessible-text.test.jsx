@@ -6,7 +6,7 @@ import PageHeader from '../components/ui/PageHeader';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/home', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams('')}));
 vi.mock('../components/CardGuide', () => ({default: () => null, PageAbout: () => null}));
-vi.mock('../lib/get-json.js', () => ({getJson: () => new Promise(() => {})}));
+vi.mock('../lib/get-json', () => ({getJson: () => new Promise(() => {})}));
 vi.mock('@/lib/use-shell-status', () => ({useShellStatus: () => ({session: undefined, at: 0, busy: false, reload: () => {}, machine: {access: 'owner'}, operations: null})}));
 
 describe('T-2087 hidden accessible duplicates are distinct from visible text', () => {

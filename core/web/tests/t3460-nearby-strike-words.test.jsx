@@ -4,7 +4,7 @@
 import {describe, expect, it, vi} from 'vitest';
 import {renderWithQuery} from './support/render-query.jsx';
 import {cardDetail} from '../components/backtesting/day-review';
-import {ideaMatchLine, nearbyText} from '../lib/idea-match-words.js';
+import {ideaMatchLine, nearbyText} from '../lib/idea-match-words';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/trades', useRouter: () => ({push: () => {}}),
   useSearchParams: () => new URLSearchParams('')}));

@@ -10,7 +10,9 @@ from __future__ import annotations
 import pytest
 
 from ideas import ai_validation, alert_review
-from ideas.ideas.store import REENTRY_KEY, IdeaStore
+from ideas import alert_review_tags
+from ideas.ideas.store import IdeaStore
+from ideas.ideas.store_schema import REENTRY_KEY
 from ideas.tests.test_monitor_links import at, make_idea
 from ideas.tests.test_t1315_contract_owner import _inbox_types, _pass
 
@@ -104,7 +106,7 @@ def test_reentry_after_stop_flaw_tag():
     assert out["h-2"]["earlier_stopped"] == "h-1" and out["h-2"]["stop_at"] == "10:37"
     assert out["h-1"] == {} and out["h-ce"] == {}
     ev = {"reentry": out["h-2"]}
-    assert alert_review.tag_reentry(ev, None, {})["status"] == alert_review.TAGGED
-    assert alert_review.tag_reentry({"reentry": {}}, None, {})["status"] == alert_review.CLEAR
-    assert alert_review.tag_reentry({"reentry": None}, None, {})["status"] == alert_review.UNAVAILABLE
-    assert "REENTRY_AFTER_STOP" in alert_review.TAG_ORDER and alert_review.TAG_DEFINITIONS == "flaw_tags/2"
+    assert alert_review_tags.tag_reentry(ev, None, {})["status"] == alert_review_tags.TAGGED
+    assert alert_review_tags.tag_reentry({"reentry": {}}, None, {})["status"] == alert_review_tags.CLEAR
+    assert alert_review_tags.tag_reentry({"reentry": None}, None, {})["status"] == alert_review_tags.UNAVAILABLE
+    assert "REENTRY_AFTER_STOP" in alert_review_tags.TAG_ORDER and alert_review.TAG_DEFINITIONS == "flaw_tags/2"

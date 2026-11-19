@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 
-from ideas.ideas import store as store_mod
+from ideas.ideas import store_reads as store_mod
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_t236_session_outcomes import ACT, DAY, STOP, T1, WATCH, at, make, store
 

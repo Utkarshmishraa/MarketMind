@@ -112,7 +112,7 @@ export function alertsToday(stats) {
  *  on an earlier IST day names its day ("since Mon 12:34"); a last look later than now counts nothing. */
 export function newSince(times, since, now = null) {
   if (!Number.isFinite(since)) return {count: 0, at: '', text: ''};
-  if (Number.isFinite(now) && since > now) return {count: 0, at: '', text: ''};
+  if (Number.isFinite(now) && since > /** @type {any} */ (now)) return {count: 0, at: '', text: ''};
   const count = (Array.isArray(times) ? times : []).filter(t => Number.isFinite(t) && t > since).length;
   const earlier = Number.isFinite(now) && istDateKey(since) !== istDateKey(now);
   const at = earlier ? `${istDateWeekday(since).split(' ')[0]} ${istClock(since)}` : istClock(since);

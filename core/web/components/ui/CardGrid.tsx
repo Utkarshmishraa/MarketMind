@@ -11,16 +11,16 @@
 // "more" shows a card's extra detail in place; the title opens the drawer. Presentation only.
 import {useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {LAYOUT} from '@/lib/ui-layout.js';
-import {flowPlaces, fluidCols, gridColsFor, keepFlow, levelColumns, pageColsCap, placeCards} from '@/lib/ui-core/breakpoint.js';
+import {flowPlaces, fluidCols, gridColsFor, keepFlow, levelColumns, pageColsCap, placeCards} from '@/lib/ui-core/breakpoint';
 import {ageChip} from '@/lib/ui-core/age.js';
-import {applyOrder, foldSummary, moveBy, moveTo} from '@/lib/ui-core/viewer-prefs.js';
+import {applyOrder, foldSummary, moveBy, moveTo} from '@/lib/ui-core/viewer-prefs';
 import {useDrawer} from './Drawer';
 import {useAgeNow} from './use-now';
 import {UnavailableState} from './StateLine';
 import {useSavedOrder} from './use-viewer-prefs';
-import {URGENCY_WORDS} from '@/lib/ui-core/urgency-words.js';   // T-2875: the one urgency word set
+import {URGENCY_WORDS} from '@/lib/ui-core/urgency-words';   // T-2875: the one urgency word set
 import {usePageHelpLines} from './use-page-help';
-import {offMarketMode} from '@/lib/ui-core/session-mode.js';
+import {offMarketMode} from '@/lib/ui-core/session-mode';
 import {EmptySessionContext} from './EmptyState';
 import ProvenanceChip from './ProvenanceChip';
 import {provenanceChip} from '@/lib/ui-core/provenance.js';
@@ -58,7 +58,7 @@ export interface GridCard {
   provenance?: string | null;
   /** owner 4 Nov 2026 ("what are these cards, how do they work"): one plain line, what the card is and how it works.
    *  Owner 10 Nov 2026 (too many "?"): no "?" on the card; the line is in the page's "About this page" card guide
-   *  (lib/ui-core/page-help.js) and at the top of the card's drawer. Never on the face (T-2532). */
+   *  (lib/ui-core/page-help.ts) and at the top of the card's drawer. Never on the face (T-2532). */
   help?: string;
   /** UI refinement X3: an unbounded list (log lines, news, a long table) scrolls inside the card at
    *  layout.json grid.bodyMaxVh; every other card grows with its content */
@@ -66,7 +66,7 @@ export interface GridCard {
   /** UI refinement X20: the card has nothing to show yet; the grid gathers it into one "Nothing yet" line after the
    *  cards (its title names it) instead of a grid slot */
   empty?: boolean;
-  /** the page frame's order (lib/ui-core/page-frame.js rankCards): a lead card (the trader's own open trades) stays first */
+  /** the page frame's order (lib/ui-core/page-frame.ts rankCards): a lead card (the trader's own open trades) stays first */
   lead?: boolean;
 }
 

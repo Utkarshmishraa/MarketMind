@@ -3,7 +3,7 @@
 // not answering" 503 (lib/server/backend-unavailable.cjs) naming the decisions service by its compose name in the route
 // table (T-2508: "ideas"). Then every page shows this line (no alert service needed); it goes with the next answer. A
 // bad answer (500, unknown schema) is not an outage.
-// T-2507 (design 8.1): the System pill that also lived here is gone; the Ready chip (lib/readiness.js) replaced it.
+// T-2507 (design 8.1): the System pill that also lived here is gone; the Ready chip (lib/readiness.ts) replaced it.
 import {SERVICES} from '../../lib/front-door.cjs';
 
 const DOWN_TEXT = `The ${SERVICES.ideas.compose} service is not answering`;

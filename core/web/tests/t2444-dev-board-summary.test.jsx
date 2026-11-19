@@ -4,7 +4,7 @@
 // is read only when All tickets is open. SIMULATED rows, fixed clock; behaviour only (no layout values).
 import {describe, expect, it, vi} from 'vitest';
 import {renderWithQuery} from './support/render-query';
-import {boardView, listRows, truncationNote} from '../lib/dev-board-view.js';
+import {boardView, listRows, truncationNote} from '../lib/dev-board-view';
 
 const NOW = Date.parse('2026-10-30T06:00:00+05:30');
 const row = (id, state, title, extra = {}) => ({id, state, title, category: 'TASK', owner: 'Claude', reviewer: 'Codex',

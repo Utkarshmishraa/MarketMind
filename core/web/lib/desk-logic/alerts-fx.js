@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 "use strict";
 // T-341 (user 6 Oct 2026): urgent-event effects for trades the user HAS TAKEN (open positions from /monitor): stop hit / approaching,
 // early-exit warning, target approaching / hit, daily limit. The row pulses, a banner may stay until acknowledged and a short
@@ -97,7 +98,7 @@
       // T-2126 / T-2132 (alerts.yaml tiers.system): a service is down. CRITICAL whatever you hold: siren, banner, kept until
       // Seen. classify() never picks it (not about a held position); components/alerts-global/service-alerts.js plans it.
       SERVICE_DOWN:       {severity: 'critical', sound: 'siren',    banner: true,  hold: true,  stopRelated: true, label: 'A service is down'},
-      // T-3190 (alerts.yaml tiers.data): live data the collector lost. Its own urgency, watch (lib/urgency.js: warn -> the
+      // T-3190 (alerts.yaml tiers.data): live data the collector lost. Its own urgency, watch (lib/urgency.ts: warn -> the
       // alert box's act tier -> watch): one soft sound, no banner, kept until Seen; never a siren, never a restart. classify()
       // never picks it (not about a held position); components/alerts-global/service-alerts.js plans it.
       CAPTURE_LOSS:       {severity: 'warn',     sound: 'consider', banner: false, hold: true,  label: 'Live data lost'},

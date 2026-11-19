@@ -16,6 +16,7 @@ import yaml
 
 from backtest.tools import param_search as ps
 from ideas import research_loop as rl
+from ideas import research_drift
 from ideas.paper_ledger import PaperLedger, ledger_path
 
 NOW = datetime(2026, 11, 4, 20, 0, tzinfo=timezone(timedelta(hours=5, minutes=30)))   # after the close, fixed
@@ -147,9 +148,9 @@ def test_the_freeze_stops_the_search_before_any_family(search_env, tmp_path):
 
 # ── drift maths ────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_cluster_mean_and_gap_test_by_hand():
-    assert rl.cluster_mean([("a", 1.0), ("b", 3.0)]) == {"n": 2, "sessions": 2, "mean": 2.0, "se": 1.0}
-    assert rl.cluster_mean([("a", 1.0), ("a", 3.0)])["se"] is None                # one session: no spread
-    t = rl.gap_test({"mean": 0.0, "se": 1.0}, 1.96, 0.0)
+    assert research_drift.cluster_mean([("a", 1.0), ("b", 3.0)]) == {"n": 2, "sessions": 2, "mean": 2.0, "se": 1.0}
+    assert research_drift.cluster_mean([("a", 1.0), ("a", 3.0)])["se"] is None                # one session: no spread
+    t = research_drift.gap_test({"mean": 0.0, "se": 1.0}, 1.96, 0.0)
     assert t["gap"] == -1.96 and t["z"] == -1.96 and t["p"] == pytest.approx(0.05, abs=1e-3)
 
 
@@ -165,7 +166,7 @@ def test_drift_flags_a_real_gap_against_the_same_days_and_not_a_small_one():
     paper += [_unit(s, "OK", "PE", "RANGE", 0.1 + day[s] + 0.1 * (i % 3)) for s in days for i in range(4)]
     replay = [_unit(s, "BAD", "CE", "TREND_UP", 0.2 + day[s] + 0.1 * (i % 3), prov="REPLAY") for s in days for i in range(4)]
     replay += [_unit(s, "OK", "PE", "RANGE", 0.12 + day[s] + 0.1 * (i % 3), prov="REPLAY") for s in days for i in range(4)]
-    out = rl.drift(paper, replay, {"families": []}, min_n=30, q=0.10)
+    out = research_drift.drift(paper, replay, {"families": []}, min_n=30, q=0.10)
     rows = {(r["family"], r["regime"]): r for r in out["rows"]}
     bad, ok = rows[("BAD", "ALL")], rows[("OK", "ALL")]
     assert bad["basis"] == "REPLAY_SAME_SESSIONS" and bad["unit"] == "R"
@@ -182,14 +183,14 @@ def test_drift_falls_back_to_the_backtest_and_says_too_few():
     backtest = {"families": [{"family": "FAM", "side": "CE", "trades": 900, "expectancy_rs": 200.0,
                               "expectancy_ci": [150.0, 250.0],
                               "by_regime": [{"regime": "TREND_DOWN", "trades": 100, "expectancy_rs": 100.0}]}]}
-    out = rl.drift(paper, [], backtest, min_n=30, q=0.10)
+    out = research_drift.drift(paper, [], backtest, min_n=30, q=0.10)
     rows = {r["regime"]: r for r in out["rows"]}
     assert rows["ALL"]["basis"] == "BACKTEST_FAMILY" and rows["ALL"]["unit"] == "rupees"
     se = 50.0 / NormalDistZ()
     assert rows["ALL"]["reference"]["se"] == pytest.approx(se, rel=1e-4)
     assert rows["TREND_DOWN"]["basis"] == "BACKTEST_REGIME"
     assert rows["TREND_DOWN"]["reference"]["se"] == pytest.approx(se * math.sqrt(9), rel=1e-4)
-    few = rl.drift(paper[:10], [], backtest, min_n=30, q=0.10)
+    few = research_drift.drift(paper[:10], [], backtest, min_n=30, q=0.10)
     assert {r["status"] for r in few["rows"]} == {"INSUFFICIENT_SAMPLE"} and few["tested"] == 0
 
 

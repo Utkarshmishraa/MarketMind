@@ -4,7 +4,7 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {EmptySessionContext, EmptyState} from '../components/ui/EmptyState';
-import {beforeOpenLine, emptyLine, sessionWords} from '../lib/ui-core/empty-words.js';
+import {beforeOpenLine, emptyLine, sessionWords} from '../lib/ui-core/empty-words';
 import {holdingsKpis} from '../components/portfolio/holdings-template.jsx';
 import {extraKpis} from '../components/trades/trades-extras.js';
 import {MoversBody, SectorBars} from '../components/dashboard/parts.jsx';

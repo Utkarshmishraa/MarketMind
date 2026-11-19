@@ -4,7 +4,7 @@
 // SIMULATED answers; fetch is a stub; nothing reaches a service.
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {DAY_LOSS_PATH, buildControls, dayLossBody} from '../lib/session-controls.js';
+import {DAY_LOSS_PATH, buildControls, dayLossBody} from '../lib/session-controls';
 import {settingsGroups} from '../components/system/model.js';
 import {SettingsList, saveDayLoss} from '../components/system/EverySetting.jsx';
 

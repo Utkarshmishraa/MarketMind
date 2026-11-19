@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from ideas.api import create_app
 from ideas.ideas import liquidity, monitor
+from ideas.ideas import quote_rules
 from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_runtime import make_settings
@@ -135,19 +136,19 @@ def _thin_item(**over) -> dict:
 
 
 def test_hard_to_exit_thin_only_rule():
-    assert liquidity.thin_only(_thin_item()) is True
+    assert quote_rules.thin_only(_thin_item()) is True
     gate = _thin_item()["risk_gate"]
     for name in ("premium_chase", "quote_vs_levels", "fo_ban", "expiry"):
         failing = {**gate, "checks": gate["checks"] + [{"name": name, "status": "FAIL"}]}
-        assert liquidity.thin_only(_thin_item(risk_gate=failing)) is False, name
+        assert quote_rules.thin_only(_thin_item(risk_gate=failing)) is False, name
     unavailable = {**gate, "checks": gate["checks"] + [{"name": "historical_expectancy", "status": "UNAVAILABLE"}]}
-    assert liquidity.thin_only(_thin_item(risk_gate=unavailable)) is False
-    assert liquidity.thin_only(_thin_item(blocked_by=["INVALID_LEVELS"])) is False
-    assert liquidity.thin_only(_thin_item(liquidity={"verdict": "NO_QUOTE"})) is False
-    assert liquidity.thin_only(_thin_item(hard_to_exit=None)) is False
+    assert quote_rules.thin_only(_thin_item(risk_gate=unavailable)) is False
+    assert quote_rules.thin_only(_thin_item(blocked_by=["INVALID_LEVELS"])) is False
+    assert quote_rules.thin_only(_thin_item(liquidity={"verdict": "NO_QUOTE"})) is False
+    assert quote_rules.thin_only(_thin_item(hard_to_exit=None)) is False
     # T-2138: the Desk's take-or-watch rule decides what else holds the card, never the retired approval OVERRIDE state
-    assert liquidity.thin_only(_thin_item(approval={"state": "REFUSED", "never": ["x"], "override": []})) is True
-    assert liquidity.thin_only(_thin_item(test=True)) is False                       # Test data: never a trade
-    assert liquidity.thin_only(_thin_item(status="APPROVED")) is False               # not open
-    assert liquidity.thin_only(_thin_item(held_window_passed="Entry window passed")) is False
-    assert liquidity.thin_only(_thin_item(already_approved={"approved_at": None})) is False
+    assert quote_rules.thin_only(_thin_item(approval={"state": "REFUSED", "never": ["x"], "override": []})) is True
+    assert quote_rules.thin_only(_thin_item(test=True)) is False                       # Test data: never a trade
+    assert quote_rules.thin_only(_thin_item(status="APPROVED")) is False               # not open
+    assert quote_rules.thin_only(_thin_item(held_window_passed="Entry window passed")) is False
+    assert quote_rules.thin_only(_thin_item(already_approved={"approved_at": None})) is False

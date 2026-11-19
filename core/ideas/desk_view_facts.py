@@ -20,6 +20,7 @@ from datetime import date, datetime
 from typing import Any
 
 from ideas.ideas import desk_action, my_strategies
+from ideas.ideas import desk_row_kinds
 from shared.session import IST
 from shared.contracts.numeric import finite_number as _num
 from ideas.clock import hhmm_of
@@ -65,7 +66,7 @@ def rr_values(lv: dict, item: dict | None = None) -> list[float | None]:
     detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
     targets = [t if (_num(t) or 0) > 0 else None   # an unset target is stored as 0
                for t in (detail.get("targets") if isinstance(detail.get("targets"), list) else [])[:2]] or [lv.get("t1")]
-    side = "SELL" if desk_action.sign_of(item or {}) < 0 else "BUY"
+    side = "SELL" if desk_row_kinds.sign_of(item or {}) < 0 else "BUY"
     return reward_risk.per_target(lv.get("entry"), lv.get("stop"), targets, side)
 
 
@@ -101,7 +102,7 @@ def alert_vs_now(item: dict, lv: dict, ready: bool = False) -> str | None:
     if entry is None or now_in is None or entry <= 0:
         return None
     pct = (now_in - entry) / entry * 100
-    if ready and desk_action.sign_of(item) * pct < 0 and round(abs(pct), 1) > 0:
+    if ready and desk_row_kinds.sign_of(item) * pct < 0 and round(abs(pct), 1) > 0:
         where = "under" if pct < 0 else "over"
         return f"Ready · {abs(pct):.1f} % {where} the alert price: alert {entry:,.2f}, now {now_in:,.2f}"
     return f"Alert {entry:,.2f}, now {now_in:,.2f} ({pct:+.1f}%)"

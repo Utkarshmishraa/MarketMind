@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 
 from ideas import ops_board
+from ideas import ops_board_history
 from ideas.operations import Operations
 from ideas.storage import Repository
 
@@ -48,14 +49,14 @@ def test_a_new_web_build_is_a_restart_and_opens_a_start_window():
     conn = _conn([[_ideas(), _web("aaaa1111")], [_ideas(), _web("aaaa1111")],
                   [_ideas(), _web("bbbb2222")],             # the 09:12 IST web hotfix
                   [_ideas(), _web("bbbb2222")]])
-    names, events = ops_board.restart_events(conn, T0 - timedelta(minutes=1))
+    names, events = ops_board_history.restart_events(conn, T0 - timedelta(minutes=1))
     assert "CLIENT" in names
     (event,) = events        # old code: no event, the web has no pid
     assert event["services"] == {"CLIENT"} and event["stack"] is False
     assert event["at"] == T0 + timedelta(minutes=2) and event["previous_at"] == T0 + timedelta(minutes=1)
     windows = ops_board.start_windows(conn, T0 - timedelta(hours=1), T0 + timedelta(minutes=5), GRACE)
     assert windows == [(T0 + timedelta(minutes=1), T0 + timedelta(minutes=2, seconds=GRACE))]
-    own, _stack = ops_board.restart_history(conn, T0 + timedelta(minutes=5))
+    own, _stack = ops_board_history.restart_history(conn, T0 + timedelta(minutes=5))
     assert own["CLIENT"] == 1 and own["ORCHESTRATOR"] == 0
 
 
@@ -64,7 +65,7 @@ def test_answering_again_after_refused_connections_is_a_restart_from_the_last_an
                   [_ideas(), _web(status="UNAVAILABLE", error="ConnectError")],
                   [_ideas(), _web(status="UNAVAILABLE", error="ConnectError")],
                   [_ideas(), _web("aaaa1111")]])            # same build: a plain restart
-    _names, (event,) = ops_board.restart_events(conn, T0 - timedelta(minutes=1))
+    _names, (event,) = ops_board_history.restart_events(conn, T0 - timedelta(minutes=1))
     assert event["services"] == {"CLIENT"} and event["at"] == T0 + timedelta(minutes=3)
     assert event["previous_at"] == T0           # the last report the old process answered
 
@@ -74,7 +75,7 @@ def test_a_slow_web_or_an_unreadable_build_is_never_a_restart():
     conn = _conn([[_ideas(), _web("aaaa1111")],
                   [_ideas(), _web(status="UNAVAILABLE", error="ReadTimeout")],
                   [_ideas(), _web("aaaa1111")], [_ideas(), _web(None)], [_ideas(), _web("aaaa1111")]])
-    assert ops_board.restart_events(conn, T0 - timedelta(minutes=1))[1] == []
+    assert ops_board_history.restart_events(conn, T0 - timedelta(minutes=1))[1] == []
 
 
 def test_the_probe_reads_the_web_build_stamp(tmp_path, monkeypatch):

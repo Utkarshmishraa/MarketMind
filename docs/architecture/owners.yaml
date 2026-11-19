@@ -165,8 +165,7 @@ domains:
         exceptions:
           - {path: core/collector/indicators.py, reason: *T958_ACCEL, ticket: T-958}
           - {path: core/broker/src/services/wilder_indicators.py, reason: *T958_ADAPTER, ticket: T-958}
-          - {path: core/ideas/ideas/series.py, reason: *T958_ADAPTER, ticket: T-958}
-          - {path: core/market_data/signals.py, reason: *T958, ticket: T-958}
+          - {path: core/market_data/signals.py, reason: *T958_ADAPTER, ticket: T-4122}   # AlphaTrend's SMA-of-TR ATR, composed of the shared sma + true_range
           - {path: core/collector/variants.py, reason: *T958, ticket: T-958}
           - {path: core/backtest/tools/user_conditions_study.py, reason: *T958, ticket: T-958}
           - {path: core/web/components/chart/indicators.js, reason: "browser copy (T-958 extended); one module per language", ticket: T-958}
@@ -260,6 +259,17 @@ domains:
     writers: [core/trades/strategies.py]
     readers: "web (owner-only), ideas (later phases)"
     gap: "-"
+
+  # T-4130 (owner 19 Nov 2026 night, algo readiness): ONE module owns order intents. It builds the exact Kite order
+  # request a live system would send for each paper entry / exit and a SIMULATED answer; nothing is sent (no live mode,
+  # no HTTP or Kite client in it; tests/ops/test_t2498_no_order_path.py and trades/tests/test_t4130_dry_run_orders.py).
+  - id: order_intents
+    domain: "Order intents (dry run only: the Kite order request built, never sent)"
+    owner: {service: trades, label: "trades (`trades/dry_run_orders.py`)", modules: [core/trades/dry_run_orders.py]}
+    store: "tracker SQLite (dry_run_orders, append-only, mode DRY_RUN)"
+    writers: [core/trades/dry_run_book.py]
+    readers: "web (later), the owner through /api/trades/dry-run"
+    gap: "no live mode by design (CLAUDE.md: no order execution)"
 
   - id: research
     domain: "Strategy configs, research, certification"
@@ -414,7 +424,7 @@ domains:
     domain: "AI analysis"
     owner: {service: ai, label: "ai, optional", modules: [ai/src/aiad/]}
     store: "ai stores"
-    db_files: [aiad.sqlite3, knowledge.sqlite3, eval.sqlite3, repository-index.sqlite3]
+    db_files: [aiad.sqlite3, knowledge.sqlite3, eval.sqlite3, repository-index.sqlite3, drishti.sqlite3]   # T-4117: the Drishti credit ledger, reservations and answer cache (aiad.providers.drishti)
     writers: [ai/src/]
     readers: "server and ideas adapters (degrade when off)"
     gap: "AI-off wording: T-1195"
@@ -520,6 +530,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/ideas/paper_scores.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/paper_multileg.py, imports: backtest, reason: "the multi-leg paper record follows each shown Strategy idea with the one multi-leg outcome engine on recorded quotes (backtest.multileg_quotes over package_fill / package_exit) and evaluates the one certification rule (backtest.multileg_certify); after-close job, never a gate", ticket: T-3612}
     - {path: core/ideas/research_loop.py, imports: backtest, reason: "the nightly research loop runs the one bounded search (backtest.tools.param_search: split, folds, trial ledger, report) and its multiple-testing helpers (backtest.core.certify, backtest.splits)", ticket: T-2733}
+    - {path: core/ideas/research_drift.py, imports: backtest, reason: "the research loop's drift step, moved as it was out of research_loop.py (T-4133), keeps its one multiple-testing helper (backtest.core.certify.benjamini_hochberg, the T-2733 import)", ticket: T-4133}
     - {path: core/ideas/performance.py, imports: backtest, reason: "the performance matrix uses the one reporting baseline (backtest.baseline: Wilson, after-costs break-even, session bootstrap, validation.yaml min_n), exactly as paper_scores.py does", ticket: T-2642}
     - {path: core/ideas/setup_test_router.py, imports: backtest, reason: "the API of the Backtest tab Test a setup reads its run folders and queues a run through its owner (backtest.setup_runs); research only, never an alert", ticket: T-3103}
     - {path: core/ideas/backtest_view.py, imports: backtest, reason: "the Research page's prepared read reads the research rule library's one view (backtest.research_rules.view) and the validation config (backtest.splits) for its tabs; display only", ticket: T-3273}

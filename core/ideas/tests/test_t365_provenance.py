@@ -13,7 +13,8 @@ import pytest
 from shared.observability import provenance
 from ideas.ideas.lifecycle import Idea
 from shared.session import IST
-from ideas.ideas.store import QUARANTINE_MIGRATION, IdeaStore
+from ideas.ideas.store import IdeaStore
+from ideas.ideas.store_schema import QUARANTINE_MIGRATION
 
 TODAY = date(2026, 10, 5)
 PAST = date(2026, 9, 22)

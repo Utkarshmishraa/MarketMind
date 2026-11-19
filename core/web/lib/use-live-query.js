@@ -1,3 +1,4 @@
+// @ts-nocheck T-4123: JSDoc backlog of tsconfig.checkjs.json; delete this line once the file checks clean
 'use client';
 import {useQuery, replaceEqualDeep} from '@tanstack/react-query';
 import {getJson} from './get-json';

@@ -166,7 +166,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     app = FastAPI(title="Insight data (Kite)", lifespan=lifespan)
     app.state.data, app.state.store, app.state.recorder, app.state.sources = data, store, recorder, sources
 
-    from shared.observability.client import configure, RequestTelemetry
+    from shared.observability.client import configure
     telemetry = configure("INSIGHT_DATA")
     data.kite.request_observer = lambda **fields: telemetry.emit(
         "kite_market_request", endpoint_family=fields["family"], status=fields["status"],
@@ -178,12 +178,16 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     # T-2273: a history read's missing bars of today from the collector's stream first; default off until proven live
     from market_data.stream_tail import from_environment
     data.kite.stream_tail = from_environment(lambda: getattr(data.kite, "_master", None))
-    app.add_middleware(RequestTelemetry, client=telemetry)
     app.add_middleware(_CallerTag)
+    # T-4132: the one HTTP chain (shared.observability.http_chain): the request id and http_request row
+    # (RequestTelemetry, with its Kite-login UNAVAILABLE_HEADER tag), one console line per answer with its perf-budget.json market-data
+    # budget, the account, margin, charges and Kite diagnostics bodies hidden, security headers, the 1 MiB body limit,
+    # the cross-site guard and the one error shape (``detail`` kept). The KiteError handler below stays the more
+    # specific one, so the closed-market and Kite-login 503 answers are unchanged.
+    from shared.observability.http_chain import install_http_chain
+    install_http_chain(app, service="market-data", telemetry=telemetry)
     # T-446: a session minute without a snapshot is recorded as snapshot_minute_missed {minute}
     recorder.on_event = lambda event, **fields: telemetry.emit(event, level="WARNING", **fields)
-    from shared.observability.web_guard import install_cross_site_guard
-    install_cross_site_guard(app)
     from shared.observability.version import install_version_route
     install_version_route(app, "insight-data")
 
@@ -452,10 +456,13 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     @app.get("/api/market/recorded")
     async def market_recorded(symbol: str = Query(min_length=1, max_length=40),
                               from_: str = Query(alias="from", min_length=19, max_length=19),
-                              to: str = Query(min_length=19, max_length=19)):
+                              to: str = Query(min_length=19, max_length=19),
+                              interval: str | None = Query(default=None, pattern="^(minute|5minute|day)$")):
         """T-3109: the bars of one NSE stock or index that this service has ALREADY recorded in [from, to] IST, per
         interval: the held day pieces and the stored instrument master only, with NO Kite call. A News story's price
-        reaction reads it; a stock with nothing held answers empty lists, labelled RECORDED, never a fetched bar."""
+        reaction reads it; a stock with nothing held answers empty lists, labelled RECORDED, never a fetched bar.
+        T-4119 ``interval``: only that interval's bars (the News page's Drishti view reads day closes of the whole traded
+        universe; a month of minute bars per name is not sent for it). Omitted: all three, as before."""
         from datetime import datetime
         from shared.contracts.kite_names import index_root, index_spot_name, INDEX_EXCHANGE
         try:
@@ -472,8 +479,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         if not rows and master is not None:   # T-3792: the list stored before today
             rows = await asyncio.to_thread(master.latest, exchange, name, end.date())
         token = rows[0]["instrument_token"] if rows else None
-        bars = {interval: (await cache.held(token, interval, start, end, False) if token and cache is not None else [])
-                for interval in ("minute", "5minute", "day")}
+        bars = {iv: (await cache.held(token, iv, start, end, False) if token and cache is not None else [])
+                for iv in ((interval,) if interval else ("minute", "5minute", "day"))}
         # T-3792: the reader tells "the instrument list is not loaded yet" (a fresh service with no stored list: retry
         # later) apart from "nothing is recorded" and from a failed read
         state = "NOT_LOADED" if master is None else "NOT_LISTED" if token is None else "RECORDED"

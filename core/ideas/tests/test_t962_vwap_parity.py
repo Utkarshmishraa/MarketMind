@@ -1,6 +1,6 @@
 """T-962 (audit T-912 row 9): one session VWAP.
 
-shared/contracts/indicators.py session_vwap owns it (T-958; ideas/series.py adapts Bar lists to it): typical price (H+L+C)/3 x volume, cumulative, reset at each IST
+shared/contracts/indicators.py session_vwap owns it (T-958; T-4122: every caller calls it directly): typical price (H+L+C)/3 x volume, cumulative, reset at each IST
 session date, None while the session volume is 0. The shared fixture core/tests/fixtures/vwap_parity.json holds its
 values on SIMULATED candles spanning two sessions; every copy is held to the same numbers:
   * ideas/early_exit.py now calls session_vwap (its own vwap_series never reset by session);
@@ -17,8 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from ideas.ideas import early_exit, series
-from ideas.ideas.series import session_vwap
+from ideas.ideas import early_exit
 from shared.session import IST
 from shared.contracts.bar import Bar
 from shared.contracts import indicators as MI
@@ -47,14 +46,16 @@ def _close(a, b):
 
 def test_fixture_is_pinned_to_the_owner_and_spans_two_sessions():
     assert len(_sessions()) == 2
-    got = session_vwap(_bars())
+    bars = _bars()
+    got = MI.session_vwap([b.high for b in bars], [b.low for b in bars], [b.close for b in bars],
+                          [b.volume for b in bars], [b.session for b in bars])
     assert all(_close(g, e) for g, e in zip(got, EXPECTED)), (got, EXPECTED)
     first_of_second = _sessions()[1][0]
     assert EXPECTED[first_of_second] is None          # reset: the new session has traded no volume yet
 
 
 def test_early_exit_uses_the_one_session_vwap():
-    assert early_exit.session_vwap is series.session_vwap
+    assert early_exit.session_vwap is MI.session_vwap   # T-4122: the shared function itself, no Bar adapter
     assert not hasattr(early_exit, "vwap_series")     # the non-resetting copy is gone
 
 

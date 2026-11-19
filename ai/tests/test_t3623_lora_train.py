@@ -4,6 +4,8 @@ script refuses a held-back row, masks the prompt from the loss and trains on the
 from __future__ import annotations
 
 import json
+import os
+from pathlib import Path
 
 import pytest
 
@@ -17,6 +19,14 @@ def test_the_export_writes_train_and_validation_only(tmp_path):
     rows = pullback_lora_train.rows(tmp_path / "validation.jsonl", None)
     assert len(rows) == 160 and {r["split"] for r in rows} == {"validation"}
     assert all(not r["errors"] and r["messages"][1]["role"] == "assistant" for r in rows)
+
+
+def test_the_shared_test_knowledge_store_never_lives_in_a_tests_own_folder(tmp_path):
+    """T-4135: conftest's per-test knowledge store sits outside tmp_path, so a store opened by any code (or by a
+    background thread of an earlier test, e.g. test_t3207's queued pullback read looking up news) never lands among the
+    files a test lists, as it did in the export test under the gate's load."""
+    store = Path(os.environ["AIAD_KNOWLEDGE_DB"])
+    assert tmp_path not in store.parents and store.parent.name.startswith("knowledge")
 
 
 def test_a_held_back_row_is_refused_by_the_training_script(tmp_path):

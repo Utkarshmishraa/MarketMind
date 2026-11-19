@@ -2,7 +2,7 @@
 // the figure worked out from your fills (labelled fallback); a gap of more than a rupee between the two is in the help.
 // Fails on the old code: the tile had no source line and the help never named a difference.
 import {describe, expect, it} from 'vitest';
-import {m2mHelp, m2mSource, totalsKpis, TRADES_KPI_HELP} from '../lib/trade-totals.js';
+import {m2mHelp, m2mSource, totalsKpis, TRADES_KPI_HELP} from '../lib/trade-totals';
 
 const WEEK = {net: 0, trades: 0};
 const m2mTile = today => totalsKpis({state: 'ok', today: {net: 1, open: 0, is_today: true, ...today}, week: WEEK})

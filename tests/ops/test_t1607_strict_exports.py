@@ -18,7 +18,7 @@ def test_next_build_fails_on_a_missing_named_export():
 
 def test_no_file_imports_getjson_from_query_core():
     hits = []
-    for path in list(WEB.glob("components/**/*.js*")) + list(WEB.glob("hooks/**/*.ts")) + list(WEB.glob("lib/**/*.js")):
+    for path in list(WEB.glob("components/**/*.js*")) + list(WEB.glob("hooks/**/*.ts")) + list(WEB.glob("lib/**/*.js")) + list(WEB.glob("lib/**/*.ts")):
         text = path.read_text(encoding="utf-8")
         if re.search(r"import\s*\{[^}]*\bgetJson\b[^}]*\}\s*from\s*'@/hooks/query-core'", text):
             hits.append(str(path.relative_to(ROOT)))
