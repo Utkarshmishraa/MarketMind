@@ -35,14 +35,6 @@ def _snapshot_path(fetched_at: datetime, name: str = "nfo_options") -> Path:
     return SNAPSHOT_DIR / f"{name}_{stamp}.json"
 
 
-def _snapshots_of(snapshot_dir: Path, name: str) -> list[Path]:
-    """The snapshot files of the list ``name`` (``<name>_<UTC stamp>.json``, ``_snapshot_path``) and of no other list.
-    T-4154 (19 Nov 2026): the glob ``<name>_*.json`` alone also matches a list whose name only begins with this one
-    (``nfo_options_weekly_...`` for ``nfo_options``), so a replay could be handed another list's rows."""
-    named = re.compile(re.escape(name) + r"_\d{8}T\d{6}\.\d{6}Z\.json")
-    return [p for p in snapshot_dir.glob(f"{name}_*.json") if named.fullmatch(p.name)]
-
-
 def _content(payload: dict) -> str:
     """What a snapshot holds apart from when it was fetched, in one canonical spelling."""
     return json.dumps({k: v for k, v in payload.items() if k != "fetched_at"}, sort_keys=True, separators=(",", ":"))
@@ -54,7 +46,8 @@ def _same_day_copy(payload: dict, fetched_at: datetime, name: str) -> Path | Non
     IST day and holds exactly this content; else None. Only that newest one is compared, so a list that changed and
     changed back the same day still gets its own snapshot, and each day's first snapshot is always written."""
     mine = _snapshot_path(fetched_at, name).name
-    earlier = sorted(p.name for p in _snapshots_of(SNAPSHOT_DIR, name) if p.name < mine)
+    named = re.compile(re.escape(name) + r"_\d{8}T\d{6}\.\d{6}Z\.json")
+    earlier = sorted(p.name for p in SNAPSHOT_DIR.glob(f"{name}_*.json") if named.fullmatch(p.name) and p.name < mine)
     if not earlier:
         return None
     path = SNAPSHOT_DIR / earlier[-1]
@@ -94,7 +87,7 @@ def _snapshot_as_of(as_of: datetime, catalogue_dir: Path | None = None, name: st
         raise ValueError("NFO catalogue replay cutoff must include a timezone")
     catalogue_dir = catalogue_dir or CATALOGUE_DIR
     snapshot_dir = catalogue_dir / "snapshots"
-    candidates = [*_snapshots_of(snapshot_dir, name), catalogue_dir / f"{name}.json"]
+    candidates = [*snapshot_dir.glob(f"{name}_*.json"), catalogue_dir / f"{name}.json"]
     eligible = []
     for path in candidates:
         try:

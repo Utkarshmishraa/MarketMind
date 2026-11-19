@@ -19,7 +19,7 @@ spec.loader.exec_module(wd)
 
 BEFORE, AFTER = "2026-11-18T01:13:20.5Z", "2026-11-18T02:25:45.1Z"      # 02:25:45 UTC = 07:55:45 IST
 AT = datetime(2026, 11, 18, 2, 25, 45, tzinfo=timezone.utc).timestamp()
-SERVICES = ("web", "broker", "ideas", "trades", "market-data", "jobs")
+SERVICES = tuple(s["name"] for s in wd.SERVICES if s.get("project") != "feed" and s["name"] != "ai")   # the one list
 
 
 def ids(started: str, **other) -> dict:
@@ -55,7 +55,7 @@ def test_the_engine_restart_of_18_nov_is_one_row_with_the_windows_events_before_
     actions, state = step(ids(AFTER), ids(BEFORE), events_fn=events)
     assert asked == [AT] and len(actions) == 1 and actions[0]["action"] == "report" and actions[0]["service"] == "docker-engine"
     line = actions[0]["reason"]
-    assert line.startswith("Docker started 6 services again in their old containers at 07:55:45 IST (broker, ideas, jobs, ")
+    assert line.startswith(f"Docker started {len(SERVICES)} services again in their old containers at 07:55:45 IST ({', '.join(sorted(SERVICES))})")
     assert "the Docker engine or the WSL VM restarted (not a deploy, not a restart by this watchdog)" in line
     assert "Windows just before it: 07:55:27 Windows Error Reporting 1001 (LiveKernelEvent 117); " in line
     assert "07:55:27 Windows Error Reporting 1001 (BlueScreen 116); 07:55:27 Display 4101" in line
