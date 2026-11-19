@@ -57,8 +57,8 @@ describe('OI analytics', () => {
     expect(R(<OiSymbolBlock symbol="NIFTY" data={F.OI} loading={false} {...base} />)).toContain('stale limit not loaded');
     for (const part of ['Puts vs calls · all recorded strikes', '1.12', 'more puts · nearest ±5 strikes: 0.94',   // T-3813: the page's one vocabulary
       'Share of open positions', 'calls 47.2 % : puts 52.8 %', 'Most put positions at', '24900', 'clear lead, 22.5 % more than 24800', 'Most call positions at', '25200', 'weak lead', 'not support or resistance',
-      'NIFTY intraday OI timeline (moving ATM ±20 window)', 'PCR (recorded ATM ±20 window, per snapshot): 1.12',
-      'NIFTY strike OI (ATM ±15 strikes)', 'Max Pain: 24950', 'ATM: 25000', 'Spot: 25,010.5', 'Live']) expect(t).toContain(part);
+      'NIFTY 50 intraday OI timeline (moving ATM ±20 window)', 'PCR (recorded ATM ±20 window, per snapshot): 1.12',
+      'NIFTY 50 strike OI (ATM ±15 strikes)', 'Max Pain: 24950', 'ATM: 25000', 'Spot: 25,010.5', 'Live']) expect(t).toContain(part);
     expect(sessionPoints(F.OI.timeline)).toHaveLength(2);
     expect(timelineSeries([{ ce_oi: null, pe_oi: 5 }], 'diff')).toEqual([[null]]);
     expect(visibleStrikes(F.OI.strike_comparison, 25000, 1).map(r => r.strike)).toEqual([24950, 25000, 25050]);
@@ -176,7 +176,7 @@ describe('smart OI', () => {
   it('maps toolbar, HUD, pills and footer', () => {
     const t = R(<SmartOiView symbol="NIFTY" setSymbol={noop} interval={5} setInterval={noop} mode="LIVE" setMode={noop} dates={[]} date={null} setDate={noop}
       range="ALL" setRange={noop} data={F.SMART_OI} loading={false} reload={noop} {...base} />);
-    for (const part of ['NIFTY SPOT 25,010.5', 'Expiry: 2026-10-13', 'Strikes 24000 - 26000 (41)', 'O: 24,990.0', 'C: 25,010.5', 'Smart OI: +4,50,000',
+    for (const part of ['NIFTY 50 spot 25,010.5', 'Expiry: Tue 13 Oct', 'Strikes 24000 - 26000 (41)', 'O: 24,990.0', 'C: 25,010.5', 'Smart OI: +4,50,000',
       'Put OI (chg day) 0.17 Cr', 'Call OI (chg day) 0.12 Cr', 'PE-CE (chg day) 0.05 Cr', 'OI PCR 1.061', 'Vol PCR (total) 0.990', 'Neutral: 1.00',
       'Selected candle: 2026-10-07 ● 09:20 IST (Index: 2/2)', 'Window: recorded ATM ±20 window']) expect(t).toContain(part);
   });
@@ -187,8 +187,8 @@ describe('option charts', () => {   // T-2507 L: the index chart is Charts' (the
     const atm = F.q(F.ATM);
     const t = R(<OptionChartView symbol="NIFTY" setSymbol={noop} optionType="CE" setOptionType={noop} strike={25000} setStrike={noop}
       active={F.q(F.ACTIVE)} candles={F.q(F.CANDLES)} atm={atm} {...base} />);
-    for (const part of ['25000', 'ATM', '₹120.5', '▲ OTT', 'NIFTY 25000 CE (5-min option chart)', 'Distance from OTT', '+3.25 pts', 'Long buildup',
-      'OTT line: not available', 'Option ADX', 'ADX not available per option', 'Contract NIFTY26O1325000CE']) expect(t).toContain(part);
+    for (const part of ['25000', 'ATM', '₹120.5', '▲ OTT', 'NIFTY 50 25000 CE (5-min option chart)', 'Distance from OTT', '+3.25 pts', 'Long buildup',
+      'OTT line: not available', 'Option ADX', 'ADX not available per option', 'NIFTY 50 25000 CE · 5-minute candles']) expect(t).toContain(part);
     expect(ottFor(F.ATM, 'NIFTY', 25000, 'PE').opt_above_ott).toBe(false);
     expect(optionCandles(F.CANDLES)).toHaveLength(2);
     // T-1510: the option is never shown alone: its index sits on top in the one paired chart

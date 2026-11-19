@@ -110,7 +110,7 @@ export function PriceVsOiView(p) {
             <span className={s.muted}>{pointReading(pt)}</span>
           </div> : null}
         </Panel>
-        {!series.length ? <EmptyState state="waiting" what={`recorded points for ${symbol} ${fmtStrike(k)}`} reason={d.reason} /> : (
+        {!series.length ? <EmptyState state="waiting" what={`recorded points for ${indexName(symbol)} ${fmtStrike(k)}`} reason={d.reason} /> : (
           <div className={s.grid6}>
             <Panel title="Price (call vs put)">
               <MultiLine times={times} hover={shown} onHover={setHover} label="Price call vs put" series={[{ name: 'ce', values: col('ce_price'), colour: C.ce }, { name: 'pe', values: col('pe_price'), colour: C.pe }, { name: 'pcr', values: col('pcr'), colour: C.pcr, axis: 'right', dashed: true }]} />

@@ -4,6 +4,7 @@ import { chainWalls } from '@/lib/option-context';
 import { DASH, enumLabel, isNum, price, strike as fmtStrike } from './lib/format';
 import { exactMoney } from '@/lib/ui-core/money.js';
 import { AGREEMENT_LABEL, AGREEMENT_NOTE, chipTone } from './lib/labels';
+import { indexName } from '@/lib/indices';
 
 // Original smart_money.js (SMART MONEY & WALLS), per symbol: header with spot, the "institutional conviction" dial
 // with bias and label, net capital flow (PE writing flow, CE writing flow, bias) and defense walls & straddle (range,
@@ -23,7 +24,7 @@ export function SmartMoneyBlock({ symbol, sm, oiData, error, loading, session, n
   return (
     <div className={s.column}>
       <div className={s.colHead}>
-        <span className={s.colTitle}>{symbol} OI-change premium flow</span>
+        <span className={s.colTitle}>{indexName(symbol)} OI-change premium flow</span>
         <span className={`${s.mono} ${s.small}`}>SPOT: {price(oiData?.spot_price, 1)}</span>
       </div>
       <DataStateBar data={sm} error={error} loading={loading} session={session} now={now} />

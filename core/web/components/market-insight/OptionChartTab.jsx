@@ -45,7 +45,7 @@ export function OptionChartView({ symbol, setSymbol, optionType, setOptionType, 
   const last = bars[bars.length - 1];
   const ott = ottFor(atm.data, symbol, strike, optionType);
   const meta = candles.data?.data || {};
-  const label = `${symbol} ${fmtStrike(strike)} ${optionType}`;
+  const label = `${indexName(symbol)} ${fmtStrike(strike)} ${optionType}`;
   const trigger = ott?.opt_above_ott === true ? 'Option above its OTT (rule reading, unvalidated)' : ott?.opt_above_ott === false ? 'Option under its OTT' : 'OTT reading n/a';
   return (
     <div className={s.column}>
@@ -82,7 +82,7 @@ export function OptionChartView({ symbol, setSymbol, optionType, setOptionType, 
         </div>
         <div className={s.legend}>
           <span>OTT line: not available</span><span>MAVG line: not available</span><span>Buy / exit markers: not available (no option signals from the service)</span>
-          {meta.tradingsymbol ? <span>Contract {meta.tradingsymbol} · {meta.timeframe || '5m'}</span> : null}
+          {meta.tradingsymbol ? <span title={meta.tradingsymbol}>{label} · {meta.timeframe && meta.timeframe !== '5m' ? meta.timeframe : '5-minute'} candles</span> : null}
         </div>
         <DataStateBar data={candles.data ? { provider: meta.provider, source: meta.source } : null}
           error={candles.error} loading={candles.loading} session={session} now={now} />

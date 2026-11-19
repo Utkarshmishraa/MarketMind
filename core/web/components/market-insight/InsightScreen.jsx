@@ -300,7 +300,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
       {lead ? <p className={s.cardLead} data-lead={id}>{lead.text}</p> : loading ? <Loading label={loading} lines={LEAD_LINES} /> : empty}
     </div>);
   const leadDetail = lead => (lead ? <><p className={s.cardLead}>{lead.text}</p><p className="ui-state">{LEAD_NOTE}</p></> : null);
-  const atmLoading = !entry && data.atm?.loading ? `Loading the ATM ±2 rows for ${symbol}…` : '';
+  const atmLoading = !entry && data.atm?.loading ? `Loading the ATM ±2 rows for ${indexName(symbol)}…` : '';
   // T-1394 6.4: the old banners are chips on the card they describe (one word; the detail is that card's drawer)
   const chips = [
     optionDated ? <Chip key="dated" tone="info">Dated {shortDate(optionDated)}</Chip> : null,
@@ -310,7 +310,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   const notices = <>
     {cfg === null && data.config && !data.config.loading ? <p className="ui-state" data-kind="stale">Freshness limit could not be read: ages shown, nothing labelled live.</p> : null}
     {cfg?.problems?.length ? <p className="ui-state" data-kind="stale" title={cfg.problems.join('; ')}>Some settings need attention ({cfg.problems.length} {cfg.problems.length === 1 ? 'issue' : 'issues'}).</p> : null}
-    {frozen.frozen ? <p className="ui-state" data-kind="stale">{frozen.text} Spot values n/a now.{frozen.settles ? ` ${frozen.settles}` : ''} No live {symbol} futures proxy.</p> : null}
+    {frozen.frozen ? <p className="ui-state" data-kind="stale">{frozen.text} Spot values n/a now.{frozen.settles ? ` ${frozen.settles}` : ''} No live {indexName(symbol)} futures proxy.</p> : null}
     {expiry.isExpiryDay ? <><p className="ui-state">Expiry day: settles {cfg?.schedule?.expiry_instant || 'at the close'} · {expiry.next ? `next series ${expiry.next.label}` : 'next series not loaded'}</p><p className="ui-state">IV and theta unstable (under 1 day left) · no auto roll</p></> : null}
     {optionDated ? <p className="ui-state">Dated: option data from {shortDate(optionDated)}, not today</p> : null}
   </>;
@@ -319,7 +319,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   const signalsBody = leadBox('signals', leads.signals, { loading: near ? '' : atmLoading,
     empty: near
       ? <div data-testid="near-price-none"><EmptyState title={`No new or closing positions near the price yet (${near.strikes} strikes read).`} reason="Changes appear when the next recorded snapshot contains new or closing positions." today /></div>
-      : <div data-testid="near-price-pending"><EmptyState state="unavailable" title={data.atm?.error ? `Could not load the ATM ±2 rows for ${symbol}.` : `No near-price option rows for ${symbol} yet.`} reason="This card fills when the selected index has a recorded option snapshot." today /></div> });
+      : <div data-testid="near-price-pending"><EmptyState state="unavailable" title={data.atm?.error ? `Could not load the ATM ±2 rows for ${indexName(symbol)}.` : `No near-price option rows for ${indexName(symbol)} yet.`} reason="This card fills when the selected index has a recorded option snapshot." today /></div> });
   const signalLines = near?.lines.length
     ? <ul className={s.cardSignals} data-testid="near-price">{near.lines.map(l => <li key={l.key} data-leg={l.leg} title={l.text}>{l.text}</li>)}</ul> : null;
   // T-2561: Find a contract keeps its urgency (and so its place) until both reads it depends on have answered: the
@@ -382,8 +382,8 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     // model IV by strike (the entry-quality liquidity checks stay in the ideas service and in Ideas). T-3218: the face is
     // what the contract last traded at, per lot, and its volatility in one line; the smile and the facts are the drawer's
     { id: 'iv', title: 'Volatility by strike', urgency: 'info', ...chainAge, face: leads.iv?.text || '',
-      body: leadBox('iv', leads.iv, { loading: data.chain?.loading && !chainData ? `Loading the option chain for ${symbol}…` : '',
-        empty: <EmptyState state="unavailable" title={`No option quotes for ${symbol} yet.`} reason="This card fills when the selected index's option chain is read." today /> }),
+      body: leadBox('iv', leads.iv, { loading: data.chain?.loading && !chainData ? `Loading the option chain for ${indexName(symbol)}…` : '',
+        empty: <EmptyState state="unavailable" title={`No option quotes for ${indexName(symbol)} yet.`} reason="This card fills when the selected index's option chain is read." today /> }),
       detail: <>{leadDetail(leads.iv)}{view('q3')}</> },
     // T-2507 (design 8.2) / T-2507 L: the contract search, three tools in plain words and the rest behind "More tools"
     // (the index is picked once, above the page: NIFTY · BANK NIFTY · FIN NIFTY · MIDCAP)
@@ -530,9 +530,9 @@ export function TablesSection({ ctx, indices = null }) {
   // one without recorded option data stays in the row, disabled and labelled, never dropped
   const picks = symbolPicks({ indices }).indices;
   return (
-    <section id="option-tables" className={`ui-card ${s.tablesSection}`} data-full-width="" data-testid="option-tables-section" aria-label={`Option tables · ${symbol}`}>
+    <section id="option-tables" className={`ui-card ${s.tablesSection}`} data-full-width="" data-testid="option-tables-section" aria-label={`Option tables · ${indexName(symbol)}`}>
       <header className={`ui-card-head ${s.tablesHead}`} data-tables-head="">
-        <h2 className="ui-card-title">Option tables · {symbol}</h2>
+        <h2 className="ui-card-title">Option tables · {indexName(symbol)}</h2>
         <div role="group" aria-label="Index" className={s.tablesPicks}>
           {picks.map(i => (i.recorded
             ? <Link key={i.symbol} href={researchHref(i.symbol, indices)} scroll={false} className="ui-btn" data-index={i.symbol} data-recorded="yes"

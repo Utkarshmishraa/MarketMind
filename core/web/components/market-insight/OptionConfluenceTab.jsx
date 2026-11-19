@@ -63,7 +63,7 @@ export function ConfluenceSummary({ data, nearest = null }) {
   const lean = confluenceLean(data, nearest);
   const lines = (...xs) => <>{xs.filter(Boolean).map(([key, title, body]) => <span key={key} className={s.statSub} title={title || undefined}>{body}</span>)}</>;
   const tiles = [
-    { key: 'price', label: `${data?.symbol || ''} price`, value: `₹${price(data?.spot_price, 1)}`,
+    { key: 'price', label: `${data?.symbol ? indexName(data.symbol) : ''} price`, value: `₹${price(data?.spot_price, 1)}`,
       foot: `Strike at the price ${fmtStrike(data?.atm_strike)} · step ${data?.strike_step ?? DASH} pts${expiry ? ` · expiry ${expiry}` : ''}` },
     { key: 'lean', label: 'Lean near the price',
       value: <><span className="ui-chip" data-tone={chipTone(lean.tone)} data-lean-word="">{enumLabel(lean.word)}</span>{lean.score !== null ? ` ${fixed(lean.score, 1)}` : ''}</>, unit: lean.score !== null ? '/100' : undefined,
@@ -192,7 +192,7 @@ export function ConfluenceView({ symbol, setSymbol, range, setRange, filter, set
         </div>
         <DataStateBar data={data} error={error} loading={loading} session={session} now={now} />
       </Panel>
-      {!data ? <EmptyState state="waiting" what={`confluence data for ${symbol}`} /> : <>
+      {!data ? <EmptyState state="waiting" what={`confluence data for ${indexName(symbol)}`} /> : <>
         <Panel><ConfluenceSummary data={data} nearest={nearest} /></Panel>
         <Panel><ConfluenceTable data={data} filter={filter} onOpenChart={onOpenChart} compact={compact} /></Panel>
       </>}
