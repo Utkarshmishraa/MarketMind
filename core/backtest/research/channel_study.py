@@ -512,8 +512,31 @@ def run(audit_dir: Path, data_root: Path, out_dir: Path, workers: int, symbols: 
     if ideas_only:
         names = [n for n in names if by_sym.get(n)]
     tasks = [(n, str(data_root), by_sym.get(n, []), n in rule_universe and not ideas_only, plan_names) for n in names]
+    tasks.sort(key=lambda t: not t[3])     # the rule universe first
     out_dir.mkdir(parents=True, exist_ok=True)
     results = []
+    if workers <= 1:
+        # one process, one symbol at a time, each result written to ``parts/<symbol>.pkl`` and freed (memory stays near one
+        # symbol's bars); a symbol already in ``parts`` is skipped, so a stopped run resumes
+        _worker_init(str(data_root))
+        parts = out_dir / ("parts_ideas" if ideas_only else "parts")
+        parts.mkdir(exist_ok=True)
+        for i, task in enumerate(tasks, 1):
+            f = parts / (task[0].replace("&", "_") + ".pkl")
+            if f.is_file():
+                continue
+            r = work(task)
+            with open(f, "wb") as fh:
+                pickle.dump(r, fh)
+            print(f"[{i}/{len(tasks)}] {r['underlying']} "
+                  f"{r.get('error') or (str(len(r['rules'])) + ' signals, ' + str(len(r['ideas'])) + ' ideas, ' + str(len(r['replay'])) + ' replays')}",
+                  flush=True)
+            del r
+            import gc
+            gc.collect()
+        with open(parts / "_plans.pkl", "wb") as fh:
+            pickle.dump({"plans": plan_names, "split": SPLIT.toordinal(), "label": cr.LABEL}, fh)
+        return
     with Pool(workers, initializer=_worker_init, initargs=(str(data_root),)) as pool:
         for i, r in enumerate(pool.imap_unordered(work, tasks), 1):
             results.append(r)
