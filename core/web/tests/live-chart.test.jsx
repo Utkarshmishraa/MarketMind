@@ -417,7 +417,7 @@ describe('my trade lines from fills (FILLS_FIFO_V1), read-only', () => {
     // old code: the leg's raw levels (stop 108, current_stop 112, targets) and user_plan drew MIA / YOUR lines anyway
     const noBlock = { ...OPT, level_sources: undefined, user_plan: { stop: 99 } };
     const { lines, notes } = tradeLines(noBlock, []);
-    expect(lines.map(l => l.title)).toEqual(['YOUR OPEN AVG 118.60 (0 fills)', 'YOUR FIRST ENTRY 118.20']);
+    expect(lines.map(l => l.title)).toEqual(['YOUR OPEN AVG 118.60 (fills not read)', 'YOUR FIRST ENTRY 118.20']);   // T-4282: an open trade has its entry fill, never "0 fills"
     expect(notes).toContain('Levels UNAVAILABLE (no level block in your trade record): stop and target lines not drawn.');
     expect(notes.some(n => /NO STOP/i.test(n))).toBe(false);
     // a closed leg carries the block too (no stop in force): MIA's stop at entry and targets, nothing marked IN FORCE

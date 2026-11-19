@@ -103,7 +103,7 @@ export function TradeCard({trade: t, nowMs, fills = [], journalProblem = '', sam
       <p className={styles.strong}>{contractLabel(t)} <span className={styles.dim}>{t.side} {fmtQty(t.quantity)} · {t.status === 'OPEN' ? 'open' : 'closed'}</span></p>
       {price ? <p data-testid="live-chart-position-price">{fixed(t.price.ltp)} <small title={price.title}>{price.text}</small></p> : null}
       {journalProblem ? <ReadProblem text={journalProblem} testid="live-chart-journal-problem" />
-        : <p className={styles.dim} data-testid="live-chart-fills">Fills {fills.length}</p>}
+        : <p className={styles.dim} data-testid="live-chart-fills">{fills.length === 0 && t.status === 'OPEN' ? 'Fills not read' : `Fills ${fills.length}`}</p>}
       <p><a href="/trades">Trades ›</a></p>
     </section>
   );
