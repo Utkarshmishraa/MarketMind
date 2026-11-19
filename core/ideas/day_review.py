@@ -653,6 +653,7 @@ def _paper_only_labels(cards: list[dict], ledger, iso: str) -> None:
         if view is not None and iso > view["after"]:
             card["paper_only"] = {"label": view["label"], "record": view["record"], "promote": view["promote"],
                                   "gate": view["gate"]}
+            card["state_words"] = view["label"]   # "In Ideas: Paper only: no edge yet"
 
 
 def _cards(store, ledger, session: date, costs_cfg, positions, positions_reason) -> dict:

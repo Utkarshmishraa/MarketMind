@@ -183,6 +183,7 @@ def test_the_day_review_labels_a_paper_only_card_only_on_sessions_after_the_deci
     day_review._paper_only_labels(other, ledger, "2026-11-20")
     assert "paper_only" not in same_day[0] and "paper_only" not in other[0]
     assert next_day[0]["paper_only"]["label"] == "Paper only: no edge yet"
+    assert next_day[0]["state_words"] == "Paper only: no edge yet" and "state_words" not in same_day[0]
     assert next_day[0]["paper_only"]["record"].startswith("30 ideas") and next_day[0]["paper_only"]["promote"]
 
 
