@@ -31,7 +31,7 @@ def test_the_ideas_app_installs_the_chain_with_its_budget_owner(tmp_path):
 
 
 def test_a_read_carries_the_request_ids_and_keeps_the_frame_headers_of_the_desk(tmp_path):
-    response = make_client(tmp_path).get("/api/ideas/status")
+    response = make_client(tmp_path).get("/health/live")
     assert response.headers["x-request-id"] and response.headers["x-correlation-id"]
     assert response.headers["x-frame-options"] == "SAMEORIGIN"             # not the chain's DENY default
     assert "frame-ancestors 'self'" in response.headers["content-security-policy"]
@@ -49,8 +49,8 @@ def test_a_refused_write_has_its_request_id_and_is_still_refused_as_before(tmp_p
 
 def test_each_answer_says_its_route_status_time_and_budget(tmp_path, caplog):
     caplog.set_level(logging.INFO, logger="http")
-    make_client(tmp_path).get("/api/ideas/status")
-    [line] = [x for x in lines(caplog) if x.startswith("GET /api/ideas/status answered 200")]
+    make_client(tmp_path).get("/api/ideas/no-such-route")
+    [line] = [x for x in lines(caplog) if x.startswith("GET /api/ideas/no-such-route answered 404")]
     assert " ms (budget " in line and " #" in line
 
 
