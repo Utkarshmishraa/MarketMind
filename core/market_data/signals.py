@@ -56,6 +56,7 @@ from shared.contracts.money import rupee_crore   # T-2976: the one money formatt
 from shared.contracts.option_facts import bs_delta, bs_price, norm_cdf   # T-2788: the one Black-Scholes copy
 from market_data.options import (DEFAULT_WALL_WEAK_MARGIN_PCT, IST, MAX_PAIN_CAVEAT, MAX_PAIN_DEFINITION, RISK_FREE_RATE,
                                   buildup, wall_summary, years_to_expiry)
+from market_data.domain.chain_view import NO_TRADES, NOT_LIVE, near_price_trades, no_direction, traded_pair
 # T-898 (audit M4, 17 Oct 2026): the ONE PCR band of Market Insight (service votes and the page's PCR words), with this
 # config's path and the inclusive vote, lives in shared.contracts.pcr_band since T-3004 (the ideas Desk reads the same
 # band without importing this package). UNCALIBRATED; tests/test_t898_insight_truth.py pins it to lib/labels.js PCR_BAND.
@@ -426,6 +427,21 @@ def coverage(components: list[dict]) -> dict:
             "directional_missing": sum(1 for c in directional if c["vote"] is None), "missing_groups": missing_groups}
 
 
+def no_word(model: dict, k: float | None = None) -> dict | None:
+    """T-3980 / T-3981: {"word", "reason"} when this read (``k`` None) or this strike's row may not say a direction,
+    else None (fail closed). The read: a chain that is not live in session, or that did not trade near the price
+    (the model's ``no_direction``). A strike's row: every row of a chain that is not live; else only a strike whose
+    own call or put has no trades today or no open positions (the other strikes of a traded chain keep their words)."""
+    silent = model.get("no_direction")
+    if k is None or (silent and silent["word"] == NOT_LIVE):
+        return silent
+    row = model["_last"].rows.get(k) or {}
+    ce, pe = row.get("CE") or {}, row.get("PE") or {}
+    if traded_pair(ce.get("oi"), ce.get("volume"), pe.get("oi"), pe.get("volume")):
+        return None
+    return {"word": NO_TRADES, "reason": f"No trades at {k:g}: its call or put has no trades today or no open positions"}
+
+
 def front_expiry(heads: list[dict]) -> str | None:
     """T-3980: the nearest unexpired expiry of the latest recorded day. The recorder stores the two nearest expiries every
     minute (snapshots.record_once), the next one saved after the front one, so the newest header is the NEXT expiry's:
@@ -548,8 +564,10 @@ def _insufficient(symbol, reason, **meta) -> dict:
 
 def compute(store, symbol: str, cfg: dict, *, live: Snap | None = None, now: datetime | None = None,
             lot_size: int | None = None, lot_source: str | None = None, show_steps: int = 2,
-            fallback_step: float | None = None) -> dict:
-    """The model all three endpoints format. `live` (Kite open) replaces the newest recorded snapshot when it is newer."""
+            fallback_step: float | None = None, chain_label: dict | None = None) -> dict:
+    """The model all three endpoints format. `live` (Kite open) replaces the newest recorded snapshot when it is newer.
+    ``chain_label`` (in session): the served chain's own {"source", "freshness"} (chain.label_chain), so the model's
+    freshness answer is the chain's, never a second opinion (T-3999 / T-3980)."""
     from market_data.chain import market_session
     now = (now or datetime.now(IST)).astimezone(IST)
     symbol = symbol.upper()
@@ -609,14 +627,35 @@ def compute(store, symbol: str, cfg: dict, *, live: Snap | None = None, now: dat
     if shared.session.quiet_since(now) is not None:
         source = "KITE_CLOSED"
         note = f"Kite is closed: computed from the last recorded session ({session_day}, last snapshot {last.at:%H:%M})"
-    elif market_session(now)["is_market_open"] and fresh:
-        source, note = "KITE_LIVE", None
-    else:
+    elif not market_session(now)["is_market_open"] or not fresh:
         source = "KITE_STALE"
         note = (f"Not live: the last recorded snapshot ({last.at:%H:%M}) is {age:.0f} s old "
                 f"(limit {float(cfg['stale_after_seconds']):.0f} s)")
+    # T-3980 / T-3999 (live 19 Nov 2026, BANKEX 09:23: this read said 'Live' beside a chain that said 'Not live'): the
+    # label judged only how recently the snapshot was RECORDED. The recorder stores a stale chain every minute too, so
+    # a fresh snapshot of a KITE_STALE chain read as live. Live now needs the chain itself to be live: the served
+    # chain's own label when the caller passes it, and the label the snapshot was recorded with.
+    elif chain_label is not None and chain_label.get("source") != "KITE_LIVE":
+        source = "KITE_STALE"
+        note = f"Not live: {(chain_label.get('freshness') or {}).get('reason') or 'the option chain is not live'}"
+    elif not used_live and last.source != "KITE_LIVE":
+        source = "KITE_STALE"
+        note = (f"Not live: the last recorded snapshot ({last.at:%H:%M}) was taken from a chain that was not live "
+                f"({last.source})")
+    else:
+        source, note = "KITE_LIVE", None
     n_used = len(today_heads) + 1 if first else 1
-    meta.update({"source": source, "note": note, "data_age_seconds": round((now - last.at).total_seconds())})
+    # the one freshness block: the chain's own when it was read; else what this model can say of its snapshot
+    freshness = (chain_label or {}).get("freshness") or {
+        "band_steps": None, "band_rows": None, "band_age_seconds": None, "snapshot_age_seconds": round(age, 1),
+        "max_age_seconds": float(cfg["stale_after_seconds"]), "judged_at": now.isoformat(),
+        "reason": note if source == "KITE_STALE" else "market closed" if source == "KITE_CLOSED" else None}
+    near_price = near_price_trades([(k, (v.get("CE") or {}).get("oi"), (v.get("CE") or {}).get("volume"),
+                                     (v.get("PE") or {}).get("oi"), (v.get("PE") or {}).get("volume"))
+                                    for k, v in last.rows.items()], atm, step)
+    meta.update({"source": source, "note": note, "data_age_seconds": round((now - last.at).total_seconds()),
+                 "freshness": freshness, "near_price": near_price,
+                 "no_direction": no_direction(source, near_price, (note or "").removeprefix("Not live: ") or None)})
 
     n = int(cfg["analysis_steps"])
     near = {k: v for k, v in last.rows.items() if abs(k - atm) <= n * step + 1e-9}
