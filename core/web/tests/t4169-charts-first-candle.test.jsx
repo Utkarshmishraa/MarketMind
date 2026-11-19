@@ -6,7 +6,7 @@ import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {candleSession} from '../lib/market-day';
 import {lastCandleText} from '../components/chart/model';
-import {whyTexts} from '../components/chart/teaching';
+import {whyTexts} from '../lib/chart-teaching';
 import {levelName, paintPriceLines} from '../components/chart/display';
 import {QueryClient} from '@tanstack/react-query';
 import {MOOD_READ_RETRIES} from '../hooks/useMood';

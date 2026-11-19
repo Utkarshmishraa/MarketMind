@@ -25,7 +25,7 @@ const {resolvePair} = await import('../components/chart/pairing.js');
 const {railSections} = await import('../components/chart/rail-model.js');
 const {partProblem, viewUrl} = await import('../components/chart/use-chart-view.js');
 const {openingChart} = await import('../components/chart/ChartsPage.jsx');
-const {whyTexts} = await import('../components/chart/teaching.js');
+const {whyTexts} = await import('../lib/chart-teaching.js');
 const {CHART_INDICATORS_DEFAULT} = await import('../components/chart/catalogue.js');
 const {LEVEL_GROUPS_DEFAULT} = await import('../lib/chart-history.js');
 

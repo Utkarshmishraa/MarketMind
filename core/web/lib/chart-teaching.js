@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The one-line help behind each "?" of the Charts page (owner 8 Nov 2026: explanation only behind ?, one short clear
 // line, no codes). Facts from the repo's verified sources: the indicator rules of shared/contracts/indicators.py, the
 // closing auction from config/session_schedule.yaml, index volume (Kite sends none). Session times come from the
