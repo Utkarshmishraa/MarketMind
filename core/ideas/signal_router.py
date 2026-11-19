@@ -46,6 +46,7 @@ import shared.session
 from config_cache import load_yaml
 from shared.contracts.kite_names import INDEX_ROOT_ALIASES, INDEX_SPOT_NAMES, index_root
 
+from ideas import family_standing
 from ideas.ideas import ban_gate, my_strategies, paper_trials
 from ideas.ideas.lifecycle import open_idea, stable_id
 from ideas.ideas.options import choose_contract, premium_levels
@@ -62,6 +63,8 @@ ENTRY_QUOTE_TIMEOUT_S = 1.0   # T-3074: bound on the one no-wait read of a paper
 PAPER_CAPPED = "PAPER_CAPPED"   # T-3074: the reason mark of a signal the paper cap kept from becoming an idea
 PAPER_LINE = ("PAPER: being tested on paper (T-3021): never alerts, never Ready to take; judged by the owner's proof rule "
               "after 30 paper ideas")
+PAPER_ONLY_LINE = ("PAPER ONLY: no edge yet (owner 19 Nov 2026); measured on paper, never alerts; promoted back only "
+                   "when a variant passes the gate")
 CONFIG_ENV = "MIA_SIGNAL_ENGINE_CONFIG"
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config" / "signal_engine.yaml"
 ENGINE_URL_ENV = "SIGNAL_ENGINE_URL"
@@ -305,7 +308,7 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
                  settings_path: Path | None = None, engine_url: str | None = None,
                  loopback_only: bool = True, rate_per_minute: int | None = None,
                  submit_allowed: Callable[[str], tuple[bool, str]] | None = None,
-                 entry_quote: Callable | None = None) -> APIRouter:
+                 entry_quote: Callable | None = None, paper_only: Callable[[str], bool] | None = None) -> APIRouter:
     """``service``: IdeasService (catalogue, history, ban list, session engine); ``live``: the LIVE IdeaStore.
     The keyword hooks exist for tests (clock, instrument catalogue, option premium) and default to the real ones."""
     router = APIRouter()
@@ -320,6 +323,13 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
     if submit_allowed is None:
         from ideas.backtest_summary import family_submit_allowed as submit_allowed
     family_check = submit_allowed
+
+    def default_paper_only(family: str) -> bool:
+        """Owner 19 Nov 2026: is this family paper only now (ideas/family_standing: the owner's list, the nightly demotions)?"""
+        from ideas import family_standing
+        from ideas.paper_ledger import PaperLedger, ledger_path
+        return family in family_standing.paper_families(PaperLedger(ledger_path(live.database_path)))
+    is_paper_only = paper_only or default_paper_only
 
     def ensure() -> None:
         if not state["ready"]:
@@ -586,6 +596,11 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
                         idea.notify = False
                         idea.silent_reasons["*"] = paper_trials.silent_reason(FAMILY)
                         idea.reasons.insert(0, PAPER_LINE)
+                        if await asyncio.to_thread(is_paper_only, FAMILY):
+                            # owner 19 Nov 2026: recorded and scored as before, but no PAPER TRIAL alert either (the store
+                            # raises that one only for a paper trial; ideas/family_standing.SILENT_KEY says it is not one)
+                            idea.silent_reasons["*"] = {**idea.silent_reasons["*"], family_standing.SILENT_KEY: True}
+                            idea.reasons.insert(0, PAPER_ONLY_LINE)
                         try:
                             await asyncio.to_thread(live.save_ideas, [idea], None, None, at_now)
                             paper_id = idea.idea_id

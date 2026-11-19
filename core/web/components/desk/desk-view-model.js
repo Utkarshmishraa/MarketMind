@@ -9,6 +9,7 @@ import {istClock} from '@/lib/ist-format';
 import {kindStrings} from './kinds';
 import {indexEntry} from '@/lib/indices';
 import {moodLine, partRows} from '@/components/mood/mood-model';
+import {paperStrings, withPaperGroup} from './paper-only';
 
 export const DESK_VIEW_PATH = '/api/ideas/desk/view';
 /** An approved idea's bookkeeping link: "I took this" (enter) or Skip (the write proxy carries the POST). */
@@ -49,7 +50,8 @@ export const isMeasuredOnly = row => Boolean(row && (row.experimental === true |
 export function deskSections(body) {
   const rows = (Array.isArray(body?.rows) ? body.rows : []).filter(Boolean)
     .map(r => (r.band === 'act' && isMeasuredOnly(r) ? {...r, band: 'watch'} : r));
-  return BANDS.map(b => ({...b, rows: rows.filter(r => r.band === b.id)}));
+  // owner 19 Nov 2026: a paper only family's rows leave the bands for their own group (./paper-only.js)
+  return withPaperGroup(BANDS.map(b => ({...b, rows: rows.filter(r => r.band === b.id)})), rows);
 }
 
 const numOf = (row, name) => (Array.isArray(row?.numbers) ? row.numbers.find(n => n && n.name === name)?.value ?? null : null);
@@ -301,7 +303,7 @@ export function screenStrings(body, now) {
   const positionsRead = positionsLine(body);
   if (positionsRead) out.push(positionsRead);
   for (const r of Array.isArray(body?.rows) ? body.rows : []) {
-    out.push(r.label, r.status, r.why || '', numbersLine(r, now), ...rowChips(r).map(c => c.text), ...rowLines(r), settingLine(r));
+    out.push(r.label, r.status, r.why || '', numbersLine(r, now), ...rowChips(r).map(c => c.text), ...rowLines(r), settingLine(r), ...paperStrings(r));
     const c = caseView(r);
     if (c) out.push(c.whyTitle, ...c.why, ...c.levels.flatMap(l => [l.name, l.value, l.sub || '']));
     const n = newsView(r);
