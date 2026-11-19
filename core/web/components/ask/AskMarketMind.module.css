@@ -52,6 +52,8 @@
 
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   .fab { right: 10px; bottom: 10px; padding: 0; width: 40px; height: 40px; justify-content: center; }
+  .fab { transition: transform .18s ease; }
+  .fab[data-away='true'] { transform: translateY(calc(100% + 24px)); }   /* T-3950: out of the way while scrolling down, back on scrolling up */
   .fabText { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .panel { left: 0; right: 0; bottom: 0; width: auto; max-height: 85dvh; border-radius: 12px 12px 0 0; }
   .form { grid-template-columns: minmax(0, 1fr) auto; }
