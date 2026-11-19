@@ -20,25 +20,25 @@
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
 - 19 Nov 09:09 IST · `a85f0aa3` · partial: deployed web, broker, ideas, trades, market-data, jobs, ai; waiting for after the session: collector; collector drift (2): core/config/mood.yaml, core/config/ui · collector at a85f0aa3; no ticket names this commit
-- 19 Nov 09:08 IST · `a85f0aa3` · deployed in session (web,broker,ideas,trades,market-data,jobs,ai), check passed · T-3783, T-3791, T-3794, T-3795, T-3803, T-3810, T-3821, T-3823, T-3829, T-3853, T-3854, T-3868, T-3881, T-3887, T-3899, T-3900, T-3920, T-3922, T-3923, T-3924, T-3926, T-3931, T-3932, T-3933, T-3934, T-3935, T-3939, T-3940, T-3946, T-3947, T-3968, T-4033, T-4035, T-4036, T-4060, T-4061, T-4072, T-4082, T-4088, T-4103
+- 19 Nov 09:08 IST · `a85f0aa3` · deployed in session (web,broker,ideas,trades,market-data,jobs,ai), check passed · T-3783, T-3791, T-3794, T-3795, T-3803, T-3810, T-3821, T-3823, T-3829, T-3853, T-3854, T-3868, T-3881, T-3887, T-3899, T-3900, T-3920, T-3923, T-3924, T-3926, T-3931, T-3932, T-3933, T-3934, T-3935, T-3939, T-3940, T-3946, T-3947, T-3968, T-4033, T-4035, T-4036, T-4060, T-4061, T-4072, T-4082, T-4088, T-4103
 - 19 Nov 08:43 IST · `6a8272ae` · never started: refused in session (collector would keep running the old code of core/ideas/alerts/news_context.py, core/ideas/research_ · every service at 6a8272ae; no ticket names this commit
-- 19 Nov 08:14 IST · `66cda2d3` · deployed, check passed · T-3877, T-3937, T-3969, T-3987, T-3990, T-4022, T-4144
+- 19 Nov 08:14 IST · `66cda2d3` · deployed, check passed · T-3877, T-3937, T-4022, T-4144, T-4161
 - 19 Nov 06:28 IST · `215603b3` · collector deployed, check passed · collector at 215603b3; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (123):
+**Open P0/P1 tickets** (117):
 
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
 - T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
 - T-3736 P0 (todo): Phase 0 live-check sweep 17-20 Nov: every fixed and deployed ticket checked live once, evidence recorded
-- T-3739 P0 (todo): Trades: account A closed total matches its fills (shows +4.23 lakh, the fills support +3.35 lakh)
+- T-3739 P0 (in review): Trades: account A closed total matches its fills (shows +4.23 lakh, the fills support +3.35 lakh)
 - T-3797 P0 (in review): a deploy no longer starts the backtest rebuild at once: one rebuild a night, after deploys go quiet, with a s…
 - T-3802 P0 (in review): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
-- T-3844 P0 (in review): Trades stops reading the main account (B) whenever Account A's Kite read fails
 - T-4094 P0 (in review): Backtest replay and the settled-close reread never overlap; a run whose inputs changed is invalidated
 - T-4116 P0 (todo): Fold v2 into this app (owner 19 Nov night): v2 work moves here by planned slices; v2 repo frozen as reference
 - T-4117 P0 (in review): Drishti provider in ai: credit guard (300-credit phase, 700 reserve, live balance first), atomic reservations…
+- T-4168 P0 (in progress): Collector at its 1 GB memory limit in session on 19 Nov: 20 s stall, false 'silent feed' reconnect, a 24.5 s…
 - T-3394 P1 (todo): OWNER DECISION next week: separate, switched-off order service for live tests (per-trade owner approval, hard…
 - T-3647 P1 (todo): Training and job logs in plain words (owner 15 Nov: logs must always be user-understandable)
 - T-3673 P1 (in progress): FABLE FULL REVIEW + FUTURE ROADMAP: one ticket holding every future requirement (owner 16 Nov)
@@ -53,9 +53,9 @@
 - T-3733 P1 (in progress): every file has one role: remove unused files, dead routes, duplicates and old names (MIA, AIAD); split the si…
 - T-3735 P1 (in review): Performance program: every slow read and page back under its budget for 5 sessions in a row
 - T-3737 P1 (todo): Data and capture correctness program: repairs, BSE as a first-class market, capture capacity on two keys, col…
-- … and 98 more (Development page)
+- … and 92 more (Development page)
 
-**Waits on the owner** (10; the Development page's Needs you rule):
+**Waits on the owner** (14; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - D-39 (todo): D Owner decision: should a My-strategy alert end when the underlying closes back under its signal candle's cl…
@@ -64,11 +64,15 @@
 - D-42 (todo): D Owner decision: after you add to a position, do its targets stay on the first entry's ladder or move to the…
 - D-43 (in progress): OWNER DECISION: NSE file downloads and NSE's terms of use (automated collection is prohibited)
 - T-3721 (in review): WORKSTREAM B · ideas in every market condition: coverage matrix, then calibrated rules (owner 16 Nov)
+- T-3790 (in review): the alert note is written from the code template, not by a language model; the unused explainer model referen…
 - T-3892 (todo): Three My-strategy families with one trigger triple every decision and flood the alert log
+- T-3967 (todo): Kite API list puts 'Orders and trades' and 'Publisher (offsite orders)' under 'Future'
 - T-4067 (todo): Read BSE's official announcements feed (the current BSE read is refused and switched off)
+- T-4083 (todo): D: drive: nightly compaction while the stack rests, hourly disk-file samples, agent test copies out of the vh…
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
+- T-4145 (in review): [perf] market-data re-reads the whole day's option rows every recorded minute: Option chain reads of all 9 in…
 
-**In-session checks pending** (141; open tickets whose notes say Monday or in session):
+**In-session checks pending** (128; open tickets whose notes say Monday or in session):
 
 - T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
 - T-3734 (todo): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
@@ -81,21 +85,21 @@
 - T-3788 (in review): backup and disk follow-ups from the 17 Nov review (stale disk facts line, replaced folders, child time limit,…
 - T-3791 (in review): [perf] read portfolio-risk over budget
 - T-3802 (in review): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
-- T-3804 (todo): WSL sized for the time of day: small in market hours, large for the night jobs, switched automatically
+- T-3804 (in review): WSL sized for the time of day: small in market hours, large for the night jobs, switched automatically
 - T-3809 (todo): System page clean: every failed, late or over-limit item of 17 Nov fixed at its cause (external copy, stores…
 - T-3810 (in review): [perf] api ideas /api/ideas/mood/indices over budget
 - T-3823 (in review): [perf] api trades /api/trades/personal/portfolio-risk over budget
-- T-3825 (in review): The alert banner and Act now show the same thing: one list, one count, no card in Act now that cannot be acte…
+- T-3825 (todo): The alert banner and Act now show the same thing: one list, one count, no card in Act now that cannot be acte…
 - T-3828 (in progress): An idea card tells one story at a time: one status, a late entry said as a fact, mood words that carry their…
 - T-3829 (in review): [perf] api ideas /api/ideas/event-risk over budget
 - T-3832 (in review): Alerts you can tell apart by ear: a short spoken line and a distinct tone per kind of alert, grouped when sev…
-- T-3844 (in review): Trades stops reading the main account (B) whenever Account A's Kite read fails
+- T-3842 (todo): A sent option alert stays 'Ready' while its own signal has failed: the re-check reads only the option's price
 - T-3845 (in progress): Order book and order history read only Account A, so the main account's orders are never seen
 - T-3846 (in review): Broker GTT triggers read only from Account A and matched to both accounts' legs by symbol
 - T-3848 (in progress): 'Check against Kite · match' is one combined check shown identically under A, B and Both
-- T-3849 (in review): Kite charges and Kite alerts on Trades are Account B's only but shown unlabelled under every account choice
-- T-3850 (in review): Cash and Room today silently use Account A's funds when Account B has no session
-- … and 116 more (Development page)
+- T-3851 (in progress): A stale stored token of the main account blocks account reads instead of using the logged-in Account A
+- T-3852 (in review): Readiness and System > Kite call the main account 'second / further' and do not watch Account A
+- … and 103 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in

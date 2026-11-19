@@ -24,7 +24,8 @@ NEAR_SHOWN = 40            # T-3129: the ideas that did not qualify, closest fir
 
 # path -> (label, one line of help). A new parameter without words fails test_every_parameter_has_plain_words.
 WORDS: dict[str, tuple[str, str]] = {
-    "evaluate_at": ("Check the setup at", "The moment each idea is judged: when it entered, or when its first card appeared."),
+    "evaluate_at": ("Check the setup at", "The moment each idea is judged: when it entered (an idea that never entered is judged at its "
+                                          "first card), or when its first card appeared."),
     "timeframe_minutes": ("Candle length (minutes)", "The candle the crossover and volume are read on, and Supertrend from 15 minutes up."),
     "ema.average": ("Kind of average", "EMA, or DEMA, which follows price more closely. The crossover rule is the same for both."),
     "ema.fast": ("Fast average (candles)", "The shorter moving average in the crossover."),
@@ -101,7 +102,9 @@ CHOICES = {"timeframe_minutes": [{"value": m, "label": f"{m} minutes"} for m in 
                             {"value": "next_close", "label": "the next session's close"}, {"value": "sessions", "label": "a number of sessions"},
                             {"value": "stop_target", "label": "the stop or target only"}],
            "supertrend.min_timeframe_minutes": [{"value": m, "label": f"{m} minutes"} for m in af.SUPERTREND_TIMEFRAMES],
-           "evaluate_at": [{"value": "entry", "label": "the entry (else the first card)"}, {"value": "card", "label": "the first card"}],
+           # T-3969: a choice is a few plain words that fit its box; what "the entry" does for an idea that never entered is in
+           # the setting's help line (it was an aside in the choice, cut off on screen: "the entry (else the first can")
+           "evaluate_at": [{"value": "entry", "label": "the entry"}, {"value": "card", "label": "the first card"}],
            "supertrend.flip_scope": [{"value": "all", "label": "every one"}, {"value": "any", "label": "at least one"}],
            "extras.nifty_day.side": [{"value": "with", "label": "with the idea"}, {"value": "against", "label": "against the idea"}],
            "extras.gap.side": [{"value": "with", "label": "with the idea"}, {"value": "against", "label": "against the idea"}, {"value": "none", "label": "no gap"}],

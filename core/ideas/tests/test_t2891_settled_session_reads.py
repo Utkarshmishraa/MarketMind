@@ -206,7 +206,7 @@ def _bar_source_seams(tmp_path, monkeypatch, own_process):
     from backtest.core import recorded
     import config_cache
     config_cache.clear()
-    monkeypatch.setattr(core, "data_root", lambda config: tmp_path)
+    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path))   # T-4138: never a stand-in a lazily imported module copies
     monkeypatch.setattr(core, "load_config", lambda: {})
     monkeypatch.setattr(recorded, "session_source_inputs", lambda names, session, config, root: [])
     monkeypatch.setattr(recorded, "session_sources", lambda names, session, config: {"from": "this thread"})

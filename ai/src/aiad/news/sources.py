@@ -104,8 +104,18 @@ OTHER_NAMES: list[str] = ["anand mahindra", "kotak mahindra", "sbi clerk", "sbi 
                           "small industries development bank of india",
                           "nse", "national stock exchange",
                           "state bureau of investigation", "sbi arrests", "sbi agents", "sbi investigation",
-                          "sbi investigating", "sbi investigates",
+                          "sbi investigating", "sbi investigates", "north carolina sbi",
+                          "japan's sbi", "japan’s sbi", "sbi shinsei", "sbi vc trade", "sbi remit", "sbi sumishin",
+                          "sbi digital asset",
                           "mahindra logistics"]
+
+# T-3814 reopened (live 19 Nov 2026: SBIN led with "South Korea's Samsung SDI to Roll Out AI Diagnostics 'SBI' Across
+# SBB ESS Line" and held "SBI headquarters expansion in Raleigh"): a stock's short name that another body elsewhere
+# also goes by, with the words that say a story is about that other body (Samsung SDI's battery diagnostics product;
+# North Carolina's State Bureau of Investigation, seated in Raleigh). With one of them in the text the short name tags
+# nothing; the company's full name still does. Japan's SBI group is named by its own phrases in OTHER_NAMES instead,
+# because the bank's own stories name Japan too.
+NAME_ELSEWHERE: dict[str, list[str]] = {"sbi": ["samsung sdi", "north carolina", "raleigh"]}
 
 # Google India queries fallback (server market_config._DEFAULT_INDIA_QUERIES)
 DEFAULT_INDIA_QUERIES: list[str] = [

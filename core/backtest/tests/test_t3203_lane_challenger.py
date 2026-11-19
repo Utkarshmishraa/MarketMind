@@ -104,6 +104,10 @@ def test_the_challenger_never_writes_live_config_or_anything_outside_its_folders
     assert code == 0
     assert tree_hash(CONFIG) == before_config                                 # no setting changed
     written = {p for p in tmp.rglob("*") if p.is_file()} - before_files
+    from backtest.core import input_guard
+    lock = data / input_guard.INPUT_LOCK          # T-4095: the one file in the data root, the shared input lock itself
+    assert lock in written and lock.read_text(encoding="utf-8").count("lane challenger") == 1
+    written -= {lock}
     assert written and all(str(p).startswith((str(out / challenger.OUT_DIR), str(reg))) for p in written)
 
 
@@ -139,6 +143,28 @@ def test_it_yields_to_a_running_backtest_or_a_full_machine_and_records_why(night
                            tune=lambda a: pytest.fail("tuned without the lock"), yielding=lambda: None,
                            lock=lambda root: (None, False))
     assert code == 0 and challenger.read(out, SESSION)["verdict"] == challenger.YIELDED
+
+
+def test_it_reads_the_stored_bars_under_the_input_lock_and_yields_while_they_are_rewritten(night):
+    """T-4095: old code tuned on the stored bars with no input lock, so the settled-close re-read could rewrite them
+    under it. It holds the lock shared for the whole tuning, and yields when the re-read holds it."""
+    from backtest.core import input_guard
+    tmp, out, data, reg = night
+    args = ["--session", SESSION, "--data-dir", str(data), "--out", str(out)]
+    writer = input_guard.take(data, exclusive=True, role=input_guard.WRITER)
+    code = challenger.main(args, tune=lambda a: pytest.fail("tuned while the stored bars were being rewritten"),
+                           yielding=lambda: None, lock=lambda root: (None, True))
+    body = challenger.read(out, SESSION)
+    assert code == 0 and body["verdict"] == challenger.YIELDED and "settled close re-read" in body["reason"]
+    writer.close()
+    seen = []
+
+    def tune(a):
+        seen.append(input_guard.holder(data)["role"])                         # held while the tuning reads
+        assert input_guard.take(data, exclusive=True, role=input_guard.WRITER) is None
+        return "# report", {"results": results(), "scored": []}
+    code = challenger.main(args, tune=tune, yielding=lambda: None, lock=lambda root: (None, True))
+    assert code == 0 and seen == ["lane challenger"] and input_guard.holder(data) is None   # released after it
 
 
 def test_memory_room_uses_the_rebuild_guards_readings():

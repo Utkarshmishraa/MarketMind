@@ -25,6 +25,19 @@ TEST_SERVICE_TOKEN_FILE.write_text(TEST_SERVICE_TOKEN, encoding="utf-8")
 atexit.register(shutil.rmtree, _token_dir, ignore_errors=True)
 os.environ[ENV] = str(TEST_SERVICE_TOKEN_FILE)
 
+# T-3888 (17 Nov 2026: a test loop that lost its path variable started the whole core suite in market hours): this
+# module is imported by both core suites' conftest before anything is collected, so the one rule is asked here:
+# inside the session hold a pytest run of a whole suite is refused (scripts/session_run_guard.py: named test files and
+# the runners that hold a heavy-run slot always run). A copy of core without the scripts folder has no such rule.
+_run_guard = Path(__file__).resolve().parents[4] / "scripts" / "session_run_guard.py"
+if _run_guard.is_file():
+    import importlib.util as _importlib_util
+
+    _spec = _importlib_util.spec_from_file_location("marketmind_session_run_guard", _run_guard)
+    _session_run_guard = _importlib_util.module_from_spec(_spec)
+    _spec.loader.exec_module(_session_run_guard)
+    _session_run_guard.check()
+
 try:
     from starlette.testclient import TestClient
 except ImportError:   # a package whose tests do not use Starlette

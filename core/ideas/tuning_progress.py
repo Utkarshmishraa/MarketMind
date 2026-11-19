@@ -16,7 +16,9 @@ SCHEMA = "tuning_progress/1"
 
 
 def _family_rows(bodies: list[dict]) -> list[dict]:
-    """One row per family x side over every stored night (bodies newest first)."""
+    """One row per family x side over every stored night (bodies newest first). ``last_state`` / ``last_reason`` /
+    ``last_tried``: the newest night's own state, its reason when it did not search, and its session; ``last_session``
+    stays the newest night that searched."""
     out: dict[tuple, dict] = {}
     for body in reversed(bodies):   # oldest first, so the newest night's figures win
         for row in ((body.get("search") or {}).get("families") or []):
@@ -25,6 +27,10 @@ def _family_rows(bodies: list[dict]) -> list[dict]:
                                        "trial_budget": None, "last_session": None, "last_state": None, "best": None,
                                        "baseline_r": None, "candidates_found": 0})
             cur["last_state"] = row.get("state")
+            # T-3898: a night that did not search (FAILED, NO_TRADES, a budget stop) says why and when, also when it is
+            # the family's first night (17 Nov: 44 EMA pullback CE / PE read "FAILED, 0 nights" with no reason)
+            cur["last_tried"] = body.get("session")
+            cur["last_reason"] = None if row.get("state") == "DONE" else (row.get("reason") or "no reason was recorded")
             if row.get("state") != "DONE":
                 continue
             best = row.get("best") or {}

@@ -154,8 +154,16 @@ def decide(existing: dict | None, fact: Fact, now: datetime, cfg: dict) -> tuple
         return REFIRE, "critical is never suppressed"
     until = ended_at(existing, now) + timedelta(seconds=cooldown_for(fact.kind, cfg))
     if now < until:
-        return SUPPRESS, f"cooldown until {until.isoformat()}"
+        return SUPPRESS, f"cooldown until {cooldown_end_words(until, now)}"
     return REFIRE, "cooldown passed"
+
+
+def cooldown_end_words(until: datetime, now: datetime) -> str:
+    """T-3872 (Logs sweep 17 Nov 2026: the Logs line read 'cooldown until 2026-11-17T06:50:11.123456+00:00'): when a
+    cooldown ends, as the owner reads a clock: 'HH:MM IST', with the day only when it is not ``now``'s IST day."""
+    end = until.astimezone(IST)
+    day = "" if end.date() == now.astimezone(IST).date() else f" on {end.day} {end:%b}"
+    return f"{end:%H:%M} IST{day}"
 
 
 def expires_at(kind: str, severity: str, fired: datetime, cfg: dict, session_close=None) -> datetime:

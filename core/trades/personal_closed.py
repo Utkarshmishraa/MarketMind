@@ -125,10 +125,12 @@ class ClosedMixin:
                                 "A closed leg without fills has an unknown P&L (null), never 0.",
                                 "What each net counts: one leg of one account (position_key), listed on the IST day "
                                 "of its last exit, from its first buy to its last sale. A leg carried over a night "
-                                "includes the lots it sold in earlier sessions (booked_earlier; their fills are in "
-                                "those sessions' records, not this record's fill list) and those sales' charges "
-                                "(charges_before); charges_since_entry_scope WITHOUT_EARLIER_SESSION_SALES marks a "
-                                "leg recorded before 17 Nov 2026 whose earlier charges were not kept.",
+                                "includes the lots it sold in earlier sessions (booked_earlier; their fills are "
+                                "listed first, marked earlier_session, so the list adds up to the gross) and those "
+                                "sales' charges (charges_before). fills_earlier_reason marks a leg recorded before "
+                                "19 Nov 2026 whose earlier fills were not kept, charges_since_entry_scope "
+                                "WITHOUT_EARLIER_SESSION_SALES one recorded before 17 Nov 2026 whose earlier "
+                                "charges were not kept.",
                                 "Net = gross - charges from config/costs.yaml (brokerage per executed order, STT, "
                                 "exchange, SEBI, stamp, GST); no slippage is added to real fills.",
                                 "A leg held into expiry carries its own settlement record (expiry_settlement), apart "
@@ -175,6 +177,20 @@ class ClosedMixin:
         if settlement is not None and settlement["state"] in (expiry_settlement.DELIVERY_PENDING,
                                                               expiry_settlement.SETTLEMENT_PENDING):
             gross, net, net_reason = None, None, settlement["reason"]   # physical delivery: no P&L invented
+        # T-4015: a leg BOOKED at its expiry settlement has one net everywhere: its settlement charge (exercise STT on
+        # a bought option exercised in the money) is in its charges, so net_since_entry = net_after_settlement
+        booked = close_kind_of(pos) == expiry_settlement.EXPIRY_SETTLEMENT and settlement is not None
+        if booked:
+            stt = settlement.get("charges")
+            ch = contract.get("charges_since_entry")
+            net, net_reason = net_settled, net_settled_reason
+            contract = {**contract, "net_since_entry": net_settled, "net_since_entry_reason": net_settled_reason,
+                        "charges_since_entry": None if stt is None or ch is None else round(ch + stt, 2),
+                        "charges_since_entry_reason": contract.get("charges_since_entry_reason") if stt is not None
+                        else (settlement.get("reason") or "the settlement charge is unknown"),
+                        "charges_since_entry_parts": None if contract.get("charges_since_entry_parts") is None else {
+                            **contract["charges_since_entry_parts"], "exercise_stt": stt}}
+        estimate = pos.get("order_values_basis") == expiry_settlement.ENTRY_CHARGES_ESTIMATE
         r = closed_r(pos, net)
         trade_risk = r["trade_risk"]
         pre = lookups if lookups is not None else self._closed_lookups([pos["id"]])
@@ -202,6 +218,8 @@ class ClosedMixin:
                 "exit_at": pos.get("closed_at"), "exit_price": exit_, "exit_price_basis": pos.get("exit_price_basis"),
                 "quantity": quantity, "lot_size": lot, "gross_pnl": gross, "costs": costs, "net_pnl": net,
                 "net_pnl_reason": net_reason, "pnl_basis": pos.get("pnl_basis"),
+                # T-4015: said beside the charges when the entry's charges are an estimate (fills not kept)
+                "charges_since_entry_note": expiry_settlement.ENTRY_CHARGES_ESTIMATE_NOTE if estimate else None,
                 "expiry_settlement": settlement, "net_after_settlement": net_settled,
                 "net_after_settlement_reason": net_settled_reason,
                 **{k: r[k] for k in ("r_multiple", "r_gross", "r_net", "r_basis")},

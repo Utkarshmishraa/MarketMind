@@ -209,6 +209,7 @@ def symbol_rows(cache: Cache, symbol: str, kinds: list[str], calendar: Calendar)
                      # T-2799: bars the read path dropped (invalid; before the instrument's own series starts)
                      "refused_invalid": dropped.get("invalid", 0), "before_listing": dropped.get("before_listing", 0),
                      **({"series_start": dropped["series_start"]} if dropped.get("series_start") else {}),
+                     **({"scheme_day": dropped["scheme_day"]} if dropped.get("scheme_day") else {}),   # T-4134
                      # T-2811: intraday sessions refused whole (another instrument's bars; a refetch is needed)
                      **({k: dropped[k] for k in FOREIGN_FIELDS} if dropped.get("foreign_sessions") else {})})
         days = {str(r[0])[:10] for r in merged}
@@ -372,6 +373,8 @@ def text(report: dict) -> str:
             if row.get("refused_invalid") or row.get("before_listing"):
                 extra += (f", dropped on read: {row.get('refused_invalid', 0)} invalid, {row.get('before_listing', 0)} "
                           f"before the series start {row.get('series_start') or '-'}")
+                if row.get("scheme_day"):
+                    extra += " (a recorded scheme-of-arrangement ex-date, config/stock_scheme_days.json)"
             if row.get("foreign_sessions"):
                 extra += (f", refused as another instrument's bars: {row['foreign_sessions']} sessions "
                           f"({row['foreign_bars']} bars) {row['foreign_first']}..{row['foreign_last']}, "

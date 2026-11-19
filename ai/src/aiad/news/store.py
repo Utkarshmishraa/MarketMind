@@ -9,10 +9,13 @@ its own old store (news.db) untouched as evidence until the owner verifies the m
 """
 from __future__ import annotations
 
+import functools
 import json
+import logging
 import os
 import re
 import sqlite3
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -23,6 +26,7 @@ from aiad.news.vectors import KEEP_DAYS
 LEASE_SECONDS = 15 * 60
 MAX_SCAN = 5000
 MAX_SCAN_WINDOW = 40000   # T-3099: a page's window (30 days: about 14,300 stories; MAX_SCAN cut it to 6 days)
+log = logging.getLogger(__name__)   # routed through shared logging by the service setup
 
 
 def db_path() -> Path:
@@ -97,6 +101,32 @@ def connect(timeout: float = 3.0) -> sqlite3.Connection:
     history.ensure(conn)   # T-3609: every report as first seen, its versions and topic versions
     health.ensure(conn)    # T-3609: per-source health
     return conn
+
+
+def newest_rows(conn: sqlite3.Connection, limit: int, *, since: str = "", columns: str = "payload_json",
+                where: str = "", args: tuple = ()) -> list[tuple]:
+    """Up to ``limit`` stored reports, newest publication first, the undated ones last: ``columns`` of each, of those
+    published at or after ``since`` (ISO text; "" = every dated one) that also pass ``where``.
+    T-4161 (live 19 Nov 2026: News > 30 days answered "the AI news store could not be read (OperationalError)"): the
+    reads asked SQLite for ``ORDER BY COALESCE(published_at, '') DESC LIMIT n`` over whole story rows. No index gives
+    that order, so SQLite sorted the rows with their bodies in a temporary b-tree, which it writes to /tmp once it
+    outgrows its small cache; the ai container's /tmp is a 64 MB tmpfs (read-only root), a 30-day window's rows did not
+    fit, and the read ended "database or disk is full". Here the rows come in the order of idx_news_items_published
+    (two reads: dated, then undated), so nothing is sorted and no temporary space is used at any store size."""
+    extra = f" AND ({where})" if where else ""
+    rows = conn.execute(f"SELECT {columns} FROM news_items WHERE published_at >= ?{extra} ORDER BY published_at DESC "
+                        "LIMIT ?", (since, *args, limit)).fetchall()
+    if len(rows) < limit:
+        rows += conn.execute(f"SELECT {columns} FROM news_items WHERE published_at IS NULL{extra} LIMIT ?",
+                             (*args, limit - len(rows))).fetchall()
+    return rows
+
+
+def unreadable(exc: sqlite3.Error) -> str:
+    """The reason a news read gives when the store did not answer, and (T-4161: the cause was in no log) one log line
+    with SQLite's own words."""
+    log.warning("news_store_read_failed error=%s detail=%s", type(exc).__name__, exc)
+    return f"the AI news store could not be read ({type(exc).__name__})"
 
 
 def _iso(moment: datetime) -> str:
@@ -368,8 +398,7 @@ def symbol_counts(conn: sqlite3.Connection, *, window_hours: int = 24, now: date
     now = now or datetime.now(UTC)
     hours = max(SYMBOL_WINDOW_HOURS[0], min(SYMBOL_WINDOW_HOURS[1], int(window_hours)))
     cutoff = now.timestamp() - hours * 3600
-    rows = conn.execute("SELECT payload_json, ingested_at FROM news_items ORDER BY COALESCE(published_at, '') DESC "
-                        "LIMIT ?", (MAX_SCAN,)).fetchall()
+    rows = newest_rows(conn, MAX_SCAN, columns="payload_json, ingested_at")
     fresh = []
     for payload, ingested in rows:
         story = _stored(payload)
@@ -400,6 +429,7 @@ def symbol_counts(conn: sqlite3.Connection, *, window_hours: int = 24, now: date
 # for the store's state, one entry per window (read-only for the callers). A run replaces the default window
 # (warm_default_window) and drops the longer ones, which cost the most memory and are seldom open.
 _WINDOWS: dict[tuple[str, int], tuple[tuple, float, list[tuple[dict, list[dict]]]]] = {}
+_WINDOW_BUILD = threading.Lock()
 DEFAULT_WINDOW_HOURS = 72
 
 
@@ -410,23 +440,34 @@ def _window_groups(conn: sqlite3.Connection, hours: int, now: datetime) -> list[
     cutoff = now.timestamp() - hours * 3600
     state = tuple(conn.execute("SELECT COUNT(1), MAX(last_seen_at) FROM news_items").fetchone())
     key = (str(db_path()), hours)
-    held = _WINDOWS.get(key)
-    if held and held[0] == state and abs(held[1] - cutoff) < 3600:
-        return held[2]
-    since = datetime.fromtimestamp(cutoff - 86400, UTC).isoformat()   # text order; the exact check is on each story
-    rows = conn.execute("SELECT payload_json FROM news_items WHERE published_at IS NULL OR published_at >= ? "
-                        "ORDER BY COALESCE(published_at, '') DESC LIMIT ?", (since, MAX_SCAN_WINDOW)).fetchall()
-    stories = []
-    for row in rows:
-        story = _stored(row[0])
-        ts = epoch_of(story.get("published_at"))
-        if ts is None or ts >= cutoff:   # stories without a date are kept rather than hidden (server rule)
-            stories.append(story)
-    stories.sort(key=lambda s: (epoch_of(s.get("published_at")) is not None, epoch_of(s.get("published_at")) or 0.0,
-                                float(s.get("rank_score") or 0)), reverse=True)
-    groups = [(grouping.merged_story(g), g) for g in grouping.group_stories(stories)]
-    _WINDOWS[key] = (state, cutoff, groups)
-    return groups
+
+    def kept() -> list[tuple[dict, list[dict]]] | None:
+        held = _WINDOWS.get(key)
+        return held[2] if held and held[0] == state and abs(held[1] - cutoff) < 3600 else None
+
+    groups = kept()
+    if groups is not None:
+        return groups
+    # T-3953 (live 19 Nov 2026: the first switch to '7 days' once printed "AI news service unavailable"): a window
+    # choice sends the feed read and the reads of your names together; each found the window not grouped yet and
+    # grouped it for itself, at the same time. One read groups it, the others wait and take its answer.
+    with _WINDOW_BUILD:
+        groups = kept()
+        if groups is not None:
+            return groups
+        since = datetime.fromtimestamp(cutoff - 86400, UTC).isoformat()   # text order; the exact check is on each story
+        rows = newest_rows(conn, MAX_SCAN_WINDOW, since=since)
+        stories = []
+        for row in rows:
+            story = _stored(row[0])
+            ts = epoch_of(story.get("published_at"))
+            if ts is None or ts >= cutoff:   # stories without a date are kept rather than hidden (server rule)
+                stories.append(story)
+        stories.sort(key=lambda s: (epoch_of(s.get("published_at")) is not None, epoch_of(s.get("published_at")) or 0.0,
+                                    float(s.get("rank_score") or 0)), reverse=True)
+        groups = [(grouping.merged_story(g), g) for g in grouping.group_stories(stories)]
+        _WINDOWS[key] = (state, cutoff, groups)
+        return groups
 
 
 def warm_default_window(conn: sqlite3.Connection, now: datetime) -> None:
@@ -470,9 +511,21 @@ def _about(story: dict, terms: list[str]) -> bool:
     T-3571: "NSE/BSE" in a headline names the exchange, not BSE Ltd (collector.mask_exchange_mentions)."""
     from aiad.news import collector
 
+    if not terms:
+        return False
+    if not set(terms).isdisjoint(story.get("symbols") or []):
+        return True
     title = collector.mask_exchange_mentions(str(story.get("title") or "")).upper()
-    return any(t in (story.get("symbols") or []) or re.search(rf"(?<![A-Z0-9&]){re.escape(t)}(?![A-Z0-9&])", title)
-               for t in terms)
+    return bool(_headline_words(tuple(terms)).search(title))
+
+
+@functools.lru_cache(maxsize=64)
+def _headline_words(terms: tuple[str, ...]) -> re.Pattern:
+    """T-3952: one pattern for every term of an `about` read. The News page asks for all your names at once (positions,
+    holdings and today's ideas: 60 and more), and one search per term per story of a 30-day window was 700,000 searches
+    a read; the longest name first, so "NIFTY BANK" is not cut short at "NIFTY"."""
+    names = "|".join(re.escape(t) for t in sorted(terms, key=len, reverse=True))
+    return re.compile(rf"(?<![A-Z0-9&])(?:{names})(?![A-Z0-9&])")
 
 
 def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = False, include_us_macro: bool = True,

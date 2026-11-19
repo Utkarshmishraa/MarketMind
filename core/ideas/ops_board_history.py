@@ -227,16 +227,30 @@ def history(store: Any, now: datetime) -> dict[str, Any]:
 
 
 def latest_probe(store: Any, now: datetime) -> dict[str, Any]:
-    """The newest probe report's per-service runtime (CPU %, RSS) and batch failures in the last 24 h."""
+    """The newest probe report's per-service runtime (CPU %, RSS) and batch failures in the last 24 h: the failed RUNS
+    (``batch_failures_24h``: every failed try of a job is one) and, T-4143, the JOBS they belong to
+    (``batch_failed_jobs_24h``: names, once each), so "6 failed" beside "1 failed" can be read as 6 tries of 1 job."""
     with store.connect() as conn:
         row = conn.execute("SELECT payload FROM operational_reports ORDER BY captured_at DESC LIMIT 1").fetchone()
         try:
-            failures = conn.execute(
-                "SELECT COUNT(*) FROM operational_events INDEXED BY operational_event_time WHERE event IN "
+            failed = conn.execute(
+                "SELECT payload FROM operational_events INDEXED BY operational_event_time WHERE event IN "
                 f"({','.join('?' * len(BATCH_FAILURE_EVENTS))}) AND timestamp >= ?",
-                (*BATCH_FAILURE_EVENTS, _stamp(now - timedelta(hours=24)))).fetchone()[0]
+                (*BATCH_FAILURE_EVENTS, _stamp(now - timedelta(hours=24)))).fetchall()
+            failures, names = len(failed), sorted({n for n in (_failed_job(r[0]) for r in failed) if n})
         except sqlite3.OperationalError:
-            failures = None
+            failures = names = None
     report = json.loads(row[0]) if row else {}
     services = {s.get("service"): s for s in report.get("services") or []}
-    return {"captured_at": report.get("captured_at"), "services": services, "batch_failures_24h": failures}
+    return {"captured_at": report.get("captured_at"), "services": services, "batch_failures_24h": failures,
+            "batch_failed_jobs_24h": names}
+
+
+def _failed_job(payload: Any) -> str | None:
+    """The job a stored batch failure event names (jobs/runner.py emits ``job``); None when it cannot be read."""
+    try:
+        data = json.loads(payload).get("data")
+    except (TypeError, ValueError, AttributeError):
+        return None
+    job = data.get("job") if isinstance(data, dict) else None
+    return str(job) if job else None

@@ -243,6 +243,14 @@ tree once it passed (room for the largest one only) and writes its receipt `rest
 changed. Off-market only (shared.session), at most every `deploy/ops.conf` `EXTERNAL_DRILL_EVERY_DAYS` (7) days after a
 passed drill; a failed one is tried again the next night, keeps its scratch folder for inspection and raises a plain
 incident (one `external_drill` line in `local-data/snapshots/nightly.jsonl`). Run it by hand off-market with `--force`.
+T-3789 (19 Nov 2026): a whole drill takes about 3 h and runs last in the 04:30 task, behind a snapshot of over 2 h, so a
+weekday night leaves it 90-115 min (17 Nov: stopped at the pre-open and written down as failed; 18 and 19 Nov: not
+started). It is now done in parts over the nights it needs: it starts when 30 min or more are left before the hold
+(`Nightly-Snapshot.ps1 -DrillMinMinutes`), is told that time (`--budget-minutes`), records every manifest folder that
+restored and verified at once (`continues` in the receipt) and, stopped for the market or its time, reads "restore
+drill in progress: N of M parts" (waiting, never failed). The next night restores only the remaining parts of the same
+copies while they are still on the drive (the drive keeps the newest 2), else it starts again with the newest; it
+passes only when every part of every kind passed, and a real fault fails it as before.
 
 What each backup holds, and which one a recovery needs (16 Nov 2026):
 
@@ -991,8 +999,24 @@ One function, `deploy/docker/rest_cycle.py` `do_vm_size`, does every switch, and
 (user environment `MM_WSL_VM_SWITCH=1`, the owner's PC; docs/COMMANDS.md). It never stops a container: it runs only with
 the whole stack already at rest, at two moments:
 1. **Morning start** (`mm start`, run by the watchdog at MORNING_START, the stack still resting): the session size, then
-   the stack starts. A stack that did not rest overnight (a deploy, a hand start) keeps its size for the day: one
-   refused row, never a stop of a running job or of the collector.
+   the stack starts. A stack that is already up at MORNING_START gets no start, so two more moments size it for the
+   session (19 Nov 2026: on 18 and 19 Nov a night release had the whole stack up before 08:00 and the VM kept the night
+   size all session):
+   - **a deploy that starts the resting stack** (`mm deploy` -> `rest_cycle.py vm-size --wake`, before anything
+     starts, so nothing is stopped): the session size once the night's last rest time is over (NIGHTLY_RUN_MINUTES
+     before the morning start, 06:00: no rest can follow, so that stack is the session's); before it the night size
+     stays, for the heavy night jobs. Only when the switch failed and Docker does not answer does the deploy stop,
+     with nothing started;
+   - **the minutes before the morning start** (`align_step` in the watchdog -> `scripts\mm.ps1 vm-align`, once per
+     session morning, from WSL_VM_SWITCH_MINUTES + 5 min before MORNING_START until WSL_VM_SWITCH_MINUTES before it,
+     07:45-07:50): a stack that is up on another size is stopped the way the night rest stops it (both projects),
+     then the morning start runs (the switch, then everything up from the desired-stack record), so the collector is
+     back before the session window as on any morning. Refused, with nothing stopped (one `vm_align` row), while a
+     deploy, the snapshot, an external copy, a backtest rebuild, any job in the jobs container, a test run in WSL or
+     a container outside the production stack is going, and at any other time of day. The launch counts as the
+     morning's start attempt: the 08:00 start waits for it and takes over when it did not bring the stack up.
+   Inside the session window nothing ever restarts: the watchdog's warning and the `wsl-vm-size` incident say what was
+   tried, that the owner has no step today, and when the next automatic moment is.
 2. **Night rest** (`mm rest`, after the whole after-close chain, the stack just stopped): the night size, then the
    nightly suite. The chain's heavy jobs therefore run on the session size: their heavy profile is held (OFF_IDLE, one
    `jobs_heavy_held` row) because it is granted only on the night size (review 17 Nov 2026: a switch after the

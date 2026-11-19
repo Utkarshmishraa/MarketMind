@@ -38,6 +38,7 @@ def test_move_from_two_latest_completed_closes():
     move, reason = last_session_move(DAILY, TODAY)
     assert reason is None
     assert move == {"date": "2026-10-21", "close": 22811.35, "change": 148.8, "change_pct": 0.66,
+                    "high": 22850.0, "low": 22650.0,                       # T-3880: the same daily candle's range
                     "previous_date": "2026-10-20", "previous_close": 22662.55, "source": "KITE_DAILY_CANDLES"}
     # today's (incomplete) candle is never the last session
     move, _ = last_session_move(DAILY + [["2026-10-22T00:00:00+0530", 22811, 22830, 22800, 22811.35, 0]], TODAY)

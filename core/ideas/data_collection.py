@@ -595,17 +595,8 @@ def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict |
 
 
 def _engine_health() -> tuple[dict | None, str | None]:
-    import httpx
-    from ideas.loopback_url import require_loopback
-    base = require_loopback(os.environ.get("SIGNAL_ENGINE_URL"), "http://127.0.0.1:8005", "SIGNAL_ENGINE_URL")
-    try:
-        response = httpx.get(f"{base}/health", timeout=_ENGINE_TIMEOUT_S)
-        if response.status_code != 503:   # T-2067: 503 = capture down in session, its body still holds the counts
-            response.raise_for_status()
-        body = response.json()
-    except (httpx.HTTPError, ValueError) as exc:
-        return None, type(exc).__name__
-    return (body, None) if isinstance(body, dict) else (None, "unexpected reply")
+    from ideas import collector_health   # the one reader of the collector's /health (also the alert producer's, T-3891)
+    return collector_health.read(_ENGINE_TIMEOUT_S)
 
 
 def collect(now: datetime) -> dict:

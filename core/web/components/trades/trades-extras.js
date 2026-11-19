@@ -160,7 +160,11 @@ export function nextAction(row) {
   }
   if (r.word === 'targets hit') return {key: 'exit-targets', word: 'Exit', text: 'every target is hit: book the rest', tone: 'ok', now: true};
   if (chip('expiry')?.text === 'Expires today') return {key: 'expiry', word: 'Exit today', text: 'it expires today', tone: 'act', now: true};
-  if (r.word === 'target hit' || keep?.word === 'book part') return {key: 'book', word: 'Book part at T1', text: 'the target is reached', tone: 'ok', now: true};
+  // T-4153: the target named is the highest one reached (the file's recorded hits), not always T1
+  if (r.word === 'target hit' || keep?.word === 'book part') {
+    const reached = Math.max(0, ...(r.file?.targets || []).filter(t => t && t.hit_at && !t.planned && isNum(t.n)).map(t => t.n));
+    return {key: 'book', word: reached ? `Book part at T${reached}` : 'Book part', text: reached ? `T${reached} is reached` : 'a target is reached', tone: 'ok', now: true};
+  }
   if (keep?.word === 'trail') return {key: 'trail', word: 'Trail stop', text: `to ${fmt(keep.stop)}`, tone: 'ok', now: true};
   if (r.word === 'stale') return {key: 'check', word: 'Check the price', text: 'the price is stale', tone: 'act', now: false};
   const plan = [isNum(r.stop) ? `stop ${fmt(r.stop)}` : '', isNum(r.target) ? `target ${fmt(r.target)}` : '', r.plan_exit ? `exit by ${r.plan_exit}` : '']

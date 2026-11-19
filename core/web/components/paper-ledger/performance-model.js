@@ -9,6 +9,7 @@ import deskReview from '../../lib/desk-logic/desk-review.js';
 import {percentOf, sentenceMoney} from '../../lib/ui-core/money.js';
 import {provenanceLabel} from '../../lib/ui-core/provenance.js';   // T-2642 Part 8: the one vocabulary
 import {plainLabel} from '../../lib/ui-core/plain-words.js';
+import {familyName} from '../../lib/plain-words';
 import {istDateWeekday} from '../../lib/ist-format.js';
 
 async function readJson(fetcher, path) {
@@ -57,10 +58,20 @@ export function rowView(row = {}) {
   };
 }
 
+/** T-3963 (live 19 Nov 2026: 'staged breakout · buy · option', three keys in lower case): an idea type in a trader's
+ *  words: the family by the ONE display-name map, then what was done ('Staged breakout · options bought'). */
+const KIND_WORDS = {OPTION: 'options', EQUITY: 'shares', FUTURE: 'futures'};
+const SIDE_DONE = {BUY: 'bought', SELL: 'sold'};
+export function typeTitle(r = {}) {
+  const kind = KIND_WORDS[String(r.kind || '').toUpperCase()] || words(r.kind);
+  const done = SIDE_DONE[String(r.side || '').toUpperCase()] || words(r.side);
+  return `${familyName(r.family) || 'Idea type not recorded'} · ${kind ? [kind, done].filter(Boolean).join(' ') : `segment not recorded${done ? `, ${done}` : ''}`}`;
+}
+
 /** The idea-type rows of the paper live block, judged first, each with the filter of its outcome records. */
 export function typeRows(view) {
   const rows = view?.blocks?.PAPER_LIVE?.by_type || [];
-  return rows.map(r => ({key: `${r.family}|${r.side}|${r.kind}`, title: `${words(r.family)} · ${words(r.side)} · ${words(r.kind) || 'segment not recorded'}`,
+  return rows.map(r => ({key: `${r.family}|${r.side}|${r.kind}`, title: typeTitle(r),
     params: {family: r.family, side: r.side, kind: r.kind}, ...rowView(r),
     regimes: Object.entries(r.by_regime || {}).map(([name, b]) => `${words(name)}: ${b.closed} closed${finite(b.expectancy_r) ? `, ${rFormat.rText(b.expectancy_r)}` : ''}`)}))
     .sort((a, b) => Number(b.judged) - Number(a.judged) || b.closed - a.closed);

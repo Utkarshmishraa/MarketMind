@@ -51,7 +51,7 @@ OUTCOME_CALC_VERSION = "outcome/2"   # T-3656: the three definitions apart (rows
 # a chain's expiry is a contract term (a later date known in advance), never a fact dated after the alert (workstream C)
 CONTRACT_TERMS = ("expiry",)
 DEDUP_MINUTES = 30            # technical: alerts of one symbol, side and family this close are one opportunity
-EXPLAIN_TIMEOUT_S = 70.0       # technical: the explainer's answer (ai waits 60 s for the model)
+EXPLAIN_TIMEOUT_S = 2.0        # technical: the note is written by code in ai (T-3790: no model to wait for); read with the route's answer
 RESEARCH_AI, NUMERIC = "research_ai", "numeric"   # T-3656: the two readers' prediction rows (phase SCORE), kept apart
 
 AGREE, DISAGREE, MEASURING = "agree", "disagree", "measuring"
@@ -511,8 +511,8 @@ def explainer_shown(cfg: dict, owner: bool) -> bool:
 
 
 def fetch_explanation(facts: dict, score: dict | None) -> dict | None:
-    """ai's explainer card for one snapshot; None when ai is not set up, down, slow or not 200 (the note then says
-    explanation unavailable and the verdict stays the numeric one)."""
+    """ai's code-template card for one snapshot (T-3790: written by code, no language model); None when ai is not set
+    up, down, slow or not 200 (the note then says explanation unavailable and the verdict stays the numeric one)."""
     try:
         body = asyncio.run(asyncio.wait_for(_ai_post("/v1/second_opinion/explain", {"facts": facts, "score": score},
                                                      EXPLAIN_TIMEOUT_S), EXPLAIN_TIMEOUT_S + 0.5))

@@ -230,15 +230,25 @@ def test_day_reads_under_an_older_snapshot_version_are_dropped(tmp_path):
     day = DAY.date().isoformat()
     narrow = store.chain_rows("NIFTY", days=[day], strikes=(22500.0, 22600.0))
     wide = store.chain_rows("NIFTY", days=[day], strikes=(22300.0, 22800.0))
-    assert len(store._day_reads) == 2 and narrow and wide
+    heads = store.chain_headers("NIFTY", [day])
+    assert len(store._day_reads) == 3 and narrow and wide and heads
     with store.connect() as conn:                                              # the next recorded minute
         conn.execute("INSERT INTO chain_snapshots (captured_at, symbol, expiry, source, spot, atm) VALUES (?,?,?,?,?,?)",
                      ((DAY + timedelta(minutes=30)).isoformat(), "NIFTY", "2026-10-06", "KITE_LIVE", 22545.0, 22550.0))
     again = store.chain_rows("NIFTY", days=[day], strikes=(22500.0, 22600.0))
     assert again == narrow                                                      # the same rows (the new one has none)
-    # old code: the wide read of the older version stayed held beside it
-    assert list(store._day_reads) == [("rows", "NIFTY", day, None, (22500.0, 22600.0))]
-    assert store._day_rows == sum(len(sides) for legs in again.values() for sides in legs.values())
+    # old code: every read of the older version stayed held beside it. The headers of the older version can never be
+    # answered again: dropped. T-4145: held option rows are the one exception, because their next read is brought up
+    # to the newer version from the new snapshots alone (not a second copy of the day): the wide rows stay held, inside
+    # the same row bound, and are extended when asked.
+    wide_key, narrow_key = (("rows", "NIFTY", day, None, r) for r in ((22300.0, 22800.0), (22500.0, 22600.0)))
+    assert list(store._day_reads) == [wide_key, narrow_key]
+    legs = lambda part: sum(len(sides) for by_strike in part.values() for sides in by_strike.values())  # noqa: E731
+    assert store._day_rows == legs(wide) + legs(again)
+    before = dict(store.day_read_counts)
+    assert store.chain_rows("NIFTY", days=[day], strikes=(22300.0, 22800.0)) == wide
+    assert store.day_read_counts["extends"] == before["extends"] + 1 and store.day_read_counts["reads"] == before["reads"]
+    assert store._day_rows == legs(wide) + legs(again)                          # brought up to date, not held twice
 
 
 # ── 5. T-2904: one failing index no longer freezes the ATM board ─────────────────────────────────────────────────────

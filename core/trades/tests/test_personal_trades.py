@@ -1026,8 +1026,10 @@ def test_t2258_costs_yaml_is_parsed_once_per_content_not_per_leg(setup, monkeypa
 
 def test_t2258_other_services_share_one_positions_build_per_window(setup):
     """Old code: every service read (decisions monitor, risk-day, closed / summary pass-throughs) rebuilt the whole
-    body. Now service reads of one filter share one build per PERSONAL_POSITIONS_SHARED_SECONDS (fixed clock); a browser
-    read is built for itself; the shared body is the bytes of a per-request build."""
+    body. Now service reads of one filter share one build per PERSONAL_POSITIONS_SHARED_SECONDS (fixed clock); the
+    shared body is the bytes of a per-request build. T-3833: a browser read shares the build too (old code: a build per
+    browser read, p95 1,383 ms live), but past the window it waits for a new build where a service read is answered
+    with the kept body."""
     from trades.wire import json_bytes
     tracker, upstream, _ = setup
     run(sync(upstream, tracker))
@@ -1050,14 +1052,15 @@ def test_t2258_other_services_share_one_positions_build_per_window(setup):
     tagged = {"x-marketmind-caller": "orchestrator-monitor", "user-agent": "python-httpx/0.27.0"}
     client.get("/api/trades/personal/positions", params={"status": "all"}, headers=tagged)
     assert calls == ["all", "open"]              # an explicit caller tag is a service too
-    for _ in range(2):                           # the browser: a build per read, as before
-        client.get("/api/trades/personal/positions", params={"status": "all"},
-                   headers={"user-agent": "Mozilla/5.0"})
-    assert calls == ["all", "open", "all", "all"]
+    browser = {"user-agent": "Mozilla/5.0"}
+    seen = [client.get("/api/trades/personal/positions", params={"status": "all"}, headers=browser).content
+            for _ in range(2)]
+    assert calls == ["all", "open"]              # T-3833: the browser shares the build (old: two more builds)
+    assert seen == [bodies[0]] * 2               # and reads the very same body
     from trades.personal_views import SHARED_SERVE_STALE_S
     clock[0] += SHARED_SERVE_STALE_S             # past the serve-stale window too (T-3261): the next read waits for a build
     client.get("/api/trades/personal/positions", params={"status": "all"}, headers=service)
-    assert calls[-1] == "all" and len(calls) == 5
+    assert calls[-1] == "all" and len(calls) == 3
     # the shared answer is the per-request answer's exact bytes (FastAPI's own encoding)
     raw = run(tracker.shared_positions("all"))
     assert raw == json_bytes(json.loads(raw))
@@ -1065,7 +1068,64 @@ def test_t2258_other_services_share_one_positions_build_per_window(setup):
     position_id = json.loads(raw)["items"][0]["id"]
     tracker.set_plan(position_id, 40.0)
     client.get("/api/trades/personal/positions", params={"status": "all"}, headers=service)
-    assert len(calls) == 6
+    assert len(calls) == 4
+
+
+def test_t3833_a_browser_read_past_the_window_waits_for_the_one_build_never_an_older_body(setup):
+    """T-3833: past the window a service read is answered with the kept body while ONE build replaces it (T-3261); a
+    browser read (``fresh``) joins that same build and gets its body, and several browser reads share it. Old code:
+    every browser read ran a build of its own. Counting builds on one event loop, fixed clock."""
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker))
+    clock = [1000.0]
+    tracker._monotonic = lambda: clock[0]
+    tracker.cfg.positions_shared_seconds = 3
+    tracker._shared_market_open = lambda: True
+    calls = _counting_positions(tracker)
+    gate = threading.Event()
+    real = tracker.positions
+
+    def held(now=None, status="open"):
+        if calls:
+            gate.wait(10)                        # every build after the first is held until released
+        return real(now, status)
+    tracker.positions = held
+
+    async def reads():
+        first = await tracker.shared_positions("all")
+        clock[0] += 3.5                          # past the window, inside the services' serve-stale window
+        service = await asyncio.wait_for(tracker.shared_positions("all"), 2)          # at once: the kept body
+        browsers = [asyncio.ensure_future(tracker.shared_positions("all", fresh=True)) for _ in range(3)]
+        gate.set()
+        return first, service, await asyncio.gather(*browsers)
+    first, service, fresh = run(reads())
+    assert service == first                      # the service read: the kept body, at once
+    assert calls == ["all", "all"]               # ONE build behind the service read and the three browser reads
+    # each browser read got that build's body (its own as_of), never the older kept one
+    assert len(set(fresh)) == 1 and fresh[0] != first
+    assert json.loads(fresh[0])["as_of"] > json.loads(first)["as_of"]
+
+
+def test_t3833_a_browser_read_after_an_announced_change_is_built_after_that_change(setup):
+    """The page reads again right after each change the tracker announces (a pass, a plan): inside the shared window a
+    browser read takes the kept body only while nothing was announced since it was built; a service read keeps it."""
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker))
+    clock = [1000.0]
+    tracker._monotonic = lambda: clock[0]
+    tracker.cfg.positions_shared_seconds = 3
+    calls = _counting_positions(tracker)
+
+    async def reads():
+        first = await tracker.shared_positions("all", fresh=True)
+        again = await tracker.shared_positions("all", fresh=True)    # same window, nothing announced: the kept body
+        tracker.changed("sync")
+        service = await tracker.shared_positions("all")               # a service read inside the window: the kept body
+        after = await tracker.shared_positions("all", fresh=True)    # told of a change: a body built after it
+        return first, again, service, after
+    first, again, service, after = run(reads())
+    assert again == first == service and calls == ["all", "all"]
+    assert json.loads(after)["as_of"] > json.loads(first)["as_of"]
 
 
 def test_t3261_a_service_read_after_the_window_is_answered_at_once_while_one_build_replaces_it(setup):

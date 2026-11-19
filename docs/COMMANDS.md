@@ -132,6 +132,10 @@ Rules that keep tripping agents:
   `deploy/ops.conf` VM_FREE_HOLD_MB free; after HEAVY_WORK_WAIT_MINUTES (30) they stop with one `REFUSED` line, exit 75:
   run again later. `MM_HEAVY_NO_WAIT=1` refuses at once. The memory budget per container: `docs/OPERATIONS.md` "Memory budget".
 - **Nothing heavy 08:15-15:45 IST on trading days** (gate, builds, load tests share the WSL VM with the live stack).
+  T-3888: inside that hold a `pytest` run with no test path, or with folders holding more than 40 test files, stops
+  at once with one `refused:` line and exit 4 (`scripts/session_run_guard.py`, asked by the core and ops test set-up
+  before anything is collected; 17 Nov: a loop that lost its path variable ran the whole core suite in market hours).
+  Name the test files of the change; `mm guards` / `mm impact` hold a heavy-run slot and are let through. No override.
 - **One gate at a time, and no load tests during it:** timing tests fail under extra load.
 
 ## Backtest 1-minute bars for a span (T-3225)
@@ -816,16 +820,32 @@ docker exec marketmind-prod-trades python -m trades.repair_t2980 --db /var/lib/m
 docker exec -e "MIA_FREEZE_START=$($fz.FREEZE_START)" -e "MIA_FREEZE_END=$($fz.FREEZE_END)" marketmind-prod-trades python -m trades.repair_t2980 --db /var/lib/mia/tracker/tracker.sqlite3 --out /var/lib/mia/tracker/repairs --apply --plan latest
 ```
 
-T-3739 follow-up (legs carried in before 17 Nov 2026 kept no charges for their earlier-session part exits, so their
-closed net leaves them out, `charges_since_entry_scope` WITHOUT_EARLIER_SESSION_SALES): `trades.repair_charges_before`
-recomputes `carry_in.charges_before` from the server's stored fills with the fix's own functions, the same dry run /
-apply pattern and freeze refusal as above (`--db`/`--out` default to `TRACKER_DB_PATH` and its `repairs` folder); the dry
-run prints each leg's charges and net before / after, or why it is left alone. Test: `core/trades/tests/test_t3739_repair_charges_before.py`
+T-3739 (a carried leg stored before 19 Nov 2026 kept only the money of its earlier-session part exits: their fills were
+dropped from the record and, before 17 Nov, their charges never counted, so the closed leg showed "booked earlier" with
+no fills behind it): `trades.repair_carried_fills` rebuilds `carry_in.fills_before` and `carry_in.charges_before` from
+the server's stored fills with the fix's own functions, the same dry run / apply pattern and freeze refusal as above
+(`--db`/`--out` default to `TRACKER_DB_PATH` and its `repairs` folder; a second run changes nothing); the dry run prints
+each leg before / after (charges, net, how many fills it lists and what they add up to against its gross), or why it is
+left alone. It needs the new trades code deployed first. Test: `core/trades/tests/test_t3739_repair_carried_fills.py`
 
 ```powershell
 # off-market only, after the close; same $fz as above
-docker exec marketmind-prod-trades python -m trades.repair_charges_before
-docker exec -e "MIA_FREEZE_START=$($fz.FREEZE_START)" -e "MIA_FREEZE_END=$($fz.FREEZE_END)" marketmind-prod-trades python -m trades.repair_charges_before --apply --plan latest
+docker exec marketmind-prod-trades python -m trades.repair_carried_fills
+docker exec -e "MIA_FREEZE_START=$($fz.FREEZE_START)" -e "MIA_FREEZE_END=$($fz.FREEZE_END)" marketmind-prod-trades python -m trades.repair_carried_fills --apply --plan latest
+```
+
+T-4015 / T-3930 (an index option that expired with no exit fill was stored "Net not known", closed the next morning at
+its last price): `trades.repair_expiry_settlement` books those stored legs at their settlement with the fix's own
+functions (the index's official close of the expiry day from market-data's recorded day bar, no Kite call; closed at the
+end of the contract's trading on its expiry day; entry charges an estimate, labelled, because a stored leg kept no
+fills). Same dry run / apply pattern, freeze refusal and backup; a leg whose close or part exits are not known is listed
+with the reason and left alone. It needs the new trades code deployed first and market-data up.
+Test: `core/trades/tests/test_t4015_expiry_settlement_booked.py`
+
+```powershell
+# off-market only, after the close; same $fz as above
+docker exec marketmind-prod-trades python -m trades.repair_expiry_settlement
+docker exec -e "MIA_FREEZE_START=$($fz.FREEZE_START)" -e "MIA_FREEZE_END=$($fz.FREEZE_END)" marketmind-prod-trades python -m trades.repair_expiry_settlement --apply --plan latest
 ```
 
 T-3370 (a): modelled charges vs Kite's charges calculation on the owner's real fills, over every day recorded (the trades
@@ -875,9 +895,16 @@ Turn it on (the owner's PC, once, by the lead), then restart the watchdog task s
 Start-ScheduledTask 'MarketMind Docker watchdog'` (check the task name with `Get-ScheduledTask *MarketMind*`). Any other
 machine leaves it unset (off); turn it off again with the same command and `$null`.
 
+A stack that is already up before a session morning (a night release started it) is sized too (19 Nov 2026): a deploy
+that starts the resting stack after 06:00 sets the session size first, and at 07:45 the watchdog runs
+`scripts\mm.ps1 vm-align` (stop the stack, session size, start it again; refused while a deploy, a rebuild, a job or
+a test run is going, and at any other time). Details: docs/OPERATIONS.md "WSL VM size by the part of the day".
+
 ```powershell
 # by hand, off-market, with the stack at rest (mm rest first): the same function; it never stops a container
 scripts\mm.ps1 vm-size
+# by hand on a session morning between 06:00 and 07:50 IST, the stack up on the night size: stop, session size, start
+scripts\mm.ps1 vm-align
 # what the VM has now (MemTotal bytes, CPUs) and what .wslconfig says
 docker info --format "{{.MemTotal}} {{.NCPU}}"; Get-Content $env:USERPROFILE\.wslconfig
 # targeted tests (fake host, temp .wslconfig, fixed clock), then the budget and the heavy profile

@@ -59,15 +59,22 @@ export function kiteAccountRows({dev = false, query} = {}) {
   return {state: 'available', rows, text: ''};
 }
 
-/** The strip: Kite login · Kite API use (UI refinement K4: the broker accounts are their card's, not a third tile). */
-export function kiteAccountsKpis({state, usage, boardFailed = false}) {
+/** T-4139 (live 19 Nov 2026: the Kite tab's two tiles said 'As of: time not known'): where each tile's figure comes
+ *  from, in plain words (the popup's Source line; it named a field, 'operations board header.kite_usage'). */
+export const KITE_SOURCES = Object.freeze({login: 'The status board: the Kite login reading', use: 'The status board: the Kite call counter’s last minute'});
+
+/** The strip: Kite login · Kite API use (UI refinement K4: the broker accounts are their card's, not a third tile).
+ *  `at` = the time the status board computed both readings (its computed_at): each tile's read time. A state of the
+ *  system, not a market value: no closed-market age. */
+export function kiteAccountsKpis({state, usage, boardFailed = false, at = null}) {
+  const read = at ? {asOf: at, closed: false} : {};
   const login = state ? {id: 'login', label: 'Kite login', value: LOGIN_WORDS[state.code] || 'Not known', state: STATE[state.tone] || 'info',
     change: state.code === 'CONNECTED' ? (state.validUntil ? `until ${state.validUntil}` : '') : state.code === 'DEV_PC' ? 'dev PC' : '',
-    help: state.line, source: 'MarketMind server Kite status'}
+    help: state.line, source: KITE_SOURCES.login, ...read}
     : {id: 'login', label: 'Kite login', value: null, loading: true, source: SOURCE};
   const fig = kiteUseFigure(usage);
   const use = fig ? {id: 'use', label: 'Kite API use', value: fig.value, change: fig.family, state: USE_STATE[fig.status] || 'act',
-    help: `${fig.family}: ${fig.percent}% of Kite's documented limit in the last minute (the busiest family is shown).`, source: 'operations board header.kite_usage'}
+    help: `${fig.family}: ${fig.percent}% of Kite's documented limit in the last minute (the busiest family is shown).`, source: KITE_SOURCES.use, ...read}
     : boardFailed ? {id: 'use', label: 'Kite API use', value: null, reason: 'the operations board did not answer', source: SOURCE}
       : usage === undefined ? {id: 'use', label: 'Kite API use', value: null, loading: true, source: SOURCE}
         : {id: 'use', label: 'Kite API use', value: null, reason: 'the limiter count is not reported', source: SOURCE};

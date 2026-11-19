@@ -128,7 +128,9 @@ def test_replayed_time_not_the_wall_clock_drives_fire_cooldown_and_expiry(day):
     assert alert_check._parse(entry["actual"]["fired_at"]) == _at("09:45")
     near = _by(result, "SIMD", "STOP_NEAR", 0)
     assert alert_check._parse(near["actual"]["expires_at"]) == _at("10:30")      # ttl_by_kind STOP_NEAR 1800 s
-    assert "2026-10-16T" in _by(result, "SIMD", "STOP_NEAR", 1)["actual"]["reason"]   # "cooldown until <replay day>"
+    # T-3872: "cooldown until HH:MM IST", the day named only when it is not the replayed day (the wall clock's would be)
+    reason = _by(result, "SIMD", "STOP_NEAR", 1)["actual"]["reason"]
+    assert reason.startswith("cooldown until ") and reason.endswith(" IST") and " on " not in reason
     assert all(t["delay_s"] == 0 for t in result["timing"])
     assert result["session_closes"] and result["session_closes"][0].startswith("2026-10-16 15:")
 

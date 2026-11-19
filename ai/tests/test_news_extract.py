@@ -193,3 +193,24 @@ def test_filings_for_a_symbol_and_the_routes(api, conn):  # noqa: F811
     monkey_runner = client.post("/v1/news/extract", json={"text": ORDER, "title": TITLE, "symbol": "BEL", "kind": "BUY"},
                                 headers=auth(tokens["all"]))
     assert monkey_runner.status_code == 422                     # an unknown kind is refused by the request schema
+
+
+def test_a_names_stored_facts_are_served_to_the_news_read_grant(api, conn):  # noqa: F811
+    """T-4050 (News › Insights said "Extracted filings: not available" for every name since 16 Nov 2026): the route
+    cleanup of that day deleted GET /v1/news/extractions as a retired web-app route while core's mood service
+    (ideas/mood/service.py) still asked for it, so each read was a 404 and every name read as not available."""
+    ex.extract_document(conn, text=ORDER, title=TITLE, url="https://nsearchives.test/bel.pdf", symbol="BEL",
+                        runner=failing_runner, now=NOW)
+    ex.extract_document(conn, text=RESULTS, title="Financial Results", symbol="NTPC", runner=failing_runner, now=NOW)
+    client, tokens = api
+    since = (NOW - timedelta(days=7)).date().isoformat()
+    answer = client.get("/v1/news/extractions", params={"symbol": "BEL", "since": since, "limit": 10},
+                        headers=auth(tokens["news_only"]))
+    assert answer.status_code == 200                              # old: 404
+    body = answer.json()
+    assert body["status"] == "OK" and [i["symbol"] for i in body["items"]] == ["BEL"]
+    assert body["items"][0]["record"]["order"]["order_value"] == 569.0 and body["items"][0]["label"] == "RULES"
+    later = (NOW + timedelta(days=1)).date().isoformat()
+    assert client.get("/v1/news/extractions", params={"symbol": "BEL", "since": later},
+                      headers=auth(tokens["news_only"])).json()["items"] == []
+    assert client.get("/v1/news/extractions", params={"symbol": "BEL"}, headers=auth(tokens["search_only"])).status_code == 403

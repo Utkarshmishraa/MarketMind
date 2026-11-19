@@ -71,15 +71,24 @@ describe('T-3509 readiness stages model', () => {
     watch.overall = {ready: false, blocked_by: 'PROCESS_STARTED', level: 'watch'};
     const ready = body();
     const ok1 = body(); Object.assign(ok1.stages[5], {ok: false, level: 'watch'});   // ready overall, one stage to watch
+    // T-3961 (REOPENED 19 Nov 2026): both word the page's ONE verdict (health-summary.js healthVerdict), which the Safe
+    // to trade card words too, so the page passes both the same Health summary
+    const summary = {items: [], board: {header: {readiness: servedReadiness()}}};
+    const seen = [];
     for (const b of [body(), body({auth: false}), body({warmFail: true}), watch, ready, ok1]) {
-      const tile = healthKpis({items: [], board: {header: {readiness: servedReadiness()}}}, true, {body: b}).find(k => k.id === 'ready');
-      const card = stagesCard({body: b});
+      const tile = healthKpis(summary, true, {body: b}).find(k => k.id === 'ready');
+      const card = stagesCard({body: b}, summary);
       expect(tile).toMatchObject({value: card.verdict.value, change: card.verdict.change, state: card.verdict.tone});
       expect(card.help).toBe(`Ready to trade: ${[tile.value, tile.change].filter(Boolean).join(', ')}.`);
+      seen.push(tile.value);
     }
-    // the tile never reads the header verdict: a header saying FIX with ready stages still says Ready, as the card does
+    // a stage to fix now: Not ready; a stage only to watch (stopping or not): Ready, with care, as Safe to trade? says
+    expect(seen).toEqual(['Ready', 'Not ready', 'Not ready', 'Ready, with care', 'Ready', 'Ready, with care']);
+    // T-3961: the server's readiness verdict is part of the one verdict: a header saying FIX is Not ready on the tile,
+    // as it is 'No: fix first' on the Safe to trade card (old: the tile read the stages alone and said Ready)
     const fix = {items: [], board: {header: {readiness: servedReadiness({kite: {level: 'act', words: 'Kite login needed'}})}}};
-    expect(healthKpis(fix, true, {body: body()}).find(k => k.id === 'ready').value).toBe('Ready');
+    expect(healthKpis(fix, true, {body: body()}).find(k => k.id === 'ready').value).toBe('Not ready');
+    expect(safeVerdict(fix, body()).word).toBe('No: fix first');
     expect(healthKpis(fix, true, null).find(k => k.id === 'ready').value).toBe('Not checked');
   });
 

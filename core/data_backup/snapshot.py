@@ -473,12 +473,28 @@ def _drill_due(target: Path, now: datetime, every_days: float) -> str | None:
     return None
 
 
-def _write_receipt(target: Path, receipt: dict) -> None:
+def _write_receipt(target: Path, receipt: dict, history: bool = True) -> None:
     tmp = target / (DRILL_RECEIPT + ".tmp")
     tmp.write_text(json.dumps(receipt, indent=1), encoding="utf-8")
     os.replace(tmp, target / DRILL_RECEIPT)
+    if not history:   # a progress write of a drill still running (one history line per run, at its end)
+        return
     with (target / DRILL_HISTORY).open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(receipt) + "\n")
+
+
+def _unfinished(target: Path, last: dict) -> tuple[list[Path], dict[tuple[str, str], dict]]:
+    """T-3789 (19 Nov 2026): the copies and the already verified parts of a drill that was paused (the market-hours
+    hold, its time budget, or stopped while a part was restored), when every one of those copies is still a completed
+    copy on the drive; else nothing (the drill starts again with the newest copies)."""
+    cont = last.get("continues") if last.get("ok") is None else None
+    if not isinstance(cont, dict):
+        return [], {}
+    copies = [target / str(name) for name in cont.get("copies") or []]
+    if not copies or not all((c / "COPIED_FROM").is_file() for c in copies):
+        return [], {}
+    return copies, {(str(d.get("copy")), str(d.get("part") or "")): d
+                    for d in cont.get("done") or [] if isinstance(d, dict)}
 
 
 def drill_check(target: Path, now: datetime, *, every_days: float = 7.0) -> dict:
@@ -494,9 +510,18 @@ def drill_check(target: Path, now: datetime, *, every_days: float = 7.0) -> dict
 
 
 def external_drill(target: Path, now: datetime, *, scratch_root: Path | None = None, every_days: float = 7.0,
-                   force: bool = False, held=None, clock=time.monotonic) -> dict:
+                   force: bool = False, held=None, clock=time.monotonic, budget_seconds: float | None = None) -> dict:
     """T-3541: restore the newest completed copy on the external drive into a new scratch folder and verify it (module
-    doc). Returns the receipt (written to ``target``), or {"ok": None, "skipped": why} when it did not run."""
+    doc). Returns the receipt (written to ``target``), or {"ok": None, "skipped": why} when it did not run.
+
+    T-3789 (19 Nov 2026; root cause of "the restore check has not succeeded"): a whole drill needs about 3 h and runs
+    last in the 04:30 task, behind a snapshot of over 2 h, so a weekday night leaves it 90-115 min: on 17 Nov it ran
+    into the pre-open and a restore that had verified the snapshot and 3 of 9 volumes was written down as FAILED, and
+    from 18 Nov it was not started at all. A drill is now done in parts over the nights it needs: every manifest folder
+    that restored and verified is recorded at once (``continues`` in the receipt); a stop for the market, for its time
+    (``budget_seconds``) or by the caller's limit leaves the receipt "in progress" (ok None), never failed; the next
+    run restores only the remaining parts of the SAME copies while they are still on the drive (else it starts again
+    with the newest) and passes only when every part of every kind passed. A real fault fails it as before."""
     held = held or _market_hold
     why = held(now)
     if why:
@@ -513,6 +538,10 @@ def external_drill(target: Path, now: datetime, *, scratch_root: Path | None = N
                      "scratch": None, "scratch_kept": False, "copies": []}
     problems: list[str] = receipt["problems"]
     newest = newest_copy_per_kind(external_copies(target))
+    resumed, carried = _unfinished(target, _read_receipt(target))
+    if resumed:
+        newest = resumed
+    done: list[dict] = []
     if not newest:
         problems.append(f"no completed copy (COPIED_FROM) under {target}")
         _write_receipt(target, receipt)
@@ -550,7 +579,15 @@ def external_drill(target: Path, now: datetime, *, scratch_root: Path | None = N
     scratch.mkdir(parents=True)
     (scratch / DRILL_SCRATCH_MARK).write_text(receipt["copy"], encoding="utf-8")
     receipt["scratch"] = str(scratch)
-    stopped = False
+    total = sum(len(found) for _copy, found in plans)
+
+    def in_progress(why: str) -> dict:
+        """The receipt of a drill that is not finished and has found no fault: the verified parts, to be continued."""
+        return {"schema": DRILL_SCHEMA, "at": receipt["at"], "copy": receipt["copy"], "ok": None,
+                "skipped": f"in progress: {len(done)} of {total} parts restored and verified; {why}; the next run "
+                           "continues with the same copies",
+                "continues": {"copies": [c.name for c in newest], "done": list(done)}}
+    paused = ""
     for copy, found in plans:
         part = {"kind": copy_kind(copy.name), "copy": copy.name, "ok": False, "files": 0, "databases": 0, "rows": 0,
                 "problems": []}
@@ -558,16 +595,28 @@ def external_drill(target: Path, now: datetime, *, scratch_root: Path | None = N
         kind_started = clock()
         restored = scratch / "restored" / copy.name if len(plans) > 1 else scratch / "restored"
         for folder, rel, _body in found:
+            earlier = carried.get((copy.name, rel))
+            if earlier:   # restored and verified in an earlier run of this same drill
+                for key in ("files", "databases", "rows"):
+                    part[key] += int(earlier.get(key) or 0)
+                done.append(earlier)
+                continue
             why = held(now + timedelta(seconds=clock() - started))   # the market may open while it runs
+            if not why and budget_seconds is not None and clock() - started >= budget_seconds:
+                why = "the time this run had before the market-hours hold was used"
             if why:
-                part["problems"].append(f"stopped before {rel or copy.name}: {why}")
-                stopped = True
+                paused = f"stopped before {rel or copy.name}: {why}"
                 break
             result = drill(folder, restored / rel if rel else restored, clock=clock, floor_gb=floor)
             for key in ("files", "databases", "rows"):
                 part[key] += result.get(key, 0)
             part["problems"].extend(f"{rel + ': ' if rel else ''}{p}" for p in result.get("problems", []))
-        part["ok"] = not part["problems"]
+            if not result.get("problems"):
+                done.append({"copy": copy.name, "part": rel, **{k: result.get(k, 0) for k in ("files", "databases", "rows")}})
+                if not problems and not part["problems"] and len(done) < total:
+                    # kept at once: a run ended by its caller's limit while the next part restores loses only that part
+                    _write_receipt(target, in_progress("stopped while the next part was restored"), history=False)
+        part["ok"] = not part["problems"] and not paused
         part["restore_seconds"] = round(clock() - kind_started, 1)
         for key in ("files", "databases", "rows"):
             receipt[key] += part[key]
@@ -576,8 +625,15 @@ def external_drill(target: Path, now: datetime, *, scratch_root: Path | None = N
         del part["problems"][20:]
         if part["ok"] and len(plans) > 1:
             shutil.rmtree(restored, ignore_errors=True)   # room for the next kind: only the largest needs to fit
-        if stopped:
+        if paused:
             break
+    if paused and not problems:   # no fault found so far: paused, never failed (17 Nov: a market stop read as FAILED)
+        shutil.rmtree(scratch, ignore_errors=True)   # every part in it verified
+        waiting = in_progress(paused)
+        _write_receipt(target, waiting)
+        return waiting
+    if paused:
+        problems.append(paused)
     receipt["ok"] = not problems and len(receipt["copies"]) == len(plans)
     del problems[20:]
     if receipt["ok"]:
@@ -660,6 +716,9 @@ def main(argv: list[str] | None = None) -> int:
     x.add_argument("--scratch-root", default="", help="where the scratch folder is made (default: the target drive)")
     x.add_argument("--every-days", type=float, default=7.0)
     x.add_argument("--force", action="store_true", help="run even when the last passed drill is recent")
+    x.add_argument("--budget-minutes", type=float, default=0.0,
+                   help="T-3789: start no further part after this many minutes (the time left before the market-hours "
+                        "hold); the verified parts are kept and the next run continues")
     x.add_argument("--check", action="store_true",
                    help="T-3809 review: only say whether a drill is due ({due: true} or the skip), restore nothing")
     args = ap.parse_args(argv)
@@ -669,7 +728,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "external-drill":
         result = external_drill(Path(args.target), datetime.now(timezone.utc),
                                 scratch_root=Path(args.scratch_root) if args.scratch_root else None,
-                                every_days=args.every_days, force=args.force)
+                                every_days=args.every_days, force=args.force,
+                                budget_seconds=args.budget_minutes * 60 if args.budget_minutes > 0 else None)
         print(json.dumps(result))
         return 0 if result["ok"] is not False else 1
     if args.cmd == "snapshot":

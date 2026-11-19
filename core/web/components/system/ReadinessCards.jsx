@@ -11,7 +11,7 @@ import {banFetchMessage, retryBanFetch} from '@/lib/ban-list';
 import {istClock} from '@/lib/ist-format';
 import BanListPanel from '@/components/BanListPanel';
 import GlanceRows, {GlanceDot, LinkChips} from '@/components/ui/GlanceRows';
-import {loginNotice, needsFixing, tradingCautions} from './health-summary';
+import {healthVerdict, loginNotice, needsFixing} from './health-summary';
 import {optionalRows, serviceLines, sessionVerdict, stageRows, stagesUrgency, warmReads} from './readiness-stages';
 import styles from './SystemScreens.module.css';
 
@@ -133,7 +133,7 @@ export function stagesCard(part, summary = null) {
   // UI refinement S5 (review of 16 Nov 2026: three verdicts: "Ready to trade", "Safe to trade?", "Ready for the
   // session"): the one verdict is Safe to trade? at the top; this card lists the stages under it. Spec row S5: the
   // Ready to trade tile and this card show the same sessionVerdict object, so they can never disagree
-  const verdict = sessionVerdict(body, {cautions: tradingCautions(summary)});   // T-3961: the tile's own inputs
+  const verdict = sessionVerdict(body, {verdict: summary ? healthVerdict(summary, body) : null});   // T-3961: the page's one verdict, as on the tile
   return {id: 'health-stages', title: 'Session stages', urgency: stagesUrgency(body), count: rows.length,
     verdict, help: `Ready to trade: ${[verdict.value, verdict.change].filter(Boolean).join(', ')}.`,
     body: <>

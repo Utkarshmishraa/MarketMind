@@ -71,6 +71,25 @@ def test_another_listed_company_person_or_group_is_not_the_traded_stock():
     assert main("SBI Defence FOF NFO opens today: HAL to BEL, 5 stocks make up over 50% of underlying ETF") == []
 
 
+def test_another_body_called_sbi_elsewhere_is_not_state_bank_of_india():
+    """T-3814 reopened (live 19 Nov 2026, 08:26: SBIN led with a Samsung SDI story and held North Carolina's State
+    Bureau of Investigation and Japan's SBI group among its 30 stories)."""
+    for headline in ("South Korea's Samsung SDI to Roll Out AI Diagnostics 'SBI' Across SBB ESS Line",
+                     "North Carolina SBI arrests two men in hospital scam",
+                     "SBI headquarters expansion in Raleigh",
+                     "SBI investigating Kravchenko's recording",
+                     "Japan's SBI to list crypto unit as trading volumes climb",
+                     "Japan’s SBI and Ripple widen their payments venture",
+                     "SBI Holdings Forms Capital and Business Alliance with Japan's Ceres",
+                     "SBI Shinsei Bank prices Tokyo IPO at top of range",
+                     "SBI VC Trade adds a new stablecoin for Japanese clients"):
+        assert main(headline, google=True) == [], headline               # old: ['SBIN'] for the first, third and fifth
+    # the bank's own stories that name those places keep their tag
+    assert main("SBI raises $1 billion loan from Japan Bank for International Cooperation") == ["SBIN"]
+    assert main("SBI opens its first branch in Tokyo for Indian exporters") == ["SBIN"]
+    assert main("State Bank of India says 'SBI' card users will get new limits") == ["SBIN"]
+
+
 def test_stories_about_the_company_keep_their_tag():
     assert main("Bajaj Finance raises 11,700cr via QIP") == ["BAJFINANCE"]
     assert main("Mahindra & Mahindra Limited: Analysts/Institutional Investor Meet/Con. Call Updates") == ["M&M"]

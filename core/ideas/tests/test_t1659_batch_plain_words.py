@@ -227,7 +227,7 @@ def _store(tmp_path, monkeypatch):
     path = tmp_path / "gate.sqlite3"
     store = gate_store.GateStore(path)
     store.initialize()
-    monkeypatch.setattr("backtest.core.data_root", lambda bt: tmp_path)
+    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path))   # T-4138: never a stand-in a lazily imported module copies
     monkeypatch.setattr(gate_store, "store_path", lambda root, bt: path)
     return store
 

@@ -10,7 +10,7 @@ GET, the owner's write mark on the POST).
 
 The switches themselves are ideas.runtime_switches ``kite.<id>`` (POST /api/ideas/ui-prefs/switches/kite.<id>, owner
 only, recorded with who, when and the value replaced). A ``future`` row (an order, GTT, alert or position change) shows
-the catalogue's future line and has no switch, no test and no code path. An API the app depends on (``always_on``:
+the catalogue's future line (T-3967: it says first that the call is not used) and has no switch, no test and no code path. An API the app depends on (``always_on``:
 login, profile, margins, holdings, positions, order and trade reads, GTT list, quotes, instruments, history, the live
 stream, the margin calculation) shows "Always on — the app needs it" and never a switch (owner 12 Nov 23:20). Each row
 carries its documentation (owner 23:15): what it does, its inputs, the fields it returns, its rate limit, the official
