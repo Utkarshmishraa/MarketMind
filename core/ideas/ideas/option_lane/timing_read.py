@@ -26,14 +26,14 @@ GROUPS = (("wait", "Waiting for the run", ("wait",)), ("detected", "Bars and tri
 LABEL = "UNCALIBRATED budget: 10 s typical, 20 s hard (config/ideas.yaml option_lane)"
 
 
-def percentile(values: list[float], p: float) -> float | None:
+def pct(values: list[float], p: float) -> float | None:
     """Nearest-rank percentile (``p`` in percent) through the one shared helper; None when there are no values."""
     got = nearest_rank(values, p / 100)
     return None if got is None else round(got, 1)
 
 
 def _spread(values: list[float]) -> dict:
-    return {"n": len(values), "p50_s": percentile(values, 50), "p95_s": percentile(values, 95),
+    return {"n": len(values), "p50_s": pct(values, 50), "p95_s": pct(values, 95),
             "max_s": round(max(values), 1) if values else None}
 
 
@@ -94,8 +94,8 @@ def build(rows: list[dict], session: str | None, target_s: float, hard_s: float)
     chain += [{"key": "confirmation", "label": "Confirmation step", **_spread(confirm)},
               {"key": "shown", "label": "Shown in a tab", **_spread(shown)}]
     over = lambda limit: sum(1 for t in totals if t > limit)   # noqa: E731
-    text = (f"{len(totals)} alert(s): half arrived within {percentile(totals, 50):g} s of the candle close, 95 % within "
-            f"{percentile(totals, 95):g} s (target {target_s:g} s, hard {hard_s:g} s)") if totals else \
+    text = (f"{len(totals)} alert(s): half arrived within {pct(totals, 50):g} s of the candle close, 95 % within "
+            f"{pct(totals, 95):g} s (target {target_s:g} s, hard {hard_s:g} s)") if totals else \
         "no alert with a recorded time in this session yet"
     return {"status": "ok", "session": session, "label": LABEL, "target_s": target_s, "hard_s": hard_s,
             "alerts": len(rows), "candle_to_decision": _spread(decision), "candle_to_alert": _spread(totals),

@@ -65,9 +65,9 @@ def test_an_alert_still_confirming_has_no_total_and_is_never_counted_as_zero(sto
 
 
 def test_percentiles_use_the_nearest_rank_and_a_missing_value_is_left_out():
-    assert timing_read.percentile([], 50) is None
-    assert timing_read.percentile([1.0, 2.0, 3.0, 4.0, 100.0], 50) == 3.0
-    assert timing_read.percentile([1.0, 2.0, 3.0, 4.0, 100.0], 95) == 100.0
+    assert timing_read.pct([], 50) is None
+    assert timing_read.pct([1.0, 2.0, 3.0, 4.0, 100.0], 50) == 3.0
+    assert timing_read.pct([1.0, 2.0, 3.0, 4.0, 100.0], 95) == 100.0
     rows = [{"candle_close": "2026-11-06T09:25:00+05:30", "decided_at": "2026-11-06T09:25:05+05:30", "stages": None,
              "sent_at": None, "shown_at": None}]
     assert timing_read.build(rows, "2026-11-06", 10.0, 20.0)["candle_to_alert"]["n"] == 0
