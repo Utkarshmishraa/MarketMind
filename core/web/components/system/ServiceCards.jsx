@@ -79,10 +79,11 @@ export const glanceWords = text => {
 };
 
 /** The row's drawer: the service's full detail and, when one is offered, its Restart… (the existing confirmed flow). */
-function ServiceRowDrawer({row, svc}) {
+export function ServiceRowDrawer({row, svc}) {
   return <div data-testid={`system-card-${row.name}`} data-health={svc.health} data-degrading={svc.degrading ? 'true' : 'false'}>
-    {row.panel ? <RestartOpener title={svc.title} panel={row.panel} /> : null}
     <ServiceDetail svc={svc} />
+    {/* T-3960: the state and figures first; Restart, a write, is never the drawer's first control */}
+    {row.panel ? <RestartOpener title={svc.title} panel={row.panel} /> : null}
   </div>;
 }
 

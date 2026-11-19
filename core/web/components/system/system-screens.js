@@ -5,9 +5,12 @@
 // colour rules only: every state comes from the server.
 import {mapSystemCard} from '@/components/ai/model';
 import {plainText} from '@/lib/plain-words';
+import {isoDaysInWords} from '@/lib/ist-format';
 
 const rec = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const list = v => (Array.isArray(v) ? v : []);
+/** T-3960: a served sentence in plain words: codes said as words ('mood_history' -> 'mood history'), days as 'Mon 16 Nov'. */
+const said = text => (typeof text === 'string' ? isoDaysInWords(plainText(text)) : text);
 
 /** The stale limit of System figures: the board is polled every 15 s; over 2 minutes old is stale. */
 export const SYSTEM_STALE_AFTER_S = 120;
@@ -91,11 +94,11 @@ export function serviceCards(board) {
     // the foot keeps the window ("last hour"); the baseline note is a sentence for the drawer
     const [window, ...notes] = String(v.footer || '').split(' · ');
     return {
-      id: `svc-${v.id}`, title: v.title, health: c?.resting === true ? 'RESTING' : v.health, word: c?.resting === true ? 'Resting' : word, degrading: v.degrading, reasons: v.reasons, message: v.message,
+      id: `svc-${v.id}`, title: v.title, health: c?.resting === true ? 'RESTING' : v.health, word: c?.resting === true ? 'Resting' : word, degrading: v.degrading, reasons: v.reasons.map(said), message: said(v.message),
       // a card with no latency names its service in words
       line: [p95 ? `Slow replies ${p95}` : null, v.freshness?.detail || null].filter(Boolean).join(' · ') || plainText(v.service || ''),
       p95: p95 || null, age: v.freshness?.age || null, late: String(v.freshness?.state || '').toUpperCase() === 'STALE',
-      stats: v.stats, sparkline: v.sparkline, sparklineLabel: v.sparklineLabel, footer: window || undefined, notes, freshness: v.freshness, service: v.service, startingSince: c?.starting === true ? c.starting_since || null : null,
+      stats: v.stats, sparkline: v.sparkline, sparklineLabel: v.sparklineLabel, footer: window || undefined, notes: notes.map(said), freshness: v.freshness, service: v.service, startingSince: c?.starting === true ? c.starting_since || null : null,
     };
   });
 }

@@ -32,7 +32,7 @@ describe('AI board mapper (T-1217)', () => {
   it('formats the figures (ms / s, %, MB / GB, restarts) and shows missing ones as unavailable', () => {
     const server = mapBoard(on).cards.find((c) => c.id === 'broker')!;
     const byKey = Object.fromEntries(server.stats.map((s) => [s.key, s.value]));
-    expect(byKey).toMatchObject({p50: '42 ms', p95: '1.5 s', '5xx': '0.00%', throughput: '12.5', cpu: '3.2 %', rss: '1.4 GB', restarts: '0'});
+    expect(byKey).toMatchObject({p50: '42 ms', p95: '1.5 s', '5xx': '0.00%', throughput: '12.5', cpu: '3.2 % of one core', rss: '1.4 GB', restarts: '0'});
     const signals = mapBoard(on).cards.find((c) => c.id === 'collector')!;
     expect(Object.fromEntries(signals.stats.map((s) => [s.key, s.value]))).toMatchObject({cpu: null, rss: null, restarts: null});
     expect(mapBoard(on).cards.find((c) => c.id === 'jobs')!.stats.find((s) => s.key === 'failures')!.value).toBe('2');
