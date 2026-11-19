@@ -141,6 +141,13 @@ export function partLines(body) {
     .map(([name, p]) => ({key: name, text: `${PART_WORDS[name] || 'Part'} could not be read: ${p.reason || 'no reason given'}`}));
 }
 
+/** T-4111 (1): the Desk's positions are the last good read of your trades when the fresh one was slow: the served words
+ *  ("positions as of 13:28, the trades service was slow to answer"); null when they were just read. */
+export function positionsLine(body) {
+  const p = body?.positions;
+  return p && typeof p.words === 'string' && p.words ? p.words : null;
+}
+
 /** "1 min", "4 min", "2 h", "3 d" since `at` (ISO), the app's one coarse age (lib/ui-core/age.js); null when unknown. */
 export function ageText(at, now) {
   const t = Date.parse(at || '');
@@ -291,6 +298,8 @@ export function screenStrings(body, now) {
   if (body?.label) out.push(body.label);
   const next = scannerLine(body, now);
   if (next) out.push(next);
+  const positionsRead = positionsLine(body);
+  if (positionsRead) out.push(positionsRead);
   for (const r of Array.isArray(body?.rows) ? body.rows : []) {
     out.push(r.label, r.status, r.why || '', numbersLine(r, now), ...rowChips(r).map(c => c.text), ...rowLines(r), settingLine(r));
     const c = caseView(r);
