@@ -24,6 +24,7 @@ export function TakeView({summary}) {
     {s.setting ? <p className={styles.dim} data-testid="take-setting">{s.setting}</p> : null}
     {s.trace ? <p className={styles.dim} data-testid="take-trace">{s.trace}</p> : null}
     {(s.record || []).map(line => <p key={line} className={styles.dim} data-testid="take-record">{line}</p>)}
+    {(s.news || []).map(line => <p key={line} className={styles.dim} data-testid="take-news">{line}</p>)}
     <p className={styles.dim}>You pick the size and place the order in Kite; the app never does.</p>
   </section>;
 }

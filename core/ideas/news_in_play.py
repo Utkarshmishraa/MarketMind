@@ -16,10 +16,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import time
 from datetime import datetime
 from typing import Any
 
+from ideas import clock as clk   # the one clock (the engine-path clock-seam guard)
 from ideas.clock import ist_hhmm
 
 log = logging.getLogger(__name__)   # routed through shared.observability by the service setup
@@ -69,7 +69,7 @@ async def fetch_counts(window_hours: int) -> dict | None:
 async def counts(cfg: dict, mono: float | None = None) -> dict | None:
     """The cached answer, refreshed when older than ``refresh_seconds`` (one fetch at a time); None when none is held."""
     global _lock
-    mono = time.monotonic() if mono is None else mono
+    mono = clk.monotonic() if mono is None else mono
     fresh = _cache["at"] is not None and _cache["hours"] == cfg["window_hours"] \
         and mono - _cache["at"] < cfg["refresh_seconds"]
     if fresh:

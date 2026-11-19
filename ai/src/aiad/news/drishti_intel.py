@@ -48,6 +48,10 @@ SCORE = {"positive": 1, "neutral": 0, "negative": -1}
 SENTIMENTS = ("positive", "negative", "neutral")
 HORIZONS = (1, 3)               # next session, next 3 sessions
 MIN_SAMPLE = 30                 # fewer scored items than this: the view says the sample is too small to judge
+MIN_SESSIONS = 20               # UNCALIBRATED house rule: fewer distinct sessions than this: an "early read", never a
+                                # measured edge (the stories of one session share one market move)
+Z95 = 1.96                      # the normal 95 % interval
+NOT_RECORDED = "Not recorded"   # a stored story that carries no provider category (stored before the category was kept)
 MIN_UNIVERSE = 5                # fewer universe names with both closes: no universe return for that span
 NEWEST = 100
 PLACEBO_SEED = 4119
@@ -114,8 +118,51 @@ def summary(values: list[float], direction: int | None) -> dict:
     if not n:
         return {"n": 0, "mean": None, "median": None, "hit_rate": None, "up_share": None}
     hits = None if not direction else sum(1 for v in values if v * direction > 0) / n
-    return {"n": n, "mean": statistics.fmean(values), "median": statistics.median(values), "hit_rate": hits,
-            "up_share": sum(1 for v in values if v > 0) / n}
+    mean = statistics.fmean(values)
+    sd = statistics.stdev(values) if n > 1 else None
+    half = Z95 * sd / n ** 0.5 if sd is not None else None
+    return {"n": n, "mean": mean, "median": statistics.median(values), "hit_rate": hits,
+            "up_share": sum(1 for v in values if v > 0) / n, "sd": sd,
+            "ci95": [mean - half, mean + half] if half is not None else None,
+            "hit_ci95": wilson(round(hits * n), n) if hits is not None else None}
+
+
+def wilson(hits: int, n: int) -> list[float] | None:
+    """The Wilson 95 % interval of a share (hits of n); None for n = 0."""
+    if n <= 0:
+        return None
+    p = hits / n
+    centre = (p + Z95 ** 2 / (2 * n)) / (1 + Z95 ** 2 / n)
+    half = Z95 * ((p * (1 - p) / n + Z95 ** 2 / (4 * n ** 2)) ** 0.5) / (1 + Z95 ** 2 / n)
+    return [max(0.0, centre - half), min(1.0, centre + half)]
+
+
+EDGE, NO_EDGE, EARLY, TOO_FEW = "EDGE", "NO_EDGE", "EARLY", "TOO_FEW"
+VERDICT_WORDS = {EDGE: "measured edge", NO_EDGE: "no measured edge", EARLY: "too early to judge",
+                 TOO_FEW: "too few to judge"}
+
+
+def verdict(row: dict | None, direction: int, sessions: int) -> dict:
+    """The honest word for one measured row ({n, mean, ci95, hit_rate, hit_ci95, placebo}) of a label that points
+    ``direction`` (+1 up, -1 down): TOO_FEW (under MIN_SAMPLE scored), EARLY (under MIN_SESSIONS distinct sessions: one
+    session's stories share one market move, so n overstates the evidence), EDGE (the mean's 95 % interval lies on the
+    label's side of zero AND the hit rate's lower bound is above the placebo's hit rate), else NO_EDGE. Never a signal:
+    the word says what the record shows so far."""
+    n = int((row or {}).get("n") or 0)
+    out = {"state": TOO_FEW, "n": n, "sessions": sessions, "mean": (row or {}).get("mean"),
+           "hit_rate": (row or {}).get("hit_rate"), "ci95": (row or {}).get("ci95"),
+           "hit_ci95": (row or {}).get("hit_ci95"),
+           "placebo_hit_rate": ((row or {}).get("placebo") or {}).get("hit_rate")}
+    if n >= MIN_SAMPLE and sessions < MIN_SESSIONS:
+        out["state"] = EARLY
+    elif n >= MIN_SAMPLE:
+        ci, hit_lo = out["ci95"], (out["hit_ci95"] or [None])[0]
+        placebo = out["placebo_hit_rate"]
+        on_side = ci is not None and (ci[0] > 0 if direction > 0 else ci[1] < 0)
+        beats = hit_lo is not None and (placebo is None or hit_lo > placebo)
+        out["state"] = EDGE if on_side and beats else NO_EDGE
+    out["word"] = VERDICT_WORDS[out["state"]]
+    return out
 
 
 def ols(xs: list[float], ys: list[float]) -> dict:
@@ -174,6 +221,7 @@ def items(conn: sqlite3.Connection, since: datetime) -> list[dict]:
         out.append({"key": key, "title": story.get("title") or "", "url": story.get("url"),
                     "publisher": story.get("publisher") or "", "published_at": at.isoformat(),
                     "first_seen_at": ingested, "sentiment": label if label in SCORE else None,
+                    "category": story.get("provider_category") or None,
                     "companies": list(dict.fromkeys(linked)),
                     "mentions": [m for m in dict.fromkeys(story.get("mentions") or []) if m not in linked]})
     out.sort(key=lambda i: i["published_at"], reverse=True)
@@ -302,6 +350,38 @@ def _share(counts: dict[str, int]) -> dict:
             "share": {s: (counts[s] / total if total else None) for s in SENTIMENTS}}
 
 
+def by_category(found: list[dict], observations: list[dict]) -> list[dict]:
+    """T-4119 Research table: for each provider category, the stories (and their label counts) and, over the labelled
+    stories linked to a traded company, the SIGNED abnormal return (the return times the label's direction: above zero
+    = the label was right) next session and over 3 sessions, with the same verdict word as the label table. Neutral
+    stories have no direction: they are counted, not measured."""
+    cats: dict[str, dict] = {}
+    for item in found:
+        row = cats.setdefault(item.get("category") or NOT_RECORDED,
+                              {"items": 0, "counts": {s: 0 for s in SENTIMENTS}, "signed": {h: [] for h in HORIZONS},
+                               "days": {h: set() for h in HORIZONS}})
+        row["items"] += 1
+        if item["sentiment"]:
+            row["counts"][item["sentiment"]] += 1
+    for o in observations:
+        if not SCORE[o["sentiment"]]:
+            continue
+        row = cats[o["category"]]
+        for h in HORIZONS:
+            if o["values"][h] is not None:
+                row["signed"][h].append(o["values"][h] * SCORE[o["sentiment"]])
+                row["days"][h].add(o["session"])
+    out = []
+    for name, row in cats.items():
+        entry = {"category": name, "items": row["items"], **_share(row["counts"])}
+        for h in HORIZONS:
+            sm = summary(row["signed"][h], 1)
+            judged = verdict(sm, 1, len(row["days"][h]))
+            entry[f"next_{h}"] = {**sm, "sessions": len(row["days"][h]), "state": judged["state"], "word": judged["word"]}
+        out.append(entry)
+    return sorted(out, key=lambda r: (-r["items"], r["category"]))
+
+
 # ---- the view -------------------------------------------------------------------------------------------------------
 
 def view(conn: sqlite3.Connection, now: datetime, *, days: int = 30, universe: list[str] | None = None,
@@ -314,7 +394,8 @@ def view(conn: sqlite3.Connection, now: datetime, *, days: int = 30, universe: l
     found = items(conn, now - timedelta(days=days))
     traded = sorted(set(names.stock_symbols() if universe is None else universe))
     body: dict = {"schema": SCHEMA, "as_of": now.astimezone(UTC).isoformat(), "window_days": days, "label": LABEL,
-                  "credits": 0, "min_sample": MIN_SAMPLE, "freshness": freshness(conn, found), "status": "OK",
+                  "credits": 0, "min_sample": MIN_SAMPLE,
+                  "min_sessions": MIN_SESSIONS,"freshness": freshness(conn, found), "status": "OK",
                   "reasons": []}
     counts = {s: 0 for s in SENTIMENTS}
     per_name: dict[str, dict] = {}
@@ -371,8 +452,8 @@ def view(conn: sqlite3.Connection, now: datetime, *, days: int = 30, universe: l
             item["returns"].append(row)
             if item["sentiment"] and session is not None:
                 observations.append({"key": item["key"], "symbol": sym, "session": session,
-                                     "sentiment": item["sentiment"], "values": {h: row[f"next_{h}"]["value"]
-                                                                              for h in HORIZONS}})
+                                     "sentiment": item["sentiment"], "category": item.get("category") or NOT_RECORDED,
+                                     "values": {h: row[f"next_{h}"]["value"] for h in HORIZONS}})
 
     sessions = sorted({o["session"] for o in observations})
     by_label: dict[str, dict] = {}
@@ -388,7 +469,14 @@ def view(conn: sqlite3.Connection, now: datetime, *, days: int = 30, universe: l
     body["by_sentiment"] = by_label
     body["regression"] = regression
     scored_n = regression["next_1"]["n"]
+
+    def days_of(h: int) -> int:
+        return len({o["session"] for o in observations if o["values"][h] is not None})
+    body["record"] = {s: {f"next_{h}": verdict(by_label[s][f"next_{h}"], SCORE[s], days_of(h)) for h in HORIZONS}
+                      for s in ("positive", "negative")}
+    body["by_category"] = by_category(found, observations)
     body["sample"] = {"items": len(found), "linked": len(observations), "scored_next_1": scored_n,
+                      "sessions": days_of(1),
                       "small": scored_n < MIN_SAMPLE,
                       "warning": (f"Only {scored_n} scored item{'s' if scored_n != 1 else ''}: too few to judge; at "
                                   f"least {MIN_SAMPLE} are needed") if scored_n < MIN_SAMPLE else None}

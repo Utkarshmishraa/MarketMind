@@ -90,10 +90,19 @@ export function takeSummary({row, idea = null, size = null, results = null}) {
   // longer be taken (the row's `running` part) says the row's own reason, the one the list and the alert carry
   const why = row?.part === 'running' && row?.why ? row.why : decision?.verdict?.text || row?.why || '';
   return {answer: takeAnswer(row), facts, why, warn: chase, setting,
-    trace: traceLine(row), experimental: Boolean(row?.setting?.maturity), record: recordLines(row?.family || null, results)};
+    trace: traceLine(row), experimental: Boolean(row?.setting?.maturity), record: recordLines(row?.family || null, results),
+    news: newsFlowLines(row)};
+}
+
+/** T-4119: what the stock's own news flow and recent company facts say, as the server worded them (row.news_sentiment:
+ *  "News on this name: 4 stories in 3 days ...", results out, block deal; the first line is "Against the news flow" only
+ *  when the flow is strong, recent and a measured edge the other way). Information only; [] when none was stored. */
+export function newsFlowLines(row) {
+  const lines = row?.news_sentiment && Array.isArray(row.news_sentiment.lines) ? row.news_sentiment.lines : [];
+  return lines.filter(l => typeof l === 'string' && l.trim()).slice(0, 6);
 }
 
 /** Every word the summary draws (the screen-words test). */
 export function takeStrings(summary) {
-  return [summary.answer.word, ...summary.facts.flatMap(f => [f.label, f.value]), summary.why, summary.warn, summary.setting, summary.trace, ...(summary.record || [])].filter(Boolean);
+  return [summary.answer.word, ...summary.facts.flatMap(f => [f.label, f.value]), summary.why, summary.warn, summary.setting, summary.trace, ...(summary.record || []), ...(summary.news || [])].filter(Boolean);
 }

@@ -1449,6 +1449,27 @@ settings:
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
   note: 'Research finding, local-data/reviews/2026-11-05-news-impact.txt (14-16 sessions, one results season, a tagger that covers about a quarter of the stocks traded). UNCALIBRATED: 24 h covers overnight news into the next open; re-test after about 60 sessions. T-2779 (a shadow news stance) is not built (owner no-shadow rule, 5 Nov 2026).'
+- id: rules.news_sentiment
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: news_sentiment
+  default:
+    window_days: 3
+    refresh_seconds: 300
+    facts_days: 14
+  label: 'News flow and company facts on an idea card (Drishti labels, advisory)'
+  meaning: 'T-4119 (owner 19 Nov 2026): a stock card says how many stored Drishti stories the provider linked to the stock in the last window_days days, how they split positive / negative / neutral and how recent, with what the provider labels measured so far (no measured edge yet / measured edge), plus the stock''s saved results, management call, block deal and important filing of the last facts_days days. The line "Against the news flow" shows only for strong, recent news the other way from the idea whose label has a measured edge. Read from the AI service''s stored data (0 credits), at most once per refresh_seconds per stock. Information only: never a gate, a score, a size or an approval input (D-006).'
+  unit: block
+  range: '1 <= window_days <= 14; refresh_seconds >= 60; 1 <= facts_days <= 45'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'ideas/news_sentiment.py mark (card_annotation.annotate_gate, live Desk reads) -> item.news_sentiment, shown by desk_view_facts.extras and the sent alert''s news context (alerts/news_context.view); no gate, alert decision or approval reads it.'
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change.'
+  note: 'House values, no exchange or broker source, not calibrated: the windows are first guesses. The label''s measured value comes from the News > Drishti record (aiad.news.drishti_intel.verdict: at least 30 scored stories over at least 20 sessions, a 95 % interval off zero and a hit rate above the placebo''s); 11-17 Nov 2026 held 6 sessions, so every label reads too early to judge.'
 - id: rules.paper_trials
   group: rules
   source:
@@ -12139,6 +12160,7 @@ settings:
     volatility: 0.5
     cues: 0.5
     news: 0.5
+    sentiment: 0.5
     price: 1.0
   label: 'Market mood: part weights'
   meaning: 'How much each part counts in the mood label (weighted mean of the parts'' readings, -2 to +2). Information only: the mood never gates, sizes or silences an idea.'
@@ -12296,6 +12318,28 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-3747 (16 Nov 2026): first pre-registered values; no primary source publishes mood cut-offs and none is replayed yet. The mood''s measured record (shown with n) is read before any change.'
+- id: data.mood_sentiment
+  group: data
+  source:
+    kind: yaml
+    file: core/config/mood.yaml
+    path: sentiment
+  default:
+    window_days: 3
+    min_stories: 2
+    lean_score: 0.35
+    strong_score: 0.7
+  label: 'Market mood: provider sentiment'
+  meaning: 'T-4119: the provider''s (Drishti) positive / negative labels of the stored stories linked to a stock, or to an index''s own members together: the window, the fewest stories for a lean and the cut-offs of the recency-weighted score (-1 to +1) for a reading of +/-1 and +/-2. A part of the mood, never its verdict: it is counted only while the News > Drishti record says the lean label has a measured edge, otherwise it is shown with its measured state and left out of the vote.'
+  unit: block
+  range: see keys
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-4119 (19 Nov 2026): first pre-registered values; no primary source publishes sentiment cut-offs and none is replayed yet. The labels are measured by aiad.news.drishti_intel (next-session and 3-session return against the traded universe with a placebo and 95 % intervals).'
 - id: data.mood_price
   group: data
   source:
@@ -13188,6 +13232,8 @@ code_constants:
      reason: "T-3273: how often the Backtest page's kept register part is rebuilt behind the read (a cache age); T-3545: the fallback copy of config/ideas.yaml backtest_view_retry (row ops.backtest_view_retry), used only when the file is unreadable: plumbing with no trading value"}
   - {file: core/ideas/alerts/news_context.py, class: OPERATIONS, names: ["FETCH_TIMEOUT_S", "RETRY_SECONDS", "LATER_SECONDS", "MAX_READS_PER_RUN", "MAX_LINKS"],
      reason: "T-3611 step 5: how long one news context read waits, how often an unanswered or open alert is asked again, reads per background run and links shown: plumbing with no trading value (the news context is information only, never a gate)"}
+  - {file: core/ideas/news_sentiment.py, class: OPERATIONS, names: ["FETCH_TIMEOUT_S", "RESULT_CHARS"],
+     reason: "T-4119: how long the card lines' read of the AI service waits and the text limit of a result line: plumbing with no trading value (the lines are information only, never a gate)"}
   - {file: core/ideas/news_in_play.py, class: OPERATIONS, names: ["FETCH_TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/system_view/prepared.py, class: OPERATIONS, names: ["TICK_S", "BUILD_TIMEOUT_S"],

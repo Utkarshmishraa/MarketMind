@@ -76,6 +76,14 @@ class FakeInputs:
                 {"symbols": [], "mentions": [], "marks": {"event_type": "MONETARY_POLICY", "sentiment": "NEGATIVE",
                                                           "category": "MACRO"}}]
 
+    async def drishti_reads(self, symbols, days, aggregate):
+        # T-4119: the AI service's stored Drishti reads, simulated: TCS and the index's members have 4 negative stories and
+        # the label record is not kept yet (so the part is shown and not counted)
+        one = {"stories": 4, "counts": {"positive": 0, "negative": 4, "neutral": 0}, "lean": "negative",
+               "strong": True, "weighted_score": -1.0, "newest_at": self.stamp, "text": "4 stories in 3 days: 4 negative"}
+        body = {"names": {s: one for s in symbols if s == "TCS"}, "record": {"state": "NONE", "values": {}}}
+        return {**body, "aggregate": {**one, "names_asked": len(symbols), "names_with_news": 3}} if aggregate else body
+
     async def watch_names(self):
         return ["TCS", "NOTFNO"]
 
@@ -131,7 +139,7 @@ def test_in_session_read_is_live_and_lists_its_parts(tmp_path):
     with clk.use(clk.ManualClock(LIVE_AT)):
         body = api.get("/api/ideas/mood", params={"symbol": "NIFTY"}).json()
     assert body["market_closed"] is False and body["as_of_label"] == "Read at 10:19" and body["stale"] is False
-    assert [p["key"] for p in body["parts"]] == ["positioning", "breadth", "volatility", "cues", "news"]
+    assert [p["key"] for p in body["parts"]] == ["positioning", "breadth", "volatility", "cues", "news", "sentiment"]
     breadth = body["parts"][1]
     assert breadth["facts"]["basis"] == "NIFTY 50 members (NSE list)" and breadth["read_label"] == "read at 10:20"
     assert "weight" not in breadth
@@ -157,7 +165,10 @@ def test_stock_mood_counts_only_parts_that_apply_and_main_subject_news(tmp_path)
         items = body["items"]
     assert [i["symbol"] for i in items] == ["TCS"]    # indices, non-F&O and invalid names are no stock reads
     parts = {p["key"]: p for p in items[0]["parts"]}
-    assert set(parts) == {"breadth", "volatility", "news", "price"} and items[0]["confidence"].endswith("of 4 parts")
+    assert set(parts) == {"breadth", "volatility", "news", "sentiment", "price"} and items[0]["confidence"].endswith("of 5 parts")
+    # T-4119: the provider's labels are shown with their measured state and, not being a measured edge yet, not counted
+    assert parts["sentiment"]["status"] == "NOT_ENOUGH_DATA" and parts["sentiment"]["reading"] is None
+    assert parts["sentiment"]["facts"]["lean"] == "negative" and "shown, not counted" in parts["sentiment"]["reason"]
     # T-4155: the parts that never apply to a stock are said once for the read, not 400 bytes in each stock's mood
     assert "not_applicable" not in items[0]
     assert body["not_applicable"][0]["reason"] == ms.STOCK_POSITIONING_GAP and body["not_applicable"][1]["key"] == "cues"
@@ -221,7 +232,7 @@ def test_t3924_every_asked_fno_stock_gets_its_mood_in_batches_none_dropped(tmp_p
     with clk.use(clk.ManualClock(LIVE_AT)):
         got = asyncio.run(svc.stocks(asked))
     assert [m["symbol"] for m in got] == asked and got[-1]["symbol"] == "TCS"
-    assert all(m["kind"] == "stock" and m["confidence"].endswith("of 4 parts") for m in got)
+    assert all(m["kind"] == "stock" and m["confidence"].endswith("of 5 parts") for m in got)
     batches = [q for q in svc.inputs.quoted if set(q) != set(asked)]   # the breadth read asks the whole list once
     assert [len(b) for b in batches] == [5, 5, 5, 5, 2]               # never more than max_stocks in one upstream read
 
