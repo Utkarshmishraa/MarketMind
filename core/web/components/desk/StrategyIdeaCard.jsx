@@ -2,7 +2,7 @@
 // T-4070 (owner 17 Nov 2026): a Strategy idea explains itself, top to bottom: its name in market words, one sentence on what
 // it earns and loses on, why it was proposed now, the payoff at expiry (the shared payoff chart), the legs, the money (an
 // uncapped loss said in words), what could go wrong, the exit plan, the evidence and one button, "Add to my basket".
-// The basket is a saved plan inside MarketMind (ideas service /api/ideas/strategy-basket): nothing here contacts the broker
+// The basket is a saved plan inside MarketMind (the ideas service's strategy-basket route): nothing here contacts the broker
 // or places, changes or cancels an order. Every figure and sentence comes from the service (card.sections): this file only
 // lays them out; a read-only screen (a tester's, another machine's) shows no button.
 import {useEffect, useState} from 'react';
