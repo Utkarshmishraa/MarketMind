@@ -83,7 +83,7 @@ export function deriveChart({
     lines: [...levelLines, ...ideaLines, ...closeLines, ...mineLines], mineNotes: mine.notes, fills, markers,
     underlyingNote, age, asOf, marketShut, lastPrice: lastBar ? lastBar.close : null,
     shownFrom: from, legend: legendLine({ closed, forming, formingEnd: split.formingEnd, timeframe, weekly, shownFrom: from }),
-    empty: emptyState({ error, count: raw.length, phase, symbol: view.chartSymbol }),
+    empty: emptyState({ error, count: raw.length, phase, symbol: view.title || view.chartSymbol }),
     closedNote: raw.length ? closedDayNote(phase) : '', behind: weekly ? '' : behindToday(lastBar, phase, INTERVAL_SECONDS[timeframe] || null),   // T-4025
   };
 }

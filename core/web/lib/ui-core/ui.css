@@ -204,6 +204,11 @@
 .ui-btn { border: 1px solid var(--line); background: var(--panel2); color: var(--muted); border-radius: var(--r-control); font: inherit; font-size: var(--f12);
   line-height: 18px; padding: 0 6px; cursor: pointer; white-space: nowrap; }
 .ui-btn:hover { color: var(--text); border-color: var(--lineStrong); }
+/* T-4140 (from T-3996, live 17 Nov 2026: a chosen chip had the same face as every other, on every page): the ONE
+   pressed look of the shared button: a tinted face, a full-strength edge and text; no bold, so a choice never changes
+   its width. It marks the pressed chip of a choice row (components/ui/ChoiceChips), any pressed .ui-btn switch, and a
+   picker link that is the page's own choice (data-pressed="yes": a link cannot carry aria-pressed). */
+.ui-btn[aria-pressed='true'], .ui-btn[data-pressed='yes'] { background: color-mix(in srgb, var(--up) 14%, transparent); border-color: var(--text); color: var(--text); }
 /* owner 30 Oct: "few buttons have white background not matching with ui at all" - a <button> without a class (e.g. the
    F&O ban list's Load) fell back to the browser's white face. Every button gets the .ui-btn look at zero specificity
    (:where), so any styled button (class or module rule) still wins; none can be drawn by the browser default again. */

@@ -7,7 +7,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {fixed} from '@/lib/ui-core/money.js';
 import {istDateTimeLong, istTickFormatter} from '@/lib/ist-format';
-import {chartInteractionOptions, defaultWindow, setLogicalRange, stepCrosshairIndex, visibleTimeRange, wireChartInteraction, wireTouchPan, zoomChart} from '@/lib/chart-interaction';
+import {barsInserted, chartInteractionOptions, defaultWindow, setLogicalRange, stepCrosshairIndex, visibleTimeRange, wireChartInteraction, wireTouchPan, zoomChart} from '@/lib/chart-interaction';
 import {createLineSeriesAdder} from '@/lib/chart-line-series';
 import {loadChartLibrary} from '@/lib/chart-library';
 import {TREND_LINE_STYLE, indicatorColor, needsOlder, seriesPoints, trendBreakMarkers} from '@/lib/chart-history';
@@ -69,7 +69,7 @@ export function useChartCanvas({decided, timeSync, d, drawnLive, pairAlign, alig
   const containerRef = useRef(null), chartRef = useRef(null), seriesRef = useRef({}), linesRef = useRef([]), markersRef = useRef(null);
   const derivedRef = useRef(null), crossRef = useRef(null), armedRef = useRef(false), olderRef = useRef(onOlder);
   const stretchRef = useRef({on: {}, other: false}), resetRef = useRef(() => {}), pendingFocus = useRef(null);
-  const fitKey = useRef(''), alignFit = useRef(''), replayScrolled = useRef(false), focusPainted = useRef(null);
+  const fitKey = useRef(''), drawnBars = useRef(null), replayScrolled = useRef(false), focusPainted = useRef(null);
   const [ready, setReady] = useState(false);
   const [paintedKey, setPaintedKey] = useState('');
   const [readout, setReadout] = useState('');
@@ -168,7 +168,8 @@ export function useChartCanvas({decided, timeSync, d, drawnLive, pairAlign, alig
     if (!s.candle || !chart) return;
     const edge = frozenEdge();
     const frozenStyle = c => (inFreeze(c, d.zones) ? {color: 'rgba(0,0,0,0)', borderColor: edge, wickColor: edge} : {});
-    s.candle.setData(withWhitespace(candlesToPaint(d.closed, drawnLive), pairAlign).map(c => (c.whitespace ? {time: c.time}
+    const bars = withWhitespace(candlesToPaint(d.closed, drawnLive), pairAlign);
+    s.candle.setData(bars.map(c => (c.whitespace ? {time: c.time}
       : {time: c.time, open: c.open, high: c.high, low: c.low, close: c.close, ...frozenStyle(c)})));
     s.freeze.setData(d.closed.filter(c => inFreeze(c, d.zones)).map(c => ({time: c.time, value: 1})));
     const ind = d.indicators, other = d.rules.other.ok, on = indOn;
@@ -188,9 +189,12 @@ export function useChartCanvas({decided, timeSync, d, drawnLive, pairAlign, alig
     linesRef.current = paintPriceLines(s.candle, linesRef.current, d.lines, show, d.closed.at(-1)?.close);
     markersRef.current?.setMarkers(chartMarkers(d, show, timeframe, replayLink));
     if (d.closed.length && paintedKey !== viewKey) requestAnimationFrame(() => requestAnimationFrame(() => setPaintedKey(viewKey)));
-    // T-3886: a new view opens on its range's window (1D: today's session), as Fit does; the earlier context stays to the left
-    if (fitKey.current !== viewKey && d.closed.length) { resetRef.current(); fitKey.current = viewKey; }
-    else if (pairAlign && alignFit.current !== viewKey && d.closed.length) { chart.timeScale().fitContent(); alignFit.current = viewKey; }
+    // T-3886: a new view opens on its range's window (1D: today's session), as Fit does; the earlier context stays to the
+    // left. A pair's shared bar times arrive after that paint and put bars between the drawn ones: the SAME window opens
+    // again on them (it was a fit of every loaded candle: six sessions on 1D) until the trader moves the chart
+    const first = fitKey.current !== viewKey, times = bars.map(c => c.time);
+    if (d.closed.length && (first || (pairAlign && !armedRef.current && barsInserted(drawnBars.current, times)))) { resetRef.current(!first); fitKey.current = viewKey; }
+    drawnBars.current = {count: times.length, last: times.at(-1)};
     if (replayLink && !replayScrolled.current && d.closed.length && d.closed[0].time <= replayLink.at && d.closed.at(-1).time >= replayLink.at) {
       replayScrolled.current = true;
       try { chart.timeScale().setVisibleRange(alertWindow(replayLink.at, timeframe)); } catch { /* outside the data */ }
@@ -217,13 +221,15 @@ export function useChartCanvas({decided, timeSync, d, drawnLive, pairAlign, alig
     setFocusedLevel(focused);
     if (focusPriceScale(chartRef.current, level)) { pendingFocus.current = null; focusPainted.current = focused; }
   }, []);
-  // Fit and R: the opening view of this range, on auto-scale
-  resetRef.current = () => {
+  // Fit and R: the opening view of this range, on auto-scale (`windowOnly`: the time window alone, for a pair's bars arriving)
+  resetRef.current = (windowOnly = false) => {
     const chart = chartRef.current;
     if (!chart) return;
-    armedRef.current = false; pendingFocus.current = null;
-    setFocusedLevel(null);
-    try { chart.priceScale('right').setAutoScale(true); } catch { /* not laid out yet */ }
+    if (!windowOnly) {
+      armedRef.current = false; pendingFocus.current = null;
+      setFocusedLevel(null);
+      try { chart.priceScale('right').setAutoScale(true); } catch { /* not laid out yet */ }
+    }
     const win = defaultWindow((seriesRef.current.candle?.data() || []).map(b => b.time), rangeStart, RIGHT_OFFSET);
     if (!setLogicalRange(chart, win)) chart.timeScale().fitContent();
   };

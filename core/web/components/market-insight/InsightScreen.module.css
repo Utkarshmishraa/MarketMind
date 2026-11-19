@@ -333,9 +333,6 @@
 .tablesSection { width: auto; min-width: 0; max-width: calc(100% - 2 * var(--pad)); align-self: stretch; margin: var(--gap) var(--pad) 0; }
 .tablesHead { position: sticky; top: 0; z-index: 3; flex-wrap: wrap; white-space: normal; background: inherit; }
 .tablesPicks { display: flex; flex-wrap: wrap; gap: var(--space); min-width: 0; max-width: 100%; }
-/* T-3996 (live 17 Nov 2026: the chosen expiry chip had the same face as every other): the chosen index, expiry or chart
-   chip of a picker row is marked (the shared selected look: tinted face, accent edge) */
-.tablesPicks > [data-pressed='yes'], .tablesPicks > [aria-pressed='true'] { background: var(--buy-bg); border-color: var(--accent); color: var(--text); }
 .tablesPart { min-width: 0; }
 .tablesBody { min-width: 0; max-width: 100%; }
 /* owner 16 Nov 2026 (item 9: "has a scroll bar too"): only the chain matrix keeps its bounded box (its mirrored layout);

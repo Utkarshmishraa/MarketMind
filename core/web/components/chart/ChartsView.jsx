@@ -57,7 +57,7 @@ function Below({d, p, view, why, notes}) {
     <div className={styles.below} data-testid="live-chart-below">
       <div className={styles.readoutRow}>
         <p className={styles.readout} aria-live="polite" data-testid="live-chart-readout" title={KEYS_HINT}>{p.readout || '\u00a0'}</p>{/* UI WP-2 (spec CH9): the keys hint lives in Help, not on the face */}
-        <p className={styles.legend} data-testid="live-chart-legend"><span className={styles.num}>{view.chartSymbol} · {timeframeLabel(p.timeframe)} · {d.legend}</span>
+        <p className={styles.legend} data-testid="live-chart-legend"><span className={styles.num} title={view.chartSymbol}>{view.title || view.chartSymbol} · {timeframeLabel(p.timeframe)} · {d.legend}</span>
           {' '}<Help label="forming candle" text={why.forming} />{d.weekly ? <> <Help label="week candles" text={why.weekly} /></> : null}</p>
         <button type="button" className={`${styles.btn} ${styles.inlineBtn}`} aria-expanded={p.showTable} onClick={p.onToggleTable}>Last 20 candles</button>
         {p.chainLink ? <a href={p.chainLink.href} data-testid="live-chart-chain-link">{p.chainLink.label}</a> : null}

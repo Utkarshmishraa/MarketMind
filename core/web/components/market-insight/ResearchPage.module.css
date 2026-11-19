@@ -5,8 +5,6 @@
    (it was flush with the scroller's edge, which also cut the focus ring of its buttons) */
 .page > .picker { padding: var(--pad) var(--pad) 0; }
 .indexRow { display: flex; flex-wrap: wrap; gap: 6px; }
-/* T-3996: the page's index is marked in its row (the shared selected look, as the Option tables pickers) */
-.indexRow > [data-pressed='yes'] { background: var(--buy-bg); border-color: var(--accent); color: var(--text); }
 .search { position: relative; flex: 1 1 220px; min-width: 0; max-width: 420px; }
 .search input { width: 100%; font-size: var(--f14); }
 .matches { list-style: none; margin: 4px 0 0; padding: 4px; border: 1px solid var(--border); background: var(--surface); }

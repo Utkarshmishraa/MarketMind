@@ -87,6 +87,16 @@ export function defaultWindow(times: readonly unknown[] | null | undefined, rang
   return from < 0 ? null : { from, to: times.length - 1 + rightOffset };
 }
 
+/**
+ * T-3886: whether a repaint put bars between or before the bars drawn last (`drawn`: their count and last time), as a
+ * pair's shared bar times do when they arrive: every bar index moves, so a window set before it shows other candles.
+ * Newer bars at the right edge (a candle closing) are not it. Pure.
+ */
+export function barsInserted(drawn: {count: number; last: unknown} | null | undefined, times: readonly unknown[]): boolean {
+  if (!drawn || drawn.count <= 0 || times.length <= drawn.count) return false;
+  return Number(times[drawn.count - 1]) !== Number(drawn.last);
+}
+
 function panRange(chart: ChartLike, direction: number): void {
   const range = visibleLogicalRange(chart);
   if (!range) return;
