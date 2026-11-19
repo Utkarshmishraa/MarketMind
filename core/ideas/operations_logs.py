@@ -426,7 +426,9 @@ def read(connect: Callable, state_dir: Path, *, service: str | None = None, leve
                         "limit": limit},
             "items": shown[:limit], "matched": len(shown),
             "pinned": {"alerts": alerts[:PINNED_MAX], "alerts_total": len(alerts),
-                       "incidents": incidents[:PINNED_MAX], "incidents_total": len(incidents)},
+                       "incidents": incidents[:PINNED_MAX], "incidents_total": len(incidents),
+                       # T-3807: the watchdog's incidents that handed over to a human (the rest it dealt with itself)
+                       "incidents_need_you": sum(1 for r in incidents if (r.get("data") or {}).get("needs_you"))},
             "counts": counts, "levels": list(OWNER_LEVELS), "services": list(counts),
             "scanned": len(rows), "truncated": truncated,
             "not_collected": list(NOT_COLLECTED)}

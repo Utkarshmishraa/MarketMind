@@ -33,7 +33,7 @@ const START = row({id: 's1'});
 const BODY = {generated_at: '2026-11-12T16:00:00+00:00', window: {since: '2026-11-12T15:00:00+00:00', until: '2026-11-12T16:00:00+00:00', label: 'last 1h'},
   items: [INCIDENT, ERROR, FAILED, START], matched: 4,
   // T-3807 (review S7): pinned alerts and counts by the three owner levels
-  pinned: {alerts: [FAILED], alerts_total: 1, incidents: [INCIDENT], incidents_total: 1},
+  pinned: {alerts: [FAILED], alerts_total: 1, incidents: [INCIDENT], incidents_total: 1, incidents_need_you: 1},
   counts: {web: {}, broker: {}, ideas: {WARN: 1}, trades: {WARN: 3}, jobs: {ALERT: 1, INFO: 1}, collector: {}, watchdog: {ALERT: 1}, deploy: {}},
   services: ['web', 'broker', 'ideas', 'trades', 'market-data', 'jobs', 'collector', 'watchdog', 'deploy'],
   scanned: 7, truncated: false,
@@ -85,6 +85,13 @@ describe('row words', () => {
       ['Jobs', 1, 0, 1], ['Watchdog', 1, 0, 0], ['Trades', 0, 3, 0], ['Ideas', 0, 1, 0]]);
     expect(Object.fromEntries(logKpis(BODY).map((k) => [k.id, [k.value, k.state]]))).toEqual({
       alerts: ['2', 'crit'], incidents: ['1', 'crit'], warnings: ['4', 'act'], needing: ['2', 'act'], lines: ['7', 'info']});
+  });
+  it('T-3807: an incident the watchdog dealt with itself is not red and says none needs you (old: red beside Needs you 0)', () => {
+    const handled = {...BODY, pinned: {...BODY.pinned, incidents_total: 2, incidents_need_you: 0}};
+    const tile = logKpis(handled).find((k) => k.id === 'incidents');
+    expect([tile.value, tile.state, tile.change]).toEqual(['2', 'act', 'none need you']);
+    const handedOver = logKpis(BODY).find((k) => k.id === 'incidents');
+    expect([handedOver.state, handedOver.change]).toEqual(['crit', '1 need you']);
   });
 });
 
