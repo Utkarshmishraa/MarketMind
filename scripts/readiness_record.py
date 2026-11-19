@@ -324,6 +324,12 @@ def record(src: Sources, day: date) -> tuple[Path, dict]:
     return path, row
 
 
+def app_url(root: Path) -> str:
+    """The live app's address from the one environments file (deploy/docker/environments.json, the prod port)."""
+    env = json.loads((root / "deploy" / "docker" / "environments.json").read_text(encoding="utf-8"))
+    return f"http://127.0.0.1:{int(env['environments']['prod']['port'])}"
+
+
 def live_get(base: str, timeout: float = 20.0):
     def get(path: str):
         try:
@@ -338,12 +344,12 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="readiness_record.py", description=__doc__.split("\n\n")[0])
     ap.add_argument("--day", help="the IST day to record (default: today)")
     ap.add_argument("--offline", action="store_true", help="read no live app (the live criteria say UNKNOWN)")
-    ap.add_argument("--base", default="http://127.0.0.1:4000")
+    ap.add_argument("--base", help="the live app's address (default: the production port of deploy/docker/environments.json)")
     ap.add_argument("--root", default=str(REPO))
     a = ap.parse_args(argv)
     now = datetime.now(IST)
     day = date.fromisoformat(a.day) if a.day else now.date()
-    path, row = record(Sources(root=Path(a.root), get=None if a.offline else live_get(a.base), now=now), day)
+    path, row = record(Sources(root=Path(a.root), get=None if a.offline else live_get(a.base or app_url(Path(a.root))), now=now), day)
     print(f"{path}: " + ", ".join(f"{g} {s}" for g, s in row["gates"].items()) + f"; days without a FAIL in a row: {row['streak']}")
     return 0
 
