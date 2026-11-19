@@ -29,7 +29,7 @@ describe('Charts off-market (CH2)', () => {
 
 describe('Levels in plain words (CH3)', () => {
   it('names every market level code; the code is the tooltip', () => {
-    for (const [code, name] of [['PDH 1,412.5', 'Yesterday high'], ['ORL 99', 'Opening range low'], ['20D H 120', '20-day high'], ['52W L 80', '52-week low'], ['SWING H 101', 'Swing high']])
+    for (const [code, name] of [['PDH 1,412.5', 'Yesterday high'], ['ORL 99', 'Opening range low'], ['20D H 120', '20-day high before today'], ['52W L 80', '52-week low before today'], ['SWING H 101', 'Swing high']])
       expect(levelName(code).name).toBe(name);
     expect(levelName('ENTRY 120')).toEqual({name: 'ENTRY 120', code: null});
     const html = renderToStaticMarkup(<LevelsCard lines={[{id: 'a', group: 'prev', title: 'PDH 108', price: 108, source: 'previous session'}]} mineNotes={[]} why={why} onFocusLevel={() => {}} />);

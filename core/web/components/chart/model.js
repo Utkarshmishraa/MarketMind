@@ -206,10 +206,13 @@ export function legendLine({ closed = [], forming = null, formingEnd = null, tim
 }
 
 /** T-3990 (live: 'last candle 00:00 · 16 Nov ago' on day candles): the chart corner's words for the newest closed candle. */
-export function lastCandleText(lastTime, timeframe, nowSec) {
+export function lastCandleText(lastTime, timeframe, nowSec, {today = null, waiting = false} = {}) {
   if (!Number.isFinite(lastTime)) return '';
   if (!isIntraday(timeframe)) return `last candle ${timeframe === 'week' ? 'week of ' : ''}${dayLabel(istDate(lastTime))}`;
   const end = lastTime + INTERVAL_SECONDS[timeframe];
+  // T-4169 (live 19 Nov 08:33-09:19: 'last candle 15:30 · 17 h 49 min ago'): a candle of an earlier session is named by its
+  // day, not by hours; `today` = the IST date, `waiting` = the session is open and today's first candle has not closed
+  if (today && istDate(lastTime) < today) return `last candle ${dayLabel(istDate(lastTime))} ${istHM(end)}${waiting ? ' · today’s first candle is not in yet' : ''}`;
   const age = Number.isFinite(nowSec) ? ageLabel(nowSec - end, nowSec * 1000) : '';
   return `last candle ${istHM(end)}${age ? ` · ${age}${nowSec - end < 86400 ? ' ago' : ''}` : ''}`;
 }

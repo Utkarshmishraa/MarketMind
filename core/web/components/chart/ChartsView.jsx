@@ -29,7 +29,8 @@ function Stage({d, p, view, show, shownLines, session}) {
   return (
     <div className={styles.stage} data-testid="live-chart-stage">
       {session ? <span className={styles.candleAge} data-testid="live-chart-candle-age" title="When the newest closed candle ended">
-        {lastCandleText(session.lastTime, p.timeframe, Number.isFinite(p.nowMs) ? p.nowMs / 1000 : null)}</span> : null}
+        {lastCandleText(session.lastTime, p.timeframe, Number.isFinite(p.nowMs) ? p.nowMs / 1000 : null,
+          {today: d.phase?.date || null, waiting: d.age?.tone !== 'CLOSED'})}</span> : null}
       {d.behind && !d.empty ? <p className={`${styles.banner} ${styles.slim} ${styles.emptyOverlay}`} data-kind="frozen" role="alert" data-testid="live-chart-behind"
         title={p.behind?.detail || undefined}>Today&apos;s candles not read: {p.behind?.reason || 'only earlier sessions came back'}. Showing up to {d.behind}.</p> : null}
       {d.empty ? <div className={`${styles.banner} ${styles.slim} ${styles.emptyOverlay}`} data-kind={d.empty.kind} data-testid="live-chart-empty" role={d.empty.kind === 'kite' ? 'alert' : d.empty.kind === 'error' ? undefined : 'status'}>
@@ -90,7 +91,8 @@ export const contextWaits = d => d?.empty?.kind === 'loading';
 export function ChartsView(p) {
   const {d, view} = p;
   const [sideOpen, setSideOpen] = useState(false);
-  const why = whyTexts({freezeStart: hmText(d.times?.indexFrozen?.[0] ?? d.times?.auction?.[0]), freezeEnd: hmText(d.times?.indexFrozen?.[1] ?? d.times?.auction?.[1]), foClose: hmText(d.times?.foCont?.[1])});
+  const why = whyTexts({freezeStart: hmText(d.times?.indexFrozen?.[0] ?? d.times?.auction?.[0]), freezeEnd: hmText(d.times?.indexFrozen?.[1] ?? d.times?.auction?.[1]), foClose: hmText(d.times?.foCont?.[1]),
+    auctionStart: hmText(d.times?.auction?.[0]), auctionEnd: hmText(d.times?.auction?.[1])});
   const show = p.show || SHOW_DEFAULT;
   const shownLines = p.shownLines || d.lines;
   const firstLoad = d.empty?.kind === 'loading' || (d.closed.length > 0 && p.painted === false);
@@ -126,7 +128,7 @@ export function ChartsView(p) {
                   <section key={title} className={styles.card} data-loading-card={title}><h2 className={styles.cardHead}>{title}</h2><Loading label={`Loading ${title.toLowerCase()}`} lines={lines} /></section>))}
               </div> : null}
               <LevelsCard show={show} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={Boolean(view.trade)} why={why} loading={contextLoading} />
-              <HighLowCard facts={session} price={d.lastPrice} timeframe={p.timeframe} loading={contextLoading} closed={d.age?.tone === 'CLOSED'} />
+              <HighLowCard facts={session} price={d.lastPrice} timeframe={p.timeframe} loading={contextLoading} closed={d.age?.tone === 'CLOSED'} today={d.intraday ? d.phase?.date || null : null} />
               <ChartMoodCard symbol={view.chartSymbol} />
               <IdeasCard ideas={p.symbolIdeas || []} loading={Boolean(p.symbolIdeasLoading)} problem={p.ideasProblem || ''} />
               {/* last: your leg joins when the positions answer, so its arrival moves no card above it */}

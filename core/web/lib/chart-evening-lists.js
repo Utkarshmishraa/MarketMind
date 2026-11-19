@@ -1,3 +1,4 @@
+// @ts-nocheck  (moved out of components/chart, T-4022; its JSDoc types come with the lib conversion, T-4123)
 // T-3235 (owner 8 Nov 2026: "do we have the watchlist that we get from backtest available on the charts page for quick
 // review like other cards? no extra information which is already available on the dashboard"): two compact Charts rail
 // sections after Manual watch. "Tonight's list": the premarket plan's tomorrow watchlist picks (the Dashboard's own
@@ -14,9 +15,9 @@ import {fixed} from '@/lib/ui-core/money.js';
 import {chartColor} from '@/lib/chart-palette';
 import {pickRow as pickFacts} from '@/lib/tomorrow-watchlist';
 import {istClock, istDateWeekday} from '@/lib/ist-format';
-import {tierWords} from '../backtesting/research-rules.js';
-import deskRows from '../../lib/desk-logic/desk-rows.js';
-import {isIndexSymbol} from './quick-contract';
+import {tierWords} from '@/components/backtesting/research-rules.js';
+import deskRows from './desk-logic/desk-rows.js';
+import {isIndexSymbol} from '@/components/chart/quick-contract';
 import {indexName} from '@/lib/indices';
 
 export const TONIGHT_ID = 'tonight-list';

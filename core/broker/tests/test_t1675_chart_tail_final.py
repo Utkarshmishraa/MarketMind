@@ -76,7 +76,9 @@ def test_an_intraday_tail_settles_only_after_the_settle_window():
     """Old code: a read at 15:40:03 was final at once, freezing the 15:39 1m / 15:35 5m bar until Monday."""
     for fetched in (FRI_CLOSE + timedelta(seconds=3), FRI_CLOSE + timedelta(seconds=299)):
         assert not svc.tail_is_final(fetched, SATURDAY, "5minute")
-    assert svc.tail_is_final(FRI_CLOSE + timedelta(seconds=301), SATURDAY, "minute")
+    # T-4169: settled bars of the evening are still provisional (Kite's pre-auction close) until the next morning's settle
+    assert not svc.tail_is_final(FRI_CLOSE + timedelta(seconds=301), SATURDAY, "minute")
+    assert svc.tail_is_final(datetime(2026, 10, 24, 8, 10, tzinfo=IST), SATURDAY, "minute")
 
 
 def test_a_day_bar_settles_only_after_the_cm_post_close_session():
@@ -86,7 +88,8 @@ def test_a_day_bar_settles_only_after_the_cm_post_close_session():
     assert ms.bars_final_at(SATURDAY, day_bars=True) == post_close_end + SETTLE
     assert not svc.tail_is_final(FRI_CLOSE + timedelta(seconds=301), SATURDAY, "day")
     assert not svc.tail_is_final(post_close_end - timedelta(seconds=1), SATURDAY, "day")
-    assert svc.tail_is_final(post_close_end + SETTLE, SATURDAY, "day")
+    assert not svc.tail_is_final(post_close_end + SETTLE, SATURDAY, "day")   # T-4169: the evening's day candle is provisional
+    assert svc.tail_is_final(datetime(2026, 10, 24, 8, 10, tzinfo=IST), SATURDAY, "day")
 
 
 def test_a_tail_read_just_after_the_close_is_read_again_later(tmp_path):

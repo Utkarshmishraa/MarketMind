@@ -58,8 +58,8 @@ export function LevelsCard({onFocusLevel, lines, mineNotes, hasTrade, show, why,
   );
 }
 
-export function HighLowCard({facts, price = null, timeframe, loading = false, closed = false}) {
-  const move = changeFromOpen(facts, price);   // T-3997: the same price and rule as the Price now tile
+export function HighLowCard({facts, price = null, timeframe, loading = false, closed = false, today = null}) {
+  const move = changeFromOpen(facts, price, closed ? null : today);   // T-4169: today's date: an earlier session has no change from today's open   // T-3997: the same price and rule as the Price now tile
   return (
     <section className={styles.card} aria-labelledby="live-chart-sess" data-testid="live-chart-session-facts">
       {/* UI WP-2 (spec CH2): off-market the last session's values, labelled with the one closed words */}

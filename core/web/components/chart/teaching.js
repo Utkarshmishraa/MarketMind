@@ -7,6 +7,7 @@ const NOT_SIGNAL = 'A line, not a signal.';
 /** `t` = {freezeStart, freezeEnd, foClose} as "HH:MM" strings from the schedule era (or "?" when unknown). */
 export function whyTexts(t = {}) {
   const fs = t.freezeStart || '?', fe = t.freezeEnd || '?', fo = t.foClose || '?';
+  const as = t.auctionStart || fs, ae = t.auctionEnd || fe;   // the stocks' closing auction (CM_CAS), the index's frozen spell
   return {
     ema: `Average of the closes that weighs recent candles more (9, 20, 50, 200 candles); indicators use closed candles only. ${NOT_SIGNAL}`,
     supertrend: `A band 3 average ranges (7 candles) from price that flips side when a close crosses it. ${NOT_SIGNAL}`,
@@ -17,7 +18,9 @@ export function whyTexts(t = {}) {
     atr14: `The usual candle range in points over 14 candles; stale in the closing auction ${fs}–${fe}. ${NOT_SIGNAL}`,
     adx14: `How strong a trend is over 14 candles, not which way, 0 to 100. ${NOT_SIGNAL}`,
     forming: `The last candle moves with live ticks until it closes; lines use closed candles only. ${NOT_SIGNAL}`,
-    frozen: `Stocks go into the closing auction ${fs}–${fe}, so the index freezes too; options trade to ${fo}. ${NOT_SIGNAL}`,
+    // T-3993: a stock trades only in its closing auction ${as}–${ae} (no continuous trades, so no candle from ${as}); the index is
+    // built from those continuous prices, so it keeps its last value ${fs}–${fe} (a flat candle) until the official close
+    frozen: `Stocks trade only in the closing auction ${as}–${ae}: no stock candle then. The index holds its last value ${fs}–${fe}. Options trade to ${fo}. ${NOT_SIGNAL}`,
     average: `Open average: the price of the lots still open, first in first out from your fills; first entry anchors stop and targets. ${NOT_SIGNAL}`,
     weekly: `Week candles are built from day candles, Monday to Friday; indicators show on day candles only. ${NOT_SIGNAL}`,
     levels: `Previous day, opening range, swings, 20-day and 52-week high and low, from the candles. ${NOT_SIGNAL}`,

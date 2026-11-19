@@ -121,11 +121,18 @@ def tail_is_final(fetched_at: datetime, now: datetime, interval: str) -> bool:
     cache and asks nothing. Settled = shared.session.bars_final_at: the F&O close + BAR_SETTLE_SECONDS (the value
     market_data re-reads a just-ended bar after); day candles from the end of the CM post-close session + the same
     settle (it changes day volume). Review 24 Oct: a read at 15:40:03 used to freeze the 15:39 bar and the day candle
-    until the next session. In session, pre-open, or when the calendar cannot say, the tail is read as before. T-1928:
+    until the next session. T-4169: a read of the evening is provisional until the next morning's settle (see below).
+    In session, pre-open, or when the calendar cannot say, the tail is read as before. T-1928:
     a final tail read is also kept next to the cache files (tail_state), so a restart does not read it again."""
     from src.services import market_state_service as ms
     final_at = ms.bars_final_at(now, day_bars=interval == "day")
-    return final_at is not None and fetched_at >= final_at
+    if final_at is None or fetched_at < final_at:
+        return False
+    # T-4169 (live 19 Nov 08:33-09:19: NIFTY 15m closed at 25,220.45 beside the 1m's 25,227.95, the index day candles one
+    # session behind): a read made the evening of the session may still hold the pre-auction close (shared.session.
+    # day_close_provisional, T-3186: Kite's candle is final from 08:03 next morning). Counting it final froze the
+    # provisional bar until the next session opened, so the first read after day_close_settled_at asks again, once.
+    return not ms.day_close_provisional(final_at.astimezone(IST).date(), fetched_at)
 _file_locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
 

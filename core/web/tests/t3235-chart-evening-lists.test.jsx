@@ -2,7 +2,7 @@
 // review like other cards? no extra information which is already available on the dashboard"): the Charts rail lists
 // "Tonight's list" (the premarket plan's tomorrow watchlist) and "Research rules fired today" (the research-loop read's
 // `research_rules` block) right after Manual watch; each row is the name, its side, its level and one mark, and a click
-// opens that name's chart. Fails on the old code: the rail had no such sections (components/chart/evening-lists.js did not
+// opens that name's chart. Fails on the old code: the rail had no such sections (lib/chart-evening-lists.js did not
 // exist) and a list row had no way to open its chart. Every payload is SIMULATED; no clock is read.
 // Owner 12 Nov 2026: the provisional (15:10) and the evening list are their own sections, each row with the Dashboard's
 // pick fields (sector, level, price, change, distance), and a row opens the chart with its trigger levels as lines.
@@ -13,7 +13,7 @@ import {ChartsView} from '../components/chart/ChartsView.jsx';
 import {deriveChart} from '../components/chart/derive.js';
 import {resolveView} from '../components/chart/model.js';
 import {railSelection} from '../components/chart/rail-model.js';
-import {PROVISIONAL_ID, RESEARCH_FIRED_ID, SHORTLIST_ID, TONIGHT_ID, listLevelLines, listSection, nextUpSection, researchFiredSection, withEveningLists} from '../components/chart/evening-lists.js';
+import {PROVISIONAL_ID, RESEARCH_FIRED_ID, SHORTLIST_ID, TONIGHT_ID, listLevelLines, listSection, nextUpSection, researchFiredSection, withEveningLists} from '../lib/chart-evening-lists.js';
 import {CHART_INDICATORS_DEFAULT} from '../components/chart/catalogue.js';
 import {LEVEL_GROUPS_DEFAULT} from '../lib/chart-history.js';
 const FIXED_NOW = Date.parse('2026-11-16T19:00:00+05:30');   // a fixed clock, never the wall clock

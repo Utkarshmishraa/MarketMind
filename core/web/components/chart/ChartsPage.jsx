@@ -23,7 +23,7 @@ import {createTimeSync} from '@/lib/chart-time-sync';
 import {liveBar, liveCandleNote, liveIntervalSeconds, liveOhlcText} from './live-candle';
 import {addManualWatchItem, readManualWatch, removeManualWatchItem, writeManualWatch} from './manual-watch';
 import {indexPicks, positionsOnUnderlying, railSections, railSelection, selectionKey} from './rail-model';
-import {listLevelLines} from './evening-lists';
+import {listLevelLines} from '@/lib/chart-evening-lists';
 import {useNextUp, useSectorMap, useWatchlistLive} from '@/components/dashboard/useDashboardData';
 import {partProblem, useChartView} from './use-chart-view';
 import {useLiveTick} from './use-live-tick';
