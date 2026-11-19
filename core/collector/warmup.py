@@ -120,7 +120,7 @@ def observe_last_session(candles, upto: date) -> Optional[dict]:
 # (backtest.tools.fetch_minute_history) puts the header first and ``"candles": [...]`` last, in time order, so the
 # newest sessions are the file's tail: only that tail is read and parsed. Technical bounds, no trading value:
 _CANDLES_KEY = b'"candles": ['
-HEADER_SCAN_BYTES = 1 << 20        # the header (symbol, span, quality, asked days, readjusted) sits inside this
+HEADER_SCAN_BYTES = 1048576        # the header (symbol, span, quality, asked days, readjusted) sits inside this
 TAIL_CANDLE_BYTES = 96             # more than one stored candle's text; a tail that proves short is read wider
 TAIL_SESSION_MINUTES = 400         # more than the minutes of one session (375 / 385)
 TAIL_SPARE_SESSIONS = 3            # sessions read beyond those asked: today's, a cut oldest one, a margin
