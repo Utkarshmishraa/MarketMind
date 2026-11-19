@@ -1,8 +1,12 @@
 // T-4119 (owner 19 Nov 2026: judge over the coming days whether Drishti is useful): the plain words of News › Drishti,
 // every Drishti measure in one place, from ai's view (GET /api/broker/news/drishti/intelligence, aiad.news.drishti_intel).
 // Pure: no reads, no React. The provider's label is context, not a signal; every figure says its sample.
+// Owner 19 Nov 2026 ("a black and white theme without proper layouting and displaying details"): the page's figures are
+// key-figure tiles with tone colours, the record of each label is one table with the price direction in colour, and the
+// stories and companies are readable rows (the tones are the app's one set: lib/ui-core/ui.css).
 import {istDateTime} from '@/lib/ist-format';
 import {fixed, moveText, NO_VALUE, percentOf, signedNumber} from '@/lib/ui-core/money';
+import type {Kpi} from '@/components/ui/KpiStrip';
 
 export const LABEL_LINE = 'Provider label, context not a signal';
 export const SENTIMENTS = ['positive', 'negative', 'neutral'] as const;
@@ -13,6 +17,10 @@ type Horizon = keyof typeof HORIZON_WORD;
 const HORIZONS = Object.keys(HORIZON_WORD) as Horizon[];
 const STATE_WORD: Record<string, string> = {PENDING: 'Not closed yet', NO_PRICE: 'No recorded price yet',
   UNVERIFIED: 'Session not verified', NO_CALENDAR: 'Calendar not available'};
+
+/** A label's chip colour (green / red / calm) and a price move's direction colour (blue up / orange down). */
+export const SENTIMENT_TONE: Record<Sentiment, string> = {positive: 'ok', negative: 'crit', neutral: 'info'};
+export const moveTone = (v: number | null | undefined): string => (typeof v === 'number' && Number.isFinite(v) && v !== 0 ? (v > 0 ? 'up' : 'down') : 'info');
 
 export interface Summary {n: number; mean: number | null; median: number | null; hit_rate: number | null; up_share?: number | null}
 export interface Ret {value: number | null; state: string; reason: string | null}
@@ -113,28 +121,47 @@ export function retCell(r: Ret | undefined): string {
   return r.value !== null ? ret(r.value) : STATE_WORD[r.state] || 'Not available';
 }
 
+/** "Mostly positive 57%" when one label holds more than half of a company's stories, else "Mixed". */
+export function moodOf(counts: Record<Sentiment, number>, shares: Record<Sentiment, number | null>): {word: string; tone: string} {
+  const top = SENTIMENTS.reduce((a, k) => ((counts[k] || 0) > (counts[a] || 0) ? k : a), SENTIMENTS[0]);
+  const s = shares[top];
+  if (typeof s === 'number' && s > 0.5) return {word: `Mostly ${top} ${share(s)}`, tone: SENTIMENT_TONE[top]};
+  return {word: 'Mixed', tone: 'info'};
+}
+
 export interface NameRow {symbol: string; items: number; positive: string; negative: string; neutral: string;
-  next1: string; next3: string; n1: number; lastAt: string; sort1: number | null}
+  next1: string; next3: string; n1: number; lastAt: string; sort1: number | null;
+  /** the label most of the company's stories carry, with its share, and its colour; the colour of the next-session move */
+  mood: {word: string; tone: string}; tone1: string}
 export function nameRows(body: DrishtiBody): NameRow[] {
   return (body.per_name || []).map((r) => ({symbol: r.symbol, items: r.items,
     positive: `${r.counts.positive} · ${share(r.share.positive)}`, negative: `${r.counts.negative} · ${share(r.share.negative)}`,
     neutral: `${r.counts.neutral} · ${share(r.share.neutral)}`,
     next1: r.next_1.n ? `${ret(r.next_1.mean)} (n ${r.next_1.n})` : 'no scored items',
     next3: r.next_3.n ? `${ret(r.next_3.mean)} (n ${r.next_3.n})` : 'no scored items',
-    n1: r.next_1.n, lastAt: when(r.last_at), sort1: r.next_1.mean}));
+    n1: r.next_1.n, lastAt: when(r.last_at), sort1: r.next_1.mean, mood: moodOf(r.counts, r.share),
+    tone1: moveTone(r.next_1.n ? r.next_1.mean : null)}));
 }
 
-export interface ItemRow {key: string; title: string; url: string | null; publisher: string; published: string;
-  sentiment: string; companies: string; session: string; next1: string; next3: string}
+export interface Effect {symbol: string; next1: string; next3: string; tone1: string}
+export interface ItemRow {key: string; title: string; url: string | null; publisher: string; published: string; time: string;
+  sentiment: string; sentimentTone: string; companies: string; names: string[]; session: string; next1: string; next3: string;
+  effects: Effect[]; at: number}
+/** "18 Nov, 11:00" (IST: the column header says the zone). */
+const shortWhen = (v: string | null | undefined) => (v && Number.isFinite(Date.parse(v)) ? istDateTime(v) : 'never');
 /** The newest items, every company each names (traded first, then the other names it mentions). */
 export function itemRows(body: DrishtiBody): ItemRow[] {
   return (body.items || []).map((i) => {
     const per = (h: Horizon) => (i.returns.length ? i.returns.map((r) => `${r.symbol} ${retCell(r[h])}`).join(' · ')
       : 'no traded company');
+    const names = [...i.companies, ...i.mentions.map((m) => `${m} (named)`)];
     return {key: i.key, title: i.title, url: i.url || null, publisher: i.publisher || '', published: when(i.published_at),
-      sentiment: i.sentiment ? SENTIMENT_WORD[i.sentiment] : 'No label',
-      companies: [...i.companies, ...i.mentions.map((m) => `${m} (named)`)].join(', ') || 'none named',
-      session: i.event_session || 'not verified', next1: per('next_1'), next3: per('next_3')};
+      time: shortWhen(i.published_at),
+      sentiment: i.sentiment ? SENTIMENT_WORD[i.sentiment] : 'No label', sentimentTone: i.sentiment ? SENTIMENT_TONE[i.sentiment] : 'info',
+      companies: names.join(', ') || 'none named', names,
+      session: i.event_session || 'not verified', next1: per('next_1'), next3: per('next_3'),
+      effects: i.returns.map((r) => ({symbol: r.symbol, next1: retCell(r.next_1), next3: retCell(r.next_3), tone1: moveTone(r.next_1.value)})),
+      at: Date.parse(i.published_at) || 0};
   });
 }
 
@@ -143,4 +170,57 @@ export function noteLines(body: DrishtiBody): string[] {
   const out = [...(body.reasons || []).filter((r) => !/no Drishti news is stored/.test(r))];
   if (body.pending) out.push(`${body.pending} ${body.pending === 1 ? 'company return is' : 'company returns are'} not closed yet`);
   return out;
+}
+
+/** The strip's key figures: the label shares with their colours, the company reads scored, the newest story, the reads. */
+export function kpiList(body: DrishtiBody): Kpi[] {
+  const s = body.sentiment, sample = body.sample, f = body.freshness;
+  const label = (k: Sentiment): Kpi => ({id: `drishti-${k}`, label: `${SENTIMENT_WORD[k]} stories`, state: SENTIMENT_TONE[k] as Kpi['state'],
+    value: s ? share(s.share[k]) : null, change: s ? `${s.counts[k]} of ${s.total}` : undefined,
+    help: 'The share of stored stories the provider gave this label. Context, not a signal.',
+    ...(s ? {} : {reason: 'No stories stored in this window'})});
+  const newest = f?.newest_item_at && Number.isFinite(Date.parse(f.newest_item_at)) ? istDateTime(f.newest_item_at).split(', ') : null;
+  return [label('positive'), label('negative'), label('neutral'),
+    {id: 'drishti-scored', label: 'Company reads scored', value: sample ? String(sample.scored_next_1) : null,
+      change: sample ? (sample.small ? 'too few to judge' : 'next session') : undefined, state: sample?.small ? 'act' : 'ok',
+      help: 'Stories naming a traded company are scored against the market on the next session.',
+      ...(sample ? {} : {reason: 'Nothing scored yet'})},
+    {id: 'drishti-newest', label: 'Newest story', value: newest ? newest[0] : null, change: newest ? `${newest[1]} IST` : undefined, state: 'info',
+      ...(newest ? {} : {reason: 'No story stored yet'})},
+    {id: 'drishti-reads', label: 'Provider reads', value: f ? (f.live_switch_on ? 'On' : 'Off') : null, change: '0 credits', state: 'info',
+      help: 'Live reads from the provider: on or off. This view costs nothing.'}];
+}
+
+export interface MoveCell {text: string; tone: string}
+export interface RecordRow {sentiment: Sentiment; word: string; tone: string; next1: MoveCell; next3: MoveCell; hit: string; reads: string;
+  random: MoveCell; edge: string; none: boolean}
+const cellOf = (v: number | null | undefined, n: number): MoveCell => (n ? {text: ret(v), tone: moveTone(v)} : {text: 'no scored items', tone: 'info'});
+/** One row per label: the return against the market on the next session and the next three, the hit rate and reads behind
+ *  it, the same companies on random other days, and the gap to them (what the label itself adds). */
+export function recordRows(body: DrishtiBody): RecordRow[] {
+  const by = body.by_sentiment;
+  if (!by) return [];
+  return SENTIMENTS.map((k) => {
+    const a = by[k]?.next_1, b = by[k]?.next_3, p = a?.placebo;
+    const n1 = a?.n || 0;
+    const gap = n1 && p && p.n && typeof a.mean === 'number' && typeof p.mean === 'number' ? a.mean - p.mean : null;
+    return {sentiment: k, word: SENTIMENT_WORD[k], tone: SENTIMENT_TONE[k], none: !n1,
+      next1: cellOf(a?.mean, n1), next3: cellOf(b?.mean, b?.n || 0),
+      hit: !n1 ? NO_VALUE : a.hit_rate === null ? `up ${share(a.up_share)}` : share(a.hit_rate),
+      reads: String(n1), random: p && p.n ? cellOf(p.mean, p.n) : {text: 'none', tone: 'info'},
+      edge: gap === null ? NO_VALUE : `${ret(gap)} over random days`};
+  });
+}
+
+export interface FitTile {key: string; label: string; value: string | null; unit: string; foot: string; tone: string}
+/** The straight-line fit as two key figures: the slope per label step, with t, R² and the reads under it. */
+export function fitTiles(body: DrishtiBody): FitTile[] {
+  const r = body.regression;
+  if (!r) return [];
+  return HORIZONS.map((h) => {
+    const f = r[h];
+    if (!f || f.slope === null) return {key: h, label: HORIZON_WORD[h], value: null, unit: '', foot: `not enough items (n ${f?.n ?? 0})`, tone: 'calm'};
+    return {key: h, label: HORIZON_WORD[h], value: signedNumber(f.slope * 100, 2, '%'), unit: 'per label step',
+      foot: `t ${f.t === null ? NO_VALUE : fixed(f.t, 2)} · R² ${f.r2 === null ? NO_VALUE : fixed(f.r2, 3)} · n ${f.n}`, tone: 'calm'};
+  });
 }

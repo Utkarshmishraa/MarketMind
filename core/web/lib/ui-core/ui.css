@@ -61,8 +61,14 @@
   .ui-kpis { --kpi-shown: min(var(--kpi-n, var(--kpi-max)), var(--kpi-tiles));
     --kpi-fit: max(1, min(var(--kpi-shown), round(down, tan(atan2(calc(100cqi + var(--gap)), calc(var(--kpi-min-w) + var(--gap)))) + 0.001, 1)));
     --kpi-rows: round(up, calc(var(--kpi-shown) / var(--kpi-fit)), 1);
-    grid-template-columns: repeat(round(up, calc(var(--kpi-shown) / var(--kpi-rows)), 1), minmax(0, 1fr));
+    --kpi-cols: round(up, calc(var(--kpi-shown) / var(--kpi-rows)), 1);
+    display: flex; flex-wrap: wrap; align-content: flex-start;
     height: calc(var(--kpi-rows) * var(--kpi-h) + (var(--kpi-rows) - 1) * var(--gap)); }
+  /* owner 19 Nov 2026 (five tiles drew 3 + 2 at 1100 px, the second row leaving a third slot empty): a tile's basis is one
+     of --kpi-cols to a row (half a px short, so rounding never wraps the last of a row) and every tile grows, so a row that
+     holds fewer than --kpi-cols (the second row of 3 + 2) stretches to fill the strip: 5 across when they fit, else 3 + 2
+     with the two sharing the second row, never an empty slot */
+  .ui-kpis > .ui-kpi { flex: 1 1 calc((100% - (var(--kpi-cols) - 1) * var(--gap)) / var(--kpi-cols) - 0.5px); }
 }
 .ui-kpi { box-sizing: border-box; height: var(--kpi-h); min-width: 0; margin: 0; border: 1px solid var(--line); border-left: 3px solid var(--info);
   border-radius: var(--radius); background: var(--panel); color: var(--text); padding: 6px 10px; display: grid;

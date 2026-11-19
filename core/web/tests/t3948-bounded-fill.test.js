@@ -32,12 +32,15 @@ describe('T-3948 a last card is stretched by a bounded amount only', () => {
     expect(Math.max(...old.map(p => p.fill))).toBeGreaterThan(RULES.fillMax);
   });
 
-  it('a column a little short is still made flush (fill up to fillMax); a column far short is not stretched at all', () => {
+  // Owner 19 Nov 2026 ('let the last card of a short column grow its content area only up to a small cap'): a column
+  // further short than fillMax now grows its last card by fillMax (not by the whole difference, and not by nothing), so
+  // the grid ends nearer flush and still never holds a tall empty card
+  it('a column a little short is made flush (fill up to fillMax); a column far short grows by fillMax only', () => {
     const near = RULES.fillMax - 1;
     const heights = [400, 400 - near, 100];
     const {places} = levelColumns([{col: 0, top: 0, w: 1}, {col: 1, top: 0, w: 1}, {col: 2, top: 0, w: 1}], heights, 3, GAP,
       {move: false, ...FILL});
-    expect(places.map(p => p.fill)).toEqual([0, near, 0]);
+    expect(places.map(p => p.fill)).toEqual([0, near, RULES.fillMax]);
   });
 
   it('random pages: every card box is at most fillMax taller than its content, never an overlap', () => {
@@ -56,6 +59,6 @@ describe('T-3948 a last card is stretched by a bounded amount only', () => {
 
   it('the card grid passes the bound to the levelling', () => {
     const src = readFileSync(path.join(WEB, 'components/ui/CardGrid.tsx'), 'utf8');
-    expect(src).toMatch(/levelColumns\(kept \|\| planned, heights, cols, gap, \{move: !kept, fillMax: LAYOUT\.grid\.fillMax(?:, elastic)?\}\)/);
+    expect(src).toMatch(/levelColumns\(kept \|\| planned, heights, cols, gap, \{move: !kept, fillMax: LAYOUT\.grid\.fillMax(?:, elastic)?(?:,\s*moveCost: LAYOUT\.grid\.moveCost, holeMax: LAYOUT\.grid\.holeMax, pinned)?\}\)/);
   });
 });

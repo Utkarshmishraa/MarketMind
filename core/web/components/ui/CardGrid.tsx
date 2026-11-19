@@ -13,7 +13,7 @@ import {useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {flowPlaces, fluidCols, gridColsFor, keepFlow, levelColumns, pageColsCap, placeCards} from '@/lib/ui-core/breakpoint';
 import {ageChip} from '@/lib/ui-core/age.js';
-import {applyOrder, foldSummary, moveBy, moveTo} from '@/lib/ui-core/viewer-prefs';
+import {applyOrder, foldSummary, moveBy, moveTo, placedByViewer} from '@/lib/ui-core/viewer-prefs';
 import {useDrawer} from './Drawer';
 import {useAgeNow} from './use-now';
 import {UnavailableState} from './StateLine';
@@ -165,7 +165,7 @@ export function watchLists(ro: {observe: (el: Element) => void; unobserve: (el: 
 
 interface Flow { cols: number; ids: string[]; heights: number[]; places: {col: number; top: number; w: number}[] }
 
-function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: number | null, sig: string) {
+function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: number | null, sig: string, placed: string) {
   // T-2555: where the CSS flow drew the cards before the width was known; the first placement keeps it (keepFlow)
   const flow = useRef<Flow | null>(null);
   useIsoLayoutEffect(() => {
@@ -208,7 +208,11 @@ function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: numbe
       // UI refinement X1: the columns levelled and every column's last card stretched to the common end (no hole above
       // a full row); a kept CSS flow keeps every card in its column (fill only). T-3948: a card is stretched by at most
       // layout.json grid.fillMax, never into a mostly empty box
-      const places = levelColumns(kept || planned, heights, cols, gap, {move: !kept, fillMax: LAYOUT.grid.fillMax, elastic}).places;
+      // owner 19 Nov 2026 (T-4229): the best fit by measured height (balanceColumns); a card the viewer dragged stays put
+      const pinned = new Set<number>();
+      (JSON.parse(placed) as string[]).forEach((id) => { const at = els.findIndex((el) => el.dataset.card === id); if (at >= 0) pinned.add(at); });
+      const places = levelColumns(kept || planned, heights, cols, gap, {move: !kept, fillMax: LAYOUT.grid.fillMax, elastic,
+        moveCost: LAYOUT.grid.moveCost, holeMax: LAYOUT.grid.holeMax, pinned}).places;
       els.forEach((el, i) => {
         const p = places[i];
         const h = Math.ceil(p.h ?? heights[i]);
@@ -374,7 +378,8 @@ export default function CardGrid({cards, label = 'Cards'}: {cards: GridCard[]; h
   const fullRows = useMemo(() => cards.filter((c) => isFullRow(c.id)), [cards]);
   const ordered = useMemo(() => applyOrder(cards.filter((c) => !c.empty && !isFullRow(c.id)), saved), [cards, saved]);
   const order = ordered.map((c) => c.id);
-  useMasonry(gridRef, cols, `${cols}|${order.join(' ')}|${JSON.stringify(folds)}|${JSON.stringify(grown)}`);
+  const placed = useMemo(() => JSON.stringify([...placedByViewer(order, cards.filter((c) => !c.empty && !isFullRow(c.id)).map((c) => c.id))]), [order.join(' '), cards]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useMasonry(gridRef, cols, `${cols}|${order.join(' ')}|${JSON.stringify(folds)}|${JSON.stringify(grown)}|${placed}`, placed);
   useIsoLayoutEffect(() => {
     if (!focusGrip.current) return;
     gridRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(focusGrip.current)}"] [data-card-grip]`)?.focus();
