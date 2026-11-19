@@ -88,6 +88,8 @@ def write(store, conn, d, label: str, facts: dict) -> str | None:
     setup = d.refused_paper
     if setup is None or not setup.get("priced") or d.entry is None or d.stop is None or d.contract is None:
         return None
+    if not getattr(store, "desk_confirms", True):   # a replay's sandbox store (run_day): its idea counts stay as they were
+        return None
     t = d.trigger
     session = t.bar_close_at.astimezone(IST).date()
     idea = open_idea(idea_id=stable_id("option_lane", "idea", t.trigger_id), kind="OPTION", symbol=t.root, side="BUY",

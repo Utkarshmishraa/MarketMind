@@ -79,6 +79,12 @@ def test_a_sent_alert_is_live_and_has_no_refusal_fields(store):
     assert session_outcomes.refused_of(item) == {"refused_check": None, "refused_reason": None}
 
 
+def test_a_replay_sandbox_store_keeps_the_setup_facts_but_opens_no_idea(store):
+    store.desk_confirms = False   # run_day marks its sandbox copy of the live store so
+    base._run(base.Lane(store, _wide), 10)
+    assert _setup(store)["setup"]["priced"] is True and base._rows(store, "SELECT * FROM ideas") == []
+
+
 def test_a_refusal_without_a_quote_keeps_its_setup_facts_but_is_not_scored(store):
     """The quote never read (a stale quote, read again until the budget is spent): no ask, so no levels and no idea; the
     lane log row still says what the setup was, so it can be priced later from the tape."""
