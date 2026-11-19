@@ -50,7 +50,18 @@ LABEL = ("SIMULATED / PAPER: the lane's alerts of one session; paper outcomes fr
 SCHEMA = "lane_scorecard/1"
 T1, STOPPED, TIME_POS, TIME_NEG, OPEN, UNKNOWN = "t1", "stopped", "time_positive", "time_negative", "open", "unknown"
 OUTCOMES = (T1, STOPPED, TIME_POS, TIME_NEG, OPEN, UNKNOWN)
-SPLITS = ("scenario", "regime", "family")
+SPLITS = ("scenario", "regime", "family", "kind")
+INDEX_OPTIONS, STOCK_OPTIONS = "Index options", "Stock options"
+
+
+def kind_of(symbol) -> str | None:
+    """T-3746 (2): the kind of option an alert is on, from its underlying: an index (kite_names, the one name list) or a
+    stock; None when the row names no underlying (then it counts under "unknown", never as a stock)."""
+    from shared.contracts.kite_names import is_index
+    name = str(symbol or "").strip()
+    if not name:
+        return None
+    return INDEX_OPTIONS if is_index(name) else STOCK_OPTIONS
 SCORECARD_ENV = "MIA_SCORECARD_DIR"
 ROW_KEYS = ("result", "net", "r", "reason", "until", "held_until")   # each model's figures kept on a card row
 
@@ -278,7 +289,7 @@ def build(alerts: list[dict], paper: dict, sims: dict, session: str) -> dict:
         sim = sims.get(a["trigger_id"]) or {}
         rows.append({**{k: a.get(k) for k in ("trigger_id", "idea_id", "symbol", "side", "family", "source", "contract",
                                              "fired_at", "entry", "stop", "t1", "regime", "scenario", "lot",
-                                             "time_exit")},
+                                             "time_exit")}, "kind": kind_of(a.get("symbol")),
                      "outcome": outcome, "paper_net": net,
                      **{m: {k: (sim.get(m) or {}).get(k) for k in ROW_KEYS} for m in sim}})
     return {"schema": SCHEMA, "label": LABEL, "session": session, "decision_support": "MarketMind places no order.",
@@ -291,7 +302,9 @@ def summarise(rows: list[dict]) -> dict:
     for key in SPLITS:
         groups: dict[str, list] = defaultdict(list)
         for r in rows:
-            groups[str(r.get(key) or "unknown")].append(r)
+            # a card written before the kind split has no kind on its rows: it is read from the row's underlying
+            group = (r.get("kind") or kind_of(r.get("symbol"))) if key == "kind" else r.get(key)
+            groups[str(group or "unknown")].append(r)
         splits[key] = {g: _block(v) for g, v in sorted(groups.items(), key=lambda kv: -len(kv[1]))}
     return {"totals": _block(rows), "splits": splits, "rows": rows}
 
