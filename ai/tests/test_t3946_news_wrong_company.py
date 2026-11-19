@@ -97,6 +97,11 @@ def test_about_does_not_count_a_stored_tag_the_resolver_no_longer_gives():
            "summary": "", "source_id": "bse-announcements", "symbols": ["M&M"]}
     assert not store._about(old, ["M&M"])
     assert store._about({**old, "title": "Mahindra & Mahindra Limited: Analyst/Investor Meet"}, ["M&M"])
+    # a story joined from several reports is about the company ANY of them names today (its tags are their union)
+    lead = {"title": "Banks rally on rate cut hopes", "summary": "", "source_id": "mint-markets", "symbols": ["SBIN"]}
+    other = {"title": "State Bank of India Q2 profit rises 12%", "summary": "", "source_id": "et-markets", "symbols": ["SBIN"]}
+    assert not store._about(lead, ["SBIN"])                           # alone, the lead names nothing
+    assert store._about(lead, ["SBIN"], reports=[lead, other])        # joined: the page serves SBIN, so about= finds it
 
 
 def _row(key, title, at):

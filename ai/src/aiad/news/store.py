@@ -606,9 +606,11 @@ def story_group(conn: sqlite3.Connection, key: str, now: datetime | None = None)
     return [story]
 
 
-def _about(story: dict, terms: list[str], ctx: tuple | None = None) -> bool:
+def _about(story: dict, terms: list[str], ctx: tuple | None = None, reports: list[dict] | None = None) -> bool:
     """A story that names one of `terms`: by its stock tags, or (an index is rarely tagged) as a word of its headline.
-    T-3571: "NSE/BSE" in a headline names the exchange, not BSE Ltd (collector.mask_exchange_mentions)."""
+    T-3571: "NSE/BSE" in a headline names the exchange, not BSE Ltd (collector.mask_exchange_mentions).
+    ``reports``: the reports the story joins (its tags are the union of theirs, and the page serves the resolver's answer
+    on each of them, so each is checked)."""
     from aiad.news import collector
 
     if not terms:
@@ -616,8 +618,10 @@ def _about(story: dict, terms: list[str], ctx: tuple | None = None) -> bool:
     stored = set(terms) & set(story.get("symbols") or [])
     # T-4174: a stored tag is only a lead (an older collector, an older name list); the resolver's answer of today
     # decides, as it does for the tags the page serves (verified_tags), so the total and the page agree
-    if stored and stored & set(_tags_of(story, ctx or _tag_context())["symbols"]):
-        return True
+    if stored:
+        ctx = ctx or _tag_context()
+        if any(stored & set(_tags_of(r, ctx)["symbols"]) for r in (reports or [story])):
+            return True
     title = collector.mask_exchange_mentions(str(story.get("title") or "")).upper()
     return bool(_headline_words(tuple(terms)).search(title))
 
@@ -669,7 +673,7 @@ def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = Fal
     terms = [t.strip().upper() for t in str(about or "").split(",") if t.strip()]
     if terms:
         ctx = _tag_context()
-        candidates = [g for g in candidates if _about(g[0], terms, ctx)]
+        candidates = [g for g in candidates if _about(g[0], terms, ctx, g[1])]
     candidates = marks.apply_filters(conn, candidates, now, category=category, severity=severity,
                                      official_only=official_only, source=source, sector=sector)
     # the tags of each report are re-checked here (verified_tags: only the page, it is the slow part), then joined
