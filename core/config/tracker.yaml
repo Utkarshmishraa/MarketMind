@@ -96,7 +96,7 @@ tracker:
   carry_check:
     at: "CM_CAS.close-30m"
   midday_check:
-    at: "12:30"   # T-3769: from this IST time (a session anchor or HH:MM) until the close "Your day" shows the midday check-in; UNCALIBRATED, the owner's wish (19 Nov 2026)
+    at: "FO.open+195m"   # T-3769: from this session anchor (12:30 on a normal day: F&O opens 09:15) until the close "Your day" shows the midday check-in; UNCALIBRATED, the owner's wish (19 Nov 2026)
   dry_run_orders:
     enabled: true
     dry_run_only: true

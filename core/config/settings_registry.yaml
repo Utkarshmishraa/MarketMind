@@ -3080,11 +3080,11 @@ settings:
     kind: yaml
     file: core/config/tracker.yaml
     path: tracker.midday_check.at
-  default: '12:30'
+  default: FO.open+195m
   label: When the midday check-in of your day starts
-  meaning: 'T-3769: from this time of day (IST, or a shared.session anchor) until the close, Trades shows the midday check-in of your own day: your open book, what changed since the open, and one line from your own record. Facts only: no advice, no limit, no order. The time is your wish, not a market rule.'
-  unit: time of day (IST) or session anchor
-  range: HH:MM inside the session, or a shared.session anchor
+  meaning: 'T-3769: from this session anchor (12:30 on a normal day: the F&O session opens at 09:15, resolved per day by core/shared/session.py) until the close, Trades shows the midday check-in of your own day: your open book, what changed since the open, and one line from your own record. Facts only: no advice, no limit, no order. The time is your wish (19 Nov 2026), not a market rule.'
+  unit: session anchor
+  range: a shared.session anchor
   risk_class: DISPLAY
   status: UNCALIBRATED
   enforcement: ENFORCED

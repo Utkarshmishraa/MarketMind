@@ -40,7 +40,7 @@ def test_the_phase_follows_the_session_and_the_configured_time():
     sched = shared.session.load()
     close = sched.close_time(DAY, "FO")
     at = day_score.midday_at()
-    assert at == "12:30"
+    assert at == "FO.open+195m"
     assert day_score.phase(ist(11, 0), DAY, at, sched)[0] == "BEFORE_MIDDAY"
     assert "12:30" in day_score.phase(ist(11, 0), DAY, at, sched)[1]
     assert day_score.phase(ist(12, 30), DAY, at, sched)[0] == "MIDDAY"
@@ -115,7 +115,7 @@ def test_the_midday_check_in_counts_the_open_book_the_booked_day_and_what_change
     assert out["since_open"] == {"targets hit": 1, "stops trailed": 1, "trades opened": 1} and out["alerts_sounded"] == 2
     assert out["open"]["rows"][1]["stop"] == 30.0
     assert out["lines"][0]["text"].startswith("2 open legs, +₹900 open; 1 trade closed, +₹500 booked")
-    assert {u["part"] for u in out["unavailable"]} == {"room_today", "market_change"}
+    assert {u["part"] for u in out["unavailable"]} == {"room_left", "market_change"}
     unknown = day_score.midday("2026-10-05", ist(12, 40), "12:30", [{**legs[0], "unrealised": None}], [], [])
     assert unknown["open"]["unrealised"] is None and "open result not known" in unknown["lines"][0]["text"]
 

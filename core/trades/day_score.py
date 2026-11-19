@@ -229,7 +229,7 @@ def midday(session: str, now: datetime, at: str, open_legs: list[dict], closed_t
             "open": {"legs": len(open_legs), "unrealised": open_net, "rows": rows},
             "booked": {"trades": len(closed_today), "net": booked_net},
             "since_open": changed, "alerts_sounded": sounded, "lines": lines,
-            "unavailable": [{"part": "room_today", "reason": "kept by the Ideas service; Home shows it"},
+            "unavailable": [{"part": "room_left", "reason": "kept by the Ideas service; Home shows it"},
                             {"part": "market_change", "reason": "kept by the Ideas service; not joined here yet"}]}
 
 
