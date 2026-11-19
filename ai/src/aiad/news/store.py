@@ -557,7 +557,10 @@ def _about(story: dict, terms: list[str]) -> bool:
 
     if not terms:
         return False
-    if not set(terms).isdisjoint(story.get("symbols") or []):
+    stored = set(terms) & set(story.get("symbols") or [])
+    # T-4174: a stored tag is only a lead (an older collector, an older name list); the resolver's answer of today
+    # decides, as it does for the tags the page serves (verified_tags), so the total and the page agree
+    if stored and stored & set(verified_tags([story])[0]["symbols"]):
         return True
     title = collector.mask_exchange_mentions(str(story.get("title") or "")).upper()
     return bool(_headline_words(tuple(terms)).search(title))
