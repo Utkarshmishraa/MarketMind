@@ -1,19 +1,19 @@
 /* T-1601: the React Desk's Review sections, NIFTY drawer and Market context card on the app tokens (app/ui-tokens.css).
    Vertical columns, no inner scroll (the drawer scrolls, never a card); sizes from tokens only. */
-.nav { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: var(--gap); }
+.nav { display: flex; flex-wrap: wrap; gap: var(--sp2); margin-bottom: var(--gap); }
 .nav button[aria-pressed="true"] { border-color: var(--focus); color: var(--text); }
-.sec { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.sec { display: flex; flex-direction: column; gap: var(--sp3); min-width: 0; }
 .sec h2 { margin: 0; font-size: var(--f16); }
-.sec h3 { margin: 6px 0 2px; font-size: var(--f14); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.sec h4 { margin: 6px 0 2px; font-size: var(--f12); color: var(--muted); font-weight: 600; }
-.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--f12); color: var(--muted); }
-.tools input { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-control); padding: 2px 6px; font: inherit; }
+.sec h3 { margin: var(--sp3) 0 var(--sp1); font-size: var(--f14); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp3); }
+.sec h4 { margin: var(--sp3) 0 var(--sp1); font-size: var(--f12); color: var(--muted); font-weight: 600; }
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp3); font-size: var(--f12); color: var(--muted); }
+.tools input { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-control); padding: var(--sp1) var(--sp3); font: inherit; }
 .tools button[aria-pressed="true"] { border-color: var(--focus); color: var(--text); }
 .note { margin: 0; color: var(--muted); font-size: var(--f12); }
 .empty { margin: 0; color: var(--muted); }
-.banner { margin: 0; padding: 4px 8px; border: 1px dashed var(--act); border-radius: var(--radius); color: var(--act); }
+.banner { margin: 0; padding: var(--sp2) var(--sp4); border: 1px dashed var(--act); border-radius: var(--radius); color: var(--act); }
 .table { width: 100%; border-collapse: collapse; font-size: var(--f12); font-variant-numeric: tabular-nums; }
-.table th, .table td { text-align: left; padding: 2px 6px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: break-word; }
+.table th, .table td { text-align: left; padding: var(--sp1) var(--sp3); border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: break-word; }
 .table th { color: var(--muted); font-weight: 600; }
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   .table[data-kind="dv-watchtable"] { table-layout: fixed; }
@@ -23,12 +23,12 @@
   .table[data-kind="dv-watchtable"] :is(th, td):nth-child(4) { width: 29%; white-space: nowrap; }
   .table[data-kind="dv-watchtable"] :is(th, td):nth-child(5) { width: 30%; white-space: nowrap; }
 }
-.list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
-.item { border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 8px; background: var(--panel); }
-.item > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; cursor: pointer; }
+.list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: var(--sp1); }
+.item { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--sp2) var(--sp4); background: var(--panel); }
+.item > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp2) 10px; cursor: pointer; }
 .num { font-variant-numeric: tabular-nums; }
 .cols { display: flex; flex-direction: column; gap: var(--gap); }
 .cards { display: flex; flex-direction: column; gap: var(--gap); }
-.card { border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 10px; background: var(--panel); }
+.card { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--sp3) 10px; background: var(--panel); }
 .link { background: none; border: 0; padding: 0; color: var(--info); font: inherit; cursor: pointer; text-decoration: underline; }
 .stale { color: var(--act); font-weight: 600; }

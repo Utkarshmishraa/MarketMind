@@ -106,6 +106,32 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Owner preference (22 Oct 2026, T-1320 / T-1321, docs/DECISIONS.md), advisory only: not a market rule; no exchange, SEBI or broker rule sets it. 30 is the owner''s earlier value of 5 Oct 2026.'
+- id: rules.behaviour_notices
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/behaviour_notices.yaml
+    path: behaviour_notices
+  default:
+    enabled: true
+    early_adverse_minutes: 10
+    early_adverse_pct_index: 0.15
+    early_adverse_pct_stock: 0.3
+    oversize_multiple: 3.0
+    oversize_history_trades: 30
+    short_hold_minutes: 30
+    min_record_trades: 10
+  label: Behaviour notices from your own record
+  meaning: 'T-3770. One plain line from your own trades beside an entry, an open position or a just-closed trade: the underlying moved against you early (10 minutes; 0.15 % for an index, 0.3 % for a stock), an entry more than 3 times the median size of your last 30 trades, a stock put while NIFTY trends up, the first entry of the session, an exit inside 30 minutes (with what your trades closed that fast made on average, with n). At most one notice at a time; a line quotes your record only from min_record_trades of your trades. Never blocks.'
+  unit: block
+  range: see keys
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/trades/behaviour_notices.py load_config; the notices are words beside the card, nothing is gated, sized or approved by them (D-006); the module imports no gate and no order path (tested).'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'The numbers come from the owner''s own-trades report (local-data/reviews/2026-11-17-own-trades-lessons.md); no exchange, SEBI or broker rule sets them, and no out-of-sample study of his trades has set them yet.'
 - id: limits.guardrails_enabled
   group: limits
   source:
@@ -5493,6 +5519,91 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf; the watchdog reads it on its next pass.
+- id: ops.disk_file_sample_minutes
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: DISK_FILE_SAMPLE_MINUTES
+  default: '60'
+  label: Minutes between disk-file samples
+  meaning: How often the watchdog records the size of the WSL and Docker disk files and the free space of the data drive (T-4083).
+  unit: minutes
+  range: 10-240
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the watchdog reads it on its next pass.
+  note: 'T-4083 (19 Nov 2026): UNCALIBRATED first value, chosen before any disk-file growth history existed; the samples in disk-file-sizes.jsonl are what will calibrate it. Operations value: a host-health warning level, not a market fact; no exchange, SEBI or broker source applies.'
+- id: ops.disk_file_growth_window_h
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: DISK_FILE_GROWTH_WINDOW_H
+  default: '6'
+  label: Disk-file growth window
+  meaning: The hours over which a disk file's growth is judged for the warning on System > Health.
+  unit: hours
+  range: 1-48
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the watchdog reads it on its next pass.
+  note: 'T-4083 (19 Nov 2026): UNCALIBRATED first value, chosen before any disk-file growth history existed; the samples in disk-file-sizes.jsonl are what will calibrate it. Operations value: a host-health warning level, not a market fact; no exchange, SEBI or broker source applies.'
+- id: ops.disk_file_growth_warn_gb
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: DISK_FILE_GROWTH_WARN_GB
+  default: '15'
+  label: Disk-file growth warning
+  meaning: A WSL or Docker disk file that grew by this many GB inside the window is one plain warning row; a disk file never shrinks by itself.
+  unit: GB
+  range: 1-200
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the watchdog reads it on its next pass.
+  note: 'T-4083 (19 Nov 2026): UNCALIBRATED first value, chosen before any disk-file growth history existed; the samples in disk-file-sizes.jsonl are what will calibrate it. Operations value: a host-health warning level, not a market fact; no exchange, SEBI or broker source applies.'
+- id: ops.perf_autoclose_sessions
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: PERF_AUTOCLOSE_SESSIONS
+  default: '5'
+  label: Session days before a perf ticket closes
+  meaning: A [perf] ticket the capture filed closes by itself after this many session days in a row within budget; 0 switches it off.
+  unit: session days
+  range: 0-20
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the watchdog reads it on its next pass.
+  note: 'T-3743 (19 Nov 2026): UNCALIBRATED first value (5 is the ticket''s own number); a perf ticket is a development tool, not a market fact; no exchange, SEBI or broker source applies.'
+- id: ops.perf_autoclose_min_probes
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: PERF_AUTOCLOSE_MIN_PROBES
+  default: '3'
+  label: Probes a session day needs
+  meaning: A session day counts toward closing a perf ticket only with at least this many probes inside the session.
+  unit: probes
+  range: 1-20
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the watchdog reads it on its next pass.
+  note: 'T-3743 (19 Nov 2026): UNCALIBRATED first value (5 is the ticket''s own number); a perf ticket is a development tool, not a market fact; no exchange, SEBI or broker source applies.'
 - id: ops.live_checks_enabled
   group: ops
   source:
@@ -7870,6 +7981,31 @@ settings:
   enforcement_evidence: 'backtest/core/sizing.py family_sizing (gate report "sizing" block) and refuse_martingale (engine run and gate report): labels only; no gate, alert or approval reads it.'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: ops.paper_capital
+  group: ops
+  source:
+    kind: yaml
+    file: core/config/paper_capital.yaml
+    path: paper_capital
+  default:
+    scenarios_rupees: [100000, 200000, 300000, 400000, 500000]
+    default_rupees: 100000
+    risk_per_trade_pct: 0.5
+    heat_cap_pct: 2.0
+    daily_loss_limit_pct: 2.0
+    sessions: 25
+    month_sessions: 21
+  label: Paper capital scenarios
+  meaning: 'The capitals (1 to 5 lakh) the stored paper ledger is replayed on, with the rules of each replay: the share of the capital risked per trade (0.5 %), the most risk open at once (2 %) and the booked loss in a day after which no new paper entry is taken (2 %). Lots = floor(risk budget / (stop distance x lot size)), minimum 0, so an idea whose one lot risks more than the budget is shown as not affordable with the reason. The default is 1 lakh, the owner''s first real capital. A report only: it never sizes an alert, a gate or an order.'
+  unit: block
+  range: 'capitals above 0; risk_per_trade_pct above 0, at most 1; heat cap and daily loss limit above 0'
+  risk_class: DISPLAY
+  status: OWNER_CHOICE
+  choice: 'Owner 19 Nov 2026 21:00: "start with 1, 2, 3, 4, 5 lakh capital as the investment amount; initially when automated trading starts I will start with 1 lakh". Risk per trade 0.5 % is the top of the owner preference of ops.backtest_sizing (0.25-0.5 %, T-4129). The heat cap (2 %) and the daily loss limit (2 %) are UNCALIBRATED: no exchange, SEBI or broker source sets them (SEBI/HO/MIRSD/MIRSD-PoD-1/P/CIR/2023/73 only mandates the F&O loss-statistics disclosure; Zerodha Varsity calls 1-3 % a thumb rule); advisory in a paper replay, never a gate (D-006).'
+  enforcement: ADVISORY
+  enforcement_evidence: 'ideas/paper_capital.py replay and GET /api/ideas/paper-capital: PAPER / SIMULATED figures only; no gate, alert, approval or order reads it.'
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.backtest_blackout
   group: ops
   source:
@@ -9218,6 +9354,40 @@ settings:
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change; the owner decides.'
   note: 'First values chosen by the lead on 16-17 Nov 2026, no primary source and no calibration. Replay evidence (SIMULATED, one session, in-sample): local-data/live-checks/2026-11-17-index-expansion-replay.md.'
+- id: rules.family_standing_paper_only
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/family_standing.yaml
+    path: paper_only
+  default: [{"family": "MY_DEMA_10_20_15_BREAKDOWN", "decided": "owner, 19 Nov 2026 21:00", "after": "2026-11-19", "basis": "138 sent since 9 Nov, 17 % reached target 1, -1,024 per lot after costs (interval -1,422 to -627), 6 sessions; research grade no edge, forward t -1.6"}, {"family": "INTRADAY_44EMA_PULLBACK", "decided": "owner, 19 Nov 2026 21:00", "after": "2026-11-19", "basis": "43 sent since 9 Nov, 23 % reached target 1, -687 per lot after costs (interval -1,133 to -240), 5 sessions; backtest -643 / -553 a trade on 33,605 modelled trades, no edge"}, {"family": "MY_EMA_9_20_30_BREAKOUT", "decided": "owner, 19 Nov 2026 21:00", "after": "2026-11-19", "basis": "55 sent since 9 Nov, -74 per lot after costs, 8 sessions; research development t -7.1, forward 264 signals t -2.0, grade no edge"}, {"family": "MY_EMA_9_20_45_BREAKOUT", "decided": "owner, 19 Nov 2026 21:00", "after": "2026-11-19", "basis": "24 sent since 9 Nov, -661 per lot after costs, 6 sessions; research development t -8.0, forward 151 signals t -4.6, grade no edge"}]
+  label: Paper only rule families (the owner's list)
+  meaning: 'Owner 19 Nov 2026 21:00 (he accepted the lead''s recommendation, item 1 of the alert scorecard of 19 Nov 2026): the four rule families that lose on the measured record run on paper only while fixes are tested. A listed family keeps running, its ideas are still recorded and scored in the paper ledger and labelled "Paper only: no edge yet" on Ideas and in the Day review with their measured record, but it raises no takeable alert: no sound, no Chrome notification, no Take now row. It leaves the list only by an owner edit made after its paper record, on the sessions after `after`, passes the gate (ideas/family_standing.gate_passed: the paper part of the proof rule, ideas.yaml card_readiness type_proof_*). Never automatic.'
+  unit: list
+  range: 'each row: family (an idea family), decided (the owner''s decision, words), after (a date: paper only on sessions after it), basis (the measured record, words)'
+  risk_class: TRADING_RULE
+  status: OWNER_CHOICE
+  choice: 'The owner moved the four losing families to paper only (19 Nov 2026 21:00); no market claim. The measured record is in the scorecard of 19 Nov 2026 (local-data/analysis/alert-scorecard-2026-11-19.txt).'
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change; the owner decides.'
+- id: rules.family_standing_auto_demote
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/family_standing.yaml
+    path: auto_demote
+  default: {enabled: true, record_since: "2026-11-09"}
+  label: Automatic demotion of a losing rule family to paper only
+  meaning: 'Owner 19 Nov 2026 21:00: the rule written as code (ideas/family_standing.measured_loss). The nightly paper ledger run demotes a family to paper only when its record since `record_since` (the first session of the options lane) is a measured loss: at least validation.yaml reporting.min_n priced ideas on at least ideas.yaml card_readiness type_proof_min_sessions sessions and the 95 % session-clustered interval of its net rupees per lot after costs wholly below zero. It is promoted back only by the gate, on the ideas recorded since its demotion, never by a better week. The sample minimums are the existing ones, no value of its own.'
+  unit: block
+  range: 'enabled true/false; record_since a date'
+  risk_class: TRADING_RULE
+  status: OWNER_CHOICE
+  choice: 'A switch and the start of the lane''s record, no market claim; the thresholds are validation.yaml and ideas.yaml settings.'
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change; the owner decides.'
 - id: rules.option_lane_regime
   group: rules
   source:
@@ -9613,8 +9783,9 @@ settings:
       personal_setup_timeframe: 5m
     exposure:
       correlation_sessions: 60
+      same_bet_min_rho: 0.8
   label: Sizing facts (T-400, facts only since T-882)
-  meaning: 'Computed, displayed sizing FACTS only (T-323, T-400, T-882): the loss per lot at the technical stop all-in (charges and slippage, allowance), the cash one lot costs and the lots the Kite cash covers; UNAVAILABLE when an input is unknown (review M3). The personal per-trade percent, daily figure and per-trade cap are removed (T-882). expectancy: the display-only Wilson lower bound of the hit rate (the Kelly fractions are gone, T-2509: the app never suggests a size). stop_check: the 1 x ATR convention and the setup timeframe per card family (review M2). exposure: the correlation window.'
+  meaning: 'Computed, displayed sizing FACTS only (T-323, T-400, T-882): the loss per lot at the technical stop all-in (charges and slippage, allowance), the cash one lot costs and the lots the Kite cash covers; UNAVAILABLE when an input is unknown (review M3). The personal per-trade percent, daily figure and per-trade cap are removed (T-882). expectancy: the display-only Wilson lower bound of the hit rate (the Kelly fractions are gone, T-2509: the app never suggests a size). stop_check: the 1 x ATR convention and the setup timeframe per card family (review M2). exposure: the correlation window, and (T-3776, UNCALIBRATED, the figure of the ticket on daily returns) the correlation from which two legs leaning the same way are labelled the same bet: a label only.'
   unit: block
   range: 'allowance true | false; wilson_z > 0; atr_multiple > 0; correlation_sessions >= 20'
   risk_class: DISPLAY
@@ -11086,6 +11257,25 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'A house gap size; no exchange source sets a scenario size. Replaced by the measured median once enough past events are measured.'
+- id: rules.event_industry_scope
+  group: rules
+  source:
+    kind: manual
+    file: core/shared/contracts/event_risk.py
+    key: INDUSTRY_RELEASES
+  default:
+    US_EIA_WPSR: Oil Gas & Consumable Fuels
+  label: Which industry an industry-scoped release moves
+  meaning: 'T-4219 / T-4230. A calendar release about ONE industry (the EIA Weekly Petroleum Status Report) is listed as an event only for names of that industry, in Portfolio risk, the carry check and the Desk strategy ideas (shared.contracts.event_risk.moves_name); every other release (RBI, FOMC, CPI, GDP, a company''s results) is listed for every name. A name whose industry is not known (an index other than the financial indexes, a name not on the NIFTY 500 list, a failed read) keeps every event: doubt hides nothing. Information only: never a gate.'
+  unit: map
+  range: release id to NSE industry name
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/shared/contracts/event_risk.py moves_name / scope_inputs; applied in core/trades/strategy_workbench.py ideas_event_risk and core/ideas/ideas/strategy_ideas/live.py scope_events; lines shown as information, nothing is gated.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'What the EIA says the report covers is primary (https://www.eia.gov/petroleum/supply/weekly/, "Weekly Petroleum Status Report": weekly U.S. petroleum supply, refinery inputs and production, inventories, imports and exports, retrieved 19 Nov 2026). That it moves oil and gas names and not a bank is the economics of that content, not a measured move (the event read''s own history: median gap 0.03 % on BAJAJFINSV, n 2), so the scope stays UNVALIDATED. No NSE source assigns a release to an industry.'
 - id: rules.strategy_recovery_range
   group: rules
   source:
@@ -11919,7 +12109,7 @@ settings:
     max_stocks: 40
     check_seconds: 60
   label: 'Market mood: serving'
-  meaning: Cache times in and out of session, stocks per request and the recorder's look interval.
+  meaning: How long a built mood is kept in session (cache_seconds) and off-market (closed_cache_seconds), how many stock moods are built per batch (max_stocks; a read asking for more is served batch after batch, none dropped) and how often the recorder looks (check_seconds).
   unit: block
   range: see keys
   risk_class: DISPLAY
@@ -12426,8 +12616,8 @@ code_constants:
   - {file: core/backtest/core/engine.py, class: OPERATIONS, names: ["LATE_START_DAYS"],
      reason: "T-3806 (review S3, 17 Nov 2026): an underlying whose first real option bar comes more than 30 days after the REAL_OPTION layer's earliest is listed in the run summary (before_layer_data.late_start) as a capture to check; report-only, never a gate, a count or a trading value"}
   - {file: core/ideas/jump_risk/job.py, class: PROTOCOL, names: ["EXIT_CONFIG"], reason: "T-3801: the jump-risk job's exit code for an unreadable config, a missing idea database or no stored day bars, the jobs runner's config_error_exit_codes convention."}
-  - {file: core/ideas/mood/service.py, class: OPERATIONS, names: ["UPSTREAM_S", "STOCK_CACHE_MAX"],
-     reason: "T-3747 (review 17 Nov): the market mood's upstream read deadline (a slow source is a missing part, never a slow page) and how many stock moods it keeps in memory; plumbing of an information-only read, no trading value"}
+  - {file: core/ideas/mood/service.py, class: OPERATIONS, names: ["UPSTREAM_S", "STOCK_CACHE_MAX", "WAITED_LOG_S"],
+     reason: "T-3747 (review 17 Nov): the market mood's upstream read deadline (a slow source is a missing part, never a slow page) and how many stock moods it keeps in memory; plumbing of an information-only read, no trading value. T-4029: a read that waited this long for its build is logged with the reason"}
   - {file: core/ideas/mood/recorder.py, class: OPERATIONS, names: ["CONFIG_RETRY_SECONDS"],
      reason: "T-3747 (review 17 Nov): how long the mood recorder waits before reading an unreadable mood.yaml again (it cannot come from that file); plumbing, no trading value"}
   - {file: core/backtest/sandbox/replay_vs_live.py, class: PROTOCOL, names: ["CLOSE_S"],
@@ -12480,8 +12670,12 @@ code_constants:
      meaning: "T-3215: Tomorrow's watchlist (RESEARCH, display only) lists a pick against NIFTY's day move after the picks with it once NIFTY moved this % or more; pre-registered before the study (backtest/tools/tomorrow_watchlist_side_study.py: +0.029 % a slot, t 2.21, did not pass the t 3 bar); no exchange source"}
   - {file: core/ideas/tomorrow_watchlist.py, name: STRONG_RUNNER_TOP_PCT, class: TRADING_VALUE, value: 5.0, status: UNCALIBRATED,
      meaning: "T-3780 (owner design): a name whose day move is in the top this % of the ranked names is a strong runner: it is flagged on tomorrow's watchlist (RESEARCH, display only) and never dropped by the top-N cap, the market-order drop or the score filter; house value, no exchange source, not tested on past data"}
-  - {file: core/ideas/desk_view_silence.py, class: DISPLAY, names: ["IDEAS_SHOWN", "PRICE_SHOWN"],
-     reason: "T-3773: how many nearest price levels and watch ideas the silence card names; display counts, no trading value"}
+  - {file: core/ideas/desk_view_silence.py, class: DISPLAY, names: ["IDEAS_SHOWN", "PRICE_SHOWN", "LEVELS_SHOWN"],
+     reason: "T-3773: how many nearest price levels and watch ideas the silence card names (T-4086: and how many index levels); display counts, no trading value"}
+  - {file: core/ideas/research_notebook.py, class: DISPLAY, names: ["GRADE_ORDER"],
+     reason: "T-3774: the order the research notebook lists its rules in (Proven, Small edge, No edge yet, then not graded); ordering only, every rule stays listed, nothing is decided on it"}
+  - {file: core/trades/personal_watch.py, class: OPERATIONS, names: ["MAX_WATCHED"],
+     reason: "T-3758: how many names one person's server-side watch list holds (the browser list held 12); a storage bound of an evidence-only list, never a trading value"}
   - {file: core/trades/record_by_kind.py, name: FIRST_HOUR_MINUTES, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
      meaning: "T-3760: entries in the first this many minutes after the session open count as the first hour; a reporting bucket for the owner's own record (display only, nothing is decided on it); house value, no exchange source"}
   - {file: core/trades/record_by_kind.py, name: MIDDAY_END_MINUTES, class: TRADING_VALUE, value: 225, status: UNCALIBRATED,
@@ -12684,8 +12878,8 @@ code_constants:
      reason: "process exit code and report sizes (minimum reads per path, paths listed): plumbing with no trading value"}
   - {file: core/ideas/ai_demand.py, class: OPERATIONS, names: ["WRITE_EVERY_S"],
      reason: "T-3495: how often the AI use mark for the host watchdog is rewritten at most: plumbing with no trading value"}
-  - {file: core/ideas/operations_logs.py, class: OPERATIONS, names: ["DAY_SCAN_MAX_BYTES", "PINNED_MAX", "SCAN_MAX"],
-     reason: "T-3414: how many log rows the Logs read scans, returns and pins; T-3477: the bytes one Whole day answer reads: plumbing with no trading value"}
+  - {file: core/ideas/operations_logs.py, class: OPERATIONS, names: ["DAY_SCAN_MAX_BYTES", "LOG_CACHE_FULL_S", "LOG_CACHE_OVERLAP_S", "PINNED_MAX", "SCAN_MAX"],
+     reason: "T-3414: how many log rows the Logs read scans, returns and pins; T-3477: the bytes one Whole day answer reads; 19 Nov 2026: how far back a Logs poll re-reads and how often its kept rows are rebuilt (LogRowCache): plumbing with no trading value"}
   - {file: core/ideas/operations.py, class: OPERATIONS, names: ["SLOW_CACHE_SECONDS", "SLOW_SETTLED_SAVE_SECONDS", "SLOW_SETTLED_VERSION"],
      reason: "T-1661 dev tooling: how often the slow pages/APIs list and the 24 h request rows are recomputed (cache ages): plumbing with no trading value"}
   - {file: core/ideas/alert_history.py, class: OPERATIONS, names: ["MAX_TEXT", "SCAN_LIMIT", "SYNC_SECONDS"],
@@ -12918,7 +13112,7 @@ code_constants:
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/observed_signals.py, class: OPERATIONS, names: ["OUTCOME_SESSIONS", "OUTCOME_WORKER_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ops_board_history.py, class: DISPLAY, names: ["SPARKLINE_HOURS"],
+  - {file: core/ideas/ops_board_history.py, class: DISPLAY, names: ["SPARKLINE_HOURS", "SPARKLINE_SETTLE_S"],
      reason: "what a chart or report shows; it changes no idea, level or verdict"}
   - {file: core/ideas/ops_board.py, class: OPERATIONS, names: ["RECORDER_TIMEOUT_SECONDS"],
      reason: "T-2514: how long the board waits for the broker's session checks (the recorder item); unanswered is a watch item"}
@@ -12966,8 +13160,8 @@ code_constants:
      reason: "T-3098: how many reasons a watchlist pick shows before 'And N more'; words only"}
   - {file: core/ideas/tomorrow_watchlist_result.py, class: DISPLAY, names: ["CLOSE_CORRECTED_PCT", "HISTORY_LISTS", "USUAL_VOLUME_SESSIONS"],
      reason: "T-3098: how a closed watchlist is described on the screen (when the card says a close was corrected after the list, how many lists the over-time line covers, the 20 sessions of the usual volume as equity avg_volume20); no gate, sizing or order path reads them"}
-  - {file: core/ideas/premarket_plan_router.py, class: OPERATIONS, names: ["WATCHLIST_LIVE_CACHE_S", "CROSSING_RETRY_S", "QUOTE_DEADLINE_S"],
-     reason: "owner 7 Nov: the watchlist's live read: how long tabs share one answer, how soon a crossed level's minute is asked again, the wait for the quote batch; load control, no trading value"}
+  - {file: core/ideas/premarket_plan_router.py, class: OPERATIONS, names: ["WATCHLIST_LIVE_CACHE_S", "WATCHLIST_LIVE_STALE_S", "CROSSING_RETRY_S", "QUOTE_DEADLINE_S"],
+     reason: "owner 7 Nov: the watchlist's live read: how long tabs share one answer, how soon a crossed level's minute is asked again, the wait for the quote batch; load control, no trading value. T-4038: how old an answer may be and still be served at once while one read replaces it (display only, UNCALIBRATED)"}
   - {file: core/ideas/tomorrow_watchlist_result.py, class: OPERATIONS, names: ["BARS_LOOKBACK_DAYS"],
      reason: "T-3098: calendar days of stored day candles one read fetches before the oldest list; a read size"}
   - {file: core/ideas/strategy_register.py, class: PROTOCOL, names: ["SCHEMA"],
@@ -13115,7 +13309,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/alerts/book_tape.py, class: OPERATIONS, names: ["MAX_LAG_S", "OFFSETS_S", "TICK_S"],
      reason: "T-3741: the moments after a send whose book is recorded (fire, +10, +30, +60 s), how often the background sampler wakes while one is due, and how late a sample may be before it is recorded MISSED; information only, never a gate: plumbing with no trading value"}
-  - {file: core/market_data/memory_budget.py, class: OPERATIONS, names: ["BASELINE_MB", "BYTES_PER_ENTRY", "FIT_SHARE", "INSTRUMENT_ROWS_BUDGET", "RELAX_SHARE", "SHED_COOLDOWN_S", "SHED_KEEP", "SHED_SHARE", "SQLITE_HEAP_MB", "WORKER_THREADS"],
+  - {file: core/market_data/memory_budget.py, class: OPERATIONS, names: ["BASELINE_MB", "BYTES_PER_ENTRY", "FIT_SHARE", "INSTRUMENT_ROWS_BUDGET", "RELAX_SHARE", "SHED_COOLDOWN_S", "SHED_KEEP", "SHED_SHARE", "SQLITE_HEAP_MB", "UNSHEDDABLE_NOTE_S", "WORKER_THREADS"],
      reason: "memory accounting for market-data caches on /health (T-4076): measured per-entry weights and the share of the container limit the caches may fill; plumbing with no trading value"}
   - {file: core/market_data/kite.py, class: OPERATIONS, names: ["RATE_LIMIT_WAIT_MAX_S"],
      reason: "committee review 13 Nov 2026: a read waits for a Kite key's 429 rest this short (else it fails labelled; it never moves to another key; the rest itself is kite_limiter.RATE_LIMIT_COOL_S, T-3441): request spacing, no trading value"}

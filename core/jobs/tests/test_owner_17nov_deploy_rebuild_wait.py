@@ -23,6 +23,11 @@ def _rebuild_on_deploy_switch_on(monkeypatch):
     with the switch ON (the other path: jobs/tests/test_owner_19nov_rebuild_switch.py)."""
     import dataclasses
     monkeypatch.setattr(loop, "SCHEDULE", dataclasses.replace(loop.SCHEDULE, rebuild_on_deploy=True))
+    # T-4078 (3): the day hold's window ends come from the environment the deploy passes to a container (deploy/ops.conf
+    # FREEZE_START / FREEZE_END). Without them shared.session reads scripts/mm_policy.py beside core, and a copy of core alone
+    # has none: the whole trading day then counts as held and the 06:15 start below said "waits for the chain".
+    monkeypatch.setenv("MIA_FREEZE_START", "CM_CAS.open-60m")
+    monkeypatch.setenv("MIA_FREEZE_END", "FO.close+5m")
 
 IST = loop.IST
 SAT = date(2026, 10, 17)            # not a session: the quiet rule alone, no freeze

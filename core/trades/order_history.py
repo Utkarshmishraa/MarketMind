@@ -150,9 +150,32 @@ class OrderRecorder:
         self.report: Any = lambda error=None: None
         # T-1556: a Kite order update (mode events) reads the book now instead of up to poll_seconds later
         self._wake = asyncio.Event()
+        # T-4081: told when the set of accounts whose book was not read changes (the Trades view rebuilds its sync line)
+        self.on_books_changed: Any = lambda: None
+        self._unread: tuple[str, ...] = ()
+
+    def _note_books(self, failed: dict) -> None:
+        unread = tuple(sorted(failed))
+        if unread != self._unread:
+            self._unread = unread
+            self.on_books_changed()
 
     def wake(self) -> None:
         self._wake.set()
+
+    def books_not_read(self, now: datetime) -> dict[str, str]:
+        """T-4081 part 2: the accounts whose order book the last in-session pass could not read, {account id: plain reason},
+        for the Trades sync line. Empty when every account was read, when no pass has run, or when the last pass is older
+        than three poll intervals (a newer read replaces it; an old failure is never shown as current)."""
+        at = self.state.get("last_poll_at")
+        failed = (self.state.get("accounts") or {}).get("failed") or {}
+        if not failed or not at:
+            return {}
+        try:
+            age = (now - datetime.fromisoformat(at)).total_seconds()
+        except (TypeError, ValueError):
+            return {}
+        return dict(failed) if 0 <= age <= 3 * self.poll_seconds else {}
 
     def _client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(timeout=self.pcfg.http_timeout, transport=self.transport)
@@ -190,6 +213,7 @@ class OrderRecorder:
             if read:
                 await self._day_liquidity(client, session, final=False)
         accounts = {"read": read, "failed": failed}
+        self._note_books(failed)
         if not read:
             reason = "; ".join(failed.values())
             self.state.update(last_poll_at=_iso(now), last_status="DEGRADED", last_error=reason, accounts=accounts)

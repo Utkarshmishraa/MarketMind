@@ -230,8 +230,10 @@ def _feed_rows(store, cfg: dict, rows: list[dict], today: date, reads: _FeedRead
         critical = set()
     if critical:
         kept = {i["event_id"] for i in keep}
+        # 19 Nov 2026: only today's rows are kept below (at.date() == today), so the read starts at today's floor
+        # (held_floor, the same rule as the alert statistics, T-2790) instead of decoding 500 rows of the past week
         extra = select(statuses=[ALERT_ONLY, monitor.PENDING, "APPROVED", "REJECTED", LAPSED],
-                       categories=list(HELD_FEED_CATEGORIES), oldest_first=False, limit=500)
+                       categories=list(HELD_FEED_CATEGORIES), oldest_first=False, limit=500, not_before=held_floor(today))
         for item in extra:
             event = str((item.get("payload") or {}).get("event_type") or (item.get("payload") or {}).get("decision")
                         or "").upper()
@@ -439,6 +441,7 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
     _stamp_stops(store, lanes)
     if (ended := _stamp_lifecycle(store, lanes, session)):
         why["lifecycle_rows"] = ended
+    _stamp_ended_levels(store, why)
     if (agree := _lane_agree(store, session)):   # T-4054: the rules that agree on each lane alert (the card names them)
         why["agree"] = agree
     if live_pass:   # T-3111: why_none lived only in this read; the verdict and failing check are kept when they change
@@ -455,7 +458,8 @@ def _stamp_stops(store, lanes: dict[str, list[dict]]) -> None:
     event it shows (the stop at entry for an idea event); the entry-based checks (R:R, risk for one lot, the take
     check) keep reading that. An unreadable store leaves the rows as they are (their payload stop is then shown)."""
     from ideas.ideas import desk_action
-    from ideas.ideas.level_check import stop_note, stop_pair
+    from ideas.ideas.level_check import stop_pair
+    from shared.contracts.stop_words import stop_note
     ids = {str(desk_action._pay(i).get("idea_id")) for lane in desk_action.LANES for i in lanes.get(lane) or []
            if isinstance(i, dict) and desk_action._pay(i).get("idea_id")}
     if not ids:
@@ -471,6 +475,26 @@ def _stamp_stops(store, lanes: dict[str, list[dict]]) -> None:
             if idea is not None:
                 pair = stop_pair(idea)
                 item["stop_pair"] = {**pair, "note": stop_note(pair)}
+
+
+def _stamp_ended_levels(store, why: dict) -> None:
+    """T-4231: each ended or missed idea's Desk row (queue.why_none lane_rows and lifecycle_rows, the ones with an idea) carries
+    ``levels`` = level_check.ended_levels of its idea as stored, so its case shows entry, final stop and targets instead of an
+    empty Levels card. An unreadable store leaves the rows as they are."""
+    from ideas.ideas.level_check import ended_levels
+    rows = [r for key in ("lane_rows", "lifecycle_rows") for r in why.get(key) or [] if isinstance(r, dict) and r.get("idea_id")]
+    if not rows:
+        return
+    try:
+        ideas = store.ideas_by_id({str(r["idea_id"]) for r in rows})
+    except Exception:  # noqa: BLE001 - the rows show no levels this build; the next build reads the store again
+        _log.warning("ended_levels_unreadable", exc_info=True)
+        return
+    for row in rows:
+        idea = ideas.get(str(row["idea_id"]))
+        levels = ended_levels(idea) if idea is not None else None
+        if levels is not None:
+            row["levels"] = levels
 
 
 def _send_streak(store, failed: bool) -> None:

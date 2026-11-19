@@ -117,6 +117,21 @@ export function cellFigures(cell, kind = 'LIVE') {
 }
 
 /**
+ * T-4055 (live 19 Nov 2026: three lines 'Tuning period -0.13 R', 'Tuning period +0.01 R', 'Tuning period +0.09 R' on one idea type):
+ * a judged cell is named by its split; two cells with the same split are told apart by what differs between them, the backtest
+ * check first, then the rule version. -> [{cell, label}] in the order given. Pure.
+ */
+export function judgedLabels(cells) {
+  return cells.map(c => {
+    const same = cells.filter(o => o.split === c.split);
+    if (same.length < 2) return {cell: c, label: c.split};
+    const by = field => new Set(same.map(o => o[field])).size > 1;
+    const more = by('gateText') ? c.gateText : by('rule') ? c.rule : '';
+    return {cell: c, label: more ? `${c.split} · ${more}` : c.split};
+  });
+}
+
+/**
  * ONE row per idea family (its cells grouped): trades scored, how many of its scores have enough trades to judge, and
  * the judged scores' mean R after costs (signed, coloured). Families with a judged score first, then by trades.
  */

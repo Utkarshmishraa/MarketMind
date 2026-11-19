@@ -140,7 +140,7 @@ def stop_shown(item: dict) -> tuple[float | None, str, str]:
     the trailed stop with where it started ("1,359.30 (trailed up from 1,167.30 at 10:42)"), the stop alone for an idea that
     never trailed, "final stop ... ended at HH:MM" for an ended one. A row without the pair shows its own event's stop.
     Display only: R:R, risk for one lot and the take check stay on ``levels_of`` (the stop at entry is the idea's risk)."""
-    from ideas.ideas.level_check import stop_note, stop_words
+    from shared.contracts.stop_words import stop_note, stop_words
     pair = item.get("stop_pair") if isinstance(item.get("stop_pair"), dict) else None
     now = _num(pair.get("stop_now")) if pair else None
     if pair and now is not None and now > 0:

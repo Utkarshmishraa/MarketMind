@@ -52,3 +52,5 @@ risk_budget:
   # ── correlated / opposite positions (design 5.9) ──
   exposure:
     correlation_sessions: 60       # method choice, written in the output; fewer completed sessions -> rho UNAVAILABLE
+    same_bet_min_rho: 0.8          # T-3776 UNCALIBRATED (the ticket's figure, on daily returns here): two legs leaning the same way
+                                   # on underlyings correlated at or above this are labelled "Same bet"; a label only, never a gate

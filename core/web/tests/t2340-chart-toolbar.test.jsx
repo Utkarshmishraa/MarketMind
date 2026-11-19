@@ -20,7 +20,7 @@ import {
   TOOLBAR_GROUPS, chartToggleDefaults, flipToggle, learnNotes, readChartToggles, toolbarButtons, writeChartToggles,
 } from '../components/chart/toolbar-model.js';
 import {TOGGLE_KEY} from '../lib/ui-core/viewer-prefs';
-import {whyTexts} from '../components/chart/teaching.js';
+import {whyTexts} from '../lib/chart-teaching.js';
 import {configContext} from './support/config-context.js';
 
 const web = path.join(__dirname, '..');

@@ -18,6 +18,17 @@ _ENDED_SQL = ("SELECT COUNT(*) > 0 FROM alert_lifecycle a WHERE a.session=l.sess
 _CLOSED_SQL = "SELECT COUNT(*) > 0 FROM ideas i WHERE i.idea_id=l.idea_id AND i.status='CLOSED'"
 
 
+def not_offered_id(conn, t, session) -> tuple[str, bool]:
+    """T-3892 (live 17 Nov: 81 NOT_OFFERED info rows in a session, often 2-3 per symbol at one close; they pushed the alert latency
+    p90 to 1,043 s): (event id, said). ONE inbox row per underlying, side and candle close, whichever rules failed on it; a later
+    trigger of that close gets its own id with no inbox row behind it (its reason stays in the lane log; the Desk lists it as a
+    lane row) and ``said`` True."""
+    from ideas.ideas.lifecycle import stable_id
+    group = stable_id("option_lane", "not_alerted", session.isoformat(), t.root, t.side, t.bar_close_at.isoformat())
+    said = conn.execute("SELECT 1 FROM notification_inbox WHERE event_id=?", (group,)).fetchone() is not None
+    return (stable_id("option_lane", t.trigger_id, "not_alerted") if said else group), said
+
+
 def alerted_contract(conn, mode: str, session: str, tradingsymbol: str | None) -> str | None:
     """The idea id of the session's first lane alert on this contract (a lane alert is always a buy) that was sent or is
     still confirming and has not reached its own exit, or None."""

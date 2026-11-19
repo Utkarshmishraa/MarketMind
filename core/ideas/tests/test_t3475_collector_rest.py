@@ -155,6 +155,39 @@ def test_engine_bars_without_a_record_still_ask(tmp_path, monkeypatch):
     assert len(transport.urls) == 1 and engine.counters["engine_unavailable"] == 1
 
 
+def test_t4074_a_collector_that_stays_down_without_a_rest_record_is_one_log_line_not_one_per_back_off(tmp_path, monkeypatch, caplog):
+    """T-4074 (live 17 Nov 2026: 'Live bars from the collector not available' every 5 minutes all night when the rest record
+    was missing): each back-off rung logged its line. One line per outage and reason; the engine answering ends the outage,
+    so the next outage says itself again. Every back-off still counts."""
+    monkeypatch.setenv(collector_state.STATE_DIR_ENV, str(tmp_path / "missing"))
+    class Answers(Transport):
+        async def handle_async_request(self, request):
+            return httpx.Response(200, json={"tf": "1m", "bars": [], "covers_from": None,
+                                             "complete_through": "2026-10-30T18:00:00+05:30"}, request=request)
+
+    down, up = Transport(), Answers()
+    seconds = [0.0]
+    engine = bar_source.EngineBars(base="http://collector:8005", clock=lambda: seconds[0])
+
+    async def read(transport, minutes):
+        seconds[0] = minutes * 60.0
+        at = FRI_EVENING.replace(hour=18 + minutes // 60, minute=minutes % 60)
+        with clk.use(clk.ManualClock(at)):
+            async with httpx.AsyncClient(transport=transport) as client:
+                return await engine.minute_bars(client, 256265, at)
+
+    def said():
+        return [r for r in caplog.records if "engine_bars_unavailable" in r.getMessage()]
+
+    with caplog.at_level(logging.INFO, logger="ideas.bar_source"):
+        for minutes in (0, 10, 20, 30, 40, 50):   # each past the longest back-off (300 s): six real failures
+            assert asyncio.run(read(down, minutes)) is None
+        assert engine.counters["engine_unavailable"] == 6 and len(said()) == 1   # old: six lines
+        assert asyncio.run(read(up, 60)) is not None
+        asyncio.run(read(down, 70))
+        assert len(said()) == 2   # a new outage after the engine answered is said again
+
+
 def test_stream_leases_post_nothing_and_log_nothing_while_the_collector_rests(rested, caplog):
     transport = Transport()
     leases = StreamLeases(base="http://collector:8005")

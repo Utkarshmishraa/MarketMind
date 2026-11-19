@@ -59,6 +59,14 @@ export function kiteAccountRows({dev = false, query} = {}) {
   return {state: 'available', rows, text: ''};
 }
 
+/** T-4160: the label of the account the app's data runs on, from the accounts read's rows ({runsApp}); '' when the read
+ *  does not say (not read yet, a development PC, nobody logged in). Only with more than one account is it worth saying. */
+export function runningAccount(accounts) {
+  const rows = Array.isArray(accounts) ? accounts.filter(r => r && typeof r === 'object') : [];
+  const mine = rows.length > 1 ? rows.find(r => r.runsApp === true) : null;
+  return mine ? String(mine.label || mine.account || '') : '';
+}
+
 /** T-4139 (live 19 Nov 2026: the Kite tab's two tiles said 'As of: time not known'): where each tile's figure comes
  *  from, in plain words (the popup's Source line; it named a field, 'operations board header.kite_usage'). */
 export const KITE_SOURCES = Object.freeze({login: 'The status board: the Kite login reading', use: 'The status board: the Kite call counter’s last minute'});
@@ -66,10 +74,13 @@ export const KITE_SOURCES = Object.freeze({login: 'The status board: the Kite lo
 /** The strip: Kite login · Kite API use (UI refinement K4: the broker accounts are their card's, not a third tile).
  *  `at` = the time the status board computed both readings (its computed_at): each tile's read time. A state of the
  *  system, not a market value: no closed-market age. */
-export function kiteAccountsKpis({state, usage, boardFailed = false, at = null}) {
+export function kiteAccountsKpis({state, usage, boardFailed = false, at = null, accounts = null}) {
   const read = at ? {asOf: at, closed: false} : {};
+  // T-4160: which account's key the app's data runs on (the broker accounts read's `runsApp`, the one key rule)
+  const runsOn = runningAccount(accounts);
   const login = state ? {id: 'login', label: 'Kite login', value: LOGIN_WORDS[state.code] || 'Not known', state: STATE[state.tone] || 'info',
-    change: state.code === 'CONNECTED' ? (state.validUntil ? `until ${state.validUntil}` : '') : state.code === 'DEV_PC' ? 'dev PC' : '',
+    change: state.code === 'CONNECTED' ? [state.validUntil ? `until ${state.validUntil}` : '', runsOn ? `runs on ${runsOn}` : ''].filter(Boolean).join(' · ')
+      : state.code === 'DEV_PC' ? 'dev PC' : '',
     help: state.line, source: KITE_SOURCES.login, ...read}
     : {id: 'login', label: 'Kite login', value: null, loading: true, source: SOURCE};
   const fig = kiteUseFigure(usage);

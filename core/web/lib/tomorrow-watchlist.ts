@@ -168,6 +168,8 @@ export function pickRow(p: Body, liveAnswer: Body = null, sectorOf: SectorOf = n
     side: [...new Set(levels.map(l => l.side))].join(' · ') || (str(p && p.plain && p.plain.direction) ? sideOf(p) : ''),
     changePct: change === null ? '' : signedNumber(change / (ref as number) * 100, 2, ' %'),
     near: levels.map(l => l.near).filter(Boolean).join(' · '),
+    // T-4086: a strong runner kept on the list is a chip on the compact tile too (the service's words are its tooltip)
+    runner: str(p && p.plain && p.plain.runner),
   };
 }
 

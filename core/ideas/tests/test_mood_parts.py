@@ -182,6 +182,9 @@ def test_news_counts_main_subject_only():
     part = P.news(P.news_counts([story(["TCS"])] * 4, "TCS"), CFG, window_hours=24, scope="x")
     assert part["reading"] == 2
     assert P.news(None, CFG, window_hours=24, scope="x")["status"] == P.UNAVAILABLE
+    # T-4055: one story is "1 story", never "1 stories" (live 19 Nov 2026)
+    one = P.news(P.news_counts([story(["TCS"])], "TCS"), CFG, window_hours=24, scope="x")
+    assert one["reason"].startswith("1 story in 24 h:") and part["reason"].startswith("4 stories in 24 h:")
 
 
 def test_price_part_needs_the_vwap_side_to_agree():

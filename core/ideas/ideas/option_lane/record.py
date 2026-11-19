@@ -191,7 +191,7 @@ def _log(conn, mode: str, d: Decision, idea_id: str | None = None, event_id: str
 def _lane_facts(d: Decision, row_label: str) -> dict:
     t = d.trigger
     return {"source": t.source, "source_words": SOURCE_WORDS.get(t.source, t.source), "grade": t.grade,
-            "level": t.level, "bar_close_at": t.bar_close_at.isoformat(), "fired_at": d.fired_at.isoformat(),
+            "level": t.level, "spot": t.spot, "bar_close_at": t.bar_close_at.isoformat(), "fired_at": d.fired_at.isoformat(),
             "delay_s": d.delay_s, "check": "passed" if d.state in (ALERTED, PAPER) else "failed", "state": d.state,
             "failed_check": d.verdict.failed if d.verdict else None, "words": d.words, "label": row_label,
             "quote": dict(d.verdict.facts) if d.verdict else {},
@@ -231,8 +231,8 @@ def record(store, d: Decision) -> dict:
         facts = _lane_facts(d, row_label)
         paper = d.state == PAPER
         if d.state not in (ALERTED, PAPER):
-            event_id = stable_id("option_lane", t.trigger_id, "not_alerted")
-            item = store.inbox.accept_in(
+            event_id, said = agree.not_offered_id(conn, t, session)   # T-3892: one info row per root, side and close
+            item = None if said else store.inbox.accept_in(
                 conn, event_id=event_id, source="IDEAS", category="OPTION_IDEA", title=f"{row_label} · {d.words}",
                 message="\n".join([row_label, d.words, DECISION_SUPPORT]),
                 payload={"event_type": NOT_OFFERED_EVENT, "mode": "ALERT", "kind": "OPTION", "symbol": t.root,

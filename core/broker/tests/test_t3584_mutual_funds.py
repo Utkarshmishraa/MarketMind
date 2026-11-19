@@ -99,3 +99,18 @@ def test_a_malformed_answer_is_a_failed_read_and_the_good_read_is_kept_for_the_t
     monkeypatch.setattr(gw, "account", lambda name, client=None, account=None: {"text": "please log in"})
     bad = http.get("/zerodha/holdings/mutual-funds?account=a").json()["accounts"][0]
     assert bad["ok"] is False and bad["detail"]
+
+
+def test_t4146_a_read_is_kept_for_fifteen_minutes_not_one(monkeypatch, server):
+    """Live 17-19 Nov: every probe paid two Kite calls (404 ms median) because the answer was kept only 60 s."""
+    from datetime import datetime, timezone
+    _, _, gateway = server
+    clock = {"now": 1_000_000.0}
+    monkeypatch.setattr(mf.time, "time", lambda: clock["now"])
+    mf.read_account("primary", datetime(2026, 11, 19, 10, 0, tzinfo=timezone.utc))
+    clock["now"] += 600
+    mf.read_account("primary", datetime(2026, 11, 19, 10, 10, tzinfo=timezone.utc))
+    assert len(gateway) == 2, "old: 600 s later it read Kite again"
+    clock["now"] += 400
+    mf.read_account("primary", datetime(2026, 11, 19, 10, 17, tzinfo=timezone.utc))
+    assert len(gateway) == 4
