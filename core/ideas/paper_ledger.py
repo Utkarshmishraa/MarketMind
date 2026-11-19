@@ -703,14 +703,13 @@ def run(store, ledger: PaperLedger, session: date, costs_cfg: dict | None, tape_
             out[-1]["held_error"] = type(exc).__name__
         _log.info("paper_ledger_session_written session=%s rows=%d live=%d open=%d held=%s", iso, out[-1]["rows"],
                   out[-1]["live_rows"], out[-1]["open_rows"], out[-1]["held_rows"])
-    _family_standing(ledger, out)
     return out
 
 
 def _family_standing(ledger: PaperLedger, out: list[dict]) -> None:
     """Owner 19 Nov 2026: after the build, the nightly demotion / promotion rule of ideas/family_standing.py (a family whose
-    record is a measured loss goes paper only; one comes back only through the gate). A failure is stated in the run summary
-    and the log, never hidden; the ledger above is already stored."""
+    record is a measured loss goes paper only; one comes back only through the gate). The job only (``main``), never a
+    replay or a test of ``run``. A failure is stated in the job line and the log, never hidden; the ledger is already stored."""
     if not out:
         return
     try:
@@ -752,6 +751,7 @@ def main(argv=None) -> int:
     ledger = PaperLedger(Path(args.ledger) if args.ledger else ledger_path(db))
     written = run(store, ledger, session, costs_cfg, args.tapes, refresh_open=not args.no_refresh_open)
     mine = written[-1]
+    _family_standing(ledger, written)
     # Owner 16 Nov 2026: the multi-leg Strategy ideas' paper record (ideas/paper_multileg.py, its own table in this file)
     # and their certification report; the job only (never a replay or a test of run()). A failure is stated in the job
     # line and the log, never hidden: the single-leg rows above are already stored.
@@ -766,7 +766,10 @@ def main(argv=None) -> int:
               f"{mine['open_rows']} open)" + (f"; re-settled {len(written) - 1} earlier session(s)" if len(written) > 1 else "")
               + (f"; held track {mine['held_rows']} rows" if mine.get("held_rows") is not None
                  else f"; held track FAILED ({mine.get('held_error')})")
-              + multileg_words(mine.get("multileg")))
+              + multileg_words(mine.get("multileg"))
+              + (f"; now paper only / promoted: {', '.join(f'{f} {st}' for f, st in mine['family_standing'])}"
+                 if mine.get("family_standing") else "")
+              + (f"; paper only rule FAILED ({mine['family_standing_error']})" if mine.get("family_standing_error") else ""))
     report_job(mine["rows"], mine["rows"], mine["rows"], detail=detail)
     print(detail)
     return 0
