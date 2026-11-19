@@ -94,7 +94,8 @@ export function ideaLevelsLine(item) {
   const risk = itemLevels.riskText(item);
   if (lv.entry === null && lv.stop === null && !risk) return '';
   const level = (word, v) => `${word} ${v === null ? 'not set yet' : fmtCore.price(v)}`;
-  return [level('Entry', lv.entry), level('Stop', lv.stop), risk || 'Risk not given'].join(' · ');
+  const note = lv.stop !== null && typeof item?.stop_pair?.note === 'string' && item.stop_pair.note ? ` (${item.stop_pair.note})` : '';
+  return [level('Entry', lv.entry), `${level('Stop', lv.stop)}${note}`, risk || 'Risk not given'].join(' · ');
 }
 
 const fin = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : (typeof v === 'string' && v.trim() && Number.isFinite(Number(v)) ? Number(v) : null));

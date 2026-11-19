@@ -75,7 +75,7 @@ def chart_of(item: dict) -> dict:
     return {"symbol": c.get("underlying") or pay.get("symbol") or item.get("symbol"), "contract": c.get("tradingsymbol"),
             "exchange": c.get("exchange"), "strike": _num(c.get("strike")), "optionType": c.get("option_type"),
             "expiry": c.get("expiry"), "timeframe": pay.get("timeframe"), "at": item.get("event_at"),
-            "entry": lv["entry"], "stop": lv["stop"], "t1": lv["t1"]}
+            "entry": lv["entry"], "stop": desk_action.stop_shown(item)[0], "t1": lv["t1"]}
 
 
 def _rule(item: dict, plain) -> str | None:
@@ -148,7 +148,8 @@ def idea_levels(item: dict, plain) -> list[dict]:
     option = desk_row_kinds.kind_of(item) == "OPTION"
     unit = "premium" if option else ""
     targets = [t for t in (_num(x) for x in (detail.get("targets") or [])) if t is not None and t > 0]
-    out = [_level("entry", "Entry", lv["entry"], unit), _level("stop", "Stop", lv["stop"], unit)]
+    stop, _, note = desk_action.stop_shown(item)   # the stop in force now, said once with where it started
+    out = [_level("entry", "Entry", lv["entry"], unit), _level("stop", "Stop", stop, plain(note) or unit)]
     out += [_level(f"t{i + 1}", f"T{i + 1}", t, unit) for i, t in enumerate(targets)]
     under = underlying_of(item)
     lean = lean_of(_contract(item).get("option_type"), _pay(item).get("side"))
