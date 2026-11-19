@@ -33,10 +33,6 @@ from ideas.ideas import desk_action, desk_row_kinds
 from ideas.ideas.level_check import ENTRY_TYPES
 from shared.contracts.numeric import finite_number as _num
 
-LANE_SOURCES_WITH_OWN_CANDLE = ("shock", "index_expansion")   # option_lane.watch.SHOCK / INDEX_EXPANSION
-STOCK_OPTION_MINUTES = 5       # = idea_rows.bar_minutes: the stock option families decide on 5-minute bars
-EQUITY_MINUTES = 15            # = idea_rows.bar_minutes: the equity families decide on 15-minute bars
-TIMEFRAMES = {1: "minute", 3: "3minute", 5: "5minute", 10: "10minute", 15: "15minute", 30: "30minute", 60: "60minute"}
 _names_kept: dict = {"stamp": None, "names": {}}
 
 
@@ -63,11 +59,17 @@ def _when(value: Any) -> datetime | None:
 
 
 def _stamp(at: datetime | None, today: date | None) -> str | None:
-    """'10:15' for a time of today, '18 Nov 10:15' for another day (IST); None without a time."""
+    """The IST clock time (hour and minute) of a time of today, with its date before it for another day; None without a time."""
     if at is None:
         return None
     local = at.astimezone(clock.IST)
     return f"{local:%H:%M}" if today is None or local.date() == today else f"{local.day} {local:%b %H:%M}"
+
+
+def timeframe_of(minutes: int | None) -> str | None:
+    """The chart view's name of a candle length (the Charts page's own: 'minute', '5minute', '15minute'); the page checks it
+    against the lengths the chart reads and says when it falls back."""
+    return None if not minutes else "minute" if minutes == 1 else f"{minutes}minute"
 
 
 def lag_words(lag_s: float | None) -> str | None:
@@ -81,15 +83,17 @@ def lag_words(lag_s: float | None) -> str | None:
 
 def candle_minutes(item: dict, lane: dict, params: dict | None) -> int | None:
     """The candle length the signal was judged on: the options lane's (a shock or index expansion row its own), a stock
-    option's 5 minutes, an equity idea's 15 (ideas/idea_rows.bar_minutes); None when the lane's setting cannot be read."""
+    option's, an equity idea's (ideas/idea_rows.bar_minutes: a staged index family 1, a stock option 5, an equity 15); None when the lane's setting cannot be read."""
     if lane:
+        from ideas.ideas.option_lane import watch
         block = ((params or {}).get("option_lane") or {})
-        own = block.get(lane.get("source")) if lane.get("source") in LANE_SOURCES_WITH_OWN_CANDLE else None
+        own = block.get(lane.get("source")) if lane.get("source") in (watch.SHOCK, watch.INDEX_EXPANSION) else None
         for value in ((own or {}).get("candle_minutes") if isinstance(own, dict) else None, block.get("pick_candle_minutes")):
             if isinstance(value, int) and not isinstance(value, bool) and value > 0:
                 return value
         return None
-    return STOCK_OPTION_MINUTES if desk_row_kinds.kind_of(item) == "OPTION" else EQUITY_MINUTES
+    from ideas.ideas.idea_rows import bar_minutes
+    return bar_minutes(_pay(item).get("family") or item.get("family"), desk_row_kinds.kind_of(item))
 
 
 def _rule_words(item: dict, lane: dict, names: dict) -> str | None:
@@ -218,7 +222,7 @@ def trigger_of(item: dict, *, index_now: dict | None = None, today: date | None 
              "exchange": (contract.get("exchange") or pay.get("exchange")) if option else pay.get("exchange"),
              "kind": "OPTION" if option else desk_row_kinds.kind_of(item),
              "strike": _num(contract.get("strike")), "option_type": contract.get("option_type"),
-             "timeframe": TIMEFRAMES.get(minutes) if minutes else None}
+             "timeframe": timeframe_of(minutes)}
     return {"rule": rule, "lines": {"rule": f"Rule: {rule}" if rule else "Rule: not recorded on this idea",
                                     "signal": " · ".join(x for x in sent if x)},
             "signal": {"at": signal.isoformat() if signal else None, "at_text": at_text, "candle_minutes": minutes,

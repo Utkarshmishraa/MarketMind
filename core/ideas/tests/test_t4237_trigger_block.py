@@ -134,3 +134,11 @@ def test_the_lane_stores_the_underlying_price_of_its_trigger_candle():
     trigger = Trigger("t1", "NIFTY", "CE", "FAM", "index", 25300.0, close, 25312.0, 25210.0, "Not graded")
     facts = record._lane_facts(record.Decision(trigger, record.ALERTED, "ok", close + timedelta(seconds=7), 0.1), "NIFTY CE")
     assert facts["spot"] == 25312.0 and facts["level"] == 25300.0
+
+
+def test_a_staged_index_family_is_judged_on_1_minute_candles():
+    from ideas.ideas.lifecycle import STAGED_FAMILIES
+    item = idea("X2", "NIFTY", "10:15")
+    item["payload"].update({"event_type": "IDEA", "family": sorted(STAGED_FAMILIES)[0]})
+    t = desk_view_trigger.trigger_of(item, today=TODAY, params=PARAMS, names={})
+    assert t["signal"]["candle_minutes"] == 1 and t["chart"]["timeframe"] == "minute"
