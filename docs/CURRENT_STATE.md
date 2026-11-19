@@ -8,30 +8,29 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `a85f0aa3` | 19 Nov 09:08 IST | deploy-in-session/gate of a85f0aa3, check passed |
-| broker | `a85f0aa3` | 19 Nov 09:08 IST | deploy-in-session/gate of a85f0aa3, check passed |
-| collector | `215603b3` | 19 Nov 06:28 IST | deploy collector 215603b3, check passed |
-| ideas | `a85f0aa3` | 19 Nov 09:08 IST | deploy-in-session/gate of a85f0aa3, check passed |
-| jobs | `a85f0aa3` | 19 Nov 09:08 IST | deploy-in-session/gate of a85f0aa3, check passed |
-| market-data | `a85f0aa3` | 19 Nov 09:08 IST | deploy-in-session/gate of a85f0aa3, check passed |
-| trades | `a85f0aa3` | 19 Nov 09:08 IST | deploy-in-session/gate of a85f0aa3, check passed |
-| web | `a85f0aa3` | 19 Nov 09:08 IST | deploy-in-session/gate of a85f0aa3, check passed |
+| ai | `9cc2dd05` | 19 Nov 16:04 IST | deploy/gate of 9cc2dd05, check passed |
+| broker | `9cc2dd05` | 19 Nov 16:04 IST | deploy/gate of 9cc2dd05, check passed |
+| collector | `9cc2dd05` | 19 Nov 16:05 IST | deploy collector 9cc2dd05, check passed |
+| ideas | `9cc2dd05` | 19 Nov 16:04 IST | deploy/gate of 9cc2dd05, check passed |
+| jobs | `9cc2dd05` | 19 Nov 16:04 IST | deploy/gate of 9cc2dd05, check passed |
+| market-data | `9cc2dd05` | 19 Nov 16:04 IST | deploy/gate of 9cc2dd05, check passed |
+| trades | `9cc2dd05` | 19 Nov 16:04 IST | deploy/gate of 9cc2dd05, check passed |
+| web | `9cc2dd05` | 19 Nov 16:04 IST | deploy/gate of 9cc2dd05, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 19 Nov 16:05 IST · `9cc2dd05` · collector deployed, check passed · collector at 9cc2dd05; no ticket names this commit
+- 19 Nov 16:04 IST · `9cc2dd05` · deployed, check passed · T-3714, T-3738, T-3739, T-3741, T-3748, T-3773, T-3783, T-3788, T-3789, T-3790, T-3794, T-3795, T-3804, T-3808, T-3812, T-3821, T-3825, T-3833, T-3835, T-3842, T-3852, T-3853, T-3856, T-3858, T-3864, T-3873, T-3880, T-3882, T-3887, T-3888, T-3893, T-3894, T-3899, T-3900, T-3901, T-3917, T-3919, T-3922, T-3930, T-3952, T-3955, T-3957, T-3958, T-3963, T-3986, T-3991, T-3993, T-3994, T-3999, T-4001, T-4002, T-4004, T-4006, T-4007, T-4008, T-4010, T-4011, T-4015, T-4016, T-4019, T-4022, T-4026, T-4031, T-4039, T-4042, T-4043, T-4046, T-4050, T-4075, T-4079, T-4134, T-4138, T-4139, T-4140, T-4143, T-4145, T-4153, T-4154, T-4162, T-4164, T-4168, T-4169, T-4170, T-4186, T-4187, T-4203, T-4210
 - 19 Nov 09:09 IST · `a85f0aa3` · partial: deployed web, broker, ideas, trades, market-data, jobs, ai; waiting for after the session: collector; collector drift (2): core/config/mood.yaml, core/config/ui · collector at a85f0aa3; no ticket names this commit
-- 19 Nov 09:08 IST · `a85f0aa3` · deployed in session (web,broker,ideas,trades,market-data,jobs,ai), check passed · T-3729, T-3747, T-3783, T-3785, T-3794, T-3795, T-3797, T-3802, T-3803, T-3811, T-3812, T-3814, T-3821, T-3825, T-3829, T-3834, T-3842, T-3844, T-3846, T-3849, T-3850, T-3853, T-3854, T-3855, T-3868, T-3877, T-3881, T-3886, T-3887, T-3899, T-3900, T-3901, T-3913, T-3917, T-3920, T-3923, T-3924, T-3926, T-3931, T-3932, T-3933, T-3934, T-3935, T-3937, T-3939, T-3940, T-3943, T-3945, T-3946, T-3947, T-3948, T-3949, T-3953, T-3960, T-3961, T-3964, T-3968, T-3977, T-3980, T-3981, T-3982, T-3987, T-3988, T-3990, T-3997, T-3998, T-4000, T-4013, T-4025, T-4032, T-4033, T-4034, T-4035, T-4036, T-4054, T-4060, T-4061, T-4072, T-4077, T-4082, T-4088, T-4102, T-4103, T-4163, T-4171, T-4185, T-4190, T-4191, T-4193
+- 19 Nov 09:08 IST · `a85f0aa3` · deployed in session (web,broker,ideas,trades,market-data,jobs,ai), check passed · T-3729, T-3797, T-3802, T-3829, T-3834, T-3844, T-3846, T-3849, T-3850, T-3855, T-3868, T-3877, T-3886, T-3920, T-3923, T-3924, T-3926, T-3931, T-3932, T-3933, T-3934, T-3935, T-3937, T-3939, T-3940, T-3943, T-3945, T-3946, T-3947, T-3948, T-3949, T-3953, T-3960, T-3961, T-3964, T-3968, T-3977, T-3980, T-3981, T-3982, T-3987, T-3988, T-3990, T-3997, T-3998, T-4000, T-4013, T-4025, T-4032, T-4033, T-4034, T-4035, T-4036, T-4054, T-4060, T-4061, T-4072, T-4077, T-4082, T-4088, T-4102, T-4103, T-4163, T-4171, T-4185, T-4190, T-4191, T-4193
 - 19 Nov 08:43 IST · `6a8272ae` · never started: refused in session (collector would keep running the old code of core/ideas/alerts/news_context.py, core/ideas/research_ · every service at 6a8272ae; no ticket names this commit
-- 19 Nov 08:14 IST · `66cda2d3` · deployed, check passed · T-3969, T-4144, T-4161
-- 19 Nov 06:28 IST · `215603b3` · collector deployed, check passed · collector at 215603b3; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (103):
+**Open P0/P1 tickets** (98):
 
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
 - T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
 - T-3736 P0 (todo): Phase 0 live-check sweep 17-20 Nov: every fixed and deployed ticket checked live once, evidence recorded
-- T-3739 P0 (in review): Trades: account A closed total matches its fills (shows +4.23 lakh, the fills support +3.35 lakh)
 - T-4116 P0 (todo): Fold v2 into this app (owner 19 Nov night): v2 work moves here by planned slices; v2 repo frozen as reference
 - T-4117 P0 (in review): Drishti provider in ai: credit guard (300-credit phase, 700 reserve, live balance first), atomic reservations…
 - T-4168 P0 (in review): Collector at its 1 GB memory limit in session on 19 Nov: 20 s stall, false 'silent feed' reconnect, a 24.5 s…
@@ -42,18 +41,19 @@
 - T-3714 P1 (in review): WORKSTREAM A · backtest correctness before any optimisation (owner 16 Nov)
 - T-3715 P1 (in progress): WORKSTREAM B · research for option buying: target-before-stop, implied vs forecast volatility, time-of-day, j…
 - T-3721 P1 (todo): WORKSTREAM B · ideas in every market condition: coverage matrix, then calibrated rules (owner 16 Nov)
-- T-3728 P1 (in review): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
+- T-3728 P1 (todo): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
 - T-3733 P1 (in progress): every file has one role: remove unused files, dead routes, duplicates and old names (MIA, AIAD); split the si…
 - T-3735 P1 (todo): Performance program: every slow read and page back under its budget for 5 sessions in a row
 - T-3737 P1 (todo): Data and capture correctness program: repairs, BSE as a first-class market, capture capacity on two keys, col…
-- T-3738 P1 (in review): News facts honest on screen: one symbol rule from the resolver, and an alert when an official source goes emp…
 - T-3740 P1 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3741 P1 (in review): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
 - T-3743 P1 (todo): Automate the lead's manual steps: in-session live checks, DONE proposals, perf auto-close, night cleanup, bac…
-- T-3747 P1 (in review): Market mood per index and per stock: a labelled read built from measurable parts, shown with each part and it…
+- T-3747 P1 (todo): Market mood per index and per stock: a labelled read built from measurable parts, shown with each part and it…
 - T-3748 P1 (in review): Mood parts from data we hold: option positioning on all 9 indices and F&O stocks, breadth for every index, se…
 - T-3749 P1 (todo): News impact: event classes with their measured past effect, news on the idea and position cards, and an event…
-- … and 78 more (Development page)
+- T-3750 P1 (todo): Pre-market and after-close briefs on Home and News, scored at the close
+- T-3753 P1 (todo): Owner hand-over: one current runbook page, local development from VS Code on replay data, an architecture wal…
+- … and 73 more (Development page)
 
 **Waits on the owner** (12; the Development page's Needs you rule):
 
@@ -70,34 +70,34 @@
 - T-4083 (todo): D: drive: nightly compaction while the stack rests, hourly disk-file samples, agent test copies out of the vh…
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 
-**In-session checks pending** (126; open tickets whose notes say Monday or in session):
+**In-session checks pending** (112; open tickets whose notes say Monday or in session):
 
-- T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
 - T-3734 (todo): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
 - T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3741 (in review): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
 - T-3743 (todo): Automate the lead's manual steps: in-session live checks, DONE proposals, perf auto-close, night cleanup, bac…
-- T-3747 (in review): Market mood per index and per stock: a labelled read built from measurable parts, shown with each part and it…
 - T-3754 (todo): Production gate record: two clean weeks of sessions, the readiness checklist all PASS, a final outside review
-- T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
-- T-3788 (in review): backup and disk follow-ups from the 17 Nov review (stale disk facts line, replaced folders, child time limit,…
+- T-3773 (in review): Silence card: when nothing qualifies, say so plainly and name what would change it (the nearest trigger in pr…
 - T-3791 (todo): [perf] read portfolio-risk over budget
+- T-3794 (in review): [perf] read research-loop over budget
+- T-3795 (in review): [perf] read indices over budget
 - T-3804 (in review): WSL sized for the time of day: small in market hours, large for the night jobs, switched automatically
 - T-3809 (todo): System page clean: every failed, late or over-limit item of 17 Nov fixed at its cause (external copy, stores…
 - T-3810 (todo): [perf] api ideas /api/ideas/mood/indices over budget
-- T-3811 (in review): Trades page true and readable: one account scope everywhere, figures that agree, no stop equal to target, pla…
-- T-3812 (in review): Ideas page true and readable: holdings shown once, plain reasons, dates as the app writes them (owner live pa…
-- T-3814 (in review): News and AI pages true and readable: stories matched to the right company, the right day change, figures that…
+- T-3821 (in review): [perf] api trades /api/trades/personal/strategy-workbench over budget
 - T-3823 (todo): [perf] api trades /api/trades/personal/portfolio-risk over budget
 - T-3825 (in review): The alert banner and Act now show the same thing: one list, one count, no card in Act now that cannot be acte…
 - T-3828 (in progress): An idea card tells one story at a time: one status, a late entry said as a fact, mood words that carry their…
+- T-3833 (in review): [perf] api trades /api/trades/personal/positions over budget
 - T-3842 (in review): A sent option alert stays 'Ready' while its own signal has failed: the re-check reads only the option's price
 - T-3845 (in progress): Order book and order history read only Account A, so the main account's orders are never seen
 - T-3848 (in progress): 'Check against Kite · match' is one combined check shown identically under A, B and Both
 - T-3851 (in progress): A stale stored token of the main account blocks account reads instead of using the logged-in Account A
-- T-3852 (in review): Readiness and System > Kite call the main account 'second / further' and do not watch Account A
-- T-3853 (in review): Portfolio risk refuses Account A's margin and calls Account B's single legs 'the pair'
-- … and 101 more (Development page)
+- T-3856 (in review): The owner cannot see which key runs the live stream and each capture connection
+- T-3857 (todo): Every quote runs on Account B's key while Account A's quote budget sits idle
+- T-3858 (in review): Before login, market-data keeps calling Kite charges for strategy legs with a dead token
+- T-3864 (in review): The collector stops answering for a moment at bar closes: quote and chart reads fall back to Kite REST (108 t…
+- … and 87 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
