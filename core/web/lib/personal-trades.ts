@@ -164,12 +164,15 @@ export async function getPersonalTrade(id: string | number, fetcher?: Fetcher): 
 
 // T-3285 (restored from e2cc54be4^): the Zerodha Console tradebook CSV goes to the server, which parses it server-side;
 // the file is not kept in the browser. Kite's API gives only today's fills; older history comes from this import.
-export async function importTradebook(file: File | null | undefined, fetcher?: Fetcher): Promise<Served> {
+// T-3854: `account` = the registered Kite account the file belongs to (the import card asks when there is more than
+// one); none: the server files it under the main book's account.
+export async function importTradebook(file: File | null | undefined, fetcher?: Fetcher, account?: string | null): Promise<Served> {
   if (!file) throw new Error('Choose the Console tradebook CSV first');
   const body = new FormData();
   body.append('file', file, file.name || 'tradebook.csv');
+  const query = account ? `?account=${encodeURIComponent(account)}` : '';
   // No Content-Type header: the browser sets the multipart boundary.
-  return call(fetcher, `${serverBaseUrl()}/kite/tradebook/import`, { method: 'POST', body }, 'MarketMind server');
+  return call(fetcher, `${serverBaseUrl()}/kite/tradebook/import${query}`, { method: 'POST', body }, 'MarketMind server');
 }
 
 export async function syncPersonal(fetcher?: Fetcher): Promise<Served> {

@@ -154,7 +154,11 @@ def test_tradebook_import_validates_dedupes_and_feeds_history():
 
 
 def test_import_route_cross_site_guard_and_account_fallback(monkeypatch):
+    from shared.contracts import kite_session
     from shared.observability.web_guard import install_cross_site_guard
+    # T-3854: the one-stored-account stand-in is a one-account machine's (a named second account never gets one:
+    # tests/test_t3854_tradebook_account.py)
+    monkeypatch.setattr(kite_session, "ACCOUNTS", (kite_session.KiteAccount("primary", "Account A", "book"),))
     app = FastAPI()
     app.include_router(broker_controller.router)
     install_cross_site_guard(app)
