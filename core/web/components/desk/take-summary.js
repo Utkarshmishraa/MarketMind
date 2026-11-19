@@ -78,7 +78,8 @@ export function takeSummary({row, idea = null, size = null, results = null}) {
     {key: 'stop', label: 'Stop', value: withSub(stop?.value || num(row, 'Stop'), stop?.sub), tone: 'act'},
     {key: 't1', label: 'T1', value: withSub(t1?.value || num(row, 'T1'), t1?.sub)},
     {key: 'rr', label: 'R:R', value: num(row, 'R:R')},
-    {key: 'room', label: 'Lots your room allows', value: sizeRow(size, 'room')?.value || null, tone: sizeRow(size, 'room')?.tone || ''},
+    // T-3923: a stock is sized in shares (sizeView's unit), never lots
+    {key: 'room', label: `${size?.unit === 'share' ? 'Shares' : 'Lots'} your room allows`, value: sizeRow(size, 'room')?.value || null, tone: sizeRow(size, 'room')?.tone || ''},
     {key: 'risk', label: 'Risk to stop', value: sizeRow(size, 'risk')?.value || null},
     {key: 'cost', label: 'Charges', value: sizeRow(size, 'charges')?.value || null},
   ].filter(f => f.value);

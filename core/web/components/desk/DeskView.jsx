@@ -346,7 +346,7 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
     <PageLayout label="Ideas" list={list}>
       <DeskCase row={row} now={now} moodSymbols={moodSymbols} read={Boolean(body)} actions={live && !String(row?.key || '').startsWith('last:') ? <WaitingActions row={row} readOnly={readOnly} onDone={onRetry} /> : null}
         take={eventId && live ? <TakeThis key={eventId} row={row} eventId={eventId} viewVersion={body?.version || ''} /> : null}
-        grid={eventId && live ? cards => <IdeaCase key={eventId} eventId={eventId} viewVersion={body?.version || ''} now={now} lead={cards} /> : null} />
+        grid={eventId && live ? cards => <IdeaCase key={eventId} eventId={eventId} viewVersion={body?.version || ''} now={now} lead={cards} band={row?.band || null} /> : null} />
     </PageLayout>
   </div>;
 }

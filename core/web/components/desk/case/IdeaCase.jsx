@@ -24,7 +24,7 @@ import AiNote from './AiNote';
 import OptionWallsLine from './OptionWallsLine';
 import ProcessNote from './ProcessNote';
 import SizeCard from './SizeCard';
-import {CARD_NAMES, IDEA_KEY, IDEA_PATH, PROCESS_PATH, caseCardIds, servedCard, urgencyOf} from './case-model';
+import {CARD_NAMES, IDEA_KEY, IDEA_PATH, PROCESS_PATH, caseCardIds, servedCard, sizeTitle, urgencyOf} from './case-model';
 import styles from './Case.module.css';
 
 /** The idea's case read (one per selected idea; the server keeps it until the idea changes). */
@@ -101,11 +101,12 @@ function CaseHead({idea}) {
 }
 
 /** The cards of one served idea (GridCard[]), in the old Desk's order. */
-export function ideaCards(idea, {now = null, readOnly = true} = {}) {
+export function ideaCards(idea, {now = null, readOnly = true, band = null} = {}) {
   const live = provenanceLabel('LIVE', 'market');
   return caseCardIds(idea).map(id => {
     const card = servedCard(idea, id);
-    const base = {id, title: card?.title || CARD_NAMES[id], urgency: urgencyOf(id),
+    const title = id === 'size' ? sizeTitle(idea.size?.sizing?.unit) : CARD_NAMES[id];
+    const base = {id, title: card?.title || title, urgency: urgencyOf(id, band),
       provenance: card?.provenance === 'MODELLED_BACKTEST' ? provenanceLabel('MODELLED_BACKTEST', 'backtest') : card?.provenance ? live : null};
     if (card && BODIES[id]) { const Body = BODIES[id]; return {...base, body: <Body card={card} />}; }
     if (id === 'size') return {...base, provenance: live, body: <SizeCard size={idea.size} />};
@@ -117,7 +118,7 @@ export function ideaCards(idea, {now = null, readOnly = true} = {}) {
 
 /** `lead`: owner 16 Nov 2026, the selected row's own cards (components/desk/DeskView caseCards), drawn first in the ONE
  *  grid of the main column, so the case is one card grid and not a column of boxes; while the case reads they stand alone. */
-export default function IdeaCase({eventId, viewVersion = '', now = null, lead = []}) {
+export default function IdeaCase({eventId, viewVersion = '', now = null, lead = [], band = null}) {
   const read = useIdeaCase(eventId, viewVersion);
   const [readOnly, setReadOnly] = useState(true);
   useEffect(() => { setReadOnly(!isTrustedAppHostname(window.location.hostname)); }, []);
@@ -130,6 +131,6 @@ export default function IdeaCase({eventId, viewVersion = '', now = null, lead = 
   if (!idea) return <>{alone}<p className={styles.state} role="status" data-testid="idea-case-loading">{read.data ? 'This idea is the owner’s own setup.' : 'Reading this idea’s case…'}</p></>;
   return <section data-testid="idea-case" data-event={eventId} aria-label={`Case: ${idea.head?.label || 'idea'}`}>
     <CaseHead idea={idea} />
-    <CardGrid cards={[...lead, ...ideaCards(idea, {now, readOnly})]} hasList label="Case cards" />
+    <CardGrid cards={[...lead, ...ideaCards(idea, {now, readOnly, band})]} hasList label="Case cards" />
   </section>;
 }
