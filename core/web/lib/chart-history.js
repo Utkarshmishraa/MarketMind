@@ -19,7 +19,7 @@ export const TIMEFRAMES = [
 export const RANGE_TIMEFRAMES = {
   '1D': ['minute', '5minute', '15minute', '60minute'],
   '5D': ['minute', '5minute', '15minute', '60minute', 'day'],
-  '1M': ['5minute', '15minute', '60minute', 'day'],
+  '1M': ['minute', '5minute', '15minute', '60minute', 'day'],   // T-3987: minute candles reach 60 days back
   '3M': ['15minute', '60minute', 'day', 'week'],
   '6M': ['60minute', 'day', 'week'],
   '1Y': ['60minute', 'day', 'week'],
@@ -40,6 +40,20 @@ export const timeframeForRange = (range, current) => (isValidCombo(range, curren
 // shortest range that does (1D candles -> 5D, 1W -> 3M).
 export const rangeForTimeframe = (timeframe, current) => (isValidCombo(current, timeframe) ? current
   : RANGES.map(r => r.id).find(id => isValidCombo(id, timeframe)) || current);
+// T-3987 (live 17 Nov: Candle 1m then Range 1M turned the candle into 1h with no word): a choice that the other select
+// cannot keep changes it AND says so, next to the selects. Returns {range, timeframe, note}; note '' when nothing else
+// changed. Pure.
+const tfWords = id => TIMEFRAMES.find(t => t.id === id)?.label || id;
+export function chooseRange(range, timeframe) {
+  const next = timeframeForRange(range, timeframe);
+  return {range, timeframe: next, note: next === timeframe ? ''
+    : `Candle ${tfWords(timeframe)} is not offered with Range ${range}, so the candle is now ${tfWords(next)}.`};
+}
+export function chooseTimeframe(timeframe, range) {
+  const next = rangeForTimeframe(timeframe, range);
+  return {range: next, timeframe, note: next === range ? ''
+    : `Range ${range} is not offered with Candle ${tfWords(timeframe)}, so the range is now ${next}.`};
+}
 // The server speaks Kite intervals; a week is aggregated from day candles here.
 export const serverInterval = timeframe => (timeframe === 'week' ? 'day' : timeframe);
 

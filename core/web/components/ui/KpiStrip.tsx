@@ -161,7 +161,7 @@ function KpiCardView({kpi, now, hidden = false, extra = NO_EXTRA, latest, offMar
         <span className="ui-kpi-label">{kpiLabel(kpi.label)}</span>
         <span className="ui-kpi-age">{v.ageText}</span>
         {/* T-1533: the strip folded KPIs into this tile's drawer: say how many, so none is hidden without a hint */}
-        {extra.length ? <span className="ui-kpi-more" data-kpi-more={extra.length} title={`${extra.length} more in this drawer: ${extra.map((k) => k.label).join(', ')}`}>+{extra.length}</span> : null}
+        {extra.length ? <span className="ui-kpi-more" data-kpi-more={extra.length} title={`${extra.length} more in this drawer: ${extra.map((k) => k.label).join(', ')}`}>+{extra.length} more</span> : null}
       </span>
       <span className="ui-kpi-l2">
         <span className="ui-kpi-value">{v.value}{kpi.unit && kpi.value ? <>{' '}<span className="ui-kpi-unit">{kpi.unit}</span></> : null}</span>

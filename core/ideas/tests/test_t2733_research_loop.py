@@ -224,7 +224,6 @@ def test_the_night_runs_search_then_drift_then_report_and_stores_one_row(tmp_pat
 def test_t3862_a_crashed_family_search_fails_the_job_in_plain_words(tmp_path, monkeypatch, capsys):
     # 17 Nov 2026 00:36: the 44 EMA pullback CE / PE searches crashed (a FAILED family row) while the job said SUCCESS
     import ideas.paper_ledger as pl
-    from backtest import core as bt_core
     from ideas import performance
     db = tmp_path / "trading.sqlite3"
     db.write_bytes(b"")
@@ -235,7 +234,8 @@ def test_t3862_a_crashed_family_search_fails_the_job_in_plain_words(tmp_path, mo
             "matrix": {"timeframes": [{"timeframe": "5m", "state": "DONE"}]}}
     jobs = []
     monkeypatch.setattr(ps, "freeze_held", lambda now: False)
-    monkeypatch.setattr(bt_core, "data_root", lambda config: None)
+    # T-4138: an empty data root (no backtest trades file), never a stand-in a lazily imported module copies
+    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path / "no-backtest-data"))
     monkeypatch.setattr(performance, "backtest_families", lambda source: {"status": "EMPTY"})
     monkeypatch.setattr(rl, "run_night", lambda *a, **k: body)
     monkeypatch.setattr(pl, "report_job", lambda *a, **k: jobs.append(k.get("detail")))

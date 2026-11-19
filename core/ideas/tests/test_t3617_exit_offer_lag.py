@@ -28,6 +28,23 @@ def test_exit_offer_not_offered_rows_are_notices_not_exits():
     assert got["groups"]["notice"]["events"] == 1 and got["groups"]["notice"]["max_seconds"] == 1088.0
 
 
+def test_t3892_not_offered_rows_stay_out_of_the_alert_latency_figure():
+    """17 Nov 2026: 81 'not offered' rows (no sound, no banner; 26 of them "Missed: seen 17 min after its candle") made
+    the alert latency p90 1,043 s. Old code: they counted in ``all`` and filled the worst rows."""
+    def row(kind, symbol, seconds):
+        return {"event_type": kind, "category": "OPTION_IDEA", "symbol": symbol, "event_at": "2026-11-17T10:00:00+05:30",
+                "received_at": f"2026-11-17T04:{30 + seconds // 60:02d}:{seconds % 60:02d}+00:00"}
+    alerts = [row("NEW_IDEA", f"SIM{i}", 10 + i) for i in range(8)] + [row("STOP_HIT", "SIMX", 12)]
+    missed = [row("NOT_OFFERED", f"MISS{i}", 1020 + i) for i in range(3)]
+    got = latency_summary(alerts + missed, 90)
+    assert got["all"]["events"] == 9 and got["all"]["p90_seconds"] == 17.0 and got["all"]["within_target_pct"] == 100.0
+    assert got["groups"]["not offered"]["events"] == 3 and got["groups"]["not offered"]["max_seconds"] == 1022.0
+    assert got["groups"]["notice"]["events"] == 3            # still counted where a notice is counted
+    assert all(r["event_type"] != "NOT_OFFERED" for r in got["worst"]) and got["worst"][0]["latency_s"] == 17.0
+    late_notice = latency_summary(alerts + [row("ENTRY_MISSED", "LATE", 1500)], 90)
+    assert late_notice["all"]["events"] == 10 and late_notice["all"]["max_seconds"] == 1500.0   # any other notice still counts
+
+
 def test_exit_offer_lane_read_goes_ahead_of_a_long_urgent_line_and_spacing_holds(monkeypatch):
     with VirtualPasses(monkeypatch) as virtual:
         async def main():

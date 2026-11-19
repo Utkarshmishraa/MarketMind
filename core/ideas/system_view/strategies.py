@@ -12,8 +12,9 @@ One body answers "is the lane fine, and why is it quiet?":
                 the owner's switches, exactly as the lane reads it): enabled, maturity, version, config hash; with the
                 session's alerts and refusals by scenario and the top refusal reasons (the lane log);
 * maturity      experimental / shadow-validated / approved, with which are switched on;
-* capacity      the lane's alerts still open against the cap (no open-position cap is configured: a cap is a research
-                input; personal limits are advisory, D-006) and each scenario's session alert budget;
+* capacity      the lane's alerts still open against its open-alert cap (ideas.yaml option_lane.max_open_alerts, the
+                number the lane itself enforces: stock alerts only, one slot per minute and side), the slots held now,
+                the alerts the cap refused, and each scenario's session alert budget;
 * performance   the research registry's strategies and experiments (the write-once JSON files that
                 core/backtest/research/registry.py writes, read as files: no research code imported), each experiment
                 with the label it was recorded with; every result there was judged on the days it was tuned on, so the
@@ -55,7 +56,7 @@ CHECK_WORDS = {
     "same_side": "joined an earlier alert", "price": "could not read the quote", "spread": "spread too wide",
     "data": "could not read the bars",
     "oi": "open interest too low", "time": "too close to the close", "volume": "volume too low",
-    "depth": "too little depth at the best price",
+    "depth": "too little depth at the best price", "open_cap": "the open-alert cap was full",
 }
 STATE_WORDS = {"NO_CONTRACT": "no contract for the rule", "NO_LEVELS": "levels could not be set",
                "MISSED": "decided too late"}
@@ -182,6 +183,10 @@ def freshness_block(engine: dict | None, engine_error: str | None, phase: str, r
         tone, text = "watch", "data is live; some minutes or symbols have a gap"
     else:
         tone, text = "info", "data is live"
+    if phase != "session":
+        # T-4164 (live 19 Nov, market closed 17 h: 'Last update 0 s ago, Minutes missing 0'): nothing updates and no
+        # session minute is due off-session, so neither an age nor a minute count is said
+        return {"status": "ok", "word": word, "tone": tone, "text": text, "missing": None, "gap_open": 0, "gap_sample": []}
     return {"status": "ok", "word": word, "tone": tone, "text": text,
             "last_update_age_s": age, "missing": {"count": count, "sample": list(missing.get("sample") or [])[:10]},
             "gap_open": gap_open, "gap_sample": list(syms.get("gap_sample") or [])[:10]}
@@ -352,16 +357,46 @@ def maturity_block(book: Any) -> dict:
 
 # ---------------------------------------------------------------------------------------------------------- capacity
 def open_lane_ideas(store) -> list[dict]:
-    """The lane's alerts whose idea is still open (any session: an idea held overnight counts)."""
+    """The lane's alerts whose idea is still open (any session: an idea held overnight counts), each with the root and
+    side of its lane alert, when it fired and whether a target was reached (the cap's slot facts)."""
     with store.connect() as conn:
         rows = conn.execute(
-            "SELECT i.symbol, i.family, i.opened_session FROM ideas i WHERE i.mode=? AND i.status='ACTIVE' AND"
-            " i.idea_id IN (SELECT idea_id FROM option_lane_log WHERE mode=? AND state='ALERTED' AND idea_id IS NOT"
-            " NULL) ORDER BY i.opened_session, i.symbol", (store.mode, store.mode)).fetchall()
-    return [{"symbol": r[0], "family": r[1], "session": r[2]} for r in rows]
+            "SELECT i.symbol, i.family, i.opened_session, l.session, l.symbol, l.side, MIN(l.fired_at),"
+            " json_extract(i.payload_json, '$.targets_hit') FROM ideas i JOIN option_lane_log l ON l.idea_id=i.idea_id"
+            " AND l.mode=i.mode AND l.state='ALERTED' WHERE i.mode=? AND i.status='ACTIVE' GROUP BY i.idea_id"
+            " ORDER BY i.opened_session, i.symbol", (store.mode,)).fetchall()
+    return [{"symbol": r[0], "family": r[1], "session": r[2], "alert_session": r[3], "root": r[4], "side": r[5],
+             "fired_at": r[6], "target_hit": bool(r[7])} for r in rows]
 
 
-def capacity_block(open_rows: list[dict] | Failed, book: Any, counts: dict | Failed) -> dict:
+def lane_cap() -> dict:
+    """The lane's own open-alert cap and the index roots it leaves out of it, read as the live lane reads them
+    (option_lane.check.settings of the config with the owner's switches)."""
+    from ideas import runtime_switches
+    from ideas.ideas.option_lane import check
+    from shared.contracts.ideas_params import load_params
+    cfg = check.settings(runtime_switches.apply(load_params()))
+    return {"cap": cfg["max_open_alerts"], "index_roots": tuple(cfg["index_roots"])}
+
+
+def cap_slots(open_rows: list[dict], index_roots: tuple, today: str) -> list[dict]:
+    """The cap's slots held now, counted the lane's way (option_lane.open_cap): today's alerts on a stock that are still
+    open and have not reached a target; alerts fired in one minute on one side share a slot (slot_of). Read from the
+    stored ideas, so an alert that ended inside the newest minute can still show here for that minute."""
+    slots: dict[tuple, list[str]] = {}
+    for r in open_rows:
+        if r.get("alert_session") != today or r.get("root") in index_roots or r.get("target_hit"):
+            continue
+        slots.setdefault((str(r.get("fired_at") or "")[:16], str(r.get("side") or "")), []).append(str(r["symbol"]))
+    return [{"side": side, "words": f"{', '.join(names)} {SIDE_WORDS.get(side, side)}".strip(), "alerts": len(names)}
+            for (_minute, side), names in sorted(slots.items())]
+
+
+def capacity_block(open_rows: list[dict] | Failed, book: Any, counts: dict | Failed, lane: dict | Failed | None = None,
+                   rows: list[dict] | Failed | None = None, today: str | None = None) -> dict:
+    """T-3894 (live 17 Nov 2026: the card said "no open-position cap is set for the lane" while the lane refused alerts
+    at its cap of 3): the cap is the lane's own setting (``lane``: lane_cap), with the slots held now and the session's
+    alerts the cap refused (``rows``: the lane log). A cap that could not be read says so, never "no cap"."""
     if isinstance(open_rows, Failed):
         return _unread("Open lane alerts", open_rows.reason)
     budgets = []
@@ -370,15 +405,30 @@ def capacity_block(open_rows: list[dict] | Failed, book: Any, counts: dict | Fai
             limit = s.settings["risk"]["max_alerts_per_session"]
             by = (counts.get(s.scenario_id) or {}).get("alerted_by") or Counter()
             # T-3699: the budget is per underlying and side (T-3693), never a sum across them
-            rows = [{"root": root, "side": side, "words": f"{root} {SIDE_WORDS.get(side, side)}".strip(), "used": n,
+            used = [{"root": root, "side": side, "words": f"{root} {SIDE_WORDS.get(side, side)}".strip(), "used": n,
                      "full": n >= limit} for (root, side), n in sorted(by.items(), key=lambda kv: (-kv[1], kv[0]))]
-            budgets.append({"id": s.scenario_id, "name": s.name, "limit": limit, "by": rows,
-                            "most": rows[0] if rows else None, "full": any(r["full"] for r in rows)})
-    return {"status": "ok", "open": len(open_rows), "cap": None,
+            budgets.append({"id": s.scenario_id, "name": s.name, "limit": limit, "by": used,
+                            "most": used[0] if used else None, "full": any(r["full"] for r in used)})
+    known = isinstance(lane, dict)
+    cap = lane["cap"] if known else None
+    slots = cap_slots(open_rows, lane["index_roots"], today or "") if cap is not None else []
+    refused = (None if rows is None or isinstance(rows, Failed)
+               else sum(1 for r in decisions(rows) if r["state"] == "REFUSED" and r.get("failed_check") == "open_cap"))
+    if not known:
+        why = lane.reason if isinstance(lane, Failed) else "the lane's settings were not read"
+        cap_text = f"the lane's open-alert cap could not be read: {why}"
+    elif cap is None:
+        cap_text = "no open-alert cap is set for the lane"
+    else:
+        cap_text = (f"at most {cap} stock alerts open at once (an index alert takes no slot; alerts of one minute on one "
+                    f"side share a slot): {len(slots)} of {cap} slots held now"
+                    + ("" if refused is None else f", {refused} refused by the cap this session"))
+    return {"status": "ok", "open": len(open_rows), "cap": cap, "cap_known": known,
+            "slots": {"taken": len(slots), "of": cap, "rows": slots} if cap is not None else None,
+            "cap_refusals": refused,
             "open_rows": [{"text": f"{r['symbol']} · {str(r['family'] or '').replace('_', ' ').lower()}",
                            "session": r["session"]} for r in open_rows[:10]],
-            "cap_text": "no open-position cap is set for the lane: a cap is a research input, personal limits are advisory",
-            "budgets": budgets}
+            "cap_text": cap_text, "budgets": budgets}
 
 
 # ------------------------------------------------------------------------------------------------------ registration
@@ -504,6 +554,11 @@ def verdict(phase: str, collector: dict, freshness: dict, regime: dict, counts: 
         data_down.append(regime["text"])
     if phase == "session" and data_down:
         return {"word": "Data failure", "tone": "act", "kind": "data", "text": "; ".join(data_down), **totals}
+    if totals["alerts"] and phase != "session":
+        # T-4164 (live 19 Nov, market closed: 'Lane now: Alerting'): the lane alerts only in session; off-session the
+        # alerts are the last session's record, said as such
+        return {"word": "Market closed", "tone": "info", "kind": "closed", **totals,
+                "text": f"{totals['alerts']} alert(s) {when}; {totals['refusals']} not alerted"}
     if totals["alerts"]:
         return {"word": "Alerting", "tone": "info", "kind": "alerting", **totals,
                 "text": f"{totals['alerts']} alert(s) {when}; {totals['refusals']} not alerted"}
@@ -523,7 +578,7 @@ def verdict(phase: str, collector: dict, freshness: dict, regime: dict, counts: 
 # ------------------------------------------------------------------------------------------------------------ the body
 def build(now: datetime, *, phase: str, engine: dict | None, engine_error: str | None, resting: str | None,
           session: str | None, rows: list[dict] | Failed, open_rows: list[dict] | Failed, book: Any,
-          registry_entries: dict | Failed) -> dict:
+          registry_entries: dict | Failed, lane: dict | Failed | None = None) -> dict:
     """The part's body (pure: every source passed in, a Failed for one that could not be read)."""
     import shared.session
     today = now.astimezone(shared.session.IST).date().isoformat()
@@ -534,7 +589,7 @@ def build(now: datetime, *, phase: str, engine: dict | None, engine_error: str |
               "regime": _attempt(lambda: regime_block(rows, session, today)),
               "scenarios": _attempt(lambda: scenarios_block(book, counts, recorded_hashes(registry_entries))),
               "maturity": _attempt(lambda: maturity_block(book)),
-              "capacity": _attempt(lambda: capacity_block(open_rows, book, counts)),
+              "capacity": _attempt(lambda: capacity_block(open_rows, book, counts, lane, rows, today)),
               "registration": _attempt(lambda: registration_block(rows, book, registry_entries)),
               "performance": _attempt(lambda: performance_block(registry_entries))}
     for name, block in list(blocks.items()):
@@ -574,7 +629,7 @@ def collect(store, now: datetime, *, registry_base: Path | None = None) -> dict:
     return build(now, phase=phase, engine=engine, engine_error=engine_error, resting=resting,
                  session=None if isinstance(session, Failed) else session, rows=rows,
                  open_rows=_attempt(lambda: open_lane_ideas(store)), book=_attempt(_book),
-                 registry_entries=_attempt(lambda: read_registry(registry_base)))
+                 registry_entries=_attempt(lambda: read_registry(registry_base)), lane=_attempt(lane_cap))
 
 
 def reader(store) -> Callable[[], Any]:

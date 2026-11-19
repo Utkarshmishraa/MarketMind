@@ -43,7 +43,7 @@ function stripAt(viewport, n) {
   v.shown = evaluate(decl('--kpi-shown'), v);
   v.fit = evaluate(decl('--kpi-fit'), v);
   v.rows = evaluate(decl('--kpi-rows'), v);
-  const cols = evaluate((decl('grid-template-columns').match(/^repeat\((.*), minmax/) || [])[1] || 'NaN', v);
+  const cols = evaluate(decl('--kpi-cols'), v);
   return {...v, cols};
 }
 const WIDTHS = [360, 390, 480, 599, 600, 700, 800, 1023, 1024, 1100, 1280, 1366, 1440, 1536, 1600, 1700, 1920, 2240, 2560];
@@ -83,6 +83,45 @@ describe('T-3949 / T-4030 the KPI strip: one row, or even rows, from its width',
     const html = renderToStaticMarkup(<DrawerProvider><KpiStrip kpis={Array.from({length: 6}, (_, i) => ({id: `k${i}`, label: `K${i}`, value: '1'}))} /></DrawerProvider>);
     expect(html).toMatch(/style="--kpi-n:6"/);
     expect(html).not.toMatch(/data-kpi-hidden/);
+  });
+
+  // T-3949 reopened (live 19 Nov 2026 at 1280 px: News 'Your trades and holdings' drew 125 px of its 131 px in a 245 px
+  // tile, five tiles in the row). Root cause: a fresh or closed figure shows no age, but its empty age slot still kept
+  // --kpi-age-w (14ch) of the label's line. Fails on the old stylesheet: no rule for the empty slot.
+  it('a tile that shows no age gives its whole first line to the label', () => {
+    expect(css).toMatch(/\.ui-kpi-age:empty \{ min-width: 0; \}/);
+    expect(css.indexOf('.ui-kpi-age:empty')).toBeGreaterThan(css.indexOf('.ui-kpi-age { '));   // after the slot's own rule, so it wins
+    const html = renderToStaticMarkup(<DrawerProvider><KpiStrip kpis={[{id: 'yours', label: 'Your trades and holdings', value: '6', unit: 'stocks'}]} /></DrawerProvider>);
+    expect(html).toMatch(/<span class="ui-kpi-label">Your trades and holdings<\/span><span class="ui-kpi-age"><\/span>/);
+  });
+
+  // Owner 19 Nov 2026 ('five tiles wrapping 3 + 2 at 1100 px'): the second row of 3 + 2 left a third slot empty. Fails on the
+  // old stylesheet (a grid of --kpi-cols equal columns): tiles now wrap as flex items that grow, so a short row fills.
+  // The test lays the tiles out the way flex-wrap does (basis = one of --kpi-cols a row, growth shares what is left).
+  const rowWidths = (viewport, n) => {
+    const {cols, width} = stripAt(viewport, n);
+    const gap = LAYOUT.gap;
+    const basis = (width - (cols - 1) * gap) / cols - 0.5;
+    const rows = [];
+    for (let left = n; left > 0; left -= cols) rows.push(Math.min(cols, left));
+    return rows.map((k) => ({k, each: (width - (k - 1) * gap) / k, basis}));
+  };
+  it('five tiles fill every row at any width: 5 across when they fit, else 3 + 2 with the two stretched', () => {
+    expect(css).toMatch(/\.ui-kpis \{[^}]*display: flex; flex-wrap: wrap;/);
+    expect(css).toMatch(/\.ui-kpis > \.ui-kpi \{ flex: 1 1 calc\(/);
+    expect(stripAt(1100, 5)).toMatchObject({rows: 2, cols: 3});
+    expect(rowWidths(1100, 5).map((r) => r.k)).toEqual([3, 2]);
+    expect(rowWidths(1100, 5)[1].each).toBeGreaterThan(rowWidths(1100, 5)[0].each);   // the second row's two share the whole row
+    expect(stripAt(1366, 5)).toMatchObject({rows: 1, cols: 5});
+    for (let w = 700; w <= 2560; w += 37) {
+      const {rows, cols} = stripAt(w, 5);
+      const sizes = rowWidths(w, 5).map((r) => r.k);
+      expect(sizes.reduce((a, b) => a + b, 0), `${w} px`).toBe(5);
+      expect(sizes.length, `${w} px`).toBe(rows);
+      if (rows === 2) expect(sizes, `${w} px`).toEqual([3, 2]);
+      expect(Math.min(...sizes), `${w} px`).toBeGreaterThanOrEqual(1);
+      expect(cols, `${w} px`).toBeGreaterThanOrEqual(1);
+    }
   });
 
   it('the page grid gives the strip its own height (no fixed one-row track)', () => {

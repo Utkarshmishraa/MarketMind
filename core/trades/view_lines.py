@@ -8,7 +8,10 @@ from __future__ import annotations
 from typing import Any
 
 from shared.contracts import kite_session
+from shared.contracts.event_kinds import target_number
 from shared.contracts.numeric import parse_number
+from shared.contracts.session_date import IST
+from trades.personal_rules import _parse
 
 # the events that are an alert on your own trade (trades.personal_trades ALERT_CLASS and the pullback reads)
 ALERT_TYPES = frozenset({"STOP_NEAR", "STOP_HIT", "TRAILING_STOP_HIT", "PLAN_EXIT_NEAR", "PLAN_EXIT_REACHED", "WATCH_LOST",
@@ -87,13 +90,39 @@ def _account_notes(block: dict, entries: dict) -> dict:
                 "window_minutes": (record or {}).get("window_minutes"), "lookback_days": (record or {}).get("lookback_days")}}
 
 
+def quiet_targets(items: list[dict], day: str | None) -> list[dict]:
+    """T-3922 (live 17 Nov: "Last alert Target 2 hit 11:17" on the row while 'Alerts on your trades' listed only Target
+    1): the targets after the first are kept quiet on purpose (position_state.decide: one target alert a session, the
+    rest are the state line), so they never reach the alert feed the card reads. They are listed here for the card:
+    each target reached on session ``day`` whose event did not ring, newest first, with the position, the level and
+    why it stayed quiet. Nothing rings because of this list. An event recorded before ``sounds`` was served (None) is
+    left out: it cannot be told from one that rang."""
+    rows = []
+    for item in items or []:
+        for e in item.get("events") or []:
+            n = target_number(e.get("type")) if isinstance(e, dict) else None
+            at = _parse(e.get("at")) if n is not None else None
+            if n is None or e.get("sounds") is not False or at is None \
+                    or (day and at.astimezone(IST).date().isoformat() != day):
+                continue
+            rows.append({"id": f"{item.get('id')}:{e.get('type')}", "position_id": item.get("id"),
+                         "name": item.get("name") or item.get("tradingsymbol"), "symbol": item.get("tradingsymbol"),
+                         "at": e.get("at"), "type": e.get("type"), "n": n, "level": parse_number(e.get("level")),
+                         "price": parse_number(e.get("price")),
+                         "why": "No sound: the first target of the day rang, the later ones are listed here.",
+                         **({"account": item["account"]} if item.get("account") else {})})
+    return sorted(rows, key=lambda r: (str(r["at"]), r["n"]), reverse=True)
+
+
 def latest_alert(item: dict) -> dict | None:
     """The newest alert recorded on this position (stop near or hit, plan exit, pullback read, ...), its time and words."""
     events = [e for e in item.get("events") or [] if isinstance(e, dict) and e.get("type") in ALERT_TYPES
               or (isinstance(e, dict) and str(e.get("type") or "").startswith("TARGET_") and str(e.get("type")).endswith("_HIT"))]
     if not events:
         return None
-    e = max(events, key=lambda x: str(x.get("at") or ""))
+    # T-4153: two targets reached in one pass carry the same time: the later recorded one (the higher target) is the
+    # last alert, never the first of the pass
+    _, e = max(enumerate(events), key=lambda p: (str(p[1].get("at") or ""), p[0]))
     words: Any = e.get("summary") or e.get("message") or ""
     if isinstance(words, str) and words.startswith(LEAD):
         words = words.split(". ", 1)[-1]

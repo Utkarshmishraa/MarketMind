@@ -7,17 +7,25 @@ import {Chip} from '@/components/ui';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {fmtMs} from '@/components/ai/model';
 import {PAGE_NAMES} from '@/lib/page-names';
+import {indexName, isIndex} from '@/lib/indices';
 import styles from './SystemScreens.module.css';
 
 const LIMIT = 8;
-const SERVICE = {ideas: 'Ideas', trades: 'Trades', market: 'Market data', 'market-data': 'Market data', broker: 'Kite', ai: 'AI', system: 'System', zerodha: 'Kite'};
+const SERVICE = {ideas: 'Ideas', trades: 'Trades', market: 'Market data', 'market-data': 'Market data', broker: 'Kite', ai: 'AI', system: 'System', zerodha: 'Kite', kite: 'Kite'};
+// T-3963 (live 17 Nov 2026: 'Ideas · desk idea {event id}', 'Option-chart · candles {symbol}', 'Kite · zerodha candles
+// history', 'Kite · zerodha chart mine'): a route's placeholder is not a word, a service's other name is not said after
+// it, and "mine" is the owner's own list
+const PART_WORDS = {mine: 'yours', desk: 'Ideas page', zerodha: 'Kite', kite: 'Kite'};
+const isPlaceholder = w => /^\{.*\}$|^:\w+$|^%7B.*%7D$/i.test(w);
 /** UI refinement S3 (review of 16 Nov 2026: "Mine", "View", "History" with no context): a read as "Service · part". */
 export function readName(i) {
   const raw = String(i.label || i.name || i.id || 'Read');
   const path = /\/api\/([a-z-]+)\/([^\s?]+)/.exec(String(i.id || i.path || ''));
   if (!path) return raw;
-  const part = path[2].split('/').filter(Boolean).filter(w => !/^(view|v\d)$/.test(w)).map(w => w.replace(/[-_]+/g, ' ')).join(' ');
-  const svc = SERVICE[path[1]] || path[1].charAt(0).toUpperCase() + path[1].slice(1);
+  const svc = SERVICE[path[1]] || (w => w.charAt(0).toUpperCase() + w.slice(1))(path[1].replace(/-+/g, ' '));
+  const part = path[2].split('/').filter(Boolean).filter(w => !/^(view|v\d)$/.test(w) && !isPlaceholder(w))
+    // T-4227 (live 19 Nov: 'BANKNIFTY', 'NIFTYFPI' in the names): an index in the route is said by its one display name
+    .map(w => (isIndex(w) ? indexName(w) : PART_WORDS[w] || w.replace(/[-_]+/g, ' '))).filter(w => w !== svc && w !== `${svc} page`).join(' ');
   return part ? `${svc} · ${part}` : svc;
 }
 
@@ -49,10 +57,17 @@ export function mergeRoutes(items) {
 export function slowView(slow) {
   if (!slow || slow.enabled !== true) return null;
   const merged = mergeRoutes(Array.isArray(slow.items) ? slow.items : []);
-  // steady slow reads first, then the single slow reads (listed, never hidden, never act now)
-  const items = [...merged.filter(i => !isSingleSlowRead(i)), ...merged.filter(isSingleSlowRead)];
+  // steady slow reads first, then the single slow reads (listed, never hidden, never act now).
+  // T-3963 (live 17 Nov 2026: 6.1 s and 4.1 s rows under a 557 ms one): inside each group an incident leads and then the
+  // slowest shown time, so the list reads slowest first; a single slow read says "once" beside its time
+  const shownMs = i => Number(i.p95_ms ?? i.ms) || 0;
+  const slowestFirst = (a, b) => Number(Boolean(b.incident)) - Number(Boolean(a.incident)) || shownMs(b) - shownMs(a);
+  const items = [...merged.filter(i => !isSingleSlowRead(i)).sort(slowestFirst), ...merged.filter(isSingleSlowRead).sort(slowestFirst)];
   const steady = items.filter(i => !isSingleSlowRead(i)).length;
-  const rows = items.slice(0, LIMIT).map(i => {
+  // T-4227 (live 19 Nov: 'unsorted'): the rows that fit are chosen steady reads first (a single slow read never hides a
+  // steady one), but the card shows them in one order: an incident first, then the slowest time down
+  const shown = items.slice(0, LIMIT).sort(slowestFirst);
+  const rows = shown.map(i => {
     const single = isSingleSlowRead(i);
     const w = windowOf(i);
     const base = i.kind === 'page' && PAGE_NAMES[i.id] ? String(i.text || '').replace(String(i.label || ''), PAGE_NAMES[i.id]) : String(i.text || '');
@@ -61,7 +76,7 @@ export function slowView(slow) {
       id: `${i.kind}:${i.id}`, kind: i.kind, incident: Boolean(i.incident), single,
       // the glance row's name and its slow-reply time; the server's sentence opens in the drawer
       name: i.kind === 'page' && PAGE_NAMES[i.id] ? PAGE_NAMES[i.id] : readName(i),
-      time: fmtMs(i.p95_ms ?? i.ms) || '—',
+      time: `${fmtMs(i.p95_ms ?? i.ms) || '—'}${single ? ' once' : ''}`,
       // the page's own name from the web app's one page list; the server text keeps everything after it
       text: single
         ? `One slow read: usually ${fmtMs(w.p50_ms) || '—'}; the slowest of ${w.n} took ${fmtMs(i.p95_ms ?? i.ms) || '—'}${serverText}. ${base}`
@@ -86,7 +101,7 @@ export function SlowPagesBody({view}) {
       : view.rows.map(r => ({key: r.id, testId: `slow-${r.id}`, label: r.name, value: r.time, level: r.incident ? 'act' : r.single ? 'info' : 'watch', sentence: r.text}))),
   ];
   return <div data-testid="system-slow" data-incidents={view.incidents}>
-    <GlanceRows scope="slow" label="Slow pages and APIs, worst first" rows={rows} />
+    <GlanceRows scope="slow" label="Slow pages and reads, slowest first; a single slow read says once beside its time" rows={rows} />
     {view.more ? <p className={styles.line}>{view.steady} slow, {view.single} single slow read{view.single === 1 ? '' : 's'}; {view.more} more not shown</p> : null}
   </div>;
 }

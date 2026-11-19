@@ -176,7 +176,8 @@ describe('T-3663 one packing rule for every page (System is the reference)', () 
     const wrapped = ['.pill', '.fresh', '.factValue', '.toolBtn', '.ladderSwitching', '.ladderLegend', '.tbl th, .tbl td'];
     for (const r of all.filter(x => wrapped.includes(x.sel))) expect(r.body, r.sel).not.toMatch(/white-space:\s*nowrap/);
     expect(byName['.cardRows .glyphRow']).toBeUndefined();
-    expect(byName['.tablesHead']).toMatch(/position: sticky/);
+    // the tables head stays in view on a wide screen (T-4003: on a phone it scrolls away, its own later rule)
+    expect(all.filter(r => r.sel === '.tablesHead').map(r => r.body).join(' ')).toMatch(/position: sticky/);
     // owner 16 Nov 2026 (Option chain item 9): only the chain matrix keeps its bounded box; the other tables grow
     expect(byName['.tablesBody [data-chain-scroll]']).toMatch(/max-height: 70vh; overflow: auto/);
     expect(css).not.toMatch(/\[data-table-scroll\][^{]*\{[^}]*max-height/);

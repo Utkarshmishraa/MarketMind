@@ -50,6 +50,8 @@ export const LAYOUT = deepFreeze({
     "holeMax": 48,
     "_fillMax": "T-3948 / T-3936 (17 Nov 2026 click audit: News 'Economy' with 4 stories 1,906 px tall and 1,470 px empty; the last card of each Ideas and Trades detail column a tall empty box): the most px the levelling (_level) may stretch a column's last card past its own content. A column further short than this keeps its last card at its content's height and the space under it stays empty. Rule: lib/ui-core/breakpoint.js levelColumns (opts.fillMax), components/ui/CardGrid.",
     "fillMax": 48,
+    "_balance": "Owner 19 Nov 2026 ('still many gaps are visible': Option chain 157-167 px under the left and middle columns at 1366 and 1673, Home at 1673 x 908 a large empty area under the middle and right columns, the Option chain's first block 120-150 px empty under 'Find a contract' and 'Ask about this'; T-4052, T-3948, T-3936, T-4229): the columns are the best fit by measured height. After the reading-order placement a card goes to another column, or two cards swap columns, while that makes the columns end closer together (a wide card's empty space under it counts as spread too); the cards of one column keep the reading order and a card the viewer dragged stays where he put it. moveCost = the px of spread a card must save to leave the column the reading order gave it (so a page that already ends together is drawn exactly in the reading order). The last card of a short column then grows by the gap that is left, up to fillMax (the card's content area gets that much room, never a tall empty card). Rule: lib/ui-core/breakpoint.ts balanceColumns / levelColumns, components/ui/CardGrid.",
+    "moveCost": 12,
     "_openOnLoad": "Owner 16 Nov 2026: every card opens with its details shown on every load; the fold button folds it for this visit only and nothing is remembered, so no saved state hides a card face on load (components/ui/CardGrid; the old per-viewer card fold memory, T-2114 useFoldMap, is retired). Fold-outs inside a card may start closed.",
     "openOnLoad": true,
     "bodyMaxVh": 70,
@@ -130,15 +132,15 @@ export const LAYOUT = deepFreeze({
     },
     "_shortNames": "T-2580 (lead 31 Oct): the strip shows each index by a short plain name (key = the index symbol the strip reads; INDIAVIX = India VIX), so the five indices fit one static row at 1920; the full name is the row's title and the name cell's accessible name. A symbol not listed shows its full name. T-3660: every recorded index (core/shared/contracts/kite_names.py) has one; the row wraps (T-2764).",
     "shortNames": {
-      "NIFTY": "Nifty",
-      "BANKNIFTY": "Bank Nifty",
-      "FINNIFTY": "Fin Nifty",
-      "MIDCPNIFTY": "Midcap",
-      "NIFTYNXT50": "Next 50",
-      "SENSEX": "Sensex",
-      "BANKEX": "Bankex",
-      "NIFTYFPI": "FPI 150",
-      "SENSEX50": "Sensex 50",
+      "NIFTY": "NIFTY",
+      "BANKNIFTY": "Bank NIFTY",
+      "FINNIFTY": "Fin NIFTY",
+      "MIDCPNIFTY": "Midcap NIFTY",
+      "NIFTYNXT50": "NIFTY Next 50",
+      "SENSEX": "SENSEX",
+      "BANKEX": "BANKEX",
+      "NIFTYFPI": "NIFTY FPI 150",
+      "SENSEX50": "SENSEX 50",
       "INDIAVIX": "VIX",
       "GIFTNIFTY": "GIFT Nifty"
     },
@@ -159,6 +161,10 @@ export const LAYOUT = deepFreeze({
     "width": 360,
     "maxHeightPct": 70,
     "phoneMaxHeightPct": 50
+  },
+  "askButton": {
+    "_about": "T-4162 (live 19 Nov 2026: the floating Ask button lay over the last words of Home's Morning brief, the last card of the page, and nothing could scroll them clear): endRoom = px a page of cards keeps free after its last card, so its last line can always be scrolled above the floating Ask button (components/ask/AskMarketMind.module.css .fab: its bottom offset plus its height, on a phone too). Drawn by components/shell/Shell.jsx ASK_VARS and Shell.module.css (.ui-main with a card grid); a page that fills the window itself (Charts) has no card grid in its main column and is not touched.",
+    "endRoom": 60
   },
   "sideMaxPct": 45,
   "bp": {

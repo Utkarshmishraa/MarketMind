@@ -1,3 +1,4 @@
+// @ts-nocheck  (moved out of components/chart, T-4022; its JSDoc types come with the lib conversion, T-4123)
 // T-3235 (owner 8 Nov 2026: "do we have the watchlist that we get from backtest available on the charts page for quick
 // review like other cards? no extra information which is already available on the dashboard"): two compact Charts rail
 // sections after Manual watch. "Tonight's list": the premarket plan's tomorrow watchlist picks (the Dashboard's own
@@ -14,9 +15,9 @@ import {fixed} from '@/lib/ui-core/money.js';
 import {chartColor} from '@/lib/chart-palette';
 import {pickRow as pickFacts} from '@/lib/tomorrow-watchlist';
 import {istClock, istDateWeekday} from '@/lib/ist-format';
-import {tierWords} from '../backtesting/research-rules.js';
-import deskRows from '../../lib/desk-logic/desk-rows.js';
-import {isIndexSymbol} from './quick-contract';
+import {tierWords} from '@/components/backtesting/research-rules.js';
+import deskRows from './desk-logic/desk-rows.js';
+import {isIndexSymbol} from '@/components/chart/quick-contract';
 import {indexName} from '@/lib/indices';
 
 export const TONIGHT_ID = 'tonight-list';
@@ -36,9 +37,14 @@ export function chartOf(symbol) {
   return root && isIndexSymbol(root) ? {kind: 'index', symbol: root, label: indexName(root)} : {kind: 'stock', symbol: s, label: s};
 }
 
-function row(key, symbol, label, sub, levels = []) {
-  return {key, kind: 'list', symbol, label, sub, selection: {...chartOf(symbol), ...(levels.length ? {levels} : {})}};
+/** T-3994: a list row is named as its chart is (an index by the one display-name list, 'NIFTY BANK' -> 'Bank NIFTY'), then its side. */
+function row(key, symbol, side, sub, levels = []) {
+  const chart = chartOf(symbol);
+  return {key, kind: 'list', symbol, label: [chart.label, side].filter(Boolean).join(' · '), sub, selection: {...chart, ...(levels.length ? {levels} : {})}};
 }
+
+/** A list row's side in plain words (the menu's chip and the level line on the chart). */
+export const SIDE_WORDS = {CE: 'Up', PE: 'Down', long: 'Up', short: 'Down', 'both ways': 'Both ways'};
 
 /** 'CE' / 'PE' / 'both ways' from the service's side words (ideas/tomorrow_watchlist_result.call_words). */
 export function sideWord(direction) {
@@ -64,7 +70,7 @@ export function listRow(p, {prefix = 'tonight', live = null, sectorOf = null} = 
   const levels = pickLevels(p, live);
   const levelWords = f.levels && /\d/.test(f.levels) ? f.levels
     : levels.length ? `${levels.length > 1 ? 'levels' : 'level'} ${levels.map(l => fixed(l.level)).join(' / ')}` : '';
-  return row(`${prefix}:${symbol}`, symbol, [symbol, sideWord(p.plain && p.plain.direction)].filter(Boolean).join(' · '),
+  return row(`${prefix}:${symbol}`, symbol, sideWord(p.plain && p.plain.direction),
     [f.sector, levelWords, f.price === 'No price' ? '' : `${f.price}${f.at ? ` ${f.at}` : ''}`, f.change, f.distance,
       p.against_market === true ? 'against the market' : ''].filter(Boolean).join(' · '), levels);
 }
@@ -72,7 +78,7 @@ export function listRow(p, {prefix = 'tonight', live = null, sectorOf = null} = 
 /** The chosen list row's trigger levels as chart lines (dashed, titled with the side and the level). */
 export function listLevelLines(selection) {
   return list(selection && selection.levels).filter(l => isNum(l.level)).map((l, i) => ({id: `list-level:${i}`, group: 'idea',
-    title: `${l.side ? `${l.side} ` : ''}LEVEL ${fixed(l.level)}`, price: l.level, color: chartColor(l.side === 'PE' ? 'down' : 'up'), lineWidth: 1, lineStyle: 2}));
+    title: `${SIDE_WORDS[l.side] ? `${SIDE_WORDS[l.side]} level` : 'Level'} ${fixed(l.level)}`, price: l.level, color: chartColor(l.side === 'PE' ? 'down' : 'up'), lineWidth: 1, lineStyle: 2}));
 }
 
 const sectionBase = (id, title) => ({id, title, open: true, items: [], note: ''});
@@ -162,7 +168,7 @@ export function firedRows(fired) {
   return ordered.flatMap(g => [...g.rows.values()].map(r => {
     const level = r.levels.length === 1 ? `level ${fixed(r.levels[0])}`
       : r.levels.length > 1 ? `levels ${fixed(Math.min(...r.levels))} to ${fixed(Math.max(...r.levels))}` : '';
-    return {...row(`fired:${g.rule}:${r.symbol}:${r.side}`, r.symbol, [r.symbol, r.side].filter(Boolean).join(' · '),
+    return {...row(`fired:${g.rule}:${r.symbol}:${r.side}`, r.symbol, r.side,
       [level, signalWord(r.signals), `${tierWords(r.x.tier)[0]} on past data`].filter(Boolean).join(' · ')),
     group: g.name, groupTitle: g.title, groupRows: g.rows.size, groupSignals: g.signals};
   }));

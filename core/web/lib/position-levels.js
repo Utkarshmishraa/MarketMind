@@ -21,7 +21,9 @@
     const approaching = /^APPROACHING$/i.test(String(pay.event_type || idea?.status || ''));
     const set = v => (num(v) && v > 0 ? v : null);
     const entry = approaching ? null : set(idea?.entry ?? pay.price);
-    const stop = approaching ? null : set(d.stop ?? idea?.stop);
+    // owner 19 Nov 2026: ONE stop per idea, the stop in force now (the server's stop_pair, core ideas/ideas/level_check.py);
+    // the event's own stop (d.stop) is the stop at entry, read only when the card carries no pair
+    const stop = approaching ? null : set(item?.stop_pair?.stop_now ?? d.stop ?? idea?.stop);
     const targets = d.targets ?? idea?.targets ?? [];
     // T-349 / T-1522: the server's reward_risk on the gate's basis, as served (the router attaches it on every path);
     // no reward:risk is worked out in the browser

@@ -93,7 +93,9 @@ function rowView(row, inSession, names = {}, session = null) {
   const open = resultText(row.open);
   const next = isNum(row.next_target) ? price(row.next_target) : row.targets?.length ? 'All reached' : 'No target';
   const tag = priceTag(row.price, inSession, row.price_reason, session);
-  return {...base, ...(row.price ? cells(row.open) : cells(null)), net: null, exitPrice: tag.text, priceLabel: tag.label, priceValue: tag.value || tag.text, priceDay: tag.day || null,
+  // T-3959 ('Open now, not booked' -₹26,464 over nine family rows each '—'): the open row kept `net: null`, so its group
+  // summed nothing; an open row now carries its running net after costs (not booked), summed per family
+  return {...base, ...(row.price ? cells(row.open) : cells(null)), exitPrice: tag.text, priceLabel: tag.label, priceValue: tag.value || tag.text, priceDay: tag.day || null,
     stop: price(row.stop), next, now: nowText(row.price, inSession, row.price_reason), stale: Boolean(row.price?.stale), noPrice: !row.price,
     priceBasis: row.price ? PRICE_WORD[row.price.basis] || 'last price' : null,
     result: row.price ? open.text : NO_RESULT, tone: row.price ? open.tone : 'none', costs: row.price ? open.costs : null,
@@ -148,7 +150,7 @@ export function resultTiles(body, closedRows) {
 }
 
 /** The trades grouped by idea type (family), each group's rows in a trade first, then closed; groups by their day net. */
-export function familyGroups(rows) {
+export function familyGroups(rows, {open = false} = {}) {
   const by = new Map();
   for (const r of rows) {
     if (!by.has(r.family)) by.set(r.family, {key: r.family || 'none', title: r.type, rows: [], net: 0});
@@ -161,7 +163,8 @@ export function familyGroups(rows) {
     const priced = g.rows.filter(r => isNum(r.net));
     const won = priced.filter(r => r.net > 0).length;
     return {...g, netText: priced.length ? plusMoney(g.net) : '—', tone: toneOf(g.net),
-      win: priced.length ? `${Math.round(won / priced.length * 100)} % won` : null,
+      // an open trade has not won or lost yet: no win share on an open group
+      win: priced.length && !open ? `${Math.round(won / priced.length * 100)} % won` : null,
       count: `${g.rows.length} trade${g.rows.length === 1 ? '' : 's'}`};
   }).sort((a, b) => b.net - a.net || a.title.localeCompare(b.title));
 }
@@ -197,6 +200,6 @@ export function paperTodayView(body, {minN = null} = {}) {
     waiting: waiting || notTraded ? `Waiting ${waiting} · Not traded ${notTraded}` : null,
     empty: date ? `No paper trades on ${date}` : 'No paper ideas stored yet',
     basis: `1 lot each, card entry to recorded exit · costs as in the evening scores.${left > 0 ? ` ${left} closed without costs left out.` : ''} Not your trades.`,
-    tiles: resultTiles(body, closed), groups: familyGroups(closed), openGroups: familyGroups(inTrade), open: openSummary(body),
+    tiles: resultTiles(body, closed), groups: familyGroups(closed), openGroups: familyGroups(inTrade, {open: true}), open: openSummary(body),
     inTrade, closed, asOf: body?.as_of || null};
 }

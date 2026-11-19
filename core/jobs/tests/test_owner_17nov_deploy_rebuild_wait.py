@@ -16,6 +16,14 @@ from backtest.core import incremental, stale_check
 from jobs import loop
 from jobs.jobs import CONFIG_PATH, ConfigError, parse_config
 
+
+@pytest.fixture(autouse=True)
+def _rebuild_on_deploy_switch_on(monkeypatch):
+    """Owner 19 Nov 2026: batches.yaml ships loop.stale_rebuild.on_deploy false; these tests check the plan that applies
+    with the switch ON (the other path: jobs/tests/test_owner_19nov_rebuild_switch.py)."""
+    import dataclasses
+    monkeypatch.setattr(loop, "SCHEDULE", dataclasses.replace(loop.SCHEDULE, rebuild_on_deploy=True))
+
 IST = loop.IST
 SAT = date(2026, 10, 17)            # not a session: the quiet rule alone, no freeze
 FRI = date(2026, 10, 16)            # a trading day: cut-off CM_CAS.open-180m = 06:15, chain 16:00
@@ -126,10 +134,10 @@ def test_the_waiting_line_is_logged_once_per_plan():
     assert loop.request_time({"requested_at": "junk"}) is None
 
 
-@pytest.mark.parametrize("value", [{"quiet_minutes": 120, "quiet_workers": 4, "not_after_ist": "06:15"},
-                                   {"quiet_minutes": 120, "quiet_workers": 0, "not_after_ist": "CM_CAS.open-180m"},
-                                   {"quiet_minutes": 120, "quiet_workers": 4, "not_after_ist": "CM_CAS.open-10m"},
-                                   {"quiet_minutes": 120, "quiet_workers": 4}, None])
+@pytest.mark.parametrize("value", [{"on_deploy": True, "quiet_minutes": 120, "quiet_workers": 4, "not_after_ist": "06:15"},
+                                   {"on_deploy": True, "quiet_minutes": 120, "quiet_workers": 0, "not_after_ist": "CM_CAS.open-180m"},
+                                   {"on_deploy": True, "quiet_minutes": 120, "quiet_workers": 4, "not_after_ist": "CM_CAS.open-10m"},
+                                   {"on_deploy": True, "quiet_minutes": 120, "quiet_workers": 4}, None])
 def test_an_invalid_rebuild_wait_refuses_startup(value, monkeypatch):
     import jobs.jobs as jobs_module
     thu = datetime(2026, 10, 15, 12, 0, tzinfo=IST)
@@ -141,3 +149,17 @@ def test_an_invalid_rebuild_wait_refuses_startup(value, monkeypatch):
         raw["loop"]["stale_rebuild"] = value
     with pytest.raises(ConfigError):
         parse_config(raw)
+
+
+def test_t4060_the_deploy_reads_the_waiting_line_with_plain_words(monkeypatch, capsys):
+    """T-4060 (17 Nov 16:18, 19:30, 19:33 IST): the deploy read this line with `python -c "from jobs import loop; ..."`;
+    Windows PowerShell 5.1 dropped the quotes on the way to docker.exe, Python wrote a SyntaxError and a good start
+    ended "FAILED (Run-Docker exit 1)". Now it is a subcommand with plain words. Old code: argparse exits 2."""
+    from jobs import cli
+    seen = []
+    monkeypatch.setattr(loop, "rebuild_wait_line", lambda: seen.append(1) or "the rebuild starts at about 03:30")
+    assert cli.main(["rebuild-wait"]) == 0
+    assert capsys.readouterr().out == "the rebuild starts at about 03:30\n" and seen == [1]   # one line, printed once
+    monkeypatch.undo()
+    monkeypatch.setattr(loop, "rebuild_waiting", lambda: None)
+    assert cli.main(["rebuild-wait"]) == 0 and capsys.readouterr().out == "no backtest rebuild is waiting\n"

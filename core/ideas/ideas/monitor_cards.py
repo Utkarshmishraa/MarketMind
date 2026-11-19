@@ -22,6 +22,7 @@ from ideas import clock as clk
 from ideas.ideas.display_errors import mark_display_error
 from ideas.ideas import monitor
 from ideas.ideas import monitor_settings
+from ideas.ideas.messages import NOT_OFFERED_EVENT
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
@@ -96,7 +97,24 @@ def _alert(item: dict) -> dict:
             "tradingsymbol": payload.get("tradingsymbol")
             or (payload.get("contract") or {}).get("tradingsymbol"),
             # T-254 (FT-20): the Kite display name, so the feed never shows a truncated raw tradingsymbol
-            "name": payload.get("display_name") or (payload.get("contract") or {}).get("display_name")}
+            "name": payload.get("display_name") or (payload.get("contract") or {}).get("display_name"),
+            **_said(payload)}
+
+
+def _said(payload: dict) -> dict:
+    """T-3917 / T-4171 (live 19 Nov 2026: 'Not offered · VIJAYA' and 'Stop hit · PAYTM' opened a card with a title and
+    nothing in it): what an information-only row says beyond its name, from its own inbox payload: ``said`` {why: the
+    reason a Not offered row carries, price: the event's price, paper: a paper trial's result}. Only the keys the row
+    has; nothing for any other row (the feed stays small)."""
+    detail = payload.get("detail") if isinstance(payload.get("detail"), dict) else {}
+    out = {}
+    if str(payload.get("event_type") or "").upper() == NOT_OFFERED_EVENT and detail.get("why"):
+        out["why"] = str(detail["why"])
+    if isinstance(payload.get("paper_trial"), dict):
+        out["paper"] = True
+    if out and isinstance(payload.get("price"), (int, float)) and not isinstance(payload.get("price"), bool):
+        out["price"] = payload["price"]
+    return {"said": out} if out else {}
 
 
 def version_of(body: dict) -> str:
@@ -418,6 +436,7 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
         from ideas.alerts import book_tape
         book_tape.kick(store)
     why = desk_why_none.why_none(seen, now, _lane_setups(store, session))
+    _stamp_stops(store, lanes)
     if (ended := _stamp_lifecycle(store, lanes, session)):
         why["lifecycle_rows"] = ended
     if (agree := _lane_agree(store, session)):   # T-4054: the rules that agree on each lane alert (the card names them)
@@ -427,6 +446,31 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
         session = now.astimezone(IST).date()
         quiet_log.record_verdicts(store, [(i, g) for i, g in seen if desk_why_none._row_day(i) == session], why, now)
     return why
+
+
+def _stamp_stops(store, lanes: dict[str, list[dict]]) -> None:
+    """Owner 19 Nov 2026 (BANKNIFTY DEC 62400 CE: the card said 1,167.30, Ask 1,359.30): each queue row of an idea carries
+    ``stop_pair`` = level_check.stop_pair of ITS idea as stored (stop in force now, stop at entry, when it moved, when the
+    idea ended), the one answer the Desk card, Ask and the alert rail read. The row's own payload stop is the stop of the
+    event it shows (the stop at entry for an idea event); the entry-based checks (R:R, risk for one lot, the take
+    check) keep reading that. An unreadable store leaves the rows as they are (their payload stop is then shown)."""
+    from ideas.ideas import desk_action
+    from ideas.ideas.level_check import stop_note, stop_pair
+    ids = {str(desk_action._pay(i).get("idea_id")) for lane in desk_action.LANES for i in lanes.get(lane) or []
+           if isinstance(i, dict) and desk_action._pay(i).get("idea_id")}
+    if not ids:
+        return
+    try:
+        ideas = store.ideas_by_id(ids)
+    except Exception:  # noqa: BLE001 - the rows show their own event's stop; the next build reads the store again
+        _log.warning("idea_stops_unreadable", exc_info=True)
+        return
+    for lane in desk_action.LANES:
+        for item in lanes.get(lane) or []:
+            idea = ideas.get(str(desk_action._pay(item).get("idea_id"))) if isinstance(item, dict) else None
+            if idea is not None:
+                pair = stop_pair(idea)
+                item["stop_pair"] = {**pair, "note": stop_note(pair)}
 
 
 def _send_streak(store, failed: bool) -> None:

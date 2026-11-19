@@ -5,6 +5,8 @@
 #   safety     every gate: no order placement, the read-only Kite allow-list, no secret in a reply, a file or the repo
 #   integrity  when a store schema changes (a *migrat* / .sql file, or CREATE/ALTER/DROP TABLE|INDEX in the diff)
 #   collector  when capture code changes (the services.json capture services' own paths): restart, spool, continuity
+#   routes     when a service route is added, removed or renamed (its decorator line in the diff) or the browser's route
+#              table changes (T-4154: the nightly of 18 Nov failed on a new owner-only read no gate had checked)
 
 safety core/broker/tests/test_mcp_credential_allowlist.py   # Kite MCP read-only allow-list; place/modify/cancel refused
 safety core/broker/tests/test_t977_broker_orders.py   # the order book is GET-only
@@ -36,3 +38,11 @@ collector core/collector/tests/test_t1606_spool_tape_window.py
 collector core/market_data/tests/test_t1467_snapshot_outage.py   # the market-data minute Recorder (T-2105)
 collector core/jobs/tests/test_batch_scheduler.py   # the jobs service's scheduler
 collector core/collector/tests/test_t3050_stream_stocks.py   # stream-only stocks: ceiling, priority, bars from the open
+collector core/collector/tests/test_t3864_loop_never_waits_for_the_disk.py   # the spool is written before an append returns; its fsync never runs in the caller
+collector core/collector/tests/test_t4075_receive_side.py   # a pause of the process is never read as a silent feed (no healthy socket closed)
+collector core/collector/tests/test_t4046_segment_hours.py   # the feed is watched and a break is a gap to the F&O close; each series keeps its own minutes
+collector core/collector/tests/test_t4075_refill_followups.py   # every symbol a break marked is refilled; the stocks' last minute too
+collector core/collector/tests/test_t3864_warmup_reads_the_tail.py   # warm-up history: the same bars from the file's tail and the symbol's own partitions
+
+routes tests/ops/test_t2508_front_door_privacy.py   # every proxied read is owner-only or listed public
+routes tests/ops/test_t2681_one_service_name.py   # every address names its service once and keeps its access class

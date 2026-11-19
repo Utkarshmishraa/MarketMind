@@ -16,6 +16,7 @@ import {istClock, istClockLabel} from '@/lib/ist-format';
 import {readinessWords} from '@/lib/readiness';
 import {sessionVerdict} from './readiness-stages';
 import {plainText} from '@/lib/plain-words';
+import {overallParts} from './system-screens';
 import {sessionDayEra, sessionDayLine} from '@/lib/session-phase';
 
 const rec = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
@@ -108,8 +109,28 @@ export function servicesFigure(board) {
   // the board marks a service that does not answer yet inside its start window after a restart `starting`
   const starting = cards.filter(c => c.resting !== true && c.starting === true).length;
   const down = cards.filter(c => c.resting !== true && c.starting !== true && ['FAULT', 'UNAVAILABLE'].includes(up(c.health))).length;
-  const change = [down && `${down} down`, starting && `${starting} starting`].filter(Boolean).join(' · ');
+  // T-3961 (System 17 Nov: tile '7 of 7 all up' beside the Services card 'Watch · 6 of 7 fine'): a service that answers
+  // with a warning is up but not fine, so the tile says how many to check instead of 'all up'
+  const warn = cards.filter(c => c.resting !== true && c.starting !== true && up(c.health) === 'WARN').length;
+  const change = [down && `${down} down`, starting && `${starting} starting`, warn && `${warn} to check`].filter(Boolean).join(' · ');
   return {value: `${cards.length - resting - starting - down} of ${cards.length}`, change: change || (resting ? `${resting} resting` : 'all up')};
+}
+
+/**
+ * T-4164 (live 19 Nov 2026: the Services tile said '6 of 7' and its popup 'All services answering'): the tile's own
+ * count in a sentence, naming the services that are not answering and why (servicesFigure's groups). '' when every
+ * service answers with no warning: then the readiness item's sentence stands. The readiness item counts differently (a
+ * resting service is fine there), so its sentence is not said beside a count it does not match.
+ */
+export function servicesSentence(board) {
+  const cards = list(board?.cards).filter(c => c?.id !== 'ai');
+  const live = c => c.resting !== true && c.starting !== true;
+  const groups = [['not answering', c => live(c) && ['FAULT', 'UNAVAILABLE'].includes(up(c.health))], ['starting after a restart', c => c.resting !== true && c.starting === true],
+    ['resting, by design', c => c.resting === true], ['answering with a warning', c => live(c) && up(c.health) === 'WARN']];
+  const parts = groups.map(([words, pick]) => [words, cards.filter(pick).map(c => String(c.label || c.id))]).filter(([, names]) => names.length)
+    .map(([words, names]) => `${words}: ${names.join(', ')}`);
+  const fig = servicesFigure(board);
+  return fig && parts.length ? `${fig.value} services are answering; ${parts.join('; ')}.` : '';
 }
 
 /** The Health KPI "Tonight's jobs n of m" from the after-close chain (batch-health `chain`); null before it ran. */
@@ -139,7 +160,8 @@ export function readinessHealthItems({board, boardFailed = false, batch = null})
     return [item('readiness', 'Readiness checks', 'unknown', 'Not checked', words.title.replace(/ Opens System › Health\.$/, ''),
       {todo: `Reload the page in a minute; if it stays, ${ON_HEALTH}.`, action: null})];
   }
-  const figures = {services: servicesFigure(board), jobs: jobsFigure(batch)};
+  const said = servicesSentence(board);   // T-4164: the Services tile's popup says the tile's own count
+  const figures = {services: said ? {...servicesFigure(board), own: true, help: said} : servicesFigure(board), jobs: jobsFigure(batch)};
   return words.items.map(x => readinessItem(x, figures[x.id] || null));
 }
 
@@ -230,7 +252,8 @@ export function healthSummary({board, batch, storage, failed = {}, session = nul
   const ranked = [...items].sort((a, b) => RANK[a.urgency] - RANK[b.urgency] || at(a) - at(b));
   const act = items.filter(x => x.urgency === 'act').length;
   const watch = items.filter(x => x.urgency === 'watch').length;
-  return {items: ranked, act, watch, fine: items.length - act - watch, tone: act ? 'crit' : watch ? 'act' : 'ok', board: board || null};
+  return {items: ranked, act, watch, fine: items.length - act - watch, tone: act ? 'crit' : watch ? 'act' : 'ok', board: board || null,
+    storageAt: storage?.measured_at || null};   // T-4139: the Backups tile's read time
 }
 
 const levelOf = items => (items.some(x => x.urgency === 'act') ? 'act' : items.some(x => x.urgency === 'watch') ? 'watch' : 'info');
@@ -252,6 +275,65 @@ export function healthAreas(summary) {
   });
 }
 
+const TRADING = new Set(HEALTH_AREAS.find(a => a.id === 'trading').items);
+
+/** The staged readiness's stop (T-3509, the server's `readiness` part body): the stage that is not ready, or null. */
+function stageStop(stages) {
+  const o = stages?.overall;
+  if (!o || o.ready || !o.blocked_by) return null;
+  const s = list(stages.stages).find(x => x.id === o.blocked_by);
+  return s ? {id: 'stages', title: s.title, state: s.glance || '', text: `${s.title}: ${s.glance}`, todo: s.words || null, act: s.level === 'act'} : null;
+}
+
+/** The stages that are not fine while the staged readiness is ready overall (to watch, never a stop), as reasons. */
+function stagesToWatch(stages) {
+  if (stages?.overall?.ready !== true) return [];
+  return list(stages.stages).filter(s => s && s.ok === false).map(s => ({id: `stage-${s.id}`, title: s.title, state: s.glance || '',
+    text: [s.title, s.glance].filter(Boolean).join(': '), todo: s.words || null}));
+}
+
+/**
+ * T-4227 (live 19 Nov 2026: 'Ready to trade: every stage ready' beside the Overall tile 'Slow'): a board that is not OK
+ * (slow or faulting parts) is a reason to trade with care, named like any other: {id, title, state, text}; null when the
+ * board says OK or says nothing.
+ */
+function overallReason(board) {
+  const overall = String(board?.header?.overall || '').toUpperCase();
+  if (!['DEGRADED', 'FAULT'].includes(overall)) return null;
+  const {names} = overallParts(board);
+  const word = overall === 'FAULT' ? 'Fault' : 'Slow';
+  const state = names.length ? `${word}: ${names.join(', ')}` : word;
+  return {id: 'overall', title: 'Overall', state, short: 'Overall', text: `Overall: ${state}`,
+    todo: 'The Overall tile and the Services card name the parts and what is slow.'};
+}
+
+/**
+ * T-3961 (live 19 Nov 2026: the tile 'Ready · every stage ready' beside the card 'Safe to trade? Yes, with care' and
+ * 'Needs fixing: Backups 1 failed'): THE one verdict of System › Health. The Safe to trade card (safe-verdict.js), the
+ * Ready to trade tile and the Session stages card (readiness-stages.js sessionVerdict) all word this one object, so they
+ * cannot disagree. Nothing is re-judged: the server's readiness verdict (header.readiness), the staged readiness's stop
+ * (`stages` = the readiness part body, null when not read) and the Health items' own levels, in this order:
+ *   no       a stage needs fixing now, the readiness verdict says fix, or a Trading readiness item needs fixing
+ *   unknown  the readiness verdict was not served
+ *   care     anything else needs fixing (a failed backup), a Trading readiness item is to watch, a stage is not ready
+ *            yet, or a stage is to watch while the stages are ready overall
+ *   yes      none of these
+ * -> {state, list (what makes it so: the stopping stage first, then act-now, then watch, then the stages to watch),
+ *     names: [{name, state}]}. Pure.
+ */
+export function healthVerdict(summary, stages = null) {
+  const items = list(summary?.items);
+  const served = readinessWords(summary?.board?.header?.readiness);
+  const act = items.filter(x => x.urgency === 'act');
+  const watch = items.filter(x => x.urgency === 'watch' && TRADING.has(x.id));
+  const stop = stageStop(stages);
+  const slowOverall = overallReason(summary?.board);
+  const reasons = [...(stop ? [stop] : []), ...act, ...watch, ...stagesToWatch(stages), ...(slowOverall ? [slowOverall] : [])];
+  const state = stop?.act ? 'no' : served.state === 'unknown' ? 'unknown'
+    : served.state === 'fix' || act.some(x => TRADING.has(x.id)) ? 'no' : reasons.length ? 'care' : 'yes';
+  return {state, list: reasons, names: reasons.map(x => ({name: x.short || x.title, state: x.state || ''}))};
+}
+
 /** the Needs fixing card's items (every act-now item, HEALTH_ITEMS order), each with its fix in the drawer. */
 export const needsFixing = summary => summary.items.filter(x => x.urgency === 'act');
 
@@ -267,9 +349,17 @@ export function healthKpis(summary, ready = true, stages = null) {
   const ids = [['ready', 'Ready to trade'], ['kite', 'Kite'], ['services', 'Services'], ['jobs', 'Tonight’s jobs'], ['backups', 'Backups']];
   if (!ready) return ids.map(([id, label]) => ({id, label, value: null, loading: true, source}));
   const byId = Object.fromEntries(summary.items.map(x => [x.id, x]));
-  const verdict = sessionVerdict(stages?.body || null, {reason: stages?.reason || ''});
+  // T-3961: the one verdict (healthVerdict), in the tile's words
+  const verdict = sessionVerdict(stages?.body || null, {reason: stages?.reason || '', verdict: healthVerdict(summary, stages?.body || null)});
+  // T-3961: the tile's popup said 'As of: Time not known'; the staged readiness carries its own time
+  // T-4139: every tile carries the time its read was computed (the status board's, the storage measure's for Backups),
+  // so no popup says 'As of: time not known'. A state of the system, not a market value: no closed-market age.
+  const at = time => (time ? {asOf: time, closed: false} : {});
+  const boardAt = summary.board?.computed_at || null;
   const readyKpi = {id: 'ready', label: 'Ready to trade', state: verdict.tone, value: verdict.value, change: verdict.change,
-    help: verdict.help, source: 'System › Health › Session stages'};
+    help: verdict.help, source: 'System › Health › Session stages', ...at(stages?.body?.as_of || boardAt)};
+  const SOURCES = {kite: 'The status board: the Kite login reading', services: 'The status board: each service’s health check',
+    jobs: 'The job scheduler’s record of tonight’s jobs', backups: 'The storage measure: each backup’s last result'};
   const tile = (id, label) => {
     const x = byId[id];
     if (!x) return {id, label, value: null, loading: !summary.board, reason: summary.board ? 'not in the server\'s readiness answer' : undefined, source};
@@ -277,7 +367,7 @@ export function healthKpis(summary, ready = true, stages = null) {
     const value = fig ? fig.value : x.word;
     const change = fig ? fig.change : '';
     return {id, label, value, change: String(change || '').length <= 20 ? change : '', state: TONE[x.level] || 'info',
-      help: [x.text, fig?.help].filter(Boolean).join(' '), source};
+      help: [fig?.own ? null : x.text, fig?.help].filter(Boolean).join(' '), source: SOURCES[id] || source, ...at(id === 'backups' ? summary.storageAt || null : boardAt)};
   };
   return [readyKpi, tile('kite', 'Kite'), tile('services', 'Services'), tile('jobs', 'Tonight’s jobs'), tile('backups', 'Backups')];
 }

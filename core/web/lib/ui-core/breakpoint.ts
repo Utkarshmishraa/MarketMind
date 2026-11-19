@@ -130,7 +130,7 @@ export function gridColsFor<C extends number | null | undefined>(breakCols: C, l
 // height after it and `ends` = the columns' ends after the fill (all equal when every column's
 // last card could be stretched). Pure; heights and gap in the same unit.
 export function levelColumns(places: ReadonlyArray<{col: number; top: number; w?: number}> | null | undefined, heights: readonly unknown[] | null | undefined,
-  cols: unknown, gap: unknown = 0, opts: {move?: boolean; elastic?: Elastic; fillMax?: unknown} = {}): {places: Place[]; ends: number[]} {
+  cols: unknown, gap: unknown = 0, opts: {move?: boolean; elastic?: Elastic; fillMax?: unknown; moveCost?: unknown; holeMax?: unknown; pinned?: ReadonlySet<number> | null} = {}): {places: Place[]; ends: number[]} {
   const c = Math.max(1, Math.floor(Number(cols)) || 1);
   const g = Math.max(0, Number(gap) || 0);
   const hs = (heights || []).map(h => Math.max(0, Number(h) || 0));
@@ -143,17 +143,11 @@ export function levelColumns(places: ReadonlyArray<{col: number; top: number; w?
   };
   const spread = (ends: number[]): number => Math.max(...ends) - Math.min(...ends);
   if (opts.move !== false && c > 1) {
-    for (let step = 0; step < ps.length; step += 1) {
-      const ends = endsOf();
-      const hi = ends.indexOf(Math.max(...ends));
-      const lo = ends.indexOf(Math.min(...ends));
-      const last = ps.findIndex((p, i) => p.w === 1 && p.col === hi && bottom(i) === ends[hi]);
-      if (last < 0 || hi === lo) break;
-      const was = {col: ps[last].col, top: ps[last].top};
-      const before = spread(ends);
-      ps[last].col = lo; ps[last].top = ends[lo];
-      if (spread(endsOf()) >= before) { ps[last].col = was.col; ps[last].top = was.top; break; }
-    }
+    // with scroll cards (opts.elastic) the elastic levelling below does the fitting and the top row keeps the reading order
+    const pinned = new Set<number>(opts.pinned || []);
+    if (opts.elastic && opts.elastic.some(Boolean)) ps.forEach((p, i) => { if (p.top === 0) pinned.add(i); });
+    const moved = balanceColumns(ps, hs, c, g, {moveCost: opts.moveCost, holeMax: opts.holeMax, pinned});
+    moved.forEach((p, i) => { ps[i].col = p.col; ps[i].top = p.top; });
   }
   if (opts.elastic && c > 1 && opts.elastic.some(Boolean)) {
     const best = packElastic(ps, hs, c, g, opts.elastic);
@@ -167,12 +161,123 @@ export function levelColumns(places: ReadonlyArray<{col: number; top: number; w?
     let lastEverywhere = true;
     for (let k = p.col; k < p.col + p.w && k < c; k += 1) if (ends[k] !== bottom(i)) lastEverywhere = false;
     const short = end - bottom(i);
-    p.fill = lastEverywhere && short <= fillMax ? short : 0;
+    p.fill = lastEverywhere ? Math.min(short, fillMax) : 0;
   });
   const filled = ends.slice();
   ps.forEach((p, i) => { if ((p.fill as number) > 0) for (let k = p.col; k < p.col + p.w && k < c; k += 1) filled[k] = bottom(i) + (p.fill as number); });
   ps.forEach((p, i) => { p.h = hs[i]; });
   return {places: ps, ends: filled};
+}
+
+// Owner 19 Nov 2026 ('still many gaps are visible': Option chain 157-167 px under the left and middle columns at 1366 and
+// 1673 while the right column's Direction card ran on, Home 1673 x 908 a large empty area under the middle and right
+// columns): placeCards puts each card, in reading order, at the top of the column that ends highest, which leaves one
+// column far longer than the others whenever a tall card comes late or early. balanceColumns is the best fit by measured
+// height: it works from the column each card got and keeps trying (a card to another column, two cards swapped) while
+// that makes the columns end closer together, counting the px a wide card leaves empty under it as spread too. Each
+// card that leaves its reading-order column costs `moveCost` px (layout.json grid.moveCost), so a card moves only for
+// a real gain and a page that already ends together is left exactly as the reading order drew it. Inside a column the
+// cards keep the reading order (the owner's order, a dragged card included: `pinned` = the cards the viewer placed
+// himself, which never leave their place). A wide card keeps its columns. Pure; returns each card's {col, top}.
+export function balanceColumns(places: ReadonlyArray<{col: number; top?: number; w?: number}> | null | undefined, heights: readonly unknown[] | null | undefined,
+  cols: unknown, gap: unknown = 0, opts: {moveCost?: unknown; holeMax?: unknown; pinned?: ReadonlySet<number> | null} = {}): Array<{col: number; top: number}> {
+  const c = Math.max(1, Math.floor(Number(cols)) || 1);
+  const g = Math.max(0, Number(gap) || 0);
+  const hs = (heights || []).map(h => Math.max(0, Number(h) || 0));
+  const ws = (places || []).map(p => Math.max(1, p.w || 1));
+  const n = ws.length;
+  const moveCost = opts.moveCost != null && Number.isFinite(Number(opts.moveCost)) ? Math.max(0, Number(opts.moveCost)) : g;
+  const holeMax = opts.holeMax != null && Number.isFinite(Number(opts.holeMax)) ? Math.max(0, Number(opts.holeMax)) : Infinity;
+  const start = (places || []).map(p => Math.min(c - 1, Math.max(0, p.col)));
+  // the order the cards are stacked in: the reading order, except that a one-column card moved into a column that a LATER
+  // wide card covers is stacked under that wide card (so the wide card keeps its place at the top of its columns instead
+  // of leaving a hole beside the earlier card)
+  const orderOf = (assign: number[]): number[] => {
+    const key = assign.map((col, i) => {
+      if (ws[i] > 1 || col === start[i]) return i;   // a card in its own place keeps the reading order
+      let k = i;
+      for (let j = i + 1; j < n; j += 1) if (ws[j] > 1 && start[j] <= col && col < start[j] + ws[j]) k = j + 0.5;
+      return k;
+    });
+    return key.map((_, i) => i).sort((a, b) => key[a] - key[b] || a - b);
+  };
+  const drawn = (assign: number[]): {col: number; top: number}[] => {
+    const ends: number[] = new Array(c).fill(0);
+    const out: {col: number; top: number}[] = new Array(n);
+    for (const i of orderOf(assign)) {
+      const col = ws[i] > 1 ? start[i] : assign[i];
+      let top = 0;
+      for (let k = col; k < col + ws[i] && k < c; k += 1) top = Math.max(top, ends[k]);
+      for (let k = col; k < col + ws[i] && k < c; k += 1) ends[k] = top + hs[i] + g;
+      out[i] = {col, top};
+    }
+    return out;
+  };
+  const initial = (places || []).map((p, i) => ({col: start[i], top: Number(p.top) || 0}));
+  if (c < 2 || n < 2) return initial;
+  const base = drawn(start);
+  const used = new Set<number>();
+  base.forEach((p, i) => { for (let k = p.col; k < p.col + ws[i] && k < c; k += 1) used.add(k); });
+  if (used.size < 2) return initial;
+  const spreadOf = (at: {col: number; top: number}[]): number => {
+    const ends: number[] = new Array(c).fill(0);
+    at.forEach((p, i) => { for (let k = p.col; k < p.col + ws[i] && k < c; k += 1) ends[k] = Math.max(ends[k], p.top + hs[i] + g); });
+    const e = [...used].map(k => ends[k]);
+    return Math.max(...e) - Math.min(...e);
+  };
+  const spread0 = spreadOf(base);
+  const cost = (assign: number[]): number => {
+    const at = drawn(assign);
+    if (spreadOf(at) > spread0 + 1e-9) return Infinity;   // the columns never end further apart than the reading order drew them
+    const ends: number[] = new Array(c).fill(0);
+    let hole = 0;
+    for (const i of orderOf(assign)) {
+      const p = at[i];
+      for (let k = p.col; k < p.col + ws[i] && k < c; k += 1) {
+        const empty = p.top - ends[k];
+        hole += empty + (ws[i] > 1 && empty > holeMax ? 10 * (empty - holeMax) : 0);   // a wide card never leaves more than holeMax empty under it
+        ends[k] = p.top + hs[i] + g;
+      }
+    }
+    let moved = 0;
+    // a card of the top row costs four moves: the reading order's first row is the page's lead (act now, watch, info)
+    assign.forEach((col, i) => { if (ws[i] === 1 && col !== start[i]) moved += base[i].top === 0 ? 4 : 1; });
+    return spreadOf(at) + hole + moved * moveCost;
+  };
+  const free = start.map((_, i) => ws[i] === 1 && !(opts.pinned && opts.pinned.has(i)));
+  const ids = free.map((f, i) => (f ? i : -1)).filter(i => i >= 0);
+  let cur = start.slice();
+  let best = cost(cur);   // the start is the reading order itself: its cost has no moves
+  const swaps = ids.length <= 40;
+  for (let step = 0; step < 80 && best > 0; step += 1) {
+    let pick: number[] | null = null, pickCost = best;
+    const trial = (next: number[]) => { const v = cost(next); if (v < pickCost - 1e-9) { pickCost = v; pick = next; } };
+    for (const i of ids) {
+      for (const k of used) {
+        if (k === cur[i]) continue;
+        const next = cur.slice(); next[i] = k; trial(next);
+      }
+    }
+    if (swaps) {
+      for (let a = 0; a < ids.length; a += 1) {
+        for (let b = a + 1; b < ids.length; b += 1) {
+          if (cur[ids[a]] === cur[ids[b]]) continue;
+          const next = cur.slice(); next[ids[a]] = cur[ids[b]]; next[ids[b]] = cur[ids[a]]; trial(next);
+        }
+      }
+    }
+    if (!pick) break;
+    cur = pick; best = pickCost;
+  }
+  // the same groups of cards, the columns named so that the group of the earliest card is leftmost (columns are alike
+  // in height, so a swap that only renamed them never changes the ends; the reading order runs left to right)
+  if (!ws.some(w => w > 1) && !(opts.pinned && opts.pinned.size)) {
+    const firsts = [...used].map(k => ({k, first: cur.findIndex(col => col === k)})).filter(x => x.first >= 0).sort((a, b) => a.first - b.first);
+    const slots = firsts.map(x => x.k).sort((a, b) => a - b);
+    const name = new Map<number, number>(firsts.map((x, i) => [x.k, slots[i]]));
+    cur = cur.map(col => name.get(col) ?? col);
+  }
+  return drawn(cur);
 }
 
 // T-4050 (owner 17 Nov 2026, News: a hole on the left the moment you scroll): layout.json grid._bodyMinVh. `elastic[i]`

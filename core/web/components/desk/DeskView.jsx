@@ -37,10 +37,10 @@ import CardGrid from '@/components/ui/CardGrid';
 import FactRows from '@/components/ui/FactRows';
 import Loading from '@/components/ui/Loading';
 import KindSwitcher from './KindSwitcher';
-import {KIND_IDS, experimentalCard, kindCatalogue, kindSections, rowFacts, rowKind, rowLegs, tradeTitle} from './kinds';
+import {KIND_IDS, experimentalCard, kindCatalogue, pageSections, rowFacts, rowKind, rowLegs, thinLines, tradeTitle} from './kinds';
 import {MoodBadge, WithMoods} from '@/components/mood/MoodLine';
 import {ageText, caseView, whyTitleOf, decisionFacts, isMeasuredOnly, moodView, newsView, rowTitle, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
-  needsYouCount, offMarketSections, onlyMine, partLines, replaySteps, rowsAt, scannerLine, toneOf} from './desk-view-model';
+  needsYouCount, onlyMine, partLines, replaySteps, rowsAt, scannerLine, toneOf} from './desk-view-model';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import styles from './DeskView.module.css';
 
@@ -302,7 +302,8 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
     try { window.localStorage.setItem(KIND_KEY, JSON.stringify(v)); } catch { /* the choice lasts this visit */ } };
   const catalogue = useMemo(() => kindCatalogue(body), [body]);
   const base = mine && mineCount ? onlyMine(all) : all;
-  const sections = offMarketSections(kindSections(base, pick.kind, pick.side, pick.under), lastSession, live && closed);
+  // T-4056 reopened: the same groups under every kind, side and underlying (desk-view-model pageSections)
+  const sections = pageSections(base, pick, lastSession, live && closed);
   const since = useLastLook(live);
   useTabCount(body, live);
   useFocus(body, setSelected, live);
@@ -326,7 +327,7 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
     {!live && body?.day?.text ? <p className={styles.dim} data-testid="desk-day">{body.day.text}</p> : null}
     {next ? <p className={styles.dim} data-testid="desk-scanner">{next}</p> : null}
     {/* owner 17 Nov 2026 ("why so many buttons"): My strategy only and Keys and tour end the kind row, not rows of their own */}
-    <KindSwitcher sections={base} catalogue={catalogue} kind={pick.kind} side={pick.side} under={pick.under} onChoose={choose}
+    <KindSwitcher sections={base} catalogue={catalogue} kind={pick.kind} side={pick.side} under={pick.under} onChoose={choose} thin={thinLines(body, pick.kind, pick.under)}
       tail={<>{mineCount || mine ? <button type="button" className="ui-btn" aria-pressed={mine} data-testid="my-strategy-filter" onClick={() => setMine(on => !on)}>
         {mine ? 'Show all ideas' : `My strategy only (${mineCount})`}</button> : null}{live ? tools : null}</>} />
     {mode?.kind === 'replay' ? <ReplaySlider steps={steps} at={replayAt} onAt={setReplayAt} /> : null}
@@ -346,7 +347,7 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
     <PageLayout label="Ideas" list={list}>
       <DeskCase row={row} now={now} moodSymbols={moodSymbols} read={Boolean(body)} actions={live && !String(row?.key || '').startsWith('last:') ? <WaitingActions row={row} readOnly={readOnly} onDone={onRetry} /> : null}
         take={eventId && live ? <TakeThis key={eventId} row={row} eventId={eventId} viewVersion={body?.version || ''} /> : null}
-        grid={eventId && live ? cards => <IdeaCase key={eventId} eventId={eventId} viewVersion={body?.version || ''} now={now} lead={cards} /> : null} />
+        grid={eventId && live ? cards => <IdeaCase key={eventId} eventId={eventId} viewVersion={body?.version || ''} now={now} lead={cards} band={row?.band || null} /> : null} />
     </PageLayout>
   </div>;
 }

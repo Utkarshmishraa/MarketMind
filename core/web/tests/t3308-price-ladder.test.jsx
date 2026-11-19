@@ -81,14 +81,16 @@ describe('priceLadder: the open position\'s Targets & stop ladder', () => {
 
 describe('the open file as figures (owner 12 Nov 2026)', () => {
   it('opens with the plan chips and the Targets & stop ladder, then the number tiles', () => {
-    const html = renderWithQuery(<OpenFile row={ROW} now={NOW} />);
+    // T-3933: the service sends a profit step for every target of the ladder, so Net / lot is filled on each target row
+    const steps = [...ROW.file.profit_steps.steps, {label: 'T2', kind: 'TARGET', premium: 120, net_per_lot: 1435, underlying_approx: 24541.7}];
+    const html = renderWithQuery(<OpenFile row={{...ROW, file: {...ROW.file, profit_steps: {...ROW.file.profit_steps, steps}}}} now={NOW} />);
     const at = id => html.indexOf(`data-testid="${id}"`);
     expect(at('file-plan')).toBeGreaterThan(-1);
     expect(at('price-ladder')).toBeGreaterThan(at('file-plan'));
     expect(at('trade-facts')).toBeGreaterThan(at('price-ladder'));
     expect(at('file-more')).toBeGreaterThan(at('trade-facts'));
     const lad = text(html.slice(at('price-ladder'), at('trade-facts')));
-    for (const part of ['Target 2 120.00 +₹3,000 +₹1,500', 'Target 1 reached 10:05 105.00 24512.4 +₹750 +₹375 +₹310', 'Stop 92.00 −₹1,200 −₹600',
+    for (const part of ['Target 2 120.00 24541.7 +₹3,000 +₹1,500 +₹1,435', 'Target 1 reached 10:05 105.00 24512.4 +₹750 +₹375 +₹310', 'Stop 92.00 −₹1,200 −₹600',
       'Target 3 —', 'NIFTY at', 'Net / lot', 'Stop 90.00 → 92.00 · 10:10 · you']) expect(lad).toContain(part);
     expect(html).toContain('data-testid="ladder-t1-hit"');
     expect(html).not.toContain('data-testid="ladder-t2-hit"');

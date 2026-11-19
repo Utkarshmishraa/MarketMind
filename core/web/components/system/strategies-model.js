@@ -30,6 +30,8 @@ export function strategyKpis(body, {failed = false, reason = '', loading = false
   const when = body.session_is_today ? 'today' : body.session ? `on ${dayWords(body.session) || body.session}` : 'today';
   const cov = ok(body.collector) ? body.collector.coverage : null;
   const regime = body.regime || {};
+  // T-4139: every tile carries the time the service computed this read (its popup's "As of")
+  const at = body.computed_at ? {asOf: body.computed_at, closed: false} : {};
   return [
     {id: 'verdict', label: 'Lane now', value: v.word || '—', state: v.tone === 'act' ? 'crit' : v.tone === 'watch' ? 'act' : 'ok', help: v.text, source: SOURCE},
     {id: 'alerts', label: 'Alerts', value: n(v.alerts ?? 0), change: when, state: 'info', help: `Lane alerts ${when}.`, source: SOURCE},
@@ -41,7 +43,7 @@ export function strategyKpis(body, {failed = false, reason = '', loading = false
     ok(regime) ? {id: 'regime', label: 'NIFTY regime', value: regime.word || '—', change: regime.last_change ? `since ${istClock(regime.last_change.at) || ''}`.trim() : '',
       state: regime.tone === 'act' ? 'crit' : 'info', help: regime.reason || regime.text, source: SOURCE}
       : {id: 'regime', label: 'NIFTY regime', value: null, reason: regime.reason || 'could not be read', source: SOURCE},
-  ];
+  ].map(k => (k.value === null ? k : {...k, ...at}));
 }
 
 const reasonRows = (reasons, key) => (reasons || []).map((r, i) => ({key: `${key}-${i}`, label: r.text, value: n(r.count), level: 'info', sentence: `${r.text}: ${n(r.count)}`}));
@@ -84,7 +86,7 @@ export function strategyCards(body) {
   cards.push(ok(fr) ? {id: 'freshness', title: 'Data freshness', urgency: LEVEL[fr.tone] || 'info', rows: [
     {key: 'state', label: 'Market data', value: fr.word, level: LEVEL[fr.tone] || 'info', sentence: fr.text},
     ...(fr.last_update_age_s !== undefined ? [{key: 'age', label: 'Last update', value: age(fr.last_update_age_s), level: 'info'}] : []),
-    ...(fr.missing ? [{key: 'missing', label: 'Minutes missing', value: n(fr.missing.count), level: fr.missing.count ? 'watch' : 'info',
+    ...(fr.missing ? [{key: 'missing', label: 'Minutes with no update', value: n(fr.missing.count), level: fr.missing.count ? 'watch' : 'info',
       sentence: fr.missing.count ? `Session minutes with no update at all: ${fr.missing.sample.join(', ')}` : 'Every session minute had an update'}] : []),
     ...(fr.gap_open ? [{key: 'gap-open', label: 'Symbols with a gap', value: n(fr.gap_open), level: 'watch', sentence: fr.gap_sample.join(', ')}] : []),
   ]} : failedCard('freshness', 'Data freshness', fr));
@@ -109,9 +111,14 @@ export function strategyCards(body) {
     sentence: g.scenarios.length ? g.scenarios.map(s => `${scenarioName(s.id, s.name)}${s.enabled ? ' (on)' : ''}`).join(', ') : 'none'})), note: tuningWords(mt.text)}
     : failedCard('maturity', 'Experimental and approved', mt));
   const cp = body.capacity;
-  cards.push(ok(cp) ? {id: 'capacity', title: 'Capacity', urgency: cp.budgets.some(b => b.full) ? 'watch' : 'info', rows: [
-    {key: 'open', label: 'Open lane alerts', value: `${n(cp.open)} · no cap`, level: 'info',
-      sentence: `${n(cp.open)} open${cp.open_rows.length ? ` (${cp.open_rows.map(r => r.text).join(', ')})` : ''}; ${cp.cap_text}`},
+  const cap = ok(cp) ? capWords(cp) : null;
+  cards.push(ok(cp) ? {id: 'capacity', title: 'Capacity', urgency: cap.full || cp.budgets.some(b => b.full) ? 'watch' : 'info', rows: [
+    {key: 'open', label: 'Open lane alerts', value: `${n(cp.open)} · ${cap.words}`, level: cap.level,
+      sentence: `${n(cp.open)} open${cp.open_rows.length ? ` (${cp.open_rows.map(r => r.text).join(', ')})` : ''}; ${cp.cap_text}${cap.held}`},
+    ...(cap.refused === null ? [] : [{key: 'cap-refused', label: 'Refused by the cap', value: `${n(cap.refused)} this session`,
+      level: cap.refused ? 'watch' : 'info', sentence: cap.refused
+        ? `${n(cap.refused)} ${cap.refused === 1 ? 'alert was' : 'alerts were'} not sent this session because every slot was held`
+        : 'No alert was held back by the cap this session'}]),
     ...cp.budgets.map(budgetRow),
   ]} : failedCard('capacity', 'Capacity', cp));
   const pf = body.performance;
@@ -125,6 +132,21 @@ export function strategyCards(body) {
     })]}
     : {...failedCard('performance', 'Research results', pf), note: tuningWords(pf?.label)});
   return cards;
+}
+
+/** T-3894 (live 17 Nov 2026: the row said "no cap" while the lane refused alerts at its cap of 3): the lane's cap as the
+ *  service read it: the slots held of the cap, the alerts it refused this session, "no cap" only when the service read
+ *  the setting and it has none, and "cap not read" when it could not (or an older read carries no answer). */
+function capWords(cp) {
+  const refused = Number.isFinite(cp.cap_refusals) ? cp.cap_refusals : null;
+  if (Number.isFinite(cp.cap)) {
+    const taken = cp.slots?.taken ?? 0, rows = cp.slots?.rows || [];
+    const full = taken >= cp.cap;
+    return {words: `${n(taken)} of ${n(cp.cap)} slots held`, level: full ? 'watch' : 'info', full, refused,
+      held: rows.length ? `. Holding a slot: ${rows.map(r => r.words).join('; ')}` : ''};
+  }
+  if (cp.cap_known === true) return {words: 'no cap', level: 'info', full: false, refused, held: ''};
+  return {words: 'cap not read', level: 'watch', full: false, refused, held: ''};
 }
 
 /** T-3699: a scenario's alert budget counts per index and side (T-3693): its most used one, never a sum across them. */

@@ -28,8 +28,11 @@ function gapFact(g) {
 function eventsFact(e) {
   if (!e || e.state === 'UNAVAILABLE') return {value: 'not read', sub: null};
   const list = Array.isArray(e.events) ? e.events : [];
-  if (!list.length) return {value: 'none listed', sub: null};
-  return {value: `${list.length} event${list.length === 1 ? '' : 's'}`, sub: list.map(x => x.name).join(', ')};
+  // T-3811 (live 19 Nov: yesterday's read still listed an event that had passed): the service serves the events still
+  // ahead and how many of the read's have passed; none ahead says so, never the passed event's name
+  const passed = isNum(e.passed) && e.passed > 0 ? `${e.passed} listed at the read ${e.passed === 1 ? 'has' : 'have'} passed` : null;
+  if (!list.length) return {value: passed ? 'none ahead' : 'none listed', sub: passed};
+  return {value: `${list.length} event${list.length === 1 ? '' : 's'}`, sub: [list.map(x => x.name).join(', '), passed].filter(Boolean).join(' · ')};
 }
 
 function thetaFact(t) {

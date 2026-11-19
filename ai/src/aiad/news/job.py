@@ -15,7 +15,7 @@ import socket
 import threading
 from datetime import UTC, datetime
 
-from aiad.news import collector, drishti, health, history, official, releases, sources, store, universe
+from aiad.news import collector, drishti, filing_match, health, history, official, releases, sources, store, universe
 
 _run_lock = threading.Lock()
 _rotation = collector.Rotation(active=int(os.environ.get("AIAD_NEWS_ACTIVE_SOURCES", "24") or 24))
@@ -48,7 +48,11 @@ def _index_into_knowledge(conn) -> tuple[int, str | None]:
     pending = store.unindexed(conn)
     done: list[str] = []
     try:
-        for story in pending:
+        for held in pending:
+            story = store.public_view(held)   # T-4067: an owner-only source's story (BSE) is not put in the shared RAG store
+            if story is None:
+                done.append(held["dedup_key"])   # marked as handled, so it is not looked at again every run
+                continue
             prov = story.get("provenance") or {}
             result = knowledge.ingest_document(
                 source_type="news", source_key=story["dedup_key"], title=story["title"],
@@ -89,7 +93,11 @@ def run_once(*, fetch: collector.Fetch | None = None, now: datetime | None = Non
                 paid = drishti.run_if_due(conn, now)
                 stories += [(collector.build_story([r]), collector.member_keys([r])) for r in paid["reports"]]
                 reports = got.get("reports", []) + paid["reports"]
-                new_keys = store.upsert(conn, stories, now)
+                # T-4067: a filing both exchanges publish is one card: the store finds its twin by company, day and words
+                matches = {collector.article_key(r): i for r in got.get("reports", []) if r.get("official")
+                           and (i := filing_match.info_for(r))}
+                joined: dict = {}
+                new_keys = store.upsert(conn, stories, now, matches=matches, stats=joined)
                 health.record(conn, got["stats"], now)
                 kept = history.record(conn, reports, now)   # T-3609: every report as first seen
                 kept["releases"] = releases.record(conn, reports, now)   # T-3611: actual release times
@@ -101,6 +109,7 @@ def run_once(*, fetch: collector.Fetch | None = None, now: datetime | None = Non
                           "failed": [s for s in got["stats"] if not s["ok"]],   # T-4051: named in the run's log line
                           "stored": len(stories), "new": len(new_keys), "indexed": indexed, "errors": errors,
                           "universe": names, "dropped": got.get("dropped", {}),   # T-3220: by the sanitiser, by reason
+                          "filing_twins": joined.get("filing_twins", 0),
                           "history": kept, "drishti": {"status": paid["status"], "checks": len(paid["checks"]),
                                                        "items": len(paid["reports"])}}
                 # A partly failed batch still counts as fresh data: OK in the run table means "stories arrived".
@@ -148,6 +157,8 @@ def tick() -> int:
     log.info("news_state run=%s new=%s stored=%s sources=%s/%s briefing=%s next_in_s=%s", run.get("status"),
              run.get("new", 0), run.get("stored", 0), run.get("source_ok", 0), run.get("source_total", 0),
              rag.get("status"), wait)
+    if run.get("filing_twins"):   # T-4067: how many filings of this run joined their other exchange's card (the match rate)
+        log.debug("news_filing_twins count=%s", run["filing_twins"])
     failed = run.get("failed") or []
     if failed:   # T-4051 / T-3869: which feeds did not answer and why, in plain words; the raw rows at debug
         log.warning("news_feeds_not_answering count=%s feeds=%s", len(failed), failed_feeds_words(failed))

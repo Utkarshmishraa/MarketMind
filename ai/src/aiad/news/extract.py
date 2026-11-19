@@ -458,15 +458,16 @@ def filings_for(conn: sqlite3.Connection, symbol: str, *, days: int = 30, now: d
     """The stored exchange filings (official EXCHANGE_FILING sources, whose link is the filing document) that name
     ``symbol``, published (else first captured) in the last ``days``: for the company research intake. Read-only."""
     from aiad.news.source_list import OFFICIAL_SOURCES
-    from aiad.news.store import MAX_SCAN, _stored, verified_tags
-    from aiad.news.store import epoch_of
+    from aiad.news.store import MAX_SCAN, _stored, epoch_of, newest_rows, verified_tags
     now = now or datetime.now(UTC)
     days = max(1, min(400, int(days)))
     wanted = str(symbol or "").strip().upper()
-    filing_sources = {s["id"] for s in OFFICIAL_SOURCES if s["kind"] == "EXCHANGE_FILING"}
+    # T-4067: not an owner-only source's (BSE: the owner decided to READ its feed as a feed reader, title and link only;
+    # the company research intake must not fetch BSE's filing documents from it)
+    filing_sources = {s["id"] for s in OFFICIAL_SOURCES if s["kind"] == "EXCHANGE_FILING" and not s.get("owner_only")}
     cutoff = now.timestamp() - days * 86400
-    rows = conn.execute("SELECT payload_json, ingested_at FROM news_items WHERE payload_json LIKE ? "
-                        "ORDER BY COALESCE(published_at, '') DESC LIMIT ?", (f'%"{wanted}"%', MAX_SCAN)).fetchall()
+    rows = newest_rows(conn, MAX_SCAN, columns="payload_json, ingested_at", where="payload_json LIKE ?",
+                       args=(f'%"{wanted}"%',))
     found = []
     for payload, ingested in rows:
         story = _stored(payload)

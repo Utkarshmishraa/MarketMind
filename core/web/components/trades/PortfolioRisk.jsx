@@ -22,7 +22,7 @@ import {trackerBaseUrl} from '@/lib/backend-transport';
 import {sessionPeriod} from '@/lib/poll-cadence';
 import {exactMoney, fixed, kpiMoney, signedNumber} from '@/lib/ui-core/money.js';
 import {istDateWeekday} from '@/lib/ist-format';
-import {amount, shortContract} from './trades-words';
+import {amount, contractWords, shortContract} from './trades-words';
 import {useAccountChoice, withAccount} from '@/lib/account-choice';
 import styles from './Trades.module.css';
 import {LAYOUT} from '@/lib/ui-layout.js';
@@ -37,9 +37,9 @@ const pts = v => (v === 0 ? 'unchanged' : signedNumber(v, Number.isInteger(v) ? 
 // ── why a figure is unknown, in plain words, naming the missing input ─────────────────────────────────────────────────
 // The service's reasons (core/trades/portfolio_risk.py spot_of, shared/contracts/strategy_math.py solve_iv,
 // core/trades/kite_calcs.py) said so a trader knows what is missing: a live price of the underlying, a fresh option price
-// (its implied volatility), a tracked account's margin. Any other reason passes through unchanged.
+// (its implied volatility). Any other reason passes through unchanged.
 const FRESH = 'a fresh quote comes in session with Kite logged in';
-const LEG_REASON = /^(.+?): (price|no price|no implied|no quote|a tracked)/;
+const LEG_REASON = /^(.+?): (price|no price|no implied|no quote)/;
 export function plainWhy(reason) {
   const r = String(reason || '').trim();
   const lead = LEG_REASON.exec(r);
@@ -54,9 +54,6 @@ export function plainWhy(reason) {
   if ((m = /^no implied volatility for (.+)$/.exec(what))) {
     return `${who}no implied volatility for ${shortContract(m[1])}: its option price is out of date or missing; ${FRESH}`;
   }
-  if (/a tracked account's pair: Kite's margin is read for your own account only/.test(what)) {
-    return `${who}a tracked account: Kite gives the margin of your own account only`;
-  }
   return r;
 }
 
@@ -69,8 +66,7 @@ const PROTECTION_LINE = /^Protection on (\S+) saves /;
  *  of ₹83,219 (₹40,649 less). It cost ₹31,434 and is worth ₹22,792 now." (the service's hedge figures, in words) */
 export function protectionWords(h) {
   const m = /^(long|short) (.+?) protected by (.+)$/.exec(String(h?.what || ''));
-  const named = n => shortContract(n).replace(/^(\S+) ([A-Z]{3}) FUT$/, (_, u, mon) => `${u} ${mon[0]}${mon.slice(1).toLowerCase()} future`);
-  const [base, cover] = m ? [named(m[2]), named(m[3])] : ['position', 'protection'];
+  const [base, cover] = m ? [contractWords(m[2]), contractWords(m[3])] : ['position', 'protection'];
   const worst = isNum(h?.worst_with) && isNum(h?.worst_without)
     ? `in the worst modelled move the pair loses ${kpiMoney(Math.abs(h.worst_with))} instead of ${kpiMoney(Math.abs(h.worst_without))}${isNum(h.saves) ? ` (${kpiMoney(Math.abs(h.saves))} less)` : ''}`
     : isNum(h?.saves) ? `it lowers the worst modelled loss by ${kpiMoney(Math.abs(h.saves))}` : 'its effect is not modelled';

@@ -20,8 +20,8 @@ describe('T-3809 slow pages and APIs', () => {
     expect(merged.map(i => i.kind)).toEqual(['read', 'read']);
     expect(merged[0].server.p95_ms).toBe(2214);
     const view = slowView({enabled: true, incidents: 0, items});
-    expect(view.rows.map(r => r.name)).toEqual(['Trades · personal strategy workbench', 'Ideas · mood indices']);
-    expect(view.rows[0].text).toContain('the service itself answers in');
+    expect(view.rows.map(r => r.name)).toEqual(['Ideas · mood indices', 'Trades · personal strategy workbench']);   // T-3963: slowest first
+    expect(view.rows[1].text).toContain('the service itself answers in');
   });
 
   it('review S4: a merged row keeps the service side incident, and an incident makes the card urgent', () => {
@@ -34,13 +34,13 @@ describe('T-3809 slow pages and APIs', () => {
     expect(renderToStaticMarkup(card.chip)).toContain('incident');
   });
 
-  it('says a single slow read as such, after the steady ones, never act now', () => {
+  it('says a single slow read as such (once beside its time), never act now', () => {
     const one = read('/api/ideas/mood/indices', 38, 6161, 13);
     const steady = read('/api/trades/personal/closed', 906, 1148, 3);
     expect([isSingleSlowRead(one), isSingleSlowRead(steady)]).toEqual([true, false]);
     const view = slowView({enabled: true, incidents: 0, items: [one, steady]});
-    expect(view.rows.map(r => [r.name, r.single])).toEqual([['Trades · personal closed', false], ['Ideas · mood indices', true]]);
-    expect(view.rows[1].text.startsWith('One slow read: usually 38 ms; the slowest of 13 took')).toBe(true);
+    expect(view.rows.map(r => [r.name, r.single])).toEqual([['Ideas · mood indices', true], ['Trades · personal closed', false]]);   // T-4227: one order, slowest first
+    expect(view.rows[0].text.startsWith('One slow read: usually 38 ms; the slowest of 13 took')).toBe(true);
     const onlySingles = slowCard({slow: {enabled: true, incidents: 0, items: [one]}});
     expect([onlySingles.urgent, onlySingles.watch]).toEqual([false, false]);
     expect(renderToStaticMarkup(onlySingles.chip)).toContain('single slow reads');

@@ -4,6 +4,7 @@
 // This file only counts and filters the served rows by kind, side and underlying, and says why a kind is empty.
 // Pure: no DOM, fetch, storage or clock. Retires the 13 Nov instrument / side / index buttons (T-3462, T-3660).
 import {INDEX_LIST, indexRoot} from '@/lib/indices';
+import {istDateWeekday} from '@/lib/ist-format';
 
 /** The switcher, in the owner's order. */
 export const KINDS = Object.freeze([['index_options', 'Index options'], ['stock_options', 'Stock options'],
@@ -65,12 +66,53 @@ const keep = (row, kind, side, under) => (kind === 'all' || rowKind(row) === kin
 export const kindSections = (sections, kind = 'all', side = 'all', under = 'all') => (sections || [])
   .map(s => ({...s, rows: s.rows.filter(r => keep(r, kind, kind === 'all' ? 'all' : side, kind === 'all' ? 'all' : under))}));
 
+/** T-3637 (owner 15 Nov 2026: off-market Ideas was one small card and an empty page): with the market closed and nothing
+ *  to act on or watch, the list is what is set up for the next open (every live row, open) and the last session's ideas
+ *  with their outcomes (the server's review of the session in hand, `?review=today`), labelled 'Last session'. Its keys
+ *  are kept apart from the live rows'. In session, or with a row to act on or watch, the bands stay as they are. */
+export function offMarketSections(sections, review, closed) {
+  const live = sections || [];
+  if (!closed || live.some(s => (s.id === 'act' || s.id === 'watch') && s.rows.length)) return live;
+  const last = (Array.isArray(review?.rows) ? review.rows : []).filter(r => r && r.kind !== 'level' && r.kind !== 'pick')
+    .map(r => ({...r, key: `last:${r.key}`}));
+  const day = review?.session ? istDateWeekday(review.session) : '';
+  return [{id: 'next', title: 'Set for the next open', open: true, rows: live.flatMap(s => s.rows)},
+    {id: 'last', title: `Last session${day ? ` · ${day}` : ''}`, open: true, rows: last}];
+}
+
+/** T-4056 reopened (live 19 Nov 2026, before the open: choosing 'Stocks' swapped Act now / Watch / Info for 'Set for
+ *  the next open' / 'Last session', because the off-market swap was decided on the rows left after the choice): which
+ *  groups the page draws is decided on every idea (`base`), then the kind, side and underlying choice filters their
+ *  rows. The same groups, in the same places, under every choice; a group with nothing under the choice stays, empty. */
+export function pageSections(base, pick, review, closed) {
+  return kindSections(offMarketSections(base, review, closed), pick?.kind, pick?.side, pick?.under);
+}
+
 const allRows = sections => (sections || []).flatMap(s => s.rows);
 
 /** Row counts of every kind button (All counts every row). */
 export function kindCounts(sections) {
   const rows = allRows(sections);
   return Object.fromEntries(KIND_IDS.map(k => [k, rows.filter(r => keep(r, k, 'all', 'all')).length]));
+}
+
+// what a row is, in a band head's words (the served row `kind`), in the order the head says them
+const MIX_WORDS = Object.freeze([['idea', 'idea', 'ideas'], ['level', 'index level', 'index levels'],
+  ['pick', 'watch-list name', 'watch-list names'], ['strategy', 'strategy or hedge idea', 'strategy or hedge ideas'],
+  ['waiting', 'approved, waiting for your buy', 'approved, waiting for your buy'], ['setup', 'setup of today', 'setups of today'],
+  ['alert', 'alert', 'alerts'], ['review', 'holding review', 'holding reviews']]);
+
+/** T-4033 (live 17 Nov 2026: the head read "Watch 24" over 13 Buy cards while the top line said "Not ready 13"): what a
+ *  band's count is made of when it is not ideas alone: "13 ideas, 7 index levels, 4 watch-list names". The parts add up
+ *  to the band's count, which is the top line's Watch (or Info) figure under 'All' (T-3825: the server counts the same
+ *  rows). '' for a band of one kind of row (the count says it all), an empty band, and Act now (its own two parts). */
+export function bandMix(band) {
+  const rows = band && band.id !== 'act' && Array.isArray(band.rows) ? band.rows : [];
+  const known = new Set(MIX_WORDS.map(([kind]) => kind));
+  const count = kind => rows.filter(r => (known.has(r?.kind) ? r.kind : 'other') === kind).length;
+  const parts = [...MIX_WORDS, ['other', 'other row', 'other rows']].map(([kind, one, many]) => [count(kind), one, many])
+    .filter(([n]) => n > 0);
+  return parts.length > 1 ? parts.map(([n, one, many]) => `${n} ${n === 1 ? one : many}`).join(', ') : '';
 }
 
 /** The side chips of a kind with their counts under the chosen underlying; `waiting`: rows of the kind with no side yet
@@ -93,7 +135,19 @@ export function underChips(sections, catalogue, kind, side = 'all') {
   const rows = allRows(sections).filter(r => keep(r, kind, side, 'all'));
   const names = [...k.covers];
   for (const r of rows) { const u = rowUnder(r); if (u && !names.includes(u)) names.push(u); }
-  return names.map(id => ({id, label: indexRoot(id) ? indexLabel(indexRoot(id)) : id, n: rows.filter(r => rowUnder(r) === id).length}));
+  // `covered`: one of the names the kind itself watches (T-3926: these keep their chip, underControl)
+  return names.map(id => ({id, label: indexRoot(id) ? indexLabel(indexRoot(id)) : id, n: rows.filter(r => rowUnder(r) === id).length,
+    ...(k.covers.includes(id) ? {covered: true} : {})}));
+}
+
+/** T-4006 (live 19 Nov 2026: BANKEX, Fin NIFTY and NIFTY Next 50 looked like silence while their option ideas were cut for
+ *  a quote that did not change): the served one-line-per-index notices (`thin_indices`, core/ideas/desk_view_thin.py), drawn
+ *  under Index options for the chosen index, or every index when none is chosen. The words are the server's. */
+export function thinLines(body, kind = 'all', under = 'all') {
+  if (kind !== 'index_options') return [];
+  return (Array.isArray(body?.thin_indices) ? body.thin_indices : [])
+    .filter(x => x && typeof x.text === 'string' && x.text && (under === 'all' || x.underlying === under))
+    .map(x => ({id: String(x.underlying || x.label || x.text), text: x.text}));
 }
 
 /** The plain line of an empty choice: a side MarketMind does not produce says so; an empty kind says what it watches.
@@ -113,24 +167,32 @@ export const UNDER_CHIPS_MAX = 6;
 export const UNDER_TOP = 5;
 
 /** The side chips worth drawing: a side with ideas, or the chosen one (a remembered choice stays reachable). No row at
- *  all when at most one side has ideas and no single side is chosen (the one side is the same as Every side). */
-export function visibleSides(chips, side = 'all') {
-  const shown = (chips || []).filter(c => c.n > 0 || c.id === side);
-  const withIdeas = shown.filter(c => c.n > 0).length;
-  return side === 'all' && withIdeas <= 1 ? [] : shown;
+ *  all when at most one side has ideas and no single side is chosen (the one side is the same as Every side).
+ *  T-3926 (live 17 Nov 2026: the side chips vanished when NIFTY 50 or BANKEX was chosen and showed for Midcap NIFTY):
+ *  which sides are drawn is decided on the whole kind (`kindChips`: the sides' counts under every underlying), so the
+ *  row stays in place under an underlying choice; `chips` carries the counts under that choice (a side may read 0). */
+export function visibleSides(chips, side = 'all', kindChips = chips) {
+  const has = new Set((kindChips || []).filter(c => c.n > 0).map(c => c.id));
+  const shown = (chips || []).filter(c => has.has(c.id) || c.id === side);
+  return side === 'all' && has.size <= 1 ? [] : shown;
 }
 
-/** The underlying control: up to UNDER_CHIPS_MAX underlyings stay chips; more draw the UNDER_TOP with the most ideas as
- *  chips (ties keep the served order) plus a find box listing every underlying with ideas and its count; a chosen one
- *  not among the top is one removable chip. -> {chips, find: [{id, label, n}] | null, picked: {id, label, n} | null} */
+/** The underlying control: up to UNDER_CHIPS_MAX underlyings stay chips; more draw a few chips plus a find box listing
+ *  every underlying with ideas and its count; a chosen one that has no chip is one removable chip.
+ *  T-3926 (live 17 Nov 2026: Index options drew NIFTY 50, Bank NIFTY, Fin NIFTY, Midcap NIFTY and BANKEX, 23 of its 29
+ *  ideas; SENSEX with 3 ideas and NIFTY Next 50 had no chip): a name the kind itself watches (`covered`, the served
+ *  covers: the indices) always keeps its chip while it has ideas; the top-few cut (UNDER_TOP by ideas, ties in the
+ *  served order) is only for the names beyond them (the ~50 stocks of Stock options, the indices not watched yet).
+ *  -> {chips, find: [{id, label, n}] | null, picked: {id, label, n} | null} */
 export function underControl(unders, under = 'all') {
   const list = unders || [];
   if (list.length <= UNDER_CHIPS_MAX) return {chips: list, find: null, picked: null};
   const withIdeas = list.filter(u => u.n > 0);
-  const top = [...withIdeas].sort((a, b) => b.n - a.n).slice(0, UNDER_TOP);
-  const chips = list.filter(u => top.includes(u));
+  const watched = withIdeas.filter(u => u.covered);
+  const top = withIdeas.filter(u => !u.covered).sort((a, b) => b.n - a.n).slice(0, Math.max(0, UNDER_TOP - watched.length));
+  const chips = list.filter(u => watched.includes(u) || top.includes(u));
   const chosen = under === 'all' ? null : list.find(u => u.id === under) || {id: under, label: under, n: 0};
-  return {chips, find: withIdeas, picked: chosen && !chips.includes(chosen) ? chosen : null};
+  return {chips, find: withIdeas.length > chips.length ? withIdeas : null, picked: chosen && !chips.includes(chosen) ? chosen : null};
 }
 
 /** The find box's words by kind: "Find a stock: 50 with ideas". */

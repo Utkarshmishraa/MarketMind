@@ -7,6 +7,7 @@ import deskPoll from '@/lib/desk-logic/desk-poll.js';
 import {sessionPeriod} from '@/lib/poll-cadence';
 import {planServiceEffects} from './service-alerts';
 import {actNowEffect} from '@/lib/alert-view.js';
+import {displayContract} from './surfaces';
 // The /monitor URLs: ./monitor-paths.js (the web app's one GET /monitor module).
 export const ACKS_PATH = '/api/ideas/alerts/acks';
 export const ACK_PATH = '/api/ideas/alerts/ack';
@@ -158,6 +159,10 @@ export function bannerLine(item) {
   return [item.contract, what, price(item.ltp) ? `LTP ${price(item.ltp)}` : null, ageLabel(item.ageS), 'your decision']
     .filter(Boolean).join(' · ');
 }
+
+/** T-3915 (live 19 Nov 2026: the screen-reader line read 'Alert: MUTHOOTFIN26DEC2600PE · New idea ...'): the one-shot
+ *  announcement of a new alert, its contract by its display name, never the raw trading code. Pure. */
+export const announceLine = (item) => `${item.severity === 'critical' ? 'Critical' : 'Alert'}: ${bannerLine({...item, contract: displayContract(item.contract)})}`;
 
 /** Acknowledge = seen. Offered only when the server said this session may write (not read-only, flag known). */
 export const canAcknowledge = (readOnly) => readOnly === false;

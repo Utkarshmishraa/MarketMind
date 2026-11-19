@@ -27,7 +27,7 @@ from ideas import clock as clk
 from ideas.clock import IST
 from ideas.ideas import ban_gate, liquidity, my_strategies, pacing
 from ideas.ideas.index_targets import index_targets
-from ideas.ideas.option_lane import fire, record, runner, signal_hold
+from ideas.ideas.option_lane import fire, record, runner, series_end, signal_hold
 from ideas.ideas.option_lane.mine_read import MineReads
 from ideas.ideas.option_lane.types import LaneDeps
 from ideas.ideas.strategy_ideas.live import LiveStrategyIdeas
@@ -124,6 +124,7 @@ class LiveLane:
         self.task_at: datetime | None = None   # review A F-12: the close the running task started for
         self.rest_said: tuple | None = None     # T-4064: the rest already said in the log (session, rests from)
         self.kept = signal_hold.kept_for(getattr(service, "store", None))   # T-4064: the re-checks on disk
+        self.segments: dict[int, str] = {}      # T-4042: token -> its session segment (series_end.segments)
         if self.kept is not None:
             signal_hold.restore(signal_hold.HOLDS, self.kept)
 
@@ -328,6 +329,7 @@ class LiveLane:
         # the config files (ideas.yaml, early_exit.yaml, my_strategies.yaml) are read on a worker thread, never on the
         # event loop; the same files and values as before, read once per close
         params, mine, grades = await asyncio.to_thread(_configs, svc)
+        self.segments = series_end.segments(tokens)
         return LaneDeps(params=params, tokens=tokens, contracts=contracts, mine=mine, grades=grades,
                         index_tokens={t.root: t.token for t in targets}, bars=self.bars,
                         quote_reader=liquidity.prefetch_contract_quotes, watchlist=self.watchlist,
@@ -349,10 +351,13 @@ class LiveLane:
         bound for this urgent read too). A read not done in time raises BarsLate: the runner skips that row this close
         with a warning (runner._bars_of) instead of judging it on the bars held before, and the next close reads again."""
         svc = self.service
-        done = await svc._prefetch([(token, interval, since)], svc.clock(), True, clk.monotonic() + BARS_S)
+        now = svc.clock()
+        as_of = series_end.as_of(self.segments, token, now, self._schedule())   # T-4042: its own segment's close
+        done = await svc._prefetch([(token, interval, since)], as_of, True, clk.monotonic() + BARS_S)
         if not all(done):
             raise BarsLate(f"bars not read within {BARS_S:g} s (limiter busy or read failed)")
-        return svc.cache.bars(token, interval, since)
+        held = svc.cache.bars(token, interval, since)
+        return held if as_of == now else [b for b in held if b.ts < as_of]
 
     def watchlist(self, day: date) -> dict | None:
         """The evening list for ``day``, read again at most every LIST_TTL_S; unreadable: no list (said in the log)."""

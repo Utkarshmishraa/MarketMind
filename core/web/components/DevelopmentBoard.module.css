@@ -16,9 +16,11 @@
 .scroll { flex:1; min-height:0; overflow:auto; scrollbar-width:thin; overscroll-behavior:contain; padding:2px 2px 8px; display:flex; flex-direction:column; gap:10px; }
 
 .scroll > * { flex:none; }
-/* the four sections (needs you, being built, still to do, finished this week): one vertical column each (4 on a laptop,
-   fewer as the screen narrows) */
-.panels { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr)); gap:10px; align-items:start; }
+/* the sections (needs you, being built, still to do, finished this week, releases) and the All tickets cards follow the
+   one card rule (T-3971, layout.json grid._cols): as many columns as the width holds at --col-min-w, never more than
+   --cols-max (3 per screen); the same flow as lib/ui-core/ui.css .ui-grid[data-grid-flow] */
+.panels, .rows { --board-col: max(min(var(--col-min-w), 100%), calc((100% - (var(--cols-max) - 1) * var(--gap) - 1px) / var(--cols-max))); }
+.panels { display:grid; grid-template-columns:repeat(auto-fill, minmax(var(--board-col), 1fr)); gap:var(--gap); align-items:start; }
 .panels > .panel { margin:0; }
 .panel { break-inside:avoid; display:inline-block; width:100%; margin:0 0 10px; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:10px 12px; min-width:0; overflow-wrap: break-word; }
 .panel[data-tone=act] { border-top:3px solid var(--warning); }
@@ -71,7 +73,7 @@
 .toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .toolbar label { display:flex; gap:6px; align-items:center; font-size:var(--f14); }
 .toolbar input { flex:1 1 220px; min-width:160px; }
-.rows { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr)); align-items:start; }
+.rows { display:grid; grid-template-columns:repeat(auto-fill, minmax(var(--board-col), 1fr)); align-items:start; }
 
 /* the header line: long form on a laptop, short form on the phone (one header row, see HeaderLine) */
 .metaShort { display:none; }

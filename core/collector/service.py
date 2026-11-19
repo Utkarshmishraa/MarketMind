@@ -23,7 +23,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from . import ENGINE_VERSION, capabilities, loop_slice, scanner as scanner_mod
+from . import ENGINE_VERSION, capabilities, index_feed, loop_slice, scanner as scanner_mod
 from shared.contracts.archive_copy import outbox as archive_outbox
 from shared.contracts.kite_history import HISTORY_COMPLETE_GRACE_SECONDS
 from shared.contracts.kite_names import BSE_INDEX_ROOTS
@@ -33,7 +33,7 @@ from .config import CORE_ROOT, Config, ConfigError, load_config
 from .guard import apply_cpu_guard, gpu_evidence
 from .loop_lag import LoopLag
 from .health import (build_health, capture_state, clock_skew_alarm, count_signals, disabled_config_health, disk_free_mb,
-                     late_ticks_view, readiness)
+                     late_ticks_view, readiness, segment_view)
 from .types import Bar, MarketContext, Signal, SymbolState
 from .telemetry import emitter
 
@@ -54,6 +54,7 @@ REFILL_RETRY_S = (30.0, 60.0, 120.0, 300.0)
 # at most this many such passes a day. Technical bound, no trading value: a pass is one or two history reads per symbol
 # through the shared Kite limiter (warmup.rest_calls_per_second, at most 3/s).
 MINUTE_REFILL_DAY_CAP = 20
+BREAKS_SHOWN = 20             # T-4075 (3): the day's newest feed breaks listed in /health gap_refills (a display bound)
 log = logging.getLogger("collector.service")
 # T-850: index runtimes are keyed by their Kite spot name ("NIFTY 50", "NIFTY BANK"): single inner spaces are valid
 _SYMBOL_RE = re.compile(r"(?=.{1,40}$)[A-Z0-9&-]+(?: [A-Z0-9&-]+)*")
@@ -83,6 +84,31 @@ def session_open(now: datetime, calendar: dict) -> bool:
     from .bars import in_session
     t = now.astimezone(IST)
     return is_trading_day(t.date(), calendar) and in_session(t)
+
+
+def segment_open(now: datetime, calendar: dict, segment: str) -> bool:
+    """T-4046: trading day AND ``segment`` (a config/session_schedule.yaml segment) inside its own continuous session."""
+    from .bars import in_session
+    t = now.astimezone(IST)
+    return is_trading_day(t.date(), calendar) and in_session(t, segment)
+
+
+def capture_open(now: datetime, calendar: dict) -> bool:
+    """T-4046 (live 17 Nov 2026 15:28: readiness said OFF_MARKET and the raw capture "Market closed" while futures and
+    options traded to 15:40): capture is expected while ANY segment the stream carries trades continuously
+    (collector.STREAM_SEGMENTS: stocks and indexes to the CM_CAS close, futures and options to the FO close, each from
+    the session owner). ``session_open`` stays the stocks' own session: stock bars, signals and the scanner."""
+    from .collector import STREAM_SEGMENTS
+    return any(segment_open(now, calendar, segment) for segment in STREAM_SEGMENTS)
+
+
+def segment_phases(now: datetime, calendar: dict) -> dict:
+    """T-4046: {segment: phase} of the stream's segments at ``now`` (shared.session.Schedule.segment_phase: continuous,
+    closing_auction, closed, ...; ``unknown`` on an unverified day)."""
+    from .bars import current_schedule
+    from .collector import STREAM_SEGMENTS
+    sched = current_schedule().with_calendar(calendar)
+    return {segment: sched.segment_phase(now, segment) for segment in STREAM_SEGMENTS}
 
 
 def closer_active(now: datetime, calendar: dict) -> bool:
@@ -211,7 +237,7 @@ class Engine:
         self.skews: deque = deque(maxlen=SKEW_SAMPLES)
         self.tasks: list[asyncio.Task] = []
         # T-2992: event-loop lag, sampled in session; observe-only (health block + one event per window over the limit)
-        self.loop_lag = LoopLag(active=lambda: session_open(self.now(), self.calendar),
+        self.loop_lag = LoopLag(active=lambda: capture_open(self.now(), self.calendar),
                                 on_high=lambda summary: emit("collector_loop_lag_high", **summary))
         self.delivery_tasks: set = set()
         self.delivery_failures = 0   # T-3510: signal deliveries / contract-bar writes whose task raised (was lost silently)
@@ -243,6 +269,9 @@ class Engine:
         self._minute_refill_running = False
         self._minute_refill_error: str | None = None
         self.minute_refill_counts = {"day": None, "passes": 0, "capped": 0, "refilled": 0, "failed": 0}
+        # T-4232: the index spots' incidents (silent / series behind), by spot: since, state, next refill try, tries
+        self._index_incidents: dict[str, dict] = {}
+        self.index_feed_counts = {"day": None, "incidents": 0, "refills": 0, "refilled": 0, "failed": 0}
         # T-3593: each stock's first bar from Kite's settled candle (collector/first_bar.py): the day, its records by
         # symbol, the read in flight, and the stock signals sent today (the no-retract note counts them)
         self.first_bar: dict = {"day": None, "by_symbol": {}, "running": False}
@@ -278,8 +307,9 @@ class Engine:
         try:   # T-2457: the day's ticks and closed 1-minute bars per minute, kept in the spool's day folder
             self.minute_counts = spool.MinuteCounts(root)
             # T-3536: the tick spool refuses writes below the engine's disk floor (data.disk.min_free_mb), counted
+            # T-3864: the spool's once-a-second fsync waits for the disk in its own thread, never on this event loop
             self.spool = spool.SpoolWriter(root, counts=self.minute_counts,
-                                           min_free_mb=self.cfg.data.disk.min_free_mb)
+                                           min_free_mb=self.cfg.data.disk.min_free_mb, background_sync=True)
         except Exception as exc:
             self.spool = None
             self._storage_failed(exc)
@@ -303,7 +333,9 @@ class Engine:
             # T-2669: the Collector owns reconnects. T-3408: the engine's connection stays on one key (StreamKeys)
             self.port = collector.KiteTickerAdapter(mode=self.cfg.ws.mode, credentials=self.stream_keys.engine,
                                                     on_rejected=self.stream_keys.reject)
-        kwargs = {"on_gap": self._on_gap, "in_session": lambda epoch: session_open(
+        # T-4046: the feed is watched, and a break is a gap, while any segment of the stream trades (stocks to their
+        # close, futures and options to theirs); it was the stocks' session alone
+        kwargs = {"on_gap": self._on_gap, "in_session": lambda epoch: capture_open(
             datetime.fromtimestamp(epoch, timezone.utc), self.calendar),
             "idle_retry_s": float(os.environ.get(IDLE_RETRY_ENV) or IDLE_RETRY_DEFAULT_S),
             "retry_window": lambda epoch: retry_window_open(epoch, self.calendar),
@@ -346,7 +378,7 @@ class Engine:
         try:
             from . import capture_pool
             from .capture_pool import RawCapture
-            in_session = kwargs.get("in_session") or (lambda epoch: session_open(
+            in_session = kwargs.get("in_session") or (lambda epoch: capture_open(
                 datetime.fromtimestamp(epoch, timezone.utc), self.calendar))
             keys = self.stream_keys
             if factory is None and isinstance(self.port, collector_mod.KiteTickerAdapter):
@@ -355,7 +387,8 @@ class Engine:
                     mode="full", credentials=keys.engine_extra, on_rejected=keys.reject,
                     missing="the engine's Kite key is not logged in")
                 other_factory = other_factory or (lambda: collector_mod.KiteTickerAdapter(   # noqa: E731
-                    mode="full", credentials=keys.other, on_rejected=keys.reject, missing=capture_pool.OTHER_KEY_IDLE))
+                    mode="full", credentials=keys.other, on_rejected=keys.reject,
+                    missing=capture_pool.other_key_idle(keys.engine_account)))
             raw = RawCapture(self.cfg.data_root, raw=True, extra_connections=ccfg.extra_connections,
                              other_key_connections=ccfg.other_key_connections, other_port_factory=other_factory,
                              other_ready=other_ready or keys.other_ready,
@@ -589,6 +622,9 @@ class Engine:
             self._run_due_refills(now)          # T-2494: retries and settled gap ends (never during the start-up replay)
         if getattr(self, "_minute_refills", None) and self.auto_backfill and self.warmup["state"] == "done":
             self._run_minute_refills(now)       # T-4045: a one-minute break's minute once Kite's candle has settled
+        if getattr(self, "_index_incidents", None) is not None and self.session_day == today \
+                and self.warmup["state"] == "done":
+            self._watch_index_feed(now)        # T-4232: a silent index, or a series behind its ticks, is an incident
         if getattr(self, "first_bar", None) is not None and self.session_day == today and self.auto_backfill \
                 and self.warmup["state"] == "done":
             self._first_bar_due(now)            # T-3593: the stocks' first bar from Kite's settled candle
@@ -626,7 +662,10 @@ class Engine:
         opened = _session_open_at(today)
         if self.warmup["state"] != "done" or opened is None or minute < opened + timedelta(minutes=1) or past_idle:
             return                                              # _backfill needs at least one closed minute of the session
-        if not self._credential_ready():
+        # T-3864: off the event loop. It is a blocking read of market-data's /health with a 3 s timeout, asked every
+        # session tick (10 s) while a late login is awaited; on the loop, a slow or restarting market-data stopped
+        # every tick and every answer of this service for up to 3 s each time.
+        if not await asyncio.to_thread(self._credential_ready):
             return
         self._warm_cred_missing = False
         emit("rewarm_after_late_login", day=today.isoformat())
@@ -762,7 +801,7 @@ class Engine:
                 await asyncio.to_thread(self._plan_raw_capture, self.raw_capture, day)
             except Exception as exc:
                 emit("raw_capture_plan_failed", error=type(exc).__name__)
-        self._warm_cred_missing = bool(self.auto_backfill and not self._credential_ready())
+        self._warm_cred_missing = bool(self.auto_backfill and not await asyncio.to_thread(self._credential_ready))
         self.warmup.update(state="loading history", done=0, total=len(self.runtimes), failed=0)
         sessions = self._sessions_needed()
         warm = self._mods["warmup"]
@@ -944,13 +983,16 @@ class Engine:
 
     # -- T-4045: a one-minute socket break is refilled once, after its minute has settled at Kite ---------------------
     def _want_minute_refill(self, symbols, minute: datetime) -> None:
-        """Queue one refill pass of ``minute`` for ``symbols`` (in session only; at most MINUTE_REFILL_DAY_CAP a day).
-        It runs from the session loop once Kite's candle of that minute has settled."""
+        """Queue one refill pass of ``minute`` for ``symbols`` (while the stream trades; at most MINUTE_REFILL_DAY_CAP a
+        day). It runs from the session loop once Kite's candle of that minute has settled.
+        T-4075 (2): "while the stream trades" is ``capture_open`` (to the F&O close), not the stocks' own session: the
+        stocks' last minute (15:14 on a CAS-era day) settles after their close, so a break in it was never queued or,
+        queued, never run, and that minute stayed a hole. ``minute`` is always a stock minute (``_on_gap``)."""
         if not self.auto_backfill or not symbols:
             return
         now = self.now().astimezone(IST)
         minute = minute.astimezone(IST).replace(second=0, microsecond=0)
-        if not session_open(now, self.calendar):
+        if not capture_open(now, self.calendar):
             return
         counts = self.minute_refill_counts
         if counts["day"] != minute.date():
@@ -966,11 +1008,12 @@ class Engine:
                                      "at": minute + timedelta(minutes=1, seconds=HISTORY_COMPLETE_GRACE_SECONDS)})
 
     def _run_minute_refills(self, now: datetime) -> int:
-        """Session loop: start the next settled one-minute refill (one pass in flight at a time). Out of session nothing
-        runs; a pass of an earlier day is dropped. Returns the passes started (0 or 1)."""
+        """Session loop: start the next settled one-minute refill (one pass in flight at a time). Once the stream no
+        longer trades (after the F&O close) nothing runs; a pass of an earlier day is dropped. Returns the passes
+        started (0 or 1)."""
         now = now.astimezone(IST)
         self._minute_refills = [e for e in self._minute_refills if e["day"] == now.date()]
-        if self._minute_refill_running or not session_open(now, self.calendar):
+        if self._minute_refill_running or not capture_open(now, self.calendar):
             return 0
         due = next((e for e in self._minute_refills if e["at"] <= now), None)
         if due is None:
@@ -1248,6 +1291,19 @@ class Engine:
         event = self._gap_contracts(event)
         if event is None:
             return
+        # T-4046: the event's minutes are the stream's (any segment in session). The engine's stocks and indexes are
+        # touched only by the minutes of their own continuous session: a break after the stocks' close (the closing
+        # auction, 15:15 on a CAS-era day) while futures and options trade leaves their bars whole, so no hole, no
+        # signal gate and no refill for them (with no minute the refill used to ask for the whole day of every symbol).
+        from dataclasses import replace
+        from .bars import in_session as stock_minute
+        own = tuple(m for m in event.minutes if stock_minute(m.astimezone(IST)))
+        if event.minutes and not own:
+            if self.collector is not None:
+                self.collector.clear_gap(list(event.symbols))
+            return
+        if len(own) != len(event.minutes):
+            event = replace(event, minutes=own)
         # T-1176: until a refill makes them whole, these minutes are missing or partial in the served 1m series. A
         # socket outage hits every subscribed symbol (event.symbols lists only those that had ticked); a queue
         # overflow only the listed ones.
@@ -1288,7 +1344,11 @@ class Engine:
         if self.auto_backfill:
             gap_start = min(event.minutes) if event.minutes else None
             gap_end = max(event.minutes) if event.minutes else None
-            self._spawn_refill(self._backfill(list(event.symbols), self._today(), gap_start=gap_start, gap_end=gap_end))
+            # T-4075 (1): every symbol the hole was marked on is refilled. A socket outage marks all of them, but
+            # event.symbols lists only those that had ticked, so a symbol with no tick before the break kept its hole
+            # (and Kite history as its source) for the rest of the day.
+            wanted = list(dict.fromkeys([*event.symbols, *hit]))
+            self._spawn_refill(self._backfill(wanted, self._today(), gap_start=gap_start, gap_end=gap_end))
 
     # -- stream-only stocks (T-3050) ----------------------------------------------------------------------------------
     def _new_stream_stocks(self) -> None:
@@ -1379,10 +1439,18 @@ class Engine:
         from . import bars_read
         cause = getattr(event, "cause", "ws_outage")
         mine = [c for c in self._bars_only() if cause != "queue_overflow" or c.symbol in event.symbols]
-        if event.minutes:
-            first, last = min(event.minutes), max(event.minutes) + timedelta(minutes=1)
-            for c in mine:
-                bars_read.mark_hole(c, first, last)
+        # T-4046: each series by the minutes of ITS segment's session (a contract: FO, to the F&O close; a stream stock
+        # or index: its own). They used to be the stocks' minutes for all, so a break after the stocks' close marked
+        # no hole on any contract although its minutes were partial.
+        from .bars import in_session
+        spans: dict = {}
+        for c in mine:
+            segment = getattr(c, "segment", "FO")
+            if segment not in spans:
+                own = [m for m in event.minutes if in_session(m.astimezone(IST), segment)]
+                spans[segment] = (min(own), max(own) + timedelta(minutes=1)) if own else None
+            if spans[segment] is not None:
+                bars_read.mark_hole(c, *spans[segment])
         contract_syms = [s for s in event.symbols if s not in self.runtimes and s not in self.fut_symbols]
         if contract_syms and self.collector is not None:
             self.collector.clear_gap(contract_syms)
@@ -1754,6 +1822,148 @@ class Engine:
         for rt in (*self.contracts.values(), *self.stream_stocks.values()):
             yield getattr(rt, "builder", None)
 
+    # -- T-4232: every index spot judged in its own session; a silent one is an incident and is refilled -----------------
+    def _index_rows(self) -> list[dict]:
+        """The facts ``index_feed.view`` judges, per recorded index spot (the engine's three and the stream-only six):
+        today's newest tick (live packets only) and the open of today's newest closed 1-minute bar."""
+        today = self._today()
+        live = getattr(self.collector, "_live_ticks", None) or {}
+        rows = []
+        for spot in index_feed.SPOTS:
+            engine_rt = self.runtimes.get(spot)
+            rt = engine_rt if engine_rt is not None else self.contract_symbols.get(spot)
+            if rt is None:
+                continue                        # not part of this machine's universe: nothing to judge
+            tick = live.get(spot)
+            at = tick.ts_recv if tick is not None and tick.ts_recv.astimezone(IST).date() == today else None
+            series = rt.today if engine_rt is not None else rt.stack.series("1m")
+            bar = next((b for b in reversed(series) if b.ts_open.astimezone(IST).date() == today), None)
+            rows.append({"symbol": spot, "last_tick_at": at, "last_bar_open": bar.ts_open if bar is not None else None})
+        return rows
+
+    def index_feed_view(self, now: datetime) -> dict:
+        """The ``index_feed`` block of /health: each index's verdict (last tick time, silence, series end), the day's
+        counts and the incidents still open."""
+        counts = dict(self.index_feed_counts)
+        counts["day"] = counts["day"].isoformat() if counts["day"] is not None else None
+        return {**index_feed.view(self._index_rows(), now), "counts": counts,
+                "open": {spot: {"state": inc["state"], "since": inc["since"], "tries": inc["tries"]}
+                         for spot, inc in self._index_incidents.items()}}
+
+    def _watch_index_feed(self, now: datetime) -> None:
+        """Session loop (after warm-up): an index spot silent for ``INDEX_SILENT_AFTER_S`` in its own session, or whose
+        series trails its ticks, is ONE incident (one WARN line, the alert producer reads the same verdict from /health);
+        its minutes are refilled from Kite's candles, a series behind its ticks at once and a silent one when it ticks
+        again. Never restarts anything and never raises into the loop."""
+        from .bars import minute_floor
+        counts = self.index_feed_counts
+        if counts["day"] != now.date():
+            counts.update(day=now.date(), incidents=0, refills=0, refilled=0, failed=0)
+            self._index_incidents.clear()
+        try:
+            rows = index_feed.view(self._index_rows(), now)["indices"]
+        except Exception as exc:                                   # a bug here never stops the session loop
+            emit("index_feed_check_failed", error=type(exc).__name__)
+            return
+        last_closed = minute_floor(now) - timedelta(minutes=1)
+        for row in rows:
+            spot, state = row["symbol"], row["state"]
+            inc = self._index_incidents.get(spot)
+            if state in (index_feed.SILENT, index_feed.BEHIND):
+                if inc is None:
+                    inc = self._index_incidents[spot] = {"state": state, "since": row["since"], "since_at": row["since_at"],
+                                                         "next_try": now, "tries": 0}
+                    counts["incidents"] += 1
+                    log.warning("index_feed_incident", extra={"log_event": "index_feed_incident", "log_fields": {
+                        "symbol": spot, "label": row["label"], "state": state, "since": row["since"], "text": row["text"]}})
+                inc["state"] = state
+                if state == index_feed.BEHIND and inc["tries"] < len(REFILL_RETRY_S) + 2 and now >= inc["next_try"]:
+                    inc["tries"] += 1
+                    inc["next_try"] = now + timedelta(seconds=REFILL_RETRY_S[min(inc["tries"], len(REFILL_RETRY_S)) - 1])
+                    self._spawn_index_refill(spot, datetime.fromisoformat(inc["since_at"]), last_closed)
+            elif state == index_feed.OK and inc is not None:
+                del self._index_incidents[spot]
+                if inc["tries"] == 0:       # it ticks again before the series fell behind: nothing was refilled yet
+                    self._spawn_index_refill(spot, datetime.fromisoformat(inc["since_at"]), last_closed)
+
+    def _spawn_index_refill(self, spot: str, start: datetime, end: datetime) -> None:
+        """The minutes of [start, end] are marked missing (readers use Kite history for them) until the refill, from
+        Kite's settled candles, has made them whole."""
+        from . import bars_read
+        from .bars import minute_floor
+        rt = self.runtimes.get(spot) or self.contract_symbols.get(spot)
+        if rt is not None:
+            bars_read.mark_hole(rt, minute_floor(start), end + timedelta(minutes=1))
+        if self.auto_backfill:
+            self._spawn_refill(self._refill_index(spot, start, end))
+
+    async def _refill_index(self, spot: str, start: datetime, end: datetime) -> None:
+        """Refill [start, end] (minutes, IST) of one index spot from Kite's settled candles: the engine's three indices
+        through the gap refill (T-4075), a stream-only one by reading its minutes through market-data and putting the ones
+        its series lacks (a stream minute is never replaced). A failure keeps the minutes marked missing (readers use Kite
+        history for them) and is one WARN line; nothing is retried here beyond the watcher's own schedule."""
+        from . import bars_read
+        from .bars import in_session, minute_floor, to_ist
+        counts = self.index_feed_counts
+        counts["refills"] += 1
+        start, end = minute_floor(to_ist(start)), minute_floor(to_ist(end))
+        settled = minute_floor(self.now().astimezone(IST) - timedelta(minutes=1, seconds=HISTORY_COMPLETE_GRACE_SECONDS))
+        end = min(end, settled)
+        if start > end:
+            return
+        label = index_feed.LABEL_OF_SPOT.get(spot, spot)
+        try:
+            if spot in self.runtimes:
+                await self._backfill([spot], start.date(), gap_start=start, gap_end=end)
+                added = None
+            else:
+                rt = self.contract_symbols.get(spot)
+                if rt is None:
+                    return
+                bars = await self._fetch_contract(rt.token, spot, start, end, getattr(rt, "segment", "INDEX"))
+                added = 0
+                held = rt.stack.series("1m")
+                typical = statistics.median([b.n_ticks for b in held]) if held else 0
+                partial = {to_ist(b.ts_open) for b in held if b.n_ticks < typical / 2}   # cut by the silence's edges
+                for b in bars:
+                    ts = to_ist(b.ts_open)
+                    if start <= ts <= end and in_session(ts, rt.segment) and (not rt.stack.has(ts) or ts in partial):
+                        rt.stack.put(Bar(spot, "1m", ts, b.o, b.h, b.l, b.c, b.v, "HIST_BACKFILL", 0))
+                        added += 1
+                bars_read.heal_holes(rt, start, end + timedelta(minutes=1))
+            counts["refilled"] += 1
+            emit("index_feed_refilled", label=label, bars=added if added is not None else "the missing",
+                 start=start.strftime("%H:%M"), end=end.strftime("%H:%M"))
+        except Exception as exc:
+            counts["failed"] += 1
+            rt = self.runtimes.get(spot) or self.contract_symbols.get(spot)
+            if rt is not None:
+                bars_read.mark_hole(rt, start, end + timedelta(minutes=1))
+            log.warning("index_feed_refill_failed", extra={"log_event": "index_feed_refill_failed", "log_fields": {
+                "label": label, "error": type(exc).__name__, "start": start.strftime("%H:%M"), "end": end.strftime("%H:%M")}})
+
+    def gap_refills_view(self, now: datetime) -> dict:
+        """T-4075 (3): today's breaks of the live feed and what was refilled from Kite's settled candles, for the Data
+        collection card: each break (from, to, seconds, cause, symbols, stream minutes), the one-minute refill passes
+        (asked, refilled, failed, over the day cap, waiting), the longer ranges' refills and how many symbols still
+        hold an unrefilled hole. Counts only; read-only."""
+        from .bars import to_ist
+        today = now.astimezone(IST).date()
+        breaks = [{"from": to_ist(g.start).strftime("%H:%M:%S"), "to": to_ist(g.end).strftime("%H:%M:%S"),
+                   "seconds": round(g.seconds, 1), "cause": g.cause, "symbols": len(g.symbols),
+                   "minutes": len(g.minutes)}
+                  for g in list(getattr(self.collector, "gaps", None) or []) if to_ist(g.end).date() == today]
+        minute = dict(self.minute_refill_counts)
+        if minute["day"] != today:
+            minute.update(passes=0, capped=0, refilled=0, failed=0)
+        minute.update(day=today.isoformat(), waiting=len(self._minute_refills), running=self._minute_refill_running,
+                      day_cap=MINUTE_REFILL_DAY_CAP)
+        return {"day": today.isoformat(), "breaks": breaks[-BREAKS_SHOWN:], "breaks_today": len(breaks),
+                "minute_refills": minute,
+                "range_refills": {**self.refill_counts, "waiting": len(self._refill_due),
+                                  "running": len(self.refill_tasks)},
+                "symbols_with_a_hole": sum(1 for rt in list(self.runtimes.values()) if getattr(rt, "bar_holes", None))}
+
     def health(self) -> dict:
         now = self.now()
         skew = round(statistics.median(self.skews), 3) if len(self.skews) >= 20 else None
@@ -1766,7 +1976,9 @@ class Engine:
             signals=count_signals(self.signals_today()), cpu_guard=gpu_evidence(self.cfg.cpu.threads),
             warmup=dict(self.warmup), disk={**self.disk, "spool_mb": self._spool_mb(),
                                             "spool_refused_ticks": getattr(self.spool, "refused_disk", 0) or 0,
-                                            "spool_refusing": bool(getattr(self.spool, "refusing", lambda: False)())},
+                                            "spool_refusing": bool(getattr(self.spool, "refusing", lambda: False)()),
+                                            # T-3864: how long the disk took for the spool's fsyncs (a slow disk is seen)
+                                            "spool_fsync": getattr(self.spool, "sync_view", lambda: None)()},
             clock_skew_s=skew,
             indicator_backend=self.indicator_backend, store_error=self.store_error,
             gateway=getattr(self.gateway, "stats", None),
@@ -1782,9 +1994,18 @@ class Engine:
         out["consumer_errors"] = {"ticks": self.collector.consumer_errors if self.collector else 0,
                                   "tick_loop": self.tick_loop_errors, "delivery": self.delivery_failures}
         out["loop_lag"] = self.loop_lag.summary()                                                # T-2992
+        out["gap_refills"] = self.gap_refills_view(now)                                          # T-4075 (3)
+        out["index_feed"] = self.index_feed_view(now)                                            # T-4232
         out["late_ticks"] = late_ticks_view(self._builders())                                    # T-3375
-        out["capture"] = capture_state(self.cfg, in_session, stats)
-        out["readiness"] = readiness(stats, out["capture"])   # Kite auth / ticks flowing, apart from /health/live
+        # T-4046: capture is expected while any segment of the stream trades (futures and options to their own close);
+        # ``session_open`` above stays the stocks' session (their bars, signals and the scanner)
+        import shared.session
+        from .collector import STREAM_SEGMENTS
+        out["capture"] = capture_state(self.cfg, capture_open(now, self.calendar), stats)
+        segments = segment_view(stats, segment_phases(now, self.calendar), float(self.cfg.ws.stale_after_s))
+        out["readiness"] = readiness(stats, out["capture"], segments)   # Kite auth / ticks flowing, per segment
+        out["readiness"]["session_text"] = shared.session.segments_text(
+            now, current_schedule().with_calendar(self.calendar), STREAM_SEGMENTS)
         return out
 
     # -- scanner / per-stock indicators (R-088; display only) -------------------------------------------------------
@@ -1950,7 +2171,7 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         from fastapi.responses import JSONResponse
         if engine is None:
             body = disabled_config_health(config_error or "unknown", gpu_evidence())
-            body["capture"] = capture_state(None, session_open(datetime.now(timezone.utc), load_calendar()), None)
+            body["capture"] = capture_state(None, capture_open(datetime.now(timezone.utc), load_calendar()), None)
             body["readiness"] = readiness(None, body["capture"])
         else:
             body = await asyncio.to_thread(engine.health)
@@ -1961,7 +2182,7 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         """Readiness apart from liveness: Kite auth and ticks flowing in session (health.readiness). REPORTING ONLY:
         always 200 with the state in the body; no healthcheck, watchdog restart or deploy reads it as a gate."""
         if engine is None:
-            cap = capture_state(None, session_open(datetime.now(timezone.utc), load_calendar()), None)
+            cap = capture_state(None, capture_open(datetime.now(timezone.utc), load_calendar()), None)
             return readiness(None, cap)
         body = await asyncio.to_thread(engine.health)
         return body["readiness"]
@@ -2185,7 +2406,12 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         if c is None:
             return _unavailable("engine disabled" if engine is None or engine.disabled else "collector not started")
         refused = c.want(wanted, tier=tier)
-        return {**c.watch_view(wanted), "refused": refused, "as_of": datetime.now(timezone.utc).isoformat()}
+        # T-3864: answered as ready JSON. Every value is a plain number, string, list or None (Collector._note_watch),
+        # so FastAPI's own conversion of the body (a Python walk over every field of up to 200 quotes) only cost time
+        # on the loop that also feeds the ticks: measured 3.5 ms a read against 0.4 ms (200 tokens, 79 KB), and
+        # market-data's readers come in bursts at the minute close with 0.3 s to spare. The bytes are the same.
+        return JSONResponse({**c.watch_view(wanted), "refused": refused,
+                             "as_of": datetime.now(timezone.utc).isoformat()})
 
     @app.post("/ticks/stream")
     async def ticks_stream(tokens: str = Query(default=""), heartbeat_s: float = Query(default=5.0, ge=0.5, le=30),

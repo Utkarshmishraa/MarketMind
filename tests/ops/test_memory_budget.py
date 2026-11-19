@@ -32,22 +32,29 @@ HEAVY = ROOT / "scripts" / "heavy-run.sh"
 CONF = (ROOT / "deploy" / "ops.conf").read_text(encoding="utf-8")
 
 TEST_HEADROOM_MB = 1536        # a gate or guards run beside a backtest
-# watchdog memory.jsonl, 28 Oct - 11 Nov 2026, hourly (the highest sample per container)
+# watchdog memory.jsonl, hourly and at each start (the highest sample per container): 28 Oct - 11 Nov 2026, and where
+# 5 - 19 Nov was higher that value (ideas 1,830 on 12 Nov, ai 751 on 19 Nov, trades 252 on 17 Nov, web 198 on 12 Nov).
+# collector, 19 Nov 2026: it sat at its 1 GiB limit (1,013 of 1,024 MB at 09:30, the squeezed figure) until the owner's
+# live raise to 2 GB at 09:42; docker stats every minute 09:43-09:53 then read 0.8-1.45 GiB (warm-up running on the old
+# code), so 1,485 MB is the measured peak. The warm-up fix of the same release lowers it: measure again after its deploy.
 # (one service per line: the service list itself lives only in services.json / compose.yaml, T-1495)
 LIVE_PEAKS_MB = {
-    "ideas": 1759,
+    "ideas": 1830,
     "broker": 679,
-    "collector": 717,
+    "collector": 1485,
     "market-data": 623,
-    "ai": 574,
-    "trades": 188,
-    "web": 182,
+    "ai": 751,
+    "trades": 252,
+    "web": 198,
 }
-# the live limits before 11 Nov: none may be lowered (a session must never be starved)
+# the live limits: none may be lowered (a session must never be starved). One reasoned exception, 19 Nov 2026 (lead, on
+# the watchdog's record): ideas 4096 -> 3584, the room the collector's 1024 -> 2048 needs inside the night VM. ideas'
+# recorded peak is 1,830 MB (367 samples, 5-19 Nov), so its limit stays 1.96x that peak; every other limit is as before
+# or higher.
 LIVE_LIMITS_MB = {
-    "ideas": 4096,
+    "ideas": 3584,
     "broker": 1024,
-    "collector": 1024,
+    "collector": 2048,
     "market-data": 640,
     "ai": 1024,
     "trades": 352,

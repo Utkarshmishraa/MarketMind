@@ -665,10 +665,16 @@ def _account_from_profile(client: httpx.Client, headers: dict, account: str | No
     return hashlib.sha256(str(user_id).encode()).hexdigest()
 
 
-def resolve_account(client: httpx.Client | None = None) -> str:
+def resolve_account(client: httpx.Client | None = None, account: str | None = None) -> str:
     """Hashed account id: from the Kite profile when the session is valid, else the single account already in
-    broker_fills. Several stored accounts and no valid session -> KiteSessionInvalid (never a guess)."""
+    broker_fills. Several stored accounts and no valid session -> KiteSessionInvalid (never a guess).
+    T-3854 (live 17 Nov: Account B's 22 fills read as 0, a Console file of B filed under A): ``account`` (a registered
+    Kite account id) is THAT account's own identity, read from its own profile on its own key; with no valid session
+    of that account nothing stands in for it (the stored fills may be another account's). None: the primary account's,
+    as before."""
     client = client or kite_client()   # T-2391: the one shared Kite client (no CA load / TLS per read)
+    if account and account != kite_auth_service.PRIMARY_ACCOUNT:
+        return _account_from_profile(client, _headers(account), account)
     try:
         return _account_from_profile(client, _headers())
     except (KiteUnconfigured, KiteSessionInvalid, KiteUnavailable) as exc:

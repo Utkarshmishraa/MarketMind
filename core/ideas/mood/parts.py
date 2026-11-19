@@ -162,7 +162,8 @@ def iv_rank(current: Any, history: Iterable[Any], min_sessions: int, lookback: i
 
 def positioning(chain: Any, atm: Any, cfg: dict, *, pcr_bias: str | None, buildup: dict | None,
                 max_pain: Any = None, opening_walls: dict | None = None, previous_walls: dict | None = None,
-                iv_history: Iterable[Any] = (), atm_iv_open: Any = None, source: str = "", as_of: str | None = None) -> dict:
+                iv_history: Iterable[Any] = (), atm_iv_open: Any = None, source: str = "", as_of: str | None = None,
+                no_direction: dict | None = None) -> dict:
     """The option positioning part of one underlying from its served chain (nearest expiry).
 
     Votes (each -1, 0 or +1): the PCR band's bias, the call side's build-up bias, the put side's build-up bias and the
@@ -171,6 +172,30 @@ def positioning(chain: Any, atm: Any, cfg: dict, *, pcr_bias: str | None, buildu
     rows = strike_rows(chain)
     if not rows or not real(atm):
         return missing("positioning", "no option chain was served for this underlying", source=source, as_of=as_of)
+    # T-4032 (live 17 and 19 Nov 2026: NIFTY Next 50 voted "put-call ratio 0.274 leans down" on a chain with no contract
+    # traded and no change in open interest, SENSEX 50 read "balanced" with no open interest at all): a chain nobody
+    # holds or nobody traded today is not today's positioning. It has no reading and says why (zero is the floor: no
+    # liquidity cut-off is invented here).
+    held = {side: sum(leg(r, side, "openInterest") or 0 for r in rows) for side in ("CE", "PE")}
+    traded = {side: sum(leg(r, side, "totalTradedVolume") or 0 for r in rows) for side in ("CE", "PE")}
+    quiet = {"call_oi": int(held["CE"]), "put_oi": int(held["PE"]), "calls_traded": int(traded["CE"]),
+             "puts_traded": int(traded["PE"])}
+    if min(held.values()) <= 0:
+        return missing("positioning", "the served option chain holds no open positions on "
+                       + ("either side" if max(held.values()) <= 0 else "the call side" if held["CE"] <= 0 else "the put side")
+                       + ", so there is no option positioning to read", facts=quiet, source=source, as_of=as_of)
+    if min(traded.values()) <= 0:
+        return missing("positioning", "no " + ("call or put" if max(traded.values()) <= 0 else "call" if traded["CE"] <= 0 else "put")
+                       + " of the served option chain has traded today, so its open positions are not read as today's"
+                       " positioning", facts=quiet, source=source, as_of=as_of)
+    # T-4222 (live 19 Nov 2026: NIFTY Next 50 voted "put-call ratio 0.145 leans down" with an ATM IV of 99.4, marked OK, on a
+    # chain whose strikes near the price had no trades, while the Option chain page said its near-price positions are not
+    # read): the chain's own answer (market-data no_direction, the one rule of the Option chain page: not live, or no
+    # trades near the price) is applied here too. A chain that may not be read for a direction has no positioning part.
+    if isinstance(no_direction, dict) and no_direction.get("word"):
+        return missing("positioning", f"{str(no_direction.get('reason') or 'the option chain may not be read for a direction')}"
+                       ", so there is no option positioning to read", facts={**quiet, "no_direction": no_direction["word"]},
+                       source=source, as_of=as_of)
     oi = oi_change_near_money(rows, atm, int(c["oi_change_strikes_each_side"]))
     wl = walls(rows)
     iv_now = atm_iv(rows, atm)
@@ -205,7 +230,8 @@ def positioning(chain: Any, atm: Any, cfg: dict, *, pcr_bias: str | None, buildu
 
 # ── breadth ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def breadth(quotes: Iterable[dict], cfg: dict, *, basis: str, index_change_pct: Any = None, as_of: str | None = None) -> dict:
+def breadth(quotes: Iterable[dict], cfg: dict, *, basis: str, index_change_pct: Any = None, as_of: str | None = None,
+            listed: int | None = None) -> dict:
     """Advancers / decliners against the previous close, share above the day's VWAP (the open when a quote has no VWAP),
     names at the day's high / low (within near_extreme_pct), and the thrust / divergence flags against the index move."""
     c = cfg["breadth"]
@@ -243,6 +269,9 @@ def breadth(quotes: Iterable[dict], cfg: dict, *, basis: str, index_change_pct: 
              "share_above_vwap_pct": round(share_above * 100, 1) if share_above is not None else None,
              "reference": against, "at_day_high": highs, "at_day_low": lows, "thrust": thrust, "divergence": divergence, "basis": basis}
     reason = f"{up} up, {down} down of {n}"
+    if real(listed) and listed > n:   # T-4222: the count never passes for the whole list when members had no quote
+        facts["listed"] = int(listed)
+        reason += f" quoted ({int(listed) - n} of the {int(listed)} listed had no quote yet)"
     if share_above is not None:
         reason += f"; {facts['share_above_vwap_pct']:g} % above {against}"
     if divergence:

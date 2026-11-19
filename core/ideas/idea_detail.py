@@ -116,24 +116,30 @@ def decision_card(item: dict, lane: str) -> dict:
 
 
 def levels_card(item: dict) -> dict | None:
-    """Entry, stop, every target with rupees per lot from the entry, the price now (old desk-view.js levelsCardOf)."""
+    """Entry, stop, every target with the rupees from the entry for one lot (an option or future) or one share (a
+    stock), the price now (old desk-view.js levelsCardOf). T-3923 (live 17 Nov 2026: Buy AARTIPHARM read 'Stop 964.90
+    (-₹66 per lot)'): a cash stock has no lot; its unit is the share, to the paisa."""
     lv = desk_action.levels_of(item)
     targets = [t for t in (_num(x) for x in (_detail(item).get("targets") or [])) if t is not None and t > 0]
     if lv["entry"] is None and lv["stop"] is None and not targets:
         return None
     lot, entry, sign = lv["lot"], lv["entry"], desk_row_kinds.sign_of(item)
+    in_lots = desk_row_kinds.kind_of(item) in desk_row_kinds.QUOTED_KINDS
+    unit = "lot" if in_lots else "share"
 
-    def per_lot(level):
+    def per_unit(level):
         if entry is None or level is None or not lot:
             return None
-        return f"{'+' if sign * (level - entry) >= 0 else '-'}₹{abs(level - entry) * lot:,.0f} per lot"
-    rows = [_row("entry", "Entry", price(entry)), _row("stop", "Stop", price(lv["stop"]), per_lot(lv["stop"]), "act")]
-    rows += [_row(f"t{i + 1}", f"T{i + 1}", price(t), per_lot(t)) for i, t in enumerate(targets)]
+        rupees = f"{abs(level - entry) * lot:,.0f}" if in_lots else f"{abs(level - entry) * lot:,.2f}"
+        return f"{'+' if sign * (level - entry) >= 0 else '-'}₹{rupees} per {unit}"
+    rows = [_row("entry", "Entry", price(entry)), _row("stop", "Stop", price(lv["stop"]), per_unit(lv["stop"]), "act")]
+    rows += [_row(f"t{i + 1}", f"T{i + 1}", price(t), per_unit(t)) for i, t in enumerate(targets)]
     rows.append(_row("now", "Now", desk_view.idea_now(item)))
     paper = desk_action.paper_block(item, lv)
-    unit = "option premium" if desk_row_kinds.kind_of(item) == "OPTION" else "price"
+    what = "option premium" if desk_row_kinds.kind_of(item) == "OPTION" else "price"
     return {"id": "levels", "title": "Trade levels", "provenance": LIVE, "rows": rows,
-            "note": plain(f"{unit} in ₹, per lot where known"), "text": plain(paper) if paper else ""}
+            "note": plain(f"{what} in ₹, per {unit}" + (" where known" if in_lots else "")),
+            "text": plain(paper) if paper else ""}
 
 
 def exit_card(item: dict, lane: str) -> dict | None:

@@ -27,7 +27,7 @@ def _labels() -> dict:
 
 def test_every_row_names_a_contract_by_its_display_name():
     labels = _labels()
-    assert labels["lane:a"] == "Buy BANKNIFTY DEC 62300 CE"          # old: Buy BANKNIFTY26DEC62300CE
+    assert labels["lane:a"] == "Buy Bank NIFTY DEC 62300 CE"      # old: Buy BANKNIFTY26DEC62300CE
     assert labels["lane:b"] == "Buy NIFTY 17th w NOV 25300 CE"       # a weekly names its day
     assert labels["lane:c"] == "Buy NAM-INDIA DEC 1140 CE"
     assert labels["lane:d"] == "Buy IREDA CE · no contract picked"   # old: Buy IREDA CE
@@ -39,3 +39,15 @@ def test_a_served_display_name_wins_and_a_stock_keeps_its_symbol():
         "NIFTY NOV 25300 CE (SIMULATED)"
     assert desk_view.contract_name("RELIANCE") == "RELIANCE"
     assert desk_view.contract_name(None) is None
+
+
+def test_an_index_root_is_said_as_its_plain_name_not_the_exchange_code():
+    """T-3915 reopened (live 19 Nov 2026): 'Buy NIFTYNXT50 DEC 72100 CE', 'Buy MIDCPNIFTY DEC 14100 CE' on Ideas."""
+    assert desk_view.contract_name("NIFTYNXT50" "26DEC72100CE", "NIFTYNXT50") == "NIFTY Next 50 DEC 72100 CE"
+    assert desk_view.contract_name("MIDCPNIFTY26DEC14100CE", "MIDCPNIFTY") == "Midcap NIFTY DEC 14100 CE"
+    assert desk_view.contract_name("MIDCPNIFTY26DEC14000PE", "MIDCPNIFTY", "MIDCPNIFTY DEC 14000 PE") == \
+        "Midcap NIFTY DEC 14000 PE"
+    assert desk_view.contract_name("SENSEX50" "26DEC120000CE", "SENSEX50") == "SENSEX 50 DEC 120000 CE"
+    # a name the trader already says stays as it is
+    assert desk_view.contract_name("SENSEX26D0382500CE", "SENSEX") == "SENSEX 3rd w DEC 82500 CE"
+    assert desk_view.contract_words("Buy MIDCPNIFTY26DEC14100CE now") == "Buy Midcap NIFTY DEC 14100 CE now"

@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import os
 import subprocess
@@ -179,18 +180,47 @@ def _hogs(n: int):
     return [subprocess.Popen([sys.executable, "-I", "-c", "while True: pass"]) for _ in range(n)]
 
 
+@contextlib.contextmanager
+def _own_cpus(n: int):
+    """This test's processes (the calibrations, the lane, the hogs: children inherit it) on ``n`` CPUs of their own.
+    Nightly 18 Nov (d04759cc): with a hog on EVERY CPU of the VM (20 at night) the load on the lane was whatever the
+    three other timing files running beside it left over, it changed between the two calibrations and the lane itself,
+    and the lane was judged 0.3 % over (0.2327 s at rest of 0.2321 s); and the hogs took the CPUs of those other timing
+    files for seconds (their own wall-clock bounds). On its own CPUs the load is exactly the hogs': one per CPU, so the
+    calibration and the lane are slowed alike, and the rest of the machine keeps its CPUs. Yields the hog count: one
+    per own CPU, or one per CPU of the machine where the affinity cannot be set (not Linux)."""
+    try:
+        allowed = sorted(os.sched_getaffinity(0))
+        os.sched_setaffinity(0, set(allowed[-n:]))
+    except (AttributeError, OSError):
+        yield os.cpu_count() or 2
+        return
+    try:
+        yield min(n, len(allowed))
+    finally:
+        os.sched_setaffinity(0, set(allowed))
+
+
 def test_a_real_lane_on_a_loaded_machine_passes_and_the_same_slow_lane_at_rest_fails(tmp_path):
+    with _own_cpus(2) as hog_count:
+        _real_lane(tmp_path, hog_count)
+
+
+def _real_lane(tmp_path, hog_count: int):
     cache = tmp_path / "cal.json"
     procs = 2
     work = lb._CAL_CODE   # the "lane": the same kind of CPU work as the calibration, two processes
     rest_cal = min(lb.calibrate(procs) for _ in range(3))
     lb.slowdown(rest_cal, "k", cache)
     budget = rest_cal * 1.5
-    # a slow lane at rest (three times the work): fails
+    # a slow lane (eight times the work): fails. 19 Nov (the release gate failed twice on a busy machine): the at-rest record
+    # is the fastest of three calibrations taken while the machine may still be busy, so it can read up to MAX_SLOWDOWN
+    # (4x) too slow and the budget up to 1.5 x 4 = 6x the true at-rest time; three times the work then passed. More
+    # than 6x the work fails whatever the load of the three calibrations was (the cap), and at rest as well.
     factor, _ = lb.slowdown(lb.calibrate(procs), "k", cache)
-    assert not lb.judge("lane", lb.calibrate(procs, work * 3), budget, factor)[0]
+    assert not lb.judge("lane", lb.calibrate(procs, work * 8), budget, factor)[0]
     # the same lane while every CPU is busy: slower by the wall clock, judged at rest it passes
-    hogs = _hogs(os.cpu_count() or 2)   # every CPU busy: about 2x slower, inside the 4x cap
+    hogs = _hogs(hog_count)   # every CPU the lane may use is busy: about 2x slower, inside the 4x cap
     try:
         time.sleep(0.5)
         before = lb.calibrate(procs)

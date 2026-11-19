@@ -36,14 +36,19 @@ from fundamentals.store import Store
 
 USER_AGENT = "MarketMind-research/1.0 (personal decision-support filing reader; low request rate; honours robots.txt)"
 BLOCK_STATUSES = frozenset({401, 403, 429, 451})
+# T-4067 (a 503 used to read as "no filings", silently): the site's own error is asked ONE more time after a pause, and
+# when it answers 5xx again the read is a named problem (FetchRefused SERVER_ERROR: counted per run in the job's
+# "refused" line, never "nothing listed"). Unlike a block it does not disable the source: the next run asks again.
+SERVER_ERROR_STATUSES = frozenset({500, 502, 503, 504})
+SERVER_RETRY_PAUSE_SECONDS = 5.0
 _CHALLENGE = re.compile(rb"captcha|cf-challenge|are you a robot|access denied|<input[^>]+type=[\"']?password",
                         re.IGNORECASE)
 MAX_BYTES = 25 * 1024 * 1024      # a filing PDF above this is skipped (recorded as too large), never streamed to disk
 
 
 class FetchRefused(Exception):
-    """The fetch did not happen: ``reason`` is DISABLED, SWITCHED_OFF, CAP_REACHED, ROBOTS_DISALLOW, BLOCKED or
-    TOO_LARGE."""
+    """The fetch did not happen: ``reason`` is DISABLED, SWITCHED_OFF, CAP_REACHED, ROBOTS_DISALLOW, BLOCKED,
+    SERVER_ERROR (the site answered 5xx twice) or TOO_LARGE."""
 
     def __init__(self, reason: str, detail: str = "") -> None:
         super().__init__(f"{reason}: {detail}" if detail else reason)
@@ -125,6 +130,18 @@ class PoliteFetcher:
         self.requests += 1
         return self.client.get(url, headers=headers or {})
 
+    def _send_retrying(self, source_id: str, cfg: SourceConfig, url: str, headers: dict | None = None) -> httpx.Response:
+        """One request; a 5xx answer is asked once more after a pause (counted against the daily cap like any request),
+        and a second 5xx is a named failure, never an empty result."""
+        resp = self._send(source_id, cfg, url, headers)
+        if resp.status_code in SERVER_ERROR_STATUSES:
+            self._admit(source_id)
+            self.sleep(max(cfg.pause_seconds, SERVER_RETRY_PAUSE_SECONDS))
+            resp = self._send(source_id, cfg, url, headers)
+            if resp.status_code in SERVER_ERROR_STATUSES:
+                raise FetchRefused("SERVER_ERROR", f"{source_id}: HTTP {resp.status_code} on {url}, also when asked again")
+        return resp
+
     def _refused(self, source_id: str, why: str) -> FetchRefused:
         self.store.disable_source(source_id, why, self.now())
         return FetchRefused("BLOCKED", f"{source_id}: {why}")
@@ -134,7 +151,7 @@ class PoliteFetcher:
         host = f"{parts.scheme}://{parts.netloc}"
         if host not in self._robots:
             parser = urllib.robotparser.RobotFileParser()
-            resp = self._send(source_id, cfg, f"{host}/robots.txt")
+            resp = self._send_retrying(source_id, cfg, f"{host}/robots.txt")   # RFC 9309: unreachable robots = do not crawl
             if resp.status_code in BLOCK_STATUSES:
                 raise self._refused(source_id, f"robots.txt answered HTTP {resp.status_code}")
             if resp.status_code >= 400:
@@ -156,7 +173,7 @@ class PoliteFetcher:
                 headers["If-None-Match"] = cached["etag"]
             if cached["last_modified"]:
                 headers["If-Modified-Since"] = cached["last_modified"]
-        resp = self._send(source_id, cfg, url, headers)
+        resp = self._send_retrying(source_id, cfg, url, headers)
         at = self.now()
         if resp.status_code in BLOCK_STATUSES:
             raise self._refused(source_id, f"HTTP {resp.status_code} on {url}")

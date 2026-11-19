@@ -38,6 +38,7 @@ OLD_REFUSED = [re.compile(p) for p in (
     r"^/api/ideas/api/ideas/alerts/delivery(?:/|$)",   # 6 Nov: new, owner-only from the start (T-3102 Chrome notification record)
     r"^/api/ideas/api/ideas/(?:jump-risk|companies)(?:/|$)",   # 17 Nov: new, owner-only from the start (T-3801 Research > Jump risk and Companies)
     r"^/api/ideas/api/ideas/mood(?:/|$)",   # 17 Nov: new, owner-only from the start (T-3747 the market mood, its four reads)
+    r"^/api/ideas/api/ideas/pretrade(?:/|$)",   # 18 Nov: new, owner-only from the start (T-3757 the check before you trade carries today's Room)
     r"^/api/ideas/api/operations/logs(?:/|$)",   # 12 Nov: new, owner-only from the start (T-3414 every service's log lines)
     r"^/api/ideas/api/system/kite-api(?:/|$)",   # 12 Nov: new, owner-only from the start (T-3418 the Kite API list and its switches)
     r"^/api/broker/zerodha/chart/view/mine(?:/|$)",   # 8 Nov: new, owner-only from the start (T-3272: the chart view with the owner's fills)
@@ -50,6 +51,8 @@ OLD_REFUSED = [re.compile(p) for p in (
     r"|evidence|history|paper-trades|paper-today|option-guide|paper-ledger/sessions|performance/records)(?:/|$)",
     r"^/api/ideas/api/ideas/ideas(?:/(?!(?:status|stock-profiles|why-quiet)(?:/|$))[^/]+(?:/.*)?)?$",
     r"^/api/trades/api/trades/active(?:/|$)", r"^/api/trades/api/trades/trades(?:/|$)",
+    r"^/api/trades/api/trades/dry-run(?:/|$)",   # 19 Nov: new (T-4130), owner-only from the start (the owner's dry-run orders and their simulated results)
+    r"^/api/broker/news/drishti(?:/|$)",   # 19 Nov: new (T-4119), owner-only from the start (the Drishti news view, a licensed feed)
     r"^/api/broker/(?:wealth/(?:recommendations|signals)|tickers/(?:alerts|crossovers|[^/]+/analysis))(?:/|$)",
 )]
 # 8 Nov: + desk/view, new and served stripped from the start (T-3266: the Desk's one prepared read holds the owner's

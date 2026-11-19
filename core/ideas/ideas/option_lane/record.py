@@ -318,9 +318,9 @@ def alerts_of(store, session: str) -> list[dict]:
 
 
 def session_setups(store, session: str) -> list[dict]:
-    """T-3405: the session's lane triggers the Desk counts as setups, one per trigger (its final decision):
-    {trigger_id, state, failed_check, symbol, event_id, bar_close_at, words, family, source, side, tradingsymbol, fired_at,
-    idea_id}. An
+    """T-3405: the session's lane triggers the Desk counts as setups, one per setup (its final decision; T-4016: twin
+    triggers folded, agree.one_per_setup): {trigger_id, state, failed_check, symbol, event_id, bar_close_at, words, family,
+    source, side, tradingsymbol, fired_at, idea_id}. An
     alert, or one not alerted for a trading check; a trigger that did not qualify (LOG_ONLY_CHECKS) or joined a same-side
     alert is the lane log's alone. Review A F-1: an alert also carries ``sent`` (its alert went out, or no confirmation
     step held it), ``held`` (its track's state: CONFIRMING / NOT_CONFIRMED / ..., None when it has none) and
@@ -342,7 +342,7 @@ def session_setups(store, session: str) -> list[dict]:
         row["sent"] = row["state"] == ALERTED and (row["held"] is None or bool(sent_at))
         last[row["trigger_id"]] = row
     skip = (*LOG_ONLY_CHECKS, SAME_SIDE_CHECK)
-    return [r for r in last.values() if r["state"] == ALERTED or r["failed_check"] not in skip]
+    return agree.one_per_setup([r for r in last.values() if r["state"] == ALERTED or r["failed_check"] not in skip], ALERTED)
 
 
 def alerted_family_count(store, session: str, family: str, root: str, side: str) -> int:

@@ -156,10 +156,12 @@ describe the retired WSL layout and are kept as history until each section is re
 | Every decision says NO_TRADE | Normal. Read the reasons in the Orchestrator. `DAILY_RISK_STATE_UNAVAILABLE` → the tracker container; `OPTION_*_UNAVAILABLE` → Kite login / before 09:15 |
 | DAILY_BUDGET_USED "Realised net loss today ₹… has used your daily budget ₹… (3 R)" | Information only (D-006, T-400): nothing is blocked and no order is placed. The daily budget is `daily_limit_r` x 1R, and 1R is your `risk_pct` x Kite start-of-day cash (GET /api/ideas/risk-day). You decide whether to trade on |
 | AI answers are slow or failing | Ignore during the session (advisory only, on demand: `scripts/mm.ps1 ai status`) |
-| Backtest stale / version mismatch on System > Health, cards say "Backtest not available" | A deploy changed an input of the backtest fingerprint (`gate_config_version`, `core/backtest/core/gate_store.py`; the status names the input). Advisory only since D-011: cards still reach Ready to take. `backtest_stale_rebuild` runs after each close; off-market run `backtest_run` now with the `jobs.cli run --job ... --force-session` pattern of section 7 (about 20 minutes, never in market hours) |
+| Backtest stale / version mismatch on System > Health, cards say "Backtest not available" | A deploy changed an input of the backtest fingerprint (`gate_config_version`, `core/backtest/core/gate_store.py`; the status names the input). Advisory only since D-011: cards still reach Ready to take. owner 19 Nov 2026: while `loop.stale_rebuild.on_deploy` is false (batches.yaml) no deploy, `backtest_stale_rebuild` or `backtest_run` rebuilds by itself and the previous results stay in use, labelled; start it by hand off-market with `python -m backtest.core.stale_check --rebuild --force` (docs/COMMANDS.md, Backtest rebuild by hand). With the switch true: `backtest_stale_rebuild` runs after each close; off-market run `backtest_run` now with the `jobs.cli run --job ... --force-session` pattern of section 7 (about 20 minutes, never in market hours) |
 | The stack is still up late (`rest_held` / `collector_rest_held` in `rest-log.jsonl`) | Read the chain summary (System > Jobs): usually a `critical: true` job failed or waits for a retry. Re-run it off-market with `--force-session`, or rest anyway with `mm rest <session>`; the next morning start catches the session up |
 | Disk or memory high | Disk: the watchdog warns at 60 GB free and fails at 10 GB; System > Storage reads Watch under 150 GB and Act now under 60 GB on its Data drive row (T-3889: the drive's own free space from the watchdog, never the VM disk; what fills it, days left and what the compaction gives back) (`deploy/ops.conf` DISK_WATCH_GB, DISK_WARN_GB; owner 16 Nov 2026); free space with `mm cleanup [-DryRun]` and the gate's `--cleanup`, never by deleting a volume. Memory: `docker stats --no-stream`; free the AI's memory with `ollama stop <model>`, not `mm ai off` (COMMANDS known problem 15); leftover test processes: `scripts/agent-scratch-cleanup.sh --processes`. Never `wsl --shutdown` inside the freeze |
 | Collector (live-signals) stream down in session | An alert, not an automatic restart: ticks lost in the gap are lost for good; its card says what a restart costs. T-3484: Docker never restarts the collector either (restart "no"): a crash in session stays an incident until the owner acts (`scripts\mm.ps1 start` starts it from its image); after a PC or Docker restart the watchdog's start step starts it by itself. Never deploy it in session. One dated exception (owner, 7 Nov 2026: "exception this sunday"): on Muhurat Sun 8 Nov 2026 only, `deploy/ops.conf` `COLLECTOR_SESSION_DEPLOY_ON` lets `scripts\mm.ps1 deploy collector <sha>` run inside the freeze (13:20-15:50) so a stream problem can be fixed that day. It costs the ticks until the collector is back and a back-fill, and the command prints and logs that. The gate is refused inside the freeze, so have the fix gated before 13:20 or pass `-NoGate '<reason>'`. Owner restart, rest and every other date stay refused. Emptied 12 Nov 2026 (T-3159): no collector change in the freeze on any date now |
+| The collector logs `Collector stalled`, market-data logs `Engine ticks read skipped` many times, or the collector's memory is near its limit (19 Nov 2026: at its 1 GiB limit it stalled for up to 20 s and one stall closed a healthy Kite socket: 24.5 s of ticks lost) | Nothing restarts it. Read its `/health` inside the container ("After a deploy" below): `receive` (pauses of the process counted in `stalls` / `last_stall`; the age of the newest frame, packet and fed tick tells a silent Kite from a busy collector), `loop_lag`, `disk.spool_fsync` (how long the disk took for the tick spool; it no longer waits on the event loop), `gap_refills` (the day's feed breaks and what was refilled) and `readiness.segments` (stocks and F&O each judged in their own session: stocks stop at their close, F&O is watched to its own). Memory: `docker stats --no-stream marketmind-prod-collector` against its 2g limit (compose.feed.yaml); raising it live needs the owner's word (`docker update --memory`, no restart) and the memory budget below. A pause is never read as a silent feed: the socket is closed only after `ws.stale_after_s` of silence the collector was awake to see |
+| An alert / log line says `<index> has had no ticks since HH:MM` (or `ticks arrive but its 1-minute series ends at HH:MM`); System > Data collection shows an act row for that index (T-4232, 19 Nov 2026) | The collector judges every recorded index spot (the engine's NIFTY 50 / NIFTY BANK / NIFTY FIN SERVICE and the six stream-only ones: MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX, NIFTYFPI, SENSEX50) in its own INDEX continuous session (`shared.session.index_feed_judged_from`; never frozen 15:15-15:35, never a weekend). Silent = no tick for `INDEX_SILENT_AFTER_S` (120 s) and a series behind = its newest closed bar trails the tick minute by `INDEX_SERIES_BEHIND_MIN` (3): both UNCALIBRATED (the tapes of 17-19 Nov hold every index with a longest gap of 3.4-4.1 s, 16-20.6 s over a reconnect). One WARN line, one CAPTURE_LOSS alert per index (`index_feed_check`, resolves by itself), and the minutes are refilled from Kite's candles (the engine's three through the gap refill; a stream-only index by reading its minutes through market-data and putting the ones its series lacks, a stream minute is never replaced). Read `index_feed` in the collector's `/health` (per index: last tick time, silence, series end, open incidents, the day's refills). Nothing restarts; a failed refill keeps the minutes marked missing (readers use Kite history) and is one WARN line |
 | Git says `Unable to create '...\.git\index.lock': File exists` | Another Git is running or one crashed. `Get-Process git -ErrorAction SilentlyContinue` must print nothing (wait, or restart the PC); then `Remove-Item .git\index.lock` in the MarketMind folder and repeat the command |
 
 ## 4. A deploy broke something — roll back
@@ -242,6 +244,14 @@ tree once it passed (room for the largest one only) and writes its receipt `rest
 changed. Off-market only (shared.session), at most every `deploy/ops.conf` `EXTERNAL_DRILL_EVERY_DAYS` (7) days after a
 passed drill; a failed one is tried again the next night, keeps its scratch folder for inspection and raises a plain
 incident (one `external_drill` line in `local-data/snapshots/nightly.jsonl`). Run it by hand off-market with `--force`.
+T-3789 (19 Nov 2026): a whole drill takes about 3 h and runs last in the 04:30 task, behind a snapshot of over 2 h, so a
+weekday night leaves it 90-115 min (17 Nov: stopped at the pre-open and written down as failed; 18 and 19 Nov: not
+started). It is now done in parts over the nights it needs: it starts when 30 min or more are left before the hold
+(`Nightly-Snapshot.ps1 -DrillMinMinutes`), is told that time (`--budget-minutes`), records every manifest folder that
+restored and verified at once (`continues` in the receipt) and, stopped for the market or its time, reads "restore
+drill in progress: N of M parts" (waiting, never failed). The next night restores only the remaining parts of the same
+copies while they are still on the drive (the drive keeps the newest 2), else it starts again with the newest; it
+passes only when every part of every kind passed, and a real fault fails it as before.
 
 What each backup holds, and which one a recovery needs (16 Nov 2026):
 
@@ -618,6 +628,9 @@ heavy) 4 CPUs / 4608 MB; OFF_HEAVY (off-market and a `JOBS_HEAVY_JOBS` job, back
 research_rules or fo_eod_load, runs in the container (`docker top`) or is still due in the after-close chain (scheduler
 state)) `JOBS_CPUS_HEAVY` 18 / `JOBS_MEMORY_HEAVY_MB` 12288 MB, the 14 Nov rebuild's config, never while Windows uses more
 than `JOBS_HEAVY_WINDOWS_RAM_MAX_PCT` (85 %, UNCALIBRATED) of its RAM (one `jobs_heavy_held` rest-log row per streak).
+T-3803: above that ceiling nothing new gets the heavy profile, but a container whose heavy job is running keeps its
+limits until the job ends (one `jobs_heavy_kept` row per streak, said on System > Health), and the ceiling turns a
+profile back only 10 minutes after the last change (no flip-flop); the SESSION profile is never held back by either rule.
 Memory and swap are set equal (no swap) and memory is lowered only once the container uses less than the new limit. The
 deploy's `--jobs-cpus` step gives the stale-cache rebuild the heavy profile off-market. The WSL VM (22 GB / 22 CPUs) is
 only the ceiling. Each watchdog run compares the running limit with that value and, only when they
@@ -952,21 +965,21 @@ restarted with less power for market hours so we have memory and cpu and ram for
 session, 22 GB / 16 CPUs at night (owner 14 Nov 2026; 20GB from 12 Nov 21:45, 12GB before), see "WSL VM size by the part
 of the day" below.
 
-| Container | Limit (compose) | Measured peak, MB (watchdog `memory.jsonl`, 28 Oct - 11 Nov, hourly) |
+| Container | Limit (compose) | Measured peak, MB (watchdog `memory.jsonl`, 28 Oct - 19 Nov, hourly and at each start) |
 |---|---|---|
-| ideas | 4g | 1759 (2708 before T-1417) |
+| ideas | 3584m (19 Nov: was 4g; the room the collector's 2g needs in the night VM, 1.96x its recorded peak) | 1830 (12 Nov; 2708 before T-1417) |
 | broker | 1g | 679 |
-| collector | 1g | 717 |
+| collector | 2g (19 Nov, owner: it reached 1g in session and stalled; set live 09:42, in compose from the next collector deploy) | 1485 (19 Nov 09:43-09:53, docker stats each minute after the raise, warm-up on the old code; 1013 of 1024 before it: measure again after the warm-up fix) |
 | market-data | 640m | 623 |
-| ai | 1g | 574 |
-| trades | 352m | 188 |
-| web | 512m | 182 |
-| **live services** | 8.5 GB of limits | **4722** |
+| ai | 1g | 751 (19 Nov) |
+| trades | 352m | 252 (17 Nov) |
+| web | 512m | 198 (12 Nov) |
+| **live services** | 9.0 GB of limits | **5818** |
 | jobs (backtests) | **dynamic (owner 14 Nov night)**: 4608m session / idle (compose), 12 GB + 18 CPUs set live for a heavy job; no swap, 12 workers (768 MB a worker, T-3480); WSL 22 GB ceiling | 12 workers measured 10 of 12 GB (T-3480) |
 | Docker engine, kernel, page cache | - | ~1024 reserved (UNCALIBRATED) |
 | test runs (gate, guards, Vitest) | - | 1536 headroom while a backtest runs; ~6 GB when none does |
-| **total of peaks** | | 4722 + 12288 + 1024 + 1536 = **19570 of 22528 MB** |
-| **total of limits (T-3379)** | 8672 + 12288 = 20960 | + 1024 Docker = **21984 of 22528 MB** |
+| **total of peaks** | | 5818 + 12288 + 1024 + 1536 = **20666 of 22528 MB** |
+| **total of limits (T-3379)** | 9184 + 12288 = 21472 | + 1024 Docker = **22496 of 22528 MB** (32 MB to spare: the next limit raised needs a bigger night VM or another limit lowered) |
 
 T-3379 (board review 12 Nov: the limits summed above the VM): every container's limit plus the Docker reserve must fit
 the VM; the owner chose a bigger VM over a lower jobs limit (14 Nov). The jobs row is budgeted at its heavy ceiling
@@ -987,8 +1000,24 @@ One function, `deploy/docker/rest_cycle.py` `do_vm_size`, does every switch, and
 (user environment `MM_WSL_VM_SWITCH=1`, the owner's PC; docs/COMMANDS.md). It never stops a container: it runs only with
 the whole stack already at rest, at two moments:
 1. **Morning start** (`mm start`, run by the watchdog at MORNING_START, the stack still resting): the session size, then
-   the stack starts. A stack that did not rest overnight (a deploy, a hand start) keeps its size for the day: one
-   refused row, never a stop of a running job or of the collector.
+   the stack starts. A stack that is already up at MORNING_START gets no start, so two more moments size it for the
+   session (19 Nov 2026: on 18 and 19 Nov a night release had the whole stack up before 08:00 and the VM kept the night
+   size all session):
+   - **a deploy that starts the resting stack** (`mm deploy` -> `rest_cycle.py vm-size --wake`, before anything
+     starts, so nothing is stopped): the session size once the night's last rest time is over (NIGHTLY_RUN_MINUTES
+     before the morning start, 06:00: no rest can follow, so that stack is the session's); before it the night size
+     stays, for the heavy night jobs. Only when the switch failed and Docker does not answer does the deploy stop,
+     with nothing started;
+   - **the minutes before the morning start** (`align_step` in the watchdog -> `scripts\mm.ps1 vm-align`, once per
+     session morning, from WSL_VM_SWITCH_MINUTES + 5 min before MORNING_START until WSL_VM_SWITCH_MINUTES before it,
+     07:45-07:50): a stack that is up on another size is stopped the way the night rest stops it (both projects),
+     then the morning start runs (the switch, then everything up from the desired-stack record), so the collector is
+     back before the session window as on any morning. Refused, with nothing stopped (one `vm_align` row), while a
+     deploy, the snapshot, an external copy, a backtest rebuild, any job in the jobs container, a test run in WSL or
+     a container outside the production stack is going, and at any other time of day. The launch counts as the
+     morning's start attempt: the 08:00 start waits for it and takes over when it did not bring the stack up.
+   Inside the session window nothing ever restarts: the watchdog's warning and the `wsl-vm-size` incident say what was
+   tried, that the owner has no step today, and when the next automatic moment is.
 2. **Night rest** (`mm rest`, after the whole after-close chain, the stack just stopped): the night size, then the
    nightly suite. The chain's heavy jobs therefore run on the session size: their heavy profile is held (OFF_IDLE, one
    `jobs_heavy_held` row) because it is granted only on the night size (review 17 Nov 2026: a switch after the

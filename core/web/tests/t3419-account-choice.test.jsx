@@ -70,8 +70,10 @@ describe('T-3419 Trades honours the choice', () => {
   it('A or B: one account\'s three tiles; Both: each account\'s own tiles, named, never one total', () => {
     expect(totalsKpis({state: 'ok', ...one(300, 100)}).map(t => t.label)).toEqual([TODAY_LABEL, 'Open P&L', 'Net this week']);
     const both = totalsKpis({state: 'ok', accounts: [{account: CHOICES[0], ...one(-700, 9000)}, {account: CHOICES[1], ...one(3400, 1500)}]});
-    expect(both.map(t => t.label)).toEqual([`${TODAY_LABEL} · Account A`, 'Open P&L · Account A', 'Net this week · Account A',
-      `${TODAY_LABEL} · Account B (main)`, 'Open P&L · Account B (main)', 'Net this week · Account B (main)']);
+    // T-3811 (19 Nov): the account's letter LEADS the label (a name at the end was cut off the tile); its name leads the help
+    expect(both.map(t => t.label)).toEqual([`A: ${TODAY_LABEL}`, 'A: Open P&L', 'A: Net this week',
+      `B: ${TODAY_LABEL}`, 'B: Open P&L', 'B: Net this week']);
+    expect(both.map(t => t.help.split('. ')[0])).toEqual(['Account A', 'Account A', 'Account A', 'Account B (main)', 'Account B (main)', 'Account B (main)']);
     expect(both.map(t => t.numeric)).toEqual([-700, 9000, -1400, 3400, 1500, 6800]);   // the server's figures, none added
     expect(new Set(both.map(t => t.id)).size).toBe(6);
   });
@@ -91,7 +93,7 @@ describe('T-3419 Trades honours the choice', () => {
     const notes = {state: 'ok', accounts: [{account: CHOICES[0], state: 'ok', given_back: 45002, best: 75002},
       {account: CHOICES[1], state: 'ok', given_back: 83207, best: 2500}]};
     const tiles = extraKpis({scope: 'both', notes}).filter(t => t.id.startsWith('givenback'));
-    expect(tiles.map(t => [t.id, t.label])).toEqual([['givenback-a', 'Given back · Account A'], ['givenback-b', 'Given back · Account B (main)']]);
+    expect(tiles.map(t => [t.id, t.label])).toEqual([['givenback-a', 'A: Given back'], ['givenback-b', 'B: Given back']]);   // T-3811
     expect(tiles[1].value).not.toBe(tiles[0].value);                                        // never one account's best for the other
     expect(tiles[1].change).toContain('2,500');                                              // B's own best, not A's 75,002
     const one = extraKpis({scope: 'other', notes: {state: 'ok', given_back: 45002, best: 75002}}).find(t => t.id === 'givenback');

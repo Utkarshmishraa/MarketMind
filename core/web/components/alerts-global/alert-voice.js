@@ -11,7 +11,8 @@
 //   system   system health: a service down, live data lost, Kite login    a LOW DOUBLE PULSE, same pitch
 //            (owner 17 Nov 2026: a service down or lost live data sounds too, in session and off it)
 // Several alerts of one family arriving together are said as one line; your trades always first; a trade alert left
-// or system alert left unacknowledged repeats after REPEAT_MS (bounded); ideas and watch changes never repeat. Settings live in this browser
+// or system alert that PROTECTS MONEY (REPEATING_TRADE_EVENTS, system health) left unacknowledged repeats after REPEAT_MS
+// (bounded); target hits, other trade news, ideas and watch changes are said ONCE. Settings live in this browser
 // (localStorage VOICE_PREFS_KEY; the one on / off stays mia-fx-prefs). Pure helpers first, the small browser player last.
 // Decision support only: nothing here acknowledges, orders or hides an alert.
 import {parseTradingsymbol, formatStrike} from '@/lib/personal-trades';
@@ -238,10 +239,25 @@ export function drainVoice(q, {fired, isAcked, muted, now, freshMs, prefs = read
   return {changed: true, said: utt};
 }
 export const REPEAT_FAMILIES = Object.freeze(['trade', 'system']);
-/** After a trade or system line is said: each of its alerts is said again after REPEAT_MS while unacknowledged. Pure on `repeats`. */
+/** THE one place that says which alerts repeat while unacknowledged. Owner report 19 Nov 2026 15:15 IST ("same alert
+ *  multiple times right now for bank nifty": a target 3 hit on his own future was said five times a minute apart): only
+ *  an alert that PROTECTS MONEY repeats: a stop or trailing stop hit, a stop near, an exit that is due now (plan exit
+ *  reached or overdue, time or expiry exit), a leg that is hard to exit, positions or prices not being watched. Event
+ *  names are the alerts-fx effect events (lib/desk-logic/alerts-fx.js alert_types; a trailing stop hit is STOP_HIT).
+ *  A target hit (good news, nothing at risk), a position added, an entry found or reached, levels updated, a personal
+ *  trade opened, an early-exit warning, plan exit near and every other informational trade alert are said ONCE.
+ *  System health alerts (family 'system') repeat as before. */
+export const REPEATING_TRADE_EVENTS = Object.freeze(new Set(['STOP_HIT', 'STOP_APPROACHING', 'PLAN_EXIT_REACHED', 'PLAN_EXIT_OVERDUE',
+  'TIME_EXIT', 'EXPIRY_EXIT', 'HARD_TO_EXIT', 'WATCH_LOST', 'MONITORING_FAILED', 'QUOTE_STALE']));
+/** Whether this alert is said again while it stays unacknowledged (see REPEATING_TRADE_EVENTS). Pure. */
+export function repeatsWhileOpen(e) {
+  const family = familyOf(e);
+  return family === 'system' || (family === 'trade' && REPEATING_TRADE_EVENTS.has(e.event));
+}
+/** After a trade or system line is said: each of its alerts that protects money is said again after REPEAT_MS while unacknowledged. Pure on `repeats`. */
 export function noteRepeat(repeats, utt, now) {
   if (!utt || !REPEAT_FAMILIES.includes(utt.family) || utt.repeat) return;
-  for (const e of utt.effects) if (!repeats.has(e.id)) repeats.set(e.id, {eff: e, plays: 0, next: now + REPEAT_MS});
+  for (const e of utt.effects) if (repeatsWhileOpen(e) && !repeats.has(e.id)) repeats.set(e.id, {eff: e, plays: 0, next: now + REPEAT_MS});
 }
 /** The alerts due to be said again now, one family per line (trade first; each alert at most REPEAT_MAX times);
  *  acknowledged or closed ones are dropped. `isOpen(id)` = still listed and not acknowledged. The line or null. Pure on `repeats`. */

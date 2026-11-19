@@ -7,12 +7,14 @@ import { DASH, enumLabel, isNum, lakhs, price, strike as fmtStrike } from './lib
 import { expiryDay } from './model';
 import { fixed } from '@/lib/ui-core/money.js';
 import { TIMELINE_PCR_WINDOW, pcrBand } from './lib/labels';
-import { PCR_ALL_WORDS, PCR_ATM5_WORDS, WALLS_CAVEAT, pcrWords } from './options-model';
+import { NOT_TRADED, NOT_TRADED_MORE, PCR_ALL_WORDS, WALLS_CAVEAT, pcrLine, untradedNearPrice } from './options-model';
+import { NO_TRADES, readMark } from './lib/read-marks';
 import { hmText } from '@/lib/market-calendar';
 import { chainWalls } from '@/lib/option-context';
 import { tradingWindow } from '@/lib/trading-window';
 import { useServedSchedule } from '@/hooks/query-core';
 import Icon from '@/components/ui/Icon';
+import { indexName } from '@/lib/indices';
 
 // 17 Nov live check: with no OI payload (Kite logged out, right after a restart) the share object came without its
 // figures and the tile read "calls undefined % : puts undefined %". No figures = no text (the tile shows a dash).
@@ -96,7 +98,7 @@ export function OiTimeline({ points, mode, symbol, expiry = null }) {
   const schedule = useServedSchedule();
   const win = timelineWindow(schedule, points);
   const pts = sessionPoints(points, expiry, schedule ? win : null);
-  if (!pts.length || !win) return <EmptyState state="waiting" what={`intraday snapshots of the session for ${symbol}`} />;
+  if (!pts.length || !win) return <EmptyState state="waiting" what={`intraday snapshots of the session for ${indexName(symbol)}`} />;
   const START = win.start, END = win.end, TICKS = timelineTicks(win);
   const W = 640, H = 210, L = 52, R = 52, T = 22, B = 32, cw = W - L - R, ch = H - T - B;
   const series = timelineSeries(pts, mode);
@@ -132,7 +134,7 @@ export function OiTimeline({ points, mode, symbol, expiry = null }) {
         {!h && <span className={s.muted}>(latest point; hover the chart to inspect)</span>}
       </div>
       <div className={s.chartBox}>
-        <svg viewBox={`0 0 ${W} ${H}`} className={s.chart} role="img" aria-label={`${symbol} intraday OI timeline`}>
+        <svg viewBox={`0 0 ${W} ${H}`} className={s.chart} role="img" aria-label={`${indexName(symbol)} intraday OI timeline`}>
           {[0, 0.33, 0.66, 1].map(f => (
             <g key={f}>
               <line x1={L} x2={W - R} y1={T + f * ch} y2={T + f * ch} stroke="var(--border)" strokeDasharray="2,2" />
@@ -220,7 +222,7 @@ export function StrikeOiBars({ rows, atm, spot, maxPain, mode, range, symbol }) 
   const [box, boxWidth] = useBoxWidth();
   const shownRange = fitRange(range, boxWidth);
   const vis = visibleStrikes(rows, atm, shownRange);
-  if (!vis.length) return <EmptyState state="waiting" what={`strike option data for ${symbol}`} />;
+  if (!vis.length) return <EmptyState state="waiting" what={`strike option data for ${indexName(symbol)}`} />;
   const val = (v) => (isNum(v) ? v : 0);
   let max = 1;
   vis.forEach(r => {
@@ -259,7 +261,7 @@ export function StrikeOiBars({ rows, atm, spot, maxPain, mode, range, symbol }) 
       </div>
       {shownRange < range ? <p className={s.tiny} data-testid="oi-bars-fit">ATM ± {shownRange} shown to fit this screen; wider screens show ± {range}</p> : null}
       <div className={s.chartBox} ref={box}>
-        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${symbol} strike OI bars`}>
+        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${indexName(symbol)} strike OI bars`}>
           {vis.map((r, i) => {
             const x = 10 + i * colW;
             let yc = base, yp = base;
@@ -314,6 +316,18 @@ export function ChartPair({ children }) {
   </div>;
 }
 
+/**
+ * T-4225 (live 19 Nov 2026, BANKEX: 'Most put positions at 71700 · clear lead' and 'Puts vs calls 1.14' on a chain with no
+ * trades near the price; the top tiles were right): the page's one read-marks reading (lib/read-marks.js, the tiles'
+ * rule: options-model untradedNearPrice) decides whether this card may state its walls and ratio. -> {untraded, walls,
+ * ratio} where a figure that may not be stated is 'Not traded' with the reason, never a number.
+ */
+export function oiFigures(d) {
+  const mark = readMark(d);
+  const untraded = mark?.word === NO_TRADES || untradedNearPrice(d);
+  return { untraded, mark, said: NOT_TRADED };
+}
+
 export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
   const [mode, setMode] = useState('total');
   const [smode, setSmode] = useState('composite');
@@ -322,10 +336,12 @@ export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
   const walls = chainWalls(d);   // T-2507 audit M9: the one walls reader
   const pressure = d.pressure || null;
   const pt = pcrTone(d.pcr);
+  const { untraded, said } = oiFigures(d);
+  const sameWall = Boolean(walls.put && walls.call && walls.put.strike === walls.call.strike);   // T-4229: said once
   return (
     <div className={s.column}>
       <div className={s.colHead}>
-        <span className={s.colTitle}><Icon name="bolt" size={13} /> {symbol}</span>
+        <span className={s.colTitle}><Icon name="bolt" size={13} /> {indexName(symbol)}</span>
         <span className={`${s.mono} ${s.small}`}>Price {price(d.spot_price, 1)}{d.expiry ? ` · expiry ${expiryDay(d.expiry)}` : ''}</span>
       </div>
       <DataStateBar data={data} error={error} loading={loading} session={session} now={now}
@@ -334,21 +350,25 @@ export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
         {/* T-3813 (owner 17 Nov 2026: the top tiles said "positions", these said "OI", "PCR", "ATM ±20" for the same
             figures): the page's one vocabulary (options-model: Puts vs calls over all recorded strikes, Most put / call
             positions at); the terms are explained once, in the page's glossary */}
-        <Stat label={`Puts vs calls · ${PCR_ALL_WORDS}`} value={fixed(d.pcr, 2)} tone={pt.tone}
-          sub={[pcrWords(d.pcr), isNum(d.pcr_atm_5) ? `${PCR_ATM5_WORDS}: ${fixed(d.pcr_atm_5, 2)}` : ''].filter(Boolean).join(' · ') || DASH} />
-        <Stat label="Share of open positions" value={oiShareText(pressure) || DASH}
-          sub={oiShareText(pressure) ? `over ${PCR_ALL_WORDS}` : 'Not reported'} />
-        <Stat label="Most put positions at" value={walls.put ? fmtStrike(walls.put.strike) : DASH} sub={wallSub(walls.put)} />
-        <Stat label="Most call positions at" value={walls.call ? fmtStrike(walls.call.strike) : DASH} sub={wallSub(walls.call)} />
+        <Stat label={`Puts vs calls · ${PCR_ALL_WORDS}`} value={untraded ? 'Not traded' : fixed(d.pcr, 2)} tone={untraded ? undefined : pt.tone}
+          sub={untraded ? said : pcrLine(d.pcr, d.pcr_atm_5) || DASH} />
+        <Stat label="Share of open positions" value={untraded ? 'Not traded' : oiShareText(pressure) || DASH}
+          sub={untraded ? said : oiShareText(pressure) ? `over ${PCR_ALL_WORDS}` : 'Not reported'} />
+        {sameWall && !untraded
+          ? <Stat label="Most put and call positions at" value={fmtStrike(walls.put.strike)} sub="the same strike has the most of both" />
+          : <>
+            <Stat label="Most put positions at" value={untraded ? 'Not traded' : walls.put ? fmtStrike(walls.put.strike) : DASH} sub={untraded ? said : wallSub(walls.put)} />
+            <Stat label="Most call positions at" value={untraded ? 'Not traded' : walls.call ? fmtStrike(walls.call.strike) : DASH} sub={untraded ? said : wallSub(walls.call)} />
+          </>}
       </div>
-      {walls.put || walls.call ? <p className={s.caveat}>{WALLS_CAVEAT}</p> : null}
+      {untraded ? <p className={s.caveat}>{NOT_TRADED_MORE}</p> : walls.put || walls.call ? <p className={s.caveat}>{WALLS_CAVEAT}</p> : null}
       <ChartPair>
-      <Panel title={`${symbol} intraday OI timeline (${timelineSumWords(d.timeline)})`}
+      <Panel title={`${indexName(symbol)} intraday OI timeline (${timelineSumWords(d.timeline)})`}
         actions={<BtnGroup label="Timeline mode" value={mode} onChange={setMode} options={[['total', 'Total'], ['change', 'Change'], ['diff', 'Net diff']]} />}>
         {d.timeline_status ? <p className={s.watch}>{d.timeline_status}</p> : null}
         <OiTimeline points={d.timeline} mode={mode} symbol={symbol} expiry={d.expiry || null} />
       </Panel>
-      <Panel title={`${symbol} strike OI (ATM ±${range} strikes)`}
+      <Panel title={`${indexName(symbol)} strike OI (ATM ±${range} strikes)`}
         actions={<div className={s.headerGroup}>
           <BtnGroup label="Strike chart mode" value={smode} onChange={setSmode}
             options={[['composite', 'Change + Total', 'Change stacked on total OI'], ['change', 'OI Change'], ['total', 'Total OI']]} />

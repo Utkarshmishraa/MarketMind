@@ -137,6 +137,9 @@ def to_legacy_page(body: dict) -> dict:
 # most _timeout(); (2) after a call that did not answer, ai is not asked again for AIAD_RETRY_SECONDS: the stored
 # headlines are served at once, labelled STALE with the same reason. One retry per window finds ai back.
 AIAD_RETRY_SECONDS = 60.0
+# T-4217 (live 19 Nov 2026, 16:05-16:22: ai answered HTTP 429 to the broker's reads and News printed "No configured news
+# sources responded"): a 429 is ai's budget per calling service, not a failure of its news; the page says so in these words
+SLOW_DOWN = "the AI service asked us to slow down"
 _DOWN: dict[str, Any] = {}          # {"until": monotonic deadline, "why": reason}
 _POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="aiad-news")
 
@@ -168,6 +171,13 @@ def _from_aiad(params: dict) -> tuple[dict | None, str]:
         _DOWN.update(until=time.monotonic() + AIAD_RETRY_SECONDS, why=why)
         return None, why
     _DOWN.clear()
+    if response.status_code == 429:   # T-4217: ai's budget per calling service; ask again after its Retry-After, serve what we hold
+        try:
+            wait = min(60.0, max(1.0, float(getattr(response, "headers", {}).get("Retry-After") or AIAD_RETRY_SECONDS)))
+        except (TypeError, ValueError, AttributeError):
+            wait = AIAD_RETRY_SECONDS
+        _DOWN.update(until=time.monotonic() + wait, why=SLOW_DOWN)
+        return None, SLOW_DOWN
     if response.status_code != 200:
         return None, f"AI service refused the news read (HTTP {response.status_code})"
     try:
@@ -239,6 +249,12 @@ def _page(params: dict) -> tuple[dict | None, str]:
     try:
         page = _PAGES.get(key).value
     except _NoPage as exc:
+        held = _PAGES.peek(key) if str(exc) == SLOW_DOWN else None
+        if held is not None:   # T-4217: the last page ai gave, labelled, beats the old store (empty since its writer went)
+            at = held.measured_at.isoformat(timespec="seconds")
+            return {**held.value, "items": list(held.value["items"]),
+                    "freshness": {**held.value["freshness"], "status": "STALE",
+                                  "reason": f"{SLOW_DOWN}: showing the last headlines it gave, read {at}"}}, ""
         return None, str(exc)
     return {**page, "items": list(page["items"])}, ""
 
@@ -280,6 +296,7 @@ def _stored(reason: str, **kw: Any) -> dict:
     payload["freshness"] = {"status": "STALE", "source": "server-store",
                             "asOf": market_feed.stored_as_of(),
                             "reason": f"{LOCAL_COPY_NEWS} (read-only)" if local
+                            else f"{reason}: showing stored headlines (read-only)" if reason == SLOW_DOWN
                             else f"{reason}; showing the last stored headlines (read-only)", "contract": None}
     return payload
 
@@ -289,17 +306,21 @@ FILTERS_NEED_AI = "the category, severity, official, source and sector filters n
 
 def list_news(region: str, large_only: bool, include_us_macro: bool, min_sources: int, offset: int, limit: int,
               force: bool, window_hours: int = 72, linked_only: bool = False, about: str = "", category: str = "",
-              severity: str = "", official_only: bool = False, source: str = "", sector: str = "") -> dict:
+              severity: str = "", official_only: bool = False, source: str = "", sector: str = "",
+              owner: bool = False) -> dict:
     """market_feed.list_news's signature and payload (the /news route and consolidation call it), plus T-3099's filters:
     region WORLD, linked_only (names a stock), about (comma-separated symbols or names); T-3611 step 8: category, severity,
-    official_only, source, sector (ai's marks; a set one is sent, so the default page keeps its cache key)."""
+    official_only, source, sector (ai's marks; a set one is sent, so the default page keeps its cache key).
+    T-4067: ``owner`` (the web front door's owner mark, knowledge_controller) adds the owner-only sources' stories (BSE) to
+    ai's page; it is sent only when true, so the public page keeps its cache key and never holds them."""
     kw = dict(region=region, large_only=large_only, include_us_macro=include_us_macro, min_sources=min_sources,
               offset=offset, limit=limit, force=False, window_hours=window_hours, linked_only=linked_only, about=about)
     marked = {k: v for k, v in (("category", category), ("severity", severity), ("source", source), ("sector", sector))
               if v} | ({"official_only": "true"} if official_only else {})
     query = {"region": region, "large_only": str(bool(large_only)).lower(),
              "include_us_macro": str(bool(include_us_macro)).lower(), "min_sources": min_sources,
-             "window_hours": window_hours, "linked_only": str(bool(linked_only)).lower(), "about": about, **marked}
+             "window_hours": window_hours, "linked_only": str(bool(linked_only)).lower(), "about": about, **marked,
+             **({"owner": "true"} if owner else {})}
     page, why = _page({**query, "offset": offset, "limit": min(limit, MAX_PAGE)})
     if page is None:
         stored = _stored(why, **kw)
@@ -358,11 +379,13 @@ def get_drishti_intelligence(days: int) -> tuple[int, dict]:
     return _relay("/v1/news/drishti/intelligence", {"days": days}, timeout=DRISHTI_VIEW_TIMEOUT)
 
 
-def get_news_item(item_id: str, force: bool) -> dict | None:
-    """One story's detail: ai's story by dedup key, else the stored legacy item (old ids are kept as evidence)."""
+def get_news_item(item_id: str, force: bool, owner: bool = False) -> dict | None:
+    """One story's detail: ai's story by dedup key, else the stored legacy item (old ids are kept as evidence).
+    T-4067: ``owner`` lets ai serve an owner-only source's story (BSE); without it ai answers 404 for one."""
     if ai_gateway.configured() and len(item_id) == 32:
         try:
-            response = ai_gateway.request("GET", f"/v1/news/items/{item_id}", timeout=_timeout())
+            response = ai_gateway.request("GET", f"/v1/news/items/{item_id}", params={"owner": "true"} if owner else None,
+                                          timeout=_timeout())
             if response.status_code == 200:
                 item = to_legacy_item(response.json())
                 return {**item, "aiAnalysis": {

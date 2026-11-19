@@ -17,8 +17,8 @@ import {kiteDisplayName, kiteSymbol, parseTradingsymbol} from '../../lib/persona
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const price = (v) => (num(v) === null ? null : fmtCore.price(v));
 
-/** An Alert box row that asks the owner to act now: the server-made `actNow` flag (alert-box.js), never data or service rows. */
-export const isActNow = (item) => Boolean(item && item.actNow === true && item.kind !== 'system');
+/** An Alert box row that asks the owner to act now: the server-made `actNow` flag (alert-box.js), a data-feed row (positions, checks) never carries it; a service or news-source alert carries it only when the Ideas page lists it under Take now. */
+export const isActNow = (item) => Boolean(item && item.actNow === true);
 
 /** Where an alert opens: your trade on Trades, any other on its Ideas card. */
 export const hrefOf = (item) => (item?.trade ? item.trade : item?.desk ? alertsHref(item.focus || item.id) : null);

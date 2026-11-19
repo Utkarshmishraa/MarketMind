@@ -8,10 +8,12 @@
 // Each stock's move today is on its row. Counting and wording only: stories, tickers and India channels come from the
 // server; moves from Kite / the price read.
 import type {NewsPageBody} from '@/hooks/useNews';
+import {storedReadWhy} from './intel';
 import {failedSources, failureCounts, type FailedSource, type StoryView} from './model';
 import {type NewsView, type SymbolRow} from './priority';
 
-type Body = NewsPageBody & {fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: unknown[]; sources?: unknown[]}};
+type Body = NewsPageBody & {fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: unknown[]; sources?: unknown[]};
+  freshness?: {source?: string | null; reason?: string | null} | null};
 export interface NewsKpi {
   id: string; label: string; value: string | null; unit?: string; change?: string; changeValue?: number; changeKind?: 'price' | 'money';
   reason?: string; loading?: boolean;
@@ -21,6 +23,13 @@ export interface NewsKpi {
   failures?: FailedSource[];
   outlets?: number | null;
   asOf?: string | null; staleAfterS?: number; state?: 'ok' | 'act' | 'crit' | 'dec' | 'info'; help: string; source: string;
+}
+
+/** T-4218 (live 19 Nov 2026: "Partial · 2 failed" named nothing): the failed feeds by name, the first three and how many
+ *  more. The tile's line has room for "2 failed" only, so the names are in its hover; the drawer names each source with
+ *  its reason. */
+export function failedNamesLine(failures: ReadonlyArray<FailedSource>): string {
+  return `${failures.slice(0, 3).map((f) => f.source).join(', ')}${failures.length > 3 ? ` +${failures.length - 3} more` : ''}`;
 }
 
 /** The stale limit of the feed: it is re-read every minute; 15 minutes without a fetch is stale. */
@@ -67,9 +76,11 @@ export interface NewsKpiInput {
   failed?: boolean;
   now?: number;
   closed?: boolean;
+  /** T-3952: set when the window holds more stories on your names than the names read took (`read` of `total`) */
+  namesCut?: {read: number; total: number};
 }
 
-export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {stories, view, mineState = 'ok', aiOff = false, aiBusy = '', failed = false, now = Date.now(), closed = false}: NewsKpiInput): NewsKpi[] {
+export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {stories, view, mineState = 'ok', aiOff = false, aiBusy = '', failed = false, now = Date.now(), closed = false, namesCut}: NewsKpiInput): NewsKpi[] {
   const bodies = pages.filter(Boolean) as Body[];
   const first = bodies[0];
   const [[i0, l0, h0, s0], [i1, l1, h1, s1], [i2, l2, h2, s2], [i3, l3, h3, s3], [i4, l4, h4, s4]] = IDS;
@@ -81,12 +92,15 @@ export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {storie
   const ing = first.ingestion || {};
   const failures = failedSources(ing, first.fetchedAt);
   const outlets = ing.sourceCount === undefined ? null : Number(ing.sourceCount);
-  const feed = aiOff ? ['Stored', 'AI is off', 'act'] : ing.refreshing ? ['Refreshing', 'reading sources', 'info']
+  // T-3953: a read answered from the older stored headlines is never "OK all read"; the tile says why in the page's words
+  const stored = first.freshness?.source === 'server-store';
+  const feed = aiOff ? ['Stored', 'AI is off', 'act'] : stored ? ['Stored', storedReadWhy(first.freshness?.reason).short, 'act']
+    : ing.refreshing ? ['Refreshing', 'reading sources', 'info']
     : failures.length ? ['Partial', `${failures.length} failed`, 'act']
       : aiBusy ? ['OK', aiBusy, 'info'] : ['OK', outlets ? `${outlets} outlets` : 'all read', 'ok'];
   // T-3814 (owner 17 Nov 2026: "Partial · 2 failed" said nothing): the tile's hover names the kinds that failed; its
   // drawer names each source, why, its last good answer and what the reader misses
-  const failedWhat = failures.length && !aiOff && !ing.refreshing ? `Failed: ${failureCounts(failures)} · open for each source and what it costs` : undefined;
+  const failedWhat = failures.length && !aiOff && !ing.refreshing ? `Failed: ${failedNamesLine(failures)} (${failureCounts(failures)}) · open for each source and what it costs` : undefined;
   const feedKpi: NewsKpi = {id: i4, label: l4, value: feed[0], change: feed[1], reason: failedWhat, state: feed[2] as NewsKpi['state'], help: h4, source: s4, failures, outlets, ...base};
   const marketKpi: NewsKpi = {id: i2, label: l2, value: String(view.market.length), unit: view.market.length === 1 ? 'story' : 'stories', state: 'info', help: h2, source: s2, ...base};
   const newest = agoParts(newestOf(stories), now);
@@ -101,7 +115,9 @@ export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {storie
   const count = (id: string, label: string, help: string, source: string, rows: ReadonlyArray<SymbolRow>, tone: NewsKpi['state']): NewsKpi =>
     (mineState === 'none' ? {id, label, value: null, reason: noneWhy, help, source, ...base}
       : {id, label, value: String(rows.length), unit: rows.length === 1 ? 'stock' : 'stocks',
-        change: `${stories_(rows)} ${stories_(rows) === 1 ? 'story' : 'stories'}`, state: rows.length ? tone : 'info', help, source, ...base});
+        change: `${stories_(rows)} ${stories_(rows) === 1 ? 'story' : 'stories'}`, state: rows.length ? tone : 'info', help, source, ...base,
+        // T-3952: counted from the newest stories only when the window holds more than the names read takes
+        ...(namesCut ? {reason: `Counted from the newest ${namesCut.read} of ${namesCut.total} stories on your names in this window`} : {})});
   // a line that says "no story" is not a stock in the news
   return [count(i0, l0, h0, s0, view.mine.filter((r) => r.stories.length), 'act'), count(i1, l1, h1, s1, view.watch, 'dec'), marketKpi, newestKpi, feedKpi];
 }
@@ -174,7 +190,10 @@ export function newsCardPlan(view: NewsView, input: CardPlanInput): CardPlan[] {
   const mineNone = mineState === 'loading' ? 'Reading your positions, holdings and ideas…'
     : mineState === 'none' ? 'Your positions, holdings and ideas could not be read, so no story is matched to them.'
       : 'No story shown names a stock you hold, trade, watch or have an idea on.';
-  const mine = view.mine.length ? {id: 'mine', title: titled('Your trades and holdings', view.mine.length), urgency: 'act' as const, count: view.mine.length, rows: view.mine, footer}
+  // T-3968 (17 Nov: the KPI said '6 stocks', this card '· 15'): the card counts what its KPI counts, your stocks with
+  // a story; the quiet ones stay on its 'No news' line and are not a count of news
+  const told = view.mine.filter((r) => r.stories.length).length;
+  const mine = view.mine.length ? {id: 'mine', title: told ? titled('Your trades and holdings', told) : 'Your trades and holdings', urgency: 'act' as const, ...(told ? {count: told} : {}), rows: view.mine, footer}
     : {id: 'mine', title: 'Your trades and holdings', urgency: 'act' as const, line: mineState === 'ok' ? emptyLine(input, mineNone) : mineNone, footer};
   return [mine,
     section('watch', 'Today’s ideas', 'watch', view.watch.length, {rows: view.watch}, input, 'No story shown names a stock of today’s ideas.'),

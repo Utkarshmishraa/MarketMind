@@ -82,6 +82,22 @@ describe('the selected idea case (owner 9 Nov: restored)', () => {
     expect(noteState({available: false, ai_off: true, reason: 'AI is off: start it on System'})).toBe('off');
     expect(text(render(<AiNoteView body={{available: false, withheld: true, reason: 'AI text withheld: it mentioned sizing wording.'}} />))).toContain('withheld');
   });
+
+  it('T-3920: the opened AI card says the AI label once, and a missing note says why once', () => {
+    // the card grid draws the card's face and, opened ("more"), the whole note under it. Old code: both carried the
+    // 'AI · qwen3:8b (local model) · not advice' line, and a pending or off note said its one line twice
+    const ready = {available: true, ai: true, provider: 'local Qwen', text: 'Why it fired: a breakout above the high. What to check: the stop.'};
+    const opened = body => render(<><AiNoteView body={body} brief /><AiNoteView body={body} under /></>);
+    expect(opened(ready).match(/data-ai-label="on"/g)).toHaveLength(1);
+    expect(text(opened(ready))).toContain('What to check: the stop.');
+    const ai = ideaCards(IDEA, {now: NOW}).find(c => c.id === 'ai');
+    expect(ai.body.props).toMatchObject({brief: true});
+    expect(ai.full.props).toMatchObject({under: true});
+    const pending = opened({available: false, pending: true});
+    expect(pending.match(/The AI is writing this explanation/g)).toHaveLength(1);
+    expect(opened({available: false, ai_off: true, reason: 'AI is off: start it on System'}).match(/AI is off: start it on System/g)).toHaveLength(1);
+    expect(render(<><AiNoteView body={null} ownerScreen brief /><AiNoteView body={null} ownerScreen under /></>).match(/owner’s screen only/g)).toHaveLength(1);
+  });
 });
 
 describe('the Desk keys, help sheet and tour (owner 9 Nov: restored)', () => {

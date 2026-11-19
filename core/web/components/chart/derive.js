@@ -7,7 +7,7 @@ import { phaseAt, sessionTimes } from '@/lib/session-phase';
 import { eraFor, hmText } from '@/lib/market-calendar';
 import { behindToday } from '@/lib/market-day';
 import { computeIndicators } from './indicators';
-import { ageState, closedCandles, closedDayNote, closeKnownMinFor, closeMarks, INTERVAL_SECONDS, dataAsOf, emptyState, freezeWindow, freezeZones, indicatorRules, isIndexSymbol, isIntraday, istDate, legendLine, UNDERLYING_FROZEN_NOTE } from './model';
+import { ageState, closedCandles, closedDayNote, closeKnownMinFor, closeMarks, INTERVAL_SECONDS, dataAsOf, emptyState, freezeWindow, freezeZones, indicatorRules, isIndexSymbol, isIntraday, istDate, legendLine, shownFrom, UNDERLYING_FROZEN_NOTE } from './model';
 import { fillMarkers, fillsForTrade } from './trade-marks';
 import { paneLevels } from './pairing';
 
@@ -27,7 +27,7 @@ function cachedIndicators(closed, index, intraday) {
 
 export function deriveChart({
   payload = null, timeframe = '5minute', nowSec, receivedSec = null, config = {}, view, journal = null, ideas = [], recordId = null,
-  groupsOn = {}, visible = null, error = '',
+  groupsOn = {}, visible = null, error = '', range = '',
 }) {
   const schedule = config?.schedule || null;
   const raw = Array.isArray(payload?.candles) ? payload.candles : [];
@@ -36,7 +36,7 @@ export function deriveChart({
   const times = phase.times || sessionTimes(eraFor(schedule, today));
   const weekly = timeframe === 'week';
   // T-1510: the same closed-candle rule as the other pane of a pair (model.closedCandles)
-  const split = closedCandles(raw, timeframe, nowSec, { closeKnownMin: closeKnownMinFor(view.freezeKind, times) });
+  const split = closedCandles(raw, timeframe, nowSec, { closeKnownMin: closeKnownMinFor(view.freezeKind, times), schedule });
   const closed = split.closed;
   const forming = split.forming;
   const intraday = isIntraday(timeframe);
@@ -75,14 +75,15 @@ export function deriveChart({
   const marketShut = (view.freezeKind ? SPOT_CLOSED : FO_CLOSED).has(phase.id);
   const age = ageState(asOf, nowSec, config?.staleSeconds, { frozen: frozenNow && Boolean(view.freezeKind), closed: marketShut });
   const lastBar = forming || closed[closed.length - 1] || null;
+  const from = shownFrom(range, raw, payload?.range_start ?? null);   // T-3886: what the range shows; earlier bars are context
 
   return {
     phase, times, closed, forming, formingEnd: split.formingEnd, zones, frozenNow, indexSeries, indicators, rules, weekly, intraday,
     trend,
     lines: [...levelLines, ...ideaLines, ...closeLines, ...mineLines], mineNotes: mine.notes, fills, markers,
     underlyingNote, age, asOf, marketShut, lastPrice: lastBar ? lastBar.close : null,
-    legend: legendLine({ closed, forming, formingEnd: split.formingEnd, timeframe, weekly }),
-    empty: emptyState({ error, count: raw.length, phase, symbol: view.chartSymbol }),
+    shownFrom: from, legend: legendLine({ closed, forming, formingEnd: split.formingEnd, timeframe, weekly, shownFrom: from }),
+    empty: emptyState({ error, count: raw.length, phase, symbol: view.title || view.chartSymbol }),
     closedNote: raw.length ? closedDayNote(phase) : '', behind: weekly ? '' : behindToday(lastBar, phase, INTERVAL_SECONDS[timeframe] || null),   // T-4025
   };
 }

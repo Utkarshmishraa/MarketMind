@@ -8,6 +8,7 @@ import SideSection from '@/components/ui/SideSection';
 import {plain} from '@/lib/plain-words';
 import {usePageHelpLines} from '@/components/ui/use-page-help';
 import {MANUAL_WATCH_ID, MY_TRADES_ID} from './rail-model';
+import {SIDE_WORDS} from '@/lib/chart-evening-lists';
 import styles from './LiveChart.module.css';
 
 /** Owner 10 Nov 2026 (too many ?): the manual watch's line is in About this page, not behind a ? of its own. */
@@ -17,7 +18,6 @@ const RAIL_HELP = [MANUAL_WATCH_HELP];
 /** UI WP-2 (spec CH5, review 16 Nov: the list rows were 25-word lines and a 20-word rule name repeated on 10 rows): a
  *  list row is its name and ONE chip (its side in plain words); every other fact is the row's tooltip. Other rows (your
  *  trades, manual watch) keep their short line. */
-const SIDE_WORDS = {CE: 'Up', PE: 'Down', long: 'Up', short: 'Down', 'both ways': 'Both ways'};
 export function railRowFace(it) {
   if (it.kind !== 'list') return {name: it.label, chip: '', line: it.sub || ''};
   const [name, side = ''] = String(it.label || '').split(' · ');

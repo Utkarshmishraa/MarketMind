@@ -28,6 +28,19 @@ from ideas.clock import hhmm_of
 ASSET_WORDS = {"index_option": "Index option", "stock_option": "Stock option", "stock": "Stock"}
 LINES_MAX = 5          # the row keeps its height: the rest of the facts are in the case cards
 IDEA_LINES_MAX = 2
+# T-3812 reopened (live 19 Nov 2026, on a sent idea: 'Setup score 53.6 (weights UNCALIBRATED)', 'PULLBACK is UNPROVEN
+# (class s4 short term reversal)'): words the stored lines carry for the record, said plainly on the card
+_CLASS_CODE = re.compile(r"\s*\(class s\d+[^)]*\)")
+_CARD_WORDS = (("(weights UNCALIBRATED)", "(a first-estimate score, not yet checked against results)"),
+               (" is UNPROVEN", " is not proven on paper yet"))
+
+
+def card_words(text: Any) -> str:
+    """A stored line as the card says it: no setup class code, no 'UNCALIBRATED' / 'UNPROVEN' label words."""
+    out = _CLASS_CODE.sub("", str(text or ""))
+    for old, new in _CARD_WORDS:
+        out = out.replace(old, new)
+    return out
 
 
 def _day(value: Any) -> date | None:
@@ -125,11 +138,13 @@ def index_frozen(group: str, as_of: Any) -> bool:
     return bool(index_close and fo_close and index_close < fo_close and index_close <= at.time() < fo_close)
 
 
-def in_play(item: dict) -> dict | None:
+def in_play(item: dict, group: str | None = None) -> dict | None:
     """T-2778: the advisory 'Stock in play' chip (news on the stock in the last hours; RESEARCH, never a gate), its
-    sentence as the chip's title."""
+    sentence as the chip's title. T-4035 (live 17 Nov 2026: 'Stock in play' on Buy SENSEX NOV 82600 CE): never on an
+    index option. The label's study measured a stock after its own company story (ideas/news_in_play.py); a story
+    tagged with an index name is not that, and an index is not a stock."""
     fact = item.get("news_in_play") if isinstance(item.get("news_in_play"), dict) else None
-    if not fact or not fact.get("text"):
+    if group == "index_option" or not fact or not fact.get("text"):
         return None
     return {"text": "Stock in play", "tone": "info", "title": str(fact["text"])}
 
@@ -148,7 +163,12 @@ def setting(item: dict, plain) -> dict | None:
     scenario = audit.get("scenario") if isinstance(audit.get("scenario"), dict) else {}
     out = {}
     if regime:
-        out["regime"] = plain(f"NIFTY {str(regime).replace('_', ' ')}")
+        # T-3812 reopened (live 19 Nov 2026: 'NIFTY downtrend' on a MIDCPNIFTY idea read as that index's own trend): the
+        # regime is the market's, read on NIFTY; on another index's idea it says so
+        from shared.contracts.kite_names import index_root
+        root = index_root(str(pay["symbol"])) if pay.get("symbol") else None
+        words = str(regime).replace("_", " ")
+        out["regime"] = plain(f"NIFTY {words}" if root in (None, "NIFTY") else f"Market regime, read on NIFTY: {words}")
     if scenario.get("name"):
         out["scenario"] = plain(scenario["name"], 60)
     maturity = scenario.get("label") if "label" in scenario else (lane or {}).get("maturity")
@@ -200,7 +220,7 @@ def extras(item: dict, group: str, ready: bool, as_of: Any, plain) -> dict:
                       "tone": "act" if grade == my_strategies.NO_EDGE_WORD else "info"})
     if isinstance(item.get("not_actionable"), str) and item["not_actionable"]:
         chips.append({"text": plain(item["not_actionable"]), "tone": "mute"})
-    if (news := in_play(item)):
+    if (news := in_play(item, group)):
         chips.append({**news, "title": plain(news["title"], 240)})
     if index_frozen(group, as_of):
         chips.append({"text": "Index closed", "tone": "act",
@@ -213,7 +233,7 @@ def extras(item: dict, group: str, ready: bool, as_of: Any, plain) -> dict:
                                             f"checked {checked}" if checked else "") if x))
     advice = item.get("backtest_advisory") if isinstance(item.get("backtest_advisory"), dict) else {}
     if advice.get("text"):
-        lines.append(plain(advice["text"], 120))
+        lines.append(plain(card_words(advice["text"]), 120))
     if not ready and isinstance(item.get("paper"), str) and item["paper"]:
         lines.append(plain(item["paper"], 120))
     if (moved := alert_vs_now(item, desk_action.levels_of(item), ready)):
@@ -221,7 +241,7 @@ def extras(item: dict, group: str, ready: bool, as_of: Any, plain) -> dict:
     if isinstance(item.get("levels_age"), str) and item["levels_age"]:
         lines.append(plain(item["levels_age"].split(" (")[0]))
     own = item.get("idea_lines") if isinstance(item.get("idea_lines"), list) else []
-    lines += [plain(str(x), 120) for x in own[:IDEA_LINES_MAX]]
+    lines += [plain(card_words(x), 120) for x in own[:IDEA_LINES_MAX]]
     out = {"chips": chips, "lines": [x for x in lines if x][:LINES_MAX]}
     if (where := setting(item, plain)):
         out["setting"] = where

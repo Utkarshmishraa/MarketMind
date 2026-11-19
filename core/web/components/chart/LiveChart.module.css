@@ -102,7 +102,7 @@
 .levelList li { display: flex; align-items: center; gap: 6px; }
 .levelButton { width: 100%; min-height: 30px; display: flex; align-items: center; gap: 7px; padding: 2px 5px; text-align: left; border: 1px solid transparent; border-radius: var(--r-label); background: transparent; color: var(--tx); cursor: pointer; }
 .levelButton:hover, .levelButton:focus-visible { background: var(--s2); border-color: var(--line2); }
-.levelPrice { margin-left: auto; color: var(--mu); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.levelPrice { margin-left: auto; flex: none; white-space: nowrap; color: var(--mu); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .kv { --card-min: 110px; margin: 0; gap: 6px 10px; }   /* T-2357: a fit-grid (globals.css) */
 .kv > div { display: flex; flex-direction: column; min-width: 0; }
 .kv dt { font-size: var(--f12); color: var(--dim); }
@@ -142,6 +142,8 @@
   .frame { height: max(var(--chart-single-min-h), calc(100cqh - var(--chart-below-h))); }
   /* T-3401: the symbol rail (the shared .ui-side-scroll side menu) scrolls on its own within the chart grid's height */
   .grid > .rail { max-height: 100cqh; }
+  /* T-4053 (owner 17 Nov: "make the right side menu as scrollable as left so chart stays"): the context column too */
+  .grid > .context { max-height: 100cqh; }
   .frame.pairedFrame { height: max(calc(2 * var(--chart-pane-min-h) + 8px), calc(100cqh - var(--chart-below-h))); }
   /* the selectors outweigh PairedChart's own narrow-window rules (fixed 460 px panes in an auto-height root up to 900 px) */
   .root .frame.frame > * { height: 100%; }
@@ -168,6 +170,7 @@
 @media (max-width: 1180px) {
   .grid { grid-template-columns: var(--side-col) minmax(0, 1fr); }
   .context { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  .grid > .context { position: static; max-height: none; overflow: visible; }   /* T-4053: under the chart it keeps the natural flow */
   .root { --chartH: 520px; }
 }
 /* phone: symbol tabs on top, the chart full width */
@@ -218,7 +221,7 @@
 .inlineBtn { margin-left: 8px; min-height: 22px; padding: 1px 8px; font-size: var(--f12); }
 .readoutRow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }   /* T-1051: readout, legend, table and About share ONE row */
 .readoutRow > p { flex: 0 1 auto; min-width: 0; margin: 0; overflow-wrap: break-word; }
-.readoutRow > .legend { flex: 1 1 0; }   /* owner 16 Nov 2026: wraps, never cut */
+.readoutRow > .legend { flex: 1 1 16em; min-width: min(100%, 16em); }   /* owner 16 Nov 2026: wraps, never cut; T-4229 (375 px: the caption was 23 px wide, one letter a line): it wraps to its own line before it is narrower than a readable line */
 .readoutRow > .about { flex: none; }
 .readoutRow:has(> .about[open]) { flex-wrap: wrap; }
 .readoutRow > .about[open] { flex: 1 1 100%; }
@@ -232,6 +235,9 @@
 /* T-1051: the reference text under the chart folds into one line */
 .about { font-size: var(--f12); color: var(--mu); }
 .about > summary { cursor: pointer; }
+/* T-4003 (17 Nov at 390 px: 'Most put positions' / 'Most call positions' ended 16 px past the screen): the closed Help
+   kept its lines laid out in a box as narrow as the word 'Help', so their bold names stuck out of it, unseen but measured */
+.about:not([open]) > :not(summary) { display: none; }
 .about[open] { max-height: 40vh; overflow: auto; }
 
 /* T-1403 P8 (T-1394 3.2, 6.5): the chart workspace is row 2 of the one page template (KPI strip on top). CLS 0: the
@@ -259,7 +265,7 @@
 .sideFold::after { content: '▸'; color: var(--dim); }
 .sideFold[aria-expanded='true']::after { content: '▾'; }
 /* T-1947: a level's source and session under its name (the line on the chart carries the short name) */
-.levelName { display: flex; flex-direction: column; min-width: 0; }
+.levelName { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; /* anywhere: a long level name (an OI line with its figures) wraps instead of pushing the price out */ }
 .levelSource { font-size: var(--f12); color: var(--dim); overflow-wrap: break-word; }
 /* T-2340 (owner 29 Oct): ONE toolbar above the charts. Row 1: the pick bar (index buttons + the stock / option search,
    out of the left menu) with timeframe, range, refresh and the last price; row 2: every line, pane and level as its own
@@ -297,7 +303,12 @@
 .learn b { margin-right: 6px; }
 @media (max-width: 760px) {
   .stockForm { max-width: none; flex-basis: 100%; }
-  .toggleBar { gap: 6px 10px; }
+  /* T-4003 (live 19 Nov at 390 px: the open Indicators and Options lines menus ran 51 and 158 px past the screen and
+     were cut off): an open menu hung from its own head, wherever in the row that stood. On a narrow screen it hangs
+     from the bar and is as wide as the bar, so every switch in it wraps inside the screen */
+  .toggleBar { gap: 6px 10px; position: relative; }
+  .toggleMenu { position: static; }
+  .toggleMenu[open] > .toggleGroup { right: 0; width: auto; max-width: none; }
 }
 /* T-2563: the context cards' loading view; shown only from 1181 px, over the hidden column during a chart's first read */
 .contextLoading { display: none; position: absolute; inset: 0 0 auto 0; flex-direction: column; gap: 10px; z-index: 1; }

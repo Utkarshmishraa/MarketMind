@@ -149,6 +149,49 @@ def test_kpis_say_what_they_count_and_add_up_with_the_groups():
     result = _result(MISSED, READY, HELD, active=[OWN])
     rows = desk_view.build(result)["rows"]
     kpis = {k["key"]: (k["label"], k["value"]) for k in desk_view_kpis.kpis(result, rows)}
-    assert kpis == {"take": ("Take now", "1"), "running": ("Running", "1"), "not_ready": ("Not ready", "0"),   # T-4054
-                    "alerts": ("Alerts sent today", "137")}
+    in_band = lambda name: str(sum(1 for r in rows if r["band"] == name))   # noqa: E731
+    assert kpis == {"take": ("Take now", "1"), "running": ("Running", "1"), "watch": ("Watch", in_band("watch")),
+                    "info": ("Info", in_band("info")), "alerts": ("Alerts and updates recorded today", "137")}   # no split served: the one total
     assert all(k["title"] for k in desk_view_kpis.kpis(result, rows))
+
+
+def test_reopened_19nov_the_top_line_counts_the_groups_below_it_row_for_row():
+    """Live 19 Nov 2026: 'Not ready 0' above 'Watch 45' and 'Info 39' (Not ready counted only the idea cards of those
+    groups), and 'Alerts sent today 35' beside an alerts panel of 11 and a delivery record of 22. Old code: no Watch or
+    Info figure, a 'Not ready' that matched neither group, and a day's count named as alerts sent."""
+    level = {"key": "level:NIFTY", "band": "watch", "group": "index_level", "kind": "level"}
+    setup = {"key": "lane:1", "band": "info", "group": "stock_option", "kind": "setup"}
+    rows = [level, dict(level, key="level:BANKNIFTY"), setup, dict(setup, key="lane:2"), dict(setup, key="lane:3")]
+    kpis = {k["key"]: k for k in desk_view_kpis.kpis({"alert_stats": {"total": 35}}, rows)}
+    assert "not_ready" not in kpis
+    assert (kpis["watch"]["label"], kpis["watch"]["value"]) == ("Watch", "2")
+    assert (kpis["info"]["label"], kpis["info"]["value"]) == ("Info", "3")
+    assert kpis["alerts"]["label"] == "Alerts and updates recorded today" and kpis["alerts"]["value"] == "35"
+    assert "alerts panel" in kpis["alerts"]["title"] and "delivery record" in kpis["alerts"]["title"]
+
+
+def test_t4186_the_days_notices_of_setups_not_offered_are_their_own_figure():
+    """Live 19 Nov 2026: 'Alerts sent today 213' equalled the System page's 'Not alerted 213', because the day's record is
+    mostly the notices of setups the options lane did not offer. Old code: one figure of 213 for both."""
+    kpis = {k["key"]: k for k in desk_view_kpis.kpis({"alert_stats": {"total": 213, "not_offered": 189}}, [])}
+    assert (kpis["alerts"]["label"], kpis["alerts"]["value"]) == ("Alerts and updates recorded today", "24")
+    assert (kpis["not_offered"]["label"], kpis["not_offered"]["value"]) == ("Not offered today", "189")
+    assert "counted apart" in kpis["alerts"]["title"]
+    # a build that carries no split keeps the one total, never a guess
+    only = {k["key"]: k for k in desk_view_kpis.kpis({"alert_stats": {"total": 213}}, [])}
+    assert only["alerts"]["value"] == "213" and "not_offered" not in only
+    assert {k["key"]: k["value"] for k in desk_view_kpis.kpis({}, [])}["alerts"] == "could not be read"
+
+
+def test_t4185_a_silent_news_source_notice_is_never_take_now():
+    """Live 19 Nov 2026: Ideas said 'Take now 5', the bell 4: the fifth was 'News source silent', a notice T-3738 made silent
+    and not act now. Old code: any unseen ACTION-tier alert was Take now."""
+    notice = {"alert_id": "A-NS", "kind": "NEWS_SOURCE_SILENT", "severity": "action", "event_type": "NEWS_SOURCE_SILENT",
+              "title": "SEBI updates: no good read yet", "fired_at": "2026-11-17T10:00:00+05:30"}
+    stop = {"alert_id": "A-STOP", "kind": "QUOTE_STALE", "severity": "critical", "event_type": "QUOTE_STALE",
+            "title": "Prices stale", "fired_at": "2026-11-17T10:05:00+05:30"}
+    rows = {r["key"]: r for r in desk_view.build({**_result(), "alerts": [notice, stop]})["rows"]}
+    assert rows["alert:A-NS"]["band"] == "info" and rows["alert:A-NS"].get("part") is None
+    assert rows["alert:A-STOP"]["band"] == "act" and rows["alert:A-STOP"]["part"] == "take"
+    listed = needs_you.needs_you({**_result(), "alerts": [notice, stop]})
+    assert [i["alert_id"] for i in listed["items"]] == ["A-STOP"] and listed["count"] == 1

@@ -95,6 +95,11 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 .root .content:global(.content-wrap) > :global(main), .root .content:global(.content-wrap) > :global(div) { height: 100%; min-height: 0; overflow: visible; flex: none; }
 .content :global(.ui-page) { height: 100%; min-height: 0; overflow: visible; }
 .root .content:global(.content-wrap) :global(.ui-page) { flex: none; }
+/* T-4162 (live 19 Nov 2026: the floating Ask button lay over the last words of Home's last card, the Morning brief, and
+   the page could not scroll them clear): a page of cards ends with free room as tall as the button's reach (layout.json
+   askButton.endRoom through Shell.jsx ASK_VARS), so its last line can always be scrolled above the button. Only a main
+   column that holds a card grid: a page that fills the window itself is not made taller. */
+.content :global(.ui-main):has(> :global(.ui-grid))::after { content: ''; flex: none; height: var(--ask-end-room, 0px); }
 /* Page name rule (in the shell): the header names the page, so a page's own visible h1 is kept for screen readers only. */
 .hideTitle :global(main h1) { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
@@ -166,6 +171,8 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 .mktTable tr { display: flex; align-items: baseline; gap: 2px; }
 .mktTable th, .mktTable td { padding: 0; font-size: var(--f12); line-height: 18px; white-space: nowrap; font-weight: 400; }
 .mktTable th { text-align: left; color: var(--text); }
+.mktLink { color: inherit; text-decoration: none; }   /* T-4187: an index name is a link that looks like the name; underline and focus ring on hover and keyboard focus */
+.mktLink:hover, .mktLink:focus-visible { text-decoration: underline; }
 .num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); }
 .age { text-align: right; color: var(--faint); }
 /* T-2764: the GIFT NIFTY implied-open line wraps inside itself on a narrow screen (its words are never cut) */

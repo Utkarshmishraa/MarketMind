@@ -14,7 +14,7 @@ import { chainWalls } from '@/lib/option-context';
 import { expiryWords } from '@/lib/market-calendar';
 import { fixed } from '@/lib/ui-core/money.js';
 import { numberText } from '@/lib/ui-core/fact-format';
-import { PCR_ALL_WORDS, STRADDLE_DETAIL, pcrWords } from './options-model';
+import { NOT_TRADED, PCR_ALL_WORDS, STRADDLE_DETAIL, pcrWords, untradedNearPrice } from './options-model';
 import { scoreWords } from './direction-meter';
 import { istClock } from '@/lib/ist-format';
 
@@ -69,8 +69,10 @@ function levelsLine(oi, spot) {
   if (!w.call && !w.put) return 'The option positions are not read yet.';
   const at = istClock(oi?.timestamp);
   const where = k => (isNum(spot) ? `, ${ptsAway(k - spot)} ${k >= spot ? 'above' : 'below'}` : '');
-  const watch = [w.call ? `${numberText(w.call.strike)} (most calls${where(w.call.strike)})` : '',
-    w.put ? `${numberText(w.put.strike)} (most puts${where(w.put.strike)})` : ''].filter(Boolean).join(' and ');
+  // T-4229 (live 19 Nov, NIFTY FPI 150: both walls at 1570): one strike with the most calls and the most puts is said once
+  const watch = w.call && w.put && w.call.strike === w.put.strike ? `${numberText(w.call.strike)} (most calls and most puts${where(w.call.strike)})`
+    : [w.call ? `${numberText(w.call.strike)} (most calls${where(w.call.strike)})` : '',
+      w.put ? `${numberText(w.put.strike)} (most puts${where(w.put.strike)})` : ''].filter(Boolean).join(' and ');
   const pays = [w.call ? `a close above ${numberText(w.call.strike)} puts the calls open there in the money` : '',
     w.put ? `a close below ${numberText(w.put.strike)} puts the puts open there in the money` : ''].filter(Boolean).join('; ');
   const pain = isNum(oi?.max_pain) ? ` Max pain ${numberText(oi.max_pain)}.` : '';
@@ -79,11 +81,12 @@ function levelsLine(oi, spot) {
 
 /** The buying sentence: the expiry, the straddle premium at the nearest strike (call + put price at the nearest strike, so the approximate
  *  breakeven distance at expiry before costs, not a forecast move) and the volatility (arithmetic, no verdict). */
+const expiryLine = expiry => (expiry?.isExpiryDay ? 'Expiry today: option prices and volatility are unstable with under 1 day left'
+  : expiryWords(expiry) || 'Expiry not read yet');
 function buyingLine(oi, expiry, iv) {
   const st = oi?.straddle || {};
   const vol = iv ? ` (volatility ${iv})` : '';
-  const when = expiry?.isExpiryDay ? 'Expiry today: option prices and volatility are unstable with under 1 day left'
-    : expiryWords(expiry) || 'Expiry not read yet';
+  const when = expiryLine(expiry);
   if (!isNum(st.combined_premium)) return `${when}; the straddle premium at the nearest strike is not in this read yet.`;
   const at = isNum(st.atm_strike) ? ` at ${numberText(st.atm_strike)}` : '';
   return `${when}. Straddle premium at the nearest strike · ${fixed(st.combined_premium, 1)} pts${vol}: ${STRADDLE_DETAIL}; a call and a put bought${at} together gain at expiry only beyond that.`;
@@ -98,12 +101,16 @@ function buyingLine(oi, expiry, iv) {
  */
 export function checkNow({ name, meter = null, near = null, oi = null, spot = null, expiry = null, iv = '', closed = false }) {
   const lean = leanLine(name, meter, near);
-  const strength = strengthLine(lean.lean, meter, near, oi?.pcr);
+  // T-4019 (hand-back of 17 Nov 2026: the cards still stated walls on an untraded chain): a chain with no open
+  // positions on both sides near the price (options-model untradedNearPrice, the tiles' rule) gives no crowded strike,
+  // no puts vs calls and no straddle premium here either: each line says the chain is not traded near the price
+  const untraded = untradedNearPrice(oi);
+  const strength = strengthLine(lean.lean, meter, near, untraded ? null : oi?.pcr);
   const lines = [
     { id: 'lean', label: 'Lean', text: lean.text },
     strength ? { id: 'strength', label: 'Strength', text: strength } : null,
-    { id: 'levels', label: 'Levels', text: levelsLine(oi, spot) },
-    { id: 'buying', label: 'Buying options', text: buyingLine(oi, expiry, iv) },
+    { id: 'levels', label: 'Levels', text: untraded ? `${NOT_TRADED}. No crowded strike is stated: it would come from far strikes or old quotes.` : levelsLine(oi, spot) },
+    { id: 'buying', label: 'Buying options', text: untraded ? `${expiryLine(expiry)}. No straddle premium is stated: the nearest strike has not traded on both sides.` : buyingLine(oi, expiry, iv) },
   ].filter(Boolean);
   return { lean: lean.lean, lines, note: closed ? `Market closed: the last session's readings. ${CHECK_NOTE}` : CHECK_NOTE };
 }

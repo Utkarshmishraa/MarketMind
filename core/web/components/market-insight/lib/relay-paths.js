@@ -2,7 +2,7 @@
 // GETs the original Insight UI made (the original Insight UI, removed 17 Oct 2026 by T-901; see git history) plus nothing else. Write paths
 // (/api/trades/toggle, /api/trades/squareoff) are deliberately absent.
 
-const SYMBOL = '[A-Za-z]{2,20}';
+const SYMBOL = '[A-Za-z][A-Za-z0-9]{1,19}';   // letters and digits: NIFTYNXT50, SENSEX50 (T-4032)
 const ALLOWED = [
   /^market\/session$/,
   /^market\/indices$/,

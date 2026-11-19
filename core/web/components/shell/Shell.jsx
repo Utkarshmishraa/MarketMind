@@ -81,6 +81,10 @@ export const ALERTS_CONTROL = '[data-testid="alerts-button"]';
 export const PANEL_VARS = Object.freeze({'--alerts-panel-w': `${LAYOUT.alertsPanel.width}px`,
   '--alerts-panel-max-h': `${LAYOUT.alertsPanel.maxHeightPct}vh`, '--alerts-sheet-max-h': `${LAYOUT.alertsPanel.phoneMaxHeightPct}vh`});
 
+/** T-4162: the room a page of cards keeps free after its last card, so the floating Ask button never covers its last
+ *  words (layout.json askButton.endRoom; Shell.module.css draws it after a card grid's main column). */
+export const ASK_VARS = Object.freeze({'--ask-end-room': `${LAYOUT.askButton.endRoom}px`});
+
 export default function Shell({children, pathname: pathnameProp, local: localProp}) {
   const router = useRouter();
   const routePath = usePathname();
@@ -312,7 +316,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
           <DrawerProvider idle={false}>
           {/* T-1098: every page's empty / waiting state words follow this one session/mode answer */}
           <EmptySessionContext.Provider value={status.session || null}>
-          <div ref={content} id="shell-content" tabIndex={-1} data-page-title={hideTitle ? 'strip' : 'page'} className={`content-wrap ${styles.content}${hideTitle ? ` ${styles.hideTitle}` : ''}`}>
+          <div ref={content} id="shell-content" tabIndex={-1} data-page-title={hideTitle ? 'strip' : 'page'} className={`content-wrap ${styles.content}${hideTitle ? ` ${styles.hideTitle}` : ''}`} style={ASK_VARS}>
             {children}
           </div>
           </EmptySessionContext.Provider>

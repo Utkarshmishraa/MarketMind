@@ -9,7 +9,9 @@ stream down or silent in session. On every monitor worker pass this producer rep
 a new one, quiet-until-new included), moves the open alert's title with the incident's stage ("Trades service down -
 restarted 18:02" -> "... restart failed: tap Restart"; a stage that needs the user again alerts once more), and resolves
 it when the watchdog no longer lists the incident (the service is healthy again). A watchdog file that is missing,
-malformed or older than WATCHDOG_STALE_SECONDS changes nothing: no alert is raised or resolved on data that old.
+malformed or older than WATCHDOG_STALE_SECONDS changes nothing: no incident is raised or resolved on data that old.
+T-3891: in session that silence is itself one alert, with the collector's own readiness as a second signal
+(``watchdog_silent``).
 
 The alert carries what failed, whether it was restarted and whether the owner's Restart button (T-1519 request path) is
 offered: never for a capture service (the collector) inside the change freeze, never for a stream incident. Nothing
@@ -355,17 +357,96 @@ def read_body(state_dir: Path | None) -> dict | None:
         return None
 
 
-def report_from_watchdog(store, now: datetime, state_dir: Path | None = None) -> dict:
-    """The monitor worker pass's call (ideas/monitor_build._monitor_prepare, writes only). Never raises into the pass."""
+INDEX_FEED_CHECK = "index_feed_check"
+
+
+def index_feed_incidents(health: dict | None) -> list[dict]:
+    """T-4232: the collector's ``index_feed`` rows (collector/index_feed.view) that are an incident now: an index spot with
+    no tick for the silence limit in its own continuous session, or whose 1-minute series trails its ticks."""
+    block = (health or {}).get("index_feed") or {}
+    return [r for r in block.get("indices") or [] if r.get("state") in ("silent", "series_behind")]
+
+
+def index_feed_fact(row: dict, session: str, silent_s_limit: float, now: datetime) -> Fact:
+    """One CAPTURE_LOSS alert per index and session ("BANKEX has had no ticks since 11:14"), worded from the verdict the
+    collector built; the repair is the collector's own refill from Kite's candles."""
+    label = str(row.get("label") or row.get("symbol"))
+    minutes = max(1, int(float(row.get("silent_s") or 0) // 60)) if row.get("state") == "silent" else 1
+    why = (f"{row.get('text') or label} The collector refills the missing minutes from Kite's candles by itself once the "
+           f"index ticks again (silence limit {int(silent_s_limit)} s, UNCALIBRATED). Nothing was restarted.")
+    view = {"session": session, "symbols": [label], "symbol_count": 1, "minutes": minutes, "whole_day": [],
+            "repair_tonight": False, "repair": "Refilled from Kite's candles by the collector",
+            "spans": f"since {row.get('since')}", "source": "the collector's own per-index tick check",
+            "deploying": False, "why": why}
+    return Fact(kind=CAPTURE_LOSS, subject=f"index-feed:{session}:{row.get('symbol')}", severity=CAPTURE_SEVERITY,
+                producer=INDEX_FEED_CHECK, producer_ref=f"{INDEX_FEED_CHECK}:{session}:{row.get('symbol')}:{row.get('state')}",
+                at=now, category=CAPTURE_CATEGORY, title=str(row.get("text") or label)[:200], detail=view,
+                data_source=INDEX_FEED_CHECK)
+
+
+def report_index_feed_in(conn, health: dict | None, now: datetime, bus=None) -> dict:
+    """T-4232: every index spot in an incident is ONE open alert; one that ticks (and whose series is current) again
+    resolves its alert. ``health``: the collector's /health body; None (not read, resting, not in session) changes
+    nothing: no alert is raised or resolved on a read that did not happen. Nothing here restarts anything."""
+    from ideas.clock import IST
+    out = {"fired": 0, "resolved": 0}
+    if not isinstance(health, dict) or not isinstance(health.get("index_feed"), dict):
+        return out
+    block = health["index_feed"]
+    session = now.astimezone(IST).date().isoformat()
+    now_bad = {r["symbol"]: r for r in index_feed_incidents(health)}
+    for row in now_bad.values():
+        res = service.report_in(conn, index_feed_fact(row, session, float(block.get("silent_after_s") or 0), now), now, bus)
+        out["fired"] += res["decision"] in NOTIFYING
+    for row in service.read(conn, open_only=True, now=now, limit=5000):
+        if row.get("producer") != INDEX_FEED_CHECK:
+            continue
+        if row["subject"] in {f"index-feed:{session}:{symbol}" for symbol in now_bad}:
+            continue
+        cleared = Fact(kind=row["kind"], subject=row["subject"], severity=row.get("severity") or CAPTURE_SEVERITY,
+                       producer=INDEX_FEED_CHECK, producer_ref="", at=parse_time(row.get("first_fired_at")) or now,
+                       status="cleared")
+        out["resolved"] += service.report_in(conn, cleared, now, bus)["decision"] == RESOLVE
+    return out
+
+
+def read_index_feed(now: datetime, collector=None) -> dict | None:
+    """The collector's /health, asked only while an index is judged (its own continuous session, shared.session): off
+    that window nothing is read, so a resting collector is never asked. None: not read or not answered."""
+    import shared.session
+    if shared.session.index_feed_judged_from(now) is None:
+        return None
+    if collector is None and not os.getenv("SIGNAL_ENGINE_URL", "").strip():
+        return None                     # a machine or a test with no collector configured: nothing to ask
+    from ideas.alerts import watchdog_silent
+    body, _why = (collector or watchdog_silent.collector_health)()
+    return body
+
+
+def report_from_watchdog(store, now: datetime, state_dir: Path | None = None, collector=None, index_feed=None) -> dict:
+    """The monitor worker pass's call (ideas/monitor_build._monitor_prepare, writes only). Never raises into the pass.
+    ``collector``: the collector's health read (default watchdog_silent.collector_health), asked only while the
+    watchdog is silent in session. ``index_feed`` (T-4232): the same read for the per-index silence check, asked only
+    while an index is judged (its own continuous session); default the real reader when SIGNAL_ENGINE_URL is set."""
     if state_dir is None:
         raw = os.getenv("MARKETMIND_STATE_DIR", "").strip()
         state_dir = Path(raw) if raw else None
     try:
         body = read_body(state_dir)
+        from ideas.alerts import watchdog_silent   # T-3891: a silent watchdog in session is itself an alert
+        # (a machine with no watchdog folder configured has no watchdog to miss: nothing is judged there)
+        silent = (watchdog_silent.silent_in_session(body, fresh_body(body, now)[0] is not None, now)
+                  if state_dir is not None else None)
+        # the collector's own readiness, read before the store's transaction (the second signal while it is silent)
+        problem = watchdog_silent.stream_problem(*(collector or watchdog_silent.collector_health)()) if silent else None
+        feed = read_index_feed(now, index_feed)   # T-4232: per-index silence, read only while an index is judged
         with store.connect() as conn:
             if not service.has_tables(conn):
                 return {"skipped": "no alert tables"}
             out = report_ops_in(conn, body, now, getattr(store, "change_bus", None))
+            out["index_feed"] = report_index_feed_in(conn, feed, now, getattr(store, "change_bus", None))
+            if silent:
+                out["watchdog"] = watchdog_silent.report_in(conn, silent, problem, now, getattr(store, "change_bus", None))
             raw = os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
             out["capture"] = report_capture_in(conn, read_capture(Path(raw) if raw else None), now,
                                                getattr(store, "change_bus", None), read_deploying(state_dir))

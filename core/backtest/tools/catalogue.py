@@ -12,6 +12,7 @@ import asyncio
 import csv
 import io
 import json
+import re
 from datetime import date, datetime, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -34,8 +35,35 @@ def _snapshot_path(fetched_at: datetime, name: str = "nfo_options") -> Path:
     return SNAPSHOT_DIR / f"{name}_{stamp}.json"
 
 
+def _content(payload: dict) -> str:
+    """What a snapshot holds apart from when it was fetched, in one canonical spelling."""
+    return json.dumps({k: v for k, v in payload.items() if k != "fetched_at"}, sort_keys=True, separators=(",", ":"))
+
+
+def _same_day_copy(payload: dict, fetched_at: datetime, name: str) -> Path | None:
+    """T-4103 (Kite request audit 18 Nov 2026: up to 12 full copies of one index list on one day, 17 Oct): the snapshot a
+    replay would read just before ``fetched_at`` (the newest earlier one of ``name``) when it was fetched on the same
+    IST day and holds exactly this content; else None. Only that newest one is compared, so a list that changed and
+    changed back the same day still gets its own snapshot, and each day's first snapshot is always written."""
+    mine = _snapshot_path(fetched_at, name).name
+    named = re.compile(re.escape(name) + r"_\d{8}T\d{6}\.\d{6}Z\.json")
+    earlier = sorted(p.name for p in SNAPSHOT_DIR.glob(f"{name}_*.json") if named.fullmatch(p.name) and p.name < mine)
+    if not earlier:
+        return None
+    path = SNAPSHOT_DIR / earlier[-1]
+    try:
+        old = json.loads(path.read_text(encoding="utf-8"))
+        old_at = datetime.fromisoformat(str(old["fetched_at"]).replace("Z", "+00:00"))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None   # unreadable: the new snapshot is written
+    if old_at.tzinfo is None or ist_today(old_at) != ist_today(fetched_at):
+        return None
+    return path if _content(old) == _content(payload) else None
+
+
 def _archive_snapshot(payload: dict, name: str = "nfo_options") -> Path:
-    """Persist one immutable market catalogue so replay selects only data known at its cutoff."""
+    """Persist one immutable market catalogue so replay selects only data known at its cutoff. T-4103: a fetch whose
+    content equals the day's newest snapshot writes nothing and answers that snapshot (a replay reads the same rows)."""
     fetched_at = datetime.fromisoformat(str(payload["fetched_at"]).replace("Z", "+00:00"))
     if fetched_at.tzinfo is None:
         raise ValueError("NFO catalogue fetched_at must include a timezone")
@@ -46,6 +74,9 @@ def _archive_snapshot(payload: dict, name: str = "nfo_options") -> Path:
         if path.read_text(encoding="utf-8") != encoded:
             raise FileExistsError(f"Refusing to replace immutable NFO snapshot {path.name}")
         return path
+    same = _same_day_copy(payload, fetched_at, name)
+    if same is not None:
+        return same
     path.write_text(encoded, encoding="utf-8", newline="\n")
     return path
 

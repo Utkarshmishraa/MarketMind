@@ -5,6 +5,12 @@ market is closed.
     python -m backtest.core.stale_check            report: CURRENT / STALE (exit 0 / 3)
     python -m backtest.core.stale_check --rebuild  STALE and outside the live window: run the gate rebuild
     python -m backtest.core.stale_check --request  STALE: queue a rebuild for the jobs scheduler (exit 3), start nothing
+    python -m backtest.core.stale_check --rebuild --force  the owner's hand start (owner 19 Nov 2026): rebuilds although
+                                                   batches.yaml loop.stale_rebuild.on_deploy is false; still never in market hours
+
+Owner 19 Nov 2026 ("the backtest rebuild must not trigger after each deploy"): with ``loop.stale_rebuild.on_deploy`` false,
+``--rebuild`` without ``--force`` on results that exist for an older build prints one line and exits 0, and the jobs loop
+does not start a queued request; ``--request`` still records that the rules changed.
 
 T-3413: the deploy (deploy/docker/Run-Docker.ps1 -Action up) only queues the rebuild (``--request``: one request file,
 <data root>/backtest/rebuild_request.json); the jobs scheduler loop (jobs.loop) runs it as the backtest_stale_rebuild
@@ -56,6 +62,9 @@ PROGRESS_FILE = "backtest/rebuild_progress.json"
 PROGRESS_STALE_MINUTES = 45
 # the replay's progress lines (backtest.core.engine.run): "97/219 NIFTY: 12 trades", "equity 50/400 ABB: 3 trades"
 _PROGRESS_LINE = re.compile(r"^(?P<equity>equity )?(?P<done>\d+)/(?P<total>\d+) \S")
+# T-4088: the pool's own lines (backtest.core.incremental: sized_line at its start and when it shrinks, "... go on with N
+# workers" when workers were lost or the memory limit grew): the worker count the pool really runs now
+_POOL_LINE = re.compile(r"^backtest pool: (?P<sized>\d+) workers?,|\bgo on with (?P<now>\d+) workers?\b")
 
 
 def read_config() -> dict:
@@ -155,6 +164,11 @@ class ProgressWriter(io.TextIOBase):
         self._buffer += text
         *lines, self._buffer = self._buffer.split("\n")
         for line in lines:
+            pool = _POOL_LINE.search(line.strip())
+            if pool:   # T-4088: the heartbeat reads this count, never its own estimate, once the pool has said it
+                self.data["workers"] = int(pool.group("sized") or pool.group("now"))
+                if self.claimed:
+                    self._save()
             match = _PROGRESS_LINE.match(line.strip())
             if match:
                 key = "equity" if match.group("equity") else "fo"
@@ -375,9 +389,11 @@ def _gb(mb: float) -> str:
     return f"{mb / 1024:.1f}".removesuffix(".0")
 
 
-def heartbeat_line(progress: dict, fields: dict, workers: int | None = None) -> str:
+def heartbeat_line(progress: dict, fields: dict, workers: int | None = None, pause_at: str | None = None) -> str:
     """T-3417: the heartbeat in plain words for `docker logs` and the Logs page, for example
-    'Backtest rebuild: 172 of 224 F&O symbols, 5.8 a minute, 6 workers, memory 6.4 of 12 GB, about 9 min left'."""
+    'Backtest rebuild: 172 of 224 F&O symbols, 5.8 a minute, 6 workers, memory 6.4 of 12 GB, about 9 min left'.
+    T-4088: ``workers`` is the pool's own count (the progress file's ``workers``); ``pause_at`` (HH:MM IST) is the start
+    of today's market session, where a rebuild still running stops itself and carries on after the session."""
     fo, equity = progress.get("fo"), progress.get("equity")
     on_equity = equity is not None and (fo is None or fo["done"] >= fo["total"])
     phase, label = (equity, "equity") if on_equity else (fo, "F&O")
@@ -390,6 +406,8 @@ def heartbeat_line(progress: dict, fields: dict, workers: int | None = None) -> 
         parts.append(f"memory {_gb(fields['memory_mb'])} of {_gb(fields['memory_limit_mb'])} GB")
     if phase and rate > 0 and phase["total"] > phase["done"]:
         parts.append(f"about {max(1, round((phase['total'] - phase['done']) / rate))} min left")
+    if pause_at:
+        parts.append(f"stops at {pause_at} IST for the market session and carries on after it from where it stopped")
     return "Backtest rebuild: " + ", ".join(parts)
 
 
@@ -400,8 +418,9 @@ class RebuildWatch:
 
     def __init__(self, writer, stop, *, memory=cgroup_memory_mb, clock=lambda: datetime.now(timezone.utc),
                  every_s: float = 30.0, stop_ratio: float = 0.92, stall_minutes: float = 30.0, log=None,
-                 vm_free=vm_available_mb, vm_free_min_mb: float | None = None, workers: int | None = None):
-        self.writer, self.stop, self.memory, self.clock = writer, stop, memory, clock
+                 vm_free=vm_available_mb, vm_free_min_mb: float | None = None, workers: int | None = None,
+                 pause_at: str | None = None):
+        self.writer, self.stop, self.memory, self.clock, self.pause_at = writer, stop, memory, clock, pause_at
         self.every_s, self.stop_ratio, self.stall_minutes = every_s, stop_ratio, stall_minutes
         self.vm_free, self.vm_free_min_mb, self.workers = vm_free, vm_free_min_mb, workers
         self.log = log or _log_event
@@ -421,8 +440,11 @@ class RebuildWatch:
         if free is not None:
             fields["vm_free_mb"] = round(free)
         self.writer.heartbeat(fields)
-        workers = self.workers() if callable(self.workers) else self.workers   # 18 Nov: asked every beat, the pool grows with the limit
-        self.log("backtest_rebuild_heartbeat", line=heartbeat_line(self.writer.data, fields, workers), **fields)
+        # T-4088 (owner 18 Nov 06:50: "3 workers" while the pool ran 12): the pool's own count, written into the progress
+        # data from its lines; until the pool has said it, the estimate from the limits (asked every beat)
+        workers = self.writer.data.get("workers") or (self.workers() if callable(self.workers) else self.workers)
+        self.log("backtest_rebuild_heartbeat",
+                 line=heartbeat_line(self.writer.data, fields, workers, self.pause_at), **fields)
         if not self.writer.claimed:   # still waiting for the run lock (joining another run): nothing of ours to stop
             return None
         self.high = self.high + 1 if mem is not None and mem[0] >= self.stop_ratio * mem[1] else 0
@@ -496,6 +518,34 @@ def seconds_until_live_window(now: datetime | None = None) -> float | None:
     return (start - local).total_seconds() if local < start else None
 
 
+def live_window_clock(seconds: float | None, now: datetime | None = None) -> str | None:
+    """T-4088: the IST clock time (HH:MM) ``seconds`` from ``now`` (seconds_until_live_window's answer), None for None."""
+    import shared.session
+    if seconds is None:
+        return None
+    local = (now or datetime.now(shared.session.IST)).astimezone(shared.session.IST)
+    return (local + timedelta(seconds=seconds)).strftime("%H:%M")
+
+
+def rebuild_on_deploy() -> bool:
+    """Owner 19 Nov 2026: batches.yaml loop.stale_rebuild.on_deploy. False = a version change never starts a heavy rebuild
+    by itself (the after-close job and the nightly run skip it; only ``--rebuild --force`` by hand runs it). An unreadable
+    config reads False: no heavy work on a guess (the jobs container refuses to start on an invalid one anyway)."""
+    try:
+        from jobs.jobs import load_loop_schedule
+        return bool(load_loop_schedule().rebuild_on_deploy)
+    except Exception:  # noqa: BLE001 - unreadable config: never start the heavy rebuild on an unknown switch
+        return False
+
+
+def skip_line(built_for: str | None, version: str) -> str:
+    """The one plain line a scheduled step prints when the switch is off and the stored results are for an older build."""
+    return (f"backtest rebuild skipped: the stored results are for version {built_for}, this code computes {version}, and "
+            "batches.yaml loop.stale_rebuild.on_deploy is false, so a version change starts no rebuild by itself; the "
+            "previous results stay in use, labelled with that version; run it by hand when you decide: "
+            "python -m backtest.core.stale_check --rebuild --force")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--rebuild", action="store_true", help="rebuild the gate cache when stale and the market is closed")
@@ -503,6 +553,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="worker processes for the rebuild (cli run --workers; T-1358: the after-close job uses 1)")
     parser.add_argument("--request", action="store_true",
                         help="STALE: queue the rebuild for the jobs scheduler instead of running it (T-3413: the deploy)")
+    parser.add_argument("--force", action="store_true",
+                        help="owner 19 Nov 2026: rebuild by hand although batches.yaml loop.stale_rebuild.on_deploy is false")
     args = parser.parse_args(argv)
     run_args = ["run", "--gate"] + (["--workers", str(args.workers)] if args.workers else [])
     s = status()
@@ -522,6 +574,10 @@ def main(argv: list[str] | None = None) -> int:
         return 3
     if not args.rebuild:
         return 3
+    if not args.force and s.get("built_for") is not None and not rebuild_on_deploy():
+        # owner 19 Nov 2026: results exist (for an older build): serve them, start nothing heavy; no cache at all builds
+        print(skip_line(s["built_for"], s["version"]), flush=True)
+        return 0
     import logging
     from shared.observability.client import configure
     # T-3417: the rebuild's start / heartbeat / finish lines reach docker logs and the Logs page; only in a process of
@@ -604,14 +660,13 @@ def _rebuild(root, s: dict, run_args: list[str], *, stop=_stop_own_group, watch_
         live_stop.name, live_stop.daemon = "rebuild-live-window-stop", True
         live_stop.start()
     workers = _workers(run_args)
-    watch = RebuildWatch(writer, stop, vm_free_min_mb=vm_free_floor_mb(), workers=lambda: _workers(run_args))
+    watch = RebuildWatch(writer, stop, vm_free_min_mb=vm_free_floor_mb(), workers=lambda: _workers(run_args),
+                         pause_at=live_window_clock(stop_at))
     if watch_start:
         watch.start()
     rerun = (s.get("rerun") or {}).get("why")   # T-3481: which families' stored replays this rebuild recomputes
     _log_event("backtest_rebuild_started", version=s["version"], built_for=s.get("built_for"), workers=workers,
-               rerun=rerun, line=f"Backtest rebuild started for version {s['version']}"
-                    + (f" with {workers} worker{'s' if workers != 1 else ''}" if workers else "")
-                    + (f": {rerun}" if rerun else ""))
+               rerun=rerun, line=started_line(s["version"], workers, rerun, live_window_clock(stop_at)))
     from backtest.core import cli
     print("Backtest rebuild started: the rules or code changed, so the past-data results are built again "
           "(progress below every 30 s, a short summary at the end)")
@@ -638,6 +693,18 @@ def _rebuild(root, s: dict, run_args: list[str], *, stop=_stop_own_group, watch_
         _reopen_telemetry()
         _log_event("backtest_rebuild_finished", **finished_fields(writer, code))
     return code
+
+
+def started_line(version: str, workers: int | None, rerun: str | None = None, pause_at: str | None = None) -> str:
+    """T-4088: the rebuild's first line. The count here is what the limits hold at this moment; the pool sizes itself
+    when it starts and grows when the container gets more memory, and every heartbeat says the count it runs."""
+    line = f"Backtest rebuild started for version {version}"
+    if workers:
+        line += (f" (room for {workers} worker{'s' if workers != 1 else ''} right now; the pool takes more when the "
+                 "jobs service gets more memory, each progress line says how many run)")
+    if pause_at:
+        line += f"; it stops at {pause_at} IST for the market session and carries on after it from where it stopped"
+    return line + (f": {rerun}" if rerun else "")
 
 
 def finished_fields(writer, code: int) -> dict:

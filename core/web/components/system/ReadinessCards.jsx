@@ -11,7 +11,7 @@ import {banFetchMessage, retryBanFetch} from '@/lib/ban-list';
 import {istClock} from '@/lib/ist-format';
 import BanListPanel from '@/components/BanListPanel';
 import GlanceRows, {GlanceDot, LinkChips} from '@/components/ui/GlanceRows';
-import {loginNotice, needsFixing} from './health-summary';
+import {healthVerdict, loginNotice, needsFixing} from './health-summary';
 import {optionalRows, serviceLines, sessionVerdict, stageRows, stagesUrgency, warmReads} from './readiness-stages';
 import styles from './SystemScreens.module.css';
 
@@ -118,7 +118,7 @@ function StagesDetail({body}) {
 /** T-3509: "Ready for the session": one row per stage (act now / watch / fine), the start-up reads that are not done
  * (T-3519) and the optional sources apart; null when the part is not in the answer. A part that could not be read
  * says so with its reason (fail closed: act now). */
-export function stagesCard(part) {
+export function stagesCard(part, summary = null) {
   if (!part || part.loading) return null;
   if (!part.body) {
     if (part.reason === 'not part of this answer') return null;
@@ -133,7 +133,7 @@ export function stagesCard(part) {
   // UI refinement S5 (review of 16 Nov 2026: three verdicts: "Ready to trade", "Safe to trade?", "Ready for the
   // session"): the one verdict is Safe to trade? at the top; this card lists the stages under it. Spec row S5: the
   // Ready to trade tile and this card show the same sessionVerdict object, so they can never disagree
-  const verdict = sessionVerdict(body);
+  const verdict = sessionVerdict(body, {verdict: summary ? healthVerdict(summary, body) : null});   // T-3961: the page's one verdict, as on the tile
   return {id: 'health-stages', title: 'Session stages', urgency: stagesUrgency(body), count: rows.length,
     verdict, help: `Ready to trade: ${[verdict.value, verdict.change].filter(Boolean).join(', ')}.`,
     body: <>
@@ -145,7 +145,6 @@ export function stagesCard(part) {
     detail: <StagesDetail body={body} />};
 }
 
-const AREA_URGENCY = {trading: 'watch', automation: 'watch', safety: 'info'};
 
 /** The readiness cards: Needs fixing (only when something does), Ready for the session (the staged view: ``stages`` =
  * the `readiness` part), then one card per area in its fixed order. */
@@ -157,9 +156,9 @@ export function readinessCards({summary, areas, board, onBan, stages}) {
     ...(fix.length ? [{id: 'health-fix', title: 'Needs fixing', urgency: 'act', count: fix.length,
       body: rows('fix', 'Needs fixing', fix),
       detail: <AreaDetail id="fix" items={fix} incidents={incidents} />}] : []),
-    ...[stagesCard(stages)].filter(Boolean),
+    ...[stagesCard(stages, summary)].filter(Boolean),
     ...areas.map(area => ({
-      id: `health-${area.id}`, title: area.title, urgency: area.needs.length ? 'watch' : AREA_URGENCY[area.id], count: area.all.length,
+      id: `health-${area.id}`, title: area.title, urgency: area.needs.length ? 'watch' : 'info', count: area.all.length,
       body: <>{rows(area.id, area.title, area.items)}
         {area.moved ? <p className={styles.line} data-testid={`health-${area.id}-moved`}>{area.moved} in Needs fixing</p> : null}</>,
       footer: <LinkChips links={area.links} label={`${area.title}: details`} />,

@@ -10,9 +10,9 @@ Reads (over HTTP from their owners, never their stores), each with a short upstr
                 holdings and today's ideas, read server-side, never in the browser's query) and their extractions
   ideas' own    the stored day bars and the mood record: every SQLite read and write runs in a worker thread
                 (asyncio.to_thread), never on the event loop the alert workers share
-  broker        an index's member list (GET /kite/dashboard/members, the one owner of NSE member lists: broker
-                dashboard_market.members), once a day per index; an index with no list reads the whole F&O market,
-                said so, at breadth.market_wide_weight
+  broker        an index's member list (GET /kite/dashboard/members, the one owner of index member lists: broker
+                dashboard_market.members), once a day per index; an index with no verified list has no breadth
+                count and says so (never the whole market's count under its name)
 Time: in session a mood is cached ``serve.cache_seconds``; off-market the last read is served labelled "as of the close"
 (ideas.market_context.in_session / closed_market_since) and kept ``serve.closed_cache_seconds``. T-3834: every part
 carries the ONE time its data was read (``as_of`` = ``read_at``, "read at HH:MM") and whether it is ``stale`` against its
@@ -47,7 +47,8 @@ CALLER = "ideas-mood"
 UPSTREAM_S = 3.0   # technical: one upstream read's deadline (a slow source is a missing part, never a slow page)
 STOCK_CACHE_MAX = 400   # technical: kept stock moods (oldest dropped first)
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
-STOCK_POSITIONING_GAP = "option chains are recorded for the indices only (no stock chain is stored)"
+SOURCE_DOWN = ("INSIGHT_UNREACHABLE", "KITE_SESSION_EXPIRED")   # ideas.market_context: the source did not answer
+STOCK_POSITIONING_GAP ="option chains are recorded for the indices only (no stock chain is stored)"
 CONFIG_OFF = {"label": comp.NO_DATA, "available": False, "information_only": True,
               "reason": "the market mood is off: its settings could not be read"}
 
@@ -79,6 +80,7 @@ def as_of_label(as_of: datetime | None, now: datetime, schedule=None, stale: boo
 
 
 MINUTE, POINTS = "each minute", "at the fixed read times"   # a part's refresh (T-3834)
+ONCE = "once, before the open"   # T-4163: today's overnight estimate, kept from its last pre-open read
 
 
 def part_read_label(at: datetime, now: datetime, schedule=None) -> str:
@@ -214,9 +216,9 @@ class Inputs:
         return sorted(fno_names() or [])
 
     async def index_members(self, root: str) -> dict | None:
-        """The index's member list from its one owner (the broker's NSE member lists, GET /kite/dashboard/members):
-        {status: AVAILABLE, members: [{symbol, ...}], quality} or {status: UNSUPPORTED} (no list for this index); None
-        when the broker did not answer."""
+        """The index's member list from its one owner (the broker's member lists, GET /kite/dashboard/members):
+        {status: AVAILABLE, members: [{symbol, ...}], quality, list_owner, price_exchange} or {status: UNSUPPORTED} (no
+        list for this index); None when the broker did not answer."""
         from ideas.ops_board import broker_url
         from shared.contracts.kite_names import index_spot_name
 
@@ -229,6 +231,8 @@ class Inputs:
 
 
 class MoodService:
+    BREADTH_REREADS = 3   # T-4222 technical: a breadth read that left members unquoted is repeated this often a read point
+
     def __init__(self, inputs: Inputs, cfg: dict | None = None, store: rec.MoodStore | None = None,
                  history: rec.MoodStore | None = None, schedule=None):
         self.inputs = inputs
@@ -238,11 +242,14 @@ class MoodService:
         self.schedule = schedule
         self._cache: dict[str, tuple[float, Any]] = {}
         self._locks: dict[str, asyncio.Lock] = {}
-        self._stocks: dict[str, tuple[float, dict]] = {}
-        self._breadth_reads: dict[str, tuple[datetime, list[dict]]] = {}   # key -> (when the quotes were read, quotes)
+        self._stocks: dict[str, tuple[float, dict, tuple]] = {}   # symbol -> (kept at, mood, (IST day, in session))
+        self._stocks_due: set[str] = set()                    # T-3835: served past their window, rebuilt behind the read
+        self._stocks_refresh: asyncio.Future | None = None
+        self._breadth_reads: dict[str, tuple[datetime, list[dict], int]] = {}   # key -> (when the quotes were read, quotes, re-reads made)
         self._chain_reads: dict[str, tuple] = {}   # non-warmed index -> (read point, context, chain, final)
         self._fetched: dict[str, datetime] = {}    # cache key -> when its value was read (a part's own time)
         self._members: dict[str, tuple] = {}       # index -> (day, member list body) / (day, point, None) after a failure
+        self._gift_kept: tuple[str, dict, str] | None = None   # T-4163: (IST day, today's pre-open estimate, its read time)
         # T-4029: the every-index list (GET /mood/indices) is served from its last build while one build replaces it
         # behind the read, as long as that build still says what a compose of its parts would say now (_still_current)
         from ideas.read_flights import KeptAnswers
@@ -321,47 +328,63 @@ class MoodService:
         self._members[root] = (day, body) if body is not None else (day, point, None)
         return body
 
-    async def _breadth_basis(self, root: str | None, now: datetime) -> tuple[list[str], str, str, float | None]:
-        """(names, scope words, cache key, weight override) of a breadth read. An index with a member list reads its own
-        members; any other index reads the whole F&O market, says so and counts at breadth.market_wide_weight (T-3834:
-        MIDCPNIFTY's mood was built from all 218 F&O stocks with no word that it was the market's, not the index's)."""
-        from shared.contracts.kite_names import index_spot_name
+    async def _breadth_basis(self, root: str | None, now: datetime) -> tuple[list[str], str, str, str | None]:
+        """(names, scope words, cache key, why there is no count) of a breadth read. An index is counted over its OWN
+        companies only (the broker's list of that index: NSE's daily file, or the dated hand-read list of a BSE index,
+        priced on NSE and said so). T-3748 / T-4010 (live 19 Nov 2026: Midcap NIFTY, SENSEX, BANKEX, NIFTY FPI 150 and
+        SENSEX 50 all said '45 up, 172 down of 218', the whole F&O market's count under each index's name): an index
+        whose list is missing or unread has NO breadth count and says why; the market's count is never put in its
+        place. A stock's backdrop (``root`` None) is the whole F&O market, named as that."""
+        from shared.contracts.kite_names import INDEX_LABELS
         if root:
+            label = INDEX_LABELS.get(root, root)
             body = await self._member_list(root, now)
             names = [str(m.get("symbol")).upper() for m in (body or {}).get("members") or []
                      if isinstance(m, dict) and m.get("symbol")]
             if body and body.get("status") == "AVAILABLE" and names:
-                stale = "" if body.get("quality") != "STALE" else ", list older than its daily refresh"
-                return names, f"{index_spot_name(root)} members (NSE list{stale})", root, None
-            why = ("no member list for this index" if (body or {}).get("status") == "UNSUPPORTED"
-                   else "this index's member list could not be read")
-            weight = float(self.cfg["breadth"]["market_wide_weight"])
-            return await asyncio.to_thread(self.inputs.fno_names), f"whole F&O market ({why})", "fno", weight
+                owner, priced = str(body.get("list_owner") or "NSE"), str(body.get("price_exchange") or "NSE")
+                stale = "" if body.get("quality") != "STALE" else f", {body.get('stale_words') or 'list older than its daily refresh'}"
+                prices = "" if priced == owner else f", {priced} prices"
+                return names, f"{label} members ({owner} list{prices}{stale})", root, None
+            lacking = (f"no verified company list for {label}" if (body or {}).get("status") == "UNSUPPORTED"
+                       else f"the company list of {label} could not be read")
+            # the scope is what the page says after "Breadth:" (web mood-model moodScope): never a list that was not counted
+            return [], f"not counted ({lacking})", root, f"{lacking}, so its breadth is not counted"
         return await asyncio.to_thread(self.inputs.fno_names), "whole F&O market", "fno", None
 
     async def _breadth(self, root: str | None, index_change_pct: Any, now: datetime) -> dict:
-        names, scope, basis_key, weight = await self._breadth_basis(root, now)
+        names, scope, basis_key, no_list = await self._breadth_basis(root, now)
+        if no_list:
+            return {**P.missing("breadth", no_list, source=scope), "refresh": POINTS, "scope": scope}
         point = self.breadth_point(now)
         if point is None:
             first = mood_config.read_points(self.cfg, now.astimezone(IST).date(), self._sched())
             out = P.missing("breadth", f"breadth is read at the fixed read times, the first at {first[0][0]}"
                             if first else "breadth is read at the fixed read times", source=scope)
-            return {**out, "refresh": POINTS, "scope": scope, **({"weight": weight} if weight is not None else {})}
+            return {**out, "refresh": POINTS, "scope": scope}
         key = f"breadth:{basis_key}:{point[0]}:{point[1]}"
-        if key not in self._breadth_reads:
+        # T-4222 (live 19 Nov 2026: Midcap NIFTY counted '13 up, 1 down of 14' of its 25 members while Home counted 22 up, 3
+        # down of 25): market-data answers a name its stream and REST cache do not hold yet as ``pending`` and the read
+        # kept that partial answer for the whole read point. A read that left some of the list unquoted is repeated
+        # (at most BREADTH_REREADS times a point, on the next builds) and says how many members it did not quote.
+        def short(kept) -> bool:
+            have = {str(q.get("symbol")) for q in kept[1] if isinstance(q, dict)}
+            return kept[2] < self.BREADTH_REREADS and any(n not in have for n in names)
+        kept = self._breadth_reads.get(key)
+        if kept is None or short(kept):
             async with self._locks.setdefault(key, asyncio.Lock()):
-                if key not in self._breadth_reads:
+                kept = self._breadth_reads.get(key)
+                if kept is None or short(kept):
                     quotes = await self.inputs.quotes(names) if names else []
-                    for old in [k for k in self._breadth_reads if k.split(":")[1] == basis_key]:
+                    for old in [k for k in self._breadth_reads if k != key and k.split(":")[1] == basis_key]:
                         del self._breadth_reads[old]   # one kept read per basis
                         self._locks.pop(old, None)
-                    self._breadth_reads[key] = (clk.now(), quotes)
-        read_at, quotes = self._breadth_reads[key]
-        part = P.breadth(quotes, self.cfg, basis=scope, index_change_pct=index_change_pct, as_of=read_at.isoformat())
+                    self._breadth_reads[key] = (clk.now(), quotes, kept[2] + 1 if kept else 0)
+        read_at, quotes, _tries = self._breadth_reads[key]
+        part = P.breadth(quotes, self.cfg, basis=scope, index_change_pct=index_change_pct, as_of=read_at.isoformat(),
+                         listed=len(names))
         part["reason"] = f"{scope}: {part['reason']}"
         part.update(refresh=POINTS, scope=scope)
-        if weight is not None:
-            part["weight"] = weight
         return part
 
     # ── records (sync: called in a worker thread) ─────────────────────────────────────────────────────────────────
@@ -462,6 +485,8 @@ class MoodService:
         sched, f = self._sched(), self.cfg["freshness"]
         if not mc.in_session(now, sched):
             return mc.closed_market_since(at, now, sched) is None
+        if refresh == ONCE:   # T-4163: today's pre-open estimate is read once; it is today's until the session ends
+            return at.astimezone(IST).date() != now.astimezone(IST).date()
         if refresh == POINTS:
             point = self._point_at(now)
             if point is None:
@@ -520,8 +545,14 @@ class MoodService:
         if root in mc.warm_symbols():
             return await self.inputs.option_context(root)
         point = self.breadth_point(now)
+        if point is None:
+            # T-4163 (live 19 Nov 2026 09:25: six indices 'Read at 09:00-09:04, stale'): in session before the first read
+            # point, the read kept from before the open (the last close's chain) is not today's read. It was served as
+            # this session's positioning, flagged stale, until 09:30; now the index says its chain is read at the fixed
+            # times, as it does after a start in session
+            return {"symbol": root, "available": False, "reason": "NOT_READ_YET"}, None
         kept = self._chain_reads.get(root)
-        if point is not None and (kept is None or kept[0] != point or not kept[3]):
+        if kept is None or kept[0] != point or not kept[3]:
             async with self._locks.setdefault(f"chain:{root}", asyncio.Lock()):
                 kept = self._chain_reads.get(root)
                 if kept is None or kept[0] != point or not kept[3]:
@@ -544,7 +575,12 @@ class MoodService:
         if not isinstance(ctx, dict):
             return False
         if not ctx.get("available"):
-            return True
+            # T-3748 (live 19 Nov 2026 08:05, before the open: option positioning for NIFTY and Bank NIFTY only): a
+            # source that did not answer (market-data not up yet after the morning start, Kite logged out) was kept as
+            # this point's answer, off-market until the next session's first read point. Only an answer about the index
+            # itself is settled; a source that did not answer is asked again on the next build, through the shared
+            # context's own cache and its Kite-login pause (no read of its own per minute).
+            return ctx.get("reason") not in SOURCE_DOWN
         at, point = _parse(ctx.get("as_of")), self._point_at(now)
         if point is None or at is None:
             return at is not None
@@ -575,7 +611,7 @@ class MoodService:
                                 max_pain=(ctx.get("max_pain") or {}).get("strike"), opening_walls=opening,
                                 previous_walls=self._mark(prev.isoformat(), root, "last"), iv_history=ivs,
                                 atm_iv_open=(opening or {}).get("atm_iv"), source="recorded option chain (market-data, Kite)",
-                                as_of=ctx.get("as_of"))
+                                as_of=ctx.get("as_of"), no_direction=ctx.get("no_direction"))
             if opening and pos["facts"].get("atm_iv_change_today") is not None:
                 pos["facts"]["atm_iv_change_basis"] = f"since the first read at {_parse(opening['at']).astimezone(IST):%H:%M}"
             if mc.in_session(now, sched) and pos["status"] == P.OK:
@@ -586,18 +622,42 @@ class MoodService:
                             + (f", the first at {first[0][0]}" if first else ""), source="market-data")
         elif isinstance(ctx, dict) and ctx.get("reason") == "CHAIN_NOT_SERVED":
             pos = P.missing("positioning", "no option chain is served for this index", source="market-data")
+        elif isinstance(ctx, dict) and ctx.get("reason") == "KITE_SESSION_EXPIRED":
+            pos = P.missing("positioning", "the option chain is not read while Kite is logged out", source="market-data")
         else:
             pos = P.missing("positioning", "the option chain could not be read now", source="market-data")
         pos["refresh"] = MINUTE if root in mc.warm_symbols() else POINTS
         if spot is None and isinstance(row, dict) and P.real(row.get("last")):
             spot = float(row["last"])
         window_end = mood_config.anchor_at(self.cfg["cues"]["valid_until"], today, sched)
-        parts = [pos, breadth, self._volatility(indices, root, pos),
-                 P.cues(indices.get("gift_nifty"), self.cfg, today=today.isoformat(),
-                        in_window=bool(window_end and mc.in_session(now, sched) and now < window_end),
-                        macro_counts=self._macro_counts(news_items), as_of=self._read_time("indices")),
+        gift, gift_at, kept_gift = self._gift_today(indices.get("gift_nifty"), today.isoformat())
+        cue = P.cues(gift, self.cfg, today=today.isoformat(),
+                     in_window=bool(window_end and mc.in_session(now, sched) and now < window_end),
+                     macro_counts=self._macro_counts(news_items), as_of=gift_at)
+        if kept_gift:
+            cue["refresh"] = ONCE
+            if cue.get("reading") is not None:
+                cue["reason"] += f", read before the open at {_parse(gift_at).astimezone(IST):%H:%M}"
+        parts = [pos, breadth, self._volatility(indices, root, pos), cue,
                  self._news_part(news_items, root, index=True, day=today.isoformat())]
         return self._finish(root, "index", parts, spot, now)
+
+    def _gift_today(self, gift: Any, today: str) -> tuple[Any, str | None, bool]:
+        """T-4163 (live 19 Nov 2026: before the open the cue said it 'counts only in the first hour', at 09:24 that the
+        estimate 'is now of the next open ... not counted': it never counted). Market-data serves ONE GIFT NIFTY estimate,
+        and from today's open it is of the next session (T-3879), so the pre-open estimate of today is gone exactly when
+        its window opens. The last estimate of today's open read before that is kept here for the day and used once the
+        served one names another session. -> (the estimate to judge, its read time, True when it is the kept one). Kept
+        in memory only: after a restart in the first hour there is none and the cue says so, as before."""
+        g = gift if isinstance(gift, dict) else {}
+        read_at = self._read_time("indices")
+        if str(g.get("target_session") or "") == today and g.get("status") == "OK" and P.real(g.get("implied_gap_pct")):
+            self._gift_kept = (today, dict(g), read_at)
+            return gift, read_at, False
+        kept = self._gift_kept
+        if kept is not None and kept[0] == today and kept[2] and str(g.get("target_session") or "") not in ("", today):
+            return kept[1], kept[2], True
+        return gift, read_at, False
 
     # ── stocks (F&O only, cached per symbol) ────────────────────────────────────────────────────────────────────────
     async def stock_moods(self, symbols: list[str]) -> list[dict]:
@@ -636,17 +696,61 @@ class MoodService:
         return now if mc.in_session(now, self._sched()) else shared.session.quiet_since(now, self._sched())
 
     async def stocks(self, symbols: list[str]) -> list[dict]:
+        """The mood of every asked F&O stock. T-3924 / T-4036 (live 17 Nov 2026: 'No market mood for LICHSGFIN: it is
+        read for the indices and F&O stocks only', the same for POLYCAB, both F&O stocks): the page asks for all its
+        stocks in one read, sorted by name, and the answer was cut to the first ``serve.max_stocks``, so every name
+        past the 40th in the alphabet was silently left out and read as "not an F&O stock". No asked F&O name is
+        dropped now: the ones not kept are built ``serve.max_stocks`` at a time, one batch after another (never a burst
+        on market-data), each kept ``serve.cache_seconds`` as before.
+        T-3835 (perf capture 17-19 Nov 2026: p50 377 ms, p95 897-1,109 ms against 500 ms): the moods are kept
+        ``serve.cache_seconds`` (60 s) and the page polls every 60 s, so most reads found every mood just expired and
+        waited for all of them to be built again. A kept stock mood past the window is now served at once while ONE
+        build replaces it behind the read, under the every-index list's own rule (all_indices): the same IST day and
+        session state, younger than _index_list_stale_seconds, and still saying what a compose would say now
+        (_still_current). A stock with no such mood is built while the read waits, as before."""
         fno = set(await asyncio.to_thread(self.inputs.fno_names))
         clean = [s for s in dict.fromkeys(s.strip().upper() for s in symbols)
-                 if _SYMBOL.match(s) and not is_index(s) and s in fno][: int(self.cfg["serve"]["max_stocks"])]
-        ttl, at = self._ttl(), clk.monotonic()
-        missing = [s for s in clean if not (s in self._stocks and at - self._stocks[s][0] < ttl)]
+                 if _SYMBOL.match(s) and not is_index(s) and s in fno]
+        ttl, at, now = self._ttl(), clk.monotonic(), clk.now()
+        hard, stale_s = self._stock_hard(now), self._index_list_stale_seconds()
+        missing, behind = [], []
+        for s in clean:
+            hit = self._stocks.get(s)
+            if hit is not None and at - hit[0] < ttl:
+                continue
+            if hit is not None and hit[2] == hard and at - hit[0] < stale_s and self._still_current(hit[1], now):
+                behind.append(s)
+            else:
+                missing.append(s)
         if missing:
-            for m in await self.stock_moods(missing):
-                self._stocks[m["symbol"]] = (clk.monotonic(), m)
-            for old in sorted(self._stocks, key=lambda k: self._stocks[k][0])[: max(0, len(self._stocks) - STOCK_CACHE_MAX)]:
-                del self._stocks[old]
+            await self._build_stocks(missing)
+        if behind:
+            self._stocks_due.update(behind)
+            if self._stocks_refresh is None or self._stocks_refresh.done():
+                self._stocks_refresh = asyncio.ensure_future(self._refresh_stocks())
         return [self._stocks[s][1] for s in clean if s in self._stocks]
+
+    def _stock_hard(self, now: datetime) -> tuple:
+        return now.astimezone(IST).date().isoformat(), self._in_session(now)
+
+    async def _build_stocks(self, symbols: list[str]) -> None:
+        batch = max(1, int(self.cfg["serve"]["max_stocks"]))
+        for start in range(0, len(symbols), batch):
+            for m in await self.stock_moods(symbols[start:start + batch]):
+                self._stocks[m["symbol"]] = (clk.monotonic(), m, self._stock_hard(clk.now()))
+        for old in sorted(self._stocks, key=lambda k: self._stocks[k][0])[: max(0, len(self._stocks) - STOCK_CACHE_MAX)]:
+            del self._stocks[old]
+
+    async def _refresh_stocks(self) -> None:
+        """T-3835: the one build behind the reads: every stock whose kept mood was served past its window."""
+        try:
+            while self._stocks_due:
+                due = sorted(self._stocks_due)
+                self._stocks_due.clear()
+                await self._build_stocks(due)
+        except Exception as exc:  # noqa: BLE001 - the served moods stay; the next read asks again
+            self._stocks_due.clear()
+            _log.warning("mood_stocks_rebuild_failed error=%s", type(exc).__name__)
 
     async def mood(self, symbol: str) -> dict:
         sym = symbol.strip().upper()
@@ -664,7 +768,8 @@ class MoodService:
         built again, one after another, behind the alert workers on the one event loop. Now a read inside the cache
         window is served the kept list (as before); a read after it is served the kept list AT ONCE while one build
         replaces it behind the read, when (1) it is the same IST day and session state, (2) it is younger than
-        ``freshness.minute_part_stale_seconds`` and (3) every mood in it still says exactly what a compose of its
+        ``freshness.minute_part_stale_seconds`` (in session; off-market at any age: _index_list_stale_seconds) and
+        (3) every mood in it still says exactly what a compose of its
         parts would say now (each part's stale flag and read label, the mood's time label, its record point:
         _still_current). Otherwise the read waits for the build, as before. Each mood keeps its own ``built_at`` and
         part read times, so a served older list says how old it is."""
@@ -686,8 +791,14 @@ class MoodService:
         return out
 
     def _index_list_stale_seconds(self) -> float:
-        """How old a kept every-index list may be served while its rebuild runs: the minute parts' own stale rule (in
-        session); never shorter than the cache window (off-market: no stale serving beyond it)."""
+        """How old a kept every-index list may be served while its rebuild runs. In session: the minute parts' own
+        stale rule, never shorter than the cache window. Off-market (T-3795 / T-3810, perf capture 17-19 Nov 2026: the
+        page polls every 60 s, the list is kept ``serve.closed_cache_seconds``, so every 15 min a read waited 1.6-6 s
+        for every index to be built again from data that cannot change before the next pre-open, past the page's own
+        6 s timeout): any age, for as long as all_indices' other rules hold (the same IST day and session state, and
+        every mood still saying what a compose would say now); the build behind the read replaces it."""
+        if not self._in_session(clk.now()):
+            return float("inf")
         return max(self._ttl(), float(self.cfg["freshness"]["minute_part_stale_seconds"]))
 
     def _in_session(self, now: datetime) -> bool:
@@ -781,7 +892,9 @@ def build_router(idea_store=None, market=None, service: MoodService | None = Non
         return {"items": await s.all_indices(), "information_only": True} if s else {**CONFIG_OFF, "items": []}
 
     @api.get("/api/ideas/mood/stocks")
-    async def stocks(symbols: str = Query("", max_length=1200)):
+    # a page asks for every stock it shows in one read: the request-size bound takes the whole F&O list (about 220
+    # names, 4-12 letters and a comma each) and stays well under a URL's usual 8 KB (it was 1200, about 130 names)
+    async def stocks(symbols: str = Query("", max_length=4000)):
         s = svc()
         if not s:
             return {**CONFIG_OFF, "items": []}

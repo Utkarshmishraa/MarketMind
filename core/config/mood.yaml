@@ -11,7 +11,7 @@ schema_version: 1
 # data is missing. The label is the weighted mean of the readings of the parts that had data.
 weights:
   positioning: 1.0     # option positioning of the index's own chain (indices only: the recorder keeps index chains)
-  breadth: 1.0         # an index's own members (the broker's NSE member list), or a stock's market backdrop
+  breadth: 1.0         # an index's own members (the broker's list of that index), or a stock's market backdrop
   volatility: 0.5      # India VIX change today (rising fear leans bearish); IV vs realised is shown, not voted
   cues: 0.5            # GIFT NIFTY basis-adjusted gap, only in the session's first hour
   news: 0.5            # main-subject stories' tone over the news window
@@ -42,9 +42,9 @@ breadth:
   thrust_share: 0.80        # breadth thrust flag: this share of names up (or down)
   divergence_index_pct: 0.20  # divergence flag: the index moved at least this percent against the breadth majority
   min_names: 10             # fewer quoted names: no reading
-  # T-3834: an index with no member list (NIFTY MID SELECT, NIFTY FPI 150, the BSE indices) reads the whole F&O market's
-  # breadth: a backdrop, not the index's own, so it counts at this weight in that index's mood (an own-member read
-  # counts at weights.breadth). Half, like the other market-wide backdrops (volatility, cues, news). UNCALIBRATED.
+  # NOT READ since T-3748 / T-4010 (19 Nov 2026): an index's breadth is counted over its own companies or not at all
+  # (the whole F&O market's count is never shown under an index's name), so no part counts at this weight any more.
+  # The key stays only because its registry row (data.mood_breadth) mirrors this block: delete both together.
   market_wide_weight: 0.5
 
 volatility:
@@ -96,5 +96,5 @@ freshness:
 serve:
   cache_seconds: 60         # one mood per underlying per minute in session
   closed_cache_seconds: 900 # off-market: the last read is kept this long (it cannot change before the next pre-open)
-  max_stocks: 40            # stock moods per request
+  max_stocks: 40            # stock moods built per batch; a read asking for more is served batch after batch (none dropped)
   check_seconds: 60         # the recorder's look interval

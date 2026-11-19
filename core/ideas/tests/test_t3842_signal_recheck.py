@@ -221,9 +221,58 @@ def test_replayed_session_turns_the_sent_alert_no_longer_takeable_once(monkeypat
         said += moves
         at += timedelta(minutes=1)
     assert [m["state"] for m in said] == [lifecycle.NO_LONGER_TAKEABLE]   # once; 14,351 at 10:50 is not clear of it
-    assert said[0]["words"] == ("Was ready at 10:16. No longer takeable since 10:40: signal gone: MIDCPNIFTY closed"
-                                " 14,338.00 at 10:40, back under the 14,350.00 it broke (2 candles in a row)")
+    # reopened 19 Nov 2026: from the first closed MINUTE back under the level (was 10:40, after two 5-minute candles)
+    assert said[0]["words"] == ("Was ready at 10:16. No longer takeable since 10:21: signal gone: MIDCPNIFTY closed"
+                                " 14,349.00 at 10:21, back under the 14,350.00 it broke")
     assert signal_hold.HOLDS["IDEA-MID"]["state"] == "FAILED"
+
+
+def _one_minute(closes: list[float], start: datetime) -> list[Bar]:
+    return [Bar(start + timedelta(minutes=i), c, c + 1, c - 1, c, 100) for i, c in enumerate(closes)]
+
+
+def _recheck(bars: list[Bar], at: datetime, side: str = "PE", level: float = 25141.80) -> dict:
+    rows = [{"idea_id": "IDEA-N", "source": "index", "family": "OPTION_LANE_INDEX", "symbol": "NIFTY", "side": side,
+             "level": level, "bar_close_at": datetime(2026, 11, 17, 9, 35, tzinfo=IST).isoformat()}]
+
+    async def read(token, interval, since):
+        return [b for b in bars if b.ts >= since]
+    deps = SimpleNamespace(params={"option_lane": {"signal_recheck": CFG}}, recorder=SimpleNamespace(signal_rows=lambda day: rows),
+                           index_tokens={"NIFTY": 1}, tokens={}, bars=read, schedule=None)
+    asyncio.run(signal_hold._refresh(at, deps, signal_hold.HOLDS, at.date(), SimpleNamespace(opened=OPEN),
+                                     {"pick_candle_minutes": 5}, None))
+    return signal_hold.HOLDS["IDEA-N"]
+
+
+def test_a_put_leaves_ready_on_the_first_closed_minute_back_over_its_cancel_level(monkeypatch):
+    """Live 19 Nov 2026, 'Buy NIFTY 1st w DEC 25100 PE' (cancelled if NIFTY above 25,141.80): NIFTY's minutes closed over
+    the level from 09:38 and the card read Ready at 09:40 and 09:41; the reason came at 09:45. Old code waited for two
+    5-minute closes (09:40 and 09:45): at 09:39 and 09:41 the re-check still said the signal holds."""
+    _quote_passes(monkeypatch, live_lane=False)
+    # 09:15-09:34 above, the 09:30 candle closes 25,120 (the put's signal), 09:35-09:37 under, from 09:38 back over
+    bars = _one_minute([25180.0] * 15 + [25120.0] * 5 + [25118.0, 25125.0, 25130.0] + [25150.2, 25152.0, 25149.0, 25155.0], OPEN)
+    assert _recheck(bars, t(9, 38))["state"] == "HOLDS"   # the 09:37 minute closed under: still its signal
+    hit = _recheck(bars, t(9, 39))
+    assert hit["state"] == "FAILED" and hit["since"] == t(9, 39).isoformat()
+    assert hit["reason"] == "signal gone: NIFTY closed 25,150.20 at 09:39, back over the 25,141.80 it broke"
+    item, facts = lane_item(source="index", level=25141.80, fired=t(9, 35))
+    item["payload"]["idea_id"] = "IDEA-N"
+    out, group = desk_action.lane_verdict(item, facts, "PENDING_APPROVAL", t(9, 39) + timedelta(seconds=20))
+    assert out["desk_action"] == desk_action.WATCH and group == "signal_failed"   # one refresh, with the reason
+    assert out["watch_reason"] == hit["reason"]
+
+
+def test_a_minute_only_just_back_does_not_flap_it_ready_and_a_clear_minute_does():
+    # over the level at 09:38, a hair under at 09:39 (within 0.05 % = 12.6 points), clearly under at 09:40
+    bars = _one_minute([25180.0] * 15 + [25120.0] * 5 + [25118.0, 25125.0, 25130.0] + [25150.2, 25140.0, 25125.0], OPEN)
+    assert _recheck(bars, t(9, 40))["state"] == "FAILED"   # 25,140.00 is under the level but not clear of it
+    assert _recheck(bars, t(9, 41))["state"] == "HOLDS"    # 25,125.00 is: the signal holds again
+
+
+def test_a_wick_through_the_level_with_the_minute_closing_back_keeps_it():
+    bars = _one_minute([25180.0] * 15 + [25120.0] * 5 + [25118.0, 25125.0], OPEN)
+    bars.append(Bar(t(9, 37), 25125.0, 25149.0, 25120.0, 25128.0, 100))   # high over the level, close under it
+    assert _recheck(bars, t(9, 38))["state"] == "HOLDS"
 
 
 def test_refresh_marks_an_unreadable_signal_unknown():

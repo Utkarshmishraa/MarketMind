@@ -16,7 +16,7 @@ import Shell from '../components/shell/Shell.jsx';
 import { alertBox, checkedView } from '../components/alerts-global/alert-box.js';
 import fx from '../components/alerts-global/fx.js';
 import { createShellSound } from '../components/alerts-global/coordinator.js';
-import { ackBody, bannerItems, bannerLine, canAcknowledge, evaluate, isBannerEffect, PREFS_KEY, readDaySet, readPrefs, readReceipts,
+import { ackBody, announceLine, bannerItems, bannerLine, canAcknowledge, evaluate, isBannerEffect, PREFS_KEY, readDaySet, readPrefs, readReceipts,
   RECEIVED_KEY, soundsToPlay, stampReceipts, writeDaySet, writePrefs } from '../components/alerts-global/model.js';
 import { createSoundToggle, isSoundToggleEvent } from '../components/alerts-global/sound-toggle.js';
 import { SoundButton } from '../components/alerts-global/AlertBox.jsx';
@@ -297,3 +297,12 @@ describe('T-909 the one sound on / off button', () => {
 function fxContextMuted(prefs) {
   return evaluate({ monitor: monitor(), now: NOW, prefs }).ctx.muted;
 }
+
+describe('T-3915 the screen-reader announcement names the contract by its display name', () => {
+  it('a new alert is announced as "Critical: NIFTY 24500 CE ...", never the raw trading code', () => {
+    const items = bannerItems(evaluate({ monitor: monitor(), now: NOW }).effects, monitor(), NOW);
+    const line = announceLine(items[0]);
+    expect(line).toMatch(/^Critical: NIFTY OCT 24500 CE · rule stop 184\.00 reached/);
+    expect(line).not.toContain('NIFTY26OCT24500CE');
+  });
+});

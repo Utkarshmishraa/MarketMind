@@ -16,7 +16,7 @@ from datetime import datetime
 
 from ideas import clock as clk
 from ideas.clock import IST
-from ideas.tests.test_mood_service import MON_LIVE, service
+from ideas.tests.test_mood_service import FRI_CLOSE, MON_LIVE, service
 
 AT_1020 = datetime(2026, 11, 16, 10, 20, tzinfo=IST)   # a Monday session, after the 10:15 read point
 AT_1014 = datetime(2026, 11, 16, 10, 14, 30, tzinfo=IST)   # just before the 10:15 read point
@@ -129,6 +129,56 @@ def test_older_than_the_minute_parts_stale_rule_waits(tmp_path):
     async def run():
         first = await svc.all_indices()
         clock.advance(float(svc.cfg["freshness"]["minute_part_stale_seconds"]) + 1)
+        gate, _calls = _hold_index_list(svc)
+        read = asyncio.ensure_future(svc.all_indices())
+        await _yield()
+        assert not read.done()
+        gate.set()
+        assert await read is not first
+    with clk.use(clock):
+        asyncio.run(run())
+
+
+SAT_1100 = datetime(2026, 11, 14, 11, 0, tzinfo=IST)   # a Saturday: off-market all day
+
+
+def test_off_market_a_read_after_the_closed_cache_window_does_not_wait(tmp_path):
+    """T-3795 / T-3810 (perf capture 17-19 Nov 2026: off-market the page polls every 60 s and the list is kept
+    serve.closed_cache_seconds, so every 15 min one read waited 1.6-6 s for every index to be built again from data
+    that cannot change before the next pre-open). Old code: this read waited for the whole rebuild."""
+    svc = service(tmp_path, FRI_CLOSE)
+    clock = clk.ManualClock(SAT_1100)
+
+    async def run():
+        first = await svc.all_indices()
+        assert first[0]["market_closed"] is True
+        clock.advance(float(svc.cfg["serve"]["closed_cache_seconds"]) + 61)   # the first page poll after the window
+        gate, calls = _hold_index_list(svc)
+        read = asyncio.ensure_future(svc.all_indices())
+        await _yield()
+        assert read.done(), "the off-market read waited for the rebuild"
+        assert read.result() is first and len(calls) == 1      # the kept list at once, one build behind it
+        clock.advance(60)                                      # the next page poll, that build still held: no second one
+        assert await asyncio.wait_for(svc.all_indices(), 1) is first and len(calls) == 1
+        gate.set()
+        await svc._index_list.rebuilding["all"]
+        newer = await svc.all_indices()
+        assert newer is not first                              # the page's next poll shows the rebuilt list
+        assert {m["built_at"] for m in newer}.isdisjoint({m["built_at"] for m in first})
+        return svc._index_list.stats
+    with clk.use(clock):
+        stats = asyncio.run(run())
+    assert stats["built"] == 1 and stats["stale"] == 2
+
+
+def test_off_market_a_new_day_still_waits_for_its_own_list(tmp_path):
+    """The kept list never crosses midnight: Sunday's first read builds Sunday's list (the hard version)."""
+    svc = service(tmp_path, FRI_CLOSE)
+    clock = clk.ManualClock(SAT_1100)
+
+    async def run():
+        first = await svc.all_indices()
+        clock.advance(14 * 3600)                               # Sunday 01:00
         gate, _calls = _hold_index_list(svc)
         read = asyncio.ensure_future(svc.all_indices())
         await _yield()

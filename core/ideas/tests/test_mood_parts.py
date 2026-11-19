@@ -94,6 +94,26 @@ def test_positioning_votes_and_reading():
     assert missing["status"] == P.UNAVAILABLE and missing["reading"] is None
 
 
+def test_t4032_a_chain_nobody_traded_or_holds_has_no_positioning_reading():
+    """Live 19 Nov 2026 09:30: NIFTY Next 50's chain had open interest (put-call ratio 0.274) but no contract traded and
+    no change in open interest, and voted 'put-call ratio 0.274 leans down'; SENSEX 50's had no open interest at all
+    and read 'option positioning is balanced' (status OK). Old code: both OK with a reading."""
+    untraded = chain([(k, leg(1000, 0, 0, 20.0, 0), leg(274, 0, 0, 21.0, 0)) for k in (90, 95, 100, 105, 110)])
+    part = P.positioning(untraded, 100, CFG, pcr_bias="BEARISH", buildup=None, source="recorded option chain")
+    assert part["status"] == P.UNAVAILABLE and part["reading"] is None
+    assert part["reason"] == ("no call or put of the served option chain has traded today, so its open positions are not "
+                              "read as today's positioning")
+    assert part["facts"] == {"call_oi": 5000, "put_oi": 1370, "calls_traded": 0, "puts_traded": 0}
+    assert comp.compose([part, p("breadth", -1), p("news", -1)], CFG)["against"] == []   # no vote of its own remains
+    one_side = chain([(k, leg(1000, 0, 5, 20.0, 0), leg(274, 0, 0, 21.0, 0)) for k in (95, 100, 105)])
+    assert P.positioning(one_side, 100, CFG, pcr_bias=None, buildup=None)["reason"].startswith("no put of the served")
+    empty = chain([(k, leg(0, 0, 0, 14.0, 0), leg(None, None, None, 14.5, 0)) for k in (95, 100, 105)])
+    none = P.positioning(empty, 100, CFG, pcr_bias=None, buildup=None)
+    assert none["status"] == P.UNAVAILABLE and none["reading"] is None
+    assert none["reason"] == "the served option chain holds no open positions on either side, so there is no option positioning to read"
+    assert P.positioning(CHAIN, 100, CFG, pcr_bias="BULLISH", buildup=None)["status"] == P.OK   # a traded chain still reads
+
+
 def q(sym, last, prev, opened=None, vwap=None, high=None, low=None):
     return {"symbol": sym, "last_price": last, "close": prev, "open": opened or prev, "average_price": vwap,
             "high": high or max(last, prev), "low": low or min(last, prev)}
@@ -235,10 +255,12 @@ def test_t3834_a_vote_against_inside_a_part_is_listed_as_dissent():
     assert split["against"] == ["News flow", "put-call ratio (in option positioning)"]
 
 
-def test_t3834_a_part_carries_its_own_weight_and_the_not_this_line():
-    market_wide = {**p("breadth", 2), "weight": 0.5}
-    mood = comp.compose([p("positioning", 1), market_wide, p("volatility", 0), p("news", 0)], CFG)
-    assert mood["score"] == round((1 + 0.5 * 2) / (1 + 0.5 + 0.5 + 0.5), 2) == 0.8
+def test_every_part_counts_at_its_config_weight_and_the_not_this_line():
+    """T-3748: a part's own ``weight`` (the half-weight whole-market stand-in for an index's breadth) is gone: an
+    index's breadth is its own companies' at the config weight, or it has no reading."""
+    stand_in = {**p("breadth", 2), "weight": 0.5}
+    mood = comp.compose([p("positioning", 1), stand_in, p("volatility", 0), p("news", 0)], CFG)
+    assert mood["score"] == round((1 + 1.0 * 2) / (1 + 1.0 + 0.5 + 0.5), 2) == 1.0
     assert mood["not_this"] == "The market's day so far, not this contract. Not measured against outcomes yet."
     assert all(len(s.strip()) < 100 for s in mood["not_this"].split("."))
 

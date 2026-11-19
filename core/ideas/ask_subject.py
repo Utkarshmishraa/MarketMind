@@ -90,6 +90,9 @@ def position_rows(view: Any) -> tuple[list[dict] | None, str | None]:
         if not isinstance(row, dict) or row.get("expired"):
             continue
         picked = {k: row[k] for k in POSITION_FIELDS if row.get(k) is not None}
+        account = row.get("account") if isinstance(row.get("account"), dict) else {}
+        if account.get("label") or account.get("letter"):   # more than one account is served: each row names its own
+            picked["account"] = str(account.get("label") or f"Account {account.get('letter')}")
         targets = ((row.get("file") or {}).get("targets") if isinstance(row.get("file"), dict) else None) or []
         picked["targets"] = [t for t in targets if isinstance(t, dict)]
         rows.append(picked)
@@ -99,15 +102,24 @@ def position_rows(view: Any) -> tuple[list[dict] | None, str | None]:
 def idea_rows(ideas: list[dict] | None) -> list[dict]:
     """The open (entered, not ended) ideas of the latest session, newest first, with their own levels as stored."""
     from ideas.explain import idea_direction
-    out = []
+    from ideas.ideas.level_check import stop_pair, stop_words
+    out, seen = [], set()
     for i in ideas or []:
         if not isinstance(i, dict) or str(i.get("status") or "").upper() not in OPEN_IDEA_STATUSES:
             continue
         contract = i.get("contract") if isinstance(i.get("contract"), dict) else {}
+        # T-4188 (live 19 Nov 2026: 'MUTHOOTFIN Dec 2600 Put' twice with different entry and stop): a contract's later episodes
+        # are new ideas on the same contract; one contract is one idea here, its newest
+        once = str(contract.get("tradingsymbol") or i.get("symbol") or i.get("idea_id") or "").upper()
+        if once in seen:
+            continue
+        seen.add(once)
+        pair = stop_pair(i)   # the one reading of the idea's two stops (the Ideas card reads the same function)
         out.append({k: v for k, v in {
             "idea_id": i.get("idea_id"), "symbol": i.get("symbol"), "tradingsymbol": contract.get("tradingsymbol"),
             "name": contract.get("display_name") or contract.get("tradingsymbol") or i.get("symbol"),
-            "status": i.get("status"), "view": idea_direction(i), "entry": i.get("entry"), "stop": i.get("stop"),
+            "status": i.get("status"), "view": idea_direction(i), "entry": i.get("entry"), "stop": pair["stop_now"],
+            "stop_at_entry": pair["stop_initial"] if pair["stop_trailed"] else None, "stop_words": stop_words(pair),
             "targets": [t for t in (i.get("targets") or [])[:5] if isinstance(t, (int, float))],
             "updated_at": i.get("updated_at"), "family": i.get("family")}.items() if v not in (None, "")})
     return out

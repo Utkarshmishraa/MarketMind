@@ -62,9 +62,17 @@ export interface AiStatusView { kind: AiKind; text: string }
  * T-1296 (live 22 Oct: News said 'AI is off: not analysed' while the model answered): a slow status read is AI busy,
  * never AI off. `lastOkAt` = fetched_at of the last read that answered, so the trader sees how old the facts are.
  */
-export function aiStatus(ai: {state?: unknown; message?: unknown} | null | undefined, lastOkAt: string | null = null, now = Date.now()): AiStatusView {
+export function aiStatus(ai: {state?: unknown; message?: unknown} | null | undefined, lastOkAt: string | null = null, now = Date.now(),
+  model: {state?: unknown} | null = null): AiStatusView {
+  if (ai?.state === 'OK') return {kind: 'on', text: 'AI on'};
+  // T-3953 (live 17 Nov: News 'Stored · AI is off' while the AI page said 'Ready qwen3 8b'): when the activity report is
+  // not OK, the model's own check (GET /ai/model) decides, as on the AI page (ai-screens systemAiKpis). Unavailable or
+  // unread falls through to the activity report's words.
+  const word = typeof model?.state === 'string' ? model.state : '';
+  if (word === 'loaded') return {kind: 'on', text: 'AI on'};
+  if (word === 'idle') return {kind: 'on', text: 'AI on · the model loads on the first question'};
+  if (word === 'loading') return {kind: 'busy', text: 'AI starting'};
   if (!ai) return {kind: 'unknown', text: 'AI status not read yet'};
-  if (ai.state === 'OK') return {kind: 'on', text: 'AI on'};
   const message = str(ai.message);
   if (message && message.startsWith(AI_SLOW_PREFIX)) {
     const at = lastOkAt ? Date.parse(lastOkAt) : NaN;
@@ -80,20 +88,16 @@ export interface HeaderView {
   overall: {state: ChipState; label?: string};
   degrading: string[];
   session: string | null;
-  kite: {state: ChipState; label: string; detail: string | null};
   watchdog: {state: ChipState; detail: string | null; title: string | null; memory: string | null};
   incidents: {state: ChipState; count: string | null; detail: string | null; latest: string | null};
   computedAt: string | null;
 }
 
-const KITE_CHIP: Record<string, ChipState> = {OK: 'OK', NEAR_LIMIT: 'WARN', AT_LIMIT: 'FAULT'};
-
+// T-3855: Kite API use is not mapped here. The header's top-level kite_usage.families are ONE account's counts
+// (kite_limiter.usage_by_key keeps them for a one-key machine); the one reader is System › Kite and accounts
+// (components/system/kite-usage.js), which shows every key by its account.
 export function mapHeader(header: OpsBoardHeader | undefined, computedAt?: string, labels: Record<string, string> = {}): HeaderView {
   const h = header || ({} as OpsBoardHeader);
-  const kite = rec(h.kite_usage);
-  const kiteStatus = str(kite.status);
-  const families = Object.entries(rec(kite.families))
-    .map(([name, f]) => `${name} ${fmtCount(rec(f).requests_last_hour) ?? '—'}/h`);
   const wd = rec(h.watchdog);
   const inc = rec(h.incidents_today);
   const latest = rec(list(inc.latest)[0]);
@@ -101,8 +105,6 @@ export function mapHeader(header: OpsBoardHeader | undefined, computedAt?: strin
     overall: overallChip(h.overall),
     degrading: list(h.degrading).map((id) => labels[String(id)] || String(id)),
     session: str(h.market_session),
-    kite: {state: (kiteStatus && KITE_CHIP[kiteStatus]) || 'UNAVAILABLE', label: kiteStatus ? kiteStatus.replace('_', ' ') : 'UNAVAILABLE',
-      detail: families.length ? families.join(' · ') : str(kite.reason)},
     watchdog: {state: healthChip(wd.status), detail: durationOrNull(wd.age_seconds) ? `checked ${durationOrNull(wd.age_seconds)} ago` : null,
       title: str(wd.reason), memory: str(wd.memory)},   // T-1665: the dev memory guard's plain line
     incidents: {state: healthChip(inc.status), count: fmtCount(inc.count),
@@ -157,17 +159,22 @@ export function mapSystemCard(card: OpsSystemCard, computedAt: string | null = n
     {key: 'p50', label: 'Typical reply', value: fmtMs(card.p50_ms)},
     {key: 'p95', label: 'Slow replies', value: fmtMs(card.p95_ms)},
     ai ? {key: 'errors', label: 'Errors', value: percentOrNull(card.error_rate, 1)}
-      : {key: '5xx', label: '5xx', value: percentOrNull(card.rate_5xx, 2)},
-    {key: 'throughput', label: 'Throughput', value: fmtCount(card.throughput_per_min), unit: '/min'},
+      : {key: '5xx', label: 'Server errors', value: percentOrNull(card.rate_5xx, 2)},
+    // T-3960: plain labels in the drawer (it prints "label (unit)"): no '5xx', 'Throughput', 'RSS' or 'one core'
+    {key: 'throughput', label: 'Requests a minute', value: fmtCount(card.throughput_per_min)},
   ];
   if (!ai) {
-    stats.push({key: 'cpu', label: 'CPU', value: num(card.cpu_percent) === null ? null : `${card.cpu_percent} %`, unit: 'one core'});
-    stats.push({key: 'rss', label: 'Memory', value: fmtBytes(card.rss_bytes), unit: 'RSS'});
-    stats.push({key: 'restarts', label: 'Restarts', value: fmtCount(card.restarts_24h), unit: '24 h'});
+    stats.push({key: 'cpu', label: 'Processor use', value: num(card.cpu_percent) === null ? null : `${card.cpu_percent} % of one core`});
+    stats.push({key: 'rss', label: 'Memory', value: fmtBytes(card.rss_bytes)});
+    // T-4164: a deploy restarts the whole app; the board counts that apart from the service's own restarts, so both are said
+    stats.push({key: 'restarts', label: 'Own restarts', value: fmtCount(card.restarts_24h), unit: 'last 24 h'});
+    if (num(card.stack_restarts_24h) !== null) stats.push({key: 'stack_restarts', label: 'Restarts with the whole app', value: fmtCount(card.stack_restarts_24h), unit: 'last 24 h'});
   } else {
     stats.push({key: 'requests', label: 'Requests', value: fmtCount(card.requests_24h), unit: '24 h'});
   }
-  if (card.id === 'jobs') stats.push({key: 'failures', label: 'Failed jobs', value: fmtCount(card.batch_failures_24h), unit: '24 h'});
+  // T-3960: the server counts every failed RUN in 24 h (a retried or re-run job counts each time), not the jobs whose
+  // latest run failed ("1 job failed"), so the figure is named for what it counts
+  if (card.id === 'jobs') stats.push({key: 'failures', label: 'Failed runs, retries included', value: fmtCount(card.batch_failures_24h), unit: '24 h'});
   return {
     id: card.id,
     title: card.label || card.id,

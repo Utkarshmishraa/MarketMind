@@ -377,3 +377,25 @@ def test_backtest_data_current_passes_and_missing_freshness_warns(capsys):
     bare = {k: v for k, v in GOOD_BATCH.items() if k != "backtest_results"}
     code, out = verdict(FakeEnv({"/api/ideas/batch-health": (200, bare)}), capsys)
     assert code == 0 and "[WARN]" in next(l for l in out.splitlines() if "Backtest data" in l)
+
+def test_t4061_the_chain_row_names_each_jobs_own_session(capsys):
+    """T-4061 (17 Nov 2026 19:34 IST): the row said "for 2026-11-17: mood_history (FAILED)" while that failure was of
+    session 2026-11-16 and the job had not run yet for 2026-11-17 (39 jobs done, the rest waiting). Old code: every
+    job's last status was printed under the last session's date, whatever session it was of."""
+    done = {"job": "scoreboard", "status": "SUCCESS", "session": "2026-10-05", "last_success_session": "2026-10-05"}
+    older_failure = {"job": "mood_history", "status": "FAILED", "session": "2026-10-01", "last_success_session": "2026-09-30"}
+    code, out = verdict(FakeEnv({"/api/ideas/batch-health": (200, dict(GOOD_BATCH, jobs=[done, older_failure]))}), capsys)
+    line = next(ln for ln in out.splitlines() if "Last night's batch chain" in ln)
+    assert "for 2026-10-05: mood_history (not run yet; its last run, for 2026-10-01: FAILED)" in line
+    assert "mood_history (FAILED)" not in out and code == 1 and "[FAIL]" in line   # the level is as before
+    # a failure of the last session itself reads as before
+    own_failure = dict(older_failure, session="2026-10-05")
+    code, out = verdict(FakeEnv({"/api/ideas/batch-health": (200, dict(GOOD_BATCH, jobs=[done, own_failure]))}), capsys)
+    assert "for 2026-10-05: mood_history (FAILED)" in out and code == 1
+    # still waiting: its older success is named with its session, a job with no result at all says so
+    waiting = {"job": "day_review", "status": "SUCCESS", "session": "2026-10-01", "last_success_session": "2026-10-01"}
+    never = {"job": "chain_summary", "status": None, "session": None, "last_success_session": None}
+    code, out = verdict(FakeEnv({"/api/ideas/batch-health": (200, dict(GOOD_BATCH, jobs=[done, waiting, never]))}), capsys)
+    line = next(ln for ln in out.splitlines() if "Last night's batch chain" in ln)
+    assert ("not yet done for 2026-10-05: day_review (not run yet; its last run, for 2026-10-01: SUCCESS), "
+            "chain_summary (not run yet)") in line and "[WARN]" in line and code == 0

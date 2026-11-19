@@ -83,6 +83,12 @@ def settled_since(now: datetime | None = None, *, day_bars: bool = False) -> dat
     return _schedule_module().settled_since(now or datetime.now(timezone.utc), _schedule(), day_bars=day_bars)
 
 
+def day_close_provisional(session: date, read_at: datetime) -> bool:
+    """shared.session.day_close_provisional (T-3186): a candle of ``session`` read at ``read_at`` may still hold the
+    pre-auction close (Kite's candle is final from the next morning, day_close_settled_at)."""
+    return _schedule_module().day_close_provisional(session, read_at)
+
+
 def ist_now(now: datetime | None = None) -> datetime:
     """``now`` (default: the wall clock) in IST. Containers run on UTC, so a bare ``date.today()`` is the previous IST
     day between 00:00 and 05:30 IST; every server date that means "the market's day" comes from here."""

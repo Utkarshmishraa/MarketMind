@@ -125,7 +125,16 @@ class ViewsMixin:
         if len(kite_session.ACCOUNTS) > 1:
             live_net = self._tracked_apart(live_net, tracked_records, tracked_priced, today, now)
         day["day_net"] = self._served_day_net(live_net, today, now)
-        day["kite_book"] = self._kite_book(live_net, priced, today, now)
+        two = len(kite_session.ACCOUNTS) > 1
+        day["kite_book"] = self._kite_book(live_net, priced, today, now, _in_book if two else None)
+        if two:   # T-4039: each Kite account's own book figure, so the check against Kite is one per account
+            day["kite_book_by_account"] = {book_account().id: day["kite_book"]}
+            for row in live_net.get("tracked") or []:
+                mine = (lambda r, a=row["account"]: account_of_key(r.get("position_key") or "") == a)
+                day["kite_book_by_account"][row["account"]] = self._kite_book(
+                    {"gross": row.get("gross"), "closed_gross": row.get("closed_gross"),
+                     "open_gross": row.get("open_gross"), "reason": row.get("reason")},
+                    [(p, x) for p, x in tracked_priced if mine(p)], today, now, mine)
         day["view"] = self._view_day(priced, today, now)
         day.update(self._keep_gains(day["day_net"], records, tracked_records, now))
         # T-2764: each open leg's expected change at the GIFT NIFTY implied open (market-data's ONE estimate; RESEARCH)
@@ -163,24 +172,34 @@ class ViewsMixin:
             log.warning("at_open_failed", exc_info=True)
             return None
 
-    async def shared_positions(self, status: str = "open") -> bytes:
-        """T-2258: ``positions(status)`` as JSON bytes for the other core services' reads: built at most once per
-        ``positions_shared_seconds`` per filter, and readers arriving while it is built wait for that one build. The
-        body is exactly the per-request one of its build time (its as_of says when); browser reads never come here."""
+    async def shared_positions(self, status: str = "open", fresh: bool = False) -> bytes:
+        """T-2258: ``positions(status)`` as JSON bytes: built at most once per ``positions_shared_seconds`` per filter,
+        and readers arriving while it is built wait for that one build. The body is exactly the per-request one of its
+        build time (its as_of says when).
+        T-3833 (in-app timing 17-18 Nov: the route 300-545 ms against 300 ms, browser reads p95 1,383 ms): a browser
+        read was built for itself, so the Trades page, the charts and the pullback read each paid a whole build, also
+        beside one already running. Now every reader shares the one build. ``fresh`` (a browser read: the page reads
+        again right after each announced change) takes a kept body only inside the window AND built after the last
+        announced change (``changed``: a pass, a plan), joins a running build only when it started after that change,
+        and otherwise waits for a new build: never a served-stale body, never the state before a change it was told
+        of."""
         window = self.cfg.positions_shared_seconds
         kept = self._shared_positions.get(status)
         age = self._monotonic() - kept[0] if kept is not None else None
-        if age is not None and age < window:
+        if age is not None and age < window and (not fresh or kept[2] == self._change_seq):
             return kept[1]
         running = self._shared_builds.get(status)
-        if running is None or running.done() or running.get_loop() is not asyncio.get_running_loop():
-            running = self._shared_builds[status] = asyncio.ensure_future(self._build_shared(status))
+        if running is None or running.done() or running.get_loop() is not asyncio.get_running_loop() \
+                or (fresh and self._shared_build_seq.get(status) != self._change_seq):
+            self._shared_build_seq[status] = self._change_seq
+            running = self._shared_builds[status] = asyncio.ensure_future(
+                self._build_shared(status, self._change_seq))
             running.add_done_callback(lambda t: t.cancelled() or t.exception())   # a build nobody awaits never warns
         # T-3261 (in-app timing 8-12 Nov: 301-500 ms against 300 ms): the services poll this read every few seconds, so
         # about every other read came after the window and waited for a whole build (~300-500 ms of pure Python). A body
         # up to SHARED_SERVE_STALE_S old is now answered at once while that ONE build replaces it (its as_of says when it
         # was built); an older or missing body, or one a plan change dropped (set_plan clears it), still waits.
-        if age is not None and (age < SHARED_SERVE_STALE_S or (
+        if not fresh and age is not None and (age < SHARED_SERVE_STALE_S or (
                 age < SHARED_SERVE_STALE_OFF_MARKET_S and kept[2] == self._change_seq
                 and not self._shared_market_open())):
             return kept[1]
@@ -192,11 +211,15 @@ class ViewsMixin:
         open_, why = market_open(datetime.now(timezone.utc), self.cfg)
         return open_ or why in ("CALENDAR_UNAVAILABLE", "CALENDAR_UNVERIFIED", "SCHEDULE_UNVERIFIED")
 
-    async def _build_shared(self, status: str) -> bytes:
-        started, seq = self._monotonic(), self._change_seq
+    async def _build_shared(self, status: str, seq: int) -> bytes:
+        """One build; ``seq`` = the changes announced when it was asked for. A build that ends after a newer one
+        (T-3833: a browser read may start one beside an older running build) never replaces the newer body."""
+        started = self._monotonic()
         body = await asyncio.to_thread(self.positions, None, status)
         raw = json_bytes(body)
-        self._shared_positions[status] = (started, raw, seq)
+        kept = self._shared_positions.get(status)
+        if kept is None or (kept[2], kept[0]) <= (seq, started):
+            self._shared_positions[status] = (started, raw, seq)
         return raw
 
     def _at_price(self, pos: dict, now: datetime) -> tuple[dict, dict]:
@@ -219,7 +242,11 @@ class ViewsMixin:
             rows.append({"account": account.id, "label": account.label, "role": account.role, "value": net.get("value"),
                          "state": net.get("state"), "stale": net.get("stale"), "words": net.get("label"),
                          "reason": net.get("reason"), "m2m": net.get("m2m"),
-                         "charges": net.get("charges")})   # T-4013: its own charges today (its after-charges figure)
+                         "charges": net.get("charges"),   # T-4013: its own charges today (its after-charges figure)
+                         # T-3913: what its close adds (trades closed today / positions open from entry), kept with it
+                         "closed_gross": net.get("closed_gross"), "charges_closed": net.get("charges_closed"),
+                         # T-4039: its own book figure (booked + open lots) for its own check against Kite
+                         "gross": net.get("gross"), "open_gross": net.get("open_gross")})
         owner = book_account()
         return {**book, "tracked": rows, "scope": "BOOK", "scope_label": owner.label, "scope_account": owner.id}
 
@@ -307,15 +334,18 @@ class ViewsMixin:
         return {"session": session, "is_today": session == today, "words": f"{day:%a} {day.day} {day:%b}",
                 **({} if open_ else self._price_words(priced, session))}
 
-    def _kite_book(self, live: dict, priced: list[tuple[dict, dict]], today: str, now: datetime) -> dict:
+    def _kite_book(self, live: dict, priced: list[tuple[dict, dict]], today: str, now: datetime, mine=None) -> dict:
         """T-3177: what Kite's positions book should total on the last read's broker day (``_read_day``, kept by
         ``_apply``), for the check against Kite: on Friday night that is Friday's sales + open lots; once Kite's read shows
-        the reset the next session's (no sales yet). ``live``: the day net of ``today``, used when the book is on it."""
+        the reset the next session's (no sales yet). ``live``: the day net of ``today``, used when the book is on it.
+        T-4039: ``mine`` (a record -> bool) keeps one Kite account's records when the book day's figure is rebuilt, so
+        an account's figure never holds another account's legs (``live`` and ``priced`` are already that account's)."""
         book_day = self.state.get("book_day") or session_day(now, self.cfg)
         net = live
         if book_day != today:
             with self.repo.connect() as conn:
-                net = self._day_net(self._records_today(conn, book_day), priced, book_day, now)
+                records = [r for r in self._records_today(conn, book_day) if mine is None or mine(r)]
+            net = self._day_net(records, priced, book_day, now)
         return {"session": book_day, "gross": net.get("gross"), "booked": net.get("closed_gross"),
                 "open": net.get("open_gross"), "reason": net.get("reason")}
 
@@ -458,6 +488,10 @@ class ViewsMixin:
         by_day = self._history_by_day(self._costs_cfg())
         window, lookback = adv.get("after_exit_minutes"), adv.get("reentry_lookback_days")
         running = current if positions_final_at(now, self.cfg) is None else None
+        # T-4153 (live 19 Nov before the open: "today's P&L has given back ..." over Wednesday's figures): the session
+        # the lines are about is named when it is not today's date
+        said = date.fromisoformat(session)
+        past = None if said == now.astimezone(IST).date() else f"{said:%a} {said.day} {said:%b}"
         book = book_account().id
         nets = {book: day_net, **{t["account"]: {"date": day_net.get("date"), "as_of": day_net.get("as_of"),
                                                  "value": t.get("value"), "state": t.get("state"),
@@ -482,7 +516,7 @@ class ViewsMixin:
                 kept = keep_gains.kept_today(row, net, today_legs)
                 # T-2691: the advisory lines Trades shows (only while the owner's advisory warnings are on)
                 lines = (keep_gains.advisories(kept, today_legs, adv.get("giveback_advisory_pct"),
-                                               adv.get("cooldown_after_loss_minutes"))
+                                               adv.get("cooldown_after_loss_minutes"), past)
                          if adv.get("guardrails_enabled") else [])
                 blocks[account] = {"kept_today": kept, "after_exit": keep_gains.after_exit(acct_records, now, window, record),
                                    "gave_back_sessions": sessions, "keep_advisories": lines}
@@ -503,11 +537,36 @@ class ViewsMixin:
                               for d, legs in by_day.items()}
         return split[account]
 
-    def gave_back_record(self, account: str, now: datetime) -> dict:
-        """T-3432: one Kite account's per-session best, close and given back (History > Gave back by session)."""
+    def gave_back_record(self, account: str, now: datetime, closed: dict | None = None) -> dict:
+        """T-3432: one Kite account's per-session best, close and given back (History > Gave back by session).
+        ``closed`` (T-4221): the closed-trade list the caller already read (``closed_trades``); a session outside its
+        range reads its own day."""
         running = session_day(now, self.cfg) if positions_final_at(now, self.cfg) is None else None
+        listed = self._closed_nets(closed, account) if closed is not None else {}
+
+        def closed_net_of(session: str) -> float | None:
+            if closed is not None and closed["from"] <= session <= closed["to"]:
+                return listed.get(session, 0.0)
+            day = date.fromisoformat(session)
+            return self._closed_nets(self._closed_trades(day, day), account).get(session, 0.0)
+
         with self.repo.connect() as conn:
-            return keep_gains.gave_back_sessions(conn, running, account)
+            return keep_gains.gave_back_sessions(conn, running, account, closed_net_of=closed_net_of)
+
+    def _closed_nets(self, body: dict, account: str) -> dict[str, float | None]:
+        """T-4221 (live 19 Nov: the Gave back card's closed column read 19 Nov -16,410 and 12 Nov 0 against a closed
+        list of +33,394 and -948): the net of ``account``'s closed trades per session day, summed from the closed-trade
+        list's own rows, the figure its rows show (``net_since_entry``), listed on the IST day of the exit like the
+        list. A session with a trade whose net is unknown: None (no split is said, never a partial sum). A session
+        with no trade is absent (the caller says 0)."""
+        out: dict[str, float | None] = {}
+        for item in body.get("items") or []:
+            if account_of_key(item.get("position_key") or "") != account:
+                continue
+            day = _parse(item["exit_at"]).astimezone(IST).date().isoformat()
+            net = parse_number(item.get("net_since_entry"))
+            out[day] = None if net is None or out.get(day, 0.0) is None else out.get(day, 0.0) + net
+        return {day: None if net is None else round(net, 2) for day, net in out.items()}
 
     def note_day_net(self, day_net: dict, now: datetime, close: bool = False) -> dict | None:
         """T-993: record the session's running best of THE day net (keep_gains.record_best). In the session only a LIVE
@@ -653,6 +712,9 @@ class ViewsMixin:
                             "traded": e["price"], "level": event_level(e),
                             "message": e["message"], "latency_seconds": e.get("latency_seconds"),
                             "summary": e.get("summary"),   # T-2792: "Targets updated 10:45 · T2 627.90 → 640.10"
+                            # T-3922: did this event ring (position_state.decide)? False = kept quiet on purpose (a
+                            # further target, a repeat): the Trades alerts card lists those too. None: recorded before
+                            "sounds": (e.get("alert") or {}).get("sounds") if isinstance(e.get("alert"), dict) else None,
                             "retired": e["event_type"] in retired,
                             "retired_label": "retired rule" if e["event_type"] in retired else None,
                             # T-2794: the opened event says the entry the page uses (the average now), labelled
@@ -825,10 +887,15 @@ class ViewsMixin:
             return {"fills": None, "fill_count": None, "fills_reason": reason}
         if carried and not rows and pos.get("status") == "OPEN":
             return {"fills": None, "fill_count": 0, "fills_reason": earlier}
-        return {"fills": [{**{k: f.get(k) for k in ("time", "side", "qty", "price", "trade_id", "order_id", "effect")},
-                           **({"session": f.get("session"), "carried": True} if f.get("carried") else {})}
-                          for f in rows], "fill_count": len(rows), "fills_reason": None,
-                "fills_basis": "KITE_FILLS_TRADE_JOURNAL"}
+        # T-3739: a carried leg lists the fills of the lots it sold in earlier sessions first (``earlier_session``), so
+        # the list is every fill of the leg and adds up to its gross; money booked earlier without kept fills says so
+        before, before_reason = fills_basis.earlier_fills(pos.get("carry_in"))
+        fills = [{**{k: f.get(k) for k in fills_basis.FILL_ROW_KEYS}, "session": f.get("session"),
+                  "earlier_session": True} for f in before]
+        fills += [{**{k: f.get(k) for k in fills_basis.FILL_ROW_KEYS},
+                   **({"session": f.get("session"), "carried": True} if f.get("carried") else {})} for f in rows]
+        return {"fills": fills, "fill_count": len(fills), "fills_reason": None,
+                "fills_earlier_reason": before_reason, "fills_basis": "KITE_FILLS_TRADE_JOURNAL"}
 
     @staticmethod
     def _square_off_charge_cfg() -> dict | None:

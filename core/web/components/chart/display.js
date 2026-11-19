@@ -5,7 +5,7 @@ import { chartColor } from '@/lib/chart-palette';
 import { alertBarTime, linkTimeframe } from '@/lib/alert-chart-link';
 import { dayWords, istClock, istDateWeekday } from '@/lib/ist-format';
 import { provenanceLabel } from '@/lib/ui-core/provenance.js';   // T-2642 Part 8: the one vocabulary
-import { INDEX_ROOTS } from '@/lib/indices';
+import { INDEX_ROOTS, indexEntry } from '@/lib/indices';
 
 /**
  * UI WP-2 (spec CH3, owner review 16 Nov: the Levels list read PDH, PDL, ORH, 20D H/L, 52W H/L, SWING H): a market
@@ -14,8 +14,8 @@ import { INDEX_ROOTS } from '@/lib/indices';
  */
 const LEVEL_WORDS = Object.freeze([
   ['PDH', 'Yesterday high'], ['PDL', 'Yesterday low'], ['PDC', 'Yesterday close'], ['DAY H', 'Session high'], ['DAY L', 'Session low'],
-  ['ORH', 'Opening range high'], ['ORL', 'Opening range low'], ['20D H', '20-day high'], ['20D L', '20-day low'],
-  ['52W H', '52-week high'], ['52W L', '52-week low'], ['SWING H', 'Swing high'], ['SWING L', 'Swing low'],
+  ['ORH', 'Opening range high'], ['ORL', 'Opening range low'], ['20D H', '20-day high before today'], ['20D L', '20-day low before today'],
+  ['52W H', '52-week high before today'], ['52W L', '52-week low before today'], ['SWING H', 'Swing high'], ['SWING L', 'Swing low'],
   ['RNG H', 'Shown range high'], ['RNG L', 'Shown range low'],
 ]);
 export function levelName(title) {
@@ -89,9 +89,14 @@ export function sessionDividers(closed, dateOf, show = SHOW_DEFAULT, timeframe =
 export const AXIS_LABELS = 3;
 // T-2320: the option chain's OI lines (group 'oi') are few and named, so they keep their title and axis label too
 const PERSONAL = new Set(['mine', 'idea', 'oi']);
-export function priceLineOptions(l, show = SHOW_DEFAULT, labelled = true) {
+// T-3991 (17 Nov: 3 'Idea stop 25,337.6 · 25350 CE' boxes, PUT OI and CALL OI drew wide boxes over the newest candles, at 390 px
+// over half the chart): past TITLE_ROOM titled lines each carries a short tag (the words before the first ' · ', its price
+// dropped: the axis label has it); the Levels list keeps the full name
+export const TITLE_ROOM = 3;
+export const shortTitle = title => String(title ?? '').split(' · ')[0].replace(/\s+[\d,.]+$/, '');
+export function priceLineOptions(l, show = SHOW_DEFAULT, labelled = true, crowded = false) {
   return { price: l.price, color: l.color, lineWidth: l.lineWidth, lineStyle: l.lineStyle, axisLabelVisible: labelled,
-    title: show.labels && PERSONAL.has(l.group) ? l.title : '' };
+    title: show.labels && PERSONAL.has(l.group) ? (crowded ? shortTitle(l.title) : l.title) : '' };
 }
 /** Ids of the lines that keep an axis label: personal lines always, plus the nearest AXIS_LABELS others to `last`. */
 export function labelledLineIds(lines, last) {
@@ -110,7 +115,8 @@ export function paintPriceLines(series, previous, lines, show = SHOW_DEFAULT, la
   (previous || []).forEach(h => { try { series.removePriceLine(h); } catch { /* already gone */ } });
   const drawn = drawnLines(lines, show);
   const keep = labelledLineIds(drawn, last);
-  return drawn.map(l => series.createPriceLine(priceLineOptions(l, show, keep.has(l.id ?? l.title))));
+  const crowded = drawn.filter(l => PERSONAL.has(l.group)).length > TITLE_ROOM;
+  return drawn.map(l => series.createPriceLine(priceLineOptions(l, show, keep.has(l.id ?? l.title), crowded)));
 }
 
 // ── T-1055 / Part 9: an alert or idea moment opened from the Desk, Review or Backtest (lib/alert-chart-link.js, the one
@@ -138,6 +144,19 @@ export function parseChartLink(search) {
   const exchange = String(q.get('exchange') || '').toUpperCase();
   if (INDEX_ROOTS.includes(symbol)) return { kind: 'index', symbol };   // T-3660: every recorded index
   return { kind: 'stock', symbol, ...(['NFO', 'BFO', 'BSE'].includes(exchange) ? { exchange } : {}) };
+}
+/** T-3998: the address of a chosen chart, the inverse of parseChartLink ('?symbol=BANKNIFTY', '?trade=<id>'; '' when none). */
+export function chartLinkSearch(selection) {
+  if (selection?.kind === 'trade') return /^[A-Za-z0-9:_.|-]{1,120}$/.test(String(selection.id || '')) ? `?trade=${encodeURIComponent(selection.id)}` : '';
+  const symbol = String(selection?.symbol || '').toUpperCase();
+  if (!SYMBOL.test(symbol)) return '';
+  const exchange = String(selection.exchange || '').toUpperCase();
+  return `?symbol=${encodeURIComponent(symbol)}${['NFO', 'BFO', 'BSE'].includes(exchange) ? `&exchange=${exchange}` : ''}`;
+}
+/** T-3998: an index chart's link to its Option chain ({href, label}), null for anything without a chain. */
+export function chainLink(view) {
+  const index = view?.indexSeries && !view?.trade ? indexEntry(view.chartSymbol) : null;
+  return index?.chain ? { href: `/option-chain?index=${encodeURIComponent(index.symbol)}`, label: `${index.label} option chain ›` } : null;
 }
 /**
  * T-2907 (live 5 Nov 12:03: /charts?symbol=NIFTY&tf=5minute opened on 15 minutes): the timeframe a plain Charts link asks

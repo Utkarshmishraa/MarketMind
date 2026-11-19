@@ -7,13 +7,14 @@ import {Loading} from '@/components/ui';
 import styles from '../chart/LiveChart.module.css';
 import {MoodBadge, WithMoods} from './MoodLine';
 import {moodLine, moodSymbol, partRows} from './mood-model';
+import {indexName} from '@/lib/indices';
 
 export const NO_MOOD = 'No market mood for this chart: it is read for the indices and the F&O stocks only.';
 
 function MoodCard({sym, children}) {
   return (
     <section className={styles.card} aria-labelledby="live-chart-mood" data-testid="live-chart-mood">
-      <h2 id="live-chart-mood" className={styles.cardHead}>{sym ? `Market mood · ${sym}` : 'Market mood'}</h2>
+      <h2 id="live-chart-mood" className={styles.cardHead}>{sym ? `Market mood · ${indexName(sym)}` : 'Market mood'}</h2>
       {children}
     </section>
   );

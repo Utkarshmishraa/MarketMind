@@ -393,7 +393,57 @@ def raw_capture_line(engine: dict | None, phase: str = "session") -> dict | None
     return {"label": "Raw market capture", "word": str(raw["word"]), "tone": raw.get("level") or "check",
             "text": f"{raw.get('text') or ''}.{cover}{(' Check: ' + checks + '.') if checks else ''}".strip(),
             "subscribed": inst.get("subscribed"), "received": inst.get("received"),
-            "coverage_rows": coverage_rows(cov, phase)}
+            "coverage_rows": coverage_rows(cov, phase), "connection_rows": connection_rows(raw)}
+
+
+# collector/capture_pool.py KEY_WORDS: the word a capture connection carries when it runs on the same Kite key as the
+# collector's live stream (its engine connection). Read as data from the collector's status, never imported.
+ENGINE_KEY_WORD = "the engine's key"
+CONNECTION_STATE_WORDS = {"noreconnect": "stopped reconnecting", "idle": "not open"}
+
+
+def stream_account(raw: dict | None) -> dict | None:
+    """T-3856 (17 Nov 2026: the owner could not see which Kite key runs the live stream): the account whose key the
+    collector's live stream runs on, in the collector's own words: the engine connection's ``account`` when its status
+    says one, else the account of a capture connection on "the engine's key" (the same key by the collector's rule,
+    collector.StreamKeys). None when the status names neither: said as not reported, never guessed. Id, letter, label
+    and role only (shared.contracts.kite_session.account_meta)."""
+    from shared.contracts.kite_session import account_meta
+    conns = [c for c in (raw or {}).get("connections") or [] if isinstance(c, dict)]
+    named = ({str(c["account"]) for c in conns if c.get("connection") == 0 and c.get("account")}
+             or {str(c["account"]) for c in conns if c.get("key") == ENGINE_KEY_WORD and c.get("account")})
+    return account_meta(named.pop()) if len(named) == 1 else None
+
+
+def connection_rows(raw: dict | None) -> list[dict]:
+    """T-3856: one row per Kite WebSocket connection of the collector (raw_capture ``connections``: the live stream
+    first, then each capture connection), saying the account whose key it runs on, its state and what it holds."""
+    from shared.contracts.kite_session import account_meta
+    conns = [c for c in (raw or {}).get("connections") or [] if isinstance(c, dict)]
+    engine = stream_account(raw)
+    rows = []
+    for c in conns:
+        number = int(c.get("connection") or 0)
+        main = number == 0
+        account = engine if main else account_meta(str(c["account"])) if c.get("account") else None
+        state = str(c.get("state") or "not reported")
+        words = CONNECTION_STATE_WORDS.get(state, state)
+        open_now = state not in ("idle", "not reported")
+        if account:
+            short, where = account["label"], f"on {account['label']}"
+        elif main or open_now:
+            short, where = "Account not reported", "account not reported by the collector"
+        else:
+            short, where = "No account", "on no account"
+        name = "Live stream" if main else f"Capture connection {number}"
+        own = " (the collector engine's own Kite connection)" if main else ""
+        detail = str(c.get("detail") or "").strip()
+        note = f" ({detail})" if detail and not main else ""
+        rows.append({"key": f"connection-{number}", "label": name, "account": account, "value": f"{short} · {words}",
+                     "level": "info" if state in ("connected", "idle") else "watch",
+                     "text": f"{name}{own}: {where}, {words}, "
+                             f"{int(c.get('subscribed') or 0):,} instruments subscribed{note}."})
+    return rows
 
 
 def stream_facts(engine: dict | None, engine_error: str | None, today: str) -> dict:
@@ -412,6 +462,7 @@ def stream_facts(engine: dict | None, engine_error: str | None, today: str) -> d
         packets = int(ticks.get("accepted") or 0)
     connected = bool(capture.get("ticker_connected")) or (engine.get("ws") or {}).get("state") == "connected"
     return {"answered": True, "plan_day": plan.get("day"), "plan_note": plan.get("note"),
+            "account": stream_account(raw),   # T-3856: the Kite account whose key runs the live stream (None: not reported)
             "lists": {str(ex): int((row or {}).get("intended") or 0) for ex, row in (cov.get("by_exchange") or {}).items()},
             "connected": connected, "ws_state": (engine.get("ws") or {}).get("state"), "packets_today": packets,
             "last_update_age_s": updates.get("last_update_age_s", engine.get("last_tick_age_s")),
@@ -473,23 +524,41 @@ def index_sessions(root: Path | None) -> dict[str, dict[str, int]] | None:
     return out
 
 
-def index_rows(held: dict[str, dict[str, int]] | None) -> list[dict]:
+def _feed_by_spot(feed: dict | None) -> dict[str, dict]:
+    return {str(r.get("symbol")): r for r in (feed or {}).get("indices") or [] if isinstance(r, dict)}
+
+
+def index_rows(held: dict[str, dict[str, int]] | None, feed: dict | None = None) -> list[dict]:
     """T-3660 (owner 16 Nov 2026: "new indices nowhere visible"): one row per recorded index, in kite_names order: the
     sessions of its ticks held and the newest, or "Not recorded" in plain words (never a 0). Information rows: they never
-    change the card's level (an index the collector does not stream yet is a fact, not a fault)."""
+    change the card's level (an index the collector does not stream yet is a fact, not a fault).
+    T-4232 (19 Nov 2026: "BANKEX: ticks recorded for 3 sessions, newest Thu 19 Nov" judged by the day, so a series lost at
+    11:14 read as fine): ``feed`` is the collector's per-index verdict (``index_feed`` of its /health, collector/index_feed):
+    each row also says the TIME of the index's newest tick today, and an index silent for the limit, or whose 1-minute
+    series trails its ticks, is an "act" row saying since when. Off-market the time is the last good data, labelled."""
     from shared.contracts.kite_names import INDEX_LABELS, INDEX_SPOT_NAMES
     rows = []
-    for idx in INDEX_SPOT_NAMES:
+    live = _feed_by_spot(feed)
+    for idx, spot in INDEX_SPOT_NAMES.items():
         days = sorted((held or {}).get(idx) or {})
         label = INDEX_LABELS[idx]
+        fed = live.get(spot)
+        if fed and fed.get("state") in ("silent", "series_behind"):
+            rows.append({"key": idx, "label": label, "value": f"no ticks since {fed.get('since')}"
+                         if fed["state"] == "silent" else f"series ends {fed.get('since')}", "level": "act",
+                         "text": f"{fed.get('text')} Last tick {fed.get('last_tick') or 'none today'}; the collector refills "
+                                 "the minutes from Kite by itself."})
+            continue
         if not days:
             why = "no data folder on this machine" if held is None else "no ticks of it are stored yet"
             rows.append({"key": idx, "label": label, "value": "Not recorded", "level": "watch",
                          "text": f"{label}: not recorded ({why})."})
             continue
         newest = _day_text(days[-1]) or days[-1]
-        rows.append({"key": idx, "label": label, "value": f"to {newest}", "level": "info",
-                     "text": f"{label}: ticks recorded for {_plural(len(days), 'session')}, newest {newest}."})
+        last = f", last tick today {fed['last_tick']}" if fed and fed.get("last_tick") else ""
+        rows.append({"key": idx, "label": label,
+                     "value": f"to {newest}" + (f", last tick {fed['last_tick'][:5]}" if last else ""), "level": "info",
+                     "text": f"{label}: ticks recorded for {_plural(len(days), 'session')}, newest {newest}{last}."})
     return rows
 
 
@@ -524,8 +593,12 @@ def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict |
                        "stock close. "
                        + raw["text"]}
     toned = datasets + ([raw] if raw else [])
+    idx_rows = index_rows(indices, (engine or {}).get("index_feed"))
     level = next((lv for lv in LEVELS if any(TONE_LEVEL.get(r["tone"]) == lv for r in toned)), "ok")
     act = [r["label"] for r in toned if r["tone"] == "act"]
+    quiet = [f"{r['label']} index feed" for r in idx_rows if r["level"] == "act"]   # T-4232: a silent index is an incident
+    if quiet:
+        level, act = "act", [*act, *quiet]
     check = [r["label"] for r in toned if r["tone"] == "check"]
     headline = (f"Act now: {', '.join(act)}" if act else f"Check: {', '.join(check)}" if check
                 else "Every dataset holds the last 20 sessions" + (" and is collecting now" if phase == "session" else ""))
@@ -537,24 +610,15 @@ def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict |
                        "to": live_window[-1] if live_window else None,
                        "history_to": history_window[-1] if history_window else None},
             "datasets": datasets, "ticks": ticks, "backfill": backfill, "raw_capture": raw,
-            "index_rows": index_rows(indices),
+            "index_rows": idx_rows,
             "stream": stream_facts(engine, engine_error, today),
             "record": {"written_at": (record or {}).get("written_at"), "error": record_error},
             "read_only": True}
 
 
 def _engine_health() -> tuple[dict | None, str | None]:
-    import httpx
-    from ideas.loopback_url import require_loopback
-    base = require_loopback(os.environ.get("SIGNAL_ENGINE_URL"), "http://127.0.0.1:8005", "SIGNAL_ENGINE_URL")
-    try:
-        response = httpx.get(f"{base}/health", timeout=_ENGINE_TIMEOUT_S)
-        if response.status_code != 503:   # T-2067: 503 = capture down in session, its body still holds the counts
-            response.raise_for_status()
-        body = response.json()
-    except (httpx.HTTPError, ValueError) as exc:
-        return None, type(exc).__name__
-    return (body, None) if isinstance(body, dict) else (None, "unexpected reply")
+    from ideas import collector_health   # the one reader of the collector's /health (also the alert producer's, T-3891)
+    return collector_health.read(_ENGINE_TIMEOUT_S)
 
 
 def collect(now: datetime) -> dict:

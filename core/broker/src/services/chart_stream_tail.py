@@ -87,6 +87,16 @@ async def read_stream_tail(reader: StreamReader, token: int, interval: str, tail
     if covers is None or covers > proven:
         return None
     current = through >= end - timedelta(minutes=1) - ENGINE_MAX_LAG
+    # T-4224 (live 19 Nov 2026, 16:13: the BANKEX chart said "Last 70,255.83 +0.50 %" while the ticker and the Option chain
+    # said 71,035.37 +1.80 %: the stream's series of that index ended at the 11:14 minute): after the close the stream
+    # stands in for Kite's queued final read only when it REACHES the close; a series that stops earlier is not the day's
+    # close, and its last bar must never be shown as the last price of a closed market.
+    if quiet is not None:
+        # the cash market's last minute (a stock's and an index's series end at the cash close, before the F&O close that
+        # began the quiet spell): the series must reach it. No cash window known: the F&O close as before.
+        cash_close = shared.session.load().at(day, shared.session.load().close_time(day, "CM_NONCAS"))
+        if through < (cash_close or end) - ENGINE_MAX_LAG:
+            return None
     from_ts = int(proven.timestamp())
     return StreamTail([r for r in chart_rows(minutes, interval, index=index) if r["time"] >= from_ts], from_ts,
                       closed_end, quiet is None and current)

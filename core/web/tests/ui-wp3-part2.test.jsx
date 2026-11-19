@@ -63,7 +63,8 @@ describe('TS5: the Strategies strip, served figures only', () => {
   it('counts, the book move and worst change; one account\'s margin, never a sum', () => {
     const k = Object.fromEntries(strategyKpis({strategies: [{}], single_legs: [{}, {}], suggestions: [{}]},
       {greeks: {total: {delta_rupees_1pct: -1200}}, stress: {worst: {change: -40000, what: 'index −3 %'}}, margin: {b: {state: 'ok', margin: 90000}}}).map(x => [x.id, x]));
-    expect([k.strategies.value, k.waiting.value, k.delta.value, k.worst.value, k.margin.value]).toEqual(['3', '1', '−₹1,200', '−₹40,000', '₹90,000']);
+    // T-3931: the suggested grouping is counted with the grouped strategy and the two single legs
+    expect([k.strategies.value, k.waiting.value, k.delta.value, k.worst.value, k.margin.value]).toEqual(['4', '1', '−₹1,200', '−₹40,000', '₹90,000']);
     expect(strategyKpis(null, null).find(x => x.id === 'margin').reason).toBe('Portfolio risk not read yet');
   });
 });

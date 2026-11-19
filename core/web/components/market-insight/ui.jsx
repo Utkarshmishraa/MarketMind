@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react';
 import s from './MarketInsight.module.css';
 import { buildupLabel, chipTone, dataState, PROVIDER_NOTE } from './lib/labels';
+import { readMark } from './lib/read-marks';
 
 /**
  * T-392: the stale limit every DataStateBar below uses. The single Insight screen provides the ONE shared limit read
@@ -8,6 +9,13 @@ import { buildupLabel, chipTone, dataState, PROVIDER_NOTE } from './lib/labels';
  * Orchestrator context card agree. No default of its own: null = the limit is not loaded (age shown only, never LIVE).
  */
 export const StaleAfterContext = createContext(null);
+/**
+ * T-4191 (live 19 Nov 2026: three different spot values on one page, 25,296.6 on the tiles, 25,298.1 in the matrix and
+ * 25,302.0 in the signals, each read at its own minute): the page's ONE spot is the positions read's (the same read as the
+ * ladder and the tiles). Cards that draw the index price take it from here when the page provides one; a card shown alone
+ * (a test, another page) draws its own read's. null = none.
+ */
+export const PageSpotContext = createContext(null);
 import { DASH, istTime } from './lib/format';
 import { plainCode } from '@/lib/plain-words';
 import { oiChangeWords } from './page-words';
@@ -88,9 +96,11 @@ export function SourceBadge({ data }) {
   if (!data) return null;
   const provider = String(data.provider || 'KITE').toUpperCase();
   const other = provider !== 'KITE';
+  const mark = readMark(data);
+  const live = data.source === 'KITE_LIVE' && !mark;   // T-3980: never a Live chip beside a not-live or untraded read
   return (
-    <span className="ui-chip" data-tone={chipTone(other ? 'remote' : data.source === 'KITE_LIVE' ? 'live' : 'neutral')} title={other ? `${provider}: not Kite` : PROVIDER_NOTE}>
-      {other ? `NOT KITE · ${provider}` : `KITE · ${data.source ? plainCode(data.source) : 'source not reported'}`}
+    <span className="ui-chip" data-tone={chipTone(other ? 'remote' : live ? 'live' : 'neutral')} title={other ? `${provider}: not Kite` : PROVIDER_NOTE}>
+      {other ? `NOT KITE · ${provider}` : `KITE · ${mark ? mark.label.toLowerCase() : data.source ? plainCode(data.source) : 'source not reported'}`}
     </span>
   );
 }

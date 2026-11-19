@@ -74,6 +74,14 @@ describe('fact rows', () => {
     expect(by.reason.value).toBe('Tracker down since 12:01');
     expect(rows.map(r => r.value).join(' ')).not.toMatch(/·|_/);
   });
+  it('T-3965: the second figure is named by what it is, "Change" only for a signed move', () => {
+    const label = change => kpiBasisFacts({id: 'x', label: 'X', change}).find(r => r.key === 'change').label;
+    expect(label('13 of 371')).toBe('Count');
+    expect(label('1 in 20')).toBe('Share');
+    expect(label('+1.2%')).toBe('Change');
+    expect(label('−₹450')).toBe('Change');
+    expect(label('typical')).toBe('Detail');
+  });
 });
 
 describe('AI text as simple, safe markdown', () => {

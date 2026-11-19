@@ -36,7 +36,7 @@ from ideas.alerts import lifecycle, needs_you
 from ideas.ideas import desk_action, my_strategies
 from ideas.ideas import desk_row_kinds
 from ideas.ideas.strategy_ideas.card import LINE_MAX
-from shared.contracts.alert_types import STRATEGY_IDEA
+from shared.contracts.alert_types import NEWS_SOURCE_SILENT, STRATEGY_IDEA
 from shared.contracts.numeric import finite_number as _num
 from shared.contracts.kite_names import INDEX_LABELS, INDEX_SPOT_NAMES
 from ideas.desk_view_words import ACT, BANDS, INFO, WATCH, WHY_MAX, _first, _numbers, _parse, _stamp, plain, price
@@ -111,15 +111,17 @@ def contract_name(tradingsymbol: Any, underlying: Any = None, display: Any = Non
     """T-3915 (live 17 Nov 2026: 134 Info rows read 'Buy BANKNIFTY26DEC62300CE' while Act now read 'Buy MIDCPNIFTY NOV
     14375 CE'): the one name a Desk row gives a contract: its display name when served, else the Kite display name of
     its tradingsymbol (shared.contracts.kite_names: 'NIFTY 17th w NOV 25300 CE', 'BANKNIFTY DEC 62300 CE'), else the
-    symbol as it is (a stock, an index). None when there is nothing to name."""
+    symbol as it is (a stock, an index); an index root is said as its plain name (T-3915 reopened: 'Midcap NIFTY
+    DEC 14100 CE', not 'MIDCPNIFTY ...'). None when there is nothing to name."""
+    from shared.contracts import kite_names
     if display:
-        return str(display)
+        return kite_names.trader_name(str(display))
     symbol = str(tradingsymbol or "").strip()
     if not symbol:
         return None
-    from shared.contracts import kite_names
     parsed = kite_names.parse_tradingsymbol(symbol, str(underlying or "") or None)
-    return kite_names.kite_display_name(parsed["underlying"], None, None, None, symbol) if parsed else symbol
+    return (kite_names.trader_name(kite_names.kite_display_name(parsed["underlying"], None, None, None, symbol))
+            if parsed else symbol)
 
 
 def idea_label(item: dict) -> str:
@@ -194,7 +196,7 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
     liq = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else {}
     option = desk_row_kinds.kind_of(item) == "OPTION"
     oi, spread = _num(liq.get("oi_lots")), _num(liq.get("spread_pct"))
-    numbers = _numbers(("Entry", price(lv["entry"])), ("Stop", price(lv["stop"])), ("T1", price(lv["t1"])),
+    numbers = _numbers(("Entry", price(lv["entry"])), ("Stop", price(desk_action.stop_shown(item)[0])), ("T1", price(lv["t1"])),
                        ("Now", idea_now(item)), ("R:R", desk_view_facts.rr(lv, item)),
                        ("OI", f"{oi:,.0f} lots" if option and oi is not None else None),
                        ("Spread", f"{spread:.1f}%" if option and spread is not None else None))
@@ -210,6 +212,10 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
            "status": status, "numbers": numbers, "why": why or None, "at": _time(item),
            "idea_id": pay.get("idea_id"), "kind": "idea", "case": desk_view_case.idea_case(item, plain),
            **desk_view_facts.extras(item, group, ready, as_of, plain)}
+    if part == needs_you.RUNNING and why:
+        # T-3842 reopened (live 19 Nov 2026: the served reason 'signal gone ...' was nowhere on the page): a sent card
+        # that can no longer be taken says why first, on its face
+        row["lines"] = [why, *(x for x in row.get("lines", []) if x != why)][:desk_view_facts.LINES_MAX]
     _fold_and_label(row, item, lv)
     news_row(row, item.get("news_context"))
     opinion_row(row, item.get("second_opinion"))
@@ -297,10 +303,17 @@ def lane_row(entry: dict) -> dict:
     name = (contract_name(entry.get("tradingsymbol"), symbol)
             or " · ".join(x for x in (" ".join(x for x in (symbol, str(entry.get("side") or "")) if x),
                                       "no contract picked") if x))
+    # T-3917 reopened: the whole reason (it was cut mid-sentence at 140 characters) and the contract's own facts
     row = {"key": f"lane:{entry.get('trigger_id')}", "band": INFO, "group": group, "label": plain(f"Buy {name}"),
-           "status": plain(entry.get("status")) or "Not alerted", "numbers": [], "why": plain(entry.get("words"), WHY_MAX) or None,
+           "status": plain(entry.get("status")) or "Not alerted", "numbers": [],
+           "why": plain(entry.get("words"), WHY_MAX * 2) or None,
+           "facts": _numbers(("Contract", plain(name) or None), ("Underlying", INDEX_LABELS.get(symbol, symbol) or None),
+                             ("Signal candle closed", ist_hhmm(_parse(entry.get("at"))) if _parse(entry.get("at")) else None),
+                             ("Outcome", plain(entry.get("status")) or "Not alerted")),
            "at": entry.get("at"), "idea_id": entry.get("idea_id"), "kind": "setup",   # its idea's alert row is not repeated
            "contract_key": lane_key(entry), "rule": entry.get("rule")}   # T-4054: one card per contract (internal)
+    if row["why"]:   # its reason in the case's own Why card, with the underlying's chart (as every idea's case)
+        row["case"] = {"why": [row["why"]], "levels": [], "chart": {"symbol": symbol} if symbol else None}
     return desk_view_kinds.classify(row, plain=plain, underlying=symbol)
 
 
@@ -354,20 +367,6 @@ def one_per_contract(rows: list[dict], agree: dict | None = None) -> list[dict]:
             lead["facts"] = facts
         drop |= {id(r) for r in group if r is not lead}
     return [r for r in rows if id(r) not in drop]
-
-
-def one_per_setup(rows: list[dict]) -> list[dict]:
-    """T-3914 (live 17 Nov 2026: 32 of 205 Info rows were exact pairs, e.g. 'Buy INDIGO 26DEC 5650 CE 11:30' twice): the
-    options lane logs one trigger per rule, so two rules firing on one contract on one candle with one outcome are two
-    lane triggers (two trigger ids) that read the same. The Desk shows one row per contract, candle and outcome: the
-    first (the lane rows come newest first) is kept, its twins are dropped here, so every count reads the kept rows."""
-    seen, out = set(), []
-    for row in rows:
-        same = json.dumps({k: v for k, v in row.items() if k not in ("key", "idea_id")}, sort_keys=True, default=str)
-        if same not in seen:
-            seen.add(same)
-            out.append(row)
-    return out
 
 
 def lifecycle_row(entry: dict) -> dict:
@@ -442,20 +441,64 @@ def alert_row(alert: dict, as_of: Any = None) -> dict:
     if str(alert.get("kind") or alert.get("event_type") or "").upper() == STRATEGY_IDEA and isinstance(detail.get("card"), dict):
         return strategy_row(alert, detail["card"], seen)
     urgent, why = tier in ALERT_TIERS, None
+    if str(alert.get("kind") or alert.get("event_type") or "").upper() in SILENT_KINDS:
+        urgent = False   # T-4185 (live 19 Nov 2026: 'News source silent' counted in Take now, 5, but never in the bell, 4): T-3738
+        #                  made it a silent notice, "not act now": information only
     capture = alert.get("capture") or alert.get("alert_detail")
     if str(alert.get("kind") or alert.get("event_type") or "").upper() == "CAPTURE_LOSS" and isinstance(capture, dict):
         from ideas.alerts import ops_facts
         urgent = ops_facts.capture_impact(capture, _parse(as_of)) == ops_facts.IMPACT_ACT
         why = plain(capture.get("why") or ops_facts.capture_why(capture), WHY_MAX * 3) or None
-    why = why or alert_reason(alert, name, kind)   # T-3917: what the alert says beyond its contract (why it was not offered)
+    said = alert.get("said") if isinstance(alert.get("said"), dict) else {}
+    code = str(alert.get("kind") or alert.get("event_type") or "").upper()
+    # T-3917: what the alert says beyond its contract: its own stored reason first (a Not offered row), then its title
+    why = why or plain(said.get("why"), WHY_MAX * 2) or alert_reason(alert, name, kind)
+    # T-4171 (live 19 Nov 2026: 'Stop hit · PAYTM' opened an empty card and did not say it was paper): a result of an
+    # idea that is not your own position is the idea's own tracking, said on the row, its chip and its card
+    # (never an idea you entered or a contract you hold: alert_budget.mark_held_ideas / mark_held_contracts stamp those)
+    yours = personal or bool(alert.get("held_link_id")) or bool(alert.get("held_contract"))
+    paper = not yours and (said.get("paper") is True or (bool(alert.get("idea_id")) and code in PAPER_RESULT_KINDS))
+    at_price = price(said.get("price"))
+    if paper:
+        why = " ".join(x for x in (PAPER_RESULT, f"{kind} at {at_price}." if at_price else f"{kind}.",
+                                   why if why and why.upper() != "PAPER TRIAL" else "") if x)
     row = {"key": f"alert:{alert.get('alert_id') or alert.get('event_id')}",
            "band": ACT if urgent and not seen else INFO, "group": "alert",
            "label": plain(f"{kind} · {name}" if name else kind), "status": "Seen" if seen else "New",
-           "numbers": [], "why": why, "at": alert.get("fired_at") or alert.get("event_at"),
+           "numbers": [], "why": why or (None if urgent else ALERT_SAYS_NO_MORE),
+           "at": alert.get("fired_at") or alert.get("event_at"),
            "href": "/trades" if personal else None, "kind": "alert"}
+    if not urgent and not personal:   # T-3917: an information row's card says what, on what and at what price
+        row["facts"] = _numbers(("What happened", kind), ("On", plain(name) or None), ("Price then", at_price),
+                                ("Tracking", "Paper, not your trade" if paper else None))
+    if paper:
+        row["paper_result"] = True
+        row["chips"] = [{"text": "Paper", "tone": "mute", "title": PAPER_RESULT}]
+    if code == NOT_OFFERED and alert.get("tradingsymbol"):
+        row["contract_key"] = f"{str(alert['tradingsymbol']).strip().upper()}:BUY"   # T-4054: folds into its contract's card
+    symbol = str(alert.get("symbol") or "").strip()
+    if symbol and not personal and not urgent:
+        # the card's reason and chart, in the same places as every idea's (T-4056); its instrument, for the kind buttons
+        row["case"] = {"why": [row["why"]], "levels": [], "chart": {"symbol": symbol}}
+        cat = str(alert.get("category") or "").upper()
+        lane = (desk_row_kinds.STOCK if cat == "STOCK_IDEA"
+                else desk_row_kinds.asset_lane({"category": cat, "symbol": symbol}) if cat == "OPTION_IDEA" else None)
+        if lane in _LANE_GROUP and lane != desk_row_kinds.OTHER:
+            kinded = desk_view_kinds.classify({"group": _LANE_GROUP[lane], "label": row["label"]}, plain=plain,
+                                              underlying=symbol)
+            row.update({k: kinded[k] for k in ("idea_kind", "side", "underlying", "underlying_kind")})
     if personal:
         row["source"] = "PERSONAL"   # an alert on the owner's own trade: stripped for anyone else
     return row
+
+
+NOT_OFFERED = "NOT_OFFERED"   # = ideas.ideas.messages.NOT_OFFERED_EVENT
+SILENT_KINDS = frozenset({NEWS_SOURCE_SILENT})   # alerts that never need you now (T-3738: silent, no sound, not act now)
+PAPER_RESULT = "Paper result: the idea's own tracking, not a trade of yours."
+ALERT_SAYS_NO_MORE = "Information only: this alert says no more than its name and time."
+# an idea's own result events (never your position's: those carry a position and live on Trades)
+PAPER_RESULT_KINDS = frozenset({"STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "PLAN_EXIT", "TARGET_1_HIT", "TARGET_2_HIT",
+                                "TARGET_3_HIT", "STOP_TRAILED", "ENTRY_MISSED", "IDEA_EXPIRED"})
 
 
 def strategy_row(alert: dict, card: dict, seen: bool) -> dict:
@@ -657,6 +700,12 @@ def changes_row(change: dict) -> dict:
 
 
 EXPERIMENTAL_GROUP = {"strategies": "strategy", "index_options": "index_option", "stock_options": "stock_option"}
+_RAW_CONTRACT = re.compile(r"\b[A-Z][A-Z0-9&-]*\d{2}[A-Z0-9.]*\d(?:CE|PE)\b")   # an option's raw trading code in a line
+
+
+def contract_words(text: str) -> str:
+    """A line with every raw option code said by its display name ('NIFTY26DEC24100PE' -> 'NIFTY DEC 24100 PE')."""
+    return _RAW_CONTRACT.sub(lambda m: contract_name(m.group(0)) or m.group(0), text)
 
 
 def experimental_row(idea: dict) -> dict:
@@ -675,6 +724,11 @@ def experimental_row(idea: dict) -> dict:
     takeable = idea.get("takeable") is True
     chips = [{"text": "Experimental", "tone": "info"}, {"text": "Not certified", "tone": "mute"},
              {"text": "Paper-tracked", "tone": "info"}] + ([] if takeable else [{"text": "Not takeable", "tone": "mute"}])
+    # T-3812 reopened (live 19 Nov 2026: 'NIFTY26DEC24100PE: no quote' on a hedge row): its contracts by display name
+    idea = {**idea, "lines": [contract_words(x) for x in idea.get("lines") or [] if isinstance(x, str)],
+            "legs": [contract_words(x) for x in idea.get("legs") or [] if isinstance(x, str)],
+            "facts": [{**f, "value": contract_words(f["value"])} if isinstance(f.get("value"), str) else f
+                      for f in idea.get("facts") or [] if isinstance(f, dict)]}
     lines = [plain(x, LINE_MAX) for x in [*(idea.get("lines") or []), paper_line] if isinstance(x, str)]
     return {"key": f"exp:{idea.get('producer')}:{idea.get('key')}", "band": WATCH,
             "group": EXPERIMENTAL_GROUP.get(str(idea.get("idea_kind")), "other"),
@@ -766,7 +820,17 @@ def review_row(review: dict) -> dict:
     ok = review.get("state") == "OK"
     numbers, lines = review_numbers(review) if ok else ([], [])
     day = _day_words(review.get("session"))
-    return {"key": f"review:{review.get('account') or ''}:{symbol}", "band": INFO, "group": "stock",
+    # T-3812 reopened (live 19 Nov 2026: four 'No ... recorded' cards beside a holding row): the review's own reasons and
+    # its stop and target fill the Why and Levels cards every idea has (T-4056); the stock's chart is one tap away
+    stop = _num((review.get("stop") or {}).get("price")) if isinstance(review.get("stop"), dict) else None
+    target = next((t for t in review.get("targets") or [] if isinstance(t, dict) and _num(t.get("price"))), None)
+    levels = [{"key": key, "name": name, "value": price(value), "sub": sub}
+              for key, name, value, sub in (("stop", "Stop", stop, "exit if it trades below"),
+                                            ("t1", "Target", (target or {}).get("price"), "the review's first target"))
+              if ok and price(value)]
+    case = {"why": [plain(str(r), LINE_MAX * 2) for r in review.get("reasons") or [] if str(r).strip()][:4],
+            "levels": levels, "chart": {"symbol": symbol} if symbol else None}
+    return {"key": f"review:{review.get('account') or ''}:{symbol}", "band": INFO, "group": "stock", "case": case,
             "label": plain(f"Your holding · {symbol}"),
             "status": plain(review.get("action_text")) if ok else "Not reviewed",
             "numbers": numbers,
@@ -845,9 +909,9 @@ def _ideas(result: dict, priority: dict | None = None) -> list[dict]:
     # T-3549: an idea whose alert was sent and whose row left the queue stays on the Desk with its last state
     ended = {str(e["idea_id"]): e for e in why.get("lifecycle_rows") or [] if isinstance(e, dict) and e.get("idea_id")}
     lanes = [e for e in why.get("lane_rows") or [] if isinstance(e, dict)]
-    rows += one_per_setup([lane_row({**e, "status": ended[str(e["idea_id"])]["status"],
-                                      "words": ended[str(e["idea_id"])]["words"]}
-                                     if str(e.get("idea_id") or "") in ended else e) for e in lanes])   # T-3472
+    # T-3472; T-3914 / T-4016: twin triggers of one setup are one row at the source (option_lane agree.one_per_setup)
+    rows += [lane_row({**e, "status": ended[str(e["idea_id"])]["status"], "words": ended[str(e["idea_id"])]["words"]}
+                      if str(e.get("idea_id") or "") in ended else e) for e in lanes]
     rows = one_per_contract(rows, why.get("agree") if isinstance(why.get("agree"), dict) else None)   # T-4054
     in_lane = {str(e.get("idea_id")) for e in lanes if e.get("idea_id")}
     rows += [lifecycle_row(e) for idea_id, e in ended.items() if idea_id not in in_lane]
@@ -856,11 +920,14 @@ def _ideas(result: dict, priority: dict | None = None) -> list[dict]:
     return rows
 
 
-def _alerts(result: dict, listed: set) -> list[dict]:
+def _alerts(result: dict, listed: set, contracts: set | None = None) -> list[dict]:
     # T-3287: an alert on your own position is on Trades
     rows = [alert_row(a, result.get("as_of")) for a in result.get("alerts") or []
             if isinstance(a, dict) and not (a.get("idea_id") and a["idea_id"] in listed)]
     rows = [r for r in rows if r.get("source") != "PERSONAL"]
+    # T-4054 reopened (live 19 Nov 2026: 'Not offered · POLYCAB DEC 7200 PE' beside 'Buy POLYCAB DEC 7200 PE · Missed',
+    # seven contracts twice in Info): a contract's Not offered notice is its setup's own card, which says the same reason
+    rows = [r for r in rows if not (r.get("contract_key") and r["contract_key"] in (contracts or ()))]
     acts = [r for r in rows if r["band"] == ACT]
     ideas = [r for r in rows if r["band"] != ACT and r["kind"] == "strategy"]   # T-3612: never cut by the info cap
     rest = sorted((r for r in rows if r["band"] != ACT and r["kind"] != "strategy"), key=lambda r: r["at"] or "",
@@ -951,7 +1018,7 @@ def build(result: dict | None, meta: dict | None = None, error: str | None = Non
                      scanner)
     ideas, p_ideas = _part(_ideas, result, priority)
     listed = {r["idea_id"] for r in ideas if r.get("idea_id")}
-    alerts, p_alerts = _part(_alerts, result, listed)
+    alerts, p_alerts = _part(_alerts, result, listed, {r["contract_key"] for r in ideas if r.get("contract_key")})
     rows = rank([*ideas, *alerts, *watching, *experimental])
     parts = {"ideas": p_ideas, "alerts": p_alerts, "watch": p_watch, "experimental": p_exp}
     # T-3773: nothing to take now: the silence card says so, with its time and what would change it
@@ -959,11 +1026,13 @@ def build(result: dict | None, meta: dict | None = None, error: str | None = Non
     quiet = desk_view_silence.silence(rows, parts, result.get("as_of"),
                                       watch.get("scanner") if isinstance(watch, dict) else None,
                                       watch.get("clock") if isinstance(watch, dict) else None, plain)
-    return _body(rows, parts, meta, desk_view_kpis.kpis(result, rows), scanner, quiet)
+    from ideas import desk_view_thin
+    thin = desk_view_thin.thin_indices(rows, result.get("as_of"), plain)   # T-4006: an index too thin today says so once
+    return _body(rows, parts, meta, desk_view_kpis.kpis(result, rows), scanner, quiet, thin)
 
 
 def _body(rows: list[dict], parts: dict, meta: dict | None, kpis: list[dict], scanner: dict | None = None,
-          silence: dict | None = None) -> dict:
+          silence: dict | None = None, thin: list[dict] | None = None) -> dict:
     for row in rows:
         for key in ("idea_id", "contract_key", "rule"):   # internal: the merge keys (T-4054)
             row.pop(key, None)
@@ -971,7 +1040,7 @@ def _body(rows: list[dict], parts: dict, meta: dict | None, kpis: list[dict], sc
             desk_view_kinds.classify(row, plain=plain)
     # no row counts here: the page counts the rows it is served (a stripped read must not count the owner's own rows);
     # owner 16 Nov 2026: ``kinds`` is the page's kind switcher (what each kind watches, its sides, what is not produced)
-    core = {"rows": rows, "parts": parts, "kpis": kpis, "scanner": scanner, "silence": silence,
+    core = {"rows": rows, "parts": parts, "kpis": kpis, "scanner": scanner, "silence": silence, "thin_indices": thin or [],
             "kinds": desk_view_kinds.catalogue_safe()}
     version = hashlib.sha1(json.dumps(core, sort_keys=True, default=str).encode()).hexdigest()[:16]
     return {"view": "desk", **core, "version": version,

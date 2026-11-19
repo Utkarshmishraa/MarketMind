@@ -139,6 +139,33 @@ def test_t3809_a_position_closed_notice_is_not_withdrawn_and_reasons_are_counted
     assert out["withdrawn_by_reason"] == [{"kind": "ENTRY", "reason": "cleared", "count": 1}]
 
 
+def test_t3868_a_repeat_is_the_same_contract_again_not_another_alert_on_the_same_underlying(ideas):
+    """17-18 Nov 2026: "repeat firings 153 of 379" counted every alert of one kind on one underlying: 20 separate trades
+    of the owner on NIFTY were 19 repeats, every 'not offered' contract of BANKEX a repeat. Old code: 5 repeats here."""
+    def alert(c, aid, kind, subject, symbol, contract=None, position=None):
+        c.execute("INSERT INTO alerts (alert_id, kind, subject, session, severity, state, first_fired_at, fired_at, "
+                  "last_seen_at, expires_at, cooldown_s, producer, symbol, data_source, test, tradingsymbol, position_id) "
+                  "VALUES (?,?,?,?,'action','RESOLVED',?,?,?,?,0,'IDEAS',?,'quote',0,?,?)",
+                  (aid, kind, subject, DAY.isoformat(), ist(9, 0), ist(9, 0), ist(9, 0), ist(15, 30), symbol, contract,
+                   position))
+        c.execute("INSERT INTO alert_events (alert_id, at, action, reason) VALUES (?,?,'FIRED',NULL)", (aid, ist(10, 0)))
+    with ideas.connect() as c:
+        for n in range(3):   # three separate trades of the owner on NIFTY, two of them on one contract
+            alert(c, f"po{n}", "PERSONAL_OPENED", f"pos:P{n}:opened", "NIFTY", "SIMNIFTY26NOV25200PE" if n else "SIMNIFTY26NOV25300CE",
+                  f"P{n}")
+        alert(c, "n1", "NOT_OFFERED", "sym:SIMBANKEX26NOV69700PE", "BANKEX", "SIMBANKEX26NOV69700PE")
+        alert(c, "n2", "NOT_OFFERED", "sym:SIMBANKEX26NOV69800PE", "BANKEX", "SIMBANKEX26NOV69800PE")
+        # the real repeat: one idea Ready again on the contract it was Ready on (a new alert per episode before T-4054)
+        alert(c, "r1", "READY_TO_TAKE", "idea:i9:episode:1", "SIMADANI", "SIMADANI26NOV1420CE")
+        alert(c, "r2", "READY_TO_TAKE", "idea:i9:episode:2", "SIMADANI", "SIMADANI26NOV1420CE")
+        out = rd.alert_quality(c, DAY.isoformat())
+    assert out["firings"] == 4 + 7
+    assert (out["repeat_firings"], out["repeat_setups"]) == (2, 2)
+    assert out["repeat_examples"] == [
+        {"kind": "ENTRY", "symbol": "PRESTIGE", "firings": 2},
+        {"kind": "READY_TO_TAKE", "symbol": "SIMADANI", "firings": 2, "contract": "SIMADANI26NOV1420CE"}]
+
+
 def test_t3809_restarts_from_deploys_apart_from_unplanned(tmp_path):
     """System page 17 Nov: "app restarts 9, service restarts 25" for 16 Nov with no way to tell a deploy from a crash.
     The watchdog's copy of the deploy record (deploys.json) splits them. Old code: deploys 'not_available'."""

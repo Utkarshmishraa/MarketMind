@@ -39,6 +39,15 @@ const m2mDayLabel = (label: unknown): string => `M2M before charges · ${label |
 export const AFTER_LABEL = 'Today after charges';
 const afterDayLabel = (label: unknown): string => `After charges · ${label || 'last session'}`;
 
+/** The session the totals' figures belong to (the service's calendar): the week's end of the one account's block, or,
+ *  under Both (``accounts``, T-3419), of the first account's block, which has the same session. T-4219 follow-up (live
+ *  19 Nov: Both's "Closed · Thu 19 Nov" listed 301 trades of many days while Account B alone said 23): under Both the
+ *  list had no session and filtered nothing. null when no block has one. */
+export function sessionOf(part: Served | null | undefined): string | null {
+  const blocks: Served[] = Array.isArray(part?.accounts) ? part.accounts : part ? [part] : [];
+  return blocks.map((b) => b?.week?.to).find((to) => typeof to === 'string' && to) || null;
+}
+
 /** "3 trades · 2 won · 1 lost" (the counts the service sent). */
 export function tradesWords(t: Served = {}): string {
   if (!isNum(t.trades)) return '';
@@ -65,6 +74,9 @@ export function m2mSource(t: Served = {}): string | undefined {
 export function afterSource(t: Served = {}): string | undefined {
   if (!isNum(t.after_charges)) return undefined;
   const move = t.m2m_source === 'kite' ? 'Kite M2M' : 'M2M from your fills';
+  // live 19 Nov: Account A's "+47,046 less ₹0 charges" read as an unread figure; the service's charges are the sum of
+  // today's orders' charges, so zero is "no order of this account today" (a figure not read is null and says why)
+  if (isNum(t.charges) && t.charges === 0) return `${move} · no orders today, so no charges`;
   return isNum(t.charges) ? `${move} less ${kpiMoney(t.charges)} charges` : move;
 }
 
@@ -86,8 +98,17 @@ export function totalsKpis(part: Served | null | undefined, {loading = false, bu
       tile('week', 'Net this week', null, {loading, reason})];
   }
   // T-3419 (owner 12 Nov 2026): Both = each Kite account's own three tiles, side by side, named; never one mixed total
-  if (Array.isArray(part.accounts)) return part.accounts.flatMap((block: Served) => accountTiles(tile, block, ` · ${block.account?.label || ''}`));
+  if (Array.isArray(part.accounts)) return part.accounts.flatMap((block: Served) => accountTiles(tile, block, accountLead(block.account)));
   return accountTiles(tile, part, '');
+}
+
+/** T-3811 (live 19 Nov, Both accounts: "Net P&L from entry +70,315" beside "Net P&L from entry -26,335", the account only
+ *  in the tooltip): under Both a tile's label LEADS with its account's letter ("A: Open P&L"). A name at the end was the
+ *  part the strip cut off (a label keeps its head: layout.json text.kpiLabelMax); the account's full name leads the
+ *  tile's help. */
+export function accountLead(account: Served | null | undefined): string {
+  const letter = String(account?.letter || '').toUpperCase();
+  return letter ? `${letter}: ` : account?.label ? `${account.label}: ` : '';
 }
 
 /** One account's tiles (net today, today's M2M when the service sends it, open P&L, net this week); `scope` names
@@ -96,21 +117,43 @@ function accountTiles(tile: Tile, block: Served, scope: string): Served[] {
   const {today = {}, week = {}} = block;
   const closed = today.is_today === false;
   const id = (k: string): string => (scope ? `${k}-${block.account?.letter || block.account?.id}` : k);
-  const m2m = 'm2m' in today ? [tile(id('m2m'), (closed ? m2mDayLabel(today.label) : M2M_LABEL) + scope,
-    isNum(today.m2m) ? today.m2m : null, {help: m2mHelp(today), closed, change: m2mSource(today),
+  const whose = scope && block.account?.label ? `${block.account.label}. ` : '';
+  const m2m = 'm2m' in today ? [tile(id('m2m'), scope + (closed ? m2mDayLabel(today.label) : M2M_LABEL),
+    isNum(today.m2m) ? today.m2m : null, {help: whose + m2mHelp(today), closed, change: m2mSource(today),
       reason: isNum(today.m2m) ? undefined : today.m2m_reason || 'Not known yet.'})] : [];
   // T-4013: beside the M2M, the same move less today's charges (the service's figure; a part not known says which)
-  const after = 'm2m' in today ? [tile(id('after'), (closed ? afterDayLabel(today.label) : AFTER_LABEL) + scope,
-    isNum(today.after_charges) ? today.after_charges : null, {closed, change: afterSource(today),
+  const after = 'm2m' in today ? [tile(id('after'), scope + (closed ? afterDayLabel(today.label) : AFTER_LABEL),
+    isNum(today.after_charges) ? today.after_charges : null, {help: whose + TRADES_KPI_HELP.after, closed, change: afterSource(today),
       reason: isNum(today.after_charges) ? undefined : today.after_charges_reason || 'Not known yet.'})] : [];
   return [
-    tile(id('today'), (closed ? dayLabel(today.label) : TODAY_LABEL) + scope, today.net, {help: TRADES_KPI_HELP.today,
+    tile(id('today'), scope + (closed ? dayLabel(today.label) : TODAY_LABEL), today.net, {help: whose + TRADES_KPI_HELP.today,
       change: dayWords(today), stale: today.word === 'stale', closed, reason: isNum(today.net) ? undefined : today.help || 'Not known yet.'}),
     ...m2m,
     ...after,
-    tile(id('open'), `Open P&L${scope}`, today.open, {help: TRADES_KPI_HELP.open, closed,
-      reason: isNum(today.open) ? undefined : 'A position has no price yet.'}),
-    tile(id('week'), `Net this week${scope}`, week.net, {help: TRADES_KPI_HELP.week, change: tradesWords(week), closed,
+    // T-4013: the service says which position is not known and what of it (its price, or its fills)
+    tile(id('open'), `${scope}Open P&L`, today.open, {help: whose + TRADES_KPI_HELP.open, closed,
+      reason: isNum(today.open) ? undefined : today.open_reason || 'A position has no price yet.'}),
+    tile(id('week'), `${scope}Net this week`, week.net, {help: whose + TRADES_KPI_HELP.week, change: tradesWords(week), closed,
       reason: isNum(week.net) ? undefined : week.help || 'Not known yet.'}),
   ];
+}
+
+/** T-4013 (live 19 Nov: three tiles "Not available" for 12+ minutes, the reason only in their tooltips): what of
+ *  today's figures is not known and why, one line per account, for the page itself (the list shows them under the plan
+ *  line). The words are the service's; nothing is worked out here. [] when every figure of today is known. */
+export function unknownToday(part: Served | null | undefined): string[] {
+  if (!part || part.state === 'unreadable') return [];
+  const blocks: Served[] = Array.isArray(part.accounts) ? part.accounts : [part];
+  const named = blocks.length > 1;
+  return blocks.flatMap((block: Served) => {
+    const today = block.today || {};
+    if (today.is_today === false) return [];
+    const missing = [isNum(today.net) ? '' : 'Net P&L from entry', !('m2m' in today) || isNum(today.after_charges) ? '' : 'Today after charges',
+      isNum(today.open) ? '' : 'Open P&L'].filter(Boolean);
+    if (!missing.length) return [];
+    const why = today.open_reason || (isNum(today.net) ? '' : today.help) || today.after_charges_reason || 'not read yet';
+    const who = named && block.account?.label ? `${block.account.label}: ` : '';
+    const names = missing.length > 1 ? `${missing.slice(0, -1).join(', ')} and ${missing[missing.length - 1]} are` : `${missing[0]} is`;
+    return [`${who}${names} not known yet: ${String(why).replace(/\.$/, '')}.`];
+  });
 }

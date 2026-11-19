@@ -28,6 +28,11 @@ MEMBERSHIP={
     'NIFTYIT':'ind_niftyitlist.csv', 'NIFTYFINSERVICE':'ind_niftyfinancelist.csv',
     # Official niftyindices.com files already used by backtest (nifty_total_market) and the selection universe.
     'NIFTYSMALLCAP250':'ind_niftysmallcap250list.csv', 'NIFTYTOTALMARKET':'ind_niftytotalmarket_list.csv',
+    # T-4007: Kite's "NIFTY MID SELECT" (Nifty Midcap Select, 25 companies) and "NIFTY FPI 150" (Nifty India FPI 150).
+    # NSE Indices' official files, read 19 Nov 2026: https://archives.nseindia.com/content/indices/
+    # ind_niftymidcapselect_list.csv (25 rows) and .../ind_niftyIndiaFPI150_list.csv (150 rows; the file name is
+    # case-sensitive: the lower-case spelling answers 404). Their first copy is config/index_members.json.
+    'NIFTYMIDSELECT':'ind_niftymidcapselect_list.csv', 'NIFTYFPI150':'ind_niftyIndiaFPI150_list.csv',
 }
 # Kite's instrument list spells some indices differently from niftyindices.com ("NIFTY SMLCAP 100", "NIFTY TOTAL MKT").
 _KITE_SPELLINGS=(('SMLCAP','SMALLCAP'),('TOTALMKT','TOTALMARKET'))
@@ -38,10 +43,25 @@ def _marketdata_base_url():
 
 
 def membership_file(symbol):
-    """Official constituent file for an index named as Kite names it (tradingsymbol), or None when no verified list exists."""
+    """Official constituent file for an index named as Kite names it (tradingsymbol), or None when NSE publishes none."""
     normalized=re.sub('[^A-Z0-9]','',str(symbol or '').upper())
     for kite,official in _KITE_SPELLINGS:normalized=normalized.replace(kite,official)
     return MEMBERSHIP.get(normalized)
+
+
+def hand_read_list(symbol):
+    """T-4008: the dated hand-read list (config/index_members.json through core/index_constituents.py) of an index named
+    as Kite names it ("SENSEX", "BANKEX", "SNSX50"), for an index with no official file to download; None when it has
+    none or its copy is not usable (short, repeated, no source: never a shrunken index)."""
+    from shared.contracts.kite_names import index_root
+    root=index_root(str(symbol or '').split(':')[-1])
+    if not root or membership_file(symbol):return None
+    got=_constituents().load_index_list(root)
+    return got if got.rows else None
+
+
+def has_member_list(symbol):
+    return membership_file(symbol) is not None or hand_read_list(symbol) is not None
 
 
 # T-2657 (perf probe 2 Nov: p50 1.8 ms, p95 760 ms): the first catalogue read of a session day, and the first after
@@ -70,7 +90,7 @@ def _build_catalogue(listing):
         if _catalogue_state['version']==version:return _catalogue_state['result']
     rows=[{'instrument_token':int(row['instrument_token']),'provider_symbol':f"NSE:{row['tradingsymbol']}",
         'symbol':row['tradingsymbol'],'display_name':row.get('name') or row['tradingsymbol'],
-        'has_members':membership_file(row['tradingsymbol']) is not None}
+        'has_members':has_member_list(row['tradingsymbol'])}
         for row in listing['rows'] if row.get('segment')=='INDICES']
     if not rows: raise ValueError('No provider index catalogue')
     result={'indices':rows,'as_of':listing['as_of'],'ist_day':listing['ist_day'],'source':'KITE_INSTRUMENTS','mode':'MONITOR_ONLY'}
@@ -187,13 +207,34 @@ def _nifty50_seed():
     return {'members':[{'symbol':r['symbol'],'name':r.get('company') or r['symbol'],'sector':r.get('industry',''),
                         'provider_symbol':f"NSE:{r['symbol']}"} for r in got.rows],
             'source':got.source_url or MEMBERS_SOURCE+_NIFTY50_FILE,
-            'fetched_at':datetime(got.fetched_on.year,got.fetched_on.month,got.fetched_on.day,tzinfo=timezone.utc)}
+            'fetched_at':_day_start(got.fetched_on)}
+
+
+def _list_rows(got):
+    """Member rows of a hand-read list: each company quoted on the list's price exchange."""
+    return [{'symbol':r['symbol'],'name':r.get('company') or r['symbol'],'sector':r.get('industry',''),
+             'provider_symbol':f"{got.price_exchange or 'NSE'}:{r['symbol']}"} for r in got.rows]
+
+
+def _day_start(day):
+    return datetime(day.year,day.month,day.day,tzinfo=timezone.utc)
+
+
+def _first_copy(filename):
+    """T-4007: an NSE file with nothing stored here yet: its dated first copy in config/index_members.json (the list
+    whose source is this very file), served with its own read day until the daily read of the file replaces it."""
+    lists=_constituents()
+    for key in lists.index_list_keys():
+        got=lists.load_index_list(key)
+        if got.rows and got.source_url==MEMBERS_SOURCE+filename:
+            return {'members':_list_rows(got),'source':got.source_url,'fetched_at':_day_start(got.retrieved_on)}
+    return None
 
 
 def _stored(filename):
     with _lock:hit=_cache.get(filename)
     if hit:return hit
-    entry=_read_stored(filename) or (_nifty50_seed() if filename==_NIFTY50_FILE else None)
+    entry=_read_stored(filename) or (_nifty50_seed() if filename==_NIFTY50_FILE else _first_copy(filename))
     if entry:
         with _lock:entry=_cache.setdefault(filename,entry)
     return entry
@@ -259,11 +300,29 @@ def _answer(entry,filename):
     return result
 
 
+def _hand_read_answer(got):
+    """T-4008: a hand-read list as a member answer: its source page and title, the day it was read (as_of), whose index
+    it is and the exchange its companies are priced on (a BSE index's companies are priced on NSE: said, never hidden).
+    STALE once older than the list's own re-read limit; no download ever refreshes it."""
+    stale=got.status!='FRESH'
+    result={'members':_list_rows(got),'source':got.source_url,'source_title':got.source_title,'status':'AVAILABLE',
+            'as_of':_day_start(got.retrieved_on).isoformat(),'quality':'STALE' if stale else 'FRESH',
+            'list_owner':got.list_owner or 'NSE','price_exchange':got.price_exchange or 'NSE','expected_count':got.expected_count}
+    if stale:
+        day=f'{got.retrieved_on.day} {got.retrieved_on:%b %Y}'
+        result['stale_words']=f'list read on {day}, past its {got.max_age_days}-day re-read'
+        result['stale_reason']=f"{result['stale_words']}; it is read by hand from {got.source_url}"
+    return result
+
+
 def members(symbol,client=None):
     """An index's member list: the stored list at once (STALE past its refresh period, refreshed in the background);
-    with nothing stored, the first download is awaited at most MEMBERS_FIRST_WAIT_S, else MembersUnavailable."""
+    with nothing stored, the first download is awaited at most MEMBERS_FIRST_WAIT_S, else MembersUnavailable. An index
+    with no official file answers from its dated hand-read list; one with neither answers UNSUPPORTED."""
     filename=membership_file(symbol)
-    if not filename: return {'members':[],'status':'UNSUPPORTED','source':None}
+    if not filename:
+        got=hand_read_list(symbol)
+        return _hand_read_answer(got) if got else {'members':[],'status':'UNSUPPORTED','source':None}
     entry=_stored(filename)
     with _lock:failed=_member_failures.get(filename)
     retry=not (failed and time.monotonic()-failed[0]<MEMBERS_RETRY_S)

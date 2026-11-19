@@ -40,7 +40,8 @@ PHRASES = {
     'news_state': 'News: run {run}, {new} new of {stored} stories, {sources} feeds answered, briefing {briefing},'
                   ' next run in {next_in_s} s',
     # T-4051: the feeds of that run that did not answer, each named with its reason (aiad.news.job.failed_feeds_words)
-    'news_feeds_not_answering': 'News: {count} feeds did not answer: {feeds}',
+    # T-4149: the count stands after the words, so one failing feed no longer reads "1 feeds did not answer"
+    'news_feeds_not_answering': 'News: feeds that did not answer ({count}): {feeds}',
     'news_scheduler_starting': 'News: starting', 'news_scheduler_started': 'News: running',
     # T-3837: the company names stories are matched with, rebuilt from the instrument list (aiad.news.universe)
     'news_names_rebuilt': 'News: company names for matching stories rebuilt from the instrument list: {stocks} traded'
@@ -76,6 +77,11 @@ PHRASES = {
     # Spec 16 (market data, infrastructure, Ideas monitoring): one line per state change, never per tick
     'ws_disconnected': 'Kite live feed {state}',
     'ws_stale': 'Kite live feed silent for {age_s} s (reconnecting)',
+    # T-3864 / T-4075: a pause of the collector itself (never read as a silent feed); T-3856: the stream's key move
+    'collector_stalled': 'Data collector paused for {seconds} s (its own pause, not a silent Kite feed: the feed stays'
+                         ' connected)',
+    'raw_capture_engine_key_moved': 'Live stream moved from {from_label} to {to_label} (another Kite key):'
+                                    ' {connections} capture connections restart on their own key',
     'gap_refilled': 'Market data gap refilled: {refilled} of {symbols} symbols',
     'gap_backfilled': 'Market data gap refilled: {symbols} symbols',
     # T-4045: a one-minute feed break's minute, refilled once from Kite's settled candle
@@ -84,6 +90,10 @@ PHRASES = {
                                 ' symbols ({error}); it stays marked missing',
     'gap_minute_refill_capped': 'Market data: {cap} one-minute refills today already; later one-minute breaks'
                                 ' (from {minute}) stay marked missing',
+    # T-4232: an index spot with no ticks (or a 1-minute series behind its ticks), and the refill of its minutes
+    'index_feed_incident': '{text} Refilled from Kite once it is current again.',
+    'index_feed_refilled': '{label} refilled from Kite: {bars} minutes added ({start} to {end})',
+    'index_feed_refill_failed': '{label} could not be refilled from Kite ({error}); {start} to {end} stay marked missing',
     'watch_subscription_changed': 'Live price watch changed: {added} added, {dropped} dropped ({watching} watched)',
     'tick_persist_failed': 'Market data could not be saved: {error}',
     'queue_overflow': 'Market data queue full: {dropped} ticks dropped (refill follows)',
@@ -94,6 +104,14 @@ PHRASES = {
     'desk_monitoring': 'Ideas monitoring of {symbol}: {from_state} -> {to_state}',
     'alert_fired': 'Alert {kind} on {subject}',
     'monitoring_recovered': 'Ideas monitoring works again',
+    # T-3807 (live 19 Nov 2026, Logs: 'Idea ws quote failed: ReadTimeout', 'News in play fetch failed: ReadTimeout'): a
+    # failed read says what it was, why and what the app does meanwhile
+    'idea_ws_quote_failed': 'Live option prices from the collector could not be read: {error}; Ideas keeps its last good'
+                            ' price and asks again on its next pass',
+    'idea_ws_quote_failed_recovered': 'Live option prices from the collector are read again ({failures} failed reads over'
+                                      ' {over_s} s)',
+    'news_in_play_fetch_failed': 'The "stock in the news" labels could not be refreshed: {error}; the cards keep their'
+                                 ' last labels and the next refresh tries again',
     # T-3807: the faulty lines of 17 Nov, each saying what it means and what happens next
     'alert_not_raised': 'Alert {kind} on {on} not raised again ({reason})',
     'alert_news_context_fetch_failed': 'News check for an alert on {symbol}: the AI service gave no answer within'

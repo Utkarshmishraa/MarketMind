@@ -62,7 +62,7 @@ describe('Sectors: two columns, the leader and the weakest at the top', () => {
     expect(html).toMatch(/Rising \(<!-- -->3<!-- -->\)|Rising \(3\)/);
     const first = html.slice(html.indexOf('data-testid="sectors-down"'));
     expect(first).toMatch(/^[^]*?<li[^>]*><span[^>]*>Power<\/span><span[^>]*>▼ −1\.10%<\/span><small[^>]*>2<\/small><span[^>]*data-viz/);
-    expect(rule('.sectorBars li')).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) max-content minmax\(3ch, max-content\) minmax\(12px, 30%\)/);
+    expect(rule('.sectorBars li')).toMatch(/grid-template-columns:\s*minmax\(min-content, \d+fr\) max-content minmax\(3ch, max-content\) minmax\(12px, 1fr\)/);   // T-4144: the name is never under its longest word
     expect(rule('.sectorBars li')).toMatch(/white-space:\s*nowrap/);
     expect(css).not.toMatch(/divTrack/);   // the old diverging track (half the row each way) is gone
   });

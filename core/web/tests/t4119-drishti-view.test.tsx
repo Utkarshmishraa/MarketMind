@@ -3,38 +3,19 @@
 // SIMULATED fixture of ai's view (label shares, by label with random days, the fit, freshness, per company, newest
 // items with every company named), the state of an empty or unreachable view, the sample warning and the label line on
 // the cards, the read on open and on focus (never a poll), the tab. Failed on the old code: none of these existed.
+import {readFileSync} from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {DrawerProvider} from '../components/ui/Drawer';
 import {drishtiCards} from '../components/ai/news/DrishtiView';
-import {fitRows, freshnessRows, itemRows, labelRows, LABEL_LINE, nameRows, noteLines, ret, retCell, sampleLine, shareRows,
-  viewState, type DrishtiBody} from '../components/ai/news/drishti-view';
+import {fitRows, fitTiles, freshnessRows, itemRows, kpiList, labelRows, LABEL_LINE, moodOf, nameRows, noteLines, recordRows, ret, retCell,
+  sampleLine, shareRows, viewState} from '../components/ai/news/drishti-view';
+import {BODY} from './fixtures/drishti-body';
 import {drishtiQueryOptions} from '../hooks/useDrishtiIntel';
 import {pageTabs} from '../components/shell/nav';
-
-const S = (n: number, mean: number | null, hit: number | null, up = 0.5) => ({n, mean, median: mean, hit_rate: hit, up_share: up});
-const OK = (value: number) => ({value, state: 'OK', reason: null});
-const BODY: DrishtiBody = {
-  store_status: 'OK', status: 'OK', window_days: 30, credits: 0, min_sample: 30, reasons: [], pending: 1,
-  sentiment: {total: 4, counts: {positive: 2, negative: 1, neutral: 1}, share: {positive: 0.5, negative: 0.25, neutral: 0.25}},
-  by_sentiment: {
-    positive: {next_1: {...S(2, 0.0123, 1), placebo: S(2, -0.001, 0.5)}, next_3: {...S(1, 0.02, 1), placebo: S(0, null, null)}},
-    negative: {next_1: {...S(1, -0.004, 1), placebo: S(1, 0.002, 0)}, next_3: {...S(0, null, null), placebo: S(0, null, null)}},
-    neutral: {next_1: {...S(1, 0.001, null, 1), placebo: S(1, 0, null)}, next_3: {...S(0, null, null), placebo: S(0, null, null)}},
-  },
-  regression: {next_1: {n: 4, slope: 0.0081, t: 2.345, r2: 0.4321}, next_3: {n: 1, slope: null, t: null, r2: null}},
-  sample: {items: 4, linked: 4, scored_next_1: 4, small: true, warning: 'Only 4 scored items: too few to judge; at least 30 are needed'},
-  per_name: [{symbol: 'INFY', items: 2, counts: {positive: 1, negative: 1, neutral: 0}, share: {positive: 0.5, negative: 0.5, neutral: 0},
-    last_at: '2026-11-18T05:30:00+00:00', next_1: S(2, 0.004, null), next_3: S(0, null, null)}],
-  items: [{key: 'k1', title: 'SIMULATED Infosys wins a large deal', url: 'https://example.invalid/a', publisher: 'Economic Times',
-    published_at: '2026-11-18T05:30:00+00:00', first_seen_at: '2026-11-19T12:00:00+00:00', sentiment: 'positive',
-    companies: ['INFY', 'TCS'], mentions: ['NOTLISTED'], event_session: '2026-11-18',
-    returns: [{symbol: 'INFY', next_1: OK(0.0123), next_3: {value: null, state: 'PENDING', reason: 'prices not available yet'}},
-      {symbol: 'TCS', next_1: {value: null, state: 'NO_PRICE', reason: 'no recorded close'}, next_3: OK(-0.002)}]}],
-  freshness: {newest_item_at: '2026-11-18T05:30:00+00:00', newest_first_seen_at: '2026-11-19T12:00:00+00:00',
-    last_checked_at: null, last_check: {}, live_switch_on: false},
-};
 
 describe('T-4119 the Drishti view in plain words', () => {
   it('says the label shares, the sample warning and the label line', () => {
@@ -84,17 +65,69 @@ describe('T-4119 the Drishti view in plain words', () => {
     expect(viewState(null).id).toBe('unavailable');
   });
 
-  it('draws short cards for the figures and full tables for the lists, with the warning and the label line', () => {
+  // Owner 19 Nov 2026 ("a black and white theme without proper layouting and displaying details"; fails on the old page:
+  // plain key-value cards with no tone and a 7,000 px list card): the key figures are tiles with a tone edge, the record
+  // of each label is one table with the price direction in colour, the lists are paged rows, nothing is a raw dump.
+  it('the strip has the label shares with their tones, the reads scored, the newest story and the provider reads', () => {
+    const kpis = kpiList(BODY);
+    expect(kpis.map((k) => [k.id, k.value, k.state])).toEqual([['drishti-positive', '50%', 'ok'], ['drishti-negative', '25%', 'crit'],
+      ['drishti-neutral', '25%', 'info'], ['drishti-scored', '4', 'act'], ['drishti-newest', '18 Nov', 'info'], ['drishti-reads', 'Off', 'info']]);
+    expect(kpis[0].change).toBe('2 of 4');
+    expect(kpis[3].change).toBe('too few to judge');
+    expect(kpis.every((k) => (k.value || '').length <= 10)).toBe(true);
+    const calm = kpiList({...BODY, sample: {...BODY.sample!, small: false, warning: null}});
+    expect(calm[3]).toMatchObject({state: 'ok', change: 'next session'});
+    expect(kpiList({...BODY, sentiment: undefined})[0]).toMatchObject({value: null, reason: 'No stories stored in this window'});
+  });
+
+  it('the record of each label: the move against the market in its direction tone, the hit rate, the random days and the gap', () => {
+    const [pos, neg, neu] = recordRows(BODY);
+    expect(pos).toMatchObject({word: 'Positive', tone: 'ok', hit: '100%', reads: '2', next1: {text: '▲ +1.23%', tone: 'up'},
+      random: {text: '▼ −0.10%', tone: 'down'}, edge: '▲ +1.33% over random days', next3: {text: '▲ +2.00%', tone: 'up'}});
+    expect(neg).toMatchObject({tone: 'crit', next1: {text: '▼ −0.40%', tone: 'down'}, next3: {text: 'no scored items', tone: 'info'}});
+    expect(neu).toMatchObject({tone: 'info', hit: 'up 100%'});
+    expect(recordRows({...BODY, by_sentiment: undefined})).toEqual([]);
+    expect(fitTiles(BODY)).toEqual([
+      {key: 'next_1', label: 'Next session', value: '+0.81%', unit: 'per label step', foot: 't 2.35 · R² 0.432 · n 4', tone: 'calm'},
+      {key: 'next_3', label: 'Next 3 sessions', value: null, unit: '', foot: 'not enough items (n 1)', tone: 'calm'}]);
+  });
+
+  it('a company shows the label most of its stories carry, with its share', () => {
+    expect(moodOf({positive: 8, negative: 0, neutral: 6}, {positive: 8 / 14, negative: 0, neutral: 6 / 14})).toEqual({word: 'Mostly positive 57%', tone: 'ok'});
+    expect(moodOf({positive: 1, negative: 1, neutral: 0}, {positive: 0.5, negative: 0.5, neutral: 0})).toEqual({word: 'Mixed', tone: 'info'});
+    expect(nameRows(BODY).map((r) => [r.symbol, r.mood.word, r.tone1])).toEqual([['INFY', 'Mixed', 'up'], ['TCS', 'Mostly positive 67%', 'down']]);
+    const [row] = itemRows(BODY);
+    expect(row).toMatchObject({sentimentTone: 'ok', time: '18 Nov, 11:00'});
+    expect(row.effects).toEqual([{symbol: 'INFY', next1: '▲ +1.23%', next3: 'Not closed yet', tone1: 'up'},
+      {symbol: 'TCS', next1: 'No recorded price yet', next3: '▼ −0.20%', tone1: 'info'}]);
+  });
+
+  it('draws the cards: the record table with the sample chip and the label line, the fit tiles, paged lists, freshness', () => {
     const cards = drishtiCards(BODY);
-    expect(cards.map((c) => c.id)).toEqual(['drishti-share', 'drishti-next_1', 'drishti-next_3', 'drishti-fit',
-      'drishti-freshness', 'drishti-names', 'drishti-items']);
-    expect(cards.every((c) => c.urgency === 'info')).toBe(true);
+    expect(cards.map((c) => c.id)).toEqual(['drishti-record', 'drishti-fit', 'drishti-names', 'drishti-items', 'drishti-freshness']);
+    expect(cards[0].urgency).toBe('watch');   // too few scored stories to judge: the card says Watch in the one urgency words
+    expect(drishtiCards({...BODY, sample: {...BODY.sample!, small: false, warning: null}})[0].urgency).toBe('info');
     const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><DrawerProvider>
       {cards.map((c) => <div key={c.id}>{c.chip}{c.body}{c.footer}</div>)}</DrawerProvider></QueryClientProvider>);
     expect(html).toContain('too few to judge');
     expect(html).toContain('Provider label, context not a signal.');
     expect(html).toContain('SIMULATED Infosys wins a large deal');
+    expect(html).toMatch(/class="ui-chip" data-tone="ok"[^>]*>Positive</);   // a label's chip is green
+    expect(html).toMatch(/class="ui-tone [^"]*" data-tone="up"[^>]*>▲ \+1\.23%/);   // the move in its direction colour
+    expect(html).toContain('data-tile="next_1"');
     expect(html).not.toMatch(/T-\d{3,}/);   // no ticket codes on screen
+    // the lists are paged by the shared table (never one 7,000 px card): a page size is set on both
+    const src = readFileSync(path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), 'components/ai/news/DrishtiView.tsx'), 'utf8');
+    expect(src.match(/pageSize=\{\d+\}/g)).toHaveLength(2);
+    expect(src).not.toMatch(/scroll: true/);
+  });
+
+  it('an empty window and a window with nothing scored give plain reasons, never a blank card', () => {
+    const empty = drishtiCards({...BODY, per_name: [], items: [], regression: undefined, by_sentiment: undefined, freshness: undefined});
+    const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><DrawerProvider>
+      {empty.map((c) => <div key={c.id}>{c.body}</div>)}</DrawerProvider></QueryClientProvider>);
+    for (const reason of ['no label has a scored story in this window yet', 'not enough scored stories for a fit yet',
+      'no company is named in a stored story yet', 'no Drishti story is stored yet', 'no read of the provider is recorded']) expect(html).toContain(reason);
   });
 
   it('reads on open and on tab focus, never on a timer, and is a News tab', () => {

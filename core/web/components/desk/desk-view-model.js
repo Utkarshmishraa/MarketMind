@@ -5,7 +5,7 @@
 import {coarseDuration} from '@/lib/ui-core/age.js';
 import {alertChartHref} from '@/lib/alert-chart-link';
 import {settingLine} from './take-summary';
-import {istClock, istDateWeekday} from '@/lib/ist-format';
+import {istClock} from '@/lib/ist-format';
 import {kindStrings} from './kinds';
 import {indexEntry} from '@/lib/indices';
 import {moodLine, partRows} from '@/components/mood/mood-model';
@@ -85,30 +85,19 @@ export function decisionFacts(row, now) {
     ].filter(f => f.value);
   }
   if (row.band !== 'act' || row.kind !== 'idea') return [];
-  const risk = String(row.decision?.risk || '').replace(/^Risk 1 lot:\s*/, '');
+  // T-3923: the served risk names its own unit ("Risk 1 lot: ..." for an option, "Risk 1 share: ..." for a stock)
+  const served = /^Risk 1 (lot|share):\s*(.*)$/.exec(String(row.decision?.risk || ''));
+  const risk = served ? served[2] : String(row.decision?.risk || '');
+  const unit = served ? served[1] : 'lot';
   return [
     {key: 'do', label: 'What to do', value: row.label},
     {key: 'Entry', label: 'Entry', value: numOf(row, 'Entry')},
     {key: 'Stop', label: 'Stop', value: numOf(row, 'Stop'), tone: 'act'},
     {key: 'T1', label: 'Target', value: numOf(row, 'T1')},
-    {key: 'risk', label: 'Risk for 1 lot', value: risk || null},
+    {key: 'risk', label: `Risk for 1 ${unit}`, value: risk || null},
     {key: 'time', label: 'Time left', value: timeLeft(row.decision?.until, now) || null},
     {key: 'why', label: 'Why now', value: row.why || null},
   ].filter(f => f.value);
-}
-
-/** T-3637 (owner 15 Nov 2026: off-market Ideas was one small card and an empty page): with the market closed and nothing
- *  to act on or watch, the list is what is set up for the next open (every live row, open) and the last session's ideas
- *  with their outcomes (the server's review of the session in hand, `?review=today`), labelled 'Last session'. Its keys
- *  are kept apart from the live rows'. In session, or with a row to act on or watch, the bands stay as they are. */
-export function offMarketSections(sections, review, closed) {
-  const live = sections || [];
-  if (!closed || live.some(s => (s.id === 'act' || s.id === 'watch') && s.rows.length)) return live;
-  const last = (Array.isArray(review?.rows) ? review.rows : []).filter(r => r && r.kind !== 'level' && r.kind !== 'pick')
-    .map(r => ({...r, key: `last:${r.key}`}));
-  const day = review?.session ? istDateWeekday(review.session) : '';
-  return [{id: 'next', title: 'Set for the next open', open: true, rows: live.flatMap(s => s.rows)},
-    {id: 'last', title: `Last session${day ? ` · ${day}` : ''}`, open: true, rows: last}];
 }
 
 // the levels the "Take this?" summary already shows (./take-summary.js): drawn once
@@ -132,7 +121,10 @@ export function caseView(row, {take = false} = {}) {
 
 /** T-3612: the why card's title by the row's kind: a Strategy idea's case is what could go wrong (its shape's risk, an
  *  event before expiry, fills); T-4056: the same title when the row has no reason recorded. */
-export const whyTitleOf = row => (row?.kind === 'idea' ? 'Why it fired' : row?.kind === 'strategy' ? 'What could go wrong' : 'What fires it');
+export const whyTitleOf = row => (row?.kind === 'idea' ? 'Why it fired' : row?.kind === 'strategy' ? 'What could go wrong'
+  // T-3917 reopened (live 19 Nov 2026: 'What fires it: No reason recorded' beside a Not offered notice): an alert row
+  // and a setup of today that was missed or not alerted say why, under a title that fits them
+  : row?.kind === 'alert' || row?.kind === 'setup' || row?.kind === 'review' ? 'Why' : 'What fires it');
 
 /** The row the case column opens with until you pick one (the old Desk's default selection): the first Act now idea,
  *  else the first Watch row; null on an empty Desk (the case cards then say there is no idea under this choice, T-4056). */

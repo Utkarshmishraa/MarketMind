@@ -15,7 +15,7 @@ import {ChartsView} from '../components/chart/ChartsView.jsx';
 import {chartNow, deriveChart} from '../components/chart/derive.js';
 import {chartKpis} from '../components/chart/chart-kpis.js';
 import {resolveView} from '../components/chart/model.js';
-import {firedRows, plainRuleName, researchFiredSection} from '../components/chart/evening-lists.js';
+import {firedRows, plainRuleName, researchFiredSection} from '../lib/chart-evening-lists.js';
 import {CHART_INDICATORS_DEFAULT} from '../components/chart/catalogue.js';
 import {LEVEL_GROUPS_DEFAULT} from '../lib/chart-history.js';
 import {configContext} from './support/config-context.js';

@@ -20,6 +20,7 @@ from collector.tests.test_service import at, make_engine
 from collector.tests.test_t1176_bars_route import body, make as make_bars_engine, tick as bars_tick
 from collector.types import Tick
 from shared.observability.service_token import service_headers
+from shared.observability.tests.at_rest import at_rest   # T-4049: a wall-clock bound is judged with the machine at rest
 
 pytestmark = pytest.mark.timing   # T-1709: tests 6 asserts a wall-clock read time below a bound
 
@@ -154,10 +155,11 @@ def test_a_bars_read_mid_drain_waits_for_its_stocks_spooled_tick(tmp_path):
             took = time.perf_counter() - asked
         await drain
         return reply.json(), took
-    payload, took = asyncio.run(go())
+    with at_rest() as rest:   # 19 Nov 05:41 gate: failed beside the nightly snapshot, passed alone
+        payload, took = asyncio.run(go())
     assert payload["complete_through"] == at(10, 5).astimezone(UTC).isoformat()     # old head: 10:04
     assert payload["bars"][-1]["ts_open"] == at(10, 4).astimezone(UTC).isoformat()  # old head: 10:03
-    assert took < 0.25, took
+    assert rest(took) < 0.25, (took, rest.slowdown)
 
 
 # 4 ------------------------------------------------------------------------------------------------------------------
@@ -230,5 +232,6 @@ def test_a_real_ticks_read_is_answered_in_time_during_a_slow_drain_and_flush(tmp
                 assert reply.status_code == 200
         await drain
         await flush
-    asyncio.run(go())
-    assert max(times) < 0.25, times                                         # market-data's budget is 0.3 s
+    with at_rest() as rest:
+        asyncio.run(go())
+    assert rest(max(times)) < 0.25, (times, rest.slowdown)                  # market-data's budget is 0.3 s

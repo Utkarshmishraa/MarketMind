@@ -164,21 +164,36 @@ export async function getPersonalTrade(id: string | number, fetcher?: Fetcher): 
 
 // T-3285 (restored from e2cc54be4^): the Zerodha Console tradebook CSV goes to the server, which parses it server-side;
 // the file is not kept in the browser. Kite's API gives only today's fills; older history comes from this import.
-export async function importTradebook(file: File | null | undefined, fetcher?: Fetcher): Promise<Served> {
+// T-3854: `account` = the registered Kite account the file belongs to (the import card asks when there is more than
+// one); none: the server files it under the main book's account.
+export async function importTradebook(file: File | null | undefined, fetcher?: Fetcher, account?: string | null): Promise<Served> {
   if (!file) throw new Error('Choose the Console tradebook CSV first');
   const body = new FormData();
   body.append('file', file, file.name || 'tradebook.csv');
+  const query = account ? `?account=${encodeURIComponent(account)}` : '';
   // No Content-Type header: the browser sets the multipart boundary.
-  return call(fetcher, `${serverBaseUrl()}/kite/tradebook/import`, { method: 'POST', body }, 'MarketMind server');
+  return call(fetcher, `${serverBaseUrl()}/kite/tradebook/import${query}`, { method: 'POST', body }, 'MarketMind server');
 }
 
 export async function syncPersonal(fetcher?: Fetcher): Promise<Served> {
   return call(fetcher, `${trackerBaseUrl()}/api/trades/personal/sync`, { method: 'POST' }, 'Your trade record');
 }
 
-// FT-40: event types are enum names; show words ("Personal opened"), never the raw constant.
+// T-4170 (live 19 Nov: "Personal opened", "Pullback read" as event names on Trades): the kinds whose enum name is a
+// code word, in the page's plain words. "Personal" is the service's name for your own Kite positions; the pullback read
+// is the AI's read of a dip to the 20 EMA line; "MIA" is the old name of the rule engine.
+const EVENT_WORDS: Readonly<Record<string, string>> = Object.freeze({
+  PERSONAL_OPENED: 'Position opened', PERSONAL_CLOSED: 'Position closed', POSITION_ADDED: 'Added to the position',
+  PULLBACK_READ: 'AI read of the dip', PULLBACK_HOLDING: 'AI read: the dip is holding', PULLBACK_FAILING: 'AI read: the dip is failing',
+  PULLBACK_UNCLEAR: 'AI read: the dip is unclear', MIA_STOP_REACHED: 'Rule stop reached', USER_STOP_MOVED: 'You moved the stop',
+  WATCH_LOST: 'Positions not watched', STOP_PRICE_DOUBT: 'Stop price in doubt', TRAIL_MOVED: 'Stop trailed',
+});
+
+// FT-40: event types are enum names; show words ("Stop hit"), never the raw constant.
 export function eventName(type: unknown): string {
   if (!type) return DASH;
+  const known = EVENT_WORDS[String(type).toUpperCase()];
+  if (known) return known;
   const words = String(type).toLowerCase().replace(/_+/g, ' ').trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : DASH;
 }

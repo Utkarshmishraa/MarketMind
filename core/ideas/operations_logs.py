@@ -119,6 +119,23 @@ def _message(event: str, data: dict) -> str:
     return _plain_event(event)
 
 
+def words_of(event: str, data: dict) -> str | None:
+    """T-3807 (live 19 Nov 2026: Logs lines 'Sqlite slow', 'Monitor build slow', 'Idea ws quote failed: ReadTimeout' with no
+    detail): the row as the owner's ONE wording (shared.observability.console_text, the same sentence ``docker logs``
+    shows), from the message and the record's fields. None when the row has nothing to say beyond its message. Pure."""
+    from shared.observability import console_text
+    fields = data.get("fields") if isinstance(data.get("fields"), dict) else {}
+    fields = _redacted({**{k: v for k, v in data.items() if k not in ("message", "level", "logger", "fields")}, **fields})
+    message = redact_text(data["message"], 4000) if isinstance(data.get("message"), str) else ""   # never from an unredacted row
+    named = event if event and event != "application_log" else None   # an ordinary log line names its event first in its message
+    try:
+        said = console_text.sentence(message.strip() or named or "", named, fields)
+    except Exception:   # noqa: BLE001 - the wording is a convenience; the row still carries its message
+        return None
+    said = " ".join(str(said or "").split())
+    return said if said and said != " ".join(message.split()) else None
+
+
 def _redacted(value: Any) -> Any:
     """Every string redacted again on the way out (rows were redacted when stored; this covers older rows)."""
     if isinstance(value, dict):
@@ -151,7 +168,7 @@ def store_rows(conn, start: datetime, end: datetime, scan: int = SCAN_MAX) -> tu
         rest = {k: v for k, v in data.items() if k not in ("message", "level", "logger")}
         out.append({"id": record.get("event_id"), "at": record.get("timestamp"), "kind": "log",
                     "service": SERVICE_OF.get(program, program.lower() or "unknown"), "program": program,
-                    "level": level, "event": event, "message": _message(event, data),
+                    "level": level, "event": event, "message": _message(event, data), "words": words_of(event, data),
                     "logger": data.get("logger"), "request_id": record.get("request_id"), "data": rest})
     return out, len(rows) > scan
 
@@ -167,7 +184,7 @@ def incident_rows(state_dir: Path, start: datetime, end: datetime) -> list[dict]
         out.append({"id": f"incident-{report.get('at')}", "at": item["at"].isoformat(), "kind": "incident",
                     "service": "watchdog", "program": "WATCHDOG",
                     "level": "CRITICAL" if item["needs_human"] else "ERROR", "event": "watchdog_incident",
-                    "message": item["title"] or "Watchdog incident", "logger": None, "request_id": None,
+                    "message": item["title"] or "Watchdog incident", "words": item["title"] or None, "logger": None, "request_id": None,
                     "data": {"first_seen": item["first_at"].isoformat(), "times_seen": item["count"],
                              "needs_you": item["needs_human"], "report": sanitize(report)}})
     return out
@@ -191,11 +208,44 @@ def deploy_rows(state_dir: Path, start: datetime, end: datetime) -> list[dict]:
     return out
 
 
-def restart_rows(conn, start: datetime, end: datetime) -> list[dict]:
+def deploys_reached(state_dir: Path | None) -> list[dict]:
+    """T-3873: the deploys that reached the stack, from the watchdog's copy of the deploy record (deploys.json, the one
+    reliability_day reads): [{at, target ('all' or a compose service), lane, sha}]. [] when the copy is not there or is
+    not readable (every one-service restart then reads as before: on its own)."""
+    from ideas.reliability_day import DEPLOYS_FILE, _parse
+    if state_dir is None:
+        return []
+    try:
+        rows = json.loads((state_dir / DEPLOYS_FILE).read_text(encoding="utf-8")).get("rows")
+    except (OSError, ValueError, AttributeError):
+        return []
+    out = []
+    for row in rows if isinstance(rows, list) else ():
+        at = _parse(row.get("at")) if isinstance(row, dict) else None
+        if at is not None and row.get("reached"):
+            out.append({"at": at, "target": str(row.get("target") or ""), "lane": str(row.get("lane") or ""),
+                        "sha": str(row.get("sha") or "")[:9]})
+    return out
+
+
+def deploy_of(name: str, at: datetime, deploys: list[dict]) -> dict | None:
+    """T-3873: the deploy a restart of ``name`` seen at ``at`` belongs to: one of this service or of the whole app that
+    finished within the day numbers' own window of it (reliability_day DEPLOY_MATCH_BEFORE / _AFTER: the probe interval
+    before, a deploy's checks after), the nearest first. None: no deploy explains it."""
+    from ideas.reliability_day import DEPLOY_MATCH_AFTER, DEPLOY_MATCH_BEFORE
+    near = [d for d in deploys if d["target"] in (name, "all")
+            and -DEPLOY_MATCH_BEFORE <= (d["at"] - at).total_seconds() <= DEPLOY_MATCH_AFTER]
+    return min(near, key=lambda d: abs((d["at"] - at).total_seconds())) if near else None
+
+
+def restart_rows(conn, start: datetime, end: datetime, state_dir: Path | None = None) -> list[dict]:
     """Service restarts the 60 s probe reports show (ops_board.restart_events, the one restart rule): INFO when the
-    whole stack restarted together (a deploy, the morning start), WARNING when one service restarted on its own."""
+    whole stack restarted together (a deploy, the morning start), WARNING when one service restarted on its own.
+    T-3873 (Logs sweep 17 Nov 2026: every in-session web / trades deploy read 'restarted on its own', a warning): a
+    one-service restart that a deploy of that service explains (the deploy record) is that deploy's restart, INFO."""
     from ideas.ops_board_history import restart_events
     _, events = restart_events(conn, start - timedelta(minutes=3), end)
+    deploys = deploys_reached(state_dir)
     out = []
     for event in events:
         at = event.get("at")
@@ -204,12 +254,16 @@ def restart_rows(conn, start: datetime, end: datetime) -> list[dict]:
         names = sorted(PROBE_SERVICE.get(s, s.lower()) for s in event.get("services") or ())
         stack = bool(event.get("stack"))
         for name in names:
+            deploy = None if stack else deploy_of(name, at, deploys)
+            how = (" with the rest of the stack" if stack else " on its own" if deploy is None
+                   else " by a deploy" + (f" ({deploy['lane']})" if deploy["lane"] not in ("", "deploy") else ""))
             out.append({"id": f"restart-{name}-{int(at.timestamp())}", "at": at.isoformat(), "kind": "restart",
-                        "service": name, "program": "PROBE", "level": "INFO" if stack else "WARNING",
-                        "event": "service_restarted",
-                        "message": f"{name} restarted" + (" with the rest of the stack" if stack else " on its own"),
+                        "service": name, "program": "PROBE", "level": "INFO" if stack or deploy else "WARNING",
+                        "event": "service_restarted", "message": f"{name} restarted{how}",
                         "logger": None, "request_id": None,
                         "data": {"with_stack": stack, "restarted": names,
+                                 "deploy": ({"at": deploy["at"].isoformat(), "what": deploy["target"],
+                                             "lane": deploy["lane"], "build": deploy["sha"]} if deploy else None),
                                  "last_seen_before": event["previous_at"].isoformat() if event.get("previous_at") else None}})
     return out
 
@@ -350,7 +404,7 @@ def read(connect: Callable, state_dir: Path, *, service: str | None = None, leve
     limit = max(1, min(int(limit), MAX_LIMIT))
     with connect() as conn:
         rows, truncated = store_rows(conn, start, end, scan)
-        rows += restart_rows(conn, start, end)
+        rows += restart_rows(conn, start, end, state_dir)
     rows += incident_rows(state_dir, start, end) + deploy_rows(state_dir, start, end)
     rows.sort(key=lambda r: r["at"] or "", reverse=True)
     rows = [_redacted(r) for r in rows]
@@ -372,7 +426,9 @@ def read(connect: Callable, state_dir: Path, *, service: str | None = None, leve
                         "limit": limit},
             "items": shown[:limit], "matched": len(shown),
             "pinned": {"alerts": alerts[:PINNED_MAX], "alerts_total": len(alerts),
-                       "incidents": incidents[:PINNED_MAX], "incidents_total": len(incidents)},
+                       "incidents": incidents[:PINNED_MAX], "incidents_total": len(incidents),
+                       # T-3807: the watchdog's incidents that handed over to a human (the rest it dealt with itself)
+                       "incidents_need_you": sum(1 for r in incidents if (r.get("data") or {}).get("needs_you"))},
             "counts": counts, "levels": list(OWNER_LEVELS), "services": list(counts),
             "scanned": len(rows), "truncated": truncated,
             "not_collected": list(NOT_COLLECTED)}

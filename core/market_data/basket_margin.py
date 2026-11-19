@@ -11,7 +11,12 @@ GET /api/kite/basket-margin?leg=EXCHANGE:SYMBOL:SIDE:QUANTITY:PRODUCT[:PRICE]&le
 (kite_api_catalogue.CALCULATION_LEGS legs, each checked like the one-order read, ``order_margin.order_of``; T-3551: one
 leg for a single-leg strategy up to an account's open book for the portfolio risk read, no longer only a 2-to-4-leg hedge;
 Kite's page states no limit on a basket). Fixed outcome
-codes, no Kite body or exception text in the answer or the log; the order-margin read's short cache window."""
+codes, no Kite body or exception text in the answer or the log; the order-margin read's short cache window.
+
+T-3853 (17 Nov 2026, both Kite accounts: Account A's margin was refused because only the main book's key could be
+asked): ``&account=<registered Kite account id>`` calculates on THAT account's own key only (never another logged-in key
+in its place: that account not logged in is SESSION_INVALID / KITE_NOT_CONFIGURED) and the answer names the ``account``.
+Without it: the main book's key, as before (``account`` null in the answer)."""
 from __future__ import annotations
 
 import logging
@@ -26,7 +31,7 @@ from market_data.kite import IST, KiteError
 from market_data.kite_calculations import MARGIN_BASKET, calculate
 from market_data.order_margin import (_CODES, CACHE_MAX, CACHE_SECONDS, OK, SESSION_INVALID, UNCONFIGURED, _finite,
                                       order_of)
-from shared.contracts.kite_session import kite_login_headers
+from shared.contracts.kite_session import account_of, kite_login_headers
 from shared.contracts.kite_api_catalogue import CALCULATION_LEGS
 from shared.observability.service_token import require_service_token
 
@@ -87,9 +92,11 @@ def clear_cache() -> None:
     _logged["code"] = None
 
 
-async def basket_margin(kite, legs: list[dict], consider_positions: bool = True, now=time.monotonic) -> dict:
-    """The kept numbers for one basket; raises BasketMarginError(code). One Kite call per basket per CACHE_SECONDS."""
-    key = (consider_positions, *(tuple(sorted(leg.items())) for leg in legs))
+async def basket_margin(kite, legs: list[dict], consider_positions: bool = True, now=time.monotonic,
+                        account: str | None = None) -> dict:
+    """The kept numbers for one basket; raises BasketMarginError(code). One Kite call per basket and account per
+    CACHE_SECONDS. T-3853: ``account`` calculates on that account's own key only (None: the main book's)."""
+    key = (account, consider_positions, *(tuple(sorted(leg.items())) for leg in legs))
     hit = _cache.get(key)
     if hit and now() - hit["at"] < CACHE_SECONDS:
         if "error" in hit:
@@ -98,10 +105,11 @@ async def basket_margin(kite, legs: list[dict], consider_positions: bool = True,
     try:
         try:
             data = await calculate(kite, MARGIN_BASKET, legs,
-                                   {"consider_positions": str(consider_positions).lower(), "mode": "compact"})
+                                   {"consider_positions": str(consider_positions).lower(), "mode": "compact"},
+                                   **({} if account is None else {"account": account}))
         except KiteError as error:
             raise BasketMarginError(_CODES.get(error.status, UNAVAILABLE)) from None
-        value = normalise(data, consider_positions)
+        value = {**normalise(data, consider_positions), "account": account}
     except BasketMarginError as error:
         _cache[key] = {"at": now(), "error": error.code}
         # T-3641 (live 15 Nov: this warning every 30-90 s off-market while Kite was logged out): a "Kite login needed"
@@ -125,10 +133,14 @@ def install(app: FastAPI, data) -> None:
     @app.get(ROUTE, dependencies=[Depends(require_service_token())])   # T-3511: the stack's services only
     async def kite_basket_margin(leg: list[str] = Query(min_length=CALCULATION_LEGS[0],
                                                                   max_length=CALCULATION_LEGS[1]),
-                                 consider_positions: bool = True):
+                                 consider_positions: bool = True,
+                                 account: str | None = Query(default=None, max_length=16)):
         """The margin of a basket of legs (initial, final, benefit, per leg); 503 with a fixed code when Kite
-        cannot answer. No order is placed, modified or cancelled."""
+        cannot answer. T-3853: ``account`` = calculated on that registered account's own key. No order is placed,
+        modified or cancelled."""
         no_store = {"Cache-Control": "no-store"}
+        if account is not None and account_of(account) is None:
+            raise HTTPException(status_code=404, detail="unknown Kite account")
         try:
             legs = legs_of(leg)
         except ValueError as error:
@@ -136,7 +148,8 @@ def install(app: FastAPI, data) -> None:
         if await kite_switches.off("basket_margin"):   # T-3418: the owner switched this reader off; Kite is not called
             return kite_switches.switched_off_answer()
         try:
-            return JSONResponse(await basket_margin(data.kite, legs, consider_positions), headers=no_store)
+            return JSONResponse(await basket_margin(data.kite, legs, consider_positions, account=account),
+                                headers=no_store)
         except BasketMarginError as error:
             login = kite_login_headers() if error.code in (SESSION_INVALID, UNCONFIGURED) else {}
             return JSONResponse({"detail": error.code}, status_code=503, headers={**no_store, **login})

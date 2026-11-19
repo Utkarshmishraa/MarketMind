@@ -57,3 +57,16 @@ def test_the_new_settings_are_checked_and_on_the_form():
     assert {c["value"] for c in fields["extras.days_to_expiry.unit"]["choices"]} == {"calendar", "sessions"}
     assert fields["extras.strength.min_pct"]["kind"] == "number" and fields["extras.strength.min_pct"]["needs"] == "extras.strength.enabled"
     assert "NIFTY_BANKNIFTY" in {c["value"] for c in fields["extras.who.kind"]["choices"]}
+
+
+def test_a_choice_is_a_few_plain_words_and_its_aside_is_in_the_help_line():
+    """T-3969: Research > Test > Your setup cut the choice 'the entry (else the first card)' off in its box ('the entry
+    (else the first can'). The choice is the plain words; the help line of the setting says what happens to an idea
+    that never entered. No choice of the form carries an aside in brackets."""
+    fields = {f["path"]: f for g in setup_view.form_fields() for f in g["fields"]}
+    when = fields["evaluate_at"]
+    assert [(c["value"], c["label"]) for c in when["choices"]] == [("entry", "the entry"), ("card", "the first card")]
+    assert "never entered is judged at its first card" in when["help"]
+    assert setup_view.value_words("evaluate_at", "entry") == "the entry"
+    asides = [(f["path"], c["label"]) for f in fields.values() for c in f.get("choices", ()) if "(" in str(c["label"])]
+    assert asides == []

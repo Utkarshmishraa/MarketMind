@@ -14,6 +14,7 @@ import { istDate } from '@/lib/ist-format.js';
 import { numberText } from '@/lib/ui-core/fact-format';
 import { isNum, strike as fmtStrike } from './lib/format';
 import { LAST_SESSION_SOURCE, lastSessionLabel } from '@/lib/last-session';
+import { NOT_LIVE, NO_TRADES, readMark } from './lib/read-marks';
 
 export const WALLS_CAVEAT = 'Crowding, not support or resistance: OI shows open contracts, not who holds them.';
 const word = v => String(v || '').replace(/_/g, ' ').toLowerCase();
@@ -24,6 +25,15 @@ export function pcrWords(pcr) {
   const lean = pcr - 1;   // puts per call minus one: arithmetic, not a band (T-898 M4: no PCR cut-off in a component)
   if (Math.abs(lean) < 0.005) return 'even';
   return lean > 0 ? 'more puts' : 'more calls';
+}
+
+/** T-4002 (live 17 Nov 2026, Midcap NIFTY: '0.77 · nearest ±5 strikes: 1.25 · more calls', the word of the whole chain
+ *  beside the near ratio, which says more puts): each ratio carries its own word. The whole chain's word first (it
+ *  reads with the tile's value), then the near ratio with its own in brackets. */
+export function pcrLine(pcr, atm5) {
+  const nearWord = pcrWords(atm5);
+  const near = isNum(atm5) ? `${PCR_ATM5_WORDS}: ${fixed(atm5, 2)}${nearWord ? ` (${nearWord})` : ''}` : '';
+  return [pcrWords(pcr), near].filter(Boolean).join(' · ');
 }
 
 /**
@@ -58,6 +68,7 @@ export const STRADDLE_DETAIL = 'approximate breakeven distance at expiry before 
  * they are not read.
  */
 export function untradedNearPrice(oi, steps = 2) {
+  if (oi?.near_price?.state === NO_TRADES) return true;   // the service's own answer (market-data near_price), when it serves one
   const rows = Array.isArray(oi?.strike_comparison) ? oi.strike_comparison.filter(r => isNum(r?.strike)) : [];
   if (!isNum(oi?.atm_strike) || rows.length < 2) return false;
   const ks = [...new Set(rows.map(r => r.strike))].sort((a, b) => a - b);
@@ -66,13 +77,28 @@ export function untradedNearPrice(oi, steps = 2) {
   return near.length > 0 && !near.some(r => r.ce_oi > 0 && r.pe_oi > 0);
 }
 export const NOT_TRADED = 'No trades near the price: no open positions on both sides there';
+/** T-4019: what the cards say instead of crowded strikes, a ratio or a straddle on such a chain. */
+export const NOT_TRADED_MORE = 'Crowded strikes, puts vs calls and the straddle are not stated: far strikes or old quotes only.';
 const FROM_POSITIONS = ['puts', 'calls', 'pcr', 'straddle'];
 
 export function optionsKpis({ symbol, oiQuery, staleAfter = null, closed = false, expiry = null, withheld = '' }) {
   const tiles = kpiTiles({ symbol, oiQuery, staleAfter, closed, expiry, withheld });
-  if (withheld || !untradedNearPrice(oiQuery?.data)) return tiles;
-  return tiles.map(k => (FROM_POSITIONS.includes(k.id)
-    ? { ...k, value: 'Not traded', unit: undefined, change: 'near price', state: 'act', reason: NOT_TRADED, detail: NOT_TRADED } : k));
+  if (withheld) return tiles;
+  // T-3980 / T-3981 (web part): the service's own mark (no_direction, near_price, the chain's freshness) first, then the
+  // page's own reading of the per-strike rows (an older answer carries neither)
+  const oi = oiQuery?.data;
+  const mark = readMark(oi);
+  if (mark?.word === NO_TRADES || untradedNearPrice(oi)) {
+    const why = mark?.word === NO_TRADES && mark.reason ? `${NOT_TRADED}: ${mark.reason}` : NOT_TRADED;
+    return tiles.map(k => (FROM_POSITIONS.includes(k.id)
+      ? { ...k, value: 'Not traded', unit: undefined, change: 'near price', state: 'act', reason: NOT_TRADED, detail: why } : k));
+  }
+  if (mark?.word === NOT_LIVE) {
+    // the figures stay, each marked old: the tile's own stale chip says so, the reason is in its drawer
+    return tiles.map(k => (k.value === null ? k
+      : { ...k, stale: true, state: k.state === 'info' ? 'act' : k.state, detail: [k.detail, `${mark.label}: ${mark.reason || 'the quotes are old'}`].filter(Boolean).join(' · ') }));
+  }
+  return tiles;
 }
 
 function kpiTiles({ symbol, oiQuery, staleAfter, closed, expiry, withheld }) {
@@ -90,6 +116,9 @@ function kpiTiles({ symbol, oiQuery, staleAfter, closed, expiry, withheld }) {
   };
   const lastSession = oi?.source === LAST_SESSION_SOURCE;
   const st = oi?.straddle || {};
+  // T-4191 (live 19 Nov 2026, NIFTY FPI 150: 'Most put positions at 1570 clear' and 'Most call positions at 1570 clear'):
+  // the same strike on both tiles is not two clear walls but one crowded strike: each tile says so instead of 'clear'
+  const sameWall = Boolean(w.put && w.call && w.put.strike === w.call.strike);
   return [
     kpi('atm', 'Nearest strike', isNum(oi?.atm_strike) ? fmtStrike(oi.atm_strike) : null, {
       // T-1086: off-market with no live Kite read the service answers from the last recorded session: say so on the
@@ -100,15 +129,15 @@ function kpiTiles({ symbol, oiQuery, staleAfter, closed, expiry, withheld }) {
       detail: lastSession ? `Market closed · last recorded chain: ${lastSessionLabel(oi.last_session?.date || oi.timestamp)}` : undefined,
       source: src('the strike nearest the index price and its expiry') }),
     kpi('puts', 'Most put positions at', w.put ? fmtStrike(w.put.strike) : null, {
-      change: word(w.put?.strength), state: 'info',
+      change: sameWall ? 'same strike as most calls' : word(w.put?.strength), state: sameWall ? 'act' : 'info',
       help: OPTIONS_KPI_HELP.puts,
       source: src('the strike with the most open put positions and how far it leads') }),
     kpi('calls', 'Most call positions at', w.call ? fmtStrike(w.call.strike) : null, {
-      change: word(w.call?.strength), state: w.call?.weak ? 'act' : 'info',
+      change: sameWall ? 'same strike as most puts' : word(w.call?.strength), state: sameWall || w.call?.weak ? 'act' : 'info',
       help: OPTIONS_KPI_HELP.calls,
       source: src('the strike with the most open call positions and how far it leads') }),
     kpi('pcr', `Puts vs calls · ${PCR_ALL_WORDS}`, isNum(oi?.pcr) ? fixed(oi.pcr, 2) : null, {
-      change: [isNum(oi?.pcr_atm_5) ? `${PCR_ATM5_WORDS}: ${fixed(oi.pcr_atm_5, 2)}` : '', pcrWords(oi?.pcr)].filter(Boolean).join(' · '), state: 'info',
+      change: pcrLine(oi?.pcr, oi?.pcr_atm_5), state: 'info',
       help: OPTIONS_KPI_HELP.pcr,
       detail: `${PCR_ALL_WORDS}: ${isNum(oi?.pcr) ? fixed(oi.pcr, 2) : 'not reported'} · ${PCR_ATM5_WORDS}: ${isNum(oi?.pcr_atm_5) ? fixed(oi.pcr_atm_5, 2) : 'not reported'}`,
       source: src('open puts divided by open calls over all recorded strikes, and the nearest ±5 strikes when read') }),
@@ -123,13 +152,18 @@ function kpiTiles({ symbol, oiQuery, staleAfter, closed, expiry, withheld }) {
 /** "What this means": one line on the face (the gap between the crowded strikes, in plain words); the strikes themselves
  *  and puts vs calls are KPI tiles (one home per fact, T-2507 L), so they are only in the card's drawer with the caveat. */
 export function crowdingWords(oi) {
+  // T-4019: a chain not traded near the price states no crowded strikes and no puts vs calls (the tiles' rule, T-3981)
+  if (untradedNearPrice(oi)) return { lead: `${NOT_TRADED}.`, more: NOT_TRADED_MORE, caveat: '' };
   const w = chainWalls(oi);
   if (!w.put || !w.call) return null;
   const gap = isNum(w.rangePts) ? w.rangePts : Math.abs(w.call.strike - w.put.strike);
   const pcr = isNum(oi?.pcr) ? ` Puts vs calls over ${PCR_ALL_WORDS} ${fixed(oi.pcr, 2)}: ${pcrWords(oi.pcr)}.` : '';
+  // T-4229: the same strike for both is said once, not as two walls
+  const same = w.put.strike === w.call.strike;
   return {
-    lead: `Most put and most call positions: ${numberText(gap)} pts apart.`,
-    more: `Most put positions at ${numberText(w.put.strike)}, most call positions at ${numberText(w.call.strike)}.${pcr}`,
+    lead: same ? `Most put and most call positions are at the same strike, ${numberText(w.put.strike)}.` : `Most put and most call positions: ${numberText(gap)} pts apart.`,
+    more: same ? `Most put and most call positions are both at ${numberText(w.put.strike)}.${pcr}`
+      : `Most put positions at ${numberText(w.put.strike)}, most call positions at ${numberText(w.call.strike)}.${pcr}`,
     caveat: w.caveat || WALLS_CAVEAT,
   };
 }
@@ -200,7 +234,7 @@ export const LEAD_NOTE = 'Plain reading of Kite option positions: what changes f
  * `near` = nearPriceSignals(); `closed` = the market is closed (the line is the last session's).
  * -> {lean: 'up' | 'down' | 'mixed', text}; null without classified strikes.
  */
-export function nearPriceLead(near, { closed = false } = {}) {
+export function nearPriceLead(near, { closed = false, mark = null } = {}) {
   if (!near?.counts) return null;
   const items = [];
   for (const [leg, side] of [['CE', near.counts.ce], ['PE', near.counts.pe]]) {
@@ -221,6 +255,8 @@ export function nearPriceLead(near, { closed = false } = {}) {
     const i = top(lean);
     text = `Leans ${lean}: ${said(i)}, which fits ${FITS[`${i.leg}-${i.cls}`](i.strikes.length === 1)}.`;
   }
+  // T-3980: a lean read on old quotes or an untraded chain is said as such, never as a plain lean
+  if (mark) return { lean: 'mixed', marked: true, text: `No lean stated: ${mark.label.toLowerCase()}.${mark.reason ? ` ${mark.reason}.` : ''}` };
   return { lean, text: closed ? `${LAST_SESSION_PREFIX}${text}` : text };
 }
 
@@ -257,6 +293,7 @@ export function changeLead(entry, { since = '', closed = false } = {}) {
  * gap between them. -> {text}; null without both strikes.
  */
 export function roomLead(oi, { spot = null } = {}) {
+  if (untradedNearPrice(oi)) return { text: `${NOT_TRADED}. No room to a crowded strike is stated.`, untraded: true };   // T-4019
   const w = chainWalls(oi);
   if (!w.put || !w.call) return null;
   if (!isNum(spot)) {
@@ -276,8 +313,9 @@ export function roomLead(oi, { spot = null } = {}) {
  * volatility (or when it fills). `contract` = {strike, type} (the picked one; else the nearest strike's call); `waiting` =
  * the shared before-the-open line. -> {text}; null without a chain.
  */
-export function costLead(chain, { contract = null, lotSize = null, waiting = '' } = {}) {
+export function costLead(chain, { contract = null, lotSize = null, waiting = '', mark = null } = {}) {
   if (!chain) return null;
+  const marked = text => ({ text: mark ? `${text} ${mark.short}` : text });   // T-3980: old quotes or no trades near the price: said on the card
   const c = contract || (isNum(chain.atm_strike) ? { strike: chain.atm_strike, type: 'CE' } : null);
   if (!c) return { text: 'No strike in the loaded option chain yet.' };
   const name = `${numberText(c.strike)} ${c.type === 'PE' ? 'put' : 'call'}`;
@@ -285,7 +323,7 @@ export function costLead(chain, { contract = null, lotSize = null, waiting = '' 
   const ltp = isNum(leg?.lastPrice) ? leg.lastPrice : null;
   const iv = ivCardFact(chain, waiting).value;
   const vol = iv && iv !== '—' ? `Volatility ${iv} (model).` : waiting ? `Volatility: ${lowerFirst(waiting)}.` : 'Volatility not in the loaded chain yet.';
-  if (ltp === null) return { text: `${name}: no traded price in the loaded chain yet. ${vol}` };
+  if (ltp === null) return marked(`${name}: no traded price in the loaded chain yet. ${vol}`);
   const lot = isNum(lotSize) && lotSize > 0 ? `, ${numberText(ltp * lotSize, '₹')} for one lot of ${numberText(lotSize)}` : '';
-  return { text: `${name}: last traded ${exactMoney(ltp)}${lot}. ${vol}` };
+  return marked(`${name}: last traded ${exactMoney(ltp)}${lot}. ${vol}`);
 }

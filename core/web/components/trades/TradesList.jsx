@@ -8,12 +8,13 @@ import SideSection from '@/components/ui/SideSection';
 import {useFold} from '@/components/ui/use-viewer-prefs';
 import {newestTime} from '@/lib/ui-core/viewer-prefs';
 import {rowsOf} from '@/lib/trades-view';
+import {sessionOf, unknownToday} from '@/lib/trade-totals';
 import {Word} from './Help';
-import KiteCheck from './KiteCheck';
+import KiteCheck, {kiteCheckWord} from './KiteCheck';
 import {eventName} from '@/lib/personal-trades';
 import {DASH, amount, changePct, heldText, keepText, nowWords, price, qtyText, shortContract, tone, whenText, wordTone} from './trades-words';
 import {RedChips} from './ListExtras';
-import {byRisk, chipCounts, filterRows, nextAction, planLine, riskLine} from './trades-extras';
+import {byRisk, chipCounts, distinctTrades, filterRows, nextAction, openPositions, planLine, riskLine} from './trades-extras';
 import styles from './Trades.module.css';
 import {Chip} from '@/components/ui';
 
@@ -67,6 +68,13 @@ export function OpenRow({row, now, selected, onSelect}) {
 export function pairActNow(legs = []) {
   return legs.map(r => nextAction(r)).find(a => a.now) || null;
 }
+/** T-3939: the pair's own line ("long X protected by Y", the trades service's words) with each contract in the page's
+ *  one short name, as its leg rows under it say them. */
+export function pairWhat(what) {
+  const m = /^(long|short) (.+?) protected by (.+)$/.exec(String(what || ''));
+  const names = s => s.split(' + ').map(shortContract).join(' + ');
+  return m ? `${m[1]} ${names(m[2])} protected by ${names(m[3])}` : what || '';
+}
 // a view control only: never a word that reads as an order (close, exit, square off, sell, buy)
 const FOLD_WORDS = {open: 'Hide', closed: 'Show'};
 const FOLD_LABELS = {open: 'Hide this card: view only, your legs are not changed', closed: 'Show this card again'};
@@ -106,11 +114,11 @@ function HedgeCard({g, legs, selectedId, onSelect, fold, act}) {
           <b className={styles.name}>{g.label}</b>
           <b className={styles.num} data-tone={tone(g.pnl)} data-testid="hedge-pnl" title={g.pnl_basis || undefined}>{g.pnl == null ? DASH : amount(g.pnl)}</b>
         </span>
-        <span className={styles.facts}>{g.what}</span>
+        <span className={styles.facts} title={g.what}>{pairWhat(g.what)}</span>
         {g.like ? <small className={styles.facts} data-testid="hedge-like">{g.like}</small> : null}
         <span className={styles.facts} data-testid="hedge-levels">
           <span title="The pair's price per unit: the future plus the put (minus the call for a short)">Pair entry <b className={styles.num} data-testid="hedge-pair-entry">{price(g.pair_entry)}</b></span>
-          <span>Pair now <b className={styles.num} data-testid="hedge-pair-now">{price(g.pair_now)}</b></span>
+          <span title="The pair's price per unit now: the future plus the put's premium (minus the call's for a short); Future now is the future alone">Pair now <b className={styles.num} data-testid="hedge-pair-now">{price(g.pair_now)}</b></span>
           <span>Future now <b className={styles.num}>{price(g.base_now)}</b></span>
           <span title="At expiry the pair is flat here: the future at the pair's entry price">Break-even <b className={styles.num} data-testid="hedge-breakeven">{price(g.breakeven)}</b></span>
           <span>Pair stop <b className={styles.num}>{price(g.stop)}</b></span>
@@ -131,25 +139,13 @@ function HedgeCard({g, legs, selectedId, onSelect, fold, act}) {
       </button>
       {legs.map(r => <button key={r.id} type="button" className={`ui-side-item ${styles.facts}`} {...sideActive(selectedId === r.id)}
         onClick={() => onSelect(r.id)} data-testid="hedge-leg" data-word={r.word}>
-        <span>{r.word === 'protection' ? 'Protection' : 'Position'} · {r.name}</span>{' '}
+        <span title={r.name}>{r.word === 'protection' ? 'Protection' : 'Position'} · {shortContract(r.name)}</span>{' '}
         <b className={styles.num} data-tone={tone(r.pnl)}>{amount(r.pnl)}</b>{' '}
         <small>now {price(r.now?.price)}</small>
       </button>)}
     </span>
     <span className={styles.end}>{fold}<Word word="hedged" tone="info" /></span>
   </div>;
-}
-
-/** Owner 12 Nov 2026: open rows split into hedged pairs (each with its legs) and the positions on their own. */
-export function openPositions(groups, rows) {
-  const byId = new Map((rows || []).map(r => [String(r.id), r]));
-  const inPair = new Set();
-  const pairs = (groups || []).map(g => {
-    const legs = (g.legs || []).map(id => byId.get(String(id))).filter(Boolean);
-    legs.forEach(r => inPair.add(String(r.id)));
-    return {group: g, legs};
-  }).filter(p => p.legs.length);   // a filter that hides every leg hides the pair
-  return {pairs, alone: (rows || []).filter(r => !inPair.has(String(r.id)))};
 }
 
 /** Owner 17 Nov 2026 ("hedged pair must be kept at bottom its blocking my trades"): the positions on their own come first,
@@ -196,10 +192,10 @@ function Fold({id, title, count, newest = null, children}) {
  *  GIFT NIFTY are the header's (one place each): the list says only a Kite read that is not ok. */
 export default function TradesList({view, error = '', now, selectedId, onSelect, onSync, syncing, syncMsg, tab = 'today',
   filter = 'all', onFilter = null, sortByRisk = false, seen = null, riskDay = null}) {
-  const session = view?.parts?.totals?.week?.to || null;   // the figures' session: REVIEW READY is that day's closes
+  const session = sessionOf(view?.parts?.totals);   // the figures' session (under Both too): REVIEW READY is that day's closes
   const ready = r => Boolean(seen) && today_(tab) && r.day === session && r.word !== 'sold from holdings' && !seen.has(r.id);
   const parts = view?.parts || {};
-  const allOpen = rowsOf(parts.open), allClosed = rowsOf(parts.closed);
+  const allOpen = rowsOf(parts.open), allClosed = distinctTrades(rowsOf(parts.closed));   // T-4187: one close is one row
   const counts = chipCounts(allOpen, allClosed);
   const open = (sortByRisk ? byRisk : x => x)(filterRows('open', allOpen, filter));
   // T-3811 (live 17 Nov: the same 25 closed rows on Open and on History): Open lists the closes of the figures' session
@@ -219,7 +215,9 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
     {syncMsg ? <p className="ui-state" role="status">{syncMsg}</p> : null}
     {/* T-2604: until the one view lands the loading line holds the phone's screen, so the arriving list moves nothing in view */}
     {!view ? (error ? null : <p className={`ui-state ${styles.listLoading}`} aria-busy="true" data-testid="part-loading">Reading your trades…</p>) : <>
-    {today && parts.open?.state === 'ok' ? (pl => <p className="ui-state" data-tone={pl.tone} role="status" data-testid="plan-line">{pl.text}</p>)(planLine({open: allOpen, riskDay})) : null}
+    {today && parts.open?.state === 'ok' ? (pl => <p className="ui-state" data-tone={pl.tone} role="status" data-testid="plan-line">{pl.text}</p>)(planLine({open: allOpen, groups: parts.open.groups, riskDay})) : null}
+    {/* T-4013: a figure of today that is not known says why here, on the page, never only in a tile's tooltip */}
+    {today ? unknownToday(parts.totals).map(line => <p key={line} className="ui-state" data-tone="act" role="status" data-testid="today-unknown">{line}</p>) : null}
     {/* UI spec TO12: the day's advisory lines are the act-now card at the top of the grid (TradesPage tradesCards) */}
     {today ? <Fold id="trades-open" title={sortByRisk ? 'Open · most at risk first' : 'Open'} count={positions.pairs.length + positions.alone.length} newest={newestTime(open.map(r => r.opened_at))}>
       <PartState part={parts.open} what="your open positions" />
@@ -238,7 +236,7 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
     {today ? <>
       <p className={styles.syncLine}><a className={styles.pill} href="/trades?tab=history" data-testid="history-link">Every closed trade, results and journal: History ›</a></p>
       <details className={styles.listBlock} data-testid="list-kite-check">
-        <summary>Check against Kite{parts.kite?.word ? ` · ${parts.kite.word}` : ''}</summary>
+        <summary>Check against Kite{kiteCheckWord(parts.kite) ? ` · ${kiteCheckWord(parts.kite)}` : ''}</summary>
         <KiteCheck part={parts.kite} />
       </details>
     </> : null}

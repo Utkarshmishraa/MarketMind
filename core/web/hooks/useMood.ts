@@ -11,7 +11,10 @@ import {isIndex} from '@/lib/indices.js';
 const POLL_MS = 60_000;     // the server keeps one read per underlying per minute in session (config/mood.yaml serve)
 const TIMEOUT_MS = 6_000;   // the server answers within its upstream deadlines; past this the chip says not available
 
-const opts = {retry: false, staleTime: 50_000, refetchInterval: POLL_MS, refetchIntervalInBackground: false} as const;
+// T-4004 (live 17 Nov, first open of Charts: 'Market mood: not available' beside the Option chain's 'Strongly bullish', fine a
+// minute later): the first read of a cold mood can run past TIMEOUT_MS; one quick second read before the card says it could not be read
+export const MOOD_READ_RETRIES = 1;
+const opts = {retry: MOOD_READ_RETRIES, retryDelay: 1_500, staleTime: 50_000, refetchInterval: POLL_MS, refetchIntervalInBackground: false} as const;
 const read = (path: string) => getJson<any>(`${ideasBaseUrl()}${path}`, {maxAgeMs: 50_000, timeoutMs: TIMEOUT_MS});
 const clean = (symbols: readonly string[]) =>
   [...new Set(symbols.map(s => String(s || '').trim().toUpperCase()).filter(Boolean))].sort();

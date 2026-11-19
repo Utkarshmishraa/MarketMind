@@ -118,7 +118,7 @@ def test_the_numbers_are_the_trackers_on_fixed_data():
 def test_the_check_against_kite_reprices_kite_and_matches():
     _, view = make()
     view.build()
-    k = view.parts["kite"]
+    k = view.body()["parts"]["kite"]
     # Kite's open row re-priced from 108 to the live 110: 1200 + 150 x 2 = 1500; + the closed 2000 = 3500 = record
     assert (k["state"], k["word"], k["kite_total"], k["mm_total"], k["difference"]) == ("match", "match", 3500.0, 3500.0, 0.0)
     assert {r["symbol"]: r["word"] for r in k["rows"]} == {"NIFTY26N1124500CE": "match", "BANKNIFTY26NOV52000PE": "match"}
@@ -128,7 +128,7 @@ def test_a_difference_and_a_failed_kite_read_are_said_as_such():
     t, view = make()
     t.kite_read["body"]["net"][1]["pnl"] = 1000.0
     view.build()
-    assert view.parts["kite"]["state"] == "differences" and view.parts["kite"]["difference"] == 1000.0
+    assert view.body()["parts"]["kite"]["state"] == "differences" and view.body()["parts"]["kite"]["difference"] == 1000.0
     t.kite_read = {**t.kite_read, "error": "HTTP 503"}
     assert kite_check.check(t.kite_read, t.body)["state"] == "not_compared"
     unread = kite_check.check(None, t.body)
@@ -141,11 +141,11 @@ def test_owner_10nov_the_kite_side_is_kites_own_book_never_the_record():
     is said behind the ?. Fails if both sides came from one source."""
     t, view = make()
     view.build()
-    before = view.parts["kite"]
+    before = view.body()["parts"]["kite"]
     t.kite_read["body"]["net"][0]["pnl"] = (t.kite_read["body"]["net"][0]["pnl"] or 0.0) - 725.5
     t.kite_read["body"]["net"][0]["average_price"] = 99.0
     view.build()
-    k = view.parts["kite"]
+    k = view.body()["parts"]["kite"]
     assert k["mm_total"] == before["mm_total"], "the record side never reads Kite's book"
     assert k["kite_total"] == before["kite_total"] - 725.5 and k["difference"] == 725.5 and k["state"] == "differences"
     sym = str(t.kite_read["body"]["net"][0]["tradingsymbol"]).upper()
@@ -185,7 +185,7 @@ def test_the_route_serves_memory_and_since_sends_only_changed_parts():
     t, view = make()
     client = app_of(view)
     first = client.get("/api/trades/personal/view")
-    assert first.status_code == 200 and first.json()["full"] and set(first.json()["parts"]) == {"open", "totals", "closed", "kite", "sync", "results", "notes", "gtt"}
+    assert first.status_code == 200 and first.json()["full"] and set(first.json()["parts"]) == {"open", "totals", "closed", "kite", "sync", "results", "notes", "gtt", "quiet"}   # T-3922: + the quiet targets
     rev = first.json()["rev"]
     for _ in range(5):
         assert client.get("/api/trades/personal/view").status_code == 200
@@ -243,7 +243,7 @@ def test_the_real_tracker_builds_the_view(world):  # noqa: F811 - the real Perso
     assert row["id"] == "iex" and row["entry"] == 2.31 and row["exit"] == 2.05 and row["word"] in ("lost", "not known")
     assert view.parts["open"] == {"state": "ok", "rows": [], "groups": []}   # T-3356: no hedged pair
     assert view.body()["parts"]["totals"]["state"] == "ok" and view.body()["parts"]["totals"]["week"]["from"] == "2026-10-12"
-    assert view.parts["kite"]["word"] == "could not be read"   # no Kite read in this process yet: said, never empty
+    assert view.body()["parts"]["kite"]["word"] == "could not be read"   # no Kite read in this process yet: said, never empty
     assert view.parts["sync"]["word"] == "not read yet"
     assert view.body()["parts"]["results"]["state"] == "ok" and view.body()["parts"]["results"]["row"]["trades"] == 1
 

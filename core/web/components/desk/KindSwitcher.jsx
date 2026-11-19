@@ -28,15 +28,18 @@ function UnderFind({kind, names, onPick}) {
   return <span className={styles.find}>
     <input type="search" list={id} value={text} placeholder={words} aria-label={words} autoComplete="off"
       data-testid="desk-under-find" onChange={(e) => pick(e.target.value)} />
-    <datalist id={id}>{names.map(u => <option key={u.id} value={u.id} label={`${u.label} · ${u.n}`} />)}</datalist>
+    {/* T-3926: the list offers each name as the page writes it ("NIFTY Next 50"), never only its raw code */}
+    <datalist id={id}>{names.map(u => <option key={u.id} value={u.label} label={`${u.label} · ${u.n}`} />)}</datalist>
   </span>;
 }
 
-export default function KindSwitcher({sections, catalogue, kind = 'all', side = 'all', under = 'all', onChoose, tail = null}) {
+export default function KindSwitcher({sections, catalogue, kind = 'all', side = 'all', under = 'all', onChoose, tail = null, thin = []}) {
   const counts = kindCounts(sections);
   const k = catalogue?.[kind] || null;
   const sides = k ? sideChips(sections, catalogue, kind, under) : {chips: [], waiting: 0};
-  const drawnSides = visibleSides(sides.chips, side);
+  // T-3926: the side row is decided on the whole kind, so it stays in place when an underlying is chosen
+  const kindSides = k && under !== 'all' ? sideChips(sections, catalogue, kind, 'all') : sides;
+  const drawnSides = visibleSides(sides.chips, side, kindSides.chips);
   const unders = underControl(k ? underChips(sections, catalogue, kind, side) : [], under);
   const shown = rowsIn(kindSections(sections, kind, side, under));
   const line = emptyLine(catalogue, kind, side, shown);
@@ -49,7 +52,11 @@ export default function KindSwitcher({sections, catalogue, kind = 'all', side = 
     <ChoiceChips label="Kind of idea" testId="desk-kind-switcher" value={kind} extra={tail}
       choices={KINDS.map(([id, label]) => ({id, label, count: counts[id], title: kindHelp(catalogue, id), data: {'data-kind': id}}))}
       onChoose={(id) => onChoose({kind: id, side: 'all', under: 'all'})} />
-    {k && (drawnSides.length || hasUnders || noSide) ? <div className={styles.filterRow} data-testid="desk-filter-row">
+    {/* T-4056 reopened (live 19 Nov 2026: the first group's head sat at 175 / 231 / 279 / 302 px by the choice, because the
+        side and underlying row came and went): the row is always there, one line high at least, so nothing below it moves */}
+    <div className={styles.filterRow} data-testid="desk-filter-row">
+      {!k ? <span className={styles.dim} data-testid="desk-filter-hint">Choose a kind above to filter it by side and by index or stock.</span> : null}
+      {k && (drawnSides.length || hasUnders || noSide) ? <>
       {drawnSides.length ? <ChoiceChips label="Side" testId="desk-side-chips" value={side} onChoose={(id) => onChoose({side: id})}
         choices={[{id: 'all', label: 'Every side', count: rowsIn(kindSections(sections, kind, 'all', under)), data: {'data-side': 'all'}},
           ...drawnSides.map(s => ({id: s.id, label: s.label, count: s.produced ? s.n : null, note: s.produced ? null : 'not yet',
@@ -63,7 +70,10 @@ export default function KindSwitcher({sections, catalogue, kind = 'all', side = 
             onClick={() => onChoose({under: 'all'})}>{unders.picked.label} <span className="num">{unders.picked.n}</span> ×</button> : null}
           {unders.find ? <UnderFind kind={kind} names={unders.find} onPick={(id) => onChoose({under: id})} /> : null}
         </>} /> : null}
-    </div> : null}
+      </> : null}
+    </div>
+    {/* T-4006: an index whose option ideas were cut for a thin quote says so once, from the server's own reasons */}
+    {thin.length ? <div data-testid="desk-thin-indices">{thin.map(t => <p key={t.id} className={styles.dim} data-under={t.id}>{t.text}</p>)}</div> : null}
     {gaps.length ? <div data-testid="desk-kind-gaps">{gaps.map(g => <p key={g} className={styles.dim}>{g}</p>)}</div> : null}
     {line ? <div data-testid="desk-kind-empty"><EmptyState title={line} /></div> : null}
   </div>;

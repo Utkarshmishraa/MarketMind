@@ -140,7 +140,7 @@ def backfill(store_root: Path, minute_dir: Path, start: Optional[date] = None, e
 
 # --- DuckDB read-only view over backfill + live partitions ------------------------------------------------------------
 def view_sessions(store_root: Path, symbol: str, upto: Optional[date] = None) -> List[date]:
-    con = duckdb_views(Path(store_root))
+    con = duckdb_views(Path(store_root), symbol)
     try:
         q = "SELECT DISTINCT date FROM bars_1m WHERE symbol = ?" + (" AND date < ?" if upto else "") + " ORDER BY 1"
         rows = con.execute(q, [safe_symbol(symbol)] + ([upto] if upto else [])).fetchall()
@@ -156,7 +156,7 @@ def view_bars(store_root: Path, symbol: str, upto: Optional[date] = None, max_se
     root = Path(store_root)
     if not (root / "bars_1m").is_dir():
         return []
-    con = duckdb_views(root)
+    con = duckdb_views(root, symbol)      # this symbol's own partitions only (not every file of every symbol)
     try:
         where, args = ["symbol = ?"], [safe_symbol(symbol)]
         if upto:

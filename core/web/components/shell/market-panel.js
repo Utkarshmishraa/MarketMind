@@ -33,6 +33,8 @@ export function shortIndexName(symbol, name) {
 }
 const PRICE = new Intl.NumberFormat('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const num = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
+/** How long a page with no index prices yet counts a failed first read as still being read. */
+export const FIRST_READ_GRACE_MS = 8_000;
 export const CLOSED_PHASES = new Set(['CLOSED', 'HOLIDAY', 'EARLY', 'POSTAUCTION']);
 
 /** "IN SESSION · 3 h 19 m left", "CLOSED · opens in 14 h", "PRE-OPEN · opens in 9 min"; the clock is in the header. */
@@ -133,18 +135,23 @@ const TONE_RANK = {crit: 3, act: 2, dec: 2};
  * ("2 to check") with the worst tone, "All OK" when none does, "…" while the checks are read. Pure.
  */
 export function statusSummary(v, {chrome = null} = {}) {
-  const items = [
+  // T-4164 (live 19 Nov 2026: 'All OK' on a phone while the PC said '1 to check' at the same minute): the count is the
+  // app's own checks alone, the same number on every screen. This browser's Chrome alerts (only a desktop browser has
+  // them: chromeSign) are not a count of the app: off or blocked, they are named in their own words when nothing else
+  // needs a look, they still colour the button, and their line stays first in the popover.
+  const system = [
     {id: 'data', tone: v.data.tone},
     {id: 'ready', tone: v.ready.state === 'ok' ? 'ok' : v.ready.tone},
     // money at the stops is red on its own line, but it is a fact, not a fault: only a risk that cannot be known needs a look
     {id: 'risk', tone: v.risk.state === 'unavailable' ? 'act' : 'ok'},
-    ...(chrome ? [{id: 'chrome', tone: chrome.tone}] : []),
-  ];
-  const look = items.filter((i) => TONE_RANK[i.tone]);
+  ].filter((i) => TONE_RANK[i.tone]);
+  const own = chrome && TONE_RANK[chrome.tone] ? [{id: 'chrome', tone: chrome.tone}] : [];
+  const look = [...system, ...own];
   const worst = look.reduce((w, i) => (TONE_RANK[i.tone] > (TONE_RANK[w] || 0) ? i.tone : w), '');
   // while the checks are read nothing is counted yet: '…', never a count that drops a moment later
   if (v.ready.state === 'pending') return {text: '…', tone: 'info', look: []};
-  return {text: look.length ? `${look.length} to check` : 'All OK', tone: worst || 'ok', look: look.map((i) => i.id)};
+  const text = system.length ? `${system.length} to check` : own.length ? chrome.short || chrome.text : 'All OK';
+  return {text, tone: worst || 'ok', look: look.map((i) => i.id)};
 }
 
 /** One row per index (last, change %, direction cue, age) and the panel's honest state. */
@@ -184,7 +191,11 @@ export function indicesView(status, now, phase) {
     const name = index.label;
     const prev = lastSession(r);
     const priced = r && (prev || Number.isFinite(num(r.last)));
-    const row = priced ? make(name, prev ? prev.close : r.last, prev ? prev.change_pct : r.percent_change, r.timestamp || observed, prev, prev ? prev.change : r.change)
+    // T-3728 (live 19 Nov 2026: the first seconds after a page load read "Not recorded" for every index): until the index
+    // read has answered nothing is known about any index, so a row says it is being read, never "not recorded"
+    const row = !body ? {name, last: '—', lastValue: null, change: '', tone: 'info', age: '—', ageState: 'unavailable',
+      title: `${name}: reading the price`}
+      : priced ? make(name, prev ? prev.close : r.last, prev ? prev.change_pct : r.percent_change, r.timestamp || observed, prev, prev ? prev.change : r.change)
       : {name, last: NOT_RECORDED, lastValue: null, change: '', tone: 'info', age: '—', ageState: 'unavailable', notRecorded: true,
         title: `${name}: ${NOT_RECORDED} yet (no price from the index feed)`};
     return {...row, symbol: index.symbol, short: shortIndexName(index.symbol, name)};
@@ -203,7 +214,10 @@ export function indicesView(status, now, phase) {
   const age = sharedAge(list, staleAfterS);
   // one short line (it fits the rail); the full sentence and the server's reason are its title
   let state = 'live', warn = '', warnTitle = '';
-  if (!body && status?.indicesError) {
+  // T-3728: a first read that failed a moment ago still reads as being read until the page has waited a few seconds
+  // (`startedAt`, the shell's first render): "Prices not readable yet" is for a read that stays unanswered
+  const waiting = !body && Number.isFinite(status?.startedAt) && Number.isFinite(now) && now - status.startedAt < FIRST_READ_GRACE_MS;
+  if (!body && status?.indicesError && !waiting) {
     state = 'unreadable';
     warn = 'Prices not readable yet';
     warnTitle = `Index prices could not be read: ${status.indicesError}`;

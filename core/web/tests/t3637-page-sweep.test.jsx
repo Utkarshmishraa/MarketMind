@@ -8,7 +8,8 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {LAYOUT} from '../lib/ui-layout.js';
 import {firstClause, leadBullets} from '../lib/lead-bullets';
-import {offMarketSections, deskSections, defaultRow} from '../components/desk/desk-view-model.js';
+import {deskSections, defaultRow} from '../components/desk/desk-view-model.js';
+import {offMarketSections} from '../components/desk/kinds.js';
 import {getKiteHoldingsResult} from '../lib/api-client.js';
 import {overallKpi} from '../components/system/system-screens.js';
 

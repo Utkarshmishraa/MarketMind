@@ -21,6 +21,24 @@ export const TIES: readonly Tie[] = ['position', 'holding', 'idea', 'other'];
 /** the one word per tie, on the row chip */
 export const TIE_WORD: Record<Tie, string> = {position: 'Position', holding: 'Holding', idea: 'Idea', other: 'In the news'};
 export const MOVE_UNAVAILABLE = 'move today not available';
+/** T-3881: the other stocks whose price joins the page's one batched read: the rows the Other stocks card shows before
+ *  "more" (./news-screens ROWS_IN_CARD; tests/t3881-news-other-moves.test.ts holds the two equal). */
+export const OTHER_PRICED = 14;
+/** why an other stock further down the card has no move (its hover) */
+export const OTHER_NOT_PRICED = `Prices are read for your own stocks, today’s ideas and the first ${OTHER_PRICED} other stocks.`;
+
+/** T-4218 (live 19 Nov 2026: holdings and ideas rows said "move n/a" and the reason was on hover only): the reason in two
+ *  or three words, drawn beside "move n/a", from the reason the row carries. */
+export function moveWhyShort(reason?: string | null): string {
+  const r = String(reason || '');
+  if (!r || r === MOVE_UNAVAILABLE) return 'not read yet';
+  if (r === OTHER_NOT_PRICED) return 'not priced here';
+  if (/failed/i.test(r)) return 'price read failed';
+  if (/still being read|not been read/i.test(r)) return 'not read yet';
+  if (/market is closed/i.test(r)) return 'no close stored';
+  if (/no price|stored price|no earlier close|did not answer/i.test(r)) return 'no quote';
+  return 'not read yet';
+}
 
 /** `session`: the closed session the move belongs to ("Fri 6 Nov"), empty for today's; `reason`: why it is not known. */
 export interface StockMove {pct: number | null; text: string; session?: string; reason?: string}
@@ -210,7 +228,7 @@ function rowOf(symbol: string, list: ReadonlyArray<StoryView>, mine: Mine): Symb
   const sorted = [...list].sort(newestFirst);
   const pct = mine.moves?.has(symbol) ? (mine.moves.get(symbol) as number) : null;
   const note = mine.notes?.get(symbol) || {};
-  const reason = note.reason || (tie === 'other' ? 'Prices are read only for your own stocks and today\u2019s ideas.' : MOVE_UNAVAILABLE);
+  const reason = note.reason || (tie === 'other' ? OTHER_NOT_PRICED : `The price of ${symbol} has not been read yet.`);
   return {symbol, tie, ties: ties.length ? ties : ['other'], why: ties.length === 2 && ties[0] === 'position' && ties[1] === 'holding'
     ? `You hold ${symbol} and have an open position in it` : WHY[tie](symbol),
   move: {pct, text: moveText(pct, note.session), session: note.session || '', reason: pct === null ? reason : ''},
@@ -221,6 +239,17 @@ function rowOf(symbol: string, list: ReadonlyArray<StoryView>, mine: Mine): Symb
  *  the feed happened to load. T-3952: that read covers the page's chosen window, so the words name no fixed span. */
 export const HOLDINGS_NEWS_LIMIT = 200;
 export const NO_STORY_LINE = 'No story in this window';
+/** T-3952 reopened (live 19 Nov 2026: '7 days' re-issued the names read, but '6 stocks 189 stories' and '3 stocks 7
+ *  stories' stood at 3 days and at 7): the names read took the newest HOLDINGS_NEWS_LIMIT stories only, the same 200 in
+ *  both windows (296 and 524 stories), and today's ideas were counted from the feed's loaded pages, which a window
+ *  does not change. The names read now covers your ideas too and takes every page of the window, up to this many. */
+export const NAMES_NEWS_PAGES = 6;
+
+/** The offsets of the names read's pages once its first page has said how many stories the window holds. */
+export function namesOffsets(total: number | null | undefined): number[] {
+  const pages = Math.max(1, Math.min(NAMES_NEWS_PAGES, Math.ceil((Number(total) || 0) / HOLDINGS_NEWS_LIMIT)));
+  return Array.from({length: pages}, (_, i) => i * HOLDINGS_NEWS_LIMIT);
+}
 
 /** Every name an index goes by in a headline, from its one label (INDICES): "Bank NIFTY" -> BANK NIFTY, BANKNIFTY,
  *  NIFTY BANK and its F&O root. [] for a stock. */
@@ -232,11 +261,22 @@ export function indexNames(symbol: string): string[] {
   return [...new Set([symbol, label, label.replace(/ /g, ''), ...(before ? [`NIFTY ${before[1]}`] : [])])];
 }
 
-/** The symbols of your positions and holdings in one sorted `about` value (with each index's names): one stable
- *  read for the whole card, whatever order the reads answered in. '' when you have none: nothing is asked. */
-export function holdingsAbout(mine: Pick<Mine, 'positions' | 'holdings'>): string {
-  const own = [...(mine.positions || []), ...(mine.holdings || [])];
-  return [...new Set(own.flatMap((s) => [s, ...indexNames(s)]))].sort().join(',');
+/** The symbols of your positions, holdings and today's ideas in one sorted `about` value (with each index's names):
+ *  one stable read for both cards, whatever order the reads answered in. '' when you have none: nothing is asked.
+ *  The broker takes at most 2,000 characters of `about` (knowledge_controller): every stock you hold or trade is
+ *  always in it, the ideas' stocks in name order while they fit ABOUT_MAX (the rest are still counted from the feed). */
+export const ABOUT_MAX = 1900;
+export function holdingsAbout(mine: Pick<Mine, 'positions' | 'holdings' | 'ideas'>): string {
+  const names = (list: ReadonlyArray<string>) => list.flatMap((s) => [s, ...indexNames(s)]);
+  const asked = new Set(names([...(mine.positions || []), ...(mine.holdings || [])]));
+  let size = [...asked].join(',').length;
+  for (const name of names([...(mine.ideas || [])].sort())) {
+    if (asked.has(name)) continue;
+    if (size + 1 + name.length > ABOUT_MAX) break;
+    asked.add(name);
+    size += 1 + name.length;
+  }
+  return [...asked].sort().join(',');
 }
 
 /** The stories on one symbol of yours. An index is rarely tagged, so its headline names count; the bare word NIFTY
@@ -269,6 +309,25 @@ export function holdingLines(stories: ReadonlyArray<StoryView>, mine: Mine, read
   });
   return rows.sort((a, b) => Number(!a.stories.length) - Number(!b.stories.length) || TIES.indexOf(a.tie) - TIES.indexOf(b.tie)
     || ms(b.newestAt) - ms(a.newestAt) || a.symbol.localeCompare(b.symbol));
+}
+
+/** T-3952: how far the names read has come. `first`: its first page (undefined while it is read); `more`: its later
+ *  pages. Every page answered and none left = ok; a page still being read = loading; a later page that failed or more
+ *  stories than NAMES_NEWS_PAGES hold = cut (a name with no story then says more stories exist, never "no story"). */
+export function namesReadState(first: {page?: {hasMore?: boolean} | null} | undefined, firstFailed: boolean,
+  more: ReadonlyArray<{data?: unknown; isError?: boolean}> = []): HoldingsRead {
+  if (!first) return firstFailed ? 'failed' : 'loading';
+  if (more.some((q) => q.isError)) return 'cut';
+  if (more.some((q) => !q.data)) return 'loading';
+  const last = (more.length ? more[more.length - 1].data : first) as {page?: {hasMore?: boolean} | null};
+  return last?.page?.hasMore ? 'cut' : 'ok';
+}
+
+/** T-3952: the page's view with both cards of your names answered from the names read (`stories`: its pages, then the
+ *  feed's): a row for every stock you hold or trade, and today's ideas' stocks with a story in the chosen window. */
+export function namesView(grouped: NewsView, stories: ReadonlyArray<StoryView>, mine: Mine, read: HoldingsRead): NewsView {
+  const unique = [...new Map(stories.map((s) => [s.key, s])).values()];
+  return {...grouped, mine: holdingLines(unique, mine, read), watch: groupBySymbol(unique, mine).watch};
 }
 
 /** The page's grouped, ranked view. */
@@ -313,7 +372,12 @@ export function groupBySymbol(stories: ReadonlyArray<StoryView>, mine: Mine = {}
 
 /** The symbols the page should ask prices for: every stock of yours in the news that Kite's holdings did not already
  *  price, capped so one batched read stays small. */
-export function symbolsNeedingPrice(view: Pick<NewsView, 'mine' | 'watch'>, have: ReadonlyMap<string, number>, cap = 20): string[] {
+export function symbolsNeedingPrice(view: Pick<NewsView, 'mine' | 'watch'> & {other?: ReadonlyArray<SymbolRow>}, have: ReadonlyMap<string, number>, cap = 20, otherCap = OTHER_PRICED): string[] {
   // an index's move comes from the index read the shell already makes, never from a stock price read
-  return [...view.mine, ...view.watch].map((r) => r.symbol).filter((s) => !have.has(s) && symbolKind(s) !== 'index').slice(0, cap);
+  const own = [...view.mine, ...view.watch].map((r) => r.symbol).filter((s) => !have.has(s) && symbolKind(s) !== 'index').slice(0, cap);
+  // T-3881 (17 Nov in session: BANKBARODA, INDUSINDBK, ABB, YESBANK, CUMMINSIND each 'move n/a' under Other stocks
+  // while Home showed their moves): the other stocks the card shows before "more" join the same one batched read
+  const other = (view.other || []).filter((r) => r.stories.length).map((r) => r.symbol)
+    .filter((s) => !have.has(s) && symbolKind(s) === 'stock').slice(0, otherCap);
+  return [...new Set([...own, ...other])];
 }

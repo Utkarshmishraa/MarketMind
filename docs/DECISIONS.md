@@ -384,6 +384,29 @@ another key after a 429 (it fails labelled RATE_LIMITED, and that key leaves the
 account reads never move; one key logged in = exactly as before. `bulk_spread.enabled` (default on, the owner's) turns it
 off.
 
+## Quotes and history reads use the key with the most free budget (owner, 19 Nov 2026, T-3857)
+
+Owner, 19 Nov 2026 evening, on "every quote runs on Account B's key while Account A's quote budget is unused" (live 17 Nov:
+B took 1,500 quote reads an hour, half of its 60 a minute, A took 4): "YES, spread quotes across both Kite keys", with the
+design left to the lead.
+
+Why it stays inside the limits: each key spends only its own family budget through the shared limiter
+(`core/kite_limiter.py`, per key files), paced to 70 % of its own documented limit (quote 1 req/s, historical 3 req/s,
+https://kite.trade/docs/connect/v3/exceptions/, retrieved 2026-10-23; `core/config/kite_limits.yaml`). Two keys = two
+budgets; neither goes above its own target.
+
+What changes (`core/market_data/kite.py`, `kite_limits.yaml` `read_spread`, on by default): with two keys logged in
+(`shared.contracts.kite_session.logged_in_keys`, the one rule), every quote read and every urgent / normal history read goes
+on the key whose queue in that family is shortest (the shared slot file, which any process's grants and any 429 rest push
+out, plus this process's reads still waiting); level keys take turns. A candle read keeps its instrument on one key unless
+that key's queue is more than `sticky_slack_seconds` (2 s, UNCALIBRATED architect choice) longer; a quote is a stateless
+snapshot and has no affinity. A read answered 429 is sent ONCE more on the other key (its own budget and rest apply; a
+second 429, a resting key or a full queue leave the labelled RATE_LIMITED answer): one retry, never a storm. This changes
+the committee review's "a 429 never moves a read" (13 Nov) for these reads only; account reads, bulk history (D2 above) and
+a one-key machine are as before. A key whose token Kite rejected is skipped. The collector's stream stays on its own key.
+System > Kite shows each key's quote and history use per minute (T-3408) and now the reads the choice placed on the key
+and the reads it took over after the other key's 429.
+
 ## Deploys in market hours: only the collector is held (owner, 17 Nov 2026, T-3802)
 Owner, 17 Nov 2026 07:40-07:45 IST: "Only collector deployment should be blocked in market hours" ... "Fix and optimize
 it." This replaces the change freeze for the app stack (the 8 Oct row above and T-1130 / T-1487 / T-1253).

@@ -350,10 +350,13 @@ class ParquetStore:
         return record
 
 
-def duckdb_views(root: Path):
+def duckdb_views(root: Path, symbol: Optional[str] = None):
     """In-memory DuckDB connection with views ``bars_1m`` and ``ticks`` over the Hive layout. No database
     file is opened, so a live session can never hit a write-lock conflict; call again to see new partitions
-    of a kind that had none. Caller closes the connection."""
+    of a kind that had none. Caller closes the connection.
+    ``symbol`` (live 19 Nov 2026: a warm-up or refill of ONE symbol opened every stored file of every symbol and day,
+    because ``union_by_name`` reads each file's schema): the views cover only that symbol's partition folder
+    (``symbol=<safe name>``); the rows and columns of that symbol are the same as through the whole-store view."""
     try:
         import duckdb
     except ImportError as exc:
@@ -369,10 +372,12 @@ def duckdb_views(root: Path):
                  "CAST(NULL AS TIMESTAMPTZ) AS ts_recv, CAST(NULL AS DOUBLE) AS ltp, CAST(NULL AS BIGINT) AS volume_cum, "
                  "CAST(NULL AS BIGINT) AS ltq, CAST(NULL AS DOUBLE) AS prev_close, "
                  "CAST(NULL AS TIMESTAMPTZ) AS last_trade_time WHERE false"}
+    # a safe symbol holds no glob character (_UNSAFE), so the folder name is its own pattern
+    folder = "symbol=*" if symbol is None else f"symbol={safe_symbol(symbol)}"
     for kind in ("bars_1m", "ticks"):
         base = Path(root) / kind
-        if base.is_dir() and any(base.glob(f"symbol=*/date=*/{PART_NAME}")):
-            glob = (base / "symbol=*" / "date=*" / PART_NAME).as_posix().replace("'", "''")
+        if base.is_dir() and any(base.glob(f"{folder}/date=*/{PART_NAME}")):
+            glob = (base / folder / "date=*" / PART_NAME).as_posix().replace("'", "''")
             con.execute(f"CREATE VIEW {kind} AS SELECT * FROM read_parquet('{glob}', hive_partitioning=true, "
                         "union_by_name=true)")   # T-2275: older tick parts lack last_trade_time (null)
         else:

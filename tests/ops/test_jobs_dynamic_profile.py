@@ -305,3 +305,97 @@ def test_t3863_live_use_is_every_container_but_jobs():
     assert wd.live_used_mb("") is None and wd.live_used_mb("x ? / 1GiB") is None
     src = (ROOT / "deploy" / "docker" / "watchdog.py").read_text(encoding="utf-8")
     assert src.count("live_used_fn=live_containers_used_mb") == 2   # the watchdog run and the deploy's --jobs-cpus step
+
+
+# ── T-3803 (17 Nov 2026 07:49-07:51 IST) ─────────────────────────────────────────────────────────────────────────────
+# rest-log.jsonl: Windows RAM 88.2 % crossed the 85 % ceiling, the watchdog cut jobs from 18 to 4 CPUs under
+# backtest_stale_rebuild (558 of 758, 14 minutes from its end), the rebuild stopped itself, a minute later the profile
+# was heavy again and the rebuild restarted. That night the profile flipped eleven times.
+HEAVY_ROWS = container(N["JOBS_CPUS_HEAVY"], N["JOBS_MEMORY_HEAVY_MB"])
+IDLE_ROWS = container(N["JOBS_CPUS_OFF_MARKET"], N["JOBS_MEMORY_MB"])
+ABOVE = N["JOBS_HEAVY_WINDOWS_RAM_MAX_PCT"] + 3.2
+
+
+def test_t3803_a_running_heavy_job_is_never_shrunk_above_the_windows_ram_ceiling(tmp_path):
+    state = {}
+    for ram in (ABOVE, ABOVE + 2, None):   # None: an unknown RAM use never shrinks a running job either
+        note, calls, state = step(tmp_path, WEEKEND, HEAVY_ROWS, heavy="running: backtest_stale_rebuild", ram=ram,
+                                  used=9500.0, state=state)
+        assert calls == []                                    # old code: update --cpus 4 under the running rebuild
+        assert note["profile"] == "OFF_HEAVY" and note["action"] == "none" and "held" not in note
+    assert [r["event"] for r in rows_of(tmp_path)] == ["jobs_heavy_kept"]   # one line per streak, no change row
+    assert rows_of(tmp_path)[0]["reason"] == (
+        f"Windows memory use is {ABOVE:g}% (the ceiling is {N['JOBS_HEAVY_WINDOWS_RAM_MAX_PCT']:g}%) while "
+        "backtest_stale_rebuild is running: the jobs service keeps its 18 CPUs / 12.0 GB so the job can finish. "
+        "Nothing new gets the larger size until the memory use is back under the ceiling.")
+    shown = wd.with_held_line({"machine": {"line": "Machine memory tight."}}, note)   # System > Health says it
+    assert "the jobs service keeps its 18 CPUs" in shown["machine"]["line"]
+    # the job ended: the container goes back to the idle profile at once (the ceiling did not ask for it: no wait)
+    note, calls, state = step(tmp_path, WEEKEND, HEAVY_ROWS, heavy="", ram=ABOVE, used=1000.0, state=state)
+    assert calls == update(N["JOBS_CPUS_OFF_MARKET"], N["JOBS_MEMORY_MB"]) and "jobs_heavy_kept" not in state
+
+
+def test_t3803_above_the_ceiling_a_job_that_has_not_started_gets_nothing_new(tmp_path):
+    for why in ("due in the after-close chain: backtest_stale_rebuild", "running: backtest_stale_rebuild"):
+        note, calls, _ = step(tmp_path, WEEKEND, IDLE_ROWS, heavy=why, ram=ABOVE)
+        assert note["profile"] == "OFF_IDLE" and calls == [] and "ceiling" in note["held"]   # never raised above it
+    # a job that is only due does not keep a large container above the ceiling (nothing is running in it)
+    note, calls, _ = step(tmp_path, WEEKEND, HEAVY_ROWS, heavy="due in the after-close chain: research_rules", ram=ABOVE)
+    assert calls == update(N["JOBS_CPUS_OFF_MARKET"], N["JOBS_MEMORY_MB"])
+
+
+def test_t3803_the_ceiling_turns_the_profile_back_only_after_the_hold_time(tmp_path):
+    hold = timedelta(minutes=wd.JOBS_PROFILE_HOLD_MINUTES_DEFAULT)
+    due = "due in the after-close chain: research_rules"
+    t0 = NIGHT
+    note, calls, state = step(tmp_path, t0, IDLE_ROWS, heavy=due, ram=50.0)
+    assert calls == update(N["JOBS_CPUS_HEAVY"], N["JOBS_MEMORY_HEAVY_MB"]) and state["jobs_profile"]["profile"] == "OFF_HEAVY"
+    # a minute later the RAM use is above the ceiling: old code lowered at once (and raised again a minute after)
+    note, calls, state = step(tmp_path, t0 + timedelta(minutes=1), HEAVY_ROWS, heavy=due, ram=ABOVE, state=state)
+    assert calls == [] and note["action"] == "none" and "turns it back only 10 min after a change" in note["waits"]
+    assert f"changed to OFF_HEAVY at {t0:%H:%M} IST" in note["waits"]
+    note, calls, state = step(tmp_path, t0 + hold, HEAVY_ROWS, heavy=due, ram=ABOVE, state=state)
+    assert calls == update(N["JOBS_CPUS_OFF_MARKET"], N["JOBS_MEMORY_MB"]) and state["jobs_profile"]["by_ceiling"] is True
+    # the RAM use dips under the ceiling a minute later: no raise yet, the same hold time after the lowering
+    note, calls, state = step(tmp_path, t0 + hold + timedelta(minutes=1), IDLE_ROWS, heavy=due, ram=50.0, state=state)
+    assert calls == [] and "changed to OFF_IDLE" in note["waits"]
+    note, calls, state = step(tmp_path, t0 + hold + hold, IDLE_ROWS, heavy=due, ram=50.0, state=state)
+    assert calls == update(N["JOBS_CPUS_HEAVY"], N["JOBS_MEMORY_HEAVY_MB"])
+    changes = [(r["from"], r["to"]) for r in rows_of(tmp_path) if r["event"] == "jobs_cpus"]
+    assert changes == [(4.0, 18.0), (18.0, 4.0), (4.0, 18.0)]             # three changes in 20 minutes, not one a minute
+
+
+def test_t3803_a_first_heavy_job_and_a_job_after_a_finished_one_never_wait(tmp_path):
+    # the lowering after a job that ended is not the ceiling's: the next heavy job gets the heavy profile at once
+    before = {"jobs_profile": {"profile": "OFF_HEAVY", "at": NIGHT.timestamp() - 60, "by_ceiling": False}}
+    note, calls, state = step(tmp_path, NIGHT, HEAVY_ROWS, heavy="", ram=50.0, state=before)
+    assert calls == update(N["JOBS_CPUS_OFF_MARKET"], N["JOBS_MEMORY_MB"]) and state["jobs_profile"]["by_ceiling"] is False
+    note, calls, state = step(tmp_path, NIGHT + timedelta(minutes=1), IDLE_ROWS, heavy="running: backtest_run", ram=50.0,
+                              state=state)
+    assert calls == update(N["JOBS_CPUS_HEAVY"], N["JOBS_MEMORY_HEAVY_MB"])
+
+
+def test_t3803_the_session_profile_is_never_kept_or_delayed(tmp_path):
+    # the freeze start: session size at once, whatever runs in the container and whenever the profile last changed
+    asked = []
+    docker, new_state = FakeDocker(), {}
+    state = {"jobs_profile": {"profile": "OFF_HEAVY", "at": SESSION_DAY.timestamp() - 60, "by_ceiling": False},
+             "jobs_heavy_kept": True}
+    note, _ = wd.jobs_cpu_step(HEAVY_ROWS, state, new_state, CONF, SESSION_DAY.timestamp(), blocked="", dry_run=False,
+                               state_dir=tmp_path, docker=docker,
+                               heavy_fn=lambda: asked.append(1) or "running: backtest_stale_rebuild",
+                               windows_used_fn=lambda: ABOVE, memory_used_fn=lambda: 500.0)
+    assert note["profile"] == "SESSION" and asked == [] and "kept" not in note
+    assert docker.calls == update(N["JOBS_CPUS_SESSION"], N["JOBS_MEMORY_MB"]) and "jobs_heavy_kept" not in new_state
+
+
+def test_a_deploy_grants_no_heavy_profile_while_the_deploy_rebuild_switch_is_off(tmp_path):
+    """19 Nov 2026 16:03 (owner: a deploy must not start the backtest rebuild): the watchdog's post-deploy step granted 18 CPUs
+    'because the deploy's backtest rebuild starts next' while loop.stale_rebuild.on_deploy was false."""
+    off = tmp_path / "batches_off.yaml"
+    off.write_text("loop:\n  stale_rebuild: {quiet_minutes: 120, on_deploy: false}\n", encoding="utf-8")
+    on = tmp_path / "batches_on.yaml"
+    on.write_text("loop:\n  stale_rebuild: {quiet_minutes: 120, on_deploy: true}\n", encoding="utf-8")
+    assert wd.deploy_rebuild_reason(off) == ""
+    assert wd.deploy_rebuild_reason(on) == wd.DEPLOY_REBUILD_WHY
+    assert wd.deploy_rebuild_reason(tmp_path / "missing.yaml") == wd.DEPLOY_REBUILD_WHY

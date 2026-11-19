@@ -161,14 +161,38 @@ def _kept(ret: dict) -> int | None:
     return value if ok else None
 
 
+def _counts_as_session(day: date, schedule: shared.session.Schedule) -> bool:
+    # review S5: a day the schedule cannot vouch for counts as a possible session, never as none
+    known = schedule.is_trading_day(day)
+    return bool(known) if known is not None else bool(shared.session.may_be_session(day, schedule=schedule))
+
+
+def sessions_since_cleanup(raw: dict, cleanup: dict | None, schedule: shared.session.Schedule) -> int:
+    """T-4164 (live 19 Nov: 'Option chain snapshots holds 7 sessions; its rule keeps 5 before today plus today: the
+    clean-up may not be running' 12 h after its once-a-day clean-up ran): a clean-up that ran OK keeps N sessions before
+    its own day plus that day; each session since then is on its way out at the next run, not a clean-up that is not
+    running. The sessions after the clean-up's IST day up to the store's newest day; 0 without a clean-up that ran OK."""
+    at = parse_iso_utc((cleanup or {}).get("at")) if (cleanup or {}).get("state") == "ok" else None
+    last = raw.get("last_day")
+    if at is None or not last:
+        return 0
+    try:
+        day, end = at.astimezone(IST).date() + timedelta(days=1), date.fromisoformat(str(last))
+    except ValueError:
+        return 0
+    count = 0
+    while day <= end:
+        count += 1 if _counts_as_session(day, schedule) else 0
+        day += timedelta(days=1)
+    return count
+
+
 def sessions_held(raw: dict, schedule: shared.session.Schedule) -> int | None:
     """T-3809 (System page 17 Nov: "Option chain snapshots 9 days held, kept 5" while it held exactly its 5 sessions plus
     the Muhurat session): the sessions a trading-day store holds: its dated days that were sessions when the survey
     names them (``days_with_data`` counts only days with files), else the sessions from its first to its last day."""
     def counts(day: date) -> bool:
-        # review S5: a day the schedule cannot vouch for counts as a possible session, never as none
-        known = schedule.is_trading_day(day)
-        return bool(known) if known is not None else bool(shared.session.may_be_session(day, schedule=schedule))
+        return _counts_as_session(day, schedule)
 
     dated = raw.get("dated_days")
     if isinstance(dated, list) and dated:
@@ -266,10 +290,21 @@ def _store_row(raw: dict, history: list[dict], today: str, now: datetime,
         row = {**row, "sessions_held": held, "kept_text": f"{session_keep} sessions + today",
                "held_text": None if held is None else f"{held} session{'s' if held != 1 else ''}"
                + (f" + {off} other day{'s' if off != 1 else ''}" if off > 0 else "")}
-        if held is not None and held > session_keep + 1:
+        # T-3789 (19 Nov 2026: "Raw market capture holds 5 sessions; its rule keeps 3 ... the clean-up may not be
+        # running" while the clean-up ran every day): a store whose old day leaves in two steps (the raw capture: the
+        # day is reduced first, its originals go at the next run, once the reduced copy is verified on the external
+        # drive) holds that many sessions more by its own rule (the catalogue's pending_sessions): said, not flagged
+        pending = ret.get("pending_sessions") if isinstance(ret.get("pending_sessions"), int) else 0
+        since = sessions_since_cleanup(raw, cleanup, schedule)
+        if held is not None and held > session_keep + 1 + max(pending, 0) + since:
             return {**row, "level": "check",
                     "why": f"holds {held} sessions; its rule keeps {session_keep} before today plus today"
+                    + (f" and {pending} on the way out" if pending > 0 else "")
                     + (f"; {cleanup_why}" if cleanup_why else ": the clean-up may not be running")}
+        if held is not None and held > session_keep + 1 and not cleanup_why:
+            return {**row, "level": "ok",
+                    "why": f"holds {held} sessions: {session_keep} before today plus today, and {held - session_keep - 1} "
+                           f"older on the way out ({ret.get('pending_why') or 'removed at the next clean-up'})"}
     # a rule of N whole days keeps N days plus today (N + 1 dates). T-2972 root cause (16 Nov 01:11 survey: "holds 9
     # days but its rule keeps 7" on a correct prune): a store cleaned by whole UTC days, read as IST dates, spans one
     # date more (its newest rows after 18:30 UTC are already tomorrow in IST; the nightly survey runs then).
@@ -389,6 +424,10 @@ def _backup_row(kind: str, name: str, limit_key: str | None, what: str, raw: dic
     if age is not None and age > limit:
         return {**row, "level": "act", "word": "Old",
                 "why": f"the last good copy is {age:.0f} h old ({_ist_text(ok_at or at)}); expected within {limit:g} h"}
+    if row["state"] == "waiting":   # 19 Nov 2026: a copy that waited is not a failure; the last good one is still in time
+        good = f"last good copy {_ist_text(ok_at)}" if ok_at else "no good copy recorded yet"
+        return {**row, "level": "check", "word": "Waiting",
+                "why": f"the {when} copy is waiting: {row['detail'] or 'a database was in use'}; {good}"}
     return {**row, "level": "ok", "word": "Done", "why": f"last good copy {_ist_text(ok_at or at)}"}
 
 

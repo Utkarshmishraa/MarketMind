@@ -8,7 +8,9 @@ import EmptyState from '@/components/ui/EmptyState';
 import { DASH, isNum, price } from './lib/format';
 import { fixed } from '@/lib/ui-core/money.js';
 import { SYMBOLS } from './lib/labels';
+import { expiryDay } from './model';
 import Icon from '@/components/ui/Icon';
+import { indexName } from '@/lib/indices';
 
 // Original smart_oi_view.js (SMART OI TRENDS): index, expiry, 1/3/5/15 m, Live / Historical with a date, strike range
 // All / ±10 / ±5 with the strike-bounds label, spot chip, refresh; the main pane (index OHLC candles, Smart OI flow
@@ -68,11 +70,11 @@ export function SmartOiView(p) {
   const T = (k, text, value) => <button type="button" className={s.btn} aria-pressed={show[k]} onClick={() => toggle(k)}>{text} <span className="ui-chip">{value}</span></button>;
   return (
     <div className={s.column}>
-      <Panel title="Smart OI trends" actions={<span className={s.headerGroup}><span className="ui-chip">{symbol} SPOT {price(d.current_spot, 1)}</span>
+      <Panel title="Smart OI trends" actions={<span className={s.headerGroup}><span className="ui-chip">{indexName(symbol)} spot {price(d.current_spot, 1)}</span>
         <button type="button" className={s.btn} onClick={reload}><Icon name="refresh" size={13} /> Refresh</button></span>}>
         <div className={s.headerGroup}>
-          <select className={s.select} aria-label="Smart OI index" value={symbol} onChange={e => setSymbol(e.target.value)}>{SYMBOLS.map(x => <option key={x}>{x}</option>)}</select>
-          <span className={s.tiny}>Expiry: <strong>{(d.expiries || [])[0] || DASH}</strong></span>
+          <select className={s.select} aria-label="Smart OI index" value={symbol} onChange={e => setSymbol(e.target.value)}>{SYMBOLS.map(x => <option key={x} value={x}>{indexName(x)}</option>)}</select>
+          <span className={s.tiny}>Expiry: <strong>{expiryDay((d.expiries || [])[0])}</strong></span>
           <BtnGroup label="Smart OI interval" value={interval} onChange={setInterval} options={[1, 3, 5, 15].map(m => [m, `${m}m`])} />
           <BtnGroup label="Smart OI mode" value={mode} onChange={setMode} options={[['LIVE', 'Live'], ['HISTORICAL', 'Historical']]} />
           {mode === 'HISTORICAL' && <select className={s.select} aria-label="Smart OI date" value={date || ''} onChange={e => setDate(e.target.value)}>
@@ -84,9 +86,9 @@ export function SmartOiView(p) {
         <DataStateBar data={data} error={error} loading={loading} session={session} now={now} />
         <p className={s.caveat}>Smart OI per candle = change in (sum PE OI - sum CE OI) over the candle, in units. Index candles come from recorded minute snapshots of the index level. Volume = {d.volume_basis || 'option contracts traded in the candle'}. OI change {d.change_basis || 'since the first snapshot of the session'}.</p>
       </Panel>
-      {!n ? <EmptyState state="waiting" what={`intraday candles for ${symbol}`} reason={d.reason} /> : <>
+      {!n ? <EmptyState state="waiting" what={`intraday candles for ${indexName(symbol)}`} reason={d.reason} /> : <>
         <div className={s.dual}>
-          <Panel title={`${symbol} OHLC · Smart OI flow · Volume`}>
+          <Panel title={`${indexName(symbol)} OHLC · Smart OI flow · Volume`}>
             <div className={s.hud}>
               <span>O: <b>{fixed(c?.open, 1)}</b> H: <b>{fixed(c?.high, 1)}</b> L: <b>{fixed(c?.low, 1)}</b> C: <b>{fixed(c?.close, 1)}</b></span>
               <span>Smart OI: <b>{isNum(c?.smart_oi) ? `${c.smart_oi > 0 ? '+' : ''}${c.smart_oi.toLocaleString('en-IN')}` : DASH}</b></span>

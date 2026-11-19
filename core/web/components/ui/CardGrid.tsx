@@ -13,7 +13,7 @@ import {useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {flowPlaces, fluidCols, gridColsFor, keepFlow, levelColumns, pageColsCap, placeCards} from '@/lib/ui-core/breakpoint';
 import {ageChip} from '@/lib/ui-core/age.js';
-import {applyOrder, foldSummary, moveBy, moveTo} from '@/lib/ui-core/viewer-prefs';
+import {applyOrder, foldSummary, moveBy, moveTo, placedByViewer} from '@/lib/ui-core/viewer-prefs';
 import {useDrawer} from './Drawer';
 import {useAgeNow} from './use-now';
 import {UnavailableState} from './StateLine';
@@ -146,9 +146,26 @@ function listParts(el: HTMLElement): {list: number; rest: number} | null {
   return {list: Math.ceil(bottom + (parseFloat(getComputedStyle(body).paddingBottom) || 0)), rest: Math.ceil(rest)};
 }
 
+/** T-3948 reopened (live 19 Nov 2026: with a search on News the cards stayed as tall as before the search: Companies
+ *  760 px with 632 px empty; watch 232 px for one 90 px line): an elastic scroll card has a height in pixels set by the
+ *  levelling, so the card's own box never changes when its list does and the observer of the card's size never fired:
+ *  the grid was not placed again after a search, a filter or a new answer. The lists themselves are watched: each
+ *  child of the body of every scroll card and of every card that still carries a set height. A list that is replaced
+ *  (rows by an empty line) reports its removal, the grid is placed again and the new child is watched from then on. */
+export function watchLists(ro: {observe: (el: Element) => void; unobserve: (el: Element) => void}, cards: ReadonlyArray<HTMLElement>, watched: Set<Element>): void {
+  const now = new Set<Element>();
+  for (const el of cards) {
+    if (!el.hasAttribute('data-scroll') && !el.style.height) continue;
+    const body = el.querySelector(':scope > [data-card-body]');
+    for (const kid of Array.from(body?.children || [])) now.add(kid);
+  }
+  for (const kid of [...watched]) if (!now.has(kid)) { ro.unobserve(kid); watched.delete(kid); }
+  for (const kid of now) if (!watched.has(kid)) { ro.observe(kid); watched.add(kid); }
+}
+
 interface Flow { cols: number; ids: string[]; heights: number[]; places: {col: number; top: number; w: number}[] }
 
-function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: number | null, sig: string) {
+function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: number | null, sig: string, placed: string) {
   // T-2555: where the CSS flow drew the cards before the width was known; the first placement keeps it (keepFlow)
   const flow = useRef<Flow | null>(null);
   useIsoLayoutEffect(() => {
@@ -169,6 +186,8 @@ function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: numbe
       flow.current = read ? {cols: read.cols, ids: els.map((el) => el.dataset.card || ''), heights: heightsOf(els), places: read.places} : null;
       return undefined;
     }
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => place()) : null;
+    const watched = new Set<Element>();
     const place = () => {
       const gap = parseFloat(getComputedStyle(grid).columnGap) || LAYOUT.gap;
       const els = cards();
@@ -189,7 +208,11 @@ function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: numbe
       // UI refinement X1: the columns levelled and every column's last card stretched to the common end (no hole above
       // a full row); a kept CSS flow keeps every card in its column (fill only). T-3948: a card is stretched by at most
       // layout.json grid.fillMax, never into a mostly empty box
-      const places = levelColumns(kept || planned, heights, cols, gap, {move: !kept, fillMax: LAYOUT.grid.fillMax, elastic}).places;
+      // owner 19 Nov 2026 (T-4229): the best fit by measured height (balanceColumns); a card the viewer dragged stays put
+      const pinned = new Set<number>();
+      (JSON.parse(placed) as string[]).forEach((id) => { const at = els.findIndex((el) => el.dataset.card === id); if (at >= 0) pinned.add(at); });
+      const places = levelColumns(kept || planned, heights, cols, gap, {move: !kept, fillMax: LAYOUT.grid.fillMax, elastic,
+        moveCost: LAYOUT.grid.moveCost, holeMax: LAYOUT.grid.holeMax, pinned}).places;
       els.forEach((el, i) => {
         const p = places[i];
         const h = Math.ceil(p.h ?? heights[i]);
@@ -207,10 +230,10 @@ function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: numbe
         const filled = fill ? 'true' : '';
         if ((el.dataset.fill || '') !== filled) { if (filled) el.dataset.fill = filled; else delete el.dataset.fill; }
       });
+      if (ro) watchLists(ro, els, watched);   // T-3948: a card with a set height reports nothing itself when its list changes
     };
     place();
-    if (typeof ResizeObserver !== 'function') return undefined;
-    const ro = new ResizeObserver(place);
+    if (!ro) return undefined;
     cards().forEach((el) => ro.observe(el));
     return () => ro.disconnect();
   }, [gridRef, cols, sig]);
@@ -355,7 +378,8 @@ export default function CardGrid({cards, label = 'Cards'}: {cards: GridCard[]; h
   const fullRows = useMemo(() => cards.filter((c) => isFullRow(c.id)), [cards]);
   const ordered = useMemo(() => applyOrder(cards.filter((c) => !c.empty && !isFullRow(c.id)), saved), [cards, saved]);
   const order = ordered.map((c) => c.id);
-  useMasonry(gridRef, cols, `${cols}|${order.join(' ')}|${JSON.stringify(folds)}|${JSON.stringify(grown)}`);
+  const placed = useMemo(() => JSON.stringify([...placedByViewer(order, cards.filter((c) => !c.empty && !isFullRow(c.id)).map((c) => c.id))]), [order.join(' '), cards]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useMasonry(gridRef, cols, `${cols}|${order.join(' ')}|${JSON.stringify(folds)}|${JSON.stringify(grown)}|${placed}`, placed);
   useIsoLayoutEffect(() => {
     if (!focusGrip.current) return;
     gridRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(focusGrip.current)}"] [data-card-grip]`)?.focus();
@@ -416,7 +440,7 @@ export default function CardGrid({cards, label = 'Cards'}: {cards: GridCard[]; h
               title="Drag to move this card (or focus it and use the arrow keys)" onPointerDown={pointerMove(c.id)} onKeyDown={keyMove(c.id)} /> : null} />))}
       </div>
       {fullRows.length ? <div className="ui-full-rows" data-full-rows="">{fullRows.map((c) => <FullRowCard key={c.id} c={c} now={now} offMarket={offMarket} />)}</div> : null}
-      {emptyCards.length ? <p className="ui-grid-empty" data-grid-empty="">Nothing yet: {emptyCards.map((c) => c.title).join(' · ')}</p> : null}
+      {emptyCards.length ? <p className="ui-card ui-grid-empty" data-grid-empty="">Nothing yet: {emptyCards.map((c) => c.title).join(' · ')}</p> : null}
       <p className="ui-sr" aria-live="polite">{said}</p>
     </>
   );

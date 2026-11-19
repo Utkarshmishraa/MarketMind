@@ -388,6 +388,10 @@ def build_context(symbol: str, analytics: Any, chain: Any, index_row: Any, conf_
         "writer_pressure": writer_pressure(analytics.get("pressure"), cfg),
         "walls": walls(analytics, spot, atr), "atr": atr, "atr_timeframe": cfg["walls"]["atr_timeframe"] if atr else None,
         "buildup": atm_buildup(chain_d, atm, cfg), "confluence": confluence(conf_payload),
+        # T-4222: the chain's own answer on whether it may be read for a direction (market-data no_direction: not live, or
+        # no trades near the price) and the near-price test behind it; the market mood's positioning applies it
+        "no_direction": analytics.get("no_direction") if isinstance(analytics.get("no_direction"), dict) else None,
+        "near_price": analytics.get("near_price") if isinstance(analytics.get("near_price"), dict) else None,
     }
     if isinstance(index_row, dict) and _real(index_row.get("previous_close")) and index_row["previous_close"] > 0:
         out["previous_close"] = index_row["previous_close"]

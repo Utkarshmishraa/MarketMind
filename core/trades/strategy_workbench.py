@@ -56,6 +56,13 @@ SUGGESTION_MARGIN = "read once you confirm the grouping"
 # kite_limiter, so no Kite limit is changed or added here.
 KITE_CALC_SLOTS = max(1, int(family_reads_per_second("other")))
 _KITE_CALC_SLOTS = threading.BoundedSemaphore(KITE_CALC_SLOTS)
+# Perf capture 17-19 Nov 2026 (the workbench read p50 0.15 s, p95 2.9 s; the page reads it every 15 s in session): a
+# kept calculation older than MARGIN_SECONDS was read again while the page's read waited, so one read in eight paid for
+# every strategy's two Kite calculations (0.8-1 s each through market-data). A kept answer younger than this is now
+# served at once while ONE background read per leg set replaces it (kite_calcs.BasketMargins' rule; the answer carries
+# Kite's ``fetched_at``). Longer than the page's off-market poll (15 min), so a watched page never waits; a page opened
+# after longer waits once for the calculation, as before.
+KEPT_SERVE_SECONDS = 20 * 60.0
 
 
 def math_leg(leg: dict, pos: dict | None) -> tuple[sm.Leg | None, str | None]:
@@ -144,12 +151,32 @@ def off_market_close(under: sm.Quote | None, underlying: str | None, now: dateti
 class KiteReads:
     """Kite's two CALCULATIONS of a strategy's legs through market-data: the basket margin (sm.read_margin) and the
     charges (sm.read_charges, T-3551). One calculation of each kind per leg set per MARGIN_SECONDS (kept answers are
-    reused; a failure is kept as not_read for the same time)."""
+    reused; a failure is kept as not_read for the same time). A kept answer older than that and younger than
+    KEPT_SERVE_SECONDS is served at once while one background read per leg set replaces it (``spawn``); only a leg
+    set with no answer that young is calculated while the read waits."""
 
-    def __init__(self, transport: httpx.BaseTransport | None = None, clock: Callable[[], float] = time.monotonic):
+    def __init__(self, transport: httpx.BaseTransport | None = None, clock: Callable[[], float] = time.monotonic,
+                 spawn: Callable[[Callable[[], None]], None] | None = None):
         self.transport, self.clock = transport, clock
+        self.spawn = spawn or (lambda fn: threading.Thread(target=fn, name="workbench-kite-calc", daemon=True).start())
         self._kept: dict[tuple, tuple[float, dict]] = {}
+        self._reading: set[tuple] = set()
         self._lock = threading.Lock()
+
+    def _calculate(self, key: tuple, legs: list[sm.Leg], fn: Callable) -> dict:
+        with _KITE_CALC_SLOTS, httpx.Client(transport=self.transport,
+                                            timeout=httpx.Timeout(8.0, connect=1.0)) as client:
+            value = fn(client, legs)
+        with self._lock:
+            self._kept[key] = (self.clock(), value)
+        return value
+
+    def _refresh(self, key: tuple, legs: list[sm.Leg], fn: Callable) -> None:
+        try:
+            self._calculate(key, legs, fn)
+        finally:
+            with self._lock:
+                self._reading.discard(key)
 
     def _read(self, kind: str, legs: list[sm.Leg], fn: Callable, failed: dict) -> dict:
         specs, reason, _ = sm.margin_legs(legs)
@@ -158,14 +185,18 @@ class KiteReads:
         key = (kind, *specs)
         with self._lock:
             kept = self._kept.get(key)
-            if kept is not None and self.clock() - kept[0] < MARGIN_SECONDS:
+            age = self.clock() - kept[0] if kept is not None else None
+            if age is not None and age < MARGIN_SECONDS:
                 return kept[1]
-        with _KITE_CALC_SLOTS, httpx.Client(transport=self.transport,
-                                            timeout=httpx.Timeout(8.0, connect=1.0)) as client:
-            value = fn(client, legs)
-        with self._lock:
-            self._kept[key] = (self.clock(), value)
-        return value
+            behind = age is not None and age < KEPT_SERVE_SECONDS
+            start = behind and key not in self._reading
+            if start:
+                self._reading.add(key)
+        if not behind:
+            return self._calculate(key, legs, fn)
+        if start:
+            self.spawn(lambda: self._refresh(key, legs, fn))
+        return kept[1]
 
     def margin(self, legs: list[sm.Leg]) -> dict:
         return self._read("margin", legs, sm.read_margin, {"note": sm.MARGIN_NOTE})
@@ -186,7 +217,34 @@ def index_of(legs: list[dict], payloads: dict[str, dict], underlying: str | None
     return kinds.pop() if len(kinds) == 1 else None
 
 
+# Perf capture 18 Nov 2026 (ideas' event-risk read: p50 0.25 s, p95 0.76 s, each inside a Trades page read): the
+# workbench (the stored strategies' underlyings) and the portfolio risk card (the open legs') ask different questions
+# in the same minute and the cache held ONE entry, so each asker threw the other's answer away and nearly every page
+# poll paid for a new event read. Each question now keeps its own answer for FEED_REUSE_S.
 _EVENT_CACHE: dict[tuple, tuple[float, dict]] = {}
+_EVENT_LOCK = threading.Lock()
+
+
+_MEMBERS: dict[str, Any] = {"day": None, "by_symbol": {}}
+
+
+def _industry_of(root: str, today: date) -> str | None:
+    """T-4219: a stock's NSE industry from the NIFTY 500 member list the Portfolio risk concentration reads
+    (pullback_read.sector_fact), read once a day; None when it is not known (an index, a name not on the list, a read
+    that failed: never kept, asked again) so that no event is cut on doubt."""
+    from trades.pullback_read import SECTOR_LIST, broker_base
+    if _MEMBERS["day"] != today.isoformat():
+        try:
+            got = httpx.get(f"{broker_base()}/kite/dashboard/members", params={"symbol": SECTOR_LIST},
+                            timeout=FEED_TIMEOUT_S)
+            members = got.json().get("members") if got.status_code == 200 else None
+        except (httpx.HTTPError, ValueError, AttributeError):
+            members = None
+        if not members:
+            return None
+        _MEMBERS.update(day=today.isoformat(), by_symbol={str(m.get("symbol") or "").upper(): m.get("sector")
+                                                          for m in members if isinstance(m, dict) and m.get("sector")})
+    return _MEMBERS["by_symbol"].get(str(root or "").upper())
 
 
 def ideas_event_risk(symbols: list[str], until: date, since: datetime, now: datetime) -> dict:
@@ -197,7 +255,8 @@ def ideas_event_risk(symbols: list[str], until: date, since: datetime, now: date
     base = os.getenv("ORCHESTRATOR_API_BASE_URL", "http://127.0.0.1:8001").rstrip("/")
     params = {"symbols": ",".join(symbols), "until": until.isoformat(), "since": since.isoformat()}
     key = tuple(sorted(params.items()))
-    held = _EVENT_CACHE.get(key)
+    with _EVENT_LOCK:
+        held = _EVENT_CACHE.get(key)
     if held is not None and time.monotonic() - held[0] < FEED_REUSE_S:
         return held[1]
     try:
@@ -209,8 +268,12 @@ def ideas_event_risk(symbols: list[str], until: date, since: datetime, now: date
     except (httpx.HTTPError, ValueError) as exc:
         return {"contract": er.CONTRACT, "symbols": {},
                 "reason": f"the event read could not be reached ({type(exc).__name__})"}
-    _EVENT_CACHE.clear()   # one entry: the newest question
-    _EVENT_CACHE[key] = (time.monotonic(), body)
+    body = er.scope_inputs(body, lambda root: _industry_of(root, now.date()))   # T-4219: only events that move the name
+    at = time.monotonic()
+    with _EVENT_LOCK:   # one entry per question still inside its reuse time (an older answer is never served)
+        for old in [k for k, (kept_at, _) in _EVENT_CACHE.items() if at - kept_at >= FEED_REUSE_S]:
+            del _EVENT_CACHE[old]
+        _EVENT_CACHE[key] = (at, body)
     return body
 
 

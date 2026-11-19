@@ -4,10 +4,10 @@
 // it is being built and what it will hold: no figures, no sample data, nothing that could pass for a result.
 // The page builders (Research: WP-3, News: WP-2) replace this with the real page. Presentation only.
 import PageLayout from './PageLayout';
+import {BEING_BUILT} from './being-built-tabs';
 
-/** The placeholder pages, by tab: what each will hold and its label (Modelled / AI) once it is built. */
-export const BEING_BUILT = Object.freeze({
-  simulations: {page: 'Research · Simulations', holds: 'Simulation results: modelled outcomes of your setups and the options lane, each marked Modelled.'},});
+// the placeholder pages, by tab: a plain module, because a server page reads the list too (T-3957)
+export {BEING_BUILT};
 
 /** The placeholder of one tab (null for a tab that is not a placeholder). */
 export default function BeingBuilt({tab}) {

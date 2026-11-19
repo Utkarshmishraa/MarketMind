@@ -60,6 +60,18 @@ def test_a_ready_option_idea_has_its_case_cards_in_the_old_order():
     assert not [s for s in _strings(body) if CODE.search(s)]
 
 
+def test_t3923_a_stock_ideas_levels_are_per_share_never_per_lot():
+    """Fails on the old code: a cash stock's Trade levels read 'Stop 964.90 (-₹66 per lot)' (live 17 Nov 2026)."""
+    stock = idea("S9", "AARTISIM", "10:00", kind="EQUITY")
+    stock["payload"].update(price=1030.9)
+    stock["payload"]["detail"].update(stop=964.9, targets=[1063.5])
+    card = idea_detail.levels_card(stock)
+    rows = {r["key"]: r for r in card["rows"]}
+    assert rows["stop"]["sub"] == "-₹66.00 per share" and rows["t1"]["sub"] == "+₹32.60 per share"
+    assert card["note"] == "price in ₹, per share"
+    assert not [s for s in _strings(card) if "lot" in s.lower()]
+
+
 def test_against_the_plan_follows_the_old_lean_rule():
     put = idea("P", "NIFTY", "10:00")
     put["payload"]["contract"]["option_type"] = "PE"

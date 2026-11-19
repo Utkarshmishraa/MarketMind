@@ -2,7 +2,7 @@
 // review like other cards? no extra information which is already available on the dashboard"): the Charts rail lists
 // "Tonight's list" (the premarket plan's tomorrow watchlist) and "Research rules fired today" (the research-loop read's
 // `research_rules` block) right after Manual watch; each row is the name, its side, its level and one mark, and a click
-// opens that name's chart. Fails on the old code: the rail had no such sections (components/chart/evening-lists.js did not
+// opens that name's chart. Fails on the old code: the rail had no such sections (lib/chart-evening-lists.js did not
 // exist) and a list row had no way to open its chart. Every payload is SIMULATED; no clock is read.
 // Owner 12 Nov 2026: the provisional (15:10) and the evening list are their own sections, each row with the Dashboard's
 // pick fields (sector, level, price, change, distance), and a row opens the chart with its trigger levels as lines.
@@ -13,7 +13,7 @@ import {ChartsView} from '../components/chart/ChartsView.jsx';
 import {deriveChart} from '../components/chart/derive.js';
 import {resolveView} from '../components/chart/model.js';
 import {railSelection} from '../components/chart/rail-model.js';
-import {PROVISIONAL_ID, RESEARCH_FIRED_ID, SHORTLIST_ID, TONIGHT_ID, listLevelLines, listSection, nextUpSection, researchFiredSection, withEveningLists} from '../components/chart/evening-lists.js';
+import {PROVISIONAL_ID, RESEARCH_FIRED_ID, SHORTLIST_ID, TONIGHT_ID, listLevelLines, listSection, nextUpSection, researchFiredSection, withEveningLists} from '../lib/chart-evening-lists.js';
 import {CHART_INDICATORS_DEFAULT} from '../components/chart/catalogue.js';
 import {LEVEL_GROUPS_DEFAULT} from '../lib/chart-history.js';
 const FIXED_NOW = Date.parse('2026-11-16T19:00:00+05:30');   // a fixed clock, never the wall clock
@@ -50,7 +50,7 @@ describe('T-3235 Charts rail: the next session\'s lists and the research rules f
     const [provisional, tonight, , fired] = all.slice(2, 6);
     expect(provisional).toMatchObject({title: 'Early list (15:10)', items: [], empty: 'Fills at about 15:10 on a trading day, for the next session'});
     expect(tonight.title).toBe('Evening list');
-    expect(tonight.items.map(r => r.label)).toEqual(['M&M · CE', 'INFY · PE', 'NIFTY · both ways']);
+    expect(tonight.items.map(r => r.label)).toEqual(['M&M · CE', 'INFY · PE', 'NIFTY 50 · both ways']);
     expect(tonight.items[1].sub).toBe('Information Technology · level 1,450.55 · against the market');
     expect(tonight.items[2].sub).toBe('Sector not known · levels 25,480.00 / 25,210.40');
     // no reasons, backtest / paper text or stretch line on the rail (they stay on Home)
@@ -78,7 +78,7 @@ describe('T-3235 Charts rail: the next session\'s lists and the research rules f
     const [tonight, , fired] = withEveningLists(rail(), {plan: PLAN, loop: LOOP}).slice(3, 6);
     const pick = railSelection(tonight.items[0]);
     expect(pick).toEqual({kind: 'stock', symbol: 'M&M', label: 'M&M', key: 'tonight:M&M', levels: [{level: 3287.2, side: 'CE'}]});
-    expect(listLevelLines(pick)).toMatchObject([{price: 3287.2, title: 'CE LEVEL 3,287.20', group: 'idea', lineStyle: 2}]);
+    expect(listLevelLines(pick)).toMatchObject([{price: 3287.2, title: 'Up level 3,287.20', group: 'idea', lineStyle: 2}]);
     expect(railSelection(tonight.items[2])).toMatchObject({kind: 'index', symbol: 'NIFTY', levels: [{level: 25480}, {level: 25210.4}]});
     expect(railSelection(fired.items[0])).toMatchObject({kind: 'stock', symbol: 'TCS'});
     expect(railSelection(fired.items[1])).toMatchObject({kind: 'index', symbol: 'NIFTY'});
@@ -96,7 +96,7 @@ describe('T-3235 Charts rail: the next session\'s lists and the research rules f
       ['INFY · CE', 'Information Technology · CE above 1,530.00 · ₹1,510.00 10:15 close · +₹10.00 (+0.67 %) · ₹20.00 (1.3 %) to the CE level'],
       ['XYZ · PE', 'Metals & Mining · PE below 95.00 · ₹94.50 · −₹5.50 (−5.50 %) · PE level passed'],
     ]);
-    expect(listLevelLines(railSelection(sec.items[0]))).toMatchObject([{price: 1530, title: 'CE LEVEL 1,530.00'}]);
+    expect(listLevelLines(railSelection(sec.items[0]))).toMatchObject([{price: 1530, title: 'Up level 1,530.00'}]);
     expect(nextUpSection({state: 'NONE', shortlist: [], note: 'Scans the 5-minute closes of a trading session'}))
       .toMatchObject({items: [], empty: 'Fills in session: names near their level at each 5-minute close'});
     expect(nextUpSection(undefined, {error: true}).empty).toBe('Next up could not be read');

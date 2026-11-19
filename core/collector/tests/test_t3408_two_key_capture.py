@@ -16,7 +16,7 @@ from datetime import date
 import pytest
 
 from collector import instruments as ins
-from collector.capture_pool import OTHER_KEY_IDLE, RawCapture
+from collector.capture_pool import RawCapture, other_key_idle
 from collector.collector import KiteTickerAdapter, StreamKeys, _fingerprint
 
 try:
@@ -125,9 +125,9 @@ def test_t3408_the_port_reads_the_account_and_reports_a_refused_token():
     assert made == [("keyB", "tokB")] and port.account == "second"
     port._kt.on_close(port._kt, 1006, "403 Forbidden")
     assert refused == [("second", _fingerprint("tokB"))] and states == ["session_invalid"]
-    idle = KiteTickerAdapter(credentials=lambda: (None, None, None), ticker_factory=Ticker, missing=OTHER_KEY_IDLE)
+    idle = KiteTickerAdapter(credentials=lambda: (None, None, None), ticker_factory=Ticker, missing=other_key_idle("second"))
     idle.start([1], lambda ticks: None, lambda s, d: states.append((s, d)))
-    assert states[-1] == ("session_invalid", OTHER_KEY_IDLE) and idle.account is None
+    assert states[-1] == ("session_invalid", other_key_idle("second")) and idle.account is None
 
 
 # --- the pool --------------------------------------------------------------------------------------------------------
@@ -157,7 +157,7 @@ def test_t3408_the_second_keys_connections_wait_for_its_login_and_restart_when_t
     assert len(made["engine"]) == 1 and made["other"] == []                     # B alone: A's share is not captured
     view = raw.stats(clock())["connections"]
     assert [c["key"] for c in view[1:]] == ["the engine's key", "the second key", "the second key"]
-    assert all(c["detail"] == OTHER_KEY_IDLE for c in view[2:])
+    assert all(c["detail"] == other_key_idle("second") for c in view[2:])
     ready[0] = True                                                             # A logs in
     raw.step(clock(), "connected", {11}, main_account="second")
     assert len(made["other"]) == 2 and sum(len(p.tokens) for p in made["other"]) == 10

@@ -171,9 +171,11 @@ def after_exit(today_records: list[dict], now: datetime, window_minutes: float |
 
 
 # ── T-2691: the advisory lines on Trades ─────────────────────────────────────────────────────────────────────────────
-def give_back_advisory(kept: dict, pct_limit: float | None) -> dict | None:
+def give_back_advisory(kept: dict, pct_limit: float | None, day_words: str | None = None) -> dict | None:
     """{kind, given_back_pct, limit_pct, text} when today's day net (realised + open, ``kept_today``) has given back MORE
-    than ``pct_limit`` per cent of the day's best point; None otherwise, when the best is not above zero or no limit."""
+    than ``pct_limit`` per cent of the day's best point; None otherwise, when the best is not above zero or no limit.
+    T-4153: ``day_words`` ("Wed 18 Nov") when the session read is not today's (before the day's first read, a weekend):
+    the line then names that day in the past tense, never "today"."""
     if pct_limit is None or kept.get("state") != "OK" or not kept.get("best") or kept["best"] <= 0:
         return None
     best, given = float(kept["best"]), float(kept.get("given_back") or 0.0)
@@ -183,14 +185,16 @@ def give_back_advisory(kept: dict, pct_limit: float | None) -> dict | None:
     when = _parse(kept.get("best_at"))
     since = kept.get("trades_since")
     parts = [f"best {rupees(best)}" + (f" at {when.astimezone(IST):%H:%M}" if when else ""),
-             f"now {rupees(float(kept['now']))}"] + ([f"{since} trade{'' if since == 1 else 's'} since"]
-                                                       if isinstance(since, int) else [])
+             f"{'ended' if day_words else 'now'} {rupees(float(kept['now']))}"] + (
+                 [f"{since} trade{'' if since == 1 else 's'} since"] if isinstance(since, int) else [])
+    lead = f"{day_words}'s P&L gave back" if day_words else "today's P&L has given back"
     return {"kind": "give_back", "given_back_pct": round(pct), "limit_pct": pct_limit,
-            "text": (f"Advisory: today's P&L has given back {round(pct)}% of its best ({', '.join(parts)}; your "
+            "text": (f"Advisory: {lead} {round(pct)}% of its best ({', '.join(parts)}; your "
                      f"give-back line is {pct_limit:g}%). {ADVISORY_TAIL}")}
 
 
-def reentry_after_loss(today_legs: list[dict] | None, minutes: float | None) -> dict | None:
+def reentry_after_loss(today_legs: list[dict] | None, minutes: float | None,
+                       day_words: str | None = None) -> dict | None:
     """{kind, underlying, exit_at, opened_at, minutes, text} for the LATEST leg of today opened within ``minutes`` after
     a losing exit (net after charges below 0; the realised P&L when the charges are unknown) on the same underlying;
     None when there is none, no window or the legs are unreadable. The re-entry may still be open."""
@@ -214,31 +218,40 @@ def reentry_after_loss(today_legs: list[dict] | None, minutes: float | None) -> 
     if hit is None:
         return None
     opened, exit_at, rec = hit
-    gap = int((opened - exit_at).total_seconds() // 60)
+    # T-3935 (live 17 Nov: "5 min after a losing exit (exit 10:31, re-entry 10:37)"): the minutes said are the gap of
+    # the two clock minutes shown beside them, never the floor of the seconds (10:31:50 -> 10:37:10 is 6 min on screen)
+    gap = int((opened.replace(second=0, microsecond=0) - exit_at.replace(second=0, microsecond=0)).total_seconds() // 60)
     name = underlying_of(rec) or rec.get("tradingsymbol") or "the same underlying"
     return {"kind": "reentry_after_loss", "underlying": name, "exit_at": _iso(exit_at), "opened_at": _iso(opened),
             "minutes": gap, "window_minutes": minutes,
-            "text": (f"Advisory: you re-entered {name} {gap} min after a losing exit (exit {exit_at.astimezone(IST):%H:%M}, "
+            "text": (f"Advisory: {f'on {day_words} ' if day_words else ''}you re-entered {name} {gap} min after a "
+                     f"losing exit (exit {exit_at.astimezone(IST):%H:%M}, "
                      f"re-entry {opened.astimezone(IST):%H:%M}; your cool-down preference is {minutes:g} min). "
                      f"{ADVISORY_TAIL}")}
 
 
 def advisories(kept: dict, today_legs: list[dict] | None, pct_limit: float | None,
-               minutes: float | None) -> list[dict]:
-    """T-2691: the advisory lines of today, give-back first. Never a gate (D-006)."""
-    return [a for a in (give_back_advisory(kept, pct_limit), reentry_after_loss(today_legs, minutes)) if a]
+               minutes: float | None, day_words: str | None = None) -> list[dict]:
+    """T-2691: the advisory lines of the session read, give-back first. Never a gate (D-006). T-4153: ``day_words``
+    names that session when it is not today's."""
+    return [a for a in (give_back_advisory(kept, pct_limit, day_words),
+                        reentry_after_loss(today_legs, minutes, day_words)) if a]
 
 
 # ── per-session gave-back record ──────────────────────────────────────────────────────────────────────────────────
 def gave_back_sessions(conn, current_session: str | None, account: str,
-                       limit: int = GAVE_BACK_SESSIONS_SHOWN) -> dict:
+                       limit: int = GAVE_BACK_SESSIONS_SHOWN, closed_net_of=None) -> dict:
     """One Kite ``account``'s last ``limit`` sessions, newest first: date, best point, close, given back, all three
     that account's own (T-3432). A session still running (no close yet) is left out. Sessions kept before recording
-    began (personal_day_net only) show the close and RECORDED False."""
+    began (personal_day_net only) show the close and RECORDED False.
+    ``closed_net_of(session)`` (T-3913, T-4221): the closed part of every row's close is the net of that account's
+    trades closed that session read from the closed-trade list itself, the one source the trade list shows (the
+    figure kept with the close at the time had counted legs before their repairs, and a leg twice); None = not known
+    (a leg's net unknown), the row then has no split. Without it no row has one."""
     best = {r["session"]: dict(r) for r in conn.execute(
         "SELECT session, best, best_at, close, close_at, given_back FROM personal_day_best WHERE account=?",
         (account,)).fetchall()}
-    kept, parts = {}, {}
+    kept = {}
     for r in conn.execute("SELECT session, payload FROM personal_day_net WHERE account=?", (account,)).fetchall():
         try:
             payload = json.loads(r["payload"])
@@ -246,7 +259,6 @@ def gave_back_sessions(conn, current_session: str | None, account: str,
             payload = {}
         payload = payload if isinstance(payload, dict) else {}
         kept[r["session"]] = parse_number(payload.get("value"))
-        parts[r["session"]] = close_parts(payload)
     rows = []
     for session in sorted(set(best) | set(kept), reverse=True):
         b = best.get(session)
@@ -258,9 +270,10 @@ def gave_back_sessions(conn, current_session: str | None, account: str,
         peak = parse_number(b.get("best")) if b else None
         if peak is not None and close is not None:
             peak = max(peak, close)
-        split = parts.get(session) or {}
-        if close is not None and kept.get(session) is not None and abs(close - kept[session]) > 0.01:
-            split = {}   # the kept split is of another figure than this close: not said
+        split = {}
+        closed = parse_number(closed_net_of(session)) if close is not None and closed_net_of is not None else None
+        if closed is not None:
+            split = {"closed_net": round(closed, 2), "open_from_entry": round(close - closed, 2)}
         rows.append({"session": session, "best": peak, "best_at": b.get("best_at") if b else None, "close": close,
                      "given_back": round(peak - close, 2) if peak is not None and close is not None else None,
                      "recorded": peak is not None,
@@ -271,26 +284,14 @@ def gave_back_sessions(conn, current_session: str | None, account: str,
     return {"rows": rows, "account": account, "basis": GAVE_BACK_BASIS}
 
 
-def close_parts(payload: dict) -> dict:
-    """T-3913 (17 Nov 2026, Account B: close -1,80,584 on 13 Nov while that day's closed trades netted about +4,779): a
-    kept day net (fills_basis.day_net, DAY_NET_V2) = the legs closed that day, net of their charges, PLUS the legs still
-    open at its time, from their own entry, net of that day's charges on them. {closed_net, open_from_entry} from its own
-    ``closed_gross`` / ``charges_closed`` / ``value``; {} when the kept figure does not carry them (a tracked account's row,
-    an older payload): never guessed."""
-    value = parse_number(payload.get("value"))
-    gross, charges = parse_number(payload.get("closed_gross")), parse_number(payload.get("charges_closed"))
-    if value is None or gross is None or charges is None:
-        return {}
-    closed = round(gross - charges, 2)
-    return {"closed_net": closed, "open_from_entry": round(value - closed, 2)}
-
-
 # ── T-3432: migration 13, the day's best and kept day net per Kite account ───────────────────────────────────────────
 MIXED_SCOPES = ("ALL_ACCOUNTS", "BOOK")   # kept day-net shapes of a two-account machine (T-3313, T-3391)
 
 
 def account_payload(book: dict, row: dict, session: str) -> dict:
-    """One account's kept day net from its row beside a two-account headline (value, state, words), dated."""
+    """One account's kept day net from its row beside a two-account headline (value, state, words), dated. T-4221: the
+    closed part of a session's close is read from the closed-trade list when the History card is built, so no split is
+    kept here (the one the old build kept had counted legs before their repairs)."""
     return {"date": session, "session": session, "account": row.get("account"), "value": parse_number(row.get("value")),
             "state": row.get("state"), "stale": row.get("stale"), "label": row.get("words"),
             "version": book.get("version"), "as_of": book.get("as_of")}

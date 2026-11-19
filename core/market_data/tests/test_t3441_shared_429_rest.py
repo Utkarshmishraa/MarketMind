@@ -88,7 +88,8 @@ def test_market_data_refuses_a_read_on_a_key_another_process_saw_rest(two_keys):
     kite_limiter.rest_after_429("quote", Reply(429, {"Retry-After": "30"}), account="second")
     kite = Kite()
     client = KiteClient(two_keys, client=kite)
-    with pytest.raises(KiteError) as refused:
+    client.read_spread = {**client.read_spread, "enabled": False}   # T-3857 (19 Nov 2026): the spread puts the read on
+    with pytest.raises(KiteError) as refused:                       # the free key (test_t3857); off = the fixed routing
         asyncio.run(client._get("/quote"))
     assert refused.value.status == "RATE_LIMITED" and 25 < refused.value.retry_after <= 30
     assert kite.seen == []
@@ -100,7 +101,8 @@ def test_market_datas_own_429_rests_the_key_for_every_process(two_keys):
             self.seen.append(headers["Authorization"].rsplit(":", 1)[1])
             return Reply(429, {"Retry-After": "12"})
     client = KiteClient(two_keys, client=Busy())
-    before = time.time()
+    client.read_spread = {**client.read_spread, "enabled": False}   # T-3857: with the spread on, the read is retried once
+    before = time.time()                                            # on the other key, which then rests too
     with pytest.raises(KiteError) as limited:
         asyncio.run(client._get("/quote"))
     after = time.time()

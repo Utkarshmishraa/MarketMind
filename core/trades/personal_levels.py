@@ -21,7 +21,8 @@ from trades import at_line, expiry_settlement, fills_basis, gtt_plan, hedges, pl
 from trades.live_ticks import _int
 from trades.personal_config import (_bar_closed_since, _local, _provenance, account_of_key, contract_expired, log,
                                     MIA_STOP_REACHED, PRIMARY_ACCOUNT, session_bounds)
-from trades.personal_rules import (_fmt_rupees, _iso, _parse, advisory_limits, event_level, level_sources, own_plan, PLAN_BASES, stop_in_force)
+from trades.personal_rules import (_fmt_rupees, _iso, _parse, advisory_limits, event_level, level_sources, own_plan, PLAN_BASES, stop_in_force,
+                                   under_average)
 from shared.contracts.numeric import parse_number
 from urllib.parse import quote
 
@@ -153,6 +154,13 @@ class LevelsMixin:
                 pos["trail_state"] = {**pos["trail_state"], "targets_hit": hit}
         if "current_stop" in out["changes"]:
             pos["current_stop"] = out["changes"]["current_stop"]
+        if out.get("entry_stop") is not None:
+            # T-3919: the leg was entered on this idea: the idea's stop is its stop at entry (one stop on the Ideas
+            # card, the quick view and the trade file; R from it). The Tracker's own rule stop is kept for audit.
+            pos["levels_before_signal"] = {"stop": (pos.get("levels") or {}).get("stop"), "at": _iso(now),
+                                           "idea_id": plan.get("idea_id")}
+            pos["levels"] = {**(pos.get("levels") or {}), "stop": out["entry_stop"]}
+            pos["levels_at_entry"] = {**(pos.get("levels_at_entry") or {}), "stop": out["entry_stop"]}
         pos["levels_source"] = out["source"]
         await asyncio.to_thread(self._save_followed, pos, out["event"], key, now)   # T-3485: off the event loop
 
@@ -577,10 +585,16 @@ class LevelsMixin:
                    {"level": stop, "price_read": read.facts, "quiet": read.quiet})
 
     def _record_target_hits(self, conn, pos: dict, targets: list, ltp: float, now: datetime, stop_hit: bool) -> None:
-        """TARGET_n_HIT once per target the price is at or beyond (in order), never after the stop was hit."""
+        """TARGET_n_HIT once per target the price is at or beyond (in order), never after the stop was hit.
+        T-4031 (live 19 Nov 09:45, NIFTY 25150 Call, average 184.61 after adds: "Target 1 hit" rang at 183.75 while the
+        card said "No target hit"): a target at or under the average entry (personal_rules.under_average, the card's
+        own rule) is no hit: no event, no alert, and the count of targets hit does not move for it. It is judged again
+        on every pass, so a target the price reaches once it is past the average rings then."""
         levels = pos.get("levels") or {}
         sign = 1 if pos["side"] == "BUY" else -1
         for n, target in enumerate(targets, start=1):
+            if under_average(target, pos.get("avg_price"), sign):
+                continue
             if n > pos.get("targets_hit", 0) and sign * (ltp - target) >= 0 and not stop_hit:
                 pos["targets_hit"] = n
                 extended = target_extension.is_extended(levels, n)
@@ -893,6 +907,8 @@ class LevelsMixin:
         seen = pos.setdefault("events_seen", [])
         with self.repo.connect() as conn:
             for n, target in enumerate(plan.get("targets") or [], start=1):
+                if under_average(target, pos.get("avg_price"), sign):   # T-4031: no hit at or under the average entry
+                    continue
                 if n > int(hits.get("targets_hit") or 0) and not hits.get("stop_hit") and sign * (ltp - target) >= 0:
                     hits["targets_hit"] = n
                     if self._emit(conn, pos, f"TARGET_{n}_HIT", f"USER_PLAN|{target}", ltp, now,
@@ -983,12 +999,30 @@ class LevelsMixin:
             except ValueError:
                 expiry = None
             g = self._greek_inputs(pos)
-            return option_facts.profit_steps(
-                avg=parse_number(pos.get("avg_price")), lot=g["lot"], ltp=g["premium"],
-                targets=(pos.get("levels") or {}).get("targets") or [], costs=costs_cfg or {},
-                cfg=type(self)._tf_cfg, now=now, side=pos.get("side"), option_type=g["side"], strike=g["strike"],
-                expiry=expiry, spot=g["spot"], iv_pct=g["iv_pct"], symbol=pos.get("underlying"),
-                exchange=pos.get("exchange"), tick=parse_number(pos.get("tick_size")))
+            # T-3933 (live 17 Nov: the ladder's Net / lot filled for Target 1-3 only, empty for Target 4..12): every
+            # target the ladder shows gets its step: the rule's extended ones and the planned grid (view_file.targets)
+            planned = target_extension.planned(pos, self._extend_cfg()) or {}
+            targets = [t for t in [*((pos.get("levels") or {}).get("targets") or []), *(planned.get("targets") or [])]
+                       if parse_number(t) is not None]
+
+            def steps(some: list) -> dict:
+                return option_facts.profit_steps(
+                    avg=parse_number(pos.get("avg_price")), lot=g["lot"], ltp=g["premium"], targets=some,
+                    costs=costs_cfg or {}, cfg=type(self)._tf_cfg, now=now, side=pos.get("side"),
+                    option_type=g["side"], strike=g["strike"], expiry=expiry, spot=g["spot"], iv_pct=g["iv_pct"],
+                    symbol=pos.get("underlying"), exchange=pos.get("exchange"), tick=parse_number(pos.get("tick_size")))
+            out = steps(targets)
+            # the one builder words only the first targets of a call (T1-T3): the ones after them are asked the same
+            # way, from where the last answer ended, and numbered on (same charges, same delta read; no second
+            # arithmetic here, and no copy of the builder's own limit)
+            done = sum(1 for s in out["steps"] if s.get("kind") == "TARGET")
+            while 0 < done < len(targets):
+                more = [s for s in steps(targets[done:])["steps"] if s.get("kind") == "TARGET"]
+                if not more:
+                    break
+                out["steps"] += [{**s, "label": f"T{done + int(s['label'][1:])}"} for s in more]
+                done += len(more)
+            return out
         except Exception:  # noqa: BLE001 - information only: a failed build leaves the card without steps
             log.warning("profit_steps_failed id=%s", pos.get("id"), exc_info=True)
             return None

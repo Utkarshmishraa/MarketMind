@@ -85,9 +85,10 @@ describe('T-2490 grouping by symbol and ranking', () => {
     expect(view.watch[0].move).toMatchObject({pct: null, text: MOVE_UNAVAILABLE});
     expect(moveText(undefined)).toBe(MOVE_UNAVAILABLE);
   });
-  it('asks prices only for your stocks in the news that Kite holdings did not price, capped', () => {
-    expect(symbolsNeedingPrice(view, movesBySymbol(holdings, null))).toEqual(['RELIANCE', 'TATAMOTORS', 'HDFCBANK']);
-    expect(symbolsNeedingPrice(view, new Map(), 2)).toHaveLength(2);
+  it('asks prices for your stocks in the news that Kite holdings did not price, capped, then the other stocks shown (T-3881)', () => {
+    expect(symbolsNeedingPrice(view, movesBySymbol(holdings, null))).toEqual(['RELIANCE', 'TATAMOTORS', 'HDFCBANK', ...view.other.map((r) => r.symbol)]);
+    expect(symbolsNeedingPrice(view, movesBySymbol(holdings, null), 20, 0)).toEqual(['RELIANCE', 'TATAMOTORS', 'HDFCBANK']);
+    expect(symbolsNeedingPrice(view, new Map(), 2, 0)).toHaveLength(2);
   });
   it('with nothing of yours, every stock is "other"', () => {
     const v = groupBySymbol(stories, {});
@@ -127,7 +128,7 @@ describe('T-2490 KPI strip', () => {
     expect(v.yours).toMatchObject({value: '2', unit: 'stocks', change: '3 stories', state: 'act'});   // RELIANCE, INFY: b c f
     expect(v.watch).toMatchObject({value: '2', unit: 'stocks', change: '2 stories', state: 'dec'});    // TATAMOTORS, HDFCBANK: d e
     expect(v.market).toMatchObject({value: '3', unit: 'stories'});
-    expect(v.feed).toMatchObject({value: 'Partial', change: '1 failed', reason: 'Failed: 1 outlet · open for each source and what it costs', state: 'act', outlets: 18});
+    expect(v.feed).toMatchObject({value: 'Partial', change: '1 failed', reason: 'Failed: Reuters RSS (1 outlet) · open for each source and what it costs', state: 'act', outlets: 18});
     expect(v.feed.failures).toMatchObject([{source: 'Reuters RSS', error: 'timeout', at: '2026-10-30T05:59:00Z', kind: 'outlet'}]);
     expect(v.newest).toMatchObject({value: '10', unit: 'min ago'});
     for (const gone of ['mover', 'fresh', 'india']) expect(v[gone], gone).toBeUndefined();

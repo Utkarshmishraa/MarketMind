@@ -66,6 +66,9 @@ def test_the_1231_1240_nifty_fall_labels_bullish_activations_against_the_market_
     assert verdict["alignment"] == market_now.AGAINST and verdict["held"] is True
     assert verdict["label"].startswith("Against the market now: NIFTY broke its 5-min swing low 23,329.30 at 12:31")
     assert verdict["label"].endswith("this card is bullish.")
+    # T-4185: the index price in the line is the one it was read at, with its time: never "(now <price>)" for a stamped fact
+    snap = market_now.snapshot(nifty, at2(hhmm), cfg)
+    assert f"(NIFTY {snap['last']:,.2f} at {hhmm}" in verdict["label"] and "(now " not in verdict["label"]
     if hhmm == "12:40":   # by 12:40 the slope and the side of the average turned too: a bearish card is WITH it
         assert market_now.judge(market_now.snapshot(nifty, at2(hhmm), cfg), -1)["alignment"] == market_now.WITH
 

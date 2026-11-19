@@ -205,7 +205,7 @@ const BUILD = {freshness, alerts, capture, deploys, restart_latency: restartLate
  * the sentences stay in the drawer (the card's lines).
  */
 const TILE_LABEL = Object.freeze({freshness: 'on old quotes', alerts: 'alerts withdrawn', capture: 'session recorded',
-  deploys: 'app restarts', restart_latency: 'service restarts', memory: 'services to watch for memory'});
+  deploys: 'app restarts that day', restart_latency: 'service restarts that day', memory: 'services to watch for memory'});
 function tileOf(id, m, level) {
   const t = (value, label = TILE_LABEL[id]) => ({id, value, label, level, title: Object.fromEntries(MEASURES)[id]});
   if (!m) return t('—', 'not recorded');

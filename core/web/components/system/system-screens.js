@@ -5,9 +5,12 @@
 // colour rules only: every state comes from the server.
 import {mapSystemCard} from '@/components/ai/model';
 import {plainText} from '@/lib/plain-words';
+import {isoDaysInWords} from '@/lib/ist-format';
 
 const rec = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const list = v => (Array.isArray(v) ? v : []);
+/** T-3960: a served sentence in plain words: codes said as words ('mood_history' -> 'mood history'), days as 'Mon 16 Nov'. */
+const said = text => (typeof text === 'string' ? isoDaysInWords(plainText(text)) : text);
 
 /** The stale limit of System figures: the board is polled every 15 s; over 2 minutes old is stale. */
 export const SYSTEM_STALE_AFTER_S = 120;
@@ -42,7 +45,10 @@ export function overallParts(board) {
   // what the tile and the drawer say when nothing is named (one text for both)
   const none = String(rec(board?.header).overall || '').toUpperCase() === 'OK' ? 'all parts OK' : 'no part named';
   const slow = list(rec(board?.header).degrading).map(id => labels[id] || String(id));
-  if (slow.length) return {names: slow, word: 'slow', heading: 'Slow', reasons: [], none};
+  // T-3809 (live 19 Nov: 'Overall Slow' with no word on why): each slowing card's own reasons, in words
+  const slowIds = new Set(list(rec(board?.header).degrading).map(String));
+  const slowReasons = cards.filter(c => slowIds.has(String(c?.id))).flatMap(c => list(c?.degrading_reasons).map(r => `${c.label || c.id}: ${said(r)}`));
+  if (slow.length) return {names: slow, word: 'slow', heading: 'Slow', reasons: slowReasons, none};
   const failing = cards.filter(c => c?.id !== 'ai' && ['WARN', 'FAULT'].includes(String(c?.health || '').toUpperCase()));
   if (failing.length) return {names: failing.map(c => c.label || c.id), word: 'to check', heading: 'To check', reasons: [], none};
   // a board that is not OK while every card
@@ -91,11 +97,11 @@ export function serviceCards(board) {
     // the foot keeps the window ("last hour"); the baseline note is a sentence for the drawer
     const [window, ...notes] = String(v.footer || '').split(' · ');
     return {
-      id: `svc-${v.id}`, title: v.title, health: c?.resting === true ? 'RESTING' : v.health, word: c?.resting === true ? 'Resting' : word, degrading: v.degrading, reasons: v.reasons, message: v.message,
+      id: `svc-${v.id}`, title: v.title, health: c?.resting === true ? 'RESTING' : v.health, word: c?.resting === true ? 'Resting' : word, degrading: v.degrading, reasons: v.reasons.map(said), message: said(v.message),
       // a card with no latency names its service in words
       line: [p95 ? `Slow replies ${p95}` : null, v.freshness?.detail || null].filter(Boolean).join(' · ') || plainText(v.service || ''),
       p95: p95 || null, age: v.freshness?.age || null, late: String(v.freshness?.state || '').toUpperCase() === 'STALE',
-      stats: v.stats, sparkline: v.sparkline, sparklineLabel: v.sparklineLabel, footer: window || undefined, notes, freshness: v.freshness, service: v.service, startingSince: c?.starting === true ? c.starting_since || null : null,
+      stats: v.stats, sparkline: v.sparkline, sparklineLabel: v.sparklineLabel, footer: window || undefined, notes: notes.map(said), freshness: v.freshness, service: v.service, startingSince: c?.starting === true ? c.starting_since || null : null,
     };
   });
 }

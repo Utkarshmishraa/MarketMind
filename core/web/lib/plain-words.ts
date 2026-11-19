@@ -69,7 +69,9 @@ export function scenarioName(code: unknown, fallback: unknown = ''): string {
 export function familyName(key: unknown): string {
   const raw = clean(key);
   if (!raw) return '';
-  const core = (CORE_CODES as Words)[raw] ?? (CORE_CODES as Words)[raw.toUpperCase()];
+  // T-3963 (live 19 Nov 2026: 'Intraday 44ema pullback' on Research): a server label is the key with spaces, so it is
+  // looked up as the key too
+  const core = (CORE_CODES as Words)[raw] ?? (CORE_CODES as Words)[raw.toUpperCase()] ?? (CORE_CODES as Words)[raw.toUpperCase().replace(/[\s-]+/g, '_')];
   if (core) return cap(core);
   let words = raw.replace(/[·]/g, ' ').split(/[\s_-]+/).filter(Boolean).map(w => w.toLowerCase());
   const trial = words[0] === 'trial';

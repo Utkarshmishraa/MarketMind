@@ -77,17 +77,18 @@ describe('before the open every figure says what it is', () => {
 });
 
 describe('an index with no company list', () => {
-  it('each company card keeps its place and says why in one line, named by the display name; no big empty map', () => {
+  it('says why once, in the map\'s place, named by the display name; no big empty map', () => {
     const {ui, view} = viewOf('SENSEX50', none);
     const cards = indexBlockCards({view, ui, set, universe: none, now: at('08:20:00')});
-    // T-4056 (was T-3901's day card alone): the same cards as every other index, the missing list said in each
+    // T-4162 (was T-4056's three company cards, each with the same line): one card says it, once
+    // T-4056 (reopened 19 Nov): the same cards as every index; Biggest moves and Sectors keep their places with a short line
     expect(cards.map(c => c.id)).toEqual(['index-today', 'moves', 'sectors', 'heat', 'events']);
-    for (const c of cards.filter(c => ['moves', 'sectors', 'heat'].includes(c.id))) {
-      expect(c.state).toBe('na');
-      expect(c.reason).toBe('SENSEX 50 has no company list recorded yet');
-    }
+    const card = cards.find(c => c.id === 'heat');
+    expect(card).toMatchObject({state: 'na', title: 'SENSEX 50 companies'});
+    expect(card.reason).toMatch(/^SENSEX 50 has no company list recorded yet/);
     const html = renderToStaticMarkup(<IndexBlock value="SENSEX50" onChoose={noop} cards={cards} />);
     expect(html).toContain('Not available: SENSEX 50 has no company list recorded yet');
+    expect(html.match(/no company list recorded/g)).toHaveLength(1);
     expect(html).not.toMatch(/BSE:SNSX50|Movers not available/);
     expect(html).not.toContain('aria-label="Loading companies"');   // never a map waiting for a list that does not exist
     expect(indexDisplayName('BSE:SNSX50')).toBe('SENSEX 50');

@@ -47,7 +47,7 @@ def test_the_charges_check_says_the_totals_the_biggest_difference_and_the_left_o
     card = charges_check(CHARGES)
     assert card["state"] == "ok" and card["day"] == "2026-11-12"
     assert card["headline"] == "Kite charged ₹180.10 on 2 orders; our model said ₹191.60, ₹11.50 more than Kite"
-    assert card["biggest"]["name"] == "SELL 35 BANKNIFTY26JANFUT" and card["biggest"]["diff"] == 11.5
+    assert card["biggest"]["name"] == "SELL 35 Bank NIFTY JAN FUT"   # T-3915: the display name, not the trading code and card["biggest"]["diff"] == 11.5
     assert "mostly STT" in card["biggest"]["line"]
     assert card["notes"] == ["1 order our model cannot price (Kite priced it); left out of the totals",
                              "1 order Kite's answer did not match; left out of the totals"]
@@ -147,14 +147,14 @@ def _items():
     return items
 
 
-def test_the_pair_legs_are_asked_as_one_basket_and_a_tracked_pair_is_not_asked():
+def test_the_pair_legs_are_asked_as_one_basket_and_legs_of_two_accounts_are_not_asked():
     items = _items()
     by_id = {i["id"]: i for i in items}
     nifty = next(g for g in hedges.annotate(items) if g["underlying"] == "NIFTY")
     assert basket_legs(nifty, by_id) == (["NFO:NIFTY26JANFUT:BUY:75:NRML", "NFO:NIFTY26JAN25000PE:BUY:75:NRML"], None)
     by_id["nf"] = {**by_id["nf"], "account": {"id": "mother", "label": "Mother"}}
-    legs, why = basket_legs(nifty, by_id)
-    assert legs is None and "tracked account" in why
+    legs, why = basket_legs(nifty, by_id)   # T-3853: a tracked account's own pair is asked on its key; a mix is not
+    assert legs is None and "two Kite accounts" in why
     by_id["nf"] = {**by_id["nf"], "account": None, "product": None}
     assert basket_legs(nifty, by_id)[0] is None
 

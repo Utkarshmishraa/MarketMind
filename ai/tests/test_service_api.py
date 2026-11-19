@@ -279,3 +279,16 @@ def test_every_request_is_logged_with_evidence_model_and_timing(svc):
     assert items[0]["client"] == "mia" and items[0]["capability"] == "market/explain_decision"
     assert items[0]["priority"] == "high" and items[0]["status"] == "ok" and items[0]["context"] is None
     assert client.get("/v1/data/requests").status_code == 401  # UI session token required
+
+
+def test_rate_limit_budget_is_per_calling_service_not_per_token_t4217(svc, monkeypatch):
+    """T-4217: broker, ideas, trades and jobs all send the one `mia` token; one service's burst must not use up the others'."""
+    first, token, _ = svc
+    monkeypatch.setattr(api_app, "CLIENT_REQUESTS_PER_MINUTE", 3)
+    broker = TestClient(first.app, base_url="http://127.0.0.1:8766", client=("172.20.0.5", 5000))
+    ideas = TestClient(first.app, base_url="http://127.0.0.1:8766", client=("172.20.0.6", 5000))
+    codes = [broker.get("/v1/intelligence/jobs/none", headers=auth(token)).status_code for _ in range(5)]
+    assert codes == [404, 404, 404, 429, 429]
+    refused = broker.get("/v1/intelligence/jobs/none", headers=auth(token))
+    assert refused.status_code == 429 and int(refused.headers["Retry-After"]) >= 1
+    assert ideas.get("/v1/intelligence/jobs/none", headers=auth(token)).status_code == 404   # a different service

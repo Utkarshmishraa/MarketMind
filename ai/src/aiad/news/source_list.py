@@ -12,6 +12,13 @@ Every source records:
   redistribution  NONE: shown to the owner only with a link to the source; never republished (owner 30 Oct 2026)
   polling         cadence_seconds (at most one read per cadence) and max_items per read
   verified        the one confirming read: when, HTTP status, what it returned
+  owner_only      (T-4067) the items are for the owner's screen only, never served to a viewer (BSE)
+  exchange, label (T-4067) the exchange of a filing source (NSE, BSE: a filing both publish is one card, aiad.news.
+                  filing_match) and the short name a card shows for it
+  reader, incremental, timeout_seconds, gzip, user_agent, ask_once, refused_hold_seconds, rate_limited_hold_seconds
+                  (T-4067, BSE) its own reader, a read that takes only what is new, a timeout for a 3 MB list, gzip, the
+                  client name, one ask per run and how long a 403 / a 429 holds the site (aiad.news.collector)
+  owner_decision  (T-4067) when and what the owner decided for a source whose terms do not allow a machine read
 Last attempt / success and the error history are the per-source health rows (aiad.news.health), not config.
 """
 from __future__ import annotations
@@ -52,7 +59,7 @@ def _source(sid: str, name: str, kind: str, region: str, url: str, *, state: str
 
 def _nse(sid: str, name: str, file: str, cadence: int, max_items: int, topic: str | None, returned: str) -> dict:
     return _source(sid, name, "EXCHANGE_FILING", "IN", f"https://nsearchives.nseindia.com/content/RSS/{file}",
-                   cadence=cadence, max_items=max_items, topic=topic, licence=_NSE_LICENCE,
+                   cadence=cadence, max_items=max_items, topic=topic, licence=_NSE_LICENCE, exchange="NSE",
                    verified={"checked_at": CHECKED, "http": 200, "index": NSE_INDEX, "returned": returned})
 
 
@@ -78,13 +85,49 @@ OFFICIAL_SOURCES: list[dict] = [
     # Denied" even to robots.txt: a refusal, never worked around. Held VERIFIED, not read: the items need the BSE reader
     # (subject in <description>, "(scripcode)" after the company, pubDate with no zone, lastBuildDate labelled GMT but in
     # IST) and a same-filing match with NSE's feed, or every dual-listed company's filing shows twice (ticket proposed).
+    # T-4067 (BSE's own pages, read 19 Nov 2026 09:15 IST). The official feed: BSE's RSS page
+    # https://www.bseindia.com/rss-feed ("BSE RSS Feeds": "Subscribe to BSE RSS feeds to receive real-time content
+    # directly in your preferred feed reader or browser"; "updated as soon as new information is published") links
+    # "Corporate Announcements RSS" to /data/xml/announcements.aspx (HTTP 200, application/rss+xml, the day's items
+    # so far: 990 at 09:14 IST); its other feeds: Notices, Corporate Actions, Voting Results, Annual Reports, Board
+    # Meetings, Insider Trading, Financial Results, Shareholding patterns, Media Releases. The terms: BSE's Terms of Use
+    # (https://www.bseindia.com/ footer > Website Policies > Terms of Use) say "You should not conduct any systematic or
+    # automated data collection activities (including scraping, data mining, data extraction and data harvesting) on or
+    # in relation to our website without our express written consent", list "Aggregate, copy or duplicate in any manner
+    # any of the content or information available from the Site" as a prohibited use, and allow the site "for
+    # non-commercial purposes only"; BSE's Disclaimer (https://www.bseindia.com/static/about/disclaimer) prohibits
+    # "any reproduction, redistribution or transmission" of its information. A feed reader that shows the feed is what
+    # the RSS page offers; storing, joining and reading the items by machine is not clearly covered, so the source is
+    # held in LICENSING_REVIEW (never fetched) until the owner decides or BSE consents in writing (D-004).
+    # OWNER DECISION 19 Nov 2026 (evening), T-4067: YES, read it as a personal feed reader, the owner deciding it KNOWING
+    # that BSE's Terms of Use forbid automated collection without BSE's express written consent. So the state is ENABLED
+    # on the owner's say, not on BSE's consent, and it stays inside what a feed reader shows: owner-only display (never
+    # served to a viewer: aiad.news.store.page), the company, time, link and BSE's one-line subject only (no body text, no
+    # PDF read), no redistribution, one read per 15 minutes at most, an honest client name, a long back-off on a refusal
+    # or a rate limit. If BSE objects or consents in writing, change `state` here (DISABLED) and nothing else.
+    # Read once 19 Nov 2026 16:53 IST with that client name: HTTP 200, application/rss+xml, gzip 160 KB (2.9 MB
+    # unpacked), 8,799 items of the day newest first, no ETag and no Last-Modified header (Cache-Control private,
+    # max-age=60), so a conditional GET has nothing to send until BSE adds one (the reader sends one the moment an
+    # answer carries one).
     _source("bse-announcements", "BSE corporate announcements", "EXCHANGE_FILING", "IN",
-            "https://www.bseindia.com/data/xml/announcements.xml", state="VERIFIED", cadence=1800, max_items=400,
-            licence=_licence("UNREVIEWED", "Source: BSE (bseindia.com)",
-                             "BSE website terms not yet reviewed. Metadata, link and facts with short quotes only."),
-            verified={"checked_at": "2026-11-17T20:00:00+05:30", "http": 200, "returned": "RSS 2.0, 8,618 items "
-                      "(2.9 MB): title 'JSW Energy Ltd (732335)', link = the filing PDF (xml-data/corpfiling/AttachLive),"
-                      " scripcode, description = the subject, pubDate '17-Nov-2026 19:52:52' with no time zone"}),
+            "https://www.bseindia.com/data/xml/announcements.aspx", cadence=900, max_items=3000, reader="bse",
+            exchange="BSE", label="BSE", owner_only=True, timeout_seconds=30, gzip=True,
+            user_agent="MarketMind-FeedReader/1.0 (personal, non-commercial feed reader; owner-only display)",
+            incremental=True, ask_once=True, refused_hold_seconds=4 * 3600, rate_limited_hold_seconds=3600,
+            owner_decision={"date": "2026-11-19", "ticket": "T-4067", "decision": "YES: read BSE's corporate "
+                            "announcements feed as a personal feed reader, owner-only display, title and link only, no "
+                            "redistribution, knowing BSE's Terms of Use forbid automated collection without its "
+                            "express written consent"},
+            licence=_licence("OWNER_DECISION", "Source: BSE (bseindia.com)",
+                             "BSE's Terms of Use forbid automated data collection and aggregating or copying its "
+                             "content without its written consent; the owner decided on 19 Nov 2026 to read the feed "
+                             "anyway as a personal feed reader. Metadata and link only, owner-only display, no "
+                             "redistribution."),
+            verified={"checked_at": "2026-11-19T16:53:00+05:30", "http": 200, "index": "https://www.bseindia.com/rss-feed",
+                      "returned": "RSS 2.0, 8,799 items of the day so far (gzip 160 KB, 2.9 MB unpacked): "
+                      "title 'BASF India Ltd (500042)', link = the filing PDF (xml-data/corpfiling/AttachLive), "
+                      "scripcode, description = the filer's one-line subject ('.' for fund lines), pubDate "
+                      "'19-Nov-2026 16:52:48' with no time zone (IST), lastBuildDate labelled GMT but in IST"}),
     _source("company-ir", "Company investor-relations pages (one per company)", "COMPANY_DISCLOSURE", "IN",
             "https://per-company.invalid/", state="DISCOVERED", cadence=86400, max_items=20, per_company=True,
             licence=_licence("UNREVIEWED", "Source: the company's own website",

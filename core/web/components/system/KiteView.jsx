@@ -5,9 +5,11 @@
 //               against its documented limit) · Broker accounts (accounts/AccountsCard.jsx) · Kite API list (T-3418,
 //               owner only: KiteApiCard.jsx)
 // The Kite reading and the API use are the prepared view (GET /api/ideas/view/system/kite: the operations board's
-// readiness Kite item and its limiter counts); the login card's key status is the shell's Kite status read (never read
-// on a development PC), the broker accounts are their own read (the account forms write to it) and the further Kite
-// accounts share the header's read; owner 16 Nov 2026: every account is the same card, kiteAccountCard (T-3546: loading / available / unavailable with a retry / none, once a minute).
+// readiness Kite item and its limiter counts). T-3852: the account cards are one per registered Kite account, the main
+// book first, each from ITS OWN row of the accounts read (the header's read, once a minute; owner 16 Nov 2026: every
+// account is the same card, kiteAccountCard), so no card shows another key's state. While that read has no rows (a
+// development PC never reads it, loading, failed with a retry: T-3546) the one card is the app's Kite connection from
+// the header's reading. The broker accounts are their own read (the account forms write to it).
 // Writes only what the owner presses (save the key, log in, disconnect, the account forms); places no order. The API key
 // is shown masked; the secret is never shown.
 import {useEffect, useState} from 'react';
@@ -29,7 +31,7 @@ import AccountsCard from './accounts/AccountsCard';
 import KiteApiCard from './KiteApiCard';
 import {useKiteApi} from '@/hooks/useKiteApi';
 import {ownerOnlyRefusal} from './kite-api-model';
-import {furtherKiteAccounts, kiteAccountsKpis} from './kite-accounts-model';
+import {kiteAccountRows, kiteAccountsKpis} from './kite-accounts-model';
 import {kiteUsageRows, kiteUsageSummary} from './kite-usage';
 import styles from './SystemScreens.module.css';
 
@@ -63,7 +65,7 @@ function useKiteAccounts(enabled) {
 }
 
 /** Owner 16 Nov 2026: the ONE Kite account card (every account: the same title form, state chip, body and drawer).
- *  `row` is the account's row of the accounts read (null: the main key before that read answers). */
+ *  `row` is the account's row of the accounts read (null: the app's Kite connection while that read has no rows). */
 export function kiteAccountCard({id, row, state, status, redirect, onChanged}) {
   return {id, title: row ? `Kite ${accountTitle(row)}` : 'Kite connection', urgency: state?.attention ? 'act' : 'info',
     chip: state ? <Chip tone={TONE[state.tone] || 'info'}>{state.tag}</Chip> : null, detail: <KiteHelp redirect={redirect} />,
@@ -71,15 +73,24 @@ export function kiteAccountCard({id, row, state, status, redirect, onChanged}) {
       : <p className="ui-state" role="status">Reading the Kite status…</p>};
 }
 
-/** T-3546: one card per further Kite account, or one card that says the accounts are loading, unavailable (with a retry)
- *  or that there is none; nothing on a development PC. Owner 16 Nov 2026: each is the same card as the main account's,
- *  its state in the same words (kiteTabView of its row). */
-export function furtherAccountCards({dev, query, onChanged, redirect = null, phase = null, now = Date.now()}) {
-  const got = furtherKiteAccounts({dev, query});
-  const cards = got.rows.map(r => kiteAccountCard({id: `kite-account-${r.account}`, row: r, redirect, onChanged, status: accountStatus(r),
-    state: kiteTabView({item: accountItem(r, dev), status: accountStatus(r), phase, now})}));
+/** T-3852 (17 Nov 2026: the first card was built from the primary row, Account A, with the header's state of the key
+ *  that runs the app, Account B, so A's card could say 'Connected' while A was logged out, and B, the main book, sat
+ *  under 'Further Kite accounts'): one card per registered account, the main book first, each with its own state in the
+ *  same words (kiteTabView of ITS row). `main` = {state, status} of the app's Kite connection (the header's reading and
+ *  the broker's Kite status): the one card while the accounts read has no rows, and the key hint of the account that
+ *  status belongs to. T-3546: a read that is loading, unavailable (with a retry) or lists no account says so in a card
+ *  of its own; nothing is read on a development PC. */
+export function accountCards({dev, query, main = null, onChanged, redirect = null, phase = null, now = Date.now()}) {
+  const got = kiteAccountRows({dev, query});
+  const cards = got.rows.map(r => {
+    // the broker's Kite status read is the primary account's own (its key hint and Kite user): that account's card only
+    const status = r.primary && main?.status ? {...main.status, ...accountStatus(r), apiKeyHint: main.status.apiKeyHint || null} : accountStatus(r);
+    return kiteAccountCard({id: `kite-account-${r.account}`, row: r, redirect, onChanged, status,
+      state: kiteTabView({item: accountItem(r, dev), status, phase, now})});
+  });
+  if (!cards.length && main) cards.push(kiteAccountCard({id: 'kite-connection', row: null, state: main.state, status: main.status, redirect, onChanged}));
   if (got.state === 'off' || got.state === 'available') return cards;
-  return [...cards, {id: 'kite-accounts-state', title: 'Further Kite accounts', urgency: got.state === 'unavailable' ? 'watch' : 'info',
+  return [...cards, {id: 'kite-accounts-state', title: 'Kite accounts', urgency: got.state === 'unavailable' ? 'watch' : 'info',
     body: <div data-testid="kite-accounts-state" data-state={got.state}><p className="ui-state" role="status">{got.text}</p>
       {got.state === 'unavailable' ? <button type="button" className="ui-btn" onClick={() => query.refetch()}>Try again</button> : null}</div>}];
 }
@@ -95,7 +106,6 @@ export default function KiteView({config}) {
   const refetch = () => { kite.refetch(); if (!dev) kiteAccounts.refetch(); view.rebuild(['board']).catch(() => view.refetch()); };
   const notice = useTokenNotice(refetch);
   const now = Date.now();
-  const primaryRow = (Array.isArray(kiteAccounts.data?.accounts) ? kiteAccounts.data.accounts : []).find(r => r.primary) || null;
   const header = board.body?.header;
   const item = header ? kiteItem(header) : null;
   const reason = board.failed && !board.body ? `the Kite reading could not be read: ${board.reason}` : item ? '' : 'the readiness answer did not arrive';
@@ -103,13 +113,13 @@ export default function KiteView({config}) {
     : kiteTabView({item, status: kite.isError ? null : kite.data || null, error: reason, phase: phaseOf(config, now), now});
   const usage = board.loading ? undefined : header?.kite_usage || null;
   const boardFailed = board.failed && !board.body;
-  const kpis = kiteAccountsKpis({state, usage, boardFailed});
+  const kpis = kiteAccountsKpis({state, usage, boardFailed, at: board.body?.computed_at || null});   // T-4139: each tile's read time
   const summary = kiteUsageSummary(usage || null, boardFailed ? `the Kite use could not be read: ${board.reason}` : '');
   const cards = [
-    // owner 16 Nov 2026: the main account and each further one are the same card (kiteAccountCard)
-    kiteAccountCard({id: 'kite-connection', row: primaryRow, state, status: kite.isError ? null : kite.data, redirect: config?.kiteRedirect, onChanged: refetch}),
-    // T-3313: each further registered Kite account has its own login card; T-3546: else its read's state
-    ...furtherAccountCards({dev, query: kiteAccounts, onChanged: refetch, redirect: config?.kiteRedirect, phase: phaseOf(config, now), now}),
+    // T-3852: one card per Kite account, the main book first, each with its own verified state (owner 16 Nov 2026: the
+    // same card for every account); T-3546: else the app's Kite connection and the accounts read's state
+    ...accountCards({dev, query: kiteAccounts, main: {state, status: kite.isError ? null : kite.data}, onChanged: refetch,
+      redirect: config?.kiteRedirect, phase: phaseOf(config, now), now}),
     {id: 'kite-use', title: 'Kite API use', urgency: summary.tone === 'critical' ? 'act' : summary.tone === 'action' && usage ? 'watch' : 'info',
       ...(board.body?.computed_at ? {asOf: board.body.computed_at, staleAfterS: 120} : {}),
       body: <div data-testid="kite-usage" data-status={usage?.status || (boardFailed ? 'UNAVAILABLE' : 'LOADING')}>

@@ -28,6 +28,8 @@ suggestion). The monitoring above is unchanged: roles, verdicts and figures are 
 """
 from __future__ import annotations
 
+import re
+
 from shared.contracts import strategy_legs
 from trades.at_open import underlying_name
 from trades.personal_rules import _fmt_price, _fmt_rupees
@@ -39,6 +41,8 @@ BASE_KINDS = ("FUTURE", "EQUITY")
 AT_STOP_BASIS = ("the base legs at their stops, each option at its intrinsic value there (time value left out), "
                  "gross of charges; the real figure is no worse than this")
 FLOOR_BASIS = "held to the option's expiry, the lowest P&L of the pair (at a strike), gross of charges"
+# the rule verdict's own advice words (personal_rules._verdict: " · advice: move it to cost 59,636.60")
+_ADVICE = re.compile(r" · advice: move it to [^·]*?(?= · |$)")
 
 
 def _side(leg: dict) -> int:
@@ -199,9 +203,25 @@ def protection_verdict(item: dict, group: dict, base_by_id: dict) -> dict:
             "headline": f"Protection for {_name(base)}: {worth}, covers {side} {_fmt_price(strike)}{pair}"}
 
 
+def base_verdict(verdict: dict, group: dict) -> dict:
+    """The protected leg's verdict inside its pair. T-3940 (live 17 Nov, BANKNIFTY JAN FUT with its 60000 put: "Next:
+    Trail stop to 59,636.60"): a stop the rules would trail to on the covered side of the protection (below the put's
+    strike for a long, above the call's for a short) is not offered: the option already covers the pair there, so that
+    stop would only sell the future inside its own protection. The stop in force and the rest of the verdict stay."""
+    advised, covered = parse_number(verdict.get("advised_stop")), parse_number(group.get("covered_at"))
+    d = 1 if group.get("direction") == "LONG" else -1
+    if advised is None or covered is None or d * (advised - covered) >= 0:
+        return verdict
+    note = (f" · no trail {group.get('covered_side') or ('below' if d == 1 else 'above')} {_fmt_price(covered)}: "
+            f"the {'put' if d == 1 else 'call'} already covers there")
+    return {**verdict, "advised_stop": None,
+            "headline": _ADVICE.sub(note, str(verdict.get("headline") or ""), count=1)}
+
+
 def annotate(items: list[dict]) -> list[dict]:
     """Marks every leg of a protective hedge (``hedge``: group id and role) and gives each protection leg the pair's
-    verdict (protection_verdict). Returns the groups (group_of), [] when there is none. Mutates the items."""
+    verdict (protection_verdict); a protected leg keeps its own, without a trail inside the protection (base_verdict).
+    Returns the groups (group_of), [] when there is none. Mutates the items."""
     by_id = {str(i.get("id")): i for i in items if isinstance(i, dict)}
     groups = []
     for hedge in find(items):
@@ -213,4 +233,6 @@ def annotate(items: list[dict]) -> list[dict]:
             item["hedge"] = {"group": group["id"], "role": role, "label": group["label"]}
             if role == PROTECTION and item.get("verdict") is not None:
                 item["verdict"] = protection_verdict(item, group, by_id)
+            elif role == BASE and item.get("verdict") is not None:
+                item["verdict"] = base_verdict(item["verdict"], group)
     return groups

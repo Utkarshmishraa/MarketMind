@@ -7,7 +7,7 @@
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {backendFetch} from '@/lib/api-client';
 import {trackerBaseUrl} from '@/lib/backend-transport';
-import {istClock} from '@/lib/ist-format';
+import {dayWords, istClock} from '@/lib/ist-format';
 import {exactMoney} from '@/lib/ui-core/money.js';
 import {inTradingWindow, tradingWindow} from '@/lib/trading-window';
 import {F} from '@/lib/desk-shared';
@@ -117,7 +117,7 @@ export default function ManualJournal({session: sessionProp, schedule = null}) {
   const items = data?.items || [], summary = data?.summary;
   const open = items.filter(t => t.exit_price == null), closed = items.filter(t => t.exit_price != null);
   return <section className={styles.panel} data-testid="manual-journal" aria-label="Manual trade journal">
-    <p className={styles.head}><span>{session}</span>{summary ? <span>Manual {summary.count}{summary.open ? ` (${summary.open} open)` : ''} · <b>{exactMoney(summary.gross_pnl_rupees, {sign: true})}</b> gross</span> : null}</p>
+    <p className={styles.head}><span data-testid="manual-day" title={session}>{dayWords(session) || session}</span>{summary ? <span>Manual {summary.count}{summary.open ? ` (${summary.open} open)` : ''} · <b>{exactMoney(summary.gross_pnl_rupees, {sign: true})}</b> gross</span> : null}</p>
     <details className={styles.manual}>
       <summary>Add a trade outside Kite</summary>
       <p className={styles.dim}><Chip tone="info">MANUAL · evidence only</Chip> A trade you placed yourself outside this Kite account.</p>

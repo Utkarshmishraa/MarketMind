@@ -86,6 +86,8 @@
      "holds": "every Kite WebSocket packet of every connection, raw and normalised (all fields, depth, feed mode, identity), per day",
      "dates": {"kind": "names"},
      "retention": {"config": "signal_engine.yaml", "key": "capture.keep_raw_sessions", "unit": "trading days",
+                   "pending_sessions": 1,
+                   "pending_why": "an older day is reduced first; its originals are removed at the next clean-up, once the reduced copy is verified on the external drive",
                    "rule": "T-3302 (owner 12 Nov 2026: keep only what is required): the last {value} trading days stay whole; an older day is reduced to the raw ticks kept forever (picked, watched or alerted contracts, positions, indices, index futures, index options near the money), the 1-minute bars and the per-minute bid/ask/OI summary of everything (raw/date=D/reduced/); its other raw files are removed only after the reduced copy verified and the archive holds the originals and the reduced copy verified on D: and on the external drive (until then the day stays and the record says why)"},
      "cleanup": {"file": "market_minds/raw/retention.json", "expected_hours": 96,
                  "by": "the jobs chain's raw_retention job, once per session after the close"},

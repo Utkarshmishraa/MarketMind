@@ -49,7 +49,7 @@ def test_no_collector_in_session_is_unknown_and_not_ready():
 
 
 def test_the_ready_route_reports_only_and_live_stays_live(monkeypatch):
-    monkeypatch.setattr(service, "session_open", lambda now, cal: True)    # a fixed answer: in session
+    monkeypatch.setattr(service, "capture_open", lambda now, cal: True)    # a fixed answer: in session
     async def run():
         app = service.create_app(None, "gateway.mode: unknown key")
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:

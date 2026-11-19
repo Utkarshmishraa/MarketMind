@@ -75,7 +75,7 @@ describe('A1 / A2 / ST6: AI record and settings in words', () => {
     const {enforcementChip} = await import('../components/settings/model');
     expect(['limits', 'ops', 'rules', 'data', 'engine'].map(groupWords)).toEqual(['Risk limits', 'Jobs and machine', 'Alert rules', 'Data', 'Idea engine']);
     expect(enforcementChip({id: 'x', enforcement: 'ADVISORY'}).label).toBe('Warns only');
-    expect(enforcementChip({id: 'x', enforcement: 'ENFORCED'}).label).toBe('Blocks');
+    expect(enforcementChip({id: 'x', enforcement: 'ENFORCED'}).label).toBe('In use by code');
   });
 });
 
@@ -99,7 +99,7 @@ describe('OC2: an untracked read in words', () => {
 describe('S3 / S8 / S9 / ST5 / K4 / A3 / A8: the remaining System and AI rows', () => {
   it('S3: a slow read is named "Service · part"; off-market it is watch, no incident chip', async () => {
     const {readName, slowCard} = await import('../components/system/SlowPages');
-    expect(readName({id: 'read:/api/trades/view/mine', label: 'Mine'})).toBe('Trades · mine');
+    expect(readName({id: 'read:/api/trades/view/mine', label: 'Mine'})).toBe('Trades · yours');   // T-3963: the owner's own list, in words
     const board = {slow: {enabled: true, incidents: 1, items: [{kind: 'read', id: 'read:/api/trades/view/history', label: 'History', incident: true, ms: 900, text: 'x'}]}};
     expect(slowCard(board).urgent).toBe(true);
     const off = slowCard(board, {offMarket: true});

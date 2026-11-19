@@ -6,6 +6,8 @@ independent publishers and tags symbols, topics and India transmission channels.
 """
 from __future__ import annotations
 
+import gzip
+import logging
 import re
 import socket
 import threading
@@ -37,6 +39,8 @@ RETRY_WAIT_MAX_SECONDS = 10.0   # a Retry-After longer than this is not waited o
 HOST_HOLD_SECONDS = 900         # a 429 without Retry-After holds its host for one news cadence (job.DEFAULT_INTERVAL)
 MAX_PER_HOST = 2                # feeds of one host read at the same time (Google News serves most of the queries)
 TRANSIENT_STATUSES = frozenset({429, 500, 502, 503, 504})
+BAD_ANSWER_HEAD_BYTES = 200     # of an answer that is no feed, kept in the debug log (T-4068)
+log = logging.getLogger(__name__)
 _IST = timezone(timedelta(hours=5, minutes=30), "IST")   # how a hold time is shown; no session rule reads it
 
 
@@ -83,13 +87,46 @@ def http_error(status: int, retry_after: float | None = None) -> FeedError:
     return FeedError("HTTP", f"the site answered HTTP {status}", status=status)
 
 
+class NotModified(Exception):
+    """T-4067: the site answered 304 to a conditional GET: nothing changed since the last good read (not a failure)."""
+
+
+MAX_ANSWER_BYTES = 12 * 1024 * 1024   # T-4067: a feed answer is read up to this size (BSE's day list is 3 MB unpacked)
+_VALIDATORS: dict[str, dict[str, str]] = {}   # source id -> the ETag / Last-Modified its last good answer carried
+
+
 def _http_fetch(source: dict, timeout: int) -> bytes:
-    request = urllib.request.Request(
-        source["url"], headers={"User-Agent": "MarketMindFeed/1.0", "Accept": "application/rss+xml, application/xml, text/xml, */*"})
+    """One plain GET of a feed. T-4067: a source may name its own client name (``user_agent``), a longer ``timeout_seconds``
+    (BSE's 3 MB list), ask for ``gzip`` and, when its last answer carried an ETag or Last-Modified, send it back as a
+    conditional GET (a 304 is NotModified)."""
+    headers = {"User-Agent": source.get("user_agent") or "MarketMindFeed/1.0",
+               "Accept": "application/rss+xml, application/xml, text/xml, */*"}
+    if source.get("gzip"):
+        headers["Accept-Encoding"] = "gzip"
+    held = _VALIDATORS.get(source.get("id", ""), {})
+    if held.get("etag"):
+        headers["If-None-Match"] = held["etag"]
+    if held.get("modified"):
+        headers["If-Modified-Since"] = held["modified"]
+    request = urllib.request.Request(source["url"], headers=headers)
+    timeout = int(source.get("timeout_seconds") or timeout)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed https publisher feeds
-            return response.read()
+            body = response.read(MAX_ANSWER_BYTES + 1)
+            if len(body) > MAX_ANSWER_BYTES:
+                raise FeedError("HTTP", f"the answer is larger than {MAX_ANSWER_BYTES // (1024 * 1024)} MB")
+            if source.get("id") and response.headers is not None:
+                tags = {"etag": response.headers.get("ETag"), "modified": response.headers.get("Last-Modified")}
+                _VALIDATORS[source["id"]] = {k: v for k, v in tags.items() if v}
+            if response.headers is not None and str(response.headers.get("Content-Encoding") or "").lower() == "gzip":
+                try:
+                    return gzip.decompress(body)
+                except (OSError, EOFError) as exc:
+                    raise FeedError("HTTP", "the answer was not valid gzip") from exc
+            return body
     except urllib.error.HTTPError as exc:
+        if exc.code == 304:
+            raise NotModified from exc
         raise http_error(exc.code, retry_after_seconds(exc.headers.get("Retry-After") if exc.headers else None,
                                                        datetime.now(UTC))) from exc
     except (TimeoutError, socket.timeout) as exc:
@@ -153,17 +190,24 @@ def fetch_politely(fetch: Fetch, source: dict, timeout: int, manners: Politeness
     until = manners.held_until(host)
     if until is not None:
         raise FeedError("ON_HOLD", f"not asked: the site asked us to wait until {until.astimezone(_IST):%H:%M} IST")
+    attempts = 1 if source.get("ask_once") else RETRY_ATTEMPTS   # T-4067: BSE's heavy list is asked once per cadence
     with manners.gate(host):
-        for asks in range(1, RETRY_ATTEMPTS + 1):   # bounded asks inside one read, not a schedule
+        for asks in range(1, attempts + 1):   # bounded asks inside one read, not a schedule
             try:
                 return fetch(source, timeout)
             except FeedError as exc:
                 wait = exc.retry_after
+                # T-4067 (BSE: "backoff on 403/429"): a source names how long a refusal or a rate limit holds its host,
+                # longer than the site's own short Retry-After; the next ask is then hours away, not one cadence
+                hold = {"REFUSED": source.get("refused_hold_seconds"),
+                        "RATE_LIMITED": source.get("rate_limited_hold_seconds")}.get(exc.kind)
+                if hold:
+                    raise _held(exc, manners.hold(host, max(float(hold), wait or 0.0))) from exc
                 if wait is not None and wait > RETRY_WAIT_MAX_SECONDS:
                     raise _held(exc, manners.hold(host, wait)) from exc
                 if exc.kind == "RATE_LIMITED" and wait is None:
                     raise _held(exc, manners.hold(host, HOST_HOLD_SECONDS)) from exc
-                if not exc.transient or asks >= RETRY_ATTEMPTS:
+                if not exc.transient or asks >= attempts:
                     if asks > 1:
                         raise FeedError(exc.kind, f"{exc}, also when asked again", status=exc.status,
                                         retry_after=exc.retry_after) from exc
@@ -191,13 +235,43 @@ def _split_google_headline(title: str) -> tuple[str, str]:
     return " - ".join(parts[:-1]).strip(), parts[-1].strip()
 
 
-def _infer_region(source_region: str, body: str) -> str:
+# T-3947 (News > World, 17 and 19 Nov: "SBI trades firm in down market ..." of Business Standard and "TCS share price
+# down 26% ..." of Mint under "United States"): the region words were searched as letters anywhere, so "dow" in "down"
+# (and "fed" in "offered", "nse" in "expenses") decided the region. They are whole words now, and a story about an NSE
+# company is India's whatever else it names.
+_IN_WORDS = re.compile(r"(?<![a-z0-9])(nifty|bank nifty|sensex|nse|bse|rbi|sebi|india|indian|indians|rupees?|fiis?|diis?)"
+                       r"(?![a-z0-9])")
+_US_WORDS = re.compile(r"(?<![a-z0-9])(nasdaq|s&p|federal reserve|fed|wall street|dow)(?![a-z0-9])")
+
+
+def _infer_region(source_region: str, body: str, company: bool = False) -> str:
+    """IN, US or the feed's own region. `company`: the story is about an NSE company (the resolver's answer)."""
     n = _normalize(body)
-    if re.search(r"nifty|sensex|bank nifty|nse|bse|rbi|india|rupee|fii|dii", n):
+    if company or _IN_WORDS.search(n):
         return "IN"
-    if re.search(r"nasdaq|s&p|federal reserve|fed|wall street|dow", n):
+    if _US_WORDS.search(n):
         return "US"
     return source_region or "GLOBAL"
+
+
+def region_now(story: dict) -> tuple[str, str]:
+    """(region, market_cap_bucket) of a stored story on a read. T-3947: a story stored as US by the old letter search
+    is judged again by the rule above (its feed's own region from its source id); every other stored value stands, so
+    history is not re-labelled in place."""
+    region, bucket = story.get("region") or "GLOBAL", story.get("market_cap_bucket") or "LARGE"
+    source_id = str(story.get("source_id") or "")
+    home = ("GLOBAL" if source_id.startswith("google-global") else
+            "IN" if source_id.startswith("google-in") or source_id in _INDIAN_FEED_IDS else None)
+    if region != "US" or home is None:
+        return region, bucket
+    from aiad.news import entities
+    symbols = list(story.get("symbols") or [])
+    body = f"{story.get('title') or ''} {story.get('summary') or ''}"
+    checked = _infer_region(home, body, company=any(s not in entities._asset_symbols() for s in symbols))
+    return checked, bucket if checked == "US" else _infer_market_cap_bucket(checked, symbols, body)
+
+
+_INDIAN_FEED_IDS = frozenset(s["id"] for s in cfg.INDIAN_DIRECT_RSS)
 
 
 def _infer_market_cap_bucket(region: str, tickers: list[str], body: str) -> str:
@@ -232,10 +306,13 @@ _OTHER_ENTITY = re.compile(r"\s+(securities|life|cards?|mutual funds?|mf|amc|gen
 # company (BSE Ltd) and the exchange every Indian stock trades on. Written beside NSE, after "on/at/from" ("listed on
 # BSE"), or before an index, "-listed", a filing or a data word, it names the exchange, not the company, and tags
 # nothing. "BSE shares jump", "BSE Q2 profit" and "BSE Ltd" still name the company.
-_EXCHANGE_BEFORE = re.compile(r"(?<![a-z0-9])(nse\s*(/|&|,|-)\s*|nse (and|or) |(on|at|from|via)( the)? )$")
+# T-3946 (a Sensex close report under BSE Ltd): "the 30-share BSE benchmark", "BSE barometer" and "BSE gauge" are the
+# Sensex, the exchange's index, like "BSE Sensex".
+_EXCHANGE_BEFORE = re.compile(r"(?<![a-z0-9])(nse\s*(/|&|,|-)\s*|nse (and|or) |(on|at|from|via)( the)? |30[- ]share )$")
 _EXCHANGE_AFTER = re.compile(r"('s)?(\s*(/|&|,|-)\s*nse|\s+(and|or)\s+nse|\s+sensex|\s*-?\s*listed|\s+(filings?|"
                              r"500|100|200|midcap|smallcap|largecap|small ?cap|mid ?cap|index|indices|data|website|"
-                             r"portal|notice|circular|platform|sme|star mf|bulk deal|block deal|closing)"
+                             r"portal|notice|circular|platform|sme|star mf|bulk deal|block deal|closing|benchmark|"
+                             r"barometer|gauge)"
                              r")(?![a-z0-9])")
 
 
@@ -251,20 +328,38 @@ def mask_exchange_mentions(text: str) -> str:
     return out
 
 
-def _matches(body: str, keyword_map: list[tuple[str, str]]) -> list[tuple[int, str, str]]:
-    """(position, symbol, matched name) of every company or asset name in `body`, in reading order."""
+def _named_elsewhere(needle: str, text: str) -> bool:
+    """T-3814 reopened: `needle` is a short name another body elsewhere also goes by (sources.NAME_ELSEWHERE) and
+    `text` (normalised) says the story is about that body."""
+    return any(re.search(rf"(?<![a-z0-9]){re.escape(word)}(?![a-z0-9])", text)
+               for word in cfg.NAME_ELSEWHERE.get(needle, ()))
+
+
+def _scan(body: str, keyword_map: list[tuple[str, str]]) -> tuple[list[tuple[int, str, str]], list[str]]:
+    """The one pass of the name rule over `body`: the (position, symbol, matched name) of every company or asset name
+    in reading order, and the names of the OTHER entities it names (T-3814: a name of the map with no symbol)."""
     n = _normalize(mask_exchange_mentions(body))
     taken: list[tuple[int, int]] = []
     found: list[tuple[int, str, str]] = []
-    for needle, ticker in sorted(keyword_map, key=lambda kv: len(kv[0]), reverse=True):
+    others: list[str] = []
+    # T-4067 (BSE's list is 3,000 items a read): a name that is not a substring of the text cannot match it as a whole word,
+    # so only the names the text contains are sorted and searched (same answer; with 2,000 names and a 3,000-item read the
+    # per-name regexes, compiled over and over past the re module's 512-pattern cache, took minutes)
+    for needle, ticker in sorted([kv for kv in keyword_map if kv[0] in n], key=lambda kv: len(kv[0]), reverse=True):
         for m in re.finditer(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", n):
             if any(m.start() < end and start < m.end() for start, end in taken):
                 continue
             taken.append((m.start(), m.end()))
-            if not ticker or _OTHER_ENTITY.match(n, m.end()):   # T-3814: another entity's name tags nothing
-                continue
-            found.append((m.start(), ticker, needle))
-    return sorted(found)
+            if not ticker or _named_elsewhere(needle, n):       # T-3814: another entity's name tags nothing
+                others.append(needle)
+            elif not _OTHER_ENTITY.match(n, m.end()):
+                found.append((m.start(), ticker, needle))
+    return sorted(found), others
+
+
+def _matches(body: str, keyword_map: list[tuple[str, str]]) -> list[tuple[int, str, str]]:
+    """(position, symbol, matched name) of every company or asset name in `body`, in reading order."""
+    return _scan(body, keyword_map)[0]
 
 
 def _infer_tickers(body: str, keyword_map: list[tuple[str, str]]) -> list[str]:
@@ -441,7 +536,7 @@ def parse_feed(source: dict, content: bytes, keyword_map: list[tuple[str, str]],
         body = f"{headline} {description}"
         tags = story_tags(google, headline or title, description, keyword_map)
         tickers, symbol_evidence = tags["symbols"], tags["symbol_evidence"]
-        region = _infer_region(source["region"], body)
+        region = _infer_region(source["region"], body, company=tags["entity"]["status"] == "RESOLVED")
         raw.append({
             "title": headline or title,
             "description": description or "No summary provided by source.",
@@ -568,7 +663,8 @@ def collect(active_sources: list[dict], *, fetch: Fetch = _http_fetch, workers: 
     dropped: dict[str, int] = {}
     stats: list[dict] = []
     errors: list[dict] = []
-    per_feed = timeout * RETRY_ATTEMPTS + RETRY_WAIT_MAX_SECONDS
+    slowest = max([timeout] + [int(s.get("timeout_seconds") or 0) for s in active_sources])   # T-4067: BSE's 3 MB list
+    per_feed = slowest * RETRY_ATTEMPTS + RETRY_WAIT_MAX_SECONDS
     busiest_host = max((sum(1 for s in active_sources if _host(s) == h) for h in {_host(s) for s in active_sources}),
                        default=0)
     rounds = max(2, len(active_sources) // max(1, workers) + 1, -(-busiest_host // MAX_PER_HOST) + 1)
@@ -580,17 +676,30 @@ def collect(active_sources: list[dict], *, fetch: Fetch = _http_fetch, workers: 
             for future in as_completed(futures, timeout=overall):
                 source = futures[future]
                 reader = official.reader_for(source) if source.get("tier") in ("OFFICIAL", "AGGREGATOR") else parse_feed
+                content = None
                 try:
-                    items = reader(source, future.result(), keyword_map, dropped)
+                    content = future.result()
+                    items = reader(source, content, keyword_map, dropped)
                     raw.extend(items)
                     newest = max((i["publishedAt"] for i in items if i.get("publishedAt")), default=None)
                     stats.append({"source_id": source["id"], "name": source["name"], "ok": True, "fetched": len(items),
-                                  "last_item_at": newest})
+                                  "last_item_at": newest,
+                                  # T-4067: an incremental source (BSE) with nothing new in a good answer is up to date
+                                  "unchanged": bool(source.get("incremental")) and not items})
                 except EmptyFeed:
                     stats.append({"source_id": source["id"], "name": source["name"], "ok": True, "fetched": 0,
                                   "last_item_at": None, "empty": True})
+                except NotModified:   # T-4067: a good answer ("nothing new"): the last read's items stay its health's
+                    stats.append({"source_id": source["id"], "name": source["name"], "ok": True, "fetched": 0,
+                                  "last_item_at": None, "unchanged": True})
                 except Exception as exc:  # noqa: BLE001 - one bad feed is recorded, the run continues
                     kind = exc.kind if isinstance(exc, FeedError) else "BAD_FEED"
+                    if content is not None:
+                        # T-4068 (NSE announcements answered "invalid RSS XML (possibly HTML)" three times on 17 Nov
+                        # and nothing kept what came back): the site answered and the answer is no feed; its size and
+                        # first bytes go to the debug log, so the page it sent can be told (a block page, an error page)
+                        log.debug("news_feed_answer_not_a_feed source=%s bytes=%s head=%r", source["id"], len(content),
+                                  bytes(content[:BAD_ANSWER_HEAD_BYTES]))
                     stats.append({"source_id": source["id"], "name": source["name"], "ok": False, "fetched": 0,
                                   "error": str(exc)[:220], "kind": kind})
                     errors.append({"source": source["name"], "error": str(exc)[:220]})

@@ -10,7 +10,12 @@ recheck interval:
   * your own plan (USER_PLAN) wins over signal levels altogether; with your broker GTT stop in force the signal's stop
     is not applied (its targets still are);
   * a leg with no open signal on its contract keeps its levels, said plainly (``source``).
-Trade R stays measured from the stop recorded at entry (``levels_at_entry`` / ``levels.stop`` are never rewritten).
+Trade R stays measured from the stop recorded at entry (``levels_at_entry`` / ``levels.stop``). T-3919: for a leg ENTERED
+ON an idea (the signal was out before the leg opened, the idea's stop has not moved since and the leg is still on its
+own entry stop) that stop IS the idea's stop: the first follow records it as the leg's stop at entry (``entry_stop``,
+the Tracker's own rule stop for the fill is kept for audit), so the Ideas card, the quick view and the trade file say one
+stop and "trailed" is said only once the idea's stop (or the Tracker's trail) has moved it. A later plan version, a
+signal that came after the entry, or one whose stop was refused never rewrites the stop at entry.
 Pure functions; the Tracker asks, records the event and saves. Decision support only: nothing here places, modifies or
 cancels an order.
 """
@@ -20,7 +25,7 @@ from datetime import datetime
 
 from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.session_date import IST
-from trades.personal_rules import _iso, _parse, own_plan, stop_in_force
+from trades.personal_rules import _iso, _parse, own_plan, stop_in_force, stop_side_problem
 from shared.contracts.numeric import parse_number
 
 LEVELS_UPDATED = "LEVELS_UPDATED"                    # signal levels applied (targets and / or a tighter stop)
@@ -68,9 +73,25 @@ def own_plan_source() -> dict:
     return {"kind": "YOUR_PLAN", "text": "your own plan is in force; MarketMind signal levels are not applied"}
 
 
+def entered_on(pos: dict, plan: dict, own_stop: float | None, signal_stop: float) -> bool:
+    """T-3919: was this leg entered on this idea, with the idea's stop still its first one? The first time the leg
+    follows the idea, the signal was out at or before the leg opened, the idea's stop has not moved since its entry
+    (``levels_at`` = ``signal_at``, ideas' own record), the leg is still on its own stop at entry (not trailed) and the
+    idea's stop is on the loss side of the leg's own entry."""
+    signal_at, opened = _when(plan.get("signal_at")), _when(pos.get("opened_at"))
+    initial = parse_number((pos.get("levels") or {}).get("stop"))
+    entry = pos.get("entry_price") if pos.get("entry_price") is not None else pos.get("avg_price")
+    return ((pos.get("levels_source") or {}).get("idea_id") != plan.get("idea_id")
+            and signal_at is not None and opened is not None and signal_at <= opened
+            and _when(plan.get("levels_at")) == signal_at
+            and own_stop is not None and initial is not None and abs(own_stop - initial) <= 1e-6
+            and stop_side_problem(pos.get("side"), entry, signal_stop) is None)
+
+
 def follow(pos: dict, plan: dict, now: datetime) -> dict:
     """What the latest ACTIVE signal plan changes on this leg. {"changes": {"targets"?, "current_stop"?}, "event":
-    (type, text, extra) or None, "source": the levels' source block}. Pure: the caller applies ``changes``."""
+    (type, text, extra) or None, "source": the levels' source block, "entry_stop": the idea's stop when it is the
+    leg's stop at entry (``entered_on``), else None}. Pure: the caller applies ``changes`` and ``entry_stop``."""
     levels = pos.get("levels") or {}
     sign = 1 if pos.get("side") == "BUY" else -1
     words = signal_words(plan.get("signal_at"), now)
@@ -98,6 +119,7 @@ def follow(pos: dict, plan: dict, now: datetime) -> dict:
     ltp = parse_number(pos.get("ltp"))
     refused = None
     stop_changed = False
+    entry_stop = None
     if force["source"] in ("USER_PLAN", "BROKER_GTT") and force["stop"] is not None:
         if abs(signal_stop - force["stop"]) > 1e-6:
             refused = (f"signal stop ₹{_fmt(signal_stop)} not applied: {force['label']} ₹{_fmt(force['stop'])} is in "
@@ -109,14 +131,19 @@ def follow(pos: dict, plan: dict, now: datetime) -> dict:
         else:
             changes["current_stop"] = signal_stop
             stop_changed = True
-            parts.append(f"stop {_fmt(mia_stop)} → {_fmt(signal_stop)}")
+            if entered_on(pos, plan, mia_stop, signal_stop):
+                entry_stop = signal_stop
+                parts.append(f"stop is the idea's {_fmt(signal_stop)} (the rule stop for your own entry was "
+                             f"{_fmt(mia_stop)})")
+            else:
+                parts.append(f"stop {_fmt(mia_stop)} → {_fmt(signal_stop)}")
     elif mia_stop is not None and sign * (signal_stop - mia_stop) < -1e-6:
         refused = (f"signal stop ₹{_fmt(signal_stop)} not applied: looser than your stop in force ₹{_fmt(mia_stop)}")
     what = ("Targets and stop" if "targets" in changes and stop_changed else "Stop" if stop_changed
             else "Targets" if "targets" in changes else None)
     extra = {"idea_id": plan.get("idea_id"), "signal_at": plan.get("signal_at"), "levels_at": plan.get("levels_at"),
              "previous_targets": old_targets, "new_targets": new_targets, "previous_stop": mia_stop,
-             "signal_stop": signal_stop, "refused": refused}
+             "signal_stop": signal_stop, "refused": refused, "entry_stop_from_idea": entry_stop is not None}
     if what:
         summary = f"{what} updated {_hm(now)} · {' · '.join(parts)}" + (f"; {refused}" if refused else "")
         extra.update(summary=summary, new_stop=signal_stop if stop_changed else None,
@@ -130,7 +157,7 @@ def follow(pos: dict, plan: dict, now: datetime) -> dict:
                  extra)
     else:
         event = None
-    return {"changes": changes, "event": event, "source": source}
+    return {"changes": changes, "event": event, "source": source, "entry_stop": entry_stop}
 
 
 def targets_still_hit(old_hit, targets: list[float], side: str, peak: float | None) -> int:

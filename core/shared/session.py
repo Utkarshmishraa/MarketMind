@@ -1314,6 +1314,30 @@ def no_bar_since(now: datetime, schedule: Schedule | None = None) -> datetime | 
     return quiet_since(datetime.combine(ist.date(), time.min, IST), sched)
 
 
+# T-4232 (19 Nov 2026: the BANKEX 1-minute series was read as stopped at 11:14 and nothing said so; the engine's
+# health left every stream-only index out): how long an index spot may be silent while its own segment trades
+# continuously before it is an incident. UNCALIBRATED: no exchange document states how often an index value is sent; the
+# collector's own tick tapes of 17, 18 and 19 Nov 2026 hold every one of the nine indices with a longest gap of 3.4-4.1 s
+# in a normal session and 16.1-20.6 s over a WebSocket reconnect, so two minutes is far above both and far below a
+# series that is lost for the rest of the day. Measure again before tightening.
+INDEX_SILENT_AFTER_S = 120.0
+# T-4232: the same for a series: the newest closed 1-minute bar of an index may trail the minute of its newest tick by at
+# most this many minutes (a forming minute, the close grace, a bar waiting to be written) before it is "behind". UNCALIBRATED.
+INDEX_SERIES_BEHIND_MIN = 3
+
+
+def index_feed_judged_from(now: datetime, schedule: Schedule | None = None) -> datetime | None:
+    """T-4232: the INDEX segment's continuous open (IST) of the day when ``now`` is inside its continuous phase on a
+    verified trading day: only then is an index spot judged silent. None before the open, in a break, from the continuous
+    close (the index is frozen 15:15-15:35 in the CAS era, a value that does not move is no fault), on a weekend or
+    holiday and on a day that is not verified (fail closed: never a false incident)."""
+    sched = schedule or load()
+    ist = now.astimezone(IST) if now.tzinfo else now.replace(tzinfo=IST)
+    if sched.segment_phase(ist, "INDEX") != "continuous":
+        return None
+    return sched.at(ist.date(), sched.open_time(ist.date(), "INDEX"))
+
+
 def current_or_next_session(now: datetime, schedule: Schedule | None = None) -> date | None:
     """The session a process starting at ``now`` serves: today on an OPEN day until its latest trading end (every
     segment, ``session_span``), else the next session (``next_session``): a weekend, a holiday or a trading day after

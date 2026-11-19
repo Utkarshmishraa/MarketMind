@@ -9,10 +9,13 @@ its own old store (news.db) untouched as evidence until the owner verifies the m
 """
 from __future__ import annotations
 
+import functools
 import json
+import logging
 import os
 import re
 import sqlite3
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -23,6 +26,7 @@ from aiad.news.vectors import KEEP_DAYS
 LEASE_SECONDS = 15 * 60
 MAX_SCAN = 5000
 MAX_SCAN_WINDOW = 40000   # T-3099: a page's window (30 days: about 14,300 stories; MAX_SCAN cut it to 6 days)
+log = logging.getLogger(__name__)   # routed through shared logging by the service setup
 
 
 def db_path() -> Path:
@@ -93,10 +97,37 @@ def connect(timeout: float = 3.0) -> sqlite3.Connection:
             rows_before INTEGER NOT NULL, rows_after INTEGER NOT NULL, pruned INTEGER NOT NULL,
             kept_company_events INTEGER NOT NULL);
     """)
-    from aiad.news import health, history
+    from aiad.news import filing_match, health, history
     history.ensure(conn)   # T-3609: every report as first seen, its versions and topic versions
     health.ensure(conn)    # T-3609: per-source health
+    filing_match.ensure(conn)   # T-4067: a filing both exchanges publish is one card
     return conn
+
+
+def newest_rows(conn: sqlite3.Connection, limit: int, *, since: str = "", columns: str = "payload_json",
+                where: str = "", args: tuple = ()) -> list[tuple]:
+    """Up to ``limit`` stored reports, newest publication first, the undated ones last: ``columns`` of each, of those
+    published at or after ``since`` (ISO text; "" = every dated one) that also pass ``where``.
+    T-4161 (live 19 Nov 2026: News > 30 days answered "the AI news store could not be read (OperationalError)"): the
+    reads asked SQLite for ``ORDER BY COALESCE(published_at, '') DESC LIMIT n`` over whole story rows. No index gives
+    that order, so SQLite sorted the rows with their bodies in a temporary b-tree, which it writes to /tmp once it
+    outgrows its small cache; the ai container's /tmp is a 64 MB tmpfs (read-only root), a 30-day window's rows did not
+    fit, and the read ended "database or disk is full". Here the rows come in the order of idx_news_items_published
+    (two reads: dated, then undated), so nothing is sorted and no temporary space is used at any store size."""
+    extra = f" AND ({where})" if where else ""
+    rows = conn.execute(f"SELECT {columns} FROM news_items WHERE published_at >= ?{extra} ORDER BY published_at DESC "
+                        "LIMIT ?", (since, *args, limit)).fetchall()
+    if len(rows) < limit:
+        rows += conn.execute(f"SELECT {columns} FROM news_items WHERE published_at IS NULL{extra} LIMIT ?",
+                             (*args, limit - len(rows))).fetchall()
+    return rows
+
+
+def unreadable(exc: sqlite3.Error) -> str:
+    """The reason a news read gives when the store did not answer, and (T-4161: the cause was in no log) one log line
+    with SQLite's own words."""
+    log.warning("news_store_read_failed error=%s detail=%s", type(exc).__name__, exc)
+    return f"the AI news store could not be read ({type(exc).__name__})"
 
 
 def _iso(moment: datetime) -> str:
@@ -130,14 +161,12 @@ def provider_links(story: dict) -> list[dict]:
 
 
 def _with_provider_links(old: dict, new: dict) -> tuple[list[str], list[dict]]:
-    """The newest tags plus the companies a provider linked the story to before (T-4118: a later feed's tags never drop
-    them)."""
-    symbols, evidence = list(new.get("symbols") or []), list(new.get("symbol_evidence") or [])
-    for link in provider_links(old):
-        if link["symbol"] not in symbols:
-            symbols.append(link["symbol"])
-            evidence.append(link)
-    return symbols, evidence
+    """The newest tags, and with their evidence the companies a provider linked the story to, now or before (T-4118: a
+    later feed's tags never drop the links). T-3738: a link is evidence only, never one of the story's ``symbols``;
+    those are the resolver's answer."""
+    evidence = [e for e in new.get("symbol_evidence") or [] if not isinstance(e, dict) or e.get("where") != "provider"]
+    links = {link["symbol"]: link for link in provider_links(old) + provider_links(new)}
+    return list(new.get("symbols") or []), evidence + list(links.values())
 
 
 def merge_stories(old: dict, new: dict, *, keep_first: bool = True) -> dict:
@@ -170,10 +199,17 @@ def content_print(story: dict) -> str | None:
     return fingerprint(str(story.get("title") or ""), summary)
 
 
-def upsert(conn: sqlite3.Connection, stories: list[tuple[dict, list[str]]], now: datetime) -> list[str]:
+def upsert(conn: sqlite3.Connection, stories: list[tuple[dict, list[str]]], now: datetime, *,
+           matches: dict[str, dict] | None = None, stats: dict | None = None) -> list[str]:
     """Store each (story, member keys). A story whose report is already known (any alias), or whose text is a known
     story's under another link (T-3220: content hash), updates that row; the rest are new. Returns the dedup keys of
-    NEW stories. Idempotent: running the same batch twice adds nothing."""
+    NEW stories. Idempotent: running the same batch twice adds nothing.
+    T-4067: ``matches`` (first member key -> aiad.news.filing_match.info_for) lets an exchange filing that the OTHER
+    exchange already published join that story as its second source (one card, both sources named); the story's own
+    text, link and time are the first-seen report's, except that a public source's report replaces an owner-only one's
+    (a viewer never gets BSE's link). ``stats['filing_twins']`` counts those joins."""
+    from aiad.news import filing_match, official
+
     stamp, new_keys = _iso(now), []
     with conn:
         for story, keys in stories:
@@ -185,11 +221,20 @@ def upsert(conn: sqlite3.Connection, stories: list[tuple[dict, list[str]]], now:
             if not hit and printed:
                 hit = conn.execute("SELECT f.dedup_key FROM news_fingerprints f JOIN news_items i ON i.dedup_key = f.dedup_key "
                                    "WHERE f.fingerprint = ?", (printed,)).fetchone()
+            twin = (matches or {}).get(keys[0])
+            twin_key = filing_match.find(conn, twin) if twin and not hit else None
+            if twin_key:
+                hit = (twin_key,)
+                if stats is not None:
+                    stats["filing_twins"] = stats.get("filing_twins", 0) + 1
             key = hit[0] if hit else keys[0]
             row = conn.execute("SELECT payload_json FROM news_items WHERE dedup_key = ?", (key,)).fetchone()
             fresh = NewsEvidence.model_validate({**story, "dedup_key": key, "ingested_at": stamp, "last_seen_at": stamp}).model_dump(mode="json")
             if row:
-                evidence = merge_stories(_stored(row[0]), fresh)
+                old = _stored(row[0])
+                # the first report stays the story's text; an owner-only source's (BSE) gives way to a public one's
+                first = not (twin_key and official.owner_only(old.get("source_id")) and not official.owner_only(story.get("source_id")))
+                evidence = merge_stories(old, fresh, keep_first=first)
             else:
                 evidence = fresh
                 new_keys.append(key)
@@ -202,6 +247,8 @@ def upsert(conn: sqlite3.Connection, stories: list[tuple[dict, list[str]]], now:
                 (key, evidence["published_at"], evidence["ingested_at"], stamp, evidence["region"],
                  evidence["provenance"]["source_count"], evidence["market_cap_bucket"], json.dumps(evidence, sort_keys=True)))
             conn.executemany("INSERT OR IGNORE INTO news_aliases VALUES (?, ?)", [(k, key) for k in keys])
+            if twin:
+                filing_match.record(conn, key, twin)
             if printed:
                 conn.execute("INSERT OR IGNORE INTO news_fingerprints VALUES (?, ?)", (printed, key))
     return new_keys
@@ -232,6 +279,8 @@ def prune(conn: sqlite3.Connection, now: datetime) -> dict:
         conn.execute("DELETE FROM news_aliases WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items) "
                      "AND dedup_key NOT IN (SELECT dedup_key FROM news_archive)")   # the copied old ids stay resolvable
         conn.execute("DELETE FROM news_fingerprints WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items)")   # T-3220
+        from aiad.news import filing_match
+        filing_match.prune(conn)   # T-4067
         # T-3109: vectors and briefings go with their story, and vectors past their 30 days (aiad.news.vectors.KEEP_DAYS)
         conn.execute("DELETE FROM news_vectors WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items) OR published_ts < ?",
                      (now.timestamp() - KEEP_DAYS * 86400,))
@@ -290,12 +339,16 @@ def _tag_evidence(map_key: int, keyword_map: list[tuple[str, str]], google: bool
 def verified_tags(stories: list[dict]) -> list[dict]:
     """T-1882: each story's stock tags re-checked against its own headline and lede on every read, so a tag stored by an
     older collector (Google's related-coverage list, a joined report's stocks, "SBI Securities" as SBIN) is dropped
-    without waiting for the story to be seen again. A read only removes tags, never adds one.
+    without waiting for the story to be seen again.
     Owner 16 Nov 2026 (collector.TAG_VERSION 2): a stored tag that is not the story's main stock now (a list article's
     other stocks) is served as a mention, and the served copy says ``tags_corrected`` when its tags differ from the
     stored row's; the stored row keeps its own tags and ``tag_version`` (history is never re-labelled in place).
     T-3738: the read also serves the one resolver's ``entity`` (aiad.news.entities), the same answer the tags come
-    from (an exchange filing resolved from its company part), so a story with no main stock says why in words."""
+    from (an exchange filing resolved from its company part), so a story with no main stock says why in words.
+    T-3738 (reopened 19 Nov 2026: served stories carried company chips the resolver had not given): the served tags
+    ARE the resolver's answer of today, whatever the stored row holds, so the chips and the ``entity`` can never
+    disagree; a company a news provider linked the story to (T-4118, Drishti names every company of a roundup) is
+    served as a mention, never a tag."""
     from aiad.news import collector, official, sources
 
     keyword_map = sources.keyword_ticker_map()
@@ -306,26 +359,46 @@ def verified_tags(stories: list[dict]) -> list[dict]:
         source_id = story.get("source_id", "")
         tags = _tag_evidence(map_key, keyword_map, collector.is_google_item(source_id, story.get("url") or ""),
                              story.get("title", ""), story.get("summary", ""), official.is_filing(source_id), shared)
-        found = {e["symbol"]: dict(e) for e in tags["symbol_evidence"]}
-        # T-4118: a company a news provider linked the story to is the provider's own evidence, not a text match, so
-        # the text check never drops it
-        found.update({e["symbol"]: e for e in provider_links(story) if e["symbol"] not in found})
         stored = list(story.get("symbols") or [])
-        kept = [s for s in stored if s in found]
-        mentions = [m for m in tags["mentions"] if m not in kept][:8]
-        out.append({**story, "symbols": kept, "symbol_evidence": [found[s] for s in kept], "mentions": mentions,
-                    "entity": dict(tags["entity"]), "tags_corrected": kept != stored})
+        kept = list(tags["symbols"])
+        linked = [e["symbol"] for e in provider_links(story)]
+        mentions = [m for m in dict.fromkeys([*tags["mentions"], *linked]) if m not in kept][:8]
+        out.append({**story, "symbols": kept, "symbol_evidence": [dict(e) for e in tags["symbol_evidence"]],
+                    "mentions": mentions, "entity": dict(tags["entity"]), "tags_corrected": kept != stored})
     return out
 
 
-def get(conn: sqlite3.Connection, key: str) -> dict | None:
-    """A story by dedup key: a current one, else one copied from core's old store (T-1257)."""
+def public_view(story: dict) -> dict | None:
+    """T-4067: a served story as someone other than the owner may see it. A story whose own source is owner-only (BSE
+    alone) is not served at all (None); a story an owner-only source only JOINED (NSE's filing that BSE also carried)
+    is served without that source's name, feed id and report, its source count back to the public sources'."""
+    from aiad.news import official
+
+    if official.owner_only(story.get("source_id")):
+        return None
+    prov = story.get("provenance") or {}
+    hidden_feeds = [f for f in prov.get("feed_ids") or [] if official.owner_only(f)]
+    if not hidden_feeds:
+        return story
+    names = {official.shown_name(s) for s in official.OFFICIAL_SOURCES if s["id"] in hidden_feeds}
+    sources = [s for s in prov.get("sources") or [] if s not in names]
+    reports = [r for r in story.get("reports") or [] if r.get("publisher") not in names]
+    return {**story, "reports": reports, "report_count": len(reports) or 1,
+            "provenance": {**prov, "feed_ids": [f for f in prov["feed_ids"] if f not in hidden_feeds], "sources": sources,
+                           "display_sources": [s for s in prov.get("display_sources") or [] if s not in names],
+                           "source_count": len(sources)}}
+
+
+def get(conn: sqlite3.Connection, key: str, *, owner: bool = False) -> dict | None:
+    """A story by dedup key: a current one, else one copied from core's old store (T-1257). T-4067: an owner-only
+    source's story (BSE) is served to the owner only (``public_view``)."""
     row = (conn.execute("SELECT payload_json FROM news_items WHERE dedup_key = ?", (key,)).fetchone()
            or conn.execute("SELECT payload_json FROM news_archive WHERE dedup_key = ?", (key,)).fetchone())
     if not row:
         return None
     from aiad.news import grouping
-    return grouping.merged_story(verified_tags([_stored(row[0])]))
+    story = grouping.merged_story(verified_tags([_stored(row[0])]))
+    return story if owner else public_view(story)
 
 
 def recent_runs(conn: sqlite3.Connection, limit: int = 20) -> list[dict]:
@@ -369,8 +442,7 @@ def symbol_counts(conn: sqlite3.Connection, *, window_hours: int = 24, now: date
     now = now or datetime.now(UTC)
     hours = max(SYMBOL_WINDOW_HOURS[0], min(SYMBOL_WINDOW_HOURS[1], int(window_hours)))
     cutoff = now.timestamp() - hours * 3600
-    rows = conn.execute("SELECT payload_json, ingested_at FROM news_items ORDER BY COALESCE(published_at, '') DESC "
-                        "LIMIT ?", (MAX_SCAN,)).fetchall()
+    rows = newest_rows(conn, MAX_SCAN, columns="payload_json, ingested_at")
     fresh = []
     for payload, ingested in rows:
         story = _stored(payload)
@@ -401,6 +473,7 @@ def symbol_counts(conn: sqlite3.Connection, *, window_hours: int = 24, now: date
 # for the store's state, one entry per window (read-only for the callers). A run replaces the default window
 # (warm_default_window) and drops the longer ones, which cost the most memory and are seldom open.
 _WINDOWS: dict[tuple[str, int], tuple[tuple, float, list[tuple[dict, list[dict]]]]] = {}
+_WINDOW_BUILD = threading.Lock()
 DEFAULT_WINDOW_HOURS = 72
 
 
@@ -411,23 +484,34 @@ def _window_groups(conn: sqlite3.Connection, hours: int, now: datetime) -> list[
     cutoff = now.timestamp() - hours * 3600
     state = tuple(conn.execute("SELECT COUNT(1), MAX(last_seen_at) FROM news_items").fetchone())
     key = (str(db_path()), hours)
-    held = _WINDOWS.get(key)
-    if held and held[0] == state and abs(held[1] - cutoff) < 3600:
-        return held[2]
-    since = datetime.fromtimestamp(cutoff - 86400, UTC).isoformat()   # text order; the exact check is on each story
-    rows = conn.execute("SELECT payload_json FROM news_items WHERE published_at IS NULL OR published_at >= ? "
-                        "ORDER BY COALESCE(published_at, '') DESC LIMIT ?", (since, MAX_SCAN_WINDOW)).fetchall()
-    stories = []
-    for row in rows:
-        story = _stored(row[0])
-        ts = epoch_of(story.get("published_at"))
-        if ts is None or ts >= cutoff:   # stories without a date are kept rather than hidden (server rule)
-            stories.append(story)
-    stories.sort(key=lambda s: (epoch_of(s.get("published_at")) is not None, epoch_of(s.get("published_at")) or 0.0,
-                                float(s.get("rank_score") or 0)), reverse=True)
-    groups = [(grouping.merged_story(g), g) for g in grouping.group_stories(stories)]
-    _WINDOWS[key] = (state, cutoff, groups)
-    return groups
+
+    def kept() -> list[tuple[dict, list[dict]]] | None:
+        held = _WINDOWS.get(key)
+        return held[2] if held and held[0] == state and abs(held[1] - cutoff) < 3600 else None
+
+    groups = kept()
+    if groups is not None:
+        return groups
+    # T-3953 (live 19 Nov 2026: the first switch to '7 days' once printed "AI news service unavailable"): a window
+    # choice sends the feed read and the reads of your names together; each found the window not grouped yet and
+    # grouped it for itself, at the same time. One read groups it, the others wait and take its answer.
+    with _WINDOW_BUILD:
+        groups = kept()
+        if groups is not None:
+            return groups
+        since = datetime.fromtimestamp(cutoff - 86400, UTC).isoformat()   # text order; the exact check is on each story
+        rows = newest_rows(conn, MAX_SCAN_WINDOW, since=since)
+        stories = []
+        for row in rows:
+            story = _stored(row[0])
+            ts = epoch_of(story.get("published_at"))
+            if ts is None or ts >= cutoff:   # stories without a date are kept rather than hidden (server rule)
+                stories.append(story)
+        stories.sort(key=lambda s: (epoch_of(s.get("published_at")) is not None, epoch_of(s.get("published_at")) or 0.0,
+                                    float(s.get("rank_score") or 0)), reverse=True)
+        groups = [(grouping.merged_story(g), g) for g in grouping.group_stories(stories)]
+        _WINDOWS[key] = (state, cutoff, groups)
+        return groups
 
 
 def warm_default_window(conn: sqlite3.Connection, now: datetime) -> None:
@@ -471,16 +555,31 @@ def _about(story: dict, terms: list[str]) -> bool:
     T-3571: "NSE/BSE" in a headline names the exchange, not BSE Ltd (collector.mask_exchange_mentions)."""
     from aiad.news import collector
 
+    if not terms:
+        return False
+    if not set(terms).isdisjoint(story.get("symbols") or []):
+        return True
     title = collector.mask_exchange_mentions(str(story.get("title") or "")).upper()
-    return any(t in (story.get("symbols") or []) or re.search(rf"(?<![A-Z0-9&]){re.escape(t)}(?![A-Z0-9&])", title)
-               for t in terms)
+    return bool(_headline_words(tuple(terms)).search(title))
+
+
+@functools.lru_cache(maxsize=64)
+def _headline_words(terms: tuple[str, ...]) -> re.Pattern:
+    """T-3952: one pattern for every term of an `about` read. The News page asks for all your names at once (positions,
+    holdings and today's ideas: 60 and more), and one search per term per story of a 30-day window was 700,000 searches
+    a read; the longest name first, so "NIFTY BANK" is not cut short at "NIFTY"."""
+    names = "|".join(re.escape(t) for t in sorted(terms, key=len, reverse=True))
+    return re.compile(rf"(?<![A-Z0-9&])(?:{names})(?![A-Z0-9&])")
 
 
 def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = False, include_us_macro: bool = True,
          min_sources: int = 1, offset: int = 0, limit: int = 18, window_hours: int = 72, linked_only: bool = False,
          about: str = "", now: datetime | None = None, category: str = "", severity: str = "", official_only: bool = False,
-         source: str = "", sector: str = "") -> dict:
-    """A page of stories, newest publication first (undated last), with the server's list_news filters. T-3099: a story
+         source: str = "", sector: str = "", owner: bool = False) -> dict:
+    """A page of stories, newest publication first (undated last), with the server's list_news filters.
+    T-4067: an owner-only source's stories (BSE) are in the page only when ``owner`` (the web front door's owner mark,
+    through the broker); anyone else gets none of them, no trace of them on a joined story and no health row for the
+    source (fail closed: the default is the public page). T-3099: a story
     is every report of it (aiad.news.grouping), and the filters run here, before the page is cut: the web asked for the
     newest 60 of everything and filtered those, so News > India drew 21 of 2,786 stories. region WORLD = outside India;
     linked_only = names a stock; about = comma-separated symbols or names. T-3611 step 8: category, severity, official_only,
@@ -489,6 +588,8 @@ def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = Fal
 
     now = now or datetime.now(UTC)
     window = _window_groups(conn, max(24, min(720, window_hours)), now)
+    if not owner:
+        window = [g for g in window if public_view(g[0]) is not None]
     news = [g for g in window if not grouping.is_not_news(g[0])]
 
     def count(s: dict) -> int:
@@ -517,9 +618,13 @@ def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = Fal
     # the tags of each report are re-checked here (verified_tags: only the page, it is the slow part), then joined
     cut = candidates[offset: offset + limit]
     paged = [{**grouping.merged_story(verified_tags(g[1])), "marks": m} for g, m in zip(cut, marks.marks_for(conn, cut, now))]
+    if not owner:
+        paged = [public_view(s) for s in paged]
     has_more = offset + limit < len(candidates)
-    merged = [g[0] for g in candidates]
+    merged = [g[0] if owner else public_view(g[0]) for g in candidates]
     info = ingestion(conn)
+    if not owner:
+        info["sources"] = [s for s in info["sources"] if not s.get("owner_only")]
     from aiad.news import universe
     info["names"] = universe.freshness(now)   # T-3837: the page says when the company names are not current
     last_ok = epoch_of(info.get("last_ok_at"))

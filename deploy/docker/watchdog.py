@@ -510,6 +510,126 @@ def lifecycle_actions(now_ids: dict, prev_ids: dict, deploy_note: str = "",
     return actions
 
 
+# ── T-4096 (18 Nov 2026 07:55: every app container started again in the middle of a backtest rebuild; it took a search of
+# the Windows logs to find the display-driver timeout, LiveKernelEvent 117, 19 s before it, and the same pair at 02:09,
+# 06:10 and 08:32): a restart of the Docker engine or the WSL VM is one incident row that names the Windows events
+# just before it. Seen from the containers themselves: several services run again in their OLD containers (a deploy
+# and the morning start make new ones), started within minutes of each other, later than the last run saw them.
+ENGINE_RESTART_MIN = 3           # services started again together; one alone is a crash or a restart by hand
+ENGINE_RESTART_SPREAD_S = 180
+ENGINE_EVENTS_BEFORE_S = 600     # the Windows events of the 10 minutes before the restart are read
+ENGINE_EVENTS_SHOWN = 4
+_TELLING = ("Windows Error Reporting", "Kernel-Power", "Display", "EventLog", "Hyper-V", "WHEA", "volmgr", "disk", "Ntfs")
+
+
+def engine_restart(now_ids: dict, prev_ids: dict) -> dict | None:
+    """Pure: {"at": epoch of the first start, "services": [...], "started_at": that start as Docker wrote it} when at
+    least ENGINE_RESTART_MIN services run in the same container as on the last run with a later start, within
+    ENGINE_RESTART_SPREAD_S of the first; else None."""
+    again = []
+    for svc, cur in (now_ids or {}).items():
+        old = (prev_ids or {}).get(svc) or {}
+        new, was = _docker_epoch(cur.get("started_at", "")), _docker_epoch(old.get("started_at", ""))
+        if cur.get("id") and cur.get("id") == old.get("id") and new is not None and was is not None and new > was:
+            again.append((new, svc, cur.get("started_at", "")))
+    if len(again) < ENGINE_RESTART_MIN:
+        return None
+    first = min(again)
+    together = sorted(svc for at, svc, _ in again if at - first[0] <= ENGINE_RESTART_SPREAD_S)
+    if len(together) < ENGINE_RESTART_MIN:
+        return None
+    return {"at": first[0], "services": together, "started_at": first[2]}
+
+
+def parse_windows_events(text: str) -> list[dict]:
+    """The lines ``windows_events`` prints ('<epoch>\\t<provider>\\t<id>\\t<level>\\t<message, one line>') as rows. Pure."""
+    rows = []
+    for line in str(text or "").splitlines():
+        parts = line.split("\t", 4)
+        try:
+            rows.append({"at": float(parts[0]), "provider": parts[1].strip(), "id": int(parts[2]),
+                         "level": parts[3].strip(), "message": parts[4].strip()})
+        except (IndexError, ValueError):
+            continue
+    return rows
+
+
+def _event_name(event: dict) -> str:
+    """One event in a few words: its provider and id, and for a Windows Error Reporting row the event it reports
+    ('LiveKernelEvent 117': the name and its first parameter)."""
+    import re
+    name = re.search(r"Event Name:\s*(\S+)", event.get("message") or "")
+    code = re.search(r"\bP1:\s*(\S+)", event.get("message") or "")
+    extra = f" ({name.group(1)}{' ' + code.group(1) if code else ''})" if name else ""
+    return f"{event.get('provider')} {event.get('id')}{extra}"
+
+
+def windows_event_words(events: list[dict] | None, at: float) -> str:
+    """Pure: the Windows events before a restart at ``at`` in one plain sentence: the telling ones first (an error
+    report, power, the display driver, an unexpected shutdown, the disk), then the nearest; each kind once."""
+    if events is None:
+        return "The Windows event logs could not be read."
+    before = [e for e in events if at - ENGINE_EVENTS_BEFORE_S <= e["at"] <= at + 5]
+    if not before:
+        return f"No Windows error, crash or power event in the {ENGINE_EVENTS_BEFORE_S // 60} minutes before it."
+    before.sort(key=lambda e: (not any(t.lower() in e["provider"].lower() for t in _TELLING), at - e["at"]))
+    seen, shown = set(), []
+    for event in before:
+        name = _event_name(event)
+        if name in seen:
+            continue
+        seen.add(name)
+        shown.append(f"{datetime.fromtimestamp(event['at'], IST):%H:%M:%S} {name}")
+        if len(shown) == ENGINE_EVENTS_SHOWN:
+            break
+    more = len({_event_name(e) for e in before}) - len(shown)
+    return "Windows just before it: " + "; ".join(shown) + (f" (and {more} more kinds)" if more > 0 else "") + "."
+
+
+def windows_events(at: float) -> list[dict] | None:   # pragma: no cover - the Windows event logs
+    """The System and Application events of the ENGINE_EVENTS_BEFORE_S before ``at`` that can explain a restart: every
+    critical, error and warning row, Windows Error Reporting (its rows are informational), power and shutdown rows.
+    None when the logs cannot be read (not Windows, PowerShell failed)."""
+    if os.name != "nt":
+        return None
+    script = (
+        f"$from = [DateTimeOffset]::FromUnixTimeSeconds({int(at) - ENGINE_EVENTS_BEFORE_S}).LocalDateTime; "
+        f"$to = [DateTimeOffset]::FromUnixTimeSeconds({int(at) + 5}).LocalDateTime; "
+        "Get-WinEvent -FilterHashtable @{LogName='System','Application'; StartTime=$from; EndTime=$to} -ErrorAction SilentlyContinue | "
+        "Where-Object { $_.Level -in 1,2,3 -or $_.ProviderName -eq 'Windows Error Reporting' -or $_.ProviderName -like '*Kernel-Power*' "
+        "-or $_.Id -in 1074,6005,6006,6008 } | ForEach-Object { $m = ([string]$_.Message) -replace '\\s+', ' '; "
+        "if ($m.Length -gt 400) { $m = $m.Substring(0, 400) }; "
+        "@(([DateTimeOffset]$_.TimeCreated).ToUnixTimeSeconds(), $_.ProviderName, $_.Id, $_.LevelDisplayName, $m) -join [char]9 }; "
+        "exit 0")   # no double quote and no backtick in it; an empty window is exit 0 with no line
+    try:
+        out = hidden_run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True,
+                         text=True, encoding="utf-8", errors="replace", timeout=60, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return parse_windows_events(out.stdout) if out.returncode == 0 else None
+
+
+def engine_restart_step(now_ids: dict, prev_ids: dict, state: dict, new_state: dict, *, events_fn=None,
+                        deploy_note: str = "", mark: tuple[str, float] | None = None) -> list[dict]:
+    """One incident row per restart of the Docker engine or the WSL VM (``engine_restart``), with the Windows events
+    just before it (``events_fn(at)``; None = not read, e.g. a dry run). A deploy's own restart is not one."""
+    mine = dict(state.get("engine_restart") or {})
+    new_state["engine_restart"] = mine
+    found = engine_restart(now_ids, prev_ids)
+    if found is None or found["at"] <= float(mine.get("at") or 0):
+        return []
+    mine["at"] = found["at"]
+    if deploy_note or _planned_by(mark, found["started_at"]):
+        return []
+    events = events_fn(found["at"]) if events_fn is not None else None
+    names = ", ".join(found["services"])
+    return [{"service": "docker-engine", "action": "report",
+             "reason": f"Docker started {len(found['services'])} services again in their old containers at "
+                       f"{datetime.fromtimestamp(found['at'], IST):%H:%M:%S} IST ({names}): the Docker engine or the "
+                       "WSL VM restarted (not a deploy, not a restart by this watchdog). "
+                       + windows_event_words(events, found["at"])}]
+
+
 def stall_reason(inspect: list[dict] | None, prev_ids: dict) -> str:
     """'' unless Docker is not answering: `docker ps` failed, or it lists no container of the stack that ran last time."""
     if inspect is None:
@@ -2144,7 +2264,11 @@ def live_checks_step(conf: dict, state: dict, new_state: dict, now: float, *, bl
 #   OFF_HEAVY off-market AND a job of JOBS_HEAVY_JOBS is running in the jobs container (`docker top`) or due in the
 #             after-close chain (the scheduler state: no final result yet for the chain's session): JOBS_CPUS_HEAVY,
 #             JOBS_MEMORY_HEAVY_MB. Never while Windows uses more than JOBS_HEAVY_WINDOWS_RAM_MAX_PCT of its RAM (or the
-#             use is unknown): it stays OFF_IDLE with one rest-log row per held streak.
+#             use is unknown): it stays OFF_IDLE with one rest-log row per held streak. T-3803: above the ceiling
+#             nothing NEW gets the heavy profile, but a container whose heavy job is RUNNING keeps the limits it has
+#             (lowering its CPUs frees no memory and stopped the rebuild of 17 Nov 14 minutes from its end), and the
+#             ceiling turns a profile back only JOBS_PROFILE_HOLD_MINUTES after the last change (no flip-flop).
+#             The SESSION profile is never held back by either rule.
 # `docker update --cpus --memory --memory-swap` changes only the running container's limits (no restart, no swap: memory
 # and swap equal), the app project's own jobs container only (never the collector's project, never a one-off `docker run`
 # of the jobs image). Memory is lowered only once the container uses less than the new limit (else the next run tries).
@@ -2160,6 +2284,11 @@ JOB_FINAL = ("SUCCESS", "FAILED", "TIMEOUT", "SKIPPED", "DEFERRED")
 # T-3863: CPUs the heavy profile leaves to the live services (ops.conf JOBS_HEAVY_LIVE_CPUS overrides). UNCALIBRATED:
 # the first value (12-CPU market-hours VM -> jobs 10); the owner sets the real one in ops.conf.
 JOBS_HEAVY_LIVE_CPUS_DEFAULT = 2.0
+# T-3803: after a change between OFF_IDLE and OFF_HEAVY, the Windows RAM ceiling does not turn the profile back for this
+# many minutes (ops.conf JOBS_PROFILE_HOLD_MINUTES overrides). UNCALIBRATED: a first value; on 16-17 Nov the RAM use
+# crossed the ceiling and came back within 1-7 minutes eleven times in one night (rest-log.jsonl).
+JOBS_PROFILE_HOLD_MINUTES_DEFAULT = 10.0
+CEILING_HOLD = "windows_ram"   # heavy_target ``held_by``: the heavy profile is held by the Windows RAM ceiling
 
 
 def _conf_number(conf: dict, key: str) -> float | None:
@@ -2212,7 +2341,8 @@ def heavy_target(target: dict, conf: dict, why: str, windows_used_pct: float | N
     if windows_used_pct is None or windows_used_pct > ceiling:
         used = "unknown" if windows_used_pct is None else f"{windows_used_pct:g}%"
         return {**target, "held": f"Windows RAM use {used} is above the {ceiling:g}% ceiling (or unknown): "
-                                  f"jobs stays at {IDLE_PROFILE} although {why}", "heavy_why": why}
+                                  f"jobs stays at {IDLE_PROFILE} although {why}", "heavy_why": why,
+                "held_by": CEILING_HOLD, "ceiling_line": f"Windows memory use is {used} (the ceiling is {ceiling:g}%)"}
     night = _conf_number(conf, "WSL_VM_NIGHT_MEMORY_MB")
     vm_mb, vm_cpus = vm_size if vm_size else (None, None)
     if not night_hold and (vm_mb is None or not vm_cpus):   # T-3863: read the VM, never assume its size
@@ -2426,6 +2556,53 @@ def jobs_container(inspect: list[dict] | None) -> dict | None:
     return None
 
 
+def running_job_kept(target: dict, nano, have_mb: float | None) -> dict | None:
+    """T-3803 (17 Nov 2026 07:49 IST: Windows RAM use crossed its ceiling and the watchdog cut the jobs CPUs to the idle
+    profile under backtest_stale_rebuild at 558 of 758; the rebuild stopped itself and started again a minute later): the
+    target that keeps the container as it is, or None when the rule does not apply. It applies only when the heavy
+    profile is held by the Windows RAM ceiling, a heavy job is RUNNING (``heavy_why`` 'running: ...', docker top) and
+    the container has more than the idle profile now. Lowering the CPU limit under a running pool frees no memory (the
+    workers keep theirs; the memory limit already waits for the use to drop), so keeping it costs Windows nothing and
+    the job ends sooner. A job that is only due gets nothing new above the ceiling, as before. Pure."""
+    why = str(target.get("heavy_why") or "")
+    if target.get("held_by") != CEILING_HOLD or not why.startswith("running:") or not isinstance(nano, int):
+        return None
+    more_cpus = nano > round(target["cpus"] * NANO)
+    more_memory = have_mb is not None and round(have_mb) > round(target["memory_mb"])
+    if not more_cpus and not more_memory:
+        return None
+    cpus = max(nano / NANO, target["cpus"])
+    memory = have_mb if more_memory else target["memory_mb"]
+    line = (f"{target.get('ceiling_line', 'Windows memory use is above its ceiling')} while {why[len('running:'):].strip()} "
+            f"is running: the jobs service keeps its {cpus:g} CPUs / {memory / 1024:.1f} GB so the job can finish. "
+            "Nothing new gets the larger size until the memory use is back under the ceiling.")
+    kept = {k: v for k, v in target.items() if k not in ("held", "held_plain")}
+    return {**kept, "cpus": cpus, "memory_mb": memory, "profile": HEAVY_PROFILE, "phase": f"off-market, {why}",
+            "kept": line}
+
+
+def profile_hold_wait(target: dict, last: object, now: float, conf: dict) -> str:
+    """T-3803: '' or why this change waits. Between OFF_IDLE and OFF_HEAVY only, and only for the Windows RAM ceiling:
+    a lowering the ceiling asks for waits until JOBS_PROFILE_HOLD_MINUTES after the last raise, and a raise waits that
+    long after a lowering the ceiling caused. ``last``: the state's ``jobs_profile`` ({profile, at, by_ceiling}; none =
+    no wait). The SESSION profile, a job that ended and a first heavy job never wait. Pure."""
+    if not isinstance(last, dict) or not isinstance(last.get("at"), (int, float)):
+        return ""
+    pair = (IDLE_PROFILE, HEAVY_PROFILE)
+    if target.get("profile") not in pair or last.get("profile") not in pair or last["profile"] == target["profile"]:
+        return ""
+    by_ceiling = target.get("held_by") == CEILING_HOLD if target["profile"] == IDLE_PROFILE else bool(last.get("by_ceiling"))
+    if not by_ceiling:
+        return ""
+    minutes = _conf_number(conf, "JOBS_PROFILE_HOLD_MINUTES") or JOBS_PROFILE_HOLD_MINUTES_DEFAULT
+    left = minutes * 60 - (now - last["at"])
+    if left <= 0:
+        return ""
+    since = datetime.fromtimestamp(last["at"], timezone.utc).astimezone(IST)
+    return (f"waits: the profile changed to {last['profile']} at {since:%H:%M} IST and the Windows RAM ceiling turns it "
+            f"back only {minutes:g} min after a change")
+
+
 def jobs_cpu_step(inspect: list[dict] | None, state: dict, new_state: dict, conf: dict, now: float, *, blocked: str,
                   dry_run: bool, state_dir: Path, docker=None, schedule_fn=_load_schedule, heavy_fn=None,
                   windows_used_fn=None, memory_used_fn=None, vm_size_fn=None,
@@ -2438,7 +2615,7 @@ def jobs_cpu_step(inspect: list[dict] | None, state: dict, new_state: dict, conf
     heavy memory leaves it to the live services). A change writes one rest-log row; a failed update writes one row per failing streak
     (``new_state['jobs_cpu_failed']``) and is a report line on every run until it works, and nothing else happens to the
     container; a heavy profile held back by the Windows RAM ceiling writes one row per held streak."""
-    for key in ("jobs_cpu_failed", "jobs_heavy_held"):
+    for key in ("jobs_cpu_failed", "jobs_heavy_held", "jobs_heavy_kept", "jobs_profile"):
         if state.get(key) is not None:
             new_state[key] = state[key]
     failed = state.get("jobs_cpu_failed")
@@ -2457,6 +2634,19 @@ def jobs_cpu_step(inspect: list[dict] | None, state: dict, new_state: dict, conf
             target = heavy_target(target, conf, why, windows_used_fn() if windows_used_fn is not None else None,
                                   vm_size_fn() if vm_size_fn is not None else None, night_hold=vm_switch,
                                   live_used_mb=live_used_fn() if live_used_fn is not None else None)
+    host = row.get("HostConfig") or {}
+    nano, memory = host.get("NanoCpus"), host.get("Memory")
+    have_mb = memory / MIB if isinstance(memory, int) and memory > 0 else None
+    kept = running_job_kept(target, nano, have_mb)
+    if kept:   # T-3803: the ceiling holds nothing new, but never shrinks the container under its running heavy job
+        target = kept
+        if not new_state.get("jobs_heavy_kept"):
+            new_state["jobs_heavy_kept"] = True
+            if not dry_run:
+                REST.log_row(state_dir, {"at": at.isoformat(), "event": "jobs_heavy_kept",
+                                         "container": JOBS_CPU_CONTAINER, "reason": kept["kept"]})
+    else:
+        new_state.pop("jobs_heavy_kept", None)
     if not target.get("held"):
         new_state.pop("jobs_heavy_held", None)
     elif not new_state.get("jobs_heavy_held"):
@@ -2464,12 +2654,9 @@ def jobs_cpu_step(inspect: list[dict] | None, state: dict, new_state: dict, conf
         if not dry_run:
             REST.log_row(state_dir, {"at": at.isoformat(), "event": "jobs_heavy_held", "container": JOBS_CPU_CONTAINER,
                                      "reason": target["held"]})
-    host = row.get("HostConfig") or {}
-    nano, memory = host.get("NanoCpus"), host.get("Memory")
     if not isinstance(nano, int):
         return {"action": "none", "reason": "Docker did not report the CPU limit", "want": target["cpus"]}, []
     want_mb = target["memory_mb"]
-    have_mb = memory / MIB if isinstance(memory, int) and memory > 0 else None
     note = {"want": target["cpus"], "have": nano / NANO, "phase": target["phase"], "profile": target["profile"],
             "want_memory_mb": want_mb, "have_memory_mb": have_mb}
     if target.get("held"):
@@ -2478,6 +2665,8 @@ def jobs_cpu_step(inspect: list[dict] | None, state: dict, new_state: dict, conf
         note["held_plain"] = target["held_plain"]
     if target.get("clamped"):
         note["clamped"] = target["clamped"]
+    if target.get("kept"):   # T-3803: said on System > Health with the machine memory row (with_held_line)
+        note["kept"] = note["held_plain"] = target["kept"]
     fit = heavy_fit_line(conf)
     if fit:   # T-3804 review: the ops.conf mismatch itself, one plain line in every report
         note["config"] = fit
@@ -2496,6 +2685,9 @@ def jobs_cpu_step(inspect: list[dict] | None, state: dict, new_state: dict, conf
         new_state.pop("jobs_cpu_failed", None)
         return {"action": "none", "reason": f"already {target['cpus']:g} CPUs ({target['phase']}, {target['profile']})"
                                             + waiting, **note}, []
+    wait = profile_hold_wait(target, state.get("jobs_profile"), now, conf)
+    if wait:   # T-3803: the RAM ceiling turns a profile back only after the hold time (no flip-flop); nothing changes
+        return {"action": "none", "reason": f"{label}: {wait}", "waits": wait, **note}, []
     if dry_run:
         return {"action": "update", "reason": label + waiting, "skipped": "dry run", **note}, []
     run_docker = docker or _docker
@@ -2513,6 +2705,9 @@ def jobs_cpu_step(inspect: list[dict] | None, state: dict, new_state: dict, conf
         error = type(exc).__name__
     if not error:
         new_state.pop("jobs_cpu_failed", None)
+        if change_cpus:   # T-3803: the last profile change and whether the RAM ceiling caused it (profile_hold_wait)
+            new_state["jobs_profile"] = {"profile": target["profile"], "at": now,
+                                         "by_ceiling": target.get("held_by") == CEILING_HOLD}
         REST.log_row(state_dir, {**log, "result": "changed"})
         return {"action": "update", "reason": label + waiting, "result": "changed", **note}, []
     if failed != target["cpus"]:
@@ -2522,6 +2717,22 @@ def jobs_cpu_step(inspect: list[dict] | None, state: dict, new_state: dict, conf
             [{"service": JOBS_CPU_SERVICE, "name": JOBS_CPU_CONTAINER, "action": "report",
               "reason": f"{JOBS_CPU_FAILED} ({note['have']:g} to {target['cpus']:g}, {target['phase']}): {error}; "
                         "the container keeps running as it is"}])
+
+
+DEPLOY_REBUILD_WHY = "the deploy's backtest rebuild starts next"
+
+
+def deploy_rebuild_reason(batches_path: Path | None = None) -> str:
+    """T-4209 (owner 19 Nov 2026: a deploy must not start the backtest rebuild): the reason the heavy profile is granted
+    right after a deploy, or '' when batches.yaml loop.stale_rebuild.on_deploy is false (nothing heavy starts, so the jobs
+    container keeps the market-time target). An unreadable file or a missing key keeps the old behaviour (the reason)."""
+    path = batches_path or Path(__file__).resolve().parents[2] / "core" / "config" / "batches.yaml"
+    try:
+        import yaml
+        on_deploy = ((yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("loop") or {}).get("stale_rebuild", {}).get("on_deploy")
+    except Exception:
+        return DEPLOY_REBUILD_WHY
+    return "" if on_deploy is False else DEPLOY_REBUILD_WHY
 
 
 def jobs_cpus_now(now: float, *, inspect_fn=None, conf: dict | None = None, state_dir: Path = STATE_DIR, docker=None,
@@ -2645,17 +2856,30 @@ def vm_size_warning(total_mb: float | None, conf: dict, expected: dict | None = 
     """T-3379 / T-3804: '' when the VM holds the size of the part of the day (``expected``: rest_cycle.vm_expected,
     {"part", "memory_mb"}; None = the night size, ops.conf WSL_VM_NIGHT_MEMORY_MB), else one warning line: smaller (the
     container limits are budgeted for it) or larger (the session size leaves Windows its room). Unknown or unset = ''.
-    Pure."""
+    ``expected["also_mb"]``: a second size that is right now (after the night's last rest time a stack started by a
+    deploy is already on the session size). ``expected["advice"]`` (T-3804, 19 Nov 2026: the old line said only "did
+    not happen or failed"): () -> what was tried and who acts next and when (rest_cycle.vm_advice), asked only when
+    the size is wrong. Pure but for that call."""
     part = (expected or {}).get("part") or "night"
     try:
         budget = float(str((expected or {}).get("memory_mb") or conf.get("WSL_VM_NIGHT_MEMORY_MB", "")).strip())
     except ValueError:
         return ""
-    if total_mb is None or budget <= 0 or budget - VM_SIZE_SLACK_MB <= total_mb <= budget + REST.VM_SIZE_OVER_MB:
+
+    def fits(size: float) -> bool:
+        return size - VM_SIZE_SLACK_MB <= total_mb <= size + REST.VM_SIZE_OVER_MB
+    also = (expected or {}).get("also_mb")
+    if total_mb is None or budget <= 0 or fits(budget) or (isinstance(also, (int, float)) and fits(float(also))):
         return ""
     key = f"WSL_VM_{part.upper()}_MEMORY_MB"
-    return (f"WSL VM has {round(total_mb)} MB, the {part} size is {key}={round(budget)}: the automatic switch did not "
-            "happen or failed (rest log, vm_size rows); off-market: scripts\\mm.ps1 vm-size")
+    advice = (expected or {}).get("advice")
+    try:
+        said = advice() if callable(advice) else ""
+    except Exception:   # noqa: BLE001 - a warning line never breaks a watchdog run
+        said = ""
+    return (f"WSL VM has {round(total_mb)} MB, the {part} size is {key}={round(budget)}. "
+            + (said or "The automatic switch did not happen or failed (rest log, vm_size rows); off-market, with the "
+                       "stack at rest: scripts\\mm.ps1 vm-size"))
 
 
 def read_vm_meminfo(timeout: float = 15) -> str | None:   # pragma: no cover - a wsl.exe call on Windows
@@ -2768,6 +2992,14 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         actions += ready_actions(rows, cached_ready_reader(state, new_state, ids, now, ready_reader or read_ready))
         actions += lifecycle_actions(ids, prev_ids, _flag_text(state_dir / "maintenance") if paused else "",
                                      deploy_mark(state_dir))
+        try:   # T-4096: a Docker engine / WSL restart is one incident row naming the Windows events before it
+            actions += engine_restart_step(
+                ids, prev_ids, state, new_state, deploy_note=_flag_text(state_dir / "maintenance") if paused else "",
+                mark=deploy_mark(state_dir),
+                events_fn=windows_events if os.name == "nt" and data_root == DATA_ROOT and not dry_run else None)
+        except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
+            actions.append({"service": "docker-engine", "action": "none",
+                            "reason": f"the engine restart check could not run ({type(exc).__name__}: {exc})"[:200]})
         # T-2126: the collector's price stream, in session only (tests: another data root, only with a given reader)
         if freeze_held and not paused and (stream_reader or data_root == DATA_ROOT):
             actions += stream_actions(rows, stream_reader or read_stream)
@@ -2933,8 +3165,10 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     try:   # owner 11 Nov 2026: never breaks a watchdog run; tests (another data root) call neither Docker nor WSL
         real = os.name == "nt" and data_root == DATA_ROOT
         try:   # T-3804: the warning compares with the size of the part of the day
-            expected = REST.vm_expected(datetime.fromtimestamp(now, timezone.utc), conf, _load_schedule(),
-                                        state.get("rest"))
+            at_utc = datetime.fromtimestamp(now, timezone.utc)
+            expected = REST.vm_expected(at_utc, conf, _load_schedule(), state.get("rest"))
+            if expected is not None:   # 19 Nov 2026: a wrong size says what was tried and who acts next, and when
+                expected["advice"] = lambda: REST.vm_advice(at_utc, conf, _load_schedule(), state_dir)
         except Exception:   # noqa: BLE001 - an unreadable schedule: the night size, as before
             expected = None
         heavy_work = heavy_work_step(raw, conf, now, dry_run=dry_run, state_dir=state_dir,
@@ -2984,6 +3218,15 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         except Exception as exc:   # noqa: BLE001
             vm_size_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     rest_incidents += vm_size_note.get("incidents") or []   # the existing alert path (System > Health)
+    if data_root == DATA_ROOT:
+        try:   # T-3804 (19 Nov 2026): a stack that is up on another size before a session morning; never breaks a run
+            vm_size_note["align"] = REST.align_step(
+                state, new_state, conf, now, schedule=_load_schedule(), have_fn=vm_size_live, resting=bool(resting),
+                busy=(f"Docker is not answering ({stalled})" if stalled else "a deploy is running (maintenance flag)"
+                      if paused else f"a deploy holds the deploy lock ({deploying})" if deploying else ""),
+                launch=REST.launch_hidden, state_dir=state_dir, dry_run=dry_run)
+        except Exception as exc:   # noqa: BLE001
+            vm_size_note["align"] = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     if data_root != DATA_ROOT:   # tests: another data root, nothing starts
         nightly_note = {"action": "none", "reason": "not the production data root"}
     else:
@@ -3067,7 +3310,7 @@ def main(argv: list[str] | None = None) -> int:
                          "is the heavy profile); exit 1 when they could not be set")
     args = ap.parse_args(argv)
     if args.jobs_cpus:
-        code, line = jobs_cpus_now(time.time(), heavy_why="the deploy's backtest rebuild starts next",
+        code, line = jobs_cpus_now(time.time(), heavy_why=deploy_rebuild_reason(),
                                    windows_used_fn=windows_used_pct, memory_used_fn=jobs_memory_used_mb,
                                    vm_size_fn=vm_size_live, vm_switch=REST.vm_switch_on(),
                                    live_used_fn=live_containers_used_mb)

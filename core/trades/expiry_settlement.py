@@ -22,7 +22,7 @@ Kite: the leg's last price from the broker (``ltp``) is shown beside a cash sett
 never used in its place. Pure functions: no I/O, no clock (the expiry-day end comes from the caller's session read)."""
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any
 
 from shared.contracts import fo_settlement
@@ -38,6 +38,13 @@ CASH_UNKNOWN = "CASH_SETTLEMENT_UNKNOWN"        # index option: the final settle
 DELIVERY_PENDING = "DELIVERY_PENDING"           # stock option in the money / future: delivery, the broker's leg to come
 SETTLEMENT_PENDING = "SETTLEMENT_PENDING"       # stock option, moneyness not known: exercised or not is the broker's
 FINAL_PRICE_SOURCE = "UNDERLYING_CLOSE_QUOTE"   # the index close: the underlying quote stamped after the day's end
+OFFICIAL_CLOSE_SOURCE = "INDEX_OFFICIAL_CLOSE"  # T-4015: the index's recorded day bar of the expiry day (expiry_close)
+# T-4015: a leg held into expiry with no exit fill is BOOKED at its settlement (the record's close kind and bases)
+EXPIRY_SETTLEMENT = "EXPIRY_SETTLEMENT"
+SETTLED_PNL_BASIS = "EXPIRY_SETTLEMENT_V1"
+ENTRY_CHARGES_ESTIMATE = "ESTIMATE_ENTRY_AS_ONE_ORDER"
+ENTRY_CHARGES_ESTIMATE_NOTE = ("Entry charges are an estimate: this trade's fills were not kept, so its entry is "
+                               "counted as one order at your average price. An expiry has no exit order.")
 BASIS = ("T-3518: a leg held into expiry; index options cash settled at the final settlement price (exercised in the "
          "money at intrinsic, else worthless), exercise STT on a bought option exercised in the money at the dated "
          "costs.yaml rate; stock options and futures settle by delivery from the broker's fills / holdings")
@@ -98,6 +105,12 @@ def final_price(pos: dict, expiry: date, day_end: datetime | None, basis: str) -
         return None, None, (f"the final settlement price basis on {expiry.isoformat()} is {basis}: not read from a quote"
                             if basis != fo_settlement.UNKNOWN else
                             f"no dated final settlement rule is known for {expiry.isoformat()} on this exchange")
+    # T-4015: the index's official close of the expiry day, read from market-data's recorded day bar once
+    # shared.session says the close is known (trades.day_range.official_close), kept on the leg as ``expiry_close``
+    kept = pos.get("expiry_close") if isinstance(pos.get("expiry_close"), dict) else {}
+    official = to_float(kept.get("price"))
+    if official is not None and official > 0 and kept.get("session") == expiry.isoformat():
+        return official, OFFICIAL_CLOSE_SOURCE, None
     quote = pos.get("underlying_quote") if isinstance(pos.get("underlying_quote"), dict) else {}
     price, as_of = to_float(quote.get("ltp")), parse_at(quote.get("as_of"))
     if price is None or price <= 0:
@@ -176,6 +189,60 @@ def settlement_record(pos: dict, *, day_end: datetime | None, costs: dict | None
     if stt is None:
         out["reason"] = f"the exercise STT rate on {expiry.isoformat()} is unknown"
     return out
+
+
+def session_part(pos: dict) -> float | None:
+    """T-4015: what the leg's own part exits booked in its LAST session (the day it expired), beside the quantity
+    still held: the last fills read of that session (``session_realised``, when it held exactly the quantity held
+    now); a leg carried into that session that still holds its whole carried quantity sold nothing in it (0); an OPEN
+    record's own ``realised`` otherwise. Unknown (None): never guessed. Money booked in earlier sessions is the
+    carry-in's (``carry_in.realised_before``), not counted here."""
+    qty = abs(int(to_float(pos.get("quantity")) or 0))
+    carry = pos.get("carry_in") if isinstance(pos.get("carry_in"), dict) else {}
+    current = carry.get("day") or pos.get("session_date")
+    known = pos.get("session_realised") if isinstance(pos.get("session_realised"), dict) else None
+    if known is not None and known.get("session") == current:
+        return to_float(known.get("realised")) if abs(int(to_float(known.get("open_quantity")) or 0)) == qty else None
+    if carry and qty and abs(int(to_float(carry.get("overnight_quantity")) or 0)) == qty:
+        return 0.0
+    return to_float(pos.get("realised")) if pos.get("status") == "OPEN" else None
+
+
+def settled_fields(pos: dict, record: dict | None, at: Any) -> tuple[dict | None, str | None]:
+    """T-4015 / T-3930: the stored fields that BOOK a leg held into expiry with no exit fill at its settlement:
+    (fields, None), or (None, why not). Only a known cash settlement (``record``: exercised in the money at its
+    intrinsic value, or worthless at 0) of a leg whose average entry, quantity and last session's part exits are
+    known. Closed at ``at`` (the end of the contract's trading on its expiry day, shared.session), exit = the
+    settlement price per unit, realised = part exits + (settlement - average entry) x quantity. Charges: the record's
+    own executed orders when its fills are kept (an expiry has no exit order); otherwise the entry as ONE order at the
+    average price, labelled an estimate (``order_values_basis``). The settlement's own charge (exercise STT) stays in
+    the settlement record. Pure."""
+    if record is None or record.get("state") not in (CASH_EXERCISED, EXPIRED_WORTHLESS):
+        return None, (record or {}).get("reason") or "the settlement is not a known cash settlement"
+    when = parse_at(at)
+    avg, qty, part = to_float(pos.get("avg_price")), record.get("quantity"), session_part(pos)
+    side = pos.get("side")
+    if when is None:
+        return None, "the end of the expiry day's trading is not known (calendar unverified)"
+    if avg is None or not qty or side not in ("BUY", "SELL"):
+        return None, "the leg's average entry, side or quantity is unknown"
+    if part is None:
+        return None, "what the leg's part exits booked in its last session is unknown"
+    sign = 1 if side == "BUY" else -1
+    settle = float(record["intrinsic"])
+    realised = round(part + sign * (settle - avg) * qty, 2)
+    fields: dict[str, Any] = {
+        "status": "CLOSED", "closed_at": when.astimezone(timezone.utc).isoformat(), "exit_price": settle,
+        "exit_price_basis": EXPIRY_SETTLEMENT, "close_kind": EXPIRY_SETTLEMENT, "realised": realised,
+        "unrealised": 0.0, "pnl": 0.0, "leg_pnl": realised, "closed_quantity": qty, "pnl_basis": SETTLED_PNL_BASIS,
+        "entry_price": pos.get("entry_price") if to_float(pos.get("entry_price")) is not None else avg}
+    kept = isinstance(pos.get("fill_list"), list) and pos.get("order_values") \
+        and to_float(pos.get("buy_value")) is not None and to_float(pos.get("sell_value")) is not None
+    if not kept:
+        value = round(avg * qty, 2)
+        fields.update(order_values=[value], buy_value=value if sign == 1 else 0.0,
+                      sell_value=0.0 if sign == 1 else value, order_values_basis=ENTRY_CHARGES_ESTIMATE)
+    return fields, None
 
 
 def _physical(out: dict, pos: dict, kind: str) -> dict:

@@ -14,6 +14,14 @@ candle ({at, gap, ref, words}: ``gap`` side-signed, > 0 = the signal holds on th
 * ``EMA`` (a My strategy with an intraday average, EMA or DEMA fast/slow): my_strategies.signal_points, the evaluator's
   own candles and averages.
 
+T-3842 reopened (live 19 Nov 2026: 'Buy NIFTY 1st w DEC 25100 PE' said "Cancelled if NIFTY above 25,141.80"; NIFTY
+closed its minutes above that from 09:38 and the card read Ready until 09:41, the reason came at 09:45, after two
+5-minute candles): a level row's card names the level as what cancels it, so the level is also read on every closed
+1-MINUTE candle (``cancel``: fire.level_points on 1-minute candles, the lane's own refresh step). The first closed
+minute back through it fails the signal (CANCEL_CLOSES: the card's own words, not a tuned count); it holds again only
+on a closed minute ``ready_margin_pct`` clear of the level (the same no-flap margin). The candle rule below still
+applies on top (it can only keep a signal failed longer).
+
 ``walk`` is the one hysteresis rule over those points (the T-3702 spread pattern): the signal fails after
 ``exit_closes`` closed candles in a row with gap <= 0, and holds again only on a closed candle with the gap above
 ``ready_margin_pct`` % of its reference (the level, or the slow average), so it never flaps at the boundary.
@@ -57,6 +65,9 @@ MY_STRATEGY = "my_strategy"   # = fire.MY_STRATEGY (the lane source of a My stra
 # this (or a new alert with none after this long) is not being re-checked: a data row, never Ready (fails closed)
 STALE_AFTER_S = 180.0
 _RANGES = {"exit_closes": (1, 10), "ready_margin_pct": (0, 5)}
+# T-3842 reopened: the card says "Cancelled if <underlying> above / below <level>": the first closed minute through the
+# level is that, in the lane's own 1-minute step (what the card states, not tuned values)
+CANCEL_MINUTES, CANCEL_CLOSES = 1, 1
 
 # idea_id -> {session, kind, state, reason, since, checked_at, judged_to}: the live lane's last re-check of each sent
 # alert of the session (one process: the lane and the Desk passes run in the ideas service)
@@ -193,9 +204,11 @@ def _level_minutes(source: str, params: dict, lane_cfg: dict) -> int:
         else int(lane_cfg["pick_candle_minutes"])
 
 
-async def _points(row: dict, kind: str, deps, day: date, win, at: datetime, lane_cfg: dict, mine) -> list[dict] | None:
-    """The signal's points after its own candle (its kind's module); None: no re-check defined for this setup. Raises
-    LookupError with plain words when it cannot be read."""
+async def _points(row: dict, kind: str, deps, day: date, win, at: datetime, lane_cfg: dict, mine) \
+        -> tuple[list[dict] | None, list[dict] | None]:
+    """(the signal's points after its own candle (its kind's module); None: no re-check defined for this setup, the
+    level's points on closed 1-minute candles; None: the card names no level of its own). Raises LookupError with plain
+    words when it cannot be read."""
     import shared.session
     from ideas.ideas import my_strategies
     from ideas.ideas.option_lane import fire
@@ -207,8 +220,10 @@ async def _points(row: dict, kind: str, deps, day: date, win, at: datetime, lane
         raise LookupError(f"no price series for {root}")
     if kind == LEVEL:
         bars = await deps.bars(token, "1m", win.opened)
-        return fire.level_points(bars, float(row["level"]), str(row["side"]), root,
-                                 _level_minutes(str(row["source"]), deps.params, lane_cfg), win.opened, at, since)
+        level, side = float(row["level"]), str(row["side"])
+        return (fire.level_points(bars, level, side, root, _level_minutes(str(row["source"]), deps.params, lane_cfg),
+                                  win.opened, at, since),
+                fire.level_points(bars, level, side, root, CANCEL_MINUTES, win.opened, at, since))
     strategy = mine.by_family(row.get("family")) if mine is not None else None
     if strategy is None:
         raise LookupError("its setup is no longer in the setups file")
@@ -217,7 +232,7 @@ async def _points(row: dict, kind: str, deps, day: date, win, at: datetime, lane
     warm_from = shared.session.fetch_start(day - timedelta(days=mine.warm_days), schedule=sched)
     closed, today = await asyncio.gather(deps.bars(token, "15m", warm_from), deps.bars(token, "1m", start))
     series = my_strategies.series_of(closed, today, day, sched)
-    return my_strategies.signal_points(strategy, series, at, since)
+    return my_strategies.signal_points(strategy, series, at, since), None
 
 
 async def refresh(at: datetime, deps, holds: dict) -> int:
@@ -267,7 +282,7 @@ async def _refresh(at: datetime, deps, holds: dict, day: date, win, lane_cfg: di
             holds[idea_id] = _entry(day, kind, UNKNOWN, at, "the re-check settings could not be read")
             continue
         try:
-            points = await _points(row, kind, deps, day, win, at, lane_cfg, mine)
+            points, cancel = await _points(row, kind, deps, day, win, at, lane_cfg, mine)
         except LookupError as exc:
             holds[idea_id] = _entry(day, kind, UNKNOWN, at, f"its own signal could not be re-checked: {exc}")
             continue
@@ -280,6 +295,10 @@ async def _refresh(at: datetime, deps, holds: dict, day: date, win, lane_cfg: di
             holds[idea_id] = _entry(day, None, NONE, at)
             continue
         walked = walk(points, rcfg[kind]["exit_closes"], float(rcfg[kind]["ready_margin_pct"]))
+        if cancel is not None:   # the card's own cancel level, minute by minute: it fails first, with its own time
+            minute = walk(cancel, CANCEL_CLOSES, float(rcfg[kind]["ready_margin_pct"]))
+            if not minute["holds"]:
+                walked = minute
         entry = _entry(day, kind, HOLDS_STATE if walked["holds"] else FAILED, at, walked["reason"], walked)
         holds[idea_id] = entry
         done += 1

@@ -105,15 +105,18 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
 /* bars: sectors and movers, each list with one scale for its two sides */
 .sectorBars, .barList { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-rows: minmax(24px, 1fr); align-content: stretch; }
 .sectorBars { grid-auto-rows: minmax(24px, auto); align-content: start; }
-/* T-3799 (owner 17 Nov 2026: "split this card and show it more efficiently"): name | move | count | a small bar; the bar
-   track is at most 30 % of the row, so the words keep the width; a row never wraps */
-.sectorBars li { display: grid; grid-template-columns: minmax(0, 1fr) max-content minmax(3ch, max-content) minmax(12px, 30%); line-height: 1.15; align-items: center; gap: 6px; font-size: var(--f14); min-width: 0; border-top: 1px solid var(--line); white-space: nowrap; }
+/* T-3799 (owner 17 Nov 2026: "split this card and show it more efficiently"): name | move | count | a small bar.
+   T-4144 (live 19 Nov 2026: 'Fina ncial s', 'Capit al Good s'): the name's track had a floor of 0, so a narrow list
+   crushed it and the card's break-word split it by letters. The name's track is never under its longest word and
+   takes three parts of the row's free width to the bar's one (the bar stays the small part, the moves stay lined up);
+   the move and the count keep their own width; a list that cannot hold that stacks under the other (.sideCols) */
+.sectorBars li { display: grid; grid-template-columns: minmax(min-content, 3fr) max-content minmax(3ch, max-content) minmax(12px, 1fr); line-height: 1.15; align-items: center; gap: 6px; font-size: var(--f14); min-width: 0; border-top: 1px solid var(--line); white-space: nowrap; }
 .sectorBars li:first-child .secName { font-weight: 700; }
 .sectorBars li:first-child { border-top: 0; }
 .sectorBars small { font-size: var(--f12); color: var(--dim); text-align: right; padding-left: var(--sp2); border-left: 1px solid var(--line); }   /* T-3882: the company count in its own cell, apart from the move */
 .sectorBars li > .num { text-align: right; white-space: nowrap; }
 .sectorBars[data-stale] { opacity: .7; }
-.secName { white-space: normal; min-width: 0; font-size: var(--f14); }   /* a long sector name wraps between its words and its row grows; it never runs over the move */
+.secName { white-space: normal; overflow-wrap: normal; min-width: 0; font-size: var(--f14); }   /* a long sector name wraps between its words and its row grows; it never runs over the move and is never split inside a word */
 .barTrack i { position: absolute; top: 0; bottom: 0; border-radius: var(--r-label); }
 .barTrack i[data-dir='up'] { background: var(--up); }
 .barTrack i[data-dir='down'] { background: var(--down); }
@@ -123,6 +126,7 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
 .sideCols > div { display: flex; flex-direction: column; flex: 1 1 140px; min-width: min-content; }   /* never narrower than its own rows: the two columns stack instead */
 .sideCols > div:has(.sectorBars) { flex-basis: 190px; }
 .sideCols[data-stale] { opacity: .7; }
+.sideCols > .sideNote { flex: 1 1 100%; margin: 0; }   /* T-4162: the line for a side with no sector, under the one list */
 .barList { flex: 1; }
 /* owner 17 Nov 2026 ("Biggest moves: text and bar overlapping"; 16 Nov: nothing cut off): the name takes the width it
    needs (never shortened, never over the move), the move keeps its own width and the bar takes what is left (none in a
@@ -248,7 +252,18 @@ p.dim { line-height: 16px; }
 .focusRow { display: flex; align-items: stretch; gap: var(--gap); min-width: 0; }
 .focusCol { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); }
 .focusCol[data-span='2'] { flex-grow: 2; }
+/* T-4144 (live 19 Nov 2026, 1707 px: an empty band under Biggest moves, a Sectors card narrower than its column): a
+   card is top-aligned in the page grid (ui.css align-self: start); in this flex column that same rule made each card as
+   narrow as its content, so here it fills the column's width. The spare height of a column goes to the card that can
+   use it: the day chart grows and the lists under it keep their own height; a column without the chart ends flush by
+   its last card as before */
+.focusCol > :global(.ui-card) { align-self: stretch; }
 .focusCol > :global(.ui-card:last-child) { flex: 1 1 auto; }
+.focusCol > :global(.ui-card[data-card='index-today']) { flex: 1 1 auto; }
+.focusCol:has(> :global(.ui-card[data-card='index-today'])) > :global(.ui-card:last-child:not([data-card='index-today'])) { flex: 0 0 auto; }
+/* T-4162 (live 19 Nov 2026: near-empty cards under an index with no company list): a card that only says why it has
+   nothing keeps its own height; it is never stretched into a tall empty box */
+.focusCol > :global(.ui-card[data-state='na']:not([data-card='index-today'])) { flex: 0 0 auto; }
 .focusRow :global(.ui-card) { min-width: 0; }
 .focusRow :global(.ui-card-body) { flex: 1 1 auto; display: flex; flex-direction: column; }
 .focusRow .barList { flex: none; }

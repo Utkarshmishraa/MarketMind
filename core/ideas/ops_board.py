@@ -128,7 +128,9 @@ def _worst(*states: str | None) -> str:
 
 # ── jobs (T-1436) ─────────────────────────────────────────────────────────────────────────────────────────────
 
-JOBS_NO_HTTP_NOTE = "a scheduler, not a web service: no request timings, CPU or memory probe"
+# T-4143 (click audit 17 Nov 2026: "(a scheduler, not a web service: no request timings, CPU or memory probe)" on
+# screen): the same fact in plain words
+JOBS_NO_HTTP_NOTE = "it runs jobs on a timetable and serves no pages, so it has no speed, CPU or memory figures"
 
 
 def jobs_view(rows: list[dict], now: datetime, hold: tuple | None, trading_day: bool,
@@ -140,8 +142,11 @@ def jobs_view(rows: list[dict], now: datetime, hold: tuple | None, trading_day: 
     with a message saying what it is doing - idle by design inside the scheduler's weekday day hold (``hold`` =
     (loop.day_hold_start_ist, first batch slot), config/batches.yaml), or how many jobs are done. ``rows``: batch_health
     job rows (job, session, status): the latest round of each job, as the Nightly jobs count reads them."""
-    from ideas.batch_health import FAILED_STATES
+    from ideas.batch_health import CHAIN_SUMMARY_JOB, FAILED_STATES
     from ideas.clock import IST
+    # T-4164 (live 19 Nov: 'After-close jobs 62 of 62' beside the chain's own '61 of 61'): the chain's closing summary row
+    # is the chain's record, not one of its jobs (the chain summary never counts itself); a failed one stays counted
+    rows = [r for r in rows if not (r.get("job") == CHAIN_SUMMARY_JOB and r.get("status") == "SUCCESS")]
     total = len(rows)
     done = [r for r in rows if r.get("status") == "SUCCESS"]
     failed = [r for r in rows if r.get("status") in FAILED_STATES]
@@ -173,13 +178,21 @@ def jobs_view(rows: list[dict], now: datetime, hold: tuple | None, trading_day: 
             "done": len(done), "total": total, "failed": len(failed)}
 
 
-def jobs_message(jobs: dict[str, Any], failures_24h: int | None) -> str | None:
+def jobs_message(jobs: dict[str, Any], failures_24h: int | None, failed_jobs: list[str] | None = None) -> str | None:
     """T-3468 (live 13 Nov: header 'A job failed' beside '51 of 51 jobs done'): a failed run in the last 24 h makes the
     card WARN even when every job's latest run succeeded, so the card's words say that run too (one source for the
-    state and its words)."""
+    state and its words). T-4143 (live 17 Nov: 'Failed jobs (24 h) 6' beside '1 job(s) failed'): the 24 h figure counts
+    every failed try, the other the jobs whose latest run failed; the words now say both, with the jobs' names
+    (``failed_jobs``: ops_board_history.latest_probe), so the two figures read as one fact."""
     message = jobs.get("message")
-    if failures_24h and jobs.get("state") != "FAILED":
-        return f"{failures_24h} failed job run(s) in the last 24 h; {message}"
+    if not failures_24h:
+        return message
+    names = [str(n) for n in failed_jobs or []]
+    who = f" of {len(names)} job(s) ({', '.join(names[:5])}{' ...' if len(names) > 5 else ''}), every try counted" if names else ""
+    if jobs.get("state") != "FAILED":
+        return f"{failures_24h} failed job run(s) in the last 24 h{who}; {message}"
+    if failures_24h > int(jobs.get("failed") or 0):
+        return f"{message}; {failures_24h} failed run(s) in the last 24 h{who}"
     return message
 
 
@@ -212,13 +225,13 @@ def degradation(current: dict[str, Any] | None, base: dict[str, Any] | None,
         if isinstance(p95, (int, float)) and isinstance(bp95, (int, float)) and bp95 > 0 \
                 and p95 > DEGRADING_RATIO * bp95:
             # T-3809: the slow time first, so a short glance of it ("slow: 0.20 s") is whole, never "vs usual…"
-            reasons.append(f"slow: {_seconds_2sf(p95)} (p95; usually {_seconds_2sf(bp95)}, over {DEGRADING_RATIO:g}x "
+            reasons.append(f"slow: {_seconds_2sf(p95)} (1 in 20 replies took longer; usually {_seconds_2sf(bp95)}, over {DEGRADING_RATIO:g}x "
                            f"the {BASELINE_DAYS}-day same-hour baseline)")
         requests = _requests(current)
         rate = (int(current.get("errors") or 0) / requests) if requests else 0.0
         brate = base.get("rate_5xx") or 0.0
         if rate > DEGRADING_RATIO * max(brate, ERROR_RATE_FLOOR):
-            reasons.append(f"5xx rate {rate:.2%} is over {DEGRADING_RATIO:g}x the baseline "
+            reasons.append(f"server errors are {rate:.2%} of replies, over {DEGRADING_RATIO:g}x the baseline "
                            f"({brate:.2%}, floor {ERROR_RATE_FLOOR:.0%})")
     if freshness and freshness.get("over_budget"):
         reasons.append(f"data is {freshness.get('age_seconds')} s old (budget {freshness.get('budget_seconds'):g} s)")
@@ -282,8 +295,11 @@ def build_card(card: str, label: str, service: str, probe_name: str | None, *, s
         "restarts_24h": restarts_24h,
         "stack_restarts_24h": stack_restarts_24h,   # deploys / Docker restarts of the whole stack, not this service's
         "batch_failures_24h": probe.get("batch_failures_24h") if card == "jobs" else None,
-        **({"message": jobs_message(jobs, probe.get("batch_failures_24h")), "jobs_state": jobs.get("state")}
+        # T-4143: the jobs those failed runs belong to (names) and the jobs whose latest run failed, for one honest count
+        **({"batch_failed_jobs_24h": probe.get("batch_failed_jobs_24h"), "jobs_failed_now": jobs.get("failed")}
            if card == "jobs" and jobs else {}),
+        **({"message": jobs_message(jobs, probe.get("batch_failures_24h"), probe.get("batch_failed_jobs_24h")),
+            "jobs_state": jobs.get("state")} if card == "jobs" and jobs else {}),
         # Hourly mean latency, oldest first; null = no request that hour. sparkline_detail has the counts too.
         "sparkline": ([p["mean_ms"] for p in hist["sparklines"][service]] if service in hist.get("sparklines", {})
                       else [None] * SPARKLINE_HOURS),

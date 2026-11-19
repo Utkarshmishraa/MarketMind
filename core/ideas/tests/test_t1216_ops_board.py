@@ -87,7 +87,7 @@ async def test_degrading_flags_only_when_last_hour_exceeds_1_5x_the_baseline(sto
                "SERVER": {"sample_size": 5, "errors": 5, "p50_ms": 9000, "p95_ms": 9000}}       # too few to judge
     board = await make_board(store, metrics, ai_down).get()
     orch, tracker, server = card(board, "ideas"), card(board, "trades"), card(board, "broker")
-    assert orch["degrading"] and orch["degrading_reasons"][0].startswith("slow: 0.16 s (p95; usually 0.")   # T-1533: 2 s.f.; T-3809: the time first
+    assert orch["degrading"] and orch["degrading_reasons"][0].startswith("slow: 0.16 s (1 in 20 replies took longer; usually 0.")   # T-1533: 2 s.f.; T-3809: the time first
     assert "ms" not in orch["degrading_reasons"][0]
     assert not tracker["degrading"] and tracker["baseline_comparable"]
     assert not server["degrading"] and not server["baseline_comparable"]
@@ -118,7 +118,7 @@ async def test_error_rate_and_freshness_over_budget_also_flag(store, monkeypatch
         return stale
     b.status_get = status_get
     board = await b.get()
-    assert card(board, "trades")["degrading"] and "5xx rate" in card(board, "trades")["degrading_reasons"][0]
+    assert card(board, "trades")["degrading"] and "server errors are" in card(board, "trades")["degrading_reasons"][0]
     assert card(board, "ideas")["degrading"] and card(board, "ideas")["freshness"]["over_budget"]
 
 

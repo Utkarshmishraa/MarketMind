@@ -8,7 +8,9 @@ import {ideaContractWords} from '@/lib/chart-history';
 import {positionPriceStatus} from '@/lib/live-prices';
 import {levelName} from './display';
 import {CLOSED_CHIP} from '@/lib/data-freshness';
-import {INTERVAL_SECONDS, contractLabel, fmtQty, istHM, lastCandlesRows, readoutText, timeframeLabel} from './model';
+import {INTERVAL_SECONDS, contractLabel, fmtQty, isIntraday, istDate, istHM, lastCandlesRows, readoutText, timeframeLabel} from './model';
+import {changeFromOpen} from './chart-kpis';
+import {dayWords} from '@/lib/ist-format';
 import styles from './LiveChart.module.css';
 
 const LINE_STYLE_CSS = ['solid', 'dotted', 'dashed', 'dashed', 'dotted'];
@@ -56,7 +58,8 @@ export function LevelsCard({onFocusLevel, lines, mineNotes, hasTrade, show, why,
   );
 }
 
-export function HighLowCard({facts, timeframe, loading = false, closed = false}) {
+export function HighLowCard({facts, price = null, timeframe, loading = false, closed = false, today = null}) {
+  const move = changeFromOpen(facts, price, closed ? null : today);   // T-4169: today's date: an earlier session has no change from today's open   // T-3997: the same price and rule as the Price now tile
   return (
     <section className={styles.card} aria-labelledby="live-chart-sess" data-testid="live-chart-session-facts">
       {/* UI WP-2 (spec CH2): off-market the last session's values, labelled with the one closed words */}
@@ -65,9 +68,11 @@ export function HighLowCard({facts, timeframe, loading = false, closed = false})
         <dl className={`${styles.kv} fit-grid`}>
           <div><dt>High / low</dt><dd className={styles.num}>{fixed(facts.high)} / {fixed(facts.low)}</dd></div>
           <div><dt>Range</dt><dd className={styles.num}>{fixed(facts.range)}</dd></div>
-          <div><dt>From open</dt><dd className={styles.num} data-dir={facts.change > 0 ? 'up' : facts.change < 0 ? 'down' : undefined}>
-            {signedNumber(facts.change)}{facts.pct === null ? '' : ` (${signedNumber(facts.pct, 2, '%')})`}</dd></div>
-          <div><dt>Candles</dt><dd className={styles.num}>{facts.candles} · {istHM(facts.firstTime)}–{istHM(facts.lastTime + (INTERVAL_SECONDS[timeframe] || 0))}</dd></div>
+          <div><dt>From open</dt><dd className={styles.num} data-testid="live-chart-from-open" title="From the session open to the price now, as the Price now tile" data-dir={move?.change > 0 ? 'up' : move?.change < 0 ? 'down' : undefined}>
+            {move ? `${signedNumber(move.change)}${move.pct === null ? '' : ` (${signedNumber(move.pct, 2, '%')})`}` : '—'}</dd></div>
+          {/* T-3990: day and week candles have no time of day; their candles are named by date */}
+          <div><dt>Candles</dt><dd className={styles.num}>{facts.candles} · {isIntraday(timeframe) ? `${istHM(facts.firstTime)}–${istHM(facts.lastTime + INTERVAL_SECONDS[timeframe])}`
+            : dayWords(istDate(facts.lastTime))}</dd></div>
         </dl>
       )}
     </section>

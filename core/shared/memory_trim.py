@@ -90,12 +90,34 @@ def sqlite_mb() -> dict:
     return {"sqlite_mb": round(fn() / 1e6, 1)}
 
 
-def start_periodic(seconds: float, name: str) -> threading.Event:
-    """A service with no pass of its own: one daemon thread trims every ``seconds`` until the returned event is set."""
+def sqlite_soft_heap_limit(limit_bytes: int | None = None) -> int | None:
+    """T-4043: SQLite's soft heap limit for the whole process (sqlite3_soft_heap_limit64,
+    https://sqlite.org/c3ref/hard_heap_limit64.html: global, all connections together; past it SQLite frees page caches it
+    can). Sets it when ``limit_bytes`` is given (0 = no limit); returns the limit in force, bytes, or None where the library
+    cannot be opened by name (the images and the WSL environment can)."""
+    try:
+        fn = ctypes.CDLL("libsqlite3.so.0").sqlite3_soft_heap_limit64
+    except (OSError, AttributeError):
+        return None
+    fn.restype, fn.argtypes = ctypes.c_int64, [ctypes.c_int64]
+    if limit_bytes is not None:
+        fn(int(limit_bytes))
+    return int(fn(-1))
+
+
+def start_periodic(seconds: float, name: str, after=None) -> threading.Event:
+    """A service with no pass of its own: one daemon thread trims every ``seconds`` until the returned event is set.
+    T-4043: ``after`` (optional, no arguments) is called once after each trim, on that thread; an error in it is logged
+    and never stops the thread. A service whose follow-up work belongs on its event loop hands it over there."""
     stop = threading.Event()
 
     def run() -> None:
         while not stop.wait(seconds):
             trim()
+            if after is not None:
+                try:
+                    after()
+                except Exception as exc:  # noqa: BLE001 - the periodic thread never stops on a follow-up's error
+                    _log.warning("memory_trim_follow_up_failed error=%s", type(exc).__name__)
     threading.Thread(target=run, name=f"{name}-memory-trim", daemon=True).start()
     return stop

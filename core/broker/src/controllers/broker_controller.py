@@ -22,6 +22,20 @@ def _kite_account(account: str | None) -> str | None:
     except kite_auth_service.UnknownAccount as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
+def _one_kite_account(choice: str | None) -> str | None:
+    """T-3854: the ONE Kite account a fills read or a Console import is for: the page's choice (a, b or a registered
+    id; none: the main book's, kite_session.account_scope), as ``_kite_account`` names it (None = the primary account).
+    Both, or anything else, is a 422: a fill belongs to one account."""
+    from shared.contracts import kite_session
+    try:
+        ids = kite_session.account_scope(choice)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    if len(ids) != 1:
+        raise HTTPException(422, "pick one Kite account: a fill belongs to one account")
+    return _kite_account(ids[0])
+
+
 @router.get('/kite/dashboard/indices')
 def dashboard_indices():
     """T-965: the index CATALOGUE (which NSE indices exist and which have a verified member list), returned as
@@ -457,12 +471,15 @@ def kite_margins(account: str | None = Query(default=None, max_length=16)):
 
 
 @router.get('/kite/trades/history')
-def personal_trade_history(from_: date = Query(alias='from'), to: date = Query()):
-    """Stored fills (daily capture + Console imports) with same-day FIFO closed pairs."""
+def personal_trade_history(from_: date = Query(alias='from'), to: date = Query(),
+                           account: str | None = Query(default=None, max_length=16)):
+    """Stored fills (daily capture + Console imports) with same-day FIFO closed pairs. T-3854: of ``?account=`` (a, b
+    or a registered id; none: the main book's), read under that account's own identity; the answer names it."""
     from src.services import broker_positions as bp, tradebook_import
+    which = _one_kite_account(account)
     try:
-        account = bp.resolve_account()
-        return tradebook_import.history(from_, to, account)
+        return {**tradebook_import.history(from_, to, bp.resolve_account(account=which)),
+                "account": which or bp.kite_auth_service.PRIMARY_ACCOUNT}
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
     except (bp.KiteSessionInvalid, bp.KiteUnconfigured, bp.KiteUnavailable) as error:
@@ -473,15 +490,19 @@ from fastapi import File, UploadFile
 
 
 @router.post('/kite/tradebook/import')
-async def personal_tradebook_import(file: UploadFile = File(...)):
-    """Zerodha Console tradebook CSV -> broker_fills (dedup by trade_id). Cross-site guard applies (POST)."""
+async def personal_tradebook_import(file: UploadFile = File(...), account: str | None = Query(default=None, max_length=16)):
+    """Zerodha Console tradebook CSV -> broker_fills (dedup by trade_id). Cross-site guard applies (POST). T-3854: the
+    file is filed under ``?account=`` (a, b or a registered id; none: the main book's), that account's own identity;
+    the answer names it."""
     import asyncio
     from src.services import broker_positions as bp, tradebook_import
+    which = _one_kite_account(account)
     limit = int(bp._env_float('TRADEBOOK_IMPORT_MAX_BYTES', 5 * 1024 * 1024))
     content = await file.read(limit + 1)
     try:
-        account = await asyncio.to_thread(bp.resolve_account)
-        return await asyncio.to_thread(tradebook_import.import_tradebook, content, account)
+        owner = await asyncio.to_thread(lambda: bp.resolve_account(account=which))
+        return {**await asyncio.to_thread(tradebook_import.import_tradebook, content, owner),
+                "account": which or bp.kite_auth_service.PRIMARY_ACCOUNT}
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
     except (bp.KiteSessionInvalid, bp.KiteUnconfigured, bp.KiteUnavailable) as error:

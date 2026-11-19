@@ -70,18 +70,26 @@ describe('the shared rule: the last answer stays, marked, until the new choice a
   });
 });
 
-describe('Home: every index chip draws the same cards in the same order', () => {
+describe('Home: every index chip with a company list draws the same cards in the same order', () => {
   const ids = cards => cards.map(c => c.id);
   const reference = ids(cardsOf('NIFTY'));
   for (const index of ['ALL', ...INDEX_ROOTS]) {
-    it(`${index}: the cards of NIFTY 50, in its order`, () => {
+    it(`${index}: the cards of NIFTY 50, in its order; without a company list the map's card says so once`, () => {
       const cards = cardsOf(index);
-      expect(ids(cards)).toEqual(reference);
       const listed = index === 'ALL' || LISTED.has(index);
-      for (const c of cards.filter(c => ['moves', 'sectors', 'heat'].includes(c.id))) {
-        if (listed) expect(c.state, c.id).not.toBe('na');
-        else expect(c.reason, c.id).toBe(`${INDEX_LIST.find(i => i.symbol === index).label} has no company list recorded yet`);
+      if (listed) {
+        expect(ids(cards)).toEqual(reference);
+        for (const c of cards.filter(c => ['moves', 'sectors', 'heat'].includes(c.id))) expect(c.state, c.id).not.toBe('na');
+        return;
       }
+      // T-4162 (live 19 Nov 2026: three near-empty cards with the same line): the day card and Events keep their places,
+      // the map's card says the list is missing, once; no Biggest moves or Sectors card
+      // T-4056 (reopened live 19 Nov: 11 / 9 cards by chip): the same cards in the same order, Biggest moves and Sectors
+      // keep their places with a short line; the map's card says the list is missing, once
+      expect(ids(cards)).toEqual(reference);
+      const said = cards.filter(c => c.state === 'na');
+      expect(said.map(c => c.id)).toEqual(['moves', 'sectors', 'heat']);
+      expect(said.find(c => c.id === 'heat').reason).toMatch(new RegExp(`^${INDEX_LIST.find(i => i.symbol === index).label} has no company list recorded yet`));
     });
   }
   it('an index of one sector names its sector in one line', () => {

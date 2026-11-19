@@ -17,6 +17,14 @@ from backtest.core import input_guard
 from jobs import loop
 from jobs.loop import IST, LoopState, due_actions
 
+
+@pytest.fixture(autouse=True)
+def _rebuild_on_deploy_switch_on(monkeypatch):
+    """Owner 19 Nov 2026: batches.yaml ships loop.stale_rebuild.on_deploy false; these tests check the plan that applies
+    with the switch ON (the other path: jobs/tests/test_owner_19nov_rebuild_switch.py)."""
+    import dataclasses
+    monkeypatch.setattr(loop, "SCHEDULE", dataclasses.replace(loop.SCHEDULE, rebuild_on_deploy=True))
+
 WINDOW = datetime(2026, 11, 18, 8, 5, tzinfo=IST)       # the re-read of Tue 17 Nov is due (08:03 to the pre-open)
 INCIDENT = datetime(2026, 11, 18, 7, 43, 54, tzinfo=IST)
 IN_SESSION = datetime(2026, 11, 18, 10, 30, tzinfo=IST)

@@ -7,11 +7,10 @@ import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
 import {candleSession} from '@/lib/market-day';
 import {hmText} from '@/lib/market-calendar';
-import {ageLabel} from '@/lib/ist-format';
 import {chartKpis} from './chart-kpis';
 import PairedChart from './PairedChart';
-import {INTERVAL_SECONDS, istHM, timeframeLabel} from './model';
-import {whyTexts} from './teaching';
+import {inFreeze, lastCandleText, timeframeLabel} from './model';
+import {freezeFooter, whyTexts} from './teaching';
 import {SHOW_DEFAULT} from './display';
 import {learnNotes, toolbarButtons, trendReasonFor} from './toolbar-model';
 import {CandleTable, Help, HighLowCard, IdeasCard, LevelsCard, TradeCard} from './ChartCards';
@@ -25,13 +24,13 @@ const EMPTY_KINDS = new Set(['none', 'weekend', 'holiday', 'early', 'unverified'
 const KEYS_HINT = 'Ctrl + wheel or a click then wheel zooms · drag back for older candles · arrows step one candle · Esc releases';
 
 function Stage({d, p, view, show, shownLines, session}) {
-  const candleAge = session && Number.isFinite(p.nowMs) ? ageLabel(p.nowMs / 1000 - (session.lastTime + (INTERVAL_SECONDS[p.timeframe] || 0)), p.nowMs) : '';
   const panes = PANE_IDS.filter(id => p.indOn[id] && d.rules.other.ok).length;
   const single = {mode: 'single', single: {symbol: view.chartSymbol, exchange: view.exchange || null, label: view.title, index: Boolean(d.indexSeries)}};
   return (
     <div className={styles.stage} data-testid="live-chart-stage">
       {session ? <span className={styles.candleAge} data-testid="live-chart-candle-age" title="When the newest closed candle ended">
-        last candle {istHM(session.lastTime + (INTERVAL_SECONDS[p.timeframe] || 0))}{candleAge ? ` · ${candleAge} ago` : ''}</span> : null}
+        {lastCandleText(session.lastTime, p.timeframe, Number.isFinite(p.nowMs) ? p.nowMs / 1000 : null,
+          {today: d.phase?.date || null, waiting: d.age?.tone !== 'CLOSED'})}</span> : null}
       {d.behind && !d.empty ? <p className={`${styles.banner} ${styles.slim} ${styles.emptyOverlay}`} data-kind="frozen" role="alert" data-testid="live-chart-behind"
         title={p.behind?.detail || undefined}>Today&apos;s candles not read: {p.behind?.reason || 'only earlier sessions came back'}. Showing up to {d.behind}.</p> : null}
       {d.empty ? <div className={`${styles.banner} ${styles.slim} ${styles.emptyOverlay}`} data-kind={d.empty.kind} data-testid="live-chart-empty" role={d.empty.kind === 'kite' ? 'alert' : d.empty.kind === 'error' ? undefined : 'status'}>
@@ -59,9 +58,10 @@ function Below({d, p, view, why, notes}) {
     <div className={styles.below} data-testid="live-chart-below">
       <div className={styles.readoutRow}>
         <p className={styles.readout} aria-live="polite" data-testid="live-chart-readout" title={KEYS_HINT}>{p.readout || '\u00a0'}</p>{/* UI WP-2 (spec CH9): the keys hint lives in Help, not on the face */}
-        <p className={styles.legend} data-testid="live-chart-legend"><span className={styles.num}>{view.chartSymbol} · {timeframeLabel(p.timeframe)} · {d.legend}</span>
+        <p className={styles.legend} data-testid="live-chart-legend"><span className={styles.num} title={view.chartSymbol}>{view.title || view.chartSymbol} · {timeframeLabel(p.timeframe)} · {d.legend}</span>
           {' '}<Help label="forming candle" text={why.forming} />{d.weekly ? <> <Help label="week candles" text={why.weekly} /></> : null}</p>
         <button type="button" className={`${styles.btn} ${styles.inlineBtn}`} aria-expanded={p.showTable} onClick={p.onToggleTable}>Last 20 candles</button>
+        {p.chainLink ? <a href={p.chainLink.href} data-testid="live-chart-chain-link">{p.chainLink.label}</a> : null}
         <details className={styles.about} data-testid="live-chart-about">
           <summary>Help</summary>
           <p className={styles.learn} data-testid="live-chart-keys">Click the chart, then ← → steps one candle. {KEYS_HINT}.</p>
@@ -76,7 +76,7 @@ function Below({d, p, view, why, notes}) {
         data-oi-state={p.oi.state} data-oi-stale={p.oi.stale ? 'true' : undefined} data-oi-closed={p.oi.closed ? 'true' : undefined}>{p.oi.note}</div> : null}
       {d.closedNote ? <div className={styles.banner} data-kind="info" role="status">{d.closedNote}</div> : null}
       {z ? <p className={styles.freeze} data-testid="live-chart-freeze"><span className={styles.hatch} aria-hidden="true" />
-        {z.endsAtNow ? `Frozen ${z.startText}–now: closing auction` : `Closing auction ${z.startText}–${z.endText}: hatched candles`}{' '}<Help label="closing auction" text={why.frozen} /></p> : null}
+        {freezeFooter(z, d.closed.filter(c => inFreeze(c, [z])).length)}{' '}<Help label="closing auction" text={why.frozen} /></p> : null}
       {p.showTable ? <CandleTable closed={d.closed} timeframe={p.timeframe} indexSeries={d.indexSeries} /> : null}
     </div>
   );
@@ -91,7 +91,8 @@ export const contextWaits = d => d?.empty?.kind === 'loading';
 export function ChartsView(p) {
   const {d, view} = p;
   const [sideOpen, setSideOpen] = useState(false);
-  const why = whyTexts({freezeStart: hmText(d.times?.indexFrozen?.[0] ?? d.times?.auction?.[0]), freezeEnd: hmText(d.times?.indexFrozen?.[1] ?? d.times?.auction?.[1]), foClose: hmText(d.times?.foCont?.[1])});
+  const why = whyTexts({freezeStart: hmText(d.times?.indexFrozen?.[0] ?? d.times?.auction?.[0]), freezeEnd: hmText(d.times?.indexFrozen?.[1] ?? d.times?.auction?.[1]), foClose: hmText(d.times?.foCont?.[1]),
+    auctionStart: hmText(d.times?.auction?.[0]), auctionEnd: hmText(d.times?.auction?.[1])});
   const show = p.show || SHOW_DEFAULT;
   const shownLines = p.shownLines || d.lines;
   const firstLoad = d.empty?.kind === 'loading' || (d.closed.length > 0 && p.painted === false);
@@ -112,7 +113,7 @@ export function ChartsView(p) {
           <Toolbar pick={<PickBar indices={p.indices} selectedKey={p.selectedKey} onSelect={p.onSelect} stockValue={p.stockValue} onStockChange={p.onStockChange}
             onStockSubmit={p.onStockSubmit} onStockClear={p.onStockClear} stockRef={p.stockRef} stockChoices={p.stockChoices} stockListLoading={p.stockListLoading}
             stockListError={p.stockListError} onStockPick={p.onStockPick} />} d={d} liveStatus={p.liveStatus} range={p.range} onRange={p.onRange} timeframe={p.timeframe}
-            onTimeframe={p.onTimeframe} loading={p.loading} onRefresh={p.onRefresh} buttons={buttons} onToggle={p.onToggle} />
+            onTimeframe={p.onTimeframe} switchNote={p.switchNote} loading={p.loading} onRefresh={p.onRefresh} buttons={buttons} onToggle={p.onToggle} />
           <div className={styles.grid}>
             <ChartRail sections={p.sections} selectedKey={p.selectedKey} onSelect={p.onSelect} currentWatchItem={p.currentWatchItem}
               manualWatchMessage={p.manualWatchMessage} onAddCurrentToWatch={p.onAddCurrentToWatch} onRemoveFromWatch={p.onRemoveFromWatch} />
@@ -120,14 +121,14 @@ export function ChartsView(p) {
               <Stage d={d} p={p} view={view} show={show} shownLines={shownLines} session={session} />
               <Below d={d} p={p} view={view} why={why} notes={learnNotes(buttons, why)} />
             </section>
-            <aside className={`${styles.context} ${styles.side}`} aria-label="Context" data-side="context" data-folded={sideOpen ? undefined : 'true'}>
+            <aside className={`${styles.context} ${styles.side} ui-side-scroll`} aria-label="Context" data-side="context" data-folded={sideOpen ? undefined : 'true'}>
               <button type="button" className={styles.sideFold} aria-expanded={sideOpen} onClick={() => setSideOpen(v => !v)}>Levels, high-low and ideas</button>
               {contextLoading ? <div className={styles.contextLoading} data-testid="live-chart-context-loading" role="status" aria-busy="true">
                 {[['Levels', 2], ['High-low', 2], ['Ideas on this chart', 1]].map(([title, lines]) => (
                   <section key={title} className={styles.card} data-loading-card={title}><h2 className={styles.cardHead}>{title}</h2><Loading label={`Loading ${title.toLowerCase()}`} lines={lines} /></section>))}
               </div> : null}
               <LevelsCard show={show} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={Boolean(view.trade)} why={why} loading={contextLoading} />
-              <HighLowCard facts={session} timeframe={p.timeframe} loading={contextLoading} closed={d.age?.tone === 'CLOSED'} />
+              <HighLowCard facts={session} price={d.lastPrice} timeframe={p.timeframe} loading={contextLoading} closed={d.age?.tone === 'CLOSED'} today={d.intraday ? d.phase?.date || null : null} />
               <ChartMoodCard symbol={view.chartSymbol} />
               <IdeasCard ideas={p.symbolIdeas || []} loading={Boolean(p.symbolIdeasLoading)} problem={p.ideasProblem || ''} />
               {/* last: your leg joins when the positions answer, so its arrival moves no card above it */}

@@ -206,6 +206,7 @@ _cache: dict[str, dict] = {}
 def clear_cache() -> None:
     _cache.clear()
     _legs_cache.clear()
+    _legs_said["state"] = OK
 
 
 async def today_report(kite, now=time.monotonic, account: str | None = None) -> dict:
@@ -282,6 +283,7 @@ def modelled_only(orders: list[dict], costs: dict) -> dict:
 
 
 _legs_cache: dict[tuple, dict] = {}
+_legs_said = {"state": OK}   # T-3858: the last legs state logged (a login-needed state is said once)
 
 
 async def legs_report(kite, orders: list[dict], *, switched_off: bool = False, now=time.monotonic) -> dict:
@@ -303,7 +305,15 @@ async def legs_report(kite, orders: list[dict], *, switched_off: bool = False, n
         if len(_legs_cache) >= CACHE_MAX:   # bounded: a handful of strategies are asked at a time
             _legs_cache.clear()
         _legs_cache[key] = {"at": now(), "rows": kite_rows, "state": state}
-        (log.info if state == OK else log.warning)("kite_charges_legs status=%s", state)
+        # T-3858 (live 17 Nov 04:38-06:59, Kite logged out: about 50 of these warnings, 6-7 per strategy-workbench
+        # rebuild, one per leg set): a "Kite login needed" answer is ONE state, said once when it starts (the rule of
+        # basket_margin, T-3641); every repeat until an answer comes back is debug only. The rejected token reaches
+        # Kite at most once per REJECTED_TOKEN_RECHECK_S however many leg sets ask at once (market_data/kite.py).
+        if state == SESSION_INVALID and _legs_said["state"] == SESSION_INVALID:
+            log.debug("kite_charges_legs status=%s", state)
+        else:
+            (log.info if state == OK else log.warning)("kite_charges_legs status=%s", state)
+        _legs_said["state"] = state
     entry = "each leg once at its price (the entry side; the exit is charged again when it happens)"
     if kite_rows is not None:
         value = {**compare(orders, kite_rows, costs), "source": SOURCE,

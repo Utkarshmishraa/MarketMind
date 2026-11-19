@@ -52,8 +52,10 @@ def reported_line(job: str, value: Any) -> str:
 class Relay:
     """Feed it the job's stdout lines; it returns the lines to print. ``close`` ends the run."""
 
-    def __init__(self, job: str, detail_path: Path | None) -> None:
-        self.job, self.path, self.wanted = job, detail_path, detail_path is not None
+    def __init__(self, job: str, detail_path: Path | None, closing_line: bool = True) -> None:
+        # closing_line False (T-3872, the jobs loop's own short actions, some every 30 minutes): the raw output is
+        # kept the same way, but the run does not end with the line naming the file
+        self.job, self.path, self.wanted, self.closing_line = job, detail_path, detail_path is not None, closing_line
         self.block: list[str] = []
         self.kept = 0
         self._opened = False
@@ -107,6 +109,8 @@ class Relay:
         if self.block:   # an unfinished block: as printed
             out += "".join(self.block).splitlines()
             self.block = []
+        if self.kept and self.path and not self.closing_line:
+            return out
         if self.kept and self.path:
             out.append(f"Job {job_words(self.job)}: its raw output is kept in {self.path}")
         elif self.kept and self.wanted:

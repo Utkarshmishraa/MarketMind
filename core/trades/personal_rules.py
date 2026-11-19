@@ -140,6 +140,35 @@ def _superseded_carry_close(pos: dict, today: str, carried_today: set) -> bool:
         return False
     session = pos.get("session_date") or _parse(pos["first_seen"]).astimezone(IST).date().isoformat()
     return session < today
+
+
+def entered_on(pos: dict, leg: dict) -> bool | None:
+    """T-4203: is ``leg`` (a fills leg of the pass) the leg the stored record ``pos`` was entered on? True / False when
+    the record is of a leg entered on a fill (``opened_at_basis`` FIRST_FILL) and its first fill is known to be the
+    leg's (a carried leg has none, so it is never an entry of today); None when the record keeps no entry time of its
+    own (a carried record, one first seen by the tracker): then only the leg number says."""
+    if pos.get("opened_at_basis") != "FIRST_FILL":
+        return None
+    opened = _parse(pos.get("opened_at"))
+    if opened is None:
+        return None
+    entry = None if leg.get("carried") else _parse(leg.get("entry_at"))
+    return entry == opened
+
+
+def own_leg(pos: dict, legs: list[dict], status: str) -> dict | None:
+    """T-4203 (live 19 Nov: NIFTY 25150 CE, four closed records of one close): the leg of ``status`` (OPEN | CLOSED) on
+    the record's side that the stored record IS. A record is its leg by the leg's entry fill when it has one: a
+    book-day read gone wrong (T-4013) had renumbered the open re-entry's record leg 1 (the carried leg's number), and
+    closing it by that number gave it the carried leg's entry, exit and fills while its own closed leg was backfilled as
+    a second record. So: the leg entered on the record's own first fill, else the leg of its number only when that leg
+    is not known to be another one (``entered_on``); None when neither."""
+    sided = [leg for leg in legs if leg["status"] == status and leg["side"] == pos.get("side")]
+    same = next((leg for leg in sided if entered_on(pos, leg)), None)
+    if same is not None:
+        return same
+    return next((leg for leg in sided if leg["leg_no"] == pos.get("leg_no") and entered_on(pos, leg) is not False),
+                None)
 _MINUS = "−"
 
 
@@ -259,7 +288,7 @@ def _verdict(p: dict) -> dict | None:
     # a target reached earlier stays reached when the price comes back below it (the recorded TARGET_n_HIT)
     reached = max(sum(1 for t in targets if s * (ltp - t) >= 0), min(hits["targets_hit"], len(targets)))
     avg = parse_number(p.get("avg_price"))
-    if reached > 0 and avg is not None and s * (targets[reached - 1] - avg) <= 0:
+    if reached > 0 and under_average(targets[reached - 1], avg, s):
         return _under_average(p, targets, avg, s, active)
     if targets and reached == len(targets):
         return {"action": "EXIT", "tone": "good", "stop": active, "advised_stop": None, "reason": "ALL_TARGETS",
@@ -282,6 +311,14 @@ def _verdict(p: dict) -> dict | None:
                 "headline": f"Book part at T{reached}; keep the rest with stop {_fmt_price(active)}{advice}{nxt}"}
     return {"action": "HOLD", "tone": None, "stop": active, "advised_stop": None, "reason": "WITHIN_RULES",
             "headline": f"Hold — stop {_fmt_price(active)}" + (f" · T1 {_fmt_price(targets[0])}" if targets else "")}
+
+
+def under_average(target, avg, s: int) -> bool:
+    """T-4031: is ``target`` at or past the average entry ``avg`` on the losing side (side sign ``s``: +1 bought, -1
+    sold)? The ONE rule the verdict, the target alerts (personal_levels) and the ladder's 'reached' mark (view_file)
+    share, so the card, the alert and the ladder can never disagree. An unknown value is False (judged as before)."""
+    target, avg = parse_number(target), parse_number(avg)
+    return target is not None and avg is not None and s * (target - avg) <= 0
 
 
 def _under_average(p: dict, targets: list[float], avg: float, s: int, active: float) -> dict:

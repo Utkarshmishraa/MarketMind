@@ -56,6 +56,12 @@ def _hostname(host_header: str) -> str:
     return host_header.split(":", 1)[0]
 
 
+def _news_unreadable(exc: Exception) -> str:
+    """The reason of a news read whose store did not answer; the store logs SQLite's own words (T-4161)."""
+    from aiad.news import store as news_store
+    return news_store.unreadable(exc)
+
+
 class NewsExtractRequest(BaseModel):
     """One filing's text for aiad.news.extract (core's company research intake sends it; the text is never stored)."""
     model_config = {"extra": "forbid"}
@@ -170,12 +176,18 @@ def create_app(
             conn.close()
         if name is None:
             raise HTTPException(status_code=401, detail="missing, invalid or revoked client token")
+        # T-4217 (live 19 Nov 2026, 16:05 release: the broker's News and AI page reads were refused 429 for 15 minutes):
+        # the broker, ideas, trades and jobs services all send the ONE client token `mia`, and the budget was counted
+        # per token, so the four services' start-up reads and the verifiers' page reads shared 60 a minute. The budget
+        # is per caller: the token AND the service address the call came from (each compose service has its own).
         now = time.monotonic()
-        window = hits[name]
+        caller = f"{name}@{request.client.host if request.client else '?'}"
+        window = hits[caller]
         while window and now - window[0] > 60.0:
             window.popleft()
         if len(window) >= CLIENT_REQUESTS_PER_MINUTE:
-            raise HTTPException(status_code=429, detail="rate limit exceeded; slow down")
+            retry = max(1, int(60.0 - (now - window[0])) + 1)
+            raise HTTPException(status_code=429, detail="rate limit exceeded; slow down", headers={"Retry-After": str(retry)})
         window.append(now)
         return name
 
@@ -372,8 +384,10 @@ def create_app(
     def news_page(region: str = "IN", large_only: bool = False, include_us_macro: bool = True, min_sources: int = 1,
                   offset: int = 0, limit: int = 18, window_hours: int = 72, linked_only: bool = False,
                   about: str = "", category: str = "", severity: str = "", official_only: bool = False,
-                  source: str = "", sector: str = "", client: str = Depends(client_guard)) -> dict:
-        """A page of stored stories (contract aiad.news.v1). Never fetches feeds itself: the news job is the writer."""
+                  source: str = "", sector: str = "", owner: bool = False, client: str = Depends(client_guard)) -> dict:
+        """A page of stored stories (contract aiad.news.v1). Never fetches feeds itself: the news job is the writer.
+        T-4067: ``owner`` (set by the broker from the web front door's owner mark) adds the owner-only sources' stories
+        (BSE); without it they are not served, and the default is without it."""
         import sqlite3
 
         from aiad.news import contracts as news_contracts
@@ -388,11 +402,11 @@ def create_app(
                                        min_sources=max(1, min(100, min_sources)), offset=offset, limit=limit,
                                        window_hours=window_hours, linked_only=linked_only, about=about,
                                        category=category[:40], severity=severity[:10], official_only=official_only,
-                                       source=source[:80], sector=sector[:80])
+                                       source=source[:80], sector=sector[:80], owner=owner)
             finally:
                 conn.close()
         except sqlite3.Error as exc:
-            return news_contracts.unavailable(f"the AI news store could not be read ({type(exc).__name__})", offset, limit)
+            return news_contracts.unavailable(_news_unreadable(exc), offset, limit)
         return news_contracts.NewsPage.model_validate(body).model_dump(mode="json")
 
     @app.get("/v1/news/symbols")
@@ -412,7 +426,7 @@ def create_app(
                 conn.close()
         except sqlite3.Error as exc:
             return {"symbols": {}, "window_hours": window_hours, "as_of": None, "status": "UNAVAILABLE",
-                    "reason": f"the AI news store could not be read ({type(exc).__name__})"}
+                    "reason": _news_unreadable(exc)}
 
     @app.get("/v1/news/sources")
     def news_sources(client: str = Depends(client_guard)) -> dict:
@@ -434,7 +448,7 @@ def create_app(
                 conn.close()
         except sqlite3.Error as exc:
             return {"as_of": now.isoformat(), "status": "UNAVAILABLE", "sources": [],
-                    "reason": f"the AI news store could not be read ({type(exc).__name__})"}
+                    "reason": _news_unreadable(exc)}
 
     @app.get("/v1/news/filings")
     def news_filings(symbol: str, days: int = 30, client: str = Depends(client_guard)) -> dict:
@@ -456,7 +470,7 @@ def create_app(
                 conn.close()
         except sqlite3.Error as exc:
             return {"symbol": symbol.upper(), "days": days, "items": [], "status": "UNAVAILABLE",
-                    "reason": f"the AI news store could not be read ({type(exc).__name__})"}
+                    "reason": _news_unreadable(exc)}
 
     @app.post("/v1/news/extract")
     def news_extract_route(body: NewsExtractRequest, client: str = Depends(client_guard)) -> dict:
@@ -474,6 +488,27 @@ def create_app(
                                                  trailing_revenue_cr=body.trailing_revenue_cr)
         finally:
             conn.close()
+
+    @app.get("/v1/news/extractions")
+    def news_extractions(symbol: str = "", since: str = "", limit: int = 200, client: str = Depends(client_guard)) -> dict:
+        """The stored, accepted extraction records of ``symbol`` available at or after ``since`` (ISO), newest first:
+        News › Insights' extracted facts (core ideas/mood/service.py). T-4050: the 16 Nov route cleanup deleted this read
+        as a retired web-app route while the mood service still asked for it, so every name answered "not available"."""
+        import sqlite3
+
+        from aiad.news import extract as news_extract
+        from aiad.news import store as news_store
+
+        require_capability(client, "news/read")
+        try:
+            conn = news_store.connect()
+            try:
+                items = news_extract.extractions(conn, symbol=symbol[:40], since=since[:40] or None, limit=limit)
+            finally:
+                conn.close()
+        except sqlite3.Error as exc:
+            return {"items": [], "status": "UNAVAILABLE", "reason": _news_unreadable(exc)}
+        return {"items": items, "status": "OK", "schema_version": news_extract.SCHEMA_VERSION}
 
     @app.get("/v1/news/known_before")
     def news_known_before(at: str, lookback_hours: int = 72, source: str = "", limit: int = 500,
@@ -501,7 +536,7 @@ def create_app(
                 conn.close()
         except sqlite3.Error as exc:
             return {"schema_version": news_history.SCHEMA, "known_before": moment.isoformat(), "status": "UNAVAILABLE",
-                    "reason": f"the AI news store could not be read ({type(exc).__name__})", "items": [], "returned": 0}
+                    "reason": _news_unreadable(exc), "items": [], "returned": 0}
 
     @app.get("/v1/news/context")
     def news_context(at: str, symbol: str, side: str = "", lookback_hours: int = 24,
@@ -531,7 +566,7 @@ def create_app(
                 conn.close()
         except sqlite3.Error as exc:
             return news_context_read.build({"status": "UNAVAILABLE", "items": [],
-                                            "reason": f"the AI news store could not be read ({type(exc).__name__})"},
+                                            "reason": _news_unreadable(exc)},
                                            symbol, side, moment)
 
     @app.get("/v1/news/releases")
@@ -557,7 +592,7 @@ def create_app(
             finally:
                 conn.close()
         except sqlite3.Error as exc:
-            return {"status": "UNAVAILABLE", "reason": f"the AI news store could not be read ({type(exc).__name__})",
+            return {"status": "UNAVAILABLE", "reason": _news_unreadable(exc),
                     "items": []}
         return {"status": "OK", "since": moment.isoformat(), "items": items}
 
@@ -581,7 +616,7 @@ def create_app(
             finally:
                 conn.close()
         except sqlite3.Error as exc:
-            return {"store_status": "UNAVAILABLE", "reason": f"the AI news store could not be read ({type(exc).__name__})"}
+            return {"store_status": "UNAVAILABLE", "reason": _news_unreadable(exc)}
         if body is None:
             raise HTTPException(status_code=404, detail="news event not found")
         return {"store_status": "OK", **body}
@@ -607,7 +642,7 @@ def create_app(
                 conn.close()
         except sqlite3.Error as exc:
             return {"store_status": "UNAVAILABLE", "symbol": symbol.upper(), "links": [],
-                    "reason": f"the AI news store could not be read ({type(exc).__name__})"}
+                    "reason": _news_unreadable(exc)}
 
     @app.get("/v1/news/drishti/intelligence")
     def news_drishti_intelligence(days: int = 30, client: str = Depends(client_guard)) -> dict:
@@ -631,10 +666,10 @@ def create_app(
                 conn.close()
         except sqlite3.Error as exc:
             return {"store_status": "UNAVAILABLE", "schema": drishti_intel.SCHEMA, "label": drishti_intel.LABEL,
-                    "reason": f"the AI news store could not be read ({type(exc).__name__})"}
+                    "reason": _news_unreadable(exc)}
 
     @app.get("/v1/news/items/{key}")
-    def news_item(key: str, client: str = Depends(client_guard)) -> dict:
+    def news_item(key: str, owner: bool = False, client: str = Depends(client_guard)) -> dict:
         from aiad.news import store as news_store
 
         require_capability(client, "news/read")
@@ -642,7 +677,7 @@ def create_app(
             raise HTTPException(status_code=404, detail="news item not found")
         conn = news_store.connect()
         try:
-            story = news_store.get(conn, key)
+            story = news_store.get(conn, key, owner=owner)   # T-4067: an owner-only source's story is the owner's only
         finally:
             conn.close()
         if story is None:
@@ -669,7 +704,7 @@ def create_app(
                 conn.close()
         except sqlite3.Error as exc:
             return {"schema_version": news_briefing_module.SCHEMA, "key": key, "status": "UNAVAILABLE",
-                    "reason": f"the AI news store could not be read ({type(exc).__name__})"}
+                    "reason": _news_unreadable(exc)}
         if body is None:
             raise HTTPException(status_code=404, detail="news item not found")
         return body

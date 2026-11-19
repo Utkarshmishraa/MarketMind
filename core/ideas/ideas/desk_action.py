@@ -100,15 +100,25 @@ def live_prices(item: dict, display: bool = False) -> tuple[float | None, float 
     """(entry-side price, exit-side price): what a new position would fill at now and what it would close at now.
     Option / future: the ask and the bid (reversed for a short); cash: the last price for both. ``display`` (the paper
     line only, T-2190): a card without a gate quote reads its display quote (_display); TAKE never passes it."""
-    sign = sign_of(item)
     if kind_of(item) in QUOTED_KINDS:
-        q = _quote(item) or (_display(item) if display else None) or {}
-        bid, ask, ltp = _num(q.get("bid")), _num(q.get("ask")), _num(q.get("ltp"))
-        buy, sell = (ask or ltp), (bid or ltp)
-        return (buy, sell) if sign > 0 else (sell, buy)
+        return fill_prices(sign_of(item), _quote(item) or (_display(item) if display else None) or {})
     eq = item.get("equity_quote") if isinstance(item.get("equity_quote"), dict) else {}
     ltp = _num(eq.get("ltp"))
     return ltp, ltp
+
+
+def fill_prices(sign: int, quote: dict) -> tuple[float | None, float | None]:
+    """(entry-side, exit-side) price of a contract's quote {bid, ask, ltp}: the ask to buy and the bid to sell, the
+    last price when a side is missing; reversed for a short."""
+    bid, ask, ltp = _num(quote.get("bid")), _num(quote.get("ask")), _num(quote.get("ltp"))
+    buy, sell = (ask or ltp), (bid or ltp)
+    return (buy, sell) if sign > 0 else (sell, buy)
+
+
+def entry_reached(sign: int, price_now: float, entry: float) -> bool:
+    """THE rule for "the entry is triggered" (side-signed: a long at or above its entry, a short at or below it), read
+    by the take check, the paper line and the AI note's card state (ideas/explain.card_state, T-3920)."""
+    return sign * (price_now - entry) >= 0
 
 
 def levels_of(item: dict) -> dict:
@@ -120,6 +130,21 @@ def levels_of(item: dict) -> dict:
     lot = _num(contract.get("lot_size")) if kind_of(item) in QUOTED_KINDS else 1.0
     return {"entry": pos(_num(pay.get("price"))), "stop": pos(_num(detail.get("stop"))),
             "t1": pos(_num(targets[0])) if targets else None, "lot": lot}
+
+
+def stop_shown(item: dict) -> tuple[float | None, str, str]:
+    """(stop in force now, its plain words, the note under it) of an idea card: the ONE stop the card, its case and its facts show (owner 19
+    Nov 2026). The row's ``stop_pair`` (monitor_cards._stamp_stops: level_check.stop_pair of the idea as stored) says it:
+    the trailed stop with where it started ("1,359.30 (trailed up from 1,167.30 at 10:42)"), the stop alone for an idea that
+    never trailed, "final stop ... ended at HH:MM" for an ended one. A row without the pair shows its own event's stop.
+    Display only: R:R, risk for one lot and the take check stay on ``levels_of`` (the stop at entry is the idea's risk)."""
+    from ideas.ideas.level_check import stop_note, stop_words
+    pair = item.get("stop_pair") if isinstance(item.get("stop_pair"), dict) else None
+    now = _num(pair.get("stop_now")) if pair else None
+    if pair and now is not None and now > 0:
+        return now, stop_words(pair), stop_note(pair)
+    own = levels_of(item)["stop"]
+    return own, (f"{own:,.2f}" if own is not None else ""), ""
 
 
 def _check(item: dict, name: str) -> dict | None:
@@ -315,7 +340,7 @@ def _trigger(item: dict, lv: dict) -> tuple[bool, str]:
         return False, f"No live price: cannot confirm the entry {_price(entry)}"
     if stop is not None and sign * (now_in - stop) <= 0:
         return False, f"Price is through the stop {_price(stop)}: the setup failed"
-    if sign * (now_in - entry) < 0:
+    if not entry_reached(sign, now_in, entry):
         return False, f"Entry not triggered: wait for {_price(entry)}"
     return True, f"Entry reached ({_price(now_in)} {'≥' if sign > 0 else '≤'} {_price(entry)})"
 
@@ -414,7 +439,7 @@ def paper_block(item: dict, lv: dict | None = None) -> str | None:
             "t1": away(lv["t1"])}
     parts = [f"{k.upper() if k == 't1' else k} {abs(v):.1f} % {'away' if v > 0 else 'passed'}"
              for k, v in dist.items() if v is not None]
-    triggered = sign * (ref - entry) >= 0
+    triggered = entry_reached(sign, ref, entry)
     per_lot = None
     if triggered and now_out is not None and lv["lot"]:
         per_lot = round(sign * (now_out - entry) * lv["lot"], 2)
@@ -809,8 +834,10 @@ def _alert_card(row: dict) -> dict:
     risk = row.get("risk_1_lot")
     from ideas.ideas.messages import EXIT_PLAN_PREFIX
     plan = next((str(x) for x in row.get("idea_lines") or [] if str(x).startswith(EXIT_PLAN_PREFIX)), None)   # owner 7 Nov: the alert states its exit and levels
+    stop, _, note = stop_shown(row)   # the rail's "Entry · Stop" line reads the stop in force now, like the card
     return {"event_id": row.get("event_id"), **({"plan_line": plan} if plan else {}),
-            "payload": {"event_type": pay.get("event_type"), "price": pay.get("price"), "detail": {"stop": detail.get("stop")}},
+            **({"stop_note": note} if note else {}),
+            "payload": {"event_type": pay.get("event_type"), "price": pay.get("price"), "detail": {"stop": stop}},
             **({"risk_1_lot": {"text": risk["text"]}} if isinstance(risk, dict) and isinstance(risk.get("text"), str) else {}),
             **_record_of(row)}
 

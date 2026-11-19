@@ -48,22 +48,37 @@ def _head(symbol: str, day: str | None, status: str, reason: str | None, heads=N
             "snapshots_used": len(heads or []), "timestamp": last, "definitions": DOC, **extra}
 
 
-def _load(store, symbol: str, day: str | None, strikes=None):
-    """(day, heads, rows_by_id, expiry, days) for one recorded session; heads are the snapshots of the last expiry."""
+def _heads(store, symbol: str, day: str | None):
+    """(day, heads, expiry, days) for one recorded session; heads are the snapshots of the last expiry (headers only: no
+    option rows are read)."""
     days = store.recorded_days(symbol, 60)
     if day is None and days:
         day = days[0]
     if day not in days:
-        return day, [], {}, None, days
+        return day, [], None, days
     heads = [h for h in store.chain_headers(symbol, [day]) if h["spot"] and h["expiry"]]
     if not heads:
-        return day, [], {}, None, days
+        return day, [], None, days
     latest_at = max(h["at"] for h in heads)
     # The recorder keeps two expiries per minute. Use the nearest expiry at the
     # last captured minute for default history so analytics never mix weeklies.
     expiry = min(h["expiry"] for h in heads if h["at"] == latest_at)
-    heads = [h for h in heads if h["expiry"] == expiry]
+    return day, [h for h in heads if h["expiry"] == expiry], expiry, days
+
+
+def _load(store, symbol: str, day: str | None, strikes=None):
+    """(day, heads, rows_by_id, expiry, days) for one recorded session, with EVERY option row of the day (or the
+    strike range ``strikes``): ~30,000 rows per index by the close. A view that needs less reads less (T-4145 follow-up:
+    ``_heads`` and ``store.chain_rows(ids=...)`` / ``strikes=`` / ``store.chain_totals``)."""
+    day, heads, expiry, days = _heads(store, symbol, day)
+    if not heads:
+        return day, [], {}, None, days
     return day, heads, store.chain_rows(symbol, days=[day], expiry=expiry, strikes=strikes), expiry, days
+
+
+def _rows_of(store, symbol: str, *snapshot_ids: int) -> dict:
+    """{snapshot_id: rows} of just these snapshots (a few dozen legs each)."""
+    return store.chain_rows(symbol, ids=list(snapshot_ids))
 
 
 def _step(rows: dict):
@@ -107,19 +122,20 @@ def _no_day(symbol, day, days):
 
 # ── Smart OI ─────────────────────────────────────────────────────────────────────────────────────────────────
 def smart_oi(store, symbol: str, interval: int, day: str | None, range_mode: str) -> dict:
-    day, heads, rows, expiry, days = _load(store, symbol, day)
+    day, heads, expiry, days = _heads(store, symbol, day)
     if not heads:
         return _empty(symbol, day, _no_day(symbol, day, days), days, candles=[], oi_trend=[], pcr_trend=[], expiries=[],
                       interval=interval, range_mode=range_mode)
-    step = _step(rows[heads[-1]["id"]])
-    atm = _atm(heads[-1], rows[heads[-1]["id"]])
+    last = _rows_of(store, symbol, heads[-1]["id"]).get(heads[-1]["id"], {})
+    step = _step(last)
+    atm = _atm(heads[-1], last)
     n = int(range_mode) if range_mode.isdigit() else None
     keep = (lambda k: True) if n is None or step is None or atm is None else (lambda k: abs(k - atm) <= n * step + 1e-9)
-    series = []
-    for h in heads:
-        t = _totals(rows.get(h["id"], {}), keep)
-        if t:
-            series.append((h, t))
+    # T-4145 follow-up: the totals of every snapshot summed by SQLite (the strike range fixed by the day's last snapshot),
+    # not a dict of every option row of the day
+    band = None if n is None or step is None or atm is None else (atm - n * step - 1e-6, atm + n * step + 1e-6)
+    totals = store.chain_totals(symbol, day, expiry, band)
+    series = [(h, totals[h["id"]]) for h in heads if h["id"] in totals]
     if not series:
         return _empty(symbol, day, "recorded snapshots carry no open interest", days, candles=[], oi_trend=[], pcr_trend=[],
                       expiries=[expiry], interval=interval, range_mode=range_mode)
@@ -145,7 +161,7 @@ def smart_oi(store, symbol: str, interval: int, day: str | None, range_mode: str
                          "pe_minus_ce": round(((t["pe_oi"] - base["pe_oi"]) - (t["ce_oi"] - base["ce_oi"])) / 1e7, 3)})
         pcr_trend.append({"time": label, "oi_pcr": sg._ratio(t["pe_oi"], t["ce_oi"]), "vol_pcr": sg._ratio(t["pe_vol"], t["ce_vol"])})
         prev = t
-    ks = sorted(k for k in rows[heads[-1]["id"]] if keep(k))
+    ks = sorted(k for k in last if keep(k))
     status, reason = ("OK", None) if len(buckets) > 1 else ("INSUFFICIENT_DATA", "only one candle recorded so far")
     return {**_head(symbol, day, status, reason, [s[0] for s in series]), "current_spot": heads[-1]["spot"], "atm_strike": atm,
             "interval": interval, "range_mode": range_mode, "expiries": [expiry], "available_dates": days,
@@ -179,13 +195,14 @@ def _entries(rows: dict, first: dict, atm, step, n: int, mat: dict) -> tuple[lis
 
 
 def buildup_strikes(store, symbol: str, n: int, time_str: str | None, day: str | None, cfg: dict | None = None) -> dict:
-    day, heads, rows, expiry, days = _load(store, symbol, day)
+    day, heads, expiry, days = _heads(store, symbol, day)
     if not heads:
         return {**_empty(symbol, day, _no_day(symbol, day, days), days, strikes=[]), "success": True}
     mat = _materiality(store, symbol, day, cfg)
     pick = [h for h in heads if not time_str or h["at"][11:16] <= time_str] or heads[:1]
     h = pick[-1]
-    cur, first = rows.get(h["id"], {}), rows.get(heads[0]["id"], {})
+    held = _rows_of(store, symbol, h["id"], heads[0]["id"])   # T-4145 follow-up: the two snapshots it compares, not the day
+    cur, first = held.get(h["id"], {}), held.get(heads[0]["id"], {})
     atm = _atm(h, cur)
     entries, skipped = _entries(cur, first, atm, _step(cur), n, mat)
     status, reason = ("OK", None) if entries and h["id"] != heads[0]["id"] else \
@@ -220,11 +237,11 @@ def buildup_timeline(store, symbol: str, n: int, day: str | None, every: int, cf
 
 # ── Price vs OI ──────────────────────────────────────────────────────────────────────────────────────────────
 def price_vs_oi(store, symbol: str, strike: float | None, day: str | None, interval: int) -> dict:
-    day, heads, rows, expiry, days = _load(store, symbol, day)
+    day, heads, expiry, days = _heads(store, symbol, day)
     if not heads:
         return _empty(symbol, day, _no_day(symbol, day, days), days, series=[], latest={}, available_strikes=[], expiry_dates=[],
                       spot_price=None, atm_strike=None)
-    cur_last = rows.get(heads[-1]["id"], {})
+    cur_last = _rows_of(store, symbol, heads[-1]["id"]).get(heads[-1]["id"], {})
     atm = _atm(heads[-1], cur_last)
     k = strike if strike is not None else atm
     available = [{"strike": s, "is_atm": s == atm} for s in sorted(cur_last)]
@@ -233,6 +250,8 @@ def price_vs_oi(store, symbol: str, strike: float | None, day: str | None, inter
                          days, series=[], latest={}, expiry_dates=[expiry], spot_price=heads[-1]["spot"], atm_strike=atm),
                 "available_strikes": available, "strike": k}
     pts, base = [], None
+    # T-4145 follow-up: the one strike's legs over the day (2 rows a snapshot), not every row of the day
+    rows = store.chain_rows(symbol, days=[day], expiry=expiry, strikes=(k, k))
     for h in heads:
         r = (rows.get(h["id"]) or {}).get(k)
         if not r or any((r.get(s) or {}).get(f) is None for s in ("CE", "PE") for f in ("ltp", "oi")):

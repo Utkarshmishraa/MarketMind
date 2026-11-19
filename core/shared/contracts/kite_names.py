@@ -200,6 +200,20 @@ def kite_expiry_label(expiry) -> str | None:
     return f"{ordinal(when.day)} {MONTHS[when.month - 1].title()}" if when else None
 
 
+# T-3915 (live 19 Nov 2026: 'Buy NIFTYNXT50 DEC 72100 CE', 'Buy MIDCPNIFTY ...' on Ideas): the root Kite files an index's
+# options under is an exchange code, not a name a trader says. NIFTY, SENSEX and BANKEX are the names already.
+_TRADER_ROOT_NAMES = {root: label for root, label in INDEX_LABELS.items() if root not in ("NIFTY", "SENSEX", "BANKEX")}
+
+
+def trader_name(name: str | None) -> str | None:
+    """A contract's display name with an index's F&O root said as its plain name ('MIDCPNIFTY DEC 14100 CE' -> 'Midcap
+    NIFTY DEC 14100 CE', 'NIFTYNXT50 ...' -> 'NIFTY Next 50 ...'); anything else is returned as it is. Pure."""
+    text = str(name or "")
+    root, _, rest = text.partition(" ")
+    plain = _TRADER_ROOT_NAMES.get(root.upper())
+    return f"{plain} {rest}".strip() if plain else name
+
+
 def kite_display_name(underlying, expiry, strike, option_type, tradingsymbol=None, monthly=None) -> str:
     """Zerodha Kite display name: 'NIFTY 6th w OCT 22400 CE', 'NIFTY OCT 22400 CE', 'NIFTY OCT FUT'.
 

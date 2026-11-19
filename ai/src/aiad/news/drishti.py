@@ -12,7 +12,9 @@ route (capability matrix 19 Nov 2026).
 Mapping (capability matrix and data contracts, measured 19 Nov 2026):
 - `date` is the publish time (ISO UTC); our first-seen time is the store's ingested_at and the history's first_seen_at.
 - `symbol` may join several companies with ':'; the story is ONE item linked to each company of our universe named
-  there (symbol evidence `where: provider`), the others are mentions.
+  there (symbol evidence `where: provider`), the others are mentions. T-3738: a link is evidence, not the story's
+  subject: its `symbols` (the chips) are the one resolver's answer (aiad.news.entities), and a linked company that is
+  not that answer is served as a mention.
 - `sentiment` (positive / negative / neutral) is kept as the provider gave it (`provider_sentiment`), never mapped.
 - `link` is the publisher's article: the same story from a site feed has the same dedup key (contracts.dedup_key on
   the canonical link) and is stored once.
@@ -124,8 +126,11 @@ def to_report(row: dict, universe: set[str], keyword_map: list[tuple[str, str]])
         "sourceId": SOURCE_ID,
         "publishedAt": published.isoformat() if published else "",
         "region": "IN",
-        "tickers": linked,
-        "symbolEvidence": [{"symbol": s, "name": s, "where": "provider", "confidence": "high"} for s in linked],
+        # T-3738: the story's symbols are the one resolver's answer, as for every source; Drishti's links are kept as
+        # evidence (`where: provider`, what the Drishti view reads) and served as mentions, never as chips
+        "tickers": tags["symbols"],
+        "symbolEvidence": tags["symbol_evidence"] + [{"symbol": s, "name": s, "where": "provider", "confidence": "high"}
+                                                     for s in linked],
         "mentions": [s for s in named if s not in linked][:8],
         "entity": tags["entity"],
         "macroFactors": collector._infer_factors(body),

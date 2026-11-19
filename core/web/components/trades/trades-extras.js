@@ -5,6 +5,7 @@
 // after-exit card's words. Pure: no DOM, fetch or clock of its own. Advisory only: nothing here blocks or orders.
 import {kpiMoney, sentenceMoney} from '@/lib/ui-core/money.js';
 import {roomToday} from '@/lib/room-today';
+import {accountLead, sessionOf} from '@/lib/trade-totals';
 import {beforeOpenLine} from '@/lib/ui-core/empty-words';
 import {price as fmt} from './trades-words';
 
@@ -16,6 +17,21 @@ export const RED_CHIPS = Object.freeze([['broken', 'Rule broken'], ['nostop', 'N
 export const isBroken = (kind, row) => (kind === 'closed' ? (row.broken || []).length > 0 : (row.broken_count || 0) > 0);
 // T-3398: an expired contract (word 'expired') is settled: it has no stop to set, so it is never a No stop row
 export const isNoStop = (kind, row) => (kind === 'closed' ? Boolean(row.no_stop) : row.stop == null && row.word !== 'expired');
+
+/** T-4187 (live 19 Nov 2026: the Trades list drew 'NIFTY NOV 25150 CE' with the same 195 qty, in 220.52 and out 126.65 at
+ *  the same second four times, three of them 'not known'): closed rows with different ids that are the same trade (same
+ *  contract, side, quantity, entry, exit and exit time) are one row, the one with its net known first. The trades
+ *  service served four rows for one close (reported); the figures are the service's and unchanged. */
+export function distinctTrades(rows) {
+  const key = r => [r.name, r.side, r.qty, r.entry, r.exit, r.exit_at].join('|');
+  const out = new Map();
+  for (const r of rows || []) {
+    if (r.exit_at == null || r.exit == null) { out.set(`id:${r.id}`, r); continue; }   // no exit to compare: never merged
+    const k = key(r), held = out.get(k);
+    if (!held || (held.net == null && r.net != null)) out.set(k, r);
+  }
+  return [...out.values()];
+}
 
 /** {broken, nostop}: how many rows each chip would keep. */
 export function chipCounts(open, closed) {
@@ -73,16 +89,20 @@ export function oneCountTotals(part) {
 // T-3912 (17 Nov: Account A's "Day P&L after charges +85,913" was its two carried futures pairs' P&L since entry, beside
 // "Today (Kite M2M) +30,449"): the figure is the positions' P&L FROM ENTRY less today's charges (core/trades DAY_NET_V2),
 // so its short label says that; today's move from the previous close is the Kite M2M tile.
-const SHORT_LABELS = [[/^Positions P&L from entry, less today's charges/, 'Net P&L from entry'],
-  [/^Positions P&L from entry, less charges/, 'Net P&L from entry'], [/^Today's M2M \(before charges\)/, 'Today (Kite M2M)'],
-  [/^M2M before charges/, 'Kite M2M'], [/^Net this week/, 'Closed this week, net']];   // T-3811: what each figure covers
+// T-3811 (19 Nov): under Both a label leads with its account's letter ("A: ", lib/trade-totals accountLead); the short
+// label keeps that lead, so the tile itself says whose figure it is.
+const LEAD = '^((?:[A-Z]: )?)';
+const SHORT_LABELS = [["Positions P&L from entry, less today's charges", 'Net P&L from entry'],
+  ['Positions P&L from entry, less charges', 'Net P&L from entry'], ["Today's M2M \\(before charges\\)", 'Today (Kite M2M)'],
+  ['M2M before charges', 'Kite M2M'], ['Net this week', 'Closed this week, net']]   // T-3811: what each figure covers
+  .map(([long, short]) => [new RegExp(LEAD + long), short]);
 /** The strip's tiles with short labels; a shortened label's full words lead its help text. */
 export function shortKpiLabels(kpis) {
   return (kpis || []).map(k => {
     const hit = SHORT_LABELS.find(([rx]) => rx.test(k.label || ''));
     if (!hit) return k;
     const long = String(k.label).split(' · ')[0];
-    return {...k, label: k.label.replace(hit[0], hit[1]), help: k.help ? `${long}. ${k.help}` : long};
+    return {...k, label: k.label.replace(hit[0], `$1${hit[1]}`), help: k.help ? `${long}. ${k.help}` : long};
   });
 }
 
@@ -99,17 +119,19 @@ export function extraKpis({totals = null, notes = null, open = [], closed = [], 
   if (scope !== 'both' || !Array.isArray(notes?.accounts)) return tiles;
   const preOpen = beforeOpenLine(sessionMode, 'today’s trades');
   return [...tiles, ...notes.accounts.map(block => givenBackTile({state: notes.state, ...block}, {loading, preOpen,
-    id: `givenback-${block.account?.letter || block.account?.id}`, suffix: ` · ${block.account?.label || ''}`}))];
+    id: `givenback-${block.account?.letter || block.account?.id}`, lead: accountLead(block.account),
+    whose: block.account?.label ? `${block.account.label}. ` : ''}))];
 }
 
-/** One account's Given back tile: how much of its own best point today is gone now (T-3432). */
-function givenBackTile(notes, {loading, preOpen, id = 'givenback', suffix = ''}) {
+/** One account's Given back tile: how much of its own best point today is gone now (T-3432). `lead` (T-3811): the
+ *  account's letter first under Both, its full name first in the help. */
+function givenBackTile(notes, {loading, preOpen, id = 'givenback', lead = '', whose = ''}) {
   const notesOk = notes && notes.state === 'ok';
   const known = notesOk && isNum(notes.given_back);
   // UI spec TO4 (16 Nov: "Given back · Not available"): the tile stays (T-2604) and says a value: read with no best point
   // recorded today, nothing was given back (₹0, "no best point today"); only an unread note keeps its reason
   const none = notesOk && !known && !preOpen;
-  return {id, label: `Given back${suffix}`, help: EXTRA_HELP.givenback, ...(loading ? {value: null, loading: true} : {
+  return {id, label: `${lead}Given back`, help: whose + EXTRA_HELP.givenback, ...(loading ? {value: null, loading: true} : {
     value: known && !preOpen ? kpiMoney(notes.given_back) : none ? kpiMoney(0) : null,
     change: known && !preOpen && isNum(notes.best) ? `of today's best ${sentenceMoney(notes.best)}` : none ? 'no best point today' : '',
     reason: (known && !preOpen) || none ? undefined : preOpen || notes?.reason || 'Not read yet.'})};
@@ -118,7 +140,7 @@ function givenBackTile(notes, {loading, preOpen, id = 'givenback', suffix = ''})
 function allExtraKpis({totals, notes, open, closed, riskDay, loading, sessionMode}) {
   const tile = (id, label, extra) => ({id, label, help: EXTRA_HELP[id], ...(loading ? {value: null, loading: true} : extra)});
   const week = totals?.week || {};
-  const session = week.to || null;   // the session of the figures (the service's calendar)
+  const session = sessionOf(totals);   // the session of the figures (the service's calendar; under Both too)
   const known = isNum(week.won) || isNum(week.lost);
   const broken = open.filter(r => isBroken('open', r)).length + closed.filter(r => isBroken('closed', r) && r.day === session).length;
   const room = roomToday(riskDay);
@@ -160,7 +182,11 @@ export function nextAction(row) {
   }
   if (r.word === 'targets hit') return {key: 'exit-targets', word: 'Exit', text: 'every target is hit: book the rest', tone: 'ok', now: true};
   if (chip('expiry')?.text === 'Expires today') return {key: 'expiry', word: 'Exit today', text: 'it expires today', tone: 'act', now: true};
-  if (r.word === 'target hit' || keep?.word === 'book part') return {key: 'book', word: 'Book part at T1', text: 'the target is reached', tone: 'ok', now: true};
+  // T-4153: the target named is the highest one reached (the file's recorded hits), not always T1
+  if (r.word === 'target hit' || keep?.word === 'book part') {
+    const reached = Math.max(0, ...(r.file?.targets || []).filter(t => t && t.hit_at && !t.planned && isNum(t.n)).map(t => t.n));
+    return {key: 'book', word: reached ? `Book part at T${reached}` : 'Book part', text: reached ? `T${reached} is reached` : 'a target is reached', tone: 'ok', now: true};
+  }
   if (keep?.word === 'trail') return {key: 'trail', word: 'Trail stop', text: `to ${fmt(keep.stop)}`, tone: 'ok', now: true};
   if (r.word === 'stale') return {key: 'check', word: 'Check the price', text: 'the price is stale', tone: 'act', now: false};
   const plan = [isNum(r.stop) ? `stop ${fmt(r.stop)}` : '', isNum(r.target) ? `target ${fmt(r.target)}` : '', r.plan_exit ? `exit by ${r.plan_exit}` : '']
@@ -172,13 +198,30 @@ const PLAN_WORDS = Object.freeze({
   OK: ['Within your daily limit', 'ok'], NEAR: ['Near your daily limit: no new risk', 'act'],
   OVER: ['Over your daily limit: stop for today', 'crit'], NO_LIMIT: ['No daily limit set', 'info'],
 });
+/** Owner 12 Nov 2026: open rows split into hedged pairs (each with its legs) and the positions on their own. */
+export function openPositions(groups, rows) {
+  const byId = new Map((rows || []).map(r => [String(r.id), r]));
+  const inPair = new Set();
+  const pairs = (groups || []).map(g => {
+    const legs = (g.legs || []).map(id => byId.get(String(id))).filter(Boolean);
+    legs.forEach(r => inPair.add(String(r.id)));
+    return {group: g, legs};
+  }).filter(p => p.legs.length);   // a filter that hides every leg hides the pair
+  return {pairs, alone: (rows || []).filter(r => !inPair.has(String(r.id)))};
+}
+
 /** Today against your plan, one line: the served room state in words and how many open positions need you now.
- *  Advisory (D-006): it never blocks a trade. -> {text, tone} or null before the view lands. */
-export function planLine({open = [], riskDay = null} = {}) {
+ *  Advisory (D-006): it never blocks a trade. -> {text, tone} or null before the view lands.
+ *  T-3932 (live 17 Nov: "Open 2" beside "1 of 4 open needs action now"): the count is in POSITIONS, the unit of the
+ *  list's Open count: a hedged pair (`groups`, the open part's groups) is one position, and it needs you when one of
+ *  its legs does. */
+export function planLine({open = [], groups = [], riskDay = null} = {}) {
   const room = roomToday(riskDay);
   const [limit, tone] = PLAN_WORDS[room.state] || ['Daily limit not known', 'act'];
-  const due = open.filter(r => nextAction(r).now).length;
-  const act = open.length ? (due ? `${due} of ${open.length} open need${due === 1 ? 's' : ''} action now` : `${open.length} open: hold`) : 'No open position';
+  const positions = openPositions(groups, open);
+  const units = [...positions.alone.map(r => [r]), ...positions.pairs.map(p => p.legs)];
+  const due = units.filter(legs => legs.some(r => nextAction(r).now)).length;
+  const act = units.length ? (due ? `${due} of ${units.length} open need${due === 1 ? 's' : ''} action now` : `${units.length} open: hold`) : 'No open position';
   return {text: `${limit} · ${act}`, tone: tone === 'ok' && due ? 'act' : tone};
 }
 

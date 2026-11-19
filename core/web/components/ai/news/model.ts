@@ -8,7 +8,7 @@ import {istClock, istDate, istDateKey, istDateTime, timestampAge} from '@/lib/is
 import {safeHttpUrl} from '@/lib/safe-url';
 import {storyMentions, storySymbols} from '@/lib/story-match';
 import type {NewsPageBody, NewsStory} from '@/hooks/useNews';
-import {markView, timesLine, type MarkView} from './intel';
+import {markView, storedReadWhy, timesLine, type MarkView} from './intel';
 
 export const NEWS_PAGE_SIZE = 60;   // one "Load more" page
 /** T-3268: the page opens with ONE read of two pages' worth of its tab's stories (a full screen of cards; the server
@@ -175,9 +175,13 @@ export interface FeedView {
   noSources: string;
 }
 
-type Body = NewsPageBody & {reportsTotal?: number; hiddenNotNews?: number; fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: unknown[]; sources?: unknown[]; namesNote?: string | null}};
+type Body = NewsPageBody & {reportsTotal?: number; hiddenNotNews?: number; fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: unknown[]; sources?: unknown[]; namesNote?: string | null};
+  freshness?: {source?: string | null; reason?: string | null} | null};
 
 export interface SourceHealthView { id: string; name: string; state: string; line: string; lastItemAt: string | null; lastOkAt: string | null;
+  /** T-4084: its last good read, the last one that listed anything (`lastOkAt` also counts an answer that listed
+   *  nothing); `noGoodRead`: it lists nothing or fails now and no read with items is on record */
+  lastItemsAt: string | null; noGoodRead: boolean;
   about: string; errors: string[] }
 const CLASS_WORD: Record<string, string> = {OFFICIAL: 'official issuer', SECONDARY: 'publisher', AGGREGATOR: 'aggregator'};
 /** T-3611: a registry source's facts in one plain line: kind of source, how often read, how long kept, reuse, credit. */
@@ -210,6 +214,8 @@ export function officialSourceHealth(ingestion: {sources?: unknown[]} | null | u
     return {id: String(o.sourceId || ''), name: String(o.name || o.sourceId || 'Official source'), state,
       line: `${HEALTH_WORD[state] || state.toLowerCase()}${error}`,
       lastItemAt: typeof o.lastItemAt === 'string' ? o.lastItemAt : null, lastOkAt: typeof o.lastOkAt === 'string' ? o.lastOkAt : null,
+      lastItemsAt: typeof o.lastItemsAt === 'string' ? o.lastItemsAt : null,
+      noGoodRead: typeof o.lastItemsAt !== 'string' && ['EMPTY', 'FAILING', 'STALE'].includes(state),
       about: aboutLine(o),
       errors: history.flatMap((e) => (e && typeof e === 'object' && typeof (e as Record<string, unknown>).error === 'string'
         ? [String((e as Record<string, unknown>).error)] : []))};
@@ -303,7 +309,10 @@ export function mapFeed(pages: ReadonlyArray<NewsPageBody | undefined>, {region 
     refreshing,
     errors: failedSources(ingestion, first?.fetchedAt),
     officialSources: officialSourceHealth(ingestion),
-    noSources: ingestion?.sourceCount ? `${feedResponseText(ingestion)}, but no recent stories were returned.`
+    // T-4217: an answer from the stored headlines says why the AI service's page was not used (it asked us to slow down,
+    // is off, took too long), never "no sources responded" when the service was not even asked or answered 429
+    noSources: first?.freshness?.source === 'server-store' ? `${storedReadWhy(first.freshness.reason).text} · no stored headlines to show.`
+      : ingestion?.sourceCount ? `${feedResponseText(ingestion)}, but no recent stories were returned.`
       : 'No configured news sources responded. Check the AI service logs, then try refreshing.',
   };
 }

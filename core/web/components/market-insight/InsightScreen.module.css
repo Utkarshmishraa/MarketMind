@@ -274,6 +274,10 @@
 /* an age chip keeps its width from "30 s" to "1 min", so the chips left of it do not move when the clock rolls over */
 .scope :global(.ui-card-right) :global(.ui-age), .scope :global(.ui-kpi-age) { display: inline-block; min-width: 5ch; text-align: right; font-variant-numeric: tabular-nums; }
 .cardTools { display: flex; flex-direction: column; gap: 6px; }
+/* T-3992 (live 17 Nov 2026: 'Find a contract' held a ~200 px empty band above its tool buttons): the research page's
+   contract search is a row item (flex: 1 1 220px beside the index row); in this column its 220 px basis became a
+   height. Every part of the card is as tall as its content (doubled class: wins over the search's own module rule) */
+.cardTools.cardTools > * { flex: none; }
 .cardLaunchers { display: flex; flex-wrap: wrap; gap: 4px; }
 /* T-2507 L: the tools past the three plain ones, folded behind one "More tools" line */
 .moreTools > summary { cursor: pointer; font-size: var(--f12); color: var(--mu); min-height: var(--ctl-h); }
@@ -341,4 +345,8 @@
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   /* T-3793: on a phone the chain's rows are stacked (the shared table's phone rows): the page scrolls, never a box */
   .tablesPart [data-chain-scroll] { max-height: none; overflow: visible; }
+  /* T-4003 (live 17 Nov 2026 at 390 px: the sticky header with 9 index and 8 expiry chips held about a third of the
+     screen under the app header, leaving little room for the stacked chain): on a phone the header scrolls away with the
+     page; the pickers stay at the top of the section */
+  .tablesHead { position: static; }
 }

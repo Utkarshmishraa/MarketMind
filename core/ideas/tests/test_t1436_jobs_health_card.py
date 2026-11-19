@@ -28,7 +28,7 @@ def test_t1436_operations_health_jobs_idle_in_session_is_a_real_state():
     view = ops_board.jobs_view(rows(), IN_SESSION, HOLD, trading_day=True)
     assert view["health"] == "OK" and view["state"] == "IDLE"
     assert "Idle by design in market hours" in view["message"] and "16:00 IST" in view["message"]
-    assert "17 of 17 jobs done" in view["message"] and "not a web service" in view["message"]
+    assert "17 of 17 jobs done" in view["message"] and "serves no pages" in view["message"]   # T-4143: plain words
 
 
 def test_t1436_operations_health_jobs_after_the_close_counts_and_flags_failures():

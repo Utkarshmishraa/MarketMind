@@ -128,6 +128,7 @@ def trend_part(ctx: dict[str, Any] | None, nifty: dict[str, Any] | None = None) 
 
 def idea_part(ideas: list[dict[str, Any]] | None, symbol: str | None) -> dict[str, Any]:
     from ideas.explain import idea_direction, idea_entered
+    from ideas.ideas.level_check import stop_pair, stop_words
     if not symbol:
         return missing("no share or index named")
     if ideas is None:
@@ -136,11 +137,14 @@ def idea_part(ideas: list[dict[str, Any]] | None, symbol: str | None) -> dict[st
     if not mine:
         return {"available": False, "reason": f"no MarketMind idea for {symbol} in the latest session"}
     i = mine[0]   # newest first
+    pair = stop_pair(i)   # the one reading of the idea's two stops (the Ideas card reads the same function)
     gate = i.get("gate") if isinstance(i.get("gate"), dict) else {}
     checks = [{"name": c.get("label") or c.get("name"), "passed": c.get("passed", c.get("ok"))}
               for c in (gate.get("checks") or i.get("checks") or []) if isinstance(c, dict)][:8]
     return {"available": True, "idea_id": i.get("idea_id"), "family": i.get("family"), "status": i.get("status"),
-            "view": idea_direction(i), "entered": idea_entered(i), "entry": i.get("entry"), "stop": i.get("stop"),
+            "view": idea_direction(i), "entered": idea_entered(i), "entry": i.get("entry"),
+            "stop": pair["stop_now"], "stop_at_entry": pair["stop_initial"] if pair["stop_trailed"] else None,
+            "stop_words": stop_words(pair),
             "targets": (i.get("targets") or [])[:3], "session": i.get("opened_session"),
             "reasons": [str(r)[:160] for r in (i.get("reasons") or [])[:4]], "rule_checks": checks,
             "rule_checks_note": "MarketMind's own rule checks for this idea (rule results, not advice)",
@@ -335,7 +339,9 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
             raise RuntimeError("Trade Tracker URL not configured")
         from ideas.loopback_url import service_client
         async with service_client(ASK_CONTRACT_PART_S) as client:
-            r = await client.get(f"{tracker_url.rstrip('/')}/api/trades/personal/view")
+            # T-4188 (live 19 Nov 2026: 'target and sl' listed only Account B's open leg): every Kite account's open rows, each
+            # naming its account, never only the main book's
+            r = await client.get(f"{tracker_url.rstrip('/')}/api/trades/personal/view", params={"account": "both"})
         r.raise_for_status()
         return r.json()
 

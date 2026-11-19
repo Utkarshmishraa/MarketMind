@@ -147,7 +147,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
     // T-4056: never the company list: an index choice changes no card of the page (its cards say loading in place)
     cardsPending: (!ideasPrivate && isLoading(monitor)) || planLoading, ideasPrivate,
     news: newsView(news, monitor?.data), gap: gapFor(nifty, phase), closedUntil: closedUntil(config, phase), prevRanges,
-    events: eventsView(plan?.data, plan?.error, phase, phase.next || (isAfterClose(phase.id) ? nearestSession(config?.schedule, phase.date, 1) : null)), trend: marketTrend(plan?.data, now),
+    events: eventsView(plan?.data, plan?.error, phase, phase.next || (isAfterClose(phase.id) ? nearestSession(config?.schedule, phase.date, 1) : null)), trend: marketTrend(plan?.data, now, ui.index && ui.index !== ALL ? chosen : null),
     phaseCard: phaseCardView(phase, plan?.data || (plan?.error || ideasPrivate ? {} : null), insight?.data?.gift_nifty),
     plan: plan?.data, planError: plan?.error || '', planAsOf: plan?.data?.as_of || null, planLoading,
     dashboardAsOf: heatStamp, moverLists,
@@ -226,31 +226,39 @@ export function indexBlockCards({view, ui, set, universe, sparks = {}, now = Dat
   // itself says which companies are still loading
   const pending = !view.moverLists || !view.groups || !view.heatFresh;
   // T-4056 (owner 17 Nov 2026: "on home select each indices tab and check how ui flickers because cards show and hide"):
-  // every index chip draws the same cards in the same places (INDEX_BLOCK). An index with no recorded company list keeps
-  // its Biggest moves, Sectors and heatmap cards, each saying why in one line (it dropped all three: 14 -> 6 cards); an
-  // index of one sector keeps its Sectors card, which names the one sector; while a picked index's companies are read
-  // the last list stays, under its own name, each company card marked Updating (lib/held-choice.ts)
+  // every index with a company list draws the same cards in the same places (INDEX_BLOCK); an index of one sector keeps
+  // its Sectors card, which names the one sector; while a picked index's companies are read the last list stays, under
+  // its own name, each company card marked Updating (lib/held-choice.ts)
   const noList = view.heatRecorded === false || universe.status === 'UNSUPPORTED'
     || (!pending && !universe.items?.length && !['LOADING', 'SWITCHING', 'DEGRADED', 'UNAVAILABLE'].includes(universe.status));
-  const missing = noList ? {state: 'na', reason: noListReason(ui.index === ALL ? picked : index.label)} : null;
   const updating = !noList && universe.status === 'SWITCHING' ? `Reading ${indexDisplayName(universe.switchingTo)}` : '';
   const sectors = view.sectors || [];
-  const cards = [today,
-    markUpdating({id: 'moves', title: noList ? 'Biggest moves' : `Biggest moves · ${dataIndex}`, urgency: 'info', ...(missing || heatAge),
-      body: pending ? <Loading label="Reading the company prices" lines={3} />
-        : <MoversBody lists={view.moverLists} basis={ui.moversBasis} onBasis={set.moversBasis} onOpen={set.research} frozen={view.frozen} />}, updating, updating),
-    markUpdating({id: 'sectors', title: noList ? 'Sectors' : `Sectors · ${dataIndex}`, urgency: 'info', ...(missing || heatAge),
-      body: pending || !sectors.length ? <Loading label="Reading the company prices" lines={3} />
-        : sectors.length > 1 ? <SectorBars sectors={sectors} frozen={view.frozen} />
-          : <p className="ui-state" data-testid="one-sector">{`Every ${dataIndex} company is in one sector: ${sectors[0].label}.`}</p>}, updating, updating)];
-  // the heatmap's age sits in its footer: its head holds the order, which must not move when an age arrives
-  cards.push(markUpdating({id: 'heat', title: `${picked} heatmap`, urgency: 'info',
-    ...(missing ? missing : {chip: <HeatControls mode={ui.heatMode} onMode={set.heatMode} />}),
-    body: pending ? <Loading label="Reading the company prices" lines={4} />
-      : <HeatBody universe={universe} groups={view.groups} mode={ui.heatMode} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} focus={heatFocus(view.groups, ui.focus)} compact />,
-    // T-1076: last-close values carry their session date ("last close · Fri 16 Oct"), not just "close"
-    footer: <><span className={styles.footText} title="Price moves only, not a recommendation · never an order"><span data-testid="heat-age" title={view.heatFresh?.title || undefined}>{view.heatFresh?.closed && /^last close/.test(view.heatFresh.text || '')
-      ? view.heatFresh.text : heatAge.asOf ? <CardAge {...heatAge} /> : null}</span>{view.heatFresh?.closed || heatAge.asOf ? ' · ' : null}Price moves only, not a recommendation · never an order</span><GlossaryLink /></>}, updating, updating));
+  // T-4162 (live 19 Nov 2026: under Midcap NIFTY, SENSEX, BANKEX, NIFTY FPI 150 and SENSEX 50 three near-empty cards each
+  // said "<index> has no company list recorded yet"): an index with no company list says it once, in one card in the
+  // map's place (the block keeps its three columns: the day card, Events, this line); its Biggest moves and Sectors
+  // cards are not drawn
+  const named = ui.index === ALL ? picked : index.label;
+  // T-4056 (reopened live 19 Nov: the list drew 11 / 9 cards by chip): the same cards in the same order for every choice;
+  // an index with no company list says it once, in the map's card; Biggest moves and Sectors keep their places with a
+  // short line (they are never drawn as full cards, `na` cards are one line tall)
+  const needsList = {state: 'na', urgency: 'info', reason: 'Needs a company list'};
+  const cards = noList ? [today, {id: 'moves', title: 'Biggest moves', ...needsList}, {id: 'sectors', title: 'Sectors', ...needsList},
+    {id: 'heat', title: `${named} companies`, urgency: 'info', state: 'na', reason: noListReason(named)}]
+    : [today,
+      markUpdating({id: 'moves', title: `Biggest moves · ${dataIndex}`, urgency: 'info', ...heatAge,
+        body: pending ? <Loading label="Reading the company prices" lines={3} />
+          : <MoversBody lists={view.moverLists} basis={ui.moversBasis} onBasis={set.moversBasis} onOpen={set.research} frozen={view.frozen} />}, updating, updating),
+      markUpdating({id: 'sectors', title: `Sectors · ${dataIndex}`, urgency: 'info', ...heatAge,
+        body: pending || !sectors.length ? <Loading label="Reading the company prices" lines={3} />
+          : sectors.length > 1 ? <SectorBars sectors={sectors} frozen={view.frozen} />
+            : <p className="ui-state" data-testid="one-sector">{`Every ${dataIndex} company is in one sector: ${sectors[0].label}.`}</p>}, updating, updating),
+      // the heatmap's age sits in its footer: its head holds the order, which must not move when an age arrives
+      markUpdating({id: 'heat', title: `${picked} heatmap`, urgency: 'info', chip: <HeatControls mode={ui.heatMode} onMode={set.heatMode} />,
+        body: pending ? <Loading label="Reading the company prices" lines={4} />
+          : <HeatBody universe={universe} groups={view.groups} mode={ui.heatMode} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} focus={heatFocus(view.groups, ui.focus)} compact />,
+        // T-1076: last-close values carry their session date ("last close · Fri 16 Oct"), not just "close"
+        footer: <><span className={styles.footText} title="Price moves only, not a recommendation · never an order"><span data-testid="heat-age" title={view.heatFresh?.title || undefined}>{view.heatFresh?.closed && /^last close/.test(view.heatFresh.text || '')
+          ? view.heatFresh.text : heatAge.asOf ? <CardAge {...heatAge} /> : null}</span>{view.heatFresh?.closed || heatAge.asOf ? ' · ' : null}Price moves only, not a recommendation · never an order</span><GlossaryLink /></>}, updating, updating)];
   // T-3799 (owner 17 Nov 2026, "split these cards and use the space"): with the moves and sectors in two short columns
   // the block's middle column has room, so Events (the next card to read: what is scheduled today) moves up beside the
   // sectors, and the three columns end at about the same height; the grid below no longer draws it
@@ -259,8 +267,9 @@ export function indexBlockCards({view, ui, set, universe, sparks = {}, now = Dat
   return cards.map(card => withReadFailure(card, view.readFailures?.[reads[card.id]]));
 }
 
-/** T-4056: the one line a company card of an index with no recorded company list says (the KPI tile's words). */
-export const noListReason = name => `${name} has no company list recorded yet`;
+/** T-4162: the one line Home says, once, for an index with no recorded company list: what is missing (the KPI tile's
+ *  words) and what that leaves out. */
+export const noListReason = name => `${name} has no company list recorded yet, so it has no heatmap, biggest moves or sectors`;
 
 /** The Events card (today's, and the next session's once the market has closed), wherever the page places it. */
 export function eventsCard(view) {
@@ -315,15 +324,16 @@ export function dashboardCards({view, ui, set, sparks = {}, pagePhase = 'session
 /** T-3799: the index block: the one switcher and, under it, the chosen index's cards (indexBlockCards) in three equal
  *  columns (owner 17 Nov 2026: "too much space to the heatmap, reduce it to half"): the day chart and the biggest moves,
  *  then the sectors and the events, then the heatmap (no wider than the others); one column on a phone (chart, map,
- *  moves, sectors, events). T-4056: the same cards for every index chip (an index with no company list: each company
- *  card says so in one line). */
+ *  moves, sectors, events). T-4056: the same cards for every index with a company list. T-4162: an index with no company
+ *  list says so once, in one card in the map's column. */
 export function IndexBlock({value, onChoose, cards, cols = null}) {
   // T-3901 (owner 17 Nov 2026: 3 columns per screen, 4 at most; the System page is the reference): the block draws the
   // page grid's own column count (layout.json grid through breakpoint.js, the CardGrid's count), so its columns line up
   // with the cards under it and no block card is wider than one column (the map at most grid.spanMax)
   const n = Math.max(1, cols || LAYOUT.grid.cols.default);   // before the width is known: the default count
-  const columns = homeBlockColumns(cards.map(c => c.id), n);
   const byId = new Map(cards.map(c => [c.id, c]));
+  // T-4162: the one line of an index with no company list is one column wide, never the map's two
+  const columns = homeBlockColumns(cards.map(c => c.id), n, LAYOUT.grid, byId.get('heat')?.state === 'na');
   return <section className={styles.focus} data-testid="home-index-block" aria-label="The chosen index">
     <HomeIndexBar value={value} onChoose={onChoose} />
     {columns.length ? <div className={styles.focusRow} data-cols={n}>
@@ -337,8 +347,9 @@ export function IndexBlock({value, onChoose, cards, cols = null}) {
 /** T-3901: the index block's columns at `cols` grid columns, pure: [{ids, span}] in reading order, the spans adding to
  *  at most `cols`. The day chart with the biggest moves under it, the sectors with the events, then the map (one column;
  *  where the grid has a fourth column the map takes the rest, never more than layout.json grid.spanMax). One column (a
- *  phone): every card in the phone's order. T-4056: every index draws these columns (no layout of its own). */
-export function homeBlockColumns(ids, cols, rules = LAYOUT.grid) {
+ *  phone): every card in the phone's order. T-4056: every index draws these columns (no layout of its own). T-4162:
+ *  slimMap = the map's card holds one line (an index with no company list): one column, like every other card. */
+export function homeBlockColumns(ids, cols, rules = LAYOUT.grid, slimMap = false) {
   const has = new Set(ids);
   const pick = list => list.filter(id => has.has(id));
   if (cols <= 1) return ids.length ? [{ids: pick(['index-today', 'heat', 'moves', 'sectors', 'events']), span: 1}] : [];
@@ -346,7 +357,7 @@ export function homeBlockColumns(ids, cols, rules = LAYOUT.grid) {
   const out = groups.map(g => ({ids: g, span: 1}));
   if (has.has('heat')) {
     if (out.length >= cols) out[cols - 1] = {ids: [...out[cols - 1].ids, 'heat'], span: 1};
-    else out.push({ids: ['heat'], span: Math.max(1, Math.min(spanLimit(cols, rules), cols - out.length))});
+    else out.push({ids: ['heat'], span: slimMap ? 1 : Math.max(1, Math.min(spanLimit(cols, rules), cols - out.length))});
   }
   return out.slice(0, cols);
 }

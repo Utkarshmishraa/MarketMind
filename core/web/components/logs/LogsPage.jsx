@@ -16,7 +16,7 @@ import {PageLayout, Chip} from '@/components/ui';
 import {useLogs, LOGS_POLL_MS} from '@/hooks/useLogs';
 import {istClock} from '@/lib/ist-format.js';
 import {DEFAULT_LEVEL, LEVEL_CHOICES, WINDOWS, countRows, customReady, foldRepeats, levelTitle, levelTone, levelWord, logKpis, repeatWords, rowFacts, rowLevel, rowText, rowTime,
-  serviceWord} from './logs-model.js';
+  searchWord, serviceWord} from './logs-model.js';
 import styles from './Logs.module.css';
 
 const SEARCH_WAIT_MS = 400;
@@ -114,6 +114,7 @@ export default function LogsPage() {
       chip: alerts.length ? <Chip tone="crit">{pinned.alerts_total} in window</Chip> : <Chip tone="ok">none</Chip>,
       body: <LogList rows={alerts} now={now} testId="logs-alerts" empty="Nothing in this window needs you." />},
     {id: 'by-service', title: 'By service', urgency: 'watch', calm: !services.some((s) => s.alerts || s.warnings), count: services.length,
+      ...(searchWord(body) ? {chip: <Chip tone="info">not filtered</Chip>, help: `${searchWord(body)}.`} : {}),
       body: services.length ? <table className={styles.counts} data-testid="logs-counts">
         <thead><tr><th>Service</th><th>Needs you</th><th>Warnings</th><th>Info</th></tr></thead>
         <tbody>{services.map((s) => <tr key={s.service} data-service={s.service}>

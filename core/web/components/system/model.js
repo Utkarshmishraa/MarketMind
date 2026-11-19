@@ -20,6 +20,11 @@ export function settingValue(row) {
   // copy of it, used only for plain values
   const raw = row?.value !== null && typeof row?.value === 'object' ? row.value : (row?.display ?? row?.value);
   if (raw === null || raw === undefined || raw === '') return {text: 'Not recorded', lines: null, title: ''};
+  // T-4218 (AI settings rows 'not set · Blocks'): the ideas service read no value for this setting and the registry holds
+  // no default for it; the row says that, never a bare 'not set' beside a claim of what it does
+  if (raw === 'not set' && !row?.secret) {
+    return {text: row?.origin === 'missing from file' ? 'Missing from its settings file' : 'Not set · no default is recorded for it', lines: null, title: ''};
+  }
   if (typeof raw === 'object' && !Array.isArray(raw)) {
     const resolved = {};
     const titles = [];
@@ -33,10 +38,20 @@ export function settingValue(row) {
     const {text, lines} = readableValue(resolved);
     return {text: displayWords(text), lines: lines && lines.map(([k, v]) => [displayWords(k), displayWords(v)]), title: titles.join('\n')};
   }
-  return {text: displayWords(readableValue(raw).text), lines: null, title: ''};
+  // T-3964 (AI page: 'the stated time limit for the AI 120', 'not visible here (documented default: 30)'): a plain value
+  // carries the registry's unit, and a value this service cannot read says its default in words
+  const unseen = typeof raw === 'string' ? /^not visible here \(documented default: (.*)\)$/.exec(raw) : null;
+  if (unseen) return {text: `${withUnit(displayWords(unseen[1]), row?.unit)} by default (the live value is not read here)`, lines: null, title: ''};
+  return {text: withUnit(displayWords(readableValue(raw).text), row?.unit), lines: null, title: ''};
 }
 
-export const settingLabel = row => displayWords(String(row?.label || row?.name || row?.key || row?.id || 'Setting').replace(/[._-]+/g, ' '));
+/** "120" + "seconds" -> "120 seconds"; only a plain number takes the unit. */
+export const withUnit = (text, unit) => (unit && /^-?\d[\d,.]*$/.test(String(text)) ? `${text} ${displayWords(unit)}` : text);
+
+// T-3963 ('Stock in play: news in the last hours (advisory, RESEARCH)'): the registry's provenance word in a label reads
+// as a word, not as a shouted code
+export const settingLabel = row => displayWords(String(row?.label || row?.name || row?.key || row?.id || 'Setting').replace(/[._-]+/g, ' ')
+  .replace(/\b(RESEARCH|ADVISORY)\b/g, w => w.toLowerCase()));
 
 /** A setting row as the page shows it: label, value text or lines, the hover (anchored time, source) and its
  *  enforcement chip (never overridable, override with a written reason, advisory, not enforced...). */
@@ -54,7 +69,9 @@ export function settingRow(row, index, group, gate = null) {
  *  Every setting; a writable control carries its choices (the alerts-per-day cap) or its input kind (the
  *  daily-loss limit in rupees). */
 export function controlRow(c) {
-  return {key: `control-${c.id}`, label: displayWords(c.name), text: displayWords(c.value), lines: null, meaning: displayWords(c.affects),
+  // T-3964: a live switch's select already shows its value; the text beside it is only when and by whom it changed
+  const text = c.writable && c.switchName && c.note ? c.note : c.value;
+  return {key: `control-${c.id}`, label: displayWords(c.name), text: displayWords(text), lines: null, meaning: displayWords(c.affects),
     hover: c.change ? `Change: ${displayWords(c.change)}` : undefined, evidence: [], chip: null,
     control: c.writable ? {id: c.id, choices: c.choices || [], selected: c.selected ?? '', input: c.input || null,
       switchName: c.switchName || null, labels: c.labels || null} : null};   // a live switch and its choice words
@@ -75,7 +92,11 @@ export function settingsGroups(rows, query = '', controls = []) {
   const shownControls = (Array.isArray(controls) ? controls : []).filter(c => hit([CONTROLS_GROUP, c.name, c.value, c.affects, c.change]));
   if (shownControls.length) out.push({group: CONTROLS_GROUP, title: CONTROLS_GROUP, rows: shownControls.map(controlRow)});
   const grouped = new Map();
+  // T-3964 ('Hide AI for a demo' twice: the live switch under Controls and its registry row under Jobs and machine): a
+  // registry row that a control already shows is listed once, as the control
+  const controlNames = new Set((Array.isArray(controls) ? controls : []).map(c => String(c?.name || '').trim().toLowerCase()).filter(Boolean));
   for (const row of list) {
+    if (controlNames.has(String(row?.label || '').trim().toLowerCase())) continue;
     const chip = row?.id ? enforcementChip(row, gate).label : '';
     if (!hit([row.group, row.category, settingLabel(row), row.label, row.name, row.key, row.id, row.description, settingValue(row).text, chip])) continue;
     const group = row.group || row.category || 'Other settings';

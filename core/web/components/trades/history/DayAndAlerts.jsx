@@ -14,8 +14,10 @@ import {sessionPeriod} from '@/lib/poll-cadence';
 import {lastGoodText} from '@/lib/read-failure';
 import {plainLabel} from '@/lib/ui-core/plain-words.js';
 import {tradeAlertLines} from '@/lib/alert-view';
+import {istClock} from '@/lib/ist-format';
 import {useMonitorFeed} from '@/components/alerts-global/monitor-feed';
 import {kiteDisplayName} from '@/lib/personal-trades';
+import {price, shortContract} from '../trades-words';
 import {DAY, F} from '@/lib/desk-shared';
 import {DEFAULT_ACCOUNT, withAccount} from '@/lib/account-choice';
 import styles from './History.module.css';
@@ -64,21 +66,42 @@ export function DayVsIdeas({account = DEFAULT_ACCOUNT}) {
 }
 
 const WORDS = {nameOf: tradingsymbol => kiteDisplayName({tradingsymbol}), wordOf: plainLabel};
+// T-3939: the alert names its contract as the list beside it does (shortContract); Kite's display name in the tooltip
 
-export function TradeAlertsView({feed, now}) {
+/** T-3922 (live 17 Nov: the row said "Last alert Target 2 hit 11:17", this card listed only Target 1): the trades
+ *  service keeps every target after the first quiet on purpose (one target alert a session), so those never reach the
+ *  alert feed. The view's `quiet` part lists them; here they become rows of this card: time, contract, "Target 2
+ *  reached", marked quiet (no sound, nothing to acknowledge). Pure. */
+export function quietRows(part) {
+  const rows = part && part.state === 'ok' && Array.isArray(part.rows) ? part.rows : [];
+  return rows.filter(r => r && r.at).map(r => ({id: `quiet-${r.id}`, time: istClock(r.at) || '—', name: r.name || r.symbol || 'your position',
+    what: `Target ${r.n} reached${typeof r.level === 'number' ? ` at ${price(r.level)}` : ''}`, tone: 'calm', quiet: true, why: r.why || ''}));
+}
+
+/** The feed's rows and the quiet ones, newest first (both are today's, so the IST clock orders them). */
+export function withQuiet(rows, quiet) {
+  return [...rows, ...quiet].map((r, i) => [r, i]).sort((a, b) => (a[0].time < b[0].time ? 1 : a[0].time > b[0].time ? -1 : a[1] - b[1])).map(([r]) => r);
+}
+
+export function TradeAlertsView({feed, now, quiet = null}) {
   const v = tradeAlertLines(feed, now, WORDS);
+  const silent = quietRows(quiet);
+  // the feed not read: the quiet rows (the trades service's own) still show, under the line that says so
+  const rows = v.state === 'ok' ? withQuiet(v.rows, silent) : silent;
   return <div data-testid="pt-alerts" data-state={v.state}>
     {v.state === 'loading' ? <p className={styles.dim}>Reading alerts…</p>
       : v.state === 'unavailable' ? <p className={styles.warn}>The alerts on your trades could not be read just now; the header reads them again on its next refresh. Never read this as &quot;no alert&quot;.</p>
-        : !v.rows.length ? <div data-testid="pt-alerts-empty"><EmptyState state="none" title="No alert on your trades today" today
-          reason="An alert shows here when an open trade nears its stop or target, or its exit time comes." /></div>
-          : <ul className={styles.alertList}>{v.rows.map(r => <li key={r.id} data-testid="pt-alert" data-tone={r.tone}>
-            <span className="num">{r.time}</span><strong>{r.name}</strong><span>{r.what}</span></li>)}</ul>}
+        : !rows.length ? <div data-testid="pt-alerts-empty"><EmptyState state="none" title="No alert on your trades today" today
+          reason="An alert shows here when an open trade nears its stop or target, or its exit time comes." /></div> : null}
+    {rows.length ? <ul className={styles.alertList}>{rows.map(r => <li key={r.id} data-testid="pt-alert" data-tone={r.tone} data-quiet={r.quiet ? 'true' : undefined}
+      title={r.quiet ? r.why || undefined : undefined}>
+      <span className="num">{r.time}</span><strong title={r.name}>{shortContract(r.name)}</strong><span>{r.what}{r.quiet ? <small> · no sound</small> : null}</span></li>)}</ul> : null}
     {v.more ? <p className={styles.dim}>+{v.more} earlier today</p> : null}
+    {silent.length ? <p className={styles.dim} data-testid="pt-alerts-quiet-note">Only the first target of the day rings; the later ones are listed here without a sound.</p> : null}
     <p className={styles.dim}>Acknowledge in the Alert box at the top. Alerts about the ideas stay in Ideas.</p>
   </div>;
 }
 
-export function TradeAlerts({now}) {
-  return <TradeAlertsView feed={useMonitorFeed()} now={now} />;
+export function TradeAlerts({now, quiet = null}) {
+  return <TradeAlertsView feed={useMonitorFeed()} now={now} quiet={quiet} />;
 }

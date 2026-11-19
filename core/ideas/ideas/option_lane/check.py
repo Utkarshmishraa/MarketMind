@@ -58,6 +58,7 @@ VOLUME, DEPTH = "volume", "depth"     # MM-MVP-017: a scenario's extra liquidity
 QUALITY = "quality"                   # owner 12 Nov 2026: the optional quality filters (option_lane.quality)
 DATA = "data"   # review A F-2 (P0): OUR OWN bars read failed: its own reason, retried later (fire.RETRIED_AFTER)
 READ_ENDED = "Not alerted yet: could not read the quote for {} min; tried again on a later close"   # review A F-2
+THIN_CONTRACT = "too thin a contract"   # T-4006: the words of a quote that stayed old; the Ideas page reads them back
 OPEN_CAP = "open_cap"                 # owner 12 Nov 2026: a qualified alert refused while max_open_alerts are open
 OPEN_CAP_RANGE = (1, 50)              # the allowed range of option_lane.max_open_alerts (a config check)
 EXIT_PLAN, EXIT_CLOSE = "plan", "close"   # option_lane.exit_plan: the default plan exit, or hold to the F&O close
@@ -381,7 +382,6 @@ def _extra_limits(facts: dict, cfg: dict) -> Verdict | None:
     return None
 
 
-
 def retry_over(verdict: Verdict, bar_close_at: datetime, now: datetime, cfg: dict) -> Verdict:
     """A failed price read is retried only while its trigger candle is at most ``max_retry_closes`` one-minute closes
     old; the read that fails at that age ends it (final: recorded and shown, no sound). An alert never arrives minutes or
@@ -395,6 +395,6 @@ def retry_over(verdict: Verdict, bar_close_at: datetime, now: datetime, cfg: dic
     # T-4006: the row says why the reads failed; a quote that stayed old is a contract that barely trades
     at, age = _stamp(verdict.facts.get("quote_at")), verdict.facts.get("quote_age_s")
     why = (f"its quote did not change since {at.astimezone(IST):%H:%M:%S} ({age:.0f} s, max {cfg['quote_max_age_s']:g} s):"
-           " too thin a contract" if at is not None and age is not None and age > cfg["quote_max_age_s"]
+           f" {THIN_CONTRACT}" if at is not None and age is not None and age > cfg["quote_max_age_s"]
            else verdict.words.split(": ", 1)[-1])
     return Verdict(False, PRICE, True, f"{READ_ENDED.format(limit)} ({why})", verdict.facts)

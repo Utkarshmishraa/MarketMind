@@ -75,3 +75,12 @@
 .touch { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .briefingMore { font-size: var(--f12); color: var(--muted); }
 .briefingMore > summary { cursor: pointer; min-height: var(--tap-min); }
+/* owner 19 Nov 2026 (News › Drishti): a story or company cell in a table: the name or headline first, its source and time under it, its chips beside */
+.cell { display: grid; gap: var(--sp1); min-width: 0; overflow-wrap: break-word; }
+.cellHead { font-size: var(--f14); font-weight: 600; color: var(--text); line-height: 1.3; }
+.cellHead a { color: var(--text); text-decoration: none; }
+.cellHead a:hover, .cellHead a:focus-visible { text-decoration: underline; }
+.cellSub { font-size: var(--f12); color: var(--muted); }
+.effects { display: grid; gap: var(--sp1); font-size: var(--f12); font-variant-numeric: tabular-nums; }
+.effects b { color: var(--text); font-weight: 600; }
+.figure { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }

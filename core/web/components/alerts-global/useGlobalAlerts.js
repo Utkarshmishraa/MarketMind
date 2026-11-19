@@ -24,7 +24,7 @@ import fx from './fx';
 import {createShellSound} from './coordinator';
 import {offerToChrome} from './chrome-notify';   // T-3102
 import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, alertsPollMs, DISMISS_PATH, handledIds, isAlertRaised, pruneSoundQueue, rollSoundQueues, shellPollMs, FIRED_KEY, PREFS_KEY,
-  SNOOZE_PATH, ackBody, activeSnoozes, bannerItems, bannerLine, clearAllPlan, criticalAlertKeys, dismissBody, evaluate,
+  SNOOZE_PATH, ackBody, activeSnoozes, announceLine, bannerItems, clearAllPlan, criticalAlertKeys, dismissBody, evaluate,
   isServerAlert, newClientRef, postClick, readDaySet, readPrefs, readReceipts, snoozeBody, stampReceipts, writeDaySet, writePrefs} from './model';
 import {boundIdeas, createAlertVoice, drainVoice, dueRepeat, loadVoicePrefs, noteRepeat, speakerEffects, speechAllowed} from './alert-voice';
 import {isSoundToggleEvent, soundToggle} from './sound-toggle';
@@ -103,7 +103,7 @@ export function useGlobalAlerts(pathname, readOnly) {
     setItems(list);
     const fresh = list.find((i) => !s.announced.has(i.id));
     list.forEach((i) => s.announced.add(i.id));
-    if (fresh) setAnnounce(`${fresh.severity === 'critical' ? 'Critical' : 'Alert'}: ${bannerLine(fresh)}`);   // announced once per new alert, not on a route change
+    if (fresh) setAnnounce(announceLine(fresh));   // announced once per new alert, not on a route change
   }, [s]);
 
   // T-909: what the top-bar button shows (on / off, and whether the browser still blocks audio)

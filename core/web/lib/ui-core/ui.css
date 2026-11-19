@@ -61,8 +61,14 @@
   .ui-kpis { --kpi-shown: min(var(--kpi-n, var(--kpi-max)), var(--kpi-tiles));
     --kpi-fit: max(1, min(var(--kpi-shown), round(down, tan(atan2(calc(100cqi + var(--gap)), calc(var(--kpi-min-w) + var(--gap)))) + 0.001, 1)));
     --kpi-rows: round(up, calc(var(--kpi-shown) / var(--kpi-fit)), 1);
-    grid-template-columns: repeat(round(up, calc(var(--kpi-shown) / var(--kpi-rows)), 1), minmax(0, 1fr));
+    --kpi-cols: round(up, calc(var(--kpi-shown) / var(--kpi-rows)), 1);
+    display: flex; flex-wrap: wrap; align-content: flex-start;
     height: calc(var(--kpi-rows) * var(--kpi-h) + (var(--kpi-rows) - 1) * var(--gap)); }
+  /* owner 19 Nov 2026 (five tiles drew 3 + 2 at 1100 px, the second row leaving a third slot empty): a tile's basis is one
+     of --kpi-cols to a row (half a px short, so rounding never wraps the last of a row) and every tile grows, so a row that
+     holds fewer than --kpi-cols (the second row of 3 + 2) stretches to fill the strip: 5 across when they fit, else 3 + 2
+     with the two sharing the second row, never an empty slot */
+  .ui-kpis > .ui-kpi { flex: 1 1 calc((100% - (var(--kpi-cols) - 1) * var(--gap)) / var(--kpi-cols) - 0.5px); }
 }
 .ui-kpi { box-sizing: border-box; height: var(--kpi-h); min-width: 0; margin: 0; border: 1px solid var(--line); border-left: 3px solid var(--info);
   border-radius: var(--radius); background: var(--panel); color: var(--text); padding: 6px 10px; display: grid;
@@ -79,6 +85,10 @@
 .ui-kpi-label { font-size: var(--f12); line-height: 16px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 /* live 23 Oct at 851 px ("S.", "0.."): the age chip and the change words give way first; the number is never cut */
 .ui-kpi-age { font-size: var(--f12); line-height: 16px; color: var(--faint); flex: 0 3 auto; min-width: var(--kpi-age-w); text-align: right; overflow: hidden; text-overflow: ellipsis; }
+/* T-3949 (live 19 Nov 2026 at 1280 px: News 'Your trades and holdings' drew 125 px of its 131 px in a 245 px tile): a
+   fresh figure shows no age (T-1445), yet its empty age slot still kept --kpi-age-w of the label's line. An age slot
+   with nothing in it keeps no room, so the label has the whole line; a stale or closed figure's chip keeps its room. */
+.ui-kpi-age:empty { min-width: 0; }
 .ui-kpi-value { font-size: var(--f20); line-height: 26px; font-weight: 600; font-variant-numeric: proportional-nums; flex: none; white-space: nowrap; }
 /* T-1533: the '+N' hint on the last visible KPI when the strip folds the rest into its drawer; never shrinks */
 .ui-kpi-more { font-size: var(--f12); line-height: 16px; color: var(--muted); flex: none; }
@@ -170,8 +180,9 @@
 /* T-4050 (layout.json grid._bodyMinVh): an elastic scroll card is as tall as the grid's levelling sets it (CardGrid);
    its body takes the room under the head and scrolls inside it */
 .ui-grid > .ui-card[data-scroll][data-elastic] > .ui-card-body { max-height: none; flex: 1 1 auto; min-height: 0; overflow: auto; }
-/* UI refinement X20: the cards with nothing to show yet, gathered into one muted line after the grid */
-.ui-grid-empty { margin: var(--gap) 0 0; font-size: var(--f12); color: var(--muted); overflow-wrap: break-word; }
+/* UI refinement X20: the cards with nothing to show yet, gathered into one muted card after the grid (T-4229: never a
+   loose line outside a card) */
+.ui-grid-empty { margin: var(--gap) 0 0; padding: 6px 10px; font-size: var(--f12); color: var(--muted); overflow-wrap: break-word; }
 /* T-3663: the fullRow items (layout.json grid.fullRow) under the grid, each the full width, as tall as its content */
 .ui-full-rows { display: flex; flex-direction: column; gap: var(--gap); margin-top: var(--gap); min-width: 0; }
 .ui-full-rows > .ui-card { width: 100%; min-width: 0; }
@@ -204,6 +215,11 @@
 .ui-btn { border: 1px solid var(--line); background: var(--panel2); color: var(--muted); border-radius: var(--r-control); font: inherit; font-size: var(--f12);
   line-height: 18px; padding: 0 6px; cursor: pointer; white-space: nowrap; }
 .ui-btn:hover { color: var(--text); border-color: var(--lineStrong); }
+/* T-4140 (from T-3996, live 17 Nov 2026: a chosen chip had the same face as every other, on every page): the ONE
+   pressed look of the shared button: a tinted face, a full-strength edge and text; no bold, so a choice never changes
+   its width. It marks the pressed chip of a choice row (components/ui/ChoiceChips), any pressed .ui-btn switch, and a
+   picker link that is the page's own choice (data-pressed="yes": a link cannot carry aria-pressed). */
+.ui-btn[aria-pressed='true'], .ui-btn[data-pressed='yes'] { background: color-mix(in srgb, var(--up) 14%, transparent); border-color: var(--text); color: var(--text); }
 /* owner 30 Oct: "few buttons have white background not matching with ui at all" - a <button> without a class (e.g. the
    F&O ban list's Load) fell back to the browser's white face. Every button gets the .ui-btn look at zero specificity
    (:where), so any styled button (class or module rule) still wins; none can be drawn by the browser default again. */

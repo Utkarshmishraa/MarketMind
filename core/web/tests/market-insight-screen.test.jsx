@@ -152,7 +152,7 @@ describe('charts only on demand: no chart instance or chart request until a draw
     expect(q1.slice(q1.indexOf('data-card="ladder"'), q1.indexOf('data-card="change"'))).toContain('CE OI (L · lots)');
     expect(renderToStaticMarkup(<OiLadder ctx={{ symbol: 'NIFTY', data: SCREEN_DATA, frozen: { frozen: false }, lotSize: 75, baselineText: 'vs previous session', session: F.OPEN, now: F.NOW, staleAfter: 180 }} />))
       .toContain('data-atm="true"');
-    expect(view({ q: 'q1', drawer: 'oi' })).toMatch(/aria-label="NIFTY intraday OI timeline"/);
+    expect(view({ q: 'q1', drawer: 'oi' })).toMatch(/aria-label="NIFTY 50 intraday OI timeline"/);
   });
 
   it('T-1402: the one-layout template: KPI strip and card grid (the question tabs became cards)', () => {
@@ -302,7 +302,7 @@ describe('spot frozen from 15:15', () => {
     expect(t).toContain('Spot frozen');
     // T-2507 audit M4: the one closing-auction note (lib/session-phase.ts), then this page's expiry fact
     expect(t).toContain('Closing auction 15:15–15:35: index and stock prices are frozen, not live. Options trade to 15:40. Spot values n/a now. The expiring series settles on the 15:30 index close.');
-    expect(t).toContain('No live NIFTY futures proxy.');
+    expect(t).toContain('No live NIFTY 50 futures proxy.');
     expect(t).not.toContain('FROZEN 25,010.5');                            // T-1402: the spot is the Market panel's
     expect(t).toContain('distance n/a (spot frozen)');             // largest-OI distances (KPI drawers)
     expect(t).toContain('distance n/a');                                   // max pain distance
@@ -512,7 +512,7 @@ describe('T-608 question tabs and compact tables', () => {
     const change = cardHtml(pending, 'change'), signals = cardHtml(pending, 'signals');
     for (const html of [change, signals]) {
       expect(html).toContain('role="status"');
-      expect(text(html)).toContain('Loading the ATM ±2 rows for NIFTY…');
+      expect(text(html)).toContain('Loading the ATM ±2 rows for NIFTY 50…');
     }
     expect(skeletons(change)).toBe(3);
     expect(skeletons(signals)).toBe(3);

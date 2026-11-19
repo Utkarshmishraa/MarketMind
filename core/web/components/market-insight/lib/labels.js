@@ -1,6 +1,7 @@
-import {clampAge, istClock, istStamp, timestampAge} from '@/lib/ist-format';
+import {ageLabel, clampAge, istClock, istStamp, timestampAge} from '@/lib/ist-format';
 import {CODES, plainText} from '@/lib/plain-words';
 import {CHAIN_INDEX_LIST} from '@/lib/indices';
+import {readMark} from './read-marks';
 // T-387 / T-372: honest labels for the native Market Insight page.
 // - No certainty or conviction percentage: the service's `market_certainty_pct` / `conviction_score` are aliases of an
 //   uncalibrated AGREEMENT INDEX (signals_api.py) and are shown only under that name.
@@ -92,11 +93,26 @@ export function changeWindowText(entry) {
 }
 
 // T-898 (audit M31): the page's IV is a model value, solved from the option price on spot with no dividend yield.
+// T-3785 (live 19 Nov 2026: the matrix said 'model IV (spot, no dividend)' while the served basis is the expiry's forward,
+// put-call parity at the strikes nearest the index): the label and the note follow the basis the chain serves.
 export const MODEL_IV_LABEL = 'model IV (spot, no dividend)';
+export const PARITY_MODEL = 'BLACK_SCHOLES_PARITY_SPOT';
+export const PARITY_IV_LABEL = 'model IV (expiry forward)';
+export const ivLabel = basis => (basis?.model === PARITY_MODEL ? PARITY_IV_LABEL : MODEL_IV_LABEL);
+/** One visible line saying where the option price in the model comes from (T-3785). */
+export const ivBasisLine = basis => (basis?.model === PARITY_MODEL
+  ? "Priced from the expiry's forward (put-call parity), not the index spot."
+  : 'Priced from the index spot with no dividend.');
 // the rate's source in words: a config file name is not shown (T-3268)
 const rateSource = src => String(src || '').replace(/[\w/.-]+\.(?:ya?ml|json)\b,?\s*/g, '').replace(/^\((.*)\)$/, '$1').trim() || 'RBI 91-day T-bill';
 export function modelIvNote(basis) {
   const r = typeof basis?.risk_free_rate === 'number' ? `${(basis.risk_free_rate * 100).toFixed(2)} %` : 'the dated rate';
+  if (basis?.model === PARITY_MODEL) {
+    const spot = typeof basis.iv_spot === 'number' ? ` (${basis.iv_spot.toLocaleString('en-IN', { maximumFractionDigits: 2 })} today)` : '';
+    return `Black-Scholes on the options' own price${spot}: the expiry's forward from put-call parity. `
+      + `It carries dividends and the futures basis. r = ${r} (${rateSource(basis?.rate_source)}). `
+      + "NSE's chain IV uses another rate.";
+  }
   return `Black-Scholes on spot, no dividend, r = ${r} (${rateSource(basis?.rate_source)}). `
     + "NSE's chain IV uses another rate.";
 }
@@ -135,10 +151,34 @@ export function windowWords(key) {
 export const OI_ANALYTICS_PCR5_WINDOW = 'ATM ±5 strikes';
 export const TIMELINE_PCR_WINDOW = 'recorded ATM ±20 window, per snapshot';
 
+const isNum = v => typeof v === 'number' && Number.isFinite(v);
 function ageSeconds(iso, now) {
   if (!iso) return null;
   const t = Date.parse(iso);
   return Number.isNaN(t) ? null : clampAge(Math.round((now - t) / 1000));
+}
+
+/**
+ * T-3999 (live 17 Nov 2026, NIFTY FPI 150: 'STALE · 4 min' while the served read said its oldest quote near the price
+ * was 1,353 s old): why the service judged an option chain not live, from the read's own `freshness` block
+ * (market-data label_chain: the oldest quote within band_steps strikes of the price, its limit, when it was judged).
+ * {age, detail}: the age to show is that quote's (plus the time since it was judged), never the build stamp's; the
+ * detail is the reason in plain words. null when the read carries no such block.
+ */
+export function staleQuotes(freshness, now = Date.now()) {
+  if (!freshness || typeof freshness !== 'object') return null;
+  const band = freshness.band_age_seconds, limit = freshness.max_age_seconds, steps = freshness.band_steps;
+  const near = isNum(steps) ? `within ${steps} strikes of the price` : 'near the price';
+  const since = ageSeconds(freshness.judged_at, now);
+  const age = isNum(band) ? Math.round(band + (isNum(since) ? since : 0)) : null;
+  const reason = String(freshness.reason || '');
+  const failed = /^served while its rebuild failed:\s*(.*)$/i.exec(reason);
+  if (failed) return { age, detail: `Not live: its last refresh failed (${failed[1] || 'no reason given'})` };
+  if (age !== null && (!isNum(limit) || age > limit)) {
+    return { age, detail: `Not live: the oldest quote ${near} is ${ageLabel(age, now)} old${isNum(limit) ? ` (limit ${ageLabel(limit, now)})` : ''}` };
+  }
+  if (/no Kite quote timestamp/i.test(reason)) return { age: null, detail: `Not live: a quote ${near} has no time from Kite` };
+  return null;
 }
 
 /**
@@ -166,7 +206,15 @@ export function dataState({ data, error, loading, session, now = Date.now(), sta
   }
   if (error) return { kind: 'STALE', tone: 'watch', label: 'Stale (refresh failed)', detail: `Showing the last values. ${error}`, age, ...skew };
   if (data.source === 'KITE_CLOSED') return { kind: 'STALE', tone: 'watch', label: 'Not live', detail: `Market is open but this panel is built from recorded snapshots${stamp ? ` (last ${istStamp(stamp)})` : ''}`, age, ...skew };
-  if (data.source === 'KITE_STALE') return { kind: 'STALE', tone: 'watch', label: 'Not live', detail: 'Not live: last quote is old', age, ...skew };
+  if (data.source === 'KITE_STALE') {
+    // T-3999: the age and the reason are the service's own (the oldest quote near the price), not the build stamp's
+    const quotes = staleQuotes(data.freshness, now);
+    return { kind: 'STALE', tone: 'watch', label: 'Not live', detail: quotes?.detail || 'Not live: last quote is old', age: quotes?.age ?? age, ...skew };
+  }
+  // T-3980 / T-3981: a chain that did not trade near the price (or one the service marks not live though its source says
+  // otherwise) is never 'Live': the service's own words, one freshness truth on the card
+  const mark = readMark(data);
+  if (mark) return { kind: 'STALE', tone: 'watch', label: mark.label, detail: mark.reason || '', age, ...skew };
   // T-392: staleAfter null = the shared limit could not be read from config: never call the data LIVE without it.
   if (staleAfter === null) return { kind: 'UNCHECKED', tone: 'watch', label: age === null ? 'Freshness unknown' : `Age ${age} s (stale limit not loaded)`, detail: stamp ? `Data stamp ${istStamp(stamp)}` : '', age, ...skew };
   if (age !== null && age > staleAfter) return { kind: 'STALE', tone: 'watch', label: `Stale (${Math.round(age / 60)} min old)`, detail: `Data stamp ${istStamp(stamp)}`, age, ...skew };

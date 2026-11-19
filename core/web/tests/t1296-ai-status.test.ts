@@ -16,6 +16,16 @@ describe('aiStatus', () => {
     expect(aiStatus(undefined).kind).toBe('unknown');
   });
 
+  it('T-3953: the model\'s own check decides when the activity report is not OK (the AI page\'s source), never "AI is off" while it is loaded', () => {
+    const off = {state: 'UNAVAILABLE', message: AI_OFF_TEXT};
+    expect(aiStatus(off, null, NOW, {state: 'loaded'})).toEqual({kind: 'on', text: 'AI on'});
+    expect(aiStatus(off, null, NOW, {state: 'idle'}).kind).toBe('on');
+    expect(aiStatus(off, null, NOW, {state: 'loading'}).kind).toBe('busy');
+    expect(aiStatus(undefined, null, NOW, {state: 'loaded'}).kind).toBe('on');
+    expect(aiStatus(off, null, NOW, {state: 'unavailable'})).toEqual({kind: 'off', text: AI_OFF_TEXT});
+    expect(aiStatus(off, null, NOW, null).kind).toBe('off');
+  });
+
   it('the News Feed KPI says AI busy at the info level, not Stored / AI is off', () => {
     const page = {items: [], total: 0, fetchedAt: '2026-10-22T05:30:00Z', ingestion: {sourceCount: 3, errors: []}} as never;
     const feed = newsKpis([page], {stories: [], view: {mine: [], watch: [], other: [], market: []}, aiBusy: 'AI busy · status 40 s old', now: NOW}).find((k) => k.id === 'feed')!;

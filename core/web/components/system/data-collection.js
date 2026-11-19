@@ -62,6 +62,11 @@ export function coverageLines(raw) {
     level: ROW_LEVELS.has(r.level) ? r.level : 'watch', text: r.text}));
 }
 
+/** T-3856: one row per Kite connection of the collector (the live stream, then each capture connection) with the account
+ *  whose key it runs on, in the service's words (never worked out here). */
+export const connectionLines = raw => (raw?.connection_rows || []).filter(r => r && r.text).map(r => ({key: r.key, label: r.label, value: r.value,
+  level: ROW_LEVELS.has(r.level) ? r.level : 'watch', text: r.text}));
+
 /** T-3660: one row per recorded index (the service's words: its ticks held, or "Not recorded"; never a 0). */
 export const indexLines = raw => (raw?.index_rows || []).filter(r => r && r.text).map(r => ({key: r.key, label: r.label, value: r.value,
   level: ROW_LEVELS.has(r.level) ? r.level : 'watch', text: r.text}));
@@ -73,6 +78,6 @@ export function dataCollectionCard(view, {failed = false, loading = false} = {})
   const rows = (view.datasets || []).map(datasetRow);
   const window = view.window?.from ? `Gaps are checked over the last ${view.window.sessions} trading sessions, ${dayText(view.window.from, view.window.to)} to ${dayText(view.window.to)}.` : null;
   return {state: 'ok', tone: TONE[view.level] || 'act', word: LEVEL_WORD[view.level] || 'Check',
-    lines: [view.phase_text, view.headline, window].filter(Boolean), rows, ticks: ticksLine(view.ticks), backfill: backfillLine(view.backfill), capture: captureLine(view.raw_capture), coverage: coverageLines(view.raw_capture), indices: indexLines(view),
+    lines: [view.phase_text, view.headline, window].filter(Boolean), rows, ticks: ticksLine(view.ticks), backfill: backfillLine(view.backfill), capture: captureLine(view.raw_capture), coverage: coverageLines(view.raw_capture), connections: connectionLines(view.raw_capture), indices: indexLines(view),
     asOf: view.computed_at || null};
 }

@@ -19,6 +19,11 @@ function docker {
     $global:LASTEXITCODE = 0
     $last = "$($args[-1])"
     if ($args[0] -eq 'version') { return 'linux/amd64' }
+    if ($args[0] -eq 'exec') {   # T-4060: a read in a container: its stderr (an error record, like docker.exe's) or its lines
+        if ($null -ne $global:ExecCalls) { $global:ExecCalls.Add(($args -join ' ')) }
+        if ($global:ExecStderr) { Write-Error $global:ExecStderr; $global:LASTEXITCODE = 1; return }
+        return $global:ExecLines
+    }
     if ($args[0] -eq 'compose') {   # T-1707: `compose ... config --hash a,b` -> "<svc> <hash>" with this run's build stamp
         $f = [array]::IndexOf([string[]]$args, '--format')
         if ($f -ge 0) {   # T-3521: `compose ... config --format json a b` -> services with the cpus of $global:ComposeCpus
@@ -445,6 +450,43 @@ Remove-Item Env:\MARKETMIND_BUILD_SHA
 $plan = Get-MmRestartPlan -Services @('ai') -Prefix $prodName -Tag 'prod' -ComposeArgs @('compose')
 Check 'restart plan: no stamp at all = recreate (never keep on doubt)' ((@($plan.Recreate) -join ',') -eq 'ai' -and $plan.Why['ai'] -eq 'no build stamp to compare')
 $global:Refs = @{}; $global:Ctrs = @{}; $global:Hashes = @{}
+
+# 12. T-4060 (17 Nov 16:18, 19:30, 19:33 IST): a deploy and two starts ended "FAILED (Run-Docker exit 1)" with every
+# service healthy. After the up, Run-Docker asked the jobs container when the queued rebuild starts with an inline
+# `python -c "..."`; Windows PowerShell 5.1 drops those quotes on the way to docker.exe, Python wrote a SyntaxError on
+# stderr and, under Run-Docker's ErrorAction Stop, `2>&1` made that line a terminating error. Old code: the read threw.
+$global:ExecCalls = New-Object System.Collections.Generic.List[string]
+$global:ExecStderr = '  File "<string>", line 1'
+$threw = $false
+try { & { $ErrorActionPreference = 'Stop'; $null = (& docker exec jobs sh -c 'x' 2>&1 | Select-Object -Last 1) } } catch { $threw = $true }
+Check 'the old read: a stderr line under ErrorAction Stop ends the run (what broke the start)' $threw
+$read = $null; $threw = $false
+try { & { $ErrorActionPreference = 'Stop'; $script:read = Get-MmJobsLine -Container 'marketmind-prod-jobs' -Words @('python', '-m', 'jobs.cli', 'rebuild-wait') } } catch { $threw = $true }
+Check 'jobs read: a stderr line and a failed command never end the up' (-not $threw -and $read.Exit -eq 1 -and $read.Line -like '*line 1*')
+Check 'jobs read: plain words, the folder by -w, no shell and no quotes' ($global:ExecCalls[-1] -eq 'exec -w /opt/mia marketmind-prod-jobs python -m jobs.cli rebuild-wait')
+Check 'rebuild wait line: a failed read is said in plain words' ((Format-MmRebuildWaitLine -Line $read.Line -Exit $read.Exit) -eq 'Backtest: when the rebuild starts could not be read from the jobs service (exit 1); its log says it (docker logs of the jobs service).')
+$global:ExecStderr = ''; $global:ExecLines = @('2026-11-17 a log line', 'the rebuild starts at about 03:30 (no deploy for 2 hours)', '')
+$read = Get-MmJobsLine -Container 'marketmind-prod-jobs' -Words @('python', '-m', 'jobs.cli', 'rebuild-wait')
+Check 'jobs read: the last non-empty line and exit 0' ($read.Exit -eq 0 -and $read.Line -eq 'the rebuild starts at about 03:30 (no deploy for 2 hours)')
+Check 'rebuild wait line: the line the jobs service gave' ((Format-MmRebuildWaitLine -Line $read.Line -Exit 0) -eq 'Backtest: the rebuild starts at about 03:30 (no deploy for 2 hours).')
+# the wiring: every read Run-Docker makes in the jobs container after the up goes through the one helper; none is a
+# `docker exec` of its own, and none passes an inline program in double quotes
+$afterUp = $rdText.Substring($rdText.IndexOf('$scheduler = @(& docker ps'))
+Check 'Run-Docker: after the up, no docker exec of its own' ($afterUp -notmatch '&\s*docker\s+exec')
+Check 'Run-Docker: the three jobs reads use Get-MmJobsLine' (([regex]::Matches($afterUp, 'Get-MmJobsLine -Container \$scheduler')).Count -eq 3)
+Check 'Run-Docker: no inline python program in quotes for docker' ($rdText -notmatch 'docker[^\r\n]*python -c "')
+
+# 13. T-4154 (19 Nov 2026): a failed start says why. Old code: "start of <sha> FAILED (Run-Docker exit 1)" and nothing
+# else whenever Run-Docker's reason carried none of the filter's words.
+$throwLines = @('Container marketmind-prod-web  Creating', 'D:\MarketMind\deploy\docker\Run-Docker.ps1 : The gate evidence of 1234abcd is not there: nothing was started',
+                'At line:1 char:1', '+ & D:\MarketMind\deploy\docker\Run-Docker.ps1 -Action up', '+ ~~~~~~~~~~~~~', '    + CategoryInfo          : NotSpecified', '    + FullyQualifiedErrorId : Run-Docker.ps1')
+Check 'failure reason: the first line that names the failure, never the stack' ((Get-MmFailureReason -Lines $throwLines) -eq 'D:\MarketMind\deploy\docker\Run-Docker.ps1 : The gate evidence of 1234abcd is not there: nothing was started')
+Check 'failure reason: no telling word = the last plain line' ((Get-MmFailureReason -Lines @('Container a  Started', 'dependency web did not come up', '    + CategoryInfo : x')) -eq 'dependency web did not come up')
+Check 'failure reason: nothing printed = empty' ((Get-MmFailureReason -Lines @()) -eq '' -and (Get-MmFailureReason -Lines @('', '   ')) -eq '')
+Check 'failure reason: at most 300 characters' ((Get-MmFailureReason -Lines @('error: ' + ('x' * 500))).Length -eq 300)
+$mmText = Get-Content -LiteralPath (Join-Path $dockerDir '..\..\scripts\mm.ps1') -Raw
+$startDesired = $mmText.Substring($mmText.IndexOf('function StartDesired'), $mmText.IndexOf('function BrowserSmoke') - $mmText.IndexOf('function StartDesired'))
+Check 'start-desired: a failed start prints the reason from all of Run-Docker''s lines' ($startDesired -match '\$all\.Add\(' -and $startDesired -match 'Get-MmFailureReason -Lines \$all\.ToArray\(\)' -and $startDesired -match 'FAILED \(Run-Docker exit \$code\)\$\(if \(\$why\)')
 
 if ($bad) { Write-Output "FAILED: $bad check(s)"; exit 1 }
 Write-Output 'PASSED'

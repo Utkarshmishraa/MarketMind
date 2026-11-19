@@ -42,7 +42,7 @@ describe('the grid: list cards are elastic so the columns end together (layout.j
 
   it('the old levelling left one column hundreds of px short; the elastic one ends every column within fillMax', () => {
     const placed = placeCards(heights, heights.map(() => 1), 4, GAP, RULES).places;
-    const old = levelColumns(placed, heights, 4, GAP, {fillMax: RULES.fillMax});
+    const old = levelColumns(placed, heights, 4, GAP, {fillMax: RULES.fillMax, move: false});   // the reading-order placement alone (the best fit, T-4229, has its own test)
     expect(Math.max(...old.ends) - Math.min(...old.ends)).toBeGreaterThan(300);
     const now = levelColumns(placed, heights, 4, GAP, {fillMax: RULES.fillMax, elastic});
     const e = ends(now.places, heights);
@@ -64,7 +64,7 @@ describe('the grid: list cards are elastic so the columns end together (layout.j
         const el = hs.map((h) => (r() < 0.5 ? {min: Math.round(h * 0.5), max: h + Math.round(r() * 900)} : null));
         const wants = hs.map(() => (r() < 0.15 ? 2 : 1));
         const placed = placeCards(hs, wants, cols, GAP, RULES).places;
-        const before = levelColumns(placed, hs, cols, GAP, {fillMax: RULES.fillMax});
+        const before = levelColumns(placed, hs, cols, GAP, {fillMax: RULES.fillMax, move: false});   // the reading-order placement (T-4229's best fit is tested in t4229)
         const {places} = levelColumns(placed, hs, cols, GAP, {fillMax: RULES.fillMax, elastic: el});
         places.forEach((p, i) => {
           const h = p.h as number;

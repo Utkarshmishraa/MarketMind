@@ -75,7 +75,7 @@ def chart_of(item: dict) -> dict:
     return {"symbol": c.get("underlying") or pay.get("symbol") or item.get("symbol"), "contract": c.get("tradingsymbol"),
             "exchange": c.get("exchange"), "strike": _num(c.get("strike")), "optionType": c.get("option_type"),
             "expiry": c.get("expiry"), "timeframe": pay.get("timeframe"), "at": item.get("event_at"),
-            "entry": lv["entry"], "stop": lv["stop"], "t1": lv["t1"]}
+            "entry": lv["entry"], "stop": desk_action.stop_shown(item)[0], "t1": lv["t1"]}
 
 
 def _rule(item: dict, plain) -> str | None:
@@ -148,7 +148,8 @@ def idea_levels(item: dict, plain) -> list[dict]:
     option = desk_row_kinds.kind_of(item) == "OPTION"
     unit = "premium" if option else ""
     targets = [t for t in (_num(x) for x in (detail.get("targets") or [])) if t is not None and t > 0]
-    out = [_level("entry", "Entry", lv["entry"], unit), _level("stop", "Stop", lv["stop"], unit)]
+    stop, _, note = desk_action.stop_shown(item)   # the stop in force now, said once with where it started
+    out = [_level("entry", "Entry", lv["entry"], unit), _level("stop", "Stop", stop, plain(note) or unit)]
     out += [_level(f"t{i + 1}", f"T{i + 1}", t, unit) for i, t in enumerate(targets)]
     under = underlying_of(item)
     lean = lean_of(_contract(item).get("option_type"), _pay(item).get("side"))
@@ -171,8 +172,11 @@ def idea_case(item: dict, plain) -> dict:
 # ---------------------------------------------------------------- the rows that are not idea alerts
 def level_case(root: str, high: float, low: float) -> dict:
     """An index's last-session high and low: calls alert above the high, puts below the low."""
-    return {"why": [f"A call (CE) alert fires when a {root} candle closes above {high:,.2f}, the last session's high.",
-                    f"A put (PE) alert fires when a {root} candle closes below {low:,.2f}, the last session's low."],
+    # T-4171 (live 19 Nov 2026: 'a MIDCPNIFTY candle' under the card 'Midcap NIFTY'): the index by the name its card has
+    from shared.contracts.kite_names import INDEX_LABELS
+    name = INDEX_LABELS.get(root, root)
+    return {"why": [f"A call (CE) alert fires when a {name} candle closes above {high:,.2f}, the last session's high.",
+                    f"A put (PE) alert fires when a {name} candle closes below {low:,.2f}, the last session's low."],
             "levels": [x for x in (_level("ce", "CE above", high, "last session high"),
                                    _level("pe", "PE below", low, "last session low")) if x],
             "chart": {"symbol": root}}

@@ -8,7 +8,7 @@ import { BtnGroup, BuildupPill, DataStateBar, OiChangeState, Panel } from './ui'
 import EmptyState from '@/components/ui/EmptyState';
 import { DASH, isNum, lakhs, oiChangePct, price, strike as fmtStrike } from './lib/format';
 import { fixed, signedNumber } from '@/lib/ui-core/money.js';
-import { chipTone, MODEL_IV_LABEL, modelIvNote, OI_ANALYTICS_PCR5_WINDOW, OI_ANALYTICS_PCR_WINDOW } from './lib/labels';
+import { chipTone, ivLabel, modelIvNote, OI_ANALYTICS_PCR5_WINDOW, OI_ANALYTICS_PCR_WINDOW } from './lib/labels';
 import { ContractLink } from '@/components/chart/quick-view-context';
 import { COLUMN_GROUPS, DEFAULT_STRIKE_WINDOW, STRIKE_WINDOWS, columnGroup, expiryDay } from './model';
 import Icon from '@/components/ui/Icon';
@@ -179,7 +179,7 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
           <table className={s.table}>
             <thead>
               <tr><th colSpan={5} className="center">Call</th><th className="center">Strike</th><th className="center" title="Service ATM ± 2 rule matches">Signal (ATM±2)</th><th className="center" title={modelIvNote(c.iv_basis)}>Model IV</th><th colSpan={5} className="center">Put</th></tr>
-              <tr><th className="left">Buildup</th><th>Volume</th><th>OI chg%</th><th>OI</th><th>LTP</th><th className="center">Strike</th><th className="center">Signal (ATM±2)</th><th className="center" title={modelIvNote(c.iv_basis)}>{MODEL_IV_LABEL} (CE / PE)</th>
+              <tr><th className="left">Buildup</th><th>Volume</th><th>OI chg%</th><th>OI</th><th>LTP</th><th className="center">Strike</th><th className="center">Signal (ATM±2)</th><th className="center" title={modelIvNote(c.iv_basis)}>{ivLabel(c.iv_basis)} (CE / PE)</th>
                 <th>LTP</th><th>OI</th><th>OI chg%</th><th>Volume</th><th className="left">Buildup</th></tr>
             </thead>
             <tbody>

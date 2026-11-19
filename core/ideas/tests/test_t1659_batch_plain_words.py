@@ -217,8 +217,8 @@ def test_without_a_rebuild_it_names_the_changed_files_never_no_reason():
                "backtest/outcomes.py"]
     reason = assess({**STALE, "changed": changed})["plain_reason"]
     assert reason == ("results were built for an older version; changed since: ideas/ideas/options.py, "
-                      "config/ideas.yaml, market_rates.py, orchestrator/numeric.py and 1 more; they are rebuilt after "
-                      "15:45 or tonight")
+                      "config/ideas.yaml, market_rates.py, orchestrator/numeric.py and 1 more; the previous "
+                      "results stay in use until the next rebuild")
     old_run = assess(STALE)["plain_reason"]
     assert "which file changed is not known" in old_run and "v-old" in old_run and "no further reason" not in old_run
 
@@ -227,7 +227,7 @@ def _store(tmp_path, monkeypatch):
     path = tmp_path / "gate.sqlite3"
     store = gate_store.GateStore(path)
     store.initialize()
-    monkeypatch.setattr("backtest.core.data_root", lambda bt: tmp_path)
+    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path))   # T-4138: never a stand-in a lazily imported module copies
     monkeypatch.setattr(gate_store, "store_path", lambda root, bt: path)
     return store
 

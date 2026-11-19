@@ -17,8 +17,8 @@ def test_the_service_start_begins_the_trim_and_its_stop_ends_it(tmp_path, monkey
     stops: list[threading.Event] = []
     real = memory_trim.start_periodic
 
-    def spy(seconds, name):
-        stops.append(real(seconds, name))
+    def spy(seconds, name, after=None):
+        stops.append(real(seconds, name, after))
         return stops[-1]
     monkeypatch.setattr(memory_trim, "start_periodic", spy)
     monkeypatch.setattr(insight_api, "read_session_credentials", lambda: ("key", "token"))

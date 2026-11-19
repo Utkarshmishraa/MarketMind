@@ -8,10 +8,14 @@
 // market-data's implied-open line labelled research; every item keeps its full words and the row wraps to another line
 // where they do not fit (T-2767: the old moving loop, never reached since the row wraps, is deleted). T-3410: the alert
 // signs left this strip (Chrome alerts: the header's Status popover; blocked sound: the bell), so it holds prices only.
+import Link from 'next/link';
 import {useState} from 'react';
 import {marketPanelView, phoneIndexRows} from './market-panel';
 import LiveValue from '../dashboard/LiveValue';
 import styles from './Shell.module.css';
+
+/** T-4187: the Charts page of an index (the /charts?symbol=<symbol> link of T-3998). */
+export const indexChartHref = (symbol) => `/charts?symbol=${encodeURIComponent(symbol)}`;
 
 /** T-3185: the change with its arrow in its own span: on a narrow window the arrow gives way, the + or - stays. */
 export function changeCell(text) {
@@ -29,7 +33,10 @@ function IndexRows({rows, age, implied = null}) {
         {rows.map((r) => (
           <tr key={r.name} data-index={r.name} data-age-state={r.ageState} data-phone={keep.has(r.name) ? 'keep' : 'more'} data-recorded={r.notRecorded ? 'no' : undefined} title={[r.name, r.title].filter(Boolean).join(' · ')}>
             {/* T-2580: the short plain name (layout.json ticker.shortNames); the full name is the title and the accessible name */}
-            <th scope="row" aria-label={r.name}>{r.short || r.name}</th>
+            {/* T-4187: an index of the one list is a link that opens that index on Charts (a real link: the keyboard reaches it) */}
+            <th scope="row" aria-label={r.symbol ? undefined : r.name}>{r.symbol
+              ? <Link href={indexChartHref(r.symbol)} prefetch={false} className={styles.mktLink} aria-label={`${r.name} chart`} title={`${r.name}: open its chart`}>{r.short || r.name}</Link>
+              : (r.short || r.name)}</th>
             {/* a new price cues up / down for 400 ms (T-584); T-1616: each value in a .cell span (no shift when it gains a digit) */}
             <LiveValue as="td" className={styles.num} value={r.lastValue}><span className={styles.cell}>{r.last}</span></LiveValue>
             <td className={`${styles.num} ui-tone`} data-tone={r.tone}><span className={styles.cell}>{changeCell(r.change)}</span></td>
