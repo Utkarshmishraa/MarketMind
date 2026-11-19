@@ -1,7 +1,9 @@
 """T-4011 (live 17 Nov 2026, found with T-4006): market-data labelled every option quote that was not live KITE_CLOSED,
 so in the middle of the session a thin contract's quote over 120 s old said the market was shut. Now KITE_CLOSED is said
 only out of the F&O session (the one session owner, shared.session through chain.market_session); in session an old
-quote, or one with no Kite stamp, is KITE_STALE with its age and the reason. SIMULATED Kite; fixed clock; no sleeps."""
+quote, or one with no Kite stamp, is KITE_STALE. Each quote carries Kite's own ``timestamp``; the option-quotes answer
+carries a ``freshness`` block judged as it is given (age, limit, reason), which is not stored in the held bodies
+(the memory budget's measured weight of one body, T-4076). SIMULATED Kite; fixed clock; no sleeps."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta
@@ -47,34 +49,40 @@ def _kite_stamp(at: datetime) -> str:
     return at.strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _read(client) -> tuple[dict, dict]:
+    """(the one-contract answer, the batch answer) of the same contract."""
+    return (client.get(f"/api/market/option-quote/{TS}").json(),
+            client.get("/api/market/option-quotes", params={"ts": TS}).json())
+
+
 def test_a_quote_over_the_limit_in_session_is_stale_with_its_age(monkeypatch, tmp_path):
-    client = _client(monkeypatch, tmp_path, _kite_stamp(NOW - timedelta(seconds=187)))
-    body = client.get(f"/api/market/option-quote/{TS}").json()
-    assert body["source"] == "KITE_STALE", "old: KITE_CLOSED in the middle of the session"
-    assert body["freshness"] == {"age_seconds": 187.0, "max_age_seconds": LIVE_MAX_AGE_SECONDS,
+    quoted = NOW - timedelta(seconds=187)
+    one, many = _read(_client(monkeypatch, tmp_path, _kite_stamp(quoted)))
+    assert one["source"] == "KITE_STALE", "old: KITE_CLOSED in the middle of the session"
+    assert one["timestamp"] == quoted.isoformat()                 # Kite's own time: the age is read from it
+    assert many["source"] == "KITE_STALE" and many["quotes"][TS] == one
+    assert many["freshness"] == {"age_seconds": 187.0, "max_age_seconds": LIVE_MAX_AGE_SECONDS,
                                  "judged_at": NOW.isoformat(), "reason": "quote is 187 s old (limit 120 s)"}
-    many = client.get("/api/market/option-quotes", params={"ts": TS}).json()
-    assert many["source"] == "KITE_STALE" and many["freshness"]["age_seconds"] == 187.0
-    assert many["quotes"][TS]["source"] == "KITE_STALE"
+    assert "freshness" not in one                                 # not stored in each held body (T-4076)
 
 
 def test_a_quote_inside_the_limit_in_session_is_live(monkeypatch, tmp_path):
-    client = _client(monkeypatch, tmp_path, _kite_stamp(NOW - timedelta(seconds=LIVE_MAX_AGE_SECONDS)))
-    body = client.get(f"/api/market/option-quote/{TS}").json()
-    assert body["source"] == "KITE_LIVE" and body["freshness"]["reason"] is None
-    assert body["freshness"]["age_seconds"] == float(LIVE_MAX_AGE_SECONDS)
+    one, many = _read(_client(monkeypatch, tmp_path, _kite_stamp(NOW - timedelta(seconds=LIVE_MAX_AGE_SECONDS))))
+    assert one["source"] == "KITE_LIVE" and many["source"] == "KITE_LIVE"
+    assert many["freshness"]["reason"] is None and many["freshness"]["age_seconds"] == float(LIVE_MAX_AGE_SECONDS)
 
 
 def test_a_quote_with_no_kite_stamp_in_session_is_stale_never_live(monkeypatch, tmp_path):
-    body = _client(monkeypatch, tmp_path, None).get(f"/api/market/option-quote/{TS}").json()
-    assert body["source"] == "KITE_STALE" and body["freshness"]["age_seconds"] is None
-    assert body["freshness"]["reason"] == "no Kite quote timestamp"
+    one, many = _read(_client(monkeypatch, tmp_path, None))
+    assert one["source"] == "KITE_STALE" and one["timestamp"] is None
+    assert many["source"] == "KITE_STALE" and many["freshness"]["age_seconds"] is None
+    assert many["freshness"]["reason"] == "no Kite quote timestamp"
 
 
 @pytest.mark.parametrize("at", [datetime(2026, 10, 5, 18, 0, tzinfo=IST),      # after the close
                                 datetime(2026, 10, 5, 9, 5, tzinfo=IST),       # the cash pre-open: no F&O session yet
                                 datetime(2026, 10, 4, 11, 0, tzinfo=IST)])     # Sunday
 def test_out_of_session_the_label_stays_closed(monkeypatch, tmp_path, at):
-    body = _client(monkeypatch, tmp_path, _kite_stamp(at - timedelta(seconds=5)), now=at) \
-        .get(f"/api/market/option-quote/{TS}").json()
-    assert body["source"] == "KITE_CLOSED" and body["freshness"]["reason"] == "market closed"
+    one, many = _read(_client(monkeypatch, tmp_path, _kite_stamp(at - timedelta(seconds=5)), now=at))
+    assert one["source"] == "KITE_CLOSED" and many["source"] == "KITE_CLOSED"
+    assert many["freshness"]["reason"] == "market closed"

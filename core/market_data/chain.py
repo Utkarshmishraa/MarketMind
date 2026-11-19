@@ -1512,9 +1512,8 @@ class InsightData:
         strike = float(inst["strike"])
         leg = option_side(q, strike=strike, expiry=expiry, spot=None, now=stamp or datetime.now(IST),
                           call=inst["instrument_type"] == "CE", index=is_index(inst.get("name")))
-        source, freshness = self._judged([stamp])   # T-4011: judged when the body is built (freshness.judged_at)
-        return {"source": source, "freshness": freshness, "provider": "KITE",
-                "timestamp": stamp.isoformat() if stamp else None, "tradingsymbol": symbol, "underlying": inst.get("name"), "strike": strike,
+        return {"source": self._source([stamp]), "provider": "KITE", "timestamp": stamp.isoformat() if stamp else None,
+                "tradingsymbol": symbol, "underlying": inst.get("name"), "strike": strike,
                 "option_type": inst["instrument_type"], "expiry": expiry.isoformat(),
                 "lot_size": int(inst["lot_size"]) if inst.get("lot_size") else None, "leg": leg,
                 **({"depth": q["depth"]} if depth and isinstance(q.get("depth"), dict) else {})}
