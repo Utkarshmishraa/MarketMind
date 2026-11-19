@@ -1900,7 +1900,9 @@ class Collector:
                 "source": "WEBSOCKET" if tick else None,
             }
         return {"ws": {"state": self._state, "connections": 1 if self._port_started else 0,
-                       "reconnects_today": self.reconnects},
+                       "reconnects_today": self.reconnects,
+                       # T-3856: the Kite account whose key the engine's own connection runs on (an id, never a key)
+                       "account": getattr(self.port, "account", None) if self._port_started else None},
                 "reason": self._reason, "last_tick_age_s": age,
                 "symbols": {"subscribed": len(self.universe.tokens),
                             "ticking": sum(instruments[s]["state"] == "LIVE" for s in self.universe.tokens),

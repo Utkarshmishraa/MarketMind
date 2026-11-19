@@ -355,7 +355,8 @@ class Engine:
                     mode="full", credentials=keys.engine_extra, on_rejected=keys.reject,
                     missing="the engine's Kite key is not logged in")
                 other_factory = other_factory or (lambda: collector_mod.KiteTickerAdapter(   # noqa: E731
-                    mode="full", credentials=keys.other, on_rejected=keys.reject, missing=capture_pool.OTHER_KEY_IDLE))
+                    mode="full", credentials=keys.other, on_rejected=keys.reject,
+                    missing=capture_pool.other_key_idle(keys.engine_account)))
             raw = RawCapture(self.cfg.data_root, raw=True, extra_connections=ccfg.extra_connections,
                              other_key_connections=ccfg.other_key_connections, other_port_factory=other_factory,
                              other_ready=other_ready or keys.other_ready,

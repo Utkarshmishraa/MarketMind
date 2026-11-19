@@ -48,7 +48,18 @@ DRAIN_PER_STEP = 50_000                 # pool packets written per loop step (th
 CONNECT_TIMEOUT_S = 45.0                # a port neither open nor failed by then is restarted (as the engine's)
 HOUSEKEEP_EVERY_S = 60.0                # T-3302: the keep ledger is written and the disk budget re-read this often
 KEY_WORDS ={"engine": "the engine's key", "other": "the second key"}
-OTHER_KEY_IDLE = "the second Kite key is not logged in: its contracts are not captured"
+KEY_MOVES_KEPT = 10                     # T-3856: the engine's newest key moves kept for the status (a bound, no value)
+
+
+def other_key_idle(engine_account: Optional[str]) -> str:
+    """T-3856 (the detail said "the second Kite key", which names no account): why a capture connection of the other
+    key is idle, naming the account by its registered label (shared.contracts.kite_session, config/kite_limits.yaml
+    ``accounts``): every registered account the engine's connection does not run on. Labels only, never a key."""
+    from shared.contracts.kite_session import account_ids, account_meta
+    others = [account_meta(a)["label"] for a in account_ids() if a != engine_account]
+    if not others:
+        return "no other Kite account is registered: this connection's contracts are not captured"
+    return f"{' and '.join(others)} not logged in to Kite: this connection's contracts are not captured"
 ACTIVE_MAIN_STATES = ("connected", "connecting", "disconnected", "stale", "noreconnect", "error")
 
 
@@ -149,6 +160,7 @@ class RawCapture:
         self._other_factory = other_port_factory
         self._other_ready = other_ready
         self.main_account: Optional[str] = None
+        self.key_moves: List[dict] = []       # T-3856: the engine's key moves (from / to account ids), newest last
         self.per_connection = max(0, min(3000, int(per_connection)))
         self.max_pending = int(max_pending)
         self._clock, self._rand = clock, rand
@@ -376,13 +388,23 @@ class RawCapture:
         try:
             if account == self.main_account:
                 return
-            _emit("raw_capture_engine_key_moved", connections=len(self.conns))
-            for conn in self.conns:
-                self._stop(conn)
-                conn.state, conn.next_start, conn.attempt = "idle", 0.0, 0
+            self._engine_key_moved(account)
             self.main_account = account
         except Exception as exc:                         # noqa: BLE001 - the pool must never stop the engine's capture
             _emit("raw_capture_step_error", error=type(exc).__name__)
+
+    def _engine_key_moved(self, account: str) -> None:
+        """T-3856: the engine's connection moves from one Kite account's key to another's: every extra connection
+        stops (the next step restarts each on its own key), and the move is ONE event naming both accounts (their
+        ids, never a key or token), kept for the status (``key_moves``, the newest KEY_MOVES_KEPT)."""
+        moved = {"at": datetime.fromtimestamp(self._clock(), timezone.utc).isoformat(),
+                 "from_account": self.main_account, "to_account": account}
+        self.key_moves = [*self.key_moves, moved][-KEY_MOVES_KEPT:]
+        _emit("raw_capture_engine_key_moved", connections=len(self.conns), from_account=self.main_account,
+              to_account=account)
+        for conn in self.conns:
+            self._stop(conn)
+            conn.state, conn.next_start, conn.attempt = "idle", 0.0, 0
 
     def step(self, now: float, main_state: str, main_subscribed: Set[int], main_reconnects: int = 0,
              main_account: Optional[str] = None) -> int:
@@ -393,10 +415,7 @@ class RawCapture:
         try:
             if main_account is not None and main_account != self.main_account:
                 if self.main_account is not None:
-                    _emit("raw_capture_engine_key_moved", connections=len(self.conns))
-                    for conn in self.conns:
-                        self._stop(conn)
-                        conn.state, conn.next_start, conn.attempt = "idle", 0.0, 0
+                    self._engine_key_moved(main_account)
                 self.main_account = main_account
             if main_state == "connected":
                 self._main_seen = True
@@ -424,7 +443,7 @@ class RawCapture:
                         self._stop(conn)
                     conn.state, conn.next_start = "idle", 0.0
                     if active and other_idle:
-                        conn.detail = OTHER_KEY_IDLE
+                        conn.detail = other_key_idle(self.main_account)
                     continue
                 if conn.port is None and now >= conn.next_start:
                     self._start(conn, now)
@@ -507,7 +526,10 @@ class RawCapture:
                  "lag_s": None if oldest is None else round(now - oldest, 1),
                  "last_failure_epoch": max([e for e in (self.spool.last_failure_epoch, self.last_drop_epoch)
                                             if e is not None], default=None)}
-        conns = [{"connection": 0, "state": self.main_state, "planned": None, "subscribed": len(self.main_subscribed),
+        # T-3856: the engine's own connection says its account too (the id; None while it is not on a key)
+        conns = [{"connection": 0, "key": KEY_WORDS["engine"],
+                  "account": self.main_account if self.main_state in ACTIVE_MAIN_STATES else None,
+                  "state": self.main_state, "planned": None, "subscribed": len(self.main_subscribed),
                   "reconnects": self.main_reconnects, "detail": "the engine's own connection"}]
         conns += [c.view() for c in self.conns]
         cov = self.coverage(now)
@@ -520,6 +542,7 @@ class RawCapture:
             view.update(level="check", word="Off", text="raw capture is switched off (capture.raw)")
         view["coverage"] = cov
         view["plan"] = {"day": self.plan_day, "note": self.plan_note}
+        view["key_moves"] = list(self.key_moves)   # T-3856: each move of the engine's connection to another account's key
         if self.budget_cfg and (self._budget is None or not self.threaded):
             self.housekeep(now)
         budget = self._budget
