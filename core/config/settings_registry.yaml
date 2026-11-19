@@ -12307,8 +12307,8 @@ code_constants:
   - {file: core/backtest/core/engine.py, class: OPERATIONS, names: ["LATE_START_DAYS"],
      reason: "T-3806 (review S3, 17 Nov 2026): an underlying whose first real option bar comes more than 30 days after the REAL_OPTION layer's earliest is listed in the run summary (before_layer_data.late_start) as a capture to check; report-only, never a gate, a count or a trading value"}
   - {file: core/ideas/jump_risk/job.py, class: PROTOCOL, names: ["EXIT_CONFIG"], reason: "T-3801: the jump-risk job's exit code for an unreadable config, a missing idea database or no stored day bars, the jobs runner's config_error_exit_codes convention."}
-  - {file: core/ideas/mood/service.py, class: OPERATIONS, names: ["UPSTREAM_S", "STOCK_CACHE_MAX"],
-     reason: "T-3747 (review 17 Nov): the market mood's upstream read deadline (a slow source is a missing part, never a slow page) and how many stock moods it keeps in memory; plumbing of an information-only read, no trading value"}
+  - {file: core/ideas/mood/service.py, class: OPERATIONS, names: ["UPSTREAM_S", "STOCK_CACHE_MAX", "WAITED_LOG_S"],
+     reason: "T-3747 (review 17 Nov): the market mood's upstream read deadline (a slow source is a missing part, never a slow page) and how many stock moods it keeps in memory; plumbing of an information-only read, no trading value. T-4029: a read that waited this long for its build is logged with the reason"}
   - {file: core/ideas/mood/recorder.py, class: OPERATIONS, names: ["CONFIG_RETRY_SECONDS"],
      reason: "T-3747 (review 17 Nov): how long the mood recorder waits before reading an unreadable mood.yaml again (it cannot come from that file); plumbing, no trading value"}
   - {file: core/backtest/sandbox/replay_vs_live.py, class: PROTOCOL, names: ["CLOSE_S"],
@@ -12361,8 +12361,12 @@ code_constants:
      meaning: "T-3215: Tomorrow's watchlist (RESEARCH, display only) lists a pick against NIFTY's day move after the picks with it once NIFTY moved this % or more; pre-registered before the study (backtest/tools/tomorrow_watchlist_side_study.py: +0.029 % a slot, t 2.21, did not pass the t 3 bar); no exchange source"}
   - {file: core/ideas/tomorrow_watchlist.py, name: STRONG_RUNNER_TOP_PCT, class: TRADING_VALUE, value: 5.0, status: UNCALIBRATED,
      meaning: "T-3780 (owner design): a name whose day move is in the top this % of the ranked names is a strong runner: it is flagged on tomorrow's watchlist (RESEARCH, display only) and never dropped by the top-N cap, the market-order drop or the score filter; house value, no exchange source, not tested on past data"}
-  - {file: core/ideas/desk_view_silence.py, class: DISPLAY, names: ["IDEAS_SHOWN", "PRICE_SHOWN"],
-     reason: "T-3773: how many nearest price levels and watch ideas the silence card names; display counts, no trading value"}
+  - {file: core/ideas/desk_view_silence.py, class: DISPLAY, names: ["IDEAS_SHOWN", "PRICE_SHOWN", "LEVELS_SHOWN"],
+     reason: "T-3773: how many nearest price levels and watch ideas the silence card names (T-4086: and how many index levels); display counts, no trading value"}
+  - {file: core/ideas/research_notebook.py, class: DISPLAY, names: ["GRADE_ORDER"],
+     reason: "T-3774: the order the research notebook lists its rules in (Proven, Small edge, No edge yet, then not graded); ordering only, every rule stays listed, nothing is decided on it"}
+  - {file: core/trades/personal_watch.py, class: OPERATIONS, names: ["MAX_WATCHED"],
+     reason: "T-3758: how many names one person's server-side watch list holds (the browser list held 12); a storage bound of an evidence-only list, never a trading value"}
   - {file: core/trades/record_by_kind.py, name: FIRST_HOUR_MINUTES, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
      meaning: "T-3760: entries in the first this many minutes after the session open count as the first hour; a reporting bucket for the owner's own record (display only, nothing is decided on it); house value, no exchange source"}
   - {file: core/trades/record_by_kind.py, name: MIDDAY_END_MINUTES, class: TRADING_VALUE, value: 225, status: UNCALIBRATED,
