@@ -1002,11 +1002,30 @@ def _tilt(row: dict) -> int:
     return int(row.get("agreement", AGREEMENT_NONE)) if row.get("band") == ACT else AGREEMENT_NONE
 
 
+def standing_rows(rows: list[dict], standing: dict | None) -> list[dict]:
+    """Owner 19 Nov 2026 21:00: a paper only family's idea row (a paper row that is not takeable) is served with its measured
+    record, what promotion takes and where the gate stands (``paper_standing``; ideas/family_standing.views), the record as
+    its first line, so Ideas shows it under Paper only. A sent card of the family that is still running (Act now, Sent) is
+    not changed: it was alerted before the decision. Rows in place; returns ``rows``."""
+    from ideas import desk_view_facts
+    for row in rows:
+        view = (standing or {}).get(row.get("family")) if row.get("kind") == "idea" else None
+        if view is None or row.get("band") == ACT or row.get("part") == needs_you.RUNNING:
+            continue
+        row["status"] = "Paper"
+        row["paper_standing"] = {"label": plain(view["label"]), "record": plain(view["record"], 160),
+                                 "promote": plain(view["promote"], 400), "gate": plain(view["gate"]),
+                                 "source": view["source"]}
+        row["lines"] = [plain(view["record"], 160), *(x for x in row.get("lines", []) if x != view["record"])][:desk_view_facts.LINES_MAX]
+    return rows
+
+
 def build(result: dict | None, meta: dict | None = None, error: str | None = None, watch: dict | None = None,
-          priority: dict | None = None) -> dict:
+          priority: dict | None = None, standing: dict | None = None) -> dict:
     """The Desk view body from one monitor build ``result`` (or the reason it could not be read) and the Watch band's
     inputs (``watch``, T-3287). Owner 10 Nov 2026: no index line (the header ticker has NIFTY and BANK NIFTY).
-    ``priority``: the night's paper priority list ({family: entry}, ideas/ideas/priority_list.py; owner 12 Nov 2026)."""
+    ``priority``: the night's paper priority list ({family: entry}, ideas/ideas/priority_list.py; owner 12 Nov 2026).
+    ``standing``: the paper only families' views ({family: ideas/family_standing.views}, owner 19 Nov 2026)."""
     from ideas import desk_view_kpis
     watching, p_watch = _part(_watch, watch)
     experimental, p_exp = _part(_experimental, watch)   # owner 16 Nov 2026: hedges, option sells, holding reviews
@@ -1017,6 +1036,7 @@ def build(result: dict | None, meta: dict | None = None, error: str | None = Non
         return _body(rank([*watching, *experimental]), {**parts, "watch": p_watch, "experimental": p_exp}, meta, [],
                      scanner)
     ideas, p_ideas = _part(_ideas, result, priority)
+    standing_rows(ideas, standing)
     listed = {r["idea_id"] for r in ideas if r.get("idea_id")}
     alerts, p_alerts = _part(_alerts, result, listed, {r["contract_key"] for r in ideas if r.get("contract_key")})
     rows = rank([*ideas, *alerts, *watching, *experimental])

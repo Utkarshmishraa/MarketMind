@@ -73,7 +73,9 @@ def _parse(raw: dict) -> Config:
         family = str(item["family"]).strip()
         if not family or family in owner:
             raise ValueError(f"paper_only: family {family!r} is empty or listed twice")
-        owner[family] = {"decided": str(item["decided"]), "basis": str(item.get("basis") or "")}
+        after = str(item["after"])   # paper only on every session AFTER this one (the decision's own day already ran)
+        datetime.strptime(after, "%Y-%m-%d")
+        owner[family] = {"decided": str(item["decided"]), "after": after, "basis": str(item.get("basis") or "")}
     return Config(auto.get("enabled") is True, since, owner)
 
 
@@ -186,10 +188,11 @@ def states(ledger) -> dict[str, dict]:
 def standing(cfg: Config, rows_states: dict[str, dict]) -> dict[str, dict]:
     """{family: {source, since, why}} of every paper only family: the owner's list, then the automatic demotions that
     no later promotion row cancelled."""
-    out = {f: {"source": OWNER, "since": v["decided"], "why": v["basis"]} for f, v in cfg.owner.items()}
+    out = {f: {"source": OWNER, "since": v["decided"], "after": v["after"], "why": v["basis"]} for f, v in cfg.owner.items()}
     for family, row in rows_states.items():
         if row["state"] == PAPER_ONLY and family not in out and cfg.auto:
-            out[family] = {"source": AUTO, "since": row["session"] or row["decided_at"][:10], "why": row["reason"]}
+            day = row["session"] or row["decided_at"][:10]
+            out[family] = {"source": AUTO, "since": day, "after": day, "why": row["reason"]}
     return out
 
 
@@ -274,9 +277,49 @@ def view_of(family: str, cfg: Config, held: dict[str, dict], rows: list[dict] | 
         return None
     need_n, _ = need_of(proof, validation)
     rec = None if rows is None else record_of(rows, family, since=cfg.since, validation=validation)
-    after = rec
-    if rows is not None and mark["source"] == AUTO:
-        after = _since(rows, family, held.get(family, {}).get("session"), validation)
-    return {"source": mark["source"], "label": DAY_REVIEW_LABEL, "since": mark["since"], "why": mark["why"],
+    # the gate reads the paper only period alone (sessions after the decision): an out-of-sample record
+    after = None if rows is None else _since(rows, family, mark["after"], validation)
+    return {"source": mark["source"], "label": DAY_REVIEW_LABEL, "since": mark["since"], "after": mark["after"],
+            "why": mark["why"],
             "record": record_line(rec), "promote": promote_line(proof, need_n),
             "gate": "Passes the gate: ready to be promoted" if gate_passed(after, proof) else "Does not pass the gate yet"}
+
+
+_VIEWS: dict = {}
+
+
+def views(ledger, cfg: Config | None = None, proof: dict | None = None) -> dict[str, dict]:
+    """{family: view_of(...)} of every paper only family, for the Ideas read and the Day review: its measured record from
+    the live ledger, what promotion takes and whether the gate is passed. Re-read only when the ledger file changed.
+    Never raises: an unreadable ledger gives each family its words with "Not measured yet" (logged)."""
+    import sqlite3
+    cfg = cfg or load()
+    try:
+        stamp = ledger.database_path.stat().st_mtime_ns if ledger.exists() else None
+    except OSError:
+        stamp = None
+    key = (str(ledger.database_path), stamp, cfg)
+    if _VIEWS.get("key") == key:
+        return _VIEWS["value"]
+    if proof is None:
+        from ideas.ideas import card_readiness
+        from shared.contracts.ideas_params import load_params
+        proof = card_readiness.settings(load_params())
+    rows = None
+    held: dict = {}
+    try:
+        held = states(ledger)
+        marks = standing(cfg, held)
+        if marks and ledger.exists():
+            marks_sql = ",".join("?" for _ in marks)
+            with ledger.read() as conn:
+                rows = [dict(r) for r in conn.execute(
+                    "SELECT provenance, status, session, family, outcome, net_rupees_1_lot FROM paper_ledger "
+                    f"WHERE provenance='LIVE' AND status='CLOSED' AND net_rupees_1_lot IS NOT NULL AND family IN ({marks_sql})",
+                    tuple(marks))]
+    except (OSError, sqlite3.Error):
+        _log.warning("family_standing_views_unreadable", exc_info=True)
+        rows, held = None, {}
+    value = {f: v for f in standing(cfg, held) if (v := view_of(f, cfg, held, rows, proof)) is not None}
+    _VIEWS.update(key=key, value=value)
+    return value

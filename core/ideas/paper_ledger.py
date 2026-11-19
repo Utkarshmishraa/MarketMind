@@ -703,7 +703,27 @@ def run(store, ledger: PaperLedger, session: date, costs_cfg: dict | None, tape_
             out[-1]["held_error"] = type(exc).__name__
         _log.info("paper_ledger_session_written session=%s rows=%d live=%d open=%d held=%s", iso, out[-1]["rows"],
                   out[-1]["live_rows"], out[-1]["open_rows"], out[-1]["held_rows"])
+    _family_standing(ledger, out)
     return out
+
+
+def _family_standing(ledger: PaperLedger, out: list[dict]) -> None:
+    """Owner 19 Nov 2026: after the build, the nightly demotion / promotion rule of ideas/family_standing.py (a family whose
+    record is a measured loss goes paper only; one comes back only through the gate). A failure is stated in the run summary
+    and the log, never hidden; the ledger above is already stored."""
+    if not out:
+        return
+    try:
+        from ideas import family_standing
+        from ideas.ideas import card_readiness
+        from shared.contracts.ideas_params import load_params
+        moved = family_standing.refresh(ledger, card_readiness.settings(load_params()))
+        out[-1]["family_standing"] = [(m["family"], m["state"]) for m in moved]
+        for m in moved:
+            _log.warning("family_standing_changed family=%s state=%s reason=%s", m["family"], m["state"], m["reason"])
+    except Exception as exc:  # noqa: BLE001 - reported, see above
+        _log.warning("family_standing_failed error=%s", type(exc).__name__)
+        out[-1]["family_standing_error"] = type(exc).__name__
 
 
 def main(argv=None) -> int:

@@ -144,3 +144,55 @@ def test_a_broken_config_pauses_nothing_and_says_why(tmp_path):
     bad.write_text("paper_only: [{family: A, decided: x}, {family: A, decided: y}]\n", encoding="utf-8")
     cfg = fs.load(bad)
     assert cfg.owner == {} and cfg.problems
+
+
+def test_the_gate_reads_only_the_paper_only_period_of_an_owner_family(proof):
+    fam = "MY_DEMA_10_20_15_BREAKDOWN"
+    cfg = fs.load()
+    before = [{"family": fam, "provenance": "LIVE", "status": "CLOSED", "session": s, "net_rupees_1_lot": -1000.0}
+              for s in _days(6) for _ in range(5)]
+    later = [{"family": fam, "provenance": "LIVE", "status": "CLOSED", "session": f"2026-12-{d:02d}", "net_rupees_1_lot": 400.0 + k}
+             for d in range(1, 11) for k in range(4)]
+    assert fs.view_of(fam, cfg, {}, before + later, proof)["gate"] == "Passes the gate: ready to be promoted"
+    assert fs.view_of(fam, cfg, {}, before, proof)["gate"] == "Does not pass the gate yet"
+
+
+def test_ideas_serves_the_paper_only_row_with_its_record_and_leaves_a_sent_card_alone(proof):
+    from ideas import desk_view
+    cfg = fs.load()
+    rows = [{"family": "MY_EMA_9_20_30_BREAKOUT", "provenance": "LIVE", "status": "CLOSED", "session": s,
+             "outcome": "STOP_FIRST", "net_rupees_1_lot": -700.0} for s in _days(8) for _ in range(7)]
+    view = fs.view_of("MY_EMA_9_20_30_BREAKOUT", cfg, {}, rows, proof)
+    paper = {"kind": "idea", "family": "MY_EMA_9_20_30_BREAKOUT", "band": "watch", "status": "Paper", "lines": ["x"]}
+    sent = {"kind": "idea", "family": "MY_EMA_9_20_30_BREAKOUT", "band": "act", "status": "Ready", "lines": []}
+    other = {"kind": "idea", "family": "STAGED_BREAKOUT", "band": "watch", "status": "Watch", "lines": []}
+    desk_view.standing_rows([paper, sent, other], {"MY_EMA_9_20_30_BREAKOUT": view})
+    assert paper["status"] == "Paper" and paper["paper_standing"]["label"] == "Paper only: no edge yet"
+    assert paper["lines"][0] == "56 ideas, 0 % reached target 1, −₹700 per lot after costs, no edge"
+    assert paper["paper_standing"]["promote"].startswith("Needs a variant")
+    assert "paper_standing" not in sent and sent["status"] == "Ready" and "paper_standing" not in other
+
+
+def test_the_day_review_labels_a_paper_only_card_only_on_sessions_after_the_decision(ledger):
+    from ideas import day_review
+    _insert(ledger, "MY_DEMA_10_20_15_BREAKDOWN", _days(6), 5, lambda si, k: -1000.0)
+    card = {"family": "MY_DEMA_10_20_15_BREAKDOWN"}
+    same_day, next_day, other = [dict(card)], [dict(card)], [{"family": "STAGED_BREAKOUT"}]
+    day_review._paper_only_labels(same_day, ledger, "2026-11-19")      # alerted as before: the decision came that evening
+    day_review._paper_only_labels(next_day, ledger, "2026-11-20")
+    day_review._paper_only_labels(other, ledger, "2026-11-20")
+    assert "paper_only" not in same_day[0] and "paper_only" not in other[0]
+    assert next_day[0]["paper_only"]["label"] == "Paper only: no edge yet"
+    assert next_day[0]["paper_only"]["record"].startswith("30 ideas") and next_day[0]["paper_only"]["promote"]
+
+
+def test_the_nightly_ledger_run_applies_the_rule_and_states_a_failure(ledger, monkeypatch):
+    from ideas import paper_ledger
+    _insert(ledger, "STAGED_BREAKDOWN", _days(10), 4, lambda si, k: -1000.0 - 40 * k)
+    out = [{"rows": 1}]
+    paper_ledger._family_standing(ledger, out)
+    assert out[0]["family_standing"] == [("STAGED_BREAKDOWN", fs.PAPER_ONLY)]
+    monkeypatch.setattr(fs, "refresh", lambda *a, **k: (_ for _ in ()).throw(ValueError("x")))
+    out = [{"rows": 1}]
+    paper_ledger._family_standing(ledger, out)
+    assert out[0]["family_standing_error"] == "ValueError"      # said in the run summary, never hidden

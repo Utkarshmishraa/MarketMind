@@ -31,13 +31,17 @@ auto_demote:
 paper_only:
   - family: MY_DEMA_10_20_15_BREAKDOWN
     decided: "owner, 19 Nov 2026 21:00"
+    after: "2026-11-19"   # paper only from the next session; the day of the decision was alerted as before
     basis: "138 sent since 9 Nov, 17 % reached target 1, -1,024 per lot after costs (interval -1,422 to -627), 6 sessions; research grade no edge, forward t -1.6"
   - family: INTRADAY_44EMA_PULLBACK
     decided: "owner, 19 Nov 2026 21:00"
+    after: "2026-11-19"   # paper only from the next session; the day of the decision was alerted as before
     basis: "43 sent since 9 Nov, 23 % reached target 1, -687 per lot after costs (interval -1,133 to -240), 5 sessions; backtest -643 / -553 a trade on 33,605 modelled trades, no edge"
   - family: MY_EMA_9_20_30_BREAKOUT
     decided: "owner, 19 Nov 2026 21:00"
+    after: "2026-11-19"   # paper only from the next session; the day of the decision was alerted as before
     basis: "55 sent since 9 Nov, -74 per lot after costs, 8 sessions; research development t -7.1, forward 264 signals t -2.0, grade no edge"
   - family: MY_EMA_9_20_45_BREAKOUT
     decided: "owner, 19 Nov 2026 21:00"
+    after: "2026-11-19"   # paper only from the next session; the day of the decision was alerted as before
     basis: "24 sent since 9 Nov, -661 per lot after costs, 6 sessions; research development t -8.0, forward 151 signals t -4.6, grade no edge"

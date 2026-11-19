@@ -389,6 +389,8 @@ def create_app(
     app.include_router(ideas_router := build_ideas_router(config, ideas_service, idea_store))
     from ideas.desk_view_router import build_router as build_desk_view_router, detail_reader as desk_detail_reader, watch_inputs   # T-3266: the Desk's one prepared read
     from ideas.alert_history import with_idea_alerts
+    from ideas import family_standing
+    from ideas.paper_ledger import PaperLedger, ledger_path
     alert_history = None   # built with its router below; the idea case reads it at click time (T-3921)
     watch_live: dict = {}   # T-3287: the premarket router's watchlist-live read, set once that router is built below
     app.include_router(build_desk_view_router(ideas_router.monitor_snapshot, getattr(idea_store, "change_bus", None),
@@ -396,6 +398,8 @@ def create_app(
                                               watch=lambda: watch_inputs(watch_live.get("read"), idea_store,
                                                                          datetime.now(timezone.utc),
                                                                          ideas_service.next_up.view),
+                                              # owner 19 Nov 2026: the paper only families' measured record beside their rows
+                                              standing=lambda: family_standing.views(PaperLedger(ledger_path(config.database_path))),
                                               # T-3921: the case's "This idea's alerts" reads the session's alert history (alert_history is set below)
                                               detail=with_idea_alerts(lambda event_id: desk_detail_reader(ideas_router, event_id),
                                                                       lambda: alert_history)))
