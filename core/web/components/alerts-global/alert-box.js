@@ -6,6 +6,7 @@
 // checks unreadable); INFO is folded (count only); Seen = acknowledged (local or server), folded. Order: unacknowledged
 // CRITICAL pinned on top newest first, then everything else newest first. Plain words: no codes, no ids.
 import {evaluate} from './model';
+import {alertMessage} from './alert-notice';
 import {captureLossText} from './service-alerts';
 import fx from './fx';
 import itemLevels from '../../lib/position-levels.js';
@@ -27,7 +28,17 @@ const TIER = {critical: 'crit', warn: 'act', good: 'ok', info: 'info'};
 const NO_LONGER_TAKEABLE = 'NO_LONGER_TAKEABLE';   // the ideas lifecycle's state word (core/ideas/alerts/lifecycle.py)
 const str = (v) => (v === null || v === undefined ? '' : String(v));
 const TAKEN_LINE = 'Taken, now on Trades.';   // T-3459 part 2
-const DECIDE ='Decide in Ideas; you buy in Kite if you choose.';
+
+/** T-4239 (owner 19 Nov 2026: "remove unwanted text"): an idea row's one line, the same words the Chrome notification reads
+ *  (alert-notice.js alertMessage: the levels and when, from the server's facts) else the stored plan line; then what the alert
+ *  adds (its priority, group, cost, exposure, order note). No "Ready, verified" again under the row's own word and no
+ *  "Decide in Ideas; you buy in Kite if you choose" sentence: the row says what it is. */
+export function ideaLine(e, planLine) {
+  const said = alertMessage(e).line || str(planLine).replace(/\.$/, '');
+  const detail = (str(e.detail) || str(e.label)).split('. ').filter((x) => x.replace(/\.$/, '') !== 'Ready, verified').join('. ');
+  const text = [said, detail, str(e.exposure).replace(/\.$/, ''), str(e.orderNote)].filter(Boolean).join('. ');
+  return `${text}${text ? '.' : ''}${str(e.parts?.late)}`;
+}
 
 /** Owner 10 Nov 2026 ("make sure the window is not flooded with alerts"): repeats fold. Alerts of one tier on one
  *  contract are ONE row (the first, newest, on top) with `count` and every `members` item, so Seen, Snooze and Clear act
@@ -208,7 +219,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
         put({id: e.id, tier: lapsed ? 'act' : e.verified ? 'dec' : TIER[e.severity], word: lapsed ? 'NO LONGER READY' : e.verified ? WORD.READY_VERIFIED : WORD[e.event], event: e.event, severity: e.severity, source: e.source,
           kind: 'idea', ideaId: str(e.ideaId), actNow: ideaNeedsYou(e, served), lapsed, life: lives.get(str(e.ideaId)) || null, ...cardPlan(card),
           segment: alertSegment({tradingsymbol: e.tradingsymbol, symbol: e.symbol, category: e.category || e.alert?.category}), symbol: e.symbol, contract: str(e.symbol || e.tradingsymbol), quick: {symbol: str(e.tradingsymbol || e.symbol)},
-          line: `${[str(plans.get(str(e.ideaId))).replace(/\.$/, ''), str(e.detail) || str(e.label), str(e.exposure).replace(/\.$/, ''), str(e.orderNote)].filter(Boolean).join('. ')}. ${DECIDE}${str(e.parts?.late)}`, levels: card ? ideaLevelsLine(card) : '', news: e.news || null, record: records.get(str(e.ideaId)) || [],   // T-3611: the news warning, apart from the line
+          line: ideaLine(e, plans.get(str(e.ideaId))), levels: card ? ideaLevelsLine(card) : '', news: e.news || null, record: records.get(str(e.ideaId)) || [],   // T-3611: the news warning, apart from the line
           at: Number.isFinite(e.at) ? e.at : null, desk: true, focus: str(card?.event_id || e.id)});
         continue;
       }
