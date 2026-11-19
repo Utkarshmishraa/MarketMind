@@ -5,7 +5,7 @@
 // underlying on top and the contract below with:
 // - ONE timeframe and range (props): every pane reads its candles through model.historyRequest and splits / builds them
 //   with model.closedCandles, so both panes sit on the same bucket boundaries (1W included) and none stays on an old one;
-// - ONE time window and ONE crosshair (time-sync.js): scroll / zoom on either moves both, hovering one shows the same time
+// - ONE time window and ONE crosshair (lib/chart-time-sync.js): scroll / zoom on either moves both, hovering one shows the same time
 //   on the other;
 // - the same bar times on both panes (pairing.withWhitespace), so a sparse option's candles stand under the underlying's;
 // - levels from ONE rule (pairing.paneLevels, passed in per role): MIA levels vs YOUR GTT / own stop on the contract, the
@@ -28,7 +28,7 @@ import {CANDLE_POLL_MS, HISTORY_TIMEOUT_MS, INTERVAL_SECONDS, closeKnownMinFor, 
 import {SHOW_DEFAULT} from './display';
 import {alignedTimes, levelKeys, timesSignature, withWhitespace} from './pairing';
 import {cleanHistory, paneDrawing, panePrice, tickFor, withLiveCandle} from './pane-data';
-import {createTimeSync} from './time-sync';
+import {createTimeSync} from '@/lib/chart-time-sync';
 import styles from './PairedChart.module.css';
 
 const ROLE_WORD = {underlying: 'underlying', option: 'option', future: 'future', single: ''};

@@ -59,7 +59,7 @@ export function PickBar({indices = [], selectedKey, onSelect, stockValue = '', o
   );
 }
 
-export function Toolbar({pick = null, d, liveStatus, range, onRange, timeframe, onTimeframe, loading, onRefresh, buttons = [], onToggle}) {
+export function Toolbar({pick = null, d, liveStatus, range, onRange, timeframe, onTimeframe, switchNote = '', loading, onRefresh, buttons = [], onToggle}) {
   const reasons = d && !d.indexSeries ? [...new Set(buttons.flatMap(g => g.items).filter(b => b.on && b.reason).map(b => b.reason))] : [];
   return (
     <div className={styles.toolbar} data-testid="live-chart-toolbar">
@@ -79,6 +79,8 @@ export function Toolbar({pick = null, d, liveStatus, range, onRange, timeframe, 
           title={[d.age.text, d.age.title].filter(Boolean).join(' · ')}>
           Last {d.lastPrice === null ? '—' : fixed(d.lastPrice)} · {STATUS_WORD[d.age.tone] || d.age.tone}</span>
           : <span className={styles.pill} data-age="loading" data-testid="live-chart-last-price">Last — · loading</span>}
+        {/* T-3987: a choice that changed the other select says so after the fixed controls, so nothing moves under the pointer */}
+        {switchNote ? <p className={styles.reason} role="status" data-testid="live-chart-switch-note">{switchNote}</p> : null}
       </div>
       <div className={styles.toggleBar} role="group" aria-label="On the chart" data-testid="live-chart-toggles">
         {buttons.map(g => (

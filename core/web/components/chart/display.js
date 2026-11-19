@@ -5,7 +5,7 @@ import { chartColor } from '@/lib/chart-palette';
 import { alertBarTime, linkTimeframe } from '@/lib/alert-chart-link';
 import { dayWords, istClock, istDateWeekday } from '@/lib/ist-format';
 import { provenanceLabel } from '@/lib/ui-core/provenance.js';   // T-2642 Part 8: the one vocabulary
-import { INDEX_ROOTS } from '@/lib/indices';
+import { INDEX_ROOTS, indexEntry } from '@/lib/indices';
 
 /**
  * UI WP-2 (spec CH3, owner review 16 Nov: the Levels list read PDH, PDL, ORH, 20D H/L, 52W H/L, SWING H): a market
@@ -138,6 +138,19 @@ export function parseChartLink(search) {
   const exchange = String(q.get('exchange') || '').toUpperCase();
   if (INDEX_ROOTS.includes(symbol)) return { kind: 'index', symbol };   // T-3660: every recorded index
   return { kind: 'stock', symbol, ...(['NFO', 'BFO', 'BSE'].includes(exchange) ? { exchange } : {}) };
+}
+/** T-3998: the address of a chosen chart, the inverse of parseChartLink ('?symbol=BANKNIFTY', '?trade=<id>'; '' when none). */
+export function chartLinkSearch(selection) {
+  if (selection?.kind === 'trade') return /^[A-Za-z0-9:_.|-]{1,120}$/.test(String(selection.id || '')) ? `?trade=${encodeURIComponent(selection.id)}` : '';
+  const symbol = String(selection?.symbol || '').toUpperCase();
+  if (!SYMBOL.test(symbol)) return '';
+  const exchange = String(selection.exchange || '').toUpperCase();
+  return `?symbol=${encodeURIComponent(symbol)}${['NFO', 'BFO', 'BSE'].includes(exchange) ? `&exchange=${exchange}` : ''}`;
+}
+/** T-3998: an index chart's link to its Option chain ({href, label}), null for anything without a chain. */
+export function chainLink(view) {
+  const index = view?.indexSeries && !view?.trade ? indexEntry(view.chartSymbol) : null;
+  return index?.chain ? { href: `/option-chain?index=${encodeURIComponent(index.symbol)}`, label: `${index.label} option chain ›` } : null;
 }
 /**
  * T-2907 (live 5 Nov 12:03: /charts?symbol=NIFTY&tf=5minute opened on 15 minutes): the timeframe a plain Charts link asks

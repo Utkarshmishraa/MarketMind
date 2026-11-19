@@ -56,6 +56,18 @@ export function volumeDetail(volume, option, trade = null) {
 }
 
 /**
+ * T-3997 (live 17 Nov: the tile said '+0.5 % from the open' and the High-low box '+0.35%' for one RELIANCE): the ONE
+ * change from the shown session's open, to the price now (the live price, else the last closed candle's close), for the
+ * Price now tile and the High-low card alike. {change, pct}; null without a session. `s`: candleSession. Pure.
+ */
+export function changeFromOpen(s, price) {
+  if (!s || !finite(s.open)) return null;
+  const now = finite(price) ?? finite(s.close);
+  if (now === null) return null;
+  return {change: now - s.open, pct: s.open ? (now - s.open) / s.open * 100 : null};
+}
+
+/**
  * The KPIs in priority order: Price now, To your stop, To Target 1, Chart high-low, Volume today (always all five, T-2620).
  * `d` = deriveChart output, `view` = the chart view (title, option, trade), `staleSeconds` = the quote stale limit.
  */
@@ -83,7 +95,7 @@ export function chartKpis({d, view, staleSeconds, loading = false, lines = null}
   const stopWhat = force && force.known && force.text ? `Stop in force ${force.text}` : `Stop now ${fixed(stop)}`;
   const STOP_SOURCE = 'Your recorded stop source (your plan > your GTT > rule) × quantity';
   const t1 = finite(Array.isArray(t?.levels?.targets) ? t.levels.targets[0] : null);
-  const fromOpen = s && s.open ? ((last ?? s.close) - s.open) / s.open * 100 : null;
+  const fromOpen = changeFromOpen(s, last)?.pct ?? null;
   // UI WP-2 (spec CH1, owner review 16 Nov: "Price now: Top strip", "To your stop: No trade", "Volume today: None" on an
   // index): the trade tiles only with an open trade; otherwise the distance to the nearest level above and below. An
   // index shows its price (its change from the open on a tile of its own, in volume's place). Always five tiles (T-2620).

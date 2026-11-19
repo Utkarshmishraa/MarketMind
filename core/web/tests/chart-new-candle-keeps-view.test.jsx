@@ -52,7 +52,7 @@ beforeEach(() => { lib.charts = []; });
 describe('a new closed candle keeps the trader\'s view (owner 12 Nov)', () => {
   it('Charts page: after a scroll and a pinned level, the next candle calls no fit, no window and no price refocus', async () => {
     const { useChartCanvas } = await import('@/components/chart/use-chart-canvas');
-    const { createTimeSync } = await import('@/components/chart/time-sync');
+    const { createTimeSync } = await import('@/lib/chart-time-sync');
     const timeSync = createTimeSync();
     let api = null;
     function Host({ d }) {
@@ -78,7 +78,7 @@ describe('a new closed candle keeps the trader\'s view (owner 12 Nov)', () => {
 
   it('pair pane: a pane that already shows the pair window is not re-windowed by a full repaint with one more candle', async () => {
     const { default: CandlesChart } = await import('@/components/market-insight/CandlesChart');
-    const { createTimeSync } = await import('@/components/chart/time-sync');
+    const { createTimeSync } = await import('@/lib/chart-time-sync');
     const timeSync = createTimeSync();
     const root = createRoot(document.createElement('div'));
     const render = (n, lines) => root.render(createElement(CandlesChart, { candles: bars(n), contractKey: 'paired:contract:X', height: 300, lines, timeSync }));
@@ -100,7 +100,7 @@ describe('a new closed candle keeps the trader\'s view (owner 12 Nov)', () => {
   });
 
   it('pair pane: a pane whose history could not take the window yet still takes it when its candles arrive', async () => {
-    const { createTimeSync } = await import('@/components/chart/time-sync');
+    const { createTimeSync } = await import('@/lib/chart-time-sync');
     const timeSync = createTimeSync();
     let refuse = true;
     const ts = { setVisibleLogicalRange: vi.fn(() => { if (refuse) throw new Error('no data'); }), subscribeVisibleLogicalRangeChange() {},

@@ -3,7 +3,7 @@ import {describe, expect, it} from 'vitest';
 import {alignedTimes, levelKeys, pairForTrade, paneLevels, parseKiteSymbol, resolvePair, timesSignature, withWhitespace} from '../components/chart/pairing.js';
 import {closedCandles, closeKnownMinFor, historyRequest} from '../components/chart/model.js';
 import {paneDrawing, panePrice} from '../components/chart/pane-data.js';
-import {createTimeSync, valueAt} from '../components/chart/time-sync.js';
+import {createTimeSync, valueAt} from '../lib/chart-time-sync.js';
 import {drawableCandles, liveOnlyChange} from '../components/market-insight/CandlesChart.jsx';
 
 describe('resolvePair: any symbol -> its pair', () => {
@@ -92,10 +92,14 @@ describe('one timeframe: both panes read and close candles by the same rule', ()
     expect(new URLSearchParams(historyRequest({symbol: 'X', exchange: 'NFO'}, {timeframe: '15minute', range: '1D'})).get('interval')).toBe('15minute');
     const mon = Date.parse('2026-10-05T00:00:00+05:30') / 1000;
     const days = [0, 1, 2, 3, 4, 7, 8].map((d, i) => ({time: mon + d * DAY, open: 10 + i, high: 20 + i, low: 5, close: 11 + i, volume: 1}));
-    const now = mon + 9 * DAY + 3600;   // the next Wednesday, before the open: every day bar is closed
+    const now = mon + 12 * DAY + 3600;   // the Saturday after: every day bar and both weeks are closed
     const weeks = closedCandles(days, 'week', now, {closeKnownMin: 960}).closed;
     expect(weeks.map(w => w.time)).toEqual([mon, mon + 7 * DAY]);
     expect(weeks[0]).toMatchObject({open: 10, high: 24, close: 15});
+    // T-3990: on the next Wednesday that week's Monday and Tuesday are its forming candle, not a closed week
+    const midWeek = closedCandles(days, 'week', mon + 9 * DAY + 3600, {closeKnownMin: 960});
+    expect(midWeek.closed.map(w => w.time)).toEqual([mon]);
+    expect(midWeek.forming).toMatchObject({time: mon + 7 * DAY, open: 15, close: 17});
   });
   it("today's day candle is closed after its own market's close is known (index / stock / F&O)", () => {
     const times = {indexCloseKnown: 935, cmCloseKnown: 940, foCloseKnown: 930};

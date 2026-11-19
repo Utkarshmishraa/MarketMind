@@ -142,6 +142,8 @@
   .frame { height: max(var(--chart-single-min-h), calc(100cqh - var(--chart-below-h))); }
   /* T-3401: the symbol rail (the shared .ui-side-scroll side menu) scrolls on its own within the chart grid's height */
   .grid > .rail { max-height: 100cqh; }
+  /* T-4053 (owner 17 Nov: "make the right side menu as scrollable as left so chart stays"): the context column too */
+  .grid > .context { max-height: 100cqh; }
   .frame.pairedFrame { height: max(calc(2 * var(--chart-pane-min-h) + 8px), calc(100cqh - var(--chart-below-h))); }
   /* the selectors outweigh PairedChart's own narrow-window rules (fixed 460 px panes in an auto-height root up to 900 px) */
   .root .frame.frame > * { height: 100%; }
@@ -168,6 +170,7 @@
 @media (max-width: 1180px) {
   .grid { grid-template-columns: var(--side-col) minmax(0, 1fr); }
   .context { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  .grid > .context { position: static; max-height: none; overflow: visible; }   /* T-4053: under the chart it keeps the natural flow */
   .root { --chartH: 520px; }
 }
 /* phone: symbol tabs on top, the chart full width */

@@ -1,7 +1,7 @@
 // T-1146 (owner 20 Oct): the two charts of a pair share one time window. The main chart leads; the other chart moves the
 // pair only while the trader scrolls or zooms it; the echo of a window the sync set is ignored.
 import { describe, expect, it } from 'vitest';
-import { createTimeSync } from '../components/chart/time-sync.js';
+import { createTimeSync } from '../lib/chart-time-sync.js';
 
 function fakeChart({ refuse = false, shift = 0 } = {}) {
   const subs = new Set(), handlers = {};
