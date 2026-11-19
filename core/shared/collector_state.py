@@ -130,7 +130,11 @@ def night_rest(now: datetime, *, state_dir: Path | None = None, schedule: Any = 
     to (``session_of``) or later means resting until the pre-open; in session, on an unverified day or without a
     readable state file nothing is resting (fail closed: a down collector stays act now)."""
     rec = rest_record(now, state_dir=state_dir, schedule=schedule)
-    return {k: rec[k] for k in ("collector", "stack", "session", "should_run")}
+    # T-4164 (live 19 Nov 08:35, before the pre-open: 'Collector is still resting: the morning start has not started
+    # it' while the morning start had started it two hours before): a collector started again is not resting, the
+    # same rule ``resting()`` applies to its readers
+    return {"collector": rec["collector"] and not rec["started_again"], "stack": rec["stack"],
+            "session": rec["session"], "should_run": rec["should_run"]}
 
 
 def resting(now: datetime, *, reader: str, state_dir: Path | None = None, schedule: Any = None) -> bool:

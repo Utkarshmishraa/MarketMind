@@ -65,8 +65,8 @@ describe('T-2443 daily reliability card', () => {
     expect(l.deploys.notes[0]).toBe('One-service deploys: client 3, ideas 2.');
     expect(l.restart_latency.text).toContain('1 restart this day. All from deploys.');
     const tiles = Object.fromEntries(card.tiles.map(t => [t.id, t]));
-    expect([tiles.deploys.value, tiles.deploys.label]).toEqual(['9', 'app restarts · all deploys']);
-    expect(tiles.restart_latency.label).toBe('service restarts · all deploys · 1 slow just after');
+    expect([tiles.deploys.value, tiles.deploys.label]).toEqual(['9', 'app restarts that day · all deploys']);
+    expect(tiles.restart_latency.label).toBe('service restarts that day · all deploys · 1 slow just after');
     expect(l.alerts.notes[0]).toMatch(/^Why withdrawn: 9 /);
     expect(l.alerts.notes[0]).toContain('condition cleared');
     body.measures[3] = {...body.measures[3], stack_restarts: 10, unplanned_stack_restarts: 1, level: 'watch'};
@@ -77,10 +77,10 @@ describe('T-2443 daily reliability card', () => {
 
   it('T-2599: the restarts tile says what it counts, and the slow services by their service names', () => {
     const tile = reliabilityCard(measured()).tiles.find(t => t.id === 'restart_latency');
-    expect(tile).toMatchObject({value: '1', label: 'service restarts · 1 slow just after'});
+    expect(tile).toMatchObject({value: '1', label: 'service restarts that day · 1 slow just after'});
     const calm = measured();
     calm.measures[4].services[0].over_budget = false;
-    expect(reliabilityCard(calm).tiles.find(t => t.id === 'restart_latency').label).toBe('service restarts');
+    expect(reliabilityCard(calm).tiles.find(t => t.id === 'restart_latency').label).toBe('service restarts that day');
   });
 
   it('shows no internal code, commit id or raw status word', () => {

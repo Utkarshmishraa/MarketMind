@@ -646,7 +646,9 @@ def restart_latency(conn: sqlite3.Connection, lo: datetime, hi: datetime, budget
                                   for part in ("session", "off_session", "user_facing", "batch")}},
                     "budget_ms": budget, "over_budget": over})
     return {"id": "restart_latency", "status": "measured", "level": "watch" if any(s["over_budget"] for s in out) else "info",
-            "restarts": len(events), "after_seconds": after_s, "services": out,
+            # T-4164 (live 19 Nov: 'service restarts 4 · 5 unplanned'): the figure counts service restarts, the same unit
+            # as each service's own count and the unplanned split (one probe event can restart several services)
+            "restarts": sum(s["restarts"] for s in out), "after_seconds": after_s, "services": out,
             "budget_source": "core/config/ui/perf-budget.json apiP95Ms"}, stack_events
 
 

@@ -65,7 +65,8 @@ export function batchAlertLines(health: Served | null | undefined) {
 
 // Scheduler jobs in the Batch page's job-card shape.
 export function schedulerJobCards(health: Served | null | undefined) {
-  return (health?.jobs || []).map((job: Served) => {
+  // T-4164: the chain's closing summary row is the chain's record, not one of its jobs (the server's '61 of 61' leaves it out)
+  return (health?.jobs || []).filter((job: Served) => !(job.job === 'chain_summary' && job.status === 'SUCCESS')).map((job: Served) => {
     const started = job.started_at ? Date.parse(job.started_at) : NaN;
     const finished = job.finished_at ? Date.parse(job.finished_at) : NaN;
     const failed = job.status === 'FAILED' || job.status === 'TIMEOUT';

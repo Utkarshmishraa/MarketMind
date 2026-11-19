@@ -142,8 +142,11 @@ def jobs_view(rows: list[dict], now: datetime, hold: tuple | None, trading_day: 
     with a message saying what it is doing - idle by design inside the scheduler's weekday day hold (``hold`` =
     (loop.day_hold_start_ist, first batch slot), config/batches.yaml), or how many jobs are done. ``rows``: batch_health
     job rows (job, session, status): the latest round of each job, as the Nightly jobs count reads them."""
-    from ideas.batch_health import FAILED_STATES
+    from ideas.batch_health import CHAIN_SUMMARY_JOB, FAILED_STATES
     from ideas.clock import IST
+    # T-4164 (live 19 Nov: 'After-close jobs 62 of 62' beside the chain's own '61 of 61'): the chain's closing summary row
+    # is the chain's record, not one of its jobs (the chain summary never counts itself); a failed one stays counted
+    rows = [r for r in rows if not (r.get("job") == CHAIN_SUMMARY_JOB and r.get("status") == "SUCCESS")]
     total = len(rows)
     done = [r for r in rows if r.get("status") == "SUCCESS"]
     failed = [r for r in rows if r.get("status") in FAILED_STATES]
@@ -222,13 +225,13 @@ def degradation(current: dict[str, Any] | None, base: dict[str, Any] | None,
         if isinstance(p95, (int, float)) and isinstance(bp95, (int, float)) and bp95 > 0 \
                 and p95 > DEGRADING_RATIO * bp95:
             # T-3809: the slow time first, so a short glance of it ("slow: 0.20 s") is whole, never "vs usual…"
-            reasons.append(f"slow: {_seconds_2sf(p95)} (p95; usually {_seconds_2sf(bp95)}, over {DEGRADING_RATIO:g}x "
+            reasons.append(f"slow: {_seconds_2sf(p95)} (1 in 20 replies took longer; usually {_seconds_2sf(bp95)}, over {DEGRADING_RATIO:g}x "
                            f"the {BASELINE_DAYS}-day same-hour baseline)")
         requests = _requests(current)
         rate = (int(current.get("errors") or 0) / requests) if requests else 0.0
         brate = base.get("rate_5xx") or 0.0
         if rate > DEGRADING_RATIO * max(brate, ERROR_RATE_FLOOR):
-            reasons.append(f"5xx rate {rate:.2%} is over {DEGRADING_RATIO:g}x the baseline "
+            reasons.append(f"server errors are {rate:.2%} of replies, over {DEGRADING_RATIO:g}x the baseline "
                            f"({brate:.2%}, floor {ERROR_RATE_FLOOR:.0%})")
     if freshness and freshness.get("over_budget"):
         reasons.append(f"data is {freshness.get('age_seconds')} s old (budget {freshness.get('budget_seconds'):g} s)")

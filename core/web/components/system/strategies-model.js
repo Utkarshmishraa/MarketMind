@@ -86,7 +86,7 @@ export function strategyCards(body) {
   cards.push(ok(fr) ? {id: 'freshness', title: 'Data freshness', urgency: LEVEL[fr.tone] || 'info', rows: [
     {key: 'state', label: 'Market data', value: fr.word, level: LEVEL[fr.tone] || 'info', sentence: fr.text},
     ...(fr.last_update_age_s !== undefined ? [{key: 'age', label: 'Last update', value: age(fr.last_update_age_s), level: 'info'}] : []),
-    ...(fr.missing ? [{key: 'missing', label: 'Minutes missing', value: n(fr.missing.count), level: fr.missing.count ? 'watch' : 'info',
+    ...(fr.missing ? [{key: 'missing', label: 'Minutes with no update', value: n(fr.missing.count), level: fr.missing.count ? 'watch' : 'info',
       sentence: fr.missing.count ? `Session minutes with no update at all: ${fr.missing.sample.join(', ')}` : 'Every session minute had an update'}] : []),
     ...(fr.gap_open ? [{key: 'gap-open', label: 'Symbols with a gap', value: n(fr.gap_open), level: 'watch', sentence: fr.gap_sample.join(', ')}] : []),
   ]} : failedCard('freshness', 'Data freshness', fr));

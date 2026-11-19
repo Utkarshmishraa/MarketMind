@@ -166,7 +166,9 @@ export function mapSystemCard(card: OpsSystemCard, computedAt: string | null = n
   if (!ai) {
     stats.push({key: 'cpu', label: 'Processor use', value: num(card.cpu_percent) === null ? null : `${card.cpu_percent} % of one core`});
     stats.push({key: 'rss', label: 'Memory', value: fmtBytes(card.rss_bytes)});
-    stats.push({key: 'restarts', label: 'Restarts', value: fmtCount(card.restarts_24h), unit: '24 h'});
+    // T-4164: a deploy restarts the whole app; the board counts that apart from the service's own restarts, so both are said
+    stats.push({key: 'restarts', label: 'Own restarts', value: fmtCount(card.restarts_24h), unit: 'last 24 h'});
+    if (num(card.stack_restarts_24h) !== null) stats.push({key: 'stack_restarts', label: 'Restarts with the whole app', value: fmtCount(card.stack_restarts_24h), unit: 'last 24 h'});
   } else {
     stats.push({key: 'requests', label: 'Requests', value: fmtCount(card.requests_24h), unit: '24 h'});
   }

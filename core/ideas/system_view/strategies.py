@@ -183,6 +183,10 @@ def freshness_block(engine: dict | None, engine_error: str | None, phase: str, r
         tone, text = "watch", "data is live; some minutes or symbols have a gap"
     else:
         tone, text = "info", "data is live"
+    if phase != "session":
+        # T-4164 (live 19 Nov, market closed 17 h: 'Last update 0 s ago, Minutes missing 0'): nothing updates and no
+        # session minute is due off-session, so neither an age nor a minute count is said
+        return {"status": "ok", "word": word, "tone": tone, "text": text, "missing": None, "gap_open": 0, "gap_sample": []}
     return {"status": "ok", "word": word, "tone": tone, "text": text,
             "last_update_age_s": age, "missing": {"count": count, "sample": list(missing.get("sample") or [])[:10]},
             "gap_open": gap_open, "gap_sample": list(syms.get("gap_sample") or [])[:10]}
@@ -550,6 +554,11 @@ def verdict(phase: str, collector: dict, freshness: dict, regime: dict, counts: 
         data_down.append(regime["text"])
     if phase == "session" and data_down:
         return {"word": "Data failure", "tone": "act", "kind": "data", "text": "; ".join(data_down), **totals}
+    if totals["alerts"] and phase != "session":
+        # T-4164 (live 19 Nov, market closed: 'Lane now: Alerting'): the lane alerts only in session; off-session the
+        # alerts are the last session's record, said as such
+        return {"word": "Market closed", "tone": "info", "kind": "closed", **totals,
+                "text": f"{totals['alerts']} alert(s) {when}; {totals['refusals']} not alerted"}
     if totals["alerts"]:
         return {"word": "Alerting", "tone": "info", "kind": "alerting", **totals,
                 "text": f"{totals['alerts']} alert(s) {when}; {totals['refusals']} not alerted"}
