@@ -382,7 +382,6 @@ def _extra_limits(facts: dict, cfg: dict) -> Verdict | None:
     return None
 
 
-
 def retry_over(verdict: Verdict, bar_close_at: datetime, now: datetime, cfg: dict) -> Verdict:
     """A failed price read is retried only while its trigger candle is at most ``max_retry_closes`` one-minute closes
     old; the read that fails at that age ends it (final: recorded and shown, no sound). An alert never arrives minutes or
