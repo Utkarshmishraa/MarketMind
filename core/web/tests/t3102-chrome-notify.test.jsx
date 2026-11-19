@@ -200,6 +200,8 @@ describe('the words on screen', () => {
     expect(chainWords({kind: 'STOP_HIT', symbol: 'NIFTY', not_shown: 'blocked by Chrome'})).toBe('stop hit NIFTY: not shown (blocked by Chrome)');
     expect(chainWords({kind: 'STOP_HIT', symbol: 'NIFTY', shown_at: '2026-11-06T04:30:00+00:00', seen_at: '2026-11-06T04:31:00+00:00'})).toMatch(/shown 10:00.*Seen 10:01/);
     expect(todayWords({alerts: 3, shown: 2, clicked: 1, seen: 1, not_shown: 0, no_record: 1})).toMatch(/1 with no tab open/);
+    expect(todayWords({alerts: 3, shown: 2, clicked: 1, seen: 1, not_shown: 0, blocked: 2, no_record: 1})).toMatch(/2 met a browser that Chrome blocks/);   // T-3896
+    expect(todayWords({alerts: 3, shown: 3, clicked: 0, seen: 0, not_shown: 0, blocked: 0, no_record: 0})).not.toMatch(/blocks/);
   });
   it('the card face says what it needs in a few words, the full sentence behind it', async () => {
     const {faceRows} = await import('../components/system/ChromeNotify.jsx');
