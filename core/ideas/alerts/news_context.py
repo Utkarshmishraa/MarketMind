@@ -249,9 +249,19 @@ def kick(store, now: datetime, *, fetch: Callable = fetch) -> bool:
 
 # ── the readers (alerts and Desk rows): plain words, labels, links ──
 
+def _ist_clock(stamp: str) -> str:
+    """'10:02 IST' of a stored read time (the stamp itself when it is no time)."""
+    from ideas.clock import IST
+    try:
+        return datetime.fromisoformat(stamp).astimezone(IST).strftime("%H:%M IST")
+    except (TypeError, ValueError):
+        return str(stamp)
+
+
 def view(rows: list[dict] | None, evidence: dict | None, ai_set_up: bool = True) -> dict:
-    """{label, labels, text, tone, links, later, read_for, note, kind} of one sent alert (PROCESSING_PENDING while its
-    at-send read is not done)."""
+    """{label, labels, text, tone, links, later, read_for, note, kind, status, tried_at} of one sent alert
+    (PROCESSING_PENDING while its at-send read is not done). ``status``: read / pending / unavailable (the news was not
+    read: ``tried_at`` is when, and the text says so)."""
     rows = rows or []
     at_send = [r for r in rows if r["phase"] == AT_SEND]
     head = next((r for r in reversed(at_send) if r["label"] != UNAVAILABLE), at_send[-1] if at_send else None)
@@ -263,11 +273,19 @@ def view(rows: list[dict] | None, evidence: dict | None, ai_set_up: bool = True)
     text = " · ".join(WORDS.get(x, x.lower().replace("_", " ")) for x in labels[:2])
     if risk:
         text += f" ({risk['detail'][:120]})"
+    # T-3900 (17 Nov: the news read timed out and the alert went out with nothing saying so): an alert built without
+    # its news context says the news was not read, and when it was tried
+    tried = head["read_at"] if head and head["label"] == UNAVAILABLE else None
+    if tried:
+        text += f" (news not read at {_ist_clock(tried)}; asked again every {RETRY_SECONDS // 60} min)"
+    elif head is None and not ai_set_up:
+        text += " (news not read: no AI service is set up on this machine)"
     later = [{"at": r["read_at"], "words": r["words"], "links": _links(r["context"])} for r in rows if r["phase"] == LATER]
     return {"kind": "news_warning", "label": labels[0], "labels": labels, "text": text,
             "tone": TONES.get(labels[0], "mute"), "links": _links(head["context"]) if head else [],
             "read_for": head["read_for"] if head else None, "store_status": head["store_status"] if head else None,
-            "later": later, "note": NOTE}
+            "status": "unavailable" if UNAVAILABLE in labels else "pending" if PENDING in labels else "read",
+            "tried_at": tried, "later": later, "note": NOTE}
 
 
 def views(conn: sqlite3.Connection, alert_ids: Iterable[str]) -> dict[str, dict]:
