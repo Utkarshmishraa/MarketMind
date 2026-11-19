@@ -16,7 +16,7 @@ from typing import Any
 from aiad.channel_watch import base_rates, store
 from aiad.channel_watch.contracts import IST, Post
 from aiad.channel_watch.evidence import LABEL, EvidenceBuilder
-from aiad.channel_watch.parser import TradeBook
+from aiad.channel_watch.parser import Applied, TradeBook, parse
 from aiad.channel_watch.readers import Readers
 from aiad.channel_watch.source import ChannelSource
 from aiad.channel_watch.window import Clock
@@ -66,6 +66,39 @@ class Watcher:
                     store.save_evidence(conn, applied.trade.trade_id, now, at_idea=ev)
                     out["evidence"] = True
                 store.set_meta(conn, "last_post_at", post.at.isoformat(timespec="seconds"))
+                return out
+            finally:
+                conn.close()
+
+    def edit(self, post: Post) -> dict[str, Any]:
+        """The channel edited a post we kept: the new text replaces the old (the old is kept), the trade follows it, and an idea's
+        evidence is built again. A post we never kept, or kept as a late read, is not touched."""
+        with self._lock:
+            conn = store.connect(self._db_path)
+            try:
+                held = store.post_row(conn, post.post_id)
+                if held is None or held["kind"] == "late read":
+                    return {"post_id": post.post_id, "kind": "edit_ignored", "reason": "the edited post was not kept as a new post"}
+                if held["text"] == post.text:
+                    return {"post_id": post.post_id, "kind": "unchanged"}
+                parsed = parse(post.text)
+                applied = self.book.edit(post, parsed)
+                now = post.at if self.replay else self._now()
+                if applied is None:   # chatter, a watchlist or an unlinked update: only the text and its kind change
+                    applied = Applied(parsed.kind, flags=list(parsed.flags))
+                store.save_edit(conn, post, applied, held["text"], now)
+                out = {"post_id": post.post_id, "kind": "edited", "post_kind": applied.kind,
+                       "trade_id": applied.trade.trade_id if applied.trade else None, "evidence": False}
+                if applied.trade is not None:
+                    store.save_trade(conn, applied.trade)
+                    if applied.kind == "idea" and post.post_id == applied.trade.idea_post_id:
+                        try:
+                            ev = EvidenceBuilder(self.readers, self.clock, self._rates(), now).at_idea(applied.trade, replay=self.replay)
+                        except Exception as exc:  # noqa: BLE001 - stored as such and logged, the watch goes on
+                            log.warning("channel_watch_evidence_failed error=%s", type(exc).__name__)
+                            ev = {"label": LABEL, "state": "ERROR", "reason": f"the evidence could not be built ({type(exc).__name__})"}
+                        store.save_evidence(conn, applied.trade.trade_id, now, at_idea=ev)
+                        out["evidence"] = True
                 return out
             finally:
                 conn.close()

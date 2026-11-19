@@ -1,10 +1,16 @@
-// MarketMind channel reader (T-4238). Pure DOM reading, no network, no clicks: it only LOOKS at the page.
+// MarketMind channel reader (T-4238). Pure DOM reading, no network, no clicks, no scrolling: it only LOOKS at what the page has rendered.
 // All selectors of web.telegram.org live in ONE object (SELECTORS) with a self-test: when Telegram changes its page the
 // extension says "selectors need updating" and sends nothing, instead of sending garbage.
 //
-// It works on any object with querySelector / querySelectorAll / getAttribute / textContent (a real Document, or the test's
-// small stand-in over a saved synthetic HTML fixture). Classic script: loaded by the manifest before content.js, and
-// require()d by the unit test (module.exports at the bottom).
+// What it copes with: a channel, or a group with topics (the chat is matched on the group name OR the topic name shown in the header);
+// the sticky date header and service messages (no message id, or marked, so never read as a post); an image with a caption (the caption
+// is the text); a reply quote (its message id is kept, its quoted text is not part of the message); a message the channel edited (read again
+// by its id: the changed text is reported); and the load-older-messages scroll (older ids are history, never sent; the page is never
+// scrolled by this code).
+//
+// It works on any object with querySelector / querySelectorAll / getAttribute / textContent (a real Document, or the test's small
+// stand-in over a saved synthetic HTML fixture). Classic script: loaded by the manifest before content.js, and require()d by the unit
+// test (module.exports at the bottom).
 (function (root) {
   'use strict';
 
@@ -13,22 +19,28 @@
   const SELECTORS = {
     k: {
       title: ['.chat-info .peer-title', '.topbar .peer-title'],
+      topic: ['.chat-info .topic-title', '.chat-info .topic-name', '.sticky-header .topic-title'],   // a group's open topic
       messages: ['.bubbles-inner .bubble[data-mid]', '.bubble[data-mid]'],
+      skipClasses: ['service', 'is-date', 'is-group-first-hidden'],     // service lines and date pills carry an id but are not posts
       id: { attr: 'data-mid' },
       time: { attr: 'data-timestamp', unit: 's' },          // unix seconds; absent -> the time the message was first seen
-      text: ['.message', '.bubble-content .message'],
-      textDrop: ['.time', '.reactions', '.reply', '.attachment'],   // children whose text is not the message
-      replyTo: [{ sel: '.reply[data-mid]', attr: 'data-mid' }, { sel: '[data-reply-to-mid]', attr: 'data-reply-to-mid' }],
+      text: ['.message', '.bubble-content .message', '.caption', '.bubble-content .text'],   // an image's caption is its text
+      textDrop: ['.time', '.edited', '.reactions', '.reply', '.attachment', '.forward'],   // children whose text is not the message
+      replyTo: [{ sel: '.reply[data-mid]', attr: 'data-mid' }, { sel: '.reply[data-reply-to-mid]', attr: 'data-reply-to-mid' },
+        { sel: '[data-reply-to-mid]', attr: 'data-reply-to-mid' }],
       image: ['.attachment img', '.media-photo'],
     },
     a: {
       title: ['.MiddleHeader .ChatInfo .fullName', '.MiddleHeader .info .title'],
+      topic: ['.MiddleHeader .topic-title', '.MiddleHeader .ChatInfo .topic'],
       messages: ['.Message[data-message-id]', '[data-message-id]'],
+      skipClasses: ['ActionMessage', 'message-date-group', 'service-message'],
       id: { attr: 'data-message-id' },
       time: { attr: 'data-timestamp', unit: 's' },
-      text: ['.text-content', '.content-inner .text-content'],
-      textDrop: ['.MessageMeta', '.reactions', '.EmbeddedMessage'],
-      replyTo: [{ sel: '.EmbeddedMessage[data-message-id]', attr: 'data-message-id' }, { sel: '[data-reply-to]', attr: 'data-reply-to' }],
+      text: ['.text-content', '.content-inner .text-content', '.caption'],
+      textDrop: ['.MessageMeta', '.reactions', '.EmbeddedMessage', '.forward-title'],
+      replyTo: [{ sel: '.EmbeddedMessage[data-message-id]', attr: 'data-message-id' }, { sel: '[data-reply-to]', attr: 'data-reply-to' },
+        { sel: '[data-reply-to-message-id]', attr: 'data-reply-to-message-id' }],
       image: ['.media-inner img', '.Photo img'],
     },
   };
@@ -57,37 +69,62 @@
     return null;
   }
 
+  /** Every title the header shows: the chat's and, in a group with topics, the open topic's ([] when no selector finds one). */
+  function chatTitles(doc, client, selectors = SELECTORS) {
+    if (!client) return [];
+    const cfg = selectors[client];
+    const out = [];
+    for (const list of [cfg.title, cfg.topic || []]) {
+      for (const sel of list) for (const el of Array.from(doc.querySelectorAll(sel))) {
+        const text = clean(el.textContent);
+        if (text && !out.includes(text)) out.push(text);
+      }
+    }
+    return out;
+  }
+
   /** The open chat's title, as the page shows it ('' when no selector finds it). */
   function chatTitle(doc, client, selectors = SELECTORS) {
     const el = client ? first(doc, selectors[client].title) : null;
     return el ? clean(el.textContent) : '';
   }
 
-  /** True when the open chat is the configured one (case-insensitive, whitespace folded; the title must contain the setting). */
-  function titleMatches(title, wanted) {
+  /** True when the open chat is the configured one: any shown title (the group's or the topic's) contains the setting, any case,
+   *  whitespace folded. ``titles`` is one title or a list. */
+  function titleMatches(titles, wanted) {
     const w = clean(wanted).toLowerCase();
-    return Boolean(w) && clean(title).toLowerCase().includes(w);
+    return Boolean(w) && [].concat(titles || []).some((t) => clean(t).toLowerCase().includes(w));
   }
 
   function textOf(el, cfg) {
-    const holder = first(el, cfg.text);
-    if (!holder) return '';
-    const dropped = new Set();
-    for (const sel of cfg.textDrop) for (const d of Array.from(holder.querySelectorAll(sel))) dropped.add(clean(d.textContent));
-    let raw = String(holder.textContent || '');
-    for (const d of dropped) {
-      const t = raw.replace(/\s+$/, '');
-      if (d && t.endsWith(d)) raw = t.slice(0, -d.length);   // a trailing time or counter
+    for (const sel of cfg.text) {
+      for (const holder of Array.from(el.querySelectorAll(sel))) {
+        const dropped = new Set();
+        for (const dsel of cfg.textDrop) for (const d of Array.from(holder.querySelectorAll(dsel))) dropped.add(clean(d.textContent));
+        let raw = String(holder.textContent || '');
+        for (const d of dropped) {
+          const t = raw.replace(/\s+$/, '');
+          if (d && t.endsWith(d)) raw = t.slice(0, -d.length);   // a trailing time or counter
+        }
+        // line breaks are kept (the app's parser reads a post line by line); runs of spaces are folded
+        const text = raw.split('\n').map(clean).filter(Boolean).join('\n');
+        if (text) return text;
+      }
     }
-    // line breaks are kept (the app's parser reads a post line by line); runs of spaces are folded
-    return raw.split('\n').map(clean).filter(Boolean).join('\n');
+    return '';
   }
 
   const numeric = (id) => (/^\d+$/.test(String(id)) ? Number(id) : null);
+  const skipped = (el, cfg) => {
+    const classes = String(el.getAttribute('class') || '').split(/\s+/);
+    return (cfg.skipClasses || []).some((c) => classes.includes(c));
+  };
 
-  /** One message element as a post: {post_id, at (ISO or null), text, reply_to, has_image, image_url, id_number}; null when it has no id. */
+  /** One message element as a post: {post_id, at (ISO or null), text, reply_to, has_image, image_url, id_number}; null when it has no id
+   *  or is a service line / date pill. */
   function readMessage(el, client, selectors = SELECTORS) {
     const cfg = selectors[client];
+    if (skipped(el, cfg)) return null;
     const id = clean(el.getAttribute(cfg.id.attr));
     if (!id) return null;
     let at = null;
@@ -105,7 +142,7 @@
       image_url: /^https:\/\//.test(src) ? src.slice(0, 500) : null, id_number: numeric(id) };   // an image link only when it is a plain https URL; nothing is downloaded
   }
 
-  /** Every message element on the page, oldest first, as posts. */
+  /** Every message element the page has RENDERED, oldest first, as posts (what is not rendered is never asked for). */
   function readAll(doc, client, selectors = SELECTORS) {
     return all(doc, selectors[client].messages).map((el) => readMessage(el, client, selectors)).filter(Boolean);
   }
@@ -115,7 +152,7 @@
     const client = detectClient(doc, selectors);
     if (!client) return { ok: false, client: null, problems: ['no chat title and message elements found by any client\'s selectors'] };
     const problems = [];
-    if (!chatTitle(doc, client, selectors)) problems.push('the chat title is empty');
+    if (!chatTitles(doc, client, selectors).length) problems.push('the chat title is empty');
     const posts = readAll(doc, client, selectors);
     if (!posts.length) problems.push('no message has an id');
     else if (!posts.some((p) => p.id_number !== null)) problems.push('no message id is a number');
@@ -134,9 +171,15 @@
     return out.sort((a, b) => a.id_number - b.id_number);
   }
 
+  /** The messages we already sent whose text has changed on the page (the channel edited them): read again by id. ``sent`` maps an
+   *  id to the text last sent; a message that now reads empty (not rendered yet) is not a change. */
+  function editedPosts(posts, sent) {
+    return posts.filter((p) => sent.has(p.post_id) && p.text && p.text !== sent.get(p.post_id));
+  }
+
   const highestId = (posts) => posts.reduce((m, p) => (p.id_number !== null && p.id_number > m ? p.id_number : m), 0);
 
-  const api = { SELECTORS, detectClient, chatTitle, titleMatches, readMessage, readAll, selfTest, newPosts, highestId };
+  const api = { SELECTORS, detectClient, chatTitle, chatTitles, titleMatches, readMessage, readAll, selfTest, newPosts, editedPosts, highestId };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.MarketMindChannelReader = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

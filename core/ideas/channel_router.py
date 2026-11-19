@@ -3,18 +3,24 @@
 READS for the owner's Ideas card and Research line (owner-only at the front door, core/web/lib/front-door-routes.json private):
   GET /api/ideas/channel-ideas   the day's channel ideas with their evidence (AI-labelled, measured, UNCALIBRATED)
   GET /api/ideas/channel-report  the day's report row
-THE EXTENSION'S TWO CALLS (the owner's Chrome extension, tools/channel-extension; each needs the owner's local channel token as
-``Authorization: Bearer <token>``, a random file made by scripts/channel_token.py in the secrets folder; no Telegram credential exists):
+PAIRING (owner 19 Nov 2026: no manual file step):
+  POST /api/ideas/channel/pair   the app's OWN local token for the extension, made on first use (random, kept in this service's data
+                                 folder as ``channel-token``) and returned to the owner who clicked "Pair the channel extension" on
+                                 System > Settings; ``{"rotate": true}`` replaces it. Owner only (the web proxy's owner mark, as every
+                                 owner write). It is not a Telegram credential: no Telegram token, key or login exists anywhere.
+THE EXTENSION'S TWO CALLS (the owner's Chrome extension, tools/channel-extension; each needs that token as
+``Authorization: Bearer <token>``):
   GET  /api/ideas/channel/window  may it read now? (the session owner's window, from ai) - also its heartbeat
   POST /api/ideas/channel/ingest  one new message (id, time, text, reply id, image link): relayed to ai, which keeps it as a late read
                                   when it is outside the window. A write route: the service token guard applies as to every write.
-A request without the right token is refused (401); no token file on this machine is 503 "not set up". Read only toward Telegram:
+A request without the right token is refused (401); no token made yet is 503 "not paired". Read only toward Telegram:
 nothing here talks to Telegram, and nothing here is an order, a gate or an approval."""
 from __future__ import annotations
 
 import hmac
 import logging
 import os
+import secrets
 from pathlib import Path
 from typing import Any
 
@@ -26,29 +32,43 @@ TOKEN_NAME = "channel-token"
 DAY = r"^\d{4}-\d{2}-\d{2}$"
 
 
-def token_file() -> Path | None:
-    """The channel token file: MARKETMIND_CHANNEL_TOKEN_FILE, else ``channel-token`` beside the service token (the secrets folder)."""
+def token_file(data_dir: Path | None = None) -> Path | None:
+    """The token file: MARKETMIND_CHANNEL_TOKEN_FILE (a test, or a machine that keeps it elsewhere), else ``channel-token`` in this
+    service's own data folder."""
     named = os.environ.get(TOKEN_FILE_ENV, "").strip()
     if named:
         return Path(named)
-    service = os.environ.get("MARKETMIND_SERVICE_TOKEN_FILE", "").strip()
-    return Path(service).with_name(TOKEN_NAME) if service else None
+    return data_dir / TOKEN_NAME if data_dir is not None else None
 
 
-def read_token() -> str:
-    """The token text, or '' (no file, unreadable or empty). Never logged."""
-    path = token_file()
+def read_token(data_dir: Path | None = None) -> str:
+    """The token text, or '' (none made yet, unreadable or empty). Never logged."""
+    path = token_file(data_dir)
     try:
         return path.read_text(encoding="utf-8").strip() if path else ""
     except OSError:
         return ""
 
 
-def require_channel_token(request: Request) -> None:
-    """401 without the owner's channel token; 503 when this machine has none (the command that makes it is named)."""
-    expected = read_token()
+def make_token(data_dir: Path | None, rotate: bool = False) -> tuple[str, bool]:
+    """The token, made on first use (32 random bytes as hex) or replaced on ``rotate``. Returns (token, created)."""
+    path = token_file(data_dir)
+    if path is None:
+        raise HTTPException(status_code=503, detail="this service has no data folder to keep the pairing token in")
+    existing = read_token(data_dir)
+    if existing and not rotate:
+        return existing, False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    token = secrets.token_hex(32)
+    path.write_text(token, encoding="utf-8")
+    return token, True
+
+
+def require_channel_token(request: Request, data_dir: Path | None = None) -> None:
+    """401 without the paired token; 503 when none was made yet (the owner pairs on System > Settings)."""
+    expected = read_token(data_dir)
     if not expected:
-        raise HTTPException(status_code=503, detail="the channel token is not set up: run python scripts/channel_token.py")
+        raise HTTPException(status_code=503, detail="the channel extension is not paired: click Pair the channel extension on System > Settings")
     scheme, _, given = (request.headers.get("authorization") or "").partition(" ")
     if scheme.lower() != "bearer" or not hmac.compare_digest(given.strip().encode(), expected.encode()):
         raise HTTPException(status_code=401, detail="missing or wrong channel token")
@@ -78,8 +98,8 @@ async def ask_ai(method: str, path: str, *, params: dict | None = None, body: di
         return 502, {"detail": "the AI service answered something that is not JSON"}
 
 
-def build_router(ask=ask_ai) -> APIRouter:
-    """The four routes; ``ask`` is injectable (tests)."""
+def build_router(ask=ask_ai, data_dir: Path | None = None) -> APIRouter:
+    """The five routes; ``ask`` and the data folder are injectable (tests)."""
     router = APIRouter()
 
     def relay(status: int, body: Any) -> Any:
@@ -100,13 +120,13 @@ def build_router(ask=ask_ai) -> APIRouter:
     @router.get("/api/ideas/channel/window")
     async def channel_window(request: Request) -> Any:
         """The extension's question: may I read now? Needs the channel token; counts as the extension's heartbeat."""
-        require_channel_token(request)
+        require_channel_token(request, data_dir)
         return relay(*await ask("GET", "/v1/channel-watch/window", params={"who": "extension"}))
 
     @router.post("/api/ideas/channel/ingest")
     async def channel_ingest(request: Request) -> Any:
         """One new message from the extension. Needs the channel token (and, as every write, the service token the web server adds)."""
-        require_channel_token(request)
+        require_channel_token(request, data_dir)
         try:
             body = await request.json()
         except ValueError as exc:
@@ -114,5 +134,18 @@ def build_router(ask=ask_ai) -> APIRouter:
         if not isinstance(body, dict):
             raise HTTPException(status_code=422, detail="the body must be a JSON object")
         return relay(*await ask("POST", "/v1/channel-watch/posts", body=body))
+
+    @router.post("/api/ideas/channel/pair")
+    async def channel_pair(request: Request) -> Any:
+        """Owner only: the app's own token for the extension (made on first use; ``{"rotate": true}`` replaces it)."""
+        from shared.observability.service_token import VIEW_ONLY_REFUSAL, from_this_pc
+        if not from_this_pc(request.headers):
+            raise HTTPException(status_code=403, detail=VIEW_ONLY_REFUSAL)
+        try:
+            body = await request.json() if (await request.body()) else {}
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="the body must be JSON") from exc
+        token, created = make_token(data_dir, rotate=bool(isinstance(body, dict) and body.get("rotate")))
+        return {"token": token, "created": created, "note": "The app's own local token for the Chrome extension; not a Telegram credential."}
 
     return router

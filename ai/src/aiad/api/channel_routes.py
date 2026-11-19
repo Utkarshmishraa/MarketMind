@@ -24,6 +24,7 @@ class PostIn(BaseModel):
     has_image: bool = False
     image_url: str | None = Field(default=None, max_length=500)
     chat: str | None = Field(default=None, max_length=120)
+    edited: bool = False   # the channel edited this message after it was sent (the extension re-read changed text)
 
 
 def status_view() -> dict:

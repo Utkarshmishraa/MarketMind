@@ -16,6 +16,11 @@
       "matches": ["https://web.telegram.org/*"],
       "js": ["reader.js", "content.js"],
       "run_at": "document_idle"
+    },
+    {
+      "matches": ["http://127.0.0.1:4000/system*", "http://localhost:4000/system*", "https://*.ts.net/system*"],
+      "js": ["pair.js"],
+      "run_at": "document_idle"
     }
   ],
   "action": { "default_title": "MarketMind channel reader" },

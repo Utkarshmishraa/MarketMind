@@ -364,16 +364,60 @@ class TradeBook:
                                  "post_id": post.post_id}
         if parsed.stop_to is not None:
             event["stop_to"] = parsed.stop_to
+        if parsed.target_n is not None:
+            event["target_n"] = parsed.target_n
         trade.events.append(event)
         self._post_trade[post.post_id] = trade.trade_id
-        if any(k.startswith("target") for k in kinds):
-            n = parsed.target_n or 1
-            trade.target_hits.append({"n": n, "time": event["time"], "price": parsed.price})
-        if "book_partial" in kinds:
-            trade.partials.append({"time": event["time"], "price": parsed.price})
-        if "sl_update" in kinds:
-            trade.stop_updates.append({"time": event["time"], "to": parsed.stop_to})
-        if CLOSING & set(kinds) and not trade.closed:
-            trade.closed, trade.close_time = True, post.at
-            trade.close_price = parsed.price
+        _absorb(trade, event)
         return Applied("update", trade, linked_by=how)
+
+    def edit(self, post: Post, parsed: Parsed | None = None) -> Applied | None:
+        """The channel edited a post we already applied: its trade follows the new text (an idea's levels, an update's event). None when
+        the post is not part of any trade (a watchlist, chatter, an unlinked update): the caller then only keeps the new text."""
+        parsed = parsed or parse(post.text)
+        trade = self.trades.get(self._post_trade.get(post.post_id, ""))
+        if trade is None:
+            return None
+        if post.post_id == trade.idea_post_id:
+            if parsed.kind != "idea":
+                if "edited: the post no longer reads as an idea" not in trade.flags:
+                    trade.flags.append("edited: the post no longer reads as an idea")
+                return Applied("idea", trade, flags=list(trade.flags))
+            trade.contract, trade.action = parsed.contract, parsed.action
+            trade.entry_type, trade.entry, trade.targets, trade.stop = parsed.entry_type, parsed.entry, parsed.targets, parsed.stop
+            trade.flags = list(parsed.flags) + (["the entry is a trigger level, not a premium price"] if parsed.entry_type in ("trigger_above", "trigger_below") else [])
+            trade.flags.append("edited by the channel")
+            return Applied("idea", trade, flags=list(trade.flags))
+        event = next((e for e in trade.events if e.get("post_id") == post.post_id), None)
+        if event is None or parsed.kind != "update":
+            return Applied("update", trade, flags=["edited: the post no longer reads as an update"] if event else [])
+        event["kinds"], event["price"] = list(parsed.event_kinds), parsed.price
+        event.pop("stop_to", None)
+        if parsed.stop_to is not None:
+            event["stop_to"] = parsed.stop_to
+        event["target_n"] = parsed.target_n
+        _rebuild(trade)
+        return Applied("update", trade, flags=["edited by the channel"])
+
+
+def _absorb(trade: Trade, event: dict[str, Any]) -> None:
+    """Fold one event into the trade's derived lists (target hits, partial bookings, stop updates, the close)."""
+    kinds = event["kinds"]
+    at = datetime.fromisoformat(event["time"])
+    if any(k.startswith("target") for k in kinds):
+        n = event.get("target_n") or next((int(k[6:]) for k in kinds if re.fullmatch(r"target\d", k)), None) or 1
+        trade.target_hits.append({"n": n, "time": event["time"], "price": event["price"]})
+    if "book_partial" in kinds:
+        trade.partials.append({"time": event["time"], "price": event["price"]})
+    if "sl_update" in kinds:
+        trade.stop_updates.append({"time": event["time"], "to": event.get("stop_to")})
+    if CLOSING & set(kinds) and not trade.closed:
+        trade.closed, trade.close_time, trade.close_price = True, at, event["price"]
+
+
+def _rebuild(trade: Trade) -> None:
+    """Recompute the derived lists from the events (after one event was edited)."""
+    trade.target_hits, trade.partials, trade.stop_updates = [], [], []
+    trade.closed, trade.close_time, trade.close_price = False, None, None
+    for event in trade.events:
+        _absorb(trade, event)

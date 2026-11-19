@@ -135,3 +135,21 @@ def test_a_trade_survives_a_round_trip_through_its_dict_so_the_store_can_reload_
     trade = book.trades["C20261119-101"]
     again = Trade.from_dict(trade.to_dict())
     assert again.to_dict() == trade.to_dict() and again.closed
+
+
+def test_an_edited_idea_changes_the_trades_levels_and_an_edited_update_rebuilds_its_life():
+    book = TradeBook()
+    for post in s.day_posts()[:4]:
+        book.apply(post)
+    trade = book.trades["C20261119-101"]
+    fixed = Post("101", s.at(9, 36), "BUY NIFTY 23200 CE 25 NOV @ 186\nTarget: 206 / 221\nStop Loss: 161")
+    got = book.edit(fixed)
+    assert (trade.entry, trade.targets, trade.stop) == (186.0, [206.0, 221.0], 161.0) and "edited by the channel" in got.flags
+    assert trade.closed and trade.close_price == 204.4                                        # the life so far is kept
+    book.edit(Post("103", s.at(9, 50), "NIFTY 23200 CE exit at cost", reply_to="101"))        # 'book profit at 204.4' became a cost exit
+    assert trade.outcome == "partial then cost exit" and trade.close_price is None and trade.closed
+    book.edit(Post("102", s.at(9, 38), "NIFTY 23200 CE hold", reply_to="101"))                # the target hit was a mistake
+    assert trade.target_hits == [] and trade.partials == [] and trade.stop_updates == []
+    assert book.edit(Post("999", s.at(9, 0), "x")) is None                                    # a post that belongs to no trade
+    gone = book.edit(Post("101", s.at(9, 36), "never mind"))
+    assert "edited: the post no longer reads as an idea" in gone.flags and trade.entry == 186.0

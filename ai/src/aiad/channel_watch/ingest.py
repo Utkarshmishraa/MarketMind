@@ -131,7 +131,8 @@ class Runtime:
             return {"accepted": False, "late": False, "state": "OFF", "reason": STATES["OFF"]}
         post = Post.from_dict({"post_id": raw["post_id"], "at": raw["at"], "text": raw.get("text") or "", "reply_to": raw.get("reply_to"),
                                "has_image": bool(raw.get("has_image") or raw.get("image_url"))})
-        why = self._late_reason(post)
+        edited = bool(raw.get("edited"))
+        why = self._late_reason(post, check_age=not edited)
         if why:
             conn = store.connect(self.db)
             try:
@@ -139,10 +140,13 @@ class Runtime:
             finally:
                 conn.close()
             return {"accepted": False, "late": True, "state": "LATE_READ", "reason": why, "post_id": post.post_id}
+        if edited:   # the channel edited a message we kept: it keeps its own (older) time, so the age rule does not apply
+            done = self.watcher().edit(post)
+            return {"accepted": done.get("kind") == "edited", "late": False, "state": "OK", **done}
         done = self.watcher().handle(post)
         return {"accepted": done.get("kind") != "duplicate", "late": False, "state": "OK", **done}
 
-    def _late_reason(self, post: Post) -> str | None:
+    def _late_reason(self, post: Post, check_age: bool = True) -> str | None:
         now = self.now()
         try:
             clock = self.clock()
@@ -151,6 +155,8 @@ class Runtime:
         window = clock.window(now.date())
         if window is None or not window[0] <= now < window[1]:
             return "late read: received outside the watch window"
+        if not check_age:
+            return None
         age = (now - post.at).total_seconds() / 60
         if age > max_post_age_minutes():
             return f"late read: the message is {age:.0f} minutes old (history, not a new post)"

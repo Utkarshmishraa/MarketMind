@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS trades (
 CREATE TABLE IF NOT EXISTS evidence (
     trade_id TEXT PRIMARY KEY, at_idea TEXT, after_day TEXT, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS reports (day TEXT PRIMARY KEY, body TEXT NOT NULL, built_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS post_edits (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id TEXT NOT NULL, edited_at TEXT NOT NULL, old_text TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS trades_day ON trades(day);
 CREATE INDEX IF NOT EXISTS posts_day ON posts(day);
@@ -63,6 +64,20 @@ def save_late(conn: sqlite3.Connection, post: Post, why: str) -> None:
     conn.execute("INSERT OR IGNORE INTO posts VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                  (post.post_id, post.at.isoformat(timespec="seconds"), post.at.astimezone(IST).date().isoformat(), post.text,
                   post.reply_to, int(post.has_image), "late read", json.dumps([why]), None, None, 0))
+    conn.commit()
+
+
+def post_row(conn: sqlite3.Connection, post_id: str) -> dict[str, Any] | None:
+    """The kept post (text, kind) or None."""
+    row = conn.execute("SELECT text, kind FROM posts WHERE post_id = ?", (post_id,)).fetchone()
+    return {"text": row[0], "kind": row[1]} if row else None
+
+
+def save_edit(conn: sqlite3.Connection, post: Post, applied: Applied | None, old_text: str, edited_at: datetime) -> None:
+    """The channel edited a post: keep the previous text, then the new text with what the parser now makes of it."""
+    conn.execute("INSERT INTO post_edits (post_id, edited_at, old_text) VALUES (?,?,?)", (post.post_id, edited_at.isoformat(timespec="seconds"), old_text))
+    conn.execute("UPDATE posts SET text = ?, kind = ?, flags = ? WHERE post_id = ?",
+                 (post.text, applied.kind if applied else "other", json.dumps(applied.flags if applied else []), post.post_id))
     conn.commit()
 
 

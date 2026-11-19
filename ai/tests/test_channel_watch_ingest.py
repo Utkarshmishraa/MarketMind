@@ -125,3 +125,30 @@ def test_after_the_close_the_day_is_judged_and_reported_once(on, clock, tmp_path
 def test_the_after_day_loop_starts_only_when_switched_on(clock, tmp_path, monkeypatch):
     monkeypatch.delenv("AIAD_CHANNEL_WATCH", raising=False)
     assert ingest.AfterDayLoop(runtime(clock, tmp_path, [s.at(10, 0)])).start() is False
+
+
+def test_an_edited_message_updates_the_post_the_trade_and_the_evidence_and_keeps_the_old_text(on, clock, tmp_path):
+    now = [s.at(9, 37)]
+    rt = runtime(clock, tmp_path, now)
+    rt.ingest(raw(s.day_posts()[1]))
+    now[0] = s.at(11, 0)                                                                       # much later: an edit is not history
+    fixed = s.IDEA_INDEX.replace("@ 184", "@ 190")
+    got = rt.ingest(raw(s.day_posts()[1], text=fixed, edited=True))
+    assert got["accepted"] is True and got["kind"] == "edited" and got["evidence"] is True and got["late"] is False
+    conn = store.connect(tmp_path / "w.sqlite3")
+    t = store.trades_of(conn, "2026-11-19")[0]
+    assert t["entry"] == 190.0 and "edited by the channel" in t["flags"]
+    assert conn.execute("SELECT text FROM posts WHERE post_id = '101'").fetchone()[0] == fixed
+    assert conn.execute("SELECT old_text FROM post_edits WHERE post_id = '101'").fetchone()[0] == s.IDEA_INDEX
+    assert rt.ingest(raw(s.day_posts()[1], text=fixed, edited=True))["kind"] == "unchanged"
+    assert rt.ingest(raw(s.day_posts()[4], edited=True))["kind"] == "edit_ignored"             # never kept: not turned into a new idea
+
+
+def test_an_edit_outside_the_window_is_a_late_read_and_changes_nothing(on, clock, tmp_path):
+    now = [s.at(9, 37)]
+    rt = runtime(clock, tmp_path, now)
+    rt.ingest(raw(s.day_posts()[1]))
+    now[0] = s.at(15, 30)
+    got = rt.ingest(raw(s.day_posts()[1], text="BUY NIFTY 23200 CE 25 NOV @ 1", edited=True))
+    assert got["late"] is True
+    assert store.trades_of(store.connect(tmp_path / "w.sqlite3"), "2026-11-19")[0]["entry"] == 184.0

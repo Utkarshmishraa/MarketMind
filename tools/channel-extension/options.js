@@ -8,7 +8,7 @@ const say = (text) => { $('result').textContent = text; };
 chrome.storage.local.get(['channelTitle', 'baseUrl', 'token'], (v) => {
   $('channel').value = (v && v.channelTitle) || '';
   $('base').value = (v && v.baseUrl) || 'http://127.0.0.1:4000';
-  if (v && v.token) $('token').placeholder = 'saved (paste a new one to replace it)';
+  if (v && v.token) $('token').placeholder = 'paired (paste a new one to replace it)';
 });
 
 $('save').addEventListener('click', () => {
@@ -24,9 +24,9 @@ $('test').addEventListener('click', () => {
   say('Asking the app...');
   chrome.runtime.sendMessage({ type: 'test' }, (reply) => {
     if (chrome.runtime.lastError || !reply) return say('The reader could not ask the app.');
-    if (reply.error === 'not_set_up') return say('No token saved yet: paste the channel token and save.');
-    if (reply.error === 'http_401') return say('The app refused the token: it is not the one in the secrets folder.');
-    if (reply.error === 'http_503') return say('The app says the token is not set up on its side: run python scripts/channel_token.py.');
+    if (reply.error === 'not_set_up') return say("Not paired yet: press Pair the channel extension on the app's System > Settings page.");
+    if (reply.error === 'http_401') return say('The app refused the token: pair again on System > Settings.');
+    if (reply.error === 'http_503') return say('The app has no token yet: press Pair the channel extension on System > Settings (or the AI service is off).');
     if (reply.error) return say('The app is not reachable at that address.');
     say(`Connected. ${reply.reason || ''} Window today: ${reply.start || 'none'} to ${reply.end || 'none'}.`);
   });

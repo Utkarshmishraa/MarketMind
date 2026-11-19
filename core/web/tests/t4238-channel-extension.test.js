@@ -120,7 +120,7 @@ describe('T-4238 the extension can only look', () => {
   const code = (name) => read(name).replace(/\/\/.*$/gm, '');
 
   it('has no click, typing, scrolling, form or event-sending call in the page scripts', () => {
-    for (const name of ['reader.js', 'content.js']) {
+    for (const name of ['reader.js', 'content.js', 'pair.js']) {
       for (const bad of ['.click(', '.submit(', 'dispatchEvent', 'scrollIntoView', 'scrollTo(', '.focus(', 'execCommand', 'contenteditable', 'XMLHttpRequest', 'fetch(', 'WebSocket', 'sendBeacon', '.value =']) {
         expect(code(name), `${name} ${bad}`).not.toContain(bad);
       }
@@ -139,13 +139,15 @@ describe('T-4238 the extension can only look', () => {
     const m = JSON.parse(read('manifest.json'));
     expect(m.manifest_version).toBe(3);
     expect(m.permissions).toEqual(['storage']);
-    expect(m.content_scripts).toHaveLength(1);
+    expect(m.content_scripts).toHaveLength(2);
     expect(m.content_scripts[0].matches).toEqual(['https://web.telegram.org/*']);          // /a and /k are both under it
     expect(m.content_scripts[0].js).toEqual(['reader.js', 'content.js']);
+    expect(m.content_scripts[1].js).toEqual(['pair.js']);                                  // the app's own System page only
+    expect(m.content_scripts[1].matches.every((x) => /\/system\*$/.test(x))).toBe(true);
     expect(m.host_permissions).toContain('https://web.telegram.org/*');
     expect(m.background.service_worker).toBe('background.js');
     expect(m.options_ui.page).toBe('options.html');
-    for (const name of ['manifest.json', 'content.js', 'background.js', 'options.html', 'options.js', 'reader.js']) expect(read(name).length, name).toBeGreaterThan(100);
+    for (const name of ['manifest.json', 'content.js', 'background.js', 'options.html', 'options.js', 'reader.js', 'pair.js']) expect(read(name).length, name).toBeGreaterThan(100);
   });
 
   it('keeps every selector in the one SELECTORS object of reader.js', () => {
@@ -153,5 +155,92 @@ describe('T-4238 the extension can only look', () => {
     for (const cfg of Object.values(R.SELECTORS)) for (const key of ['title', 'messages', 'id', 'time', 'text', 'textDrop', 'replyTo', 'image']) expect(cfg, key).toHaveProperty(key);
     const content = code('content.js');
     expect(content).not.toMatch(/querySelector(All)?\((?!R\.SELECTORS)['"`]/);           // no selector string of its own
+  });
+});
+
+// ---- T-4238 (owner 19 Nov 2026): a group with topics, a sticky date header, service lines, a caption, a reply quote, an edit, the scroll ----
+describe('T-4238 the reader on a group topic page', () => {
+  const html = fixture('t4238-channel-page-topic.html');
+  const doc = parse(html);
+
+  it('matches the channel on the group name OR the topic name shown in the header', () => {
+    expect(R.detectClient(doc)).toBe('k');
+    expect(R.chatTitles(doc, 'k')).toEqual(['Synthetic Trading Group', 'Option Alerts Topic']);
+    expect(R.titleMatches(R.chatTitles(doc, 'k'), 'option alerts')).toBe(true);           // the topic
+    expect(R.titleMatches(R.chatTitles(doc, 'k'), 'trading group')).toBe(true);           // the group
+    expect(R.titleMatches(R.chatTitles(doc, 'k'), 'another group')).toBe(false);
+    expect(R.titleMatches('Synthetic Option Alerts', 'alerts')).toBe(true);               // a single title still works
+  });
+
+  it('never reads the sticky date header, a date pill or a service line as a post', () => {
+    const posts = R.readAll(doc, 'k');
+    expect(posts.map((p) => p.post_id)).toEqual(['910', '911']);
+  });
+
+  it('takes the caption of an image as its text, without the edited mark or the time', () => {
+    const [first] = R.readAll(doc, 'k');
+    expect(first).toMatchObject({ has_image: true, image_url: 'https://example.invalid/photo-910.jpg', text: 'BUY NIFTY 23200 CE 25 NOV @ 184 Target 205 SL 160' });
+  });
+
+  it('keeps the replied-to id of a quote and leaves the quoted text out of the message', () => {
+    const [, reply] = R.readAll(doc, 'k');
+    expect(reply).toMatchObject({ reply_to: '910', text: 'Target 1 achieved at 205' });
+    expect(reply.text).not.toMatch(/quoted/);
+  });
+
+  it('notices an edited message by its id: only a message already sent, with changed non-empty text', () => {
+    const before = R.readAll(doc, 'k');
+    const sent = new Map(before.map((p) => [p.post_id, p.text]));
+    expect(R.editedPosts(before, sent)).toEqual([]);
+    const after = R.readAll(parse(html.replace('Target 205 SL 160', 'Target 210 SL 165')), 'k');
+    expect(R.editedPosts(after, sent).map((p) => [p.post_id, p.text])).toEqual([['910', 'BUY NIFTY 23200 CE 25 NOV @ 184 Target 210 SL 165']]);
+    expect(R.editedPosts(after, new Map())).toEqual([]);                                  // a message we never sent is not an edit
+    expect(R.editedPosts([{ post_id: '910', text: '' }], sent)).toEqual([]);              // not rendered yet is not a change
+  });
+
+  it('treats ids below the baseline, which the load-older scroll renders, as history', () => {
+    const posts = R.readAll(doc, 'k');
+    const baseline = R.highestId(posts);
+    const older = [{ post_id: '800', id_number: 800, text: 'old' }, ...posts, { post_id: '912', id_number: 912, text: 'new' }];
+    expect(R.newPosts(older, baseline, new Set()).map((p) => p.post_id)).toEqual(['912']);
+  });
+
+  it('passes the self-test', () => {
+    expect(R.selfTest(doc)).toEqual({ ok: true, client: 'k', problems: [] });
+  });
+});
+
+describe('T-4238 pairing from the app\'s own System page', () => {
+  const P = require('../../../tools/channel-extension/pair.js');
+  const TOKEN = 'a'.repeat(64);
+  const win = { location: { origin: 'http://127.0.0.1:4000' } };
+  win.postMessage = (message, origin) => { win.sent.push([message, origin]); };
+  const event = (over = {}) => ({ source: win, origin: win.location.origin, data: { type: P.REQUEST, token: TOKEN, app: win.location.origin }, ...over });
+  const storage = () => { const kept = []; return { kept, set: (value, done) => { kept.push(value); done(); } }; };
+
+  it('stores the token and the app address and answers the page, only for the page itself', () => {
+    win.sent = [];
+    const st = storage();
+    expect(P.handle(event(), win, st)).toBe(true);
+    expect(st.kept).toEqual([{ token: TOKEN, baseUrl: 'http://127.0.0.1:4000' }]);
+    expect(win.sent).toEqual([[{ type: P.ANSWER }, 'http://127.0.0.1:4000']]);
+  });
+
+  it('ignores a message from another window or origin, another type, a bad token and a different app address', () => {
+    win.sent = [];
+    const st = storage();
+    for (const bad of [event({ source: {} }), event({ origin: 'https://evil.example' }), event({ data: { type: 'other', token: TOKEN, app: win.location.origin } }),
+      event({ data: { type: P.REQUEST, token: 'short', app: win.location.origin } }), event({ data: { type: P.REQUEST, token: TOKEN, app: 'https://evil.example' } }),
+      event({ data: null }), null]) {
+      expect(P.handle(bad, win, st)).toBe(false);
+    }
+    expect(st.kept).toEqual([]);
+    expect(win.sent).toEqual([]);
+  });
+
+  it('is the same message the System card posts (one shape in both places)', () => {
+    const model = require('node:fs').readFileSync(`${EXT}../../core/web/components/system/channel-pair-model.js`, 'utf8');
+    expect(model).toContain(`'${P.REQUEST}'`);
+    expect(model).toContain(`'${P.ANSWER}'`);
   });
 });
