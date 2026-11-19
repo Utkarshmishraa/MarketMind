@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MarketMind channel reader</title>
+  <style>
+    body { font: 15px/1.45 system-ui, sans-serif; max-width: 34rem; margin: 2rem auto; padding: 0 1rem; color: #1f2328; }
+    label { display: block; margin-top: 1rem; font-weight: 600; }
+    input { width: 100%; box-sizing: border-box; padding: .45rem; font: inherit; }
+    button { margin-top: 1rem; margin-right: .5rem; padding: .45rem .9rem; font: inherit; }
+    .hint { color: #57606a; font-size: 13px; font-weight: 400; }
+    #result { margin-top: 1rem; min-height: 1.5rem; }
+  </style>
+</head>
+<body>
+  <h1>MarketMind channel reader</h1>
+  <p>Reads the one channel you name, in your own logged-in <b>web.telegram.org</b>, and hands each new message to your MarketMind app.
+     It only looks at the page: it never sends, clicks or marks anything read, and it does nothing on any other chat.</p>
+
+  <label for="channel">Channel name <span class="hint">as the page shows it at the top of the chat (a part of it is enough)</span></label>
+  <input id="channel" autocomplete="off">
+
+  <label for="base">MarketMind address <span class="hint">this PC: http://127.0.0.1:4000, or your Tailscale address</span></label>
+  <input id="base" autocomplete="off" placeholder="http://127.0.0.1:4000">
+
+  <label for="token">Channel token <span class="hint">normally filled in by the app: press <b>Pair the channel extension</b> on System &gt; Settings. Paste it here only if that did not work.</span></label>
+  <input id="token" type="password" autocomplete="off">
+
+  <button id="save" type="button">Save</button>
+  <button id="test" type="button">Test the connection</button>
+  <div id="result" role="status"></div>
+  <script src="options.js"></script>
+</body>
+</html>

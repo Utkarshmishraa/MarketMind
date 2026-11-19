@@ -23,7 +23,7 @@ import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from typing import Iterable
 
-from ideas.alerts import config as service_config, signal_groups
+from ideas.alerts import config as service_config, never_alerted, signal_groups
 from ideas.alerts.model import (DISMISSED, DUPLICATE, ESCALATE, FIRE, NOOP, NOT_ALERT, NOTIFYING, OPEN_STATES,
                                        RANK, REFIRE, REFRESH, RESOLVE, SUPPRESS, Fact, alert_key, data_age, decide,
                                        effective_state, expires_at, legacy_alert_ids, parse_time, shown_kind, split_key,
@@ -388,7 +388,8 @@ def report_inbox_row(conn: sqlite3.Connection, item: dict, now: datetime | None 
 
 
 def _report_row_fact(conn: sqlite3.Connection, fact: Fact, tiers: dict | None, now: datetime | None, bus) -> dict:
-    return report_in(conn, tracked_idea(conn, linked_trade(conn, grouped(conn, fact, now or _now(), (tiers or {}).get("signal_groups")))), now, bus)
+    fact = tracked_idea(conn, linked_trade(conn, grouped(conn, fact, now or _now(), (tiers or {}).get("signal_groups"))))
+    return report_in(conn, never_alerted.note(conn, fact), now, bus)   # T-4012: a stop of an idea never alerted says so
 
 
 def grouped(conn: sqlite3.Connection, fact: Fact, now: datetime, cfg: dict | None) -> Fact:

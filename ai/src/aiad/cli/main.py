@@ -622,12 +622,22 @@ def serve(port: int = 8766) -> None:
     # T-1159 / T-1257: the AI service is the one news writer
     if news_job.register_writer():
         typer.echo("News ingestion: the AI service is the news writer.")
+    from aiad.channel_watch import ingest as channel_ingest
+
+    # T-4238: the read-only channel watch: off unless AIAD_CHANNEL_WATCH=1; the owner's Chrome extension posts the messages
+    # in, this loop only runs the after-day check once the day's bars are final
+    if channel_ingest.start_if_enabled() is not None:
+        typer.echo("Channel watch: on (the owner's Chrome extension posts the channel's new messages; inside the session window only).")
     config = uvicorn.Config(create_app(token), log_level="warning")
     uvicorn.Server(config).run(sockets=[sock])
 
 
 knowledge_app = typer.Typer(help="Knowledge store (documents published by host applications)")
 app.add_typer(knowledge_app, name="knowledge")
+
+from aiad.channel_watch import cli as channel_cli  # noqa: E402  (T-4238: ai-router channel rates | replay | status)
+
+app.add_typer(channel_cli.app, name="channel")
 
 
 @knowledge_app.command("import-sqlite")
