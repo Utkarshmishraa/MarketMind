@@ -27,9 +27,12 @@ safety: the hourly in-session safety copy from the live volumes (mounted read-on
   with no -wal/-shm: no service holds it open) is byte-copied only when provably unchanged during the copy
   (stable_copy; report.json stable_copies), otherwise SKIPPED with its reason in report.json (skipped_databases,
   problems) and the run is not ok. Only migrate (stack stopped) may read immutable.
+  19 Nov 2026: such a database is tried again after the others (SAFETY_RETRY_ROUNDS rounds, SAFETY_RETRY_PAUSE_S apart);
+  one still in use then makes the run WAITING (report.json waiting, exit 4: no COMPLETE, nothing torn, the next hourly
+  run copies it), never a failure; any other problem is still a failure (exit 1).
 
 Secrets are never copied (the snapshot tool's name patterns: Kite env files, session.env, tokens, keys). Exit codes:
-0 ok, 1 verification failed, 2 usage/IO error, 3 refused (target not empty).
+0 ok, 1 verification failed, 2 usage/IO error, 3 refused (target not empty), 4 waiting (safety: a database in use).
 """
 from __future__ import annotations
 
@@ -54,6 +57,10 @@ SIDE_FILES = ("-wal", "-shm", "-journal")
 SQLITE_HEADER = b"SQLite format 3\x00"
 BUSY_MS = 30_000
 LINE_FORMATS = (".jsonl", ".ndjson", ".csv", ".log", ".txt")
+# 19 Nov 2026: a database a service had open (or was writing) at the instant of the copy is tried again this often, this
+# long after the others are done, before the run says it is waiting for it (the next hourly run copies it)
+SAFETY_RETRY_ROUNDS = 3
+SAFETY_RETRY_PAUSE_S = 20.0
 STAGE = ".t946-stage"   # migration staging folder on the target (removed after the verification)
 STAMP_RE = re.compile(r"^\d{8}-\d{4}$")
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -424,7 +431,9 @@ def cache_skips() -> frozenset[str]:
 
 
 def safety(root: Path, dest: Path, keep: int = 3, since: float | None = None, db_exclude=DEFAULT_DB_EXCLUDE,
-           live=DEFAULT_LIVE, now: datetime | None = None, skip_files=frozenset()) -> tuple[int, dict]:
+           live=DEFAULT_LIVE, now: datetime | None = None, skip_files=frozenset(),
+           retry_rounds: int = SAFETY_RETRY_ROUNDS, retry_pause: float = SAFETY_RETRY_PAUSE_S,
+           sleep=time.sleep) -> tuple[int, dict]:
     now = now or datetime.now(timezone.utc)
     since = ist_midnight_epoch(now) if since is None else since
     stamp = now.astimezone(IST).strftime("%Y%m%d-%H%M")
@@ -437,13 +446,21 @@ def safety(root: Path, dest: Path, keep: int = 3, since: float | None = None, db
     report = {"stamp": stamp, "since": since, "volumes": {}, "problems": [], "skipped_caches": sorted(skip_files),
               "skipped_databases": []}
     try:
-        _safety_copy(root, out, report, since, db_exclude, live, skip_files)
+        _safety_copy(root, out, report, since, db_exclude, live, skip_files, retry_rounds, retry_pause, sleep)
     except (OSError, sqlite3.Error, ValueError) as exc:
         report["problems"].append(f"the copy stopped: {type(exc).__name__}: {exc}")
+    # a database still in use after the retries is WAITING (the next hourly run copies it), unless something else failed
+    report["waiting"] = None
+    if report["skipped_databases"] and not report["problems"]:
+        names = ", ".join(d["path"] for d in report["skipped_databases"])
+        report["waiting"] = (f"{names} was in use by a service each time the copy tried; it is copied again at the "
+                             "next hourly run")
+    elif report["skipped_databases"]:
+        report["problems"].extend(f"{d['path']}: SKIPPED: {d['reason']}" for d in report["skipped_databases"])
     try:
         shutil.rmtree(out / STAGE, ignore_errors=True)
         report["seconds"] = round(time.monotonic() - started, 1)
-        report["ok"] = not report["problems"]
+        report["ok"] = not report["problems"] and not report["waiting"]
         (out / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
         if report["ok"]:
             (out / "COMPLETE").write_text(stamp, encoding="utf-8")
@@ -452,10 +469,48 @@ def safety(root: Path, dest: Path, keep: int = 3, since: float | None = None, db
         report["ok"] = False
     # T-2441: retention on EVERY run, ok or failed (failed copies kept piling up while no copy completed)
     report["removed"] = prune(dest, keep, current=stamp, now=now)
-    return (0 if report["ok"] else 1), report
+    return (0 if report["ok"] else 4 if report["waiting"] else 1), report
 
 
-def _safety_copy(root: Path, out: Path, report: dict, since: float, db_exclude, live, skip_files) -> None:
+def _database_facts(done: dict, rel: str, d: Path, full: str, report: dict) -> None:
+    facts = db_facts(d)
+    if facts["integrity"] != "ok":
+        report["problems"].append(f"{full}: integrity of the copy {facts['integrity']!r}")
+    done["databases"].append({"path": rel, "rows": sum(facts["rows"].values()), "bytes": d.stat().st_size})
+
+
+def _retry_busy(busy: list[dict], out: Path, report: dict, rounds: int, pause: float, sleep) -> None:
+    """A database the first pass could not copy (in use, or changing while its bytes were copied) is tried again after
+    the others, up to `rounds` times `pause` seconds apart; what is still in use after that is reported SKIPPED."""
+    for _ in range(max(0, rounds)):
+        if not busy:
+            return
+        sleep(pause)
+        for item in list(busy):
+            s, d, full = item["src"], item["dst"], item["full"]
+            try:
+                try:
+                    backup_sqlite(s, d, keep_wal=False)
+                except NotReadableLive:
+                    staged = stable_copy(s, out / STAGE / full)
+                    if staged is None:
+                        continue
+                    backup_staged(staged, d)
+                    report.setdefault("stable_copies", []).append(full)
+                _database_facts(item["done"], item["rel"], d, full, report)
+                busy.remove(item)
+            except (OSError, sqlite3.Error) as exc:
+                if isinstance(exc, sqlite3.OperationalError) and not isinstance(exc, NotReadableLive):
+                    item["reason"] = f"{item['reason']}; then {exc}"   # a lock held at that moment: busy, tried again
+                    continue
+                report["problems"].append(f"{full}: {type(exc).__name__}: {exc}")
+                busy.remove(item)
+
+
+def _safety_copy(root: Path, out: Path, report: dict, since: float, db_exclude, live, skip_files,
+                 retry_rounds: int = SAFETY_RETRY_ROUNDS, retry_pause: float = SAFETY_RETRY_PAUSE_S,
+                 sleep=time.sleep) -> None:
+    busy: list[dict] = []
     for vol in sorted(p for p in root.iterdir() if p.is_dir()):
         files, _ = walk(vol)
         done = {"databases": [], "live_files": 0, "live_bytes": 0}
@@ -474,24 +529,23 @@ def _safety_copy(root: Path, out: Path, report: dict, since: float, db_exclude, 
                     except NotReadableLive as exc:
                         staged = stable_copy(s, out / STAGE / vol.name / rel)
                         if staged is None:
-                            # SKIPPED, said in the result and failing the run (no COMPLETE): never a torn copy, never ok
-                            reason = f"{exc}; and it changed during a byte copy"
-                            report["skipped_databases"].append({"path": full, "reason": reason})
-                            report["problems"].append(f"{full}: SKIPPED: {reason}")
+                            # tried again after the others; still in use then: SKIPPED, said in the result, the run
+                            # waiting (no COMPLETE): never a torn copy, never ok
+                            busy.append({"src": s, "dst": d, "full": full, "rel": rel, "done": done,
+                                         "reason": f"{exc}; and it changed during a byte copy"})
                             continue
                         backup_staged(staged, d)
                         report.setdefault("stable_copies", []).append(full)
-                    facts = db_facts(d)
-                    if facts["integrity"] != "ok":
-                        report["problems"].append(f"{full}: integrity of the copy {facts['integrity']!r}")
-                    done["databases"].append({"path": rel, "rows": sum(facts["rows"].values()),
-                                              "bytes": d.stat().st_size})
+                    _database_facts(done, rel, d, full, report)
                 elif excluded(full, live) and s.stat().st_mtime >= since and not rel.endswith(".lock"):
                     done["live_bytes"] += copy_append_safe(s, out / vol.name / rel)
                     done["live_files"] += 1
             except (OSError, sqlite3.Error) as exc:
                 report["problems"].append(f"{full}: {type(exc).__name__}: {exc}")
         report["volumes"][vol.name] = done
+    _retry_busy(busy, out, report, retry_rounds, retry_pause, sleep)
+    for item in busy:
+        report["skipped_databases"].append({"path": item["full"], "reason": item["reason"]})
 
 
 def main(argv: list[str] | None = None) -> int:

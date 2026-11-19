@@ -399,6 +399,10 @@ def _backup_row(kind: str, name: str, limit_key: str | None, what: str, raw: dic
     if age is not None and age > limit:
         return {**row, "level": "act", "word": "Old",
                 "why": f"the last good copy is {age:.0f} h old ({_ist_text(ok_at or at)}); expected within {limit:g} h"}
+    if row["state"] == "waiting":   # 19 Nov 2026: a copy that waited is not a failure; the last good one is still in time
+        good = f"last good copy {_ist_text(ok_at)}" if ok_at else "no good copy recorded yet"
+        return {**row, "level": "check", "word": "Waiting",
+                "why": f"the {when} copy is waiting: {row['detail'] or 'a database was in use'}; {good}"}
     return {**row, "level": "ok", "word": "Done", "why": f"last good copy {_ist_text(ok_at or at)}"}
 
 

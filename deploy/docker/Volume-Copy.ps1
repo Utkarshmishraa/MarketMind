@@ -92,6 +92,17 @@ function Write-Incident([string]$Detail) {
     } catch { Write-Host "could not write the incident: $($_.Exception.Message)" -ForegroundColor Red }
 }
 
+function Finish-Waiting([string]$Detail, $Extra = $null) {
+    # 19 Nov 2026: a copy that waits (a database a service had in use each time it tried) is not a failure: its row says
+    # waiting (state, ok null), no incident, exit 0; the next hourly run copies it. Three waits in a row age the last
+    # good copy past its limit, and the System page then says so.
+    $entry.ok = $null; $entry.state = 'waiting'; $entry.detail = $Detail; $entry.seconds = [int]((Get-Date) - $started).TotalSeconds
+    if ($Extra) { foreach ($k in $Extra.Keys) { $entry[$k] = $Extra[$k] } }
+    Add-Content -LiteralPath $log -Value ($entry | ConvertTo-Json -Compress -Depth 6) -Encoding utf8
+    Write-Host "T-946 $Mode copy waiting: $Detail" -ForegroundColor Yellow
+    exit 0
+}
+
 function Finish([bool]$Ok, [string]$Detail, $Extra = $null) {
     $entry.ok = $Ok; $entry.detail = $Detail; $entry.seconds = [int]((Get-Date) - $started).TotalSeconds
     if ($Extra) { foreach ($k in $Extra.Keys) { $entry[$k] = $Extra[$k] } }
@@ -229,6 +240,9 @@ try {
         $code = $LASTEXITCODE
         $json = @($out) | Where-Object { "$_".StartsWith('{') } | Select-Object -Last 1
         $result = $null; try { $result = $json | ConvertFrom-Json } catch { }
+        if ($code -eq 4 -and $result -and $result.waiting) {
+            Finish-Waiting "waiting, not failed: $($result.waiting)" @{ stamp = $result.stamp; removed = @($result.removed) }
+        }
         if ($code -ne 0 -or -not $result -or -not $result.ok) {
             $why = if ($result) { (@($result.problems) + @($result.refused) + @($result.error) | Where-Object { $_ }) -join '; ' } else { (@($out) -join ' ') }
             # T-2441: the tool prunes on a failed run too; what it removed is logged either way

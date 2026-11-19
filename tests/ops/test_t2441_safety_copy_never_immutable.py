@@ -77,13 +77,14 @@ def test_in_session_a_database_without_wal_files_that_changes_is_skipped_never_r
     root, dest = _volumes(tmp_path), tmp_path / "safety"
     opened = _read_only_mount(monkeypatch, tool, "snapshots.db")
     _touch_during_copy(monkeypatch, tool, "snapshots.db")
-    code, report = tool.safety(root, dest, keep=3, since=0, now=NOW)
+    code, report = tool.safety(root, dest, keep=3, since=0, now=NOW, retry_pause=0)
     assert not any("immutable" in uri for uri in opened), opened
-    assert code == 1 and report["ok"] is False
+    # 19 Nov 2026: a database still in use after the retries makes the run WAITING (exit 4), not a failure (exit 1)
+    assert code == 4 and report["ok"] is False and report["waiting"] and not report["problems"]
     assert [s["path"] for s in report["skipped_databases"]] == ["insight-data-state/snapshots.db"]
     assert "never read immutable" in report["skipped_databases"][0]["reason"]
     assert "changed during a byte copy" in report["skipped_databases"][0]["reason"]
-    assert any(p.startswith("insight-data-state/snapshots.db: SKIPPED") for p in report["problems"])
+    assert "insight-data-state/snapshots.db" in report["waiting"] and "next hourly run" in report["waiting"]
     out = dest / "20261030-1200"
     assert not (out / "insight-data-state" / "snapshots.db").exists()        # no torn copy
     assert not (out / "COMPLETE").exists()                                   # never silently ok
