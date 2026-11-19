@@ -1,5 +1,5 @@
 """T-4147 (19 Nov 2026 triage): the Charts rail downloaded the whole 4.9 MB research-loop answer for one list.
-GET /api/ideas/research-loop/fired carries the ``research_rules`` block cut to its state, session and fired signals; the
+GET /api/ideas/research-loop?only=fired carries the ``research_rules`` block cut to its state, session and fired signals; the
 rules' tiers, lines and market cells (the bulk) are left out. Fails on the old code: no such route and no ``fired_view``.
 A stand-in rule library; no network, no files."""
 from __future__ import annotations
@@ -24,8 +24,10 @@ class _Ledger:
 
 
 def _route():
+    """The one research-loop route asked with ``only=fired`` (no new route declaration: the route inventory is unchanged)."""
     router = build_router(None, "trading.sqlite3", ledger=_Ledger())
-    return {r.path: r.endpoint for r in router.routes if "GET" in r.methods}["/api/ideas/research-loop/fired"]
+    view = {r.path: r.endpoint for r in router.routes if "GET" in r.methods}["/api/ideas/research-loop"]
+    return lambda: view(only="fired")
 
 
 def test_the_slim_read_keeps_state_session_and_the_fired_signals_only(monkeypatch):

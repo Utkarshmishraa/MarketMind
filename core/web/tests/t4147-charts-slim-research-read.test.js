@@ -13,7 +13,7 @@ import {researchFiredSection} from '../lib/chart-evening-lists.js';
 
 describe('Charts research signals read', () => {
   it('has its own slim path and query key, apart from the whole research-loop answer', async () => {
-    expect(RESEARCH_FIRED_PATH).toBe('/api/ideas/research-loop/fired');
+    expect(RESEARCH_FIRED_PATH).toBe('/api/ideas/research-loop?only=fired');
     expect(researchFiredQuery().queryKey).toEqual(['orchestrator', RESEARCH_FIRED_PATH]);
     expect(researchFiredQuery().queryKey).not.toEqual(researchLoopQuery().queryKey);
     await researchFiredQuery().queryFn();
