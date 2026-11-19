@@ -106,6 +106,32 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Owner preference (22 Oct 2026, T-1320 / T-1321, docs/DECISIONS.md), advisory only: not a market rule; no exchange, SEBI or broker rule sets it. 30 is the owner''s earlier value of 5 Oct 2026.'
+- id: rules.behaviour_notices
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/behaviour_notices.yaml
+    path: behaviour_notices
+  default:
+    enabled: true
+    early_adverse_minutes: 10
+    early_adverse_pct_index: 0.15
+    early_adverse_pct_stock: 0.3
+    oversize_multiple: 3.0
+    oversize_history_trades: 30
+    short_hold_minutes: 30
+    min_record_trades: 10
+  label: Behaviour notices from your own record
+  meaning: 'T-3770. One plain line from your own trades beside an entry, an open position or a just-closed trade: the underlying moved against you early (10 minutes; 0.15 % for an index, 0.3 % for a stock), an entry more than 3 times the median size of your last 30 trades, a stock put while NIFTY trends up, the first entry of the session, an exit inside 30 minutes (with what your trades closed that fast made on average, with n). At most one notice at a time; a line quotes your record only from min_record_trades of your trades. Never blocks.'
+  unit: block
+  range: see keys
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/trades/behaviour_notices.py load_config; the notices are words beside the card, nothing is gated, sized or approved by them (D-006); the module imports no gate and no order path (tested).'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'The numbers come from the owner''s own-trades report (local-data/reviews/2026-11-17-own-trades-lessons.md); no exchange, SEBI or broker rule sets them, and no out-of-sample study of his trades has set them yet.'
 - id: limits.guardrails_enabled
   group: limits
   source:
@@ -9698,8 +9724,9 @@ settings:
       personal_setup_timeframe: 5m
     exposure:
       correlation_sessions: 60
+      same_bet_min_rho: 0.8
   label: Sizing facts (T-400, facts only since T-882)
-  meaning: 'Computed, displayed sizing FACTS only (T-323, T-400, T-882): the loss per lot at the technical stop all-in (charges and slippage, allowance), the cash one lot costs and the lots the Kite cash covers; UNAVAILABLE when an input is unknown (review M3). The personal per-trade percent, daily figure and per-trade cap are removed (T-882). expectancy: the display-only Wilson lower bound of the hit rate (the Kelly fractions are gone, T-2509: the app never suggests a size). stop_check: the 1 x ATR convention and the setup timeframe per card family (review M2). exposure: the correlation window.'
+  meaning: 'Computed, displayed sizing FACTS only (T-323, T-400, T-882): the loss per lot at the technical stop all-in (charges and slippage, allowance), the cash one lot costs and the lots the Kite cash covers; UNAVAILABLE when an input is unknown (review M3). The personal per-trade percent, daily figure and per-trade cap are removed (T-882). expectancy: the display-only Wilson lower bound of the hit rate (the Kelly fractions are gone, T-2509: the app never suggests a size). stop_check: the 1 x ATR convention and the setup timeframe per card family (review M2). exposure: the correlation window, and (T-3776, UNCALIBRATED, the figure of the ticket on daily returns) the correlation from which two legs leaning the same way are labelled the same bet: a label only.'
   unit: block
   range: 'allowance true | false; wilson_z > 0; atr_multiple > 0; correlation_sessions >= 20'
   risk_class: DISPLAY
@@ -11171,6 +11198,25 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'A house gap size; no exchange source sets a scenario size. Replaced by the measured median once enough past events are measured.'
+- id: rules.event_industry_scope
+  group: rules
+  source:
+    kind: manual
+    file: core/shared/contracts/event_risk.py
+    key: INDUSTRY_RELEASES
+  default:
+    US_EIA_WPSR: Oil Gas & Consumable Fuels
+  label: Which industry an industry-scoped release moves
+  meaning: 'T-4219 / T-4230. A calendar release about ONE industry (the EIA Weekly Petroleum Status Report) is listed as an event only for names of that industry, in Portfolio risk, the carry check and the Desk strategy ideas (shared.contracts.event_risk.moves_name); every other release (RBI, FOMC, CPI, GDP, a company''s results) is listed for every name. A name whose industry is not known (an index other than the financial indexes, a name not on the NIFTY 500 list, a failed read) keeps every event: doubt hides nothing. Information only: never a gate.'
+  unit: map
+  range: release id to NSE industry name
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/shared/contracts/event_risk.py moves_name / scope_inputs; applied in core/trades/strategy_workbench.py ideas_event_risk and core/ideas/ideas/strategy_ideas/live.py scope_events; lines shown as information, nothing is gated.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'What the EIA says the report covers is primary (https://www.eia.gov/petroleum/supply/weekly/, "Weekly Petroleum Status Report": weekly U.S. petroleum supply, refinery inputs and production, inventories, imports and exports, retrieved 19 Nov 2026). That it moves oil and gas names and not a bank is the economics of that content, not a measured move (the event read''s own history: median gap 0.03 % on BAJAJFINSV, n 2), so the scope stays UNVALIDATED. No NSE source assigns a release to an industry.'
 - id: rules.strategy_recovery_range
   group: rules
   source:

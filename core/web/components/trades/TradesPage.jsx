@@ -39,6 +39,7 @@ import {TradeAlerts} from './history/DayAndAlerts';
 import {EVENING_NOTES_ANCHOR, atEveningNotes} from './evening-notes';
 import styles from './Trades.module.css';
 import StrategiesView from './strategies/StrategiesView';   // T-3527: Trades > Strategies
+import DayReviewView from './strategies/DayReview';   // owner 19 Nov 2026: Trades > Day review
 import PositionRecovery from './strategies/RecoveryCard';   // owner 15 Nov 2026: chance to recover by expiry
 import {RECOVERY_TITLE} from './strategies/recovery-words';
 
@@ -203,7 +204,7 @@ export default function TradesPage() {
   const access = useOwnerTradesAccess();
   const params = useSearchParams();
   // T-3527 (owner 14 Nov 2026): ?tab=strategies is the Strategies view (its own read; the Trades view is not read there)
-  if (access === 'owner') return params?.get('tab') === 'strategies' ? <StrategiesView /> : <OwnerTrades />;
+  if (access === 'owner') return params?.get('tab') === 'strategies' ? <StrategiesView /> : params?.get('tab') === 'day' ? <DayReviewView /> : <OwnerTrades />;
   return <main className={styles.scope} data-testid="personal-trades-private">
     {access === 'pending' ? <Loading label="Loading Trades" /> : <p className="ui-state" data-testid="owner-trades-private">{PRIVATE_LINE}</p>}
   </main>;

@@ -137,6 +137,63 @@ def group(records: Iterable[Mapping]) -> dict:
     return {"kinds": kinds, "as_of": built or None}
 
 
+# T-3975 slice (the 17 Nov channel study: 42 % of that channel's ideas end with no posted price; our edge is the FULL record): per
+# idea family, EVERY alert that was sent, counted by how it ended, losers and cancelled-before-entry included, with the net after
+# costs of the ones the ledger priced. Pure over the same stored outcome records; the Results page reads it next.
+CANCEL_STAGES = frozenset({"IDEA_CANCELLED", "IDEA_WITHDRAWN", "SIGNAL_INVALIDATED"})
+ENTRY_STAGES = frozenset({"ACTIVATED", "ENTRY_REACHED"})
+END_WORDS = (("reached_target_1", "reached target 1"), ("stopped", "stopped"),
+             ("cancelled_before_entry", "cancelled before entry"), ("ended_other", "ended another way"),
+             ("still_open", "still open"))
+
+
+def _how_it_ended(rec: Mapping) -> str:
+    from shared.contracts.event_kinds import STOP_HIT_KINDS
+    types = {str(s.get("type")) for s in (_loads(rec.get("stages_json", rec.get("stages"))) or []) if isinstance(s, dict)}
+    if _reached_t1(rec):
+        return "reached_target_1"
+    if types & STOP_HIT_KINDS:
+        return "stopped"
+    if types & CANCEL_STAGES and not types & ENTRY_STAGES:
+        return "cancelled_before_entry"
+    if types & CANCEL_STAGES or types & {"TIME_EXIT", "EXPIRY_EXIT", "IDEA_EXPIRED"}:
+        return "ended_other"
+    return "still_open"
+
+
+def family_record(records: Iterable[Mapping]) -> dict[str, dict]:
+    """{family: {sent, reached_target_1, stopped, cancelled_before_entry, ended_other, still_open, priced, net_after_costs,
+    modelled, last}}: each alert that reached you (SEND_STEP in its path, no filter) once, whatever became of it; ``net_after_costs``
+    is the sum of the ledger's one-lot net over the ones it priced (``priced`` of them), never a figure for an unpriced one."""
+    out: dict[str, dict] = {}
+    for rec in records:
+        if str(rec.get("provenance") or "").upper() in NOT_PRICED or not rec.get("family"):
+            continue
+        path = _loads(rec.get("path_json", rec.get("path"))) or []
+        if SEND_STEP not in path or rec.get("filter_reason"):
+            continue
+        cell = out.setdefault(str(rec["family"]).upper(), {"sent": 0, "reached_target_1": 0, "stopped": 0,
+                                                           "cancelled_before_entry": 0, "ended_other": 0, "still_open": 0,
+                                                           "priced": 0, "net_after_costs": 0.0, "modelled": 0, "last": ""})
+        cell["sent"] += 1
+        cell[_how_it_ended(rec)] += 1
+        cell["last"] = max(cell["last"], str(rec.get("session") or ""))
+        if _line_of(rec) == SENT:
+            cell["priced"] += 1
+            cell["net_after_costs"] = round(cell["net_after_costs"] + float(to_float(rec["net_rupees_1_lot"])), 2)
+            cell["modelled"] += int(str(rec.get("provenance") or "").upper() == MODELLED)
+    return out
+
+
+def family_words(cell: Mapping, name: str) -> str:
+    """'Bank NIFTY breakout: 12 sent, 5 reached target 1, 4 stopped, 2 cancelled before entry, 1 still open; net after costs
+    -Rs 1,200 over 9 priced (one lot each)'. Parts with a zero count are left out; a family with nothing priced says so."""
+    parts = [f"{cell[key]} {words}" for key, words in END_WORDS if cell.get(key)]
+    money = (f"net after costs {rupees(cell['net_after_costs'], signed=True)} over {cell['priced']} priced (one lot each)"
+             if cell.get("priced") else "none priced yet, so no net figure")
+    return f"{name}: {cell['sent']} sent, {', '.join(parts)}; {money}" if parts else f"{name}: {cell['sent']} sent; {money}"
+
+
 def _day(iso: str) -> str:
     try:
         d = date.fromisoformat(iso[:10])
