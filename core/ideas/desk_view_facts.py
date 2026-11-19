@@ -125,11 +125,13 @@ def index_frozen(group: str, as_of: Any) -> bool:
     return bool(index_close and fo_close and index_close < fo_close and index_close <= at.time() < fo_close)
 
 
-def in_play(item: dict) -> dict | None:
+def in_play(item: dict, group: str | None = None) -> dict | None:
     """T-2778: the advisory 'Stock in play' chip (news on the stock in the last hours; RESEARCH, never a gate), its
-    sentence as the chip's title."""
+    sentence as the chip's title. T-4035 (live 17 Nov 2026: 'Stock in play' on Buy SENSEX NOV 82600 CE): never on an
+    index option. The label's study measured a stock after its own company story (ideas/news_in_play.py); a story
+    tagged with an index name is not that, and an index is not a stock."""
     fact = item.get("news_in_play") if isinstance(item.get("news_in_play"), dict) else None
-    if not fact or not fact.get("text"):
+    if group == "index_option" or not fact or not fact.get("text"):
         return None
     return {"text": "Stock in play", "tone": "info", "title": str(fact["text"])}
 
@@ -200,7 +202,7 @@ def extras(item: dict, group: str, ready: bool, as_of: Any, plain) -> dict:
                       "tone": "act" if grade == my_strategies.NO_EDGE_WORD else "info"})
     if isinstance(item.get("not_actionable"), str) and item["not_actionable"]:
         chips.append({"text": plain(item["not_actionable"]), "tone": "mute"})
-    if (news := in_play(item)):
+    if (news := in_play(item, group)):
         chips.append({**news, "title": plain(news["title"], 240)})
     if index_frozen(group, as_of):
         chips.append({"text": "Index closed", "tone": "act",
