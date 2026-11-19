@@ -13335,6 +13335,8 @@ code_constants:
      meaning: "T-3204: the pullback read states the future's open-interest and price change over this many minutes (a fact shown beside the read, never a gate or an order); the lead's starting value, no exchange source or replay behind it"}
   - {file: core/trades/strategies.py, class: OPERATIONS, names: ["FEED_TIMEOUT_S", "FEED_REUSE_S"],
      reason: "T-3552: how long the strategies read waits for the ideas forward event feed (then every source is said UNKNOWN) and how long one good answer is reused by the strategies, workbench and portfolio reads; request plumbing, no trading value"}
+  - {file: core/trades/option_forwards.py, class: OPERATIONS, names: ["REUSE_S", "READ_TIMEOUT_S"],
+     reason: "T-3785: how long one read of market-data's option chain (the expiry's parity forward for the co-pilot) is reused, a failure included, and how long that read waits (then the spot at the rate is used and said approximate); request plumbing, no trading value"}
   - {file: core/ideas/forward_events_router.py, class: OPERATIONS, names: ["MAX_SYMBOLS", "IV_READ_TIMEOUT_S"],
      reason: "T-3552: the most underlyings and contracts one forward-events request may name (a request bound, no trading value); T-3611 step 6: how long one ATM IV history read of the event risk waits (plumbing)"}
   - {file: core/trades/strategies.py, name: SUGGEST_WINDOW_MINUTES, class: TRADING_VALUE, value: 15, status: UNCALIBRATED,
