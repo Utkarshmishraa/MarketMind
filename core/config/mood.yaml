@@ -41,11 +41,7 @@ breadth:
   near_extreme_pct: 0.25    # within this percent of the day high (low) counts as at the day's high (low)
   thrust_share: 0.80        # breadth thrust flag: this share of names up (or down)
   divergence_index_pct: 0.20  # divergence flag: the index moved at least this percent against the breadth majority
-  min_names: 10             # fewer quoted names: no reading
-  # NOT READ since T-3748 / T-4010 (19 Nov 2026): an index's breadth is counted over its own companies or not at all
-  # (the whole F&O market's count is never shown under an index's name), so no part counts at this weight any more.
-  # The key stays only because its registry row (data.mood_breadth) mirrors this block: delete both together.
-  market_wide_weight: 0.5
+  min_names: 10             # fewer quoted names: no reading (T-4180: the market-wide half weight is gone since T-3748 / T-4010)
 
 volatility:
   vix_lean_pct: 3.0         # India VIX change today at or above +3 %: -1 (bearish lean); at or below -3 %: +1
