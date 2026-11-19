@@ -212,6 +212,9 @@ def create_app(
                 ideas_service.slow_hold = warm.wait_settled   # T-4077: the first slow pass waits for the start-up warm
                 sv.spawn("ideas_worker", lambda: ideas_service.worker(beat=lambda: sv.beat("ideas_worker")),
                          max_silence=900)
+                # T-4012: the options lane starts on every 1-minute close by itself, never behind the fast pass
+                sv.spawn("option_lane", lambda: ideas_service.option_lane_worker(beat=lambda: sv.beat("option_lane")),
+                         required=False, max_silence=300)
                 # P4: a worker that beats while every fast pass fails is alive but DEGRADED (/health/ready degraded)
                 sv.add_degraded_check("ideas_fast_pass", ideas_service.fast_pass_degraded)
                 sv.spawn("picks_board", lambda: app.state.picks_service.worker(sleep=lambda s: sv.nap("picks_board", s)),

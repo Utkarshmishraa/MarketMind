@@ -42,8 +42,8 @@ BARS_S = 4.0
 # plus this margin apart (a pass takes its time a moment after it starts); a regular worker pass already running is
 # waited out this often, this many times (then the regular passes confirm, as before). Plumbing, no trading value
 CONFIRM_MARGIN_S = 1.0
-CONFIRM_BUSY_S = 2.0
-CONFIRM_TRIES = 3
+CONFIRM_BUSY_S = 0.5   # T-4012: was 2.0 s x 3: a pass already running is polled this often (up to CONFIRM_TRIES x this)
+CONFIRM_TRIES = 12
 # review A F-12: a lane run still going this long after the close it started for is stalled (every later close is
 # skipped): store.option_lane_stalled, a monitoring alert (monitor_build.monitoring_causes). Plumbing, no trading value
 STALL_S = 180.0
@@ -217,7 +217,7 @@ class LiveLane:
             deps = await self.deps()
             self.strategy_ideas.start(at, deps)   # T-3612: its own task, on its own grid closes only
             results = await runner.run_bar_close(at, deps)
-            self.confirm_soon([r for r in results if r.source == record.SCENARIO])   # T-4012: the baseline's woke itself
+            self.confirm_soon([r for r in results if getattr(r, "source", None) == record.SCENARIO])   # T-4012: the baseline's woke itself
             await signal_hold.refresh(at, deps, signal_hold.HOLDS)   # T-3842: each sent alert's own signal, again
             if self.kept is not None:   # T-4064: a restart serves the session's last re-checks (written off the loop)
                 await asyncio.to_thread(signal_hold.keep, signal_hold.HOLDS, self.kept)
