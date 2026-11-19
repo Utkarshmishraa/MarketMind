@@ -11642,6 +11642,213 @@ settings:
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Owner decision pending: which machine-only file the ai service reads (none is mounted into ai today).'
+- id: data.channel_watch_switch
+  group: data
+  source:
+    kind: env
+    name: AIAD_CHANNEL_WATCH
+    service: ai
+  default: '0'
+  label: 'Channel watch (switch)'
+  meaning: 'T-4238 (owner 19 Nov 2026): 1 = the AI service takes the new messages of the ONE studied Telegram option-alert channel that the owner''s Chrome extension posts (ingest), checks each idea on our system and keeps the day''s report. 0 (default) = the ingest answers off and keeps nothing. Read only toward Telegram: no bot, no Telegram login or key exists; decision support only, no order code.'
+  unit: switch
+  range: '0 or 1'
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'Owner 19 Nov 2026: off until the owner switches it on; no market value.'
+  enforcement: ENFORCED
+  enforcement_evidence: 'ai/src/aiad/channel_watch/ingest.py enabled; ai/tests/test_channel_watch_ingest.py'
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.channel_watch_window_start
+  group: data
+  source:
+    kind: env
+    name: AIAD_CHANNEL_WINDOW_START
+    service: ai
+  default: 'CM_CAS.open+5m'
+  label: 'Channel watch window start'
+  meaning: 'T-4238 (owner 19 Nov 2026): the watch reads only from this session-owner anchor (shared.session: cash open plus 5 minutes, 09:20 in the current era) on a verified trading day. A value that is not an anchor is ignored.'
+  unit: anchor
+  range: 'CM_CAS, CM_NONCAS, FO or INDEX, then open, close or official_close, plus or minus minutes'
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'Owner 19 Nov 2026: from the cash open plus 5 minutes; a window, no market value.'
+  enforcement: ENFORCED
+  enforcement_evidence: 'ai/src/aiad/channel_watch/window.py start_anchor; ai/tests/test_channel_watch_window.py'
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.channel_watch_window_end
+  group: data
+  source:
+    kind: env
+    name: AIAD_CHANNEL_WINDOW_END
+    service: ai
+  default: 'FO.close-15m'
+  label: 'Channel watch window end'
+  meaning: 'T-4238 (owner 19 Nov 2026): the watch stops at this session-owner anchor (the futures and options close minus 15 minutes, 15:25 in the current era: the owner asked for 09:20 to 15:25 and the cash continuous session already ends at 15:15 now, so the options close is the anchor that gives 15:25). A post received outside the window is kept raw as a late read and never processed.'
+  unit: anchor
+  range: 'CM_CAS, CM_NONCAS, FO or INDEX, then open, close or official_close, plus or minus minutes'
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'Owner 19 Nov 2026: to 15:25; the anchor is FO.close-15m (cash close minus 5 minutes would be 15:10 in this era).'
+  enforcement: ENFORCED
+  enforcement_evidence: 'ai/src/aiad/channel_watch/window.py end_anchor; ai/tests/test_channel_watch_window.py, ai/tests/test_channel_watch_ingest.py'
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.channel_watch_max_post_age
+  group: data
+  source:
+    kind: env
+    name: AIAD_CHANNEL_MAX_POST_AGE_MINUTES
+    service: ai
+  default: '15'
+  label: 'Channel watch: oldest message that counts as new'
+  meaning: 'T-4238 (owner 19 Nov 2026): a message older than this when it arrives is history (the owner scrolled the page): kept as a late read, never processed; one dated in the future likewise.'
+  unit: minutes
+  range: '1-240'
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'ai/src/aiad/channel_watch/ingest.py max_post_age_minutes; ai/tests/test_channel_watch_ingest.py'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.channel_watch_min_sample
+  group: data
+  source:
+    kind: env
+    name: AIAD_CHANNEL_MIN_SAMPLE
+    service: ai
+  default: '30'
+  label: 'Channel watch: smallest sample before a rate is not called small'
+  meaning: 'T-4238 (owner 19 Nov 2026): a setup bucket with fewer measured ideas than this is shown with the words small sample, and a coarser bucket is shown instead when one has enough. Same figure as validation.yaml reporting min_n.'
+  unit: ideas
+  range: '5-1000'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'ai/src/aiad/channel_watch/base_rates.py min_sample (display only, never a gate); ai/tests/test_channel_watch_base_rates.py'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.channel_watch_takeable_slack
+  group: data
+  source:
+    kind: env
+    name: AIAD_CHANNEL_TAKEABLE_SLACK_PCT
+    service: ai
+  default: '3.0'
+  label: 'Channel watch: how far above their entry still counts as takeable'
+  meaning: 'T-4238 (owner 19 Nov 2026): the price we would pay (the ask, else the last trade) against the channel''s entry: within this percent above it the idea is shown as still takeable. UNCALIBRATED: from our own recorded prices the option was already above their entry at the post minute 84 % of the time, by a median +3.1 % (R-117 audit, 57 trades, 26 Oct to 17 Nov 2026). Display only.'
+  unit: percent
+  range: '0-50'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'ai/src/aiad/channel_watch/evidence.py takeable_slack_pct (a label on a card, never a gate); ai/tests/test_channel_watch_evidence.py'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.channel_watch_quote_age
+  group: data
+  source:
+    kind: env
+    name: AIAD_CHANNEL_QUOTE_MAX_AGE_SECONDS
+    service: ai
+  default: '60'
+  label: 'Channel watch: oldest quote read as live'
+  meaning: 'T-4238 (owner 19 Nov 2026): a quote older than this is shown labelled stale with its age and is never called takeable. The same 60 s age gate the ideas service holds an option quote to.'
+  unit: seconds
+  range: '5-900'
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'ai/src/aiad/channel_watch/evidence.py quote_max_age_seconds; ai/tests/test_channel_watch_evidence.py'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.channel_watch_family_window
+  group: data
+  source:
+    kind: env
+    name: AIAD_CHANNEL_FAMILY_WINDOW_MINUTES
+    service: ai
+  default: '15'
+  label: 'Channel watch: how near our own idea counts as the same'
+  meaning: 'T-4238 (owner 19 Nov 2026): an idea of ours on the same underlying within this many minutes either side of the channel''s post is shown beside it with its family''s measured record.'
+  unit: minutes
+  range: '1-120'
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'Owner 19 Nov 2026: our rule families that fired on the same underlying within 15 minutes; a display window.'
+  enforcement: ENFORCED
+  enforcement_evidence: 'ai/src/aiad/channel_watch/evidence.py family_window_minutes; ai/tests/test_channel_watch_evidence.py'
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.channel_watch_tick
+  group: data
+  source:
+    kind: env
+    name: AIAD_CHANNEL_TICK_SECONDS
+    service: ai
+  default: '60'
+  label: 'Channel watch: after-day loop period'
+  meaning: 'T-4238 (owner 19 Nov 2026): how often the AI service looks whether the day''s recorded bars are final (the session owner''s quiet rule) so it can write the after-day check and the day''s report row once.'
+  unit: seconds
+  range: '1-300'
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'An operations period; no market value.'
+  enforcement: ENFORCED
+  enforcement_evidence: 'ai/src/aiad/channel_watch/ingest.py tick_seconds'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.channel_watch_base_rates_file
+  group: data
+  source:
+    kind: env
+    name: AIAD_CHANNEL_BASE_RATES
+    service: ai
+  label: 'Channel watch: measured record file'
+  meaning: 'T-4238 (owner 19 Nov 2026): path of the channel''s measured record per setup bucket (aggregates counted from the R-117 audit store; no post text). Default: channel_base_rates.json in the eval folder the AI container already reads (local-data/models/eval), else the ai data folder.'
+  unit: path
+  range: 'a file path'
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: 'ai/src/aiad/channel_watch/base_rates.py table_paths'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.channel_watch_store
+  group: data
+  source:
+    kind: env
+    name: AIAD_CHANNEL_DB
+    service: ai
+  label: 'Channel watch: store file'
+  meaning: 'T-4238 (owner 19 Nov 2026): path of the watch''s own SQLite file (posts, trades, evidence, report rows). Default: channel_watch.sqlite3 in the ai data folder; never committed, shown only to the owner.'
+  unit: path
+  range: 'a file path'
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: 'ai/src/aiad/channel_watch/store.py db_path'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.channel_watch_token_file
+  group: data
+  source:
+    kind: env
+    name: MARKETMIND_CHANNEL_TOKEN_FILE
+    service: ideas
+    secret: true
+  label: 'Channel watch: extension token file'
+  meaning: 'T-4238 (owner 19 Nov 2026): Secret. The path of the owner''s local channel token (random hex made by scripts/channel_token.py; default: channel-token beside the service token in the secrets folder). The Chrome extension sends it as a Bearer header on its two calls; the ideas service refuses a call without it. Only whether it is set is shown; no Telegram credential exists.'
+  unit: secret
+  range: 'set / not set'
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/ideas/channel_router.py require_channel_token; core/ideas/tests/test_t4238_channel_router.py'
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.jump_risk_measure
   group: data
   source:
