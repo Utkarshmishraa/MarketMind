@@ -40,11 +40,20 @@ def test_a_holding_review_reads_in_plain_words():
     row = desk_view.review_row(REVIEW)
     nums = {n["name"]: n["value"] for n in row["numbers"]}
     assert nums == {"Stop": "699.88 (5.3% below the price)", "Target": "929.64 (your average cost, +25.8%)",
-                    "Chance": "34% within about 1 year"}
+                    "How often in its past": "34% within about 1 year"}   # T-4267: never labelled a Chance
     assert row["lines"] == ["In this stock's past, 199 of 582 days like today went on to reach the target within about 1 year.",
+                            "Neighbouring days share one path, so these are far fewer separate cases than the count.",
                             "Rises this size took about 11 months at the median; 3 in 4 came within about 2 years.",
                             "Reviewed after the close of Mon 16 Nov"]
     assert not any("sessions" in x or "2026-11-16" in x for x in row["lines"] + list(nums.values()))
+
+
+def test_a_holding_that_was_not_reviewed_does_not_say_it_was_reviewed():
+    """T-4266 (live review 20 Nov 2026): 'Not reviewed' beside 'Reviewed after the close of Thu 19 Nov'."""
+    row = desk_view.review_row({"symbol": "SHIPWAVES", "state": "NOT_REVIEWED", "session": "2026-11-19", "reasons": ["no day bars stored for SHIPWAVES"]})
+    assert row["status"] == "Not reviewed"
+    assert not any("Reviewed after" in x for x in row["lines"])
+    assert "no day bars stored for SHIPWAVES" in row["why"]
 
 
 def test_time_words():

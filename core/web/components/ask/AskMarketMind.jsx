@@ -38,6 +38,7 @@ export function OwnFacts({turn, onChoose, busy}) {
   return (
     <section className={styles.facts} aria-label="Facts (computed by MarketMind, no AI)" data-testid="ask-facts" data-subject="own">
       <h3 className={styles.factsHead}>Facts · computed, no AI · your open positions and live ideas</h3>
+      {card.total ? <p className={styles.blockHead} data-testid="ask-pnl-total"><b>Open P&amp;L, {card.total.count} position{card.total.count === 1 ? '' : 's'}</b> <span>{card.total.value}</span></p> : null}
       {card.blocks.map((b) => (
         <div key={b.key} className={styles.block} data-testid={`ask-${b.kind}`} data-word={b.word || undefined}>
           <p className={styles.blockHead}><b title={b.fullName}>{b.title}</b>{b.word ? <span className="ui-chip" data-tone={wordTone(b.word)}>{b.word}</span> : null}</p>
@@ -88,13 +89,17 @@ function FactsCard({turn, onChoose, busy}) {
   );
 }
 
-function Answer({turn}) {
+const codeOwnAnswer = (turn) => turn.provider?.location === 'code' && isOwn(turn.facts);
+
+export function Answer({turn}) {
   const sources = sourceLines(turn.sources);
   return (
     <section className={styles.answer} aria-label="AI answer" aria-live="polite" data-testid="ask-answer">
       {turn.answerState === 'waiting' ? <p className={styles.dim} role="status">The local AI is writing (checked sentence by sentence)…</p> : null}
       {/* T-2458: each sentence with what it rests on (library source numbers, MarketMind fact names) */}
-      {turn.sentences.length ? <p>{turn.sentences.map((s, k) => { const mark = citeMark(turn.citations?.[k]);
+      {/* T-4297: sentences MarketMind wrote in code about your own trades only repeat the facts card above: one short line instead */}
+      {turn.sentences.length && codeOwnAnswer(turn) ? <p className={styles.dim} data-testid="ask-facts-only">The AI's explanation did not stand, so the facts above are the answer.</p> : null}
+      {turn.sentences.length && !codeOwnAnswer(turn) ? <p>{turn.sentences.map((s, k) => { const mark = citeMark(turn.citations?.[k]);
         return <span key={k} data-sentence={k}>{s}{mark ? <sup className={styles.dim} data-cite={k}> {mark}</sup> : null}{' '}</span>; })}</p> : null}
       {turn.withheld ? <p className={styles.withheld}>{turn.withheld}</p> : null}
       {turn.cut ? <p className={styles.dim} data-testid="ask-cut">{turn.cut}</p> : null}

@@ -75,7 +75,7 @@ export function Toolbar({pick = null, d, liveStatus, range, onRange, timeframe, 
           </select></label>
         <button type="button" className={`${styles.btn} ${styles.refreshBtn}`} onClick={onRefresh} aria-busy={loading} data-testid="live-chart-refresh">{loading ? 'Loading…' : 'Refresh'}</button>
         {/* the price pill sits after the fixed controls, so nothing moves under the pointer while data loads */}
-        {d ? <span className={styles.pill} data-tone={AGE_TONE[d.age.tone]} data-age={d.age.tone} data-stream-status={liveStatus || 'CONNECTING'} data-testid="live-chart-last-price"
+        {d && !(loading && d.lastPrice === null) ? <span className={styles.pill} data-tone={AGE_TONE[d.age.tone]} data-age={d.age.tone} data-stream-status={liveStatus || 'CONNECTING'} data-testid="live-chart-last-price"
           title={[d.age.text, d.age.title].filter(Boolean).join(' · ')}>
           Last {d.lastPrice === null ? '—' : fixed(d.lastPrice)} · {STATUS_WORD[d.age.tone] || d.age.tone}</span>
           : <span className={styles.pill} data-age="loading" data-testid="live-chart-last-price">Last — · loading</span>}

@@ -99,6 +99,13 @@ def verdict_of(*, group: str | None, state: str | None, net: float | None, enter
 
 
 ALERTED_STATES = ("approved", "skipped", "pending", "expired")   # day_review.STATES: an entry card reached you
+LAPSED_WORDS = "Expired, no decision"
+
+
+def _verdict_words(verdict: str, state: str | None) -> str:
+    """T-4272 (live review 20 Nov 2026: 'Expired before you decided' beside the verdict 'Not decided yet'): a card that lapsed
+    before the owner chose is said as that; it stays UNDECIDED for the counts (its outcome is not stored), so no rate moves."""
+    return LAPSED_WORDS if verdict == "UNDECIDED" and state == "expired" else VERDICTS[verdict]
 
 
 def _reason_words(card: dict) -> str:
@@ -148,7 +155,7 @@ def card_row(session: str, card: dict) -> dict[str, Any]:
            "exit_reason": out.get("exit_reason") if entered else ("entry price never reached" if out.get("code") == "NOT_ENTERED" else None),
            "result_rupees_1_lot": net, "result_basis": (None if net is None else "paper ledger, after costs" if ledger else
                             "session figures, before tonight's ledger"),
-           "verdict": verdict, "verdict_words": VERDICTS[verdict], "taken": own.get("taken"),
+           "verdict": verdict, "verdict_words": _verdict_words(verdict, card.get("state")), "taken": own.get("taken"),
            "your_trade": (own.get("words") if own else None),
            "your_trade_id": str(((own.get("link") or {}).get("position_id") or (own.get("match") or {}).get("position_id") or "")) or None,
            "feedback": fb.get("verdict"), "label": LABEL}

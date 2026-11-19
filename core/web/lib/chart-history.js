@@ -131,6 +131,15 @@ export function ideaContractWords(idea) {
   return {name, tag: strike != null && c.option_type ? `${strike} ${c.option_type}` : name};
 }
 
+/** T-4283 (live review 20 Nov 2026: 'Ideas on this chart' of an option listed other contracts of the same index): a contract chart
+ *  lists only the ideas on THAT contract; an index or stock chart lists them all. */
+export function ideasOnChart(items, view) {
+  const list = Array.isArray(items) ? items : [];
+  if (!view?.option) return list;
+  const symbol = String(view.chartSymbol || '').toUpperCase();
+  return list.filter(i => String(i?.contract?.tradingsymbol || '').toUpperCase() === symbol);
+}
+
 // T-3080: the one rule for "is this idea still live": from its post (or its watchlist notice) until it ends. The server's
 // words: ideas/service.py ENTRY_PENDING_STATUSES + ACTIVE. Anything else, or no status at all, is not live (fails closed).
 const LIVE_IDEA_STATUSES = new Set(['WATCH', 'WATCH_ONLY', 'PENDING', 'APPROACHING', 'ACTIVE']);

@@ -87,5 +87,5 @@ def test_day_notes_from_the_trackers_day_block():
     assert notes["entries"].startswith("10th entry today")
     assert notes["given_back"] == 2200.0 and notes["best"] == 5600.0
     assert notes["after_exit"]["reentries"] == 7 and notes["after_exit"]["net"] == -3400.0
-    assert view_lines.day_notes({"day": {}}) == {"state": "ok", "advisories": [], "entries": None, "given_back": None,
+    assert view_lines.day_notes({"day": {}}) == {"state": "ok", "advisories": [], "advisories_for": None, "entries": None, "given_back": None,
                                                  "best": None, "best_at": None, "after_exit": None}

@@ -31,7 +31,7 @@ import RecordByKind, {RECORD_TITLE} from './RecordByKind';   // T-3760: your rec
 import {historyCards, journalCards, useTradesHistory} from './history/history-cards';
 import {useDataset, useServedSchedule} from '@/hooks/query-core';
 import {extraKpis, oneCountTotals, shortKpiLabels} from './trades-extras';
-import {DayNotes, hasDayNotes} from './ListExtras';
+import {DayNotes, advisoryPastDay, hasDayNotes} from './ListExtras';
 import TradebookImport from './TradebookImport';
 import PullbackRead from './PullbackRead';
 import PortfolioRisk from './PortfolioRisk';
@@ -54,7 +54,8 @@ export const POSITION_HELP = 'How to read this: P&L is from your entry, before c
 // UI spec TO13 (16 Nov: on a phone 6 tiles and the advisory pushed the open trades below the first screen): the four
 // tiles a phone needs first lead the strip: P&L, Today (Kite M2M), Open P&L, Won / lost; the rest follow.
 // WP-1: KpiStrip's phone limit (show 4, the rest behind "More") folds the tail once it lands.
-const PHONE_FIRST = ['today', 'm2m', 'open', 'wonlost'];
+// T-4300 (live review 20 Nov 2026: the day's result after charges was behind '+2 more' on a phone): it is the second tile, Won / lost the fifth.
+const PHONE_FIRST = ['today', 'after', 'm2m', 'open', 'wonlost'];
 // T-4219 follow-up (live 19 Nov: Both showed no "Today after charges"): the strip draws at most layout.json kpiMax tiles,
 // and under Both each account has its own, so the six that fit are each account's P&L from entry, its Kite M2M and its
 // day after charges (the figure the owner reads), the Open P&L tiles after them; one account's order is unchanged.
@@ -119,7 +120,9 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
   const recover = selected?.kind === 'open' && canTrack ? [{id: 'recovery', title: RECOVERY_TITLE,
     body: <PositionRecovery positionId={selected.row.id} />}] : [];
   // UI spec TO12 (16 Nov: the re-entry fact was loose amber text above the list): the day's advisory lines, act now, first
-  const advisories = hasDayNotes(parts.notes, now) ? [{id: 'advisories', title: 'Today’s advisories', urgency: 'act',
+  // T-4268: lines about an earlier session (before today's first read) are that day's note, not an act-now card for today
+  const pastDay = advisoryPastDay(parts.notes);
+  const advisories = hasDayNotes(parts.notes, now) ? [{id: 'advisories', title: pastDay ? `Advisories from ${pastDay}` : 'Today’s advisories', urgency: pastDay ? 'info' : 'act',
     body: <DayNotes notes={parts.notes} now={now} />, footer: 'Advisory only: nothing is blocked'}] : [];
   // T-3755: what changed for your open positions (the position lines of the ideas service's feed), under the alerts; the owner's read
   const changes = canTrack ? [{id: 'what-changed', title: 'What changed', chip: <Chip tone="info">Experimental</Chip>, body: <WhatChanged tier="position" now={now} />}] : [];

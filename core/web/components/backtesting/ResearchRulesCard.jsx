@@ -29,7 +29,7 @@ export const CELL_COLUMNS = Object.freeze(['Rule', 'Grade', 'Timeframe', 'Side',
 
 // the one table (components/ui DataTable, stacked on a phone), a page at a time (T-3800)
 const CELL_TABLE = [
-  {key: 'name', header: CELL_COLUMNS[0], render: r => <span data-testid="research-cell" data-grade={r.grade || 'NONE'} title={r.title}>{r.name}</span>},
+  {key: 'name', header: CELL_COLUMNS[0], render: r => <span data-testid="research-cell" data-grade={r.grade || 'NONE'} title={r.title}>{r.name}{r.detail ? <small className={own.dim} data-testid="research-cell-detail"> {r.detail}</small> : null}</span>},   // T-4290: the strategy's own name printed, a phone has no hover
   {key: 'grade', header: CELL_COLUMNS[1], render: r => <Chip tone={r.badge.tone}>{r.badge.word}</Chip>},
   {key: 'timeframe', header: CELL_COLUMNS[2]}, {key: 'side', header: CELL_COLUMNS[3]}, {key: 'market', header: CELL_COLUMNS[4]},
   {key: 'trades', header: CELL_COLUMNS[5], align: 'end'}, {key: 'win', header: CELL_COLUMNS[6], align: 'end'},

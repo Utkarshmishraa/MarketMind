@@ -12,7 +12,7 @@ import {openRiskTotal} from '../../lib/open-risk';
 import {changeTone} from '../../lib/ui-core/kpi-state';
 import {countdown, phaseShort} from './model';
 import {shellPhase} from '../../lib/session-phase';
-import {KITE_TOKEN, kiteValidUntil} from '../../lib/kite-state';
+import {KITE_TOKEN, kiteEndsBeforeOpen, kiteEndsWords, kiteValidUntil} from '../../lib/kite-state';
 import {dayLabel, hmText, specialSession} from '../../lib/market-calendar.js';
 import {dataFreshness} from '../../lib/data-freshness';
 import {headerReadiness, kiteItem} from '../../lib/readiness';
@@ -73,6 +73,13 @@ export function dayLine(phase, ctx) {
  * (logged out is red while the market can trade). The quote age is the Data chip's, not this one's.
  */
 export function kiteChip(status, now, phase, registry = null) {
+  const chip = kiteChipBase(status, now, phase, registry);
+  // T-4277: a login that ends before the next open is a warning in amber with its plain words, never a green "until 06:00"
+  if (chip.state !== 'connected' || !kiteEndsBeforeOpen(now, phase)) return chip;
+  return {...chip, tone: 'act', warn: kiteEndsWords(), full: kiteEndsWords(), until: `${kiteEndsWords()}.`};
+}
+
+function kiteChipBase(status, now, phase, registry) {
   const one = serverKiteChip(status, now, phase);
   const rows = kiteAccountRows(registry);
   // T-3410 (owner 12 Nov 2026): with two Kite accounts the ONE chip names both ("Kite A ✓ B ✓ until 06:00"); each

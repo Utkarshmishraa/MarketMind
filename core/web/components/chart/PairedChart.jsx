@@ -130,7 +130,7 @@ function LoadedPane({role, identity, word, under, title, range, timeframe, histo
   const nowSec = Math.floor((nowMs ?? Date.now()) / 1000);
   const closeKnownMin = closeKnownMinFor(identity?.freezeKind ?? null, times);
   const schedule = useChartConfig()?.schedule ?? null;   // T-3990: the same forming-week rule as the main pane
-  const closed = useMemo(() => (hist.data ? closedCandles(hist.data.candles, timeframe, nowSec, {closeKnownMin, schedule}).closed : []),
+  const closed = useMemo(() => (hist.data ? closedCandles(hist.data.candles, timeframe, nowSec, {closeKnownMin, schedule, freezeKind: identity?.freezeKind ?? null}).closed : []),
     // the minute clock only matters when a bar closes; nowSec / 60 keeps this from re-running every second
     [hist.data, timeframe, Math.floor(nowSec / 60), closeKnownMin, schedule]); // eslint-disable-line react-hooks/exhaustive-deps
   // T-1452: the live bar starts from the read's forming bar (its open / high / low), so the stream gets the whole history

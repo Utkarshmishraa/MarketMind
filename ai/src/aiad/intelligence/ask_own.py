@@ -197,7 +197,8 @@ def _position_sentence(row: dict[str, Any]) -> str:
     target_text = (f"next target {target}" + (f", {gap}" if gap else "")) if target else None
     price = f"now {_fixed(now.get('price'))}" if _fixed(now.get("price")) else None
     state = f"state: {row.get('word')}" if row.get("word") and row.get("word") != "hold" else None
-    return f"{name}{f' ({price})' if price else ''}: {_join([stop_text, target_text, state])}."
+    pnl = f"open P&L {_rupees(row.get('pnl'))}" if _rupees(row.get("pnl")) else None   # T-4297: the Trades page's figure
+    return f"{name}{f' ({price})' if price else ''}: {_join([pnl, stop_text, target_text, state])}."
 
 
 def _idea_sentence(row: dict[str, Any]) -> str:
@@ -256,6 +257,9 @@ def template_sentences(facts_items: dict[str, Any]) -> list[str]:
         return out
     for name, build in (("positions", _position_sentence), ("live_ideas", _idea_sentence)):
         part = facts_items.get(name) if isinstance(facts_items, dict) else None
+        total = _rupees(part.get("pnl_total")) if name == "positions" and isinstance(part, dict) else None
+        if total:   # T-4297: the lead of an answer about open positions: what they are worth now, in total
+            out.append(f"Your open positions are {total} in total (open P&L).")
         for row in (part or {}).get("rows") or [] if isinstance(part, dict) else []:
             if isinstance(row, dict):
                 out.append(build(row))

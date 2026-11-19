@@ -89,7 +89,10 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   const carried = trade.opened_at_basis === 'CARRIED_FROM_EARLIER_SESSION';
   const carriedTag = carried ? ' · carried · price derived' : '';
   const opening = (fills || []).filter(f => f.side === trade.side).length;
-  const fillText = journalOk ? `${opening} fill${opening === 1 ? '' : 's'}${carried ? ' today + carried' : ''}` : 'fill count unavailable';
+  // T-4282: an open trade has at least its entry fill, so none read means the fills were not read (never "0 fills")
+  const fillText = !journalOk ? 'fill count unavailable'
+    : opening === 0 && !carried && trade.status === 'OPEN' ? 'fills not read'
+      : `${opening} fill${opening === 1 ? '' : 's'}${carried ? ' today + carried' : ''}`;
   const avg = num(trade.avg_price), first = num(trade.anchor_entry);
   if (trade.status === 'OPEN') {
     if (avg !== null) add('avg', `YOUR OPEN AVG ${fixed(avg)} (${fillText})${carriedTag}`, avg, MINE_STYLES.avg);

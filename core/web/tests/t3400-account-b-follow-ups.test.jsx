@@ -22,6 +22,10 @@ describe('T-3400 auction line', () => {
     expect(html).toContain('data-tone="info"');
     expect(html).not.toMatch(/these holdings in an exchange auction/);
     expect(renderToStaticMarkup(<AuctionWarning rows={[{symbol: 'SIMB', inAuction: false}]} />)).toBe('');
+    // T-4274 (live review 20 Nov 2026, 04:09): with the market closed it is the last session's list, never "running now"
+    const closed = text(renderToStaticMarkup(<AuctionWarning closed rows={[{symbol: 'SIMA', inAuction: true}]} />));
+    expect(closed).toBe("In the last session’s exchange auction list in stocks you hold (Kite's auction list): SIMA");
+    expect(closed).not.toMatch(/running now/);
   });
 });
 

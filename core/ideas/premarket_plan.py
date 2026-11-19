@@ -33,7 +33,7 @@ SCANNER_INDEX_NAMES = {s: INDEX_SPOT_NAMES[s] for s in INDICES}
 DAILY_SYMBOLS = {s: INDEX_DAILY_KEYS[s] for s in INDICES}
 
 
-def previous_session_levels(bars: Any, today: Any) -> dict | None:
+def previous_session_levels(bars: Any, today: Any, confirmed_close: Any = None) -> dict | None:
     """T-772 RECURRING (live 16-17 Oct): yesterday's high / low / close from the last CLOSED daily candle before
     ``today`` (Kite daily, the same source the chart draws PDH / PDL from). The scanner only holds them after its
     08:45 warm-up on a trading day, so it cannot be the only source of a fact fixed at the previous close."""
@@ -45,7 +45,12 @@ def previous_session_levels(bars: Any, today: Any) -> dict | None:
     # T-3031 (live 4 Nov: NIFTY previous close shown as the previous-day high 23,810.85): a candle read before the
     # session closed holds a running close that sits on its high or low; such a partial candle is refused, so the
     # levels read unavailable (the scanner fallback or a reason) rather than wrong. Same class as T-3186.
-    if close is None or high is None or low is None or high == low or close in (high, low):
+    # T-4262 (live review 20 Nov 2026: NIFTY closed AT its high 25,514.30, so the brief said 'yesterday's high and low are not held'
+    # while the tile and Ideas showed them): a close on the high or low is a finished candle when the market data's own previous
+    # close (``confirmed_close``, a source that is not this candle) is that very close
+    confirmed = _num(confirmed_close)
+    final = confirmed is not None and close is not None and abs(confirmed - close) < 0.005
+    if close is None or high is None or low is None or high == low or (close in (high, low) and not final):
         return None
     return {"pdh": high, "pdl": low, "pdc": close, "session": b.ts.date().isoformat()}
 VERIFY_DIR_ENV = "MARKETMIND_VERIFY_DIR"
@@ -666,6 +671,24 @@ def plan_events(today: date, inp: dict) -> list[dict]:
 
 
 # -- the plan --------------------------------------------------------------------------------------------------------------
+def rows_held_in_trades(rows: list[dict] | None, trades_body: object) -> list[dict]:
+    """T-4276 (live review 20 Nov 2026: "Held overnight 1: BANKNIFTY DEC 62700 CE, against" while Trades and Charts showed no
+    position; it was a live IDEA that holds to the next open): the held-overnight list names only what the owner HOLDS. The one
+    record of a holding is the trades service's positions (status OPEN); an idea row stays only when its contract (or stock) is an
+    open position there. A body that cannot be read (None, no items) lists nothing: never a guess from ideas."""
+    items = trades_body.get("items") if isinstance(trades_body, dict) else None
+    if not isinstance(items, list):
+        return []
+    held = {str(i.get("tradingsymbol") or "").strip().upper() for i in items
+            if isinstance(i, dict) and str(i.get("status") or "").upper() == "OPEN"} - {""}
+    out = []
+    for row in rows or []:
+        symbol = str((row.get("contract") or {}).get("tradingsymbol") or row.get("symbol") or "").strip().upper()
+        if symbol and symbol in held:
+            out.append(row)
+    return out
+
+
 def held_overnight_block(rows: list[dict] | None, gift: dict | None) -> dict:
     """T-3167 (owner 7 Nov 2026: keep GIFT NIFTY in check for predictions): each open idea whose plan holds to the next open, with
     market-data's one implied-gap estimate for that open and whether it is with or against the idea's side. A statement only: it
@@ -691,6 +714,11 @@ def held_overnight_block(rows: list[dict] | None, gift: dict | None) -> dict:
     return {"count": len(out), "rows": out}
 
 
+def _confirmed_close(ctx: Any) -> float | None:
+    """The market data's previous close of an index when its context was read (T-4262); None when it was not."""
+    return _num(ctx.get("previous_close")) if isinstance(ctx, dict) and ctx.get("available") else None
+
+
 def build_plan(inp: dict, now: datetime | None = None) -> dict:
     now = (now or clk.now()).astimezone(IST)
     today = now.date()
@@ -699,7 +727,7 @@ def build_plan(inp: dict, now: datetime | None = None) -> dict:
     daily = inp.get("daily") if isinstance(inp.get("daily"), dict) else {}
     close = closed_session(now)
     backdrop = {s: backdrop_index(s, (inp.get("contexts") or {}).get(s), scan_ctx.get(SCANNER_INDEX_NAMES.get(s, s)) or scan_ctx.get(s),
-                                  previous_session_levels(daily.get(s), today), close)
+                                  previous_session_levels(daily.get(s), today, _confirmed_close((inp.get("contexts") or {}).get(s))), close)
                 for s in INDICES}
     risk, banned = inp.get("risk"), inp.get("banned")
     yesterday = recap_block(inp.get("outcomes"), inp.get("outcomes_date"))

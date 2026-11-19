@@ -3,7 +3,7 @@
 // page's open row, core/trades/view_parts.py open_row, read by the ideas service's Ask facts) or the idea store's, said
 // with the Trades page's own formatters (components/trades/trades-words.js); nothing is computed here. Pure: no DOM,
 // no fetch. Decision support only: nothing here places, changes or approves an order.
-import {amount, DASH, keepText, price, shortContract, whenText} from '@/components/trades/trades-words';
+import {amount, changePct, DASH, keepText, price, shortContract, whenText} from '@/components/trades/trades-words';
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const line = (label, value, detail = null) => ({label, value: value || DASH, detail});
@@ -45,8 +45,11 @@ export function positionBlocks(part, now) {
     const head = {key: `position-${r.symbol || k}`, kind: 'position', title: shortContract(r.name || r.symbol), fullName: r.name || r.symbol,
       word: r.word || null, source};
     const nowLine = line('Now', price(n.price), [n.word, n.at ? whenText(n.at, now) : null].filter(Boolean).join(' · ') || null);
-    if (r.protection) return {...head, lines: [line('Entry', price(r.entry)), nowLine, ...hedgeLines(r.protection)]};
+    // T-4297: the open P&L first, as the Trades page shows it (rupees, and its % when served; why not, when it is not known)
+    const pnl = isNum(r.pnl) || r.pnl_help ? [line('P&L', amount(r.pnl), isNum(r.pnl) ? (isNum(r.pnl_pct) ? changePct(r.pnl_pct) : null) : r.pnl_help || null)] : [];
+    if (r.protection) return {...head, lines: [...pnl, line('Entry', price(r.entry)), nowLine, ...hedgeLines(r.protection)]};
     return {...head, lines: [
+      ...pnl,
       line('Entry', price(r.entry)),
       nowLine,
       line('Stop', isNum(r.stop) ? price(r.stop) : 'no stop', [isNum(r.stop_first) ? `moved from ${price(r.stop_first)}` : null, gapText(r.to_stop)].filter(Boolean).join(' · ') || null),
@@ -92,7 +95,9 @@ export function recordBlocks(part, now) {
  *  clarifying question with its choices (each asks again about that one). */
 export function ownCard(facts, now = Date.now()) {
   const items = facts?.items || {};
+  const total = items.positions?.available !== false && isNum(items.positions?.pnl_total) ? items.positions.pnl_total : null;
   return {blocks: [...positionBlocks(items.positions, now), ...ideaBlocks(items.live_ideas, now), ...recordBlocks(items.record, now)],
+    total: total === null ? null : {value: amount(total), count: (items.positions.rows || []).length},   // T-4297: the lead line
     notAnswered: facts?.not_answered || null,
     clarify: facts?.clarify ? {question: facts.clarify.question,
       choices: (facts.clarify.choices || []).filter((c) => c && c.symbol).map((c) => ({...c, label: shortContract(c.label || c.symbol)}))} : null};

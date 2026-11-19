@@ -46,6 +46,6 @@ describe('Trades under Both', () => {
 
   it('one account keeps its order', () => {
     const ids = phoneOrder(totalsKpis({state: 'ok', ...block('b', 'Account B (main)')})).map(t => t.id);
-    expect(ids.slice(0, 3)).toEqual(['today', 'm2m', 'open']);
+    expect(ids.slice(0, 4)).toEqual(['today', 'after', 'm2m', 'open']);   // T-4300: the day after charges leads the phone's four
   });
 });

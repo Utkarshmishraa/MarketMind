@@ -31,6 +31,9 @@ export function tableQuery({session, kind, rule, verdict} = {}) {
 export const tableUrl = (q, csv = false) => `${ideasBaseUrl()}${TABLE_PATH}${csv ? '.csv' : ''}${tableQuery(q)}`;
 
 const shareText = v => (isNum(v) ? `${v.toFixed(0)}%` : DASH);
+/** T-4273 (live review 20 Nov 2026: '100% worked, 0% failed' over 2 decided of 6 alerted): the share is of the decided ones, and the undecided are said beside it. */
+const undecidedText = g => (isNum(g?.alerted) && isNum(g?.decided) && g.alerted > g.decided ? `; ${g.alerted - g.decided} alerted not decided yet` : '');
+const ofDecided = g => (isNum(g.worked_pct) || isNum(g.failed_pct) ? ` of ${g.decided}` : '');
 const lag = s => (!isNum(s) ? '' : s < 90 ? `${Math.round(s)} s later` : `${Math.round(s / 60)} min later`);
 
 /** The strip's tiles from a table's summary: ideas, alerted, worked, failed, the average result. Pure. */
@@ -39,7 +42,7 @@ export function stripKpis(table) {
   if (!s) return [];
   return [
     {id: 'ideas', label: 'Ideas raised', value: String(s.ideas), change: `${s.alerted} alerted`, help: 'Every idea the system raised that day: alerted, held back, missed or not offered.'},
-    {id: 'worked', label: 'Worked', value: shareText(s.worked_pct), change: `of ${s.decided} alerted and decided`, help: 'Alerted ideas that reached target 1, as a share of the alerted ideas whose outcome is decided. Open ones are left out.'},
+    {id: 'worked', label: 'Worked', value: shareText(s.worked_pct), change: `of ${s.decided} alerted and decided${undecidedText(s)}`, help: 'Alerted ideas that reached target 1, as a share of the alerted ideas whose outcome is decided. Open ones are left out.'},
     {id: 'failed', label: 'Failed', value: shareText(s.failed_pct), change: 'stopped out or lost', help: 'Alerted ideas that were stopped out or ended at a loss, as a share of the alerted ideas whose outcome is decided.'},
     {id: 'average', label: 'Average result', value: isNum(s.average_result_rupees_1_lot) ? amount(s.average_result_rupees_1_lot) : null,
       reason: isNum(s.average_result_rupees_1_lot) ? undefined : 'No priced result yet', change: `one lot, after costs, over ${s.priced} priced`,
@@ -57,7 +60,7 @@ export function happenedLine(r) {
   const parts = [at(r.target_1_at, 'target 1'), at(r.target_2_at, 'target 2'), at(r.target_3_at, 'target 3'), at(r.stop_at, 'stop touched'),
     r.exit_at ? `ended ${istClock(r.exit_at)}${r.exit_reason ? `: ${r.exit_reason}` : ''}` : (r.exit_reason || null)].filter(Boolean);
   const range = isNum(r.best_price) && isNum(r.worst_price) ? `best ${price(r.best_price)}, worst ${price(r.worst_price)} after entry` : null;
-  return [...parts, range].filter(Boolean).join(' · ') || (r.alerted ? 'Not decided yet' : DASH);
+  return [...parts, range].filter(Boolean).join(' · ') || (r.alerted ? (r.verdict === 'UNDECIDED' ? 'Outcome not stored yet' : 'Not decided yet') : DASH);   // T-4272: one wording with the verdict chip
 }
 
 const COLUMNS = [
@@ -104,8 +107,8 @@ function ByGroup({title, groups}) {
   if (!rows.length) return null;
   const cols = [{key: 'name', header: title, label: title, render: r => <b>{r.name}</b>},
     {key: 'ideas', header: 'Ideas', label: 'Ideas', align: 'end', render: r => `${r.ideas} · ${r.alerted} alerted`},
-    {key: 'worked', header: 'Worked', label: 'Worked', align: 'end', render: r => shareText(r.worked_pct)},
-    {key: 'failed', header: 'Failed', label: 'Failed', align: 'end', render: r => shareText(r.failed_pct)},
+    {key: 'worked', header: 'Worked', label: 'Worked', align: 'end', render: r => `${shareText(r.worked_pct)}${ofDecided(r)}${undecidedText(r)}`},
+    {key: 'failed', header: 'Failed', label: 'Failed', align: 'end', render: r => `${shareText(r.failed_pct)}${ofDecided(r)}`},
     {key: 'avg', header: 'Average', label: 'Average', align: 'end', render: r => (isNum(r.average_result_rupees_1_lot) ? amount(r.average_result_rupees_1_lot) : DASH)}];
   return <DataTable columns={cols} rows={rows} rowKey={r => r.name} label={`Ideas ${title.toLowerCase()}`} />;
 }

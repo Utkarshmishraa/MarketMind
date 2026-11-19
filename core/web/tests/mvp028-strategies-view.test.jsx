@@ -172,7 +172,10 @@ describe('MVP 028 System › Strategies', () => {
     const bars = collectorCard({phase: 'closed'}, {...closedCol, stock_bars: {day: '2026-11-19', have: 216, usual: 221, previous: '2026-11-18'}});
     expect(bars.lead).toBe('The last session is not fully recorded: 5 stocks have no minute bars for Thu 19 Nov.');
     expect(bars.urgency).toBe('watch');
-    const old = collectorCard({phase: 'closed'}, {...closedCol, indexes: {...closedCol.indexes, rows: closedCol.indexes.rows.map((r, i) => (i ? r : {...r, newest_day: '2026-11-18'}))}});
+    // T-4305 (live review 20 Nov 2026: '751 of 717'): more stocks than the session before is said as more, never "751 of 717"
+    const more = collectorCard({phase: 'closed'}, {...closedCol, stock_bars: {day: '2026-11-19', have: 751, usual: 717, previous: '2026-11-18'}});
+    expect(factOf(more, 'stocks').text).toBe('751 have 1-minute bars stored for Thu 19 Nov, 34 more than the 717 the session before.');
+    const old =collectorCard({phase: 'closed'}, {...closedCol, indexes: {...closedCol.indexes, rows: closedCol.indexes.rows.map((r, i) => (i ? r : {...r, newest_day: '2026-11-18'}))}});
     expect(factOf(old, 'indexes').text).toBe('2 of 3 have ticks stored for Thu 19 Nov; NIFTY 50 has not.');
     expect(old.urgency).toBe('watch');
   });

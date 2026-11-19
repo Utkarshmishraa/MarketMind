@@ -171,7 +171,14 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
                                        idea_store.daily_bars_since)
 
     async def held_overnight():   # T-3167: the open ideas the plan's block reads for those held to the next open
-        return await asyncio.to_thread(idea_store.own_levels_open)
+        rows = await asyncio.to_thread(idea_store.own_levels_open)
+        if not rows:
+            return rows
+        # T-4276: only what the owner holds (the trades service's open positions), never a live idea that holds to the open
+        from ideas.risk_budget_router import fetch_positions
+        from shared.contracts import trades_client
+        body, _why = await fetch_positions(trades_client.base_url() or None)
+        return pp.rows_held_in_trades(rows, body)
 
     service = pp.PremarketPlanService({"watchlist": watchlist, "held_overnight": held_overnight, "contexts": contexts, "daily": daily, "scanner": scanner, "picks": picks, "indices": indices, "budget": budget,
                                       "mode": mode, "kite_state": kite_state, "go_no_go": go_no_go, "regime": regime, "ban": ban,

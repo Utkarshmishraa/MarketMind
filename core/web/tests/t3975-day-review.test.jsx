@@ -43,6 +43,8 @@ describe('Trades > Day review', () => {
     expect(happenedLine(ROW())).toBe('target 1 13:20 · ended 15:20: target 1 was reached · best 470.00, worst 395.00 after entry');
     expect(happenedLine(ROW({alerted: false, target_1_at: null, exit_at: null, exit_reason: null, best_price: null, worst_price: null}))).toBe('—');
     expect(happenedLine(ROW({target_1_at: null, exit_at: null, exit_reason: null, best_price: null, worst_price: null}))).toBe('Not decided yet');
+    // T-4272: an undecided row's "what happened" no longer says "Not decided yet" beside a verdict of its own
+    expect(happenedLine(ROW({verdict: 'UNDECIDED', target_1_at: null, exit_at: null, exit_reason: null, best_price: null, worst_price: null}))).toBe('Outcome not stored yet');
     expect(levelsLine(ROW())).toBe('entry 410.50 · stop 380.00 (trailed up from 350.00 at 13:40) · T1 450.00 · T2 480.00');
   });
   it('draws the strip, the filters, the day buttons and the CSV link of the chosen cut', () => {
@@ -55,6 +57,14 @@ describe('Trades > Day review', () => {
     const tag = id => html.match(new RegExp(`<button[^>]*data-testid="${id}"[^>]*>`))[0];
     expect(tag('day-prev')).not.toMatch(/disabled/);   // an earlier day exists
     expect(tag('day-next')).toMatch(/disabled/);       // this is the latest one
+  });
+  it('T-4273: a share of the decided ones says how many were decided and how many alerted are not yet', () => {
+    const table = {...TABLE, summary: {...TABLE.summary, alerted: 6, decided: 2,
+      by_kind: {Stock: {ideas: 18, alerted: 6, decided: 2, worked_pct: 100, failed_pct: 0, priced: 2, average_result_rupees_1_lot: 2263.99}}}};
+    expect(stripKpis(table)[1].change).toBe('of 2 alerted and decided; 4 alerted not decided yet');
+    const html = text(render(<DayReviewBoard table={table} />));
+    expect(html).toContain('100% of 2; 4 alerted not decided yet');   // old code: a bare "100%"
+    expect(html).toContain('0% of 2');
   });
   it('says so while loading and when the read failed', () => {
     expect(render(<DayReviewBoard table={null} loading />)).toContain('day-loading');

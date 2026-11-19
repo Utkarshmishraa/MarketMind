@@ -99,6 +99,9 @@ const CHECK_NAMES = {
 /** One check code in words (an unlisted one through the shared plain-words map, never the raw code). */
 export const checkName = code => CHECK_NAMES[code] || plainLabel(String(code || '').replace(/^(group|loss_filter):/, ''));
 
+const noPass = r => r.passed?.n === 0 && r.failed?.n > 0;
+export const NO_PASS_WORDS = 'No closed idea passed this check, so it cannot tell good ideas from bad ones yet.';
+
 /** What each confirmation adds over the base trigger (all idea types together), from the server's comparison. */
 export function confirmationRows(view) {
   const rows = (view?.blocks?.PAPER_LIVE?.incremental || []).filter(r => r.family === 'ALL');
@@ -107,8 +110,9 @@ export function confirmationRows(view) {
     base: `${r.base.n} closed${finite(r.base.mean_net_r) ? `, ${rFormat.rText(r.base.mean_net_r)} each` : ''}`,
     passed: `passed ${r.passed.n}${finite(r.passed.mean_net_r) ? `, ${rFormat.rText(r.passed.mean_net_r)} each` : ''}`,
     failed: `failed ${r.failed.n}${finite(r.failed.mean_net_r) ? `, ${rFormat.rText(r.failed.mean_net_r)} each` : ''}`,
-    change: finite(r.delta_mean_net_r) ? `${rFormat.rText(r.delta_mean_net_r)} from keeping only the passed ones` : (r.passed.sample || 'too few to judge'),
-    face: finite(r.delta_mean_net_r) ? `${rFormat.rText(r.delta_mean_net_r)} each` : 'too few to judge',
+    // T-4293 (live review 20 Nov 2026: '0 passed · 1092 failed' with no meaning): a check no idea passed cannot tell good from bad ideas
+    change: finite(r.delta_mean_net_r) ? `${rFormat.rText(r.delta_mean_net_r)} from keeping only the passed ones` : noPass(r) ? NO_PASS_WORDS : (r.passed.sample || 'too few to judge'),
+    face: finite(r.delta_mean_net_r) ? `${rFormat.rText(r.delta_mean_net_r)} each` : noPass(r) ? 'none passed' : 'too few to judge',
     faceCounts: `${r.passed.n} passed · ${r.failed.n} failed`,
     tone: toneOf(r.delta_mean_net_r)}));
 }

@@ -133,6 +133,19 @@ def test_the_route_is_owner_only_serves_json_and_csv_and_stores_a_finished_sessi
     assert marks.kept_table(DAY.isoformat()) is not None or body["period_state"] != "HISTORY"   # a finished session is kept
 
 
+def test_a_card_that_lapsed_before_the_owner_chose_is_said_once_and_counts_as_it_did(tmp_path):
+    """T-4272 (live review 20 Nov 2026): the state said 'Expired before you decided' and the verdict chip 'Not decided yet'."""
+    card = {"idea_id": "L", "symbol": "ITC", "contract": None, "side": "BUY", "family": "BREAKOUT", "kind": "STOCK",
+            "time": "2026-11-19T09:30:00+05:30", "shown_at": "2026-11-19T09:31:00+05:30", "state": "expired",
+            "state_words": "Expired before you decided", "levels": {"entry": 100.0, "stop": 90.0, "targets": [110.0]}, "gates": [],
+            "stages": [], "stop_pair": {}, "outcome": {"code": "OPEN", "group": "open"}, "own_trade": {}, "feedback": None}
+    row = dt.card_row("2026-11-19", card)
+    assert row["verdict"] == "UNDECIDED" and row["verdict_words"] == "Expired, no decision"   # old: 'Not decided yet'
+    pending = dt.card_row("2026-11-19", {**card, "state": "pending", "state_words": "Not decided"})
+    assert pending["verdict_words"] == "Not decided yet"
+    assert dt.summary([row])["by_verdict"] == {"UNDECIDED": 1} and dt.summary([row])["decided"] == 0
+
+
 def test_a_stored_table_reads_back_for_the_research_code_and_a_missing_one_is_none(tmp_path):
     marks = dr.FeedbackStore(tmp_path / "i-day-review.sqlite3")
     assert marks.kept_table("2026-10-06") is None

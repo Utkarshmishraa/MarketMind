@@ -603,7 +603,7 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
             shown_i = []   # T-4254: a question naming no instrument answers for the OPEN positions only, never 16 more ideas
         items: dict[str, Any] = {}
         if shown_p:
-            items["positions"] = {**part, "rows": shown_p}
+            items["positions"] = {**part, "rows": shown_p, **ask_subject.pnl_total(shown_p)}
         if shown_i:
             items["live_ideas"] = {"available": True, "rows": shown_i, "source": ask_subject.IDEA_SOURCE}
         unanswered = None
