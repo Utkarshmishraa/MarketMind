@@ -104,7 +104,7 @@ def test_the_logs_count_which_incidents_need_a_human(tmp_path, monkeypatch):
              "message": "a", "data": {"needs_you": False}},
             {"id": "i2", "at": now.isoformat(), "kind": "incident", "service": "watchdog", "level": "CRITICAL", "event": "x",
              "message": "b", "data": {"needs_you": True}}]
-    monkeypatch.setattr(operations_logs, "store_rows", lambda conn, start, end, scan: ([], False))
+    monkeypatch.setattr(operations_logs, "store_rows", lambda conn, start, end, scan, deferred=None: ([], False))
     monkeypatch.setattr(operations_logs, "restart_rows", lambda conn, start, end, state_dir: [])
     monkeypatch.setattr(operations_logs, "incident_rows", lambda state_dir, start, end: list(rows))
     monkeypatch.setattr(operations_logs, "deploy_rows", lambda state_dir, start, end: [])

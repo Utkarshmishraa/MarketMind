@@ -7,19 +7,29 @@
 //              in that group. It does not wait for drainRings' audio unlock: a background tab nobody clicked has no audio
 //   one        only the tab that owns sound asks (coordinator.js), and the browser-wide day set stops a second one after
 //              the owner tab changes; the alert id as tag lets Chrome replace rather than stack
-//   words      kind, symbol and a plain status (notificationText): nothing from the alert's title, no price, no P&L
+//   words      alert-notice.js alertMessage, the one message every surface reads (T-4239): a verified idea is its evidence (name,
+//              direction, rule; entry, stop in force, targets; signal and alert time; our record), any other alert its words and
+//              contract with no status filler, no price and no P&L of the owner's own trades
+//   rules      one notice per alert id; a protective alert (alert-voice REPEATING_TRADE_EVENTS) repeats as the voice does and no other
+//              kind ever; target hits and entries found are information: none unless the owner switches them on (INFO_PREF_KEY); a
+//              takeable idea only inside the session window (the server's notice.live: core/shared/session.py); at most
+//              LAYOUT.alerts.notifyPerMinute a minute (every critical one always)
 //   record     POST /api/ideas/alerts/delivery (owner only): shown, clicked, or why not shown; Seen is the alert's own ack
 // A viewer's or tester's tab never asks (readOnly). Places, modifies or cancels no order.
 import {ideasBaseUrl} from '@/lib/backend-transport';
 import {ALERT_FOCUS_EVENT, DESK_PATH, alertsHref, tradeLinkOf} from './alert-count';
 import fx from './fx';
 import {soundsToPlay} from './model';
-import {eventWords, soundsInMarket, spokenContract, spokenLine} from './alert-voice';
-import {effectContractName} from './surfaces';
+import {REPEAT_MAX, REPEAT_MS, repeatsWhileOpen, soundsInMarket, spokenContract, spokenLine} from './alert-voice';
+import {alertMessage} from './alert-notice';
 import {LAYOUT} from '@/lib/ui-layout.js';
 
 export const PREF_KEY = 'mm-chrome-notify';
 export const NOTIFIED_KEY = 'mm-chrome-notified';
+export const INFO_PREF_KEY = 'mm-chrome-notify-info';   // 'on' = target hits and entries found get a notice too (off by default)
+/** Information, never a notice unless the owner switches it on: a target hit or near, a stop moved, an entry found. */
+const INFORMATIONAL_EVENTS = new Set(['TARGET_HIT', 'TARGET_APPROACHING', 'TRAIL_PROFIT', 'ENTRY_DETECTED']);
+export const isInformational = (e) => INFORMATIONAL_EVENTS.has(e?.event);
 export const DELIVERY_PATH = '/api/ideas/alerts/delivery';
 export const NEEDS_TAB = 'This needs Chrome running with a MarketMind tab open, visible or in the background. With every tab closed nothing arrives.';
 const MAX_PENDING = 200;
@@ -40,15 +50,17 @@ const SYMBOL_SHAPE = /^[A-Z0-9][A-Z0-9 &._-]{0,39}$/;
 export function notificationText(e, held = []) {
   if (e.flow === 'group') return {title: fx.groupWords(e.members || []), body: 'Each has its own row in the alert list.'};
   if (e.flow === 'summary') return {title: `+${e.members.length} more alert${e.members.length === 1 ? '' : 's'}`, body: 'Each is in the alert list.'};
+  const msg = alertMessage(e, held);
+  if (msg.title && msg.lines.length) return {title: msg.title, body: msg.body};   // T-4239: a verified idea is its evidence
   const symbol = String(e.symbol || '').trim();
   const words = WORDS[e.event] || 'Alert';
-  const status = e.verified ? 'Every check passed.' : e.everyEvent ? 'Not verified yet. Check it in Ideas.'
-    : e.severity === 'critical' ? 'Needs you now.' : 'Look at it soon.';
-  const body = e.priority?.label ? `${e.priority.label}. ${status}` : status;   // owner 12 Nov 2026: the paper priority list
+  // T-4239: no status filler ("Needs you now.", "Look at it soon.", "Every check passed."): the title is the event; the only
+  // things worth a line under it are that an idea is not verified yet and the paper priority list's label
+  const status = e.everyEvent && !e.verified ? 'Not verified yet.' : '';
+  const body = [e.priority?.label ? `${e.priority.label}.` : '', status].filter(Boolean).join(' ');
   // T-3885 (owner's paste 17 Nov: 'PERSISTENT26NOV6100CE' in a notice): a contract is named as the cards name it
   // ("Stop hit · NIFTY NOV 25200 CE"), never by its raw trading code; other alerts keep the spoken line's words
-  const name = effectContractName(e);
-  if (name) return {title: `${eventWords(e)} · ${name}`, body};
+  if (msg.title) return {title: msg.title, body};
   const said = spokenContract(e, held) || ['SERVICE_DOWN', 'CAPTURE_LOSS', 'KITE_LOGIN'].includes(e.event) ? spokenLine(e, held).replace(/\.$/, '') : '';
   return {title: said || (SYMBOL_SHAPE.test(symbol) ? `${words} - ${symbol}` : words), body};
 }
@@ -61,15 +73,21 @@ export const memberIds = (e) => (Array.isArray(e.members) && e.members.length ? 
  *  `quiet` = new alerts not shown, with the reason for the record. Owner 10 Nov 2026 ("make sure the window is not flooded
  *  with alerts"): an alert already notified today (`done`) never pops again; an information alert never pops; repeats of one
  *  alert kind on one contract are ONE notice; at most LAYOUT.alerts.notifyMax notices per read (every critical one always),
- *  the rest share one "+N more alerts" notice. Owner 19 Nov 2026: an alert in `outside` (raised outside the market session: the
- *  panel lists it, nothing pops up or rings) is not shown. Pure. */
-export function chromePlan(effects, now, freshMs, {done = new Set(), max = LAYOUT.alerts.notifyMax, outside = new Set()} = {}) {
+ *  the rest share one "+N more alerts" notice. Owner 19 Nov 2026 (market state, ./alert-session.js): an alert in `outside` (the
+ *  market is closed: the panel lists it, nothing pops up or rings) is not shown and is recorded; one in `hold` (the market state is
+ *  not known yet) is neither shown nor marked, so it is judged again when the schedule arrives. Pure. */
+export function chromePlan(effects, now, freshMs, {done = new Set(), max = LAYOUT.alerts.notifyMax, informational = false, outside = new Set(), hold = new Set()} = {}) {
   const due = [], quiet = [];
   for (const e of soundsToPlay(effects)) {
     if (done.has(e.id) && memberIds(e).every((id) => done.has(id))) continue;
+    if (hold.has(e.id)) continue;
     const at = e.firedAt ?? e.at;
     if (outside.has(e.id)) quiet.push({id: e.id, reason: 'market closed: listed in the panel only'});
-    else if (e.severity === 'info') quiet.push({id: e.id, reason: 'information never pops up'});
+    else if (e.severity === 'info' || (isInformational(e) && !informational)) quiet.push({id: e.id, reason: 'information never pops up'});
+    // T-4239: a takeable idea notifies only inside the session window (the server's own answer, core/shared/session.py) AND, with
+    // the market state above, only while the market is open; an alert that protects money (alert-voice REPEATING_TRADE_EVENTS)
+    // never waits for the server's flag, but it too only while the market is open (outside / hold above)
+    else if (e.everyEvent && e.notice && e.notice.live === false && !repeatsWhileOpen(e)) quiet.push({id: e.id, reason: 'outside the session window'});
     else if (Number.isFinite(at) && now - at > freshMs) quiet.push({id: e.id, reason: 'too old when a tab read it'});
     else due.push(e);
   }
@@ -140,6 +158,9 @@ export async function enableChrome() {
   return chromeState();
 }
 export function disableChrome() { store()?.setItem(PREF_KEY, 'off'); changed(); }
+/** T-4239: whether target hits and entries found also get a notice in this browser (off until the owner turns it on). */
+export const informationOn = () => store()?.getItem(INFO_PREF_KEY) === 'on';
+export function setInformation(on) { store()?.setItem(INFO_PREF_KEY, on ? 'on' : 'off'); changed(); }
 export function sendChromeTest() {
   if (chromeState() !== 'on') return false;
   new Notification('MarketMind test', {body: 'Chrome notifications work in this browser.', icon: '/icon-192.png', tag: 'mm-test'});
@@ -180,32 +201,78 @@ function writeNotified(day, ids) {
   try { store()?.setItem(NOTIFIED_KEY, JSON.stringify({day, ids: [...ids]})); } catch { /* private window: this tab's reads only repeat its tag */ }
 }
 
-/** The hook's one call, in the alert read (useGlobalAlerts ingest). `plays` = this tab owns sound; `readOnly` must be false. */
-export function offerToChrome(effects, {plays, readOnly, monitor = null, now = Date.now(), market = 'unknown'}) {
+const repeats = new Map();   // T-4239: a protective alert's repeats, id -> {plays, next}, in this tab's memory (the voice's rule: REPEAT_MS, REPEAT_MAX)
+const sentAt = [];           // when this tab showed its notices, for the per-minute cap
+
+/** How many more notices this minute allows (LAYOUT.alerts.notifyPerMinute). Pure on `times`. */
+export function minuteRoom(times, now, cap = LAYOUT.alerts.notifyPerMinute) {
+  return Math.max(0, cap - times.filter((at) => now - at < 60000).length);
+}
+
+/** Which protective alerts say themselves again now: still listed, not acknowledged, under REPEAT_MAX plays, REPEAT_MS after
+ *  the last notice. An alert that is no longer in `effects`, is acknowledged or has had its plays leaves `repeats`. Owner 19 Nov 2026
+ *  (market state, ./alert-session.js): a trade alert repeats only while the market is open (paused otherwise, dropped with its day);
+ *  a system alert at any hour; no `market` = not open. Pure on `repeats`. */
+export function dueRepeats(map, effects, now, isAcked = () => false, market = 'unknown') {
+  const due = [], day = fx.istDayOf(now);
+  for (const [id, r] of [...map]) {
+    const e = (effects || []).find((x) => x.id === id);
+    if (!e || (e.why || []).includes('acknowledged') || isAcked(id) || r.plays >= REPEAT_MAX || (!soundsInMarket(e, 'closed') && r.day && r.day !== day)) { map.delete(id); continue; }
+    if (now >= r.next && soundsInMarket(e, market)) due.push(e);
+  }
+  return due;
+}
+
+function popup(e, monitor, repeat = false) {
+  const members = memberIds(e);
+  const {title, body} = notificationText(e, (monitor?.active || []).map((r) => r?.tradingsymbol)), focus = deskFocus(e, monitor);
+  const n = new Notification(title, {body, tag: e.id, icon: '/icon-192.png', requireInteraction: e.severity === 'critical', ...(repeat ? {renotify: true} : {})});
+  live.set(e.id, n);
+  n.onclose = () => live.delete(e.id);
+  n.onclick = () => { members.forEach((id) => record(id, 'NOTIFY_CLICKED')); flushDelivery(); n.close(); openAlert(e, focus); };   // the idea's card in Ideas
+  return members;
+}
+
+/** The hook's one call, in the alert read (useGlobalAlerts ingest). `plays` = this tab owns sound; `readOnly` must be false.
+ *  `isAcked(id)` = the owner has seen it (a protective alert stops repeating). `market` = 'open' | 'closed' | 'unknown'
+ *  (./alert-session.js marketState; owner 19 Nov 2026): only system health notifies while the market is closed, and nothing but
+ *  system health until the state is known (fails closed; those alerts are judged again on the next read). */
+export function offerToChrome(effects, {plays, readOnly, monitor = null, now = Date.now(), isAcked = () => false, market = 'unknown'}) {
   if (!plays || readOnly !== false) return;
   const state = chromeState();
   if (state === 'unsupported') return;
   const day = fx.istDayOf(now), done = readNotified(day);
-  // owner 19 Nov 2026: while the market is closed nothing but system health pops up (the panel lists the rest); an unknown state silences nothing
-  const outside = new Set(market === 'closed' ? (effects || []).filter((e) => !soundsInMarket(e, market)).map((e) => e.id) : []);
-  const {show: fresh, quiet} = chromePlan(effects, now, fx.CONFIG.fresh_seconds * 1000, {done, outside});
+  const informational = informationOn();
+  const idsOf = (m) => new Set(market === m ? (effects || []).filter((e) => !soundsInMarket(e, market)).map((e) => e.id) : []);
+  const {show: fresh, quiet} = chromePlan(effects, now, fx.CONFIG.fresh_seconds * 1000, {done, informational, outside: idsOf('closed'), hold: idsOf('unknown')});
   for (const q of quiet) if (!done.has(q.id)) { done.add(q.id); record(q.id, 'NOTIFY_NOT_SHOWN', q.reason); }
+  let room = minuteRoom(sentAt, now);
+  let wrote = false;
   for (const e of fresh) {
     const members = memberIds(e);
+    // T-4239: past the per-minute cap only a critical alert still shows; the rest wait for the next read (not marked done)
+    if (e.severity !== 'critical' && !e.priority && room <= 0) continue;
+    wrote = true;
     done.add(e.id); members.forEach((id) => done.add(id));
     if (state !== 'on') { members.forEach((id) => record(id, 'NOTIFY_NOT_SHOWN', state === 'blocked' ? 'blocked by Chrome' : 'Chrome notifications off')); continue; }
     try {
-      const {title, body} = notificationText(e, (monitor?.active || []).map((r) => r?.tradingsymbol)), focus = deskFocus(e, monitor);
-      const n = new Notification(title, {body, tag: e.id, icon: '/icon-192.png', requireInteraction: e.severity === 'critical'});
-      live.set(e.id, n);
-      n.onclose = () => live.delete(e.id);
-      n.onclick = () => { members.forEach((id) => record(id, 'NOTIFY_CLICKED')); flushDelivery(); n.close(); openAlert(e, focus); };
+      popup(e, monitor);
+      sentAt.push(now); room -= 1;
+      if (repeatsWhileOpen(e) && e.flow !== 'group' && e.flow !== 'summary') repeats.set(e.id, {plays: 0, next: now + REPEAT_MS, day});
       members.forEach((id) => record(id, 'NOTIFY_SHOWN', members.length > 1 || e.flow === 'group' || e.flow === 'summary' ? 'grouped' : ''));
     } catch (err) {
       console.warn('Chrome refused a notification', err);
       members.forEach((id) => record(id, 'NOTIFY_NOT_SHOWN', 'Chrome refused it'));
     }
   }
-  if (fresh.length || quiet.length) writeNotified(day, done);
+  if (state === 'on') {
+    for (const e of dueRepeats(repeats, effects, now, isAcked, market)) {   // protective alerts only (repeats holds no other kind)
+      if (room <= 0 && e.severity !== 'critical') continue;
+      try { popup(e, monitor, true); sentAt.push(now); room -= 1; const r = repeats.get(e.id); r.plays += 1; r.next = now + REPEAT_MS; } catch { repeats.delete(e.id); }
+    }
+  }
+  while (sentAt.length && now - sentAt[0] >= 60000) sentAt.shift();
+  if (wrote) writeNotified(day, done);
+  else if (quiet.length) writeNotified(day, done);
   flushDelivery();
 }

@@ -6,7 +6,7 @@
 // Against the plan and Past results (watch), the option strike context, this idea's alerts, the AI note and your
 // process note (information). The facts are ONE prepared read (core/ideas/idea_detail.py); the Size card, the strike
 // line, the AI note and the process note read their own part for this idea only. Nothing here orders anything.
-import {useEffect, useState} from 'react';
+import {lazy, Suspense, useEffect, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import CardGrid from '@/components/ui/CardGrid';
 import ReadError from '@/components/ui/ReadError';
@@ -20,6 +20,8 @@ import {alertChartHref} from '@/lib/alert-chart-link';
 import {lastGoodText} from '@/lib/read-failure';
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';
 import {BODIES} from './CaseCards';
+// T-4237: the signal chart's code (and the chart library under it) is downloaded only when a case with a trigger opens
+const TriggerSnippet = lazy(() => import('@/components/chart/TriggerSnippet'));
 import AiNote from './AiNote';
 import OptionWallsLine from './OptionWallsLine';
 import ProcessNote from './ProcessNote';
@@ -109,6 +111,7 @@ export function ideaCards(idea, {now = null, readOnly = true, band = null} = {})
     const base = {id, title: card?.title || title, urgency: urgencyOf(id, band),
       provenance: card?.provenance === 'MODELLED_BACKTEST' ? provenanceLabel('MODELLED_BACKTEST', 'backtest') : card?.provenance ? live : null};
     if (card && BODIES[id]) { const Body = BODIES[id]; return {...base, body: <Body card={card} />}; }
+    if (id === 'signal') return {...base, provenance: live, body: <Suspense fallback={<p className={styles.state} role="status">Loading the chart…</p>}><TriggerSnippet trigger={idea.trigger} /></Suspense>};
     if (id === 'size') return {...base, provenance: live, body: <SizeCard size={idea.size} />};
     if (id === 'strike') return {...base, provenance: live, body: <OptionWallsLine subject={idea.strike} now={now} />};
     // the card grid draws `full` under `body` when the card is opened: the whole note, without the face's label again

@@ -24,6 +24,8 @@ IST = ZoneInfo("Asia/Kolkata")
 CODE_PROVIDER = {"name": "marketmind", "model": None, "location": "code",
                  "label": "Written by MarketMind from the facts above (no AI) · not advice"}
 OWN_SUBJECT = "your open positions and live ideas"
+RECORD_SUBJECT = "your own closed trades by kind (your record)"   # T-3778
+MAX_RECORD_SENTENCES = 4   # kinds said per account when the model's own sentences fail (the card lists them all)
 
 # the facts card's own headings (core/web lib/ask-marketmind.ts factRows / FACT_LABEL)
 _HEADINGS = ("Price", "Levels", "Market trend", "Live idea", "Live ideas", "Backtest", "Ban list", "Newest stories",
@@ -56,7 +58,13 @@ def short_contract(name: Any) -> str:
 
 
 def is_own(facts: dict[str, Any] | None) -> bool:
-    return isinstance(facts, dict) and facts.get("subject") == "own"
+    """A card about the owner's own data: the open positions and live ideas (``own``) or the record by kind (``record``,
+    T-3778). Both skip the library, take no earlier subject and are answered from the served figures only."""
+    return isinstance(facts, dict) and facts.get("subject") in ("own", "record")
+
+
+def is_record(facts: dict[str, Any] | None) -> bool:
+    return isinstance(facts, dict) and facts.get("subject") == "record"
 
 
 def app_time(value: Any) -> str | None:
@@ -113,7 +121,7 @@ def own_evidence(facts: dict[str, Any], present: dict[str, Any]) -> dict[str, An
         if isinstance(v, str) and (key.endswith("_at") or key in ("at", "as_of")):
             return app_time(v) or v
         return v
-    out = {name: walk(part) for name, part in present.items() if name in ("positions", "live_ideas")}
+    out = {name: walk(part) for name, part in present.items() if name in ("positions", "live_ideas", "record")}
     if isinstance(out.get("positions"), dict):
         out["positions"] = {**out["positions"], "rows": [_ladder(r) for r in out["positions"].get("rows") or []
                                                          if isinstance(r, dict)]}
@@ -168,9 +176,33 @@ def _idea_sentence(row: dict[str, Any]) -> str:
     return f"Live idea {name}: {body}." if body else f"Live idea {name}."
 
 
+def _rupees(v: Any) -> str | None:
+    return f"{'-' if v < 0 else ''}Rs {abs(v):,.2f}" if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _record_sentence(row: dict[str, Any], account: str | None) -> str:
+    """One kind of the record: its trades, what won and lost, the net after charges, and the win rate only when the record
+    read gave one (a kind under the reporting minimum says so in the read's own words, never a rate)."""
+    name = f"{account}, {row.get('words')}" if account else str(row.get("words") or "Your trades")
+    parts = [f"{row['trades']} trades" if isinstance(row.get("trades"), int) else None,
+             f"{row['wins']} won and {row['losses']} lost" if isinstance(row.get("wins"), int) and isinstance(row.get("losses"), int) else None,
+             f"{_rupees(row['net_total'])} net after charges" if _rupees(row.get("net_total")) else None]
+    rate = (f"win rate {round(row['win_rate'] * 100)}%" if isinstance(row.get("win_rate"), (int, float))
+            else str(row["note"]).rstrip(".") if row.get("note") else None)
+    return f"{name}: {_join([*parts, rate])}."
+
+
 def template_sentences(facts_items: dict[str, Any]) -> list[str]:
-    """One plain sentence per open position and live idea, from the served figures only (no AI)."""
+    """One plain sentence per open position and live idea (and, for a question about your record, per kind), from the
+    served figures only (no AI)."""
     out = []
+    record = facts_items.get("record") if isinstance(facts_items, dict) else None
+    if isinstance(record, dict):
+        for a in [a for a in record.get("accounts") or [] if isinstance(a, dict)]:
+            for row in (a.get("rows") or [])[:MAX_RECORD_SENTENCES]:
+                if isinstance(row, dict):
+                    out.append(_record_sentence(row, a.get("account")))
+        return out
     for name, build in (("positions", _position_sentence), ("live_ideas", _idea_sentence)):
         part = facts_items.get(name) if isinstance(facts_items, dict) else None
         for row in (part or {}).get("rows") or [] if isinstance(part, dict) else []:

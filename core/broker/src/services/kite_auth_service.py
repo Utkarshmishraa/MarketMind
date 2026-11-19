@@ -466,11 +466,15 @@ def account_label(account: str | None) -> str:
 def accounts_status() -> list[dict]:
     """T-3313: every registered account's login state (id, label, connected, expired, set up); never a key or token.
     The morning start and the System page show one line per account."""
-    from shared.contracts.kite_session import ACCOUNTS
+    from shared.contracts.kite_session import ACCOUNTS, key_order
+    # T-4160 (19 Nov accounts batch: the Kite login tile did not say which key runs the app): the account the app's data
+    # runs on now, by the one rule market-data uses (the first logged-in key in key_order: the book's, else a tracked one)
+    runs = next((a for a in key_order() if all(credentials() if _is_primary(a) else credentials(a))), None)
     rows = []
     for account in account_ids():
         status = get_status() if _is_primary(account) else get_status(account)
         rows.append({"account": account, "label": account_label(account), "primary": _is_primary(account),
+                     "runsApp": account == runs,
                      # T-3391: book (the main book) or tracked; the app's data runs on whichever key is logged in
                      "role": next((a.role for a in ACCOUNTS if a.id == account), "tracked"),
                      "setUp": True if _is_primary(account) else status.get("setUp", False),

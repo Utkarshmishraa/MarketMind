@@ -141,7 +141,7 @@ export function useGlobalAlerts(pathname, readOnly) {
     const plays = Boolean(s.coord && s.coord.shellPlays());
     // T-3102: what rings by the same rules, before the sound step marks it handled. Not behind drainRings' audio guard: a
     // background tab nobody clicked has no audio, and sound off only silences the sound
-    offerToChrome(prefs.muted ? evaluate({monitor, now, fired, acked, prefs: {muted: false}, soundReady: soundReady(), received, market}).effects : effects, {plays, readOnly: s.readOnly, monitor, now, market});
+    offerToChrome(prefs.muted ? evaluate({monitor, now, fired, acked, prefs: {muted: false}, soundReady: soundReady(), received, market}).effects : effects, {plays, readOnly: s.readOnly, monitor, now, isAcked: acked, market});
     // owner 19 Nov 2026 ("plan exit alert is ringing even now", market closed): while the market is closed an alert is banner and panel
     // only; while the state is unknown it waits (unhandled) for the schedule; system health alerts always sound
     const {ring, wait} = splitByMarket(plays ? speakerEffects(effects) : [], market);

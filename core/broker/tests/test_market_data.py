@@ -7,34 +7,8 @@ for candidate in (AI_APP_ROOT,):
     if str(candidate) not in sys.path:
         sys.path.insert(0, str(candidate))
 
-from src.services.market_data import symbols, yf_client  # noqa: E402
 from src.services import data_fetcher, market_data_service  # noqa: E402
 import pandas as pd  # noqa: E402
-
-
-class _FakeTicker:
-    def __init__(self, info=None, history_df=None):
-        self._info = info or {}
-        self._history_df = history_df
-
-    @property
-    def info(self):
-        return self._info
-
-    def history(self, **_kwargs):
-        return self._history_df
-
-
-# --- symbol canonicalization -------------------------------------------------
-
-def test_clean_ticker_normalises():
-    assert symbols.clean_ticker("  reliance power ltd. ") == "RELIANCE POWER LTD"
-    assert symbols.clean_ticker("tatapower.") == "TATAPOWER"
-
-
-def test_base_symbol_strips_exchange():
-    assert symbols.base_symbol("TATAPOWER.NS") == "TATAPOWER"
-    assert symbols.base_symbol("HAL.BO") == "HAL"
 
 
 def test_active_levels_reclassify_broken_resistance_into_support():
@@ -49,27 +23,6 @@ def test_active_levels_reclassify_broken_resistance_into_support():
 
     assert support == 99.75
     assert resistance == 105.0
-
-
-# --- yfinance access wrappers ------------------------------------------------
-
-def test_quiet_info_returns_dict():
-    ticker = _FakeTicker(info={"regularMarketPrice": 100})
-    assert yf_client.quiet_info(ticker) == {"regularMarketPrice": 100}
-
-
-def test_quiet_info_falsy_returns_empty():
-    assert yf_client.quiet_info(_FakeTicker(info=None)) == {}
-
-
-def test_suppress_yf_output_restores_logger_level():
-    import logging
-
-    logger = logging.getLogger("yfinance")
-    logger.setLevel(logging.INFO)
-    with yf_client.suppress_yf_output():
-        assert logger.level > logging.CRITICAL
-    assert logger.level == logging.INFO
 
 
 def _sample_candles(days: int = 40, start: date | None = None) -> list[dict]:

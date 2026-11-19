@@ -10,6 +10,8 @@ import {useMoodInsights} from '@/hooks/useMood';
 import {MoodBadge} from './MoodLine';
 import {insightsCards} from './insights-model';
 import {useNewsMine} from '@/components/ai/news/useNewsMine';
+import {useEventClasses} from '@/hooks/useEventClasses';
+import {eventClassNote, eventClassState, kindRows} from '@/components/ai/news/event-classes-view';
 import {safeHttpUrl} from '@/lib/safe-url';
 
 function linkRows(rows) {
@@ -32,14 +34,29 @@ export function insightCardNodes(model, mine = {}) {
   }));
 }
 
+/** T-3749: the card of what each kind of official filing did to its company's price afterwards, measured on stored filings
+ *  and recorded closes (one row per kind, its sample in the row; a kind under the sample rule says it is too few). */
+export function filingKindsCard(read) {
+  const state = read.isLoading ? {id: 'loading', text: ''} : eventClassState(read.data);
+  const rows = state.id === 'ok' ? kindRows(read.data) : [];
+  return {
+    id: 'filing-kinds', title: 'What past filings did', urgency: 'info', calm: true,
+    state: state.id === 'ok' ? undefined : 'na', reason: state.id === 'ok' ? undefined : state.text || 'Reading the filings…',
+    body: <KeyValueRows label="What past filings did" rows={rows.map(r => ({label: r.words,
+      value: `${r.filings} filings, ${r.scored} scored · next session ${r.next1} · 3 sessions ${r.next3} · random days ${r.random} · ${r.verdict}`}))} />,
+    footer: <p className="ui-state">{eventClassNote(read.data)}</p>,
+  };
+}
+
 export default function InsightsView() {
-  const read = useMoodInsights();   // the watch and position names are read on the server (never in this page's address)
+  const read = useMoodInsights();
+  const kinds = useEventClasses();   // the watch and position names are read on the server (never in this page's address)
   const {mine, kitePositions, holdingsRead, ideasRead} = useNewsMine();   // your names, for the order (reads other pages make)
   // T-4050: the cards are drawn once your names are read too, so no card moves when they land
   const mineReading = [kitePositions, holdingsRead, ideasRead].some(r => r.isPending);
   const state = read.isLoading || (read.data && mineReading) ? 'loading' : read.error && !read.data ? 'error' : null;
   return (
     <PageLayout label="News · Insights" state={state} stateReason={state === 'error' ? 'The mood could not be read now.' : ''}
-      cards={read.data && !mineReading ? insightCardNodes(read.data, mine) : []} />
+      cards={read.data && !mineReading ? [...insightCardNodes(read.data, mine), filingKindsCard(kinds)] : []} />
   );
 }
