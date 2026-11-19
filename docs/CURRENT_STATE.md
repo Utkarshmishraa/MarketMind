@@ -67,7 +67,7 @@
 - T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 
-**In-session checks pending** (185; open tickets whose notes say Monday or in session):
+**In-session checks pending** (184; open tickets whose notes say Monday or in session):
 
 - T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
 - T-3734 (todo): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
@@ -94,7 +94,7 @@
 - T-3844 (in review): Trades stops reading the main account (B) whenever Account A's Kite read fails
 - T-3845 (in progress): Order book and order history read only Account A, so the main account's orders are never seen
 - T-3846 (in review): Broker GTT triggers read only from Account A and matched to both accounts' legs by symbol
-- … and 160 more (Development page)
+- … and 159 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
