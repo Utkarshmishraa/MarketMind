@@ -220,6 +220,14 @@ export const LAYOUT = deepFreeze({
     "singleMinH": 360,
     "belowH": 56
   },
+  "snippet": {
+    "_about": "T-4237 (owner 19 Nov 2026: an idea shows its details but not where and when the breakout happened): the signal chart snippet on an idea's case card and its alert row (components/chart/TriggerSnippet). candles = the candles of the underlying it shows (the last ones, ending at now); lead = the candles drawn before the signal candle when the signal is older than that window (the window then starts lead candles before it, never longer than maxCandles); paneH = the height of one pane in px (the underlying on top, the option below when it has candles), compactPaneH = the same in the alert row.",
+    "candles": 40,
+    "lead": 8,
+    "maxCandles": 90,
+    "paneH": 128,
+    "compactPaneH": 96
+  },
   "chartSearch": {
     "_about": "T-2170 (owner 29 Oct: one scroll area per page, the shell's main content container): the Charts page's stock search list never scrolls inside. shown = the matches listed at first (the list is as tall as its rows); step = how many more each 'Show more' press adds; typing narrows the list and starts again at shown.",
     "shown": 8,
