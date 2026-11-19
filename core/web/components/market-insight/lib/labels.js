@@ -101,7 +101,7 @@ export const PARITY_IV_LABEL = 'model IV (expiry forward)';
 export const ivLabel = basis => (basis?.model === PARITY_MODEL ? PARITY_IV_LABEL : MODEL_IV_LABEL);
 /** One visible line saying where the option price in the model comes from (T-3785). */
 export const ivBasisLine = basis => (basis?.model === PARITY_MODEL
-  ? "Priced from the expiry's forward (put-call parity at the strikes nearest the index), not from the index spot."
+  ? "Priced from the expiry's forward (put-call parity), not the index spot."
   : 'Priced from the index spot with no dividend.');
 // the rate's source in words: a config file name is not shown (T-3268)
 const rateSource = src => String(src || '').replace(/[\w/.-]+\.(?:ya?ml|json)\b,?\s*/g, '').replace(/^\((.*)\)$/, '$1').trim() || 'RBI 91-day T-bill';
@@ -109,8 +109,9 @@ export function modelIvNote(basis) {
   const r = typeof basis?.risk_free_rate === 'number' ? `${(basis.risk_free_rate * 100).toFixed(2)} %` : 'the dated rate';
   if (basis?.model === PARITY_MODEL) {
     const spot = typeof basis.iv_spot === 'number' ? ` (${basis.iv_spot.toLocaleString('en-IN', { maximumFractionDigits: 2 })} today)` : '';
-    return `Black-Scholes on the price the options imply${spot}: the expiry's forward from put-call parity at the strikes nearest the index, brought back at r = ${r} (${rateSource(basis?.rate_source)}). `
-      + "It carries dividends and the futures basis that the index spot leaves out. NSE's chain IV uses another rate.";
+    return `Black-Scholes on the options' own price${spot}: the expiry's forward from put-call parity. `
+      + `It carries dividends and the futures basis. r = ${r} (${rateSource(basis?.rate_source)}). `
+      + "NSE's chain IV uses another rate.";
   }
   return `Black-Scholes on spot, no dividend, r = ${r} (${rateSource(basis?.rate_source)}). `
     + "NSE's chain IV uses another rate.";
