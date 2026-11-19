@@ -100,7 +100,7 @@ OLD_HOLD = {"code": "NEGATIVE_EXPECTANCY_AFTER_COSTS", "mode": "enforce_negative
             "figures": {k: v for k, v in OLDER.items() if k != "label"},
             "older_version": {"config_version": "b7a6a1a128cc", "as_of": "2026-10-28", "label": OLDER["label"]},
             "reason": "backtest expectancy after costs -634 rupees per lot is negative (n 114); previous build ..."}
-STALE_WORDS = "the backtest results were built for an older code version (the previous build's results stay in use, labelled; they are rebuilt by hand or at the next scheduled slot)"
+STALE_WORDS = "the backtest results were built for an older code version (the previous build's results stay in use, labelled)"
 
 
 @pytest.fixture(autouse=True)

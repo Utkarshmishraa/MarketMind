@@ -233,7 +233,7 @@ const HASH = String.raw`[0-9a-f]{7,40}`;
 const STALE_RESULTS = "the backtest results are from the previous build, before today's rule change";
 export const PHRASES = [
   [/\bmodelled invalidation loss\b/g, 'modelled loss at the stop on the underlying'],   // T-3080: risk_budget.py sized_on
-  [/the backtest results were built for an older code version \(the previous build's results stay in use, labelled; they are rebuilt by hand or at the next scheduled slot\)/g, STALE_RESULTS],
+  [/the backtest results were built for an older code version \(the previous build's results stay in use, labelled\)/g, STALE_RESULTS],
   [new RegExp(String.raw`\s*\(cache ${HASH} vs live ${HASH}\)`, 'g'), ''],
   [new RegExp(String.raw`\bcache ${HASH} vs live ${HASH};\s*`, 'g'), ''],
   [new RegExp(String.raw`\bcache ${HASH} vs live ${HASH}\b`, 'g'), STALE_RESULTS],

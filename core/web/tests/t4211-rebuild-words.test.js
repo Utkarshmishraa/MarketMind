@@ -8,11 +8,11 @@ import {plainText} from '../lib/plain-words';
 
 describe('T-4211 the stale backtest results in words', () => {
   it("the gate's sentence reads as the one phrase", () => {
-    const served = 'the backtest results were built for an older code version (the previous build\'s results stay in use, labelled; they are rebuilt by hand or at the next scheduled slot)';
+    const served = 'the backtest results were built for an older code version (the previous build\'s results stay in use, labelled)';
     expect(plainText(served)).toBe("the backtest results are from the previous build, before today's rule change");
   });
   it('no word promises a rebuild by the clock', () => {
-    const out = plainText('Backtest: the backtest results were built for an older code version (the previous build\'s results stay in use, labelled; they are rebuilt by hand or at the next scheduled slot)');
+    const out = plainText('Backtest: the backtest results were built for an older code version (the previous build\'s results stay in use, labelled)');
     expect(out).not.toMatch(/15:45|tonight|until the (next )?rebuild/);
   });
 });
