@@ -26,7 +26,7 @@
 - 19 Nov 06:28 IST · `215603b3` · collector deployed, check passed · collector at 215603b3; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (101):
+**Open P0/P1 tickets** (102):
 
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
 - T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
@@ -41,7 +41,7 @@
 - T-3714 P1 (in review): WORKSTREAM A · backtest correctness before any optimisation (owner 16 Nov)
 - T-3715 P1 (in progress): WORKSTREAM B · research for option buying: target-before-stop, implied vs forecast volatility, time-of-day, j…
 - T-3721 P1 (todo): WORKSTREAM B · ideas in every market condition: coverage matrix, then calibrated rules (owner 16 Nov)
-- T-3728 P1 (todo): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
+- T-3728 P1 (in review): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
 - T-3733 P1 (in progress): every file has one role: remove unused files, dead routes, duplicates and old names (MIA, AIAD); split the si…
 - T-3735 P1 (todo): Performance program: every slow read and page back under its budget for 5 sessions in a row
 - T-3737 P1 (todo): Data and capture correctness program: repairs, BSE as a first-class market, capture capacity on two keys, col…
@@ -53,7 +53,7 @@
 - T-3748 P1 (in review): Mood parts from data we hold: option positioning on all 9 indices and F&O stocks, breadth for every index, se…
 - T-3749 P1 (todo): News impact: event classes with their measured past effect, news on the idea and position cards, and an event…
 - T-3750 P1 (todo): Pre-market and after-close briefs on Home and News, scored at the close
-- … and 76 more (Development page)
+- … and 77 more (Development page)
 
 **Waits on the owner** (13; the Development page's Needs you rule):
 
@@ -71,10 +71,9 @@
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 - T-4145 (in review): [perf] market-data re-reads the whole day's option rows every recorded minute: Option chain reads of all 9 in…
 
-**In-session checks pending** (126; open tickets whose notes say Monday or in session):
+**In-session checks pending** (125; open tickets whose notes say Monday or in session):
 
 - T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
-- T-3728 (todo): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
 - T-3734 (todo): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
 - T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3741 (in review): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
@@ -98,7 +97,8 @@
 - T-3848 (in progress): 'Check against Kite · match' is one combined check shown identically under A, B and Both
 - T-3851 (in progress): A stale stored token of the main account blocks account reads instead of using the logged-in Account A
 - T-3852 (in review): Readiness and System > Kite call the main account 'second / further' and do not watch Account A
-- … and 101 more (Development page)
+- T-3853 (in review): Portfolio risk refuses Account A's margin and calls Account B's single legs 'the pair'
+- … and 100 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
