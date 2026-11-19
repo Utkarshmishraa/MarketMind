@@ -5,6 +5,7 @@ import {closedCandles, closeKnownMinFor, historyRequest} from '../components/cha
 import {paneDrawing, panePrice} from '../components/chart/pane-data.js';
 import {createTimeSync, valueAt} from '../lib/chart-time-sync.js';
 import {drawableCandles, liveOnlyChange} from '../components/market-insight/CandlesChart.jsx';
+import {configContext} from './support/config-context.js';
 
 describe('resolvePair: any symbol -> its pair', () => {
   it.each([
@@ -97,7 +98,7 @@ describe('one timeframe: both panes read and close candles by the same rule', ()
     expect(weeks.map(w => w.time)).toEqual([mon, mon + 7 * DAY]);
     expect(weeks[0]).toMatchObject({open: 10, high: 24, close: 15});
     // T-3990: on the next Wednesday that week's Monday and Tuesday are its forming candle, not a closed week
-    const midWeek = closedCandles(days, 'week', mon + 9 * DAY + 3600, {closeKnownMin: 960});
+    const midWeek = closedCandles(days, 'week', mon + 9 * DAY + 3600, {closeKnownMin: 960, schedule: configContext().schedule});
     expect(midWeek.closed.map(w => w.time)).toEqual([mon]);
     expect(midWeek.forming).toMatchObject({time: mon + 7 * DAY, open: 15, close: 17});
   });

@@ -83,6 +83,10 @@ describe('T-3990 day and week candles are named by their date, with a year on a 
     expect(split.closed.at(-1).time).toBe(sec('2026-11-09'));
     expect(split.forming.time).toBe(sec('2026-11-16'));
     expect(legendLine({...split, timeframe: 'week', weekly: true})).toMatch(/^last closed week of Mon 9 Nov · this week’s candle forming, not drawn/);
+    // after Tuesday's close the week still has sessions to trade (the schedule says so); on Saturday it is closed
+    const {schedule} = configContext();
+    expect(closedCandles(daysBars, 'week', sec('2026-11-17', '18:00:00'), {closeKnownMin: 935, schedule}).forming?.time).toBe(sec('2026-11-16'));
+    expect(closedCandles(daysBars, 'week', sec('2026-11-21', '10:00:00'), {closeKnownMin: 935, schedule}).forming).toBeNull();
   });
 });
 

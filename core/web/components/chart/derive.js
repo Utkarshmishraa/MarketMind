@@ -36,7 +36,7 @@ export function deriveChart({
   const times = phase.times || sessionTimes(eraFor(schedule, today));
   const weekly = timeframe === 'week';
   // T-1510: the same closed-candle rule as the other pane of a pair (model.closedCandles)
-  const split = closedCandles(raw, timeframe, nowSec, { closeKnownMin: closeKnownMinFor(view.freezeKind, times) });
+  const split = closedCandles(raw, timeframe, nowSec, { closeKnownMin: closeKnownMinFor(view.freezeKind, times), schedule });
   const closed = split.closed;
   const forming = split.forming;
   const intraday = isIntraday(timeframe);

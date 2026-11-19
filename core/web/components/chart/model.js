@@ -6,7 +6,7 @@ import {ageLabel, ageReading, istClock, istDateKey} from '@/lib/ist-format';
 //          session  config/session_schedule.yaml + market_calendar.json (read on the server, never hard-coded here)
 // Read-only research display: nothing here places, changes or suggests an order.
 import { TIMEFRAMES, aggregateWeeks, serverInterval } from '@/lib/chart-history';
-import { eraFor, hmText, dayLabel } from '@/lib/market-calendar';
+import { dayLabel, dayStatus, eraFor, hmText, nearestSession } from '@/lib/market-calendar';
 import { sessionTimes } from '@/lib/session-phase';
 import { chartColor } from '@/lib/chart-palette';
 import { ALL_INDICES, CHAIN_INDEX_SYMBOLS, isIndexSymbol } from './quick-contract';
@@ -141,21 +141,26 @@ export function closeKnownMinFor(freezeKind, times) {
  */
 // T-3990 (live 17 Nov 11:48: 'last closed week of Mon 16 Nov · this week's candle forming' on Tue 17 Nov): the week was
 // built from the closed days only, so this week's days so far passed for a closed week. The week of `nowSec` is the
-// forming one while its days are still trading: a day candle is forming, or it is Monday to Thursday (IST).
+// forming one while a day of it is still to trade: a day candle is forming, today is a session with no bar yet, or the
+// next session (the schedule's session days, lib/market-calendar) falls in the same week. Without a schedule: the first only.
 const istDayNumber = sec => Math.floor((sec + 19_800) / 86400);
-const mondayOf = sec => { const day = istDayNumber(sec); return day - ((new Date(day * 86_400_000).getUTCDay() + 6) % 7); };
-function weekStillForming(week, split, nowSec) {
+const mondayOf = sec => { const day = istDayNumber(sec); return day - ((day + 3) % 7); };   // day 0 (1 Jan 1970) was a Thursday
+function weekStillForming(week, split, nowSec, schedule) {
   if (!week || mondayOf(week.time) !== mondayOf(nowSec)) return false;
-  const weekday = new Date(istDayNumber(nowSec) * 86_400_000).getUTCDay();
-  return Boolean(split.forming) || (weekday >= 1 && weekday <= 4);
+  if (split.forming) return true;
+  if (!schedule) return false;
+  const today = istDate(nowSec), lastDay = split.closed.length ? istDate(split.closed[split.closed.length - 1].time) : '';
+  if (dayStatus(schedule, today).state === 'OPEN' && lastDay < today) return true;
+  const next = nearestSession(schedule, today, 1);
+  return Boolean(next) && mondayOf(midnightIst(next)) === mondayOf(nowSec);
 }
 
-export function closedCandles(raw, timeframe, nowSec, { closeKnownMin = null } = {}) {
+export function closedCandles(raw, timeframe, nowSec, { closeKnownMin = null, schedule = null } = {}) {
   const weekly = timeframe === 'week';
   const split = splitForming(raw, weekly ? 'day' : timeframe, nowSec, { closeKnownMin });
   if (!weekly) return split;
   const weeks = aggregateWeeks(split.forming ? [...split.closed, split.forming] : split.closed);
-  return weekStillForming(weeks.at(-1), split, nowSec) ? { closed: weeks.slice(0, -1), forming: weeks.at(-1), formingEnd: null }
+  return weekStillForming(weeks.at(-1), split, nowSec, schedule) ? { closed: weeks.slice(0, -1), forming: weeks.at(-1), formingEnd: null }
     : { closed: weeks, forming: null, formingEnd: null };
 }
 

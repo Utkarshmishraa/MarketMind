@@ -26,6 +26,7 @@ import {liveBar, liveCandleNote, liveIntervalSeconds, liveOhlcText, nextLiveCand
 import {marketPhase, sessionPeriod} from '@/lib/poll-cadence';
 import {CANDLE_POLL_MS, HISTORY_TIMEOUT_MS, INTERVAL_SECONDS, closeKnownMinFor, closedCandles, historyRequest, historyRetryDelay, isIntraday, nextCandleReadMs} from './model';
 import {SHOW_DEFAULT} from './display';
+import {useChartConfig} from './chart-config';
 import {alignedTimes, levelKeys, timesSignature, withWhitespace} from './pairing';
 import {cleanHistory, paneDrawing, panePrice, tickFor, withLiveCandle} from './pane-data';
 import {createTimeSync} from '@/lib/chart-time-sync';
@@ -128,9 +129,10 @@ function LoadedPane({role, identity, word, under, title, range, timeframe, histo
   const hist = usePaneHistory({identity, range, timeframe, historyStart, enabled: true, given});
   const nowSec = Math.floor((nowMs ?? Date.now()) / 1000);
   const closeKnownMin = closeKnownMinFor(identity?.freezeKind ?? null, times);
-  const closed = useMemo(() => (hist.data ? closedCandles(hist.data.candles, timeframe, nowSec, {closeKnownMin}).closed : []),
+  const schedule = useChartConfig()?.schedule ?? null;   // T-3990: the same forming-week rule as the main pane
+  const closed = useMemo(() => (hist.data ? closedCandles(hist.data.candles, timeframe, nowSec, {closeKnownMin, schedule}).closed : []),
     // the minute clock only matters when a bar closes; nowSec / 60 keeps this from re-running every second
-    [hist.data, timeframe, Math.floor(nowSec / 60), closeKnownMin]); // eslint-disable-line react-hooks/exhaustive-deps
+    [hist.data, timeframe, Math.floor(nowSec / 60), closeKnownMin, schedule]); // eslint-disable-line react-hooks/exhaustive-deps
   // T-1452: the live bar starts from the read's forming bar (its open / high / low), so the stream gets the whole history
   const historyRef = useRef([]);
   historyRef.current = hist.data?.candles || [];
