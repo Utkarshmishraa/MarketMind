@@ -37,9 +37,9 @@ const pts = v => (v === 0 ? 'unchanged' : signedNumber(v, Number.isInteger(v) ? 
 // ── why a figure is unknown, in plain words, naming the missing input ─────────────────────────────────────────────────
 // The service's reasons (core/trades/portfolio_risk.py spot_of, shared/contracts/strategy_math.py solve_iv,
 // core/trades/kite_calcs.py) said so a trader knows what is missing: a live price of the underlying, a fresh option price
-// (its implied volatility), a tracked account's margin. Any other reason passes through unchanged.
+// (its implied volatility). Any other reason passes through unchanged.
 const FRESH = 'a fresh quote comes in session with Kite logged in';
-const LEG_REASON = /^(.+?): (price|no price|no implied|no quote|a tracked)/;
+const LEG_REASON = /^(.+?): (price|no price|no implied|no quote)/;
 export function plainWhy(reason) {
   const r = String(reason || '').trim();
   const lead = LEG_REASON.exec(r);
@@ -53,9 +53,6 @@ export function plainWhy(reason) {
   }
   if ((m = /^no implied volatility for (.+)$/.exec(what))) {
     return `${who}no implied volatility for ${shortContract(m[1])}: its option price is out of date or missing; ${FRESH}`;
-  }
-  if (/a tracked account's pair: Kite's margin is read for your own account only/.test(what)) {
-    return `${who}a tracked account: Kite gives the margin of your own account only`;
   }
   return r;
 }
