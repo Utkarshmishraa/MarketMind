@@ -134,9 +134,7 @@ second_opinion:
   agree_margin_pct: 5
   # T-3656 (owner 16 Nov 2026): the Round 3 explainer's words on the numeric verdict in the Ideas AI note (AI, EXPERIMENTAL):
   # owner = shown to the owner only (until the 50-case human review passes, at least 48 of 50), off, or all.
-  # T-3790 (19 Nov 2026): owner again. It was off for the 16 Nov release only because the 8.7 GB Q8 explainer would swap with
-  # qwen3:8b on the 12 GB GPU; since 17 Nov the words are written by a code template in ai (no model, no GPU).
-  explainer: "owner"
+  explainer: "off"   # owner 16 Nov release: off in session (the 8.7 GB Q8 explainer would swap with qwen3:8b on the 12 GB GPU); switch to owner after the evening check
 
 grouping:
   window_seconds: 300             # repeats of the same symbol + type inside this window fold into one row with xN
