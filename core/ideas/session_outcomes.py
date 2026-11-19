@@ -277,18 +277,21 @@ def _sell_key(side: str) -> str:
     return "bidprice" if side == "BUY" else "askPrice"
 
 
-def _stop_touch(tape, symbol: str | None, level: float | None, at: datetime | None, side: str) -> tuple[dict | None, str | None]:
+def _stop_touch(tape, symbol: str | None, level: float | None, at: datetime | None, side: str,
+                bar_minutes: int = 1) -> tuple[dict | None, str | None]:
     """T-3132 (finding 7): (quote, None) for the first recorded quote showing the stop broken, from the start of the stop's
-    1-minute bar to STOP_TAPE_WINDOW_S after it: its exit-side price or last trade at or beyond ``level``, as a stop order
-    triggers. The fill is that quote's exit-side price, never better than the level (as an entry is floored at its trigger).
-    A quote from before the level broke is not a fill. Else (None, why). ``tape`` is a quote_tape.TapeReplay."""
+    bar (``bar_minutes`` long, T-3893) to STOP_TAPE_WINDOW_S after it: its exit-side price or last trade at or beyond
+    ``level``, as a stop order triggers. The fill is that quote's exit-side price, never better than the level (as an entry
+    is floored at its trigger). A quote from before the level broke is not a fill. Else (None, why). ``tape`` is a
+    quote_tape.TapeReplay."""
     if tape is None:
         return None, "no quote tape recorded for this session"
     if not symbol or at is None or level is None:
         return None, "no contract, level or stop time to look up on the tape"
     key, sign = _sell_key(side), 1 if side == "BUY" else -1
     seen = priced = False
-    for quote in tape.quotes_between(symbol, at - timedelta(minutes=1), at + timedelta(seconds=STOP_TAPE_WINDOW_S)):
+    for quote in tape.quotes_between(symbol, at - timedelta(minutes=bar_minutes),
+                                     at + timedelta(seconds=STOP_TAPE_WINDOW_S)):
         seen = True
         price = to_float((quote.get("leg") or {}).get(key))
         if price is None or price <= 0:
@@ -307,7 +310,7 @@ def _stop_touch(tape, symbol: str | None, level: float | None, at: datetime | No
 
 
 def stop_slippage(close_ev: dict | None, stop, entry, risk, side: str, lot_size, symbol: str | None, tape,
-                  mae_r=None) -> dict | None:
+                  mae_r=None, bar_minutes: int = 1) -> dict | None:
     """T-859 / T-3132 (finding 7): how far beyond its level a stop exit filled, for an idea closed by its initial stop or a
     trailing stop (not an underlying-invalidation exit, which leaves at the bar close by design). None for every other
     idea. The level of an initial stop is ``stop``; of a trailing stop, the stop it held when hit (the event's own detail,
@@ -322,7 +325,7 @@ def stop_slippage(close_ev: dict | None, stop, entry, risk, side: str, lot_size,
     candle = to_float(close_ev.get("price"))
     level = stop if kind == "STOP_HIT" else candle
     at = parse_aware(close_ev.get("at"))
-    quote, why = _stop_touch(tape, symbol, level, at, side)
+    quote, why = _stop_touch(tape, symbol, level, at, side, bar_minutes)
     fill, basis = (quote["price"], "TAPE") if quote else (candle, "CANDLE")
     if fill is None or level is None:
         return None
@@ -342,16 +345,22 @@ def stop_slippage(close_ev: dict | None, stop, entry, risk, side: str, lot_size,
 TOUCH_NO_QUOTE = "TOUCH_NO_QUOTE"   # the plain label of finding 8: "touch, no quote"
 
 
-def target_fill(close_ev: dict, side: str, symbol: str | None, tape) -> tuple[float | None, str, str | None]:
+def target_fill(close_ev: dict, side: str, symbol: str | None, tape,
+                bar_minutes: int = 1) -> tuple[float | None, str, str | None]:
     """T-3132 (finding 8): (price, basis, label) of a target exit. A target counts at its level only when a recorded bid in
     its bar reached it (TAPE_BID_TOUCH). Quotes in the bar that never bid there: the first bid after the bar, whatever it
-    is (TAPE_BID_AFTER). No quote in the bar, or none after it to price from: the level on a candle touch, labelled
-    'touch, no quote' (TOUCH_NO_QUOTE). Queue position cannot be known from these quotes."""
+    is (TAPE_BID_AFTER, labelled with that quote's time). No quote in the bar, or none after it to price from: the level
+    on a candle touch, labelled 'touch, no quote' (TOUCH_NO_QUOTE). Queue position cannot be known from these quotes.
+    T-3893 (live 17 Nov 2026: a target hit at 846.4, stamped 10:20, filled 800.1): the event is stamped at the END of the
+    bar it was walked on, and that bar is ``bar_minutes`` long (idea_rows.bar_minutes: 5 minutes for a stock-option or My
+    strategy idea, 15 for a stock). Only the bar's last minute was read, so a target reached early in a 5-minute bar found
+    no bid at its level and took the first bid after the bar, far below. The whole bar is read now."""
     level, at = to_float(close_ev.get("price")), parse_aware(close_ev.get("at"))
     if tape is None or not symbol or level is None or at is None:
         return level, TOUCH_NO_QUOTE, "touch, no quote"
     key, sign = _sell_key(side), 1 if side == "BUY" else -1
-    bids = [p for p in (to_float((q.get("leg") or {}).get(key)) for q in tape.quotes_between(symbol, at - timedelta(minutes=1), at))
+    bids = [p for p in (to_float((q.get("leg") or {}).get(key))
+                        for q in tape.quotes_between(symbol, at - timedelta(minutes=bar_minutes), at))
             if p is not None and p > 0]
     if not bids:
         return level, TOUCH_NO_QUOTE, "touch, no quote"
@@ -360,19 +369,23 @@ def target_fill(close_ev: dict, side: str, symbol: str | None, tape) -> tuple[fl
     for quote in tape.quotes_between(symbol, at, at + timedelta(seconds=STOP_TAPE_WINDOW_S)):
         price = to_float((quote.get("leg") or {}).get(key))
         if price is not None and price > 0:
-            return price, "TAPE_BID_AFTER", None
+            recorded = parse_aware((quote.get("replay") or {}).get("recorded_at"))
+            when = f" ({recorded.astimezone(IST):%H:%M:%S})" if recorded is not None else ""
+            return price, "TAPE_BID_AFTER", f"no recorded bid reached the target in its bar: the first bid after it{when}"
     return level, TOUCH_NO_QUOTE, "touch, no quote"
 
 
-def exit_fill(close_ev: dict | None, side: str, symbol: str | None, slip: dict | None, tape) -> dict:
+def exit_fill(close_ev: dict | None, side: str, symbol: str | None, slip: dict | None, tape,
+              bar_minutes: int = 1) -> dict:
     """T-3132: the ONE exit price of a closed idea on the recorded quotes: {price, basis, label}. Every screen and the paper
-    ledger read this, so one trade has one exit. A stop on the tape, a target by its bid, any other exit at its candle."""
+    ledger read this, so one trade has one exit. A stop on the tape, a target by its bid, any other exit at its candle.
+    ``bar_minutes``: the length of the bar the closing event was walked on (T-3893)."""
     if close_ev is None:
         return {"price": None, "basis": None, "label": None}
     if slip and slip.get("basis") == "TAPE":
         return {"price": to_float(slip.get("fill")), "basis": "TAPE", "label": None}
     if str(close_ev.get("type") or "").startswith("TARGET"):
-        price, basis, label = target_fill(close_ev, side, symbol, tape)
+        price, basis, label = target_fill(close_ev, side, symbol, tape, bar_minutes)
         return {"price": price, "basis": basis, "label": label}
     return {"price": to_float(close_ev.get("price")), "basis": "CANDLE", "label": None}
 
@@ -482,9 +495,12 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
                                               "horizon": idea.get("horizon"), OVERNIGHT_GAP_ENTRY: gap_entry,
                                               "lane_ask": lane_ask_entry({"events": events})}, tape)
     in_quoted = fill_basis in QUOTED_ENTRY
+    from ideas.ideas.idea_rows import bar_minutes   # T-3893: the bar the idea's events were walked on (1, 5 or 15 min)
+    walked = bar_minutes(idea.get("family"), idea.get("kind"))
     slippage = (stop_slippage(close_ev, stop, entry, risk, side, lot_size, contract.get("tradingsymbol"), tape,
-                              stored.get("mae_r")) if settled else None)
-    out_fill = exit_fill(close_ev, side, contract.get("tradingsymbol"), slippage, tape) if settled else exit_fill(None, side, None, None, None)
+                              stored.get("mae_r"), walked) if settled else None)
+    out_fill = (exit_fill(close_ev, side, contract.get("tradingsymbol"), slippage, tape, walked) if settled
+                else exit_fill(None, side, None, None, None))
     at_in, at_out = entry_ev["at"] if entry_ev else None, close_ev["at"] if close_ev else None
     base = _session_base(at_in)
 
