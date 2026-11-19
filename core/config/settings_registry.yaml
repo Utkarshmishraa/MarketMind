@@ -11929,6 +11929,118 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: Operations values (cache and look intervals); no market claim.
+- id: data.changes_tiers
+  group: data
+  source:
+    kind: yaml
+    file: core/config/changes.yaml
+    path: tiers
+  default:
+    weights:
+      position: 3.0
+      watch: 2.0
+      market: 1.0
+    magnitude_cap: 2.0
+  label: 'What changed: tier weights'
+  meaning: 'How much a line about your position, a name you watch or the market counts in the feed''s order, and the cap on a line''s size so a big market move never outranks the smallest position line. Information only.'
+  unit: block
+  range: see keys
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: ideas/changes/ (feed lines and display only; no alert, gate or size reads it)
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3755 (19 Nov 2026): first pre-registered choices; no primary source publishes cut-offs for what changed and none is replayed yet. The feed''s own grading (followed against time-matched ordinary minutes, shown with n) is read before any change.'
+- id: data.changes_feed
+  group: data
+  source:
+    kind: yaml
+    file: core/config/changes.yaml
+    path: feed
+  default:
+    dedupe_minutes: 30
+    pinned: 5
+    headline_max_chars: 90
+    default_limit: 50
+  label: 'What changed: feed shape'
+  meaning: 'Minutes the same change is not said again (unless it reversed), how many lines are pinned, the longest headline and the default list length.'
+  unit: block
+  range: see keys
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: ideas/changes/ (feed lines and display only; no alert, gate or size reads it)
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3755 (19 Nov 2026): first pre-registered choices; no primary source publishes cut-offs for what changed and none is replayed yet. The feed''s own grading (followed against time-matched ordinary minutes, shown with n) is read before any change.'
+- id: data.changes_record
+  group: data
+  source:
+    kind: yaml
+    file: core/config/changes.yaml
+    path: record
+  default:
+    min_n: 40
+    fold_below_lift: 1.0
+    fold_after_n: 100
+  label: 'What changed: record thresholds'
+  meaning: 'A class''s record counts in the order only from min_n graded lines; a class whose lift stays under fold_below_lift after fold_after_n lines is folded away (never silenced).'
+  unit: block
+  range: see keys
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: ideas/changes/ (feed lines and display only; no alert, gate or size reads it)
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3755 (19 Nov 2026): first pre-registered choices; no primary source publishes cut-offs for what changed and none is replayed yet. The feed''s own grading (followed against time-matched ordinary minutes, shown with n) is read before any change.'
+- id: data.changes_grading
+  group: data
+  source:
+    kind: yaml
+    file: core/config/changes.yaml
+    path: grading
+  default:
+    horizon_minutes: 30
+    range_percentile: 70
+  label: 'What changed: grading'
+  meaning: 'A change followed when the price closed beyond its entry in its direction by more than the time-of-day move threshold (range_percentile) within horizon_minutes; compared with time-matched ordinary minutes.'
+  unit: block
+  range: see keys
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: ideas/changes/ (feed lines and display only; no alert, gate or size reads it)
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3755 (19 Nov 2026): first pre-registered choices; no primary source publishes cut-offs for what changed and none is replayed yet. The feed''s own grading (followed against time-matched ordinary minutes, shown with n) is read before any change.'
+- id: data.changes_detectors
+  group: data
+  source:
+    kind: yaml
+    file: core/config/changes.yaml
+    path: detectors
+  default:
+    level_break:
+      full_size_pct: 0.3
+    range_unusual:
+      window_minutes: 15
+      percentile: 90
+    vix_jump:
+      window_minutes: 15
+      percentile: 90
+  label: 'What changed: detectors'
+  meaning: 'How far past a level counts as a full-size break, and the window and percentile of an unusual 15-minute range and of a jump in India VIX.'
+  unit: block
+  range: see keys
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: ideas/changes/ (feed lines and display only; no alert, gate or size reads it)
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3755 (19 Nov 2026): first pre-registered choices; no primary source publishes cut-offs for what changed and none is replayed yet. The feed''s own grading (followed against time-matched ordinary minutes, shown with n) is read before any change.'
 - id: storage.gate_versions
   group: data
   source:
