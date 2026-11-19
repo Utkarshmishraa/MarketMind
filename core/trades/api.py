@@ -297,8 +297,10 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     app.include_router(workbench_router(Workbench(_strategies, events=ideas_event_risk, day_range=DayRanges(),
                                                   last_close=LastCloses())))  # T-3527: payoff, Greeks, stress, margin (read only)
     from trades.portfolio_risk import PortfolioRisk, portfolio_risk_router
-    app.include_router(portfolio_risk_router(PortfolioRisk(_personal, _strategies, events=ideas_event_risk,
-                                                           last_close=LastCloses())))  # T-3528: portfolio risk, information only
+    _risk = PortfolioRisk(_personal, _strategies, events=ideas_event_risk, last_close=LastCloses())
+    app.include_router(portfolio_risk_router(_risk))  # T-3528: portfolio risk, information only
+    from trades.scenario import scenario_router
+    app.include_router(scenario_router(_risk))  # T-3771: your open book under a chosen gap, IV change or days passing (SIMULATED)
     from trades.kite_calcs import kite_calcs_router
     app.include_router(kite_calcs_router())  # T-3397: the charges check and your Kite alerts (market-data reads, read only)
 

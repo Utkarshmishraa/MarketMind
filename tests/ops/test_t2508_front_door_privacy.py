@@ -168,6 +168,7 @@ def test_the_personal_reads_are_private_at_their_new_addresses():
                    "/api/trades/personal/view",   # T-3271: the Trades page's one prepared read (analytics went with the old page)
                    "/api/trades/personal/record",   # T-3760: your record per kind of trade (your own figures)
                    "/api/trades/manual-trades",
+                   "/api/trades/personal/portfolio-risk/scenario",   # T-3771: your open book under a chosen move (SIMULATED)
                    "/api/trades/personal/strategies",   # T-3525
                    "/api/trades/personal/strategy-workbench",   # T-3527: your strategies' payoff, Greeks, stress, margin
                    "/api/trades/risk-day", "/api/ideas/risk-day", "/api/ideas/risk-budget",
