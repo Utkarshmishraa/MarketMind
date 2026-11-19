@@ -152,7 +152,8 @@ def release_lease(conn: sqlite3.Connection, holder: str, now: datetime) -> None:
 
 # T-3609 (audit 14 Nov: a re-fetch rewrote a story's publish time and text): what the story said when first stored is
 # kept; a later version of a report lives in aiad.news.history (news_observations), never over the original.
-ORIGINAL_FIELDS = ("source_id", "url", "title", "publisher", "published_at", "summary", "topic", "provider_sentiment")
+ORIGINAL_FIELDS = ("source_id", "url", "title", "publisher", "published_at", "summary", "topic", "provider_sentiment",
+                   "provider_category")
 
 
 def provider_links(story: dict) -> list[dict]:

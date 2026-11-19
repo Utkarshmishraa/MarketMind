@@ -661,11 +661,47 @@ def create_app(
         try:
             conn = news_store.connect()
             try:
-                return {"store_status": "OK", **drishti_intel.view(conn, datetime.now(UTC), days=days)}
+                now = datetime.now(UTC)
+                body = drishti_intel.view(conn, now, days=days)
+                from aiad.news import drishti_reads
+                if body.get("status") != "EMPTY" and days == drishti_reads.RECORD_DAYS:   # T-4119: the record the reads quote
+                    drishti_reads.save_record(conn, body, now)
+                return {"store_status": "OK", **body}
             finally:
                 conn.close()
         except sqlite3.Error as exc:
             return {"store_status": "UNAVAILABLE", "schema": drishti_intel.SCHEMA, "label": drishti_intel.LABEL,
+                    "reason": _news_unreadable(exc)}
+
+    @app.get("/v1/news/drishti/reads")
+    def news_drishti_reads(symbols: str, days: int = 3, aggregate: bool = False,
+                           client: str = Depends(client_guard)) -> dict:
+        """T-4119: the Drishti sentiment read of each asked company (comma list, at most 400) and, with ``aggregate``, of
+        their distinct stories together (an index's members): counts by provider label, newest, recency-weighted score,
+        the stored company facts (results, calls, filings, block deals) and the MEASURED value of the labels (the News ›
+        Drishti table's verdict: edge / no edge / too early). Stored data only: 0 credits, no Kite call. Information only."""
+        import re
+        import sqlite3
+        from datetime import UTC, datetime
+
+        from aiad.news import drishti_intel, drishti_reads
+        from aiad.news import store as news_store
+
+        require_capability(client, "news/read")
+        names = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+        if not names or len(names) > drishti_reads.MAX_SYMBOLS or not all(re.fullmatch(r"[A-Z0-9&\-]{1,30}", s) for s in names):
+            raise HTTPException(status_code=422, detail="symbols must be 1 to 400 NSE symbols, comma separated")
+        if not 1 <= days <= 30:
+            raise HTTPException(status_code=422, detail="days must be 1 to 30")
+        try:
+            conn = news_store.connect()
+            try:
+                return {"store_status": "OK", **drishti_reads.reads(conn, datetime.now(UTC), names, days=days,
+                                                                    aggregate=aggregate)}
+            finally:
+                conn.close()
+        except sqlite3.Error as exc:
+            return {"store_status": "UNAVAILABLE", "schema": drishti_reads.SCHEMA, "label": drishti_intel.LABEL,
                     "reason": _news_unreadable(exc)}
 
     @app.get("/v1/news/event_classes")
