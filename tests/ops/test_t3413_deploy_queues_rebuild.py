@@ -18,6 +18,15 @@ if str(ROOT / "core") not in sys.path:
 
 from backtest.core import stale_check  # noqa: E402
 from jobs import loop  # noqa: E402
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _rebuild_on_deploy_switch_on(monkeypatch):
+    """Owner 19 Nov 2026: batches.yaml ships loop.stale_rebuild.on_deploy false; these tests check the plan that applies
+    with the switch ON (the other path: jobs/tests/test_owner_19nov_rebuild_switch.py)."""
+    import dataclasses
+    monkeypatch.setattr(loop, "SCHEDULE", dataclasses.replace(loop.SCHEDULE, rebuild_on_deploy=True))
 
 IST = loop.IST
 SAT = date(2026, 10, 17)            # not a session: no slot, no freeze

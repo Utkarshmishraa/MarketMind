@@ -135,7 +135,14 @@ loop:
   # session day a request still waiting starts with the normal pool so the morning is ready; (c) a request made after the
   # cut-off on a session day waits for the after-close chain, whose backtest_stale_rebuild rebuilds and clears it. A day
   # with no session: the quiet rule alone. UNCALIBRATED (lead default 17 Nov 2026, awaiting the owner).
-  stale_rebuild: {quiet_minutes: 120, quiet_workers: 4, not_after_ist: "CM_CAS.open-180m"}
+  # Owner 19 Nov 2026 ("the backtest rebuild must not trigger after each deploy ... it should run just once a day or in
+  # 2 days, when data changes"): on_deploy is the interim switch. false = a version change never starts a heavy rebuild by
+  # itself: the deploy still records that the rules changed (stale_check --request), but the loop does not start the queued
+  # rebuild, the after-close backtest_stale_rebuild and the nightly backtest_run skip the version-mismatch recompute (one
+  # plain line each) and the previous results stay served, labelled with the build they are for. The owner starts the
+  # rebuild by hand: python -m backtest.core.stale_check --rebuild --force (docs/COMMANDS.md). UNCALIBRATED (owner decision
+  # 19 Nov 2026; the rule for "once a day or in 2 days, when data changes" follows).
+  stale_rebuild: {on_deploy: false, quiet_minutes: 120, quiet_workers: 4, not_after_ist: "CM_CAS.open-180m"}
 
 # Job fields:
 #   name               unique id (state key)

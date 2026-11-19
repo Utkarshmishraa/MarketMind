@@ -22,6 +22,8 @@ def test_the_setting_names_one_date_only(monkeypatch):
 
 
 def test_on_that_date_the_rebuild_neither_refuses_nor_stops_at_the_session_start(monkeypatch):
+    import dataclasses   # owner 19 Nov 2026: the shipped on_deploy switch is false; this is the plan with it on
+    monkeypatch.setattr(loop, "SCHEDULE", dataclasses.replace(loop.SCHEDULE, rebuild_on_deploy=True))
     monkeypatch.setenv(shared.session.REBUILD_IN_SESSION_ENV, "2026-11-18")
     assert stale_check.in_live_window(SESSION_NOON) is False
     assert stale_check.seconds_until_live_window(datetime(2026, 11, 18, 7, 30, tzinfo=IST)) is None

@@ -139,6 +139,8 @@ class LoopSchedule:
     rebuild_quiet_minutes: int = 0
     rebuild_quiet_workers: int = 0
     rebuild_not_after: str | None = None
+    # Owner 19 Nov 2026: false = a version change never starts a heavy rebuild by itself (loop.stale_rebuild.on_deploy)
+    rebuild_on_deploy: bool = True
 
     def rebuild_cutoff_on(self, day: date) -> time | None:
         """Owner 17 Nov 2026: ``day``'s morning cut-off for a waiting rebuild in its era; None when no era covers it."""
@@ -265,18 +267,22 @@ def _loop_schedule(raw) -> LoopSchedule | None:
     return schedule
 
 
-_REBUILD_KEYS = ("quiet_minutes", "quiet_workers", "not_after_ist")
+_REBUILD_KEYS = ("on_deploy", "quiet_minutes", "quiet_workers", "not_after_ist")
 
 
 def _rebuild_schedule(raw) -> dict:
-    """Owner 17 Nov 2026: loop.stale_rebuild {quiet_minutes, quiet_workers, not_after_ist}: the cut-off is a schedule
+    """Owner 17 Nov 2026: loop.stale_rebuild {on_deploy, quiet_minutes, quiet_workers, not_after_ist}: on_deploy (owner
+    19 Nov 2026) is a true / false switch; the cut-off is a schedule
     anchor (resolved per day through shared.session, never a clock time), before the day hold on today's era."""
     if not isinstance(raw, dict) or set(raw) != set(_REBUILD_KEYS):
         raise ConfigError(f"loop.stale_rebuild: {{{', '.join(_REBUILD_KEYS)}}}")
     cutoff = _spec(raw["not_after_ist"], "loop.stale_rebuild.not_after_ist")
     if not shared.session.is_anchor(cutoff):
         raise ConfigError("loop.stale_rebuild.not_after_ist: a schedule anchor (e.g. CM_CAS.open-180m), never a clock time")
-    return {"rebuild_quiet_minutes": _bounded(raw["quiet_minutes"], "stale_rebuild.quiet_minutes", 0, 720),
+    if not isinstance(raw["on_deploy"], bool):
+        raise ConfigError("loop.stale_rebuild.on_deploy: true or false")
+    return {"rebuild_on_deploy": raw["on_deploy"],
+            "rebuild_quiet_minutes": _bounded(raw["quiet_minutes"], "stale_rebuild.quiet_minutes", 0, 720),
             "rebuild_quiet_workers": _bounded(raw["quiet_workers"], "stale_rebuild.quiet_workers", 1, 32),
             "rebuild_not_after": cutoff}
 

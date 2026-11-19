@@ -138,6 +138,20 @@ Rules that keep tripping agents:
   Name the test files of the change; `mm guards` / `mm impact` hold a heavy-run slot and are let through. No override.
 - **One gate at a time, and no load tests during it:** timing tests fail under extra load.
 
+## Backtest rebuild by hand (owner 19 Nov 2026)
+
+Owner, 19 Nov 2026: "the backtest rebuild must not trigger after each deploy; it is a heavy process ... it should run just once a day or in 2 days, when data changes". Interim switch `core/config/batches.yaml` `loop.stale_rebuild.on_deploy: false` (registry `ops.deploy_rebuild_wait`, UNCALIBRATED). With it false a code or config version change starts no heavy rebuild by itself: the deploy still queues the request (System says the results are for the older build), the jobs loop does not start it, `backtest_stale_rebuild` (after-close) and `backtest_run` (nightly) each print one line naming the switch and exit 0, and the previous results stay in use, labelled with the build they are for (entry checks show them as "previous build"). New data days are not added to the stored results until the rebuild runs. The owner decides when to rebuild (for example Saturday), off-market, with:
+
+```powershell
+# a full rebuild of the stored results for this code (about 20 minutes to hours; refused inside market hours; one at a time; resumable)
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.core.stale_check --rebuild --force"
+# report only (CURRENT or STALE and what changed; starts nothing)
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.core.stale_check"
+# Tests (WSL, from core): pytest jobs/tests/test_owner_19nov_rebuild_switch.py
+```
+
+To go back to a rebuild after every deploy set `on_deploy: true` (then the quiet-spell rules of `ops.deploy_rebuild_wait` apply).
+
 ## Backtest 1-minute bars for a span (T-3225)
 
 The backtest's own 1-minute store (`data/backtest/minute/<SYMBOL>/<year>.json.gz` + `meta.json` "asked"), which the research tools read (`backtest.tools.groww_orb_replication`), fills over any span with the night fetch's own code: only the sessions the store has not asked, in windows under the Kite cap, recorded after each window (resumable).

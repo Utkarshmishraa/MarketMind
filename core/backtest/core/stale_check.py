@@ -5,6 +5,12 @@ market is closed.
     python -m backtest.core.stale_check            report: CURRENT / STALE (exit 0 / 3)
     python -m backtest.core.stale_check --rebuild  STALE and outside the live window: run the gate rebuild
     python -m backtest.core.stale_check --request  STALE: queue a rebuild for the jobs scheduler (exit 3), start nothing
+    python -m backtest.core.stale_check --rebuild --force  the owner's hand start (owner 19 Nov 2026): rebuilds although
+                                                   batches.yaml loop.stale_rebuild.on_deploy is false; still never in market hours
+
+Owner 19 Nov 2026 ("the backtest rebuild must not trigger after each deploy"): with ``loop.stale_rebuild.on_deploy`` false,
+``--rebuild`` without ``--force`` on results that exist for an older build prints one line and exits 0, and the jobs loop
+does not start a queued request; ``--request`` still records that the rules changed.
 
 T-3413: the deploy (deploy/docker/Run-Docker.ps1 -Action up) only queues the rebuild (``--request``: one request file,
 <data root>/backtest/rebuild_request.json); the jobs scheduler loop (jobs.loop) runs it as the backtest_stale_rebuild
@@ -521,6 +527,25 @@ def live_window_clock(seconds: float | None, now: datetime | None = None) -> str
     return (local + timedelta(seconds=seconds)).strftime("%H:%M")
 
 
+def rebuild_on_deploy() -> bool:
+    """Owner 19 Nov 2026: batches.yaml loop.stale_rebuild.on_deploy. False = a version change never starts a heavy rebuild
+    by itself (the after-close job and the nightly run skip it; only ``--rebuild --force`` by hand runs it). An unreadable
+    config reads False: no heavy work on a guess (the jobs container refuses to start on an invalid one anyway)."""
+    try:
+        from jobs.jobs import load_loop_schedule
+        return bool(load_loop_schedule().rebuild_on_deploy)
+    except Exception:  # noqa: BLE001 - unreadable config: never start the heavy rebuild on an unknown switch
+        return False
+
+
+def skip_line(built_for: str | None, version: str) -> str:
+    """The one plain line a scheduled step prints when the switch is off and the stored results are for an older build."""
+    return (f"backtest rebuild skipped: the stored results are for version {built_for}, this code computes {version}, and "
+            "batches.yaml loop.stale_rebuild.on_deploy is false, so a version change starts no rebuild by itself; the "
+            "previous results stay in use, labelled with that version; run it by hand when you decide: "
+            "python -m backtest.core.stale_check --rebuild --force")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--rebuild", action="store_true", help="rebuild the gate cache when stale and the market is closed")
@@ -528,6 +553,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="worker processes for the rebuild (cli run --workers; T-1358: the after-close job uses 1)")
     parser.add_argument("--request", action="store_true",
                         help="STALE: queue the rebuild for the jobs scheduler instead of running it (T-3413: the deploy)")
+    parser.add_argument("--force", action="store_true",
+                        help="owner 19 Nov 2026: rebuild by hand although batches.yaml loop.stale_rebuild.on_deploy is false")
     args = parser.parse_args(argv)
     run_args = ["run", "--gate"] + (["--workers", str(args.workers)] if args.workers else [])
     s = status()
@@ -547,6 +574,10 @@ def main(argv: list[str] | None = None) -> int:
         return 3
     if not args.rebuild:
         return 3
+    if not args.force and s.get("built_for") is not None and not rebuild_on_deploy():
+        # owner 19 Nov 2026: results exist (for an older build): serve them, start nothing heavy; no cache at all builds
+        print(skip_line(s["built_for"], s["version"]), flush=True)
+        return 0
     import logging
     from shared.observability.client import configure
     # T-3417: the rebuild's start / heartbeat / finish lines reach docker logs and the Logs page; only in a process of

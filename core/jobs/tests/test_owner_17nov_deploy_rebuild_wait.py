@@ -16,6 +16,14 @@ from backtest.core import incremental, stale_check
 from jobs import loop
 from jobs.jobs import CONFIG_PATH, ConfigError, parse_config
 
+
+@pytest.fixture(autouse=True)
+def _rebuild_on_deploy_switch_on(monkeypatch):
+    """Owner 19 Nov 2026: batches.yaml ships loop.stale_rebuild.on_deploy false; these tests check the plan that applies
+    with the switch ON (the other path: jobs/tests/test_owner_19nov_rebuild_switch.py)."""
+    import dataclasses
+    monkeypatch.setattr(loop, "SCHEDULE", dataclasses.replace(loop.SCHEDULE, rebuild_on_deploy=True))
+
 IST = loop.IST
 SAT = date(2026, 10, 17)            # not a session: the quiet rule alone, no freeze
 FRI = date(2026, 10, 16)            # a trading day: cut-off CM_CAS.open-180m = 06:15, chain 16:00
@@ -126,10 +134,10 @@ def test_the_waiting_line_is_logged_once_per_plan():
     assert loop.request_time({"requested_at": "junk"}) is None
 
 
-@pytest.mark.parametrize("value", [{"quiet_minutes": 120, "quiet_workers": 4, "not_after_ist": "06:15"},
-                                   {"quiet_minutes": 120, "quiet_workers": 0, "not_after_ist": "CM_CAS.open-180m"},
-                                   {"quiet_minutes": 120, "quiet_workers": 4, "not_after_ist": "CM_CAS.open-10m"},
-                                   {"quiet_minutes": 120, "quiet_workers": 4}, None])
+@pytest.mark.parametrize("value", [{"on_deploy": True, "quiet_minutes": 120, "quiet_workers": 4, "not_after_ist": "06:15"},
+                                   {"on_deploy": True, "quiet_minutes": 120, "quiet_workers": 0, "not_after_ist": "CM_CAS.open-180m"},
+                                   {"on_deploy": True, "quiet_minutes": 120, "quiet_workers": 4, "not_after_ist": "CM_CAS.open-10m"},
+                                   {"on_deploy": True, "quiet_minutes": 120, "quiet_workers": 4}, None])
 def test_an_invalid_rebuild_wait_refuses_startup(value, monkeypatch):
     import jobs.jobs as jobs_module
     thu = datetime(2026, 10, 15, 12, 0, tzinfo=IST)

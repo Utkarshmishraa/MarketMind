@@ -493,13 +493,22 @@ def due_actions(now: datetime, state: LoopState, retry=None,
     return actions
 
 
+REBUILD_OFF_LINE = ("backtest results are from the previous build and stay in use, labelled; a deploy no longer starts "
+                    "the rebuild (loop.stale_rebuild.on_deploy is false): run it by hand when you decide, "
+                    "python -m backtest.core.stale_check --rebuild --force (off-market)")
+
+
 def rebuild_plan(now: datetime, requested_at: datetime) -> tuple[bool, int | None, str]:
     """Owner 17 Nov 2026: whether a deploy's waiting rebuild starts at ``now`` (start, its pool: the quiet workers or
     None for the normal pool, and the plain line the jobs log shows). On a session day (``session_day``) from the morning
     cut-off (loop.stale_rebuild.not_after_ist, shared.session) to the first batch slot: a request made before the cut-off
     starts with the normal pool before the day hold, any other waits for the after-close chain. Otherwise (the night,
-    or a day with no session): the quiet rule, once the request is ``quiet_minutes`` old (a new deploy restarts it)."""
+    or a day with no session): the quiet rule, once the request is ``quiet_minutes`` old (a new deploy restarts it).
+    Owner 19 Nov 2026: with ``loop.stale_rebuild.on_deploy`` false it never starts (the request is only a record that the
+    rules changed); the owner runs ``stale_check --rebuild --force`` by hand."""
     now, requested_at = now.astimezone(IST), requested_at.astimezone(IST)
+    if not SCHEDULE.rebuild_on_deploy:   # owner 19 Nov 2026: loop.stale_rebuild.on_deploy false: only a hand-started rebuild
+        return False, None, REBUILD_OFF_LINE
     if shared.session.rebuild_in_session_today(now):   # owner 18 Nov 2026: today's dated exception, the full pool now
         return True, None, "backtest results are from the previous build; the rebuild runs now (the owner's exception for today)"
     today, quiet = now.date(), timedelta(minutes=SCHEDULE.rebuild_quiet_minutes)

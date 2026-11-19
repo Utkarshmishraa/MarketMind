@@ -219,12 +219,37 @@ def _single_flight(cli_args: list[str], session: date | None, budget: float, *, 
     return main(cli_args)
 
 
+def skip_version_recompute() -> bool:
+    """Owner 19 Nov 2026 ("the backtest rebuild must not trigger after each deploy"): the nightly step with
+    batches.yaml loop.stale_rebuild.on_deploy false and results that exist for an OLDER build does nothing: a version
+    change means every changed family's replay is recomputed (the heavy rebuild), and the switch says a version change
+    starts none by itself. One plain line, the batch result (nothing expected), True. No cache at all, results for this
+    build, or the switch on: False (the run goes on as before). Never raises: an unreadable status runs as before."""
+    try:
+        from backtest.core import stale_check
+        s = stale_check.status()
+        if s["state"] != "STALE" or s.get("built_for") is None or stale_check.rebuild_on_deploy():
+            return False
+        line = stale_check.skip_line(s["built_for"], s["version"])
+    except Exception:  # noqa: BLE001 - unknown state: the run goes on as before, never a silent skip
+        return False
+    print(line, flush=True)
+    from shared.contracts.batch_result import report
+    report(0, 0, 0, detail=line, version_mismatch_skipped=True)
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--session", help="the batch session (YYYY-MM-DD) the results must be current through")
     parser.add_argument("--wait-minutes", type=float, default=None,
                         help="wait at most this long for another run's lock (default: the chain's wait budget)")
+    parser.add_argument("--force", action="store_true",
+                        help="owner 19 Nov 2026: replay although the results are for an older build and "
+                             "batches.yaml loop.stale_rebuild.on_deploy is false")
     args, rest = parser.parse_known_args(argv)
+    if not args.force and skip_version_recompute():
+        return 0
     budget = args.wait_minutes * 60.0 if args.wait_minutes is not None else budget_seconds()
     session = date.fromisoformat(args.session) if args.session else None
     return run(["run", *rest], session, budget)
