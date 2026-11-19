@@ -24,6 +24,7 @@ from typing import Any
 from shared.contracts import event_risk as er
 from shared.contracts import strategy_math as sm
 from shared.contracts.kite_names import is_index
+from shared.contracts.kite_session import account_meta
 from trades.personal_rules import _fmt_rupees
 
 MARGIN_AFTER_UNKNOWN = ("Kite's margin calculator prices the market now only: the margin at the moved price is not "
@@ -89,9 +90,12 @@ def drivers(unders: dict[str, dict], by_id: dict[str, dict], betas: dict[str, di
 
 
 def margin_after(margins: dict[str, dict], worst: dict | None) -> dict:
-    """Margin now (all accounts) against the funds needed after the worst move; unknown stays unknown."""
+    """Margin now (all accounts) against the funds needed after the worst move; unknown stays unknown.
+    T-3811 (live 19 Nov, Account A: "margin now not read (primary: ...)"): an account whose margin is not read is
+    named by its served name (the block's ``account``, kite_session.account_meta), never by its internal id."""
     blocks = list(margins.values())
-    not_ok = [f"{acc}: {m.get('reason') or m.get('state') or 'not read'}" for acc, m in margins.items()
+    who = lambda acc, m: (m.get("account") or {}).get("label") or account_meta(acc)["label"]   # noqa: E731
+    not_ok = [f"{who(acc, m)}: {m.get('reason') or m.get('state') or 'not read'}" for acc, m in margins.items()
               if m.get("state") != "ok" or m.get("margin") is None]
     now = None if not blocks or not_ok else round(sum(float(m["margin"]) for m in blocks), 2)
     loss = None if worst is None else float(worst["loss"])

@@ -11,7 +11,7 @@ from typing import Any
 from shared.contracts import kite_session
 from shared.contracts.kite_session import account_meta, book_account, item_account
 from shared.contracts.session_date import IST
-from trades import view_file, view_lines
+from trades import fills_basis, view_file, view_lines
 from trades.personal_config import tracked_tag
 from trades.personal_rules import _parse
 from shared.contracts.numeric import parse_number
@@ -65,6 +65,31 @@ def _next_target(item: dict, ltp: float | None, stop: float | None = None) -> fl
     return (min(ahead, key=lambda t: s * t) if ahead else numbered[-1][1])
 
 
+def pnl_unknown(item: dict, ltp: float | None) -> str | None:
+    """Why an open row has no P&L, None when it has one. T-4013 (live 19 Nov: "No price read yet" beside "Now 208.20
+    live"): with a price, the missing part is the trade's fills (its entry is then Kite's blended average, shown as
+    the labelled estimate), never the price."""
+    if parse_number(item.get("pnl")) is not None:
+        return None
+    if ltp is None:
+        return "No price read yet, so no P&L."
+    return ("Your Kite fills for this trade are not read yet, so its P&L from your fills is not known; the estimate "
+            "uses your Kite average entry.")
+
+
+def open_unknown(items: list[dict]) -> str | None:
+    """T-4013: why an account's Open P&L is not known, naming the positions (the first three), for the page."""
+    lines = []
+    for item in items:
+        if parse_number(item.get("pnl")) is None:
+            name = item.get("name") or item.get("tradingsymbol") or "A position"
+            lines.append(f"{name}: {'no price read yet' if now_block(item)['price'] is None else 'its Kite fills are not read yet'}")
+    if not lines:
+        return None
+    more = len(lines) - 3
+    return "; ".join(lines[:3]) + (f"; and {more} more" if more > 0 else "") + "."
+
+
 def open_row(item: dict) -> dict:
     now = now_block(item)
     risk = item.get("risk_now") or {}
@@ -92,7 +117,7 @@ def open_row(item: dict) -> dict:
             "product": item.get("product"), "qty": parse_number(item.get("quantity")), "lots": parse_number(item.get("lots")),
             "entry": parse_number(item.get("avg_price")), "now": now, "pnl": parse_number(item.get("pnl")),
             "pnl_pct": parse_number(item.get("pnl_pct")),
-            "pnl_help": None if parse_number(item.get("pnl")) is not None else "No price read yet, so no P&L.",
+            "pnl_help": pnl_unknown(item, now["price"]),
             # T-4031: targets under the average after adds: the next target is the first one past the average
             "stop": stop, "target": None if expired else (
                 parse_number(verdict.get("next_target")) if verdict.get("reason") == "TARGETS_UNDER_AVERAGE"
@@ -135,7 +160,7 @@ def closed_row(item: dict) -> dict:
             "r": parse_number(item.get("r_net")) if parse_number(item.get("r_net")) is not None else parse_number(item.get("r_multiple")),
             "entry_at": item.get("entry_at"), "exit_at": item.get("exit_at"), "day": _ist_day(item.get("exit_at")),
             "word": word,
-            "help": None if net is not None else (item.get("net_since_entry_reason") or "Its fills were not read."),
+            "help": None if net is not None else closed_unknown(item, entry, exit_),
             # owner 11 Nov 2026: the old list's Rule broken and No stop chips count these
             "broken": [c.get("label") or c.get("id") for c in ((item.get("review") or {}).get("checks") or [])
                        if isinstance(c, dict) and c.get("status") == "BROKEN"],
@@ -143,6 +168,20 @@ def closed_row(item: dict) -> dict:
             "gtt": (item.get("gtt_plan") or {}).get("vs"),   # T-3420: You vs the system's shadow GTT plan
             # T-3391: a tracked account's closed leg is labelled and kept out of the book's week
             **({"account": tag} if (tag := tracked_tag(item.get("position_key"))) else {})}
+
+
+def closed_unknown(item: dict, entry: float | None, exit_: float | None) -> str:
+    """Why a closed row has no net. T-4170 (live 19 Nov: "Net not known: ... (entry, exit or quantity unknown)" beside
+    "In 34.00 · Out 30.00 · 275 qty"): when the row shows its In, Out and quantity the missing part is the trade's
+    Kite fills (so its charges and exact result), never those three; the line says so and gives what they come to
+    before charges, labelled an estimate. Any other reason is the tracker's own."""
+    reason = item.get("net_since_entry_reason") or "Its fills were not read."
+    qty = parse_number(item.get("quantity"))
+    if reason != fills_basis.NO_FILLS_PNL_REASON or entry is None or exit_ is None or not qty:
+        return reason
+    gross = round(_sign(item.get("side")) * (exit_ - entry) * abs(qty), 2)
+    return ("its Kite fills were not read, so its charges and exact result are not known. From the In and Out shown: "
+            f"about {'+' if gross >= 0 else '-'}{view_file._money(gross)} before charges (an estimate)")
 
 
 def week_start(session: str) -> date:
@@ -170,11 +209,13 @@ def totals(positions: dict, closed: list[dict], account: str | None = None, kite
     session = view.get("session") or day.get("date")
     net = day.get("day_net") or {}
     mine = [r for r in closed if item_account(r) == account]
-    open_pnls = [parse_number(i.get("pnl")) for i in positions.get("items") or []
-                 if str(i.get("status")).upper() == "OPEN" and item_account(i) == account
-                 and not i.get("expired")]   # committee review 13 Nov 2026: an expired leg is settled, booked, not open
+    open_items = [i for i in positions.get("items") or []
+                  if str(i.get("status")).upper() == "OPEN" and item_account(i) == account
+                  and not i.get("expired")]   # committee review 13 Nov 2026: an expired leg is settled, booked, not open
+    open_pnls = [parse_number(i.get("pnl")) for i in open_items]
     open_now = None if None in open_pnls else round(sum(open_pnls), 2)
-    base = {"label": view.get("words") or "Today", "is_today": view.get("is_today", True), "open": open_now}
+    base = {"label": view.get("words") or "Today", "is_today": view.get("is_today", True), "open": open_now,
+            "open_reason": open_unknown(open_items)}   # T-4013: which position is not known, and what of it
     kite = kite_m2m(kite_read, account, session)   # T-3584: Kite's own m2m first, ours the fallback
     # One won/lost rule everywhere (owner 16 Nov 2026): a closed trade is won or lost by its NET result after
     # charges, counted by tally() over the closed rows; today, the week and the 30-day list differ only in window.

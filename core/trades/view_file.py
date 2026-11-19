@@ -17,7 +17,7 @@ from __future__ import annotations
 from typing import Any
 
 from shared.contracts.numeric import parse_number
-from trades.personal_rules import _fmt_price
+from trades.personal_rules import _fmt_price, under_average
 
 NEAR_EXPIRY_SESSIONS = 3   # an expiry within this many sessions is a chip on the card (the old card's rule)
 EVENTS_KEPT = 20           # the newest events in the file (the rest stay in the trade's record)
@@ -128,13 +128,19 @@ def target_hits(item: dict) -> dict[int, dict]:
 
 def targets(item: dict) -> list[dict]:
     """Each target with the time it was reached (the recorded level hits), so a level reached and left is never shown
-    as still to come."""
+    as still to come. T-4031 (live 19 Nov: "Target 1 reached 09:45 · 183.75" under the 184.61 entry, at a negative
+    net): a target at or under the average entry after adds (personal_rules.under_average, the verdict's rule) carries
+    no 'reached' time, whatever an earlier event recorded; ``under_average`` says why."""
     levels = item.get("levels") if isinstance(item.get("levels"), dict) else {}
     hits = target_hits(item)
+    sign = -1 if str(item.get("side") or "").upper() == "SELL" else 1
     out = []
     for n, value in enumerate(levels.get("targets") or [], start=1):
         price = parse_number(value)
         if price is None:
+            continue
+        if under_average(price, item.get("avg_price"), sign):
+            out.append({"n": n, "price": price, "hit_at": None, "under_average": True})
             continue
         out.append({"n": n, "price": price, "hit_at": (hits.get(n) or {}).get("at")})
     # owner 12 Nov 2026 ("Nifty fut targets are not available"): the targets the rule's extension will add after the

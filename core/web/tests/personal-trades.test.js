@@ -33,7 +33,7 @@ describe('fetchers', () => {
 describe('event names', () => {
   it('says an event type in words, never the raw constant', () => {
     expect(eventName('STOP_HIT')).toBe('Stop hit');
-    expect(eventName('PERSONAL_OPENED')).toBe('Personal opened');   // FT-40: no raw enum names
+    expect(eventName('PERSONAL_OPENED')).toBe('Position opened');   // FT-40: no raw enum names; T-4170: no code word either
     expect(eventName(undefined)).toBe(DASH);
   });
 });

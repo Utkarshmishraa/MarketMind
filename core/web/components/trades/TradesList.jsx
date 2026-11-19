@@ -8,8 +8,9 @@ import SideSection from '@/components/ui/SideSection';
 import {useFold} from '@/components/ui/use-viewer-prefs';
 import {newestTime} from '@/lib/ui-core/viewer-prefs';
 import {rowsOf} from '@/lib/trades-view';
+import {unknownToday} from '@/lib/trade-totals';
 import {Word} from './Help';
-import KiteCheck from './KiteCheck';
+import KiteCheck, {kiteCheckWord} from './KiteCheck';
 import {eventName} from '@/lib/personal-trades';
 import {DASH, amount, changePct, heldText, keepText, nowWords, price, qtyText, shortContract, tone, whenText, wordTone} from './trades-words';
 import {RedChips} from './ListExtras';
@@ -215,6 +216,8 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
     {/* T-2604: until the one view lands the loading line holds the phone's screen, so the arriving list moves nothing in view */}
     {!view ? (error ? null : <p className={`ui-state ${styles.listLoading}`} aria-busy="true" data-testid="part-loading">Reading your trades…</p>) : <>
     {today && parts.open?.state === 'ok' ? (pl => <p className="ui-state" data-tone={pl.tone} role="status" data-testid="plan-line">{pl.text}</p>)(planLine({open: allOpen, groups: parts.open.groups, riskDay})) : null}
+    {/* T-4013: a figure of today that is not known says why here, on the page, never only in a tile's tooltip */}
+    {today ? unknownToday(parts.totals).map(line => <p key={line} className="ui-state" data-tone="act" role="status" data-testid="today-unknown">{line}</p>) : null}
     {/* UI spec TO12: the day's advisory lines are the act-now card at the top of the grid (TradesPage tradesCards) */}
     {today ? <Fold id="trades-open" title={sortByRisk ? 'Open · most at risk first' : 'Open'} count={positions.pairs.length + positions.alone.length} newest={newestTime(open.map(r => r.opened_at))}>
       <PartState part={parts.open} what="your open positions" />
@@ -233,7 +236,7 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
     {today ? <>
       <p className={styles.syncLine}><a className={styles.pill} href="/trades?tab=history" data-testid="history-link">Every closed trade, results and journal: History ›</a></p>
       <details className={styles.listBlock} data-testid="list-kite-check">
-        <summary>Check against Kite{parts.kite?.word ? ` · ${parts.kite.word}` : ''}</summary>
+        <summary>Check against Kite{kiteCheckWord(parts.kite) ? ` · ${kiteCheckWord(parts.kite)}` : ''}</summary>
         <KiteCheck part={parts.kite} />
       </details>
     </> : null}

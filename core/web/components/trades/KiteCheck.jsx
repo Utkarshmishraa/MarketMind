@@ -17,8 +17,20 @@ export function KiteCheckCovers({covers}) {
     {list.length > 1 ? `One check of ${names.join(' and ')} together` : `${names[0]} only`}</p>;
 }
 
+/** T-4039: the words of the card's heading: one check's word, or each account's side by side (Both). */
+export function kiteCheckWord(part) {
+  if (Array.isArray(part?.accounts)) {
+    const words = part.accounts.filter(b => b?.word).map(b => `${b.account ? accountTitle(b.account) + ' ' : ''}${b.word}`);
+    return words.join(' · ');
+  }
+  return part?.word || '';
+}
+
 export default function KiteCheck({part}) {
   if (!part) return <p className="ui-state" aria-busy="true">Reading the check against Kite…</p>;
+  // T-4039: Both = each Kite account's own check, one block after the other (never one mixed total)
+  if (Array.isArray(part.accounts)) return <div data-testid="kite-check-accounts">
+    {part.accounts.map(b => <KiteCheck key={b?.account?.id || b?.account?.label} part={b} />)}</div>;
   const rows = Array.isArray(part.rows) ? part.rows : [];
   return <div data-testid="kite-check" data-state={part.state}>
     <KiteCheckCovers covers={part.covers} />

@@ -259,7 +259,7 @@ def _verdict(p: dict) -> dict | None:
     # a target reached earlier stays reached when the price comes back below it (the recorded TARGET_n_HIT)
     reached = max(sum(1 for t in targets if s * (ltp - t) >= 0), min(hits["targets_hit"], len(targets)))
     avg = parse_number(p.get("avg_price"))
-    if reached > 0 and avg is not None and s * (targets[reached - 1] - avg) <= 0:
+    if reached > 0 and under_average(targets[reached - 1], avg, s):
         return _under_average(p, targets, avg, s, active)
     if targets and reached == len(targets):
         return {"action": "EXIT", "tone": "good", "stop": active, "advised_stop": None, "reason": "ALL_TARGETS",
@@ -282,6 +282,14 @@ def _verdict(p: dict) -> dict | None:
                 "headline": f"Book part at T{reached}; keep the rest with stop {_fmt_price(active)}{advice}{nxt}"}
     return {"action": "HOLD", "tone": None, "stop": active, "advised_stop": None, "reason": "WITHIN_RULES",
             "headline": f"Hold — stop {_fmt_price(active)}" + (f" · T1 {_fmt_price(targets[0])}" if targets else "")}
+
+
+def under_average(target, avg, s: int) -> bool:
+    """T-4031: is ``target`` at or past the average entry ``avg`` on the losing side (side sign ``s``: +1 bought, -1
+    sold)? The ONE rule the verdict, the target alerts (personal_levels) and the ladder's 'reached' mark (view_file)
+    share, so the card, the alert and the ladder can never disagree. An unknown value is False (judged as before)."""
+    target, avg = parse_number(target), parse_number(avg)
+    return target is not None and avg is not None and s * (target - avg) <= 0
 
 
 def _under_average(p: dict, targets: list[float], avg: float, s: int, active: float) -> dict:

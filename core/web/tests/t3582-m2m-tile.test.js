@@ -29,6 +29,7 @@ describe("Today's M2M tile", () => {
       today: {net: 1, open: 0, m2m, is_today: true}, week: WEEK});
     const k = totalsKpis({state: 'ok', accounts: [one('A', 5), one('B', null)]});
     expect(k.filter(t => t.id.startsWith('m2m')).map(t => [t.id, t.label, t.numeric])).toEqual([
-      ['m2m-A', `${M2M_LABEL} · Owner`, 5], ['m2m-B', `${M2M_LABEL} · Mother`, null]]);
+      ['m2m-A', `A: ${M2M_LABEL}`, 5], ['m2m-B', `B: ${M2M_LABEL}`, null]]);   // T-3811 (19 Nov): the account's letter leads
+    expect(k.filter(t => t.id.startsWith('m2m')).map(t => t.help.split('. ')[0])).toEqual(['Owner', 'Mother']);   // its name leads the help
   });
 });

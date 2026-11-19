@@ -179,9 +179,21 @@ export async function syncPersonal(fetcher?: Fetcher): Promise<Served> {
   return call(fetcher, `${trackerBaseUrl()}/api/trades/personal/sync`, { method: 'POST' }, 'Your trade record');
 }
 
-// FT-40: event types are enum names; show words ("Personal opened"), never the raw constant.
+// T-4170 (live 19 Nov: "Personal opened", "Pullback read" as event names on Trades): the kinds whose enum name is a
+// code word, in the page's plain words. "Personal" is the service's name for your own Kite positions; the pullback read
+// is the AI's read of a dip to the 20 EMA line; "MIA" is the old name of the rule engine.
+const EVENT_WORDS: Readonly<Record<string, string>> = Object.freeze({
+  PERSONAL_OPENED: 'Position opened', PERSONAL_CLOSED: 'Position closed', POSITION_ADDED: 'Added to the position',
+  PULLBACK_READ: 'AI read of the dip', PULLBACK_HOLDING: 'AI read: the dip is holding', PULLBACK_FAILING: 'AI read: the dip is failing',
+  PULLBACK_UNCLEAR: 'AI read: the dip is unclear', MIA_STOP_REACHED: 'Rule stop reached', USER_STOP_MOVED: 'You moved the stop',
+  WATCH_LOST: 'Positions not watched', STOP_PRICE_DOUBT: 'Stop price in doubt', TRAIL_MOVED: 'Stop trailed',
+});
+
+// FT-40: event types are enum names; show words ("Stop hit"), never the raw constant.
 export function eventName(type: unknown): string {
   if (!type) return DASH;
+  const known = EVENT_WORDS[String(type).toUpperCase()];
+  if (known) return known;
   const words = String(type).toLowerCase().replace(/_+/g, ' ').trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : DASH;
 }

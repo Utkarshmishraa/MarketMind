@@ -959,6 +959,8 @@ def open_estimate(pos: dict, cfg: dict | None) -> dict | None:
 
 
 OPEN_PNL_BASIS = "open quantity x (LTP - average), FIFO from fills; before charges; lots already sold are not in it"
+# a leg with no fills-based figure (its fills were never read); the Trades view words it for a closed row (T-4170)
+NO_FILLS_PNL_REASON = "no fills-based P&L for this leg (entry, exit or quantity unknown)"
 
 
 def book_figures(realised: float | None, unreal: float | None, before: float | None, closed: bool) -> dict:
@@ -998,7 +1000,7 @@ def pnl_contract(pos: dict, cfg: dict | None, carried: bool, square_off_cfg: dic
     unreal = 0.0 if closed else parse_number(pos.get("unrealised"))
     carry_in = pos.get("carry_in") or None
     before = carry_in.get("realised_before", 0.0) if carry_in else 0.0
-    gross_reason = ("no fills-based P&L for this leg (entry, exit or quantity unknown)" if realised is None
+    gross_reason = (NO_FILLS_PNL_REASON if realised is None
                     else "open P&L unknown (no last price)" if unreal is None
                     else "the realised part booked in an earlier session is unknown (carried leg)" if before is None
                     else None)

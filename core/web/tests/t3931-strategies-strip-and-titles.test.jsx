@@ -66,7 +66,7 @@ describe('T-3931 a card\'s title names its contract', () => {
     expect(new Set(titles).size).toBe(4);
   });
   it('a hedged pair names both legs; legs that name no contract keep the structure\'s words', () => {
-    expect(strategyTitle(ACCOUNT_A.suggestions[0])).toBe('BANKNIFTY · long Jan future + long Jan 60000 Put');
+    expect(strategyTitle(ACCOUNT_A.suggestions[0])).toBe('BANKNIFTY protective put · Jan future + Jan 60000 Put');   // T-4170: the name Open uses
     expect(strategyTitle({underlying: 'NIFTY', structure: 'LONG_CALL + SHORT_CALL', legs: [{leg_key: 'a'}, {leg_key: 'b'}]}))
       .toBe('NIFTY · long call + short call');
   });

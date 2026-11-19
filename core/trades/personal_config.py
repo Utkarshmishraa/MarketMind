@@ -409,11 +409,19 @@ def carry_still_open(row: dict) -> bool:
     5 Nov 2026): ``overnight_quantity`` "Quantity held previously and carried forward over night" stays on the row all
     day, while ``day_sell_quantity`` / ``day_buy_quantity`` are the quantity "sold off from" / "bought and added to the
     position during the day". FIFO (fills_basis) closes the carried lot first, so once the day's exit side reaches the
-    overnight quantity the quantity held now was opened today: not carried. Without the day fields: carried as before."""
+    overnight quantity the quantity held now was opened today: not carried.
+
+    T-4013: the broker's read passes Kite's ``buy_quantity`` / ``sell_quantity`` of the net row, never the day fields
+    (broker_positions.normalise_position), so live this rule always answered "carried". On a net row the overnight
+    quantity sits on its own side (live 19 Nov 2026, Account B: overnight 195, buy_quantity 1040 = 195 + the day's 845
+    bought, sell_quantity 780 = the day's sales; quantity = buy_quantity - sell_quantity), so the other side is the
+    day's exits. Without either field: carried as before."""
     overnight = int(parse_number(row.get("overnight_quantity")) or 0)
     if not overnight:
         return False
     exit_side = row.get("day_sell_quantity") if overnight > 0 else row.get("day_buy_quantity")
+    if parse_number(exit_side) is None:
+        exit_side = row.get("sell_quantity") if overnight > 0 else row.get("buy_quantity")
     if parse_number(exit_side) is None:
         return True
     return abs(int(exit_side)) < abs(overnight)

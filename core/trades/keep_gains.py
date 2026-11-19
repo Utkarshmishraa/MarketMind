@@ -240,10 +240,13 @@ def advisories(kept: dict, today_legs: list[dict] | None, pct_limit: float | Non
 
 # ── per-session gave-back record ──────────────────────────────────────────────────────────────────────────────────
 def gave_back_sessions(conn, current_session: str | None, account: str,
-                       limit: int = GAVE_BACK_SESSIONS_SHOWN) -> dict:
+                       limit: int = GAVE_BACK_SESSIONS_SHOWN, closed_net_of=None) -> dict:
     """One Kite ``account``'s last ``limit`` sessions, newest first: date, best point, close, given back, all three
     that account's own (T-3432). A session still running (no close yet) is left out. Sessions kept before recording
-    began (personal_day_net only) show the close and RECORDED False."""
+    began (personal_day_net only) show the close and RECORDED False.
+    ``closed_net_of(session)`` (T-3913 reopened, live 19 Nov: Account A's rows had no closed / open split): for a row
+    whose kept figure does not carry the split (a tracked account's row kept before its row carried it), the net of
+    that account's trades closed that session, from its stored legs; None = not known, the row then has no split."""
     best = {r["session"]: dict(r) for r in conn.execute(
         "SELECT session, best, best_at, close, close_at, given_back FROM personal_day_best WHERE account=?",
         (account,)).fetchall()}
@@ -270,6 +273,10 @@ def gave_back_sessions(conn, current_session: str | None, account: str,
         split = parts.get(session) or {}
         if close is not None and kept.get(session) is not None and abs(close - kept[session]) > 0.01:
             split = {}   # the kept split is of another figure than this close: not said
+        elif close is not None and not split and closed_net_of is not None:
+            closed = parse_number(closed_net_of(session))
+            if closed is not None:
+                split = {"closed_net": round(closed, 2), "open_from_entry": round(close - closed, 2)}
         rows.append({"session": session, "best": peak, "best_at": b.get("best_at") if b else None, "close": close,
                      "given_back": round(peak - close, 2) if peak is not None and close is not None else None,
                      "recorded": peak is not None,
@@ -299,10 +306,13 @@ MIXED_SCOPES = ("ALL_ACCOUNTS", "BOOK")   # kept day-net shapes of a two-account
 
 
 def account_payload(book: dict, row: dict, session: str) -> dict:
-    """One account's kept day net from its row beside a two-account headline (value, state, words), dated."""
+    """One account's kept day net from its row beside a two-account headline (value, state, words), dated.
+    T-3913 (reopened 19 Nov: Account A's Gave back rows had no closed / open split): the row's own ``closed_gross`` and
+    ``charges_closed`` are kept with it (``close_parts`` reads them); a row that does not carry them keeps none."""
+    parts = {k: parse_number(row.get(k)) for k in ("closed_gross", "charges_closed") if parse_number(row.get(k)) is not None}
     return {"date": session, "session": session, "account": row.get("account"), "value": parse_number(row.get("value")),
             "state": row.get("state"), "stale": row.get("stale"), "label": row.get("words"),
-            "version": book.get("version"), "as_of": book.get("as_of")}
+            "version": book.get("version"), "as_of": book.get("as_of"), **parts}
 
 
 def _book_of(payload: dict, labels: dict[str, str]) -> str:
