@@ -167,8 +167,8 @@ def test_info_rows_of_one_contract_are_one_card_with_the_rules_named():
     lanes.append(_lane("g", fin, "15:40", "F&O breakout/breakdown"))
     lanes.append(_lane("h", "SAGILITY26NOV45CE", "12:15", "Watchlist · staged breakout"))
     rows = [r for r in _build([], lanes) if r["label"].startswith(("Buy FINNIFTY", "Buy SAGILITY"))]
-    assert [r["label"] for r in rows].count("Buy FINNIFTY DEC 28300 CE") == 1, "old code: seven rows"
-    [card] = [r for r in rows if r["label"] == "Buy FINNIFTY DEC 28300 CE"]
+    assert [r["label"] for r in rows].count("Buy Fin NIFTY DEC 28300 CE") == 1, "old code: seven rows"
+    [card] = [r for r in rows if r["label"] == "Buy Fin NIFTY DEC 28300 CE"]
     assert card["key"] == "lane:g", "the newest speaks for the contract"
     assert _fact(card, desk_view.AGREE_FACT) == "Index · staged breakout, F&O breakout/breakdown"
     assert _fact(card, desk_view.SIGNALS_FACT) == "7"

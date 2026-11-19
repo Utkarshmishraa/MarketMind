@@ -61,19 +61,19 @@ export function ideaNeedsYou(e, served) {
 const ENDED_ROW = new Set(['IDEA_GROUP', 'IDEA_TAKEN']);
 /** T-3825: the act-now count of an Alert box list, the header alert control's number and the panel's first view: each idea once (its
  *  several alert rows count once), each alert on your trade once; seen, lapsed, taken, group and system rows are not
- *  counted. -> {count, ideas, trades, critical}. */
+ *  counted. -> {count, ideas, trades, system, critical}. */
 export function actNowCounts(items) {
   const seen = new Set();
-  let ideas = 0, trades = 0, critical = 0;
+  let ideas = 0, trades = 0, system = 0, critical = 0;
   for (const i of Array.isArray(items) ? items : []) {
-    if (!i || i.actNow !== true || i.kind === 'system' || i.lapsed || ENDED_ROW.has(i.event)) continue;
+    if (!i || i.actNow !== true || i.lapsed || ENDED_ROW.has(i.event)) continue;
     const key = i.ideaId ? `idea:${i.ideaId}` : `id:${i.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    if (i.kind === 'trade') trades += 1; else ideas += 1;
+    if (i.kind === 'trade') trades += 1; else if (i.kind === 'system') system += 1; else ideas += 1;   // T-4185: a service alert the Take now list holds
     if (isCriticalTier(i.tier)) critical += 1;
   }
-  return {count: ideas + trades, ideas, trades, critical};
+  return {count: ideas + trades + system, ideas, trades, ...(system ? {system} : {}), critical};
 }
 
 /** The need-you-now count in words, for the alert control and the panel: "3 need you now: 2 to take now, 1 on your
@@ -81,7 +81,7 @@ export function actNowCounts(items) {
 export function actNowWords(c) {
   const n = Math.max(0, Number(c && c.count) || 0);
   if (!n) return 'Nothing needs you now';
-  const parts = [c.ideas ? `${c.ideas} to take now` : '', c.trades ? `${c.trades} on your trades` : ''].filter(Boolean);
+  const parts = [c.ideas ? `${c.ideas} to take now` : '', c.trades ? `${c.trades} on your trades` : '', c.system ? `${c.system} on the system` : ''].filter(Boolean);
   return `${n} need you now: ${parts.join(', ')}; ones you marked Seen are not counted`;
 }
 

@@ -24,7 +24,11 @@ def kpis(result: dict, rows: list[dict]) -> list[dict]:
     # alerts panel said 'Today, by time (11)' and the delivery record 22): each number is named for what it counts. Watch
     # and Info are the two groups below, row for row (was 'Not ready': only their idea rows); the day's count is every
     # alert and update recorded, which is neither the panel's open alerts nor the messages delivered, and says so.
-    return [{"key": "take", "label": "Take now", "value": str(sum(1 for r in act if r.get("part") == needs_you.TAKE)),
+    total, refused = _num(stats.get("total")), _num(stats.get("not_offered"))
+    # T-4186 (live 19 Nov 2026: 'Alerts sent today 213' equalled the System page's 'Not alerted 213'): the day's record held
+    # every notice of a setup not offered; those are their own figure, so the alerts and updates figure counts only real ones
+    alerts = total - refused if total is not None and refused is not None else total
+    figures = [{"key": "take", "label": "Take now", "value": str(sum(1 for r in act if r.get("part") == needs_you.TAKE)),
              "title": "Ideas you can take now and alerts that need you now: the first part of Act now"},
             {"key": "running", "label": "Running", "value": str(sum(1 for r in act if r.get("part") == needs_you.RUNNING)),
              "title": "Sent earlier and kept until its own exit, no new entry now: the second part of Act now"},
@@ -35,7 +39,13 @@ def kpis(result: dict, rows: list[dict]) -> list[dict]:
              "title": "Every row under Info, all kinds: today's setups that ended, were missed or were not alerted, "
                       "crossed watch-list names, holding reviews and notices"},
             {"key": "alerts", "label": "Alerts and updates recorded today",
-             "value": str(int(stats["total"])) if _num(stats.get("total")) is not None else "could not be read",
-             "title": "Every alert and update recorded today: new ideas, their later updates and results, notices of "
-                      "setups not offered and alerts on your trades, ended ones included. The alerts panel lists only "
-                      "the alerts still open; the delivery record counts the messages sent to your devices"}]
+             "value": str(int(alerts)) if alerts is not None else "could not be read",
+             "title": "Every alert and update recorded today: new ideas, their later updates and results, and alerts on "
+                      "your trades, ended ones included; not the notices of setups not offered (counted apart). The "
+                      "alerts panel lists only the alerts still open; the delivery record counts the messages sent to "
+                      "your devices"}]
+    if refused is not None:
+        figures.append({"key": "not_offered", "label": "Not offered today", "value": str(int(refused)),
+                        "title": "Setups the options lane looked at today and did not offer, each with its reason: the "
+                                 "Not offered rows under Info"})
+    return figures

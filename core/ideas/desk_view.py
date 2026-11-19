@@ -36,7 +36,7 @@ from ideas.alerts import lifecycle, needs_you
 from ideas.ideas import desk_action, my_strategies
 from ideas.ideas import desk_row_kinds
 from ideas.ideas.strategy_ideas.card import LINE_MAX
-from shared.contracts.alert_types import STRATEGY_IDEA
+from shared.contracts.alert_types import NEWS_SOURCE_SILENT, STRATEGY_IDEA
 from shared.contracts.numeric import finite_number as _num
 from shared.contracts.kite_names import INDEX_LABELS, INDEX_SPOT_NAMES
 from ideas.desk_view_words import ACT, BANDS, INFO, WATCH, WHY_MAX, _first, _numbers, _parse, _stamp, plain, price
@@ -441,6 +441,9 @@ def alert_row(alert: dict, as_of: Any = None) -> dict:
     if str(alert.get("kind") or alert.get("event_type") or "").upper() == STRATEGY_IDEA and isinstance(detail.get("card"), dict):
         return strategy_row(alert, detail["card"], seen)
     urgent, why = tier in ALERT_TIERS, None
+    if str(alert.get("kind") or alert.get("event_type") or "").upper() in SILENT_KINDS:
+        urgent = False   # T-4185 (live 19 Nov 2026: 'News source silent' counted in Take now, 5, but never in the bell, 4): T-3738
+        #                  made it a silent notice, "not act now": information only
     capture = alert.get("capture") or alert.get("alert_detail")
     if str(alert.get("kind") or alert.get("event_type") or "").upper() == "CAPTURE_LOSS" and isinstance(capture, dict):
         from ideas.alerts import ops_facts
@@ -490,6 +493,7 @@ def alert_row(alert: dict, as_of: Any = None) -> dict:
 
 
 NOT_OFFERED = "NOT_OFFERED"   # = ideas.ideas.messages.NOT_OFFERED_EVENT
+SILENT_KINDS = frozenset({NEWS_SOURCE_SILENT})   # alerts that never need you now (T-3738: silent, no sound, not act now)
 PAPER_RESULT = "Paper result: the idea's own tracking, not a trade of yours."
 ALERT_SAYS_NO_MORE = "Information only: this alert says no more than its name and time."
 # an idea's own result events (never your position's: those carry a position and live on Trades)

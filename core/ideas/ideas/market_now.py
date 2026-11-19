@@ -218,8 +218,10 @@ def _alignment(snap: dict, direction: int | None) -> dict:
     against_break = (st["state"] == DOWN and direction > 0) or (st["state"] == UP and direction < 0)
     if against_break:
         swing = "low" if st["state"] == DOWN else "high"
+        # T-4185 (live 19 Nov 2026: '(now 25,248.45)' while the strip read 25,321): the fact is stamped when the idea formed,
+        # so the price carries the time it was read at, never the word "now"
         label = (f"Against the market now: {idx} broke its 5-min swing {swing} {st['level']:,.2f} at "
-                 f"{_hhmm(st['broke_at'])} (now {snap['last']:,.2f}); {trend_text}; this card is {word}.")
+                 f"{_hhmm(st['broke_at'])} ({idx} {snap['last']:,.2f} at {_hhmm(snap.get('as_of'))}); {trend_text}; this card is {word}.")
         return {"alignment": AGAINST, "held": True, "snapshot": snap, "label": label}
     if slope_dir == -direction and vs == -direction:
         return {"alignment": AGAINST, "held": True, "snapshot": snap,
