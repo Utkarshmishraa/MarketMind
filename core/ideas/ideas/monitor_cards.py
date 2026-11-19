@@ -230,8 +230,10 @@ def _feed_rows(store, cfg: dict, rows: list[dict], today: date, reads: _FeedRead
         critical = set()
     if critical:
         kept = {i["event_id"] for i in keep}
+        # 19 Nov 2026: only today's rows are kept below (at.date() == today), so the read starts at today's floor
+        # (held_floor, the same rule as the alert statistics, T-2790) instead of decoding 500 rows of the past week
         extra = select(statuses=[ALERT_ONLY, monitor.PENDING, "APPROVED", "REJECTED", LAPSED],
-                       categories=list(HELD_FEED_CATEGORIES), oldest_first=False, limit=500)
+                       categories=list(HELD_FEED_CATEGORIES), oldest_first=False, limit=500, not_before=held_floor(today))
         for item in extra:
             event = str((item.get("payload") or {}).get("event_type") or (item.get("payload") or {}).get("decision")
                         or "").upper()
