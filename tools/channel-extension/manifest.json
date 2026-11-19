@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "MarketMind channel reader",
+  "version": "0.1.0",
+  "description": "Reads the ONE channel you name in your own logged-in web.telegram.org and hands each new message to your MarketMind app. Read only: it never sends, clicks or marks anything read.",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://web.telegram.org/*",
+    "http://127.0.0.1:4000/*",
+    "http://localhost:4000/*",
+    "https://*.ts.net/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://web.telegram.org/*"],
+      "js": ["reader.js", "content.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["http://127.0.0.1:4000/system*", "http://localhost:4000/system*", "https://*.ts.net/system*"],
+      "js": ["pair.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": { "default_title": "MarketMind channel reader" },
+  "options_ui": { "page": "options.html", "open_in_tab": true }
+}

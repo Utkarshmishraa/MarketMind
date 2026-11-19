@@ -313,7 +313,10 @@ def liquidity_watch(subjects: list[dict] | None, now: datetime, cfg: dict, open_
                     data_as_of=parse_time(q.get("as_of")), data_source="quote")
 
         def fact(kind: str, detail: dict) -> Fact:
-            return Fact(kind=kind, severity="action", detail=detail,
+            # T-4012 (19 Nov scorecard: 82 firings on 65 positions, 5 % pressed Seen): a wide spread alone is information (no
+            # sound); only a leg with NO bid, one that cannot be sold at all now, stays an action
+            no_bid = detail.get("read") == "FRESH" and not (to_float(detail.get("bid")) or 0) > 0
+            return Fact(kind=kind, severity="action" if no_bid else "info", detail=detail,
                         title=f"{HARD_TO_EXIT_WORDS} · {name}" if name else HARD_TO_EXIT_WORDS, **base)
         if not s.get("fresh") or read_failed(q):
             if worsened_id in open_ids:   # hold, never clear on a read that says nothing about the book

@@ -190,6 +190,27 @@ MIGRATIONS: list[tuple[int, str]] = [
             why TEXT
         )""",
     ),
+    # T-3716: every AI read leaves one row with how it ended, and what happened next where it makes a claim (read_ledger).
+    # No question or answer text; never deleted by a retention job (it is the record that says whether the AI works).
+    (
+        39,
+        """CREATE TABLE ai_reads (
+            read_id TEXT PRIMARY KEY,
+            feature TEXT NOT NULL,             -- ask, ...
+            subject TEXT,
+            provider TEXT,                     -- the provider asked
+            model TEXT,
+            shown_by TEXT NOT NULL,            -- ai | code: who wrote the sentences that were shown
+            issued_at TEXT NOT NULL,
+            status TEXT NOT NULL,              -- answered | withheld | failed (the AI's own answer)
+            reason TEXT,
+            sentences INTEGER NOT NULL,        -- the AI's own sentences that passed
+            claim_json TEXT,                   -- what the read says will happen, when it can be scored
+            outcome_json TEXT,                 -- what happened next, written once
+            scored_at TEXT
+        )""",
+    ),
+    (40, "CREATE INDEX ai_reads_feature ON ai_reads(feature, issued_at)"),
 ]
 
 

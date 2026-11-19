@@ -42,8 +42,8 @@ BARS_S = 4.0
 # plus this margin apart (a pass takes its time a moment after it starts); a regular worker pass already running is
 # waited out this often, this many times (then the regular passes confirm, as before). Plumbing, no trading value
 CONFIRM_MARGIN_S = 1.0
-CONFIRM_BUSY_S = 2.0
-CONFIRM_TRIES = 3
+CONFIRM_BUSY_S = 0.5   # T-4012: was 2.0 s x 3: a pass already running is polled this often (up to CONFIRM_TRIES x this)
+CONFIRM_TRIES = 12
 # review A F-12: a lane run still going this long after the close it started for is stalled (every later close is
 # skipped): store.option_lane_stalled, a monitoring alert (monitor_build.monitoring_causes). Plumbing, no trading value
 STALL_S = 180.0
@@ -217,6 +217,7 @@ class LiveLane:
             deps = await self.deps()
             self.strategy_ideas.start(at, deps)   # T-3612: its own task, on its own grid closes only
             results = await runner.run_bar_close(at, deps)
+            self.confirm_soon([r for r in results if getattr(r, "source", None) == record.SCENARIO])   # T-4012: the baseline's woke itself
             await signal_hold.refresh(at, deps, signal_hold.HOLDS)   # T-3842: each sent alert's own signal, again
             if self.kept is not None:   # T-4064: a restart serves the session's last re-checks (written off the loop)
                 await asyncio.to_thread(signal_hold.keep, signal_hold.HOLDS, self.kept)
@@ -224,7 +225,6 @@ class LiveLane:
             store.option_lane_failed_closes = 0
             if tries > 1:
                 _log.info("Option lane %s close judged after %d tries: its source answers again", _hm(at), tries)
-            self.confirm_soon(results)
             return True
         except Exception as exc:   # noqa: BLE001 - this close does nothing, the next close carries on
             gone = source_unreachable(exc)
@@ -340,7 +340,8 @@ class LiveLane:
                         shock=getattr(getattr(svc, "next_up", None), "shock_rows", None),
                         ban=lambda day: ban_gate.status(getattr(svc, "ban_list", None), day),
                         first_bar=lambda token, day: bar_source.first_bar(token=token, day=day), bar_levels=True,
-                        sleep=clk.sleep, paper_families=self.paper_families)
+                        sleep=clk.sleep, alerted=self.confirm_soon,
+                        paper_families=self.paper_families)
 
     def paper_families(self) -> frozenset:
         """The families that are paper only now (the owner's list and the nightly demotions, ideas/family_standing.py),

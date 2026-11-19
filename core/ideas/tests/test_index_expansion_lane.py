@@ -319,3 +319,58 @@ def test_switched_off_the_lane_is_exactly_as_before(store):
     deps.params = {**deps.params, "option_lane": {**deps.params["option_lane"], "index_expansion": {
         **deps.params["option_lane"]["index_expansion"], "enabled": False}}}
     assert asyncio.run(runner.run_bar_close(at, deps)) == []
+
+
+# -- T-4246: an index whose bars were never readable is said once a session, not warned every close -------------------
+
+NXT_T = 270857
+
+
+def _unreadable_deps(store, at, fail: set) -> LaneDeps:
+    """BANKNIFTY and NIFTYNXT50 both judged; the bars of every token in ``fail`` cannot be read."""
+    deps = _deps(store, at, {})
+    inner = deps.bars
+
+    async def bars(token, interval, since):
+        if token in fail:
+            raise RuntimeError("bars not read")
+        return [] if token == NXT_T else await inner(token, interval, since)
+    chain = [Contract(f"NIFTYNXT5026NOV{k}CE", 8000 + k // 100, "NIFTYNXT50", EXPIRY, float(k), "CE", 25, 0.05, "NFO")
+             for k in range(70000, 71000, 100)]
+    deps.contracts = {**deps.contracts, "NIFTYNXT50": chain}
+    deps.index_tokens = {**deps.index_tokens, "NIFTYNXT50": NXT_T}
+    deps.bars = bars
+    return deps
+
+
+def _pass(deps, at, caplog):
+    roots = ("NIFTY", "BANKNIFTY", "NIFTYNXT50")
+    caplog.clear()
+    asyncio.run(expansion_read._triggers(deps, _cfg(), roots, DAY, at, _win(), {}))
+    return ([r for r in caplog.records if "bars_unreadable" in r.getMessage()],
+            [r for r in caplog.records if "skipped" in r.getMessage() and "NIFTYNXT50" in r.getMessage()])
+
+
+def test_an_index_that_never_had_readable_bars_is_said_once_a_session_not_warned_every_close(store, caplog):
+    expansion_read._READ_OK.clear()
+    expansion_read._UNREAD_SAID.clear()
+    caplog.set_level("INFO")
+    warned = said = 0
+    for minute in (35, 40, 45, 50):    # four 5-minute closes: the old code warned on every one
+        at = _at(10, minute, 2)
+        w, s = _pass(_unreadable_deps(store, at, {NXT_T}), at, caplog)
+        warned += len(w)
+        said += len(s)
+    assert warned == 0 and said == 1
+
+
+def test_an_index_whose_bars_were_read_and_then_lost_still_warns(store, caplog):
+    expansion_read._READ_OK.clear()
+    expansion_read._UNREAD_SAID.clear()
+    caplog.set_level("INFO")
+    at = _at(10, 35, 2)
+    w, _ = _pass(_unreadable_deps(store, at, set()), at, caplog)     # every index reads fine
+    assert w == []
+    at = _at(10, 40, 2)
+    w, _ = _pass(_unreadable_deps(store, at, {BANK_T}), at, caplog)  # BANKNIFTY worked, now its read fails: a real fault
+    assert len(w) == 1 and "BANKNIFTY" in w[0].getMessage()

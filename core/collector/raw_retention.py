@@ -19,8 +19,8 @@ Kept forever, never deleted by anything here:
 Everything else is raw ticks of the other contracts. They stay whole for ``keep_raw_sessions`` trading sessions
 (shared.session.oldest_kept_session, the T-3028 counting rule). After that the day is REDUCED: the kept raw rows, the
 bars and the summary are written to ``raw/date=<day>/reduced/`` and verified (each file re-read: rows as counted,
-SHA-256 recorded; the kept rows equal the source rows of the kept tokens; every instrument with a valid row has bars,
-every instrument with a row has a summary). The original raw files are deleted only when BOTH hold:
+SHA-256 recorded; the kept rows equal the source rows of the kept tokens; every instrument with a valid row inside its bar builder's session has bars (a contract whose valid rows all lie before the
+open, in an auction or after the close has none by design, counted in reduced.json), every instrument with a row has a summary). The original raw files are deleted only when BOTH hold:
 
 1. the reduced copy re-verifies (every file matches its SHA-256 and row count in ``reduced.json``), and
 2. the day's Kite archive (backtest.tools.kite_archive, the D: outbox) holds every original raw file with the same
@@ -73,7 +73,7 @@ BUDGET_DAYS = 5                   # the disk budget's growth = the mean raw byte
 INDEX_ROOTS = frozenset(INDEX_SPOT_NAMES)
 SPOT_TO_ROOT = {spot: root for root, spot in INDEX_SPOT_NAMES.items()}
 _SCAN = ("token", "instrument_id", "tradingsymbol", "kind", "underlying", "strike", "ltp", "reject_reason")
-_GROUP = ("seq", "token", "instrument_id", "recv_ts", "exchange_ts", "last_trade_ts", "ltp", "ltq", "volume", "close",
+_GROUP = ("seq", "token", "instrument_id", "kind", "recv_ts", "exchange_ts", "last_trade_ts", "ltp", "ltq", "volume", "close",
           "oi", "buy_qty", "sell_qty", "bid_px_1", "bid_qty_1", "ask_px_1", "ask_qty_1", "reject_reason")
 
 
@@ -334,7 +334,7 @@ def reduce_day(root: Path, day: date, keep: Dict[Optional[int], str], stats: Dic
     temporary folder is removed and the original raw files are untouched)."""
     import pyarrow as pa
     import pyarrow.parquet as pq
-    from .raw_candles import candles_from_raw
+    from .raw_candles import candles_from_raw, instruments_that_can_form_a_bar
     day_dir = raw_day_dir(root, day)
     tmp = day_dir / f".{REDUCED_DIR}.tmp"
     final = day_dir / REDUCED_DIR
@@ -362,6 +362,7 @@ def reduce_day(root: Path, day: date, keep: Dict[Optional[int], str], stats: Dic
         bar_rows = summary_rows = 0
         bar_instruments: Set[str] = set()
         valid_instruments: Set[str] = set()
+        can_bar: Set[str] = set()
         summary_tokens: Set[int] = set()
         with pq.ParquetWriter(tmp / BARS_FILE, bars_schema, compression="zstd") as bw, \
                 pq.ParquetWriter(tmp / SUMMARY_FILE, summary_schema, compression="zstd") as sw:
@@ -376,6 +377,7 @@ def reduce_day(root: Path, day: date, keep: Dict[Optional[int], str], stats: Dic
                     ltp = r.get("ltp")
                     if not r.get("reject_reason") and ltp and r.get("recv_ts") is not None:
                         valid_instruments.add(key)
+                can_bar |= instruments_that_can_form_a_bar(rows)
                 out = []
                 for key, series in candles_from_raw(rows, ("1m",)).items():
                     for b in series["1m"]:
@@ -395,8 +397,14 @@ def reduce_day(root: Path, day: date, keep: Dict[Optional[int], str], stats: Dic
                     summary_tokens |= {r["token"] for r in summary}
                 del rows
         no_bars = sorted(valid_instruments - bar_instruments)
-        if no_bars:
-            raise ValueError(f"raw day {day}: {len(no_bars)} instruments with valid rows have no bar ({no_bars[:3]})")
+        # T-4245: a contract whose valid rows lie all outside the bar builder's session (before the open, in an auction,
+        # after the close, or with an exchange time that is no session time) has no bar BY DESIGN: it is recorded, and
+        # it does not stop the day. One that could form a bar (a valid row inside its session) and has none is a real
+        # failure and stops the day, as before.
+        missing = [k for k in no_bars if k in can_bar]
+        if missing:
+            raise ValueError(f"raw day {day}: {len(missing)} instruments with valid rows have no bar ({missing[:3]})")
+        by_design = [k for k in no_bars if k not in can_bar]
         no_summary = sorted(t for t in stats if t is not None and t not in summary_tokens)
         if no_summary:
             raise ValueError(f"raw day {day}: {len(no_summary)} instruments have no minute summary ({no_summary[:3]})")
@@ -417,9 +425,11 @@ def reduce_day(root: Path, day: date, keep: Dict[Optional[int], str], stats: Dic
                   "reduced": {"tokens": sum(1 for t in stats if t not in keep),
                               "rows": source_rows - kept_rows},
                   "instruments": {"with_rows": sum(1 for t in stats if t is not None),
-                                  "with_bars": len(bar_instruments)},
+                                  "with_bars": len(bar_instruments), "no_bar_by_design": len(by_design),
+                                  "no_bar_by_design_sample": by_design[:20]},
                   "checks": "every file re-read with its rows; kept rows = the kept tokens' source rows; every "
-                            "instrument with a valid row has bars; every instrument with a row has a minute summary",
+                            "instrument with a valid row inside its bar session has bars (one with valid rows only outside "
+                            "it is no bar by design, counted); every instrument with a row has a minute summary",
                   "written_at": datetime.now(UTC).isoformat()}
         (tmp / REDUCED_MANIFEST).write_text(json.dumps(record, indent=1), encoding="utf-8")
         shutil.rmtree(final, ignore_errors=True)

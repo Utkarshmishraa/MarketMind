@@ -33,7 +33,7 @@ from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from aiad.intelligence import ask_own, grounding, library, trade_desk
+from aiad.intelligence import ask_own, grounding, library, read_ledger, trade_desk
 from aiad.intelligence.contracts import IntelligenceRequest, IntelligenceResult
 from aiad.intelligence.safety import check_context, forbidden_content
 from aiad.storage import runtime_settings
@@ -220,10 +220,16 @@ def prune(conn: sqlite3.Connection, now: datetime | None = None) -> int:
 
 def remember(conn: sqlite3.Connection, conversation_id: str, client: str, symbol: str | None, question: str,
              sentences: list[str], withheld: str | None, provider: str | None, model: str | None,
-             now: datetime | None = None) -> None:
+             now: datetime | None = None, ai_read: dict[str, Any] | None = None) -> None:
     """Append one turn (never an update): only the sentences that passed are stored. Turns past the retention window
-    are deleted in the same step."""
+    are deleted in the same step. T-3716: the turn also leaves one row in the AI read record (read_ledger), which no
+    retention job deletes: ``ai_read`` is the AI's OWN answer ({provider, model, sentences, reason}) when what was shown
+    is MarketMind's sentences instead (an own-trades answer the checks replaced); else the turn's own fields."""
     at = now or datetime.now(UTC)
+    mine = ai_read or {"provider": provider, "model": model, "sentences": len(sentences), "reason": withheld}
+    read_ledger.record(conn, "ask", provider=mine["provider"], model=mine["model"], subject=symbol,
+                       sentences=mine["sentences"], reason=mine["reason"], shown_by_code=provider == ask_own.CODE_PROVIDER["name"],
+                       now=at)
     conn.execute(
         "INSERT INTO ask_messages (conversation_id, created_at, client, symbol, question, answer, withheld, provider, model)"
         " VALUES (?,?,?,?,?,?,?,?,?)",
@@ -254,10 +260,12 @@ def evidence_for(question: str, subject: str | None, facts: dict[str, Any], earl
     if ask_own.is_own(facts):   # T-3808: only the facts that answer; what cannot be answered is said once, by code
         evidence = {"purpose": trade_desk.ASK_PURPOSE, "note": NOTE, "own_question": True,
                     "data_mode": facts.get("data_mode") or trade_desk.LIVE_LABEL, "session": facts.get("session"),
-                    "subject": ask_own.RECORD_SUBJECT if ask_own.is_record(facts) else ask_own.OWN_SUBJECT,
+                    "subject": ask_own.OWN_SUBJECT,
                     "facts_as_of": ask_own.app_time(facts.get("as_of")), "facts": ask_own.own_evidence(facts, present)}
         if ask_own.is_record(facts):   # T-3778: the figures are the trades service's record read; the model only words them
-            evidence["record_question"] = True
+            idea_record = "idea_record" in present
+            evidence["subject"] = ask_own.IDEA_RECORD_SUBJECT if idea_record else ask_own.RECORD_SUBJECT
+            evidence["idea_record_question" if idea_record else "record_question"] = True
         if facts.get("not_answered"):
             evidence["not_answered"] = str(facts["not_answered"])
         if earlier:
@@ -343,6 +351,7 @@ def answer(conn: sqlite3.Connection, client: str, question: str, facts: dict[str
         return {**base, "available": False, "reason": reason, "sentences": lead,
                 "citations": [{"sources": [], "facts": []} for _ in lead]}
     sentences, withheld = checked_sentences(text, evidence)
+    ai_read = {"provider": provider["name"], "model": provider["model"], "sentences": len(sentences), "reason": withheld}
     if evidence.get("own_question"):
         sentences, by_code = own_answer(sentences, withheld, evidence)
         if by_code:
@@ -352,7 +361,8 @@ def answer(conn: sqlite3.Connection, client: str, question: str, facts: dict[str
     written = len(sentences)
     if line:
         sentences = [*sentences, line]
-    remember(conn, conversation_id, client, subject, question, sentences, withheld, provider["name"], provider["model"])
+    remember(conn, conversation_id, client, subject, question, sentences, withheld, provider["name"], provider["model"],
+             ai_read=ai_read)
     # T-2458: each sentence names what it rests on (library row numbers, fact names); the fixed advice line rests on none
     citations = [{"sources": [], "facts": []} for _ in lead] + [citations_for(s, evidence["facts"], library_rows)
                                                                 for s in sentences[:written]]
@@ -521,6 +531,8 @@ def _own_stream(conn: sqlite3.Connection, client: str, turn: dict[str, Any], str
     if not withheld and inputs is not None:
         bad = next((s for s in sentences if runner.desk_problems(s, *inputs, whole=False)), None)
         withheld = WITHHELD_CHECK if bad else None
+    ai_read = {"provider": (provider or {}).get("name"), "model": (provider or {}).get("model"), "sentences": len(sentences),
+               "reason": withheld}   # T-3716: the AI's own answer, before MarketMind's sentences may replace it
     sentences, by_code = own_answer(sentences, withheld, evidence)
     if by_code:
         provider = ask_own.CODE_PROVIDER
@@ -534,7 +546,7 @@ def _own_stream(conn: sqlite3.Connection, client: str, turn: dict[str, Any], str
         yield {"type": "sentence", "index": index, "text": sentence, "citation": cite}
     reason = None if out else "no open position or live idea could be described"
     remember(conn, conversation_id, client, subject, question, out, reason, (provider or {}).get("name"),
-             (provider or {}).get("model"))
+             (provider or {}).get("model"), ai_read=ai_read)
     yield {"type": "done", "conversation_id": conversation_id, "available": bool(out), "reason": reason,
            "withheld": None, "provider": provider,
            "seconds": result.usage.seconds if result is not None and not by_code else None}

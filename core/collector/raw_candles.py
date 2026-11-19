@@ -21,7 +21,7 @@ from typing import Dict, Iterable, List, Optional, Sequence
 from shared.contracts.indicators import session_vwap
 from stream_quote import LIVE_MAX_AGE_S
 
-from .bars import IST, BarBuilder, aggregate, to_ist
+from .bars import IST, SEGMENT, BarBuilder, aggregate, in_session, session_window, to_ist
 from .types import Bar, Tick
 
 UTC = timezone.utc
@@ -40,10 +40,20 @@ def _dt(v) -> Optional[datetime]:
     return None
 
 
-def ticks_from_raw(rows: Iterable[dict]) -> Dict[str, List[Tick]]:
-    """{instrument: [Tick]} of the VALID raw rows (no reject reason), in one reproducible order. The instrument key is the
-    canonical identity when the row has it, else ``token:<n>`` (never a guessed name)."""
+DERIVATIVE_SEGMENT = "FO"      # config/session_schedule.yaml segment of equity derivatives (collector.leases.FO)
+
+
+def row_segment(row: dict) -> str:
+    """The session segment the live collector builds this row's bars on: a future or option on the derivatives session
+    (T-1552: a leased contract builds on FO, whose continuous session runs to 15:40 from 3 Aug 2026), everything else on
+    the engine's default. The offline rebuild uses the same rule, so a contract's 15:15-15:40 minutes are not lost
+    (T-4245: they were, and its only ticks of the day lay in them)."""
+    return DERIVATIVE_SEGMENT if row.get("kind") in ("FUT", "OPT") else SEGMENT
+
+
+def _ticks_and_segments(rows: Iterable[dict]) -> tuple:
     out: Dict[str, List[tuple]] = {}
+    segments: Dict[str, str] = {}
     for r in rows:
         if r.get("reject_reason") or r.get("token") is None or not r.get("ltp"):
             continue
@@ -56,7 +66,31 @@ def ticks_from_raw(rows: Iterable[dict]) -> Dict[str, List[Tick]]:
                     volume_cum=r.get("volume"), ltq=r.get("ltq"), prev_close=r.get("close"),
                     last_trade_time=_dt(r.get("last_trade_ts")))
         out.setdefault(key, []).append(((exch or recv), recv, int(r.get("seq") or 0), tick))
-    return {k: [t for *_o, t in sorted(v, key=lambda x: x[:3])] for k, v in sorted(out.items())}
+        segments.setdefault(key, row_segment(r))
+    return {k: [t for *_o, t in sorted(v, key=lambda x: x[:3])] for k, v in sorted(out.items())}, segments
+
+
+def ticks_from_raw(rows: Iterable[dict]) -> Dict[str, List[Tick]]:
+    """{instrument: [Tick]} of the VALID raw rows (no reject reason), in one reproducible order. The instrument key is the
+    canonical identity when the row has it, else ``token:<n>`` (never a guessed name)."""
+    return _ticks_and_segments(rows)[0]
+
+
+def can_form_bar(tick: Tick, segment: str) -> bool:
+    """Whether the bar builder can build a bar from ``tick``: its time (exchange time, else receive time) lies in the
+    continuous session of ``segment`` (BarBuilder.on_tick's own test, collector.bars.in_session), or the day has no
+    session schedule at all (the builder then fails closed, so nothing is excused here either). The first such tick of an
+    instrument always opens a bar, so an instrument with one and no bar is a real failure."""
+    at = to_ist(tick.ts_exchange if tick.ts_exchange is not None else tick.ts_recv)
+    return session_window(at.date(), segment) is None or in_session(at, segment)
+
+
+def instruments_that_can_form_a_bar(rows: Iterable[dict]) -> set:
+    """The instrument keys of ``rows`` with at least one valid tick the bar builder can build a bar from. A key with valid
+    rows that is not here has none by the builder's own rule (ticks only before the open, in an auction or after the
+    close, or an exchange time that is no session time): no bar by design."""
+    ticks, segments = _ticks_and_segments(rows)
+    return {k for k, ts in ticks.items() if any(can_form_bar(t, segments[k]) for t in ts)}
 
 
 def candles_from_raw(rows: Iterable[dict], tfs: Sequence[str] = ("1m", "5m", "15m")) -> Dict[str, Dict[str, List[Bar]]]:
@@ -64,8 +98,9 @@ def candles_from_raw(rows: Iterable[dict], tfs: Sequence[str] = ("1m", "5m", "15
     aggregated from closed 1m bars only. A bucket with no 1m bar does not exist; a bucket missing some minutes is kept
     from the minutes that exist and says so (``complete=False``): nothing is filled."""
     out: Dict[str, Dict[str, List[Bar]]] = {}
-    for key, ticks in ticks_from_raw(rows).items():
-        builder = BarBuilder(key)
+    ticks_by_key, segments = _ticks_and_segments(rows)
+    for key, ticks in ticks_by_key.items():
+        builder = BarBuilder(key, segment=segments[key])
         bars: List[Bar] = []
         for t in ticks:
             bars.extend(builder.on_tick(t))

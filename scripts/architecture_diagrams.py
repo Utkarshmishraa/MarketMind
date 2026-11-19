@@ -117,6 +117,7 @@ JOB_WORDS = {
     "backtest_certify": "holdout certification of family cells",
     "backtest_stale_rebuild": "after-close gate cache rebuild when the code changed it",
     "backtest_verdicts": "the next session's backtest verdict file the ideas service reads",
+    "edge_table": "the measured edge of every family and setup, one file the ideas service reads",
     "user_strategies_replay": "your own strategies, research only",
     "lab_strategies_replay": "the research strategies S01-S03 on development sessions, research only",
     "fundamentals_refresh": "reads a small watchlist's new company filings politely, has the AI pull out order and results facts, and checks each order book adds up",
