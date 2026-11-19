@@ -191,13 +191,43 @@ def _split_google_headline(title: str) -> tuple[str, str]:
     return " - ".join(parts[:-1]).strip(), parts[-1].strip()
 
 
-def _infer_region(source_region: str, body: str) -> str:
+# T-3947 (News > World, 17 and 19 Nov: "SBI trades firm in down market ..." of Business Standard and "TCS share price
+# down 26% ..." of Mint under "United States"): the region words were searched as letters anywhere, so "dow" in "down"
+# (and "fed" in "offered", "nse" in "expenses") decided the region. They are whole words now, and a story about an NSE
+# company is India's whatever else it names.
+_IN_WORDS = re.compile(r"(?<![a-z0-9])(nifty|bank nifty|sensex|nse|bse|rbi|sebi|india|indian|indians|rupees?|fiis?|diis?)"
+                       r"(?![a-z0-9])")
+_US_WORDS = re.compile(r"(?<![a-z0-9])(nasdaq|s&p|federal reserve|fed|wall street|dow)(?![a-z0-9])")
+
+
+def _infer_region(source_region: str, body: str, company: bool = False) -> str:
+    """IN, US or the feed's own region. `company`: the story is about an NSE company (the resolver's answer)."""
     n = _normalize(body)
-    if re.search(r"nifty|sensex|bank nifty|nse|bse|rbi|india|rupee|fii|dii", n):
+    if company or _IN_WORDS.search(n):
         return "IN"
-    if re.search(r"nasdaq|s&p|federal reserve|fed|wall street|dow", n):
+    if _US_WORDS.search(n):
         return "US"
     return source_region or "GLOBAL"
+
+
+def region_now(story: dict) -> tuple[str, str]:
+    """(region, market_cap_bucket) of a stored story on a read. T-3947: a story stored as US by the old letter search
+    is judged again by the rule above (its feed's own region from its source id); every other stored value stands, so
+    history is not re-labelled in place."""
+    region, bucket = story.get("region") or "GLOBAL", story.get("market_cap_bucket") or "LARGE"
+    source_id = str(story.get("source_id") or "")
+    home = ("GLOBAL" if source_id.startswith("google-global") else
+            "IN" if source_id.startswith("google-in") or source_id in _INDIAN_FEED_IDS else None)
+    if region != "US" or home is None:
+        return region, bucket
+    from aiad.news import entities
+    symbols = list(story.get("symbols") or [])
+    body = f"{story.get('title') or ''} {story.get('summary') or ''}"
+    checked = _infer_region(home, body, company=any(s not in entities._asset_symbols() for s in symbols))
+    return checked, bucket if checked == "US" else _infer_market_cap_bucket(checked, symbols, body)
+
+
+_INDIAN_FEED_IDS = frozenset(s["id"] for s in cfg.INDIAN_DIRECT_RSS)
 
 
 def _infer_market_cap_bucket(region: str, tickers: list[str], body: str) -> str:
@@ -452,7 +482,7 @@ def parse_feed(source: dict, content: bytes, keyword_map: list[tuple[str, str]],
         body = f"{headline} {description}"
         tags = story_tags(google, headline or title, description, keyword_map)
         tickers, symbol_evidence = tags["symbols"], tags["symbol_evidence"]
-        region = _infer_region(source["region"], body)
+        region = _infer_region(source["region"], body, company=tags["entity"]["status"] == "RESOLVED")
         raw.append({
             "title": headline or title,
             "description": description or "No summary provided by source.",

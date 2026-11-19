@@ -146,6 +146,7 @@ def merged_story(group: list[dict]) -> dict:
     """One group as one story: its text from the newest report that has any, its newest time, every outlet, every report."""
     rep = next((s for s in group if own_text(s)), group[0])
     prov = rep.get("provenance") or {}
+    region, bucket = collector.region_now(rep)   # T-3947: a stored "US" from the old letter search is judged again
     union = {f: list(dict.fromkeys(x for s in group for x in (s.get("provenance") or {}).get(f) or []))
              for f in ("feed_ids", "sources", "display_sources")}
     dated = sorted(s["published_at"] for s in group if epoch_of(s.get("published_at")) is not None)
@@ -169,7 +170,8 @@ def merged_story(group: list[dict]) -> dict:
             "published_at": dated[-1] if dated else rep.get("published_at"),
             "first_reported_at": dated[0] if dated else None,
             "ingested_at": min(s["ingested_at"] for s in group),
-            "region": "IN" if any(s.get("region") == "IN" for s in group) else rep.get("region", "GLOBAL"),
+            "region": "IN" if any(collector.region_now(s)[0] == "IN" for s in group) else region,
+            "market_cap_bucket": bucket,
             "symbols": symbols[:8], "symbol_evidence": evidence[:8],
             "mentions": list(dict.fromkeys(m for s in group for m in s.get("mentions") or [] if m not in symbols))[:8],
             "tags_corrected": any(s.get("tags_corrected") for s in group) if any("tags_corrected" in s for s in group)
