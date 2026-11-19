@@ -427,7 +427,7 @@ def test_t3748_an_index_without_a_company_list_has_no_breadth_count_never_the_wh
     breadth = mood["parts"][1]
     assert breadth["status"] == "UNAVAILABLE" and breadth["reading"] is None and "weight" not in breadth
     assert breadth["reason"] == "no verified company list for Midcap NIFTY, so its breadth is not counted"
-    assert breadth["scope"] == "Midcap NIFTY members" and "F&O market" not in str(breadth)
+    assert breadth["scope"] == "not counted (no verified company list for Midcap NIFTY)" and "F&O market" not in str(breadth)
     assert svc.inputs.quoted == []   # no quote was read: nothing of the market is counted for it
     assert "Breadth" not in mood["drivers"] + mood["against"] and mood["parts_with_data"] == 2   # volatility, news
     assert failed["parts"][1]["reason"] == "the company list of Fin NIFTY could not be read, so its breadth is not counted"

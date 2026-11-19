@@ -340,10 +340,10 @@ class MoodService:
                 stale = "" if body.get("quality") != "STALE" else f", {body.get('stale_words') or 'list older than its daily refresh'}"
                 prices = "" if priced == owner else f", {priced} prices"
                 return names, f"{label} members ({owner} list{prices}{stale})", root, None
-            why = (f"no verified company list for {label}, so its breadth is not counted"
-                   if (body or {}).get("status") == "UNSUPPORTED"
-                   else f"the company list of {label} could not be read, so its breadth is not counted")
-            return [], f"{label} members", root, why
+            lacking = (f"no verified company list for {label}" if (body or {}).get("status") == "UNSUPPORTED"
+                       else f"the company list of {label} could not be read")
+            # the scope is what the page says after "Breadth:" (web mood-model moodScope): never a list that was not counted
+            return [], f"not counted ({lacking})", root, f"{lacking}, so its breadth is not counted"
         return await asyncio.to_thread(self.inputs.fno_names), "whole F&O market", "fno", None
 
     async def _breadth(self, root: str | None, index_change_pct: Any, now: datetime) -> dict:
