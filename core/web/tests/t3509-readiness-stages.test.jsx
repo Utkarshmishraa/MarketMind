@@ -45,7 +45,7 @@ function body({warmFail = false, auth = true} = {}) {
       warm: {ok: !warmFail, level: warmFail ? 'act' : 'info', words: warmFail ? 'not done' : 'all read',
         reads: warmFail ? [GAVE_UP] : [{name: 'desk', outcome: 'ok', attempts: 1, level: 'info', words: 'read'}]}}],
     optional: [{id: 'ai', title: 'AI', level: 'watch', glance: 'Off or degraded', words: 'AI not answering; trading never waits on it'},
-      {id: 'second_account', title: 'Second Kite account', level: 'info', glance: 'Not set up', words: 'Only one Kite account'}]};
+      {id: 'kite_accounts', title: 'Kite accounts', level: 'info', glance: 'One account', words: 'Only one Kite account is set up: every read runs on it'}]};
 }
 
 const render = async readiness => {
