@@ -20,7 +20,7 @@
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
 - 19 Nov 09:09 IST · `a85f0aa3` · partial: deployed web, broker, ideas, trades, market-data, jobs, ai; waiting for after the session: collector; collector drift (2): core/config/mood.yaml, core/config/ui · collector at a85f0aa3; no ticket names this commit
-- 19 Nov 09:08 IST · `a85f0aa3` · deployed in session (web,broker,ideas,trades,market-data,jobs,ai), check passed · T-3783, T-3791, T-3794, T-3795, T-3803, T-3810, T-3821, T-3823, T-3829, T-3853, T-3854, T-3868, T-3881, T-3887, T-3899, T-3900, T-3920, T-3922, T-3923, T-3924, T-3926, T-3931, T-3932, T-3933, T-3934, T-3935, T-3939, T-3940, T-3946, T-3947, T-3968, T-4033, T-4035, T-4036, T-4060, T-4061, T-4072, T-4082, T-4088, T-4103
+- 19 Nov 09:08 IST · `a85f0aa3` · deployed in session (web,broker,ideas,trades,market-data,jobs,ai), check passed · T-3783, T-3791, T-3794, T-3795, T-3803, T-3810, T-3821, T-3823, T-3829, T-3853, T-3854, T-3868, T-3881, T-3887, T-3899, T-3900, T-3920, T-3923, T-3924, T-3926, T-3931, T-3932, T-3933, T-3934, T-3935, T-3939, T-3940, T-3946, T-3947, T-3968, T-4033, T-4035, T-4036, T-4060, T-4061, T-4072, T-4082, T-4088, T-4103
 - 19 Nov 08:43 IST · `6a8272ae` · never started: refused in session (collector would keep running the old code of core/ideas/alerts/news_context.py, core/ideas/research_ · every service at 6a8272ae; no ticket names this commit
 - 19 Nov 08:14 IST · `66cda2d3` · deployed, check passed · T-3877, T-3937, T-3969, T-4022, T-4144
 - 19 Nov 06:28 IST · `215603b3` · collector deployed, check passed · collector at 215603b3; no ticket names this commit
@@ -55,7 +55,7 @@
 - T-3737 P1 (todo): Data and capture correctness program: repairs, BSE as a first-class market, capture capacity on two keys, col…
 - … and 92 more (Development page)
 
-**Waits on the owner** (10; the Development page's Needs you rule):
+**Waits on the owner** (12; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - D-39 (todo): D Owner decision: should a My-strategy alert end when the underlying closes back under its signal candle's cl…
@@ -64,7 +64,9 @@
 - D-42 (todo): D Owner decision: after you add to a position, do its targets stay on the first entry's ladder or move to the…
 - D-43 (in progress): OWNER DECISION: NSE file downloads and NSE's terms of use (automated collection is prohibited)
 - T-3721 (in review): WORKSTREAM B · ideas in every market condition: coverage matrix, then calibrated rules (owner 16 Nov)
+- T-3790 (in review): the alert note is written from the code template, not by a language model; the unused explainer model referen…
 - T-3892 (todo): Three My-strategy families with one trigger triple every decision and flood the alert log
+- T-3967 (todo): Kite API list puts 'Orders and trades' and 'Publisher (offsite orders)' under 'Future'
 - T-4067 (todo): Read BSE's official announcements feed (the current BSE read is refused and switched off)
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 
