@@ -546,6 +546,7 @@ def _window_groups(conn: sqlite3.Connection, hours: int, now: datetime) -> list[
 
 
 _VISIBLE: dict[tuple[bool, int], tuple[list, list, list]] = {}   # (owner, id(window)) -> (window, visible groups, news groups)
+_VISIBLE_LOCK = threading.Lock()
 _VISIBLE_MAX = 6    # a few windows by two readers; the oldest goes first, and a news run drops them all (warm_default_window)
 
 
@@ -560,9 +561,10 @@ def _visible_news(window: list, owner: bool) -> tuple[list, list]:
         return held[1], held[2]
     visible = window if owner else [g for g in window if public_view(g[0]) is not None]
     news = [g for g in visible if not grouping.is_not_news(g[0])]
-    while len(_VISIBLE) >= _VISIBLE_MAX:
-        del _VISIBLE[next(iter(_VISIBLE))]
-    _VISIBLE[(owner, id(window))] = (window, visible, news)
+    with _VISIBLE_LOCK:   # the API serves reads on worker threads
+        while len(_VISIBLE) >= _VISIBLE_MAX:
+            del _VISIBLE[next(iter(_VISIBLE))]
+        _VISIBLE[(owner, id(window))] = (window, visible, news)
     return visible, news
 
 
@@ -570,7 +572,8 @@ def warm_default_window(conn: sqlite3.Connection, now: datetime) -> None:
     """After a news run: the page's default window is ready before the next read; the other windows are let go."""
     for key in [k for k in _WINDOWS if k[0] == str(db_path()) and k[1] != DEFAULT_WINDOW_HOURS]:
         del _WINDOWS[key]
-    _VISIBLE.clear()   # the old windows' groups are let go with them
+    with _VISIBLE_LOCK:
+        _VISIBLE.clear()   # the old windows' groups are let go with them
     _window_groups(conn, DEFAULT_WINDOW_HOURS, now)
 
 
