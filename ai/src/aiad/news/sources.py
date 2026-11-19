@@ -89,6 +89,13 @@ STATIC_KEYWORD_MAP: list[tuple[str, str]] = [
     ("nifty 50", "NIFTY50"), ("nifty", "NIFTY50"),
     ("bank nifty", "NIFTYBANK"), ("sensex", "SENSEX"),
     ("india vix", "INDIAVIX"), ("nifty midcap", "NIFTYMID"),
+    # T-4084: the other indices MarketMind follows, tagged by their F&O root (shared.contracts.kite_names.INDEX_LABELS in
+    # core) so a story about them is found by that name; the longest name wins its words ("nifty midcap select" is not
+    # also "nifty midcap" or "nifty").
+    ("finnifty", "FINNIFTY"), ("fin nifty", "FINNIFTY"), ("nifty financial services", "FINNIFTY"),
+    ("nifty fin service", "FINNIFTY"), ("midcpnifty", "MIDCPNIFTY"), ("nifty midcap select", "MIDCPNIFTY"),
+    ("midcap nifty", "MIDCPNIFTY"), ("nifty next 50", "NIFTYNXT50"), ("nifty next fifty", "NIFTYNXT50"),
+    ("bankex", "BANKEX"),
     ("dow jones", "DJI"), ("s&p 500", "SPX"),
     ("nasdaq", "NDX"), ("vix", "VIX"),
     ("brent", "BRENT"), ("wti", "WTI"),

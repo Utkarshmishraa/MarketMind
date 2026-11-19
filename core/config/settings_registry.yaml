@@ -11942,9 +11942,8 @@ settings:
     thrust_share: 0.8
     divergence_index_pct: 0.2
     min_names: 10
-    market_wide_weight: 0.5
   label: 'Market mood: breadth'
-  meaning: Share of names up and above the day's average price for a +/-1 or +/-2 reading, the day high / low nearness, thrust and divergence flags. An index with no member list reads the whole F&O market and that breadth counts at market_wide_weight in its mood (T-3834).
+  meaning: Share of names up and above the day's average price for a +/-1 or +/-2 reading, the day high / low nearness, thrust and divergence flags. An index's breadth is counted over its own companies; an index with no verified member list has no breadth count (T-3748, T-4010).
   unit: block
   range: see keys
   risk_class: DISPLAY
