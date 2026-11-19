@@ -28,8 +28,9 @@ from ideas.inbox import ALERT_ONLY
 from ideas.ideas.lifecycle import HOLD_TO_CLOSE, HOLD_TO_NEXT_OPEN, HOLD_UNTIL, holds_overnight, open_idea, stable_id
 from ideas.ideas.messages import IDEA_LINES_KEY, NOT_OFFERED_EVENT, exit_plan_line
 from ideas.ideas.option_lane import agree, paper as lane_paper
-from ideas.ideas.option_lane.check import Verdict, lots
+from ideas.ideas.option_lane.check import Verdict
 from ideas.ideas.option_lane.fire import MY_STRATEGY, Trigger
+from ideas.ideas.option_lane.row_label import label
 from ideas.ideas.simulate import contract_payload
 
 ALERTED, REFUSED, RETRY, MISSED = "ALERTED", "REFUSED", "RETRY", "MISSED"
@@ -74,6 +75,7 @@ class Decision:
     hold_to_close: bool = False          # owner 12 Nov 2026 (option_lane.exit_plan close): the idea is held to the close
     context: dict | None = None          # T-3362: fire-time facts (fire_context: risk, IV, decay, results, market)
     stop_note: str | None = None         # review 17 Nov P0: the plan stop is capped (options.OptionLevels.stop_note)
+    stages: dict | None = None           # T-4012: the close's per-stage timing record (stages.Stages.record)
 
     @property
     def maturity_words(self) -> str:
@@ -83,32 +85,6 @@ class Decision:
     @property
     def delay_s(self) -> float:
         return round((self.fired_at - self.trigger.bar_close_at).total_seconds(), 1)
-
-
-def _price(value) -> str:
-    return "?" if value is None else f"{value:g}"
-
-
-def label(decision: Decision) -> str:
-    """'NIFTY 25100 CE · entry 182 · stop 150 · T1 230 · OI 4.2k lots · spread 0.6% · 5 s'."""
-    t, c, facts = decision.trigger, decision.contract, (decision.verdict.facts if decision.verdict else {})
-    name = f"{c.underlying} {c.strike:g} {c.option_type}" if c is not None else f"{t.root} {t.side}"
-    parts = [decision.maturity_words, name] if decision.maturity_words else [name]
-    if decision.entry is not None:
-        parts += [f"entry {_price(decision.entry)}", f"stop {_price(decision.stop)}"]
-        if decision.targets:
-            parts.append(f"T1 {_price(decision.targets[0])}")
-    elif facts.get("ask") is not None:
-        parts.append(f"ask {_price(facts['ask'])}")
-    if facts.get("oi_lots") is not None:
-        parts.append(f"OI {lots(facts['oi_lots'])} lots")
-    if facts.get("half_spread_pct") is not None:
-        parts.append(f"spread {facts['half_spread_pct']:g}%")
-    cost = ((decision.audit or {}).get("execution") or {}).get("est_cost_words")
-    if cost and decision.entry is not None:
-        parts.append(cost)
-    parts.append(f"{decision.delay_s:.0f} s")
-    return " · ".join(parts)
 
 
 # Review A F-1 (P0, 17 Nov 2026; live 16 Nov: all 13 lane alerts of the session were held, never sent, and still ended
@@ -178,6 +154,8 @@ def _log(conn, mode: str, d: Decision, idea_id: str | None = None, event_id: str
         levels["time_exit"] = (d.audit.get("levels") or {}).get("time_exit")
     if d.context:
         facts["context"] = d.context
+    if d.stages:   # T-4012: where this decision's seconds went (stages.py)
+        facts["stages"] = d.stages
     conn.execute("INSERT INTO option_lane_log (mode, session, trigger_id, state, failed_check, words, source, family,"
                  " symbol, side, level, bar_close_at, fired_at, delay_s, work_s, tradingsymbol, quote_json, levels_json,"
                  " idea_id, event_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",

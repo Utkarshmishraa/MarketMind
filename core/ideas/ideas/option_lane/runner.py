@@ -44,19 +44,14 @@ import shared.session
 from ideas.clock import IST
 from ideas.ideas import my_strategies
 from ideas.ideas.option_lane import audit, check, contract as pick_contract, execution, fire, fire_context, open_cap, \
-    expansion_read, paper as lane_paper, qualify, qualify_read, record, shock_read, watch
+    expansion_read, paper as lane_paper, qualify, qualify_read, record, rereads, shock_read, stages as st, watch
+from ideas.ideas.option_lane.bar_levels import BAR_LEVELS as _BAR_LEVELS, bar_levels as read_bar_levels   # noqa: F401
 from ideas.ideas.option_lane.scenarios import lane as scenario_lane, registry
 from ideas.ideas.option_lane.types import LaneDeps, LaneResult
 from ideas.ideas.simulate import contract_payload
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 from ideas.ideas.option_lane.lane_log import FINAL, log_close, log_result   # T-4018: the lane's log lines
-# T-3658 (live 16 Nov 2026: 23 of 33 decisions written 60-190 s after their candle were price reads retried on the next
-# one-minute close: "no quote came back" for a contract picked this close, a quote 15-43 s old): a contract whose price
-# could not be read is read once more this many seconds later, inside the same close. An engineering margin (a new
-# contract's first ticks / a fresh quote), not a market value; the four checks judge the second read exactly as the first
-QUOTE_REREAD_S = 10.0
-
 
 def _strategies(deps: LaneDeps):
     return deps.mine if deps.mine is not None else my_strategies.load()
@@ -105,6 +100,8 @@ async def run_bar_close(at: datetime, deps: LaneDeps) -> list[LaneResult]:
         return []
     book = _book(deps.params)
     results = await _baseline_pass(at, deps, day, win, cfg, xcfg, book, began)
+    if deps.alerted is not None and results:   # T-4012: the confirmation step starts now, beside the scenarios
+        deps.alerted(list(results))
     if book is not None and (book.rules() or book.unavailable()):
         try:
             results += await scenario_lane.run(at, deps, day, win, cfg, xcfg, book, began)
@@ -119,14 +116,16 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     """The live lane as before (T-3266, T-3291): watch rows and My strategies, the regime router, the four checks."""
     # off the event loop (live 11 Nov 16:36Z: a lane store read froze the ideas loop 2 s): the evening-list file, the
     # stored day candles and every recorder read / write below run on a worker thread, awaited at once (same order)
+    stages = st.Stages(deps.monotonic, wait_s=(deps.clock() - at.replace(second=0, microsecond=0)).total_seconds())
     listed_rows = await asyncio.to_thread(deps.watchlist, day)
     prev = await asyncio.to_thread(deps.prev_levels, day, cfg["index_roots"])
     if deps.bar_levels:
-        prev = {**prev, **await _bar_levels(deps, day, [r for r in cfg["index_roots"] if r not in prev])}
+        prev = {**prev, **await read_bar_levels(deps, day, [r for r in cfg["index_roots"] if r not in prev])}
     rows = watch.build(listed_rows, day.isoformat(), deps.tokens, deps.index_tokens, prev, cfg["index_roots"])
     if cfg["scanner_feed"] and deps.scanner is not None:   # owner 12 Nov 2026, experimental: off = the baseline as before
         rows = watch.with_scanner(rows, deps.scanner(day))
     bars_of = await _bars_of(deps, sorted({r.token for r in rows}), win.opened) if rows else {}
+    stages.lap(st.BARS)
     settings = _strategies(deps)
     windows, grades = await asyncio.to_thread(_mine_windows, settings, deps.params, day, deps.grades)   # schedule reads
     done = await asyncio.to_thread(deps.recorder.decided, day)
@@ -145,6 +144,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     listed = fire.listed_roots(deps.contracts, day)   # a My strategy signal on an underlying with no contract: nothing
     signals = [s for s in (await deps.signals(at) if settings.live() else []) if str(s.get("symbol")) in listed]
     triggers += fire.strategy_triggers(signals, grades, windows, done, at, int(cfg["max_retry_closes"]))
+    stages.lap(st.TRIGGERS)
     if deps.follow is not None:   # T-3291 capture: the contract each watched row would pick at its level, taped all session
         deps.follow(await asyncio.to_thread(watched_contracts, rows, deps.contracts, day, deps.params, at))
     fresh: dict = {}
@@ -163,6 +163,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     rules = {watch.SHOCK: (scfg or {}).get("contract"), watch.INDEX_EXPANSION: (ecfg or {}).get("contract")}
     chosen, choices = await asyncio.to_thread(_choose_all, list(fresh.values()), settings, deps.contracts, day,
                                               deps.params, rules)
+    stages.lap(st.CHOOSE)
     seen_at = deps.clock()
     limit = cfg["max_retry_closes"]
     late = {tid for tid, t in fresh.items() if _closes_old(t, seen_at) > limit}
@@ -171,12 +172,16 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     qcfg = qualify.settings(deps.params)
     asked = [t for tid, t in fresh.items() if tid not in late and chosen[tid][0] is not None]
     graded = await qualify_read.qualify_triggers(deps, asked, day, qcfg, book) if qcfg is not None else {}
+    stages.lap(st.QUALIFY)
     wanted = [contract_payload(c) for tid, (c, _) in chosen.items()
               if c is not None and tid not in late and (qcfg is None or graded[tid].passed)]
     if deps.follow is not None:   # every contract the lane picked this close: its quotes are taped for the session
         deps.follow([contract_payload(c) for c, _ in chosen.values() if c is not None])
     answers = await deps.quote_reader(wanted) if wanted else {}
-    answers, read_at = await _read_again(deps, wanted, answers, win.close, cfg)
+    stages.lap(st.QUOTES)
+    asked_ok = lambda tid: tid not in late and (qcfg is None or graded[tid].passed)   # noqa: E731
+    answers, read_at = await rereads.read_again(deps, wanted, answers, win.close, cfg,
+                                                rereads.deadlines_of(chosen, fresh, asked_ok, cfg), stages)
     decisions = []
     for trigger in fresh.values():
         contract, strategy = chosen[trigger.trigger_id]
@@ -198,10 +203,9 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
             decision = record.Decision(trigger, record.NO_CONTRACT, "Not alerted: no listed contract", now, 0.0,
                                        strategy=strategy)
         else:
-            symbol = contract.tradingsymbol.upper()   # review A F-4: judged at its own read time (_read_again)
-            verdict = check.retry_over(check.judge(answers.get(symbol), contract_payload(contract),
-                                                   read_at.get(symbol, now), win.close, cfg),
-                                       trigger.bar_close_at, now, cfg)
+            symbol = contract.tradingsymbol.upper()   # review A F-4: judged at its own read time (rereads.read_again)
+            verdict = rereads.settle(check.judge(answers.get(symbol), contract_payload(contract),
+                                                 read_at.get(symbol, now), win.close, cfg), deps, trigger.bar_close_at, now, cfg)
             if q is not None:
                 verdict = replace(verdict, facts={**verdict.facts, qualify.QUALIFICATION: q.facts})
             # the premium levels count time to expiry on the schedule file: priced on a worker thread
@@ -214,6 +218,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
         decisions.append((decision, q.score if q is not None else 0.0))
     regimes = {tid: (q.facts or {}).get("regime") for tid, q in graded.items()}   # T-3362: the fire-time checks
     decisions = await fire_context.check_scored(decisions, deps, day, at, regimes)
+    stages.lap(st.CHECKS)
     decisions = lane_paper.mark(decisions, scfg, ecfg)   # 17 Nov 2026: paper mode, no list room, cap or budget below
     # the short list: this close's alerts best score first, none past the session's limit
     decisions.sort(key=lambda pair: (pair[0].state != record.ALERTED, -pair[1]))
@@ -245,10 +250,11 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
             decision = replace(decision, state=record.REFUSED, words=words, verdict=capped, entry=None, stop=None,
                                targets=())
         decision = replace(decision, fired_at=deps.clock(), work_s=deps.monotonic() - began, window_end=win.end,
-                           hold_to_close=hold)
+                           hold_to_close=hold, stages={**stages.record(), "decisions": len(decisions)})
         decision = replace(decision, audit=audit.baseline(decision, book, qcfg, choices.get(decision.trigger.trigger_id),
                                                           xcfg, win, exit_at))
         written = await asyncio.to_thread(deps.recorder.record, decision)
+        stages.lap(st.WRITE)
         if written.get("state") == record.ALERTED:
             room = None if room is None else room - 1
             close_room = None if close_room is None else close_room - 1
@@ -258,62 +264,6 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
         log_result(result, cfg["hard_delay_s"])
         results.append(result)
     return results
-
-
-async def _read_again(deps: LaneDeps, wanted: list[dict], answers: dict, close_at, cfg: dict) -> tuple[dict, dict]:
-    """(answers, {symbol: read time}): a contract failing a retryable price check (check.judge) is read once more
-    ``QUOTE_REREAD_S`` later (not when ``deps.sleep`` is None: a replay, a test). Review A F-4: only a re-read contract
-    takes the later read time. A read still failing is RETRY as before: the price gate is unchanged."""
-    now = deps.clock()
-    read_at = {str(p["tradingsymbol"]).upper(): now for p in wanted}
-    again = [] if deps.sleep is None else [p for p in wanted if (v := check.judge(
-        answers.get(str(p["tradingsymbol"]).upper()), p, now, close_at, cfg)).failed == check.PRICE and not v.final]
-    if not again:
-        return answers, read_at
-    await deps.sleep(QUOTE_REREAD_S)
-    fresh, at = await deps.quote_reader(again), deps.clock()
-    return {**answers, **fresh}, {**read_at, **{str(p["tradingsymbol"]).upper(): at for p in again}}
-
-
-_BAR_LEVELS: dict = {}   # (session, root) -> (high, low) read from the previous session's 1-minute bars
-
-
-async def _bar_levels(deps: LaneDeps, day: date, roots: list[str]) -> dict[str, tuple[float, float]]:
-    """T-3658 (FINNIFTY index triggers never decided, lane_check 9, 11 and 12 Nov 2026): the previous session's (high,
-    low) of an index root with no stored day candle (an index the daily refresh did not store yet: FINNIFTY,
-    MIDCPNIFTY and the others had none before 13 Nov evening), from that session's 1-minute bars on the lane's own bar
-    path; the lane check's expected table reads the same fallback (lane_expected.previous_high_low). Fails closed:
-    only a session whose every minute is held gives levels, else the root keeps no index row (levels missing)."""
-    wanted = [r for r in roots if r in deps.index_tokens]
-    if not wanted:
-        return {}
-    schedule = deps.schedule
-    prev = shared.session.previous_session(day, schedule=schedule)
-    opened = shared.session.session_open_at(prev, schedule=schedule)
-    sched = schedule or shared.session.load()
-    closes = sched.at(prev, sched.close_time(prev, "CM_CAS"))
-    if opened is None or closes is None:
-        return {}
-    minutes = int((closes - opened).total_seconds() // 60)
-    out = {}
-    for root in wanted:
-        if (prev, root) in _BAR_LEVELS:   # read once a session: a level, or None (a gap: no level today)
-            if _BAR_LEVELS[(prev, root)] is not None:
-                out[root] = _BAR_LEVELS[(prev, root)]
-            continue
-        try:
-            bars = await deps.bars(int(deps.index_tokens[root]), "1m", shared.session.fetch_start(prev, schedule=schedule))
-        except Exception as exc:  # noqa: BLE001 - unreadable bars: no levels (fail closed), read again next close
-            _log.warning("option_lane_prev_bars_unreadable root=%s error=%s", root, type(exc).__name__)
-            continue
-        held = [b for b in bars or [] if opened <= b.ts < closes]
-        if len(_BAR_LEVELS) > 1000:
-            _BAR_LEVELS.clear()
-        if len({b.ts for b in held}) < minutes:   # a gap: never a level from a part of the session
-            _BAR_LEVELS[(prev, root)] = None
-            continue
-        out[root] = _BAR_LEVELS[(prev, root)] = (max(float(b.high) for b in held), min(float(b.low) for b in held))
-    return out
 
 
 def _choose_all(triggers: list, settings, contracts: dict, day: date, params: dict,

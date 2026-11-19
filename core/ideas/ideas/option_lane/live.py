@@ -217,6 +217,7 @@ class LiveLane:
             deps = await self.deps()
             self.strategy_ideas.start(at, deps)   # T-3612: its own task, on its own grid closes only
             results = await runner.run_bar_close(at, deps)
+            self.confirm_soon([r for r in results if r.source == record.SCENARIO])   # T-4012: the baseline's woke itself
             await signal_hold.refresh(at, deps, signal_hold.HOLDS)   # T-3842: each sent alert's own signal, again
             if self.kept is not None:   # T-4064: a restart serves the session's last re-checks (written off the loop)
                 await asyncio.to_thread(signal_hold.keep, signal_hold.HOLDS, self.kept)
@@ -224,7 +225,6 @@ class LiveLane:
             store.option_lane_failed_closes = 0
             if tries > 1:
                 _log.info("Option lane %s close judged after %d tries: its source answers again", _hm(at), tries)
-            self.confirm_soon(results)
             return True
         except Exception as exc:   # noqa: BLE001 - this close does nothing, the next close carries on
             gone = source_unreachable(exc)
@@ -340,7 +340,7 @@ class LiveLane:
                         shock=getattr(getattr(svc, "next_up", None), "shock_rows", None),
                         ban=lambda day: ban_gate.status(getattr(svc, "ban_list", None), day),
                         first_bar=lambda token, day: bar_source.first_bar(token=token, day=day), bar_levels=True,
-                        sleep=clk.sleep)
+                        sleep=clk.sleep, alerted=self.confirm_soon)
 
     def _schedule(self):
         """The service's loaded session schedule (None: shared.session loads it): no file stat on the event loop."""
