@@ -21,6 +21,11 @@ export const TIES: readonly Tie[] = ['position', 'holding', 'idea', 'other'];
 /** the one word per tie, on the row chip */
 export const TIE_WORD: Record<Tie, string> = {position: 'Position', holding: 'Holding', idea: 'Idea', other: 'In the news'};
 export const MOVE_UNAVAILABLE = 'move today not available';
+/** T-3881: the other stocks whose price joins the page's one batched read: the rows the Other stocks card shows before
+ *  "more" (./news-screens ROWS_IN_CARD; tests/t3881-news-other-moves.test.ts holds the two equal). */
+export const OTHER_PRICED = 14;
+/** why an other stock further down the card has no move (its hover) */
+export const OTHER_NOT_PRICED = `Prices are read for your own stocks, today’s ideas and the first ${OTHER_PRICED} other stocks.`;
 
 /** `session`: the closed session the move belongs to ("Fri 6 Nov"), empty for today's; `reason`: why it is not known. */
 export interface StockMove {pct: number | null; text: string; session?: string; reason?: string}
@@ -210,7 +215,7 @@ function rowOf(symbol: string, list: ReadonlyArray<StoryView>, mine: Mine): Symb
   const sorted = [...list].sort(newestFirst);
   const pct = mine.moves?.has(symbol) ? (mine.moves.get(symbol) as number) : null;
   const note = mine.notes?.get(symbol) || {};
-  const reason = note.reason || (tie === 'other' ? 'Prices are read only for your own stocks and today\u2019s ideas.' : MOVE_UNAVAILABLE);
+  const reason = note.reason || (tie === 'other' ? OTHER_NOT_PRICED : MOVE_UNAVAILABLE);
   return {symbol, tie, ties: ties.length ? ties : ['other'], why: ties.length === 2 && ties[0] === 'position' && ties[1] === 'holding'
     ? `You hold ${symbol} and have an open position in it` : WHY[tie](symbol),
   move: {pct, text: moveText(pct, note.session), session: note.session || '', reason: pct === null ? reason : ''},
@@ -313,7 +318,12 @@ export function groupBySymbol(stories: ReadonlyArray<StoryView>, mine: Mine = {}
 
 /** The symbols the page should ask prices for: every stock of yours in the news that Kite's holdings did not already
  *  price, capped so one batched read stays small. */
-export function symbolsNeedingPrice(view: Pick<NewsView, 'mine' | 'watch'>, have: ReadonlyMap<string, number>, cap = 20): string[] {
+export function symbolsNeedingPrice(view: Pick<NewsView, 'mine' | 'watch'> & {other?: ReadonlyArray<SymbolRow>}, have: ReadonlyMap<string, number>, cap = 20, otherCap = OTHER_PRICED): string[] {
   // an index's move comes from the index read the shell already makes, never from a stock price read
-  return [...view.mine, ...view.watch].map((r) => r.symbol).filter((s) => !have.has(s) && symbolKind(s) !== 'index').slice(0, cap);
+  const own = [...view.mine, ...view.watch].map((r) => r.symbol).filter((s) => !have.has(s) && symbolKind(s) !== 'index').slice(0, cap);
+  // T-3881 (17 Nov in session: BANKBARODA, INDUSINDBK, ABB, YESBANK, CUMMINSIND each 'move n/a' under Other stocks
+  // while Home showed their moves): the other stocks the card shows before "more" join the same one batched read
+  const other = (view.other || []).filter((r) => r.stories.length).map((r) => r.symbol)
+    .filter((s) => !have.has(s) && symbolKind(s) === 'stock').slice(0, otherCap);
+  return [...new Set([...own, ...other])];
 }

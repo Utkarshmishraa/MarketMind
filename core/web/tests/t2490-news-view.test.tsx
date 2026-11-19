@@ -85,9 +85,10 @@ describe('T-2490 grouping by symbol and ranking', () => {
     expect(view.watch[0].move).toMatchObject({pct: null, text: MOVE_UNAVAILABLE});
     expect(moveText(undefined)).toBe(MOVE_UNAVAILABLE);
   });
-  it('asks prices only for your stocks in the news that Kite holdings did not price, capped', () => {
-    expect(symbolsNeedingPrice(view, movesBySymbol(holdings, null))).toEqual(['RELIANCE', 'TATAMOTORS', 'HDFCBANK']);
-    expect(symbolsNeedingPrice(view, new Map(), 2)).toHaveLength(2);
+  it('asks prices for your stocks in the news that Kite holdings did not price, capped, then the other stocks shown (T-3881)', () => {
+    expect(symbolsNeedingPrice(view, movesBySymbol(holdings, null))).toEqual(['RELIANCE', 'TATAMOTORS', 'HDFCBANK', ...view.other.map((r) => r.symbol)]);
+    expect(symbolsNeedingPrice(view, movesBySymbol(holdings, null), 20, 0)).toEqual(['RELIANCE', 'TATAMOTORS', 'HDFCBANK']);
+    expect(symbolsNeedingPrice(view, new Map(), 2, 0)).toHaveLength(2);
   });
   it('with nothing of yours, every stock is "other"', () => {
     const v = groupBySymbol(stories, {});
