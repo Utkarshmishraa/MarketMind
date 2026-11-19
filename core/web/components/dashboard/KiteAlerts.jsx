@@ -18,6 +18,8 @@ const SHOWN = 8;   // a compact list: the latest triggered first; the rest are o
 /** UI WP-2 (spec H8, owner review 16 Nov: "1 alert on Kite, 1 on" and "COCHINSHIP on" read as a cut account name): an
  *  alert's status as a word of its own ("Active", "Off") and the count line in full words. */
 export const alertStatusWord = s => (s === 'on' ? 'Active' : s ? String(s).charAt(0).toUpperCase() + String(s).slice(1) : 'Not known');
+/** T-4275 (live review 20 Nov 2026: an alert that last triggered on 9 Sep read 'Active'): an alert still on that has already triggered says so. */
+export const rowStatusWord = r => (r?.status === 'on' && r.last_triggered ? 'Triggered, still on' : alertStatusWord(r?.status));
 export function alertsHeadline(rows) {
   if (!rows.length) return 'No alert set on Kite';
   const active = rows.filter(r => r.status === 'on').length;
@@ -36,7 +38,7 @@ export function KiteAlertsBody({data, error = '', now = Date.now()}) {
   return <div data-testid="kite-alerts" data-account={data.account?.letter}>
     <p className="ui-state" data-testid="kite-alerts-headline"><AccountChip account={data.account} />{' '}{alertsHeadline(rows)}</p>
     {rows.length ? <ul aria-label="Your Kite alerts">{rows.slice(0, SHOWN).map(r => <li key={r.id || r.name} data-testid="kite-alert" data-status={r.status}>
-      <b>{r.name}</b> <span className="ui-chip" data-tone={r.status === 'on' ? 'ok' : 'info'} title={r.why_off || undefined}>{alertStatusWord(r.status)}</span>
+      <b>{r.name}</b> <span className="ui-chip" data-tone={r.status === 'on' ? 'ok' : 'info'} title={r.why_off || undefined}>{rowStatusWord(r)}</span>
       <br /><small>{r.condition || 'condition not given'}</small>
       <br /><small>{r.last_triggered ? `Last triggered ${whenText(r.last_triggered, now)}` : r.times ? `Triggered ${r.times} time${r.times === 1 ? '' : 's'}` : 'Not triggered yet'}
         {r.kind ? ` · ${r.kind}` : ''}</small>

@@ -6,7 +6,7 @@ import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {deskCard} from '../components/dashboard/pickCards';
 import PickRow, {pickSideWord} from '../components/dashboard/PickRow';
-import {alertsHeadline, alertStatusWord, KiteAlertsBody} from '../components/dashboard/KiteAlerts';
+import {alertsHeadline, alertStatusWord, KiteAlertsBody, rowStatusWord} from '../components/dashboard/KiteAlerts';
 import {RESEARCH_CHIP, splitPicks, watchlistCards} from '../components/dashboard/pickCards';
 import {eventWords} from '../components/dashboard/model';
 import {pageOrder} from '../lib/urgency';
@@ -45,6 +45,10 @@ describe('Kite alerts words (H8)', () => {
     expect(text(html)).toContain('1 alert on Kite · 1 active');
     expect(text(html)).toContain('COCHINSHIP Active');
     expect(text(html)).not.toMatch(/\bon Kite, 1 on\b/);
+    // T-4275 (live review 20 Nov 2026: a 9 Sep trigger read 'Active'): an alert that already triggered and is still on says so
+    const old = renderToStaticMarkup(<KiteAlertsBody data={{state: 'ok', rows: [{id: 'b', name: 'COCHINSHIP', status: 'on', condition: 'last price above 1,550', last_triggered: '2026-09-09T14:36:00+05:30'}], basis: 'x'}} now={Date.parse('2026-11-20T04:30:00+05:30')} />);
+    expect(text(old)).toContain('COCHINSHIP Triggered, still on');
+    expect(rowStatusWord({status: 'on'})).toBe('Active');
   });
 });
 
