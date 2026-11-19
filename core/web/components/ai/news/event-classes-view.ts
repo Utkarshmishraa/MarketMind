@@ -45,7 +45,9 @@ export function kindRows(body: EventClassBody | null | undefined): KindRow[] {
 /** The one sentence under the table: the window, the sample rule and what the figures are. */
 export function eventClassNote(body: EventClassBody | null | undefined): string {
   const days = body?.window_days ?? 90, min = body?.min_sample ?? 30;
-  return `Official exchange filings of the last ${days} days that name one traded company, by kind. The figure is the company's `
-    + `move against the traded stocks' average (equal weight) from the close before the filing to the close of the next session `
-    + `(and of the third). A kind gets a verdict only from ${min} scored filings. ${EVENT_CLASS_LABEL}.`;
+  // short sentences (the on-screen text rule: no sentence of 100 characters or more)
+  return [`Official exchange filings of the last ${days} days naming one traded company, by kind.`,
+    "Each figure is the company's move against the traded stocks' average,",
+    'from the close before the filing to the close of the next session (or the third).',
+    `A kind gets a verdict only from ${min} scored filings.`, `${EVENT_CLASS_LABEL}.`].join(' ');
 }
