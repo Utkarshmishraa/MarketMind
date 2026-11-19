@@ -20,7 +20,7 @@
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
 - 19 Nov 09:09 IST · `a85f0aa3` · partial: deployed web, broker, ideas, trades, market-data, jobs, ai; waiting for after the session: collector; collector drift (2): core/config/mood.yaml, core/config/ui · collector at a85f0aa3; no ticket names this commit
-- 19 Nov 09:08 IST · `a85f0aa3` · deployed in session (web,broker,ideas,trades,market-data,jobs,ai), check passed · T-3783, T-3791, T-3794, T-3795, T-3803, T-3810, T-3811, T-3812, T-3814, T-3821, T-3823, T-3825, T-3829, T-3844, T-3846, T-3849, T-3850, T-3853, T-3854, T-3868, T-3877, T-3881, T-3887, T-3899, T-3900, T-3913, T-3917, T-3920, T-3923, T-3924, T-3926, T-3931, T-3932, T-3933, T-3934, T-3935, T-3939, T-3940, T-3943, T-3945, T-3946, T-3947, T-3948, T-3949, T-3953, T-3960, T-3961, T-3964, T-3968, T-3977, T-4013, T-4033, T-4035, T-4036, T-4054, T-4060, T-4061, T-4072, T-4082, T-4088, T-4103
+- 19 Nov 09:08 IST · `a85f0aa3` · deployed in session (web,broker,ideas,trades,market-data,jobs,ai), check passed · T-3747, T-3783, T-3791, T-3794, T-3795, T-3803, T-3810, T-3811, T-3812, T-3814, T-3821, T-3823, T-3825, T-3829, T-3834, T-3844, T-3846, T-3849, T-3850, T-3853, T-3854, T-3868, T-3877, T-3881, T-3886, T-3887, T-3899, T-3900, T-3901, T-3913, T-3917, T-3920, T-3923, T-3924, T-3926, T-3931, T-3932, T-3933, T-3934, T-3935, T-3939, T-3940, T-3943, T-3945, T-3946, T-3947, T-3948, T-3949, T-3953, T-3960, T-3961, T-3964, T-3968, T-3977, T-3980, T-3981, T-3982, T-3987, T-3988, T-3990, T-3997, T-3998, T-4013, T-4025, T-4033, T-4034, T-4035, T-4036, T-4052, T-4054, T-4060, T-4061, T-4072, T-4082, T-4088, T-4103
 - 19 Nov 08:43 IST · `6a8272ae` · never started: refused in session (collector would keep running the old code of core/ideas/alerts/news_context.py, core/ideas/research_ · every service at 6a8272ae; no ticket names this commit
 - 19 Nov 08:14 IST · `66cda2d3` · deployed, check passed · T-3937, T-4022, T-4144, T-4161
 - 19 Nov 06:28 IST · `215603b3` · collector deployed, check passed · collector at 215603b3; no ticket names this commit
@@ -72,7 +72,7 @@
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 - T-4145 (in review): [perf] market-data re-reads the whole day's option rows every recorded minute: Option chain reads of all 9 in…
 
-**In-session checks pending** (131; open tickets whose notes say Monday or in session):
+**In-session checks pending** (135; open tickets whose notes say Monday or in session):
 
 - T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
 - T-3734 (todo): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
@@ -80,6 +80,7 @@
 - T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3741 (in review): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
 - T-3743 (todo): Automate the lead's manual steps: in-session live checks, DONE proposals, perf auto-close, night cleanup, bac…
+- T-3747 (in review): Market mood per index and per stock: a labelled read built from measurable parts, shown with each part and it…
 - T-3754 (todo): Production gate record: two clean weeks of sessions, the readiness checklist all PASS, a final outside review
 - T-3785 (todo): option pricing model: validated pricer, volatility surface per index, model-vs-market read
 - T-3788 (in review): backup and disk follow-ups from the 17 Nov review (stale disk facts line, replaced folders, child time limit,…
@@ -98,8 +99,7 @@
 - T-3828 (in progress): An idea card tells one story at a time: one status, a late entry said as a fact, mood words that carry their…
 - T-3829 (in review): [perf] api ideas /api/ideas/event-risk over budget
 - T-3832 (in review): Alerts you can tell apart by ear: a short spoken line and a distinct tone per kind of alert, grouped when sev…
-- T-3842 (todo): A sent option alert stays 'Ready' while its own signal has failed: the re-check reads only the option's price
-- … and 106 more (Development page)
+- … and 110 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
