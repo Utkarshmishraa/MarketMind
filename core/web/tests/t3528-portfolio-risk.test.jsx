@@ -53,7 +53,7 @@ describe('Trades > Today: Portfolio risk', () => {
   });
   it('is one of Today\'s cards, under the alerts', () => {
     const ids = tradesCards({view: {parts: {}}, selected: null, now: 0, tab: 'today'}).map(c => c.id);
-    expect(ids.slice(-2)).toEqual(['alerts', 'portfolio-risk']);
+    expect(ids.slice(-3)).toEqual(['alerts', 'portfolio-risk', 'scenario']);   // T-3771: What if right under it
   });
   it('T-3517: shows the book on each index move with IV shifts, the legs behind the worst case and the funds after it; unknown stays unknown', () => {
     const stress = {...READ,

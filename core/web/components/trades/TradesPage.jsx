@@ -34,6 +34,7 @@ import {DayNotes, hasDayNotes} from './ListExtras';
 import TradebookImport from './TradebookImport';
 import PullbackRead from './PullbackRead';
 import PortfolioRisk from './PortfolioRisk';
+import ScenarioCard, {SCENARIO_TITLE} from './ScenarioCard';   // T-3771: what your open book would be worth after a chosen move
 import EveningNotes from './EveningNotes';
 import {TradeAlerts} from './history/DayAndAlerts';
 import {EVENING_NOTES_ANCHOR, atEveningNotes} from './evening-notes';
@@ -108,13 +109,15 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
   const alerts = {id: 'alerts', title: 'Alerts on your trades', body: <div data-testid="list-alerts"><TradeAlerts now={now} quiet={parts.quiet} /></div>};   // T-3922: + the quiet targets
   // T-3528: the whole book's risk (net Greeks, stress, margin, hedge effect), information only, under the alerts
   const risk = {id: 'portfolio-risk', title: 'Portfolio risk', body: <PortfolioRisk />};
+  // T-3771: your open book under a move, volatility change and days you choose (SIMULATED), right under the portfolio risk
+  const scenario = {id: 'scenario', title: SCENARIO_TITLE, body: <ScenarioCard />};
   // owner 15 Nov 2026: the chance to recover by expiry of the selected open position (owner's own read: the workbench)
   const recover = selected?.kind === 'open' && canTrack ? [{id: 'recovery', title: RECOVERY_TITLE,
     body: <PositionRecovery positionId={selected.row.id} />}] : [];
   // UI spec TO12 (16 Nov: the re-entry fact was loose amber text above the list): the day's advisory lines, act now, first
   const advisories = hasDayNotes(parts.notes, now) ? [{id: 'advisories', title: 'Today’s advisories', urgency: 'act',
     body: <DayNotes notes={parts.notes} now={now} />, footer: 'Advisory only: nothing is blocked'}] : [];
-  return [...advisories, file, ...ladder, ...carry, ...recover, ...pullback, alerts, risk];
+  return [...advisories, file, ...ladder, ...carry, ...recover, ...pullback, alerts, risk, scenario];
 }
 
 export function TradesView({view, loading, error, now, updating = false, selectedId, onSelect, onSync, syncing, syncMsg, canTrack = false, history = null, schedule = null,
