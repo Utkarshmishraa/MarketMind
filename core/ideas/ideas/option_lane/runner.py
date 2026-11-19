@@ -219,7 +219,8 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     regimes = {tid: (q.facts or {}).get("regime") for tid, q in graded.items()}   # T-3362: the fire-time checks
     decisions = await fire_context.check_scored(decisions, deps, day, at, regimes)
     stages.lap(st.CHECKS)
-    decisions = lane_paper.mark(decisions, scfg, ecfg)   # 17 Nov 2026: paper mode, no list room, cap or budget below
+    standing = frozenset(await asyncio.to_thread(deps.paper_families)) if deps.paper_families is not None else frozenset()
+    decisions = lane_paper.mark(decisions, scfg, ecfg, standing)   # paper mode (17 Nov) and paper only families (19 Nov): no list room, cap or budget below
     # the short list: this close's alerts best score first, none past the session's limit
     decisions.sort(key=lambda pair: (pair[0].state != record.ALERTED, -pair[1]))
     per_day = (qcfg or {}).get("max_alerts_per_session")

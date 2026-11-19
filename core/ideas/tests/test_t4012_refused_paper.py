@@ -79,6 +79,31 @@ def test_a_sent_alert_is_live_and_has_no_refusal_fields(store):
     assert session_outcomes.refused_of(item) == {"refused_check": None, "refused_reason": None}
 
 
+def _paper_only(lane, at):
+    return replace(lane.deps(at), paper_families=lambda: frozenset({"INTRADAY_BREAKOUT"}))
+
+
+def test_a_paper_only_family_is_recorded_silent_and_its_refused_setup_stays_a_refused_paper_row(store):
+    """Both designs together: a paper-only family's passing setup is a silent PAPER row (no alert fact); its refused setup
+    is a refused-paper row, never an alert, never in a live total."""
+    at = OPENED + timedelta(minutes=10, seconds=2)
+    (passed,) = asyncio.run(runner.run_bar_close(at, _paper_only(base.Lane(store, base._good), at)))
+    assert passed.state == "PAPER"
+    (idea,) = store.ideas(limit=10, events="full")
+    assert paper_only.lane_paper(idea) and not paper_only.refused_paper(idea)
+    assert session_outcomes.provenance(idea, "LIVE", None) == session_outcomes.LIVE   # a paper-mode row, as before
+    assert base._rows(store, "SELECT * FROM alert_lifecycle") == [] and base._rows(store, "SELECT * FROM alerts") == []
+
+
+def test_a_paper_only_familys_refused_setup_is_a_refused_paper_row_with_no_alert(store):
+    at = OPENED + timedelta(minutes=10, seconds=2)
+    (refused,) = asyncio.run(runner.run_bar_close(at, _paper_only(base.Lane(store, _wide), at)))
+    assert refused.state == "REFUSED" and refused.check["failed_check"] == "spread"
+    (idea,) = store.ideas(limit=10, events="full")
+    assert paper_only.refused_paper(idea) and session_outcomes.provenance(idea, "LIVE", None) == session_outcomes.REFUSED_PAPER
+    assert {(a["kind"], a["severity"]) for a in base._rows(store, "SELECT kind, severity FROM alerts")} == {("NOT_OFFERED", "info")}
+
+
 def test_a_replay_sandbox_store_keeps_the_setup_facts_but_opens_no_idea(store):
     store.desk_confirms = False   # run_day marks its sandbox copy of the live store so
     base._run(base.Lane(store, _wide), 10)

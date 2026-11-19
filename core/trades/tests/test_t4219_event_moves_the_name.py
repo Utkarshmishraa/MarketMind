@@ -47,10 +47,10 @@ def ideas(monkeypatch):
         return _Answer({"contract": er.CONTRACT, "symbols": {s: {"state": "OK", "scheduled": [EIA, GDP]} for s in symbols}})
     monkeypatch.setattr(wb.httpx, "get", get)
     wb._EVENT_CACHE.clear()
-    wb._MEMBERS.update(day=None, by_symbol={})
+    wb._MEMBERS.clear()
     yield members
     wb._EVENT_CACHE.clear()
-    wb._MEMBERS.update(day=None, by_symbol={})
+    wb._MEMBERS.clear()
 
 
 def _read(*names):

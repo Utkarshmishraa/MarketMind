@@ -113,4 +113,10 @@ describe('Research › Paper: the experimental table and the lane paper rows', (
     expect(cards[1].help).toBe('Paper: this rule is being measured before it alerts.');
     expect(paperIdeaCards(null, {failed: 'HTTP 503'})[0]).toMatchObject({state: 'na'});
   });
+  it('T-4055: the Levels column is drawn only when a lane paper row has a level to show', () => {
+    const lane = body => renderToStaticMarkup(paperIdeaCards(body)[1].body);
+    expect(lane({rows: [paperLane]})).toContain('Levels');
+    expect(lane({rows: [{...paperLane, numbers: []}]})).not.toContain('Levels');   // old: a column of dashes
+    expect(lane({rows: [{...paperLane, numbers: []}]})).toContain('Buy NIFTY 25500 CE');
+  });
 });

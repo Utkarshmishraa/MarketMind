@@ -340,7 +340,15 @@ class LiveLane:
                         shock=getattr(getattr(svc, "next_up", None), "shock_rows", None),
                         ban=lambda day: ban_gate.status(getattr(svc, "ban_list", None), day),
                         first_bar=lambda token, day: bar_source.first_bar(token=token, day=day), bar_levels=True,
-                        sleep=clk.sleep, alerted=self.confirm_soon)
+                        sleep=clk.sleep, alerted=self.confirm_soon,
+                        paper_families=self.paper_families)
+
+    def paper_families(self) -> frozenset:
+        """The families that are paper only now (the owner's list and the nightly demotions, ideas/family_standing.py),
+        read from the live ledger file (re-read only when it changed). Worker thread."""
+        from ideas import family_standing
+        from ideas.paper_ledger import PaperLedger, ledger_path
+        return frozenset(family_standing.paper_families(PaperLedger(ledger_path(self.service.store.database_path))))
 
     def _schedule(self):
         """The service's loaded session schedule (None: shared.session loads it): no file stat on the event loop."""

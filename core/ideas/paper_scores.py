@@ -180,6 +180,20 @@ def _clustered_lower_bound(groups: tuple, samples: int, ci_level: float, seed: i
     return None if ci is None else round(float(ci[0]), 2)
 
 
+def reporting_settings(validation: dict | None = None) -> dict:
+    """validation.yaml ``reporting`` over its documented defaults, the one reader (backtest.baseline.settings)."""
+    return {**_settings(), **(validation or {})}
+
+
+def session_interval(values: list[float], sessions: list[str], cfg: dict) -> tuple[float, float] | None:
+    """The session-clustered bootstrap interval (cfg: reporting ci_level, bootstrap_samples, bootstrap_seed; whole sessions
+    resampled) of the mean of ``values``; None below two values (the one bootstrap, backtest/baseline.expectancy_interval)."""
+    from backtest.baseline import expectancy_interval
+    ci = expectancy_interval(values, sessions, int(cfg["bootstrap_samples"]), float(cfg["ci_level"]),
+                             int(cfg["bootstrap_seed"])).get("ci")
+    return (float(ci[0]), float(ci[1])) if ci else None
+
+
 _TYPE_CACHE: dict = {}
 
 

@@ -1158,16 +1158,12 @@ gate and changes no engine or trading value; the family stays UNPROVEN and obser
 
 Licences are as published by each project on PyPI at the verification date; re-check before adding a library.
 
-## Option ideas are paper only (owner 26 Oct 2026)
+## Option ideas: no global paper switch (T-3744 / F-23)
 
-One switch, `OPTION_PAPER_ONLY` (environment of the `ideas` service; code default ON in
-`core/ideas/ideas/paper_only.py`, not shared config, so it can change in a one-service hotfix). While ON, every
-option idea family (STAGED_BREAKOUT / STAGED_BREAKDOWN, INTRADAY_BREAKOUT / INTRADAY_BREAKDOWN, BREAKOUT, PULLBACK, any
-other) is still generated, stored and tracked as a paper outcome, but raises no alert (no sound, no banner), is never in
-Ready to take / Take with care, carries `paper_only: {label: "PAPER ONLY"}` and its approval is REFUSED with "Paper only:
-option ideas are being rebuilt; no option idea can be approved until a family proves itself". Stock ideas and your own
-position alerts (stop / target / trail / exit of a taken trade) are unchanged. Turn it off with `OPTION_PAPER_ONLY=false`
-on the ideas container (owner decision, once a family proves itself).
+The global switch `OPTION_PAPER_ONLY` (owner 26 Oct 2026, off since 27 Oct) is deleted: no environment variable and no
+count can stop an idea alert (D-006). One options lane source can still be in paper mode alone (`mode: paper` in its config
+block): its decisions are recorded and labelled "Paper", raise no alert and cannot be approved (`core/ideas/ideas/paper_only.py`).
+Stock ideas and your own position alerts (stop / target / trail / exit of a taken trade) are unchanged.
 
 ## Live liquidity quote at approval (T-278 / T-318, R-092)
 

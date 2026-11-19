@@ -11,6 +11,7 @@ from shared.contracts import kite_session
 from shared.contracts.event_kinds import target_number
 from shared.contracts.numeric import parse_number
 from shared.contracts.session_date import IST
+from trades import alert_actions
 from trades.personal_rules import _parse
 
 # the events that are an alert on your own trade (trades.personal_trades ALERT_CLASS and the pullback reads)
@@ -126,4 +127,6 @@ def latest_alert(item: dict) -> dict | None:
     words: Any = e.get("summary") or e.get("message") or ""
     if isinstance(words, str) and words.startswith(LEAD):
         words = words.split(". ", 1)[-1]
-    return {"type": e.get("type"), "at": e.get("at"), "help": words or None}
+    # T-3972: the next action, from the plan the row's verdict holds (trades/alert_actions.py), said first on the page
+    return {"type": e.get("type"), "at": e.get("at"), "help": words or None,
+            "action": alert_actions.action_line(e.get("type"), item.get("verdict"))}

@@ -22,11 +22,12 @@ from ideas.ideas.option_lane.fire import PAPER as PAPER_CHECK
 PAPER = "PAPER"   # the decision's state (record.PAPER); never stored as a state
 
 
-def mark(decisions: list, scfg: dict | None, ecfg: dict | None) -> list:
-    """``decisions`` [(Decision, score)] with every ALERTED one of a source in paper mode turned PAPER."""
+def mark(decisions: list, scfg: dict | None, ecfg: dict | None, families: frozenset = frozenset()) -> list:
+    """``decisions`` [(Decision, score)] with every ALERTED one of a source in paper mode, or of a paper only family
+    (ideas/family_standing.py: the owner's list and the automatic demotions, 19 Nov 2026), turned PAPER."""
     paper = watch.paper_sources((watch.SHOCK, scfg), (watch.INDEX_EXPANSION, ecfg))
-    return [(replace(d, state=PAPER) if d.state == "ALERTED" and d.trigger.source in paper else d, s)
-            for d, s in decisions]
+    return [(replace(d, state=PAPER) if d.state == "ALERTED" and (d.trigger.source in paper or d.trigger.family in families)
+             else d, s) for d, s in decisions]
 
 
 def silence(idea, facts: dict, lines: list) -> str:

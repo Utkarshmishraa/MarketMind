@@ -525,6 +525,7 @@ class OpsBoard:
         self.ttl = ttl if ttl is not None else CACHE_SECONDS
         self._monotonic, self._now = monotonic, now
         self._history: tuple[float, dict] | None = None
+        self._sparkline_hours: dict = {}   # the settled sparkline hours, read once (ops_board_history.sparklines)
         self._recorder_failures: dict[str, int] = {}   # T-3478: error name -> failed reads in the current outage
         self.computations = 0
         # T-1678 (live 24 Oct: board 0.36-2 s; the System page polls every 15 s, past the 10 s cache, so every poll
@@ -570,7 +571,7 @@ class OpsBoard:
         if cached and self._monotonic() - cached[0] < HISTORY_CACHE_SECONDS:
             return cached[1]
         try:
-            value = history(self.store, now)
+            value = history(self.store, now, self._sparkline_hours)
         except Exception as exc:  # noqa: BLE001 - baseline missing: cards stay up, DEGRADING cannot be judged
             _log.warning("ops_board_history_failed error=%s", type(exc).__name__)
             value = {"baseline": {}, "sparklines": {}, "restarts": {}, "stack_restarts": {}, "error": type(exc).__name__}

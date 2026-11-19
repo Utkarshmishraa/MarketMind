@@ -256,3 +256,22 @@ def test_t3074_an_unreadable_cap_stores_no_paper_idea(tmp_path, cfg_file, no_gat
 
 def test_t3074_the_committed_caps_are_read():
     assert signal_router.paper_limits(load_params()) == (10, 2)
+
+
+def test_a_paper_only_family_keeps_its_paper_idea_but_raises_no_alert_at_all(tmp_path, cfg_file, no_gate_block):
+    """Owner 19 Nov 2026 21:00: 44 EMA is paper only. Recorded and scored as before, labelled, no PAPER TRIAL alert."""
+    h = Harness(tmp_path, cfg_file("observe"), paper_only=None)   # None: the shipped list (config/family_standing.yaml)
+    body = h.post(payload()).json()
+    assert body["status"] == "observed" and body["idea_id"]
+    assert h.inbox() == []                                           # no alert: no sound, no notification, no row to take
+    (idea,) = h.live.ideas(limit=10)
+    assert idea["idea_id"] == body["idea_id"] and idea["family"] == FAMILY and idea["notify"] is False
+    assert idea["reasons"][0].startswith("PAPER ONLY: no edge yet")
+    reason = idea["silent_reasons"]["*"]
+    assert reason["reason"] == paper_trials.SILENT_REASON and reason["paper_only"] is True   # still measured as a paper idea
+    assert h.entry_quotes == [idea["contract"]["tradingsymbol"]]     # the ledger still counts it as live evidence
+
+
+def test_a_family_not_paper_only_keeps_the_labelled_paper_trial_alert(tmp_path, cfg_file, no_gate_block):
+    h = Harness(tmp_path, cfg_file("observe"), paper_only=lambda family: False)
+    assert h.post(payload()).json()["idea_id"] and len(_paper_alerts(h)) == 1

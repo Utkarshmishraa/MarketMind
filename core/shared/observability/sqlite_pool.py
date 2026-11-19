@@ -110,10 +110,19 @@ def _open(path: str, busy_ms: int, foreign_keys: bool) -> sqlite3.Connection:
     return conn
 
 
+# The connection helpers every store wraps this pool in (SideStore.connect, Repository.connect, announced_connection):
+# they are never the code that held the block. 19 Nov 2026: every slow line read "side_stores.py:97:connect", which named
+# the helper and hid the read behind it, so two days of "Database ... was slow" could not be traced to its caller.
+WRAPPER_FUNCTIONS = frozenset({"connect", "announced_connection", "read_connection", "initialize"})
+
+
 def _callers() -> list[str]:
-    """The code that opened the block (file:line function), innermost last; the pool's own frames left out."""
-    return [f"{f.filename.rsplit('/', 2)[-1]}:{f.lineno} {f.name}" for f in traceback.extract_stack(limit=14)[:-3]
-            if "contextlib" not in f.filename and not f.filename.endswith("sqlite_pool.py")]
+    """The code that opened the block (file:line function), innermost last; the pool's own frames and the stores'
+    connection helpers (WRAPPER_FUNCTIONS) left out."""
+    return [f"{f.filename.replace(chr(92), '/').rsplit('/', 2)[-1]}:{f.lineno} {f.name}"
+            for f in traceback.extract_stack(limit=14)[:-3]
+            if "contextlib" not in f.filename and not f.filename.endswith("sqlite_pool.py")
+            and f.name not in WRAPPER_FUNCTIONS]
 
 
 # T-4077 (17 Nov 13:00:47-13:01:05: in the ideas service a feed read took 8.5 s and a 15 ms read 10.6 s at once, the 2 s

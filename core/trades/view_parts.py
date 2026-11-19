@@ -329,8 +329,21 @@ def _day_word(net: dict) -> str:
             else _money_word(parse_number(net.get("value"))))
 
 
-def sync_line(positions: dict, quote: dict | None = None) -> dict:
-    """When your Kite fills were last read and whether that read worked (the tracker's sync state)."""
+def sync_line(positions: dict, quote: dict | None = None, orders_not_read: dict | None = None) -> dict:
+    """When your Kite fills were last read and whether that read worked (the tracker's sync state). ``orders_not_read``
+    (T-4081 part 2): the accounts whose order book the order recorder could not read in its last pass (OrderRecorder
+    .books_not_read); said by account name, in plain words, even when the positions read was fine."""
+    line = _sync_line(positions)
+    unread = sorted(orders_not_read or {})
+    if not unread or line["word"] in ("failing", "not read yet"):
+        return line
+    words = " ".join(f"{account_meta(a)['label']}'s orders were not read in the last pass, so its fills and charges may be late."
+                     for a in unread)
+    return {**line, "word": "partly read", "orders_not_read": unread,
+            "help": f"{line['help']} {words}" if line["word"] == "partly read" else words}
+
+
+def _sync_line(positions: dict) -> dict:
     sync = positions.get("sync") or {}
     ok_at = sync.get("last_ok_sync_at")
     status = sync.get("last_sync_status")

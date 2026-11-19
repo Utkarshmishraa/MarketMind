@@ -17,6 +17,7 @@ export interface DayReviewCard {
   state: string; state_words: string; outcome: Record<string, any>; gates: Array<Record<string, any>>;
   levels: {entry: number | null; stop: number | null; targets: number[]}; own_trade: Record<string, any> | null;
   feedback: DayReviewFeedback | null;
+  paper_only?: {label: string; record: string; promote: string; gate: string};
 }
 export interface DayReviewBody {
   status: string; reason?: string; session: string | null; as_of: string; label: string; note: string;

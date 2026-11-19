@@ -36,7 +36,7 @@ from ideas.ideas import personal_match
 from shared.contracts import nearby_strike
 from ideas.ideas.evidence import (COUNTERFACTUAL_T1_LABEL, OTHER_EXIT_TYPES, compute_outcome,
                                          entry_event, exit_reason)
-from ideas.ideas.level_check import levels_issue
+from ideas.ideas.level_check import levels_issue, stop_pair
 from ideas.ideas.lifecycle import STAGED_FAMILIES
 from shared.session import IST
 from ideas import clock as clk
@@ -574,6 +574,9 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
         "entry_fill": {"price": filled, "basis": fill_basis, "quote_at": fill_at}, "exit_fill": out_fill,   # T-3132
         "stop_slippage": slippage,                                   # T-859 / T-3132: None unless closed by a stop
         "trigger_lag": lag, "minutes_to_plan_exit": left,            # T-860 (None unless a staged idea)
+        # T-3975 (Day review table): what the idea did and when, and the one stop in force (level_check.stop_pair)
+        "stages": [{"type": e.get("type"), "at": e.get("at"), "price": to_float(e.get("price"))} for e in events],
+        "stop_pair": stop_pair(idea),
     }
 
 

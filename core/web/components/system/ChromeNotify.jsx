@@ -30,7 +30,7 @@ export function chainWords(c) {
   return `${name}: ${steps.filter(Boolean).join(', ')}`;
 }
 /** Today's counts in plain words. Pure. */
-export const todayWords = (t) => (t ? `${t.alerts} alerts: ${t.shown} shown, ${t.clicked} clicked, ${t.seen} Seen, ${t.not_shown} not shown, ${t.no_record} with no tab open` : '');
+export const todayWords = (t) => (t ? `${t.alerts} alerts: ${t.shown} shown, ${t.clicked} clicked, ${t.seen} Seen, ${t.not_shown} not shown, ${t.no_record} with no tab open${t.blocked ? `, ${t.blocked} met a browser that Chrome blocks` : ''}` : '');
 
 async function readDelivery() {
   const res = await backendFetch(`${ideasBaseUrl()}${DELIVERY_PATH}`, {cache: 'no-store', signal: new AbortController().signal});

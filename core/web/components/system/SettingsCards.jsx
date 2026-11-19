@@ -10,6 +10,7 @@ import {AI_SWITCH_KEY} from '@/lib/ai-visibility';
 import {buildControls} from '@/lib/session-controls';
 import {splitAiSettings} from '@/components/ai/ai-settings';
 import {SettingsList, SettingsWords} from './EverySetting';
+import {calibrationView} from './calibration-due';
 import {SETTINGS_CARD_COLS} from './storage-model';
 
 /** The controls from the view's parts (a part that could not be read is null: its row says "not reported"). */
@@ -32,6 +33,23 @@ const CARDS = {
   rest: {id: 'settings', title: 'Every setting', help: 'Every setting and the owner’s live switches; the AI’s are on the AI page.'},
   ai: {id: 'ai-settings', title: 'AI settings', help: 'The AI demo switch, the local AI check and the AI’s limits.'},
 };
+
+/** T-3751 (1): the calibration-due card on System › Settings, from the same overview read as Every setting. */
+export function useCalibrationCard() {
+  const view = useSystemView('settings');
+  const settings = view.part('settings');
+  const model = calibrationView(settings.body);
+  const lost = settings.failed && !settings.body;
+  return {id: 'calibration-due', title: 'Calibration due', urgency: 'info', w: SETTINGS_CARD_COLS, count: model ? model.count : undefined,
+    help: 'Settings that no study has fixed yet or that cite no primary source, by the rule they feed. A report only.',
+    ...(lost ? {reason: `The calibration report could not be read: ${settings.reason}`} : model ? {} : {state: 'loading'}),
+    body: model ? <div data-testid="calibration-due">
+      <p>{model.headline}</p>
+      <ul>{model.rules.map(g => <li key={g.rule} data-testid="calibration-rule"><b>{g.rule}</b>: {g.line}</li>)}</ul>
+    </div> : null,
+    detail: model ? <dl data-testid="calibration-values">{model.rules.flatMap(g => g.values.map(v =>
+      <div key={v.id}><dt>{v.label}{v.decides ? ' (decides)' : ''}</dt><dd>{g.rule}: {v.status}.</dd></div>))}</dl> : null};
+}
 
 /** The one settings card: `only` = 'rest' (System › Settings) or 'ai' (the AI page). */
 export function useSettingsCard(only = 'rest') {

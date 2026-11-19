@@ -90,6 +90,10 @@ class LaneDeps:
     # the close's re-check of sent alerts: the live lane wakes the Desk's confirmation step for them (live.confirm_soon),
     # so that step runs beside the rest of the close, not after it. None: nothing woken (a replay, a test)
     alerted: Callable[[list], Any] | None = None
+    # owner 19 Nov 2026 21:00: the families that are paper only now (ideas/family_standing.paper_families): a decision of
+    # one is recorded and tracked as an alert would be, silent (option_lane/paper.mark). Called on a worker thread (it
+    # reads the paper ledger file). None: none (a replay, a test)
+    paper_families: Callable[[], frozenset] | None = None
 
 
 @dataclass(frozen=True)

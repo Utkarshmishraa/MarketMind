@@ -213,8 +213,8 @@ def record(store, d: Decision) -> dict:
         facts = _lane_facts(d, row_label)
         paper = d.state == PAPER
         if d.state not in (ALERTED, PAPER):
-            event_id = stable_id("option_lane", t.trigger_id, "not_alerted")
-            item = store.inbox.accept_in(
+            event_id, said = agree.not_offered_id(conn, t, session)   # T-3892: one info row per root, side and close
+            item = None if said else store.inbox.accept_in(
                 conn, event_id=event_id, source="IDEAS", category="OPTION_IDEA", title=f"{row_label} · {d.words}",
                 message="\n".join([row_label, d.words, DECISION_SUPPORT]),
                 payload={"event_type": NOT_OFFERED_EVENT, "mode": "ALERT", "kind": "OPTION", "symbol": t.root,

@@ -8,6 +8,7 @@ import {sessionPeriod} from '@/lib/poll-cadence';
 import {planServiceEffects} from './service-alerts';
 import {actNowEffect} from '@/lib/alert-view.js';
 import {displayContract} from './surfaces';
+import {calmAfterClose} from './alert-session';
 // The /monitor URLs: ./monitor-paths.js (the web app's one GET /monitor module).
 export const ACKS_PATH = '/api/ideas/alerts/acks';
 export const ACK_PATH = '/api/ideas/alerts/ack';
@@ -107,13 +108,14 @@ export function fxContext({monitor, now, fired, acked, prefs, soundReady}) {
 
 /** alerts-fx classify + plan for one payload. */
 export function evaluate({monitor, now, fired = new Set(), acked = () => false, prefs = {muted: false}, soundReady = true,
-  received = null}) {
+  received = null, market = 'unknown'}) {
   if (!monitor) return {effects: [], ctx: null};
   const ctx = fxContext({monitor, now, fired, acked, prefs, soundReady});
   // T-911: the Desk checks come from the one alert service (monitor.alerts_derived), with the ids the desk uses
   const planned = fx.plan(fx.classify({now, alerts: monitor.alerts || [], active: monitor.active || [], day: fx.istDayOf(now), derived: monitor.alerts_derived,
     receivedAt: received ? (id) => received.get(id) : undefined}), ctx);
-  const effects = fx.applyFlow(planned, monitor.alerts_policy?.idea_flow);   // T-3092: how loudly ideas arrive; every row stays
+  // owner 19 Nov 2026: `market` ('open' | 'closed' | 'unknown', ./alert-session.js): once closed, a critical alert on your trade stays listed but calm
+  const effects = calmAfterClose(fx.applyFlow(planned, monitor.alerts_policy?.idea_flow), market);   // T-3092: how loudly ideas arrive; every row stays
   // T-2126: the watchdog's service alerts (all CRITICAL) and T-3190's lost-data alerts (warn), planned by the same
   // alerts-fx rules (./service-alerts); they join after the trade CRITICALs, ahead of the rest
   const service = planServiceEffects(monitor, now, ctx);
