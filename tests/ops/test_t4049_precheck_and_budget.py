@@ -213,9 +213,12 @@ def _real_lane(tmp_path, hog_count: int):
     rest_cal = min(lb.calibrate(procs) for _ in range(3))
     lb.slowdown(rest_cal, "k", cache)
     budget = rest_cal * 1.5
-    # a slow lane at rest (three times the work): fails
+    # a slow lane (eight times the work): fails. 19 Nov (the release gate failed twice on a busy machine): the at-rest record
+    # is the fastest of three calibrations taken while the machine may still be busy, so it can read up to MAX_SLOWDOWN
+    # (4x) too slow and the budget up to 1.5 x 4 = 6x the true at-rest time; three times the work then passed. More
+    # than 6x the work fails whatever the load of the three calibrations was (the cap), and at rest as well.
     factor, _ = lb.slowdown(lb.calibrate(procs), "k", cache)
-    assert not lb.judge("lane", lb.calibrate(procs, work * 3), budget, factor)[0]
+    assert not lb.judge("lane", lb.calibrate(procs, work * 8), budget, factor)[0]
     # the same lane while every CPU is busy: slower by the wall clock, judged at rest it passes
     hogs = _hogs(hog_count)   # every CPU the lane may use is busy: about 2x slower, inside the 4x cap
     try:
