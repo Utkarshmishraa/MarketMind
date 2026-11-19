@@ -14,7 +14,7 @@ import {AlertRow, rowView} from '../components/alerts-global/AlertBox.jsx';
 const ROOT = path.resolve(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const NOW = Date.parse('2026-11-17T05:47:00Z');   // Tue 17 Nov 2026, 11:17 IST
-const RAW = 'PERSISTENT26NOV6100CE', NAME = 'PERSISTENT NOV 6100 CE';
+const RAW = 'PERSISTENT26NOV6100CE', NAME = 'PERSISTENT Nov 6100 Call';   // T-4226: the one contract wording
 
 describe('Esc closes the alert panel wherever the focus is', () => {
   const panel = {contains: (n) => n?.inPanel === true};
