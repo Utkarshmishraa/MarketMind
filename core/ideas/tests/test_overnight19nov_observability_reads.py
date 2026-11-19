@@ -166,3 +166,49 @@ def test_an_hour_is_settled_only_after_it_has_ended_for_a_few_minutes(ops, monke
         put_http(ops, "late-1", datetime(2026, 11, 19, 13, 59, 30, tzinfo=timezone.utc), 30)
         out = ops_board_history.sparklines(conn, now + timedelta(minutes=1), settled)
     assert next(p for p in out["SERVER"] if p["hour"] == "2026-11-19T13")["requests"] == 2
+
+
+# ── a slow block names the code that held it, not the connection helper around it ───────────────────────────────────
+
+def read_the_log_rows(store):
+    with store.connect() as conn:
+        conn.execute("SELECT count(*) FROM operational_events").fetchone()
+
+
+def test_a_slow_block_through_a_store_helper_names_the_reader_not_the_helper(ops, monkeypatch, caplog):
+    import logging
+    from shared.observability import sqlite_pool
+    monkeypatch.setattr(sqlite_pool, "SLOW_WARN_S", 0.0)
+    with caplog.at_level(logging.WARNING, logger=sqlite_pool.__name__):
+        read_the_log_rows(ops.store)
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("sqlite_slow")]
+    assert len(lines) == 1 and ":read_the_log_rows" in lines[0], lines   # old: caller=side_stores.py:97:connect
+
+
+# ── the status 5xx source never waits for the summary's query or its Kite usage read ─────────────────────────────────
+
+def test_a_stale_ok_summary_answers_at_once_while_one_thread_computes_the_next(ops, monkeypatch):
+    import threading
+    from ideas import operations as operations_module
+    monkeypatch.setenv("OPERATIONS_SUMMARY_CACHE_SECONDS", "0")      # every cached answer is already expired
+    gate, started, calls = threading.Event(), threading.Event(), []
+
+    def slow_usage(insight_base=None):
+        calls.append(1)
+        if len(calls) > 1:
+            started.set()
+            gate.wait(10)                                           # the market-data /health read that took seconds
+        return {"status": "OK", "families": {}, "n": len(calls)}
+    monkeypatch.setattr(operations_module, "_kite_usage", slow_usage)
+    first = ops.summary(flush=False, stale_ok=True)                 # nothing kept yet: computed
+    again = ops.summary(flush=False, stale_ok=True)                 # old code: waited for slow_usage, then answered
+    assert again is first, "an expired answer is served at once"
+    assert started.wait(5), "and one background thread computes the next"
+    third = ops.summary(flush=False, stale_ok=True)
+    assert third is first and len(calls) == 2, "a second refresh is not started while one runs"
+    gate.set()
+    for _ in range(200):
+        if ops.summary(flush=False, stale_ok=True) is not first:
+            break
+        threading.Event().wait(0.01)
+    assert ops.summary(flush=False, stale_ok=True)["market_data_requests"]["n"] >= 2
