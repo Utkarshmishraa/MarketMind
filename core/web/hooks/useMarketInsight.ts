@@ -10,7 +10,9 @@
 // that comes back empty keeps the last good value of the SAME key (structuralSharing gets only this key's previous data,
 // so a value is never carried across symbols); T-1145: a symbol picked (again) starts empty (its own key, gcTime 0), never
 // with another symbol's rows or its own old answer.
+import {useEffect, useRef} from 'react';
 import {useQueries, useQuery} from '@tanstack/react-query';
+import {usePollAllowed} from '@/components/market-insight/lib/poll-gate';
 import {liveQueryOptions, liveResult} from '@/lib/use-live-query';
 import {insightApi as relayApi} from '@/components/market-insight/lib/api';
 import {keepLastList} from '@/components/market-insight/model';
@@ -103,10 +105,23 @@ export const INSIGHT_QUERIES = {
   confluence: (s: string, range: number) => insightQuery('confluence', {symbol: sym(s), range}, () => insightApi.confluence(s, range)),
 };
 
+/** T-4193: the options of a read under a section that is off screen: it keeps its last answer and does not poll. */
+export const gatePolling = <T extends object>(options: T, allowed: boolean): T => (allowed ? options
+  : {...options, refetchInterval: false, refetchOnWindowFocus: false});
+
 /** One endpoint as the view reads it: {data, error, loading, at, reload}. A switched-off read (drawer closed, no strike,
  * HISTORICAL mode) shows nothing, never a cached answer that is no longer refreshed. */
 export function useInsight<T = unknown>(options: ReturnType<typeof insightQuery>) {
-  const read = liveResult(useQuery(options as any));
+  // T-4193: a read under a section that is off screen (components/market-insight/lib/poll-gate) keeps its last answer and
+  // does not poll; back in view it reads again at once when that answer is older than one period
+  const allowed = usePollAllowed();
+  const read = liveResult(useQuery(gatePolling(options, allowed) as any));
+  const wasAllowed = useRef(allowed);
+  useEffect(() => {
+    const returned = allowed && !wasAllowed.current;
+    wasAllowed.current = allowed;
+    if (returned && options.enabled !== false && (!read.updatedAt || Date.now() - read.updatedAt >= OPTIONS_POLL_MS)) read.refetch();
+  }, [allowed]);   // eslint-disable-line react-hooks/exhaustive-deps
   const state = {data: read.data as T | null, error: read.error, loading: !read.data && !read.error,
     at: read.updatedAt, reload: read.refetch};
   return options.enabled === false ? {...state, data: null, error: '', loading: false} : state;

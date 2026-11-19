@@ -24,7 +24,8 @@ import { OiSymbolBlock } from './OiAnalyticsTab';
 import { INSIGHT_QUERIES, useDirectionReads, useInsight, useMarketInsight } from '@/hooks/useMarketInsight';
 import { METER_NOTE, directionMeter, directionMeters } from './direction-meter';
 import { DirectionDetail, DirectionMeters } from './DirectionMeters';
-import { StaleAfterContext } from './ui';
+import { PageSpotContext, StaleAfterContext } from './ui';
+import { OnScreenPolling } from './lib/poll-gate';
 import { DECISION_SUPPORT, PROVIDER_NOTE, SYMBOLS, pairOf, pairSymbols } from './lib/labels';
 import { useTestMode } from '@/hooks/useTestMode';
 import {createLearnPreference} from '@/components/ui/learn-preference';
@@ -37,6 +38,7 @@ import {useHeldChoice} from '@/lib/held-choice';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {byUrgency, orderedSections} from '@/lib/urgency';
 import {useShellSession} from '@/lib/shell-session';
+import { readMark } from './lib/read-marks';
 import { NOT_RECORDED, NOT_TRACKED, coverageLine, recordedSymbols, withServiceCoverage } from './lib/index-list';
 
 /** T-3984: the one quiet line for an index whose option positions market-data does not record. */
@@ -72,7 +74,7 @@ export const DEFAULT_RENDERERS = {
   confluence: ({ symbol, session, now, onOpenChart, compact = true, nearest = null }) => <OptionConfluenceTab key={symbol} initialSymbol={symbol} session={session} now={now} onOpenChart={onOpenChart} compact={compact} nearest={nearest} />,
   // T-1655: the page's own reads, drawn by panels whose code comes when their drawer opens
   // T-3979 / T-4052: the card shows the page's index (no index picker of its own); its tab choice stays when the index changes
-  matrix: ({ symbol, atm, session, now, onOpenChart, indices = null }) => <AtmSignalsTable {...(atm || {})} session={session} now={now} onOpenChart={onOpenChart} symbol={symbol} indices={indices} compact />,
+  matrix: ({ symbol, atm, session, now, onOpenChart, indices = null, ivBasis = null }) => <AtmSignalsTable {...(atm || {})} session={session} now={now} onOpenChart={onOpenChart} symbol={symbol} indices={indices} ivBasis={ivBasis} compact />,
   chain: ({ symbol, symbols, setSymbol, chain, atm, session, now }) => <ChainView symbols={symbols} active={symbol} setActive={setSymbol} chain={chain || {}} atm={atm} session={session} now={now} compact />,
 };
 
@@ -281,10 +283,10 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   const chainData = data.chain?.data || null;
   const meters = data.direction ? directionMeters(data.direction, indices) : null;
   const leads = {
-    signals: nearPriceLead(near, { closed }),
+    signals: nearPriceLead(near, { closed, mark: readMark(entry, oi) }),   // T-3980: no lean from old quotes or an untraded chain
     change: changeLead(entry, { since: windowText, closed }),
     means: roomLead(oi, { spot }),
-    iv: costLead(chainData, { contract: strike, lotSize, waiting: beforeOpenLine(shellSession, 'traded option prices') }),
+    iv: costLead(chainData, { contract: strike, lotSize, waiting: beforeOpenLine(shellSession, 'traded option prices'), mark: readMark(chainData, oi) }),
   };
   const chainAge = chainData?.timestamp ? { asOf: chainData.timestamp, staleAfterS: staleAfter ?? undefined, closed } : {};
   // T-3403 (owner 12 Nov 2026: the page was not understood): the first card answers, in four plain lines with their
@@ -333,7 +335,8 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   const untracked = NOT_TRACKED.test(String(data.oi?.error?.message || data.oi?.error || ''));
   const cards = pending && !drawPending ? [] : untracked ? [
     { id: 'notrecorded', title: 'Option positions', urgency: 'info', calm: true, w: 3,
-      body: <p className="ui-state" data-testid="not-recorded">{notRecordedWords(symbol)}</p> },
+      // T-4191 (live 19 Nov 2026: no way to pick another index on this page): the index choice stays on the page
+      body: <><p className="ui-state" data-testid="not-recorded">{notRecordedWords(symbol)}</p><IndexPicks symbol={symbol} indices={indices} /></> },
   ] : !demoView.show && !pending ? [
     { id: 'nolive', title: 'No live data', w: 3, body: <div data-testid="no-live-data"><EmptyState state="unavailable" title="No live data" reason={String(demoView.empty || '').replace(/^No live data:\s*/i, '')} /></div> },
   ] : [
@@ -478,6 +481,7 @@ export function InsightScreenView(props) {
       {demoView.label ? <span className="ui-sr">{demoView.label}</span> : null}
       {/* T-1666: the chart drawers are drawn in the page's one drawer: a chart opened from a card's drawer stacks on it */}
       {/* T-4052: one label for every index, so the cards keep one order and one place whichever index is shown */}
+      <PageSpotContext.Provider value={{ spot: ctx.frozen?.frozen || !isNum(ctx.data.oi?.data?.spot_price) ? null : ctx.data.oi.data.spot_price, at: ctx.data.oi?.data?.timestamp || null }}>
       <PageLayout label="Option chain" kpis={kpis} cards={orderedCards} top={<ShownLine symbol={symbol} updating={updating} oi={ctx.data.oi?.data} />}
         drawers={Object.keys(DRAWERS).filter(id => !CHART_ROWS[id] && !TOOL_ROWS[id]).map(id => (
         <ChartDrawer key={id} id={id} open={openDrawers.includes(id)} onClose={() => actions.closeDrawer(id)}>
@@ -485,6 +489,7 @@ export function InsightScreenView(props) {
         </ChartDrawer>
       ))} />
       {tablesOn ? <TablesSection ctx={ctx} indices={indices} /> : null}
+      </PageSpotContext.Provider>
       {ui.term ? <GlossaryCard id={ui.term} onClose={actions.closeTerm} /> : null}
     </main>
   );
@@ -495,7 +500,7 @@ export function InsightScreenView(props) {
 export function bigTableBody(id, ctx) {
   const { symbol, symbols, session, now, data, renderers, actions } = ctx;
   if (id === 'chain') return renderers.chain({ symbol, symbols, setSymbol: actions.setSymbol, chain: data.chain, atm: data.atm, session, now });
-  if (id === 'matrix') return renderers.matrix({ symbol, atm: data.atm, session, now, onOpenChart: actions.openChart, indices: ctx.indices || null });
+  if (id === 'matrix') return renderers.matrix({ symbol, atm: data.atm, session, now, onOpenChart: actions.openChart, indices: ctx.indices || null, ivBasis: data.chain?.data?.iv_basis || null });
   if (id === 'confluence') return renderers.confluence({ symbol, session, now, onOpenChart: actions.openChart, compact: true, nearest: ctx.nearest || null });
   return null;
 }
@@ -504,6 +509,25 @@ export function bigTableBody(id, ctx) {
 function ExpiryChain({ ctx, expiry }) {
   const chain = useInsight(INSIGHT_QUERIES.chain(ctx.symbol, true, expiry));
   return bigTableBody('chain', { ...ctx, data: { ...ctx.data, chain } });
+}
+
+/**
+ * T-3995 / T-4191: the one index choice of the page: every index of the one list in its order, the shown one pressed; one
+ * without recorded option data stays in the row, disabled and labelled, never dropped. Drawn in the tables header and,
+ * for an index market-data does not record, under its one quiet line (that page has no tables).
+ */
+export function IndexPicks({ symbol, indices = null }) {
+  const picks = symbolPicks({ indices }).indices;
+  return (
+    <div role="group" aria-label="Index" className={s.tablesPicks}>
+      {picks.map(i => (i.recorded
+        ? <Link key={i.symbol} href={researchHref(i.symbol, indices)} scroll={false} className="ui-btn" data-index={i.symbol} data-recorded="yes"
+          aria-current={i.symbol === symbol ? 'page' : undefined} data-pressed={i.symbol === symbol ? 'yes' : undefined}>{i.label}</Link>
+        : <button key={i.symbol} type="button" className="ui-btn" data-index={i.symbol} data-recorded="no" disabled
+          title={`${i.label}: option data not recorded`}>{i.label} · {NOT_RECORDED.toLowerCase()}</button>
+      ))}
+    </div>
+  );
 }
 
 /**
@@ -528,19 +552,11 @@ export function TablesSection({ ctx, indices = null }) {
   const expiry = picked && picked !== nearest && expiries.includes(picked) ? picked : null;   // null: the nearest
   // T-3995 (live 17 Nov 2026: the page's top row named 9 indices, this row 7): every index of the one list, in its order;
   // one without recorded option data stays in the row, disabled and labelled, never dropped
-  const picks = symbolPicks({ indices }).indices;
   return (
     <section id="option-tables" className={`ui-card ${s.tablesSection}`} data-full-width="" data-testid="option-tables-section" aria-label={`Option tables · ${indexName(symbol)}`}>
       <header className={`ui-card-head ${s.tablesHead}`} data-tables-head="">
         <h2 className="ui-card-title">Option tables · {indexName(symbol)}</h2>
-        <div role="group" aria-label="Index" className={s.tablesPicks}>
-          {picks.map(i => (i.recorded
-            ? <Link key={i.symbol} href={researchHref(i.symbol, indices)} scroll={false} className="ui-btn" data-index={i.symbol} data-recorded="yes"
-              aria-current={i.symbol === symbol ? 'page' : undefined} data-pressed={i.symbol === symbol ? 'yes' : undefined}>{i.label}</Link>
-            : <button key={i.symbol} type="button" className="ui-btn" data-index={i.symbol} data-recorded="no" disabled
-              title={`${i.label}: option data not recorded`}>{i.label} · {NOT_RECORDED.toLowerCase()}</button>
-          ))}
-        </div>
+        <IndexPicks symbol={symbol} indices={indices} />
         <div role="group" aria-label="Expiry" className={s.tablesPicks}>
           {expiries.length
             ? expiries.map((x, i) => (
@@ -557,7 +573,8 @@ export function TablesSection({ ctx, indices = null }) {
         <div key={tb.id} className={`ui-card-body ${s.tablesPart}`} data-big-table={tb.id}>
           <h3 className="ui-card-title">{tb.title}</h3>
           <p className="ui-state" title={`from ${tb.from}`}>{tb.desc}{tb.id !== 'chain' && expiry ? ' Nearest expiry.' : ''}</p>
-          <div className={s.tablesBody}>{tb.id === 'chain' && expiry ? <ExpiryChain ctx={ctx} expiry={expiry} /> : bigTableBody(tb.id, { ...ctx, nearest })}</div>
+          {/* T-4193: this table's own reads poll only while it is on screen */}
+          <OnScreenPolling className={s.tablesBody}>{tb.id === 'chain' && expiry ? <ExpiryChain ctx={ctx} expiry={expiry} /> : bigTableBody(tb.id, { ...ctx, nearest })}</OnScreenPolling>
         </div>
       ))}
       </div>
@@ -586,10 +603,10 @@ export function chartRows(ctx, chartRequest, picked = DEFAULT_CHARTS, onToggle =
     body: (
       <div className={s.chartArea}>
         {picker}
-        <div className={s.rowStack}>
+        <OnScreenPolling className={s.rowStack}>
           {shown.map(c => <div key={c.id} data-chart-row={c.id} className={s.tablesPart}>
             {shown.length > 1 ? <h3 className="ui-card-title">{DRAWERS[c.id].short}</h3> : null}{drawerBody(c.id, ctx, chartRequest)}</div>)}
-        </div>
+        </OnScreenPolling>
       </div>) }];
 }
 
@@ -598,7 +615,7 @@ export function chartRows(ctx, chartRequest, picked = DEFAULT_CHARTS, onToggle =
  *  a popup; each draws for the page's index. */
 export function toolRows(ctx) {
   return Object.entries(TOOL_ROWS).map(([id, card]) => ({ id: card, title: DRAWERS[id].title, urgency: 'info', help: DRAWERS[id].desc,
-    body: <div data-tool-row={id}>{drawerBody(id, ctx, null)}</div> }));
+    body: <OnScreenPolling data-tool-row={id}>{drawerBody(id, ctx, null)}</OnScreenPolling> }));
 }
 
 /** T-4052: the one line over the cards naming the index they show and its time; while a newly picked index loads it says

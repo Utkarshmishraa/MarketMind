@@ -63,7 +63,7 @@ export function IndexToday({row, phase, spark, can, selected, onSelect, prev = n
   const lastSession = Boolean(row.move_label);   // the card's title names the session (Dashboard.jsx indexBlockCards)
   return (
     <div className={styles.idx} data-index={row.symbol}>
-      <IndexDayLine symbol={row.symbol} closes={spark} previous={row.previous_close} className={styles.spark} />
+      <IndexDayLine symbol={row.symbol} closes={spark} previous={row.previous_close} price={reading ? null : row.last} className={styles.spark} />
       {/* T-3799: an index whose five-minute line is not served says so in words, never a flat or invented line */}
       {!reading && Array.isArray(spark) && spark.length < 2 ? <p className={styles.dim} data-testid="index-no-line">No day line recorded for this index yet</p> : null}
       {lastSession ? <RangeBar low={prev?.low} high={prev?.high} last={row.last} what="Last session" />

@@ -147,7 +147,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
     // T-4056: never the company list: an index choice changes no card of the page (its cards say loading in place)
     cardsPending: (!ideasPrivate && isLoading(monitor)) || planLoading, ideasPrivate,
     news: newsView(news, monitor?.data), gap: gapFor(nifty, phase), closedUntil: closedUntil(config, phase), prevRanges,
-    events: eventsView(plan?.data, plan?.error, phase, phase.next || (isAfterClose(phase.id) ? nearestSession(config?.schedule, phase.date, 1) : null)), trend: marketTrend(plan?.data, now),
+    events: eventsView(plan?.data, plan?.error, phase, phase.next || (isAfterClose(phase.id) ? nearestSession(config?.schedule, phase.date, 1) : null)), trend: marketTrend(plan?.data, now, ui.index && ui.index !== ALL ? chosen : null),
     phaseCard: phaseCardView(phase, plan?.data || (plan?.error || ideasPrivate ? {} : null), insight?.data?.gift_nifty),
     plan: plan?.data, planError: plan?.error || '', planAsOf: plan?.data?.as_of || null, planLoading,
     dashboardAsOf: heatStamp, moverLists,

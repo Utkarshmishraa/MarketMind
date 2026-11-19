@@ -277,13 +277,17 @@ export function nextEvent(events) {
 
 /** The market trend (the regime owner's word, design 8.3 "Market trend") from the morning brief's bias, in plain words;
  *  `stale` is the shared "STALE · 3 min" words (lib/ui-core/nifty-plan.ts biasStale). */
-export function marketTrend(plan, now = null) {
+export function marketTrend(plan, now = null, chosen = null) {
   const bias = plan?.morning_brief?.bias || null;
   if (!bias) return {value: null, reason: 'the pre-market plan has no market trend reading'};
   if (!bias.value || bias.value === 'UNAVAILABLE') return {value: null, reason: bias.reason || 'no market trend reading'};
   // T-2522: the one trend-word map; a code with no word reads "Not known" and its drawer names the code
   const word = trendWord(bias.value);
-  return {value: word.text, asOf: bias.as_of || null, stale: biasStale(bias, now), ...trendBasis(bias),
+  const basis = trendBasis(bias);
+  // T-4020 (live 19 Nov 2026: 'NIFTY · live' under every index chip): the ideas service reads ONE trend, on one index. Under
+  // another chip the tile says whose trend it is (never reads as the chosen index's), and the chosen one is named
+  const other = chosen?.symbol && chosen.symbol !== basis.index ? chosen.label || chosen.symbol : null;
+  return {value: word.text, asOf: bias.as_of || null, stale: biasStale(bias, now), ...basis, indexLabel: indexEntry(basis.index)?.label || basis.index, other,
     ...(word.known ? {} : {reason: `the trend reading "${bias.value}" has no plain word yet`})};
 }
 
@@ -295,7 +299,7 @@ export function trendBasis(bias) {
   const at = bias?.as_of ? istClock(bias.as_of) : '';
   const facts = Array.isArray(bias?.facts) ? bias.facts.filter(f => typeof f === 'string' && f).slice(0, 3) : [];
   const pullback = typeof bias?.pullback?.text === 'string' ? bias.pullback.text : '';
-  const read = `${index}, ${bias?.live ? 'live reading' : 'last reading'}${at ? ` at ${at}` : ''}`;
+  const read = `${indexEntry(index)?.label || index}, ${bias?.live ? 'live reading' : 'last reading'}${at ? ` at ${at}` : ''}`;
   return {index, live: Boolean(bias?.live), facts, pullback, read};
 }
 

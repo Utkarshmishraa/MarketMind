@@ -1,9 +1,10 @@
 'use client';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import s from './MarketInsight.module.css';
 import { indexName } from '@/lib/indices';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
-import { BtnGroup, DataStateBar, Panel } from './ui';
+import { BtnGroup, DataStateBar, PageSpotContext, Panel } from './ui';
+import { isMarkWord, markLabel, readMark } from './lib/read-marks';
 import EmptyState from '@/components/ui/EmptyState';
 import FactTiles from '@/components/ui/FactTiles';
 import { DASH, enumLabel, isNum, price, strike as fmtStrike } from './lib/format';
@@ -46,6 +47,10 @@ export function confluenceLean(data, nearest = null) {
   const total = sm.components_total ?? comps.length;
   const read = sm.components_read ?? comps.filter(c => c.status === 'OK').length;
   const parts = total ? `${read} of ${total} parts read` : 'some parts unread';
+  // T-3980 / T-3981: a chain that is not live or did not trade near the price states no lean and no score (the service
+  // withholds both; an older answer is marked here the same way): its words, never a direction
+  const mark = readMark(data);
+  if (mark) return { word: mark.label, score: null, tone: 'watch', note: mark.reason ? `${mark.label}: ${mark.reason}` : mark.short, marked: true };
   if (nearest && data?.expiry && data.expiry !== nearest) {
     return { word: 'Not shown', score: null, tone: 'watch', note: `Read on the ${expiryDay(data.expiry)} expiry, not the nearest (${expiryDay(nearest)})` };
   }
@@ -55,7 +60,16 @@ export function confluenceLean(data, nearest = null) {
   return { word, score: sm.confluence_score ?? null, tone: biasTone(word), note: partial ? `Partial: ${parts}` : '' };
 }
 
+/** T-3980: one strike row's word: the service's NOT_LIVE / NO_TRADES (or, when the whole read is marked, that mark) in
+ *  words, else the bias as the service gave it. */
+export function rowBias(row, mark) {
+  const given = row?.confluence?.final_bias;
+  if (mark) return markLabel(mark.word);
+  return isMarkWord(given) ? markLabel(given) : enumLabel(given);
+}
+
 export function ConfluenceSummary({ data, nearest = null }) {
+  const pageSpot = useContext(PageSpotContext);
   const sm = data?.summary || {};
   const i1 = sm.indicator_1 || {}, i2 = sm.indicator_2 || {}, i3 = sm.indicator_3 || {}, i4 = sm.indicator_4 || {};
   const near = `${data?.range ?? DASH} strikes each side`;
@@ -65,7 +79,7 @@ export function ConfluenceSummary({ data, nearest = null }) {
   // reading under a tile is its own line (a block), never inline spans that run into each other
   const lines = (...xs) => <>{xs.filter(Boolean).map(([key, title, body]) => <div key={key} className={s.statSub} data-tile-line={key} title={title || undefined}>{body}</div>)}</>;
   const tiles = [
-    { key: 'price', label: `${data?.symbol ? indexName(data.symbol) : ''} price`, value: `₹${price(data?.spot_price, 1)}`,
+    { key: 'price', label: `${data?.symbol ? indexName(data.symbol) : ''} price`, value: `₹${price(typeof pageSpot?.spot === 'number' ? pageSpot.spot : data?.spot_price, 1)}`,
       foot: `Strike at the price ${fmtStrike(data?.atm_strike)} · step ${data?.strike_step ?? DASH} pts${expiry ? ` · expiry ${expiry}` : ''}` },
     { key: 'lean', label: 'Lean near the price',
       value: <><span className="ui-chip" data-tone={chipTone(lean.tone)} data-lean-word="">{enumLabel(lean.word)}</span>{lean.score !== null ? ` ${fixed(lean.score, 1)}` : ''}</>, unit: lean.score !== null ? '/100' : undefined,
@@ -116,6 +130,10 @@ function legColumns(side) {
 
 function CompactConfluenceTable({ rows, data, onOpenChart }) {
   const [columns, setColumns] = useState('KEY');
+  const mark = readMark(data);   // T-3980: a marked read shows no score and no direction on any strike
+  const score = r => (mark ? null : r.confluence?.score ?? null);
+  const bias = r => rowBias(r, mark);
+  const tone = r => (mark || isMarkWord(r.confluence?.final_bias) ? undefined : chipTone(biasTone(r.confluence?.final_bias)));
   const side = columns === 'CALLS' ? 'CALLS' : columns === 'PUTS' ? 'PUTS' : 'KEY';
   return (
     <div className={`${s.column} ${s.compactConfluence}`}>
@@ -132,8 +150,8 @@ function CompactConfluenceTable({ rows, data, onOpenChart }) {
             ...(side !== 'PUTS' ? [{ key: 'ce', header: 'Calls: OI, change, last price (₹)', label: 'Calls', align: 'end', render: r => <span className={s.num}><strong>{r.ce?.oi_formatted || DASH}</strong> · {r.ce?.oi_chg_formatted || DASH}<br />{fixed(r.ce?.ltp, 1)} <span className={s.tiny}>{r.ce?.volume_formatted || DASH} vol</span></span> }] : []),
             ...(side === 'KEY' ? [{ key: 'diff', header: 'Puts vs calls (OI difference, PCR)', label: 'Puts vs calls', align: 'end', render: r => <span className={s.num}>{r.oi_diff_formatted || DASH}<br /><span className={s.tiny}>PCR {fixed(r.pcr, 2)}</span></span> }] : []),
             ...(side !== 'CALLS' ? [{ key: 'pe', header: 'Puts: OI, change, last price (₹)', label: 'Puts', align: 'end', render: r => <span className={s.num}><strong>{r.pe?.oi_formatted || DASH}</strong> · {r.pe?.oi_chg_formatted || DASH}<br />{fixed(r.pe?.ltp, 1)} <span className={s.tiny}>{r.pe?.volume_formatted || DASH} vol</span></span> },
-              { key: 'score', header: 'Score and bias', label: 'Score', align: 'end', sortValue: r => r.confluence?.score ?? null, render: r => <><strong className={s.num}>{fixed(r.confluence?.score, 1)}</strong><br /><span className="ui-chip" data-tone={chipTone(biasTone(r.confluence?.final_bias))}>{enumLabel(r.confluence?.final_bias)}</span></> }] : []),
-            ...(side === 'CALLS' ? [{ key: 'flow', header: 'Flow and score', render: r => <>{r.ce?.buildup || DASH}<br />Score <span className={s.num}>{fixed(r.confluence?.score, 1)}</span> · {enumLabel(r.confluence?.final_bias)}</> }] : []),
+              { key: 'score', header: 'Score and bias', label: 'Score', align: 'end', sortValue: score, render: r => <><strong className={s.num}>{fixed(score(r), 1)}</strong><br /><span className="ui-chip" data-tone={tone(r)} title={r.confluence?.signal || mark?.reason || undefined}>{bias(r)}</span></> }] : []),
+            ...(side === 'CALLS' ? [{ key: 'flow', header: 'Flow and score', render: r => <>{r.ce?.buildup || DASH}<br />Score <span className={s.num}>{fixed(score(r), 1)}</span> · {bias(r)}</> }] : []),
           ]} />
       </div>
       <p className={s.caveat}>Pick Calls or Puts for contract detail; the full table is on the analysis page.</p>
@@ -143,6 +161,7 @@ function CompactConfluenceTable({ rows, data, onOpenChart }) {
 
 export function ConfluenceTable({ data, filter, onOpenChart, compact = false }) {
   const rows = filterConfluence(data?.strikes, filter);
+  const mark = readMark(data);   // T-3980
   if (compact) return <CompactConfluenceTable rows={rows} data={data} onOpenChart={onOpenChart} />;
   // T-3793: the full agreement table is the shared DataTable with its column groups (stacked rows on a phone)
   const ce = legColumns('CE'), pe = legColumns('PE');
@@ -157,8 +176,8 @@ export function ConfluenceTable({ data, filter, onOpenChart, compact = false }) 
     { key: 'ind2', header: 'TrendDir', label: 'Trend direction', render: r => { const i = r.indicators?.ind2; return i?.detail || (isNum(i?.strength) ? i.strength.toFixed(2) : enumLabel(i?.state)); } },
     { key: 'ind3', header: 'Max pain', render: r => r.indicators?.ind3?.detail || enumLabel(r.indicators?.ind3?.state) },
     { key: 'ind4', header: 'Between walls', render: r => { const i = r.indicators?.ind4; return i?.detail || (isNum(i?.per) ? `${i.per}%` : DASH); } },
-    { key: 'score', header: <span title={SCORE_NOTE}>Score</span>, label: 'Score', align: 'end', sortValue: r => r.confluence?.score ?? null, render: r => <strong className={s.num}>{fixed(r.confluence?.score, 1)}</strong> },
-    { key: 'bias', header: 'Bias', render: r => <span className="ui-chip" data-tone={chipTone(biasTone(r.confluence?.final_bias))}>{enumLabel(r.confluence?.final_bias)}</span> },
+    { key: 'score', header: <span title={SCORE_NOTE}>Score</span>, label: 'Score', align: 'end', sortValue: r => (mark ? null : r.confluence?.score ?? null), render: r => <strong className={s.num}>{fixed(mark ? null : r.confluence?.score, 1)}</strong> },
+    { key: 'bias', header: 'Bias', render: r => <span className="ui-chip" data-tone={mark || isMarkWord(r.confluence?.final_bias) ? undefined : chipTone(biasTone(r.confluence?.final_bias))} title={r.confluence?.signal || mark?.reason || undefined}>{rowBias(r, mark)}</span> },
     { key: 'signal', header: 'Signal & interpretation', label: 'Signal', render: r => <><div>{r.confluence?.signal || DASH}</div><div className={`${s.tiny} ${s.muted}`}>{r.confluence?.interpretation || DASH}</div></> },
     { key: 'chart', header: '5m chart', render: r => <><button type="button" className={s.btn} aria-label={`Open ${data.symbol} ${fmtStrike(r.strike)} call chart`} onClick={() => onOpenChart && onOpenChart(data.symbol, r.strike, 'CE')}>CE</button>{' '}
       <button type="button" className={s.btn} aria-label={`Open ${data.symbol} ${fmtStrike(r.strike)} put chart`} onClick={() => onOpenChart && onOpenChart(data.symbol, r.strike, 'PE')}>PE</button></> },
@@ -180,13 +199,18 @@ export function ConfluenceTable({ data, filter, onOpenChart, compact = false }) 
 export function ConfluenceView({ symbol, setSymbol, range, setRange, filter, setFilter, data, error, loading, session, now, onOpenChart, compact = false, nearest = null }) {
   // T-3980: a partial read is never chipped plain Live
   const partial = data?.status === 'PARTIAL' || data?.summary?.overall_bias === 'PARTIAL';
+  // T-3980: one freshness truth on the card: a chain not live or untraded near the price is never chipped Live (the state
+  // line below says why, in the service's words)
+  const mark = readMark(data);
   return (
     <div className={s.column}>
-      <Panel title="Option confluence analysis (ATM ± 2)" actions={<span className="ui-chip" data-tone={chipTone(data?.source === 'KITE_LIVE' && !partial ? 'live' : 'neutral')}>{data?.source ? `${plainCode(data.source)}${partial ? ' · partial' : ''}` : 'no data'}</span>}>
+      <Panel title="Option confluence analysis (ATM ± 2)" actions={<span className="ui-chip" data-tone={chipTone(data?.source === 'KITE_LIVE' && !partial && !mark ? 'live' : 'neutral')}>{data?.source ? (mark ? mark.label : `${plainCode(data.source)}${partial ? ' · partial' : ''}`) : 'no data'}</span>}>
         <p className={`${s.small} ${s.muted}`}>Chain + build-up + trend line &amp; trend direction + confluence score (untested weights).</p>
         <div className={s.headerGroup}>
-          <span className={s.tiny}>Index</span>
-          <BtnGroup label="Confluence index" value={symbol} onChange={setSymbol} options={SYMBOLS.map(x => [x, indexName(x)])} />
+          {/* T-4191 (live 19 Nov 2026: a BANKEX card under a NIFTY 50 heading): in the page the index is the page's, picked once
+              above (the chips of its tables); only the card shown alone keeps its own picker */}
+          {compact ? null : <><span className={s.tiny}>Index</span>
+            <BtnGroup label="Confluence index" value={symbol} onChange={setSymbol} options={SYMBOLS.map(x => [x, indexName(x)])} /></>}
           <span className={s.tiny}>Strikes near the price</span>
           <BtnGroup label="Confluence corridor" value={range} onChange={setRange} options={[[2, 'ATM ± 2 (5)'], [3, '± 3 (7)'], [5, '± 5 (11)']]} />
           <BtnGroup label="Confluence filter" value={filter} onChange={setFilter}

@@ -2,6 +2,7 @@
 // measurable parts, information only: nothing here changes an idea, its band or its status. Words only: event classes
 // and part names arrive as words or are turned into words here; no code reaches the screen.
 import {indexRoot} from '@/lib/indices.js';
+import {dayLabel} from '@/lib/market-calendar';
 
 // T-3834 (owner 17 Nov 2026, "still says bullish" on a falling call): the mood is never louder than an idea's own
 // evidence, so its chip is always the plain information tone, whatever its word; its time, staleness, dissent and scope
@@ -10,6 +11,9 @@ export const MOOD_TONE = 'info';
 /** What the mood is not (served as ``not_this``; this is the words when an older answer lacks them). */
 export const MOOD_NOT_THIS = "The market's day so far, not this contract. Not measured against outcomes yet.";
 const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
+/** T-4192 (live 19 Nov 2026: 'the GIFT NIFTY estimate is now of the next open (2026-11-20)' in every Overnight cue line): a
+ *  date the service wrote as an ISO day is said as a day, 'Fri 20 Nov'; text without one is unchanged. */
+export const inWords = text => String(text ?? '').replace(/\b(\d{4}-\d{2}-\d{2})\b/g, (m, day) => dayLabel(day) || m);
 
 /** Plain words of a stored class name ('ORDER_WIN' -> 'order win'). */
 export const classWords = name => String(name || 'unknown').toLowerCase().replace(/_/g, ' ');
@@ -65,8 +69,8 @@ export function partRows(mood) {
     const lean = p.reading == null ? 'no reading' : p.reading > 0 ? 'bullish' : p.reading < 0 ? 'bearish' : 'neutral';
     return {key: p.key, label: p.name, value: p.reading == null ? 'No data' : `${SIGN(p.reading)} ${lean}`,
       tone: p.reading == null ? 'info' : p.reading > 0 ? 'ok' : p.reading < 0 ? 'dec' : 'info',
-      sentence: [p.reason, p.read_label ? `${cap(p.read_label)}${p.stale ? ', stale' : ''}.` : '', record[p.key]?.text]
-        .filter(Boolean).join(' ')};
+      sentence: inWords([p.reason, p.read_label ? `${cap(p.read_label)}${p.stale ? ', stale' : ''}.` : '', record[p.key]?.text]
+        .filter(Boolean).join(' '))};
   });
 }
 
