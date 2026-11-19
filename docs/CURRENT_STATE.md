@@ -93,8 +93,8 @@
 - T-3857 (in review): Every quote runs on Account B's key while Account A's quote budget sits idle
 - T-3858 (in review): Before login, market-data keeps calling Kite charges for strategy legs with a dead token
 - T-3864 (in review): The collector stops answering for a moment at bar closes: quote and chart reads fall back to Kite REST (108 t…
-- T-3865 (todo): Ideas refresh is slow all session (82 times over its 1 s target, worst 9.3 s in session)
-- T-3866 (todo): System page 'Server errors' read times out 15 times today (2 s budget, real reads 5-11 s)
+- T-3865 (in review): Ideas refresh is slow all session (82 times over its 1 s target, worst 9.3 s in session)
+- T-3866 (in review): System page 'Server errors' read times out 15 times today (2 s budget, real reads 5-11 s)
 - T-3870 (in review): Broker reads lose their source while ideas restarts (News watch list) and the Kite gateway shadow fails witho…
 - … and 57 more (Development page)
 <!-- status:end -->
