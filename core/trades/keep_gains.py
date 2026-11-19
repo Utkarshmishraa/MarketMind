@@ -214,7 +214,9 @@ def reentry_after_loss(today_legs: list[dict] | None, minutes: float | None) -> 
     if hit is None:
         return None
     opened, exit_at, rec = hit
-    gap = int((opened - exit_at).total_seconds() // 60)
+    # T-3935 (live 17 Nov: "5 min after a losing exit (exit 10:31, re-entry 10:37)"): the minutes said are the gap of
+    # the two clock minutes shown beside them, never the floor of the seconds (10:31:50 -> 10:37:10 is 6 min on screen)
+    gap = int((opened.replace(second=0, microsecond=0) - exit_at.replace(second=0, microsecond=0)).total_seconds() // 60)
     name = underlying_of(rec) or rec.get("tradingsymbol") or "the same underlying"
     return {"kind": "reentry_after_loss", "underlying": name, "exit_at": _iso(exit_at), "opened_at": _iso(opened),
             "minutes": gap, "window_minutes": minutes,

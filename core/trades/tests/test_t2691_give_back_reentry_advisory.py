@@ -61,6 +61,19 @@ def test_a_reentry_within_the_cool_down_after_a_losing_exit_is_named():
     assert keep_gains.reentry_after_loss(still_open, 30.0)["minutes"] == 2
 
 
+def test_the_minutes_said_equal_the_gap_of_the_two_clock_times_shown():
+    """T-3935 (live 17 Nov: '5 min after a losing exit (exit 10:31, re-entry 10:37)'): the exit at 10:31:50 and the
+    re-entry at 10:37:10 are 5 min 20 s apart; the line shows 10:31 and 10:37, so it says 6 min. Fails on the old code
+    (floor of the seconds: 5)."""
+    out = at("10:31").replace(second=50).isoformat()
+    back = at("10:37").replace(second=10).isoformat()
+    legs = [{**leg("10:20", "10:31", -900.0, underlying="MIDCPNIFTY"), "closed_at": out},
+            {**leg("10:37", None, None, underlying="MIDCPNIFTY"), "opened_at": back}]
+    line = keep_gains.reentry_after_loss(legs, 30.0)
+    assert line["minutes"] == 6
+    assert "MIDCPNIFTY 6 min after a losing exit (exit 10:31, re-entry 10:37;" in line["text"]
+
+
 def test_advisories_list_both_and_never_block():
     lines = keep_gains.advisories(KEPT_2NOV, [leg("12:20", "12:31", -2600.0), leg("12:35", None, None)], 50.0, 30.0)
     assert [a["kind"] for a in lines] == ["give_back", "reentry_after_loss"]
