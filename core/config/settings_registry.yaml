@@ -9639,8 +9639,9 @@ settings:
       personal_setup_timeframe: 5m
     exposure:
       correlation_sessions: 60
+      same_bet_min_rho: 0.8
   label: Sizing facts (T-400, facts only since T-882)
-  meaning: 'Computed, displayed sizing FACTS only (T-323, T-400, T-882): the loss per lot at the technical stop all-in (charges and slippage, allowance), the cash one lot costs and the lots the Kite cash covers; UNAVAILABLE when an input is unknown (review M3). The personal per-trade percent, daily figure and per-trade cap are removed (T-882). expectancy: the display-only Wilson lower bound of the hit rate (the Kelly fractions are gone, T-2509: the app never suggests a size). stop_check: the 1 x ATR convention and the setup timeframe per card family (review M2). exposure: the correlation window.'
+  meaning: 'Computed, displayed sizing FACTS only (T-323, T-400, T-882): the loss per lot at the technical stop all-in (charges and slippage, allowance), the cash one lot costs and the lots the Kite cash covers; UNAVAILABLE when an input is unknown (review M3). The personal per-trade percent, daily figure and per-trade cap are removed (T-882). expectancy: the display-only Wilson lower bound of the hit rate (the Kelly fractions are gone, T-2509: the app never suggests a size). stop_check: the 1 x ATR convention and the setup timeframe per card family (review M2). exposure: the correlation window, and (T-3776, UNCALIBRATED, the figure of the ticket on daily returns) the correlation from which two legs leaning the same way are labelled the same bet: a label only.'
   unit: block
   range: 'allowance true | false; wilson_z > 0; atr_multiple > 0; correlation_sessions >= 20'
   risk_class: DISPLAY
