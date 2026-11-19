@@ -42,11 +42,17 @@ def log_result(r: LaneResult, hard_s: float) -> None:
 
 def _late_why(r: LaneResult, hard_s: float) -> str:
     """Why a decision came late, in words: decided on a later close, or this close's own work took the time."""
-    if r.delay_s - r.work_s >= 60:
+    if _retried(r):
         return f"first decided on a later close ({_age(r.delay_s)} after its candle: a read was retried)"
     if r.work_s > hard_s / 2:
         return f"this close's reads and checks took {r.work_s:.0f} s"
     return f"this close's work began {max(0.0, r.delay_s - r.work_s):.0f} s after the candle"
+
+
+def _retried(r: LaneResult) -> bool:
+    """T-4012: the decision was first made on a later 1-minute close than its candle's (its price read was retried):
+    its delay is the wait for that close, not this close's own work."""
+    return r.delay_s - r.work_s >= 60
 
 
 def _age(seconds: float) -> str:
@@ -82,7 +88,12 @@ def log_close(at: datetime, results: list[LaneResult], hard_s: float | None = No
         parts.append(f"{refused} not sent ({why})")
     if waiting:
         parts.append(f"{waiting} waiting on a price read")
+    # T-4012 (17 Nov 2026: of 119 late decisions about 30 were final decisions after a retried price read, 65-140 s,
+    # counted with the closes whose own work ran long, 22-24 s): the two are counted apart
     late = [r for r in results if r.state in FINAL and hard_s is not None and r.delay_s > hard_s]
-    tail = f"; {len(late)} decided late (slowest {max(r.delay_s for r in late):.0f} s)" if late else ""
+    counts = [f"{len(rows)} decided {words} (slowest {max(r.delay_s for r in rows):.0f} s)"
+              for words, rows in (("late", [r for r in late if not _retried(r)]),
+                                  ("after a retried read", [r for r in late if _retried(r)])) if rows]
+    tail = "; " + ", ".join(counts) if counts else ""
     _log.info("option_lane %s close: %s%s", f"{at.astimezone(IST):%H:%M}", ", ".join(parts), tail,
               extra={"log_event": "option_lane"})
