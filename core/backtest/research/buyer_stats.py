@@ -113,7 +113,7 @@ def mean_interval(values: Sequence[float], sessions: Sequence[str], reps: int = 
 def tail_share(values: Sequence[float], share: float = TOP_SHARE) -> dict:
     """The asymmetric-payoff view: how much of the winning R the best ``share`` of trades make."""
     v = np.sort(np.asarray(values, dtype=float))[::-1]
-    k = max(1, int(math.ceil(len(v) * share)))
+    k = max(1, int(round(len(v) * share)))
     wins = float(v[v > 0].sum())
     top = float(v[:k].sum())
     net = float(v.sum())

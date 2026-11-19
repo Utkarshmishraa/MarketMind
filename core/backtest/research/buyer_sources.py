@@ -17,10 +17,12 @@ import sqlite3
 from pathlib import Path
 from typing import Iterable
 
+from jobs.store_move import _read_only   # the one read-only open of a store (never creates, never checkpoints the WAL into it)
+
 
 def paper_rows(path: str | Path) -> list[dict]:
     """Closed OPTION BUY paper rows as study rows (``layer`` PAPER_LIVE; ``net_r`` and ``gross_r`` as stored; ``cost_r`` = gross - net)."""
-    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    db = _read_only(Path(path).resolve())
     db.row_factory = sqlite3.Row
     try:
         out = []
@@ -39,7 +41,7 @@ def paper_rows(path: str | Path) -> list[dict]:
 def idea_outcomes(path: str | Path) -> dict:
     """Where OPTION ideas of the idea-outcome record end: counts by outcome, and for the ideas that were never entered the reason (the record's
     ``state``: invalidated before entry, filtered out, never triggered, missed late, unscorable data). The share that never got a chance."""
-    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    db = _read_only(Path(path).resolve())
     try:
         outcome = dict(db.execute("SELECT outcome, COUNT(*) FROM idea_outcome_records WHERE kind = 'OPTION' GROUP BY outcome").fetchall())
         reasons = dict(db.execute("SELECT state, COUNT(*) FROM idea_outcome_records WHERE kind = 'OPTION' AND outcome = 'NOT_ENTERED' "
