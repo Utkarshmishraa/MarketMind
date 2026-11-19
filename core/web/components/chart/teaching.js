@@ -19,8 +19,8 @@ export function whyTexts(t = {}) {
     adx14: `How strong a trend is over 14 candles, not which way, 0 to 100. ${NOT_SIGNAL}`,
     forming: `The last candle moves with live ticks until it closes; lines use closed candles only. ${NOT_SIGNAL}`,
     // T-3993: a stock trades only in its closing auction ${as}–${ae} (no continuous trades, so no candle from ${as}); the index is
-    // built from those continuous prices, so it keeps its last value ${fs}–${fe} (a flat candle) until the official close
-    frozen: `Stocks trade only in the closing auction ${as}–${ae}: no stock candle then. The index holds its last value ${fs}–${fe}. Options trade to ${fo}. ${NOT_SIGNAL}`,
+    // built from those continuous prices, so it keeps its last value from ${fs} (a flat candle) until its closing value is printed, a little before ${fe} (live 19 Nov 2026, NIFTY 1-minute: flat 15:15 to 15:27, the close printed in the 15:28 candle; NSE/CMTR/73362 sec. 6.5.2 and the era comment of config/session_schedule.yaml)
+    frozen: `Stocks trade only in the closing auction ${as}–${ae}: no stock candle then. The index stays flat from ${fs} until its close prints. Options trade to ${fo}. ${NOT_SIGNAL}`,
     average: `Open average: the price of the lots still open, first in first out from your fills; first entry anchors stop and targets. ${NOT_SIGNAL}`,
     weekly: `Week candles are built from day candles, Monday to Friday; indicators show on day candles only. ${NOT_SIGNAL}`,
     levels: `Previous day, opening range, swings, 20-day and 52-week high and low, from the candles. ${NOT_SIGNAL}`,
