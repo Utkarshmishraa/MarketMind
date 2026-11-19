@@ -563,15 +563,19 @@ class PortfolioRisk:
                                      "calculation; nothing is ordered)"}
         return out
 
+    def open_positions(self, now: datetime, accounts: tuple[str, ...] | None = None) -> list[dict]:
+        """The open stored legs the reads value (settled contracts left out), of the chosen accounts (None: all)."""
+        return [p for p in self.tracker._stored_open().values()
+                if contract_expired(p, now, self.tracker.cfg) is None
+                and (accounts is None or (p.get("account_id") or "primary") in accounts)]
+
     def read(self, now: datetime | None = None, accounts: tuple[str, ...] | None = None) -> dict:
         """T-3811 (live 17 Nov: the card spoke of BANKNIFTY legs the Open list of account B did not show): with
         ``accounts`` (kite_session.account_scope of the page's A / B / Both choice) only those accounts' open legs are
         read, and the answer names them (``accounts``); None reads every account's (the old answer)."""
         now = now or self.clock.now()
         today = now.astimezone(IST).date()
-        positions = [p for p in self.tracker._stored_open().values()
-                     if contract_expired(p, now, self.tracker.cfg) is None
-                     and (accounts is None or (p.get("account_id") or "primary") in accounts)]
+        positions = self.open_positions(now, accounts)
         view = self.book.view(now)
         groups = [{"id": s["strategy_id"], "label": s.get("structure"), "origin": s.get("origin"),
                    "leg_ids": [leg["leg_ref"] for leg in s["legs"] if leg["ref_kind"] == "PERSONAL_LEG"]}

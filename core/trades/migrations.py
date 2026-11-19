@@ -7,6 +7,8 @@ applies each one in its own transaction and refuses a database newer than this c
 from __future__ import annotations
 
 from shared.observability.sqlite_migrations import Migration
+from trades.awareness import SCHEMA as AWARENESS_SCHEMA
+from trades.day_score import SCHEMA as DAY_SCORE_SCHEMA
 from trades.dry_run_book import SCHEMA as DRY_RUN_SCHEMA
 from trades.keep_gains import migrate_day_by_account
 from trades.strategies import SCHEMA as STRATEGY_SCHEMA, SCHEMA_V15 as STRATEGY_SCHEMA_V15
@@ -154,4 +156,11 @@ MIGRATIONS = (
     # request MarketMind built and did NOT send, with its SIMULATED response, mode DRY_RUN (a CHECK allows no other),
     # one simulated order per idea and leg (unique index), append-only (triggers refuse UPDATE and DELETE). A new table.
     Migration(19, "dry-run order book: built, never sent (T-4130)", sql=DRY_RUN_SCHEMA),
+    # T-3775 (Roadmap Phase 1, V-21): awareness snapshots (trades.awareness): what MarketMind showed at the moments of the
+    # owner's own trades (entry, plan, add, exit) as JSON facts with a params hash, append-only (triggers refuse UPDATE and
+    # DELETE), unique per (position, moment, discriminator). A new table, no data rewrite.
+    Migration(20, "awareness snapshots of the owner's own trades (T-3775)", sql=AWARENESS_SCHEMA),
+    # T-3769 (Roadmap Phase 3, V-15): the stored post-market review of each session and account (trades.day_score), one row
+    # per (session, account, kind), the latest build wins (a cache of a deterministic reading). A new table, no data rewrite.
+    Migration(21, "your day, scored: the stored post-market review (T-3769)", sql=DAY_SCORE_SCHEMA),
 )

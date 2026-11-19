@@ -17,6 +17,7 @@ import asyncio
 import httpx
 import json
 import shared.session
+import sqlite3
 from datetime import date, datetime, time, timezone
 from hashlib import sha256
 from shared.contracts import nearby_strike
@@ -24,7 +25,7 @@ from shared.contracts.event_kinds import STOP_HIT_KINDS, target_number
 from shared.contracts.session_date import IST
 from shared.observability.incidents import IncidentLog
 from shared.observability.service_token import service_headers
-from trades import account_reads, idea_match, position_state, trade_advice
+from trades import account_reads, awareness, idea_match, position_state, trade_advice
 from trades.live_ticks import LivePriceMixin
 from trades.personal_config import (
     _local,
@@ -299,6 +300,30 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
             return {"events": self._events_by_id(conn, ids), "links": self._idea_links_by_id(conn, ids),
                     "matches": idea_match.matches_for(conn, ids)}
 
+    def record_awareness(self, now: datetime) -> int:
+        """T-3775: the PLAN snapshot (trades/awareness.py) of each open leg that has an ENTRY snapshot and, for the first
+        time, a plan on screen. Returns the snapshots written. A failed write is logged, never stops the pass."""
+        self.initialize()
+        with self.repo.connect() as conn:
+            written = 0
+            try:
+                for pos in awareness.plan_pending(conn, list(self._open_rows(conn).values())):
+                    written += awareness.record(conn, pos, "PLAN", now, provenance=_provenance())
+            except (sqlite3.Error, ValueError, TypeError) as exc:
+                log.warning("awareness_plan_failed error=%s", type(exc).__name__, extra={"error_class": type(exc).__name__})
+        return written
+
+    def record_day_scores(self, now: datetime) -> int:
+        """T-3769: after the close, the stored post-market review of the session (trades/day_score.py). Returns the rows
+        written; a failed build is logged and never stops the pass."""
+        self.initialize()
+        from trades.day_score import DayScore
+        try:
+            return DayScore(self).store_post_market(now)
+        except (sqlite3.Error, ValueError, KeyError, TypeError, shared.session.ScheduleError) as exc:
+            log.warning("day_score_failed error=%s", type(exc).__name__, extra={"error_class": type(exc).__name__})
+            return 0
+
     async def match_ideas(self, now: datetime) -> int:
         """T-2512: record the idea each leg came from (trades/idea_match.py: the rule, the window, the backfill). Every
         leg without a recorded match, at most idea_match.MAX_DAYS_PER_PASS IST days of ideas reads per pass; a day whose
@@ -570,6 +595,8 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
                 else:
                     await self.offhours_pass(now, requested)
                 await self.match_ideas(now)   # T-2512: new legs at once, past legs once (the backfill)
+                await asyncio.to_thread(self.record_awareness, now)   # T-3775: the plan each new leg showed
+                await asyncio.to_thread(self.record_day_scores, now)  # T-3769: the stored post-market review, after the close
                 self.report(None)
             except Exception as exc:
                 log.warning("personal_trades_worker_failed error=%s", type(exc).__name__,
