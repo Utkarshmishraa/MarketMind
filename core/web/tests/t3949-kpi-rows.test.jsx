@@ -85,6 +85,16 @@ describe('T-3949 / T-4030 the KPI strip: one row, or even rows, from its width',
     expect(html).not.toMatch(/data-kpi-hidden/);
   });
 
+  // T-3949 reopened (live 19 Nov 2026 at 1280 px: News 'Your trades and holdings' drew 125 px of its 131 px in a 245 px
+  // tile, five tiles in the row). Root cause: a fresh or closed figure shows no age, but its empty age slot still kept
+  // --kpi-age-w (14ch) of the label's line. Fails on the old stylesheet: no rule for the empty slot.
+  it('a tile that shows no age gives its whole first line to the label', () => {
+    expect(css).toMatch(/\.ui-kpi-age:empty \{ min-width: 0; \}/);
+    expect(css.indexOf('.ui-kpi-age:empty')).toBeGreaterThan(css.indexOf('.ui-kpi-age { '));   // after the slot's own rule, so it wins
+    const html = renderToStaticMarkup(<DrawerProvider><KpiStrip kpis={[{id: 'yours', label: 'Your trades and holdings', value: '6', unit: 'stocks'}]} /></DrawerProvider>);
+    expect(html).toMatch(/<span class="ui-kpi-label">Your trades and holdings<\/span><span class="ui-kpi-age"><\/span>/);
+  });
+
   it('the page grid gives the strip its own height (no fixed one-row track)', () => {
     expect(css).toMatch(/\.ui-page \{[^}]*grid-template-rows: auto minmax\(0, 1fr\)/);
   });

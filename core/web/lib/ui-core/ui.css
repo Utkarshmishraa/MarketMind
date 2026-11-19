@@ -79,6 +79,10 @@
 .ui-kpi-label { font-size: var(--f12); line-height: 16px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 /* live 23 Oct at 851 px ("S.", "0.."): the age chip and the change words give way first; the number is never cut */
 .ui-kpi-age { font-size: var(--f12); line-height: 16px; color: var(--faint); flex: 0 3 auto; min-width: var(--kpi-age-w); text-align: right; overflow: hidden; text-overflow: ellipsis; }
+/* T-3949 (live 19 Nov 2026 at 1280 px: News 'Your trades and holdings' drew 125 px of its 131 px in a 245 px tile): a
+   fresh figure shows no age (T-1445), yet its empty age slot still kept --kpi-age-w of the label's line. An age slot
+   with nothing in it keeps no room, so the label has the whole line; a stale or closed figure's chip keeps its room. */
+.ui-kpi-age:empty { min-width: 0; }
 .ui-kpi-value { font-size: var(--f20); line-height: 26px; font-weight: 600; font-variant-numeric: proportional-nums; flex: none; white-space: nowrap; }
 /* T-1533: the '+N' hint on the last visible KPI when the strip folds the rest into its drawer; never shrinks */
 .ui-kpi-more { font-size: var(--f12); line-height: 16px; color: var(--muted); flex: none; }
