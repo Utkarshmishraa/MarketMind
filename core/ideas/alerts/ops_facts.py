@@ -29,11 +29,10 @@ from ideas.alerts import service
 from ideas.alerts.model import NOTIFYING, REFRESH, RESOLVE, Fact, parse_time
 from ideas.clock import ist_hhmm
 from ideas.service_restart import WATCHDOG_STALE_SECONDS
-from shared.contracts.alert_types import CAPTURE_LOSS
+from shared.contracts.alert_types import CAPTURE_LOSS, SERVICE_DOWN
 
 _log = logging.getLogger(__name__)
 WATCHDOG = "watchdog"
-SERVICE_DOWN = "SERVICE_DOWN"
 CATEGORY = "SERVICE"
 ALERTS_FILE = "service-alerts.json"
 SCHEMA = "mm.service_alerts.v1"
@@ -142,12 +141,11 @@ CAPTURE_SEVERITY = "action"
 CAPTURE_CATEGORY = "DATA"
 NAMES_SHOWN = 4
 # what the app shell's alert box reads (feed.service_only -> /monitor view=alerts `capture`); T-3342: with its reason
-# (which minutes, the source, whether a planned deploy was running when it was raised) for the Desk row's line
+# (which minutes, the source, whether a planned deploy was running when it was raised) for the alert strip's line
 CAPTURE_VIEW_KEYS = ("session", "symbols", "symbol_count", "minutes", "whole_day", "repair_tonight", "repair", "spans",
                      "source", "deploying", "why")
 SPANS_SHOWN = 3
 STATUS_FILE = "status.json"   # the host watchdog's status: ``maintenance`` is true while a planned deploy runs
-IMPACT_ACT, IMPACT_INFO = "act", "info"
 
 
 def read_capture(data_dir: Path | None) -> dict | None:
@@ -268,25 +266,6 @@ def capture_why(view: dict) -> str:
     if view.get("repair"):
         parts.append(str(view["repair"]).rstrip("."))
     return ". ".join(parts) + ". Nothing was restarted."
-
-
-def capture_impact(view: dict, at: datetime | None, schedule=None) -> str:
-    """T-3342: how urgent a capture loss is at ``at``: act only while the lost session is still trading (shared.session)
-    with real minutes lost and no planned deploy recorded; a past session's loss (the after-close check, read off-market
-    or the next day) or one raised during a planned deploy is info: nothing can be done about it now, and the repair
-    runs by itself after the close. An unverified calendar day fails closed (act: never hidden on a guess)."""
-    if view.get("deploying") or int(view.get("minutes") or 0) <= 0:
-        return IMPACT_INFO
-    if at is None:
-        return IMPACT_ACT
-    import shared.session
-    sched = schedule or shared.session.load()
-    current = shared.session.session_of(at, sched)
-    if current is None:
-        return IMPACT_ACT
-    if str(view.get("session") or "") != current.isoformat():
-        return IMPACT_INFO
-    return IMPACT_ACT if sched.in_continuous(at, "CM_CAS") else IMPACT_INFO
 
 
 def read_deploying(state_dir: Path | None) -> bool:
