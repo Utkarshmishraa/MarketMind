@@ -29,7 +29,8 @@ from shared.contracts.minute_universe import master_fno_underlyings
 import shared.data_dirs   # T-2519: the one list of the data folders
 
 from . import loop_slice
-from .bars import IST, current_schedule, in_session, minute_floor
+from .bars import IST, SEGMENT, current_schedule, in_session, minute_floor
+from .leases import FO, STREAM_INDEX_SEGMENT, STREAM_STOCK_SEGMENT
 from .spool import SpoolCursor, SpoolWriter, read_ack, tape_open
 from .tiers import RANK as RANK_OF, eviction_victim, instrument_capacity, normalise, report as tier_report   # DF-4 / T-808
 from .types import Tick
@@ -93,6 +94,16 @@ RECOVER_BATCH = 5000
 BACKOFF_FACTOR = 2.0
 CONNECT_TIMEOUT_S = 45.0
 GAP_SAMPLE = 5                            # T-2669: gap-open symbols named in stats / the /health reason
+# T-4046: the segments of config/session_schedule.yaml the engine's socket carries: the engine's F&O stocks and index
+# spots (bars.SEGMENT, CM_CAS), the stream-only stocks and index spots (leases: CM_NONCAS, INDEX), and futures and
+# options (FO: the index futures, every leased contract). Capture is judged while ANY of them trades continuously; a
+# bar, a hole or a refill is judged in its own segment only.
+STREAM_SEGMENTS = (SEGMENT, STREAM_STOCK_SEGMENT, STREAM_INDEX_SEGMENT, FO)
+# T-3864 / T-4075: the silence watchdog counts only time it was awake to see. Between two of its checks at most this
+# much silence is counted, and a longer pause between them is one ``collector_stalled`` line: the process (or its event
+# loop) was not running, which says nothing about Kite. Technical bounds, no trading value; UNCALIBRATED.
+SILENCE_STEP_MAX_S = 1.0
+STALL_REPORT_S = 2.0
 
 
 def reconnect_delay(attempt: int, base_s: float, cap_s: float, jitter: float, u: float) -> float:
@@ -609,6 +620,7 @@ class KiteTickerAdapter:
         self._on_order: Optional[Callable[[dict], None]] = None   # T-1552: order updates of the connected user
         self._text_window: List[float] = [0.0, 0]   # T-3584: [window start (monotonic), lines in it]
         self._text_dropped = 0
+        self.last_frame_at: Optional[float] = None   # T-4075 (4): epoch of the newest frame on the open connection
 
     def _broker_text(self, payload) -> None:
         """T-3584: Kite's own text messages on the stream into the operations log (shared.observability, through
@@ -646,6 +658,7 @@ class KiteTickerAdapter:
         _QUIET_CLOSE.disarm()  # a close on the new connection is not ours: the library's ERROR line stays
         self._on_state = on_state
         self._closing = None
+        self.last_frame_at = None
         creds = tuple(self._credentials())
         account, api_key, token = creds if len(creds) == 3 else (None, *creds)
         self.account = account if api_key and token else None
@@ -718,6 +731,9 @@ class KiteTickerAdapter:
                 on_state("noreconnect", "connection failed")
 
         def on_message(_ws, payload, is_binary):
+            # T-4075 (4): every frame the library hands over, market data or not (a keep-alive frame too, when Kite
+            # sends one; how often it does is not asserted here): the receive side of a later silence
+            self.last_frame_at = time.time()
             if not is_binary and mine():   # market data is binary: a tick costs one bool test here
                 self._broker_text(payload)
 
@@ -871,11 +887,18 @@ def tick_from_kite(d: dict, symbol: str, recv: datetime) -> Optional[Tick]:
 
 
 # --- gap tracking -----------------------------------------------------------------------------------
+def stream_minute(ts_ist: datetime) -> bool:
+    """T-4046: True when ``ts_ist`` lies in the continuous session of a segment the socket carries (STREAM_SEGMENTS):
+    on a regular CAS-era day 09:15-15:40, stocks to 15:15 and futures and options to 15:40 (each from the schedule)."""
+    return any(in_session(ts_ist, segment) for segment in STREAM_SEGMENTS)
+
+
 def market_open(now_epoch: float) -> bool:
-    """Verified trading day AND inside that day's continuous session (T-360 schedule; was weekday-only 09:15-15:30,
-    so the watchdog recycled a silent socket on holidays, E-016)."""
+    """Verified trading day AND a segment of the stream in its continuous session (T-360 schedule; was weekday-only
+    09:15-15:30, so the watchdog recycled a silent socket on holidays, E-016). T-4046: it was the stocks' session
+    alone, so from the stocks' close (15:15) to the F&O close (15:40) the feed was not watched and a break left no gap."""
     t = datetime.fromtimestamp(now_epoch, IST)
-    return current_schedule().is_trading_day(t.date()) is True and in_session(t)
+    return current_schedule().is_trading_day(t.date()) is True and stream_minute(t)
 
 
 def stream_due(now_epoch: float, lead_s: float = STREAM_LEAD_S) -> bool:
@@ -904,7 +927,8 @@ class GapEvent:
     start: datetime                     # UTC, last time data was known good
     end: datetime                       # UTC, connection restored
     seconds: float
-    minutes: Tuple[datetime, ...]       # IST 1m bucket opens touched by the outage (inside the session)
+    minutes: Tuple[datetime, ...]       # IST 1m bucket opens touched by the outage, in session for ANY stream segment
+    #                                     (T-4046: a reader keeps the minutes of its own segment, bars.in_session)
     symbols: Tuple[str, ...]            # symbols that had ticked before the loss
     cause: str = "ws_outage"            # T-1174: "queue_overflow" = ticks dropped by the full queue (drop-oldest)
 
@@ -932,7 +956,7 @@ class GapTracker:
         mins: List[datetime] = []
         m = minute_floor(s.astimezone(IST))
         while m <= e.astimezone(IST) and len(mins) < 400:
-            if in_session(m):
+            if stream_minute(m):
                 mins.append(m)
             m += timedelta(minutes=1)
         syms = tuple(sorted(symbols_seen))
@@ -999,6 +1023,22 @@ class Collector:
         self._connected_at: Optional[float] = None
         self._ever_connected = False
         self._last_tick_at: Optional[float] = None          # epoch of the last received batch
+        # T-4075 / T-3864: the receive side, apart from what the loop has fed. ``_recv_at``: when the ticker thread last
+        # queued packets; ``_watched_at`` / ``_quiet_s``: the silence watchdog's last check and the silence it has seen
+        # while awake; ``stalls``: pauses of this process between two checks (never read as a silent feed).
+        self._recv_at: Optional[float] = None
+        self._watched_at: Optional[float] = None
+        self._watched_ref = 0.0
+        self._quiet_s = 0.0
+        self.stalls = 0
+        self.last_stall: Optional[dict] = None
+        self._last_drain: Tuple[float, int] = (0.0, 0)      # (seconds, ticks) of the newest drain that fed ticks
+        # T-4046: the newest accepted packet per schedule segment (STREAM_SEGMENTS), for the per-segment update age
+        self._segment_at: Dict[str, float] = {}
+        self._token_segment: Dict[int, str] = {
+            tok: (FO if sym.endswith(FUT_SUFFIX) else STREAM_STOCK_SEGMENT if sym in universe.stream_stocks
+                  else STREAM_INDEX_SEGMENT if sym in universe.stream_indices else SEGMENT)
+            for tok, sym in universe.token_symbols().items()}
         self._seen: Set[str] = set()
         self._live_ticks: Dict[str, Tick] = {}
         self._gaps = GapTracker(in_session)
@@ -1083,6 +1123,7 @@ class Collector:
         with self._lock:
             self._q.put((now, raws))
             self._depth += len(raws)
+            self._recv_at = now                 # T-4075: when Kite last handed packets to this process (ticker thread)
             over = self._depth > self._max_queue
         if over:
             self._spill()
@@ -1175,7 +1216,7 @@ class Collector:
             mins: List[datetime] = []
             m = s
             while m <= e and len(mins) < 400:
-                if in_session(m):
+                if stream_minute(m):
                     mins.append(m)
                 m += timedelta(minutes=1)
             if not mins:
@@ -1315,6 +1356,42 @@ class Collector:
             return self._session_retry
         return max(self._session_retry, self._idle_retry)
 
+    def _silent_for(self, now: float, ref: float) -> float:
+        """T-3864 / T-4075 (live 19 Nov 2026 09:33: this process stood still for 20 s at its memory limit, the first
+        check after it read "no ticks for 20 s", closed a healthy socket and lost 24.5 s of ticks on 516 symbols): the
+        silence the watchdog has SEEN since ``ref`` (the newest packet or connect). Each check adds the time since the
+        previous one, at most SILENCE_STEP_MAX_S, and packets or a connect since then start the count again; so a real
+        silence is found after ``ws.stale_after_s`` as before (the loop checks every ``poll_s``), while a pause of this
+        process, however long, adds one step. Such a pause is counted and said once a minute (``collector_stalled``)."""
+        last, self._watched_at = self._watched_at, now
+        if last is None:
+            self._watched_ref, self._quiet_s = ref, 0.0
+            return 0.0
+        step = max(0.0, now - last)
+        if step > STALL_REPORT_S:
+            self.stalls += 1
+            self.last_stall = {"at": datetime.fromtimestamp(now, UTC).isoformat(), "seconds": round(step, 1),
+                               **self._receive_view(now)}
+            self._emit_limited("collector_stalled", 60, seconds=round(step, 1), count=self.stalls,
+                               **self._receive_view(now))
+        seen = min(step, SILENCE_STEP_MAX_S)
+        if ref != self._watched_ref:
+            self._watched_ref, self._quiet_s = ref, min(seen, max(0.0, now - ref))
+        else:
+            self._quiet_s += seen
+        return self._quiet_s
+
+    def _receive_view(self, now: float) -> dict:
+        """T-4075 (4): the receive side of a silence, so its cause can be told apart. ``frame_age_s``: the newest
+        WebSocket frame of any kind (a keep-alive frame included; None: the port does not report it); ``packet_age_s``:
+        the newest market packet handed to this process; ``fed_age_s``: the newest tick the loop has fed. Frames
+        arriving without packets: Kite keeps the socket open and sends no market data. No frame at all: the link or
+        Kite's end. Packets newer than what was fed: this process is behind."""
+        frame = getattr(self.port, "last_frame_at", None)
+        age = lambda at: None if at is None else round(max(0.0, now - at), 1)   # noqa: E731
+        return {"frame_age_s": age(frame), "packet_age_s": age(self._recv_at), "fed_age_s": age(self._last_tick_at),
+                "queued": self._depth, "last_drain_s": self._last_drain[0], "last_drain_ticks": self._last_drain[1]}
+
     def _supervise(self) -> None:
         now = self._clock()
         if self._stream_due is not None and not self._stream_due(now):
@@ -1339,13 +1416,15 @@ class Collector:
             self._schedule_retry(now, f"no connection after {CONNECT_TIMEOUT_S:.0f} s")
         # tick-age watchdog: connected but silent during the session -> treat as lost, re-create the port
         if self._port_started and self._state == "connected" and self._in_session(now):
-            ref = max(self._last_tick_at or 0.0, self._connected_at or 0.0)
-            if now - ref > self._stale_after:
-                self._emit_limited("ws_stale", 60, age_s=round(now - ref, 1))
+            ref = max(self._last_tick_at or 0.0, self._connected_at or 0.0, self._recv_at or 0.0)
+            if self._silent_for(now, ref) > self._stale_after:
+                self._emit_limited("ws_stale", 60, age_s=round(now - ref, 1), **self._receive_view(now))
                 self._gaps.mark_lost(self._last_tick_at or self._connected_at or now)
                 self._stop_port()
                 self._state = "stale"
                 self._schedule_retry(now, f"no ticks for {now - ref:.0f} s")
+        else:
+            self._watched_at = None             # not judged now: the next judged check starts a fresh count
         if not self._port_started and now >= self._next_start and not self._stopping:
             api_key, token = self._credentials()               # re-read on every (re)connect
             ok = bool(api_key and token)
@@ -1638,15 +1717,17 @@ class Collector:
                     continue
                 if note_watch:
                     watched = self._note_watch(d, epoch) or watched
-                sym = self._token_symbol.get(d.get("instrument_token")) or self._bar_symbol.get(d.get("instrument_token"))
+                tok = d.get("instrument_token")
+                sym = self._token_symbol.get(tok) or self._bar_symbol.get(tok)
                 if reason is not None:
                     self._reject(reason, epoch)
                     continue
                 if sym is None:
-                    tok = d.get("instrument_token")
                     if tok not in self._watch_on and tok not in self._pinned:   # T-1314: a core quote is known
                         self.unknown_tokens += 1
                     continue
+                # T-4046: the newest packet of each segment (a token outside the universe is a leased contract: FO)
+                self._segment_at[self._token_segment.get(tok, FO)] = epoch
                 ticks.append(tick_from_kite(d, sym, recv))
                 self._day_of(epoch)["accepted"] += 1
         return ticks, watched
@@ -1750,6 +1831,7 @@ class Collector:
             return 0
         held = self._held                       # T-2067: held = spooled, kept from the bar path, replayed by recover
         pause = loop_slice.Slicer()
+        began = time.perf_counter()
         unfed = self._unfed
         for t in ticks:                         # the batch's spooled ticks not fed yet, per symbol (wait_fed)
             unfed[t.symbol] = unfed.get(t.symbol, 0) + 1
@@ -1774,6 +1856,7 @@ class Collector:
             for ev in self._fed_waiters.values():   # nothing of this batch is left unfed (or the run ends)
                 ev.set()
             self._fed_waiters.clear()
+            self._last_drain = (round(time.perf_counter() - began, 3), len(ticks))
         self._settle(seq, held)
         return len(ticks)
 
@@ -1904,6 +1987,14 @@ class Collector:
                        # T-3856: the Kite account whose key the engine's own connection runs on (an id, never a key)
                        "account": getattr(self.port, "account", None) if self._port_started else None},
                 "reason": self._reason, "last_tick_age_s": age,
+                # T-4046: each segment's own newest update (None: none yet), so F&O is judged by F&O packets
+                "segments": {seg: {"last_update_age_s": (None if self._segment_at.get(seg) is None
+                                                         else round(max(0.0, now - self._segment_at[seg]), 3)),
+                                   "instruments": (sum(1 for s in self._token_segment.values() if s == seg)
+                                                   + (len(self._bar_symbol) if seg == FO else 0))}
+                             for seg in STREAM_SEGMENTS},
+                # T-4075 (4) / T-3864: the receive side and this process's own pauses (never read as a silent feed)
+                "receive": {**self._receive_view(now), "stalls": self.stalls, "last_stall": self.last_stall},
                 "symbols": {"subscribed": len(self.universe.tokens),
                             "ticking": sum(instruments[s]["state"] == "LIVE" for s in self.universe.tokens),
                             "seen": len(self._seen),
