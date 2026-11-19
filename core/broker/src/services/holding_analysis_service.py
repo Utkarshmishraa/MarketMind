@@ -19,7 +19,7 @@ import numpy as np
 from src.core.bounded_cache import BoundedCache
 from src.services import wilder_indicators as _wi
 from src.services.market_config import get_sector_benchmarks
-from src.services.market_data import quiet_info, yahoo_symbol_candidates
+from src.services.company_research_service import latest_fundamentals
 
 _log = logging.getLogger(__name__)
 
@@ -145,40 +145,23 @@ def _load_position(symbol: str) -> dict | None:
         return None
 
 
-# So we don't re-hit yfinance on every modal open. T-2996: bounded (was a process-lifetime dict of every symbol's
-# full yfinance .info body); fundamentals change at most daily.
+# The research store is a local SQLite read; the cache saves the repeat read of one modal open (T-2996: bounded).
 _FUND_CACHE_MAX_KEYS = 256
-_FUND_CACHE_MAX_AGE_S = 24 * 3600
+_FUND_CACHE_MAX_AGE_S = 3600
 _FUND_CACHE: BoundedCache[dict] = BoundedCache(_FUND_CACHE_MAX_KEYS, _FUND_CACHE_MAX_AGE_S)
 
 
-def _load_fundamentals(symbol: str, exchange_hint: str = "") -> dict | None:
-    """Best-effort fundamentals from yfinance .info (guarded, cached, non-blocking).
-
-    Returns None if yfinance is unavailable or the lookup fails — the Position
-    Intelligence engine treats missing fundamentals as `na` checks.
-    """
-    key = f"{symbol.upper()}:{str(exchange_hint or '').upper()}"
+def _load_fundamentals(symbol: str) -> dict | None:
+    """The company figures of the research store for the symbol (T-4085: filed figures only, no third-party finance
+    site), or None when it holds none: the Position Intelligence checks then read "no data" instead of a guess."""
+    key = symbol.upper()
     hit = _FUND_CACHE.get(key)
     if hit is not None:
         return hit[1]
-    try:
-        import yfinance as yf
-    except ImportError:
-        return None
-
-    info: dict = {}
-    for candidate_symbol in yahoo_symbol_candidates(symbol, exchange_hint):
-        try:
-            candidate = quiet_info(yf.Ticker(candidate_symbol))
-            if candidate.get("regularMarketPrice") or candidate.get("trailingPE") or candidate.get("returnOnEquity"):
-                info = candidate
-                break
-        except Exception:
-            continue
-    if info:
-        _FUND_CACHE.put(key, info)
-    return info or None
+    found = latest_fundamentals(symbol)
+    if found:
+        _FUND_CACHE.put(key, found)
+    return found
 
 
 # ---------------------------------------------------------------------------
@@ -436,6 +419,14 @@ def _active_levels_from_sr(sr_levels: list[dict], price: float) -> tuple[float |
 # Public API
 # ---------------------------------------------------------------------------
 
+def _no_bars_reason(symbol: str) -> str:
+    """Why there are no day bars, in words (T-4085): Kite not logged in is not the same as Kite having no bars."""
+    from src.services.data_fetcher import _kite_logged_in
+    if not _kite_logged_in():
+        return f"No day bars for {symbol}: Kite is not logged in, so its day bars cannot be read"
+    return f"No day bars for {symbol}: Kite is logged in but has no day bars for it"
+
+
 def get_holding_analysis(
     symbol: str,
     exchange_hint: str = "",
@@ -450,7 +441,7 @@ def get_holding_analysis(
         display_name=display_name,
     )
     if not bars:
-        return {"error": f"No day bars for {symbol}: Kite, the only candle source, could not be read or has none"}
+        return {"error": _no_bars_reason(symbol)}
 
     dates = [b["date"] for b in bars]
     opens  = np.array([float(b["open"])   for b in bars], dtype=float)
@@ -639,7 +630,7 @@ def get_holding_analysis(
     from src.services.position_intelligence import build_position_intelligence
     from src.services.decision_evidence_service import collect_decision_evidence
     position = position_override if position_override is not None else _load_position(symbol)
-    fundamentals = _load_fundamentals(symbol, exchange_hint)
+    fundamentals = _load_fundamentals(symbol)
     # ─ Peers (industry-classification benchmarks only) ───────────────────
     peers = _dynamic_peers(symbol, fundamentals)
     decision_evidence = collect_decision_evidence(symbol, candles, peers, strategies, fundamentals=fundamentals)
