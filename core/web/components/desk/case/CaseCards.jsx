@@ -49,6 +49,8 @@ export function PastBody({card}) {
   return <div className={styles.facts}>
     <p className={card.tone === 'ok' ? styles.notice : styles.note} data-testid="past-results">{card.text}</p>
     <FactRows rows={facts(card.rows)} label="Past results" />
+    {card.edge ? <p className={styles.state} data-testid="edge-record" data-state={card.edge.state} data-grade={card.edge.grade || ''}
+      title={card.edge.label}>{card.edge.text}{card.edge.state === 'OK' ? ' Research, UNCALIBRATED.' : ''}</p> : null}
     <p className={styles.label}>Advice only: never a block.</p>
   </div>;
 }

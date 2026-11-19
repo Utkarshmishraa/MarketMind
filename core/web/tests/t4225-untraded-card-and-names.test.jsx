@@ -41,7 +41,7 @@ describe('T-4225: one contract name on Charts and Trades', () => {
   it('Charts says a leg as the Trades page does', () => {
     expect(contractLabel({display_name: 'NIFTY NOV 25400 CE'})).toBe('NIFTY Nov 25400 Call');
     expect(contractLabel({tradingsymbol: 'NIFTY 17th w NOV 25200 PE'})).toBe('NIFTY 17 Nov 25200 Put');
-    expect(contractLabel({display_name: 'BANKNIFTY JAN FUT'})).toBe('BANKNIFTY Jan future');
+    expect(contractLabel({display_name: 'BANKNIFTY JAN FUT'})).toBe('Bank NIFTY Jan future');
     expect(contractLabel({display_name: 'NIFTY NOV 25400 CE', kind: 'OPTION', expiry: '2026-11-25'})).toMatch(/^NIFTY Nov 25400 Call · exp /);
     expect(contractLabel({display_name: 'RELIANCE'})).toBe('RELIANCE');
   });

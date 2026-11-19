@@ -10,6 +10,7 @@
 //   Entry 120.00-124.05 · Stop 98.00 (trailed up from 90.00 at 10:42) · Targets 140.00 / 160.00
 //   Signal 10:15 5-min close above 25,300 · alert 10:32 (17 min later) · +0.4 % since the signal
 //   Our record for this setup: 31 alerts, 58 % reached target 1 (95 % range 41-74 %, measured, small sample)
+//   Record: no edge yet (n 138)   (the backtest grade, left out without a record; the card has the full sentence)
 // Any other alert is its words and its contract (the title) and no status filler. No boilerplate, no codes, no repeated name.
 import fmtCore from '../../lib/desk-logic/fmt-core.js';
 import {istClock} from '../../lib/ist-format.js';
@@ -59,6 +60,14 @@ export function recordLine(r) {
   return `${head}${r.n} ${what}, ${r.pct} % reached target 1 (${flags.join(', ')})`;
 }
 
+/** "Record: no edge yet (n 138)": the backtest grade of the setup in one short line (the full sentence is on the Ideas card, core
+ *  ideas/edge_record.py); '' without a grade. Research, never a promise. Pure. */
+const EDGE_WORDS = {PROVEN: 'proven edge', 'small edge': 'small edge', 'no edge': 'no edge yet', 'not tested': 'not tested'};
+export function edgeLine(e) {
+  const words = e && typeof e === 'object' ? EDGE_WORDS[e.grade] : null;
+  return words ? `Record: ${words} (n ${Number.isFinite(e.n) ? e.n : 0})` : '';
+}
+
 /** The headline of a takeable idea: "NIFTY NOV 25300 CE · Bullish · Opening range breakout". */
 const headline = (e, n) => [effectContractName(e) || String(e.symbol || '').trim(), DIRECTION[n.dir], n.rule].filter(Boolean).join(SEP);
 
@@ -77,8 +86,8 @@ export function alertMessage(e, held = []) {
   const name = effectContractName(e);
   if (e && e.everyEvent && e.verified && !e.lapsed && n) {
     const alertAt = e.firedAt ?? e.at;
-    const levels = levelsLine(n), when = whenLine(n, alertAt), record = recordLine(n.record);
-    const lines = [levels, when, record].filter(Boolean);
+    const levels = levelsLine(n), when = whenLine(n, alertAt), record = recordLine(n.record), edge = edgeLine(n.edge);
+    const lines = [levels, when, record, edge].filter(Boolean);
     return {title: headline(e, n), lines, body: lines.join('\n'), line: [levels, when].filter(Boolean).join('. '), spoken};
   }
   return {title: name ? `${eventWords(e)}${SEP}${name}` : '', lines: [], body: '', line: '', spoken};

@@ -84,7 +84,6 @@ def build_router(store, trading_db: "str | Path", tracker_url: str | None = None
         what happened to it. A finished session's table is stored for the research code (FeedbackStore.keep_table)."""
         if request.headers.get(ask_contract.OWNER_READ_HEADER) != "1":
             raise HTTPException(403, "Only the owner's own browser can see this.")
-        from ideas.ideas.option_lane import record
         from ideas.session_outcomes_inputs import outcome_costs as _costs, outcome_positions as _positions
         chosen = session or await asyncio.to_thread(day_review.last_completed)
         positions = reason = None
@@ -92,22 +91,9 @@ def build_router(store, trading_db: "str | Path", tracker_url: str | None = None
             positions, reason = await _positions(tracker_url)
 
         def build() -> dict:
-            view = day_review.view(store, paper, marks, chosen, costs_cfg=_costs(), positions=positions,
-                                   positions_reason=reason, stale_ok=True)
-            if view.get("status") != "OK":
-                return {"status": "UNAVAILABLE", "reason": view.get("reason") or "no completed session found"}
-            iso = view["session"]
-            try:
-                lane, lane_note = record.session_setups(store, iso), None
-            except Exception as exc:   # noqa: BLE001 - the ideas still show; the lane's missed and refused rows say they are not read
-                _log.warning("day_table_lane_unreadable error=%s", type(exc).__name__)
-                lane, lane_note = [], "the options lane's decisions of this session could not be read: its missed and refused rows are not listed"
-            table = day_table.build(iso, view["cards"], lane)
-            table.update(status="OK", period_state=view.get("period_state"), previous_session=view.get("previous_session"),
-                         later_session=view.get("later_session"), outcome_basis=view.get("outcome_basis"),
-                         ledger_built_at=view.get("ledger_built_at"), note=lane_note, as_of=view.get("as_of"))
-            if view.get("period_state") == "HISTORY":   # a finished session: its table is stored for the research code
-                marks.keep_table(iso, table)
+            table = day_table.session_table(store, paper, marks, chosen, costs_cfg=_costs(), positions=positions, positions_reason=reason)
+            if table.get("status") == "OK" and table.get("period_state") == "HISTORY":   # a finished session: its table is stored for the research code
+                marks.keep_table(table["session"], table)
             return table
         built = await asyncio.to_thread(build)
         if built.get("status") != "OK":

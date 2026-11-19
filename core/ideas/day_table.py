@@ -262,3 +262,45 @@ def is_session(value: Any) -> bool:
         return True
     except ValueError:
         return False
+
+
+KEEPABLE = ("OPEN", "HISTORY")   # day_review.period_state: from the session's F&O close on; before it the day is not finished
+
+
+def session_table(store, ledger, feedback, session: "date | None", *, costs_cfg: dict | None, positions=None,
+                  positions_reason: str | None = None, now=None) -> dict[str, Any]:
+    """The day table of one session as the Day review sees it (the owner reads it on Trades; the nightly step stores it): the review's
+    cards and the options lane's decisions of the session, with the period it is in. ``{"status": "UNAVAILABLE", "reason": ...}`` when
+    there is no completed session. A lane read that fails still gives the ideas, and says the lane rows are not listed (``note``)."""
+    import logging
+    from ideas import day_review
+    from ideas.ideas.option_lane import record
+    view = day_review.view(store, ledger, feedback, session, costs_cfg=costs_cfg, positions=positions,
+                           positions_reason=positions_reason, now=now, stale_ok=True)
+    if view.get("status") != "OK":
+        return {"status": "UNAVAILABLE", "reason": view.get("reason") or "no completed session found"}
+    iso = view["session"]
+    try:
+        lane, lane_note = record.session_setups(store, iso), None
+    except Exception as exc:   # noqa: BLE001 - the ideas still show; the lane's missed and refused rows say they are not read
+        logging.getLogger(__name__).warning("day_table_lane_unreadable error=%s", type(exc).__name__)
+        lane, lane_note = [], "the options lane's decisions of this session could not be read: its missed and refused rows are not listed"
+    table = build(iso, view["cards"], lane)
+    table.update(status="OK", period_state=view.get("period_state"), previous_session=view.get("previous_session"),
+                 later_session=view.get("later_session"), outcome_basis=view.get("outcome_basis"),
+                 ledger_built_at=view.get("ledger_built_at"), note=lane_note, as_of=view.get("as_of"))
+    return table
+
+
+def keep_after_close(store, ledger, feedback, session: "date", *, costs_cfg: dict | None, now=None) -> dict[str, Any]:
+    """The after-close step (the nightly paper_ledger job, once the session's outcomes are in the ledger): store the session's day table
+    (``FeedbackStore.keep_table``) so the research code reads it without anyone opening the Trades page. The page's later read of the
+    same finished session replaces it with the same rows. Nothing is stored before the session's close or when there is no table;
+    returns {kept, rows, reason}. A failure is the caller's to state, never hidden."""
+    table = session_table(store, ledger, feedback, session, costs_cfg=costs_cfg, now=now)
+    if table.get("status") != "OK":
+        return {"kept": False, "rows": 0, "reason": table.get("reason")}
+    if table.get("period_state") not in KEEPABLE or table.get("session") != session.isoformat():
+        return {"kept": False, "rows": 0, "reason": "the session is not finished"}
+    feedback.keep_table(table["session"], table)
+    return {"kept": True, "rows": len(table["rows"]), "reason": None}

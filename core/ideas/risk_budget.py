@@ -256,7 +256,7 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
                            "break_even_hit_rate_after_costs": None, "break_even_hit_rate_before_costs": None,
                            "break_even_target": None, "win_net_per_lot": None, "required_reward_risk": None,
                            "reward_risk": None, "rr_used": None, "reward_risk_t1": None, "hit_rate_lb": None,
-                           "unavailable": unavailable,
+                           "unavailable": unavailable, "paper_capital": None,
                            "text": None, "notes": notes}
     targets = [t for t in (targets if targets is not None else ([target1] if target1 is not None else []))
                if _num(t) is not None]
@@ -401,6 +401,14 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
     else:
         out["hit_rate_lb"] = round(p_lb, 4)
         out["required_reward_risk"] = required_reward_risk(p_lb)
+    if option_buy:
+        # T-3742: what the paper capital (config/paper_capital.yaml) would do with one lot of this card: the lots its risk
+        # budget allows at the stop and whether it pays for them, from the paper replay's own functions (SIMULATED, advisory)
+        from ideas import paper_capital
+        try:
+            out["paper_capital"] = paper_capital.card_sizing(gross, notional, unit="lot")
+        except (OSError, ValueError) as exc:
+            unavailable["paper_capital"] = f"the paper capital settings could not be read ({exc})"
     return out
 
 

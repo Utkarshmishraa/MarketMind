@@ -43,6 +43,7 @@ import {KIND_IDS, experimentalCard, kindCatalogue, pageSections, rowFacts, rowKi
 import {MoodBadge, WithMoods} from '@/components/mood/MoodLine';
 import {ageText, caseView, whyTitleOf, decisionFacts, isMeasuredOnly, moodView, newsView, rowTitle, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
   needsYouCount, onlyMine, partLines, positionsLine, replaySteps, rowsAt, scannerLine, toneOf} from './desk-view-model';
+import {gettingReady} from './getting-ready';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import styles from './DeskView.module.css';
 
@@ -325,13 +326,16 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
     const head = rootRef.current?.querySelector('[data-testid="desk-case"]');
     if (selected && surface && head) surface.scrollTop += caseRevealDelta(surface.getBoundingClientRect(), head.getBoundingClientRect());
   }, [selected]);
-  const lines = partLines(body), next = scannerLine(body, now), positionsRead = positionsLine(body);
+  const lines = partLines(body), next = scannerLine(body, now), ready = gettingReady(body, now), positionsRead = positionsLine(body);
   const head = <div className={styles.head}>
     {error && body ? <p className={styles.warn} role="status" data-testid="desk-read-stale">{`Could not read Ideas just now; these rows are the last view read. ${lastGoodText(updatedAt)}`}</p> : null}
     {lines.map(l => <p key={l.key} className={styles.warn} role="alert" data-testid="desk-part-error">{l.text}</p>)}
     {!live && body?.day?.text ? <p className={styles.dim} data-testid="desk-day">{body.day.text}</p> : null}
     {positionsRead ? <p className={styles.dim} data-testid="desk-positions-read">{positionsRead}</p> : null}
-    {next ? <p className={styles.dim} data-testid="desk-scanner">{next}</p> : null}
+    {ready ? <section className={styles.ready} aria-label={ready.title} data-testid="desk-getting-ready">
+      <p className={styles.dim}><strong>{ready.title}</strong> · {ready.note}{ready.tail ? ` ${ready.tail}` : ''}</p>
+      <ul className={styles.readyList}>{ready.rows.map(r => <li key={r.key} className={styles.dim}><b>{r.name}</b> · {r.side} · {r.distance} · needs {r.needs}</li>)}</ul>
+    </section> : next ? <p className={styles.dim} data-testid="desk-scanner">{next}</p> : null}
     {/* owner 17 Nov 2026 ("why so many buttons"): My strategy only and Keys and tour end the kind row, not rows of their own */}
     <KindSwitcher sections={base} catalogue={catalogue} kind={pick.kind} side={pick.side} under={pick.under} onChoose={choose} thin={thinLines(body, pick.kind, pick.under)}
       tail={<>{mineCount || mine ? <button type="button" className="ui-btn" aria-pressed={mine} data-testid="my-strategy-filter" onClick={() => setMine(on => !on)}>
