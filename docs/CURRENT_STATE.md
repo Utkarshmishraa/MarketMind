@@ -20,19 +20,18 @@
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
 - 19 Nov 16:05 IST · `9cc2dd05` · collector deployed, check passed · collector at 9cc2dd05; no ticket names this commit
-- 19 Nov 16:04 IST · `9cc2dd05` · deployed, check passed · T-3714, T-3738, T-3739, T-3741, T-3748, T-3773, T-3783, T-3788, T-3789, T-3790, T-3794, T-3795, T-3804, T-3808, T-3812, T-3821, T-3825, T-3833, T-3835, T-3842, T-3852, T-3853, T-3856, T-3858, T-3864, T-3873, T-3880, T-3882, T-3887, T-3888, T-3893, T-3894, T-3899, T-3900, T-3901, T-3917, T-3919, T-3920, T-3922, T-3923, T-3924, T-3926, T-3930, T-3931, T-3932, T-3933, T-3934, T-3935, T-3939, T-3940, T-3947, T-3948, T-3952, T-3955, T-3957, T-3958, T-3980, T-3981, T-3986, T-3991, T-3999, T-4001, T-4002, T-4004, T-4006, T-4007, T-4010, T-4011, T-4013, T-4015, T-4016, T-4026, T-4031, T-4033, T-4035, T-4036, T-4039, T-4042, T-4043, T-4046, T-4050, T-4075, T-4079, T-4134, T-4138, T-4139, T-4140, T-4143, T-4145, T-4153, T-4154, T-4162, T-4164, T-4168, T-4169, T-4170, T-4186, T-4187, T-4203, T-4210
+- 19 Nov 16:04 IST · `9cc2dd05` · deployed, check passed · T-3714, T-3738, T-3739, T-3741, T-3748, T-3773, T-3783, T-3788, T-3789, T-3790, T-3794, T-3795, T-3804, T-3808, T-3812, T-3821, T-3825, T-3833, T-3835, T-3842, T-3852, T-3853, T-3856, T-3858, T-3864, T-3873, T-3880, T-3882, T-3887, T-3888, T-3893, T-3894, T-3899, T-3900, T-3901, T-3917, T-3919, T-3920, T-3922, T-3923, T-3924, T-3926, T-3930, T-3931, T-3932, T-3933, T-3934, T-3935, T-3939, T-3940, T-3947, T-3948, T-3952, T-3955, T-3957, T-3958, T-3980, T-3981, T-3986, T-3991, T-3999, T-4001, T-4002, T-4004, T-4006, T-4007, T-4010, T-4011, T-4013, T-4015, T-4016, T-4026, T-4031, T-4033, T-4035, T-4036, T-4039, T-4042, T-4043, T-4046, T-4050, T-4054, T-4060, T-4061, T-4072, T-4075, T-4076, T-4079, T-4088, T-4103, T-4127, T-4134, T-4138, T-4139, T-4140, T-4143, T-4145, T-4153, T-4162, T-4164, T-4168, T-4169, T-4170, T-4171, T-4186, T-4190, T-4193, T-4203, T-4210
 - 19 Nov 09:09 IST · `a85f0aa3` · partial: deployed web, broker, ideas, trades, market-data, jobs, ai; waiting for after the session: collector; collector drift (2): core/config/mood.yaml, core/config/ui · collector at a85f0aa3; no ticket names this commit
-- 19 Nov 09:08 IST · `a85f0aa3` · deployed in session (web,broker,ideas,trades,market-data,jobs,ai), check passed · T-3729, T-3797, T-3802, T-3829, T-3834, T-3844, T-3846, T-3849, T-3850, T-3855, T-3868, T-3877, T-3886, T-3937, T-3943, T-3945, T-3949, T-3953, T-3960, T-3964, T-3968, T-3977, T-3982, T-3987, T-3988, T-3990, T-3997, T-3998, T-4000, T-4025, T-4034, T-4054, T-4060, T-4061, T-4072, T-4077, T-4082, T-4088, T-4102, T-4103, T-4163, T-4171, T-4185, T-4190, T-4191, T-4193
+- 19 Nov 09:08 IST · `a85f0aa3` · deployed in session (web,broker,ideas,trades,market-data,jobs,ai), check passed · T-3729, T-3797, T-3802, T-3829, T-3834, T-3844, T-3846, T-3849, T-3850, T-3855, T-3868, T-3877, T-3886, T-3937, T-3943, T-3945, T-3949, T-3953, T-3960, T-3964, T-3968, T-3977, T-3982, T-3987, T-3988, T-3990, T-3997, T-3998, T-4000, T-4025, T-4034, T-4077, T-4102, T-4163, T-4185
 - 19 Nov 08:43 IST · `6a8272ae` · never started: refused in session (collector would keep running the old code of core/ideas/alerts/news_context.py, core/ideas/research_ · every service at 6a8272ae; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (96):
+**Open P0/P1 tickets** (91):
 
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
 - T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
 - T-3736 P0 (todo): Phase 0 live-check sweep 17-20 Nov: every fixed and deployed ticket checked live once, evidence recorded
 - T-4116 P0 (todo): Fold v2 into this app (owner 19 Nov night): v2 work moves here by planned slices; v2 repo frozen as reference
-- T-4117 P0 (in review): Drishti provider in ai: credit guard (300-credit phase, 700 reserve, live balance first), atomic reservations…
 - T-4168 P0 (in review): Collector at its 1 GB memory limit in session on 19 Nov: 20 s stall, false 'silent feed' reconnect, a 24.5 s…
 - T-4209 P0 (in progress): Backtest rebuild once a day or every 2 days when data changes, never on a deploy: fingerprint by what changes…
 - T-3394 P1 (todo): OWNER DECISION next week: separate, switched-off order service for live tests (per-trade owner approval, hard…
@@ -53,7 +52,8 @@
 - T-3749 P1 (todo): News impact: event classes with their measured past effect, news on the idea and position cards, and an event…
 - T-3750 P1 (todo): Pre-market and after-close briefs on Home and News, scored at the close
 - T-3753 P1 (todo): Owner hand-over: one current runbook page, local development from VS Code on replay data, an architecture wal…
-- … and 71 more (Development page)
+- T-3754 P1 (todo): Production gate record: two clean weeks of sessions, the readiness checklist all PASS, a final outside review
+- … and 66 more (Development page)
 
 **Waits on the owner** (12; the Development page's Needs you rule):
 
@@ -70,7 +70,7 @@
 - T-4083 (todo): D: drive: nightly compaction while the stack rests, hourly disk-file samples, agent test copies out of the vh…
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 
-**In-session checks pending** (84; open tickets whose notes say Monday or in session):
+**In-session checks pending** (82; open tickets whose notes say Monday or in session):
 
 - T-3734 (todo): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
 - T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
@@ -97,7 +97,7 @@
 - T-3857 (todo): Every quote runs on Account B's key while Account A's quote budget sits idle
 - T-3858 (in review): Before login, market-data keeps calling Kite charges for strategy legs with a dead token
 - T-3864 (in review): The collector stops answering for a moment at bar closes: quote and chart reads fall back to Kite REST (108 t…
-- … and 59 more (Development page)
+- … and 57 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
