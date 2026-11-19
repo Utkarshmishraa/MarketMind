@@ -19,7 +19,7 @@ import {ALL, HOME_INDEX_DEFAULT, heatProvider, homeIndexChoices, indexLinks, kno
 import {lastGoodText} from '@/lib/read-failure';
 import {ageOf} from '@/components/ui/KpiStrip';
 import {useNews} from '@/hooks/useNews';
-import {dashboardPollIntervals, useIndexCatalogue, useIndexUniverse, useInsightIndices, useSectorMap, useWatchlistLive} from './useDashboardData';
+import {dashboardPollIntervals, useIndexCatalogue, useIndexUniverse, useInsightIndices, useDayType, useSectorMap, useWatchlistLive} from './useDashboardData';
 import {LIVE_PHASES, useIndexSparks} from './IndexSpark';
 import styles from './Dashboard.module.css';
 import {
@@ -45,6 +45,7 @@ import KiteAlerts from './KiteAlerts';
 import GlanceRows from '@/components/ui/GlanceRows';
 import MoodLine from '@/components/mood/MoodLine';
 import {useOwnerTradesAccess} from '@/lib/use-shell-status';
+import {useOpportunities} from '@/components/desk/useOpportunities';
 
 const LAST_CLOSE_KEY = 'mia.dash.last-close.v1';
 const FOCUS_INDEX = 'NSE:NIFTY 500';   // the sector map of every pick (the heatmap's own member list)
@@ -529,7 +530,9 @@ function DashboardLive({config}) {
     closeDate: closeSnapshot.date,
   } : universe;
   const ownerKite = access === 'owner';   // T-3397: Your Kite alerts is the owner's card alone
-  const view = {...buildView({config, now, insight, universe: displayUniverse, catalogue, monitor, plan, news, ui, ideasPrivate}), watchlistLive, ownerKite,
+  const opportunities = useOpportunities(!ideasPrivate);   // T-3765: Home's one opportunities line (the board is on Ideas)
+  const dayType = useDayType(!ideasPrivate);   // T-3761: the day-type call and its record, in the Trade ideas card
+  const view = {...buildView({config, now, insight, universe: displayUniverse, catalogue, monitor, plan, news, ui, ideasPrivate}), watchlistLive, ownerKite, opportunities: opportunities.data, dayType: dayType.data,
     sectorOf: sym => sectorMap.get(sym) || universe.items.find(i => i.symbol === sym)?.sector || ''};
   if (showLastClose) view.heatFresh = {...view.heatFresh, stale: false, closed: true,
     text: `last close · ${dayLabel(closeSnapshot.date)}`, title: `Company values from the last session close · ${dayLabel(closeSnapshot.date)}`};
