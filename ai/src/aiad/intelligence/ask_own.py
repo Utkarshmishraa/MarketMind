@@ -25,7 +25,8 @@ CODE_PROVIDER = {"name": "marketmind", "model": None, "location": "code",
                  "label": "Written by MarketMind from the facts above (no AI) · not advice"}
 OWN_SUBJECT = "your open positions and live ideas"
 RECORD_SUBJECT = "your own closed trades by kind (your record)"   # T-3778
-MAX_RECORD_SENTENCES = 4   # kinds said per account when the model's own sentences fail (the card lists them all)
+IDEA_RECORD_SUBJECT = "how the app's ideas turned out, by idea type (the paper record, not your trades)"   # T-3778
+MAX_RECORD_SENTENCES = 4  # kinds said per account when the model's own sentences fail (the card lists them all)
 
 # the facts card's own headings (core/web lib/ask-marketmind.ts factRows / FACT_LABEL)
 _HEADINGS = ("Price", "Levels", "Market trend", "Live idea", "Live ideas", "Backtest", "Ban list", "Newest stories",
@@ -121,7 +122,7 @@ def own_evidence(facts: dict[str, Any], present: dict[str, Any]) -> dict[str, An
         if isinstance(v, str) and (key.endswith("_at") or key in ("at", "as_of")):
             return app_time(v) or v
         return v
-    out = {name: walk(part) for name, part in present.items() if name in ("positions", "live_ideas", "record")}
+    out = {name: walk(part) for name, part in present.items() if name in ("positions", "live_ideas", "record", "idea_record")}
     if isinstance(out.get("positions"), dict):
         out["positions"] = {**out["positions"], "rows": [_ladder(r) for r in out["positions"].get("rows") or []
                                                          if isinstance(r, dict)]}
@@ -192,10 +193,25 @@ def _record_sentence(row: dict[str, Any], account: str | None) -> str:
     return f"{name}: {_join([*parts, rate])}."
 
 
+def _idea_record_sentence(row: dict[str, Any]) -> str:
+    """One idea type of the paper record: its closed ideas and days, and the averages only when the read gave them (a type
+    under the reporting minimum says so in the read's own words, never an average)."""
+    parts = [f"{row['ideas']} ideas" if isinstance(row.get("ideas"), int) else None,
+             f"over {row['days']} days" if isinstance(row.get("days"), int) else None]
+    if isinstance(row.get("mean_net_rupees"), (int, float)) and isinstance(row.get("mean_net_r"), (int, float)):
+        tail = f"on average {_rupees(row['mean_net_rupees'])} per lot ({row['mean_net_r']:+.2f} R) after costs"
+    else:
+        tail = str(row["note"]).rstrip(".") if row.get("note") else None
+    return f"{row.get('words') or 'An idea type'}: {_join([_join(parts), tail])}."
+
+
 def template_sentences(facts_items: dict[str, Any]) -> list[str]:
-    """One plain sentence per open position and live idea (and, for a question about your record, per kind), from the
-    served figures only (no AI)."""
+    """One plain sentence per open position and live idea (and, for a question about your record, per kind; for one about
+    how the ideas turned out, per idea type), from the served figures only (no AI)."""
     out = []
+    ideas = facts_items.get("idea_record") if isinstance(facts_items, dict) else None
+    if isinstance(ideas, dict):   # T-3778: how the idea types turned out (the paper record, not your trades)
+        return [_idea_record_sentence(r) for r in (ideas.get("rows") or [])[:MAX_RECORD_SENTENCES] if isinstance(r, dict)]
     record = facts_items.get("record") if isinstance(facts_items, dict) else None
     if isinstance(record, dict):
         for a in [a for a in record.get("accounts") or [] if isinstance(a, dict)]:

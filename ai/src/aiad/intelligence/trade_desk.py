@@ -102,6 +102,16 @@ ASK_RECORD_RULES = (
     "given. It is the user's own past record, not advice and not a prediction. No headings, no labels, no list markers, "
     "no numbers in brackets. Never say what to do."
 )
+# T-3778: how the app's ideas turned out by idea type: the paper record's figures; the model only words them.
+ASK_IDEA_RECORD_RULES = (
+    " This question is about how the app's ideas turned out, by idea type. 'idea_record' holds, per idea type, the closed "
+    "paper ideas priced on live data (ideas), the trading days they came from (days) and, only for a type with enough ideas, "
+    "mean_net_rupees (per lot, after costs) and mean_net_r; a type under the reporting minimum has a note saying so and NO "
+    "average. It is a PAPER record of the app's ideas, not the user's own trades: say so once. In two to four plain "
+    "sentences say what the figures say, with figures exactly as given; for a type with no average say there are not enough "
+    "ideas yet to read one, and never state or estimate one. It is a past record, not advice and not a prediction. No "
+    "headings, no labels, no list markers, no numbers in brackets. Never say what to do."
+)
 ASK_OWN_RULES = (
     " This question is about the user's own open positions and live ideas. 'positions' holds each open position as the "
     "Trades page shows it: entry, now (price, its word and time), stop (the stop in force), target (the next target), "
@@ -199,6 +209,8 @@ def build_prompt(ctx: DeskContext, limit: int = PROMPT_CHARS) -> str:
     system = ASK_SYSTEM if ctx.evidence.get("purpose") == ASK_PURPOSE else SYSTEM   # T-2458: Ask's own prompt
     if system is ASK_SYSTEM and ctx.evidence.get("contract_question"):
         system = ASK_SYSTEM + ASK_CONTRACT_RULES
+    elif system is ASK_SYSTEM and ctx.evidence.get("idea_record_question"):
+        system = ASK_SYSTEM + ASK_IDEA_RECORD_RULES
     elif system is ASK_SYSTEM and ctx.evidence.get("record_question"):
         system = ASK_SYSTEM + ASK_RECORD_RULES
     elif system is ASK_SYSTEM and ctx.evidence.get("own_question"):

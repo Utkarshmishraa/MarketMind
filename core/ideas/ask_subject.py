@@ -87,6 +87,52 @@ def record_part(body: Any) -> tuple[dict | None, str | None]:
             "min_n": body.get("min_n"), "accounts": out}, None
 
 
+# T-3778: a question about how the app's IDEAS turned out, by idea type (the paper record: closed ideas priced on live data,
+# after costs): the figures are paper_scores.type_records, never the model's. "my ideas" in a question about levels stays "own".
+_IDEA_WORD = r"(?:ideas?|alerts?|setups?|signals?|idea\s+types?|families|family|strategies)"
+_IDEA_RESULT = (r"(?:outcomes?|results?|record|win\s*rates?|hit\s*rates?|track\s+record|performance|perform(?:ed|s)?|"
+                r"work(?:ed|s)?|done|paid)")
+_IDEA_OUTCOMES = re.compile(rf"\b(?:{_IDEA_WORD}\W+(?:\w+\W+){{0,4}}?{_IDEA_RESULT}|{_IDEA_RESULT}\W+(?:\w+\W+){{0,4}}?{_IDEA_WORD})\b",
+                            re.IGNORECASE)
+IDEA_RECORD_SOURCE = "MarketMind paper record: closed ideas priced on live data, after costs, by idea type"
+IDEA_RECORD_LABEL = ("PAPER RECORD (not your trades): what each idea type did when followed on one lot, after costs; "
+                     "a type under the reporting minimum shows no average")
+MAX_IDEA_TYPES = 12   # the types an Ask card carries (most ideas first); the Desk lists them all
+
+
+def asks_about_idea_outcomes(question: str | None) -> bool:
+    return bool(_IDEA_OUTCOMES.search(str(question or "")))
+
+
+def idea_record_part(records: Any, min_n: int) -> tuple[dict | None, str | None]:
+    """(the idea-outcomes part of an Ask card from ``paper_scores.type_records``: per idea type its closed paper ideas, the
+    trading days they came from and, only at ``min_n`` ideas or more, the mean net rupees per lot and mean net R after
+    costs; the reason when the record gave nothing). Nothing here computes a result: the means are the ledger's own."""
+    none = "no idea has a priced paper outcome yet"
+    if not isinstance(records, dict) or not records:
+        return None, none
+    rows = []
+    for key, rec in records.items():
+        if not isinstance(key, tuple) or len(key) != 3 or not isinstance(rec, dict) or not isinstance(rec.get("n"), int):
+            continue
+        family, side, kind = key
+        # "bought" / "sold", never "buy" / "sell": an Ask answer carries no trade words (ai's output guard)
+        seg = " ".join(w for w in (str(kind).lower(), {"BUY": "bought", "SELL": "sold"}.get(str(side).upper(), str(side).lower())) if w)
+        words = str(family).replace("_", " ").lower().capitalize()
+        row = {"words": f"{words} ({seg})" if seg else words, "ideas": rec["n"], "days": len(rec.get("sessions") or {}),
+               "enough": rec["n"] >= min_n}
+        if row["enough"]:
+            row["mean_net_rupees"], row["mean_net_r"] = rec.get("mean_net_rupees"), rec.get("mean_net_r")
+        else:
+            row["note"] = f"Not enough ideas yet to read an average ({rec['n']} of {min_n} ideas)."
+        rows.append(row)
+    if not rows:
+        return None, none
+    rows.sort(key=lambda r: (-r["ideas"], r["words"]))
+    return {"available": True, "source": IDEA_RECORD_SOURCE, "label": IDEA_RECORD_LABEL, "min_n": min_n,
+            "types": len(rows), "rows": rows[:MAX_IDEA_TYPES]}, None
+
+
 def asks_about_own(question: str | None) -> bool:
     text = str(question or "")
     return bool(_OWN.search(text) or _R.search(text))
