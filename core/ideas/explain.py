@@ -230,9 +230,10 @@ def card_state(idea: dict[str, Any], quote: dict[str, Any] | None = None) -> dic
     entry level was reached, and the idea has entered" on a card whose Trade levels read "Not triggered yet (paper) ·
     entry 8.7 % away"): ``entered`` was the idea store's entry event alone, while the card judges the entry at the
     price now. Both read the one rule now (desk_action.entry_reached): an idea whose alert fired and whose price is
-    back on the wrong side of its entry is not entered, said with both prices. With no price now the event decides."""
+    back on the wrong side of its entry is not entered, said with both prices. With no price now the event decides,
+    as it does for an idea that has closed (it has no card to take: its note describes what happened)."""
     fired = idea_entered(idea)
-    at = entry_now(idea, quote) if fired else None
+    at = entry_now(idea, quote) if fired and str(idea.get("status") or "").upper() != "CLOSED" else None
     if at is not None and not at[2]:
         entry, now, _ = at
         away = abs(entry - now) / now * 100   # the card's own figure ("entry 8.7 % away", desk_action.paper_block)

@@ -61,6 +61,7 @@ def test_t3920_the_note_says_entered_when_the_card_says_triggered_and_the_event_
     assert card_state(ALERTED, MISSING)["entered"] is True          # no price now: the stored entry event decides
     assert card_state(ALERTED, None)["entered"] is True
     assert card_state(WATCHING, AT)["entered"] is False             # a price past the level never enters a watched idea
+    assert card_state({**ALERTED, "status": "CLOSED"}, UNDER)["entered"] is True   # a closed idea: what happened stands
     short = {**ALERTED, "side": "SELL"}                             # side-signed: a short is triggered at or below its entry
     assert card_state(short, UNDER)["entered"] is True and card_state(short, AT)["entered"] is False
 
