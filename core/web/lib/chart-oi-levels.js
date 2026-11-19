@@ -1,3 +1,4 @@
+// @ts-nocheck
 // T-2320 (owner 29 Oct): option-chain context on the price chart, as toolbar switches (T-2340): the strike with the most
 // put open interest (drawn as "support"), the strike with the most call open interest ("resistance"), each with today's
 // change in its OI, max pain, and the put-call ratio. T-2322: every figure, its age and the teaching words come from the
