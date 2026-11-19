@@ -2719,6 +2719,22 @@ def jobs_cpu_step(inspect: list[dict] | None, state: dict, new_state: dict, conf
                         "the container keeps running as it is"}])
 
 
+DEPLOY_REBUILD_WHY = "the deploy's backtest rebuild starts next"
+
+
+def deploy_rebuild_reason(batches_path: Path | None = None) -> str:
+    """T-4209 (owner 19 Nov 2026: a deploy must not start the backtest rebuild): the reason the heavy profile is granted
+    right after a deploy, or '' when batches.yaml loop.stale_rebuild.on_deploy is false (nothing heavy starts, so the jobs
+    container keeps the market-time target). An unreadable file or a missing key keeps the old behaviour (the reason)."""
+    path = batches_path or Path(__file__).resolve().parents[2] / "core" / "config" / "batches.yaml"
+    try:
+        import yaml
+        on_deploy = ((yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("loop") or {}).get("stale_rebuild", {}).get("on_deploy")
+    except Exception:
+        return DEPLOY_REBUILD_WHY
+    return "" if on_deploy is False else DEPLOY_REBUILD_WHY
+
+
 def jobs_cpus_now(now: float, *, inspect_fn=None, conf: dict | None = None, state_dir: Path = STATE_DIR, docker=None,
                   schedule_fn=_load_schedule, heavy_why: str = "", windows_used_fn=None,
                   memory_used_fn=None, vm_size_fn=None, vm_switch: bool = False,
@@ -3294,7 +3310,7 @@ def main(argv: list[str] | None = None) -> int:
                          "is the heavy profile); exit 1 when they could not be set")
     args = ap.parse_args(argv)
     if args.jobs_cpus:
-        code, line = jobs_cpus_now(time.time(), heavy_why="the deploy's backtest rebuild starts next",
+        code, line = jobs_cpus_now(time.time(), heavy_why=deploy_rebuild_reason(),
                                    windows_used_fn=windows_used_pct, memory_used_fn=jobs_memory_used_mb,
                                    vm_size_fn=vm_size_live, vm_switch=REST.vm_switch_on(),
                                    live_used_fn=live_containers_used_mb)

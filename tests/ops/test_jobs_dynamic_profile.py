@@ -387,3 +387,15 @@ def test_t3803_the_session_profile_is_never_kept_or_delayed(tmp_path):
                                windows_used_fn=lambda: ABOVE, memory_used_fn=lambda: 500.0)
     assert note["profile"] == "SESSION" and asked == [] and "kept" not in note
     assert docker.calls == update(N["JOBS_CPUS_SESSION"], N["JOBS_MEMORY_MB"]) and "jobs_heavy_kept" not in new_state
+
+
+def test_a_deploy_grants_no_heavy_profile_while_the_deploy_rebuild_switch_is_off(tmp_path):
+    """19 Nov 2026 16:03 (owner: a deploy must not start the backtest rebuild): the watchdog's post-deploy step granted 18 CPUs
+    'because the deploy's backtest rebuild starts next' while loop.stale_rebuild.on_deploy was false."""
+    off = tmp_path / "batches_off.yaml"
+    off.write_text("loop:\n  stale_rebuild: {quiet_minutes: 120, on_deploy: false}\n", encoding="utf-8")
+    on = tmp_path / "batches_on.yaml"
+    on.write_text("loop:\n  stale_rebuild: {quiet_minutes: 120, on_deploy: true}\n", encoding="utf-8")
+    assert wd.deploy_rebuild_reason(off) == ""
+    assert wd.deploy_rebuild_reason(on) == wd.DEPLOY_REBUILD_WHY
+    assert wd.deploy_rebuild_reason(tmp_path / "missing.yaml") == wd.DEPLOY_REBUILD_WHY
