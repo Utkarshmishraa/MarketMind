@@ -282,8 +282,9 @@ def family_names(families: list[str]) -> dict[str, str]:
     from ideas.ideas.paper_today import derived_name
     names: dict[str, str] = {}
     try:
-        from ideas.desk_view_trigger import family_names as register_names
-        names.update(register_names())
+        from ideas import family_evidence   # not the Desk view: that would pull the market client into the engine path
+        names.update({f: str(v["label"]) for f, v in family_evidence.load_basis()["families"].items()
+                      if isinstance(v, dict) and v.get("label")})
         from ideas.ideas import my_strategies
         names.update({s.family: s.name for s in my_strategies.parse_file().strategies if s.name})
     except Exception:   # an unreadable file: its families take the derived name

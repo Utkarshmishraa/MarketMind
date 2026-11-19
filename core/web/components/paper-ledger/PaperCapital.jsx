@@ -68,7 +68,7 @@ function Detail({view}) {
     <Table label="One lot of each instrument against the risk budget" columns={INSTRUMENT_COLUMNS} rows={view.instruments}
       face={['name', 'risk', 'needs', 'passes']} />
     <p className={own.line}>{view.rules[0]}.{view.tooBig ? ` ${view.tooBig} of ${view.total.ideas} ideas risk more in one lot than this, so they are not taken.` : ''}</p>
-    <p className={own.line}>1 lot each = one lot of every idea whatever it risks, when the cash is there. Shown apart so the risk rule is not hidden.</p>
+    <p className={own.line}>1 lot each = one lot of every idea, whatever it risks, when the cash is there.</p>
     <p className={own.line}>{view.note}</p>
   </div>;
 }
