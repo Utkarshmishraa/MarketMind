@@ -207,6 +207,29 @@ def test_a2_stock_moods_are_cached_per_symbol(tmp_path):
     assert stock_reads == [["TCS"], ["INFY"]] and [m["symbol"] for m in got] == ["TCS", "INFY"]
 
 
+def test_t3924_every_asked_fno_stock_gets_its_mood_in_batches_none_dropped(tmp_path):
+    """Fails on the old code: the Ideas page asks for all its stocks in one read, sorted by name, and the answer was cut
+    to the first serve.max_stocks, so a later name (LICHSGFIN, POLYCAB live 17 Nov 2026) came back with no mood and the
+    card said it was not an F&O stock."""
+    svc = service(tmp_path, MON_LIVE)
+    svc.cfg = {**svc.cfg, "serve": {**svc.cfg["serve"], "max_stocks": 5}}
+    asked = sorted(svc.inputs.fno_names())            # 22 F&O names, as the page sends them: TCS is last
+    with clk.use(clk.ManualClock(LIVE_AT)):
+        got = asyncio.run(svc.stocks(asked))
+    assert [m["symbol"] for m in got] == asked and got[-1]["symbol"] == "TCS"
+    assert all(m["kind"] == "stock" and m["confidence"].endswith("of 4 parts") for m in got)
+    batches = [q for q in svc.inputs.quoted if set(q) != set(asked)]   # the breadth read asks the whole list once
+    assert [len(b) for b in batches] == [5, 5, 5, 5, 2]               # never more than max_stocks in one upstream read
+
+
+def test_t3924_a_page_with_many_stocks_is_read_not_refused(tmp_path):
+    api, _ = client(tmp_path, MON_LIVE)
+    names = ",".join([f"SYM{i:04d}" for i in range(300)] + ["TCS"])   # 2,400 characters: the old limit was 1,200
+    with clk.use(clk.ManualClock(LIVE_AT)):
+        response = api.get("/api/ideas/mood/stocks", params={"symbols": names})
+    assert response.status_code == 200 and [m["symbol"] for m in response.json()["items"]] == ["TCS"]
+
+
 def test_a2_the_chain_comes_from_the_market_context_read_no_second_request(monkeypatch):
     analytics, chain = nifty_chain(MON_LIVE)
 

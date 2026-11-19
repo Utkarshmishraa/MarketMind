@@ -15,7 +15,7 @@ import {ideasBaseUrl} from '@/lib/backend-transport';
 import {datasetQuery} from '@/hooks/query-core';
 import {roomToday} from '@/lib/room-today';
 import SIZE from '@/lib/desk-logic/size-view.js';
-import {SIZE_PATH} from './case-model';
+import {SIZE_PATH, sizeTitle} from './case-model';
 import styles from './Case.module.css';
 
 /** POST the size request; throws the server's words when it refuses. */
@@ -27,9 +27,9 @@ export async function readSizeMargin(body, post = fetch) {
   return out;
 }
 
-function Drawn({v}) {
-  return <div data-testid="size-card" data-margin={v.margin || undefined}>
-    <FactRows rows={v.rows.map(r => ({key: r.key, label: r.label, value: r.value, tone: r.tone && r.tone !== 'mute' ? r.tone : 'calm'}))} label="Money needed per lot" />
+export function Drawn({v}) {
+  return <div data-testid="size-card" data-margin={v.margin || undefined} data-unit={v.unit || 'lot'}>
+    <FactRows rows={v.rows.map(r => ({key: r.key, label: r.label, value: r.value, tone: r.tone && r.tone !== 'mute' ? r.tone : 'calm'}))} label={sizeTitle(v.unit)} />
     <p className={styles.label}>{v.note}</p>
   </div>;
 }

@@ -85,13 +85,16 @@ export function decisionFacts(row, now) {
     ].filter(f => f.value);
   }
   if (row.band !== 'act' || row.kind !== 'idea') return [];
-  const risk = String(row.decision?.risk || '').replace(/^Risk 1 lot:\s*/, '');
+  // T-3923: the served risk names its own unit ("Risk 1 lot: ..." for an option, "Risk 1 share: ..." for a stock)
+  const served = /^Risk 1 (lot|share):\s*(.*)$/.exec(String(row.decision?.risk || ''));
+  const risk = served ? served[2] : String(row.decision?.risk || '');
+  const unit = served ? served[1] : 'lot';
   return [
     {key: 'do', label: 'What to do', value: row.label},
     {key: 'Entry', label: 'Entry', value: numOf(row, 'Entry')},
     {key: 'Stop', label: 'Stop', value: numOf(row, 'Stop'), tone: 'act'},
     {key: 'T1', label: 'Target', value: numOf(row, 'T1')},
-    {key: 'risk', label: 'Risk for 1 lot', value: risk || null},
+    {key: 'risk', label: `Risk for 1 ${unit}`, value: risk || null},
     {key: 'time', label: 'Time left', value: timeLeft(row.decision?.until, now) || null},
     {key: 'why', label: 'Why now', value: row.why || null},
   ].filter(f => f.value);

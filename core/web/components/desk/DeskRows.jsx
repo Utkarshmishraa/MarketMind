@@ -8,6 +8,7 @@ import SideSection from '@/components/ui/SideSection';
 import {useFold} from '@/components/ui/use-viewer-prefs';
 import {useEffect, useState} from 'react';
 import {Chip} from '@/components/ui';
+import {bandMix} from './kinds';
 import {actParts, bandPage, BAND_PAGE, groupByReason, groupHead, isMeasuredOnly, moodView, newSince, numbersLine, rowChips, rowLines, rowTitle, silenceView, statusText, toneOf} from './desk-view-model';
 import styles from './DeskView.module.css';
 import {MoodBadge, WithMoods} from '@/components/mood/MoodLine';   // a failed read's chip only
@@ -74,8 +75,11 @@ function Band({band, now, selected, onSelect, since, moods = {}, silence = null}
   // head now reads as one phrase, "Act now 9 · running 2", and the notes sit beside the count with the head's own gap
   const count = parts ? parts[0].rows.length : band.rows.length;
   const phrase = Boolean(parts && open);
+  // T-4033: a band that is not ideas alone says what its count is made of ("13 ideas, 7 index levels, ...")
+  const mix = bandMix(band);
   const extra = [phrase ? <span key="n" className={styles.dim} data-field="count" data-testid="band-count">{count}</span> : null,
     parts ? <span key="run" className={styles.dim} data-testid="band-running">{`· running ${parts[1].rows.length}`}</span> : null,
+    mix ? <span key="mix" className={styles.dim} data-testid="band-mix">{mix}</span> : null,
     fresh ? <span key="new" className={styles.dim} data-testid="band-new-since">{phrase ? `· ${fresh}` : fresh}</span> : null].filter(Boolean);
   // T-3927: Info (the session's log) draws a first page, newest first, and grows with "Show more"
   const [pages, setPages] = useState(1);

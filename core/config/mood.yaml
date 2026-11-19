@@ -96,5 +96,5 @@ freshness:
 serve:
   cache_seconds: 60         # one mood per underlying per minute in session
   closed_cache_seconds: 900 # off-market: the last read is kept this long (it cannot change before the next pre-open)
-  max_stocks: 40            # stock moods per request
+  max_stocks: 40            # stock moods built per batch; a read asking for more is served batch after batch (none dropped)
   check_seconds: 60         # the recorder's look interval

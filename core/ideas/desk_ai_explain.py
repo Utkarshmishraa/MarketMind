@@ -60,7 +60,7 @@ EXPLAIN_IDEA_Q = (
     "In three short parts with these exact headings - 'Why it fired:', 'What to check:', 'Data quality:' - describe "
     "this idea from the evidence only: the rule reasons and events that opened it; the facts in the evidence worth "
     "verifying (entry, initial and current stop, targets, contract and expiry; time since entry only when "
-    "'entered' is true, otherwise say it has not entered and has no entry yet); and whether the "
+    "'entered' is true, otherwise say it has not entered, for the reason card_state.entry gives); and whether the "
     "data is live or replay and what is missing. State the market view exactly as the evidence's 'direction' says. "
     "The idea's 'card_state' is what the card shows: never say the idea entered or is an active trade unless "
     "card_state.entered is true. For data quality use card_state.quote and quote_words and every field marked "
@@ -394,8 +394,9 @@ def build_router(live_store, *, answer_fn: Callable[..., Awaitable[dict]] | None
         if hit and isinstance(hit.get("quote_basis"), dict):
             # T-2671 (live 2 Nov): the cached answer was written from an earlier quote; once the card's quote state or
             # a premium figure it states changed, it is written again (an answer naming no price stays cached)
-            from ideas.explain import explanation_outdated, quote_state
-            why = explanation_outdated(hit.get("text") or "", hit["quote_basis"], quote_state(await quote_now(idea)))
+            # T-3920: or the card's entry state moved (the price went back under, or again past, the entry level)
+            from ideas.explain import card_state, explanation_outdated
+            why = explanation_outdated(hit.get("text") or "", hit["quote_basis"], card_state(idea, await quote_now(idea)))
             if why:
                 log.info("desk_ai_explain_outdated idea=%s why=%s", idea_id, why)
                 cache.pop(key, None)

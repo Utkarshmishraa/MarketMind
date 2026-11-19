@@ -25,7 +25,17 @@ export const CARD_NAMES = Object.freeze({decision: 'Decision', size: 'Money need
   events: "This idea's alerts", ai: 'AI note', process: 'Your process note'});
 // the urgency band of each card (act now: decide, what speaks against it, size; watch: levels; information: the rest)
 const URGENCY = Object.freeze({decision: 'act', plan: 'act', past: 'act', size: 'act', levels: 'watch', 'exit-liquidity': 'watch'});
-export const urgencyOf = id => URGENCY[id] || 'info';
+const BAND_RANK = Object.freeze({act: 0, watch: 1, info: 2});
+/** T-3923 (live 17 Nov 2026: a Watch idea's Money card wore the badge "Act now"): a case card is never more urgent
+ *  than its idea's band on the list. `band`: the selected row's served band; unknown = the card's own urgency. */
+export function urgencyOf(id, band = null) {
+  const own = URGENCY[id] || 'info';
+  const rank = BAND_RANK[String(band)];
+  return rank !== undefined && rank > BAND_RANK[own] ? String(band) : own;
+}
+
+/** The Size card's title by what the idea is sized in: a stock in shares (the server's sizing `unit`), else lots. */
+export const sizeTitle = unit => (unit === 'share' || unit === 'shares' ? 'Money needed per share' : CARD_NAMES.size);
 
 /** The card ids this idea's case shows, in order: the served cards plus the page's own (size, strike, ai, process). */
 export function caseCardIds(idea) {

@@ -28,7 +28,8 @@ function UnderFind({kind, names, onPick}) {
   return <span className={styles.find}>
     <input type="search" list={id} value={text} placeholder={words} aria-label={words} autoComplete="off"
       data-testid="desk-under-find" onChange={(e) => pick(e.target.value)} />
-    <datalist id={id}>{names.map(u => <option key={u.id} value={u.id} label={`${u.label} · ${u.n}`} />)}</datalist>
+    {/* T-3926: the list offers each name as the page writes it ("NIFTY Next 50"), never only its raw code */}
+    <datalist id={id}>{names.map(u => <option key={u.id} value={u.label} label={`${u.label} · ${u.n}`} />)}</datalist>
   </span>;
 }
 
@@ -36,7 +37,9 @@ export default function KindSwitcher({sections, catalogue, kind = 'all', side = 
   const counts = kindCounts(sections);
   const k = catalogue?.[kind] || null;
   const sides = k ? sideChips(sections, catalogue, kind, under) : {chips: [], waiting: 0};
-  const drawnSides = visibleSides(sides.chips, side);
+  // T-3926: the side row is decided on the whole kind, so it stays in place when an underlying is chosen
+  const kindSides = k && under !== 'all' ? sideChips(sections, catalogue, kind, 'all') : sides;
+  const drawnSides = visibleSides(sides.chips, side, kindSides.chips);
   const unders = underControl(k ? underChips(sections, catalogue, kind, side) : [], under);
   const shown = rowsIn(kindSections(sections, kind, side, under));
   const line = emptyLine(catalogue, kind, side, shown);

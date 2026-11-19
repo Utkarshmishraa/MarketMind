@@ -217,6 +217,19 @@ def test_stock_in_play_chip_carries_its_sentence():
     assert chips["Stock in play"]["title"].startswith("Stock in play: 3 news stories on INFY")
 
 
+def test_t4035_an_index_option_row_never_carries_the_stock_in_play_chip():
+    """Fails on the old code: 'Buy SENSEX NOV 82600 CE ... Index option · Stock in play' (live 17 Nov 2026)."""
+    news = {"stories": 2, "text": "Stock in play: 2 news stories on SENSEX in the last 24 h"}
+    items = [idea("X1", "SENSEX", "10:30", news_in_play=news), idea("X2", "INFY", "10:31", news_in_play=news)]
+    body = desk_view.build(monitor_result(queue={"items": items, "blocked": [], "hard_to_exit": [], "held": [], "notices": [],
+                                                 "watch": []}), {"version": "m3"})
+    rows = {r["key"]: r for r in body["rows"]}
+    index_chips = [c["text"] for c in rows["idea:X1"]["chips"]]
+    assert rows["idea:X1"]["group"] == "index_option" and "Index option" in index_chips
+    assert not any("in play" in c.lower() for c in index_chips)
+    assert "Stock in play" in [c["text"] for c in rows["idea:X2"]["chips"]]   # a stock option keeps it
+
+
 def test_waiting_row_carries_its_link_and_your_unlinked_positions_privately():
     result = monitor_result()
     result["active"].append({"key": "P3", "position_id": "P3", "name": "INFY (SIMULATED)", "side": "BUY", "quantity": 50,

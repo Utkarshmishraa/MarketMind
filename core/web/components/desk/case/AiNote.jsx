@@ -106,26 +106,30 @@ export const OWNER_SCREEN_LINE = 'AI note: on the owner’s screen only';
 /** True when the note is not for this screen: a tester's, or any screen the front door refused the read (403). */
 export const ownerScreenOnly = (access, error) => access === 'tester' || Number(error?.status) === 403;
 
-export function AiNoteView({body, error = '', brief = false, ownerScreen = false}) {
-  if (ownerScreen) return <div data-testid="ai-note" data-state="owner-screen"><p className={styles.state} data-testid="ai-owner-screen">{OWNER_SCREEN_LINE}</p></div>;
+/** `under` (T-3920, live 17 Nov 2026: "more" drew the 'AI · qwen3:8b · not advice' line twice): this note is the card's
+ *  expanded part, drawn under the card's own face (the brief note), which already carries the AI label and, while there
+ *  is no note, the one line saying why. So here the label and that line are not drawn again: the whole note only. */
+export function AiNoteView({body, error = '', brief = false, ownerScreen = false, under = false}) {
+  if (ownerScreen) return under ? null : <div data-testid="ai-note" data-state="owner-screen"><p className={styles.state} data-testid="ai-owner-screen">{OWNER_SCREEN_LINE}</p></div>;
   const state = error ? 'unavailable' : noteState(body);
-  return <div data-testid="ai-note" data-state={state}>
+  if (under && state !== 'ready') return body?.explainer ? <div data-testid="ai-note-more" data-state={state}><ExplainerBlock block={body.explainer} /></div> : null;
+  return <div data-testid={under ? 'ai-note-more' : 'ai-note'} data-state={state}>
     {!brief && body?.explainer ? <ExplainerBlock block={body.explainer} /> : null}
     {state === 'pending' ? <p className={styles.state}>The AI is writing this explanation; it appears here when ready.</p>
       : state === 'off' ? <p className={styles.note} data-testid="ai-off">{body.reason}</p>
         : state === 'unavailable' ? <p className={styles.note}>AI assistant unavailable: {error || body?.reason || 'no answer'}</p>
           : state === 'withheld' ? <p className={styles.note} data-testid="ai-withheld">{withheldText(body.reason)}</p>
-            : <div className={styles.ai}><AiLabel provider={String(body.provider || 'local AI')} /> {brief
+            : <div className={styles.ai}>{under ? null : <AiLabel provider={String(body.provider || 'local AI')} />} {brief
               ? <p className={styles.notice} data-testid="ai-brief">{briefText(body.text)}</p> : <AiText text={body.text} />}
               {!brief && body.data_quality ? <p className={styles.state}>data quality (computed): {body.data_quality}</p> : null}</div>}
   </div>;
 }
 
-export default function AiNote({ideaId, brief = false}) {
+export default function AiNote({ideaId, brief = false, under = false}) {
   const access = useShellAccess();   // not asked on a tester's screen
   const q = useQuery({queryKey: ['desk-ai-note', ideaId], enabled: Boolean(ideaId) && access !== 'tester', retry: false, refetchOnWindowFocus: false,
     queryFn: () => getJson(`${ideasBaseUrl()}${AI_PATH(ideaId)}`, {maxAgeMs: 0}),
     refetchInterval: query => (query.state.data?.pending ? Math.max(2, Number(query.state.data.retry_after_s) || 5) * 1000 : false)});
-  return <AiNoteView body={q.data ?? null} error={q.error ? q.error.message || 'no answer' : ''} brief={brief}
+  return <AiNoteView body={q.data ?? null} error={q.error ? q.error.message || 'no answer' : ''} brief={brief} under={under}
     ownerScreen={ownerScreenOnly(access, q.error)} />;
 }

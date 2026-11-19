@@ -183,10 +183,18 @@ def bar_age(conn: sqlite3.Connection, day: str) -> dict[str, Any]:
 # ── 2. alert quality ────────────────────────────────────────────────────────────────────────────────────────────
 def alert_quality(conn: sqlite3.Connection, day: str, within_s: float = WITHDRAWN_WITHIN_S) -> dict[str, Any]:
     """Firings of ``day``, alerts ended (resolved / expired, not by the trader, not superseded) within ``within_s`` of
-    firing, and repeat firings of one setup (kind + symbol)."""
+    firing, and repeat firings of one setup.
+
+    T-3868 (17 Nov 2026: "73 repeat firings of 229"; 18 Nov: 153 of 379): one setup was the alert kind and the
+    UNDERLYING, so twenty separate trades of the owner on NIFTY read as nineteen repeats of 'position opened NIFTY', and
+    every 'not offered' contract of one index as a repeat of the first. A setup is now what can fire again: the alert
+    kind on one CONTRACT (an idea ready again on the contract it was ready on, a second idea on it), and for an alert on
+    your own position, or one that names no contract, the alert itself (its subject: a re-fire). Each example names the
+    contract when it has one."""
     try:
         rows = conn.execute(
-            "SELECT e.alert_id, e.at, e.action, e.reason, a.kind, COALESCE(NULLIF(a.symbol, ''), a.subject), a.title "
+            "SELECT e.alert_id, e.at, e.action, e.reason, a.kind, COALESCE(NULLIF(a.symbol, ''), a.subject), a.title, "
+            "CASE WHEN COALESCE(a.position_id, '') = '' THEN NULLIF(a.tradingsymbol, '') END, a.subject "
             "FROM alert_events e JOIN alerts a ON a.alert_id = e.alert_id WHERE a.session=? AND a.test=0 "
             "ORDER BY e.alert_id, e.id", (day,)).fetchall()
     except sqlite3.OperationalError as exc:
@@ -196,11 +204,14 @@ def alert_quality(conn: sqlite3.Connection, day: str, within_s: float = WITHDRAW
                 "what_would_record": "the one alert service's log (alert_events); it does not exist on this machine"}
     fired_at: dict[str, datetime] = {}
     firings: Counter = Counter()
+    named: dict[tuple, tuple] = {}   # setup -> (symbol, contract) as its example says it
     withdrawn: list[dict[str, Any]] = []
-    for aid, at, action, reason, kind, symbol, title in rows:
+    for aid, at, action, reason, kind, symbol, title, contract, subject in rows:
         when = _parse(at)
         if action in NOTIFY:
-            firings[(str(kind), str(symbol))] += 1
+            setup = (str(kind), str(contract or subject))
+            firings[setup] += 1
+            named.setdefault(setup, (str(symbol), contract))
             if when:
                 fired_at[aid] = when
         elif action in ENDED and aid in fired_at and when:
@@ -214,8 +225,10 @@ def alert_quality(conn: sqlite3.Connection, day: str, within_s: float = WITHDRAW
             if seconds <= within_s:
                 withdrawn.append({"kind": kind, "symbol": symbol, "title": title, "seconds": round(seconds, 1),
                                   "reason": why[:120] or action.lower(), "at": at})
-    repeats = sorted(({"kind": k, "symbol": s, "firings": n} for (k, s), n in firings.items() if n > 1),
-                     key=lambda r: (-r["firings"], r["symbol"]))
+    repeats = sorted(({"kind": setup[0], "symbol": named[setup][0], "firings": n,
+                       **({"contract": named[setup][1]} if named[setup][1] else {})}
+                      for setup, n in firings.items() if n > 1),
+                     key=lambda r: (-r["firings"], r["symbol"], str(r.get("contract") or "")))
     total = sum(firings.values())
     # T-3809: why the withdrawn ones ended, by kind and reason (the page said only "29 of 309")
     by_reason = Counter((str(w["kind"]), str(w["reason"]).split(" (")[0]) for w in withdrawn)

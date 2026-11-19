@@ -90,6 +90,11 @@ LATENCY_ENTRY_EVENTS = frozenset({"IDEA", "ACTIVATED", "NEW_IDEA"})
 # T-3617: NOT_OFFERED (an information row: a trigger the lane did not offer, never an exit) is a notice; counted as an
 # exit it made the 13 Nov 'exit' p90 1087 s out of the options lane's 'Missed: seen 18 min after' rows
 LATENCY_NOTICE_EVENTS = frozenset({"WATCHLIST", "APPROACHING", "ENTRY_MISSED", "IDEA_CANCELLED", "NOT_OFFERED"})
+# T-3892 (live 17 Nov 2026: alert latency p90 1,043 s, made by 81 'not offered' rows, 26 of them "Missed: seen 17 min
+# after its candle"): a NOT_OFFERED row is no alert (INFO: no sound, no banner), and its lateness is the lane first
+# seeing the setup, which the lane's own log and the first-sight figure measure. It keeps its notice group and is left
+# out of the headline ``all`` (the alerts' bar close -> on the Desk) and of the worst rows
+LATENCY_NOT_ALERTS = frozenset({"NOT_OFFERED"})
 LATENCY_IDEA_CATEGORIES = ("OPTION_IDEA", "STOCK_IDEA", "WATCHLIST")
 
 
@@ -121,7 +126,8 @@ def latency_summary(rows: Iterable[dict], target_s: float, worst: int = 5) -> di
     """T-2402 (pure): ``rows`` = idea inbox rows (event_id, symbol, category, event_type, family, received_at,
     event_at). Per group (entries / early notices / exits, and by lane: staged = the 1-minute fast pass, intraday =
     the 5-minute slow option lane, equity) and over all: n, p50 / p90 / max seconds, share within ``target_s``, and the
-    ``worst`` latest rows. Rows of LATENCY_SKIP_EVENTS or without both times are not counted."""
+    ``worst`` latest rows. Rows of LATENCY_SKIP_EVENTS or without both times are not counted; a LATENCY_NOT_ALERTS row
+    counts in its notice groups and its own group "not offered" only, never in ``all`` or ``worst`` (T-3892)."""
     groups: dict[str, list[float]] = {}
     late: list[dict] = []
     for row in rows:
@@ -133,8 +139,11 @@ def latency_summary(rows: Iterable[dict], target_s: float, worst: int = 5) -> di
         lane = ("equity" if row.get("category") == "STOCK_IDEA" else "staged" if family.startswith("STAGED")
                 or row.get("category") == "WATCHLIST" else "intraday" if family.startswith("INTRADAY") else "other")
         what = ("entry" if kind in LATENCY_ENTRY_EVENTS else "notice" if kind in LATENCY_NOTICE_EVENTS else "exit")
-        for key in ("all", what, f"{lane} {what}"):
+        alert = kind not in LATENCY_NOT_ALERTS
+        for key in (("all",) if alert else ("not offered",)) + (what, f"{lane} {what}"):
             groups.setdefault(key, []).append(seconds)
+        if not alert:
+            continue
         late.append({"symbol": row.get("symbol"), "event_type": kind, "family": family or None,
                      "event_at": row.get("event_at"), "received_at": row.get("received_at"), "latency_s": seconds})
 
