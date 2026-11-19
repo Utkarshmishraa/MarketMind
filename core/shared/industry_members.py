@@ -7,6 +7,8 @@ not on the list, a read that failed) answers None, so no event is ever cut on do
 asked again on the next call."""
 from __future__ import annotations
 
+import os
+
 from datetime import date
 
 import httpx
@@ -36,3 +38,9 @@ class IndustryMembers:
             self.by_symbol = {str(m.get("symbol") or "").upper(): m.get("sector")
                               for m in members if isinstance(m, dict) and m.get("sector")}
         return self.by_symbol.get(str(root or "").upper())
+
+
+def broker_base_url() -> str:
+    """The broker service's internal address (the one place that builds it for the ideas service; docker network aware)."""
+    docker = os.getenv("MARKETMIND_DOCKER_NETWORK") == "1"
+    return (os.getenv("SERVER_INTERNAL_URL") or ("http://broker:8000" if docker else "http://127.0.0.1:8000")).rstrip("/")

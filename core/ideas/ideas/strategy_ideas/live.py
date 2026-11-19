@@ -37,7 +37,7 @@ import shared.session
 from config_cache import load_yaml
 from ideas.ideas.strategy_ideas import card as card_mod, post, propose as pp
 from shared.contracts import event_risk as er
-from shared.industry_members import IndustryMembers
+from shared.industry_members import IndustryMembers, broker_base_url
 from shared.contracts import strategy_math as sm
 from shared.contracts.kite_names import option_is_index
 from shared.contracts.strike_rules import choose_legs
@@ -199,9 +199,8 @@ def scope_events(body: dict, at: datetime) -> dict:
     """T-4230: the event inputs cut to the events that move each name (``event_risk.moves_name``, the rule Portfolio risk and
     the carry check use): an industry-scoped release is not an event of a bank's or a financial index's strategy. One
     HTTP read of the broker's member list a day (never in a loop on the event loop: call from a thread)."""
-    from ideas.holding_review import server_url
     day = at.astimezone(IST).date()
-    return er.scope_inputs(body, lambda name: INDUSTRY.of(name, day, server_url(), 3.0))   # a bounded read; no member list = no cut
+    return er.scope_inputs(body, lambda name: INDUSTRY.of(name, day, broker_base_url(), 3.0))   # a bounded read; no member list = no cut
 
 
 async def risk_of(idea: dict, at: datetime, event_inputs, model: dict, schedule) -> dict:

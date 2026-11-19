@@ -38,7 +38,7 @@ from ideas.ideas import desk_row_kinds
 from ideas.ideas.strategy_ideas.card import LINE_MAX
 from shared.contracts.alert_types import NEWS_SOURCE_SILENT, STRATEGY_IDEA
 from shared.contracts.numeric import finite_number as _num
-from shared.contracts.kite_names import INDEX_LABELS, INDEX_SPOT_NAMES
+from shared.contracts.kite_names import INDEX_LABELS, INDEX_SPOT_NAMES, contract_name
 from ideas.desk_view_words import ACT, BANDS, INFO, WATCH, WHY_MAX, _first, _numbers, _parse, _stamp, plain, price
 
 AGREEMENT_NONE = 1   # T-3651: a row without a second opinion sorts with "measuring" (ideas/alerts/second_opinion.TILT)
@@ -107,21 +107,6 @@ def _changed_words(row: dict) -> str | None:
     return f"at {clock}" if ended else f"since {clock}"
 
 
-def contract_name(tradingsymbol: Any, underlying: Any = None, display: Any = None) -> str | None:
-    """T-3915 (live 17 Nov 2026: 134 Info rows read 'Buy BANKNIFTY26DEC62300CE' while Act now read 'Buy MIDCPNIFTY NOV
-    14375 CE'): the one name a Desk row gives a contract: its display name when served, else the Kite display name of
-    its tradingsymbol (shared.contracts.kite_names: 'NIFTY 17th w NOV 25300 CE', 'BANKNIFTY DEC 62300 CE'), else the
-    symbol as it is (a stock, an index); an index root is said as its plain name (T-3915 reopened: 'Midcap NIFTY
-    DEC 14100 CE', not 'MIDCPNIFTY ...'). None when there is nothing to name."""
-    from shared.contracts import kite_names
-    if display:
-        return kite_names.trader_name(str(display))
-    symbol = str(tradingsymbol or "").strip()
-    if not symbol:
-        return None
-    parsed = kite_names.parse_tradingsymbol(symbol, str(underlying or "") or None)
-    return (kite_names.trader_name(kite_names.kite_display_name(parsed["underlying"], None, None, None, symbol))
-            if parsed else symbol)
 
 
 def idea_label(item: dict) -> str:

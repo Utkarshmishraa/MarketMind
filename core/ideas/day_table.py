@@ -114,7 +114,7 @@ def _reason_words(card: dict) -> str:
 
 def card_row(session: str, card: dict) -> dict[str, Any]:
     """One row from a Day review card (an idea the system raised)."""
-    from ideas.desk_view import contract_name
+    from shared.contracts.kite_names import contract_name
     from shared.contracts.stop_words import stop_words
     out = card.get("outcome") or {}
     levels = card.get("levels") or {}
@@ -163,7 +163,7 @@ def _family_words(family: Any) -> str:
 
 def lane_row(session: str, t: dict) -> dict[str, Any]:
     """One row from an options lane decision that never became an idea: missed, refused by a check, no contract."""
-    from ideas.desk_view import contract_name
+    from shared.contracts.kite_names import contract_name
     from ideas.ideas.option_lane import agree
     state = str(t.get("state") or "")
     failed = str(t.get("failed_check") or "") or None
