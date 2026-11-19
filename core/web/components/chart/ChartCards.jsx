@@ -8,7 +8,7 @@ import {ideaContractWords} from '@/lib/chart-history';
 import {positionPriceStatus} from '@/lib/live-prices';
 import {levelName} from './display';
 import {CLOSED_CHIP} from '@/lib/data-freshness';
-import {INTERVAL_SECONDS, contractLabel, fmtQty, isIntraday, istDate, istHM, lastCandlesRows, readoutText, timeframeLabel} from './model';
+import {INTERVAL_SECONDS, candleEnd, contractLabel, fmtQty, isIntraday, istDate, istHM, lastCandlesRows, readoutText, timeframeLabel} from './model';
 import {changeFromOpen} from './chart-kpis';
 import {dayWords} from '@/lib/ist-format';
 import styles from './LiveChart.module.css';
@@ -58,7 +58,7 @@ export function LevelsCard({onFocusLevel, lines, mineNotes, hasTrade, show, why,
   );
 }
 
-export function HighLowCard({facts, price = null, timeframe, loading = false, closed = false, today = null}) {
+export function HighLowCard({facts, price = null, timeframe, loading = false, closed = false, today = null, schedule = null, freezeKind = null}) {
   const move = changeFromOpen(facts, price, closed ? null : today);   // T-4169: today's date: an earlier session has no change from today's open   // T-3997: the same price and rule as the Price now tile
   return (
     <section className={styles.card} aria-labelledby="live-chart-sess" data-testid="live-chart-session-facts">
@@ -71,7 +71,7 @@ export function HighLowCard({facts, price = null, timeframe, loading = false, cl
           <div><dt>From open</dt><dd className={styles.num} data-testid="live-chart-from-open" title="From the session open to the price now, as the Price now tile" data-dir={move?.change > 0 ? 'up' : move?.change < 0 ? 'down' : undefined}>
             {move ? `${signedNumber(move.change)}${move.pct === null ? '' : ` (${signedNumber(move.pct, 2, '%')})`}` : '—'}</dd></div>
           {/* T-3990: day and week candles have no time of day; their candles are named by date */}
-          <div><dt>Candles</dt><dd className={styles.num}>{facts.candles} · {isIntraday(timeframe) ? `${istHM(facts.firstTime)}–${istHM(facts.lastTime + INTERVAL_SECONDS[timeframe])}`
+          <div><dt>Candles</dt><dd className={styles.num}>{facts.candles} · {isIntraday(timeframe) ? `${istHM(facts.firstTime)}–${istHM(candleEnd(facts.lastTime, timeframe, schedule, freezeKind))}`
             : dayWords(istDate(facts.lastTime))}</dd></div>
         </dl>
       )}
