@@ -115,6 +115,14 @@ const PAGES = [
     const {INSIGHTS} = await import('./fixtures/mood-insights.js');
     return renderWithQuery(<>{insightCardNodes(INSIGHTS).map(c => <article key={c.id}><h2>{c.title}</h2>{c.chip}{c.body}{c.footer}{c.detail}</article>)}</>);
   }],
+  // owner 19 Nov 2026: News > Drishti (key figures, the record of each label, the fit, companies, stories; SIMULATED fixture)
+  ['News › Drishti (key figures, record of each label, companies, stories)', async () => {
+    const {drishtiCards} = await import('../components/ai/news/DrishtiView.tsx');
+    const {kpiList} = await import('../components/ai/news/drishti-view.ts');
+    const {BODY} = await import('./fixtures/drishti-body.ts');
+    return renderWithQuery(<>{kpiList(BODY).map(k => <i key={k.id}>{k.label} {k.value ?? ''} {k.change ?? ''} {k.help ?? ''}</i>)}
+      {drishtiCards(BODY).map(c => <article key={c.id}><h2>{c.title}</h2>{c.chip}{c.body}{c.footer}</article>)}</>);
+  }],
   ['Home (watchlist, how it did, events)', async () => {
     const block = {state: 'UPCOMING', label: 'RESEARCH', title: "Tomorrow's watchlist", heading: 'For Tue 17 Nov, from Mon 16 Nov close: 2 picks',
       target_session: '2026-11-17', provisional: false, changes: {text: 'Since 15:10: added SBIN, dropped NMDC'},
