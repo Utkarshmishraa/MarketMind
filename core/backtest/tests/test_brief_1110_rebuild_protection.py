@@ -246,3 +246,59 @@ def test_the_heartbeat_asks_for_the_worker_count_every_beat(tmp_path):
     print("2/224 BANKNIFTY: 9 trades", file=writer)
     watch.beat()
     assert "3 workers" in lines[0] and "12 workers" in lines[1]
+
+
+def test_t4088_the_heartbeat_reads_the_worker_count_the_pool_wrote(tmp_path):
+    """T-4088 (owner 18 Nov 2026 06:50: "3 workers" while the pool ran 12): the count in the heartbeat was the watch's
+    own estimate from the limits; the pool sizes itself, grows when the memory limit grows and shrinks when workers are
+    lost. Its own lines pass the progress writer, which keeps the count in the progress file. Old code: 'workers' was
+    never in the file and the line said the estimate (3)."""
+    clock, lines = Clock(), []
+    writer = stale_check.ProgressWriter(Sink(), tmp_path, "v-new", "v-old", clock=clock)
+    watch = stale_check.RebuildWatch(writer, lambda: None, memory=lambda: None, clock=clock, workers=lambda: 3,
+                                     log=lambda e, line=None, **f: lines.append(line))
+    saved = lambda: json.loads(stale_check.progress_path(tmp_path).read_text(encoding="utf-8"))   # noqa: E731
+    watch.beat()
+    assert "3 workers" in lines[-1]                       # before the pool has said its size: the estimate, as before
+    print("backtest pool: 12 workers, about 768 MB a worker, memory limit 12.0 GB", file=writer)
+    print("1/224 NIFTY: 12 trades", file=writer)
+    clock.at += timedelta(minutes=1)
+    watch.beat()
+    assert "12 workers" in lines[-1] and "3 workers" not in lines[-1] and saved()["workers"] == 12
+    # the pool grows with the memory limit, loses workers, shrinks: each of its lines moves the count
+    for said, count in (
+            ("backtest pool: the memory limit grew to 12.0 GB: the units left go on with 14 workers (was 12)", 14),
+            ("backtest pool: 2 of 14 workers lost (killed, most likely for memory) at unit 9 of 224 while computing "
+             "FO NIFTY; the 215 units left go on with 11 workers", 11),
+            ("backtest pool: 1 worker, about 900 MB a worker, memory limit 1.0 GB (was 11: the memory limit or the "
+             "measured worker memory holds fewer now)", 1)):
+        print(said, file=writer)
+        watch.beat()
+        assert saved()["workers"] == count and f"{count} worker" in lines[-1], said
+    assert "1 worker," in lines[-1] and "1 workers" not in lines[-1]
+
+
+def test_t4088_the_lines_say_the_stop_at_the_session_start_and_the_first_line_does_not_promise_a_count():
+    progress = {"fo": {"done": 172, "total": 224}, "equity": None}
+    fields = {"symbols_per_minute": 5.8, "memory_mb": 6554, "memory_limit_mb": 12288}
+    assert stale_check.heartbeat_line(progress, fields, 12, "08:15") == (
+        "Backtest rebuild: 172 of 224 F&O symbols, 5.8 a minute, 12 workers, memory 6.4 of 12 GB, about 9 min left, "
+        "stops at 08:15 IST for the market session and carries on after it from where it stopped")
+    assert "stops at" not in stale_check.heartbeat_line(progress, fields, 12)          # no session ahead today
+    line = stale_check.started_line("72bfc1da01bc", 3, None, "08:15")
+    assert line == ("Backtest rebuild started for version 72bfc1da01bc (room for 3 workers right now; the pool takes more "
+                    "when the jobs service gets more memory, each progress line says how many run); it stops at 08:15 IST "
+                    "for the market session and carries on after it from where it stopped")
+    assert "with 3 workers" not in line                   # old: "started ... with 3 workers", read as the run's size
+    assert stale_check.started_line("v", None, "two families changed") == "Backtest rebuild started for version v: two families changed"
+
+
+def test_t4088_the_stop_time_is_the_session_start_of_the_one_session_owner():
+    import shared.session
+    ist = shared.session.IST
+    early = datetime(2026, 11, 13, 7, 0, tzinfo=ist)      # a Friday session, before the change freeze
+    seconds = stale_check.seconds_until_live_window(early)
+    start = shared.session.change_freeze(early)["start"]
+    assert seconds is not None and stale_check.live_window_clock(seconds, early) == start
+    assert stale_check.live_window_clock(None, early) is None                         # no session ahead: nothing said
+    assert stale_check.seconds_until_live_window(datetime(2026, 11, 14, 7, 0, tzinfo=ist)) is None   # a Saturday
