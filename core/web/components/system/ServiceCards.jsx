@@ -52,7 +52,7 @@ export function serviceRow(svc, {memory = null, panel = null, restarts = null} =
   const since = svc.startingSince ? `Starting since ${istClock(svc.startingSince)}`
     : last?.decided_at && last.outcome === 'done' ? `Restarted ${istClock(last.decided_at)}`
       : restartsToday && restartsToday !== '0' ? `${restartsToday} restart${restartsToday === '1' ? '' : 's'} in 24 h`
-        : restartsToday === '0' ? (withApp && withApp !== '0' ? `${withApp} restart${withApp === '1' ? '' : 's'} with the whole app in 24 h` : 'No restart in 24 h')
+        : restartsToday === '0' ? (withApp && withApp !== '0' ? `${withApp} restart${withApp === '1' ? '' : 's'} with the app` : 'No restart in 24 h')
           // T-3809 (17 Nov: Jobs and Collector "Not known"): a service the board does not probe says when its
           // container started (the watchdog's memory sample carries Docker's start time)
           : memory?.started ? `Up since ${upSince(memory.started)}` : 'Not tracked';
