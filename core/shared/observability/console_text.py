@@ -26,6 +26,8 @@ from shared.observability.levels import ALERT, INFO, owner_level
 # The frequent events (live logs, 20 Oct) in plain words; {name} is filled from the message's key=value pairs.
 PHRASES = {
     'monitor_build_slow': 'Ideas refresh took {total_s} s (target under 1 s)',
+    # T-4029: a read of the market mood of every index that had to wait for the moods to be built again
+    'mood_indices_waited': 'Market mood: a read waited {waited_s} s for every index mood to be built again ({reason})',
     # T-4077: one slow database block, with what it waited on (sqlite_pool._note_slow)
     'sqlite_slow': 'Database {database} was slow: {caller} took {seconds} s ({waiting_s} s waiting on a lock, the'
                    ' disk or another busy thread; write log {wal_mb} MB)',

@@ -46,6 +46,7 @@ _log = logging.getLogger(__name__)
 CALLER = "ideas-mood"
 UPSTREAM_S = 3.0   # technical: one upstream read's deadline (a slow source is a missing part, never a slow page)
 STOCK_CACHE_MAX = 400   # technical: kept stock moods (oldest dropped first)
+WAITED_LOG_S = 0.5   # technical: a read of the every-index list that waited this long for its build is logged with its reason
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
 SOURCE_DOWN = ("INSIGHT_UNREACHABLE", "KITE_SESSION_EXPIRED")   # ideas.market_context: the source did not answer
 STOCK_POSITIONING_GAP = "option chains are recorded for the indices only (no stock chain is stored)"
@@ -786,7 +787,26 @@ class MoodService:
                 self._index_list.rebuild_behind("all", hard, None, self._build_all_indices)
             return hit[1]
         self._index_list.stats["built"] += 1
-        return await self._index_list.build("all", hard, None, self._build_all_indices)
+        why = self._why_waiting(hit, hard, now)
+        began = clk.monotonic()
+        answer = await self._index_list.build("all", hard, None, self._build_all_indices)
+        waited = clk.monotonic() - began
+        if waited >= WAITED_LOG_S:
+            # T-4029 (live 19 Nov 2026: p95 1.0 s over 726 reads in session, cause not named by any line): one line per read
+            # that waited for the build, with why the kept list could not be served at once
+            _log.warning("mood_indices_waited waited_s=%.2f reason=%s", waited, why)
+        return answer
+
+    def _why_waiting(self, hit: Any, hard: tuple, now: datetime) -> str:
+        """Why a read of the every-index list had to wait for its build (words for the log line)."""
+        kept = self._index_list.kept.get("all")
+        if hit is not None:
+            return "a part of the kept list was out of date"
+        if kept is None:
+            return "no list was kept yet (first read after a start)"
+        if kept[1] != hard:
+            return "the day or the session state changed"
+        return "the kept list was too old to serve"
 
     async def _build_all_indices(self) -> list[dict]:
         out = []
