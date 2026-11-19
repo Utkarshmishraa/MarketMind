@@ -59,6 +59,6 @@ describe('T-3948 a last card is stretched by a bounded amount only', () => {
 
   it('the card grid passes the bound to the levelling', () => {
     const src = readFileSync(path.join(WEB, 'components/ui/CardGrid.tsx'), 'utf8');
-    expect(src).toMatch(/levelColumns\(kept \|\| planned, heights, cols, gap, \{move: !kept, fillMax: LAYOUT\.grid\.fillMax(?:, elastic)?(?:,\s*moveCost: LAYOUT\.grid\.moveCost, holeMax: LAYOUT\.grid\.holeMax, pinned)?\}\)/);
+    expect(src).toMatch(/levelColumns\(kept \|\| planned, heights, cols, gap, \{move: !kept, fillMax: LAYOUT\.grid\.fillMax(?:, elastic)?(?:,\s*moveCost: LAYOUT\.grid\.moveCost, holeMax: LAYOUT\.grid\.holeMax, pinned(?:, keep, stayCost: LAYOUT\.grid\.stayCost)?)?\}\)/);
   });
 });

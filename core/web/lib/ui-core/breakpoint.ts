@@ -130,7 +130,7 @@ export function gridColsFor<C extends number | null | undefined>(breakCols: C, l
 // height after it and `ends` = the columns' ends after the fill (all equal when every column's
 // last card could be stretched). Pure; heights and gap in the same unit.
 export function levelColumns(places: ReadonlyArray<{col: number; top: number; w?: number}> | null | undefined, heights: readonly unknown[] | null | undefined,
-  cols: unknown, gap: unknown = 0, opts: {move?: boolean; elastic?: Elastic; fillMax?: unknown; moveCost?: unknown; holeMax?: unknown; pinned?: ReadonlySet<number> | null} = {}): {places: Place[]; ends: number[]} {
+  cols: unknown, gap: unknown = 0, opts: {move?: boolean; elastic?: Elastic; fillMax?: unknown; moveCost?: unknown; holeMax?: unknown; pinned?: ReadonlySet<number> | null; keep?: ReadonlyArray<number | null | undefined> | null; stayCost?: unknown} = {}): {places: Place[]; ends: number[]} {
   const c = Math.max(1, Math.floor(Number(cols)) || 1);
   const g = Math.max(0, Number(gap) || 0);
   const hs = (heights || []).map(h => Math.max(0, Number(h) || 0));
@@ -146,7 +146,7 @@ export function levelColumns(places: ReadonlyArray<{col: number; top: number; w?
     // with scroll cards (opts.elastic) the elastic levelling below does the fitting and the top row keeps the reading order
     const pinned = new Set<number>(opts.pinned || []);
     if (opts.elastic && opts.elastic.some(Boolean)) ps.forEach((p, i) => { if (p.top === 0) pinned.add(i); });
-    const moved = balanceColumns(ps, hs, c, g, {moveCost: opts.moveCost, holeMax: opts.holeMax, pinned});
+    const moved = balanceColumns(ps, hs, c, g, {moveCost: opts.moveCost, holeMax: opts.holeMax, pinned, keep: opts.keep, stayCost: opts.stayCost});
     moved.forEach((p, i) => { ps[i].col = p.col; ps[i].top = p.top; });
   }
   if (opts.elastic && c > 1 && opts.elastic.some(Boolean)) {
@@ -180,7 +180,7 @@ export function levelColumns(places: ReadonlyArray<{col: number; top: number; w?
 // cards keep the reading order (the owner's order, a dragged card included: `pinned` = the cards the viewer placed
 // himself, which never leave their place). A wide card keeps its columns. Pure; returns each card's {col, top}.
 export function balanceColumns(places: ReadonlyArray<{col: number; top?: number; w?: number}> | null | undefined, heights: readonly unknown[] | null | undefined,
-  cols: unknown, gap: unknown = 0, opts: {moveCost?: unknown; holeMax?: unknown; pinned?: ReadonlySet<number> | null} = {}): Array<{col: number; top: number}> {
+  cols: unknown, gap: unknown = 0, opts: {moveCost?: unknown; holeMax?: unknown; pinned?: ReadonlySet<number> | null; keep?: ReadonlyArray<number | null | undefined> | null; stayCost?: unknown} = {}): Array<{col: number; top: number}> {
   const c = Math.max(1, Math.floor(Number(cols)) || 1);
   const g = Math.max(0, Number(gap) || 0);
   const hs = (heights || []).map(h => Math.max(0, Number(h) || 0));
@@ -226,9 +226,12 @@ export function balanceColumns(places: ReadonlyArray<{col: number; top?: number;
     return Math.max(...e) - Math.min(...e);
   };
   const spread0 = spreadOf(base);
+  // what every move is charged against: the reading order (moveCost a card) or, for a page already drawn, the grouping
+  // drawn (stayCost a card; see `keep` below), and the spread no grouping may exceed
+  let ref = start, unit = moveCost, cap = spread0;
   const cost = (assign: number[]): number => {
     const at = drawn(assign);
-    if (spreadOf(at) > spread0 + 1e-9) return Infinity;   // the columns never end further apart than the reading order drew them
+    if (spreadOf(at) > cap + 1e-9) return Infinity;   // the columns never end further apart than the reading order drew them
     const ends: number[] = new Array(c).fill(0);
     let hole = 0;
     for (const i of orderOf(assign)) {
@@ -241,13 +244,28 @@ export function balanceColumns(places: ReadonlyArray<{col: number; top?: number;
     }
     let moved = 0;
     // a card of the top row costs four moves: the reading order's first row is the page's lead (act now, watch, info)
-    assign.forEach((col, i) => { if (ws[i] === 1 && col !== start[i]) moved += base[i].top === 0 ? 4 : 1; });
-    return spreadOf(at) + hole + moved * moveCost;
+    assign.forEach((col, i) => { if (ws[i] === 1 && col !== ref[i]) moved += base[i].top === 0 ? 4 : 1; });
+    return spreadOf(at) + hole + moved * unit;
   };
   const free = start.map((_, i) => ws[i] === 1 && !(opts.pinned && opts.pinned.has(i)));
   const ids = free.map((f, i) => (f ? i : -1)).filter(i => i >= 0);
   let cur = start.slice();
-  let best = cost(cur);   // the start is the reading order itself: its cost has no moves
+  // Owner 19 Nov 2026 ('this section is flickering too hard', News > Insights): the reading order is chaotic (two columns
+  // ending a pixel apart swap which one takes the next card), and the moves were charged against it, so a pixel or two
+  // of change in one card's measured height (a chip arriving, text rounding, one more line) made the best fit another
+  // grouping and a third of the cards jumped columns. `keep` = the column each card has in the layout just drawn: when
+  // it still stands (no wider spread than the reading order or itself), the search starts from it and a card leaves its
+  // column only for a gain of more than `stayCost` px of spread.
+  const stay = opts.stayCost != null && Number.isFinite(Number(opts.stayCost)) ? Math.max(0, Number(opts.stayCost)) : 0;
+  if (opts.keep && stay > 0) {
+    const keep = opts.keep;
+    const kept = start.map((s, i) => { const k = keep[i]; return free[i] && typeof k === 'number' && Number.isInteger(k) && used.has(k) ? k : s; });
+    if (kept.some((k, i) => k !== start[i])) {
+      ref = kept; unit = stay; cap = Math.max(spread0, spreadOf(drawn(kept)));
+      cur = kept;
+    }
+  }
+  let best = cost(cur);   // the start has no moves charged: it is the reading order itself, or the grouping drawn
   const swaps = ids.length <= 40;
   for (let step = 0; step < 80 && best > 0; step += 1) {
     let pick: number[] | null = null, pickCost = best;
