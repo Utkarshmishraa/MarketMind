@@ -196,3 +196,13 @@ def test_a_session_before_the_span_is_not_asked(data):
     market = FakeMarketData({"AAA": 1, "BBB": 2, "CCC": 3})
     out = run(data, market, session="2026-10-23")
     assert out["report"] is None and market.reads == [] and not (data / "reconcile").exists()
+
+
+def test_a_thin_stream_stock_is_not_complete_for_minutes_a_late_login_filled_for_the_others(data):
+    """Late-login readiness (20 Nov 2026): the F&O stocks were filled from Kite for the morning, so the capture check names no
+    outage, only ``stream_missed_minutes``. Old rule: the stock recorded from 10:05 on (thin file) counted as complete."""
+    stream(data, "AAA", 50)                                          # 09:15-10:04
+    _capture(data, stocks={"outage_minutes": [], "stream_missed_minutes": ["09:30"]})
+    assert fmh.stream_complete(data, "AAA", SESSION, fmh.read_capture_check(data, SESSION))     # it holds 09:30
+    _capture(data, stocks={"outage_minutes": [], "stream_missed_minutes": ["10:30"]})
+    assert not fmh.stream_complete(data, "AAA", SESSION, fmh.read_capture_check(data, SESSION))
