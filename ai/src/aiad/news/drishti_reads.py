@@ -132,7 +132,7 @@ def label_value(rec: dict | None, label: str) -> dict:
     is told apart from TOO_FEW / EARLY / NO_EDGE / EDGE; the text is the one line a card quotes."""
     row = ((rec or {}).get("labels") or {}).get(label, {}).get("next_1")
     if not row:
-        return {"state": "NONE", "word": "not measured yet", "text": f"{label.capitalize()} labels so far: not measured yet"}
+        return {"state": "NONE", "word": "no record kept yet", "text": f"{label.capitalize()} labels so far: no record kept yet"}
     mean = row.get("mean")
     text = (f"{label.capitalize()} labels so far: {_pct(mean)} next session against the market (n {row['n']}, "
             f"{row['sessions']} sessions): {row['word']}")

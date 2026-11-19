@@ -66,7 +66,7 @@ def test_a_stocks_news_flow_is_said_with_what_the_labels_measured_so_far():
     assert early.endswith("(n 61, 25 sessions): no measured edge yet (too early to judge)")
     assert ns.build(-1, block(record=record(negative="NO_EDGE")), 14)["text"].endswith(": no measured edge")
     none_kept = ns.build(-1, block(record={"state": "NONE", "values": {"positive": {"state": "NONE"}, "negative": {"state": "NONE"}}}), 14)
-    assert none_kept["text"].endswith("· Negative drishti labels: not measured yet")
+    assert none_kept["text"].endswith("· Negative drishti labels: no record kept yet")
     mixed = ns.build(-1, block(read=read(lean="mixed", strong=False, neg=2, pos=2)), 14)["text"]
     assert mixed.endswith("· Drishti labels: no clear lean")
 

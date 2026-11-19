@@ -170,7 +170,7 @@ def test_the_label_record_is_kept_quoted_and_refreshed_in_the_background(stored)
         started: list = []
         first = reads.reads(conn, NOW, ["INFY"], with_facts=False, starter=started.append)
         assert first["record"]["state"] == "NONE" and len(started) == 1       # one background refresh asked for
-        assert first["record"]["values"]["positive"]["text"] == "Positive labels so far: not measured yet"
+        assert first["record"]["values"]["positive"]["text"] == "Positive labels so far: no record kept yet"
         again = reads.reads(conn, NOW, ["INFY"], with_facts=False, starter=started.append)
         assert len(started) == 1 and again["record"]["state"] == "NONE"        # a refresh is already running
         reads._refreshing.release()

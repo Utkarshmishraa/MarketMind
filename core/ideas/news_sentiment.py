@@ -27,10 +27,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import time
 from datetime import datetime
 from typing import Any
 
+from ideas import clock as clk   # the one clock (the engine-path clock-seam guard)
 from ideas.clock import IST
 
 log = logging.getLogger(__name__)   # routed through shared.observability by the service setup
@@ -40,7 +40,7 @@ SETTINGS_KEY = "news_sentiment"
 LABEL = "Drishti labels"
 FETCH_TIMEOUT_S = 1.5   # technical: a Desk read never waits longer for the lines
 STATE_WORDS = {"EDGE": "measured edge", "NO_EDGE": "no measured edge", "EARLY": "no measured edge yet (too early to judge)",
-               "TOO_FEW": "no measured edge yet (too few to judge)", "NONE": "not measured yet"}
+               "TOO_FEW": "no measured edge yet (too few to judge)", "NONE": "no record kept yet"}
 RESULT_CHARS = 150
 
 _state: dict[str, Any] = {"names": {}, "facts": {}, "at": {}, "tried": {}, "record": None}
@@ -175,7 +175,7 @@ async def reads(cfg: dict, symbols: list[str], mono: float | None = None, fetch=
     """The held answer of each symbol, those older than ``refresh_seconds`` asked for again in ONE request (one at a time;
     a failed request is retried once per period)."""
     global _lock
-    mono = time.monotonic() if mono is None else mono
+    mono = clk.monotonic() if mono is None else mono
     refresh = cfg["refresh_seconds"]
     need = [s for s in symbols if mono - _state["at"].get(s, -1e9) >= refresh and mono - _state["tried"].get(s, -1e9) >= refresh]
     if not need:

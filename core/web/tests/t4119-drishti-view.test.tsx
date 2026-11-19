@@ -136,12 +136,12 @@ describe('T-4119 the Drishti view in plain words', () => {
     const cards = drishtiCards(BODY);
     expect(cards.map((c) => c.id)).toEqual(['drishti-record', 'drishti-categories', 'drishti-fit', 'drishti-names', 'drishti-items', 'drishti-freshness']);
     expect(cards[0].urgency).toBe('watch');   // too few scored stories to judge: the card says Watch in the one urgency words
-    expect(drishtiCards({...BODY, sample: {...BODY.sample!, small: false, warning: null}})[0].urgency).toBe('info');
+    expect(drishtiCards({...BODY, sample: {...BODY.sample!, small: false, warning: null, sessions: 25}})[0].urgency).toBe('info');
     const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><DrawerProvider>
       {cards.map((c) => <div key={c.id}>{c.chip}{c.body}{c.footer}</div>)}</DrawerProvider></QueryClientProvider>);
     expect(html).toContain('too few to judge');
     expect(html).toContain('Provider label, context not a signal.');
-    expect(html).toContain('Which kinds of story carry information');   // the research table by provider category
+    expect(cards[1].title).toBe('Which kinds of story carry information');   // the research table by provider category
     expect(html).toContain('Financial Performance');
     expect(html).toContain('Too few to judge');                          // the record's own word for each label
     expect(html).toContain('SIMULATED Infosys wins a large deal');
@@ -156,7 +156,7 @@ describe('T-4119 the Drishti view in plain words', () => {
   });
 
   it('an empty window and a window with nothing scored give plain reasons, never a blank card', () => {
-    const empty = drishtiCards({...BODY, per_name: [], items: [], regression: undefined, by_sentiment: undefined, freshness: undefined});
+    const empty = drishtiCards({...BODY, per_name: [], items: [], regression: undefined, by_sentiment: undefined, by_category: undefined, freshness: undefined});
     const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><DrawerProvider>
       {empty.map((c) => <div key={c.id}>{c.body}</div>)}</DrawerProvider></QueryClientProvider>);
     for (const reason of ['no story carries a provider category yet', 'no label has a scored story in this window yet', 'not enough scored stories for a fit yet',

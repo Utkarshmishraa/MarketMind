@@ -98,7 +98,7 @@ export function drishtiCards(body: DrishtiBody): GridCard[] {
     {id: 'drishti-categories', title: 'Which kinds of story carry information', urgency: 'info' as const, calm: true, count: categories.length,
       body: <DataTable columns={CATEGORY_COLUMNS} rows={categories} rowKey={(r) => r.category} label="Each provider category's record against the market"
         face={CATEGORY_FACE} initialSort={{key: 'stories', dir: 'desc'}} empty={<EmptyLine reason="no story carries a provider category yet" />} />,
-      footer: <><p className="ui-state">Label right: a positive label followed by a rise, or a negative one by a fall, counts as above zero. Neutral stories have no direction and are not measured.</p>
+      footer: <><p className="ui-state">Label right: a positive label followed by a rise, or a negative one by a fall, counts as above zero. Neutral stories have no direction and are only counted.</p>
         <p className="ui-state">Not recorded: stories stored before the category was kept; they gain one when the saved answers are loaded again.</p></>},
     {id: 'drishti-fit', title: 'Does the label predict the move?', urgency: 'info' as const, calm: true,
       body: fit.length ? <FactTiles tiles={fit} label="Label score against return" /> : <EmptyLine reason="not enough scored stories for a fit yet" />,
