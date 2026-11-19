@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import json
+from pathlib import Path
 
 from jobs import plain_output, runner
 
@@ -76,3 +77,42 @@ def test_the_runner_keeps_job_output_beside_its_state(tmp_path):
     assert r.executor.keywords == {"output_dir": tmp_path / "state" / "job-output"}
     fake = runner.Runner(settings, executor=print)   # a test's own executor is left as given
     assert fake.executor is print
+
+
+def test_t3872_the_loops_own_actions_print_their_data_in_words(tmp_path):
+    """T-3872 (jobs log 19 Nov 06:26-08:13 IST: '{"status": "OK", "observed": 0, "indexed": 0}' every 30 minutes, the
+    GIFT NIFTY and settled-close answers as raw JSON): only jobs started through the runner passed the relay; the
+    loop's own actions were started with their stdout inherited. Old code: jobs.loop had no start_action and the raw
+    line went to the container's log as printed."""
+    import subprocess
+
+    from jobs import loop
+    out, calls = io.BytesIO(), []
+
+    def popen(command, **kw):
+        calls.append((command, kw))
+        return Process(b'{"status": "OK", "observed": 0, "indexed": 0}\nNews read: nothing new\n')
+
+    proc = loop.start_action("aiad_intake", ["python", "-m", "jobs.ai_intake"], output_dir=tmp_path, popen=popen,
+                             out=type("S", (), {"buffer": out})())
+    proc.relay_reader.join(10)
+    assert out.getvalue().decode("utf-8").splitlines() == [
+        "Job ai news intake reported: status OK, observed 0, indexed 0", "News read: nothing new"]   # no closing line every 30 min
+    assert (tmp_path / "ai_news_intake.log").read_text(encoding="utf-8").splitlines() == [
+        '{"status": "OK", "observed": 0, "indexed": 0}']                       # the raw answer is kept
+    kw = calls[0][1]
+    assert kw["stdout"] == subprocess.PIPE and "stderr" not in kw            # stderr stays the container's own
+    assert kw["env"]["MM_STDERR_RELAYED"] == "1"                             # the action mirrors nothing itself: no line twice
+    # the batch pass and the rebuild are `jobs.cli run`: the runner relays each of its jobs, the loop pipes nothing
+    for name in loop.RUNNER_ACTIONS:
+        calls.clear()
+        loop.start_action(name, ["python", "-m", "jobs.cli", "run"], output_dir=tmp_path, popen=popen)
+        assert calls == [(["python", "-m", "jobs.cli", "run"], {})]
+    calls.clear()
+    loop.start_action("stale_rebuild", ["x"], {"MIA_BACKTEST_WORKERS": "4"}, popen=popen)
+    assert calls == [(["x"], {"env": {"MIA_BACKTEST_WORKERS": "4"}})]        # its pool setting still reaches it
+
+
+def test_t3872_the_session_recorder_lines_carry_no_ticket_code():
+    source = (Path(__file__).resolve().parents[2] / "backtest" / "tools" / "live_session_recorder.py").read_text(encoding="utf-8")
+    assert "[T-001]" not in source and source.count('print(f"Session recorder: ') >= 5   # old: every line began '[T-001]'

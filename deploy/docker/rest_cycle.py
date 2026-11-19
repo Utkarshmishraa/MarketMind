@@ -501,6 +501,12 @@ def rebuild_wait(status: dict, *, latest: datetime | None) -> dict:
     return {"wait": True, "line": f"{status['line']}: the rest waits until it ends, at the latest until {clock}"}
 
 
+def trading_day_hold(now: datetime, conf: dict, schedule) -> dict:
+    """The trading day itself at ``now``: the one hold rule (``POLICY.hold_at``) over ops.conf MORNING_START to
+    FREEZE_END, the window in which the watchdog starts a stack that is not up. ``held`` = inside it."""
+    return POLICY.hold_at(now, conf.get("MORNING_START") or None, conf.get("FREEZE_END") or None, conf, schedule=schedule)
+
+
 def rest_refusal(now: datetime, conf: dict, schedule) -> str | None:
     """T-3443 (13 Nov 2026 07:59 IST: the chain of 12 Nov ended at 07:55 after a backtest rebuild and the rest took the
     whole stack down one minute before the morning start of a trading day): why no automatic rest may START at ``now``,
@@ -511,8 +517,7 @@ def rest_refusal(now: datetime, conf: dict, schedule) -> str | None:
     * the end of the night: from ``rest_latest`` (NIGHTLY_RUN_MINUTES before the next MORNING_START, counted from
       ``now``; without NIGHTLY_RUN_MINUTES the next MORNING_START itself) on. A chain that ends later only records done.
     """
-    start_at, end_at = conf.get("MORNING_START") or None, conf.get("FREEZE_END") or None
-    today = POLICY.hold_at(now, start_at, end_at, conf, schedule=schedule)
+    today = trading_day_hold(now, conf, schedule)
     if today.get("day") is None:
         return "the session schedule (core/shared/session.py) is missing: no automatic rest"
     if today["held"]:
@@ -1549,6 +1554,20 @@ def do_rest(host, session: str, *, state_dir: Path = STATE_DIR, freeze_held: boo
     if freeze_held:
         host.say("refused: the stack is never stopped inside the change freeze (market hours)")
         return 2
+    # T-3899 (17 Nov 2026 08:01:39 IST: `mm rest` run by hand one minute after MORNING_START stopped the whole stack,
+    # the collector too; the watchdog's morning start brought it back 4 s later, the collector at 08:03, 12 minutes
+    # before the freeze). The watchdog's own rest is refused from MORNING_START (T-3443, rest_refusal); a rest by hand
+    # was refused only from FREEZE_START. Same window now: a rest in it is undone at once by the morning start, so it
+    # only costs a stop and start of every service. Before MORNING_START and after FREEZE_END nothing changes.
+    conf = POLICY.load_conf() if conf is None else conf
+    sched = POLICY.session_reader(conf) if schedule is POLICY.READ else schedule
+    today = trading_day_hold(host.now(), conf, sched)
+    # no MORNING_START in ops.conf = no morning start to undo the rest: only the freeze above refuses, as before
+    if conf.get("MORNING_START") and today.get("day") is not None and today["held"]:
+        host.say(f"refused: {today['day']} is a trading day and its morning start ({today['start']} IST) has passed: "
+                 f"the stack stays up until {today['end']} IST (the watchdog would start it again at once). "
+                 "The night rest comes after the after-close chain.")
+        return 2
     try:   # T-2442: the rest holds the one deploy lock, so a deploy and the rest never run at once
         lock = locker(smoke_dir, "rest", session)
     except DeployLockBusy as busy:
@@ -1558,7 +1577,7 @@ def do_rest(host, session: str, *, state_dir: Path = STATE_DIR, freeze_held: boo
                             "refused": f"a deploy holds the deploy lock ({busy})"[:200]})
         return 2
     try:
-        return _rest(host, session, state_dir=state_dir, conf=conf, schedule=schedule, wslconfig=wslconfig, mutex=mutex)
+        return _rest(host, session, state_dir=state_dir, conf=conf, schedule=sched, wslconfig=wslconfig, mutex=mutex)
     finally:
         lock.close()
 

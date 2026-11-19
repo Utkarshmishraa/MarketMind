@@ -618,6 +618,9 @@ heavy) 4 CPUs / 4608 MB; OFF_HEAVY (off-market and a `JOBS_HEAVY_JOBS` job, back
 research_rules or fo_eod_load, runs in the container (`docker top`) or is still due in the after-close chain (scheduler
 state)) `JOBS_CPUS_HEAVY` 18 / `JOBS_MEMORY_HEAVY_MB` 12288 MB, the 14 Nov rebuild's config, never while Windows uses more
 than `JOBS_HEAVY_WINDOWS_RAM_MAX_PCT` (85 %, UNCALIBRATED) of its RAM (one `jobs_heavy_held` rest-log row per streak).
+T-3803: above that ceiling nothing new gets the heavy profile, but a container whose heavy job is running keeps its
+limits until the job ends (one `jobs_heavy_kept` row per streak, said on System > Health), and the ceiling turns a
+profile back only 10 minutes after the last change (no flip-flop); the SESSION profile is never held back by either rule.
 Memory and swap are set equal (no swap) and memory is lowered only once the container uses less than the new limit. The
 deploy's `--jobs-cpus` step gives the stale-cache rebuild the heavy profile off-market. The WSL VM (22 GB / 22 CPUs) is
 only the ceiling. Each watchdog run compares the running limit with that value and, only when they

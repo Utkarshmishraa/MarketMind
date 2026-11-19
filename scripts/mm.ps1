@@ -31,7 +31,10 @@
                               pauses alerts for about a minute. Refused in session (exit 3, nothing restarted): a schema
                               change, a dependency lock, a change that would leave market-data or the collector on old
                               code beside the others (unless -OwnerReason restarts market-data, or -PartialDeploy '<why>'
-                              accepts it, logged with the Windows user), a jobs restart over a running backtest. Exit 4 =
+                              accepts it, logged with the Windows user), a jobs restart over a running backtest, and
+                              (T-4082) a deploy that leaves the collector waiting while shared code or config files
+                              differ from the commit it runs (scripts/collector_drift.py; unknown counts as drift;
+                              -PartialDeploy '<why>' accepts it and the files go into the deploy-log row). Exit 4 =
                               nothing restarted, 5 = partial (services wait; the watchdog reminds after the session).
                               Otherwise:
                               Docker deploy of a gated SHA, then the post-deploy check (T-2123, scripts/post_deploy_check.py:
@@ -323,6 +326,47 @@ function SessionPlan([string]$full, [string[]]$named = @(), [switch]$OwnerReason
     if ($out.Restart -contains 'jobs') {
         Say 'jobs restarts: the session recorder starts again and re-reads the ideas inbox from its log (events of the gap still recorded, their lag reads late); a running batch job runs again at its next slot'
     }
+    return $out
+}
+function CollectorDriftCheck([string]$full, [string[]]$Waiting = @(), [string]$PartialReason = '') {
+    # T-4082 (from T-3890; 17 Nov 11:05 IST: 0dcee878 went to seven app services in session while the collector kept its
+    # older signal_engine.yaml and shared code for the rest of the day): when an in-session deploy leaves the collector
+    # waiting, scripts\collector_drift.py lists the code and config files the collector shares with the app that differ
+    # between the commit it runs (last-good-collector.txt) and the commit being deployed. Drift, or a comparison that
+    # cannot be made, refuses the deploy before anything restarts, unless the owner's -PartialDeploy '<why>' accepts
+    # it; then the files are printed and go into the deploy-log row. Read-only (git and files); it never touches the
+    # collector, and it only ever restarts less.
+    # Returns @{ Exit = 0 go on / 3 refused; Refused = why; Note = text for the deploy-log row ('' = no drift) }.
+    $out = @{ Exit = 0; Refused = ''; Note = '' }
+    if (-not @($Waiting | Where-Object { $_ -in $FeedServices }).Count) { return $out }
+    $running = if (Test-Path -LiteralPath $lastGoodCollector) { "$(Get-Content -LiteralPath $lastGoodCollector -TotalCount 1)".Trim() } else { '' }
+    $files = @(); $code = 2; $first = 'collector drift: unknown, no record of the commit the collector runs (last-good-collector.txt)'
+    if ($running) {
+        $py = Join-Path $repo '.venv-win\Scripts\python.exe'
+        if (-not (Test-Path -LiteralPath $py)) { $py = 'python' }
+        $a = @('-X', 'utf8', (Join-Path $repo 'scripts\collector_drift.py'), '--repo', $repo, '--running', $running, '--target', $full)
+        $lines = @(& $py @a 2>&1 | ForEach-Object { "$_" })
+        $code = $LASTEXITCODE
+        $first = "$(@($lines | Where-Object { $_ -match '^collector drift' })[0])"
+        $files = @($lines | Where-Object { $_ -match '^  \S' } | ForEach-Object { $_.Trim() })
+    }
+    if ($code -eq 0) { Say $first; return $out }
+    $shown = (@($files | Select-Object -First 20) -join ', ') + $(if ($files.Count -gt 20) { " and $($files.Count - 20) more" })
+    if ($code -eq 3 -and $files.Count) {
+        $what = "the collector would keep its older copy of $($files.Count) file(s) it shares with the app until its own deploy: $shown"
+        $out.Note = "collector drift ($($files.Count)): $shown"
+    } else {
+        # exit 2, any other exit, or a drift answer without its list: unknown is treated as drift
+        $what = "it could not be checked which shared files the collector would keep an older copy of ($(if ($first) { $first } else { "collector_drift.py exit $code" })): treated as drift"
+        $out.Note = 'collector drift: unknown (treated as drift)'
+    }
+    if (-not $PartialReason) {
+        Say "refused in session: $what"
+        Say "to deploy anyway: -PartialDeploy '<why>' (the owner accepts it); or wait for $(FreezeEnd), then deploy and scripts\mm.ps1 deploy collector $($full.Substring(0, 8))"
+        $out.Exit = 3; $out.Refused = $what; $out.Note = ''
+        return $out
+    }
+    Say "collector drift accepted (-PartialDeploy): $what"
     return $out
 }
 function RollbackAlert([string]$sha8, [string[]]$services, [string]$why) {
@@ -789,12 +833,17 @@ switch ($Command) {
                 if ($waiting) { SessionWaits -sha8 $full.Substring(0, 8) -Waiting $waiting }
                 exit 4
             }
+            # T-4082: a partial deploy that leaves the collector waiting says which shared files it keeps older copies
+            # of; drift (or an unknown answer) is refused before anything restarts unless -PartialDeploy accepts it
+            $drift = CollectorDriftCheck $full $waiting $partial.Reason
+            if ($drift.Exit -ne 0) { Say 'nothing restarted (refused in session, see above)'; Record $pos[0] '' "NOT STARTED: refused in session ($($drift.Refused))"; exit 3 }
+            if ($drift.Note) { $script:LaneEvidence = "$($script:LaneEvidence); $($drift.Note)" }
             $script:Lane = "deploy-in-session/$($ev.Lane)"
             $rc = DeployWithSmoke $pos[0] ($plan.Restart -join ',') -Reuse
             if ($rc -eq 0 -and $waiting) {
                 # safety review S5: a partial deploy reads as one: its row, exit 5 (release does not push or raise the PR)
                 SessionWaits -sha8 $full.Substring(0, 8) -Waiting $waiting
-                Record $pos[0] ($waiting -join ',') "PARTIAL: deployed $($plan.Restart -join ', '); waiting for after the session: $($waiting -join ', ')"
+                Record $pos[0] ($waiting -join ',') "PARTIAL: deployed $($plan.Restart -join ', '); waiting for after the session: $($waiting -join ', ')$(if ($drift.Note) { "; $($drift.Note)" })"
                 Say "PARTIAL deploy of $($full.Substring(0, 8)): $($waiting -join ', ') still run their older commit; after $(FreezeEnd) the watchdog reminds you"
                 exit 5
             }

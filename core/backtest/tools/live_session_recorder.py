@@ -127,7 +127,7 @@ async def run(session_date: date, base_url: str, stop_time: time, poll_interval:
     log_path = _log_path(session_date)
     lock = acquire_single_instance(log_path)
     if lock is None:
-        print(f"[T-001] Another recorder already writes {log_path}; this one exits (no duplicate evidence).", flush=True)
+        print(f"Session recorder: Another recorder already writes {log_path}; this one exits (no duplicate evidence).", flush=True)
         return
     seen_ids: set[str] = set()
 
@@ -144,21 +144,21 @@ async def run(session_date: date, base_url: str, stop_time: time, poll_interval:
     _append(log_path, {"type": "SESSION_START", "at": _now_ist().isoformat(),
                         "session_date": session_date.isoformat(), "base_url": base_url,
                         "stop_time_ist": stop_time.isoformat(), "poll_interval_seconds": poll_interval})
-    print(f"[T-001] Live recorder started for {session_date}. Log: {log_path}", flush=True)
+    print(f"Session recorder: Live recorder started for {session_date}. Log: {log_path}", flush=True)
     print(f"        Polls every {poll_interval}s until {stop_time} IST. Ctrl-C to stop early.", flush=True)
 
     async with httpx.AsyncClient() as client:
         while True:
             now = _now_ist()
             if now.time() >= stop_time:
-                print(f"[T-001] Stop time reached ({stop_time} IST). Wrapping up.", flush=True)
+                print(f"Session recorder: Stop time reached ({stop_time} IST). Wrapping up.", flush=True)
                 break
             new, total = await poll_once(client, base_url, seen_ids, log_path)
             # T-1103: one heartbeat per poll, so the readiness check can tell a running, quiet recorder (no new
             # events) from a dead one; event readers keep only type EVENT.
             _append(log_path, {"type": "HEARTBEAT", "at": now.isoformat(), "new": new, "total": total})
             if new:
-                print(f"[T-001] {now.strftime('%H:%M:%S IST')}  +{new} new events  (total seen: {total})", flush=True)
+                print(f"Session recorder: {now.strftime('%H:%M:%S IST')}  +{new} new events  (total seen: {total})", flush=True)
             await asyncio.sleep(poll_interval)
 
     # Write summary
@@ -185,7 +185,7 @@ async def run(session_date: date, base_url: str, stop_time: time, poll_interval:
         },
     }
     _append(log_path, summary)
-    print(f"[T-001] Session ended. {len(events)} events recorded.", flush=True)
+    print(f"Session recorder: Session ended. {len(events)} events recorded.", flush=True)
     if lags:
         print(f"        Delivery lag — min:{summary['lag_seconds']['min']}s "
               f"median:{summary['lag_seconds']['median']}s p90:{summary['lag_seconds']['p90']}s "
@@ -225,12 +225,12 @@ def main(argv: list[str] | None = None) -> int:
     session_date = date.fromisoformat(args.date) if args.date else _now_ist().date()
     stop_time, why = plan(session_date, args.stop)
     if stop_time is None:
-        print(f"[T-001] {why}; no session log written.", flush=True)
+        print(f"Session recorder: {why}; no session log written.", flush=True)
         return EXIT_NOT_A_SESSION
     try:
         asyncio.run(run(session_date, args.url, stop_time, args.interval))
     except KeyboardInterrupt:
-        print("\n[T-001] Interrupted by user.", flush=True)
+        print("\nSession recorder: Interrupted by user.", flush=True)
     return 0
 
 

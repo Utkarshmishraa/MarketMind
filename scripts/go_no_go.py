@@ -207,6 +207,19 @@ def _day(iso: str | None) -> str:
         return "unknown"
 
 
+def chain_job_label(job: dict, prev: str) -> str:
+    """T-4061 (17 Nov 2026 19:34 IST: "for 2026-11-17: mood_history (FAILED)" while that failure was of session
+    2026-11-16 and the job had not run yet for 2026-11-17): one job of the chain row that has no success for ``prev``,
+    in words that name the session its last result is of. batch-health's ``session`` is the session of ``status``; a
+    result of an earlier session means the job has not run yet for ``prev``. The row's level is decided as before."""
+    name, status, own = job.get("job"), job.get("status"), job.get("session")
+    if not status:
+        return f"{name} (not run yet)"
+    if not own or str(own) >= prev:
+        return f"{name} ({status})"
+    return f"{name} (not run yet; its last run, for {own}: {status})"
+
+
 def backtest_data_item(bt) -> tuple[str, str, str, str]:
     """T-1742 (docs/designs/backtest-data-freshness.md P5; 24 Oct: the morning would have said GO with the night Kite
     fetch failed): the session the backtest's data runs through and where it came from, from batch-health's
@@ -368,7 +381,7 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
             ok_session = job.get("last_success_session")
             if ok_session and ok_session >= prev:
                 continue
-            label = f"{job.get('job')} ({job.get('status')})"
+            label = chain_job_label(job, prev)
             if job.get("job") in advisory_jobs:
                 advisory.append(label)
             else:

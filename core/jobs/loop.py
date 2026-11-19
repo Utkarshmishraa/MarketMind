@@ -787,6 +787,38 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
         time_mod.sleep(30)
 
 
+# T-3872 (Logs sweep 17 Nov, still true 19 Nov 06:26-08:13 IST in the jobs log: '{"status": "OK", "observed": 0,
+# "indexed": 0}' every 30 minutes, the GIFT NIFTY and settled-close answers as raw JSON): T-3647 put a job's printed data
+# in words only for jobs started through the runner (jobs.runner.subprocess_executor). The loop's own actions (the AI
+# news intake, GIFT NIFTY, the settled-close re-read, the watchlists, the session recorder, ...) were started with
+# their stdout inherited, so their JSON went to `docker logs` as printed. They now pass the same relay
+# (jobs.plain_output). The two actions that are `jobs.cli run` keep their stdout: the runner relays each of its jobs.
+RUNNER_ACTIONS = ("batch", "stale_rebuild")
+ACTION_NAMES = {"aiad_intake": "ai_news_intake", "recorder": "session_recorder"}   # the words of the owner line
+
+
+def start_action(name: str, command: list[str], env: dict | None = None, *, output_dir: Path | None = None,
+                 popen=subprocess.Popen, out=None):
+    """Start one loop action; its printed data reaches the container's log in words (raw in ``output_dir``)."""
+    if name in RUNNER_ACTIONS:
+        return popen(command, **({"env": env} if env else {}))
+    import threading
+
+    from jobs import plain_output
+    from jobs.runner import _relay_stdout
+    from shared.observability.container_stream import RELAYED_ENV
+    # RELAYED_ENV: its stdout is piped here, so the action never mirrors a stream to PID 1 itself (no line twice);
+    # its stderr stays the container's own
+    process = popen(command, env={**(env or os.environ), RELAYED_ENV: "1"}, stdout=subprocess.PIPE)
+    label = ACTION_NAMES.get(name, name)
+    relay = plain_output.Relay(label, Path(output_dir) / f"{label}.log" if output_dir else None, closing_line=False)
+    sink = getattr(out or sys.stdout, "buffer", None) or open(os.devnull, "wb")
+    reader = threading.Thread(target=_relay_stdout, args=(process.stdout, sink, relay), name=f"relay-{name}", daemon=True)
+    reader.start()
+    process.relay_reader = reader
+    return process
+
+
 def busy_words(running: dict) -> str | None:
     """T-4071: the jobs loop's heartbeat words while passes run (each running job logs its own progress line every few
     minutes, jobs.runner.PROGRESS_EVERY_S); None when nothing runs."""
@@ -865,7 +897,8 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
               **({"requested_at": state.rebuild_claim, "version": request.get("version"),
                   "workers": state.rebuild_workers or "normal pool"} if name == "stale_rebuild" else {}))
         env = rebuild_env(state.rebuild_workers) if name == "stale_rebuild" else None
-        running[name] = subprocess.Popen(command, **({"env": env} if env else {}))
+        running[name] = start_action(name, command, env,
+                                     output_dir=Path(state_file).parent / "job-output" if state_file else None)
     if state_file and dict(state.retries_done) != remembered:
         try:
             save_memory(memory_path(state_file), state, now)

@@ -38,7 +38,8 @@ def quiet_state(day=SAT):
 
 def test_the_deploy_queues_and_never_starts_a_detached_rebuild():
     text = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8")
-    assert "python -m backtest.core.stale_check --request" in text
+    # T-4060: the words of the read in the jobs container (Get-MmJobsLine: plain words, no shell string)
+    assert "-Words @('python', '-m', 'backtest.core.stale_check', '--request')" in text
     assert "stale_check --rebuild" not in text            # old: docker exec -d ... stale_check --rebuild
     assert "docker exec -d" not in text
 

@@ -123,3 +123,44 @@ def test_equity_replay_limits_new_entries_to_point_in_time_membership(monkeypatc
                              eligible_sessions={sessions[1]})
 
     assert evaluated == [sessions[0]]
+
+
+def test_t4103_an_identical_same_day_snapshot_is_not_written_again(tmp_path, monkeypatch):
+    """T-4103 (Kite request audit 18 Nov 2026): every run wrote a full copy named by its microsecond fetched_at, also
+    when no row had changed (up to 12 copies of one index list on 17 Oct). Old code: three files after the first three
+    calls below. The point-in-time reads stay as they were."""
+    snapshots = tmp_path / "snapshots"
+    monkeypatch.setattr(catalogue, "SNAPSHOT_DIR", snapshots)
+    monkeypatch.setattr(catalogue, "CATALOGUE_DIR", tmp_path)
+    files = lambda: sorted(p.name for p in snapshots.glob("nfo_options_*.json"))   # noqa: E731
+    token = lambda at: [c.instrument_token for c in catalogue.load_contracts("TEST", as_of=at)]   # noqa: E731
+    utc = lambda day, hh: datetime(2026, 10, day, hh, 0, tzinfo=timezone.utc)   # noqa: E731
+
+    first = catalogue._archive_snapshot(_snapshot("2026-10-09T04:00:00+00:00", 9))
+    for later in ("2026-10-09T05:00:00+00:00", "2026-10-09T09:30:00+00:00"):
+        assert catalogue._archive_snapshot(_snapshot(later, 9)) == first          # the same rows: the day's snapshot
+    assert files() == ["nfo_options_20261009T040000.000000Z.json"]
+    assert token(utc(9, 10)) == [9]
+
+    # the rows changed, then changed back the same day: each change is its own snapshot (what was known when)
+    changed = catalogue._archive_snapshot(_snapshot("2026-10-09T10:00:00+00:00", 10))
+    back = catalogue._archive_snapshot(_snapshot("2026-10-09T11:00:00+00:00", 9))
+    assert len({first, changed, back}) == 3 and len(files()) == 3
+    assert (token(utc(9, 9)), token(utc(9, 10)), token(utc(9, 12))) == ([9], [10], [9])
+
+    # the next IST day always gets its first snapshot, identical or not (18:45 UTC is 00:15 IST on the 10th)
+    assert ist_date(utc(9, 18)) == date(2026, 10, 9)
+    next_day = catalogue._archive_snapshot(_snapshot("2026-10-09T18:45:00+00:00", 9))
+    assert next_day != back and len(files()) == 4
+    assert catalogue._archive_snapshot(_snapshot("2026-10-09T20:00:00+00:00", 9)) == next_day and len(files()) == 4
+
+    # another list's files are never taken for this one's, and the immutable rule is unchanged
+    other = catalogue._archive_snapshot(_snapshot("2026-10-09T20:30:00+00:00", 9), "nfo_options_extra")
+    assert other.name == "nfo_options_extra_20261009T203000.000000Z.json" and len(files()) == 5
+    assert catalogue._archive_snapshot(_snapshot("2026-10-09T21:00:00+00:00", 9)) == next_day
+    with pytest.raises(FileExistsError, match="immutable"):
+        catalogue._archive_snapshot(_snapshot("2026-10-09T04:00:00+00:00", 99))
+
+
+def ist_date(moment: datetime) -> date:
+    return moment.astimezone(IST).date()

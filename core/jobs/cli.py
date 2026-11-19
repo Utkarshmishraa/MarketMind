@@ -4,6 +4,7 @@
     python -m jobs.cli run --job NAME --force-session YYYY-MM-DD   # deliberate re-run
     python -m jobs.cli status
     python -m jobs.cli list
+    python -m jobs.cli rebuild-wait   # one plain line: when the queued backtest rebuild starts (the deploy prints it)
 
 `run` is used by both the after-close timer and the on-boot recovery service: it always catches up on
 missed sessions, so the two are the same command.
@@ -38,7 +39,16 @@ def main(argv: list[str] | None = None) -> int:
                      help="why the scheduler loop started this pass (slot / startup / retry / login), logged with the plan")
     sub.add_parser("status", help="last successful session per job")
     sub.add_parser("list", help="configured jobs")
+    sub.add_parser("rebuild-wait", help="when the backtest rebuild a deploy queued starts, in one plain line")
     args = parser.parse_args(argv)
+    if args.command == "rebuild-wait":
+        # T-4060: the deploy (deploy/docker/Run-Docker.ps1) reads this line with `docker exec <jobs> python -m jobs.cli
+        # rebuild-wait`: plain words in argv only. Its old `python -c "from jobs import loop; ..."` lost its quotes on
+        # the way from Windows PowerShell 5.1 to docker.exe, Python wrote a SyntaxError on stderr and a good start or
+        # deploy ended "FAILED (Run-Docker exit 1)". Read-only; before the log mirror, so it prints once.
+        from jobs import loop
+        print(loop.rebuild_wait_line())
+        return 0
     from shared.observability.container_stream import mirror_to_container
     mirror_to_container()   # T-3417: a run started by hand (docker exec) also shows in `docker logs`
     try:
