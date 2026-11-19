@@ -11,13 +11,15 @@ import json
 import shared.session
 from dataclasses import field
 from datetime import date, datetime, time, timedelta
+from shared.contracts.kite_names import index_root
 from shared.contracts.kite_session import PRIMARY_ACCOUNT
 from shared.contracts.session_date import IST
-from trades import delivery, fills_basis, trade_advice
+from trades import day_range, delivery, expiry_settlement, fills_basis, trade_advice
 from trades.personal_config import (
     account_of_key,
     add_price,
     carry_still_open,
+    contract_expired,
     EXIT_FILLS,
     NOT_IN_ACCOUNT,
     position_key,
@@ -311,7 +313,15 @@ class LegsMixin:
             # leg's net takes them off the money it booked earlier; before, only the closing day's orders were charged
             ch_prior, ch_prior_reason = fills_basis.charges_before_of(prior or None)
             ch_booked = fills_basis.booked_part_charges(pos, overnight, self._costs_cfg())
+            # T-3739 (reopened 19 Nov): the fills of those part exits stay with the leg. The next fills read replaces
+            # the record's fill list with the lots still held and the new session's fills, so until now only the
+            # money was kept (realised_before) and a closed carried leg showed it with no fills behind it
+            fills_before, fills_before_reason = fills_basis.fills_before_of(
+                prior or None, pos.get("fill_list"), overnight, prior.get("day") or self._session_day(pos))
+            if booked is None and fills_before is not None:   # the kept fill list is not that session's last read
+                fills_before, fills_before_reason = None, "the fills this leg booked in its last session are unknown"
             pos["carry_in"] = {
+                "fills_before": fills_before, "fills_before_reason": fills_before_reason,
                 "day": today, "from_session": self._session_day(pos), "from_leg_no": pos.get("leg_no"),
                 "overnight_quantity": overnight, "basis": "KITE_OVERNIGHT_QUANTITY",
                 # realised by this leg in earlier sessions (partial exits); today's `realised` is today's part only
@@ -366,13 +376,20 @@ class LegsMixin:
                     "sessions": found["sessions"], "basis": "FILLS_FIFO_V1 on the server's stored broker fills",
                     "previous": {"realised_before": carry.get("realised_before")}, "realised_before": value})
                 carry.update(realised_before=value, realised_before_basis="STORED_SESSION_FILLS_FIFO_V1",
-                             realised_before_repair={"at": _iso(now), "status": "REPAIRED", "ticket": "T-2168"})
+                             realised_before_repair={"at": _iso(now), "status": "REPAIRED", "ticket": "T-2168"},
+                             # T-3739: the same stored fills give the part exits' own fills and charges (a session
+                             # with no fills read left both unknown for good although the money was repaired)
+                             fills_before=found["fills_before"], fills_before_reason=None,
+                             charges_before=found["charges_before"]["total"],
+                             charges_before_reason=found["charges_before"]["reason"])
             pos["carry_in"] = carry
             await asyncio.to_thread(self._save_one, pos, now)   # T-3485: off the event loop
 
     async def _realised_from_store(self, client: httpx.AsyncClient, key: str, pos: dict, carry: dict,
                                    today: str) -> dict | None:
-        """{realised_before, sessions} or {realised_before: None, reason}; None when the store could not be read."""
+        """{realised_before, sessions, fills_before, charges_before} or {realised_before: None, reason}; None when the
+        store could not be read. T-3739: with the money, the fills that booked it (each with its session) and the
+        charges of their orders ({"total", "reason"}); trades.repair_carried_fills reads stored legs through it too."""
         def unknown(reason: str) -> dict:
             return {"realised_before": None, "reason": reason}
 
@@ -392,7 +409,8 @@ class LegsMixin:
             return unknown("no earlier session")
         fills: list[dict] = []
         for session in sessions:
-            parsed = await self._session_fills(client, session, today)   # T-2809: one read per session and day
+            # T-2809: one read per session and day; the leg's own account's store (T-3398)
+            parsed = await self._session_fills(client, session, today, pos.get("account_id"))
             if parsed is None:
                 return None
             if any(f is None for f in parsed):
@@ -410,7 +428,12 @@ class LegsMixin:
                 or entry is None or seen is None or entry > seen or session_day(entry, self.cfg) != first \
                 or not leg.get("realised_known"):
             return unknown("the stored fills do not match this leg (side, carried quantity or entry)")
-        return {"realised_before": leg["realised"], "sessions": sessions}
+        overnight = abs(int(parse_number(carry.get("overnight_quantity")) or 0))
+        rows = [{**r, "session": session_day(_parse(r["time"]), self.cfg)} for r in leg["fill_list"]]
+        return {"realised_before": leg["realised"], "sessions": sessions,
+                "fills_before": fills_basis.fills_before_of(None, rows, overnight, None)[0],
+                "charges_before": fills_basis.booked_part_charges({**pos, "fill_list": leg["fill_list"]}, overnight,
+                                                                  self._costs_cfg())}
 
     def _backfill_closed(self, legs: dict[str, list[dict]], net: dict, now: datetime, today: str) -> None:
         """Completed legs of today that have no record yet (first run mid-day, a missed poll): stored silently
@@ -680,6 +703,8 @@ class LegsMixin:
             await self._follow_signal(client, pos, now)   # T-2792: the latest signal plan of the contract
             if pos.get("kind") == "OPTION":
                 pos["underlying_quote"] = await self._underlying(client, pos.get("underlying"), now)
+                if self._expiry_close_wanted(pos, now):   # T-4015: only from its expiry day on (no thread hop before)
+                    await asyncio.to_thread(self._read_expiry_close, pos, now)
             if price_alerts and self._quote_ok(quote_at, now):
                 await self._check(client, pos, now)
                 await asyncio.to_thread(self._time_check, pos, now)
@@ -752,21 +777,81 @@ class LegsMixin:
                        {"add_price": price, "added_quantity": added, "open_risk_at_stop": open_risk,
                         "stop_in_force": stop})
 
+    EXPIRY_CLOSE_RETRY_SECONDS = 300   # how often an expiry close market-data does not hold yet is asked again (a load bound)
+
+    @staticmethod
+    def _expiry_close_wanted(pos: dict, now: datetime) -> bool:
+        """An option on or past its expiry date that has no expiry close yet (cheap: no calendar read, no I/O)."""
+        expiry = str(pos.get("expiry") or "")[:10]
+        return (pos.get("kind") == "OPTION" and not isinstance(pos.get("expiry_close"), dict) and bool(expiry)
+                and expiry <= now.astimezone(IST).date().isoformat())
+
+    def _read_expiry_close(self, pos: dict, now: datetime, force: bool = False) -> bool:
+        """T-4015: an index option whose contract has expired (personal_config.contract_expired, shared.session) gets
+        its index's OFFICIAL close of the expiry day (trades.day_range.official_close: market-data's recorded day bar,
+        read only once the session owner says the close is known; no Kite call), kept on the leg as ``expiry_close``:
+        the final settlement price of the INDEX_CLOSE basis (trades.expiry_settlement.final_price). One answer per
+        index and expiry day for every leg; an unknown one is asked again after EXPIRY_CLOSE_RETRY_SECONDS (``force``:
+        now, for the leg being closed). True when the leg got its close. Blocking read: call it off the event loop."""
+        if not self._expiry_close_wanted(pos, now):
+            return False
+        expiry = str(pos["expiry"])[:10]
+        root = index_root(expiry_settlement.underlying_of(pos) or "")
+        if root is None or contract_expired(pos, now, self.cfg) is None:
+            return False
+        day = date.fromisoformat(expiry)
+        kept = self._expiry_closes.get((root, day))
+        if kept is None or (kept[1].get("price") is None and (
+                force or (now - kept[0]).total_seconds() >= self.EXPIRY_CLOSE_RETRY_SECONDS)):
+            with httpx.Client(transport=self.transport, timeout=httpx.Timeout(5.0, connect=1.0)) as client:
+                answer = day_range.official_close(client, root, day, now, tracker_schedule(self.cfg))
+            kept = self._expiry_closes[(root, day)] = (now, answer)
+        if kept[1].get("price") is None:
+            return False
+        pos["expiry_close"] = dict(kept[1])
+        return True
+
+    def _settle_expired(self, pos: dict, now: datetime) -> dict | None:
+        """T-4015 / T-3930 (live 13 Nov: SENSEX 12 Nov 82600 CE, gone from Kite the morning after its expiry, closed
+        "Net not known" at 08:51 at its last price): a leg with no exit fill whose contract has expired is BOOKED at
+        its settlement (trades.expiry_settlement.settled_fields), dated at the end of the contract's trading on its
+        expiry day. Returns the settlement record when booked, None when it is not an expired leg or its settlement
+        is not known (the caller then closes it as before: unknown, never a made-up figure)."""
+        expired = contract_expired(pos, now, self.cfg)
+        if expired is None:
+            return None
+        self._read_expiry_close(pos, now, force=True)
+        record = expiry_settlement.settlement_record(pos, day_end=expiry_settlement.parse_at(expired.get("day_end")),
+                                                     costs=self._costs_cfg())
+        fields, _why = expiry_settlement.settled_fields(pos, record, expired.get("ended_at") or expired.get("day_end"))
+        if fields is None:
+            return None
+        pos.update(fields)
+        return record
+
     def _close(self, pos: dict, leg: dict | None, now: datetime) -> None:
         """Close from the leg's fills (exit average, realised, close time = last fill). Without a leg the exit is
         the last polled LTP (approximate) and the realised figure is unknown; Kite's day-average price is never
         used (T-253, trade-analysis F2)."""
+        settled = None
         if leg is not None:
             self._close_fields(pos, leg, now)
             exit_price, basis = leg["exit_avg"], "FILLS_AVERAGE_EXIT"
+        elif (settled := self._settle_expired(pos, now)) is not None:
+            exit_price, basis = pos["exit_price"], pos["exit_price_basis"]
         else:
             exit_price = pos.get("ltp")
             basis = "LAST_POLLED_LTP" if exit_price is not None else None
             pos.update(status="CLOSED", closed_at=_iso(now), exit_price=exit_price, exit_price_basis=basis,
                        close_kind=NOT_IN_ACCOUNT, realised=None, unrealised=0.0, pnl=None, leg_pnl=None,
                        pnl_basis="UNKNOWN_NO_FILLS", fill_list=None)
+        text = (f"{pos['tradingsymbol']} is no longer open in the account (exit ~{exit_price}, "
+                f"{basis or 'exit price unknown'}).")
+        if settled is not None:
+            day = date.fromisoformat(settled["expiry"])
+            text = (f"{pos['tradingsymbol']} expired on {day.day} {day:%b} and is booked at its settlement: "
+                    + ("worth nothing" if settled["state"] == expiry_settlement.EXPIRED_WORTHLESS
+                       else f"{exit_price:,.2f} a unit") + f" (index close {settled['final_price']:,.2f}).")
         with self.repo.connect() as conn:
             self._save(conn, pos, now)
-            self._emit(conn, pos, "PERSONAL_CLOSED", "", exit_price, now,
-                       f"{pos['tradingsymbol']} is no longer open in the account (exit ~{exit_price}, "
-                       f"{basis or 'exit price unknown'}).")
+            self._emit(conn, pos, "PERSONAL_CLOSED", "", exit_price, now, text)

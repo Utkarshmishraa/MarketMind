@@ -330,3 +330,54 @@ def write_private(path: Path, text: str) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(text)
+
+
+def run_cli(argv: list[str] | None, *, prog: str, doc: str, version: str, plan_prefix: str, what: str, build) -> int:
+    """The one command line of a stored-record repair (trades.repair_carried_fills, trades.repair_expiry_settlement):
+    a dry run by default (``build(records, now)`` -> (plan, report lines); the plan is written as
+    ``<plan_prefix>-<UTC stamp>.json``, nothing else is written), ``--apply --plan <file | latest>`` applies exactly a
+    plan of this ``version``: refused while the change freeze holds (shared.session.live_data_write_refusal), a backup
+    first, one transaction, every row re-read (``apply_with_backup``)."""
+    import argparse
+    from datetime import timezone
+
+    import shared.session
+
+    db = os.getenv("TRACKER_DB_PATH") or "/var/lib/mia/tracker/tracker.sqlite3"
+    ap = argparse.ArgumentParser(prog=f"python -m {prog}", description=doc.split("\n\n")[0])
+    ap.add_argument("--db", default=db, help="the Tracker database (inside the trades container)")
+    ap.add_argument("--out", default=None, help="folder for the plan and the backup (default: <db folder>/repairs)")
+    ap.add_argument("--apply", action="store_true", help="apply --plan (a backup is taken first)")
+    ap.add_argument("--plan", help="the plan file a dry run wrote (with --apply); 'latest' = the newest one in --out")
+    args = ap.parse_args(argv)
+    out = Path(args.out) if args.out else Path(args.db).parent / "repairs"
+    now = datetime.now(timezone.utc)
+    stamp = now.strftime("%Y%m%dT%H%M%S%fZ")
+    if args.apply:
+        if not args.plan:
+            ap.error("--apply needs --plan")
+        why = shared.session.live_data_write_refusal(now, f"{what} --apply")
+        if why:
+            raise SystemExit(why)
+        plan_path = Path(args.plan)
+        if args.plan == "latest":
+            plans = sorted(out.glob(f"{plan_prefix}-*.json"))   # names carry a sortable UTC stamp
+            if not plans:
+                raise SystemExit(f"refused: no {plan_prefix}-*.json in {out}: run the dry run first")
+            plan_path = plans[-1]
+            print(f"plan {plan_path}")
+        plan = json.loads(plan_path.read_text(encoding="utf-8"))
+        if plan.get("version") != version:
+            raise SystemExit(f"not a {version} plan")
+        return apply_with_backup(args.db, plan, out, stamp, now.isoformat())
+    conn = connect_ro(args.db)
+    try:
+        records = load_records(conn)
+    finally:
+        conn.close()
+    plan, lines = build(records, now)
+    path = out / f"{plan_prefix}-{stamp}.json"
+    write_private(path, json.dumps(plan, indent=1, sort_keys=True))
+    print("\n".join(lines))
+    print(f"DRY RUN: nothing changed; plan {path}")
+    return 0

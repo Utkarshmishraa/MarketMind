@@ -816,16 +816,32 @@ docker exec marketmind-prod-trades python -m trades.repair_t2980 --db /var/lib/m
 docker exec -e "MIA_FREEZE_START=$($fz.FREEZE_START)" -e "MIA_FREEZE_END=$($fz.FREEZE_END)" marketmind-prod-trades python -m trades.repair_t2980 --db /var/lib/mia/tracker/tracker.sqlite3 --out /var/lib/mia/tracker/repairs --apply --plan latest
 ```
 
-T-3739 follow-up (legs carried in before 17 Nov 2026 kept no charges for their earlier-session part exits, so their
-closed net leaves them out, `charges_since_entry_scope` WITHOUT_EARLIER_SESSION_SALES): `trades.repair_charges_before`
-recomputes `carry_in.charges_before` from the server's stored fills with the fix's own functions, the same dry run /
-apply pattern and freeze refusal as above (`--db`/`--out` default to `TRACKER_DB_PATH` and its `repairs` folder); the dry
-run prints each leg's charges and net before / after, or why it is left alone. Test: `core/trades/tests/test_t3739_repair_charges_before.py`
+T-3739 (a carried leg stored before 19 Nov 2026 kept only the money of its earlier-session part exits: their fills were
+dropped from the record and, before 17 Nov, their charges never counted, so the closed leg showed "booked earlier" with
+no fills behind it): `trades.repair_carried_fills` rebuilds `carry_in.fills_before` and `carry_in.charges_before` from
+the server's stored fills with the fix's own functions, the same dry run / apply pattern and freeze refusal as above
+(`--db`/`--out` default to `TRACKER_DB_PATH` and its `repairs` folder; a second run changes nothing); the dry run prints
+each leg before / after (charges, net, how many fills it lists and what they add up to against its gross), or why it is
+left alone. It needs the new trades code deployed first. Test: `core/trades/tests/test_t3739_repair_carried_fills.py`
 
 ```powershell
 # off-market only, after the close; same $fz as above
-docker exec marketmind-prod-trades python -m trades.repair_charges_before
-docker exec -e "MIA_FREEZE_START=$($fz.FREEZE_START)" -e "MIA_FREEZE_END=$($fz.FREEZE_END)" marketmind-prod-trades python -m trades.repair_charges_before --apply --plan latest
+docker exec marketmind-prod-trades python -m trades.repair_carried_fills
+docker exec -e "MIA_FREEZE_START=$($fz.FREEZE_START)" -e "MIA_FREEZE_END=$($fz.FREEZE_END)" marketmind-prod-trades python -m trades.repair_carried_fills --apply --plan latest
+```
+
+T-4015 / T-3930 (an index option that expired with no exit fill was stored "Net not known", closed the next morning at
+its last price): `trades.repair_expiry_settlement` books those stored legs at their settlement with the fix's own
+functions (the index's official close of the expiry day from market-data's recorded day bar, no Kite call; closed at the
+end of the contract's trading on its expiry day; entry charges an estimate, labelled, because a stored leg kept no
+fills). Same dry run / apply pattern, freeze refusal and backup; a leg whose close or part exits are not known is listed
+with the reason and left alone. It needs the new trades code deployed first and market-data up.
+Test: `core/trades/tests/test_t4015_expiry_settlement_booked.py`
+
+```powershell
+# off-market only, after the close; same $fz as above
+docker exec marketmind-prod-trades python -m trades.repair_expiry_settlement
+docker exec -e "MIA_FREEZE_START=$($fz.FREEZE_START)" -e "MIA_FREEZE_END=$($fz.FREEZE_END)" marketmind-prod-trades python -m trades.repair_expiry_settlement --apply --plan latest
 ```
 
 T-3370 (a): modelled charges vs Kite's charges calculation on the owner's real fills, over every day recorded (the trades

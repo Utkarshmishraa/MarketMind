@@ -171,9 +171,11 @@ def after_exit(today_records: list[dict], now: datetime, window_minutes: float |
 
 
 # ── T-2691: the advisory lines on Trades ─────────────────────────────────────────────────────────────────────────────
-def give_back_advisory(kept: dict, pct_limit: float | None) -> dict | None:
+def give_back_advisory(kept: dict, pct_limit: float | None, day_words: str | None = None) -> dict | None:
     """{kind, given_back_pct, limit_pct, text} when today's day net (realised + open, ``kept_today``) has given back MORE
-    than ``pct_limit`` per cent of the day's best point; None otherwise, when the best is not above zero or no limit."""
+    than ``pct_limit`` per cent of the day's best point; None otherwise, when the best is not above zero or no limit.
+    T-4153: ``day_words`` ("Wed 18 Nov") when the session read is not today's (before the day's first read, a weekend):
+    the line then names that day in the past tense, never "today"."""
     if pct_limit is None or kept.get("state") != "OK" or not kept.get("best") or kept["best"] <= 0:
         return None
     best, given = float(kept["best"]), float(kept.get("given_back") or 0.0)
@@ -183,14 +185,16 @@ def give_back_advisory(kept: dict, pct_limit: float | None) -> dict | None:
     when = _parse(kept.get("best_at"))
     since = kept.get("trades_since")
     parts = [f"best {rupees(best)}" + (f" at {when.astimezone(IST):%H:%M}" if when else ""),
-             f"now {rupees(float(kept['now']))}"] + ([f"{since} trade{'' if since == 1 else 's'} since"]
-                                                       if isinstance(since, int) else [])
+             f"{'ended' if day_words else 'now'} {rupees(float(kept['now']))}"] + (
+                 [f"{since} trade{'' if since == 1 else 's'} since"] if isinstance(since, int) else [])
+    lead = f"{day_words}'s P&L gave back" if day_words else "today's P&L has given back"
     return {"kind": "give_back", "given_back_pct": round(pct), "limit_pct": pct_limit,
-            "text": (f"Advisory: today's P&L has given back {round(pct)}% of its best ({', '.join(parts)}; your "
+            "text": (f"Advisory: {lead} {round(pct)}% of its best ({', '.join(parts)}; your "
                      f"give-back line is {pct_limit:g}%). {ADVISORY_TAIL}")}
 
 
-def reentry_after_loss(today_legs: list[dict] | None, minutes: float | None) -> dict | None:
+def reentry_after_loss(today_legs: list[dict] | None, minutes: float | None,
+                       day_words: str | None = None) -> dict | None:
     """{kind, underlying, exit_at, opened_at, minutes, text} for the LATEST leg of today opened within ``minutes`` after
     a losing exit (net after charges below 0; the realised P&L when the charges are unknown) on the same underlying;
     None when there is none, no window or the legs are unreadable. The re-entry may still be open."""
@@ -220,15 +224,18 @@ def reentry_after_loss(today_legs: list[dict] | None, minutes: float | None) -> 
     name = underlying_of(rec) or rec.get("tradingsymbol") or "the same underlying"
     return {"kind": "reentry_after_loss", "underlying": name, "exit_at": _iso(exit_at), "opened_at": _iso(opened),
             "minutes": gap, "window_minutes": minutes,
-            "text": (f"Advisory: you re-entered {name} {gap} min after a losing exit (exit {exit_at.astimezone(IST):%H:%M}, "
+            "text": (f"Advisory: {f'on {day_words} ' if day_words else ''}you re-entered {name} {gap} min after a "
+                     f"losing exit (exit {exit_at.astimezone(IST):%H:%M}, "
                      f"re-entry {opened.astimezone(IST):%H:%M}; your cool-down preference is {minutes:g} min). "
                      f"{ADVISORY_TAIL}")}
 
 
 def advisories(kept: dict, today_legs: list[dict] | None, pct_limit: float | None,
-               minutes: float | None) -> list[dict]:
-    """T-2691: the advisory lines of today, give-back first. Never a gate (D-006)."""
-    return [a for a in (give_back_advisory(kept, pct_limit), reentry_after_loss(today_legs, minutes)) if a]
+               minutes: float | None, day_words: str | None = None) -> list[dict]:
+    """T-2691: the advisory lines of the session read, give-back first. Never a gate (D-006). T-4153: ``day_words``
+    names that session when it is not today's."""
+    return [a for a in (give_back_advisory(kept, pct_limit, day_words),
+                        reentry_after_loss(today_legs, minutes, day_words)) if a]
 
 
 # ── per-session gave-back record ──────────────────────────────────────────────────────────────────────────────────

@@ -385,7 +385,8 @@ def leg_charges(pos: dict, cfg: dict | None) -> dict:
     per side (labelled), from the leg's entry/exit averages x closed quantity."""
     if pos.get("realised") is None:
         return {"total": None, "reason": "entry, exit or quantity unknown (no fills for this leg)"}
-    values, basis = pos.get("order_values"), "FILLS_ORDER_IDS"
+    # T-4015: a leg booked at its expiry settlement without kept fills says its order values are an estimate
+    values, basis = pos.get("order_values"), pos.get("order_values_basis") or "FILLS_ORDER_IDS"
     buy, sell = parse_number(pos.get("buy_value")), parse_number(pos.get("sell_value"))
     if not values or buy is None or sell is None:
         entry, exit_ = parse_number(pos.get("entry_price")), parse_number(pos.get("exit_price"))
@@ -404,18 +405,13 @@ BOOKED_PART_CHARGES_BASIS = ("FILLS_ORDER_IDS_BOOKED_PART: the session's sale or
                              "both (an upper bound)")
 
 
-def booked_part_charges(pos: dict, open_quantity: int, cfg: dict | None) -> dict:
-    """T-3739: the charges of what a leg BOOKED in one session before it was carried on (its part exits), from that
-    session's fill list (``pos["fill_list"]``: carried lots first, then the session's fills, oldest first). The buy
-    fills still held (the newest ``open_quantity``, FIFO keeps them) are charged on the day the leg closes, so they are
-    left out here; the sale orders and the buy fills they closed are in. Nothing sold: 0. {"total", "reason"}."""
-    rows = pos.get("fill_list")
-    if not isinstance(rows, list) or not rows:
-        booked = parse_number(pos.get("realised"))
-        return ({"total": 0.0, "reason": None} if booked == 0 else
-                {"total": None, "reason": "the session's fills are not stored for this leg"})
+def booked_part_rows(rows: list[dict], open_quantity: int) -> list[dict]:
+    """T-3739: the fills of what a leg BOOKED in one session before it was carried on, from that session's fill list
+    (carried lots first, then the session's fills, oldest first): every sale row and the buy rows they closed. FIFO
+    keeps the newest ``open_quantity`` of the opening rows (the lots still held): those are left out, a row split
+    between a sold and a held part keeps its sold quantity. Nothing sold: []. Pure."""
     if not any(r.get("effect") == "CLOSE" for r in rows):
-        return {"total": 0.0, "reason": None}
+        return []
     keep, kept = [], abs(int(open_quantity or 0))
     for row in reversed(rows):
         if row.get("effect") == "OPEN" and kept:
@@ -425,10 +421,61 @@ def booked_part_charges(pos: dict, open_quantity: int, cfg: dict | None) -> dict
                 keep.append({**row, "qty": int(row["qty"]) - used})
             continue
         keep.append(row)
-    orders, buy, sell = _order_split(list(reversed(keep)))
+    return list(reversed(keep))
+
+
+def booked_part_charges(pos: dict, open_quantity: int, cfg: dict | None) -> dict:
+    """T-3739: the charges of what a leg BOOKED in one session before it was carried on (its part exits), from that
+    session's fill list (``pos["fill_list"]``: carried lots first, then the session's fills, oldest first). The buy
+    fills still held (the newest ``open_quantity``, FIFO keeps them) are charged on the day the leg closes, so they are
+    left out here; the sale orders and the buy fills they closed are in (``booked_part_rows``). Nothing sold: 0.
+    {"total", "reason"}."""
+    rows = pos.get("fill_list")
+    if not isinstance(rows, list) or not rows:
+        booked = parse_number(pos.get("realised"))
+        return ({"total": 0.0, "reason": None} if booked == 0 else
+                {"total": None, "reason": "the session's fills are not stored for this leg"})
+    booked_rows = booked_part_rows(rows, open_quantity)
+    if not booked_rows:
+        return {"total": 0.0, "reason": None}
+    orders, buy, sell = _order_split(booked_rows)
     ch = charges(pos.get("kind"), pos.get("product"), buy, sell, [round(v, 2) for v in orders.values()], cfg,
                  BOOKED_PART_CHARGES_BASIS, exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"))
     return {"total": ch.get("total"), "reason": None if ch.get("total") is not None else ch.get("reason")}
+
+
+FILLS_BEFORE_NOT_KEPT = ("the fills of the lots this trade sold on earlier days were not kept with it (carried over "
+                         "before 19 Nov 2026): the money they made is in the figures, the fills are not listed")
+FILL_ROW_KEYS = ("time", "side", "qty", "price", "trade_id", "order_id", "effect")
+
+
+def fills_before_of(prior: dict | None, rows, open_quantity: int, session: str | None) -> tuple[list | None, str | None]:
+    """T-3739: (the fills a carried leg booked in the sessions before this carry-in, reason when unknown). The earlier
+    carry-in's own list (``prior``) plus this session's booked part (``booked_part_rows`` of its fill list ``rows``),
+    each row with the session it traded in, oldest first: with the closing record's fill list they are EVERY fill of
+    the leg, so the money booked earlier (``realised_before``) always has its fills beside it. Unknown (None) when an
+    earlier carry-in booked money without keeping its fills, or this session's fills are not stored. Pure."""
+    before = (prior or {}).get("fills_before")
+    if prior and not isinstance(before, list) and parse_number(prior.get("realised_before")) != 0:
+        return None, prior.get("fills_before_reason") or FILLS_BEFORE_NOT_KEPT
+    if not isinstance(rows, list):
+        return None, "the session's fills are not stored for this leg"
+    booked = [{**{k: r.get(k) for k in FILL_ROW_KEYS}, "session": r.get("session") or session}
+              for r in booked_part_rows(rows, open_quantity)]
+    return [dict(r) for r in before or []] + booked, None
+
+
+def earlier_fills(carry_in: dict | None) -> tuple[list[dict], str | None]:
+    """T-3739: (a carried leg's fills of earlier sessions for its fills table, reason when money was booked earlier
+    but its fills are not kept). No carry-in or nothing booked earlier: ([], None)."""
+    if not carry_in:
+        return [], None
+    rows = carry_in.get("fills_before")
+    if isinstance(rows, list):
+        return rows, None
+    if parse_number(carry_in.get("realised_before")) == 0:
+        return [], None
+    return [], carry_in.get("fills_before_reason") or FILLS_BEFORE_NOT_KEPT
 
 
 CHARGES_BEFORE_NOT_RECORDED = ("the charges of this leg's sales in earlier sessions were not recorded (carried in "

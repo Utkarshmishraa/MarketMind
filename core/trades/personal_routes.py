@@ -40,11 +40,13 @@ def personal_router(tracker: PersonalTracker) -> APIRouter:
                                  open_only: bool = False) -> Any:
         """``status=open`` (default, T-253: live views show open positions only) | closed | all, or
         ``open_only=true`` (= status=open). The ``day`` block is the single source of the day's numbers.
-        T-2258: other services' reads share one build per ``PERSONAL_POSITIONS_SHARED_SECONDS``; a browser read is
-        built for it."""
+        T-2258: readers share one build per ``PERSONAL_POSITIONS_SHARED_SECONDS``. T-3833: a browser read shares it
+        too (it was built per request: p95 1,383 ms), but only a body built inside that window and after the last
+        announced change, or a build asked for after it; never the older body a service read may be answered with."""
         status = "open" if open_only else status
-        if tracker.cfg.positions_shared_seconds > 0 and service_reader(request):
-            return Response(content=await tracker.shared_positions(status), media_type="application/json")
+        if tracker.cfg.positions_shared_seconds > 0:
+            return Response(content=await tracker.shared_positions(status, fresh=not service_reader(request)),
+                            media_type="application/json")
         return await asyncio.to_thread(tracker.positions, None, status)
 
     @router.get("/api/trades/personal/prices")

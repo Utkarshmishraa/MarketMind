@@ -153,6 +153,13 @@ class LevelsMixin:
                 pos["trail_state"] = {**pos["trail_state"], "targets_hit": hit}
         if "current_stop" in out["changes"]:
             pos["current_stop"] = out["changes"]["current_stop"]
+        if out.get("entry_stop") is not None:
+            # T-3919: the leg was entered on this idea: the idea's stop is its stop at entry (one stop on the Ideas
+            # card, the quick view and the trade file; R from it). The Tracker's own rule stop is kept for audit.
+            pos["levels_before_signal"] = {"stop": (pos.get("levels") or {}).get("stop"), "at": _iso(now),
+                                           "idea_id": plan.get("idea_id")}
+            pos["levels"] = {**(pos.get("levels") or {}), "stop": out["entry_stop"]}
+            pos["levels_at_entry"] = {**(pos.get("levels_at_entry") or {}), "stop": out["entry_stop"]}
         pos["levels_source"] = out["source"]
         await asyncio.to_thread(self._save_followed, pos, out["event"], key, now)   # T-3485: off the event loop
 

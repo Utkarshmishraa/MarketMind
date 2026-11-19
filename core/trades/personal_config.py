@@ -135,9 +135,9 @@ class PersonalConfig:
         default_factory=lambda: _float_env("PERSONAL_PLAN_LINK_WINDOW_SECONDS", 300))
     sync_min_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_SYNC_MIN_SECONDS", 10))
     # T-2258 (live 29 Oct: /personal/positions p95 401 ms, 172 of 188 reads in 15 min from other services): the
-    # positions answer other core services read is built at most once per this many seconds per filter and shared by
-    # every service reader of that window (its as_of says when it was built); browser reads are built per request.
-    # Default = one Tracker poll (poll_seconds); 0 = off.
+    # positions answer is built at most once per this many seconds per filter and shared by every reader of that
+    # window (its as_of says when it was built). T-3833: browser reads share it too, never a body older than the
+    # window. Default = one Tracker poll (poll_seconds); 0 = off.
     positions_shared_seconds: float = field(
         default_factory=lambda: _float_env("PERSONAL_POSITIONS_SHARED_SECONDS", 3))
     http_timeout: float = field(default_factory=lambda: _float_env("PERSONAL_TRADES_HTTP_TIMEOUT_SECONDS", 10))
