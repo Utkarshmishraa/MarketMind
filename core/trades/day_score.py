@@ -275,7 +275,10 @@ class DayScore:
         if state in ("NOT_A_SESSION", "BEFORE_MIDDAY"):
             return out
         closed = self.tracker.closed_trades(day, day)["items"]
-        history = self._history(day, ids)
+        # the record behind the behaviour line is read only when a trade of the day was held shorter than its limit
+        limit = (cfg or {}).get("short_hold_minutes")
+        quick = limit is not None and any((parse_number(i.get("hold_minutes")) or limit) < limit for i in closed)
+        history = self._history(day, ids) if quick else []
         for account in ids:
             mine = [i for i in closed if kite_session.item_account(i) == account]
             block: dict[str, Any] = {"account": account_meta(account)}

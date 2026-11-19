@@ -121,15 +121,15 @@ def test_the_midday_check_in_counts_the_open_book_the_booked_day_and_what_change
 
 
 # ── the read over a real Tracker store ──
-def trade_day(setup):
+def trade_day(setup, held=29):
     tracker, upstream, repo = setup
     run(sync(upstream, tracker, NOW))
     upstream.ltp = 61.0
     run(sync(upstream, tracker, NOW + timedelta(minutes=5)))
     tracker.record_awareness(NOW + timedelta(minutes=6))
     upstream.open = False
-    upstream.fills = [fill("BUY", 700, 51.0, NOW, "t1"), fill("SELL", 700, 60.0, NOW + timedelta(minutes=29), "t2")]
-    run(sync(upstream, tracker, NOW + timedelta(minutes=30)))
+    upstream.fills = [fill("BUY", 700, 51.0, NOW, "t1"), fill("SELL", 700, 60.0, NOW + timedelta(minutes=held), "t2")]
+    run(sync(upstream, tracker, NOW + timedelta(minutes=held + 1)))
     return tracker, repo
 
 
@@ -146,6 +146,16 @@ def test_the_post_market_read_joins_the_plan_it_entered_with_and_the_alerts_it_s
     midday = engine.build(("primary",), DAY, ist(13, 0))["accounts"][0]["midday"]
     assert midday["open"]["legs"] == 0 and midday["booked"]["trades"] == 1 and midday["booked"]["net"] == trade["net"]
     assert engine.build(("primary",), DAY, ist(11, 0))["accounts"] == []          # before the check-in: nothing to say
+
+
+@pytest.mark.parametrize("held,asked", [(29, 1), (45, 0)])
+def test_the_record_behind_the_behaviour_line_is_read_only_when_a_trade_was_a_very_short_hold(setup, held, asked):
+    tracker, _ = trade_day(setup, held)
+    engine = DayScore(tracker)
+    calls = []
+    engine._history = lambda day, ids: calls.append(1) or []
+    built = engine.build(("primary",), DAY, ist(16, 30))
+    assert len(calls) == asked and built["accounts"][0]["post_market"]["counts"]["trades"] == 1
 
 
 def test_the_post_market_review_is_stored_after_the_close_once_and_replaced_only_when_it_changes(setup):
