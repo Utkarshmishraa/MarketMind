@@ -45,6 +45,7 @@ from shared.contracts.numeric import parse_number
 _log = logging.getLogger(__name__)
 
 SCHEMA = "day_review/1"
+CARDS_SCHEMA = "cards/2"   # T-3975: the card carries its stages, its alert lag and its stop in force; a kept body of the old shape is rebuilt
 LABEL = "PAPER / SIMULATED outcomes · your own review"
 NOTE = ("Outcomes are PAPER / SIMULATED: 1 lot at the card's entry, stop and targets under the idea's own exit rules, "
         "net after config/costs.yaml. Your marks are review notes: they never change a trading rule by themselves, and "
@@ -297,7 +298,12 @@ def build_card(item: dict, ledger_row: dict | None) -> dict:
             "levels": {"entry": parse_number(item.get("entry")), "stop": parse_number(item.get("stop")),
                        "targets": [t for t in (item.get("targets") or []) if parse_number(t) is not None]},
             "gates": gate_rows(item, card), "outcome": outcome_block(item, ledger_row), "own_trade": own_trade(item),
-            "feedback": None}
+            # T-3975 (Day review table): the signal and alert times, the lag, what the idea did and when, the stop in force
+            "signal_at": item.get("triggered_at"), "entry_at": item.get("entry_at"),
+            "alert_lag": item.get("trigger_lag") if isinstance(item.get("trigger_lag"), dict) else None,
+            "stages": item.get("stages") if isinstance(item.get("stages"), list) else [],
+            "stop_pair": item.get("stop_pair") if isinstance(item.get("stop_pair"), dict) else None,
+            "option_type": item.get("option_type"), "feedback": None}
 
 
 # -- the feedback store ----------------------------------------------------------------------------------------------
@@ -367,6 +373,35 @@ class FeedbackStore:
                 old.unlink(missing_ok=True)
         except OSError as exc:
             _log.warning("day_review_kept_body_not_saved session=%s error=%s", session, type(exc).__name__)
+            partial.unlink(missing_ok=True)
+
+    @property
+    def table_dir(self) -> Path:
+        """T-3975: the day tables, one file per finished session, beside the kept bodies: the rows the owner sees on Trades and
+        the research code reads (ideas/day_table.py)."""
+        return self.database_path.with_name(f"{self.database_path.stem}-table")
+
+    def kept_table(self, session: str) -> dict | None:
+        """The stored day table of a finished session, or None. An unreadable file is a rebuild (logged)."""
+        try:
+            return json.loads((self.table_dir / f"{session}.json").read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError) as exc:
+            _log.warning("day_table_unreadable session=%s error=%s", session, type(exc).__name__)
+            return None
+
+    def keep_table(self, session: str, table: dict) -> None:
+        """Store the session's day table (atomic replace; every session is kept: a table is a few dozen rows). A failed write
+        costs the research code one rebuild (logged), never the page's answer."""
+        target = self.table_dir / f"{session}.json"
+        partial = target.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
+        try:
+            self.table_dir.mkdir(parents=True, exist_ok=True)
+            partial.write_text(json.dumps(table, ensure_ascii=False), encoding="utf-8")
+            os.replace(partial, target)
+        except OSError as exc:
+            _log.warning("day_table_not_saved session=%s error=%s", session, type(exc).__name__)
             partial.unlink(missing_ok=True)
 
     def for_session(self, session: str) -> dict[str, dict]:
@@ -634,7 +669,7 @@ def kept_fresh(store, ledger, feedback: FeedbackStore, session: date) -> bool:
     stopped at the first session holding ANY kept body, so a stale one (its data moved since) and every session behind
     it waited for their first read in session (1.9-3.2 s) to be rebuilt."""
     iso = session.isoformat()
-    data_key = json.dumps((ledger_version(ledger, iso), store.session_version(iso)))
+    data_key = json.dumps((ledger_version(ledger, iso), store.session_version(iso), CARDS_SCHEMA))
     return _body_from_disk(feedback, iso, session, data_key) is not None
 
 
@@ -686,7 +721,7 @@ def view(store, ledger, feedback: FeedbackStore, session: date | None = None, *,
     # row, not a rebuild. `settled` (shared.session) still decides how long a body stays in memory.
     on_disk = positions is None and chosen < now.date() and hasattr(store, "session_version")
     version = ledger_version(ledger, iso)
-    data_stamp = (version, store.session_version(iso)) if settled or on_disk else None
+    data_stamp = (version, store.session_version(iso), CARDS_SCHEMA) if settled or on_disk else None
     built_key = data_stamp if settled else version
     stale = False
     with _lock:
