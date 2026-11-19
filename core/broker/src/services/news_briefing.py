@@ -10,8 +10,8 @@ It is a measurement next to a story, labelled so: it never says the news caused 
 Holdings and live ideas are not here: the browser already holds both from its own private reads, and this read stays free
 of personal data (public in tests/ops/t2508_front_door_public_reads.json). The other direction carries symbols only:
 `push_watch_soon` tells the AI service which stocks' stories to brief ahead, at most once per WATCH_SECONDS, in the
-background, from the stored holdings snapshot (no Kite call), the open positions' underlyings and today's ideas; a part
-whose read fails keeps its last good list, labelled with its read time (T-4079).
+background, from the stored holdings snapshots (no Kite call) and the open positions' underlyings of every registered
+Kite account, and today's ideas; a part whose read fails keeps its last good list, labelled with its read time (T-4079).
 
 AI off, slow or without a briefing: "No briefing yet", labelled; the drawer has already opened. Every read is bounded.
 """
@@ -235,6 +235,8 @@ def get_briefing(item_id: str, now: datetime | None = None) -> dict:
 # today's ideas. A part whose read fails keeps its last good symbols, and the push says which parts are kept and since
 # when (the AI service serves that age with the list); a part never read is left out. When no part could be read and
 # none is kept the push is skipped: the AI service keeps its last list instead of being told the list is empty.
+# Reopened 19 Nov 2026: holdings and positions are read for EVERY registered Kite account (kite_limits.yaml accounts),
+# each account's read kept on its own; before, only the primary account's names were on the list.
 
 _watch_lock = threading.Lock()
 _watch_at = {"last": None}
@@ -263,46 +265,76 @@ def _idea_symbols() -> list[str]:
     return out
 
 
-def _holding_symbols() -> list[str]:
+def _accounts() -> tuple[str | None, ...]:
+    """Every registered Kite account, the primary (None) first. T-4079 reopened (live 19 Nov 2026: 'Your names' empty
+    while Account B held 13 stocks and had legs open on VBL and TECHM): holdings and positions were read for the
+    primary account only, so on a machine with a second account its names never reached the list."""
+    from src.services import kite_auth_service
+
+    return (None, *kite_auth_service.other_accounts())
+
+
+def _holding_symbols(account: str | None = None) -> list[str]:
+    """One account's stored holdings (its own snapshot, no Kite call); None = the primary account."""
     from src.services.zerodha_service import _load_snapshot_holdings, _snapshot_path
 
-    if not _snapshot_path().exists():   # T-4079: no snapshot is a failed read, never "no holdings"
+    path = _snapshot_path() if account is None else _snapshot_path(account)
+    if not path.exists():   # T-4079: no snapshot is a failed read, never "no holdings"
         raise FileNotFoundError("holdings snapshot")
-    return [str(h.get("symbol")).strip().upper() for h in _load_snapshot_holdings() if h.get("symbol")]
+    rows = _load_snapshot_holdings() if account is None else _load_snapshot_holdings(account)
+    return [str(h.get("symbol")).strip().upper() for h in rows if h.get("symbol")]
 
 
-def _position_symbols() -> list[str]:
-    """T-4079: the underlyings of the open positions (an option's or future's stock or index, an equity's own symbol)."""
-    body = broker_positions.positions()
+def _position_symbols(account: str | None = None) -> list[str]:
+    """T-4079: the underlyings of one account's open positions (an option's or future's stock or index, an equity's own
+    symbol); None = the primary account."""
+    body = broker_positions.positions() if account is None else broker_positions.positions(account=account)
     return [str(row["underlying"]).strip().upper() for row in body.get("open") or []
             if isinstance(row, dict) and isinstance(row.get("underlying"), str) and row["underlying"].strip()]
 
 
+def _part_reads(part: str, given: Any) -> list[tuple[str, Any]]:
+    """(kept-key, read) of one part: holdings and positions are one read per registered Kite account, each kept on its
+    own, so one account's failed read never drops the other account's names; ideas is one read."""
+    if given is not None:
+        return [(part, given)]
+    if part == "ideas":
+        return [(part, _idea_symbols)]
+    own = _holding_symbols if part == "holdings" else _position_symbols
+    return [(part if account is None else f"{part}:{account}", (lambda a=account: own() if a is None else own(a)))
+            for account in _accounts()]
+
+
 def watch_list(*, holdings: Any = None, positions: Any = None, ideas: Any = None, now: datetime | None = None) -> dict:
-    """Your stocks, your open positions' underlyings and today's ideas' stocks, symbols only.
-    Returns {"symbols", "kept": [{"part", "as_of"}], "missing": [part]}: a failed read keeps that part's last good list."""
+    """Your stocks, your open positions' underlyings (every registered Kite account's) and today's ideas' stocks,
+    symbols only. Returns {"symbols", "kept": [{"part", "as_of"}], "missing": [part]}: a failed read keeps its last good
+    list (a part's `as_of` is its oldest kept read); a part is missing only when none of its reads ever answered."""
     wall = now or datetime.now(timezone.utc)
     symbols: set[str] = set()
     kept: list[dict] = []
     missing: list[str] = []
-    reads = {"holdings": holdings or _holding_symbols, "positions": positions or _position_symbols,
-             "ideas": ideas or _idea_symbols}
+    given = {"holdings": holdings, "positions": positions, "ideas": ideas}
     for part in WATCH_PARTS:
-        try:
-            got = sorted(set(reads[part]()))
-        except _READ_ERRORS as exc:
-            _log.info("news_watch_read_failed part=%s reason=%s", part, type(exc).__name__)
+        answered, kept_at = 0, []
+        for key, read in _part_reads(part, given[part]):
+            try:
+                got = sorted(set(read()))
+            except _READ_ERRORS as exc:
+                _log.info("news_watch_read_failed part=%s reason=%s", key, type(exc).__name__)
+                with _watch_lock:
+                    last = _kept_parts.get(key)
+                if last is not None:
+                    symbols.update(last[0])
+                    kept_at.append(last[1])
+                continue
             with _watch_lock:
-                last = _kept_parts.get(part)
-            if last is None:
-                missing.append(part)
-            else:
-                symbols.update(last[0])
-                kept.append({"part": part, "as_of": last[1].astimezone(timezone.utc).isoformat()})
-            continue
-        with _watch_lock:
-            _kept_parts[part] = (got, wall)
-        symbols.update(got)
+                _kept_parts[key] = (got, wall)
+            symbols.update(got)
+            answered += 1
+        if kept_at:
+            kept.append({"part": part, "as_of": min(kept_at).astimezone(timezone.utc).isoformat()})
+        elif not answered:
+            missing.append(part)
     return {"symbols": sorted(symbols), "kept": kept, "missing": missing}
 
 
