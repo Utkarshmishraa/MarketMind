@@ -45,6 +45,8 @@
   "/api/broker/zerodha/prices/stream",
   "/api/ideas/alert-review/board",
   "/api/ideas/backtest/event-studies",
+  "/api/ideas/edge-table",
+  "/api/ideas/edge-table/lookup",
   "/api/ideas/event-risk",
   "/api/ideas/backtest/view/{tab}",
   "/api/ideas/ban-list",

@@ -227,7 +227,9 @@ def grid_study(paths: Sequence[Path], cost: CostFn, *, rules: Sequence[dict] = G
     for name, t in table.items():
         r, ok = t["r"], t["ok"]
         tr, ho = ok & train_mask, ok & ~train_mask
+        h_lo, h_hi = _boot_mean(r[ho], sessions[ho], min(reps, 200), seed) if ho.sum() >= 30 else (None, None)
         out_rows.append({"name": name, "rule": t["rule"], "n_train": int(tr.sum()), "n_holdout": int(ho.sum()),
+                         "holdout_ci_low": h_lo, "holdout_ci_high": h_hi,
                          "train_mean_r": float(np.mean(r[tr])) if tr.any() else None,
                          "holdout_mean_r": float(np.mean(r[ho])) if ho.any() else None,
                          "train_win_pct": float(100 * np.mean(r[tr] > 0)) if tr.any() else None,
@@ -248,6 +250,7 @@ def grid_study(paths: Sequence[Path], cost: CostFn, *, rules: Sequence[dict] = G
         out["train_best"] = {**read(best["name"]), "train_mean_r": best["train_mean_r"], "n_train": best["n_train"]}
     pairs = np.array([(r["train_mean_r"], r["holdout_mean_r"]) for r in candidates if r["holdout_mean_r"] is not None], dtype=float)
     out["rank_correlation_train_vs_holdout"] = _spearman(pairs[:, 0], pairs[:, 1]) if len(pairs) else None
+    out["rules_with_holdout_range_above_zero"] = [r["name"] for r in candidates if (r.get("holdout_ci_low") or -1) > 0]
     hm = [r["holdout_mean_r"] for r in candidates if r["holdout_mean_r"] is not None]
     out["holdout_mean_r_over_rules"] = ({"best": max(hm), "median": float(np.median(hm)), "worst": min(hm),
                                          "positive_rules": int(sum(1 for v in hm if v > 0)), "of": len(hm)} if hm else None)

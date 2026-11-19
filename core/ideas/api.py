@@ -501,6 +501,7 @@ def create_app(
     from ideas.risk_budget_router import build_router as build_risk_budget_router; app.include_router(build_risk_budget_router(repo, getattr(config, "trade_tracker_url", None), config.insight_data_url))   # T-323 / T-400: computed sizing display, no enforcement
     from ideas.pretrade_router import build_router as build_pretrade_router; app.include_router(build_pretrade_router(watch_market.catalogue, ban_list_store))   # T-3757: the check before you trade on one option contract, information only (no advice, no block, no order)
     from ideas.research_loop_router import build_router as build_research_loop_router; app.include_router(build_research_loop_router(repo, config.database_path))   # T-2733 research loop: read + owner-only approve / reject / roll back (ui_prefs)
+    from ideas.edge_table_router import build_router as build_edge_table_router; app.include_router(build_edge_table_router())   # owner 19 Nov 2026: the pre-registered edge estimate of every family and setup (read only, a file the jobs step edge_table writes)
     from ideas.runtime_switches import build_router as build_switches_router; app.include_router(build_switches_router(repo))   # T-2430: the owner's live option-bar switches (ui_prefs; owner-only POST), read every pass
     from ideas.system_view.kite_api import build_router as build_kite_api_router; app.include_router(build_kite_api_router())   # T-3418: the owner's Kite API list (switches, one-call test), owner only
 

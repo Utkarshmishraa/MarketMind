@@ -84,7 +84,8 @@ def thresholds(dev: Sequence[dict]) -> dict:
     def q(name: str, p: float) -> float | None:
         v = [r[name] for r in dev if _isnum(r.get(name))]
         return float(np.quantile(v, p)) if len(v) >= 100 else None
-    return {"spread_pct_p33": q("premium_spread_pct", 1 / 3), "dist_ema44_p50": q("dist_ema44", 0.5), "vix_pct_p50": q("vix_pct", 0.5)}
+    return {"spread_pct_p33": q("premium_spread_pct", 1 / 3), "dist_ema44_p50": q("dist_ema44", 0.5), "vix_pct_p50": q("vix_pct", 0.5),
+            "sig_vol_p50": q("sig_vol_x", 0.5)}
 
 
 def _le(value, limit) -> bool:
@@ -95,6 +96,9 @@ FILTERS: dict[str, tuple[str, Callable[[dict, dict], bool]]] = {
     "narrow_spread": ("modelled slippage over premium in the lowest development third",
                       lambda r, t: _le(r.get("premium_spread_pct"), t["spread_pct_p33"])),
     "first_90_minutes": ("entry within 90 minutes of the open", lambda r, t: _isnum(r.get("tod_min")) and r["tod_min"] <= 90),
+    "before_1300": ("entry before 13:00 (time-of-day cutoff)", lambda r, t: _isnum(r.get("tod_min")) and r["tod_min"] <= 225),
+    "volume_confirm": ("signal candle volume at or above the development median against its own 20-bar average (entry confirmation)",
+                       lambda r, t: _isnum(r.get("sig_vol_x")) and t["sig_vol_p50"] is not None and r["sig_vol_x"] >= t["sig_vol_p50"]),
     "trend_day": ("the market's trend that day is not RANGE", lambda r, t: str(r.get("market_trend", r.get("regime", ""))).startswith("TREND")),
     "premium_5_plus": ("entry premium at least Rs 5 (tick and slippage drag)", lambda r, t: _isnum(r.get("premium")) and r["premium"] >= 5.0),
     "not_expiry_week": ("at least 3 days to expiry", lambda r, t: _isnum(r.get("dte_days")) and r["dte_days"] >= 3),
@@ -107,6 +111,8 @@ FILTERS: dict[str, tuple[str, Callable[[dict, dict], bool]]] = {
 COMBOS = {
     "combo_A": ("first_90_minutes + trend_day + premium_5_plus", ("first_90_minutes", "trend_day", "premium_5_plus")),
     "combo_B": ("not_expiry_week + pullback_entry + low_vix_percentile", ("not_expiry_week", "pullback_entry", "low_vix_percentile")),
+    "combo_C": ("narrow_spread + premium_5_plus + not_expiry_week (the cost-cutting stack)", ("narrow_spread", "premium_5_plus", "not_expiry_week")),
+    "combo_D": ("trend_with_the_trade + volume_confirm + before_1300 (the confirmation stack)", ("trend_with_the_trade", "volume_confirm", "before_1300")),
 }
 
 
@@ -173,5 +179,8 @@ def evaluate(rows: Sequence[dict], holdout_from: str = HOLDOUT_FROM, reps: int =
     for name, entry in out["filters"].items():
         d, h = entry.get("development", {}), entry.get("holdout", {})
         entry["improves_both_periods"] = bool(d.get("improves_after_fdr") and h.get("improves_after_fdr"))
+        # the question "does it move the interval above zero": the kept trades' own 95 % range above zero in each period, and in both
+        entry["interval_above_zero"] = {"development": bool((d.get("ci_low") or -1) > 0), "holdout": bool((h.get("ci_low") or -1) > 0),
+                                        "both": bool((d.get("ci_low") or -1) > 0 and (h.get("ci_low") or -1) > 0)}
         entry["positive_net_both_periods"] = bool((d.get("mean_net_r_kept") or -1) > 0 and (h.get("mean_net_r_kept") or -1) > 0)
     return out
