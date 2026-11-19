@@ -43,8 +43,9 @@ def _unreadable(part: str, exc: BaseException) -> dict:
 class TradesView:
     def __init__(self, tracker, clock: Callable[[], datetime] | None = None,
                  monotonic: Callable[[], float] = time.monotonic, margins: BasketMargins | None = None,
-                 carry=None, orders=None):
+                 carry=None, orders=None, forwards=None):
         self.tracker = tracker
+        self.forwards = forwards   # T-3785: trades.option_forwards.ChainForwards (None: options priced off the spot at the rate, said)
         self.orders = orders   # T-4081: trades.order_history.OrderRecorder (None: no order-book note on the sync line)
         self.carry = carry   # T-3772: trades.carry_check.CarryCheck (None: no carry check served)
         # T-3397: each hedged pair's Kite basket margin, read in the background; its answer rebuilds the view
@@ -67,13 +68,12 @@ class TradesView:
         self._loop: asyncio.AbstractEventLoop | None = None
         self.task: asyncio.Future | None = None   # the last build started by a change
 
-    @staticmethod
-    def _with_copilot(item: dict, carry: Any, now: datetime) -> dict:
+    def _with_copilot(self, item: dict, carry: Any, now: datetime) -> dict:
         """The open row with its co-pilot block (T-3756 slice: trades/copilot.py, information only). A block that cannot be
         made leaves the row without one (logged), never without the row."""
         row = view_parts.open_row({**item, "carry_check": carry})
         try:
-            row["copilot"] = copilot.block(row, item, now)
+            row["copilot"] = copilot.block(row, item, now, forwards=self.forwards)
         except Exception:  # noqa: BLE001 - the row stays; the co-pilot says nothing rather than something wrong
             log.warning("copilot_block_failed id=%s", item.get("id"), exc_info=True)
             row["copilot"] = None

@@ -139,10 +139,11 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     from trades.order_history import OrderRecorder
     _orders = OrderRecorder(_repo, _personal.cfg)   # T-977: shares the personal sync's the server / Orchestrator settings
     from trades.trades_view import TradesView, trades_view_router
+    from trades.option_forwards import ChainForwards
     from trades.carry_check import CarryCheck
     from trades.strategy_workbench import ideas_event_risk as _event_read
     _carry = CarryCheck(_personal, events=_event_read)   # T-3772: the carry check, once a session at the carry time
-    _view = TradesView(_personal, carry=_carry, orders=_orders)   # owner 8 Nov 2026: the Trades page's one prepared read, rebuilt on change
+    _view = TradesView(_personal, carry=_carry, orders=_orders, forwards=ChainForwards())   # owner 8 Nov 2026: the Trades page's one prepared read, rebuilt on change
     _carry.on_built = lambda: _view.on_change("carry_check")
     _orders.on_books_changed = lambda: _view.on_change("order_book")   # T-4081: the sync line names an unread order book
     from trades.analytics_router import PreparedAnalytics, analytics_router
