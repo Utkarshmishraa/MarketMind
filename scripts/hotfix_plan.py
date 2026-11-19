@@ -373,16 +373,22 @@ def suite_of(test: str) -> str:
     return "."
 
 
+# T-4154 (19 Nov 2026): a route of a proxied service added, removed or renamed (its decorator line in the diff), or
+# the browser's route table itself changed
+ROUTE_LINE = re.compile(r"^[+-](?![+-])\s*@\w+\.(?:get|post|put|patch|delete|api_route|websocket)\(", re.M)
+ROUTE_TABLES = ("core/web/lib/front-door-routes.json", "core/web/lib/service-write-routes.js")
+
+
 def read_always(text: str) -> dict[str, list[str]]:
-    """tests/impact-always.txt: '<kind> <repo path>' lines (kinds safety, integrity, collector; '#' comments)."""
-    out: dict[str, list[str]] = {"safety": [], "integrity": [], "collector": []}
+    """tests/impact-always.txt: '<kind> <repo path>' lines (kinds safety, integrity, collector, routes; '#' comments)."""
+    out: dict[str, list[str]] = {"safety": [], "integrity": [], "collector": [], "routes": []}
     for raw in text.splitlines():
         line = re.sub(r"(^|\s)#.*$", "", raw).strip()
         if not line:
             continue
         kind, _, path = line.partition(" ")
         if kind not in out or not path.strip():
-            raise ValueError(f"{ALWAYS_FILE}: bad line {raw!r} (want '<safety|integrity|collector> <path>')")
+            raise ValueError(f"{ALWAYS_FILE}: bad line {raw!r} (want '<safety|integrity|collector|routes> <path>')")
         out[kind].append(path.strip())
     return out
 
@@ -450,6 +456,14 @@ def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str,
     web_changed: list[str] = []
     web_named: list[str] = []
 
+    readers: list[list[str]] = []
+
+    def web_readers() -> list[str]:
+        """The Python tests that build a path into the client (computed once, only when a client file changed)."""
+        if not readers:
+            readers.append([t for t in tests if "web" in texts.get(t, "")])
+        return readers[0]
+
     def whole(dir_prefix: str, why: str) -> None:
         hits = {t for t in tests if t.startswith(dir_prefix)}
         if hits:
@@ -466,6 +480,9 @@ def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str,
             continue
         if f.startswith("core/web/"):
             web_changed.append(f)
+            # T-4154 (nightly 18 Nov: tests/ops/test_t2681 failed on a route-table change no gate had run it for): a
+            # Python test may read a client file by path (front-door-routes.json, a stylesheet, a config): it runs too
+            chosen |= {t for t in web_readers() if _mentions(texts.get(t, ""), f)}
             continue
         if f.startswith("core/tests/") and f.endswith(".js"):
             if f in node_tests:   # a node test the change deleted is not run (29 Oct gate)
@@ -541,7 +558,8 @@ def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str,
     triggers = {"safety": True,
                 "integrity": bool(SCHEMA_SQL.search(diff or "")) or any(
                     not _is_test(c) and ("migrat" in c.lower() or c.lower().endswith(".sql")) for c in changed),
-                "collector": any(c.startswith(OWNED[s]) for c in changed for s in CAPTURE)}
+                "collector": any(c.startswith(OWNED[s]) for c in changed for s in CAPTURE),
+                "routes": bool(ROUTE_LINE.search(diff or "")) or any(c in ROUTE_TABLES for c in changed)}
     counts = {}
     for kind, paths in always.items():
         if not triggers[kind]:
