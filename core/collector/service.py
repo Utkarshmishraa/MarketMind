@@ -304,8 +304,9 @@ class Engine:
         try:   # T-2457: the day's ticks and closed 1-minute bars per minute, kept in the spool's day folder
             self.minute_counts = spool.MinuteCounts(root)
             # T-3536: the tick spool refuses writes below the engine's disk floor (data.disk.min_free_mb), counted
+            # T-3864: the spool's once-a-second fsync waits for the disk in its own thread, never on this event loop
             self.spool = spool.SpoolWriter(root, counts=self.minute_counts,
-                                           min_free_mb=self.cfg.data.disk.min_free_mb)
+                                           min_free_mb=self.cfg.data.disk.min_free_mb, background_sync=True)
         except Exception as exc:
             self.spool = None
             self._storage_failed(exc)
@@ -1846,7 +1847,9 @@ class Engine:
             signals=count_signals(self.signals_today()), cpu_guard=gpu_evidence(self.cfg.cpu.threads),
             warmup=dict(self.warmup), disk={**self.disk, "spool_mb": self._spool_mb(),
                                             "spool_refused_ticks": getattr(self.spool, "refused_disk", 0) or 0,
-                                            "spool_refusing": bool(getattr(self.spool, "refusing", lambda: False)())},
+                                            "spool_refusing": bool(getattr(self.spool, "refusing", lambda: False)()),
+                                            # T-3864: how long the disk took for the spool's fsyncs (a slow disk is seen)
+                                            "spool_fsync": getattr(self.spool, "sync_view", lambda: None)()},
             clock_skew_s=skew,
             indicator_backend=self.indicator_backend, store_error=self.store_error,
             gateway=getattr(self.gateway, "stats", None),
@@ -2273,7 +2276,12 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         if c is None:
             return _unavailable("engine disabled" if engine is None or engine.disabled else "collector not started")
         refused = c.want(wanted, tier=tier)
-        return {**c.watch_view(wanted), "refused": refused, "as_of": datetime.now(timezone.utc).isoformat()}
+        # T-3864: answered as ready JSON. Every value is a plain number, string, list or None (Collector._note_watch),
+        # so FastAPI's own conversion of the body (a Python walk over every field of up to 200 quotes) only cost time
+        # on the loop that also feeds the ticks: measured 3.5 ms a read against 0.4 ms (200 tokens, 79 KB), and
+        # market-data's readers come in bursts at the minute close with 0.3 s to spare. The bytes are the same.
+        return JSONResponse({**c.watch_view(wanted), "refused": refused,
+                             "as_of": datetime.now(timezone.utc).isoformat()})
 
     @app.post("/ticks/stream")
     async def ticks_stream(tokens: str = Query(default=""), heartbeat_s: float = Query(default=5.0, ge=0.5, le=30),
