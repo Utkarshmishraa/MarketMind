@@ -24,6 +24,12 @@ describe('relay allow-list', () => {
     expect(insightRelayPath(['tracker', 'dashboard'])).toBeNull();   // T-895: the paper-bot relay is removed with the bot
   });
 
+  it('passes an index whose name has digits (NIFTYNXT50, SENSEX50 never reached market-data before)', () => {
+    expect(insightRelayPath(['market', 'option-chain', 'NIFTYNXT50'])).toBe('/api/market/option-chain/NIFTYNXT50');
+    expect(insightRelayPath(['confluence', 'SENSEX50'], '?range=2')).toBe('/api/confluence/SENSEX50?range=2');
+    expect(insightRelayPath(['oi', 'analytics', '50NIFTY'])).toBeNull();   // still starts with a letter
+  });
+
   it('refuses write paths, unknown paths and traversal', () => {
     expect(insightRelayPath(['tracker', 'toggle'])).toBeNull();
     expect(insightRelayPath(['tracker', 'squareoff', 'T1'])).toBeNull();
