@@ -6,14 +6,18 @@ import {useEffect, useRef, useState} from 'react';
 import FactRows from '@/components/ui/FactRows';
 import {copyPlainText} from '@/lib/clipboard';
 import {usePairChannel} from '@/hooks/useChannelPair';
-import {CARD_ID, CARD_TITLE, INTRO, isPairAnswer, pairMessage, pairWords} from './channel-pair-model';
+import {CARD_ID, CARD_TITLE, INTRO, isPairAnswer, pairDetail, pairMessage, pairWords} from './channel-pair-model';
 
 const ANSWER_WAIT_MS = 2500;   // how long the page waits for the extension to answer before it says none did
 
+/** The drawer: what this is, and what to do at this step. */
+export function PairDetail({state, detail}) {
+  return <div data-testid="channel-pair-detail"><p className="ui-state">{INTRO}</p><p className="ui-state">{pairDetail(state, detail)}</p></div>;
+}
+
 export function PairBody({state, token, detail, onPair, onRotate, copyState, onCopy, shown, onShow}) {
   return <div data-testid="channel-pair" data-pair-state={state}>
-    <p className="ui-state">{INTRO}</p>
-    <p className="ui-state" role="status" data-testid="channel-pair-words">{pairWords(state, detail)}</p>
+    <p className="ui-state" role="status" data-testid="channel-pair-words">{pairWords(state)}</p>
     <p>
       <button type="button" className="ui-btn" data-control="channel-pair" disabled={state === 'making'} onClick={onPair}>Pair the channel extension</button>
       {token ? <button type="button" className="ui-btn" data-control="channel-pair-rotate" onClick={onRotate}>Make a new token</button> : null}
@@ -23,7 +27,7 @@ export function PairBody({state, token, detail, onPair, onRotate, copyState, onC
       <p>
         <button type="button" className="ui-btn" data-control="channel-token-show" aria-pressed={shown} onClick={onShow}>{shown ? 'Hide' : 'Show'}</button>
         <button type="button" className="ui-btn" data-control="channel-token-copy" data-copy-state={copyState} onClick={onCopy}>
-          {copyState === 'done' ? 'Copied' : copyState === 'manual' ? 'Copy failed: show it and copy by hand' : 'Copy'}</button>
+          {copyState === 'done' ? 'Copied' : copyState === 'manual' ? 'Copy failed: copy by hand' : 'Copy'}</button>
       </p>
     </> : null}
   </div>;
@@ -65,6 +69,6 @@ export function useChannelPair() {
 /** The grid card of System > Settings. */
 export function useChannelPairCard() {
   const pair = useChannelPair();
-  return {id: CARD_ID, title: CARD_TITLE, urgency: 'info', calm: true, body: <PairBody {...pair} />,
+  return {id: CARD_ID, title: CARD_TITLE, urgency: 'info', calm: true, body: <PairBody {...pair} />, detail: <PairDetail state={pair.state} detail={pair.detail} />,
     help: 'Pairs the Chrome extension that reads the one Telegram channel you open, with this app. Owner only.'};
 }

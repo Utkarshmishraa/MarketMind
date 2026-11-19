@@ -8,8 +8,8 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {middleware} from '../middleware.js';
 import {PEER_HEADER, PEER_LOCAL, PEER_OTHER} from '../lib/peer-trust.mjs';
 import {screenGuardHits} from '../lib/plain-words';
-import {PairBody} from '../components/system/ChannelPairCard';
-import {CARD_TITLE, INTRO, PAIR_ANSWER, PAIR_REQUEST, isPairAnswer, pairMessage, pairWords} from '../components/system/channel-pair-model';
+import {PairBody, PairDetail} from '../components/system/ChannelPairCard';
+import {CARD_TITLE, INTRO, PAIR_ANSWER, PAIR_REQUEST, isPairAnswer, pairDetail, pairMessage, pairWords} from '../components/system/channel-pair-model';
 
 const TOKEN = 'b'.repeat(64);
 const props = (over = {}) => ({state: 'idle', token: '', detail: '', shown: false, copyState: 'idle', onPair() {}, onRotate() {}, onCopy() {}, onShow() {}, ...over});
@@ -31,14 +31,16 @@ describe('T-4238 the pairing card', () => {
     expect(isPairAnswer(null, win)).toBe(false);
   });
 
-  it('says in plain words what happened at every step, and what to do when no extension answered', () => {
-    expect(pairWords('idle')).toMatch(/open the channel in web\.telegram\.org/);
-    expect(pairWords('waiting')).toMatch(/Waiting for the extension/);
-    expect(pairWords('paired')).toMatch(/Paired/);
-    expect(pairWords('unanswered')).toMatch(/Load unpacked/);
-    expect(pairWords('unanswered')).toMatch(/paste it in the extension/);
-    expect(pairWords('failed', 'View only from this device')).toBe('The token could not be made: View only from this device');
+  it('keeps the card face to a few words and puts the longer words in the drawer', () => {
+    for (const state of ['idle', 'making', 'waiting', 'paired', 'unanswered', 'failed']) expect(pairWords(state).split(/\s+/).length, state).toBeLessThanOrEqual(6);
+    expect(pairWords('paired')).toBe('Paired with the extension.');
+    expect(pairDetail('idle')).toMatch(/open the channel in web\.telegram\.org/);
+    expect(pairDetail('waiting')).toMatch(/offered to the extension/);
+    expect(pairDetail('unanswered')).toMatch(/Load unpacked/);
+    expect(pairDetail('unanswered')).toMatch(/paste it in the extension/);
+    expect(pairDetail('failed', 'View only from this device')).toBe('The token could not be made: View only from this device');
     expect(INTRO).toMatch(/not a Telegram login or key/);
+    expect(renderToStaticMarkup(<PairDetail state="idle" detail="" />)).toContain('made here, on first use');
     expect(CARD_TITLE).toBe('Pair the channel extension');
   });
 
