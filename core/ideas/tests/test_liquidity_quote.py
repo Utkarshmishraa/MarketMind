@@ -897,7 +897,12 @@ def test_t1566_outputs_are_identical_with_and_without_the_skipped_request(monkey
         factory = routed(new_calls, served=INDICES, **kw)
         known_list(monkeypatch, factory)
         new = quoted(contract, factory, symbol)
-        assert new == old, (symbol, kw)
+        # the stale reason carries the quote age in whole seconds from the clock ("3864124s old"): two reads a second apart
+        # differed (gate flake 20 Nov 2026), so the age digits are compared as one token; everything else must be identical
+        def same(block):
+            import json, re
+            return re.sub(r"\(\d+s old\)", "(Ns old)", json.dumps(block, sort_keys=True, default=str))
+        assert same(new) == same(old), (symbol, kw)
         asked = 0 if symbol == "RELIANCE" else 1
         assert len(chain_calls(old_calls, symbol)) == 1 and len(chain_calls(new_calls, symbol)) == asked
 
