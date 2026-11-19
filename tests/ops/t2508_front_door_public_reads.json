@@ -27,6 +27,7 @@
   "/api/broker/news",
   "/api/broker/news/{item_id}",
   "/api/broker/news/{item_id}/briefing",
+  "/api/broker/news/event-classes",
   "/api/broker/news/events/{event_id}",
   "/api/broker/news/exposure/{symbol}",
   "/api/broker/operations/batches",

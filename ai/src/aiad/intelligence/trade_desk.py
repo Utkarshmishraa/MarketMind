@@ -93,6 +93,15 @@ ASK_CONTRACT_RULES = (
 
 # T-3808 (owner 17 Nov: "tell me about target and sl" got an SBIN card): a question about the user's own open
 # positions and live ideas. The figures are the Trades page's; the model only explains them, briefly and cleanly.
+ASK_RECORD_RULES = (
+    " This question is about the user's own record: what their closed trades did, by kind. 'record' holds, per account, "
+    "each kind's trades, wins, losses, net_total (rupees after charges), avg_net, worst_loss, avg_hold_min and, only for a "
+    "kind with enough trades, win_rate; a kind under the reporting minimum has a note saying so and NO rate. In two to "
+    "four plain sentences say what the figures say, with figures exactly as given; for a kind with no win_rate say there "
+    "are not enough trades yet to read a rate, and never state or estimate one. Name the account when more than one is "
+    "given. It is the user's own past record, not advice and not a prediction. No headings, no labels, no list markers, "
+    "no numbers in brackets. Never say what to do."
+)
 ASK_OWN_RULES = (
     " This question is about the user's own open positions and live ideas. 'positions' holds each open position as the "
     "Trades page shows it: entry, now (price, its word and time), stop (the stop in force), target (the next target), "
@@ -190,6 +199,8 @@ def build_prompt(ctx: DeskContext, limit: int = PROMPT_CHARS) -> str:
     system = ASK_SYSTEM if ctx.evidence.get("purpose") == ASK_PURPOSE else SYSTEM   # T-2458: Ask's own prompt
     if system is ASK_SYSTEM and ctx.evidence.get("contract_question"):
         system = ASK_SYSTEM + ASK_CONTRACT_RULES
+    elif system is ASK_SYSTEM and ctx.evidence.get("record_question"):
+        system = ASK_SYSTEM + ASK_RECORD_RULES
     elif system is ASK_SYSTEM and ctx.evidence.get("own_question"):
         system = ASK_SYSTEM + ASK_OWN_RULES
     base = f"{system}\n\nQUESTION: {ctx.question.strip()}\n\n"

@@ -70,6 +70,8 @@ CLARIFY_ANSWER = {"available": True, "sentences": [], "citations": [], "sources"
 
 def needs_ai(card: dict[str, Any]) -> bool:
     """T-3808: a clarifying question, or a card about your own trades with nothing on it, has nothing to explain."""
+    if card.get("subject") == "record":   # T-3778: a record that could not be read (or is private) has nothing to explain
+        return bool((card.get("items") or {}).get("record", {}).get("available"))
     return not card.get("clarify") and not (card.get("subject") == "own" and not card.get("items"))
 
 
@@ -275,7 +277,7 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
                  news_fn=None, ask_fn=None, ask_stream_fn=None, today_fn=None, clock: Callable[[], float] = time.monotonic,
                  part_timeout: float = ASK_PART_TIMEOUT_S, tracker_url: str | None = None, positions_fn=None,
                  contract_quote_fn=None, stock_quote_fn=None, iv_history_fn=None, events_fn=None, known_root_fn=None,
-                 now_fn=None, model_cfg: dict | None = None, trades_view_fn=None) -> APIRouter:
+                 now_fn=None, model_cfg: dict | None = None, trades_view_fn=None, trades_record_fn=None) -> APIRouter:
     router = APIRouter()
     family_cache: dict[str, Any] = {}
     from ideas.read_flights import KeptAnswers
@@ -344,6 +346,35 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
             r = await client.get(f"{tracker_url.rstrip('/')}/api/trades/personal/view", params={"account": "both"})
         r.raise_for_status()
         return r.json()
+
+    async def trades_record() -> dict:
+        """T-3778: GET /api/trades/personal/record, your closed trades by kind (each account its own record), owner only."""
+        if trades_record_fn is not None:
+            return await trades_record_fn()
+        if not tracker_url:
+            raise RuntimeError("Trade Tracker URL not configured")
+        from ideas.loopback_url import service_client
+        async with service_client(ASK_CONTRACT_PART_S) as client:
+            r = await client.get(f"{tracker_url.rstrip('/')}/api/trades/personal/record", params={"account": "both"})
+        r.raise_for_status()
+        return r.json()
+
+    async def record_facts(owner: bool, day: str, at: datetime, started: float) -> dict[str, Any]:
+        """T-3778: a question about your own record: the figures are the trades service's record read, not the model's;
+        the model only words them (ai checks every figure against this card). Only the owner has a record to ask about."""
+        if not owner:
+            item = {"available": False, "private": True, "reason": ask_contract.PRIVATE_LINE}
+            return {"symbol": None, "subject": "record", "market_symbol": None, **card_head(day, at, started),
+                    "items": {"record": item}, "not_answered": ask_contract.PRIVATE_LINE}
+        body, err = await _part(trades_record, ASK_CONTRACT_PART_S, "your record")
+        part, why = ask_subject.record_part(body) if not err else (None, err)
+        card = {"symbol": None, "subject": "record", "market_symbol": None, **card_head(day, at, started), "items": {}}
+        if part is None:
+            card["items"] = {"record": missing(why)}
+            card["not_answered"] = f"Your record could not be read ({why})."
+        else:
+            card["items"] = {"record": part}
+        return card
 
     async def contract_quote(contract: dict) -> tuple[dict | None, str | None]:
         """One contract's quote through the one quote reader: the stream or cache at once, else one waiting read."""
@@ -570,6 +601,8 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
         note = None
         if not contract and question:   # T-3808: the subject the question gives, never a silent default
             named = ask_subject.named_symbol(question, known_root)
+            if ask_subject.asks_about_record(question):   # T-3778: your record by kind, before the open-trade levels
+                return await record_facts(owner, day, at, started)
             if ask_subject.asks_about_own(question):
                 card = await own_facts(named, asked, owner, day, at, started)
                 if card is not None:
