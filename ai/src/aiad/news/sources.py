@@ -66,6 +66,8 @@ STATIC_KEYWORD_MAP: list[tuple[str, str]] = [
     # when it is not.
     ("mahindra & mahindra financial services", "M&MFIN"), ("mahindra finance", "M&MFIN"),
     ("m&m financial services", "M&MFIN"), ("m&m finance", "M&MFIN"),
+    # T-4149 (19 Nov news batch): Kite abbreviates Max Healthcare Institute's name, so its stories matched nothing
+    ("max healthcare", "MAXHEALTH"),
     ("bajaj auto", "BAJAJ-AUTO"), ("bajaj finance", "BAJFINANCE"),
     ("sun pharma", "SUNPHARMA"), ("dr reddy", "DRREDDY"),
     ("cipla", "CIPLA"), ("ultratech", "ULTRACEMCO"),
@@ -123,7 +125,10 @@ OTHER_NAMES: list[str] = ["anand mahindra", "kotak mahindra", "sbi clerk", "sbi 
 # North Carolina's State Bureau of Investigation, seated in Raleigh). With one of them in the text the short name tags
 # nothing; the company's full name still does. Japan's SBI group is named by its own phrases in OTHER_NAMES instead,
 # because the bank's own stories name Japan too.
-NAME_ELSEWHERE: dict[str, list[str]] = {"sbi": ["samsung sdi", "north carolina", "raleigh"]}
+NAME_ELSEWHERE: dict[str, list[str]] = {"sbi": ["samsung sdi", "north carolina", "raleigh",
+                                                 # T-4149 ("SBI to Test Stablecoin": Japan's SBI Holdings, a crypto and
+                                                 # fintech group; the bank's own stories name none of these)
+                                                 "stablecoin", "xrp", "ripple"]}
 
 # Google India queries fallback (server market_config._DEFAULT_INDIA_QUERIES)
 DEFAULT_INDIA_QUERIES: list[str] = [

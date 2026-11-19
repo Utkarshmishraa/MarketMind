@@ -81,8 +81,8 @@ def load_capture(path: Path = BUDGET_FILE, env=None) -> dict[str, Any]:
     if not isinstance(body.get("capture"), dict):
         return {"enabled": False, "missing": True}
     capture = dict(body["capture"])
-    for key in ("defaults", "routes", "pages", "reads", "apiReads", "apiP95Ms"):
-        capture[key] = body.get(key) or ({} if key != "apiReads" else [])
+    for key in ("defaults", "routes", "pages", "reads", "apiReads", "kitePassThrough", "apiP95Ms"):
+        capture[key] = body.get(key) or ([] if key in ("apiReads", "kitePassThrough") else {})
     capture["enabled"] = switch_on(env)
     return capture
 
@@ -180,11 +180,14 @@ def read_budget(path: str, capture: dict) -> float:
 
 
 def api_budget(service: str, route: str, capture: dict) -> float:
-    """The apiReads entry of this service and route (its budgetMs), else apiP95Ms[service], else defaults.readMs."""
+    """The apiReads entry of this service and route (its budgetMs), else its kitePassThrough entry (T-4146: a route that
+    only passes a question on to Kite has its own measured budget), else apiP95Ms[service], else defaults.readMs."""
     name = BUDGET_SERVICES.get(service, service.lower())
-    for entry in capture.get("apiReads") or []:
-        if isinstance(entry, dict) and entry.get("service") == name and entry.get("route") == route                 and _number(entry.get("budgetMs")) is not None:
-            return _number(entry["budgetMs"])
+    for section in ("apiReads", "kitePassThrough"):
+        for entry in capture.get(section) or []:
+            if (isinstance(entry, dict) and entry.get("service") == name and entry.get("route") == route
+                    and _number(entry.get("budgetMs")) is not None):
+                return _number(entry["budgetMs"])
     own = _number((capture.get("apiP95Ms") or {}).get(name))
     return own if own is not None else read_budget(route, {"defaults": capture.get("defaults")})
 

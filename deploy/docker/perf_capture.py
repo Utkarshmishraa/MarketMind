@@ -121,15 +121,36 @@ def _first(row: dict, *keys):
     return None
 
 
+def _slow_items(body) -> list:
+    return body if isinstance(body, list) else next(
+        (body[k] for k in ("items", "rows", "slow") if isinstance(body, dict) and isinstance(body.get(k), list)), [])
+
+
+def over_day_keys(body) -> set[str]:
+    """T-4147 (19 Nov triage: 'Recovered: within budget for 24 h' was written while System > Slow pages still listed the key
+    over budget for the day): the keys of part A's rows that are over budget in the recent window OR over the day
+    (``over_recent`` / ``over_day``, the p95 rule of shared.observability.page_timing), however long (the 15 minutes of
+    ``slow_rows`` only start a ticket). A key listed here is not within budget: its recovery clock restarts."""
+    out = set()
+    for row in _slow_items(body):
+        if not isinstance(row, dict) or not (row.get("over_day") or row.get("over_recent")):
+            continue
+        kind = str(row.get("kind", "read")).lower()
+        kind = kind if kind in ("page", "api") else "read"
+        name = f"{row['service']} {row['route']}" if kind == "api" and row.get("service") and row.get("route") \
+            else _first(row, "name", "page", "read")
+        if name:
+            out.add({"page": f"[perf] {name} settled", "api": f"[perf] api {name}"}.get(kind, f"[perf] read {name}"))
+    return out
+
+
 def slow_rows(body, now: float) -> list[dict]:
     """Rows of part A's route over budget for SLOW_ROUTE_OVER_S, as probe-style over rows. Accepted row fields: kind
     (page | read | api), name (or page / read; for api: service + route), ms (or p95_ms / latest_ms), budget_ms (or
     budgetMs), and over_since (ISO) or over_s (seconds over budget). Keys match the probe's: "[perf] <page> settled",
     "[perf] read <name>", "[perf] api <service> <route>"."""
-    rows = body if isinstance(body, list) else next(
-        (body[k] for k in ("items", "rows", "slow") if isinstance(body, dict) and isinstance(body.get(k), list)), [])
     out = []
-    for row in rows:
+    for row in _slow_items(body):
         if not isinstance(row, dict):
             continue
         kind = str(row.get("kind", "read")).lower()
@@ -345,6 +366,9 @@ def perf_step(conf: dict, state_dir: Path, probe_dir: Path, root: Path, now: flo
         state["slow_read_at"] = _iso(now)
         body = slow_reader(port)
         if body is not None:
+            for k in over_day_keys(body):   # T-4147: over budget for the day is not 'within budget': restart its 24 h clock
+                if k in (state.get("tickets") or {}):
+                    state["tickets"][k]["last_over_at"] = _iso(now)
             seen = {r["key"] for r in over}
             slow = slow_rows(body, now)
             seen_over |= {r["key"] for r in slow}

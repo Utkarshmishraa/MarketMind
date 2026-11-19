@@ -973,6 +973,10 @@ services:
       HOME: /tmp
       PYTHONDONTWRITEBYTECODE: "1"
       AIAD_DATA_DIR: /var/lib/aiad
+      # T-4161 / T-4174 (19 Nov 2026): SQLite sorts that do not fit in memory spill to temporary files; the root
+      # filesystem is read-only and /tmp is a 64 MB memory disk, so a long news window failed with "database or disk is
+      # full". The temporary files go to the ai data volume instead (the news read also no longer sorts, T-4161).
+      SQLITE_TMPDIR: /var/lib/aiad
       AIAD_BIND_HOST: 0.0.0.0
       AIAD_SERVICE_HOST: ai
       AIAD_MIA_URL: http://ideas:8001   # T-1881: without it the evidence intake asked 127.0.0.1 (the ai container itself)

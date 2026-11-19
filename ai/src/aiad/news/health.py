@@ -23,6 +23,7 @@ TABLE = """
 PUBLISHER_STALE_SECONDS = 6 * 3600   # publisher feeds rotate through the batch, so they have no fixed cadence
 ERROR_HISTORY = 20                   # T-3611: failures kept per source (the view shows the newest SHOWN_ERRORS)
 SHOWN_ERRORS = 5
+HOLD_WORDS = "not asked:"             # T-4234: how collector.fetch words a run that left the site alone (ON_HOLD)
 
 
 def ensure(conn: sqlite3.Connection) -> None:
@@ -59,9 +60,13 @@ def record(conn: sqlite3.Connection, stats: list[dict], now: datetime) -> None:
                              "consecutive_errors = consecutive_errors + 1, items_last = 0 WHERE source_id = ?",
                              (s.get("name") or s["source_id"], at, str(s.get("error") or "fetch failed")[:220], at,
                               s["source_id"]))
-                # T-3611: the error history, the newest ERROR_HISTORY kept per source
-                conn.execute("INSERT INTO news_source_errors VALUES (?, ?, ?)",
-                             (s["source_id"], at, str(s.get("error") or "fetch failed")[:220]))
+                # T-3611: the error history, the newest ERROR_HISTORY kept per source. T-4234: a run that did not ask the
+                # site (ON_HOLD: it asked us to wait) is one more line of the same wait, not a new failure each cadence
+                last = conn.execute("SELECT error FROM news_source_errors WHERE source_id = ? ORDER BY at DESC, rowid DESC "
+                                    "LIMIT 1", (s["source_id"],)).fetchone()
+                if not (s.get("kind") == "ON_HOLD" and last and str(last[0]).startswith(HOLD_WORDS)):
+                    conn.execute("INSERT INTO news_source_errors VALUES (?, ?, ?)",
+                                 (s["source_id"], at, str(s.get("error") or "fetch failed")[:220]))
                 conn.execute("DELETE FROM news_source_errors WHERE source_id = ? AND rowid NOT IN (SELECT rowid FROM "
                              "news_source_errors WHERE source_id = ? ORDER BY at DESC, rowid DESC LIMIT ?)",
                              (s["source_id"], s["source_id"], ERROR_HISTORY))

@@ -542,21 +542,33 @@ class KiteClient:
                     return first_429
                 raise
             slot = (account, family)
+            others = [k for k in keys if k[0] != account]
+            moved = False
             self._waiting[slot] = self._waiting.get(slot, 0) + 1
             try:
                 try:
                     await self._rest(family, account)
                     r = await self._send_on(account, api_key, token, fingerprint, path, params, family, lane, send)
-                except KiteError:
-                    if first_429 is None:
+                except KiteError as exc:
+                    if first_429 is not None:
+                        return first_429                # the retry could not be sent (resting key, busy queue): RATE_LIMITED
+                    if exc.status == "TOKEN_EXPIRED" and others and self._is_rejected(fingerprint):
+                        moved = True                    # T-4160: this key's token was rejected while the read queued
+                    else:
                         raise
-                    return first_429                    # the retry could not be sent (resting key, busy queue): RATE_LIMITED
             finally:
                 self._waiting[slot] -= 1
                 # T-3858: a re-try of a rejected token is over (answered or not): its answer says what the token is
                 # now (a 403 TokenException starts a new window below or in _answer; a 200 forgets the rejection)
                 self._rechecks.pop(fingerprint, None)
-            others = [k for k in keys if k[0] != account]
+            if moved:
+                # T-4160 (19 Nov accounts batch): a read that waited for its slot behind the call that got the 403 was
+                # answered TOKEN_EXPIRED by the at-once skip (G3 #6) though the other logged-in key could read it; it is
+                # handed on exactly as the read that met the 403 is (below): one key, the other key reads it
+                self._count_spill(account)
+                self._note_http(family, "resent")
+                keys = others
+                continue
             if r.status_code == 429:                     # T-3408: every 429 counted on its key
                 self._note_http(family, "http_429")
                 self.rate_limited_by_account[account] = self.rate_limited_by_account.get(account, 0) + 1

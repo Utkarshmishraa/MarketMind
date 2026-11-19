@@ -41,7 +41,7 @@ export function moveWhyShort(reason?: string | null): string {
 }
 
 /** `session`: the closed session the move belongs to ("Fri 6 Nov"), empty for today's; `reason`: why it is not known. */
-export interface StockMove {pct: number | null; text: string; session?: string; reason?: string}
+export interface StockMove {pct: number | null; text: string; session?: string; reason?: string; /** T-3881: the close is the session's last recorded minute bar, not the exchange's own close */ fromMinutes?: boolean}
 /** `note`: the plain line of a symbol of yours with no story (it was checked, or why it could not be). */
 export interface SymbolRow {symbol: string; tie: Tie; ties: Tie[]; why: string; move: StockMove; stories: StoryView[]; newestAt: string | null; india: boolean; note?: string;
   /** owner 16 Nov 2026: list articles that only mention this stock ("also mentioned in"), never its stories */
@@ -122,7 +122,7 @@ export const moveText = (pct: number | null | undefined, session = ''): string =
   return t ? `${t} ${session ? `on ${session}` : 'today'}` : MOVE_UNAVAILABLE;
 };
 
-export interface MoveNote {session?: string; reason?: string}
+export interface MoveNote {session?: string; reason?: string; fromMinutes?: boolean}
 export interface MoveFactsInput {
   holdingRows?: ReadonlyArray<unknown> | null;
   /** the batched price read (GET /zerodha/live-prices) and the symbols it was asked for */
@@ -153,7 +153,7 @@ export function moveFacts({holdingRows, prices, asked = [], priceFailed = false,
     const sym = String(raw?.symbol || '').toUpperCase();
     if (!sym) continue;
     if (moves.has(sym)) {
-      if (raw.priceBasis === 'DAY_CLOSE') notes.set(sym, {session: istDateWeekday(raw.priceAsOf) || lastSession});
+      if (raw.priceBasis === 'DAY_CLOSE') notes.set(sym, {session: istDateWeekday(raw.priceAsOf) || lastSession, ...(raw.closeFrom === 'MINUTE_BARS' ? {fromMinutes: true} : {})});
     } else {
       notes.set(sym, {reason: Number(raw.ltp) > 0
         ? `Only a stored price of ${sym} is at hand, with no earlier close to compare it with.`
@@ -231,7 +231,7 @@ function rowOf(symbol: string, list: ReadonlyArray<StoryView>, mine: Mine): Symb
   const reason = note.reason || (tie === 'other' ? OTHER_NOT_PRICED : `The price of ${symbol} has not been read yet.`);
   return {symbol, tie, ties: ties.length ? ties : ['other'], why: ties.length === 2 && ties[0] === 'position' && ties[1] === 'holding'
     ? `You hold ${symbol} and have an open position in it` : WHY[tie](symbol),
-  move: {pct, text: moveText(pct, note.session), session: note.session || '', reason: pct === null ? reason : ''},
+  move: {pct, text: moveText(pct, note.session), session: note.session || '', reason: pct === null ? reason : '', ...(pct !== null && note.fromMinutes ? {fromMinutes: true} : {})},
   stories: sorted, newestAt: sorted[0]?.publishedAt || null, india: sorted.some((s) => s.india)};
 }
 

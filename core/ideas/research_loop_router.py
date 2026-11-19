@@ -1,6 +1,7 @@
 """T-2733: the research loop's read and the owner's decisions on its candidates (ideas/research_loop.py).
 
 GET  /api/ideas/research-loop                                    last night's run, report, drift, candidates, versions
+GET  /api/ideas/research-loop?only=fired                         the research rules fired last session only (Charts rail, T-4147)
 POST /api/ideas/research-loop/candidates/{candidate_id}/approve  apply a CANDIDATE as a new versioned config (owner)
 POST /api/ideas/research-loop/candidates/{candidate_id}/reject   record the owner's rejection (owner)
 POST /api/ideas/research-loop/configs/{family}/{side}/rollback   restore the version before the one in force (owner)
@@ -16,8 +17,9 @@ import asyncio
 import logging
 import math
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import APIRouter, Body, HTTPException, Path as PathParam, Request, Response
+from fastapi import APIRouter, Body, HTTPException, Path as PathParam, Query, Request, Response
 
 from ideas import research_loop
 from ideas.paper_ledger import PaperLedger, ledger_path
@@ -56,7 +58,15 @@ def build_router(repo, trading_db: "str | Path", ledger: PaperLedger | None = No
         return json_body(research_loop.view(repo, store)).body
 
     @router.get("/api/ideas/research-loop")
-    async def research_loop_view():
+    async def research_loop_view(only: Annotated[str | None, Query(pattern="^fired$")] = None):
+        """The whole view; ``?only=fired`` (T-4147): the research rules fired in the last session only (the Charts rail's
+        list), a few KB instead of the 4.9 MB view."""
+        if only == "fired":
+            try:
+                return await asyncio.to_thread(research_loop.fired_view)
+            except Exception as exc:
+                _log.warning("research_loop_fired_failed error=%s", type(exc).__name__)
+                raise HTTPException(503, "Research signals unavailable; check Operations.") from exc
         try:
             soft = await asyncio.to_thread(lambda: file_stamp(*research_loop.input_files(store)))
             _how, raw = await kept.read("view", (clk.today().isoformat(), writes[0]), soft,

@@ -26,7 +26,7 @@
 - 19 Nov 09:09 IST · `a85f0aa3` · partial: deployed web, broker, ideas, trades, market-data, jobs, ai; waiting for after the session: collector; collector drift (2): core/config/mood.yaml, core/config/ui · collector at a85f0aa3; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (91):
+**Open P0/P1 tickets** (94):
 
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
 - T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
@@ -53,7 +53,7 @@
 - T-3750 P1 (todo): Pre-market and after-close briefs on Home and News, scored at the close
 - T-3753 P1 (todo): Owner hand-over: one current runbook page, local development from VS Code on replay data, an architecture wal…
 - T-3754 P1 (todo): Production gate record: two clean weeks of sessions, the readiness checklist all PASS, a final outside review
-- … and 66 more (Development page)
+- … and 69 more (Development page)
 
 **Waits on the owner** (11; the Development page's Needs you rule):
 
@@ -69,7 +69,7 @@
 - T-4083 (todo): D: drive: nightly compaction while the stack rests, hourly disk-file samples, agent test copies out of the vh…
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 
-**In-session checks pending** (83; open tickets whose notes say Monday or in session):
+**In-session checks pending** (82; open tickets whose notes say Monday or in session):
 
 - T-3734 (todo): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
 - T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
@@ -95,8 +95,8 @@
 - T-3864 (in review): The collector stops answering for a moment at bar closes: quote and chart reads fall back to Kite REST (108 t…
 - T-3865 (todo): Ideas refresh is slow all session (82 times over its 1 s target, worst 9.3 s in session)
 - T-3866 (todo): System page 'Server errors' read times out 15 times today (2 s budget, real reads 5-11 s)
-- T-3870 (todo): Broker reads lose their source while ideas restarts (News watch list) and the Kite gateway shadow fails witho…
-- … and 58 more (Development page)
+- T-3870 (in review): Broker reads lose their source while ideas restarts (News watch list) and the Kite gateway shadow fails witho…
+- … and 57 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in

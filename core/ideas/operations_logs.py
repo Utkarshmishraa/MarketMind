@@ -145,8 +145,12 @@ def _redacted(value: Any) -> Any:
     return redact_text(value, 4000) if isinstance(value, str) else value
 
 
-def store_rows(conn, start: datetime, end: datetime, scan: int = SCAN_MAX) -> tuple[list[dict], bool]:
-    """The log rows of the window from operational_events, newest first; True when the scan cap was reached."""
+def store_rows(conn, start: datetime, end: datetime, scan: int = SCAN_MAX,
+               deferred: dict | None = None) -> tuple[list[dict], bool]:
+    """The log rows of the window from operational_events, newest first; True when the scan cap was reached.
+    T-4147: with ``deferred`` (a dict) the rows carry no ``words`` yet: each row's (event, raw data) is put there under
+    ``id(row)`` for ``read`` to turn into words once the row is known to be shown (the wording and the redaction of
+    20,000 rows were most of a 6-hour search's 17 s on the live app)."""
     rows = conn.execute(
         "SELECT payload FROM operational_events WHERE timestamp >= ? AND timestamp < ?"
         f" AND event NOT IN ({','.join('?' * len(_SKIP_EVENTS))})"
@@ -166,10 +170,14 @@ def store_rows(conn, start: datetime, end: datetime, scan: int = SCAN_MAX) -> tu
             continue
         program = str(record.get("service") or "")
         rest = {k: v for k, v in data.items() if k not in ("message", "level", "logger")}
-        out.append({"id": record.get("event_id"), "at": record.get("timestamp"), "kind": "log",
-                    "service": SERVICE_OF.get(program, program.lower() or "unknown"), "program": program,
-                    "level": level, "event": event, "message": _message(event, data), "words": words_of(event, data),
-                    "logger": data.get("logger"), "request_id": record.get("request_id"), "data": rest})
+        row = {"id": record.get("event_id"), "at": record.get("timestamp"), "kind": "log",
+               "service": SERVICE_OF.get(program, program.lower() or "unknown"), "program": program,
+               "level": level, "event": event, "message": _message(event, data),
+               "words": words_of(event, data) if deferred is None else None,
+               "logger": data.get("logger"), "request_id": record.get("request_id"), "data": rest}
+        if deferred is not None:
+            deferred[id(row)] = (event, data)
+        out.append(row)
     return out, len(rows) > scan
 
 
@@ -284,11 +292,25 @@ def _matches(row: dict, services: set[str] | None, min_rank: int | None, query: 
         return False
     if min_rank is not None and _RANK[row["level"]] < min_rank:
         return False
-    if query:
-        text = " ".join(str(row.get(k) or "") for k in ("event", "message", "logger", "service", "program")).lower()
-        if query not in text and query not in json.dumps(row.get("data"), default=str).lower():
-            return False
-    return True
+    return not query or _query_hit(row, query)
+
+
+def _query_hit(row: dict, query: str) -> bool:
+    """The search text of a row: its event, message, logger, service, program and data (lower case)."""
+    text = " ".join(str(row.get(k) or "") for k in ("event", "message", "logger", "service", "program")).lower()
+    return query in text or query in json.dumps(row.get("data"), default=str).lower()
+
+
+# T-4147: the search runs on the REDACTED row (a secret is never found by its own text), but redacting every row of the
+# window is the cost; redaction only replaces text with these markers, so a query free of marker text cannot match a
+# redacted row that its raw row did not match, and the raw row is the cheap test that decides which rows to redact.
+_MARKER_WORDS = ("redacted", "truncated", "chars")
+
+
+def _raw_prefilter_ok(query: str) -> bool:
+    """True when a raw row that does not hold ``query`` cannot hold it after redaction (the query holds no marker text)."""
+    return not (any(c in query for c in "[].") or any(query in word for word in _MARKER_WORDS)
+                or query.replace(" ", "").isdigit())
 
 
 # T-3477 (owner 13 Nov 2026: "i want entire day log to stay so i can check them as and when i am free"): the host
@@ -402,31 +424,59 @@ def read(connect: Callable, state_dir: Path, *, service: str | None = None, leve
     services = {s.strip().lower() for s in (service or "").split(",") if s.strip()} or None
     query = (q or "").strip().lower()[:200] or None
     limit = max(1, min(int(limit), MAX_LIMIT))
+    deferred: dict = {}     # T-4147: id(stored row) -> (event, raw data): wording and redaction come once a row is known to be shown
     with connect() as conn:
-        rows, truncated = store_rows(conn, start, end, scan)
-        rows += restart_rows(conn, start, end, state_dir)
-    rows += incident_rows(state_dir, start, end) + deploy_rows(state_dir, start, end)
+        stored, truncated = store_rows(conn, start, end, scan, deferred)
+        extra = restart_rows(conn, start, end, state_dir)
+    extra += incident_rows(state_dir, start, end) + deploy_rows(state_dir, start, end)
+    rows = stored + [_redacted(r) for r in extra]    # restarts, incidents and deploys are few
     rows.sort(key=lambda r: r["at"] or "", reverse=True)
-    rows = [_redacted(r) for r in rows]
     for row in rows:
-        row["owner_level"] = row_owner_level(row)
+        row["owner_level"] = row_owner_level(row)    # the level is stored beside the row, never inside redacted text
     # review 17 Nov (S7): one vocabulary on the page: counts and the pinned card by the three owner levels
     counts: dict[str, dict[str, int]] = {name: {} for name in SERVICES}
     for row in rows:
         per = counts.setdefault(row["service"], {})
         per[row["owner_level"]] = per.get(row["owner_level"], 0) + 1
     min_rank = _RANK[min_level] if min_level else None
-    shown = [r for r in rows if _matches(r, services, min_rank, query) and at_least(r["owner_level"], owner_min)]
+    prefilter = bool(query) and _raw_prefilter_ok(query)
+    kept: dict[int, dict] = {}
+
+    def redacted(row: dict) -> dict:
+        if id(row) not in deferred:
+            return row
+        if id(row) not in kept:
+            kept[id(row)] = _redacted(row)
+        return kept[id(row)]
+
+    def found(row: dict) -> bool:
+        """The search runs on the redacted row; the raw row decides first which rows are worth redacting."""
+        if not query:
+            return True
+        if id(row) in deferred and prefilter and not _query_hit(row, query):
+            return False
+        return _query_hit(redacted(row), query)
+
+    def finish(row: dict) -> dict:
+        out = redacted(row)
+        held = deferred.get(id(row))
+        if held is not None and out.get("words") is None:
+            out = kept[id(row)] = {**out, "words": words_of(*held)}
+        return out
+    shown = [r for r in rows if _matches(r, services, min_rank, None) and at_least(r["owner_level"], owner_min) and found(r)]
     alerts = [r for r in rows if r["owner_level"] == "ALERT" and r["kind"] != "incident"
-              and _matches(r, services, None, query)]
-    incidents = [r for r in rows if r["kind"] == "incident" and _matches(r, services, None, query)]
+              and _matches(r, services, None, None) and found(r)]
+    incidents = [r for r in rows if r["kind"] == "incident" and _matches(r, services, None, None) and found(r)]
+    items = [finish(r) for r in shown[:limit]]
+    alerts_out = [finish(r) for r in alerts[:PINNED_MAX]]
+    incidents_out = [finish(r) for r in incidents[:PINNED_MAX]]
     return {"generated_at": now.isoformat(),
             "window": {"since": start.isoformat(), "until": end.isoformat(), "label": label},
             "filters": {"service": sorted(services) if services else None, "level": owner_min or min_level, "q": query,
                         "limit": limit},
-            "items": shown[:limit], "matched": len(shown),
-            "pinned": {"alerts": alerts[:PINNED_MAX], "alerts_total": len(alerts),
-                       "incidents": incidents[:PINNED_MAX], "incidents_total": len(incidents),
+            "items": items, "matched": len(shown),
+            "pinned": {"alerts": alerts_out, "alerts_total": len(alerts),
+                       "incidents": incidents_out, "incidents_total": len(incidents),
                        # T-3807: the watchdog's incidents that handed over to a human (the rest it dealt with itself)
                        "incidents_need_you": sum(1 for r in incidents if (r.get("data") or {}).get("needs_you"))},
             "counts": counts, "levels": list(OWNER_LEVELS), "services": list(counts),
