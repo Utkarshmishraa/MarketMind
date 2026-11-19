@@ -696,6 +696,9 @@ class ViewsMixin:
                             "traded": e["price"], "level": event_level(e),
                             "message": e["message"], "latency_seconds": e.get("latency_seconds"),
                             "summary": e.get("summary"),   # T-2792: "Targets updated 10:45 · T2 627.90 → 640.10"
+                            # T-3922: did this event ring (position_state.decide)? False = kept quiet on purpose (a
+                            # further target, a repeat): the Trades alerts card lists those too. None: recorded before
+                            "sounds": (e.get("alert") or {}).get("sounds") if isinstance(e.get("alert"), dict) else None,
                             "retired": e["event_type"] in retired,
                             "retired_label": "retired rule" if e["event_type"] in retired else None,
                             # T-2794: the opened event says the entry the page uses (the average now), labelled

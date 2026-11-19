@@ -98,7 +98,7 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
   const pullback = selected?.kind === 'open' ? [{id: 'pullback', title: 'Pullback read', chip: <Chip tone="info">AI</Chip>,
     body: <PullbackRead positionId={selected.row.id} />}] : [];
   // owner 13 Nov 2026: Alerts on your trades sits right below the Pullback read (was at the foot of the list)
-  const alerts = {id: 'alerts', title: 'Alerts on your trades', body: <div data-testid="list-alerts"><TradeAlerts now={now} /></div>};
+  const alerts = {id: 'alerts', title: 'Alerts on your trades', body: <div data-testid="list-alerts"><TradeAlerts now={now} quiet={parts.quiet} /></div>};   // T-3922: + the quiet targets
   // T-3528: the whole book's risk (net Greeks, stress, margin, hedge effect), information only, under the alerts
   const risk = {id: 'portfolio-risk', title: 'Portfolio risk', body: <PortfolioRisk />};
   // owner 15 Nov 2026: the chance to recover by expiry of the selected open position (owner's own read: the workbench)

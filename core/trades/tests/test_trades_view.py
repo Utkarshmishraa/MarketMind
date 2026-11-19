@@ -185,7 +185,7 @@ def test_the_route_serves_memory_and_since_sends_only_changed_parts():
     t, view = make()
     client = app_of(view)
     first = client.get("/api/trades/personal/view")
-    assert first.status_code == 200 and first.json()["full"] and set(first.json()["parts"]) == {"open", "totals", "closed", "kite", "sync", "results", "notes", "gtt"}
+    assert first.status_code == 200 and first.json()["full"] and set(first.json()["parts"]) == {"open", "totals", "closed", "kite", "sync", "results", "notes", "gtt", "quiet"}   # T-3922: + the quiet targets
     rev = first.json()["rev"]
     for _ in range(5):
         assert client.get("/api/trades/personal/view").status_code == 200
