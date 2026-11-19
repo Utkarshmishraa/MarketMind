@@ -686,6 +686,7 @@ class HistoryDays:
         self._quiet = quiet or shared.session.no_bar_since  # now -> the close no bar has opened since, or None (T-3033)
         self._pieces: OrderedDict[tuple, Piece] = OrderedDict()     # (token, interval, oi, day) -> Piece
         self._candles = 0
+        self.pressure_candles: int | None = None   # T-4043: the governor's lower cap while memory is short
         self.max_batch_candles = max_batch_candles
         self._batch: OrderedDict[tuple, int] = OrderedDict()        # T-2983: keys held for batch callers -> candles
         self._batch_candles = 0
@@ -777,6 +778,44 @@ class HistoryDays:
             return
         await disk.run(disk.convert_to_incremental)
 
+    def _candle_cap(self) -> int:
+        """The candles the main pool may hold now: its bound, or the lower cap the memory governor set under pressure."""
+        return self.max_memory_candles if self.pressure_candles is None else min(self.max_memory_candles, self.pressure_candles)
+
+    def relax(self) -> None:
+        """The memory pressure is over: the main pool may hold its bound again."""
+        self.pressure_candles = None
+
+    def shed(self, keep: float) -> int:
+        """T-4043: the memory governor's relief (market_data.memory_budget.govern), on the event loop: what is held now
+        is cut to ``keep`` (0-1) of itself, least recently used first (bars, exact windows, empty days, the 'looked up
+        on disk' keys). Every piece is still on disk (or one Kite read away): no answer changes. Returns the candles
+        released."""
+        before = self._candles + self._exact_candles
+        target = int(self._candles * keep)
+        self.pressure_candles = max(1, target)       # and no more than this until relax(): a reader would refill it
+        while self._candles > target and len(self._pieces) > 1:
+            gone_key, gone = self._pieces.popitem(last=False)
+            self._candles -= len(gone.candles)
+            self._empties.pop(gone_key, None)
+            self._unbatch(gone_key)
+            self._loaded.discard(gone_key)
+            self.counters["memory_evicted"] += 1
+        target = int(len(self._empties) * keep)
+        while len(self._empties) > target:
+            gone_key = next(iter(self._empties))
+            self._empties.pop(gone_key)
+            self._pieces.pop(gone_key, None)
+            self._unbatch(gone_key)
+            self._loaded.discard(gone_key)
+            self.counters["memory_evicted"] += 1
+        target = int(self._exact_candles * keep)
+        while self._exact and self._exact_candles > target:
+            self._exact_drop(next(iter(self._exact)))
+            self.counters["exact_evicted"] += 1
+        self._loaded.clear()
+        return before - (self._candles + self._exact_candles)
+
     # -- memory -----------------------------------------------------------------------------------------------------
     def _unbatch(self, key: tuple) -> None:
         n = self._batch.pop(key, None)
@@ -808,7 +847,7 @@ class HistoryDays:
                 self._empties.pop(gone_key, None)
                 self._loaded.discard(gone_key)      # still on disk: the next read loads it back
                 self.counters["batch_evicted"] += 1
-        while self._candles > self.max_memory_candles and len(self._pieces) > 1:
+        while self._candles > self._candle_cap() and len(self._pieces) > 1:
             gone_key, gone = self._pieces.popitem(last=False)
             self._candles -= len(gone.candles)
             self._empties.pop(gone_key, None)

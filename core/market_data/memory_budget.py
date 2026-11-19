@@ -9,8 +9,12 @@ estimated MB from these weights, so the System page can show what holds the memo
 """
 from __future__ import annotations
 
+import asyncio
 import logging
-from datetime import date
+import sqlite3
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime
 
 from shared import memory_trim
 
@@ -39,6 +43,28 @@ INSTRUMENT_ROWS_BUDGET = 150_000
 # The caps' total plus the baseline may use at most this share of the container limit: the rest is glibc's free-but-held
 # pages (memory_trim), request bodies in flight and Python's own overhead. UNCALIBRATED technical bound.
 FIT_SHARE = 0.85
+# T-4043 (live 19 Nov, build a85f0aa3: 301 MB at 09:04 -> 473 MB at 13:05 of 640, +60 MB an hour with no plateau, 493 MB
+# resident at 13:16, while every cache was inside its own cap): the caps' 503 MB left 137 MB for everything the caps do not
+# see, and SQLite's page caches alone took up to 58 MB of that (measured: 26 worker threads, each with its own
+# connection and a page cache of up to 2 MB, 58.4 MB by SQLite's own counter; the pool is min(32, host CPUs + 4) threads,
+# 26 on the 22-CPU VM). The caps' sum is a design total, not a reading, so three more rules hold the process in:
+# 1. SQLite's soft heap limit (``limit_sqlite_heap``): ALL SQLite memory in the process together stays at this size
+#    (measured on the same load: 16.0 MB, the resident set 142 -> 110 MB); a page evicted is read again from the file.
+SQLITE_HEAP_MB = 16
+# 2. The worker pool behind ``asyncio.to_thread`` is pinned (as ideas pinned its own, T-2943): no longer the host's CPU count.
+WORKER_THREADS = 16
+# 3. The governor (``govern``): the measured resident set at or over SHED_SHARE of the container limit makes every cache
+#    that can be rebuilt (held day rows, history bars) drop to SHED_KEEP of its cap, then free memory goes back to the
+#    system; at most one shed per SHED_COOLDOWN_S. UNCALIBRATED technical bounds, no trading value; the share leaves
+#    the headroom a minute of reads needs.
+SHED_SHARE = 0.80
+RELAX_SHARE = 0.65   # under this share the caches may fill to their caps again
+SHED_KEEP = 0.5
+SHED_EVERY_S = 60.0
+SHED_COOLDOWN_S = 180.0
+CGROUP_LIMIT_FILES = ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes")
+# What the governor did since start, for /health ``memory.governor`` (keys starting with _ are private).
+GOVERNOR: dict = {"sheds": 0, "last_shed": None, "released_mb": 0.0, "last_rss_mb": None, "limit_mb": None, "_at": None}
 
 
 def _caps() -> dict[str, int]:
@@ -57,10 +83,99 @@ def _caps() -> dict[str, int]:
 
 
 def budget_mb() -> dict:
-    """Each cache's cap x its measured weight, MB, and the total with the baseline."""
+    """Each cache's cap x its measured weight, MB, and the total with the baseline and SQLite's heap limit."""
     caps = _caps()
     per = {name: round(caps[name] * BYTES_PER_ENTRY[name] / 1e6, 1) for name in caps}
-    return {"caches": per, "baseline_mb": BASELINE_MB, "total_mb": round(BASELINE_MB + sum(per.values()), 1)}
+    return {"caches": per, "baseline_mb": BASELINE_MB, "sqlite_heap_mb": SQLITE_HEAP_MB,
+            "total_mb": round(BASELINE_MB + SQLITE_HEAP_MB + sum(per.values()), 1)}
+
+
+def limit_sqlite_heap(mb: float = SQLITE_HEAP_MB) -> int:
+    """T-4043: SQLite's soft heap limit for the whole process (``PRAGMA soft_heap_limit``,
+    https://sqlite.org/pragma.html#pragma_soft_heap_limit: global, not per connection): past it SQLite frees page
+    caches of idle connections. Returns the limit now in force, bytes (0 = none). Never raises."""
+    try:
+        conn = sqlite3.connect(":memory:")
+        try:
+            conn.execute(f"PRAGMA soft_heap_limit = {int(mb * 1e6)}").fetchall()
+            return int(conn.execute("PRAGMA soft_heap_limit").fetchone()[0])
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return 0
+
+
+def pin_worker_threads(threads: int = WORKER_THREADS) -> None:
+    """T-4043: the pool behind ``asyncio.to_thread`` for the running loop is ``threads`` wide whatever the host's CPU
+    count (the loop's shutdown closes it)."""
+    asyncio.get_running_loop().set_default_executor(
+        ThreadPoolExecutor(max_workers=threads, thread_name_prefix="market-data-worker"))
+
+
+def container_limit_mb(paths=CGROUP_LIMIT_FILES) -> float | None:
+    """The container's memory limit, MB (cgroup v2 / v1); None when there is none or it cannot be read."""
+    for path in paths:
+        try:
+            with open(path, encoding="ascii") as handle:
+                value = int(handle.read().strip())
+        except (OSError, ValueError):
+            continue
+        if 0 < value < 1 << 50:            # "max" (v2) and the huge v1 default mean no limit
+            return value / 1048576
+    return None
+
+
+def relieve(data, store, rss_mb: float | None, limit_mb: float | None, state: dict, now: float, *,
+            share: float = SHED_SHARE, keep: float = SHED_KEEP, cooldown: float = SHED_COOLDOWN_S) -> dict | None:
+    """One governor step: at or over ``share`` of the limit (and not within ``cooldown`` of the last shed) every
+    rebuildable cache drops to ``keep`` of its cap and the shed is counted in ``state``. Returns what it did, or None."""
+    state["last_rss_mb"], state["limit_mb"] = rss_mb, limit_mb
+    days = getattr(getattr(getattr(data, "kite", None), "candle_cache", None), "shed", None)
+    if rss_mb is not None and limit_mb and rss_mb < RELAX_SHARE * limit_mb and state.get("_pressure"):
+        state["_pressure"] = False         # the pressure is over: the caches may fill to their caps again
+        if days is not None:
+            data.kite.candle_cache.relax()
+        if store is not None and hasattr(store, "relax_day_reads"):
+            store.relax_day_reads()
+    if rss_mb is None or not limit_mb or rss_mb < share * limit_mb:
+        return None
+    if state.get("_at") is not None and now - state["_at"] < cooldown:
+        return None
+    state["_at"] = now
+    candles = rows = 0
+    if days is not None:
+        candles = days(keep)
+    if store is not None and hasattr(store, "shed_day_reads"):
+        rows = store.shed_day_reads(keep)
+    state["_pressure"] = True            # the caches are held at their new size until the resident set falls under RELAX_SHARE
+    if not candles and not rows:
+        return None                      # nothing left to let go: the memory is held elsewhere, no line, no count
+    released = round((candles * BYTES_PER_ENTRY["history_candles"] + rows * BYTES_PER_ENTRY["snapshot_day_rows"]) / 1e6, 1)
+    state["sheds"] += 1
+    state["last_shed"] = datetime.now().astimezone().isoformat(timespec="seconds")
+    state["released_mb"] = round(state["released_mb"] + released, 1)
+    _log.warning("Market data memory is %.0f MB of its %.0f MB: the history bars and snapshot rows held in memory were "
+                 "cut to half (about %.0f MB; they are read again from disk when asked)", rss_mb, limit_mb, released)
+    return {"candles": candles, "rows": rows, "released_mb": released}
+
+
+async def govern(data, store, *, rss=lambda: memory_trim.rss_kb().get("rss"), limit=container_limit_mb,
+                 sleep=asyncio.sleep, clock=time.monotonic, every: float = SHED_EVERY_S) -> None:
+    """The service's upkeep loop (api lifespan), every ``every`` seconds: the history file's one-time conversion off
+    market, the memory governor, and free glibc memory back to the system after a shed. Never stops on an error."""
+    while True:
+        await sleep(every)
+        try:
+            days = getattr(getattr(data, "kite", None), "candle_cache", None)
+            if days is not None:
+                await days.upkeep()
+            rss_kb = rss()
+            if relieve(data, store, rss_kb / 1024 if rss_kb else None, limit(), GOVERNOR, clock()) is not None:
+                await asyncio.to_thread(memory_trim.trim)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:   # noqa: BLE001 - an upkeep failure never stops the service; the next minute tries again
+            _log.warning("market_data_upkeep_failed error=%s", type(exc).__name__)
 
 
 def _entries(data, store) -> dict[str, int]:
@@ -86,9 +201,13 @@ def report(data, store=None) -> dict:
     caches.sort(key=lambda row: row["estimated_mb"], reverse=True)
     rss = memory_trim.rss_kb().get("rss")
     plan = budget_mb()
+    process = {**memory_trim.rss_kb(), **memory_trim.malloc_mb(), **memory_trim.sqlite_mb()}   # rss/anon/file in kB
     return {"caches": caches, "estimated_mb": round(BASELINE_MB + sum(r["estimated_mb"] for r in caches), 1),
             "baseline_mb": BASELINE_MB, "budget_mb": plan["total_mb"],
             "rss_mb": round(rss / 1024, 1) if rss else None,
+            # T-4043: what the caps do not see (SQLite pages, glibc, threads) and what the governor did
+            "process": process, "sqlite_heap_limit_mb": SQLITE_HEAP_MB,
+            "governor": {k: v for k, v in GOVERNOR.items() if not k.startswith("_")},
             "weights": "bytes per entry measured with tracemalloc (Python 3.11); an estimate, not a reading"}
 
 

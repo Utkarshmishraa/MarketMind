@@ -161,6 +161,7 @@ class SnapshotStore:
         self._clock = clock or (lambda: datetime.now(IST))   # T-4043: the IST day of the first eviction line
         self._day_reads: OrderedDict[tuple, tuple[tuple, object, int]] = OrderedDict()   # key -> (version, value, rows)
         self._day_rows = 0
+        self.pressure_rows: int | None = None   # T-4043: the governor's lower cap while memory is short
         self._evicted_logged: str | None = None   # T-4043: the IST day the bound's first eviction was logged
         self._day_lock = threading.Lock()   # compute runs in worker threads
         self.day_read_counts = {"hits": 0, "reads": 0, "extends": 0}
@@ -172,6 +173,26 @@ class SnapshotStore:
     def memory_entries(self) -> dict[str, int]:
         """T-4076: the held day-read rows, in the unit of DAY_READ_MAX_ROWS (memory_budget)."""
         return {"snapshot_day_rows": self._day_rows}
+
+    def _day_cap(self) -> int:
+        """The rows the day reads may hold now: DAY_READ_MAX_ROWS, or the lower cap the memory governor set under pressure."""
+        return DAY_READ_MAX_ROWS if self.pressure_rows is None else min(DAY_READ_MAX_ROWS, self.pressure_rows)
+
+    def shed_day_reads(self, keep: float) -> int:
+        """T-4043: the memory governor's relief (market_data.memory_budget.relieve): the held day reads are cut to ``keep``
+        (0-1) of the rows held now, least recently used first, AND the cap drops to that size until ``relax_day_reads``:
+        the minute's readers would otherwise read the same days back at once (the hot set is read every minute). A read
+        the cap cannot hold is answered whole from the store, as before T-4145. Returns the rows released."""
+        with self._day_lock:
+            before = self._day_rows
+            self.pressure_rows = max(1, int(before * keep))
+            while self._day_rows > self.pressure_rows and self._day_reads:
+                self._day_rows -= self._day_reads.popitem(last=False)[1][2]
+            return before - self._day_rows
+
+    def relax_day_reads(self) -> None:
+        """The memory pressure is over: the day reads may hold DAY_READ_MAX_ROWS again."""
+        self.pressure_rows = None
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -688,7 +709,8 @@ class SnapshotStore:
                           if k[0] != "rows" and k[1] == symbol and k[2] == day and (held[0][1] or 0) < newest]:
                 self._day_rows -= self._day_reads.pop(stale)[2]
             evicted = 0
-            if rows <= DAY_READ_MAX_ROWS:
+            cap = self._day_cap()
+            if rows <= cap:
                 self._day_reads[key] = (version, value, rows)
                 self._day_rows += rows
                 if key[0] == "rows":   # T-4043: at most DAY_READ_RANGES_KEPT strike ranges of one symbol, day, expiry
@@ -696,7 +718,7 @@ class SnapshotStore:
                     for gone in ranges[:max(0, len(ranges) - DAY_READ_RANGES_KEPT)]:   # least recently used first
                         self._day_rows -= self._day_reads.pop(gone)[2]
                         evicted += 1
-            while self._day_rows > DAY_READ_MAX_ROWS and self._day_reads:
+            while self._day_rows > cap and self._day_reads:
                 self._day_rows -= self._day_reads.popitem(last=False)[1][2]
                 evicted += 1
             self.day_read_counts["evicted"] = self.day_read_counts.get("evicted", 0) + evicted
