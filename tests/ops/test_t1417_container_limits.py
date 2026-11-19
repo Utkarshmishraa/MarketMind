@@ -30,7 +30,13 @@ PEAKS = {
 # not fit the 8 GB VM next to jobs. Owner, 11 Nov 2026 ("make the heavy processes lighter ... so they do not break our
 # system at run time"): jobs is sized by the VM memory budget (tests/ops/test_memory_budget.py), not from its peak (a
 # backtest grows to whatever limit it has), and it is the one limit allowed below its old value.
-VM_CAPPED = {"ideas": 4096, "jobs": 4608}   # jobs: owner 14 Nov 2026 night (dynamic: 4608m idle, 12 GB live for heavy jobs)
+# 19 Nov 2026 (the collector reached its 1g limit in session; owner approved 2 GB live at 09:42 IST): collector 2g is
+# 1.4x its measured peak of that morning (1.45 GiB, docker stats 09:43-09:53, warm-up on the old code; the October
+# figure in PEAKS above is that table's own dated measurement), not 2x: 2.9 GB does not fit the night VM budget. To
+# keep every limit inside that budget ideas went 4096 -> 3584 (1.96x its recorded 1,830 MB peak of 5-19 Nov, watchdog
+# memory.jsonl; still above its 2 708 MiB of 22 Oct). Both are checked against tests/ops/test_memory_budget.py.
+VM_CAPPED = {"ideas": 3584, "collector": 2048,
+             "jobs": 4608}   # jobs: owner 14 Nov 2026 night (dynamic: 4608m idle, 12 GB live for heavy jobs)
 
 
 def services() -> dict:

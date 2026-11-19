@@ -955,21 +955,21 @@ restarted with less power for market hours so we have memory and cpu and ram for
 session, 22 GB / 16 CPUs at night (owner 14 Nov 2026; 20GB from 12 Nov 21:45, 12GB before), see "WSL VM size by the part
 of the day" below.
 
-| Container | Limit (compose) | Measured peak, MB (watchdog `memory.jsonl`, 28 Oct - 11 Nov, hourly) |
+| Container | Limit (compose) | Measured peak, MB (watchdog `memory.jsonl`, 28 Oct - 19 Nov, hourly and at each start) |
 |---|---|---|
-| ideas | 4g | 1759 (2708 before T-1417) |
+| ideas | 3584m (19 Nov: was 4g; the room the collector's 2g needs in the night VM, 1.96x its recorded peak) | 1830 (12 Nov; 2708 before T-1417) |
 | broker | 1g | 679 |
-| collector | 1g | 717 |
+| collector | 2g (19 Nov, owner: it reached 1g in session and stalled; set live 09:42, in compose from the next collector deploy) | 1485 (19 Nov 09:43-09:53, docker stats each minute after the raise, warm-up on the old code; 1013 of 1024 before it: measure again after the warm-up fix) |
 | market-data | 640m | 623 |
-| ai | 1g | 574 |
-| trades | 352m | 188 |
-| web | 512m | 182 |
-| **live services** | 8.5 GB of limits | **4722** |
+| ai | 1g | 751 (19 Nov) |
+| trades | 352m | 252 (17 Nov) |
+| web | 512m | 198 (12 Nov) |
+| **live services** | 9.0 GB of limits | **5818** |
 | jobs (backtests) | **dynamic (owner 14 Nov night)**: 4608m session / idle (compose), 12 GB + 18 CPUs set live for a heavy job; no swap, 12 workers (768 MB a worker, T-3480); WSL 22 GB ceiling | 12 workers measured 10 of 12 GB (T-3480) |
 | Docker engine, kernel, page cache | - | ~1024 reserved (UNCALIBRATED) |
 | test runs (gate, guards, Vitest) | - | 1536 headroom while a backtest runs; ~6 GB when none does |
-| **total of peaks** | | 4722 + 12288 + 1024 + 1536 = **19570 of 22528 MB** |
-| **total of limits (T-3379)** | 8672 + 12288 = 20960 | + 1024 Docker = **21984 of 22528 MB** |
+| **total of peaks** | | 5818 + 12288 + 1024 + 1536 = **20666 of 22528 MB** |
+| **total of limits (T-3379)** | 9184 + 12288 = 21472 | + 1024 Docker = **22496 of 22528 MB** (32 MB to spare: the next limit raised needs a bigger night VM or another limit lowered) |
 
 T-3379 (board review 12 Nov: the limits summed above the VM): every container's limit plus the Docker reserve must fit
 the VM; the owner chose a bigger VM over a lower jobs limit (14 Nov). The jobs row is budgeted at its heavy ceiling
