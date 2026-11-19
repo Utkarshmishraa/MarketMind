@@ -405,15 +405,17 @@ class MoodService:
         except Exception:  # noqa: BLE001 - no history file yet, or not readable here
             rebuilt = []
         rc = self.cfg["record"]
+        from shared.contracts.kite_names import INDEX_LABELS
+        shown = INDEX_LABELS.get(symbol, symbol)   # T-4055 (live 19 Nov 2026: "NIFTYNXT50 closed higher on 0 of 2"): an index by its plain name
         # T-3834: rows are counted by the word of their raw score under today's cut-offs (old labels are re-read)
-        label_rate = rec.base_rate(live, symbol=symbol, label=mood.get("label_word") or mood["label"], point=point,
+        label_rate = rec.base_rate(live, symbol=shown, label=mood.get("label_word") or mood["label"], point=point,
                                    min_sessions=rc["min_sessions"],
                                    word_of=lambda r: comp.word_for(r.get("score"), r.get("label"), self.cfg))
         merged = rec.merge_reads(live, rebuilt)
         per_part = {}
         for p in mood["parts"]:
             if p.get("reading") is not None:
-                per_part[p["key"]] = rec.part_rate(merged, symbol=symbol, key=p["key"], reading=p["reading"], point=point,
+                per_part[p["key"]] = rec.part_rate(merged, symbol=shown, key=p["key"], reading=p["reading"], point=point,
                                                    min_sessions=rc["min_sessions"], name=p["name"])
         return {"label": label_rate, "parts": per_part, "point": point}
 
