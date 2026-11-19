@@ -14,8 +14,9 @@ engineering targets, registry rows rules.option_lane_*): the card shows the last
 from __future__ import annotations
 
 import json
-import math
 from datetime import datetime
+
+from shared.observability.percentile import nearest_rank
 
 # the stage groups of the chain, in order, each the sum of the lane's recorded stages (stages.py) it covers
 GROUPS = (("wait", "Waiting for the run", ("wait",)), ("detected", "Bars and triggers read", ("bars", "triggers")),
@@ -26,11 +27,9 @@ LABEL = "UNCALIBRATED budget: 10 s typical, 20 s hard (config/ideas.yaml option_
 
 
 def percentile(values: list[float], p: float) -> float | None:
-    """Nearest-rank percentile of ``values`` (None when there are none)."""
-    if not values:
-        return None
-    ordered = sorted(values)
-    return round(ordered[max(0, math.ceil(p / 100 * len(ordered)) - 1)], 1)
+    """Nearest-rank percentile (``p`` in percent) through the one shared helper; None when there are no values."""
+    got = nearest_rank(values, p / 100)
+    return None if got is None else round(got, 1)
 
 
 def _spread(values: list[float]) -> dict:
