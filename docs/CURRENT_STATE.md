@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `0e7ce0fb` | 20 Nov 03:05 IST | deploy/gate of 0e7ce0fb, check passed |
-| broker | `0e7ce0fb` | 20 Nov 03:05 IST | deploy/gate of 0e7ce0fb, check passed |
-| collector | `0e7ce0fb` | 20 Nov 03:06 IST | deploy collector 0e7ce0fb, check passed |
-| ideas | `0e7ce0fb` | 20 Nov 03:05 IST | deploy/gate of 0e7ce0fb, check passed |
-| jobs | `0e7ce0fb` | 20 Nov 03:05 IST | deploy/gate of 0e7ce0fb, check passed |
-| market-data | `0e7ce0fb` | 20 Nov 03:05 IST | deploy/gate of 0e7ce0fb, check passed |
-| trades | `0e7ce0fb` | 20 Nov 03:05 IST | deploy/gate of 0e7ce0fb, check passed |
-| web | `0e7ce0fb` | 20 Nov 03:05 IST | deploy/gate of 0e7ce0fb, check passed |
+| ai | `498d54d2` | 20 Nov 03:28 IST | deploy/gate of 498d54d2, check passed |
+| broker | `498d54d2` | 20 Nov 03:28 IST | deploy/gate of 498d54d2, check passed |
+| collector | `498d54d2` | 20 Nov 03:29 IST | deploy collector 498d54d2, check passed |
+| ideas | `498d54d2` | 20 Nov 03:28 IST | deploy/gate of 498d54d2, check passed |
+| jobs | `498d54d2` | 20 Nov 03:28 IST | deploy/gate of 498d54d2, check passed |
+| market-data | `498d54d2` | 20 Nov 03:28 IST | deploy/gate of 498d54d2, check passed |
+| trades | `498d54d2` | 20 Nov 03:28 IST | deploy/gate of 498d54d2, check passed |
+| web | `498d54d2` | 20 Nov 03:28 IST | deploy/gate of 498d54d2, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 20 Nov 03:29 IST · `498d54d2` · collector deployed, check passed · collector at 498d54d2; no ticket names this commit
+- 20 Nov 03:28 IST · `498d54d2` · deployed, check passed · every service at 498d54d2; no ticket names this commit
 - 20 Nov 03:06 IST · `0e7ce0fb` · collector deployed, check passed · collector at 0e7ce0fb; no ticket names this commit
 - 20 Nov 03:05 IST · `0e7ce0fb` · deployed, check passed · T-4238, T-4254, T-4255, T-4256, T-4257, T-4258, T-4259
 - 20 Nov 02:06 IST · `9fa78532` · collector deployed, check passed · collector at 9fa78532; no ticket names this commit
-- 20 Nov 02:04 IST · `9fa78532` · deployed, check passed · every service at 9fa78532; no ticket names this commit
-- 20 Nov 00:53 IST · `01f1b816` · collector deployed, check passed · collector at 01f1b816; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (93):
