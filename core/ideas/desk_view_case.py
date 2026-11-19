@@ -171,8 +171,11 @@ def idea_case(item: dict, plain) -> dict:
 # ---------------------------------------------------------------- the rows that are not idea alerts
 def level_case(root: str, high: float, low: float) -> dict:
     """An index's last-session high and low: calls alert above the high, puts below the low."""
-    return {"why": [f"A call (CE) alert fires when a {root} candle closes above {high:,.2f}, the last session's high.",
-                    f"A put (PE) alert fires when a {root} candle closes below {low:,.2f}, the last session's low."],
+    # T-4171 (live 19 Nov 2026: 'a MIDCPNIFTY candle' under the card 'Midcap NIFTY'): the index by the name its card has
+    from shared.contracts.kite_names import INDEX_LABELS
+    name = INDEX_LABELS.get(root, root)
+    return {"why": [f"A call (CE) alert fires when a {name} candle closes above {high:,.2f}, the last session's high.",
+                    f"A put (PE) alert fires when a {name} candle closes below {low:,.2f}, the last session's low."],
             "levels": [x for x in (_level("ce", "CE above", high, "last session high"),
                                    _level("pe", "PE below", low, "last session low")) if x],
             "chart": {"symbol": root}}

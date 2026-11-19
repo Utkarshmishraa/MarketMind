@@ -57,12 +57,13 @@ export function settingLine(row) {
   return s ? [s.regime, s.scenario, s.maturity].filter(Boolean).join(' · ') : '';
 }
 
-/** MM-MVP-028: "Used option lane · settings 225165d800cb · quote 09:42" from the served setting's trace; '' when none. */
+/** MM-MVP-028: what the alert was judged on, from the served setting's trace: "Judged on its quote of 09:42"; '' when
+ *  none. T-3812 reopened (live 19 Nov 2026: a sent idea read 'Used options lane baseline regime router · settings
+ *  a68c44b8b1f9'): the rule set's internal name and settings fingerprint are not words for the card; they stay in the
+ *  served row (`setting.strategy_id`, `setting.config_hash`) and the alert's own audit record. */
 export function traceLine(row) {
   const s = row?.setting && typeof row.setting === 'object' ? row.setting : null;
-  if (!s) return '';
-  const parts = [s.strategy_id, s.config_hash ? `settings ${s.config_hash}` : '', s.quote_at ? `quote ${s.quote_at}` : ''].filter(Boolean);
-  return parts.length ? `Used ${parts.join(' · ')}` : '';
+  return s?.quote_at ? `Judged on its quote of ${s.quote_at}` : '';
 }
 
 /**
@@ -85,7 +86,10 @@ export function takeSummary({row, idea = null, size = null, results = null}) {
   ].filter(f => f.value);
   const chase = (decision?.notes || []).find(n => n && n.tone === 'act')?.text || '';
   const setting = settingLine(row);
-  return {answer: takeAnswer(row), facts, why: decision?.verdict?.text || row?.why || '', warn: chase, setting,
+  // T-3842 reopened (live 19 Nov 2026: 'signal gone ...' was served and nowhere on the page): a sent idea that can no
+  // longer be taken (the row's `running` part) says the row's own reason, the one the list and the alert carry
+  const why = row?.part === 'running' && row?.why ? row.why : decision?.verdict?.text || row?.why || '';
+  return {answer: takeAnswer(row), facts, why, warn: chase, setting,
     trace: traceLine(row), experimental: Boolean(row?.setting?.maturity), record: recordLines(row?.family || null, results)};
 }
 

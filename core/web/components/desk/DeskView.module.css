@@ -56,7 +56,7 @@
 /* owner 16 Nov 2026: the kind switcher above the list; every row of buttons wraps (a phone included: nothing cut off) */
 .kinds { display: grid; gap: var(--space); margin: var(--space) 0; min-width: 0; }
 /* owner 17 Nov 2026 ("why so many buttons"): the sides and the underlyings share one wrapping row; the find box is small */
-.filterRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space); min-width: 0; }
+.filterRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space); min-width: 0; min-height: 2.25rem; }
 .filterRow > * { min-width: 0; }
 .find { display: inline-flex; flex: 1 1 140px; max-width: 220px; min-width: 0; }
 .find input { width: 100%; min-width: 0; }

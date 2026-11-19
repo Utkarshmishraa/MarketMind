@@ -22,6 +22,7 @@ from ideas import clock as clk
 from ideas.ideas.display_errors import mark_display_error
 from ideas.ideas import monitor
 from ideas.ideas import monitor_settings
+from ideas.ideas.messages import NOT_OFFERED_EVENT
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
@@ -96,7 +97,24 @@ def _alert(item: dict) -> dict:
             "tradingsymbol": payload.get("tradingsymbol")
             or (payload.get("contract") or {}).get("tradingsymbol"),
             # T-254 (FT-20): the Kite display name, so the feed never shows a truncated raw tradingsymbol
-            "name": payload.get("display_name") or (payload.get("contract") or {}).get("display_name")}
+            "name": payload.get("display_name") or (payload.get("contract") or {}).get("display_name"),
+            **_said(payload)}
+
+
+def _said(payload: dict) -> dict:
+    """T-3917 / T-4171 (live 19 Nov 2026: 'Not offered · VIJAYA' and 'Stop hit · PAYTM' opened a card with a title and
+    nothing in it): what an information-only row says beyond its name, from its own inbox payload: ``said`` {why: the
+    reason a Not offered row carries, price: the event's price, paper: a paper trial's result}. Only the keys the row
+    has; nothing for any other row (the feed stays small)."""
+    detail = payload.get("detail") if isinstance(payload.get("detail"), dict) else {}
+    out = {}
+    if str(payload.get("event_type") or "").upper() == NOT_OFFERED_EVENT and detail.get("why"):
+        out["why"] = str(detail["why"])
+    if isinstance(payload.get("paper_trial"), dict):
+        out["paper"] = True
+    if out and isinstance(payload.get("price"), (int, float)) and not isinstance(payload.get("price"), bool):
+        out["price"] = payload["price"]
+    return {"said": out} if out else {}
 
 
 def version_of(body: dict) -> str:

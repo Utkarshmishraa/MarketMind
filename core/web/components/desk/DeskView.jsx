@@ -37,10 +37,10 @@ import CardGrid from '@/components/ui/CardGrid';
 import FactRows from '@/components/ui/FactRows';
 import Loading from '@/components/ui/Loading';
 import KindSwitcher from './KindSwitcher';
-import {KIND_IDS, experimentalCard, kindCatalogue, kindSections, rowFacts, rowKind, rowLegs, tradeTitle} from './kinds';
+import {KIND_IDS, experimentalCard, kindCatalogue, pageSections, rowFacts, rowKind, rowLegs, tradeTitle} from './kinds';
 import {MoodBadge, WithMoods} from '@/components/mood/MoodLine';
 import {ageText, caseView, whyTitleOf, decisionFacts, isMeasuredOnly, moodView, newsView, rowTitle, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
-  needsYouCount, offMarketSections, onlyMine, partLines, replaySteps, rowsAt, scannerLine, toneOf} from './desk-view-model';
+  needsYouCount, onlyMine, partLines, replaySteps, rowsAt, scannerLine, toneOf} from './desk-view-model';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import styles from './DeskView.module.css';
 
@@ -302,7 +302,8 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
     try { window.localStorage.setItem(KIND_KEY, JSON.stringify(v)); } catch { /* the choice lasts this visit */ } };
   const catalogue = useMemo(() => kindCatalogue(body), [body]);
   const base = mine && mineCount ? onlyMine(all) : all;
-  const sections = offMarketSections(kindSections(base, pick.kind, pick.side, pick.under), lastSession, live && closed);
+  // T-4056 reopened: the same groups under every kind, side and underlying (desk-view-model pageSections)
+  const sections = pageSections(base, pick, lastSession, live && closed);
   const since = useLastLook(live);
   useTabCount(body, live);
   useFocus(body, setSelected, live);
