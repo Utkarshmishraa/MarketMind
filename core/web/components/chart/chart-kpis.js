@@ -85,8 +85,11 @@ export function chartKpis({d, view, staleSeconds, loading = false, lines = null}
   const base = {ageS, staleAfterS: finite(staleSeconds) ?? undefined, closed};
   const pending = (id, label, source) => ({id, label, value: null, loading: true, help: CHART_KPI_HELP[id], source});
   if (loading && !s && last === null) {
-    return [pending('price', 'Price now', 'candles last · age'), pending('stop', 'To your stop', 'trade stop now'),
-      pending('t1', 'To Target 1', 'trade Target 1'), pending('range', 'Chart high-low', 'candles high / low'), pending('volume', 'Volume today', 'candles volume')];
+    // T-4284 (live review 20 Nov 2026: the tiles swapped for other ones while a range loaded): the same five tiles as the loaded chart, greyed
+    const trade = view?.trade?.status === 'OPEN';
+    return [pending('price', 'Price now', 'candles last · age'), trade ? pending('stop', 'To your stop', 'trade stop now') : pending('above', 'Level above', 'chart levels'),
+      trade ? pending('t1', 'To Target 1', 'trade Target 1') : pending('below', 'Level below', 'chart levels'), pending('range', 'Chart high-low', 'candles high / low'),
+      d?.indexSeries ? pending('change', 'From the open', 'candles open · price') : pending('volume', 'Volume today', 'candles volume')];
   }
   const t = view?.trade || null;
   const qty = finite(Number(t?.quantity)) || 0;
