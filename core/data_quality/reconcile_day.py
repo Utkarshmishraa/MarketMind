@@ -249,6 +249,11 @@ def run(session: date, history_dir: Path, store_root: Path, out_dir: Path, *, da
                                 expected_stocks=expected_stocks, insight_cache=insight_cache)
         (out_dir / f"capture-{session.isoformat()}.json").write_text(json.dumps(capture), encoding="utf-8")
         print(capture["plain"], flush=True)
+        try:   # T-3737 D-6: the per-root measurement beside the capture check; its failure never hides the capture result
+            from data_quality import root_sla
+            root_sla.write(root_sla.build(session, store_root, schedule=schedule), out_dir)
+        except Exception as exc:  # noqa: BLE001
+            print(f"per-root data-quality row not written: {type(exc).__name__}", flush=True)
     return {"session": session.isoformat(), **(summary(report) if not problem else {"status": "UNAVAILABLE",
                                                                                      "reason": problem})}
 

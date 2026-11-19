@@ -204,6 +204,17 @@ docker exec -e "MIA_FREEZE_START=$($fz.FREEZE_START)" -e "MIA_FREEZE_END=$($fz.F
 # add --apply after reading the dry run. Tests (WSL, from core): pytest collector/tests/test_t3001_repair_bars.py collector/tests/test_t3190_repair_from_archive.py collector/tests/test_t3190_repair_sub_minute_gap.py
 ```
 
+## Per-root data-quality row and index steps (T-3737 D-6, T-4180)
+
+Read-only, past sessions, no Kite. The nightly `data_quality.reconcile_day` also writes `<data>/reconcile/sla-<session>.json` (per
+index root: index minutes held, first-bar delay, option holes inside each contract's own span, bars failing the candle check; a
+measurement, UNCALIBRATED, no target). The coverage report lists an index's overnight steps over 10 % (`index_steps`) for review.
+
+```powershell
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m data_quality.root_sla --session 2026-11-18"
+# Tests (WSL, from core): pytest data_quality/tests/test_t3737_root_sla.py backtest/tests/test_t4180_index_steps.py
+```
+
 ## Real NSE F&O daily prices 2016 onward (T-3449)
 
 NSE's public daily F&O bhavcopy (no Kite, no login) into the inbox `local-data/bhavcopy-inbox/fo`, then into the store
