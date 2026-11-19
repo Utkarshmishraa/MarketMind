@@ -19,21 +19,11 @@ def trading_db_path() -> Path:
 
 
 def _kite_credentials(env_file: Path) -> tuple[str | None, str | None]:
-    # The server atomically replaces this file on reconnect/disconnect. Read both
-    # values from one snapshot; never mix it with stale worker environment data.
-    if env_file.is_file():
-        values = {}
-        for line in env_file.read_text(encoding="utf-8").splitlines():
-            key, separator, value = line.partition("=")
-            if separator:
-                values[key.strip().removeprefix("export ").strip()] = value.strip().strip("\"'")
-        api_key = values.get("ZERODHA_API_KEY", "") or values.get("KITE_API_KEY", "")
-        access_token = values.get("ZERODHA_ACCESS_TOKEN", "") or values.get("KITE_ACCESS_TOKEN", "")
-    else:
-        api_key = os.getenv("ZERODHA_API_KEY", "") or os.getenv("KITE_API_KEY", "")
-        access_token = os.getenv("ZERODHA_ACCESS_TOKEN", "") or os.getenv("KITE_ACCESS_TOKEN", "")
-    api_key = api_key.strip()
-    access_token = access_token.strip()
+    """The pair of one session file (else the environment) through THE one reader of a Kite session file
+    (shared.contracts.kite_session.read_session_credentials: both values from one snapshot of the file the server
+    replaces atomically, never mixed with stale worker environment data). Half a pair is a configuration error."""
+    from shared.contracts.kite_session import read_session_credentials
+    api_key, access_token = ((value or "").strip() for value in read_session_credentials(env_file))
     if bool(api_key) != bool(access_token):
         raise ValueError(
             "Set both ZERODHA_API_KEY and ZERODHA_ACCESS_TOKEN in the "
@@ -43,21 +33,25 @@ def _kite_credentials(env_file: Path) -> tuple[str | None, str | None]:
 
 
 def current_kite_credentials(settings: Settings) -> tuple[str | None, str | None]:
-    """Read the current session, retaining injected settings for env-only installs. T-3391: the app runs on whichever
-    Kite key is logged in, so another registered account's session (its file beside the primary one) counts too; the
-    primary file is read exactly as before."""
-    from shared.contracts.kite_session import PRIMARY_ACCOUNT, key_order, sibling_session_file
-    pair = _kite_credentials(settings.server_kite_env_file)
-    for account in key_order():
-        if account == PRIMARY_ACCOUNT:
-            if all(pair):
-                return pair
-            continue
-        other = sibling_session_file(settings.server_kite_env_file, account)
-        if other.is_file() and all(found := _kite_credentials(other)):
-            return found
-    if settings.server_kite_env_file.is_file() or any(pair):
-        return pair
+    """The key that runs the app now, by THE one rule every service uses (T-3859: shared.contracts.kite_session
+    .logged_in_keys, the rule of market-data and the collector: the book's key first, else a tracked one; T-3391), read
+    from this service's session file and each further account's own file (its SERVER_KITE_ENV_FILE_<ID>, else the
+    file beside the primary one). Nothing logged in: the injected settings of an env-only install."""
+    from shared.contracts import kite_session
+    primary = settings.server_kite_env_file
+
+    def read(account: str | None = None) -> tuple[str | None, str | None]:
+        if account is None:
+            return _kite_credentials(primary)
+        named = os.getenv(kite_session.session_env_var(account), "").strip()
+        return kite_session.read_session_credentials(
+            Path(named) if named else kite_session.sibling_session_file(primary, account), account=account)
+
+    rows = kite_session.logged_in_keys(reader=read)
+    if rows:
+        return rows[0][1], rows[0][2]
+    if primary.is_file():
+        return None, None
     return settings.zerodha_api_key, settings.zerodha_access_token
 
 

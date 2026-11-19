@@ -1,7 +1,8 @@
 // (owner 28 Oct 2026) / System › Services and jobs "Data collection".
 //   face    one glance row per dataset (its verdict word) and today's ticks (accepted · rejected); a row opens its full
 //           sentence (newest session, the sessions held, the gaps; the reject reasons); T-3515: one row per exchange and
-//           strike band with the F&O contracts captured now and not captured (never 'complete')
+//           strike band with the F&O contracts captured now and not captured (never 'complete'); T-3856: one row
+//           per Kite connection (the live stream, each capture connection) with the account whose key it runs on
 //   drawer  the card's title: the market phase, the headline, the gap window and every row's sentence
 // Plain words from the service (core/orchestrator/data_collection.py) through ./data-collection; read-only.
 import {useContext} from 'react';
@@ -16,7 +17,10 @@ import styles from './SystemScreens.module.css';
 export default function DataCollectionBody({card, offMarket: forced}) {
   const session = useContext(EmptySessionContext);
   const offMarket = forced ?? offMarketMode(session);
-  const live = [...(card.coverage || []).map(c => ({key: `coverage-${c.key}`, label: c.label, value: c.value, level: c.level, sentence: c.text, testId: `data-coverage-${c.key}`})),
+  const live = [
+    // T-3856: which Kite account's key runs the live stream and each capture connection
+    ...(card.connections || []).map(c => ({key: c.key, label: c.label, value: c.value, level: c.level, sentence: c.text, testId: `data-${c.key}`})),
+    ...(card.coverage || []).map(c => ({key: `coverage-${c.key}`, label: c.label, value: c.value, level: c.level, sentence: c.text, testId: `data-coverage-${c.key}`})),
     // T-3660: every recorded index, its ticks held or "Not recorded"
     ...(card.indices || []).map(c => ({key: `index-${c.key}`, label: c.label, value: c.value, level: c.level, sentence: c.text, testId: `data-index-${c.key}`}))];
   const rows = [...card.rows.map(r => ({key: r.id, label: r.name, value: r.word, level: r.level, sentence: r.sentence, testId: `data-row-${r.id}`})),
@@ -47,6 +51,7 @@ export function DataCollectionDetail({card}) {
     {card.rows.length ? <ul className={styles.causes}>{card.rows.map(r => <li key={r.id} data-attention={r.attention ? r.id : undefined}>{r.sentence}</li>)}</ul> : null}
     {card.ticks ? <p className={styles.line}>{card.ticks.text}</p> : null}
     {card.capture ? <p className={styles.line} data-testid="data-capture-text">{card.capture.text}</p> : null}
+    {card.connections?.length ? <ul className={styles.causes} data-testid="data-connections-text">{card.connections.map(c => <li key={c.key}>{c.text}</li>)}</ul> : null}
     {card.coverage?.length ? <ul className={styles.causes} data-testid="data-coverage-text">{card.coverage.map(c => <li key={c.key}>{c.text}</li>)}</ul> : null}
     {card.indices?.length ? <ul className={styles.causes} data-testid="data-index-text">{card.indices.map(c => <li key={c.key}>{c.text}</li>)}</ul> : null}
     {card.backfill ? <p className={styles.line} data-testid="data-backfill-text">{card.backfill.text}</p> : null}

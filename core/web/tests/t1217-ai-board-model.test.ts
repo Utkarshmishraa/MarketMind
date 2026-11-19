@@ -53,10 +53,17 @@ describe('AI board mapper (T-1217)', () => {
       .toBe('UNAVAILABLE');
   });
 
-  it('header: overall, Kite usage, watchdog and incidents in words', () => {
+  it('header: overall, watchdog and incidents in words', () => {
     const h = mapHeader(on.header, on.computed_at);
     expect(h.overall).toEqual({state: 'WARN', label: 'DEGRADED'});
-    expect(h.kite).toEqual({state: 'WARN', label: 'NEAR LIMIT', detail: 'quote 2,400/h · historical 310/h'});
+    // T-3855 (17 Nov 2026, two Kite keys): the header mapper offered 'Kite API use' from kite_usage.families, which are
+    // Account A's counts alone (quote 4/h while Account B, the main book, used 1,500/h). No screen drew it any more;
+    // the reader is deleted so nothing can show one account's counts as the app's. Per key: t3408-kite-keys.test.js.
+    const twoKeys = {...on.header, kite_usage: {status: 'OK', families: {quote: {requests_last_hour: 4}},
+      keys: [{account: 'primary', label: 'Account A', role: 'tracked', families: {quote: {requests_last_hour: 4}}},
+        {account: 'second', label: 'Account B (main)', role: 'book', families: {quote: {requests_last_hour: 1500}}}]}};
+    expect(JSON.stringify(mapHeader(twoKeys as unknown as OpsBoard['header'], on.computed_at))).not.toContain('4/h');
+    expect(h).not.toHaveProperty('kite');
     expect(h.watchdog).toMatchObject({state: 'OK', detail: 'checked 40 s ago'});
     expect(h.incidents).toMatchObject({state: 'WARN', count: '2', detail: '1 need you', latest: 'Insight data restarted (fixture) · 09:42 IST'});
     expect(mapHeader(undefined).overall.state).toBe('UNAVAILABLE');

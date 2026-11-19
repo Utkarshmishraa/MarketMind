@@ -40,19 +40,22 @@ export function kiteUseFigure(usage) {
 const USE_STATE = {OK: 'ok', NEAR_LIMIT: 'act', AT_LIMIT: 'crit'};
 
 /**
- * T-3546: the further Kite accounts from their read (GET /api/broker/kite/accounts, a React Query result): {state, text,
- * rows}. state 'off' (a development PC never reads Kite), 'loading', 'unavailable' (the read failed: said with its reason,
- * the last read's rows kept), 'empty' (only the main account) or 'available'. A failed read never looks like no account.
+ * T-3546 / T-3852: every registered Kite account from its read (GET /api/broker/kite/accounts, a React Query result):
+ * {state, text, rows}. rows = one per account, the main book first (its `role`, never which session file is the primary
+ * one), each with its own verified login. state 'off' (a development PC never reads Kite), 'loading', 'unavailable' (the
+ * read failed: said with its reason, the last read's rows kept), 'empty' (the read lists no account) or 'available'. A
+ * failed read never looks like no account.
  */
-export function furtherKiteAccounts({dev = false, query} = {}) {
+export function kiteAccountRows({dev = false, query} = {}) {
   if (dev) return {state: 'off', text: '', rows: []};
   const body = query?.data;
-  const rows = Array.isArray(body?.accounts) ? body.accounts.filter(r => !r.primary) : [];
+  const listed = Array.isArray(body?.accounts) ? body.accounts.filter(r => r && typeof r === 'object') : [];
+  const rows = [...listed.filter(r => r.role === 'book'), ...listed.filter(r => r.role !== 'book')];
   if (query?.isError) {
     return {state: 'unavailable', rows, text: `Account status unavailable: ${query.error?.message || 'no reason given'}${rows.length ? '; showing the last read' : ''}.`};
   }
   if (!body) return {state: 'loading', rows: [], text: 'Reading the account status…'};
-  if (!rows.length) return {state: 'empty', rows: [], text: 'No further Kite account is registered.'};
+  if (!rows.length) return {state: 'empty', rows: [], text: 'No Kite account is registered.'};
   return {state: 'available', rows, text: ''};
 }
 

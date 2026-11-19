@@ -20,10 +20,10 @@ describe('T-3439 one account title', () => {
   });
 
   it('the Kite page card and its login text never double the role', async () => {
-    const {furtherAccountCards} = await import('../components/system/KiteView.jsx');
-    const cards = furtherAccountCards({onChanged: () => {}, query: {isError: false, data: {multiple: true, accounts: [
+    const {accountCards} = await import('../components/system/KiteView.jsx');
+    const cards = accountCards({onChanged: () => {}, query: {isError: false, data: {multiple: true, accounts: [
       {account: 'primary', label: 'Account A', primary: true, role: 'tracked', connected: true}, B, C]}}});
-    expect(cards.map(c => c.title)).toEqual(['Kite Account B (main)', 'Kite Account C (tracked)']);
+    expect(cards.map(c => c.title)).toEqual(['Kite Account B (main)', 'Kite Account A (tracked)', 'Kite Account C (tracked)']);
     const html = text(renderToStaticMarkup(<div>{cards.map(c => <article key={c.id}>{c.body}</article>)}</div>));
     expect(html).toContain('Account B (main): logged in');
     expect(html).not.toMatch(/\(main\) \((main book|tracking)\)/);
