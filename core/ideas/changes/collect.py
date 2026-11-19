@@ -6,6 +6,7 @@ readings = {
   "vix":       {"subject", "bars", "threshold_pct"} | None,       VIX_JUMP when the history gives a threshold
   "positions": [{"subject", "before", "now"}],                    POSITION_STATE, mirrored from the trades service
   "walls":     [{"subject", "tier", "before", "now", "at"}],      OI_WALL_SHIFT on two stored chain reads
+  "breadth":   [{"subject", "tier", "shares"}],                   BREADTH_TURN on the index's share above its day average price
 }
 A reading the pass could not get is left out of ``readings`` (no item, never a guess).
 """
@@ -23,6 +24,8 @@ def collect(readings: dict, cfg: dict, now) -> list[dict]:
         out += D.vix_jump(vix["subject"], vix["bars"], vix.get("threshold_pct"), cfg)
     for row in readings.get("positions") or []:
         out += D.position_state(row["subject"], row.get("before"), row.get("now"), now, cfg)
+    for row in readings.get("breadth") or []:
+        out += D.breadth_turn(row["subject"], row.get("tier", "market"), row["shares"], cfg)
     for row in readings.get("walls") or []:
         out += D.oi_wall_shift(row["subject"], row.get("tier", "market"), row.get("before"), row.get("now"), row.get("at") or now, cfg)
     return out

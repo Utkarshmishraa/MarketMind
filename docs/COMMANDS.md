@@ -440,6 +440,8 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider trades/tests/test_t4132_http_chain.py shared/observability/tests/test_t4131_http_chain.py && cd broker && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_t4132_http_chain.py'
 # Paper capital 1-5 lakh (owner 19 Nov 2026): the paper ledger replayed on each capital (risk-budget lots, cash, heat cap, daily loss limit), GET /api/ideas/paper-capital (web Vitest file tests/paper-capital.test.jsx)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_paper_capital.py'
+# What changed feed and the pre-market / after-close briefs (T-3755 slices 1-2, T-3750 slice 1): the detectors, store, pass, GET /api/ideas/changes and GET /api/ideas/brief (web Vitest file tests/t3755-changes-brief.test.jsx)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3755_changes.py ideas/tests/test_t3755_changes_feed.py ideas/tests/test_t3750_briefs.py'
 # Ops / Docker / policy tests (repository root)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops'
 # T-1515 page speed: endpoint budgets (core/config/ui/perf-budget.json apiP95Ms / pages.desk.refreshP95Ms), the list

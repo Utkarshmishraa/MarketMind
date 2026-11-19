@@ -44,6 +44,10 @@ class Sources:
     async def positions(self) -> list[dict] | None:
         raise NotImplementedError
 
+    async def breadth(self, instrument_id: str) -> float | None:
+        """The share (0..1) of the index's companies above their day average price, or None."""
+        raise NotImplementedError
+
 
 def in_session(now: datetime) -> bool:
     """True while a candle can open (the session's one rule, shared.session.no_bar_since); an unverified day is False."""
@@ -59,6 +63,7 @@ class ChangesWorker:
         self.feed, self.sources, self.clock = feed, sources, clock
         self.index_ids = index_ids
         self.display_name = display_name or (lambda i: i)
+        self._shares: dict[str, list[dict]] = {}   # index id -> the share above the day average price, one sample a minute
         self._states: dict[str, str] = {}   # position id -> the verdict word the last pass saw (first sight says nothing)
         self._pruned = None                  # the IST day of the last prune
         self._lock = asyncio.Lock()         # one pass at a time (single flight)
@@ -93,6 +98,13 @@ class ChangesWorker:
             if levels:
                 readings["indices"].append({"subject": {"name": self.display_name(instrument_id), "root": instrument_id},
                                             "tier": "market", "bars": bars, "levels": levels})
+        readings["breadth"] = []
+        for instrument_id in self.index_ids:
+            share = await self._safe(f"breadth {instrument_id}", self.sources.breadth(instrument_id), missing)
+            samples = self._sample(instrument_id, share, now)
+            if samples:
+                readings["breadth"].append({"subject": {"name": self.display_name(instrument_id), "root": instrument_id},
+                                            "tier": "market", "shares": samples})
         rows = await self._safe("positions", self.sources.positions(), missing)
         for row in rows or []:
             pid, name, word = str(row.get("id") or ""), row.get("name"), C.position_state_word(row.get("action"))
@@ -104,6 +116,20 @@ class ChangesWorker:
             open_ids = {str(r.get("id")) for r in rows}
             self._states = {k: v for k, v in self._states.items() if k in open_ids}
         return readings, missing
+
+    def _sample(self, instrument_id: str, share: float | None, now: datetime) -> list[dict]:
+        """Keep one share sample per minute (the minute the pass ran in), the last few only. A pass that could not read the
+        share adds nothing, so a missing minute leaves a hole and the detector (contiguous minutes only) says nothing."""
+        kept = self._shares.setdefault(instrument_id, [])
+        if share is None or not 0.0 <= float(share) <= 1.0:
+            return kept
+        minute = now.astimezone(clk.IST).replace(second=0, microsecond=0)
+        if kept and kept[-1]["t"] == minute:
+            kept[-1] = {"t": minute, "c": float(share)}
+        else:
+            kept.append({"t": minute, "c": float(share)})
+        del kept[:-int(self.feed.cfg["detectors"]["breadth_turn"]["persistence_minutes"]) - 2]
+        return kept
 
     @staticmethod
     async def _safe(what: str, awaitable: Awaitable, missing: list[str]):

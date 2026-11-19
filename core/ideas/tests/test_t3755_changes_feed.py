@@ -151,8 +151,9 @@ def test_index_levels_come_from_the_plans_backdrop_and_only_when_held():
 # --- the pass -----------------------------------------------------------------------------------------------------------
 
 class FakeSources(W.Sources):
-    def __init__(self, series, positions, plan=None, fail=()):
+    def __init__(self, series, positions, plan=None, fail=(), shares=None):
         self.series, self._positions, self._plan, self.fail, self.calls = series, positions, plan, set(fail), []
+        self.shares = shares
 
     async def plan(self):
         self.calls.append("plan")
@@ -165,6 +166,12 @@ class FakeSources(W.Sources):
         if "bars" in self.fail:
             raise RuntimeError("down")
         return self.series.get(instrument_id)
+
+    async def breadth(self, instrument_id):
+        self.calls.append(f"breadth {instrument_id}")
+        if "breadth" in self.fail:
+            raise RuntimeError("down")
+        return self.shares
 
     async def positions(self):
         self.calls.append("positions")
@@ -209,6 +216,40 @@ def test_off_market_no_source_is_asked(feed):
     sunday = OPEN + timedelta(days=3, minutes=2)
     out = run(make_worker(feed, src, sunday).run_pass())
     assert out == {"at": sunday.isoformat(), "skipped": "market closed"} and src.calls == []
+
+
+def test_a_breadth_turn_needs_the_new_side_held_for_its_minutes_and_a_missed_minute_says_nothing(feed):
+    src = FakeSources({}, [], shares=0.4)
+    clock = {"now": OPEN}
+    w = W.ChangesWorker(feed, src, clock=lambda: clock["now"], index_ids=("NIFTY",), display_name=lambda i: "NIFTY 50")
+    run(w.run_pass())                                                         # 40 % of the names above their day average
+    src.shares = 0.6
+    stored = []
+    for minute in range(1, 7):
+        clock["now"] = OPEN + timedelta(minutes=minute)
+        stored.append(run(w.run_pass())["stored"])
+    assert stored == [0, 0, 0, 0, 1, 0]                                       # the 5th minute over 50 % is the turn; the 6th is the same turn, held back
+    assert [i["headline"] for i in feed.view(clock["now"])["pinned"]] == ["NIFTY 50: most names are now above their day average price"]
+    # a hole in the minutes: the pass of one minute could not read the share, so the next window is not contiguous
+    gap = W.ChangesWorker(feed, FakeSources({}, [], shares=0.4), clock=lambda: clock["now"], index_ids=("BANKNIFTY",),
+                          display_name=lambda i: "BANK NIFTY")
+    clock["now"] = OPEN + timedelta(minutes=20)
+    run(gap.run_pass())
+    gap.sources.shares = 0.6
+    for minute in (21, 22, 24, 25, 26, 27):                                   # minute 23 never read
+        clock["now"] = OPEN + timedelta(minutes=minute)
+        assert run(gap.run_pass())["stored"] == 0
+
+
+def test_the_index_mood_breadth_part_is_the_share_above_the_day_average_price():
+    async def mood(root):
+        return {"parts": [{"key": "volatility", "facts": {}}, {"key": "breadth", "facts": {"share_above_vwap_pct": 62.0}}]}
+
+    async def no_share(root):
+        return {"parts": [{"key": "breadth", "facts": {"share_above_vwap_pct": None}}]}
+    assert run(sources.LiveSources(None, None, lambda i: 1, mood_fn=mood).breadth("NIFTY")) == 0.62
+    assert run(sources.LiveSources(None, None, lambda i: 1, mood_fn=no_share).breadth("NIFTY")) is None
+    assert run(sources.LiveSources(None, None, lambda i: 1).breadth("NIFTY")) is None
 
 
 def test_a_leg_that_left_the_open_list_starts_fresh_when_it_comes_back(feed):
