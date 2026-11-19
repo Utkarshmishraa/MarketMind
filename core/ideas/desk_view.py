@@ -669,7 +669,23 @@ def scanner_line(view: Any) -> dict | None:
         where = "at level" if distance <= 0 else f"{distance:.1f}% from level"
         names.append(f"{pick['symbol']} {pick['side']} {where}")
     text = "Next up: " + (" · ".join(names) if names else "nothing near its level yet")
-    return {"text": text, "scanned": int(_num(view.get("scanned")) or 0), "at": view["at"]}
+    return {"text": text, "scanned": int(_num(view.get("scanned")) or 0), "at": view["at"],
+            "ready": [r for r in (_getting_ready(p) for p in (view.get("shortlist") or [])[:NEXT_UP_SHOWN]) if r]}
+
+
+def _getting_ready(pick: Any) -> dict | None:
+    """T-3973: one shortlisted name as a quiet 'Getting ready' row: its side in plain words, the distance to its level and what
+    has to happen for the lane to fire (a 5-minute close beyond the level). A display row: never an alert, never a sound."""
+    if not isinstance(pick, dict) or not pick.get("symbol") or pick.get("side") not in ("CE", "PE"):
+        return None
+    distance, level = _num(pick.get("distance_pct")), price(pick.get("level"))
+    if distance is None:
+        return None
+    up = pick["side"] == "CE"
+    source = "the evening list's level" if pick.get("level_kind") == "list" else f"the previous day's {'high' if up else 'low'}"
+    return {"symbol": pick["symbol"], "side": "Up" if up else "Down", "distance_pct": round(distance, 2), "level": level,
+            "needs": (f"a 5-minute close {'above' if up else 'below'} {level} ({source})" if level
+                      else f"a 5-minute close {'above' if up else 'below'} its level")}
 
 
 def provisional_pick_row(symbol: str, live: dict, nxt: dict) -> dict:

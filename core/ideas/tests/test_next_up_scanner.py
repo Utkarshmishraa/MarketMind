@@ -243,7 +243,10 @@ def test_the_desk_shows_the_shortlist_as_one_compact_line_with_the_scanned_count
         {"symbol": "INFY", "side": "CE", "distance_pct": 0.8}, {"symbol": "HDFC", "side": "PE", "distance_pct": 0.1}]}
     line = desk_view.scanner_line(view)
     assert line == {"text": "Next up: TATASTEEL CE 2.1% from level · SBIN PE at level · INFY CE 0.8% from level",
-                    "scanned": 212, "at": "2026-11-06T10:15:00+05:30"}
+                    "scanned": 212, "at": "2026-11-06T10:15:00+05:30",
+                    "ready": [{"symbol": "TATASTEEL", "side": "Up", "distance_pct": 2.14, "level": None, "needs": "a 5-minute close above its level"},
+                              {"symbol": "SBIN", "side": "Down", "distance_pct": 0.0, "level": None, "needs": "a 5-minute close below its level"},
+                              {"symbol": "INFY", "side": "Up", "distance_pct": 0.8, "level": None, "needs": "a 5-minute close above its level"}]}
     assert desk_view.scanner_line({**view, "shortlist": []})["text"] == "Next up: nothing near its level yet"
     assert desk_view.scanner_line(None) is None
     body = desk_view.build(None, None, "down", {"levels": {}, "live": None, "scanner": view})
@@ -316,3 +319,17 @@ def test_the_feed_setting_must_be_true_or_false_and_a_watched_row_is_never_doubl
     extra = [watch.Row("RELIANCE", 7, "CE", "STAGED_BREAKOUT", 1499.0, "Not graded", watch.SCANNER),
              watch.Row("RELIANCE", 7, "PE", "STAGED_BREAKDOWN", 1450.0, "Not graded", watch.SCANNER)]
     assert [r.source for r in watch.with_scanner(listed, extra)] == [watch.WATCHLIST, watch.SCANNER]
+
+
+def test_t3973_a_shortlisted_name_is_a_quiet_getting_ready_row_with_its_level_and_what_has_to_happen():
+    view = {"at": "2026-11-06T10:15:00+05:30", "scanned": 9, "shortlist": [
+        {"symbol": "INFY", "side": "CE", "distance_pct": 0.8, "level": 1500.5, "level_kind": "list"},
+        {"symbol": "SBIN", "side": "PE", "distance_pct": 0.0, "level": 812.0, "level_kind": "previous day"},
+        {"symbol": "BAD", "side": "XX", "distance_pct": 1.0, "level": 10.0}]}
+    ready = desk_view.scanner_line(view)["ready"]
+    assert ready == [
+        {"symbol": "INFY", "side": "Up", "distance_pct": 0.8, "level": "1,500.50",
+         "needs": "a 5-minute close above 1,500.50 (the evening list's level)"},
+        {"symbol": "SBIN", "side": "Down", "distance_pct": 0.0, "level": "812.00",
+         "needs": "a 5-minute close below 812.00 (the previous day's low)"}]
+    assert desk_view.scanner_line({**view, "shortlist": []})["ready"] == []
