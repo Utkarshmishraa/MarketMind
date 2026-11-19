@@ -37,7 +37,7 @@ import CardGrid from '@/components/ui/CardGrid';
 import FactRows from '@/components/ui/FactRows';
 import Loading from '@/components/ui/Loading';
 import KindSwitcher from './KindSwitcher';
-import {KIND_IDS, experimentalCard, kindCatalogue, pageSections, rowFacts, rowKind, rowLegs, tradeTitle} from './kinds';
+import {KIND_IDS, experimentalCard, kindCatalogue, pageSections, rowFacts, rowKind, rowLegs, thinLines, tradeTitle} from './kinds';
 import {MoodBadge, WithMoods} from '@/components/mood/MoodLine';
 import {ageText, caseView, whyTitleOf, decisionFacts, isMeasuredOnly, moodView, newsView, rowTitle, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
   needsYouCount, onlyMine, partLines, replaySteps, rowsAt, scannerLine, toneOf} from './desk-view-model';
@@ -327,7 +327,7 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
     {!live && body?.day?.text ? <p className={styles.dim} data-testid="desk-day">{body.day.text}</p> : null}
     {next ? <p className={styles.dim} data-testid="desk-scanner">{next}</p> : null}
     {/* owner 17 Nov 2026 ("why so many buttons"): My strategy only and Keys and tour end the kind row, not rows of their own */}
-    <KindSwitcher sections={base} catalogue={catalogue} kind={pick.kind} side={pick.side} under={pick.under} onChoose={choose}
+    <KindSwitcher sections={base} catalogue={catalogue} kind={pick.kind} side={pick.side} under={pick.under} onChoose={choose} thin={thinLines(body, pick.kind, pick.under)}
       tail={<>{mineCount || mine ? <button type="button" className="ui-btn" aria-pressed={mine} data-testid="my-strategy-filter" onClick={() => setMine(on => !on)}>
         {mine ? 'Show all ideas' : `My strategy only (${mineCount})`}</button> : null}{live ? tools : null}</>} />
     {mode?.kind === 'replay' ? <ReplaySlider steps={steps} at={replayAt} onAt={setReplayAt} /> : null}

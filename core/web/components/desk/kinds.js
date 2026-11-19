@@ -140,6 +140,16 @@ export function underChips(sections, catalogue, kind, side = 'all') {
     ...(k.covers.includes(id) ? {covered: true} : {})}));
 }
 
+/** T-4006 (live 19 Nov 2026: BANKEX, Fin NIFTY and NIFTY Next 50 looked like silence while their option ideas were cut for
+ *  a quote that did not change): the served one-line-per-index notices (`thin_indices`, core/ideas/desk_view_thin.py), drawn
+ *  under Index options for the chosen index, or every index when none is chosen. The words are the server's. */
+export function thinLines(body, kind = 'all', under = 'all') {
+  if (kind !== 'index_options') return [];
+  return (Array.isArray(body?.thin_indices) ? body.thin_indices : [])
+    .filter(x => x && typeof x.text === 'string' && x.text && (under === 'all' || x.underlying === under))
+    .map(x => ({id: String(x.underlying || x.label || x.text), text: x.text}));
+}
+
 /** The plain line of an empty choice: a side MarketMind does not produce says so; an empty kind says what it watches.
  *  Null when the choice has rows. */
 export function emptyLine(catalogue, kind, side, n) {
