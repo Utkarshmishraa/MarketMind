@@ -26,7 +26,7 @@
 - 19 Nov 06:28 IST · `215603b3` · collector deployed, check passed · collector at 215603b3; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (102):
+**Open P0/P1 tickets** (103):
 
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
 - T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
@@ -35,6 +35,7 @@
 - T-4116 P0 (todo): Fold v2 into this app (owner 19 Nov night): v2 work moves here by planned slices; v2 repo frozen as reference
 - T-4117 P0 (in review): Drishti provider in ai: credit guard (300-credit phase, 700 reserve, live balance first), atomic reservations…
 - T-4168 P0 (in review): Collector at its 1 GB memory limit in session on 19 Nov: 20 s stall, false 'silent feed' reconnect, a 24.5 s…
+- T-4209 P0 (todo): Backtest rebuild once a day or every 2 days when data changes, never on a deploy: fingerprint by what changes…
 - T-3394 P1 (todo): OWNER DECISION next week: separate, switched-off order service for live tests (per-trade owner approval, hard…
 - T-3647 P1 (todo): Training and job logs in plain words (owner 15 Nov: logs must always be user-understandable)
 - T-3673 P1 (in progress): FABLE FULL REVIEW + FUTURE ROADMAP: one ticket holding every future requirement (owner 16 Nov)
@@ -52,8 +53,7 @@
 - T-3747 P1 (in review): Market mood per index and per stock: a labelled read built from measurable parts, shown with each part and it…
 - T-3748 P1 (in review): Mood parts from data we hold: option positioning on all 9 indices and F&O stocks, breadth for every index, se…
 - T-3749 P1 (todo): News impact: event classes with their measured past effect, news on the idea and position cards, and an event…
-- T-3750 P1 (todo): Pre-market and after-close briefs on Home and News, scored at the close
-- … and 77 more (Development page)
+- … and 78 more (Development page)
 
 **Waits on the owner** (12; the Development page's Needs you rule):
 
@@ -70,7 +70,7 @@
 - T-4083 (todo): D: drive: nightly compaction while the stack rests, hourly disk-file samples, agent test copies out of the vh…
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 
-**In-session checks pending** (125; open tickets whose notes say Monday or in session):
+**In-session checks pending** (126; open tickets whose notes say Monday or in session):
 
 - T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
 - T-3734 (todo): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
@@ -97,7 +97,7 @@
 - T-3851 (in progress): A stale stored token of the main account blocks account reads instead of using the logged-in Account A
 - T-3852 (in review): Readiness and System > Kite call the main account 'second / further' and do not watch Account A
 - T-3853 (in review): Portfolio risk refuses Account A's margin and calls Account B's single legs 'the pair'
-- … and 100 more (Development page)
+- … and 101 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
