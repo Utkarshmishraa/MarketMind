@@ -31,7 +31,7 @@ export default function DataCollectionBody({card, offMarket: forced}) {
   return <div data-testid="system-data-collection" data-state={card.state} data-off-market={offMarket ? 'true' : undefined}>
     {rows.length ? <GlanceRows scope="data" label="Datasets" rows={rows} /> : <p className="ui-state" title={card.lines.join(' ')}>{card.word || 'Reading'}</p>}
     {offMarket && live.length ? <details className={styles.group} data-testid="data-collection-live">
-      <summary>Live capture details <span>{live.length}</span></summary>
+      <summary>Live capture details <span>{live.length} {live.length === 1 ? 'line' : 'lines'}</span></summary>
       <GlanceRows scope="data-live" label="Live capture details" rows={live} />
     </details> : null}
     {offMarket ? null : <NewsSourcesLink />}

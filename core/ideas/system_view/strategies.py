@@ -6,6 +6,11 @@ One body answers "is the lane fine, and why is it quiet?":
                 contracts, the largest gaps by underlying and expiry, its own verdict) and the WebSocket state;
 * freshness     the newest update's age, the market data state, the session minutes with no update at all, the symbols
                 with an open gap;
+                T-4244: also the plan (planned, left-out contracts and why, the rotation), each index's own state and
+                stored ticks, and the stocks' stored 1-minute bars of the last session;
+* lane          T-4244: the session's candidates split into alerted, retried and refused, every refusal reason with its
+                count and share, the lane's own limits (ideas.yaml option_lane) and the usual alert count of the
+                earlier sessions;
 * regime        NIFTY's regime as the lane read it at its newest decision (the lane log's audit: the state, the label,
                 the previous one and the reason) and when it last changed today;
 * scenarios     every entry of the scenario registry (option_lane.scenarios of config/ideas.yaml, the live config with
@@ -130,17 +135,78 @@ def gap_row(g: dict, rotating: bool) -> dict:
     return {"label": group, "text": text, "count": count}
 
 
-def collector_block(engine: dict | None, engine_error: str | None, phase: str, resting: str | None) -> dict:
-    """The collector's health and coverage (raw capture's own verdict, the coverage record's gaps)."""
+def indexes_block(engine: dict | None, held: dict | None) -> dict:
+    """T-4244 (owner 19 Nov 2026: "I don't see any useful information in here"): the nine recorded indexes, each with
+    the collector's own verdict (``index_feed`` of its /health: ticking / silent / series behind / not judged off-market,
+    with the time of its newest tick and since when it is silent) and the newest session its ticks are stored for (the
+    data volume's folder names: they survive a collector restart, the in-memory tick time does not)."""
+    from shared.contracts.kite_names import INDEX_LABELS, INDEX_SPOT_NAMES
+    feed = (engine or {}).get("index_feed")
+    fed = {str(r.get("symbol")): r for r in (feed or {}).get("indices") or [] if isinstance(r, dict)}
+    rows = []
+    for root, spot in INDEX_SPOT_NAMES.items():
+        r = fed.get(spot) or {}
+        days = sorted((held or {}).get(root) or {})
+        rows.append({"label": INDEX_LABELS[root], "state": r.get("state"), "last_tick": r.get("last_tick"),
+                     "last_bar": r.get("last_bar"), "since": r.get("since"), "newest_day": days[-1] if days else None})
+    return {"total": len(rows), "judged": isinstance(feed, dict), "stored_read": held is not None, "rows": rows}
+
+
+def stock_bars(root: Path | None, day: str | None, previous: str | None) -> dict | None:
+    """The stocks with 1-minute bars stored for ``day`` against the ones that had the day before (``previous``): the
+    ``symbol=X/date=D`` folders of the engine's bar store, by name only (an index spot is not a stock). None when the
+    store or a day is not known."""
+    if root is None or not day:
+        return None
+    from shared.contracts.kite_names import INDEX_SPOT_NAMES
+    base = Path(root) / "market_minds" / "bars_1m"
+    if not base.is_dir():
+        return None
+    spots = {f"symbol={spot.replace(' ', '_')}" for spot in INDEX_SPOT_NAMES.values()} | \
+        {f"symbol={spot}" for spot in INDEX_SPOT_NAMES.values()}
+    have = usual = 0
+    with os.scandir(base) as entries:
+        for entry in entries:
+            if not entry.is_dir() or not entry.name.startswith("symbol=") or entry.name in spots:
+                continue
+            have += os.path.isdir(os.path.join(entry.path, f"date={day}"))
+            usual += bool(previous) and os.path.isdir(os.path.join(entry.path, f"date={previous}"))
+    return {"day": day, "have": have, "usual": usual, "previous": previous}
+
+
+def _by_kind(block: Any) -> dict:
+    """{options, futures: contracts listed}: the collector's coverage ``by_kind`` (OPT / FUT)."""
+    block = block if isinstance(block, dict) else {}
+    return {name: int((block.get(kind) or {}).get("intended") or 0) for kind, name in (("OPT", "options"), ("FUT", "futures"))}
+
+
+# the capture classes the plan leaves out (collector.instruments.CLASSES 4 and 5), as the coverage ``tiers`` name them
+NOT_PLANNED_TIERS = ("wings", "futures", "other_options")
+
+
+def _not_planned(tiers: Any) -> dict:
+    """{tier: contracts the day's plan leaves out}: the wings (far strikes of the near expiries), the futures beyond the
+    near months and every other option (later expiries, strikes far from the price)."""
+    tiers = tiers if isinstance(tiers, dict) else {}
+    return {name: int((tiers.get(name) or {}).get("not_planned") or 0) for name in NOT_PLANNED_TIERS}
+
+
+def collector_block(engine: dict | None, engine_error: str | None, phase: str, resting: str | None,
+                    indices: dict | None = None) -> dict:
+    """The collector's health and coverage (raw capture's own verdict, the coverage record's gaps). ``indices``: the
+    stored ticks per index (data_collection.index_sessions), for the indexes line."""
     if engine is None:
         if resting:
-            return {"status": "ok", "word": "Resting", "tone": "info", "text": resting, "coverage": None, "gaps": []}
+            return {"status": "ok", "word": "Resting", "tone": "info", "text": resting, "coverage": None, "gaps": [],
+                    "indexes": indexes_block(None, indices)}
         return _unread("The collector", f"it did not answer ({engine_error or 'no reply'})")
     ws = engine.get("ws") or {}
     raw = engine.get("raw_capture")
     out = {"status": "ok", "ws": ws.get("state"), "reconnects_today": ws.get("reconnects_today"),
            "market_data": MARKET_WORDS.get(str(engine.get("market_data_state")), engine.get("market_data_state")),
-           "late_ticks": late_ticks(engine.get("late_ticks"))}
+           "late_ticks": late_ticks(engine.get("late_ticks")), "indexes": indexes_block(engine, indices),
+           "symbols": {k: int(v or 0) for k, v in (engine.get("symbols") or {}).items()
+                       if k in ("subscribed", "ticking", "seen", "gap_open")}}
     if not isinstance(raw, dict) or not raw.get("word"):
         return {**out, "word": "Not reporting", "tone": "watch", "coverage": None, "gaps": [],
                 "text": "the collector reports no raw capture (switched off, or an older collector)"}
@@ -152,12 +218,15 @@ def collector_block(engine: dict | None, engine_error: str | None, phase: str, r
     if cov.get("intended"):
         coverage = {"intended": int(cov["intended"]), "subscribed": int(cov.get("subscribed") or 0),
                     "received": int(cov.get("received") or 0), "not_subscribed": int(cov.get("not_subscribed") or 0),
-                    "pct": cov.get("subscribed_pct"), "gap_groups": int(cov.get("gap_groups") or 0)}
+                    "pct": cov.get("subscribed_pct"), "gap_groups": int(cov.get("gap_groups") or 0),
+                    "planned": int(cov.get("planned") or 0), "by_kind": _by_kind(cov.get("by_kind")),
+                    "not_planned": _not_planned(cov.get("tiers"))}
         rot = cov.get("rotation") if isinstance(cov.get("rotation"), dict) else {}
         if rot.get("today"):   # T-3579: the contracts the plan cannot hold, a window of them each session day
             coverage["rotation"] = {k: int(rot.get(k) or 0) for k in ("today", "pool", "subscribed", "seen",
                                                                        "never_rotated")}
             coverage["rotation"]["cycle_sessions"] = rot.get("cycle_sessions")
+            coverage["rotation"]["oldest_day"] = rot.get("oldest_day")
     return {**out, "word": str(raw["word"]), "tone": tone, "text": str(raw.get("text") or ""),
             "checks": list(raw.get("checks") or []), "coverage": coverage, "gaps": gaps}
 
@@ -279,6 +348,74 @@ def _reasons(counter: Counter, n: int = TOP_REASONS) -> list[dict]:
     return [{"text": text, "count": count} for text, count in counter.most_common(n)]
 
 
+HISTORY_SESSIONS = 10   # the earlier sessions the "usual" count is the middle of
+HISTORY_DAYS = 21       # calendar days back that hold them (ten sessions plus weekends and holidays)
+
+
+def reason_key(row: dict) -> str:
+    """The stable name of a refusal's reason (the lane log's failed_check, or the final state, or the regime read as
+    unknown): the web words each one with the limit the lane was set to."""
+    if row["state"] in STATE_WORDS:
+        return str(row["state"])
+    check = row.get("failed_check")
+    if check == "regime" and _regime_unknown(row):
+        return "regime_unknown"
+    return str(check or "other")
+
+
+def lane_history(store, session: str, n: int = HISTORY_SESSIONS) -> list[dict]:
+    """T-4244: the lane's alerts and candidates in each of the ``n`` sessions before ``session`` that had a decision, newest
+    first (one decision a trigger, as ``decisions`` counts)."""
+    from datetime import date, timedelta
+    since = (date.fromisoformat(session) - timedelta(days=HISTORY_DAYS)).isoformat()   # bounds the scan: ten sessions fit
+    with store.connect() as conn:
+        rows = conn.execute(
+            "SELECT session, COUNT(DISTINCT trigger_id), COUNT(DISTINCT CASE WHEN state='ALERTED' THEN trigger_id END)"
+            " FROM option_lane_log WHERE mode=? AND session<? AND session>=? GROUP BY session ORDER BY session DESC"
+            " LIMIT ?", (store.mode, session, since, n)).fetchall()
+    return [{"session": r[0], "candidates": int(r[1]), "alerts": int(r[2])} for r in rows]
+
+
+def _middle(values: list[int]) -> float:
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    return float(ordered[mid]) if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+
+
+def lane_block(rows: list[dict] | Failed, session: str | None, history: list[dict] | Failed | None,
+               lane: dict | Failed | None) -> dict:
+    """T-4244 (owner 19 Nov 2026, the Lane now card: "setup did not qualify 149; spread too wide 115 ..." with no total, no
+    share and no limit): ALL the session's candidates (one decision a trigger) split into alerted, still being retried and
+    refused, the refusals by reason with their count and share of every candidate, the limits the lane was set to (read
+    from its own settings, never invented) and the usual alert count of the earlier sessions."""
+    if isinstance(rows, Failed):
+        return _unread("The lane's decisions", rows.reason)
+    decided = decisions(rows)
+    counts: Counter = Counter()
+    words: dict[str, str] = {}
+    alerts = retrying = 0
+    for row in decided:
+        if row["state"] == "ALERTED":
+            alerts += 1
+        elif row["state"] not in FINAL:
+            retrying += 1
+        else:
+            key = reason_key(row)
+            counts[key] += 1
+            words.setdefault(key, reason_of(row))
+    total = len(decided)
+    reasons = [{"key": key, "text": words[key], "count": count, "pct": round(100.0 * count / total)}
+               for key, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+    usual = None
+    if isinstance(history, list) and history:
+        usual = {"sessions": len(history), "alerts": _middle([h["alerts"] for h in history]),
+                 "low": min(h["alerts"] for h in history), "high": max(h["alerts"] for h in history),
+                 "candidates": _middle([h["candidates"] for h in history])}
+    return {"status": "ok", "session": session, "candidates": total, "alerts": alerts, "retrying": retrying,
+            "refused": sum(counts.values()), "reasons": reasons, "usual": usual,
+            "limits": lane.get("limits") if isinstance(lane, dict) else None}
+
+
 def regime_block(rows: list[dict] | Failed, session: str | None, today: str) -> dict:
     """NIFTY's regime at the lane's newest decision and its last change today (the lane log's audit)."""
     if isinstance(rows, Failed):
@@ -378,7 +515,14 @@ def lane_cap() -> dict:
     from ideas.ideas.option_lane import check
     from shared.contracts.ideas_params import load_params
     cfg = check.settings(runtime_switches.apply(load_params()))
-    return {"cap": cfg["max_open_alerts"], "index_roots": tuple(cfg["index_roots"])}
+    quality = cfg.get("quality") or {}   # the optional quality filters: never looser than the four tests, so the tighter wins
+    spread = min([cfg["max_half_spread_pct"], *([quality["max_half_spread_pct"]] if "max_half_spread_pct" in quality else [])])
+    oi = max([cfg["min_oi_lots"], *([quality["min_oi_lots"]] if "min_oi_lots" in quality else [])])
+    # T-4244: the numbers a refusal's words quote (the lane's own settings, config/ideas.yaml option_lane; none invented)
+    limits = {"max_half_spread_pct": spread, "min_oi_lots": oi, "min_volume_lots": cfg["min_volume_lots"],
+              "quote_max_age_s": cfg["quote_max_age_s"], "min_minutes_left": cfg["min_minutes_left"],
+              "max_open_alerts": cfg["max_open_alerts"]}
+    return {"cap": cfg["max_open_alerts"], "index_roots": tuple(cfg["index_roots"]), "limits": limits}
 
 
 def cap_slots(open_rows: list[dict], index_roots: tuple, today: str) -> list[dict]:
@@ -580,14 +724,20 @@ def verdict(phase: str, collector: dict, freshness: dict, regime: dict, counts: 
 # ------------------------------------------------------------------------------------------------------------ the body
 def build(now: datetime, *, phase: str, engine: dict | None, engine_error: str | None, resting: str | None,
           session: str | None, rows: list[dict] | Failed, open_rows: list[dict] | Failed, book: Any,
-          registry_entries: dict | Failed, lane: dict | Failed | None = None,
+          registry_entries: dict | Failed, lane: dict | Failed | None = None, indices: dict | Failed | None = None,
+          bars: dict | Failed | None = None, history: list[dict] | Failed | None = None,
           timing: dict | Failed | None = None) -> dict:
-    """The part's body (pure: every source passed in, a Failed for one that could not be read). ``timing``: T-4012, the
+    """The part's body (pure: every source passed in, a Failed for one that could not be read). ``indices``: the stored
+    ticks per index, ``bars``: the stocks' stored 1-minute bars of the last session (stock_bars), ``history``: the
+    earlier sessions' alert counts (lane_history); each is optional and only words the cards. ``timing``: T-4012, the
     lane's alert speed of the session (option_lane/timing_read.py); left out of the body when None."""
     import shared.session
     today = now.astimezone(shared.session.IST).date().isoformat()
     counts = rows if isinstance(rows, Failed) else tally(rows)
-    collector = _attempt(lambda: collector_block(engine, engine_error, phase, resting))
+    collector = _attempt(lambda: collector_block(engine, engine_error, phase, resting,
+                                                 None if isinstance(indices, Failed) else indices))
+    if isinstance(collector, dict) and collector.get("status") == "ok":
+        collector["stock_bars"] = None if isinstance(bars, Failed) else bars
     freshness = _attempt(lambda: freshness_block(engine, engine_error, phase, resting))
     blocks = {"collector": collector, "freshness": freshness,
               "regime": _attempt(lambda: regime_block(rows, session, today)),
@@ -596,6 +746,7 @@ def build(now: datetime, *, phase: str, engine: dict | None, engine_error: str |
               "capacity": _attempt(lambda: capacity_block(open_rows, book, counts, lane, rows, today)),
               "registration": _attempt(lambda: registration_block(rows, book, registry_entries)),
               "performance": _attempt(lambda: performance_block(registry_entries)),
+              "lane": _attempt(lambda: lane_block(rows, session, history, lane)),
               **({} if timing is None else {"timing": timing})}
     for name, block in list(blocks.items()):
         if isinstance(block, Failed):
@@ -643,10 +794,18 @@ def collect(store, now: datetime, *, registry_base: Path | None = None) -> dict:
     today = now.astimezone(shared.session.IST).date().isoformat()
     session = _attempt(lambda: lane_session(store, today))
     rows = session if isinstance(session, Failed) else ([] if session is None else _attempt(lambda: lane_rows(store, session)))
+    root = Path(os.environ["MIA_BACKTEST_DATA_DIR"]) if os.getenv("MIA_BACKTEST_DATA_DIR") else None
+    newest_closed = _attempt(lambda: data_collection.phase_of(now, schedule)[1])
+    # the stocks' bars of the last closed session (in session the day's bars are still being built: not counted)
+    bars = None if phase == "session" or isinstance(newest_closed, Failed) or newest_closed is None else _attempt(
+        lambda: stock_bars(root, newest_closed.isoformat(),
+                           shared.session.previous_session(newest_closed, schedule=schedule).isoformat()))
     return build(now, phase=phase, engine=engine, engine_error=engine_error, resting=resting,
                  session=None if isinstance(session, Failed) else session, rows=rows,
                  open_rows=_attempt(lambda: open_lane_ideas(store)), book=_attempt(_book),
                  registry_entries=_attempt(lambda: read_registry(registry_base)), lane=_attempt(lane_cap),
+                 indices=_attempt(lambda: data_collection.index_sessions(root)), bars=bars,
+                 history=None if not isinstance(session, str) else _attempt(lambda: lane_history(store, session)),
                  timing=None if isinstance(session, Failed) else _attempt(lambda: timing_block(store, session)))
 
 

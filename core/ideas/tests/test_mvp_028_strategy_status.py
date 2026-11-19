@@ -318,7 +318,7 @@ def test_t3579_the_collector_block_carries_the_rotation_window_only_when_one_run
     engine = {"ws": {"state": "connected"}, "raw_capture": {"word": "Capturing", "level": "ok", "coverage": cov}}
     block = st.collector_block(engine, None, "session", None)
     assert block["coverage"]["rotation"] == {"today": 435, "pool": 30000, "subscribed": 430, "seen": 400,
-                                             "never_rotated": 29000, "cycle_sessions": 69}
+                                             "never_rotated": 29000, "cycle_sessions": 69, "oldest_day": None}
     cov["rotation"] = {"today": 0, "pool": 0}
     assert "rotation" not in st.collector_block(engine, None, "session", None)["coverage"]
 

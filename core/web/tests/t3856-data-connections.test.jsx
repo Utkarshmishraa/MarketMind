@@ -43,6 +43,6 @@ describe('T-3856 the Data collection card names the Kite account of each connect
   it('off-market they fold into the live capture details with the other live rows', () => {
     const html = renderToStaticMarkup(<DataCollectionBody card={dataCollectionCard(VIEW)} offMarket />);
     expect(html).toContain('data-testid="data-collection-live"');
-    expect(text(html)).toContain('Live capture details 2');
+    expect(text(html)).toContain('Live capture details 2 lines');
   });
 });

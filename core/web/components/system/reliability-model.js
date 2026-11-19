@@ -204,7 +204,7 @@ const BUILD = {freshness, alerts, capture, deploys, restart_latency: restartLate
  * a small label, and the line's level (watch colour). '—' with a "not recorded" label where the stack records nothing;
  * the sentences stay in the drawer (the card's lines).
  */
-const TILE_LABEL = Object.freeze({freshness: 'on old quotes', alerts: 'alerts withdrawn', capture: 'session recorded',
+const TILE_LABEL = Object.freeze({freshness: 'decisions made on old quotes', alerts: 'alerts withdrawn after sending', capture: 'session recorded',
   deploys: 'app restarts that day', restart_latency: 'service restarts that day', memory: 'services to watch for memory'});
 function tileOf(id, m, level) {
   const t = (value, label = TILE_LABEL[id]) => ({id, value, label, level, title: Object.fromEntries(MEASURES)[id]});

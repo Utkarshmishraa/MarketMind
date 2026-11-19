@@ -13246,6 +13246,8 @@ code_constants:
      reason: "T-3509: the time limit of the readiness view's read of one service's /health/ready (broker, trades) and the Kite accounts; plumbing with no trading value"}
   - {file: core/ideas/system_view/strategies.py, class: DISPLAY, names: ["TOP_REASONS", "GAP_ROWS", "EXPERIMENTS_SHOWN"],
      reason: "MVP 028: how many refusal reasons, coverage gaps and research experiments System > Strategies lists; display only, no trading value"}
+  - {file: core/ideas/system_view/strategies.py, class: DISPLAY, names: ["HISTORY_SESSIONS", "HISTORY_DAYS"],
+     reason: "T-4244: how many earlier sessions the Lane now card's 'usual alerts a session' is the middle of, and the calendar days the read looks back to find them; a description of the past, display only, no trading value"}
   - {file: core/ideas/data_collection.py, class: OPERATIONS, names: ["_TTL_SECONDS", "_ENGINE_TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/reliability_day.py, class: OPERATIONS, names: ["TTL_SECONDS", "SNAPSHOT_TIMEOUT_S", "MAX_HTTP_ROWS", "MAX_CACHED_DAYS"],

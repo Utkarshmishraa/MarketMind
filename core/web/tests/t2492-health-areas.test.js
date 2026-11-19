@@ -167,7 +167,7 @@ describe('T-2492 daily reliability tiles', () => {
       {id: 'restart_latency', status: 'measured', restarts: 1, services: [{service: 'ideas', over_budget: true, after: {reads: 1}, steady: {}}]},
     ]});
     expect(card.tiles.map(t => [t.id, t.value, t.label, t.level])).toEqual([
-      ['freshness', '2 of 7', 'on old quotes', 'watch'], ['alerts', '1 of 4', 'alerts withdrawn', 'info'], ['capture', '98%', 'session recorded', 'watch'],
+      ['freshness', '2 of 7', 'decisions made on old quotes', 'watch'], ['alerts', '1 of 4', 'alerts withdrawn after sending', 'info'], ['capture', '98%', 'session recorded', 'watch'],
       ['deploys', '2', 'app restarts that day', 'info'], ['restart_latency', '1', 'service restarts that day · 1 slow just after', 'watch'],
       ['memory', '—', 'not recorded', 'info']]);   // T-2603: the sixth measure, not in this body
     expect(card.day).toBe('Thu 29 Oct');
