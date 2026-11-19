@@ -5,7 +5,8 @@ scenario, the regime's last change, the collector's coverage gaps or the researc
 * "no opportunity" (data flowing, nothing qualified) is told apart from "data failure" (capture failing, prices not
   read, the regime not classified), and a lane log that could not be read is "could not tell", never "quiet";
 * every scenario of the registry with its enabled flag, maturity, version and config hash; alerts and refusals by
-  scenario with the top reasons in words; experimental against approved; open lane alerts against the (absent) cap;
+  scenario with the top reasons in words; experimental against approved; open lane alerts against the lane's own
+  open-alert cap, its slots and its refusals (T-3894);
 * the research registry's results carry "post-initial-tuning comparison — not independent validation";
 * a source that fails is that block's "could not be read" with the reason; the others still show.
 Every row is SIMULATED; a fixed clock, a temporary store, no collector.
@@ -85,7 +86,8 @@ def _build(store, *, phase="session", engine=None, engine_error=None, resting=No
                     resting=resting, session=over.pop("session", TODAY),
                     rows=st.lane_rows(store, TODAY) if rows is None else rows,
                     open_rows=over.pop("open_rows", None) or st.open_lane_ideas(store),
-                    book=_book() if book is None else book, registry_entries=_registry() if entries is None else entries)
+                    book=_book() if book is None else book, registry_entries=_registry() if entries is None else entries,
+                    lane=over.pop("lane", {"cap": 3, "index_roots": ("NIFTY", "BANKNIFTY")}))
 
 
 def test_no_opportunity_is_data_flowing_and_nothing_qualified(store):
@@ -202,17 +204,57 @@ def test_the_regime_and_its_last_change_come_from_the_lanes_own_reads(store):
     assert empty["word"] == "Not read yet" and empty["state"] is None
 
 
-def test_open_lane_alerts_against_no_cap(store):
+def _idea(store, idea, symbol, status="ACTIVE", targets_hit=0, session=TODAY):
     with store.connect() as conn:
-        for idea, status in (("idea-1", "ACTIVE"), ("idea-2", "CLOSED")):
-            conn.execute("INSERT INTO ideas (idea_id, mode, kind, symbol, side, family, horizon, status, opened_session,"
-                         " entry_at, updated_at, payload_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                         (idea, "LIVE", "OPTION", "NIFTY", "BUY", "SCENARIO_B2", "OPTION", status, TODAY, None, None, "{}"))
-    _log(store, "s1", "ALERTED", None, source="scenario", family="SCENARIO_B2", idea_id="idea-1")
-    _log(store, "s2", "ALERTED", None, source="scenario", family="SCENARIO_B2", idea_id="idea-2", minute=1)
+        conn.execute("INSERT INTO ideas (idea_id, mode, kind, symbol, side, family, horizon, status, opened_session,"
+                     " entry_at, updated_at, payload_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                     (idea, "LIVE", "OPTION", symbol, "BUY", "SCENARIO_B2", "OPTION", status, session, None, None,
+                      json.dumps({"targets_hit": targets_hit})))
+
+
+def test_t3894_the_capacity_card_shows_the_cap_the_lane_enforces_its_slots_and_its_refusals(store):
+    """Fails on the old code: capacity_block answered ``cap: None`` and "no open-position cap is set for the lane"
+    while the lane refused alerts at ideas.yaml option_lane.max_open_alerts (3)."""
+    _idea(store, "idea-1", "NIFTY")                   # an index alert: open, takes no slot
+    _idea(store, "idea-2", "NIFTY", status="CLOSED")
+    _idea(store, "idea-3", "SIMAAA")                  # 09:35 calls: one slot ...
+    _idea(store, "idea-4", "SIMBBB")                  # ... shared with the same minute and side
+    _idea(store, "idea-5", "SIMCCC")                  # 09:40 puts: a second slot
+    _idea(store, "idea-6", "SIMDDD", targets_hit=1)   # reached its first target: its slot is free
+    _idea(store, "idea-7", "SIMEEE", session="2026-11-05")   # held from an earlier session: open, no slot today
+    log = lambda trig, idea, **kw: _log(store, trig, "ALERTED", None, source="scenario", family="SCENARIO_B2",  # noqa: E731
+                                        idea_id=idea, **kw)
+    log("s1", "idea-1"), log("s2", "idea-2", minute=1)
+    log("s3", "idea-3", symbol="SIMAAA", minute=5), log("s4", "idea-4", symbol="SIMBBB", minute=5)
+    log("s5", "idea-5", symbol="SIMCCC", side="PE", minute=10), log("s6", "idea-6", symbol="SIMDDD", minute=12)
+    log("s7", "idea-7", symbol="SIMEEE", session="2026-11-05")
+    _log(store, "s8", "REFUSED", "open_cap", symbol="SIMFFF", minute=14, words="Not alerted: 3 lane alerts still open")
     cap = _build(store)["capacity"]
-    assert cap["open"] == 1 and cap["cap"] is None and "no open-position cap" in cap["cap_text"]
-    assert cap["open_rows"] == [{"text": "NIFTY · scenario b2", "session": TODAY}]
+    assert cap["cap"] == 3 and cap["open"] == 6
+    assert cap["slots"] == {"taken": 2, "of": 3, "rows": [{"side": "CE", "words": "SIMAAA, SIMBBB calls", "alerts": 2},
+                                                          {"side": "PE", "words": "SIMCCC puts", "alerts": 1}]}
+    assert cap["cap_refusals"] == 1
+    assert cap["cap_text"].startswith("at most 3 stock alerts open at once")
+    assert "2 of 3 slots held now, 1 refused by the cap this session" in cap["cap_text"]
+    assert "no open" not in cap["cap_text"]
+    assert {"text": "NIFTY · scenario b2", "session": TODAY} in cap["open_rows"]
+    body = _build(store)
+    assert {"text": "the open-alert cap was full", "count": 1} in body["top_reasons"]   # in words, never 'open_cap'
+
+
+def test_t3894_no_cap_is_said_only_when_none_is_set_and_an_unread_cap_says_so(store):
+    none = _build(store, lane={"cap": None, "index_roots": ()})["capacity"]
+    assert none["cap"] is None and none["slots"] is None and none["cap_text"] == "no open-alert cap is set for the lane"
+    unread = _build(store, lane=st.Failed("option_lane settings could not be read"))["capacity"]
+    assert unread["cap_known"] is False and "could not be read" in unread["cap_text"]
+    assert "no open-alert cap" not in unread["cap_text"]
+
+
+def test_t3894_the_cap_is_read_from_the_lanes_own_settings():
+    from ideas.ideas.option_lane import check
+    lane = st.lane_cap()
+    assert lane["cap"] == check.settings(load_params())["max_open_alerts"]
+    assert set(lane["index_roots"]) == set(check.settings(load_params())["index_roots"])
 
 
 def test_research_results_carry_the_post_tuning_label_and_a_missing_registry_says_why(store, tmp_path, monkeypatch):
