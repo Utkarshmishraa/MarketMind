@@ -102,7 +102,7 @@ def test_off_grid_first_bucket_is_incomplete_and_reported():
 def test_rewarm_waits_for_the_muhurat_open_not_09_16():
     calls = []
 
-    async def backfill(symbols, day, full_day=False):
+    async def backfill(symbols, day, full_day=False, **_kwargs):
         calls.append((day, full_day))
 
     stub = SimpleNamespace(_warm_cred_missing=True, session_day=MUHURAT, eod_done=None, warmup={"state": "done"},

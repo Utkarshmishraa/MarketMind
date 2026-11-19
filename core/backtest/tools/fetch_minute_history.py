@@ -477,7 +477,7 @@ def read_capture_check(data: Path, session: str) -> dict | None:
 def stream_complete(data: Path, symbol: str, session: str, capture: dict | None) -> bool:
     """The stream's 1-minute bars hold this stock's day, so Kite has nothing to add. Every minute of the session; or, by the
     capture check's own rule for a stream-only stock (it trades thinly, and Kite has no candle for a minute with no trade
-    either), every minute the whole stream lost that day. No capture check: only every minute counts. Read only."""
+    either), every minute the whole stream lost that day (or never built: ``stream_missed_minutes``). No capture check: only every minute counts. Read only."""
     from backtest.sandbox.ports import RecordedBars
     day = date.fromisoformat(session)
     try:
@@ -491,7 +491,11 @@ def stream_complete(data: Path, symbol: str, session: str, capture: dict | None)
     expected = expected_minutes(session, NON_FNO)
     if expected is not None and len(held) >= expected:
         return True
-    return capture is not None and not set((capture.get("stocks") or {}).get("outage_minutes") or []) - held
+    stocks = (capture.get("stocks") or {}) if capture is not None else {}
+    # the minutes the whole stream lost, and (late-login readiness, 20 Nov 2026) those it never built that a Kite fill gave the
+    # F&O stocks: a stream-only stock that started recording at a late login is not complete, whatever its own file says
+    lost = set(stocks.get("outage_minutes") or []) | set(stocks.get("stream_missed_minutes") or [])
+    return capture is not None and not lost - held
 
 
 def stream_counts(job: BackfillJob) -> dict:

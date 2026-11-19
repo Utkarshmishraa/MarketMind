@@ -36,7 +36,7 @@ from ideas.alerts import lifecycle, needs_you
 from ideas.ideas import desk_action, my_strategies
 from ideas.ideas import desk_row_kinds
 from ideas.ideas.strategy_ideas.card import LINE_MAX
-from shared.contracts.alert_types import NEWS_SOURCE_SILENT, STRATEGY_IDEA
+from shared.contracts.alert_types import STRATEGY_IDEA, SYSTEM_KINDS
 from shared.contracts.numeric import finite_number as _num
 from shared.contracts.kite_names import INDEX_LABELS, INDEX_SPOT_NAMES, contract_name
 from ideas.desk_view_words import ACT, BANDS, INFO, WATCH, WHY_MAX, _first, _numbers, _parse, _stamp, plain, price
@@ -430,11 +430,10 @@ def alert_reason(alert: dict, name: str, kind: str = "") -> str | None:
     return plain(" · ".join(rest), WHY_MAX) or None
 
 
-def alert_row(alert: dict, as_of: Any = None) -> dict:
-    """One alert of the one alert service that is not an idea already listed (a position's stop, an exit, a service).
-    T-3342: a lost-live-data alert carries its reason (what, which minutes, the source) and is act now only while its
-    session still trades with real minutes lost and no planned deploy ran (ops_facts.capture_impact at the build's
-    as_of); a past session's loss is info. It never offers a restart."""
+def alert_row(alert: dict) -> dict:
+    """One alert of the one alert service that is not an idea already listed (a position's stop, an exit, a paper result).
+    T-4259: never a system alert (``SYSTEM_KINDS``: a service, lost live data, the backup drive, a silent news source): those
+    are the alert strip's, ``_alerts`` leaves them out."""
     tier = str(alert.get("severity") or "info").lower()
     seen = bool(alert.get("acked")) or str(alert.get("alert_state") or "").upper() in ("ACKED", "RESOLVED", "EXPIRED")
     kind = plain(str(alert.get("kind") or alert.get("event_type") or "alert")).capitalize()
@@ -444,14 +443,6 @@ def alert_row(alert: dict, as_of: Any = None) -> dict:
     if str(alert.get("kind") or alert.get("event_type") or "").upper() == STRATEGY_IDEA and isinstance(detail.get("card"), dict):
         return strategy_row(alert, detail["card"], seen)
     urgent, why = tier in ALERT_TIERS, None
-    if str(alert.get("kind") or alert.get("event_type") or "").upper() in SILENT_KINDS:
-        urgent = False   # T-4185 (live 19 Nov 2026: 'News source silent' counted in Take now, 5, but never in the bell, 4): T-3738
-        #                  made it a silent notice, "not act now": information only
-    capture = alert.get("capture") or alert.get("alert_detail")
-    if str(alert.get("kind") or alert.get("event_type") or "").upper() == "CAPTURE_LOSS" and isinstance(capture, dict):
-        from ideas.alerts import ops_facts
-        urgent = ops_facts.capture_impact(capture, _parse(as_of)) == ops_facts.IMPACT_ACT
-        why = plain(capture.get("why") or ops_facts.capture_why(capture), WHY_MAX * 3) or None
     said = alert.get("said") if isinstance(alert.get("said"), dict) else {}
     code = str(alert.get("kind") or alert.get("event_type") or "").upper()
     # T-3917: what the alert says beyond its contract: its own stored reason first (a Not offered row), then its title
@@ -496,7 +487,6 @@ def alert_row(alert: dict, as_of: Any = None) -> dict:
 
 
 NOT_OFFERED = "NOT_OFFERED"   # = ideas.ideas.messages.NOT_OFFERED_EVENT
-SILENT_KINDS = frozenset({NEWS_SOURCE_SILENT})   # alerts that never need you now (T-3738: silent, no sound, not act now)
 PAPER_RESULT = "Paper result: the idea's own tracking, not a trade of yours."
 ALERT_SAYS_NO_MORE = "Information only: this alert says no more than its name and time."
 # an idea's own result events (never your position's: those carry a position and live on Trades)
@@ -928,8 +918,12 @@ def _ideas(result: dict, priority: dict | None = None) -> list[dict]:
 
 def _alerts(result: dict, listed: set, contracts: set | None = None) -> list[dict]:
     # T-3287: an alert on your own position is on Trades
-    rows = [alert_row(a, result.get("as_of")) for a in result.get("alerts") or []
-            if isinstance(a, dict) and not (a.get("idea_id") and a["idea_id"] in listed)]
+    # T-4259 (live 20 Nov 2026: 'Take now 1' counted the 'Backup drive missing' alert as an idea with 'No reason recorded'): a
+    # system alert (a service, lost live data, the backup drive, a silent news source) is not an idea: it is in the alert
+    # strip (the bell and its panel) and on System, never a row, a count or a Take now part of the Ideas page
+    rows = [alert_row(a) for a in result.get("alerts") or []
+            if isinstance(a, dict) and not (a.get("idea_id") and a["idea_id"] in listed)
+            and str(a.get("kind") or a.get("event_type") or "").upper() not in SYSTEM_KINDS]
     rows = [r for r in rows if r.get("source") != "PERSONAL"]
     # T-4054 reopened (live 19 Nov 2026: 'Not offered · POLYCAB DEC 7200 PE' beside 'Buy POLYCAB DEC 7200 PE · Missed',
     # seven contracts twice in Info): a contract's Not offered notice is its setup's own card, which says the same reason

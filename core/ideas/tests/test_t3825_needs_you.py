@@ -191,7 +191,7 @@ def test_t4185_a_silent_news_source_notice_is_never_take_now():
     stop = {"alert_id": "A-STOP", "kind": "QUOTE_STALE", "severity": "critical", "event_type": "QUOTE_STALE",
             "title": "Prices stale", "fired_at": "2026-11-17T10:05:00+05:30"}
     rows = {r["key"]: r for r in desk_view.build({**_result(), "alerts": [notice, stop]})["rows"]}
-    assert rows["alert:A-NS"]["band"] == "info" and rows["alert:A-NS"].get("part") is None
+    assert "alert:A-NS" not in rows   # T-4259: a system alert is the alert strip's, no Ideas row at all (was an info row)
     assert rows["alert:A-STOP"]["band"] == "act" and rows["alert:A-STOP"]["part"] == "take"
     listed = needs_you.needs_you({**_result(), "alerts": [notice, stop]})
     assert [i["alert_id"] for i in listed["items"]] == ["A-STOP"] and listed["count"] == 1

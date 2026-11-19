@@ -133,3 +133,28 @@ def test_a_stream_only_stock_missing_is_partial_not_a_loss(tmp_path):
     engine = {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN"), "THINCO": bars("THINCO", count=30)}
     _s, _r, capture = _run(tmp_path, kite, engine)
     assert capture["verdict"] == "PARTIAL" and capture["stream_only"]["absent"] == ["GONE"]
+
+
+def test_minutes_a_late_login_filled_from_kite_are_the_streams_missed_minutes(tmp_path):
+    """Late-login readiness (owner 20 Nov 2026: he logs in at 15:00). The collector's re-warm then fills 09:15-14:59 of the
+    F&O stocks from Kite (HIST_BACKFILL), so they are whole in the store and the check saw no outage: a stream-only stock
+    that only started recording at 15:00 passed as stored and its morning was never read. Now the minutes the stream never
+    built for most names are named, and a stream-only stock missing them is one the recovery reads."""
+    from shared.contracts import evening_stream_list
+    evening_stream_list.write(tmp_path, {"target_session": DAY.isoformat(), "names": [{"symbol": "THINCO"}]})
+    late = [Bar(b.symbol, "1m", b.ts_open, b.o, b.h, b.l, b.c, b.v, "HIST_BACKFILL" if i < 345 else "TICKS")
+            for i, b in enumerate(bars("SBIN"))]
+    late_index = [Bar(b.symbol, "1m", b.ts_open, b.o, b.h, b.l, b.c, b.v, "TICKS") for b in bars("NIFTY_50")]
+    kite = {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN")}
+    engine = {"NIFTY_50": late_index, "SBIN": late, "THINCO": bars("THINCO", count=360)[345:]}
+    _s, _r, capture = _run(tmp_path, kite, engine)
+    assert capture["verdict"] == "COMPLETE"                              # the F&O stocks ARE whole
+    assert capture["stocks"]["outage_minutes"] == []
+    assert capture["stocks"]["stream_missed_minutes"][0] == "09:15" and len(capture["stocks"]["stream_missed_minutes"]) == 345
+    assert capture["stream_only"]["in_outage"] == ["THINCO"]
+
+
+def test_an_ordinary_day_names_no_missed_minutes(tmp_path):
+    kite = {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN")}
+    _s, _r, capture = _run(tmp_path, kite, {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN")})
+    assert capture["stocks"]["stream_missed_minutes"] == [] and capture["indices"]["stream_missed_minutes"] == []

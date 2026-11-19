@@ -772,6 +772,15 @@ docker ps --format "{{.Names}} {{.Status}}"
 .\.venv-win\Scripts\python.exe scripts\go_no_go.py
 # Schedule it Mon-Fri 08:30 IST (once per machine; -Remove unregisters)
 powershell -ExecutionPolicy Bypass -File deploy\docker\Install-MorningCheck.ps1
+# Late Kite login (owner 20 Nov 2026: "I will log in at 15:00; the system must download all the required details"): run it
+# a minute or two AFTER the login of both accounts. Read-only (GET through the web origin 4000 and docker logs; no write, no
+# Kite call of its own, no secret, never logs in or restarts): one line per item, PASS / WAIT (happens by itself, the line says
+# when) / FAIL (the line says what to look at): both tokens, market-data's token, the collector's stream and tick counters,
+# its re-warm after the late login, today's minute bars (NIFTY, RELIANCE) with the gap minutes, the ideas pass, the Trades sync,
+# the jobs waiting for the login and capture_recover / session_backfill / backtest_fetch / live_reconcile (they run in the 16:00
+# chain: the jobs loop starts nothing in the day hold 08:45-16:00), the readiness stages. Exit 0 no FAIL, 1 FAIL, 2 web down.
+# Tests: pytest tests/ops/test_late_login_check.py
+.\.venv-win\Scripts\python.exe scripts\late_login_check.py
 # T-1151 / T-1915: live safety-settings check (GET only, through the web app's read proxy): every safety setting as the
 # running services act on it vs its documented default, and the running commit. The Tracker answers
 # for its own settings (/api/trades/settings-effective); freeze window and restart budget are read
