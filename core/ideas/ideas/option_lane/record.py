@@ -231,13 +231,7 @@ def record(store, d: Decision) -> dict:
         facts = _lane_facts(d, row_label)
         paper = d.state == PAPER
         if d.state not in (ALERTED, PAPER):
-            # T-3892 (live 17 Nov: 81 NOT_OFFERED info rows in a session, often 2-3 per symbol at one close, they pushed the alert
-            # latency p90 to 1,043 s): ONE info row per underlying, side and candle close, whichever rules failed on it; every
-            # trigger's own reason stays in the lane log under its own event id (no inbox row behind it: the Desk lists it as a lane row)
-            event_id = stable_id("option_lane", "not_alerted", session.isoformat(), t.root, t.side, t.bar_close_at.isoformat())
-            said = conn.execute("SELECT 1 FROM notification_inbox WHERE event_id=?", (event_id,)).fetchone() is not None
-            if said:
-                event_id = stable_id("option_lane", t.trigger_id, "not_alerted")
+            event_id, said = agree.not_offered_id(conn, t, session)   # T-3892: one info row per root, side and close
             item = None if said else store.inbox.accept_in(
                 conn, event_id=event_id, source="IDEAS", category="OPTION_IDEA", title=f"{row_label} · {d.words}",
                 message="\n".join([row_label, d.words, DECISION_SUPPORT]),

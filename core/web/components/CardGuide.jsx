@@ -12,7 +12,7 @@ const PAGE = {
   "/home":["Market move and today’s plan: gap, trend, breadth, sectors, next event, news on your trades.", "Market prices and events from market data; plan and idea counts from the ideas service."],
   "/ideas":["What needs you now: ready ideas, alerts, open positions and risk at the stop. You place any order.", "One prepared read from the ideas service and the Trade Tracker; prices from Kite."],
   "/trades":["Your money today: net, open P&L, won / lost, given back, rules broken; the last 30 days.", "Read-only broker fills and stored trades; prices from market data."],
-  "/trades?tab=day":["Every idea the system raised that day, alerted or not, and what happened to it: which worked, which failed.", "Stored ideas, alerts and paper outcomes from the ideas service on recorded prices; paper and simulated, not your account."],
+  "/trades?tab=day":["Every idea raised that day, alerted or not, and how it ended: what worked, what failed.", "Stored ideas and paper outcomes on recorded prices: simulated, not your account."],
   "/trades?tab=holdings":["Your holdings: value, today, total P&L, what needs a look, news and concentration.", "Read-only holdings and prices from broker and market data, with recorded news."],
   "/option-chain":["Where option positions build: strikes, change today, near-price signals. Readings, not a forecast.", "Option snapshots from market data; saved ideas and contract settings from the ideas service."],
   "/charts":["The chart with your levels: price, to stop, to Target 1, range, volume, options lines.", "Candles and quotes from market data, with read-only trade levels and saved ideas."],

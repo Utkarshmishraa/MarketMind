@@ -33,7 +33,7 @@ import shared.session
 from shared.contracts import event_risk as er
 from shared.contracts import strategy_legs as sl
 from shared.contracts import strategy_math as sm
-from shared.contracts.industry_members import IndustryMembers
+from shared.industry_members import IndustryMembers
 from shared.contracts.kite_history import family_reads_per_second
 from shared.contracts.kite_names import option_is_index
 from shared.contracts import kite_session

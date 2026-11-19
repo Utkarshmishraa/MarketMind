@@ -37,7 +37,7 @@ import shared.session
 from config_cache import load_yaml
 from ideas.ideas.strategy_ideas import card as card_mod, post, propose as pp
 from shared.contracts import event_risk as er
-from shared.contracts.industry_members import IndustryMembers
+from shared.industry_members import IndustryMembers
 from shared.contracts import strategy_math as sm
 from shared.contracts.kite_names import option_is_index
 from shared.contracts.strike_rules import choose_legs

@@ -1,6 +1,6 @@
 """T-4230 (from T-4219): the Desk strategy ideas read the event list in-process and showed an industry-scoped release (the EIA's
 Weekly Petroleum Status Report) on every name, while Trades > Portfolio risk already cut it (event_risk.moves_name). The
-in-process read now goes through the same one rule, with the same one industry read (shared.contracts.industry_members).
+in-process read now goes through the same one rule, with the same one industry read (shared.industry_members).
 SIMULATED answers; no network (httpx.get is replaced), fixed clock."""
 from __future__ import annotations
 

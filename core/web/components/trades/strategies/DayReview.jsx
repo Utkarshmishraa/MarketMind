@@ -30,7 +30,7 @@ export function tableQuery({session, kind, rule, verdict} = {}) {
 }
 export const tableUrl = (q, csv = false) => `${ideasBaseUrl()}${TABLE_PATH}${csv ? '.csv' : ''}${tableQuery(q)}`;
 
-const pct = v => (isNum(v) ? `${v.toFixed(0)}%` : DASH);
+const shareText = v => (isNum(v) ? `${v.toFixed(0)}%` : DASH);
 const lag = s => (!isNum(s) ? '' : s < 90 ? `${Math.round(s)} s later` : `${Math.round(s / 60)} min later`);
 
 /** The strip's tiles from a table's summary: ideas, alerted, worked, failed, the average result. Pure. */
@@ -39,8 +39,8 @@ export function stripKpis(table) {
   if (!s) return [];
   return [
     {id: 'ideas', label: 'Ideas raised', value: String(s.ideas), change: `${s.alerted} alerted`, help: 'Every idea the system raised that day: alerted, held back, missed or not offered.'},
-    {id: 'worked', label: 'Worked', value: pct(s.worked_pct), change: `of ${s.decided} alerted and decided`, help: 'Alerted ideas that reached target 1, as a share of the alerted ideas whose outcome is decided. Open ones are left out.'},
-    {id: 'failed', label: 'Failed', value: pct(s.failed_pct), change: 'stopped out or lost', help: 'Alerted ideas that were stopped out or ended at a loss, as a share of the alerted ideas whose outcome is decided.'},
+    {id: 'worked', label: 'Worked', value: shareText(s.worked_pct), change: `of ${s.decided} alerted and decided`, help: 'Alerted ideas that reached target 1, as a share of the alerted ideas whose outcome is decided. Open ones are left out.'},
+    {id: 'failed', label: 'Failed', value: shareText(s.failed_pct), change: 'stopped out or lost', help: 'Alerted ideas that were stopped out or ended at a loss, as a share of the alerted ideas whose outcome is decided.'},
     {id: 'average', label: 'Average result', value: isNum(s.average_result_rupees_1_lot) ? amount(s.average_result_rupees_1_lot) : null,
       reason: isNum(s.average_result_rupees_1_lot) ? undefined : 'No priced result yet', change: `one lot, after costs, over ${s.priced} priced`,
       help: 'Paper result of one lot at the card’s entry, stop and targets, after our costs. SIMULATED: it is not your account’s result.'},
@@ -104,8 +104,8 @@ function ByGroup({title, groups}) {
   if (!rows.length) return null;
   const cols = [{key: 'name', header: title, label: title, render: r => <b>{r.name}</b>},
     {key: 'ideas', header: 'Ideas', label: 'Ideas', align: 'end', render: r => `${r.ideas} · ${r.alerted} alerted`},
-    {key: 'worked', header: 'Worked', label: 'Worked', align: 'end', render: r => pct(r.worked_pct)},
-    {key: 'failed', header: 'Failed', label: 'Failed', align: 'end', render: r => pct(r.failed_pct)},
+    {key: 'worked', header: 'Worked', label: 'Worked', align: 'end', render: r => shareText(r.worked_pct)},
+    {key: 'failed', header: 'Failed', label: 'Failed', align: 'end', render: r => shareText(r.failed_pct)},
     {key: 'avg', header: 'Average', label: 'Average', align: 'end', render: r => (isNum(r.average_result_rupees_1_lot) ? amount(r.average_result_rupees_1_lot) : DASH)}];
   return <DataTable columns={cols} rows={rows} rowKey={r => r.name} label={`Ideas ${title.toLowerCase()}`} />;
 }
