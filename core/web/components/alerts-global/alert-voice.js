@@ -20,6 +20,7 @@ import {parseTradingsymbol, formatStrike} from '@/lib/personal-trades';
 import {indexEntry, indexShortName} from '@/lib/indices';
 import {soundsToPlay, shellSounds} from './model';
 import fx from './fx';
+import {sessionOpenNow, sessionWindow} from './alert-session';
 
 export const FAMILY_ORDER = Object.freeze(['trade', 'system', 'idea', 'watch']);
 export const FAMILY_NAMES = Object.freeze({trade: 'Your trades', idea: 'New ideas ready', watch: 'Watch changes', system: 'System health'});
@@ -207,25 +208,7 @@ export function pickVoice(voices, name = '') {
 //   - a trade or idea alert repeats only while the market is open now (sessionOpenNow), never on a stale phase kept by a paused tab;
 //   - an alert raised outside the session (a server alert after the close, before the open, on a holiday) is never spoken: banner only;
 //   - a state the shell cannot say (not read yet, unverified day) fails closed: silent, and the alert waits unhandled for the answer.
-const SESSION_MODES_OPEN = Object.freeze(['LIVE', 'CLOSING']);
-const IST_OFFSET = '+05:30';
-/** {date, open, close} (ms) of the served day's trading window (the earliest open and the latest close of its segments), or null
- *  when the day is not verified and open, or the shell served no schedule. Pure. */
-export function sessionWindow(session) {
-  const sch = session && typeof session === 'object' ? session.schedule : null;
-  if (!sch || sch.state !== 'OPEN' || sch.verified !== true || typeof sch.date !== 'string') return null;
-  const spans = Object.values(sch.segments && typeof sch.segments === 'object' ? sch.segments : {})
-    .map((seg) => (seg && Array.isArray(seg.continuous) ? seg.continuous : null)).filter((c) => c && c.length === 2)
-    .map(([from, to]) => [Date.parse(`${sch.date}T${from}:00${IST_OFFSET}`), Date.parse(`${sch.date}T${to}:00${IST_OFFSET}`)])
-    .filter(([from, to]) => Number.isFinite(from) && Number.isFinite(to) && to > from);
-  return spans.length ? {date: sch.date, open: Math.min(...spans.map((s) => s[0])), close: Math.max(...spans.map((s) => s[1]))} : null;
-}
-/** Is the market open at `now`? The served phase is live or closing AND `now` lies inside today's served window (a tab whose
- *  status read is paused keeps the last phase: it must not keep ringing past the close). Anything unknown is closed. Pure. */
-export function sessionOpenNow(session, now) {
-  const w = sessionWindow(session);
-  return Boolean(w) && SESSION_MODES_OPEN.includes(session.mode) && fx.istDayOf(now) === w.date && now >= w.open && now < w.close;
-}
+export {sessionOpenNow, sessionWindow};   // the served market state's one module: ./alert-session.js
 /** Was the alert raised inside today's trading window? true | false | null (the shell has not said: unknown). A system health
  *  alert counts as raised in session whenever it came (it always sounds). `at` = when it was raised (ms). Pure. */
 export function raisedInSession(e, session, at) {

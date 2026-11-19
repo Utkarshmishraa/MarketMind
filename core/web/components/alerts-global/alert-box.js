@@ -24,6 +24,7 @@ const WORD = {
   IDEA_GROUP: 'MORE IDEAS', IDEA_TAKEN: 'TAKEN', APPROACHING: 'NEW IDEA', ENTRY_DETECTED: 'ENTRY FOUND', SERVICE_DOWN: 'SERVICE', CAPTURE_LOSS: 'DATA LOST', BACKUP_DRIVE_MISSING: 'BACKUP', NEWS_SOURCE_SILENT: 'NEWS FEED', MIA_STOP_REACHED: 'RULE TRAIL', STOP_PRICE_DOUBT: 'PRICE NOT BELIEVABLE',
 };
 const TIER = {critical: 'crit', warn: 'act', good: 'ok', info: 'info'};
+const AFTER_CLOSE_WORD = 'OPEN AFTER CLOSE';   // owner 19 Nov 2026: a trade alert still open once the market has closed (./alert-session.js)
 const NO_LONGER_TAKEABLE = 'NO_LONGER_TAKEABLE';   // the ideas lifecycle's state word (core/ideas/alerts/lifecycle.py)
 const str = (v) => (v === null || v === undefined ? '' : String(v));
 const TAKEN_LINE = 'Taken, now on Trades.';   // T-3459 part 2
@@ -130,7 +131,7 @@ function positionPlan(row) {
  * first received each alert (model.js readReceipts, T-2404: LATE is measured to that receipt, not to now).
  */
 export function alertBox({monitor, error = '', feedAt = null, isAcked = () => false, now, firstSeen = new Map(),
-  snoozedUntil = () => null, isDismissed = () => false, received = null}) {
+  snoozedUntil = () => null, isDismissed = () => false, received = null, session = null}) {
   const live = [], seen = [], info = [], snoozed = [];
   const put = (item) => {
     if (isDismissed(item.id)) return;   // T-2037: cleared here; the server keeps it in history and the next read drops it
@@ -144,7 +145,8 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
     else live.push(full);
   };
   if (monitor) {
-    const {effects} = evaluate({monitor, now, fired: new Set(), acked: () => false, received});
+    // owner 19 Nov 2026: `session` = the shell's served market state; after the close a critical trade alert is a calm row (afterClose)
+    const {effects} = evaluate({monitor, now, fired: new Set(), acked: () => false, received, session});
     const groups = [];
     const cards = new Map((Array.isArray(monitor.queue?.items) ? monitor.queue.items : [])
       .filter((i) => i && i.payload?.idea_id).map((i) => [str(i.payload.idea_id), i]));
@@ -214,8 +216,9 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
       }
       const trade = tradeLinkOf(e);   // T-2507: your trade's alert opens it on Trades; any other opens in Ideas
       const row = rows.get(str(e.positionId)) || null;
-      put({id: e.id, tier: TIER[e.severity] || 'info', word: WORD[e.event] || str(e.label).toUpperCase().slice(0, 14),
-        event: e.event, severity: e.severity, source: e.source, kind: trade || row || e.positionId ? 'trade' : 'idea', actNow: actNowEffect(e) || servedAlert(e), ...positionPlan(row), symbol: e.symbol, contract: str(e.tradingsymbol || e.symbol), segment: alertSegment({tradingsymbol: e.tradingsymbol, symbol: e.symbol, category: e.category || e.alert?.category}),
+      put({id: e.id, tier: TIER[e.severity] || 'info', word: e.afterClose ? AFTER_CLOSE_WORD : WORD[e.event] || str(e.label).toUpperCase().slice(0, 14),
+        event: e.event, severity: e.severity, source: e.source, kind: trade || row || e.positionId ? 'trade' : 'idea', ...(e.afterClose ? {afterClose: true} : {}),
+        actNow: !e.afterClose && (actNowEffect(e) || servedAlert(e)), ...positionPlan(row), symbol: e.symbol, contract: str(e.tradingsymbol || e.symbol), segment: alertSegment({tradingsymbol: e.tradingsymbol, symbol: e.symbol, category: e.category || e.alert?.category}),
         quick: {symbol: str(e.tradingsymbol || e.symbol), positionId: e.positionId ?? null},   // T-1475: the contract's quick view
         line: str(e.parts?.message || e.label) + str(e.parts?.late), at: Number.isFinite(e.at) ? e.at : null, trade, desk: !trade});
     }

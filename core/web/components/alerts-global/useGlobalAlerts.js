@@ -133,12 +133,12 @@ export function useGlobalAlerts(pathname, readOnly) {
     const acked = (id) => ackedLocal.has(id) || s.serverAcked.has(id) || (s.snoozes.get(id) || 0) > now || s.dismissed.has(id);
     const prefs = readPrefs(store);
     const received = readReceipts(store, day);   // T-2404: LATE is the delay to this browser's receipt, never to now
-    const {effects, ctx} = evaluate({monitor, now, fired, acked, prefs, soundReady: soundReady(), received});
+    const session = shellSessionSnapshot();   // the shell's served market state (lib/use-shell-status.js publishes it)
+    const {effects, ctx} = evaluate({monitor, now, fired, acked, prefs, soundReady: soundReady(), received, session});
     const plays = Boolean(s.coord && s.coord.shellPlays());
     // T-3102: what rings by the same rules, before the sound step marks it handled. Not behind drainRings' audio guard: a
     // background tab nobody clicked has no audio, and sound off only silences the sound
-    const session = shellSessionSnapshot();
-    offerToChrome(prefs.muted ? evaluate({monitor, now, fired, acked, prefs: {muted: false}, soundReady: soundReady(), received}).effects : effects, {plays, readOnly: s.readOnly, monitor, now, session, received});
+    offerToChrome(prefs.muted ? evaluate({monitor, now, fired, acked, prefs: {muted: false}, soundReady: soundReady(), received, session}).effects : effects, {plays, readOnly: s.readOnly, monitor, now, session, received});
     // owner 19 Nov 2026 ("plan exit alert is ringing even now", market closed): an alert raised outside the session is banner only; one
     // raised while the shell has not said what the market is waits (unhandled) for its answer; system health alerts always sound
     const {ring, wait} = splitBySession(plays ? speakerEffects(effects) : [], session, received, now);

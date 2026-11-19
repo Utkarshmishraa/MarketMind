@@ -7,8 +7,14 @@ import {describe, expect, it} from 'vitest';
 import {
   REPEAT_MAX, REPEAT_MS, dueRepeat, drainVoice, noteRepeat, raisedInSession, sessionOpenNow, sessionWindow, splitBySession,
 } from '../components/alerts-global/alert-voice';
-import {FIRED_KEY, readDaySet, writeDaySet} from '../components/alerts-global/model';
+import {FIRED_KEY, bannerItems, bannerLine, evaluate, readDaySet, soundsToPlay, writeDaySet} from '../components/alerts-global/model';
 import {chromePlan} from '../components/alerts-global/chrome-notify';
+import {afterCloseText, calmAfterClose} from '../components/alerts-global/alert-session';
+import {alertBox} from '../components/alerts-global/alert-box';
+import {AlertRow} from '../components/alerts-global/AlertBox';
+import {railRows} from '../components/alerts-global/surfaces';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {createElement} from 'react';
 
 const at = (iso) => Date.parse(iso);
 const OPEN_AT = at('2026-11-19T05:00:00Z');     // 10:30 IST, in session
@@ -125,5 +131,57 @@ describe('the settings card says it plainly', () => {
     const {createElement} = await import('react');
     const {SoundSettings} = await import('../components/alerts-global/SoundSettings.jsx');
     expect(renderToStaticMarkup(createElement(SoundSettings))).toContain(REPEAT_NOTE);
+  });
+});
+
+// ── the banner and the panel (owner, 19:31 IST: "Critical: BAJAJFINSV DEC 1880 CE · Still holding after your plan ended ... 3 h 20 min") ──
+describe('after the close a trade alert is a calm row, not a Critical banner with a running counter', () => {
+  const RAISED = at('2026-11-19T10:20:00Z');    // 15:50 IST, ten minutes after the close
+  const SEEN = at('2026-11-19T14:01:00Z');      // 19:31 IST, the owner's paste
+  const held = {position_id: 'P9', key: 'P9', tradingsymbol: 'BAJAJFINSV26DEC1880CE', name: 'BAJAJFINSV DEC 1880 CE', side: 'BUY', avg_price: 70, current_stop: 50, ltp: 64.05, targets: [90]};
+  const overdue = {event_id: 'E-OD-1', alert_key: 'E-OD-1', event_type: 'PLAN_EXIT_OVERDUE', position_id: 'P9', tradingsymbol: 'BAJAJFINSV26DEC1880CE', name: 'BAJAJFINSV DEC 1880 CE',
+    category: 'PERSONAL_TRADE', tier: 'critical', event_at: new Date(RAISED).toISOString()};
+  const monitor = {alerts: [overdue], active: [held]};
+  const sentence = 'Open after the close: BAJAJFINSV DEC 1880 CE was held past its plan exit (for your next session).';
+
+  it('the old behaviour (no served state): a Critical banner line with the counter, a siren, a critical row', () => {
+    const {effects} = evaluate({monitor, now: SEEN});
+    expect(bannerLine(bannerItems(effects, monitor, SEEN)[0])).toMatch(/3 h .*your decision/);
+    expect(soundsToPlay(effects).map((e) => e.id)).toEqual(['E-OD-1']);
+    expect(alertBox({monitor, now: SEEN}).items[0]).toMatchObject({tier: 'crit'});
+  });
+  it('market closed: no banner item (so no announcement, no title flash, no counter), no sound, no Chrome notice', () => {
+    const {effects} = evaluate({monitor, now: SEEN, session: CLOSED});
+    expect(bannerItems(effects, monitor, SEEN)).toEqual([]);
+    expect(soundsToPlay(effects)).toEqual([]);
+    expect(effects[0]).toMatchObject({severity: 'warn', afterClose: true, text: sentence});
+    expect(chromePlan(effects, SEEN, 86_400_000).show).toEqual([]);
+  });
+  it('the panel lists it calmly: its own sentence, warn tier, not critical, not act-now, no "N h M min"', () => {
+    const box = alertBox({monitor, now: SEEN, session: CLOSED});
+    const row = box.items.find((i) => i.id === 'E-OD-1');
+    expect(row).toMatchObject({tier: 'act', severity: 'warn', afterClose: true, actNow: false, word: 'OPEN AFTER CLOSE', line: sentence});
+    expect([box.critical, box.actNow.count]).toEqual([0, 0]);
+    const html = renderToStaticMarkup(createElement(AlertRow, {item: railRows([row])[0], now: SEEN, readOnly: true}));
+    expect(html).toContain(sentence);
+    expect(html).toContain('data-tier="act"');
+    expect(html).not.toMatch(/\d+ h \d+ min|your decision|crit/);
+  });
+  it('the same closed state on a holiday or before the open; a stale live phase past the close', () => {
+    for (const session of [HOLIDAY, {mode: 'PRE_OPEN', schedule: DAY}, LIVE]) {
+      expect(alertBox({monitor, now: SEEN, session}).items[0], session.mode).toMatchObject({tier: 'act', afterClose: true});
+    }
+  });
+  it('while the market is open it is Critical as before, and an unread state changes nothing', () => {
+    const during = at('2026-11-19T07:00:00Z');   // 12:30 IST
+    for (const session of [LIVE, null, undefined, {mode: 'UNKNOWN'}, {mode: 'LIVE'}]) {
+      expect(alertBox({monitor, now: during, session}).items[0], String(session?.mode)).toMatchObject({tier: 'crit'});
+    }
+    expect(alertBox({monitor, now: SEEN, session: null}).items[0]).toMatchObject({tier: 'crit'});   // nothing is calmed on a guess
+  });
+  it('a system health alert stays Critical and sounding after the close; a trade alert goes calm', () => {
+    expect(calmAfterClose([down, {...down, id: 'k', event: 'KITE_LOGIN'}], CLOSED, AFTER).map((e) => [e.severity, e.sound])).toEqual([['critical', 'siren'], ['critical', 'siren']]);
+    expect(calmAfterClose([planExit, stop], CLOSED, AFTER).map((e) => [e.severity, e.sound, e.afterClose])).toEqual([['warn', null, true], ['warn', null, true]]);
+    expect(afterCloseText(stop)).toBe('Open after the close: BANKNIFTY NOV 61800 PE reached your stop (for your next session).');
   });
 });
