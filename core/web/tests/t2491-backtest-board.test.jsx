@@ -119,7 +119,7 @@ describe('Paper: one row per family, numbers first', () => {
     const html = renderToStaticMarkup(<BacktestPaper />);
     expect([...html.matchAll(/data-kpi="([^"]+)"/g)].map(m => m[1])).toEqual(['paper', 'net', 'hit', 'replay']);
     // T-2642: + the Performance section (matrix, what each check adds, research summary)
-    expect([...html.matchAll(/data-card="([^"]+)"/g)].map(m => m[1])).toEqual(['paper-today', 'lane-scorecard', 'scores', 'sessions', 'performance', 'performance-checks',
+    expect([...html.matchAll(/data-card="([^"]+)"/g)].map(m => m[1])).toEqual(['paper-today', 'paper-capital', 'lane-scorecard', 'scores', 'sessions', 'performance', 'performance-checks',
       'research-summary']);
     expect(html).not.toMatch(/outside call|Outside call|OUTSIDE CALL/);
     expect(html).toContain('role="group" aria-label="Score source"');

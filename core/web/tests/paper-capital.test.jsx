@@ -64,7 +64,10 @@ describe('paper capital card', () => {
     expect(html).toContain('data-testid="paper-capital-selector"');
     expect(html).toContain('1 lakh');
     expect(html).toContain('2 lakh');
-    expect(html).toContain('90 of 100 ideas risk more in one lot');
+    expect(html).toContain('Risk per trade ₹500');   // the sentences are in the popup: the face stays glance rows (T-2532)
+    const detail = renderToStaticMarkup(out.detail);
+    expect(detail).toContain('90 of 100 ideas risk more in one lot');
+    expect(detail).not.toMatch(/NOT_AFFORDABLE|HEAT_CAP/);
     expect(html).not.toMatch(/NOT_AFFORDABLE|HEAT_CAP|T-\d/);
   });
   it('an unavailable ledger is a stated reason, never an empty table', () => {

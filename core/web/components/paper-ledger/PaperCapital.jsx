@@ -67,6 +67,8 @@ function Detail({view}) {
     <h3 className={fig.sub}>By instrument: what one lot costs and risks</h3>
     <Table label="One lot of each instrument against the risk budget" columns={INSTRUMENT_COLUMNS} rows={view.instruments}
       face={['name', 'risk', 'needs', 'passes']} />
+    <p className={own.line}>{view.rules[0]}.{view.tooBig ? ` ${view.tooBig} of ${view.total.ideas} ideas risk more in one lot than this, so they are not taken.` : ''}</p>
+    <p className={own.line}>1 lot each = one lot of every idea whatever it risks, when the cash is there. Shown apart so the risk rule is not hidden.</p>
     <p className={own.line}>{view.note}</p>
   </div>;
 }
@@ -79,17 +81,16 @@ export function usePaperCapitalCard() {
   if (read.error && !read.data) return {id: 'paper-capital', title: CAPITAL_TITLE, state: 'na', reason: `Paper on a capital unavailable: ${read.error?.message || 'Request failed'}`};
   if (read.data && !view) return {id: 'paper-capital', title: CAPITAL_TITLE, state: 'na', reason: read.data.reason || 'No paper history to replay yet.'};
   if (!view) return {id: 'paper-capital', title: CAPITAL_TITLE, w: 2, provenance: PAPER_CAPITAL_LABEL, urgency: 'info', calm: true, help: CAPITAL_HELP,
-    body: <Loading label="Replaying the paper ideas on each capital…" lines={2} />};
+    body: <Loading label="Replaying paper ideas…" lines={2} />};
   const choices = capitalChoices(read.data, capital).map(c => ({id: String(c.rupees), label: c.label}));
   return {id: 'paper-capital', title: CAPITAL_TITLE, w: 2, provenance: PAPER_CAPITAL_LABEL, urgency: 'info', calm: true, help: CAPITAL_HELP,
     count: view.rows.length || null,
+    // T-2532 glance rows (owner 31 Oct): every face element is a few words; the sentences are in the popup
     body: <div data-testid="paper-capital-card">
       <ChoiceChips label="Capital" testId="paper-capital-selector" choices={choices} value={String(capital)} onChoose={id => setCapital(Number(id))} />
-      <p className={own.line} data-testid="paper-capital-summary">On {capitalLabel(capital)}: <b className={fig.fig} data-tone={view.total.netTone}>{view.total.net}</b> after costs
-        ({view.total.ret}), {view.total.taken} of {view.total.ideas} ideas taken · {view.window}</p>
-      <p className={own.line} data-testid="paper-capital-budget">{view.rules[0]}.{view.tooBig ? ` ${view.tooBig} of ${view.total.ideas} ideas risk more in one lot than this, so they are not taken.` : ''}</p>
+      <p className={own.line} data-testid="paper-capital-summary">{capitalLabel(capital)}: <b className={fig.fig} data-tone={view.total.netTone}>{view.total.net}</b> ({view.total.ret}) <Chip tone="dec" title={`${PAPER_CAPITAL_LABEL}. No order was placed.`}>Simulated</Chip></p>
+      <p className={own.line} data-testid="paper-capital-budget"><span>Risk per trade {view.budget}</span> <span className={own.dim}>{view.total.taken} of {view.total.ideas} ideas</span></p>
       <Table label="Paper result by capital" columns={SCENARIO_COLUMNS} rows={view.rows} face={FACE} />
-      <p className={own.line}><Chip tone="dec">{PAPER_CAPITAL_LABEL}</Chip> No order was placed. 1 lot each = one lot of every idea whatever it risks, when the cash is there.</p>
     </div>,
     footer: 'Risk rule vs 1 lot each, after costs',
     detail: <Detail view={view} />};

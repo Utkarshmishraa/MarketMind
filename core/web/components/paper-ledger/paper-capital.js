@@ -72,7 +72,7 @@ export function capitalView(body) {
     skips: skipText(body.total?.skipped, body.reasons || {})};
   return {
     capital: body.capital_rupees, capitalText: capitalLabel(body.capital_rupees), rows: scenarioRows(body), families: familyRows(body),
-    instruments: instrumentRows(body, body.capital_rupees), total, tooBig: body.total?.skipped?.NOT_AFFORDABLE_RISK || 0,
+    instruments: instrumentRows(body, body.capital_rupees), total, budget: money(rules.risk_budget_rupees).replace('+', ''), tooBig: body.total?.skipped?.NOT_AFFORDABLE_RISK || 0,
     window: body.sessions ? `${body.sessions.count} sessions, ${day(body.sessions.from)} to ${day(body.sessions.to)}` : '',
     rules: [`Risk per trade ${plainPct(rules.risk_per_trade_pct)} of the capital = ${money(rules.risk_budget_rupees).replace('+', '')}`,
       `Lots = risk budget over the stop distance of one lot, rounded down (none if one lot risks more)`,
