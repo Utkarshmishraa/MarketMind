@@ -64,6 +64,9 @@ describe('the signal card follows the page index and every tab answers', () => {
 
   it('Top rule matches lists the covered indices and names the page indices this read does not cover', () => {
     const m = mount({symbol: 'SENSEX'});
+    // REOPENED 19 Nov 2026 (live: 'Top rule matches (4 indices)' of 7 recorded): the tab counts against the page's indices
+    expect(m.box.textContent).toContain('Top rule matches (2 of 6 indices)');
+    expect(m.box.textContent).not.toContain('Top rule matches (2 indices)');
     m.press('Top rule matches');
     const t = m.box.textContent;
     expect(t).toContain(`Not recorded by this read: ${['FINNIFTY', 'MIDCPNIFTY', 'SENSEX', 'BANKEX'].map(x => indexName(x)).join(', ')}.`);

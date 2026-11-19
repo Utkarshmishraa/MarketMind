@@ -32,6 +32,30 @@ def test_nights_trials_best_folds_and_nothing_applied():
     assert out["live_cards"] == "Nothing has been approved and nothing has been applied to live cards yet."
 
 
+def test_a_family_that_fails_before_its_first_night_says_why():
+    """T-3898 (17 Nov 2026): INTRADAY_44EMA_PULLBACK CE / PE read last_state FAILED with 0 nights searched and no
+    reason. Old code kept only the state of a night that did not search."""
+    crash = "AttributeError: 'types.SimpleNamespace' object has no attribute 'expiry_at'"
+    failed = {"session": "2026-11-16", "candidates": [], "search": {"families": [
+        {"family": "INTRADAY_44EMA_PULLBACK", "side": "CE", "state": "FAILED", "reason": crash},
+        {"family": "TRIAL_NIFTY_ORB60", "side": "PE", "state": "NO_TRADES", "reason": "no development trade of this family and side"},
+        {"family": "OLD_ROW", "side": "CE", "state": "FAILED"}]}}
+    fams = {(f["family"], f["side"]): f for f in tp.summary([failed], {}, {}, [])["families"]}
+    ema = fams[("INTRADAY_44EMA_PULLBACK", "CE")]
+    assert (ema["last_state"], ema["last_reason"], ema["last_tried"]) == ("FAILED", crash, "2026-11-16")
+    assert (ema["nights_searched"], ema["last_session"], ema["best"]) == (0, None, None)
+    assert fams[("TRIAL_NIFTY_ORB60", "PE")]["last_reason"] == "no development trade of this family and side"
+    assert fams[("OLD_ROW", "CE")]["last_reason"] == "no reason was recorded"       # never a bare FAILED
+    searched = _night("2026-11-17", 40, {"f0": 0.01})
+    searched["search"]["families"][0].update(family="INTRADAY_44EMA_PULLBACK")
+    later = {(f["family"], f["side"]): f for f in tp.summary([searched, failed], {}, {}, [])["families"]}
+    ema = later[("INTRADAY_44EMA_PULLBACK", "CE")]
+    assert (ema["last_state"], ema["last_reason"], ema["last_tried"], ema["nights_searched"]) == ("DONE", None, "2026-11-17", 1)
+    back = {(f["family"], f["side"]): f for f in tp.summary([{**failed, "session": "2026-11-18"}, searched], {}, {}, [])["families"]}
+    ema = back[("INTRADAY_44EMA_PULLBACK", "CE")]                                    # it searched once, then crashed
+    assert (ema["last_state"], ema["last_reason"], ema["last_session"], ema["nights_searched"]) == ("FAILED", crash, "2026-11-17", 1)
+
+
 def test_approved_rejected_rolled_back_are_counted_and_live_cards_still_untouched():
     cfgs = {("STAGED_BREAKOUT", "CE"): {"version": 3, "action": "APPROVED", "history": [
         {"action": "APPROVED"}, {"action": "ROLLED_BACK"}, {"action": "APPROVED"}]}}

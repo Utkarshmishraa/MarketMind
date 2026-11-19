@@ -87,6 +87,19 @@ export const namesUnread = watch => (watch === 'UNAVAILABLE'
   ? 'Could not read your names: the watch list did not answer.'
   : 'Could not read your names: the watch list came back empty.');
 
+/** T-4050 reopened (live 19 Nov 2026: 'Not in this read' listed 91 symbols, then 60, most of them today's ideas): the
+ *  names the served read does not cover, said so a reader can use it: every stock you hold or trade by name, the
+ *  ideas' stocks by name up to UNREAD_IDEAS_NAMED and the rest as a count. */
+export const UNREAD_IDEAS_NAMED = 8;
+export function unreadWords(unread, mine = {}) {
+  const own = new Set([...(mine.positions || []), ...(mine.holdings || [])]);
+  const held = unread.filter(s => own.has(s));
+  const ideas = unread.filter(s => !own.has(s));
+  const more = ideas.length - UNREAD_IDEAS_NAMED;
+  return [...held, ...ideas.slice(0, UNREAD_IDEAS_NAMED)].join(', ')
+    + (more > 0 ? ` and ${more} more of today’s ideas` : '');
+}
+
 /** The cards of the page. `mine` = {positions, holdings, ideas} (the reads other pages already make), for the order. */
 export function insightsCards(model, mine = {}) {
   if (!model) return [];
@@ -111,7 +124,7 @@ export function insightsCards(model, mine = {}) {
     {label: 'Mood read', value: stocks.length ? '' : namesUnread(model.watch_names)},
     {label: 'With news of their own', value: told.length ? told.map(f => f.symbol).join(', ') : stocks.length ? 'none in 24 h' : ''},
     {label: 'Nothing new', value: quiet.length ? `${quiet.length}: ${quiet.map(f => f.symbol).join(', ')}` : ''},
-    {label: 'Not in this read', value: unread.length ? unread.join(', ') : ''},
+    {label: 'Not in this read', value: unreadWords(unread, mine)},
     {label: 'Extracted filings', value: failedFacts ? `not available for ${plural(failedFacts, 'name', 'names')}` : ''},
   ].filter(r => r.value),
   // T-3877 (17 Nov in session: 'No open position, holding or idea today' beside 8 open legs): an empty served read

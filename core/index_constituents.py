@@ -8,6 +8,12 @@ returns the FRESHEST valid copy and marks it STALE when ``fetched_on`` is older 
 NSE reviews the index semi-annually, so a copy older than that has missed at least one review). Callers that gate
 on membership must treat STALE/MISSING as UNVERIFIED, never as "still correct".
 
+Every other index list read by hand from its index owner (the BSE indices, which have no official file to download,
+and the first copy of an NSE list before the broker's daily read of its official file) lives in
+``core/config/index_members.json``: one dated copy per index with its source page, title and retrieval day.
+``load_index_list`` serves it: VERIFIED only while it holds the index's stated number of companies and is at most
+``max_age_days`` old; a short or repeated list is MISSING (never a shrunken index), an old one STALE.
+
 Standalone on purpose (like shared/session.py): standard library only, importable by every service.
 """
 from __future__ import annotations
@@ -171,3 +177,83 @@ def load_nifty50(path: Path | str | None = None, *, today: date | None = None) -
     if best is None:
         return Nifty50List((), None, "", str(paths[-1]), MISSING, ("no readable NIFTY 50 constituent file",))
     return best
+
+
+# ── every other index: the hand-read dated lists (config/index_members.json) ────────────────────────────────────────
+INDEX_LISTS_FILE = CORE_ROOT / "config" / "index_members.json"
+
+
+@dataclass(frozen=True)
+class IndexList:
+    key: str                               # the F&O root (shared.contracts.kite_names.INDEX_SPOT_NAMES)
+    rows: tuple[dict, ...]                 # {symbol (on price_exchange), company, industry, isin | bse_code}
+    index: str = ""                        # the spot index as Kite names it
+    list_owner: str = ""                   # whose index it is: NSE | BSE
+    price_exchange: str = ""               # the exchange the symbols are quoted on
+    expected_count: int | None = None      # the index's stated number of companies
+    retrieved_on: date | None = None
+    source_url: str = ""
+    source_title: str = ""
+    max_age_days: int = DEFAULT_MAX_AGE_DAYS
+    status: str = MISSING                  # FRESH | STALE | MISSING
+    reasons: tuple[str, ...] = field(default_factory=tuple)
+
+    @property
+    def symbols(self) -> list[str]:
+        return [r["symbol"] for r in self.rows]
+
+    @property
+    def verified(self) -> bool:
+        return self.status == FRESH
+
+
+def _index_lists(path: Path | str | None) -> dict:
+    lists = json.loads(Path(path or INDEX_LISTS_FILE).read_text(encoding="utf-8")).get("lists")
+    if not isinstance(lists, dict):
+        raise ValueError("no lists")
+    return lists
+
+
+def index_list_keys(path: Path | str | None = None) -> list[str]:
+    """The F&O roots that have a hand-read list; [] when the file cannot be read."""
+    try:
+        return list(_index_lists(path))
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def load_index_list(key: str, path: Path | str | None = None, *, today: date | None = None) -> IndexList:
+    """The hand-read list of one index. Never raises: MISSING (no rows) with the reason when the index has no list, the
+    file is unreadable, a row has no symbol, a symbol repeats, the row count is not the index's stated number or the
+    list names no source page."""
+    from shared.contracts.session_date import ist_today   # the IST day (containers run on UTC), stdlib only
+    key = str(key or "").strip().upper()
+    try:
+        entry = _index_lists(path).get(key)
+    except OSError:
+        return IndexList(key, (), reasons=("index list file unreadable",))
+    except (ValueError, AttributeError) as exc:
+        return IndexList(key, (), reasons=(f"index list file invalid: {exc}",))
+    if not isinstance(entry, dict):
+        return IndexList(key, (), reasons=("no list recorded for this index",))
+    try:
+        rows = tuple({**r, "symbol": str(r["symbol"]).strip().upper()} for r in entry["rows"])
+        expected = int(entry["expected_count"])
+        retrieved = date.fromisoformat(str(entry["retrieved_on"]))
+        max_age = int(entry.get("max_age_days") or DEFAULT_MAX_AGE_DAYS)
+        source_url, title = str(entry["source_url"]), str(entry["source_title"])
+    except (KeyError, TypeError, ValueError) as exc:
+        return IndexList(key, (), reasons=(f"list invalid: {type(exc).__name__}: {exc}",))
+    if any(not r["symbol"] for r in rows) or len({r["symbol"] for r in rows}) != len(rows):
+        return IndexList(key, (), reasons=("a company is repeated or has no symbol",))
+    if len(rows) != expected:
+        return IndexList(key, (), reasons=(f"expected {expected} companies, got {len(rows)}",))
+    if not source_url.startswith("https://") or not title.strip():
+        return IndexList(key, (), reasons=("the list names no source page",))
+    age = ((today or ist_today()) - retrieved).days
+    return IndexList(key, rows, index=str(entry.get("index") or ""), list_owner=str(entry.get("list_owner") or ""),
+                     price_exchange=str(entry.get("price_exchange") or ""), expected_count=expected,
+                     retrieved_on=retrieved, source_url=source_url, source_title=title, max_age_days=max_age,
+                     status=STALE if age > max_age else FRESH,
+                     reasons=(f"list read {age} days ago (limit {max_age}): it may have missed an index change",)
+                     if age > max_age else ())

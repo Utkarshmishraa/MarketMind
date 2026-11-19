@@ -25,9 +25,15 @@ export function scoreRow(name, b = {}) {
 function groupName(key, g) {
   if (key === 'regime') return REGIME_WORDS[g] || g;
   if (key === 'family') return familyName(g);
-  if (key === 'scenario') return scenarioName(g) || g;   // UI spec RP1: a scenario by its name, never its id
+  // UI spec RP1: a scenario by its name, never its id. T-3963 (live 19 Nov 2026: 'By scenario: Scenario / Scenario', the
+  // groups EXPERIMENTAL and My strategy): a group that is not a scenario code keeps its own words, never the bare
+  // word 'Scenario' (an all-capitals key in sentence case)
+  if (key === 'scenario') return scenarioName(g, groupWords(g));
   return g;
 }
+
+/** A split group's own name in words: 'EXPERIMENTAL' -> 'Experimental'; words stay ('My strategy'). */
+export const groupWords = g => (/^[A-Z0-9_]+$/.test(String(g || '')) ? String(g).replace(/_/g, ' ').toLowerCase().replace(/^./, c => c.toUpperCase()) : String(g || ''));
 
 /** The card's view: state 'na' (no read), 'empty' (no scorecard yet) or 'rows'. */
 export function scorecardView(body) {

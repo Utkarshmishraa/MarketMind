@@ -140,32 +140,102 @@ def last_session_boundary(now: datetime) -> date:
 def last_session_move(candles: list, today: date) -> tuple[dict | None, str | None]:
     """T-1086: (move, None) for the latest completed session before ``today`` from Kite daily candles
     ([timestamp, open, high, low, close, volume, ...]); (None, reason) when fewer than two completed closes exist.
-    Daily candles exist only for sessions that traded, so the two latest are consecutive sessions."""
+    Daily candles exist only for sessions that traded, so the two latest are consecutive sessions.
+    T-3880 (live 17 Nov 2026: Home said 'Yesterday's high and low not known' for 7 of 9 indexes): the move carried the
+    close only. It now carries that session's ``high`` and ``low`` from the SAME daily candle (already read: no extra
+    Kite call); None for both when the candle has no believable pair (missing, not positive, or the close outside
+    them), never a filled value."""
     closes = []
     for c in candles or []:
         stamp = kite_time(c[0]) if c else None
         close = c[4] if c and len(c) > 4 else None
         if stamp and isinstance(close, (int, float)) and close > 0 and stamp.astimezone(IST).date() < today:
-            closes.append((stamp.astimezone(IST).date(), float(close)))
-    closes.sort()
+            closes.append((stamp.astimezone(IST).date(), float(close), c))
+    closes.sort(key=lambda row: row[:2])
     if len(closes) < 2:
         return None, f"fewer than two completed daily closes before {today.isoformat()} in Kite daily candles"
-    (prev_day, prev_close), (day, close) = closes[-2], closes[-1]
+    (prev_day, prev_close, _), (day, close, candle) = closes[-2], closes[-1]
     change = round(close - prev_close, 2)
+    high, low = candle[2], candle[3]
+    ranged = (all(isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 for v in (high, low))
+              and low <= close <= high)
     return {"date": day.isoformat(), "close": round(close, 2), "change": change,
             "change_pct": round(change / prev_close * 100, 2),
+            "high": round(float(high), 2) if ranged else None, "low": round(float(low), 2) if ranged else None,
             "previous_date": prev_day.isoformat(), "previous_close": round(prev_close, 2),
             "source": LAST_SESSION_SOURCE}, None
 
 
+# T-3980 / T-3981 (live 17 and 19 Nov 2026, BANKEX: 'Live' and STRONG BEARISH per strike on 330-930 open puts, walls and
+# straddle stated as facts, while the chain was KITE_STALE with no open interest near the price). The words a read says
+# in place of a direction, and the one rule for 'untraded near the price'.
+NOT_LIVE, NO_TRADES, TRADED = "NOT_LIVE", "NO_TRADES", "TRADED"
+
+
+def traded_pair(ce_oi, ce_volume, pe_oi, pe_volume) -> bool:
+    """A strike whose call AND put both have open positions and traded today (Kite's day volume): the least a build-up
+    or a lean can be read from. No size threshold (none is measured here): zero or missing is the only test."""
+    return all(isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
+               for v in (ce_oi, ce_volume, pe_oi, pe_volume))
+
+
+def near_price_trades(legs, atm, step) -> dict:
+    """Whether the chain traded near the price: every strike of ATM +-ATM_BAND_STEPS (the band label_chain judges
+    freshness on) is a ``traded_pair``. ``legs``: (strike, call OI, call day volume, put OI, put day volume) per strike.
+    Fail closed, as the freshness rule: one idle strike in the band, or no band at all, is NO_TRADES, with the strikes
+    named."""
+    band = sorted((row for row in legs if step and atm is not None
+                   and abs(round((row[0] - atm) / step)) <= ATM_BAND_STEPS), key=lambda row: row[0])
+    idle = [k for k, *sides in band if not traded_pair(*sides)]
+    if not band:
+        state, reason = NO_TRADES, f"no strike within {ATM_BAND_STEPS} strikes of the price in this chain"
+    elif idle:
+        state, reason = NO_TRADES, (f"{len(idle)} of {len(band)} strikes within {ATM_BAND_STEPS} strikes of the price have "
+                                    f"a call or put with no trades today or no open positions "
+                                    f"({', '.join(f'{k:g}' for k in idle)})")
+    else:
+        state, reason = TRADED, None
+    return {"state": state, "band_steps": ATM_BAND_STEPS, "band_rows": len(band), "idle_strikes": idle, "reason": reason}
+
+
+def no_direction(source: str | None, near: dict, stale_reason: str | None = None) -> dict | None:
+    """{"word", "reason"} when a read may not say a direction (fail closed), else None: NOT_LIVE for a chain that is
+    KITE_STALE (in session: its quotes near the price are old or its rebuild failed), NO_TRADES for a chain that did
+    not trade near the price. A closed market's last chain keeps its words (it is labelled closed) unless untraded."""
+    if source == "KITE_STALE":
+        return {"word": NOT_LIVE, "reason": f"Not live: {stale_reason or 'the quotes near the price are old'}"}
+    if near.get("state") == NO_TRADES:
+        return {"word": NO_TRADES, "reason": f"No trades near the price: {near.get('reason')}"}
+    return None
+
+
 def oi_analytics_from_chain(chain: dict) -> dict:
-    """OI analytics derived only from one option chain, so every value shares that chain's provider (T-150)."""
+    """OI analytics derived only from one option chain, so every value shares that chain's provider (T-150).
+    T-3999 / T-3981: the read carries the chain's own ``freshness`` block (label_chain: the one freshness answer of
+    the chain, its positions and its confluence) and ``near_price`` (near_price_trades). ``no_direction`` (a stale
+    chain, or one untraded near the price) withholds every directional word: the writer-pressure side, each strike's
+    net bias (every strike when not live, the idle strikes when untraded) and the straddle's state. The figures
+    themselves stay, for the page to show marked."""
     stats = chain["_analytics"]
+    near = near_price_trades([(r["strikePrice"], r["CE"].get("openInterest"), r["CE"].get("totalTradedVolume"),
+                               r["PE"].get("openInterest"), r["PE"].get("totalTradedVolume"))
+                              for r in chain.get("strikes") or []], chain.get("atm_strike"), chain.get("strike_step"))
+    freshness = chain.get("freshness")
+    silent = no_direction(chain.get("source"), near, (freshness or {}).get("reason"))
+    pressure, straddle, comparison = stats["pressure"], stats["straddle"], stats["strike_comparison"]
+    if silent:
+        every = silent["word"] == NOT_LIVE
+        idle = set(near["idle_strikes"])
+        pressure = {**pressure, "dominant_side": None} if pressure else pressure
+        comparison = [{**row, "net_bias": None} if every or row["strike"] in idle else row for row in comparison]
+        if straddle and (every or straddle.get("atm_strike") in idle):
+            straddle = {**straddle, "status": None}
     return {"symbol": chain["symbol"], "spot_price": chain["spot_price"], "atm_strike": chain["atm_strike"],
             "pcr": stats["pcr"], "pcr_atm_5": stats["pcr_atm_5"], "max_pain": stats["max_pain"],
-            "walls": stats["walls"], "pressure": stats["pressure"], "straddle": stats["straddle"],
-            "timeline": [], "strike_comparison": stats["strike_comparison"], "expiry": chain["expiry"],
+            "walls": stats["walls"], "pressure": pressure, "straddle": straddle,
+            "timeline": [], "strike_comparison": comparison, "expiry": chain["expiry"],
             "source": chain["source"], "provider": chain.get("provider", "KITE"), "timestamp": chain["timestamp"],
+            "freshness": freshness, "near_price": near, "no_direction": silent,
             "oi_change_status": chain["oi_change_status"]}
 
 

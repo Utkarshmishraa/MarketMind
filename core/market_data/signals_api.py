@@ -40,6 +40,11 @@ def labels(model: dict, cfg: dict) -> dict:
             "change_basis": model.get("change_basis", sg.CHANGE_BASIS), "change_window": model.get("change_window"),
             "session_date": model.get("session_day"), "used_live_chain": model.get("used_live_chain", False),
             "timestamp": model.get("snapshot_last"), "definitions": DOC, "uncalibrated": True,
+            # T-3999 / T-3980 / T-3981: the one freshness block (the chain's own when it was read: the same answer as
+            # the option chain and its positions), whether the chain traded near the price, and why no direction is
+            # said when one is withheld (a chain not live in session, or untraded near the price)
+            "freshness": model.get("freshness"), "near_price": model.get("near_price"),
+            "no_direction": model.get("no_direction"),
             # D-011 / T-372: Kite reports open interest and volume in UNITS (quantity = contracts x lot size), not contracts.
             "oi_unit": "units (quantity = contracts x lot size); not a contract count",
             "weights": {"groups": cfg["confluence_weights"], "components": cfg["component_weights"]}}
@@ -105,10 +110,18 @@ def confluence_payload(model: dict, cfg: dict, rng: int) -> dict:
         against = sum(1 for c in voted if c["vote"] * (1 if score >= 50 else -1) < 0)
         signal = ("Mixed readings: no rule match" if label == "NEUTRAL" else
                   f"Score (uncalibrated): {label}; {agree} components for, {against} against, {len(voted) - agree - against} neutral")
+        # T-3980 / T-3981 (live 19 Nov 2026: STRONG BEARISH per strike on 330-930 open puts of a chain that was not
+        # live): no score and no directional word from a row of a chain that is not live, or from a strike whose own
+        # call or put did not trade today; the row keeps its figures and says why (fail closed)
+        quiet = sg.no_word(model, k)
+        if quiet:
+            score, label, cls, signal, top = None, quiet["word"], "badge-neutral", quiet["reason"], []
 
         def item(side, c):
             r = sg.READING.get((side, c["buildup"]))
             note = f"{r[1]} (OI {sg.fmt_qty(c['oi_chg'], True)}, price {c['price_pct']:+.1f}%)" if r else "No clear build-up over the window"
+            if quiet:
+                r, note = None, quiet["reason"]
             opt = model["_opt"].get((k, side), {})
             return {"oi": c["oi"], "oi_formatted": sg.fmt_qty(c["oi"]), "oi_chg": c["oi_chg"],
                     "oi_chg_formatted": sg.fmt_qty(c["oi_chg"], True), "ltp": c["ltp"], "pchange": c["price_pct"],
@@ -139,7 +152,8 @@ def confluence_payload(model: dict, cfg: dict, rng: int) -> dict:
                 "ind4": {"name": "CorridorPosition", "detail": "n/a" if per is None else f"{per:.0f}%",
                          **({"per": per} if per is not None else {})}},
             "confluence": {"score": score, "final_bias": label, "bias_class": cls, "signal": signal,
-                           "interpretation": "; ".join(f"{c['label']}: {c['detail']}" for c in top) or "no component available",
+                           "interpretation": ("no reading from this row" if quiet else
+                                              "; ".join(f"{c['label']}: {c['detail']}" for c in top) or "no component available"),
                            "components": [{k2: c[k2] for k2 in ("id", "label", "value", "vote", "weight_pct", "status", "detail")}
                                           for c in sm["components"]]}})
     shown = model["groups"]
@@ -155,6 +169,11 @@ def confluence_payload(model: dict, cfg: dict, rng: int) -> dict:
     elif cov["directional_missing"] and label.startswith("STRONG "):
         label = label.removeprefix("STRONG ")
         partial_note = f"{cov['read']} of {cov['total']} parts read; a partial read is never called strong"
+    # T-3980 / T-3981: a chain that is not live in session, or untraded near the price, gives no combined score and no
+    # directional word at all (fail closed): the word names the state and the note says why
+    silent = sg.no_word(model)
+    if silent:
+        score_shown, label, cls, partial_note = None, silent["word"], "badge-neutral", silent["reason"]
     rng_keys = [s["strike"] for s in strikes] or []
     pe_t = sg._sum(model["_last"].rows[k]["PE"].get("oi") for k in near_keys) if near_keys else None
     ce_t = sg._sum(model["_last"].rows[k]["CE"].get("oi") for k in near_keys) if near_keys else None
@@ -177,7 +196,8 @@ def confluence_payload(model: dict, cfg: dict, rng: int) -> dict:
         "indicator_4": {"name": "CorridorPosition", **({"per": per_spot} if per_spot is not None else {})},
         "strong_support": sup, "strong_resistance": res, "corridor_pcr": sg._ratio(pe_t, ce_t),
         "corridor_oi_chg_diff_formatted": sg.fmt_qty(None if d_pe is None or d_ce is None else d_pe - d_ce, True),
-        "ce_positioning": _dominant(model, "CE", near_keys), "pe_positioning": _dominant(model, "PE", near_keys),
+        "ce_positioning": silent["reason"] if silent else _dominant(model, "CE", near_keys),
+        "pe_positioning": silent["reason"] if silent else _dominant(model, "PE", near_keys),
         "groups": shown, "components": _components(model)}
     return {"success": True, "symbol": model["symbol"], "spot_price": spot, "atm_strike": atm, "strike_step": step,
             "range": rng, "expiry": model["expiry"], "strikes": strikes, "excluded_strikes": excluded, "summary": summary,
@@ -217,9 +237,15 @@ def decision_payload(model: dict, cfg: dict) -> dict:
     desc = (f"Score ({sg.UNCALIBRATED}) {model['score']}/100 from {n_ok} of {len(model['components'])} components; agreement index "
             f"{model['agreement_index']} of 100; ATM straddle decay {'n/a' if dec is None else f'{dec}%'}. Uncalibrated weights; "
             "not a probability.")
+    # T-3980 / T-3981: no direction, no one-sided reading and never ACTIVE from a chain that is not live in session or
+    # untraded near the price (fail closed); the title says why
+    silent = sg.no_word(model)
+    if silent:
+        title, desc, regime = f"No reading: {silent['reason']}"[:200], silent["reason"], "UNDETERMINED"
     return {"success": True, "symbol": model["symbol"], "spot_price": model["spot"], "atm_strike": model["atm"],
-            "confluence_score": model["score"], "direction": model["direction"],
+            "confluence_score": None if silent else model["score"], "direction": None if silent else model["direction"],
             "operational_state": "MARKET_CLOSED" if closed else "STALE" if model.get("source") == "KITE_STALE"
+            else "WATCH" if silent
             else "ACTIVE" if model["agreement_index"] >= cfg["regime"]["buyer_min_certainty_pct"] else "WATCH",
             "active_regime": regime, "agreement_index": model["agreement_index"], "agreement_note": AGREEMENT_NOTE,
             # Compatibility alias for the unmodified read-only Insight frontend, which still reads this key and prints
@@ -263,6 +289,9 @@ def smart_money_payload(model: dict, cfg: dict) -> dict:
     label = (f"{bias.title()} OI-change premium flow (price-direction weighted): bullish classes {rupee_crore(f['bullish_inr'])} vs bearish "
              f"{rupee_crore(f['bearish_inr'])} (SHORT_BUILDUP class, consistent with put writing {pw} Cr / call writing {cw} Cr; "
              f"ATM+-{cfg['analysis_steps']}, since {model['window_start'][11:16]})")
+    silent = sg.no_word(model)   # T-3980 / T-3981: the flow figures stay; no directional word from this chain
+    if silent:
+        bias, label = silent["word"], f"No reading: {silent['reason']}"[:200]
     return {"success": True, "symbol": model["symbol"], "agreement_index": round(abs(dom) * 100),
             "agreement_note": "Agreement index 0-100 = |bullish - bearish| / (bullish + bearish) x 100 of the classed OI-change premium; "
                               "it is a split measure, not conviction and not a statement about institutions.",
@@ -337,18 +366,22 @@ def install(app: FastAPI, data, store, cfg: dict | None = None) -> None:
         symbol = symbol.strip().upper()
         symbol_cfg = data.config(symbol)            # unknown symbol: KiteError INVALID -> 400
         live, lot, lot_src = None, symbol_cfg.get("lot_size"), "config/instruments.yaml (verified against Kite, fallback)"
+        chain_label = None
         if market_session()["is_market_open"]:
             try:
                 chain = await data.option_chain_served(symbol)   # T-951: the served chain, no inline Kite rebuild
                 # T-1175: only a chain whose ATM band is fresh counts as live; a KITE_STALE one falls back to the
                 # recorded snapshots (its max quote stamp could otherwise pass the live check below)
                 live = sg.snap_from_chain(chain) if chain.get("source") == "KITE_LIVE" else None
+                # T-3999: the chain's own freshness answer travels with the model (one block for chain and reads)
+                chain_label = {"source": chain.get("source"), "freshness": chain.get("freshness")}
                 if chain.get("lot_size"):
                     lot, lot_src = chain["lot_size"], "Kite instrument list"
             except (KiteError, KeyError, ValueError, TypeError) as exc:
                 log.info("insight signals: live chain unavailable for %s (%s); using recorded snapshots", symbol, type(exc).__name__)
         return await asyncio.to_thread(sg.compute, store, symbol, cfg_now, live=live, lot_size=lot, lot_source=lot_src,
-                                       show_steps=show, fallback_step=symbol_cfg.get("strike_step"))
+                                       show_steps=show, fallback_step=symbol_cfg.get("strike_step"),
+                                       chain_label=chain_label)
 
     app.state.signal_model, app.state.signal_cfg = model_for, cfg   # T-1955: the option-context read shares it
 

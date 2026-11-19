@@ -80,7 +80,7 @@ def test_a_python_change_selects_the_tests_that_import_it_through_the_graph_and_
     assert r["areas"] == ["ideas"]
     # test_api reaches core through api (transitive); test_other does not; safety always; integrity/collector not
     assert r["pytest"] == {"core": ["ideas/tests/test_api.py"], "core/broker": ["tests/test_safe.py"]}
-    assert r["always"] == {"safety": 1, "integrity": 0, "collector": 0}
+    assert r["always"] == {"safety": 1, "integrity": 0, "collector": 0, "routes": 0}   # T-4154: no route line in the diff
     assert r["full"] == []
 
 

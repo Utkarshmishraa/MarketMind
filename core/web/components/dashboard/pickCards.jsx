@@ -73,7 +73,7 @@ function provisionalCard(view, wl, onPick) {
   if (wl?.provisional) return {...card, title: wl.heading, body: listBody(wl, onPick, 'provisional-list'), detail: listDetail(wl, wl.heading)};
   const title = 'Next session\'s list (built in session)';
   if (view.planLoading) return {...card, title, body: <Loading label="Reading the next session's list" lines={2} />};
-  if (wl?.changes) {
+  if (wl?.changes && !inForceToday(view)) {
     return {...card, w: 1, title, calm: true,
       body: <p className={styles.line} data-testid="provisional-empty">{`The evening list has replaced it. ${wl.changes}`}</p>};
   }
@@ -88,6 +88,16 @@ function provisionalCard(view, wl, onPick) {
   </p>};
 }
 
+/** T-4026 (live 19 Nov 2026 09:20: no "Next session's list" line in session): is the list in force the one for the
+ *  session day the page is on (the plan's `target_session` is not after the session owner's day, `view.phase.date`)?
+ *  Then today's in-session list is still to be built, and "Since the 15:10 list: ..." on the list in force is about
+ *  yesterday's in-session list, not a replacement of today's. Unknown day or session: false (the evening rule). Pure. */
+export function inForceToday(view) {
+  const target = view?.plan?.tomorrow_watchlist?.target_session;
+  const today = view?.phase?.date;
+  return typeof target === 'string' && typeof today === 'string' && Boolean(target) && Boolean(today) && target <= today;
+}
+
 /** T-2771 Tomorrow's watchlist, the provisional list and T-3098 how the last closed list did (its own card, always there
  *  while the plan has a list: the result, or why there is none yet). */
 export function watchlistCards(view, onPick = null) {
@@ -98,9 +108,14 @@ export function watchlistCards(view, onPick = null) {
   // UI WP-2 (spec H7, review 16 Nov: off-market the provisional card said only "The evening list has replaced it.
   // Since 15:10: ..."): once the evening list has replaced it, that change line heads the watchlist card and the
   // provisional card is not drawn
-  const replaced = Boolean(wl && !wl.provisional && wl.changes);
+  // T-4026 (live 19 Nov 2026, in session: the list for today carried yesterday's "Since the 15:10 list: ..." line, so the
+  // page read today's in-session list as already replaced and drew no line saying when it is built): the evening list
+  // has replaced the in-session one only while it is for a later session; a list in force for today keeps its change
+  // line, and the next session's line (the served build time) is drawn under it
+  const changed = Boolean(wl && !wl.provisional && wl.changes);
+  const replaced = changed && !inForceToday(view);
   if (wl && !wl.provisional) cards.push({id: 'watchlist', title: wl.heading, urgency: 'watch', w: LIST_W,
-    body: listBody(wl, onPick, 'dashboard-watchlist', replaced ? <p className={styles.line} data-testid="watchlist-changes">{wl.changes}</p> : null),
+    body: listBody(wl, onPick, 'dashboard-watchlist', changed ? <p className={styles.line} data-testid="watchlist-changes">{wl.changes}</p> : null),
     detail: listDetail(wl, wl.heading)});
   if (!replaced) cards.push(provisionalCard(view, wl, onPick));
   if (!wl) return cards;

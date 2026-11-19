@@ -17,6 +17,14 @@ _clean = git_env.strip_git_env()
 for _name in [k for k in os.environ if k not in _clean]:
     del os.environ[_name]
 
+# T-3888: inside the session hold a pytest run of a whole suite is refused before anything is collected (one rule,
+# scripts/session_run_guard.py; named test files and the runners that hold a heavy-run slot always run)
+_guard_spec = importlib.util.spec_from_file_location("marketmind_session_run_guard",
+                                                     Path(__file__).resolve().parents[2] / "scripts" / "session_run_guard.py")
+session_run_guard = importlib.util.module_from_spec(_guard_spec)
+_guard_spec.loader.exec_module(session_run_guard)
+session_run_guard.check()
+
 
 @pytest.fixture
 def git_sandbox(tmp_path_factory, monkeypatch):

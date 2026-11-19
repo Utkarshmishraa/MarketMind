@@ -1,5 +1,7 @@
 import pytest
 
+from shared.observability.tests.data_root_stand_in_check import fail_on_stand_in
+
 
 @pytest.fixture(autouse=True)
 def no_kept_contract_checks():
@@ -210,6 +212,8 @@ def pytest_runtest_teardown(item, nextitem):
     if _RISK_GATE_LOAD_CONFIG and not genuine:
         risk_rules.load_config = _RISK_GATE_LOAD_CONFIG[0]
         raise AssertionError(f"{item.nodeid} replaced risk_rules.load_config without restoring it; use monkeypatch.setattr")
+    # T-4138: the ideas tests point the backtest at temporary data roots too; no stand-in data_root outlives its test
+    fail_on_stand_in()
 
 
 @pytest.fixture(autouse=True)

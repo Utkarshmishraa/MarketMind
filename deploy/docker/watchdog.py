@@ -510,6 +510,126 @@ def lifecycle_actions(now_ids: dict, prev_ids: dict, deploy_note: str = "",
     return actions
 
 
+# ── T-4096 (18 Nov 2026 07:55: every app container started again in the middle of a backtest rebuild; it took a search of
+# the Windows logs to find the display-driver timeout, LiveKernelEvent 117, 19 s before it, and the same pair at 02:09,
+# 06:10 and 08:32): a restart of the Docker engine or the WSL VM is one incident row that names the Windows events
+# just before it. Seen from the containers themselves: several services run again in their OLD containers (a deploy
+# and the morning start make new ones), started within minutes of each other, later than the last run saw them.
+ENGINE_RESTART_MIN = 3           # services started again together; one alone is a crash or a restart by hand
+ENGINE_RESTART_SPREAD_S = 180
+ENGINE_EVENTS_BEFORE_S = 600     # the Windows events of the 10 minutes before the restart are read
+ENGINE_EVENTS_SHOWN = 4
+_TELLING = ("Windows Error Reporting", "Kernel-Power", "Display", "EventLog", "Hyper-V", "WHEA", "volmgr", "disk", "Ntfs")
+
+
+def engine_restart(now_ids: dict, prev_ids: dict) -> dict | None:
+    """Pure: {"at": epoch of the first start, "services": [...], "started_at": that start as Docker wrote it} when at
+    least ENGINE_RESTART_MIN services run in the same container as on the last run with a later start, within
+    ENGINE_RESTART_SPREAD_S of the first; else None."""
+    again = []
+    for svc, cur in (now_ids or {}).items():
+        old = (prev_ids or {}).get(svc) or {}
+        new, was = _docker_epoch(cur.get("started_at", "")), _docker_epoch(old.get("started_at", ""))
+        if cur.get("id") and cur.get("id") == old.get("id") and new is not None and was is not None and new > was:
+            again.append((new, svc, cur.get("started_at", "")))
+    if len(again) < ENGINE_RESTART_MIN:
+        return None
+    first = min(again)
+    together = sorted(svc for at, svc, _ in again if at - first[0] <= ENGINE_RESTART_SPREAD_S)
+    if len(together) < ENGINE_RESTART_MIN:
+        return None
+    return {"at": first[0], "services": together, "started_at": first[2]}
+
+
+def parse_windows_events(text: str) -> list[dict]:
+    """The lines ``windows_events`` prints ('<epoch>\\t<provider>\\t<id>\\t<level>\\t<message, one line>') as rows. Pure."""
+    rows = []
+    for line in str(text or "").splitlines():
+        parts = line.split("\t", 4)
+        try:
+            rows.append({"at": float(parts[0]), "provider": parts[1].strip(), "id": int(parts[2]),
+                         "level": parts[3].strip(), "message": parts[4].strip()})
+        except (IndexError, ValueError):
+            continue
+    return rows
+
+
+def _event_name(event: dict) -> str:
+    """One event in a few words: its provider and id, and for a Windows Error Reporting row the event it reports
+    ('LiveKernelEvent 117': the name and its first parameter)."""
+    import re
+    name = re.search(r"Event Name:\s*(\S+)", event.get("message") or "")
+    code = re.search(r"\bP1:\s*(\S+)", event.get("message") or "")
+    extra = f" ({name.group(1)}{' ' + code.group(1) if code else ''})" if name else ""
+    return f"{event.get('provider')} {event.get('id')}{extra}"
+
+
+def windows_event_words(events: list[dict] | None, at: float) -> str:
+    """Pure: the Windows events before a restart at ``at`` in one plain sentence: the telling ones first (an error
+    report, power, the display driver, an unexpected shutdown, the disk), then the nearest; each kind once."""
+    if events is None:
+        return "The Windows event logs could not be read."
+    before = [e for e in events if at - ENGINE_EVENTS_BEFORE_S <= e["at"] <= at + 5]
+    if not before:
+        return f"No Windows error, crash or power event in the {ENGINE_EVENTS_BEFORE_S // 60} minutes before it."
+    before.sort(key=lambda e: (not any(t.lower() in e["provider"].lower() for t in _TELLING), at - e["at"]))
+    seen, shown = set(), []
+    for event in before:
+        name = _event_name(event)
+        if name in seen:
+            continue
+        seen.add(name)
+        shown.append(f"{datetime.fromtimestamp(event['at'], IST):%H:%M:%S} {name}")
+        if len(shown) == ENGINE_EVENTS_SHOWN:
+            break
+    more = len({_event_name(e) for e in before}) - len(shown)
+    return "Windows just before it: " + "; ".join(shown) + (f" (and {more} more kinds)" if more > 0 else "") + "."
+
+
+def windows_events(at: float) -> list[dict] | None:   # pragma: no cover - the Windows event logs
+    """The System and Application events of the ENGINE_EVENTS_BEFORE_S before ``at`` that can explain a restart: every
+    critical, error and warning row, Windows Error Reporting (its rows are informational), power and shutdown rows.
+    None when the logs cannot be read (not Windows, PowerShell failed)."""
+    if os.name != "nt":
+        return None
+    script = (
+        f"$from = [DateTimeOffset]::FromUnixTimeSeconds({int(at) - ENGINE_EVENTS_BEFORE_S}).LocalDateTime; "
+        f"$to = [DateTimeOffset]::FromUnixTimeSeconds({int(at) + 5}).LocalDateTime; "
+        "Get-WinEvent -FilterHashtable @{LogName='System','Application'; StartTime=$from; EndTime=$to} -ErrorAction SilentlyContinue | "
+        "Where-Object { $_.Level -in 1,2,3 -or $_.ProviderName -eq 'Windows Error Reporting' -or $_.ProviderName -like '*Kernel-Power*' "
+        "-or $_.Id -in 1074,6005,6006,6008 } | ForEach-Object { $m = ([string]$_.Message) -replace '\\s+', ' '; "
+        "if ($m.Length -gt 400) { $m = $m.Substring(0, 400) }; "
+        "@(([DateTimeOffset]$_.TimeCreated).ToUnixTimeSeconds(), $_.ProviderName, $_.Id, $_.LevelDisplayName, $m) -join [char]9 }; "
+        "exit 0")   # no double quote and no backtick in it; an empty window is exit 0 with no line
+    try:
+        out = hidden_run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True,
+                         text=True, encoding="utf-8", errors="replace", timeout=60, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return parse_windows_events(out.stdout) if out.returncode == 0 else None
+
+
+def engine_restart_step(now_ids: dict, prev_ids: dict, state: dict, new_state: dict, *, events_fn=None,
+                        deploy_note: str = "", mark: tuple[str, float] | None = None) -> list[dict]:
+    """One incident row per restart of the Docker engine or the WSL VM (``engine_restart``), with the Windows events
+    just before it (``events_fn(at)``; None = not read, e.g. a dry run). A deploy's own restart is not one."""
+    mine = dict(state.get("engine_restart") or {})
+    new_state["engine_restart"] = mine
+    found = engine_restart(now_ids, prev_ids)
+    if found is None or found["at"] <= float(mine.get("at") or 0):
+        return []
+    mine["at"] = found["at"]
+    if deploy_note or _planned_by(mark, found["started_at"]):
+        return []
+    events = events_fn(found["at"]) if events_fn is not None else None
+    names = ", ".join(found["services"])
+    return [{"service": "docker-engine", "action": "report",
+             "reason": f"Docker started {len(found['services'])} services again in their old containers at "
+                       f"{datetime.fromtimestamp(found['at'], IST):%H:%M:%S} IST ({names}): the Docker engine or the "
+                       "WSL VM restarted (not a deploy, not a restart by this watchdog). "
+                       + windows_event_words(events, found["at"])}]
+
+
 def stall_reason(inspect: list[dict] | None, prev_ids: dict) -> str:
     """'' unless Docker is not answering: `docker ps` failed, or it lists no container of the stack that ran last time."""
     if inspect is None:
@@ -2720,17 +2840,30 @@ def vm_size_warning(total_mb: float | None, conf: dict, expected: dict | None = 
     """T-3379 / T-3804: '' when the VM holds the size of the part of the day (``expected``: rest_cycle.vm_expected,
     {"part", "memory_mb"}; None = the night size, ops.conf WSL_VM_NIGHT_MEMORY_MB), else one warning line: smaller (the
     container limits are budgeted for it) or larger (the session size leaves Windows its room). Unknown or unset = ''.
-    Pure."""
+    ``expected["also_mb"]``: a second size that is right now (after the night's last rest time a stack started by a
+    deploy is already on the session size). ``expected["advice"]`` (T-3804, 19 Nov 2026: the old line said only "did
+    not happen or failed"): () -> what was tried and who acts next and when (rest_cycle.vm_advice), asked only when
+    the size is wrong. Pure but for that call."""
     part = (expected or {}).get("part") or "night"
     try:
         budget = float(str((expected or {}).get("memory_mb") or conf.get("WSL_VM_NIGHT_MEMORY_MB", "")).strip())
     except ValueError:
         return ""
-    if total_mb is None or budget <= 0 or budget - VM_SIZE_SLACK_MB <= total_mb <= budget + REST.VM_SIZE_OVER_MB:
+
+    def fits(size: float) -> bool:
+        return size - VM_SIZE_SLACK_MB <= total_mb <= size + REST.VM_SIZE_OVER_MB
+    also = (expected or {}).get("also_mb")
+    if total_mb is None or budget <= 0 or fits(budget) or (isinstance(also, (int, float)) and fits(float(also))):
         return ""
     key = f"WSL_VM_{part.upper()}_MEMORY_MB"
-    return (f"WSL VM has {round(total_mb)} MB, the {part} size is {key}={round(budget)}: the automatic switch did not "
-            "happen or failed (rest log, vm_size rows); off-market: scripts\\mm.ps1 vm-size")
+    advice = (expected or {}).get("advice")
+    try:
+        said = advice() if callable(advice) else ""
+    except Exception:   # noqa: BLE001 - a warning line never breaks a watchdog run
+        said = ""
+    return (f"WSL VM has {round(total_mb)} MB, the {part} size is {key}={round(budget)}. "
+            + (said or "The automatic switch did not happen or failed (rest log, vm_size rows); off-market, with the "
+                       "stack at rest: scripts\\mm.ps1 vm-size"))
 
 
 def read_vm_meminfo(timeout: float = 15) -> str | None:   # pragma: no cover - a wsl.exe call on Windows
@@ -2843,6 +2976,14 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         actions += ready_actions(rows, cached_ready_reader(state, new_state, ids, now, ready_reader or read_ready))
         actions += lifecycle_actions(ids, prev_ids, _flag_text(state_dir / "maintenance") if paused else "",
                                      deploy_mark(state_dir))
+        try:   # T-4096: a Docker engine / WSL restart is one incident row naming the Windows events before it
+            actions += engine_restart_step(
+                ids, prev_ids, state, new_state, deploy_note=_flag_text(state_dir / "maintenance") if paused else "",
+                mark=deploy_mark(state_dir),
+                events_fn=windows_events if os.name == "nt" and data_root == DATA_ROOT and not dry_run else None)
+        except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
+            actions.append({"service": "docker-engine", "action": "none",
+                            "reason": f"the engine restart check could not run ({type(exc).__name__}: {exc})"[:200]})
         # T-2126: the collector's price stream, in session only (tests: another data root, only with a given reader)
         if freeze_held and not paused and (stream_reader or data_root == DATA_ROOT):
             actions += stream_actions(rows, stream_reader or read_stream)
@@ -3008,8 +3149,10 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     try:   # owner 11 Nov 2026: never breaks a watchdog run; tests (another data root) call neither Docker nor WSL
         real = os.name == "nt" and data_root == DATA_ROOT
         try:   # T-3804: the warning compares with the size of the part of the day
-            expected = REST.vm_expected(datetime.fromtimestamp(now, timezone.utc), conf, _load_schedule(),
-                                        state.get("rest"))
+            at_utc = datetime.fromtimestamp(now, timezone.utc)
+            expected = REST.vm_expected(at_utc, conf, _load_schedule(), state.get("rest"))
+            if expected is not None:   # 19 Nov 2026: a wrong size says what was tried and who acts next, and when
+                expected["advice"] = lambda: REST.vm_advice(at_utc, conf, _load_schedule(), state_dir)
         except Exception:   # noqa: BLE001 - an unreadable schedule: the night size, as before
             expected = None
         heavy_work = heavy_work_step(raw, conf, now, dry_run=dry_run, state_dir=state_dir,
@@ -3059,6 +3202,15 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         except Exception as exc:   # noqa: BLE001
             vm_size_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     rest_incidents += vm_size_note.get("incidents") or []   # the existing alert path (System > Health)
+    if data_root == DATA_ROOT:
+        try:   # T-3804 (19 Nov 2026): a stack that is up on another size before a session morning; never breaks a run
+            vm_size_note["align"] = REST.align_step(
+                state, new_state, conf, now, schedule=_load_schedule(), have_fn=vm_size_live, resting=bool(resting),
+                busy=(f"Docker is not answering ({stalled})" if stalled else "a deploy is running (maintenance flag)"
+                      if paused else f"a deploy holds the deploy lock ({deploying})" if deploying else ""),
+                launch=REST.launch_hidden, state_dir=state_dir, dry_run=dry_run)
+        except Exception as exc:   # noqa: BLE001
+            vm_size_note["align"] = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     if data_root != DATA_ROOT:   # tests: another data root, nothing starts
         nightly_note = {"action": "none", "reason": "not the production data root"}
     else:

@@ -225,6 +225,34 @@ def test_t3809_trading_day_stores_are_counted_in_sessions_not_calendar_days():
     assert rows["over"]["level"] == "check" and "holds 7 sessions; its rule keeps 5 before today plus today" in rows["over"]["why"]
 
 
+def test_t3789_a_day_on_its_way_out_is_said_and_not_flagged():
+    """System page 19 Nov 2026: "Raw market capture holds 5 sessions; its rule keeps 3 before today plus today: the
+    clean-up may not be running" while the clean-up ran daily: an older raw day is reduced first and its originals go
+    at the next run, once the reduced copy is verified on the external drive, so one session more is the rule itself
+    (the catalogue's pending_sessions). Old code: check. A second session over is still a check."""
+    days = ["2026-11-12", "2026-11-13", "2026-11-16", "2026-11-17", "2026-11-18"]
+    two_step = {**SESSIONS_5, "value": 3, "pending_sessions": 1, "pending_why": "its originals go at the next clean-up"}
+    rows = {s["id"]: s for s in sv.build_view(_nov17_body(
+        store("raw", first_day=days[0], last_day=days[-1], span_days=7, days_with_data=5, dated_days=days, retention=two_step),
+        store("plain", first_day=days[0], last_day=days[-1], span_days=7, days_with_data=5, dated_days=days,
+              retention={**SESSIONS_5, "value": 3}),
+        store("late", first_day="2026-11-11", last_day=days[-1], span_days=8, days_with_data=6,
+              dated_days=["2026-11-11", *days], retention=two_step),
+    ), NOV17)["stores"]}
+    assert rows["raw"]["level"] == "ok"
+    assert rows["raw"]["why"] == ("holds 5 sessions: 3 before today plus today, and 1 older on the way out "
+                                  "(its originals go at the next clean-up)")
+    assert rows["plain"]["level"] == "check" and "the clean-up may not be running" in rows["plain"]["why"]
+    assert rows["late"]["level"] == "check"
+    assert "holds 6 sessions; its rule keeps 3 before today plus today and 1 on the way out" in rows["late"]["why"]
+    # the catalogue says it for the raw capture, and the survey passes it on
+    from data_backup import storage_survey
+    spec = next(s for s in json.loads(sv.CATALOGUE.read_text(encoding="utf-8"))["stores"] if s["id"] == "raw-capture")
+    passed = storage_survey.retention(spec["retention"], None)
+    assert passed["pending_sessions"] == 1 and "verified on the external drive" in passed["pending_why"]
+    assert "pending_sessions" not in storage_survey.retention({"kept": "forever"}, None)
+
+
 def test_t3809_a_kept_day_says_why_it_waits_and_a_clean_up_is_aged_at_the_survey():
     """Live ticks 17 Nov: "failed for 2026-10-17, 2026-10-18, 2026-10-20" while the clean-up kept three off-session
     days until their archive reaches the external drive; Operations log "the last clean-up was 5 h ago" for an hourly

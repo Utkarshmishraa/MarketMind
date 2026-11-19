@@ -89,6 +89,11 @@ def _signal(model, cfg, k, call, put, sm):
         action = "SELL_PE"
     elif score <= 100 - a["sell_score_min"] and k > spot and call["buildup"] == "SHORT_BUILDUP":
         action = "SELL_CE"
+    # T-3980 / T-3981: no rule match from a chain that is not live in session, or from a strike whose own call or put
+    # did not trade today (fail closed); the reason says why
+    quiet = sg.no_word(model, k)
+    if quiet:
+        action = "NEUTRAL"
     tqs = score if action in ("NEUTRAL", "BUY_CE", "SELL_PE") else round(100 - score, 1)
     band = "NEUTRAL" if action == "NEUTRAL" else "HIGH" if tqs >= SCORE_BAND_HIGH else "MEDIUM" if tqs >= SCORE_BAND_MEDIUM else "LOW"
     out = {"action": action, "tqs_score": tqs, "strike_score": score,
@@ -99,7 +104,7 @@ def _signal(model, cfg, k, call, put, sm):
            "score_note": "Score (uncalibrated): the strike score aligned with the pattern side; not a probability or conviction",
            "cutoffs": cutoffs(cfg)}
     if action == "NEUTRAL":
-        out["reason"] = f"No rule met (strike score {score})"
+        out["reason"] = quiet["reason"] if quiet else f"No rule met (strike score {score})"
         return out
     leg = call if action.endswith("CE") else put
     # `role` keeps its legacy values for the filters: BUYER = a long build-up pattern, SELLER = a short build-up pattern

@@ -6,8 +6,10 @@
     GET  /api/ideas/test-day/runs/{id}/desk?at=   the run's approval queue at a simulated instant (Desk TEST slider)
 
 Read-only over the run folders (the jobs-owned volume, read-only here); the POST writes only one request file in this
-service's own volume. Every answer is labelled TEST / SIMULATED and refused with 403 while TEST data is off (the market
-session is live: ideas.test_mode, the one gate); the POST is also refused inside the change freeze (423).
+service's own volume. Every answer is labelled TEST / SIMULATED. T-3955: the record of past runs (the list and a run's
+report, the Research page's own cards) is a plain read and answers in the session too; while TEST data is off (the
+market session is live: ideas.test_mode, the one gate) starting a run and the Desk view of a run's ideas are refused
+with 403, and the POST is also refused inside the change freeze (423).
 Decision support only: nothing here approves, sizes or orders anything.
 """
 from __future__ import annotations
@@ -45,8 +47,7 @@ def build_router(clock=lambda: datetime.now(timezone.utc)) -> APIRouter:
 
     @router.get("/api/ideas/test-day/runs")
     @off_loop_json   # T-2677: the body is encoded off the event loop
-    def test_day_runs():   # sync def: threadpool (file reads)
-        _gate()
+    def test_day_runs():   # sync def: threadpool (file reads); T-3955: no TEST gate, a read of the record
         runs = day_runs.all_runs()
         for run in runs:
             if run.get("state") == day_runs.DONE:
@@ -62,8 +63,7 @@ def build_router(clock=lambda: datetime.now(timezone.utc)) -> APIRouter:
 
     @router.get("/api/ideas/test-day/runs/{run_id}/report")
     @off_loop_json   # T-2677: the body is encoded off the event loop
-    def test_day_report(run_id: str):
-        _gate()
+    def test_day_report(run_id: str):   # T-3955: no TEST gate, a read of the record
         return _answer(lambda: day_runs.report(run_id))
 
     @router.get("/api/ideas/test-day/runs/{run_id}/desk")

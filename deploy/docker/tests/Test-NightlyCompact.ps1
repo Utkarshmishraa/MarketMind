@@ -130,7 +130,7 @@ try {
     Check ($held.state -eq 'waiting' -and $held.detail -match 'market-hours hold began \(08:45 IST\)') "a step reaching the hold is stopped and waits for the next night ($($held | ConvertTo-Json -Compress))"
     Check ($clock.Elapsed.TotalSeconds -lt 28) "the step was not stopped at the hold (the run took $([int]$clock.Elapsed.TotalSeconds) s)"
     $dr = @($lines | Where-Object { $_.event -eq 'external_drill' })[-1]
-    Check ($dr.state -eq 'waiting' -and $dr.detail -match '^not started: 0 min left .* needs about 180 min; it runs on a night with time') "a drill that cannot finish before the hold is not started ($($dr | ConvertTo-Json -Compress))"
+    Check ($dr.state -eq 'waiting' -and $dr.detail -match '^not started: 0 min left .* needs at least 30 min; it runs the next night') "a drill with no time before the hold is not started ($($dr | ConvertTo-Json -Compress))"
     # the stub records the arguments of its last call: only the due check (--check) ran, never the restore
     Check ((Get-Content -LiteralPath (Join-Path $d 'drill-args') -Raw) -match '--check') 'the drill was started although it could not finish'
     $inc = @(Get-Content -LiteralPath (Join-Path $s 'incidents.jsonl') -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json })
@@ -219,14 +219,24 @@ try {
     Check ($dr.state -eq 'waiting' -and $dr.detail -match 'is not connected') "an unplugged drive read as a good drill night ($($dr | ConvertTo-Json -Compress))"
     $inc = @(Get-Content -LiteralPath (Join-Path $s 'incidents.jsonl') -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json })
     Check (@($inc | Where-Object { $_.step -eq 'external_drill' -and $_.level -eq 'alert' -and $_.detail -match 'did not succeed' }).Count -eq 1) "an unplugged drive for 12 days raised no drill alert ($($inc | ConvertTo-Json -Compress))"
-    # 2j. a run after the day's hold is capped by the NEXT morning's hold, asked by --day (old code: --now, ignored
-    # outside the test clock, so no cap): Thursday 22 Oct 23:55 IST, the next hold Fri 08:45 (8 h 50 min); the last
-    # passed drill took 11 h, so it is not started
+    # 2j. T-3789 (19 Nov 2026: "not started: 113 min left ... it needs about 180 min" every weekday night, so the restore
+    # from the drive was never proven): the drill is done in parts. It starts with the time there is (a run after the
+    # day's hold is capped by the NEXT morning's hold, asked by --day: Thursday 22 Oct 23:55 IST, the next hold Fri
+    # 08:45, 8 h 50 min), is told that time less 10 min, and a drill "in progress" waits: never failed, never good
     $d = Join-Path $base 'nextmorning'; $s = New-Stubs $d $true
     Add-Content -LiteralPath (Join-Path $s 'nightly.jsonl') -Encoding utf8 -Value '{"at":"2026-10-17T23:00:00Z","event":"external_drill","exit":0,"seconds":39600,"detail":"restore drill passed: stub"}'
     $lines = Invoke-Nightly $d $s '' '2026-10-22T18:25:00Z'
     $dr = @($lines | Where-Object { $_.event -eq 'external_drill' })[-1]
-    Check ($dr.state -eq 'waiting' -and $dr.detail -match '^not started: 53\d min left .* needs about 825 min') "the next morning's hold did not cap the drill ($($dr | ConvertTo-Json -Compress))"
+    $drillArgs = Get-Content -LiteralPath (Join-Path $d 'drill-args') -Raw
+    Check ($dr.exit -eq 0 -and $dr.detail -match '^restore drill passed' -and $drillArgs -match '--budget-minutes 5[12]\d\b') "the drill did not start with the time before the next hold as its budget ($drillArgs; $($dr | ConvertTo-Json -Compress))"
+    $d = Join-Path $base 'inprogress'; $s = New-Stubs $d $true
+    $part = Join-Path $d 'part.cmd'
+    Set-Content -LiteralPath $part -Encoding ascii -Value "@echo off`r`necho %* | findstr /C:`"--check`" >nul && (echo {`"due`": true} & exit /b 0)`r`necho {`"ok`": null, `"skipped`": `"in progress: 4 of 10 parts restored and verified; stopped before jobs-state: market hours; the next run continues with the same copies`", `"continues`": {`"copies`": [`"x`"], `"done`": []}}`r`nexit /b 0"
+    $lines = Invoke-Nightly $d $s $part
+    $dr = @($lines | Where-Object { $_.event -eq 'external_drill' })[-1]
+    Check ($dr.state -eq 'waiting' -and $null -eq $dr.exit -and $dr.detail -match '^restore drill in progress: 4 of 10 parts') "a drill in progress is not a waiting row in plain words ($($dr | ConvertTo-Json -Compress))"
+    $inc = @(Get-Content -LiteralPath (Join-Path $s 'incidents.jsonl') -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json })
+    Check (@($inc | Where-Object { $_.step -eq 'external_drill' -and $_.detail -match 'failed' }).Count -eq 0) "a drill in progress raised a failure incident ($($inc | ConvertTo-Json -Compress))"
     # 3. Nightly-Compact refuses inside market hours and runs no docker
     $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $compact -Now $session -CalendarFile $calendar -Image 'stub:never' 2>&1 | ForEach-Object { "$_" }
     Check ($LASTEXITCODE -eq 0 -and (($out -join ' ') -match 'market hours')) "in session: $($out -join ' ')"

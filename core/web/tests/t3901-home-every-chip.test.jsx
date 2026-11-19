@@ -61,29 +61,31 @@ describe('every chip keeps the layout rule (layout.json grid)', () => {
       const cards = indexBlockCards({view, ui, set, universe, now: NOW});
       const listed = index === 'ALL' || LISTED.has(index);
       if (!listed) {
-        // T-4056 (was the day card alone, handed to the grid): the same cards as a listed index, each company card
-        // saying in one line that the list is missing; the page draws no second "companies" card
-        expect(cards.map(c => c.id)).toEqual(['index-today', 'moves', 'sectors', 'heat', 'events']);
+        // T-4162 (was T-4056's three company cards, each saying the list is missing): the day card, Events and ONE card
+        // in the map's place saying it once; the page draws no second "companies" card
+        expect(cards.map(c => c.id)).toEqual(['index-today', 'heat', 'events']);
         const label = INDEX_LIST.find(i => i.symbol === index).label;
-        for (const c of cards.slice(1, 4)) expect(c.reason, c.id).toBe(`${label} has no company list recorded yet`);
+        expect(cards[1].reason).toMatch(new RegExp(`^${label} has no company list recorded yet`));
         const page = renderToStaticMarkup(<DashboardView view={view} ui={ui} set={set} universe={universe} now={NOW} />);
-        expect(page).not.toMatch(/companies<\/h3>/);
+        expect(page.match(/companies<\/h3>/g)).toHaveLength(1);
+        expect(page.match(/no company list recorded yet/g)).toHaveLength(1);
         expect(page.match(/data-card="index-today"/g)).toHaveLength(1);
         expect(page).not.toMatch(/data-card="index-today"[^>]*data-cols="[2-9]"/);
       }
       expect(cards.map(c => c.id)).toContain('heat');
       const ids = cards.map(c => c.id);
       for (const n of columnCounts()) {
-        const cols = homeBlockColumns(ids, n);
+        // the page's own call (IndexBlock): a map card that holds one line (no company list) is one column wide
+        const cols = homeBlockColumns(ids, n, LAYOUT.grid, !listed);
         const spans = cols.reduce((s, c) => s + c.span, 0);
         expect(spans, `${n} columns`).toBeLessThanOrEqual(n);
         expect(cols.flatMap(c => c.ids).sort(), `${n} columns`).toEqual([...ids].sort());   // every card drawn once
         for (const c of cols) {
-          const max = c.ids.includes('heat') ? spanLimit(n, LAYOUT.grid) : 1;
+          const max = c.ids.includes('heat') && listed ? spanLimit(n, LAYOUT.grid) : 1;
           expect(c.span, `${n}: ${c.ids}`).toBeLessThanOrEqual(max);
         }
         // the grid's whole width is used once the map is there (no empty column beside it)
-        if (n > 1) expect(spans, `${n} columns used`).toBe(Math.min(n, cols.filter(c => !c.ids.includes('heat')).length + spanLimit(n, LAYOUT.grid)));
+        if (n > 1 && listed) expect(spans, `${n} columns used`).toBe(Math.min(n, cols.filter(c => !c.ids.includes('heat')).length + spanLimit(n, LAYOUT.grid)));
       }
     });
   }

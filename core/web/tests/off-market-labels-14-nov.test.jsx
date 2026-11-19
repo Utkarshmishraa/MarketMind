@@ -84,9 +84,12 @@ describe('System: service cards, the Ready verdict and the jobs tile off-market'
     for (const open of [false, true]) {
       // T-3961: the Trading readiness 'Market data' item to watch makes it 'Ready, with care' naming it (one verdict)
       const k = healthKpis(healthSummary({board: board(open)}), true, {body: stages}).find(x => x.id === 'ready');
+      // T-3961 (REOPENED 19 Nov 2026): the stage to watch is a second reason of the same one verdict (named in the popup)
       expect(k).toMatchObject({value: 'Ready, with care', change: 'Market data'});
-      expect(healthKpis({items: [], board: {}}, true, {body: stages}).find(x => x.id === 'ready'))
-        .toMatchObject({value: 'Ready', change: '1 to watch'});
+      expect(k.help).toContain('Market data stream');
+      // with every item fine the stage to watch alone makes it 'with care' (old: 'Ready', '1 to watch' beside a plain 'Yes')
+      expect(healthKpis({items: [], board: {header: {readiness: servedReadiness()}}}, true, {body: stages}).find(x => x.id === 'ready'))
+        .toMatchObject({value: 'Ready, with care', change: 'Market data stream'});
     }
   });
   it('the jobs tile names a failed job with succeeded / failed / done', () => {

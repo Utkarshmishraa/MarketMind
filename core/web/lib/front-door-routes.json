@@ -46,6 +46,8 @@
       {"pattern": "^/api/ideas/list(?:/(?!(?:status|stock-profiles|why-quiet)(?:/|$))[^/]+(?:/.*)?)?$", "why": "T-3383: the idea list, its top list, near misses and each idea's chart, process and review; the list status, stock profiles and the why-quiet family counts stay open"},
       {"pattern": "^/api/ideas/(?:paper-ledger/sessions|performance/records)(?:/|$)", "why": "T-3383: the paper rows of past ideas with their levels; the scored cells and summaries stay open"},
       {"pattern": "^/api/trades/(?:active|paper-log)(?:/|$)", "why": "T-3383: the Tracker's tracked idea trades (entry, stop, targets) and the paper-trade log"},
+      {"pattern": "^/api/trades/dry-run(?:/|$)", "why": "T-4130 (found by the every-read guard, 19 Nov 2026): the dry-run orders built from the owner's own alerts and positions (never sent) and their simulated fills and P&L; owner only from the start"},
+      {"pattern": "^/api/broker/news/drishti(?:/|$)", "why": "T-4119 (found by the every-read guard, 19 Nov 2026): the Drishti news view, read from a licensed feed with the owner's key; owner only until the owner decides whether a viewer may see it (compliance)"},
       {"pattern": "^/api/broker/wealth/(?:recommendations|signals)(?:/|$)", "why": "T-3383: the broker's recommendations and signal feedback (T-3610: the ticker alerts, crossovers and analysis are deleted; T-3614: the alert recommendation reads and signal feedback too)"}
     ]
   },

@@ -51,6 +51,21 @@ export function timesLine(publishedAt: unknown, firstSeenAt: unknown): string {
   return [pub ? `Published ${pub}` : 'Publication time not given', seen ? `first seen ${seen}` : ''].filter(Boolean).join(' · ');
 }
 
+/**
+ * T-3953 (live 19 Nov 2026: with '30 days' News printed "AI news service unavailable" while the AI page said the model
+ * was loaded and answering, and the Feed tile said "OK all read"): why a read shows the older stored headlines instead
+ * of the news store's answer, in plain words from the read's own reason; never "AI is off" unless it is, never an
+ * error's class name. `short` is the Feed tile's line.
+ */
+export function storedReadWhy(reason?: string | null): {text: string; short: string} {
+  const r = String(reason || '');
+  if (/local copy/i.test(r)) return {text: 'Stored news, not refreshed on the local copy', short: 'local copy, not refreshed'};
+  if (/AI is off|not configured|unreachable/i.test(r)) return {text: 'AI is off, so the news store was not read', short: 'AI is off'};
+  if (/store could not be read/i.test(r)) return {text: 'The news store could not answer this read', short: 'store gave no answer'};
+  if (/timeout|deadline|timed out/i.test(r)) return {text: 'This news read took too long', short: 'read took too long'};
+  return {text: 'The news service gave no usable answer to this read', short: 'no usable answer'};
+}
+
 export interface FeedFacts {
   error?: string; total: number; matching: number; items: Array<{marks?: unknown}>;
   freshness?: {status?: string | null; source?: string | null; reason?: string | null; asOf?: string | null} | null;
@@ -69,7 +84,9 @@ export function newsState(f: FeedFacts): {id: NewsStateId; text: string; pending
   const pend = pending ? ` · ${pending} not labelled yet` : '';
   if (f.error && !f.items.length) return {id: 'source-unavailable', text: `News source unavailable · ${f.error}`, pending};
   if (fresh.source === 'server-store') {
-    return {id: 'source-unavailable', text: 'AI news service unavailable · showing stored headlines only', pending};
+    const why = storedReadWhy(fresh.reason).text;
+    return {id: 'source-unavailable', pending,
+      text: `${why} · ${f.items.length ? 'showing older stored headlines only' : 'no stored headlines for this choice'}`};
   }
   if (!f.total && !f.filtersOn) return {id: 'none-available', text: 'No news available yet · the feed has stored none', pending};
   if (f.filtersOn && (!f.total || !f.matching)) return {id: 'none-found', text: 'No news found for these filters', pending};

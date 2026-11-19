@@ -10,9 +10,9 @@ Reads (over HTTP from their owners, never their stores), each with a short upstr
                 holdings and today's ideas, read server-side, never in the browser's query) and their extractions
   ideas' own    the stored day bars and the mood record: every SQLite read and write runs in a worker thread
                 (asyncio.to_thread), never on the event loop the alert workers share
-  broker        an index's member list (GET /kite/dashboard/members, the one owner of NSE member lists: broker
-                dashboard_market.members), once a day per index; an index with no list reads the whole F&O market,
-                said so, at breadth.market_wide_weight
+  broker        an index's member list (GET /kite/dashboard/members, the one owner of index member lists: broker
+                dashboard_market.members), once a day per index; an index with no verified list has no breadth
+                count and says so (never the whole market's count under its name)
 Time: in session a mood is cached ``serve.cache_seconds``; off-market the last read is served labelled "as of the close"
 (ideas.market_context.in_session / closed_market_since) and kept ``serve.closed_cache_seconds``. T-3834: every part
 carries the ONE time its data was read (``as_of`` = ``read_at``, "read at HH:MM") and whether it is ``stale`` against its
@@ -47,7 +47,8 @@ CALLER = "ideas-mood"
 UPSTREAM_S = 3.0   # technical: one upstream read's deadline (a slow source is a missing part, never a slow page)
 STOCK_CACHE_MAX = 400   # technical: kept stock moods (oldest dropped first)
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
-STOCK_POSITIONING_GAP = "option chains are recorded for the indices only (no stock chain is stored)"
+SOURCE_DOWN = ("INSIGHT_UNREACHABLE", "KITE_SESSION_EXPIRED")   # ideas.market_context: the source did not answer
+STOCK_POSITIONING_GAP ="option chains are recorded for the indices only (no stock chain is stored)"
 CONFIG_OFF = {"label": comp.NO_DATA, "available": False, "information_only": True,
               "reason": "the market mood is off: its settings could not be read"}
 
@@ -214,9 +215,9 @@ class Inputs:
         return sorted(fno_names() or [])
 
     async def index_members(self, root: str) -> dict | None:
-        """The index's member list from its one owner (the broker's NSE member lists, GET /kite/dashboard/members):
-        {status: AVAILABLE, members: [{symbol, ...}], quality} or {status: UNSUPPORTED} (no list for this index); None
-        when the broker did not answer."""
+        """The index's member list from its one owner (the broker's member lists, GET /kite/dashboard/members):
+        {status: AVAILABLE, members: [{symbol, ...}], quality, list_owner, price_exchange} or {status: UNSUPPORTED} (no
+        list for this index); None when the broker did not answer."""
         from ideas.ops_board import broker_url
         from shared.contracts.kite_names import index_spot_name
 
@@ -323,32 +324,40 @@ class MoodService:
         self._members[root] = (day, body) if body is not None else (day, point, None)
         return body
 
-    async def _breadth_basis(self, root: str | None, now: datetime) -> tuple[list[str], str, str, float | None]:
-        """(names, scope words, cache key, weight override) of a breadth read. An index with a member list reads its own
-        members; any other index reads the whole F&O market, says so and counts at breadth.market_wide_weight (T-3834:
-        MIDCPNIFTY's mood was built from all 218 F&O stocks with no word that it was the market's, not the index's)."""
-        from shared.contracts.kite_names import index_spot_name
+    async def _breadth_basis(self, root: str | None, now: datetime) -> tuple[list[str], str, str, str | None]:
+        """(names, scope words, cache key, why there is no count) of a breadth read. An index is counted over its OWN
+        companies only (the broker's list of that index: NSE's daily file, or the dated hand-read list of a BSE index,
+        priced on NSE and said so). T-3748 / T-4010 (live 19 Nov 2026: Midcap NIFTY, SENSEX, BANKEX, NIFTY FPI 150 and
+        SENSEX 50 all said '45 up, 172 down of 218', the whole F&O market's count under each index's name): an index
+        whose list is missing or unread has NO breadth count and says why; the market's count is never put in its
+        place. A stock's backdrop (``root`` None) is the whole F&O market, named as that."""
+        from shared.contracts.kite_names import INDEX_LABELS
         if root:
+            label = INDEX_LABELS.get(root, root)
             body = await self._member_list(root, now)
             names = [str(m.get("symbol")).upper() for m in (body or {}).get("members") or []
                      if isinstance(m, dict) and m.get("symbol")]
             if body and body.get("status") == "AVAILABLE" and names:
-                stale = "" if body.get("quality") != "STALE" else ", list older than its daily refresh"
-                return names, f"{index_spot_name(root)} members (NSE list{stale})", root, None
-            why = ("no member list for this index" if (body or {}).get("status") == "UNSUPPORTED"
-                   else "this index's member list could not be read")
-            weight = float(self.cfg["breadth"]["market_wide_weight"])
-            return await asyncio.to_thread(self.inputs.fno_names), f"whole F&O market ({why})", "fno", weight
+                owner, priced = str(body.get("list_owner") or "NSE"), str(body.get("price_exchange") or "NSE")
+                stale = "" if body.get("quality") != "STALE" else f", {body.get('stale_words') or 'list older than its daily refresh'}"
+                prices = "" if priced == owner else f", {priced} prices"
+                return names, f"{label} members ({owner} list{prices}{stale})", root, None
+            lacking = (f"no verified company list for {label}" if (body or {}).get("status") == "UNSUPPORTED"
+                       else f"the company list of {label} could not be read")
+            # the scope is what the page says after "Breadth:" (web mood-model moodScope): never a list that was not counted
+            return [], f"not counted ({lacking})", root, f"{lacking}, so its breadth is not counted"
         return await asyncio.to_thread(self.inputs.fno_names), "whole F&O market", "fno", None
 
     async def _breadth(self, root: str | None, index_change_pct: Any, now: datetime) -> dict:
-        names, scope, basis_key, weight = await self._breadth_basis(root, now)
+        names, scope, basis_key, no_list = await self._breadth_basis(root, now)
+        if no_list:
+            return {**P.missing("breadth", no_list, source=scope), "refresh": POINTS, "scope": scope}
         point = self.breadth_point(now)
         if point is None:
             first = mood_config.read_points(self.cfg, now.astimezone(IST).date(), self._sched())
             out = P.missing("breadth", f"breadth is read at the fixed read times, the first at {first[0][0]}"
                             if first else "breadth is read at the fixed read times", source=scope)
-            return {**out, "refresh": POINTS, "scope": scope, **({"weight": weight} if weight is not None else {})}
+            return {**out, "refresh": POINTS, "scope": scope}
         key = f"breadth:{basis_key}:{point[0]}:{point[1]}"
         if key not in self._breadth_reads:
             async with self._locks.setdefault(key, asyncio.Lock()):
@@ -362,8 +371,6 @@ class MoodService:
         part = P.breadth(quotes, self.cfg, basis=scope, index_change_pct=index_change_pct, as_of=read_at.isoformat())
         part["reason"] = f"{scope}: {part['reason']}"
         part.update(refresh=POINTS, scope=scope)
-        if weight is not None:
-            part["weight"] = weight
         return part
 
     # ── records (sync: called in a worker thread) ─────────────────────────────────────────────────────────────────
@@ -546,7 +553,12 @@ class MoodService:
         if not isinstance(ctx, dict):
             return False
         if not ctx.get("available"):
-            return True
+            # T-3748 (live 19 Nov 2026 08:05, before the open: option positioning for NIFTY and Bank NIFTY only): a
+            # source that did not answer (market-data not up yet after the morning start, Kite logged out) was kept as
+            # this point's answer, off-market until the next session's first read point. Only an answer about the index
+            # itself is settled; a source that did not answer is asked again on the next build, through the shared
+            # context's own cache and its Kite-login pause (no read of its own per minute).
+            return ctx.get("reason") not in SOURCE_DOWN
         at, point = _parse(ctx.get("as_of")), self._point_at(now)
         if point is None or at is None:
             return at is not None
@@ -588,6 +600,8 @@ class MoodService:
                             + (f", the first at {first[0][0]}" if first else ""), source="market-data")
         elif isinstance(ctx, dict) and ctx.get("reason") == "CHAIN_NOT_SERVED":
             pos = P.missing("positioning", "no option chain is served for this index", source="market-data")
+        elif isinstance(ctx, dict) and ctx.get("reason") == "KITE_SESSION_EXPIRED":
+            pos = P.missing("positioning", "the option chain is not read while Kite is logged out", source="market-data")
         else:
             pos = P.missing("positioning", "the option chain could not be read now", source="market-data")
         pos["refresh"] = MINUTE if root in mc.warm_symbols() else POINTS
