@@ -20,7 +20,7 @@ import {ideasBaseUrl} from '@/lib/backend-transport';
 import {ALERT_FOCUS_EVENT, DESK_PATH, alertsHref, tradeLinkOf} from './alert-count';
 import fx from './fx';
 import {soundsToPlay} from './model';
-import {REPEAT_MAX, REPEAT_MS, repeatsWhileOpen, soundsInMarket, spokenContract, spokenLine} from './alert-voice';
+import {REPEAT_MAX, REPEAT_MS, repeatsWhileOpen, repeatsInMarket, soundsInMarket, spokenContract, spokenLine} from './alert-voice';
 import {alertMessage} from './alert-notice';
 import {LAYOUT} from '@/lib/ui-layout.js';
 
@@ -217,8 +217,8 @@ export function dueRepeats(map, effects, now, isAcked = () => false, market = 'u
   const due = [], day = fx.istDayOf(now);
   for (const [id, r] of [...map]) {
     const e = (effects || []).find((x) => x.id === id);
-    if (!e || (e.why || []).includes('acknowledged') || isAcked(id) || r.plays >= REPEAT_MAX || (!soundsInMarket(e, 'closed') && r.day && r.day !== day)) { map.delete(id); continue; }
-    if (now >= r.next && soundsInMarket(e, market)) due.push(e);
+    if (!e || (e.why || []).includes('acknowledged') || isAcked(id) || r.plays >= REPEAT_MAX || (!repeatsInMarket(e, 'closed') && r.day && r.day !== day)) { map.delete(id); continue; }
+    if (now >= r.next && repeatsInMarket(e, market)) due.push(e);
   }
   return due;
 }
@@ -235,8 +235,9 @@ function popup(e, monitor, repeat = false) {
 
 /** The hook's one call, in the alert read (useGlobalAlerts ingest). `plays` = this tab owns sound; `readOnly` must be false.
  *  `isAcked(id)` = the owner has seen it (a protective alert stops repeating). `market` = 'open' | 'closed' | 'unknown'
- *  (./alert-session.js marketState; owner 19 Nov 2026): only system health notifies while the market is closed, and nothing but
- *  system health until the state is known (fails closed; those alerts are judged again on the next read). */
+ *  (./alert-session.js marketState; owner 19 Nov 2026): only system health notifies while the market is closed; while the state is
+ *  not known a protective trade alert (stop, plan exit ...) notifies once and never repeats (a silent stop is worse than one needless
+ *  notice), and the rest wait unmarked until the state is known (judged again on the next read). */
 export function offerToChrome(effects, {plays, readOnly, monitor = null, now = Date.now(), isAcked = () => false, market = 'unknown'}) {
   if (!plays || readOnly !== false) return;
   const state = chromeState();

@@ -206,9 +206,14 @@ export function pickVoice(voices, name = '') {
 //   - a trade or idea alert sounds, and repeats, only while the market is open;
 //   - an alert that reaches this browser while the market is closed (raised after the close, before the open, on a holiday, or left
 //     unacknowledged since the session) is banner and panel only: never spoken, never re-said when the app is opened or reloaded;
-//   - a state not known yet (schedule unread, unverified day) is silent too, and the alert waits unhandled for the answer.
-/** Does this alert sound now? system health: always; anything else only while the market is open. Pure. */
-export const soundsInMarket = (e, market) => familyOf(e) === 'system' || market === 'open';
+//   - a state not known yet (schedule unread, unverified day; owner's decision 19 Nov 2026, "a silent stop is worse than one needless
+//     sound"): a PROTECTIVE trade alert (repeatsWhileOpen: stop hit, plan exit reached / overdue, time or expiry exit, hard to exit,
+//     watch lost, monitoring failed) sounds ONCE and stays critical, never repeats; informational trade alerts and ideas stay
+//     silent and wait unhandled for the answer. Once the state is known the open / closed rules above apply.
+/** Does this alert sound now (once)? system health: always; open: all; unknown: a protective trade alert only; closed: none. Pure. */
+export const soundsInMarket = (e, market) => familyOf(e) === 'system' || market === 'open' || (market === 'unknown' && repeatsWhileOpen(e));
+/** Does this alert say itself AGAIN now? system health: always; a trade alert only while the market is open (not on an unknown state). Pure. */
+export const repeatsInMarket = (e, market) => familyOf(e) === 'system' || market === 'open';
 /** Speaker effects split by the market now: {ring} may sound, {wait} must wait for the market state (unknown: kept unhandled); the
  *  rest are not spoken at all (market closed): banner only. Pure. */
 export function splitByMarket(effects, market) {
@@ -289,7 +294,7 @@ export function dueRepeat(repeats, now, isOpen, held = [], market = 'unknown') {
   const due = [], day = fx.istDayOf(now);
   for (const [id, r] of [...repeats]) {
     if (!isOpen(id) || r.plays >= REPEAT_MAX || (familyOf(r.eff) !== 'system' && r.day && r.day !== day)) { repeats.delete(id); continue; }
-    if (now >= r.next && soundsInMarket(r.eff, market)) due.push(r);
+    if (now >= r.next && repeatsInMarket(r.eff, market)) due.push(r);
   }
   const family = REPEAT_FAMILIES.find((f) => due.some((r) => familyOf(r.eff) === f));
   if (!family) return null;

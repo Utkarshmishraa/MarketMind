@@ -15,6 +15,8 @@ export const SILENT_TODAY = 'Silent today: only alerts that need you now make a 
 export const DESKTOP_ONLY = 'Alert sound is for the desktop browser; a phone stays silent.';
 // owner 19 Nov 2026 ("plan exit alert is ringing even now", market closed): a trade alert is never said again outside the session
 export const REPEAT_NOTE = 'Plan-exit and stop alerts repeat only while the market is open.';
+// owner's decision 19 Nov 2026: when the market state cannot be read, money protection fails open (a silent stop is worse than one needless sound)
+export const UNKNOWN_NOTE = 'If the market state cannot be read, a stop or exit alert sounds once.';
 const STATE = {
   on: {value: 'On', level: 'info', sentence: 'Alert sound is on: a tone first, then a few words.'},
   off: {value: 'Off', level: 'watch', sentence: 'Alert sound is off: the sound button in the header turns it on.'},
@@ -61,7 +63,7 @@ export function SoundSettings() {
       action: b.state !== 'on' ? <button type="button" className="ui-btn" data-action="sound-allow" data-sound-toggle="" onClick={b.onClick}>
         {b.state === 'blocked' ? 'Allow sound' : 'Turn sound on'}</button> : null},
     {key: 'phone', label: 'Phone', value: 'Silent', sentence: DESKTOP_ONLY},
-    {key: 'repeat', label: 'Repeats', value: 'Market open only', sentence: REPEAT_NOTE},
+    {key: 'repeat', label: 'Repeats', value: 'Market open only', sentence: `${REPEAT_NOTE} ${UNKNOWN_NOTE}`},
     ...familyRows(prefs).map((r) => ({key: r.family, label: r.name, value: r.value, sentence: r.sentence,
       action: <span className={styles.todo} data-family={r.family} data-sounds={r.sounds ? 'true' : 'false'}>
         {r.sounds ? <>

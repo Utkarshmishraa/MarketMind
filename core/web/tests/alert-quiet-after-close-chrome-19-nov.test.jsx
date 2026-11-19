@@ -51,16 +51,21 @@ describe('a Chrome notice obeys the notice rules and the market state together',
     const sent = JSON.parse(store.getItem(CN.NOTIFIED_KEY)).ids;
     expect(sent).toEqual(expect.arrayContaining(['r1', 'a1', 'svc']));
   });
-  it('unknown: nothing but system health; the rest are not marked, so the next read with the state shows them', () => {
+  it('unknown (owner: a silent stop is worse than one needless notice): a stop and system health notify once; the idea waits unmarked', () => {
     ask([idea(), eff(), down()], {market: 'unknown'});
-    expect(shown.map((n) => n.opts.tag)).toEqual(['svc']);
-    expect(JSON.parse(store.getItem(CN.NOTIFIED_KEY) || '{"ids":[]}').ids).not.toContain('a1');
+    expect(shown.map((n) => n.opts.tag).sort()).toEqual(['a1', 'svc']);
+    expect(JSON.parse(store.getItem(CN.NOTIFIED_KEY) || '{"ids":[]}').ids).not.toContain('r1');
     ask([idea(), eff(), down()], {market: 'open', now: NOW + 5000});
-    expect(shown.map((n) => n.opts.tag).sort()).toEqual(['a1', 'r1', 'svc']);
+    expect(shown.map((n) => n.opts.tag).sort()).toEqual(['a1', 'r1', 'svc']);   // the idea now; the stop is not shown a second time
   });
-  it('no state given at all fails closed like unknown', () => {
-    ask([eff()]);
-    expect(shown).toEqual([]);
+  it('unknown: information and a takeable idea wait, a protective alert shows', () => {
+    const target = eff({id: 't1', event: 'TARGET_HIT', severity: 'good', sound: 'coins'});
+    ask([idea(), target, eff({id: 'p1', event: 'PLAN_EXIT_OVERDUE'})], {market: 'unknown'});
+    expect(shown.map((n) => n.opts.tag)).toEqual(['p1']);
+  });
+  it('no state given at all behaves as unknown', () => {
+    ask([eff(), idea()]);
+    expect(shown.map((n) => n.opts.tag)).toEqual(['a1']);
   });
 });
 
@@ -90,5 +95,7 @@ describe('the notice repeats follow the market state too', () => {
     expect(shown[1].opts.renotify).toBe(true);
     ask([{...eff(), isNew: false}], {market: 'closed', now: NOW + 2 * V.REPEAT_MS});
     expect(shown).toHaveLength(2);
+    ask([{...eff(), isNew: false}], {market: 'unknown', now: NOW + 3 * V.REPEAT_MS});
+    expect(shown).toHaveLength(2);   // an unknown state never renotifies
   });
 });

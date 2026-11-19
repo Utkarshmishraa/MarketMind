@@ -9,7 +9,7 @@ import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createElement} from 'react';
 import {
-  REPEAT_MAX, REPEAT_MS, dueRepeat, drainVoice, noteRepeat, soundsInMarket, splitByMarket,
+  REPEAT_MAX, REPEAT_MS, dueRepeat, drainVoice, noteRepeat, repeatsInMarket, soundsInMarket, splitByMarket,
 } from '../components/alerts-global/alert-voice';
 import {FIRED_KEY, bannerItems, bannerLine, evaluate, readDaySet, soundsToPlay, writeDaySet} from '../components/alerts-global/model';
 import {chromePlan} from '../components/alerts-global/chrome-notify';
@@ -81,13 +81,28 @@ describe('a trade alert repeats only while the market is open', () => {
 });
 
 describe('what may sound: only an open market, or system health', () => {
-  it('closed: nothing but system health; open: everything; unknown: system now, the rest wait for the state', () => {
+  it('closed: nothing but system health; open: everything', () => {
     const all = [planExit, stop, down];
     expect(splitByMarket(all, 'closed')).toEqual({ring: [down], wait: []});
     expect(splitByMarket(all, 'open')).toEqual({ring: all, wait: []});
-    expect(splitByMarket(all, 'unknown')).toEqual({ring: [down], wait: [planExit, stop]});
     expect(soundsInMarket({event: 'KITE_LOGIN'}, 'closed')).toBe(true);
     expect(soundsInMarket(planExit, 'closed')).toBe(false);
+  });
+  it('unknown (schedule not read): a protective trade alert sounds once, system health too; the rest wait for the state', () => {
+    const protective = ['STOP_HIT', 'PLAN_EXIT_REACHED', 'PLAN_EXIT_OVERDUE', 'TIME_EXIT', 'EXPIRY_EXIT', 'HARD_TO_EXIT', 'WATCH_LOST', 'MONITORING_FAILED']
+      .map((event) => ({id: event, event, severity: 'critical', tradingsymbol: 'NIFTY26NOV25200CE', isNew: true, sound: 'siren'}));
+    const info = {id: 'tg', event: 'TARGET_HIT', severity: 'good', tradingsymbol: 'NIFTY26NOV25200CE', isNew: true, sound: 'coins'};
+    const readyIdea = {id: 'idea', event: 'READY_VERIFIED', everyEvent: true, verified: true, tradingsymbol: 'NIFTY26NOV25200CE', isNew: true, sound: 'double'};
+    expect(splitByMarket([...protective, down, info, readyIdea], 'unknown')).toEqual({ring: [...protective, down], wait: [info, readyIdea]});
+    for (const e of protective) expect([e.event, soundsInMarket(e, 'unknown'), repeatsInMarket(e, 'unknown')]).toEqual([e.event, true, false]);   // once, never again
+    expect(soundsInMarket(info, 'unknown')).toBe(false);
+    expect(soundsInMarket(readyIdea, 'unknown')).toBe(false);
+    // once the state is known, closed and open rules apply as before
+    expect(splitByMarket(protective, 'closed').ring).toEqual([]);
+    expect(splitByMarket(protective, 'open').ring).toEqual(protective);
+  });
+  it('unknown: a stop stays critical in the banner and the panel (nothing is calmed on a guess)', () => {
+    expect(calmAfterClose([stop], 'unknown')[0]).toMatchObject({severity: 'critical', sound: 'siren'});
   });
   it('no Chrome notice for a trade alert while the market is closed, with the reason recorded', () => {
     const plan = chromePlan([planExit, down], AFTER, 86_400_000, {outside: new Set(['pe'])});
@@ -119,6 +134,9 @@ describe('the settings card says it plainly', () => {
     expect(REPEAT_NOTE).toBe('Plan-exit and stop alerts repeat only while the market is open.');
     const {SoundSettings} = await import('../components/alerts-global/SoundSettings.jsx');
     expect(renderToStaticMarkup(createElement(SoundSettings))).toContain(REPEAT_NOTE);
+    const {UNKNOWN_NOTE} = await import('../components/alerts-global/SoundSettings.jsx');
+    expect(UNKNOWN_NOTE).toBe('If the market state cannot be read, a stop or exit alert sounds once.');
+    expect(renderToStaticMarkup(createElement(SoundSettings))).toContain(UNKNOWN_NOTE);
   });
 });
 
