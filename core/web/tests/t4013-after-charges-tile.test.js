@@ -34,7 +34,7 @@ describe('Today after charges tile', () => {
     const block = (letter, label, after) => ({account: {id: letter, letter, label}, today: today({after_charges: after}), week: WEEK});
     const k = totalsKpis({state: 'ok', accounts: [block('a', 'Account A', -225.5), block('b', 'Account B (main)', 610)]});
     expect(k.filter(t => t.id.startsWith('after')).map(t => [t.id, t.label, t.numeric])).toEqual([
-      ['after-a', `${AFTER_LABEL} · Account A`, -225.5], ['after-b', `${AFTER_LABEL} · Account B (main)`, 610]]);
+      ['after-a', `A: ${AFTER_LABEL}`, -225.5], ['after-b', `B: ${AFTER_LABEL}`, 610]]);   // T-3811: the account leads
   });
 
   it('off-market the label names the session', () => {

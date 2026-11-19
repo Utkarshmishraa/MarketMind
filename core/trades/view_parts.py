@@ -65,6 +65,31 @@ def _next_target(item: dict, ltp: float | None, stop: float | None = None) -> fl
     return (min(ahead, key=lambda t: s * t) if ahead else numbered[-1][1])
 
 
+def pnl_unknown(item: dict, ltp: float | None) -> str | None:
+    """Why an open row has no P&L, None when it has one. T-4013 (live 19 Nov: "No price read yet" beside "Now 208.20
+    live"): with a price, the missing part is the trade's fills (its entry is then Kite's blended average, shown as
+    the labelled estimate), never the price."""
+    if parse_number(item.get("pnl")) is not None:
+        return None
+    if ltp is None:
+        return "No price read yet, so no P&L."
+    return ("Your Kite fills for this trade are not read yet, so its P&L from your fills is not known; the estimate "
+            "uses your Kite average entry.")
+
+
+def open_unknown(items: list[dict]) -> str | None:
+    """T-4013: why an account's Open P&L is not known, naming the positions (the first three), for the page."""
+    lines = []
+    for item in items:
+        if parse_number(item.get("pnl")) is None:
+            name = item.get("name") or item.get("tradingsymbol") or "A position"
+            lines.append(f"{name}: {'no price read yet' if now_block(item)['price'] is None else 'its Kite fills are not read yet'}")
+    if not lines:
+        return None
+    more = len(lines) - 3
+    return "; ".join(lines[:3]) + (f"; and {more} more" if more > 0 else "") + "."
+
+
 def open_row(item: dict) -> dict:
     now = now_block(item)
     risk = item.get("risk_now") or {}
@@ -92,7 +117,7 @@ def open_row(item: dict) -> dict:
             "product": item.get("product"), "qty": parse_number(item.get("quantity")), "lots": parse_number(item.get("lots")),
             "entry": parse_number(item.get("avg_price")), "now": now, "pnl": parse_number(item.get("pnl")),
             "pnl_pct": parse_number(item.get("pnl_pct")),
-            "pnl_help": None if parse_number(item.get("pnl")) is not None else "No price read yet, so no P&L.",
+            "pnl_help": pnl_unknown(item, now["price"]),
             # T-4031: targets under the average after adds: the next target is the first one past the average
             "stop": stop, "target": None if expired else (
                 parse_number(verdict.get("next_target")) if verdict.get("reason") == "TARGETS_UNDER_AVERAGE"
@@ -170,11 +195,13 @@ def totals(positions: dict, closed: list[dict], account: str | None = None, kite
     session = view.get("session") or day.get("date")
     net = day.get("day_net") or {}
     mine = [r for r in closed if item_account(r) == account]
-    open_pnls = [parse_number(i.get("pnl")) for i in positions.get("items") or []
-                 if str(i.get("status")).upper() == "OPEN" and item_account(i) == account
-                 and not i.get("expired")]   # committee review 13 Nov 2026: an expired leg is settled, booked, not open
+    open_items = [i for i in positions.get("items") or []
+                  if str(i.get("status")).upper() == "OPEN" and item_account(i) == account
+                  and not i.get("expired")]   # committee review 13 Nov 2026: an expired leg is settled, booked, not open
+    open_pnls = [parse_number(i.get("pnl")) for i in open_items]
     open_now = None if None in open_pnls else round(sum(open_pnls), 2)
-    base = {"label": view.get("words") or "Today", "is_today": view.get("is_today", True), "open": open_now}
+    base = {"label": view.get("words") or "Today", "is_today": view.get("is_today", True), "open": open_now,
+            "open_reason": open_unknown(open_items)}   # T-4013: which position is not known, and what of it
     kite = kite_m2m(kite_read, account, session)   # T-3584: Kite's own m2m first, ours the fallback
     # One won/lost rule everywhere (owner 16 Nov 2026): a closed trade is won or lost by its NET result after
     # charges, counted by tally() over the closed rows; today, the week and the 30-day list differ only in window.

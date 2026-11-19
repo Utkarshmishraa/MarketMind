@@ -20,6 +20,7 @@ from trades.personal_config import (
     _monotonic,
     _signal_engine_symbol,
     broker_gtt_for,
+    carry_still_open,
     collector_resting,
     log,
     market_open,
@@ -685,9 +686,14 @@ class SyncMixin:
         # read after the reset) still proves the reset; only a record carried INTO ``day`` itself is not a sign
         # (old: every marked record was skipped, so from the second read after the reset the day fell back to the
         # session that ended and its carried legs lost their entry fills until the open; live 5 Nov 07:45 IST)
+        # T-4013 (live 19 Nov: after a same-day re-entry the book day read 20 Nov on 19 Nov and the leg's fills were
+        # "unknown" all session): Kite keeps the overnight quantity on the row all day, so a contract carried in, sold
+        # flat and bought again that day has a record of ``day`` that is not carried on a row with an overnight
+        # quantity too. That proves the reset only while the row still HOLDS the overnight quantity (carry_still_open:
+        # nothing of it sold in the row's own book); once the row's sales cover it, it was a carry INTO ``day``
         rolled = any(self._session_day(pos) == day and (net.get(key) or {}).get("overnight_quantity")
                      and ((pos.get("carried_into") or "") > day
-                          or (not pos.get("carried") and not pos.get("carried_into")))
+                          or (not pos.get("carried") and not pos.get("carried_into") and carry_still_open(net[key])))
                      for key, pos in stored.items())
         if not rolled:
             return day

@@ -5,6 +5,7 @@
 // after-exit card's words. Pure: no DOM, fetch or clock of its own. Advisory only: nothing here blocks or orders.
 import {kpiMoney, sentenceMoney} from '@/lib/ui-core/money.js';
 import {roomToday} from '@/lib/room-today';
+import {accountLead} from '@/lib/trade-totals';
 import {beforeOpenLine} from '@/lib/ui-core/empty-words';
 import {price as fmt} from './trades-words';
 
@@ -73,16 +74,20 @@ export function oneCountTotals(part) {
 // T-3912 (17 Nov: Account A's "Day P&L after charges +85,913" was its two carried futures pairs' P&L since entry, beside
 // "Today (Kite M2M) +30,449"): the figure is the positions' P&L FROM ENTRY less today's charges (core/trades DAY_NET_V2),
 // so its short label says that; today's move from the previous close is the Kite M2M tile.
-const SHORT_LABELS = [[/^Positions P&L from entry, less today's charges/, 'Net P&L from entry'],
-  [/^Positions P&L from entry, less charges/, 'Net P&L from entry'], [/^Today's M2M \(before charges\)/, 'Today (Kite M2M)'],
-  [/^M2M before charges/, 'Kite M2M'], [/^Net this week/, 'Closed this week, net']];   // T-3811: what each figure covers
+// T-3811 (19 Nov): under Both a label leads with its account's letter ("A: ", lib/trade-totals accountLead); the short
+// label keeps that lead, so the tile itself says whose figure it is.
+const LEAD = '^((?:[A-Z]: )?)';
+const SHORT_LABELS = [["Positions P&L from entry, less today's charges", 'Net P&L from entry'],
+  ['Positions P&L from entry, less charges', 'Net P&L from entry'], ["Today's M2M \\(before charges\\)", 'Today (Kite M2M)'],
+  ['M2M before charges', 'Kite M2M'], ['Net this week', 'Closed this week, net']]   // T-3811: what each figure covers
+  .map(([long, short]) => [new RegExp(LEAD + long), short]);
 /** The strip's tiles with short labels; a shortened label's full words lead its help text. */
 export function shortKpiLabels(kpis) {
   return (kpis || []).map(k => {
     const hit = SHORT_LABELS.find(([rx]) => rx.test(k.label || ''));
     if (!hit) return k;
     const long = String(k.label).split(' · ')[0];
-    return {...k, label: k.label.replace(hit[0], hit[1]), help: k.help ? `${long}. ${k.help}` : long};
+    return {...k, label: k.label.replace(hit[0], `$1${hit[1]}`), help: k.help ? `${long}. ${k.help}` : long};
   });
 }
 
@@ -99,17 +104,19 @@ export function extraKpis({totals = null, notes = null, open = [], closed = [], 
   if (scope !== 'both' || !Array.isArray(notes?.accounts)) return tiles;
   const preOpen = beforeOpenLine(sessionMode, 'today’s trades');
   return [...tiles, ...notes.accounts.map(block => givenBackTile({state: notes.state, ...block}, {loading, preOpen,
-    id: `givenback-${block.account?.letter || block.account?.id}`, suffix: ` · ${block.account?.label || ''}`}))];
+    id: `givenback-${block.account?.letter || block.account?.id}`, lead: accountLead(block.account),
+    whose: block.account?.label ? `${block.account.label}. ` : ''}))];
 }
 
-/** One account's Given back tile: how much of its own best point today is gone now (T-3432). */
-function givenBackTile(notes, {loading, preOpen, id = 'givenback', suffix = ''}) {
+/** One account's Given back tile: how much of its own best point today is gone now (T-3432). `lead` (T-3811): the
+ *  account's letter first under Both, its full name first in the help. */
+function givenBackTile(notes, {loading, preOpen, id = 'givenback', lead = '', whose = ''}) {
   const notesOk = notes && notes.state === 'ok';
   const known = notesOk && isNum(notes.given_back);
   // UI spec TO4 (16 Nov: "Given back · Not available"): the tile stays (T-2604) and says a value: read with no best point
   // recorded today, nothing was given back (₹0, "no best point today"); only an unread note keeps its reason
   const none = notesOk && !known && !preOpen;
-  return {id, label: `Given back${suffix}`, help: EXTRA_HELP.givenback, ...(loading ? {value: null, loading: true} : {
+  return {id, label: `${lead}Given back`, help: whose + EXTRA_HELP.givenback, ...(loading ? {value: null, loading: true} : {
     value: known && !preOpen ? kpiMoney(notes.given_back) : none ? kpiMoney(0) : null,
     change: known && !preOpen && isNum(notes.best) ? `of today's best ${sentenceMoney(notes.best)}` : none ? 'no best point today' : '',
     reason: (known && !preOpen) || none ? undefined : preOpen || notes?.reason || 'Not read yet.'})};
