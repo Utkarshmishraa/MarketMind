@@ -696,6 +696,7 @@ python -X utf8 scripts/tasks.py list --owner Codex
 python scripts/tasks.py export --check
 python scripts/tasks.py update T-123 --check '{"kind":"http","path":"/api/ideas/status","json":"status","expect":"== ready"}'
 python -X utf8 scripts/live_checks.py run [--record] [--any-time]
+python -X utf8 scripts/live_check_pack.py run|dry-run|validate [--ticket T-123 ...]
 python -X utf8 scripts/board_proposals.py propose [--day YYYY-MM-DD] [--since-days 3]
 python -X utf8 scripts/board_proposals.py apply --confirm [T-123 ...]
 python -X utf8 scripts/readiness_record.py [--day YYYY-MM-DD] [--offline]
@@ -712,6 +713,12 @@ python -X utf8 scripts/readiness_record.py [--day YYYY-MM-DD] [--offline]
   records and writes `local-data/reviews/readiness-<day>.md` (the six gates: PASS only with evidence, an unread or
   unknown criterion keeps a gate PARTIAL) and one row a day in `readiness-history.jsonl` (days in a row without a FAIL).
   `--offline` reads no live app. Test: `tests/ops/test_t3754_readiness_record.py`.
+- T-3743 live-check pack: after a deploy `live_check_pack.py run` reads the checks of `scripts/live_check_pack.yaml` (a
+  route + JSON assertions, a `docker logs --since` pattern, a stored-file age) and prints one line per ticket in the board
+  row's words (`T-3975 | PASS|FAIL|NEEDS-NEXT-SESSION | what, where, seen, HH:MM IST`) for the lead's `tasks.py update
+  --status`. GET / docker logs / file stat only, never a write; `when: session` checks are NEEDS-NEXT-SESSION off-market
+  (`shared.session` through `live_checks.phase_at`); `dry-run` lists the reads and makes none; exit 1 on a FAIL. Test:
+  `tests/ops/test_t3743_live_check_pack.py`.
 - T-2685 live checks: `--check '<json>'` (add/update; `none` removes) stores one validated check per ticket in the
   database and `docs/board.json` (not BOARD.md); kinds http / log / event, format in `scripts/live_checks.py`
   (`python scripts/live_checks.py validate '<json>'`). `live_checks.py run` GETs the live app read-only (one read at a
