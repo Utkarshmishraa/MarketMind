@@ -8,19 +8,19 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `66cda2d3` | 19 Nov 08:14 IST | deploy/gate of 66cda2d3, check passed |
-| broker | `66cda2d3` | 19 Nov 08:14 IST | deploy/gate of 66cda2d3, check passed |
+| ai | `a85f0aa3` | 19 Nov 09:01 IST | deploy-in-session/gate of a85f0aa3 (record says deploying) |
+| broker | `a85f0aa3` | 19 Nov 09:01 IST | deploy-in-session/gate of a85f0aa3 (record says deploying) |
 | collector | `215603b3` | 19 Nov 06:28 IST | deploy collector 215603b3, check passed |
-| ideas | `66cda2d3` | 19 Nov 08:14 IST | deploy/gate of 66cda2d3, check passed |
-| jobs | `66cda2d3` | 19 Nov 08:14 IST | deploy/gate of 66cda2d3, check passed |
-| market-data | `66cda2d3` | 19 Nov 08:14 IST | deploy/gate of 66cda2d3, check passed |
-| trades | `66cda2d3` | 19 Nov 08:14 IST | deploy/gate of 66cda2d3, check passed |
-| web | `66cda2d3` | 19 Nov 08:14 IST | deploy/gate of 66cda2d3, check passed |
+| ideas | `a85f0aa3` | 19 Nov 09:01 IST | deploy-in-session/gate of a85f0aa3 (record says deploying) |
+| jobs | `a85f0aa3` | 19 Nov 09:01 IST | deploy-in-session/gate of a85f0aa3 (record says deploying) |
+| market-data | `a85f0aa3` | 19 Nov 09:01 IST | deploy-in-session/gate of a85f0aa3 (record says deploying) |
+| trades | `a85f0aa3` | 19 Nov 09:01 IST | deploy-in-session/gate of a85f0aa3 (record says deploying) |
+| web | `a85f0aa3` | 19 Nov 09:01 IST | deploy-in-session/gate of a85f0aa3 (record says deploying) |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
 - 19 Nov 08:43 IST · `6a8272ae` · never started: refused in session (collector would keep running the old code of core/ideas/alerts/news_context.py, core/ideas/research_ · every service at 6a8272ae; no ticket names this commit
-- 19 Nov 08:14 IST · `66cda2d3` · deployed, check passed · T-3937, T-3953, T-3960, T-3961, T-3964, T-3965, T-3969, T-3987, T-3990, T-4000, T-4022, T-4053
+- 19 Nov 08:14 IST · `66cda2d3` · deployed, check passed · T-3937, T-3953, T-3960, T-3961, T-3964, T-3965, T-3969, T-3987, T-3990, T-4000, T-4022
 - 19 Nov 06:28 IST · `215603b3` · collector deployed, check passed · collector at 215603b3; no ticket names this commit
 - 19 Nov 06:27 IST · `215603b3` · deployed, check passed · T-3741, T-3860, T-4058, T-4076, T-4117, T-4121, T-4122, T-4124, T-4125, T-4126, T-4127, T-4128, T-4129, T-4131, T-4133, T-4135, T-4136, T-4137
 - 19 Nov 06:22 IST · `215603b3` · never started: the nightly snapshot (since 04:30, 112 min ago, process 25728) still holds the Docker lock after 30 min; 'up' was never  · every service at 215603b3; no ticket names this commit
