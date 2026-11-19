@@ -1,0 +1,10 @@
+/* T-4237: the signal chart snippet of an idea (TriggerSnippet.jsx). Tokens only (app/ui-tokens.css); pane heights are set
+   from core/config/ui/layout.json (snippet.paneH / compactPaneH) by the component, never written here. */
+.snippet { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.pane { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: var(--r-control); overflow: hidden; }
+.caption { margin: 0; font-size: var(--f12); color: var(--muted); }
+.words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rule, .signal { margin: 0; overflow-wrap: anywhere; }
+.rule { color: var(--muted); }
+.signal { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.note, .empty { margin: 0; font-size: var(--f12); color: var(--muted); }
