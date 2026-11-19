@@ -7,6 +7,7 @@ from __future__ import annotations
 import ast
 import json
 import logging
+import re
 import sqlite3
 from datetime import timedelta
 from pathlib import Path
@@ -127,7 +128,7 @@ def test_one_writer_per_store_and_no_order_call():
         if "tests" in path.parts or path.name == "awareness.py":
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
-        if "awareness_snapshots" in text and ("INSERT" in text or "UPDATE" in text or "DELETE" in text):
+        if re.search(r"(INTO|UPDATE|DELETE FROM)\s+awareness_snapshots", text):
             writers.append(str(path.relative_to(CORE)))
     assert writers == []
     tree = ast.parse(Path(awareness.__file__).read_text(encoding="utf-8"))

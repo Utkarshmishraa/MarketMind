@@ -18,7 +18,7 @@ import styles from './Trades.module.css';
 export const SCENARIO_PATH = '/api/trades/personal/portfolio-risk/scenario';
 export const SCENARIO_TITLE = 'What if';
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
-const money = v => (isNum(v) ? kpiMoney(v, {sign: true}) : DASH);
+const changeWords = v => (isNum(v) ? kpiMoney(v, {sign: true}) : DASH);
 const worth = v => (isNum(v) ? kpiMoney(v) : DASH);
 const FIELDS = [
   {key: 'move', limit: 'move_pct', label: 'Prices move (%)', step: 0.5},
@@ -32,7 +32,7 @@ const COLUMNS = [
   {key: 'now', header: 'Worth now', label: 'Worth now', align: 'end', render: r => worth(r.value_now)},
   {key: 'after', header: 'Worth then', label: 'Worth then', align: 'end', render: r => worth(r.value_after)},
   {key: 'change', header: 'Change', label: 'Change', align: 'end',
-    render: r => <span data-tone={tone(r.change)}>{money(r.change)}</span>},
+    render: r => <span data-tone={tone(r.change)}>{changeWords(r.change)}</span>},
 ];
 
 /** The query string of the choices (a choice that is not a number stays out, so the read answers with its own refusal). */
