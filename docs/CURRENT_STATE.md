@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `9fa78532` | 20 Nov 02:04 IST | deploy/gate of 9fa78532, check passed |
-| broker | `9fa78532` | 20 Nov 02:04 IST | deploy/gate of 9fa78532, check passed |
-| collector | `9fa78532` | 20 Nov 02:06 IST | deploy collector 9fa78532, check passed |
-| ideas | `9fa78532` | 20 Nov 02:04 IST | deploy/gate of 9fa78532, check passed |
-| jobs | `9fa78532` | 20 Nov 02:04 IST | deploy/gate of 9fa78532, check passed |
-| market-data | `9fa78532` | 20 Nov 02:04 IST | deploy/gate of 9fa78532, check passed |
-| trades | `9fa78532` | 20 Nov 02:04 IST | deploy/gate of 9fa78532, check passed |
-| web | `9fa78532` | 20 Nov 02:04 IST | deploy/gate of 9fa78532, check passed |
+| ai | `0e7ce0fb` | 20 Nov 03:05 IST | deploy/gate of 0e7ce0fb, check passed |
+| broker | `0e7ce0fb` | 20 Nov 03:05 IST | deploy/gate of 0e7ce0fb, check passed |
+| collector | `0e7ce0fb` | 20 Nov 03:06 IST | deploy collector 0e7ce0fb, check passed |
+| ideas | `0e7ce0fb` | 20 Nov 03:05 IST | deploy/gate of 0e7ce0fb, check passed |
+| jobs | `0e7ce0fb` | 20 Nov 03:05 IST | deploy/gate of 0e7ce0fb, check passed |
+| market-data | `0e7ce0fb` | 20 Nov 03:05 IST | deploy/gate of 0e7ce0fb, check passed |
+| trades | `0e7ce0fb` | 20 Nov 03:05 IST | deploy/gate of 0e7ce0fb, check passed |
+| web | `0e7ce0fb` | 20 Nov 03:05 IST | deploy/gate of 0e7ce0fb, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 20 Nov 03:06 IST · `0e7ce0fb` · collector deployed, check passed · collector at 0e7ce0fb; no ticket names this commit
+- 20 Nov 03:05 IST · `0e7ce0fb` · deployed, check passed · T-4238, T-4254, T-4255, T-4256, T-4257, T-4258, T-4259
 - 20 Nov 02:06 IST · `9fa78532` · collector deployed, check passed · collector at 9fa78532; no ticket names this commit
 - 20 Nov 02:04 IST · `9fa78532` · deployed, check passed · every service at 9fa78532; no ticket names this commit
 - 20 Nov 00:53 IST · `01f1b816` · collector deployed, check passed · collector at 01f1b816; no ticket names this commit
-- 20 Nov 00:49 IST · `01f1b816` · deployed, check passed · T-3632, T-3716, T-3721, T-3728, T-3734, T-3737, T-3743, T-3744, T-3746, T-3749, T-3750, T-3751, T-3752, T-3753, T-3754, T-3755, T-3756, T-3758, T-3759, T-3761, T-3762, T-3763, T-3764, T-3765, T-3766, T-3767, T-3769, T-3770, T-3771, T-3774, T-3775, T-3776, T-3777, T-3778, T-3779, T-3785, T-3809, T-3814, T-3865, T-3866, T-3870, T-3881, T-3892, T-3896, T-3897, T-3915, T-3946, T-3950, T-3962, T-3963, T-3972, T-3974, T-3975, T-3993, T-4008, T-4012, T-4019, T-4029, T-4038, T-4055, T-4069, T-4070, T-4074, T-4078, T-4080, T-4081, T-4083, T-4084, T-4085, T-4086, T-4087, T-4111, T-4119, T-4141, T-4146, T-4147, T-4149, T-4155, T-4160, T-4174, T-4179, T-4180, T-4191, T-4201, T-4211, T-4212, T-4214, T-4220, T-4226, T-4228, T-4230, T-4231, T-4234, T-4237, T-4238, T-4239, T-4244, T-4245, T-4246, T-4248, T-4249
-- 19 Nov 17:55 IST · `8e298fc2` · collector deployed, check passed · collector at 8e298fc2; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (93):
