@@ -139,9 +139,11 @@ export function ClosedFileView({row, item, error, now}) {
     })}</ul> : <p className="ui-state">No rule check recorded for this trade.</p>}
     <h4 className={styles.subHead}>Fills</h4>
     {fills.length ? <div className={styles.scroll}><table className={styles.table} data-testid="trade-fills"><thead><tr><th>Time</th><th>Side</th><th>Qty</th><th>Price</th></tr></thead>
-      <tbody>{fills.map((f, i) => <tr key={f.trade_id || i}><td>{whenText(f.time, now)}</td><td>{String(f.side || '').toLowerCase()}</td>
+      <tbody>{fills.map((f, i) => <tr key={`${f.trade_id || ''}-${i}`}><td>{whenText(f.time, now)}</td><td>{String(f.side || '').toLowerCase()}</td>
         <td className={styles.num}>{f.qty ?? DASH}</td><td className={styles.num}>{price(f.price)}</td></tr>)}</tbody></table></div>
       : <p className="ui-state">Fills: {item.fills_reason || 'not kept for this trade'}.</p>}
+    {/* a carried trade lists the fills of the lots it sold on earlier days first; when those were not kept it says so */}
+    {item.fills_earlier_reason ? <p className="ui-state" data-testid="fills-earlier-note">Earlier days: {item.fills_earlier_reason}.</p> : null}
     {row.gtt ? <><h4 className={styles.subHead}>System GTT plan vs you</h4><VsLine vs={row.gtt} /></> : null}
     <h4 className={styles.subHead}>Execution</h4>
     <ExecutionBlock item={item} />

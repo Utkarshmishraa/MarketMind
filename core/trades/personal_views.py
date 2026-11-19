@@ -825,10 +825,15 @@ class ViewsMixin:
             return {"fills": None, "fill_count": None, "fills_reason": reason}
         if carried and not rows and pos.get("status") == "OPEN":
             return {"fills": None, "fill_count": 0, "fills_reason": earlier}
-        return {"fills": [{**{k: f.get(k) for k in ("time", "side", "qty", "price", "trade_id", "order_id", "effect")},
-                           **({"session": f.get("session"), "carried": True} if f.get("carried") else {})}
-                          for f in rows], "fill_count": len(rows), "fills_reason": None,
-                "fills_basis": "KITE_FILLS_TRADE_JOURNAL"}
+        # T-3739: a carried leg lists the fills of the lots it sold in earlier sessions first (``earlier_session``), so
+        # the list is every fill of the leg and adds up to its gross; money booked earlier without kept fills says so
+        before, before_reason = fills_basis.earlier_fills(pos.get("carry_in"))
+        fills = [{**{k: f.get(k) for k in fills_basis.FILL_ROW_KEYS}, "session": f.get("session"),
+                  "earlier_session": True} for f in before]
+        fills += [{**{k: f.get(k) for k in fills_basis.FILL_ROW_KEYS},
+                   **({"session": f.get("session"), "carried": True} if f.get("carried") else {})} for f in rows]
+        return {"fills": fills, "fill_count": len(fills), "fills_reason": None,
+                "fills_earlier_reason": before_reason, "fills_basis": "KITE_FILLS_TRADE_JOURNAL"}
 
     @staticmethod
     def _square_off_charge_cfg() -> dict | None:

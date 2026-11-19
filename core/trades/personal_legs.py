@@ -311,7 +311,15 @@ class LegsMixin:
             # leg's net takes them off the money it booked earlier; before, only the closing day's orders were charged
             ch_prior, ch_prior_reason = fills_basis.charges_before_of(prior or None)
             ch_booked = fills_basis.booked_part_charges(pos, overnight, self._costs_cfg())
+            # T-3739 (reopened 19 Nov): the fills of those part exits stay with the leg. The next fills read replaces
+            # the record's fill list with the lots still held and the new session's fills, so until now only the
+            # money was kept (realised_before) and a closed carried leg showed it with no fills behind it
+            fills_before, fills_before_reason = fills_basis.fills_before_of(
+                prior or None, pos.get("fill_list"), overnight, prior.get("day") or self._session_day(pos))
+            if booked is None and fills_before is not None:   # the kept fill list is not that session's last read
+                fills_before, fills_before_reason = None, "the fills this leg booked in its last session are unknown"
             pos["carry_in"] = {
+                "fills_before": fills_before, "fills_before_reason": fills_before_reason,
                 "day": today, "from_session": self._session_day(pos), "from_leg_no": pos.get("leg_no"),
                 "overnight_quantity": overnight, "basis": "KITE_OVERNIGHT_QUANTITY",
                 # realised by this leg in earlier sessions (partial exits); today's `realised` is today's part only
@@ -366,13 +374,20 @@ class LegsMixin:
                     "sessions": found["sessions"], "basis": "FILLS_FIFO_V1 on the server's stored broker fills",
                     "previous": {"realised_before": carry.get("realised_before")}, "realised_before": value})
                 carry.update(realised_before=value, realised_before_basis="STORED_SESSION_FILLS_FIFO_V1",
-                             realised_before_repair={"at": _iso(now), "status": "REPAIRED", "ticket": "T-2168"})
+                             realised_before_repair={"at": _iso(now), "status": "REPAIRED", "ticket": "T-2168"},
+                             # T-3739: the same stored fills give the part exits' own fills and charges (a session
+                             # with no fills read left both unknown for good although the money was repaired)
+                             fills_before=found["fills_before"], fills_before_reason=None,
+                             charges_before=found["charges_before"]["total"],
+                             charges_before_reason=found["charges_before"]["reason"])
             pos["carry_in"] = carry
             await asyncio.to_thread(self._save_one, pos, now)   # T-3485: off the event loop
 
     async def _realised_from_store(self, client: httpx.AsyncClient, key: str, pos: dict, carry: dict,
                                    today: str) -> dict | None:
-        """{realised_before, sessions} or {realised_before: None, reason}; None when the store could not be read."""
+        """{realised_before, sessions, fills_before, charges_before} or {realised_before: None, reason}; None when the
+        store could not be read. T-3739: with the money, the fills that booked it (each with its session) and the
+        charges of their orders ({"total", "reason"}); trades.repair_carried_fills reads stored legs through it too."""
         def unknown(reason: str) -> dict:
             return {"realised_before": None, "reason": reason}
 
@@ -392,7 +407,8 @@ class LegsMixin:
             return unknown("no earlier session")
         fills: list[dict] = []
         for session in sessions:
-            parsed = await self._session_fills(client, session, today)   # T-2809: one read per session and day
+            # T-2809: one read per session and day; the leg's own account's store (T-3398)
+            parsed = await self._session_fills(client, session, today, pos.get("account_id"))
             if parsed is None:
                 return None
             if any(f is None for f in parsed):
@@ -410,7 +426,12 @@ class LegsMixin:
                 or entry is None or seen is None or entry > seen or session_day(entry, self.cfg) != first \
                 or not leg.get("realised_known"):
             return unknown("the stored fills do not match this leg (side, carried quantity or entry)")
-        return {"realised_before": leg["realised"], "sessions": sessions}
+        overnight = abs(int(parse_number(carry.get("overnight_quantity")) or 0))
+        rows = [{**r, "session": session_day(_parse(r["time"]), self.cfg)} for r in leg["fill_list"]]
+        return {"realised_before": leg["realised"], "sessions": sessions,
+                "fills_before": fills_basis.fills_before_of(None, rows, overnight, None)[0],
+                "charges_before": fills_basis.booked_part_charges({**pos, "fill_list": leg["fill_list"]}, overnight,
+                                                                  self._costs_cfg())}
 
     def _backfill_closed(self, legs: dict[str, list[dict]], net: dict, now: datetime, today: str) -> None:
         """Completed legs of today that have no record yet (first run mid-day, a missed poll): stored silently
