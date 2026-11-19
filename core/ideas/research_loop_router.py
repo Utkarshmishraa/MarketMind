@@ -14,9 +14,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from pathlib import Path
 
-from fastapi import APIRouter, Body, HTTPException, Path as PathParam, Request
+from fastapi import APIRouter, Body, HTTPException, Path as PathParam, Request, Response
 
 from ideas import research_loop
 from ideas.paper_ledger import PaperLedger, ledger_path
@@ -36,19 +37,42 @@ def build_router(repo, trading_db: "str | Path", ledger: PaperLedger | None = No
     router = APIRouter()
     store = ledger or PaperLedger(ledger_path(trading_db))
 
+    # T-3794 (perf capture 17-19 Nov 2026: the read 0.43-0.55 s at its median against 0.5 s, every time): the answer is
+    # 4.9 MB (the research rule library's tiers per rule), built from files a night job writes, and every read built the
+    # whole view again and FastAPI encoded those 4.9 MB on the event loop, where every other ideas read waited behind
+    # it. The encoded answer is now kept: served as it is while the IST day, the owner's writes here (counted) and the
+    # input files (research_loop.input_files) are unchanged; after a file moved it is served at once while ONE build in
+    # a worker thread replaces it; after an owner write or on a new day the read waits for its own build, as before.
+    from ideas import clock as clk
+    from ideas.http_perf import json_body
+    from ideas.read_flights import KeptAnswers, file_stamp
+    kept = KeptAnswers(clk.monotonic, math.inf, math.inf, 1,
+                       on_error=lambda exc: _log.warning("research_loop_view_rebuild_failed error=%s",
+                                                         type(exc).__name__))
+    writes = [0]   # approve / reject / roll back here: the only writers of the decision rows the view reads
+    router.kept_view = kept   # the counting test reads its stats
+
+    def encoded() -> bytes:
+        return json_body(research_loop.view(repo, store)).body
+
     @router.get("/api/ideas/research-loop")
     async def research_loop_view():
         try:
-            return await asyncio.to_thread(research_loop.view, repo, store)
+            soft = await asyncio.to_thread(lambda: file_stamp(*research_loop.input_files(store)))
+            _how, raw = await kept.read("view", (clk.today().isoformat(), writes[0]), soft,
+                                        lambda: asyncio.to_thread(encoded))
         except Exception as exc:
             _log.warning("research_loop_view_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Research loop unavailable; check Operations.") from exc
+        return Response(content=raw, media_type="application/json")
 
     async def _act(fn, *args):
         try:
             return await asyncio.to_thread(fn, *args)
         except research_loop.Refused as exc:
             raise HTTPException(409, str(exc)) from exc
+        finally:
+            writes[0] += 1   # a refused write changed nothing; counting it only costs one rebuild
 
     @router.post("/api/ideas/research-loop/candidates/{candidate_id}/approve")
     async def approve(request: Request, candidate_id: str = PathParam(..., pattern=CANDIDATE_ID)):
