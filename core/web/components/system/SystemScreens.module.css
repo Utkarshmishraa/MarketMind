@@ -74,6 +74,12 @@
 .pairs > div { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 8px; }
 .pairs dt { color: var(--muted); }
 .pairs dd { margin: 0; overflow-wrap: break-word; }
+/* T-4244 (owner 19 Nov 2026, Lane now / Collector and coverage): a verdict sentence, then plain facts: a bold lead-in and
+   the sentence that finishes it, one fact a line; the words wrap inside the card, whatever its width */
+.lead { margin: 0 0 6px; font-size: var(--f14); font-weight: 600; overflow-wrap: break-word; }
+.facts { margin: 0 0 6px; padding: 0; list-style: none; display: grid; gap: 4px; font-size: var(--f14); }
+.facts li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px; align-items: start; overflow-wrap: break-word; }
+.facts li > :first-child { margin-top: 5px; }
 /* UI refinement K6 (review of 16 Nov 2026: 62 small tap targets, a body scrolling sideways on a phone): every button is a
    touch target and a row's value wraps under its label */
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {

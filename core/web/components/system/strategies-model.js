@@ -4,6 +4,8 @@
 // and the urgency of each card. A block the service could not read keeps its reason ("could not be read: why").
 import {dayWords, istClock, isoDaysInWords} from '@/lib/ist-format';
 import {runTitle, scenarioName} from '@/lib/plain-words';
+import {collectorStory} from './collector-story';
+import {laneStory} from './lane-story';
 
 // UI refinement ST1 / ST2 / ST7 (review of 16 Nov 2026: scenario codes S1 / B2 / T1, run ids and registry words on
 // screen): scenarios and runs by their plain names (lib/plain-words.ts, the one display-name map); the settings hash and
@@ -35,7 +37,7 @@ export function strategyKpis(body, {failed = false, reason = '', loading = false
   return [
     {id: 'verdict', label: 'Lane now', value: v.word || '—', state: v.tone === 'act' ? 'crit' : v.tone === 'watch' ? 'act' : 'ok', help: v.text, source: SOURCE},
     {id: 'alerts', label: 'Alerts', value: n(v.alerts ?? 0), change: when, state: 'info', help: `Lane alerts ${when}.`, source: SOURCE},
-    {id: 'refused', label: 'Not alerted', value: n(v.refusals ?? 0), change: v.data_refusals ? `${n(v.data_refusals)} for data` : when,
+    {id: 'refused', label: 'Not alerted', value: n(v.refusals ?? 0), change: body.lane?.candidates ? `of ${n(body.lane.candidates)} candidates` : v.data_refusals ? `${n(v.data_refusals)} for data` : when,
       state: v.data_refusals ? 'act' : 'info', help: `Setups judged and not alerted ${when}; ${n(v.data_refusals ?? 0)} of them because data could not be read.`, source: SOURCE},
     cov ? {id: 'coverage', label: 'Subscribed', value: `${cov.pct ?? '—'}%`, change: `${n(cov.subscribed)} of ${n(cov.intended)}`,
       state: cov.not_subscribed ? 'act' : 'ok', help: `${n(cov.subscribed)} of ${n(cov.intended)} intended F&O contracts subscribed; ${n(cov.received)} updated today.`, source: SOURCE}
@@ -46,42 +48,20 @@ export function strategyKpis(body, {failed = false, reason = '', loading = false
   ].map(k => (k.value === null ? k : {...k, ...at}));
 }
 
-const reasonRows = (reasons, key) => (reasons || []).map((r, i) => ({key: `${key}-${i}`, label: r.text, value: n(r.count), level: 'info', sentence: `${r.text}: ${n(r.count)}`}));
-
-/** Ticks that came after their minute's bar closed (dropped from the bar), this collector run: total + top symbols. */
-function lateRow(late) {
-  if (!late.total) return {key: 'late', label: 'Late ticks', value: '0', level: 'info', sentence: 'No tick came after its bar closed'};
-  const parts = (late.top || []).map(t => `${t.symbol} ${n(t.count)}`);
-  let shown = parts.length;   // the top 10 symbols, as many as fit in one short line (under 100 characters)
-  const line = k => `After the bar closed: ${parts.slice(0, k).join(', ')}${k < parts.length ? `, +${parts.length - k} more` : ''}`;
-  while (shown > 1 && line(shown).length >= 100) shown -= 1;
-  return {key: 'late', label: 'Late ticks', value: n(late.total), level: 'info', sentence: line(shown)};
-}
-
 /** The cards: what the lane says now, then the data, regime, scenarios, maturity, capacity and research. */
 export function strategyCards(body) {
   const v = body.verdict || {};
-  const head = {id: 'now', title: 'Lane now', urgency: LEVEL[v.tone] || 'info', rows: [
-    {key: 'verdict', label: 'Verdict', value: v.word, level: LEVEL[v.tone] || 'info', sentence: v.text},
-    ...reasonRows(body.top_reasons, 'reason'),
-  ], note: body.session_is_today === false && body.session ? `Last session with a decision: ${dayWords(body.session) || body.session}` : null};
+  // T-4244 (owner 19 Nov 2026): the lane and the collector are told as a verdict sentence and plain facts (lane-story.js,
+  // collector-story.js); a lane block the service could not read says why
+  const laneTold = laneStory(body);
+  const head = laneTold ? {id: 'now', title: 'Lane now', urgency: LEVEL[laneTold.urgency] || 'info', rows: [], ...story(laneTold, 'Technical detail')}
+    : failedCard('now', 'Lane now', body.lane || {reason: v.text || 'The lane’s decisions could not be read'});
   const cards = [head];
   const col = body.collector;
-  // T-3710: outside the session the sockets are idle by design; a row only watches in session
   const inSession = body.phase === 'session';
-  cards.push(ok(col) ? {id: 'collector', title: 'Collector and coverage', urgency: LEVEL[col.tone] || 'info', rows: [
-    {key: 'capture', label: 'Capture', value: col.word, level: LEVEL[col.tone] || 'info', sentence: col.text},
-    ...(col.coverage ? [{key: 'updated', label: 'Updated today', value: `${n(col.coverage.received)} of ${n(col.coverage.intended)}`,
-      level: inSession && col.coverage.not_subscribed ? 'watch' : 'info',
-      sentence: `${n(col.coverage.received)} of ${n(col.coverage.intended)} intended F&O contracts updated today; ${n(col.coverage.subscribed)} subscribed now${inSession ? '' : ' (market closed)'}`}] : []),
-    ...(col.coverage?.rotation ? [{key: 'rotation', label: 'Rotating today', value: `${n(col.coverage.rotation.today)} of ${n(col.coverage.rotation.pool)}`,
-      level: 'info', sentence: `${n(col.coverage.rotation.today)} of the ${n(col.coverage.rotation.pool)} contracts the plan cannot hold are captured today (${n(col.coverage.rotation.subscribed)} subscribed, ${n(col.coverage.rotation.seen)} updated); all of them take about ${n(col.coverage.rotation.cycle_sessions)} sessions`}] : []),
-    ...(col.ws ? [{key: 'ws', label: 'Connection', value: col.ws, level: col.ws === 'connected' || !inSession ? 'info' : 'watch',
-      sentence: `Kite connection ${col.ws}; ${n(col.reconnects_today ?? 0)} reconnects today`}] : []),
-    ...(col.late_ticks ? [lateRow(col.late_ticks)] : []),
-    ...(col.gaps || []).map((g, i) => ({key: `gap-${i}`, label: g.label || 'Contracts not watched', value: `${n(g.count)} contracts not watched`,
-      level: inSession ? 'watch' : 'info', sentence: g.text})),
-  ]} : failedCard('collector', 'Collector and coverage', col));
+  const told = ok(col) ? collectorStory(col, {inSession}) : null;
+  cards.push(told ? {id: 'collector', title: 'Collector and coverage', urgency: LEVEL[told.urgency] || 'info', rows: [], ...story(told, 'Technical detail')}
+    : failedCard('collector', 'Collector and coverage', col));
   const fr = body.freshness;
   cards.push(ok(fr) ? {id: 'freshness', title: 'Data freshness', urgency: LEVEL[fr.tone] || 'info', rows: [
     {key: 'state', label: 'Market data', value: fr.word, level: LEVEL[fr.tone] || 'info', sentence: fr.text},
@@ -157,6 +137,9 @@ function budgetRow(b) {
     level: b.full ? 'watch' : 'info',
     sentence: `${name}: up to ${n(b.limit)} alerts a session on each index and side; ${by.length ? `used: ${by.map(r => `${r.words} ${n(r.used)}`).join(', ')}` : 'none used yet'}`};
 }
+
+/** A card's story as the card fields: the verdict sentence, the plain facts and the drawer's technical rows. */
+const story = (t, detailLabel) => ({lead: t.lead, facts: t.facts, detail: t.detail, detailLabel});
 
 function failedCard(id, title, block) {
   return {id, title, urgency: 'watch', state: 'na', rows: [], reason: block?.reason || `${title} could not be read`};
