@@ -1,0 +1,192 @@
+"""Pre-entry features of a stored option-buying trade, computed only from information complete BEFORE the entry instant. RESEARCH ONLY.
+
+Owner, 19 Nov 2026: test the trade outcome against the distance to the broken level, the signal candle's range and volume against their
+average, the trend state (EMA 9/20 on 15 and 30 minutes), the gap, the time of day, days to expiry, moneyness, the IV level and percentile, the
+VIX, the day of the week, the event day, the prior day's range and the premium level and spread. This module builds each from the stored bars
+(``Cache``), never from a bar that closes after ``entry_at`` (no look-ahead: the signal bar is the last bar whose close is at or before the entry
+instant). Direction-signed features are positive when the move is IN the trade's direction (CE = up, PE = down).
+
+Proxies, said plainly: the stored row does not keep the level the signal broke. ``dist_ema44`` (distance of the spot from the 44-period EMA of
+5-minute closes, the level the 44 EMA family trades), ``dist_range60`` (beyond the first-hour range edge, only after 10:15) and ``dist_prev_day``
+(beyond the prior day's high or low) stand for it; ``premium_spread_pct`` is the stored modelled slippage over the premium, not a measured spread
+(a MODELLED premium has no quote). ``event_day`` is read from the committed official calendar and exists only for the sessions that calendar
+covers (NaN before its first date). Every feature is UNCALIBRATED research.
+"""
+from __future__ import annotations
+
+import bisect
+from datetime import date, datetime
+from typing import Sequence
+
+import numpy as np
+
+SESSION_OPEN_MIN = 9 * 60 + 15
+TOD_EDGES = ((9 * 60 + 15, "0915-1000"), (10 * 60, "1000-1100"), (11 * 60, "1100-1300"), (13 * 60, "1300-1430"), (14 * 60 + 30, "1430-close"))
+RANGE_WINDOW = 20     # bars of the signal-candle average
+RANGE_FIRST_BARS = 12  # the first 60 minutes of 5-minute bars
+EMA_FAST, EMA_SLOW, EMA_LEVEL = 9, 20, 44
+VIX_WINDOW = 250      # sessions of the VIX percentile
+FEATURES = {   # name -> kind, in the order of the study
+    "tod_min": "num", "tod_bucket": "cat", "dow": "cat", "dte_days": "num", "expiry_day": "cat", "moneyness_pct": "num",
+    "iv": "num", "vix_prev": "num", "vix_pct": "num", "atr_pct": "num", "gap_pct": "num", "prev_range_pct": "num",
+    "sig_range_x": "num", "sig_vol_x": "num", "trend15": "num", "trend30": "num", "dist_ema44": "num", "dist_range60": "num",
+    "dist_prev_day": "num", "premium": "num", "premium_spread_pct": "num", "event_day": "cat",
+}
+
+
+def ema(values: np.ndarray, period: int) -> np.ndarray:
+    """EMA with alpha 2/(period+1), seeded with the first value."""
+    out = np.empty(len(values))
+    if not len(values):
+        return out
+    alpha = 2.0 / (period + 1)
+    out[0] = values[0]
+    for i in range(1, len(values)):
+        out[i] = alpha * values[i] + (1 - alpha) * out[i - 1]
+    return out
+
+
+def tod_bucket(minute_of_day: int) -> str:
+    label = TOD_EDGES[0][1]
+    for edge, name in TOD_EDGES:
+        if minute_of_day >= edge:
+            label = name
+    return label
+
+
+def _epoch(ts) -> float:
+    return ts.timestamp()
+
+
+class Series:
+    """One symbol's stored bars as arrays: 5-minute bars, their 15 and 30-minute resamples (EMA 9/20 per completed bucket) and the 5-minute
+    EMA 44. Built once per symbol and read for every trade of it."""
+
+    def __init__(self, bars: Sequence, ist) -> None:
+        self.ist = ist
+        n = len(bars)
+        self.t = np.array([_epoch(b.ts) for b in bars], dtype=float)
+        self.o = np.array([b.open for b in bars], dtype=float)
+        self.h = np.array([b.high for b in bars], dtype=float)
+        self.l = np.array([b.low for b in bars], dtype=float)
+        self.c = np.array([b.close for b in bars], dtype=float)
+        self.v = np.array([b.volume or 0.0 for b in bars], dtype=float)
+        local = [b.ts.astimezone(ist) for b in bars]
+        self.day = [x.date() for x in local]
+        self.minute = np.array([x.hour * 60 + x.minute for x in local], dtype=int)
+        self.ema_level = ema(self.c, EMA_LEVEL) if n else self.c
+        self.resampled = {m: self._resample(m) for m in (15, 30)}
+
+    def _resample(self, minutes: int) -> dict:
+        """Completed ``minutes``-bars anchored at 09:15: (completion epoch, close) with EMA 9 and 20 of the closes."""
+        done, close = [], []
+        key, last = None, None
+        for i in range(len(self.t)):
+            k = (self.day[i], (self.minute[i] - SESSION_OPEN_MIN) // minutes)
+            if k != key and key is not None:
+                done.append(last[0]); close.append(last[1])
+            key = k
+            last = (self.t[i] + 300.0, self.c[i])   # the completion of the bucket is the end of its last 5-minute bar
+        if key is not None:
+            done.append(last[0]); close.append(last[1])
+        c = np.array(close, dtype=float)
+        return {"done": np.array(done, dtype=float), "ema_f": ema(c, EMA_FAST), "ema_s": ema(c, EMA_SLOW), "close": c}
+
+    def last_complete(self, entry_epoch: float) -> int:
+        """Index of the last 5-minute bar whose close is at or before ``entry_epoch`` (-1 when none)."""
+        return int(np.searchsorted(self.t + 300.0, entry_epoch, side="right")) - 1
+
+
+class Daily:
+    """One symbol's (or the VIX's) daily bars by session date."""
+
+    def __init__(self, bars: Sequence) -> None:
+        self.day = [b.session if hasattr(b, "session") else b.ts.date() for b in bars]
+        self.o = np.array([b.open for b in bars], dtype=float)
+        self.h = np.array([b.high for b in bars], dtype=float)
+        self.l = np.array([b.low for b in bars], dtype=float)
+        self.c = np.array([b.close for b in bars], dtype=float)
+
+    def before(self, session: date) -> int:
+        """Index of the last bar strictly before ``session`` (-1 when none)."""
+        return bisect.bisect_left(self.day, session) - 1
+
+
+def event_days(calendar: dict | None) -> tuple[set[str], str | None]:
+    """(official event dates, the first date the calendar covers) from config/event_calendar.yaml's parsed ``events``."""
+    days = {str(e.get("date")) for e in (calendar or {}).get("events", []) if e.get("date")}
+    return days, (min(days) if days else None)
+
+
+def pre_entry(row: dict, series: Series, daily: Daily | None, vix: Daily | None, events: tuple[set[str], str | None] = (set(), None)) -> dict:
+    """The features of one trade row (``row``: a stored trade with ``net_r`` not needed). NaN where a source is missing."""
+    nan = float("nan")
+    out = {k: (nan if kind == "num" else "NA") for k, kind in FEATURES.items()}
+    entry_at = datetime.fromisoformat(row["entry_at"])
+    session = date.fromisoformat(row["session"])
+    sign = 1.0 if row.get("side") in ("CE", "BUY") else -1.0
+    i = series.last_complete(_epoch(entry_at))
+    if i < 1 or series.day[i] != session:
+        return out
+    spot = float(series.c[i])
+    local = entry_at.astimezone(series.ist)
+    minute = local.hour * 60 + local.minute
+    out["tod_min"] = float(minute - SESSION_OPEN_MIN)
+    out["tod_bucket"] = tod_bucket(minute)
+    out["dow"] = str(session.weekday())
+    expiry = row.get("expiry")
+    if expiry:
+        dte = (date.fromisoformat(str(expiry)[:10]) - session).days
+        out["dte_days"] = float(dte)
+        out["expiry_day"] = "1" if dte <= 0 else "0"
+    if row.get("strike") and spot > 0:
+        out["moneyness_pct"] = sign * (spot - float(row["strike"])) / spot * 100.0   # positive = in the money for the side
+    for src, key in (("iv", "iv"), ("atr_percentile", "atr_pct")):
+        if row.get(src) is not None:
+            out[key] = float(row[src])
+    if vix is not None:
+        j = vix.before(session)
+        if j >= 0:
+            out["vix_prev"] = float(vix.c[j])
+            window = vix.c[max(0, j - VIX_WINDOW + 1): j + 1]
+            if len(window) >= 60:
+                out["vix_pct"] = float((window <= vix.c[j]).mean())
+    if daily is not None:
+        j = daily.before(session)
+        if j >= 0 and daily.c[j] > 0:
+            prev_close = float(daily.c[j])
+            first = next((k for k in range(i, -1, -1) if series.day[k] == session and (k == 0 or series.day[k - 1] != session)), None)
+            if first is not None:
+                out["gap_pct"] = sign * (float(series.o[first]) / prev_close - 1.0) * 100.0
+            out["prev_range_pct"] = (float(daily.h[j]) - float(daily.l[j])) / prev_close * 100.0
+            edge = float(daily.h[j]) if sign > 0 else float(daily.l[j])
+            out["dist_prev_day"] = sign * (spot - edge) / spot * 100.0
+    lo = max(0, i - RANGE_WINDOW)
+    if i - lo >= 5:
+        rng = (series.h[lo:i] - series.l[lo:i]).mean()
+        vol = series.v[lo:i].mean()
+        if rng > 0:
+            out["sig_range_x"] = float((series.h[i] - series.l[i]) / rng)
+        if vol > 0:
+            out["sig_vol_x"] = float(series.v[i] / vol)
+    for minutes, key in ((15, "trend15"), (30, "trend30")):
+        r = series.resampled[minutes]
+        k = int(np.searchsorted(r["done"], _epoch(entry_at), side="right")) - 1
+        if k >= EMA_SLOW and r["ema_s"][k] > 0:
+            out[key] = sign * (r["ema_f"][k] / r["ema_s"][k] - 1.0) * 100.0
+    if series.ema_level[i] > 0:
+        out["dist_ema44"] = sign * (spot - float(series.ema_level[i])) / spot * 100.0
+    start = next((k for k in range(i, -1, -1) if series.day[k] == session and (k == 0 or series.day[k - 1] != session)), None)
+    if start is not None and i - start + 1 > RANGE_FIRST_BARS:
+        window = slice(start, start + RANGE_FIRST_BARS)
+        edge = float(series.h[window].max()) if sign > 0 else float(series.l[window].min())
+        out["dist_range60"] = sign * (spot - edge) / spot * 100.0
+    entry = row.get("entry")
+    if entry:
+        out["premium"] = float(entry)
+        if row.get("slippage_rupees") is not None and row.get("quantity"):
+            out["premium_spread_pct"] = float(row["slippage_rupees"]) / (float(row["quantity"]) * float(entry)) * 100.0
+    days, first_day = events
+    if first_day is not None and row["session"] >= first_day:
+        out["event_day"] = "1" if row["session"] in days else "0"
+    return out
