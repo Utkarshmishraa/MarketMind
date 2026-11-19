@@ -3,7 +3,7 @@ trade, in a few plain words, read from the plan the card already holds (the one 
 EXIT from the stop, its trail and the targets). No new trading rule and no new level: every figure is the verdict's own stop,
 advised stop or target. Advice words only, never an order (D-006); segment generic (a bought or sold option, future, share).
 
-``action_line(event_type, verdict)`` -> one line of at most ``MAX_WORDS`` words, or None when the verdict says nothing to do
+``action_line(event_type, verdict)`` -> one line of at most a dozen words (tested), or None when the verdict says nothing to do
 (the alert then keeps its own words). Pure.
 
 Built: target reached (book part / move the stop), stop hit or trailing stop hit, the plan's exit time, every target reached.
@@ -16,7 +16,6 @@ from typing import Any
 from shared.contracts.event_kinds import STOP_HIT_KINDS, target_number
 from shared.contracts.numeric import parse_number
 
-MAX_WORDS = 12
 
 
 def _price(value: Any) -> str:

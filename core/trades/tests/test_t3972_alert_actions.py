@@ -4,9 +4,10 @@ line carried only the event's name and its long message, no action."""
 from __future__ import annotations
 
 from trades import view_lines
-from trades.alert_actions import MAX_WORDS, action_line
+from trades.alert_actions import action_line
 from trades.personal_rules import _verdict
 
+MAX_WORDS = 12
 BOOK = {"action": "BOOK", "reason": "TARGET_REACHED", "stop": 90.0, "advised_stop": 101.0}
 SINGLE = {"action": "HOLD", "reason": "TARGET_REACHED_SINGLE_LOT", "stop": 90.0, "advised_stop": 101.0}
 
