@@ -20,7 +20,7 @@
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
 - 19 Nov 09:09 IST · `a85f0aa3` · partial: deployed web, broker, ideas, trades, market-data, jobs, ai; waiting for after the session: collector; collector drift (2): core/config/mood.yaml, core/config/ui · collector at a85f0aa3; no ticket names this commit
-- 19 Nov 09:08 IST · `a85f0aa3` · deployed in session (web,broker,ideas,trades,market-data,jobs,ai), check passed · T-3729, T-3747, T-3783, T-3785, T-3794, T-3795, T-3797, T-3802, T-3803, T-3811, T-3812, T-3814, T-3821, T-3825, T-3829, T-3834, T-3842, T-3844, T-3846, T-3849, T-3850, T-3853, T-3854, T-3855, T-3868, T-3877, T-3881, T-3886, T-3887, T-3899, T-3900, T-3901, T-3913, T-3917, T-3920, T-3923, T-3924, T-3926, T-3931, T-3932, T-3933, T-3934, T-3935, T-3937, T-3939, T-3940, T-3943, T-3945, T-3946, T-3947, T-3948, T-3949, T-3953, T-3960, T-3961, T-3964, T-3968, T-3977, T-3980, T-3981, T-3982, T-3987, T-3988, T-3990, T-3997, T-3998, T-4000, T-4013, T-4022, T-4025, T-4032, T-4033, T-4034, T-4035, T-4036, T-4054, T-4060, T-4061, T-4072, T-4077, T-4082, T-4088, T-4102, T-4103, T-4163, T-4171, T-4185, T-4190, T-4191, T-4193
+- 19 Nov 09:08 IST · `a85f0aa3` · deployed in session (web,broker,ideas,trades,market-data,jobs,ai), check passed · T-3729, T-3747, T-3783, T-3785, T-3794, T-3795, T-3797, T-3802, T-3803, T-3811, T-3812, T-3814, T-3821, T-3825, T-3829, T-3834, T-3842, T-3844, T-3846, T-3849, T-3850, T-3853, T-3854, T-3855, T-3868, T-3877, T-3881, T-3886, T-3887, T-3899, T-3900, T-3901, T-3913, T-3917, T-3920, T-3923, T-3924, T-3926, T-3931, T-3932, T-3933, T-3934, T-3935, T-3937, T-3939, T-3940, T-3943, T-3945, T-3946, T-3947, T-3948, T-3949, T-3953, T-3960, T-3961, T-3964, T-3968, T-3977, T-3980, T-3981, T-3982, T-3987, T-3988, T-3990, T-3997, T-3998, T-4000, T-4013, T-4025, T-4032, T-4033, T-4034, T-4035, T-4036, T-4054, T-4060, T-4061, T-4072, T-4077, T-4082, T-4088, T-4102, T-4103, T-4163, T-4171, T-4185, T-4190, T-4191, T-4193
 - 19 Nov 08:43 IST · `6a8272ae` · never started: refused in session (collector would keep running the old code of core/ideas/alerts/news_context.py, core/ideas/research_ · every service at 6a8272ae; no ticket names this commit
 - 19 Nov 08:14 IST · `66cda2d3` · deployed, check passed · T-3969, T-4144, T-4161
 - 19 Nov 06:28 IST · `215603b3` · collector deployed, check passed · collector at 215603b3; no ticket names this commit
@@ -71,7 +71,7 @@
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 - T-4145 (in review): [perf] market-data re-reads the whole day's option rows every recorded minute: Option chain reads of all 9 in…
 
-**In-session checks pending** (125; open tickets whose notes say Monday or in session):
+**In-session checks pending** (126; open tickets whose notes say Monday or in session):
 
 - T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
 - T-3728 (todo): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
@@ -98,7 +98,7 @@
 - T-3848 (in progress): 'Check against Kite · match' is one combined check shown identically under A, B and Both
 - T-3851 (in progress): A stale stored token of the main account blocks account reads instead of using the logged-in Account A
 - T-3852 (in review): Readiness and System > Kite call the main account 'second / further' and do not watch Account A
-- … and 100 more (Development page)
+- … and 101 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
