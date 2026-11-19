@@ -104,3 +104,22 @@ One line per ticket: verdict, what was checked on the live app, the observed val
 - T-4118 | PASS | stored reads only, 08:12 IST (GET /api/broker/news/drishti/intelligence, credits 0): 222 Drishti stories in the 30-day window, newest 100 all distinct keys; multi-company stories kept as ONE item (24 of 100 name 2-9 companies, e.g. 'BlackRock, NBIM, and GIC likely to invest in Bajaj Finance share sale' -> BAJFINANCE + BAJAJFINSV); sentiment kept as the provider's label (47 positive / 36 neutral / 17 negative, 'Provider label, context not a signal'); first-seen time on every item; 22 Drishti stories in the main News feed (sourceId drishti-news) beside the scraped feeds. Not seen (switch off by design): a live fetch, its recorded check (NO_NEWS vs NOT_CHECKED; last_check is empty) and the 3-4 day cadence; drishti-news is not in the feed-health list
 - T-4119 | PASS | GET /api/broker/news/drishti/intelligence 08:12 IST, stored data, credits 0, status OK: sentiment share 54.5 % positive / 15.8 % negative / 29.7 % neutral of 222; label vs next-session return n 332, slope 0.0036, t 2.84, R-squared 0.024 (next 3 sessions n 234, R-squared 0.005); per-name table 105 names (BHARTIARTL 14 stories); newest 100 items with per-company returns ('PENDING: the session of 2026-11-20 has not closed'); freshness newest item 17 Nov 23:54 IST, first seen 19 Nov 00:45 IST, live switch off. The page's look is for the browser lane
 - T-4130 | PASS | GET /api/trades/dry-run/summary and /orders at 08:14 IST (never POST /run): session 2026-11-18, label SIMULATED, mode DRY_RUN, orders_sent 0; 56 built (38 orders + 18 protective GTTs), 45 refused with reasons (ENTRY_COUNT_CAP 35, NOT_BUILDABLE 10), 22 simulated fills, 16 unfilled, mean slippage 0.068 points, 4 closed ideas, gross -5,184.50; each built order carries the Kite fields variety, exchange, tradingsymbol, transaction_type, quantity, product, order_type, price, trigger_price, validity, tag (e.g. LAURUSLABS26NOV2360CE BUY 425 LIMIT 37.25 NRML DAY regular) and a SIMULATED response with a SIM order id; sources cite kite.trade docs retrieved 2026-11-12; trades log: 0 order-placing lines. Recorded 06:26 IST from 18 Nov's paper entries; today's own session run is still to come after the close
+
+## Web fixes of build 66cda2d3, checked in Chrome by the lead (08:15-08:20)
+
+- T-3966 | PASS | Logs page, Chrome 1673 px: typed 'slow' in the search; a 'Search matches 51' tile appeared and 5 whole-window tiles say 'not filtered', 08:18 IST
+- T-3971 | PASS | Development board, Chrome 1673 px: the panels grid draws 3 columns (was 5), 08:18 IST
+- T-3959 | PASS | Research > Paper 'Open now, not booked': each family shows its net (Stock pullback 9 trades -Rs 14,315; Stock breakout 41 trades -Rs 60,669), no dashes, 08:19 IST
+- T-3995 | PASS | Option chain, Chrome: the Option tables index row lists all 9 indexes; NIFTY Next 50 and SENSEX 50 are greyed 'not recorded', 08:17 IST
+- T-3996 | PASS | Option chain: the chosen expiry '23 Nov (nearest)' has a tinted face, the other six are plain, 08:17 IST
+- T-3992 | PASS | Option chain 1673 px: no card taller than its content (no near-empty card over 150 px), Find a contract card compact, 08:17 IST
+- T-3998 | PASS | Charts: pressing Bank NIFTY changed the address to /charts?symbol=BANKNIFTY and the chart shows a 'Bank NIFTY option chain' link, 08:16 IST
+- T-3997 | PASS | Charts NIFTY NOV 25500 CE: the tile says -35.8 % from the open and the High-low card says -35.18 (-35.79 %), one number, 08:15 IST
+- T-3988 | PASS | Charts Bank NIFTY, range 1D, 15-minute candles: one session drawn (25 candles 09:15-15:30), footer '125 earlier candles loaded to the left for context', 08:16 IST
+- T-3886 | FAIL | Single-contract chart is fixed (one session), but the paired chart (my trade + its underlying, NIFTY NOV 25500 CE) still opens on six sessions 11-18 Nov with range 1D; the footer says 26 candles. Chrome 08:15 IST
+
+## Home, checked in Chrome by the lead (08:20)
+
+- T-4027 | PASS | Home 'Biggest moves' in Chrome (1707 px wide): each name, percent and bar sit apart on one row (NAVINFLUOR +4.72 %, VAML -5.67 % ...), no overlap, 08:20 IST
+- T-4034 | PASS | Home 'Biggest moves' in Chrome: names do not run over their percent (two columns Rising / Falling, 6 rows each), 08:20 IST
+- T-4020 | PASS | Home Market trend line reads 'Sideways, from the reading of 18 Nov (not updated today)': the source and its day are stated, 08:20 IST

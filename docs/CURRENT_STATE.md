@@ -19,7 +19,7 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 19 Nov 08:14 IST · `66cda2d3` · deployed, check passed · T-3886, T-3937, T-3953, T-3959, T-3960, T-3961, T-3964, T-3965, T-3966, T-3969, T-3971, T-3987, T-3988, T-3990, T-3992, T-3995, T-3996, T-3997, T-3998, T-4000, T-4022, T-4053
+- 19 Nov 08:14 IST · `66cda2d3` · deployed, check passed · T-3937, T-3953, T-3960, T-3961, T-3964, T-3965, T-3969, T-3987, T-3990, T-4000, T-4022, T-4053
 - 19 Nov 06:28 IST · `215603b3` · collector deployed, check passed · collector at 215603b3; no ticket names this commit
 - 19 Nov 06:27 IST · `215603b3` · deployed, check passed · T-3741, T-3860, T-4058, T-4076, T-4117, T-4121, T-4122, T-4124, T-4125, T-4126, T-4127, T-4128, T-4129, T-4131, T-4133, T-4135, T-4136, T-4137
 - 19 Nov 06:22 IST · `215603b3` · never started: the nightly snapshot (since 04:30, 112 min ago, process 25728) still holds the Docker lock after 30 min; 'up' was never  · every service at 215603b3; no ticket names this commit
@@ -67,7 +67,7 @@
 - T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 
-**In-session checks pending** (167; open tickets whose notes say Monday or in session):
+**In-session checks pending** (157; open tickets whose notes say Monday or in session):
 
 - T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
 - T-3734 (todo): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
@@ -94,7 +94,7 @@
 - T-3850 (in review): Cash and Room today silently use Account A's funds when Account B has no session
 - T-3851 (in progress): A stale stored token of the main account blocks account reads instead of using the logged-in Account A
 - T-3852 (todo): Readiness and System > Kite call the main account 'second / further' and do not watch Account A
-- … and 142 more (Development page)
+- … and 132 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
