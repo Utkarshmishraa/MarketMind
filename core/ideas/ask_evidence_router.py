@@ -128,7 +128,8 @@ def trend_part(ctx: dict[str, Any] | None, nifty: dict[str, Any] | None = None) 
 
 def idea_part(ideas: list[dict[str, Any]] | None, symbol: str | None) -> dict[str, Any]:
     from ideas.explain import idea_direction, idea_entered
-    from ideas.ideas.level_check import stop_pair, stop_words
+    from ideas.ideas.level_check import stop_pair
+    from shared.contracts.stop_words import stop_words
     if not symbol:
         return missing("no share or index named")
     if ideas is None:

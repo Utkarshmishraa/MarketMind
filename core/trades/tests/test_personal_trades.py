@@ -352,7 +352,7 @@ def test_t1115_a_trailed_stop_hit_is_a_trailing_stop_hit_with_its_history(setup)
     assert types(tracker) == ["PERSONAL_OPENED", "TARGET_1_HIT", "TRAIL_MOVED", "TRAILING_STOP_HIT"]
     hit = upstream.inbox[-1]
     assert hit["event_type"] == "TRAILING_STOP_HIT"
-    assert "at or through the rule trailing stop 54.25 (trailed from 42, last moved at 10:05 IST)" in hit["message"]
+    assert "at or through the rule trailing stop 54.25 (trailed up from 42.00 at 10:05)" in hit["message"]
     trail = hit["detail"]["trail"]
     assert (trail["initial_stop"], trail["stop"], trail["moves"]) == (42.0, 54.25, 1)
     assert [(m["from"], m["to"]) for m in trail["history"]] == [(42.0, 54.25)]

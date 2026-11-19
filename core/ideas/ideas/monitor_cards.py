@@ -455,7 +455,8 @@ def _stamp_stops(store, lanes: dict[str, list[dict]]) -> None:
     event it shows (the stop at entry for an idea event); the entry-based checks (R:R, risk for one lot, the take
     check) keep reading that. An unreadable store leaves the rows as they are (their payload stop is then shown)."""
     from ideas.ideas import desk_action
-    from ideas.ideas.level_check import stop_note, stop_pair
+    from ideas.ideas.level_check import stop_pair
+    from shared.contracts.stop_words import stop_note
     ids = {str(desk_action._pay(i).get("idea_id")) for lane in desk_action.LANES for i in lanes.get(lane) or []
            if isinstance(i, dict) and desk_action._pay(i).get("idea_id")}
     if not ids:

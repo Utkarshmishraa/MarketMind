@@ -102,7 +102,8 @@ def position_rows(view: Any) -> tuple[list[dict] | None, str | None]:
 def idea_rows(ideas: list[dict] | None) -> list[dict]:
     """The open (entered, not ended) ideas of the latest session, newest first, with their own levels as stored."""
     from ideas.explain import idea_direction
-    from ideas.ideas.level_check import stop_pair, stop_words
+    from ideas.ideas.level_check import stop_pair
+    from shared.contracts.stop_words import stop_words
     out, seen = [], set()
     for i in ideas or []:
         if not isinstance(i, dict) or str(i.get("status") or "").upper() not in OPEN_IDEA_STATUSES:
