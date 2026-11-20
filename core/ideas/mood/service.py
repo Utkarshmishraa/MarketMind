@@ -475,7 +475,16 @@ class MoodService:
             realised = P.annualised_realised(closes, self.cfg) if closes else None
             implied = ((positioning or {}).get("facts") or {}).get("atm_iv")
         return P.volatility(indices.get("vix"), self.cfg, vix_history=vix_hist, realised=realised, implied=implied,
-                            as_of=self._read_time("indices"))
+                            as_of=self._read_time("indices"), closed_on=self._closed_on("indices"))
+
+    def _closed_on(self, key: str) -> str | None:
+        """T-4308: the session day ('Thu') whose close a part's data is, off-market only; None while prices can move."""
+        from ideas import market_context as mc
+        now, at = clk.now(), self._fetched.get(key)
+        if at is None or mc.in_session(now):
+            return None
+        since = mc.closed_market_since(at, now)
+        return f"{since.astimezone(IST):%a}" if since is not None else None
 
     def _macro_counts(self, items: list[dict] | None) -> dict:
         if items is None:
