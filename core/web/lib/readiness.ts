@@ -7,7 +7,7 @@
 
 export const READINESS_LEVELS = Object.freeze(['act', 'watch', 'info']);
 /** The Ready answer's full words when no trading check needs a fix or a look (the header's Status popover). */
-export const READY_TITLE = 'Ready to trade: the trading checks need no fix. Backups, start-up stages and slow pages are on System › Health, which opens here.';
+export const READY_TITLE = 'Data and tools ready: the trading checks need no fix. Backups, start-up stages and slow pages are on System › Health, which opens here.';
 const NOT_SERVED = 'the decisions service did not send its readiness answer (an older version may be answering during a deploy)';
 // A served JSON body: its fields are read as the server sends them.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -61,7 +61,7 @@ export function readinessWords(served: unknown): ReadinessView {
   return {state: 'ready', word: watch ? `Ready · ${watch} to watch` : 'Ready', tone: watch ? 'act' : 'ok', count: 0, watch, items, worst,
     // T-4164 (live 19 Nov 2026: 'nothing needs fixing' here while System › Health listed a failed backup and a stage not
     // ready): this answer is the trading checks alone, and says so; the rest is named as Health's
-    title: watch ? `Ready to trade. To watch: ${why || worst?.title || 'see Health'}. Opens System › Health.` : READY_TITLE};
+    title: watch ? `Data and tools ready. To watch: ${why || worst?.title || 'see Health'}. Opens System › Health.` : READY_TITLE};
 }
 
 /**
