@@ -15,3 +15,11 @@ describe('Charts volume tile', () => {
     expect(volume({tone: 'LIVE', secs: 3}).label).toBe('Volume today');
   });
 });
+
+describe('Charts high-low tile', () => {
+  it('says its range is the shown session, not the whole chart range (live 20 Nov: 5D showed the 1D range unlabelled)', () => {
+    const tile = chartKpis({d: {closed, lastPrice: 103, age: {tone: 'LIVE', secs: 3}}, view: {option: false, trade: null}, staleSeconds: 60}).find(k => k.id === 'range');
+    expect(tile.unit).toBe('shown session');
+    expect(tile.value).toBe('6.00');   // the fixture's low 99 to high 105
+  });
+});
