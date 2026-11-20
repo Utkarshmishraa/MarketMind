@@ -53,8 +53,16 @@ describe('T-3813 Charts rail: research signals grouped, counted and paged', () =
     ]);
     const macd = rows.filter(r => r.group === 'MACD(12,26,9) signal cross (retuned)');
     expect(macd).toHaveLength(40);
-    expect(macd[0]).toMatchObject({groupRows: 40, groupSignals: 240, groupTitle: MACD, sub: 'levels 100.00 to 105.00 · 6 signals · No edge on past data'});
+    expect(macd[0]).toMatchObject({groupRows: 40, groupSignals: 240, groupTitle: MACD, sub: 'levels 100.00 to 105.00 · 6 signals · also fired the other way in this rule · No edge on past data'});   // T-4311 item 4
     expect(new Set(rows.map(r => r.key)).size).toBe(rows.length);
+  });
+
+  it('T-4311 item 4: a name that fired both ways in one rule says so on both rows; a one-way name does not', () => {
+    const both = firedRows([sig('R', 'Retune: X', 'ABC', 'long', 'l', 10), sig('R', 'Retune: X', 'ABC', 'short', 'l', 9), sig('R', 'Retune: X', 'DEF', 'long', 'l', 5)]);
+    const by = Object.fromEntries(both.map(r => [r.key, r.sub]));
+    expect(by['fired:R:ABC:long']).toContain('also fired the other way in this rule');
+    expect(by['fired:R:ABC:short']).toContain('also fired the other way in this rule');
+    expect(by['fired:R:DEF:long']).not.toContain('other way');
   });
 
   it('the section says whose session the signals are and that they are not alerts', () => {
