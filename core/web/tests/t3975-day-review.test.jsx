@@ -3,7 +3,7 @@
 // the page had no such tab.
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
-import {DayReviewBoard, DayTable, YourTrades, happenedLine, levelsLine, stripKpis, tableQuery, yourTradesOf} from '../components/trades/strategies/DayReview';
+import {DayReviewBoard, DayTable, YourTrades, happenedLine, inOutTimes, levelsLine, stripKpis, tableQuery, yourTradesOf} from '../components/trades/strategies/DayReview';
 import {PAGE_TABS, pageTabs} from '../components/shell/nav.js';
 
 const CODE = /\bT-\d|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/;
@@ -83,6 +83,9 @@ describe('Trades > Day review', () => {
     expect(html).toContain('href="/trades?trade=c1"');
     expect(text(html)).toMatch(/100\.00 → 120\.00 · 09:30–10:10/);
     expect(render(<YourTrades rows={[]} />)).toContain('day-no-trades');
+    // T-4309 item 4: a trade entered the day before names both days
+    expect(inOutTimes('2026-11-18T14:06:00+05:30', '2026-11-19T09:29:00+05:30')).toBe('Wed 14:06 – Thu 09:29');
+    expect(inOutTimes('2026-11-19T09:30:00+05:30', '2026-11-19T10:10:00+05:30')).toBe('09:30–10:10');
     expect(yourTradesOf({parts: {closed: {state: 'unreadable'}}}, '2026-11-19')).toEqual([]);
   });
 });

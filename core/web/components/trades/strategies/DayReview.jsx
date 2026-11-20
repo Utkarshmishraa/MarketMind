@@ -93,10 +93,19 @@ export function yourTradesOf(view, session) {
   return rows.filter(r => r.day === session);
 }
 
+/** T-4309 item 4 (live 20 Nov: '14:06-09:29' read as exit before entry for a trade entered the day before): when the trade
+ *  was entered on another day than it left, each time carries its weekday ('Wed 14:06 – Thu 09:29'). */
+export function inOutTimes(entryAt, exitAt) {
+  const from = istClock(entryAt), to = istClock(exitAt);
+  const a = istDateWeekday(entryAt), b = istDateWeekday(exitAt);
+  if (a && b && a !== b) return `${a.split(' ')[0]} ${from} – ${b.split(' ')[0]} ${to}`;
+  return `${from}–${to}`;
+}
+
 export function YourTrades({rows}) {
   if (!rows.length) return <p className="ui-state" data-testid="day-no-trades">You closed no trade this day.</p>;
   const cols = [{key: 'name', header: 'Trade', label: 'Trade', render: r => <a href={`/trades?trade=${encodeURIComponent(r.id)}`} data-testid="day-your-trade"><b>{shortContract(r.name)}</b></a>},
-    {key: 'inout', header: 'In and out', label: 'In and out', render: r => `${price(r.entry)} → ${price(r.exit)}${r.entry_at ? ` · ${istClock(r.entry_at)}–${istClock(r.exit_at)}` : ''}`},
+    {key: 'inout', header: 'In and out', label: 'In and out', render: r => `${price(r.entry)} → ${price(r.exit)}${r.entry_at ? ` · ${inOutTimes(r.entry_at, r.exit_at)}` : ''}`},
     {key: 'net', header: 'Net after charges', label: 'Net after charges', align: 'end', render: r => <span className={styles.num} data-tone={tone(r.net)}>{amount(r.net)}</span>},
     {key: 'word', header: 'Result', label: 'Result', render: r => r.word}];
   return <DataTable columns={cols} rows={rows} rowKey={r => r.id} label="Your trades of the day" />;
