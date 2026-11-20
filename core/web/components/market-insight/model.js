@@ -53,7 +53,7 @@ export const DEFAULT_STRIKE_WINDOW = 2;
 /** T-3681: the option chain table's column groups, one shown at a time (calls mirrored left of the strike, puts right).
  *  `cols` = the columns of one side, listed from the strike outwards. */
 export const COLUMN_GROUPS = Object.freeze([
-  Object.freeze({ id: 'prices', label: 'Prices', cols: Object.freeze([['ltp', 'Price'], ['chg', 'Change %'], ['iv', 'Model IV']]) }),
+  Object.freeze({ id: 'prices', label: 'Prices', cols: Object.freeze([['ltp', 'Price'], ['chg', 'Change % vs previous close'], ['iv', 'Model IV']]) }),
   Object.freeze({ id: 'oi', label: 'Positions (OI)', cols: Object.freeze([['oi', 'OI'], ['oiChg', 'OI change'], ['oiChgPct', 'OI change %']]) }),
   Object.freeze({ id: 'flow', label: 'Flow', cols: Object.freeze([['vol', 'Volume'], ['buildup', 'Build-up']]) }),
 ]);

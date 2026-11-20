@@ -70,7 +70,7 @@ describe('tables: ATM ± 2 by default, grouped columns, each a full-width row', 
     expect(h).toContain('data-column-group="prices"');
     const cols = headCells(h);
     expect(cols.slice(0, 3)).toEqual(['Calls (CE)', 'Strike', 'Puts (PE)']);
-    expect(cols.slice(3)).toEqual(['Model IV', 'Change %', 'Price', 'Strike', 'Price', 'Change %', 'Model IV']);
+    expect(cols.slice(3)).toEqual(['Model IV', 'Change % vs previous close', 'Price', 'Strike', 'Price', 'Change % vs previous close', 'Model IV']);
     const c = F.CHAIN, rows = c.strikes.slice(2, 7), sigs = atmSignalIndex(null, 'NIFTY');
     const oi = renderWithQuery(<GroupedChainTable c={c} rows={rows} group="oi" sigs={sigs} inCorr={() => false} />);
     expect(headCells(oi).slice(3)).toEqual(['OI change %', 'OI change', 'OI', 'Strike', 'OI', 'OI change', 'OI change %']);
