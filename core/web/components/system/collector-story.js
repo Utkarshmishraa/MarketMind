@@ -59,6 +59,8 @@ function stocksFact(col, inSession) {
       return {problem: `${n(missing)} stocks have no minute bars for ${dayWords(b.day)}`,
         fact: fact('watch', `${n(b.have)} of ${n(b.usual)} have 1-minute bars stored for ${dayWords(b.day)}; ${n(missing)} that had them the session before do not. The off-market bar repair fills them from Kite.`)};
     }
+    // T-4305 (live review 20 Nov 2026: '751 of 717'): the count is against the session before; more stocks than then is said as more
+    if (b.have > b.usual && b.usual) return {problem: null, fact: fact('info', `${n(b.have)} have 1-minute bars stored for ${dayWords(b.day)}, ${n(b.have - b.usual)} more than the ${n(b.usual)} the session before.`)};
     return {problem: null, fact: fact('info', `${n(b.have)} of ${n(b.usual || b.have)} have 1-minute bars stored for ${dayWords(b.day)}.`)};
   }
   const s = col.symbols || {};

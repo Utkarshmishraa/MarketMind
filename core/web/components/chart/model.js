@@ -11,12 +11,14 @@ import { sessionTimes } from '@/lib/session-phase';
 import { chartColor } from '@/lib/chart-palette';
 import { kiteDisplayName } from '@/lib/personal-trades';
 import { contractWords } from '@/components/trades/trades-words';
+import { traderName } from '@/lib/indices';
 import { ALL_INDICES, CHAIN_INDEX_SYMBOLS, isIndexSymbol } from './quick-contract';
 
 // T-1697: the index list lives in the light ./quick-contract.js (Trades reads it without this model)
 export {CHAIN_INDEX_SYMBOLS, isIndexSymbol};
-export const INTERVAL_SECONDS = { minute: 60, '5minute': 300, '15minute': 900, '60minute': 3600 };
-export const isIntraday = tf => tf in INTERVAL_SECONDS;
+// T-4281: the candle clock (interval, end, trading candles) lives in lib/chart-candle-time.js
+import {INTERVAL_SECONDS, candleEnd, inSessionCandles, isIntraday} from '@/lib/chart-candle-time';
+export {INTERVAL_SECONDS, candleEnd, inSessionCandles, isIntraday};
 
 export const num = v => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 export const fmtQty = v => (num(v) === null ? '—' : Math.abs(Number(v)).toLocaleString('en-IN'));
@@ -30,7 +32,7 @@ const midnightIst = iso => Math.floor(Date.parse(`${iso}T00:00:00+05:30`) / 1000
 /** "NIFTY 13 Oct 25200 Call · exp Tue 13 Oct": the contract's one wording (trades-words contractWords, the Trades page's)
  *  plus the expiry, never a bare strike. T-4225 (live 19 Nov: Charts 'NIFTY NOV 25400 CE' beside Trades 'NIFTY Nov 25400 Call'). */
 export function contractLabel(p) {
-  const base = contractWords(p?.display_name || p?.name || p?.tradingsymbol || '—');
+  const base = traderName(contractWords(p?.display_name || p?.name || (p?.tradingsymbol && kiteDisplayName({ tradingsymbol: p.tradingsymbol, underlying: p.underlying || undefined })) || '—'));   // T-3994: never the bare code, an index root said as the index's name
   const exp = typeof p?.expiry === 'string' && /^\d{4}-\d{2}-\d{2}/.test(p.expiry) ? p.expiry.slice(0, 10) : null;
   return exp && (p.kind === 'OPTION' || p.kind === 'FUTURE' || p.option_type) ? `${base} · exp ${dayLabel(exp)}` : base;
 }
@@ -113,13 +115,13 @@ export const timeframeLabel = id => (id === 'week' ? '1W (built from daily)' : T
 // with a null/NaN price crashed lightweight-charts ('Value is null'). Only complete bars pass, for every paint.
 export const completeBar = c => Boolean(c) && Number.isFinite(c.time) && [c.open, c.high, c.low, c.close].every(v => v !== null && Number.isFinite(Number(v)));
 
-export function splitForming(candles, timeframe, nowSec, { closeKnownMin = null } = {}) {
+export function splitForming(candles, timeframe, nowSec, { closeKnownMin = null, schedule = null, freezeKind = null } = {}) {
   const list = (Array.isArray(candles) ? candles : []).filter(completeBar);
   if (!list.length) return { closed: [], forming: null, formingEnd: null };
   const last = list[list.length - 1];
   let forming = false, formingEnd = null;
   if (isIntraday(timeframe)) {
-    formingEnd = last.time + INTERVAL_SECONDS[timeframe];
+    formingEnd = candleEnd(last.time, timeframe, schedule, freezeKind);   // T-4281: the day's last candle ends at the close, not a full interval later
     forming = nowSec < formingEnd;
   } else {
     const today = istDate(nowSec);
@@ -159,9 +161,9 @@ function weekStillForming(week, split, nowSec, schedule) {
   return Boolean(next) && mondayOf(midnightIst(next)) === mondayOf(nowSec);
 }
 
-export function closedCandles(raw, timeframe, nowSec, { closeKnownMin = null, schedule = null } = {}) {
+export function closedCandles(raw, timeframe, nowSec, { closeKnownMin = null, schedule = null, freezeKind = null } = {}) {
   const weekly = timeframe === 'week';
-  const split = splitForming(raw, weekly ? 'day' : timeframe, nowSec, { closeKnownMin });
+  const split = splitForming(inSessionCandles(raw, timeframe, schedule, freezeKind), weekly ? 'day' : timeframe, nowSec, { closeKnownMin, schedule, freezeKind });
   if (!weekly) return split;
   const weeks = aggregateWeeks(split.forming ? [...split.closed, split.forming] : split.closed);
   return weekStillForming(weeks.at(-1), split, nowSec, schedule) ? { closed: weeks.slice(0, -1), forming: weeks.at(-1), formingEnd: null }
@@ -186,7 +188,7 @@ export function shownFrom(range, candles, rangeStart = null) {
 const YEAR_WORTHY_S = 300 * 86400;
 
 /** "last closed 11:40 · 11:40–11:45 forming, not drawn · 74 candles · 09:15–11:40 IST"; `shownFrom`: what the range shows. */
-export function legendLine({ closed = [], forming = null, formingEnd = null, timeframe, weekly = false, shownFrom: from = null }) {
+export function legendLine({ closed = [], forming = null, formingEnd = null, timeframe, weekly = false, shownFrom: from = null, schedule = null, freezeKind = null }) {
   const parts = [];
   const intraday = isIntraday(timeframe);
   const inRange = Number.isFinite(from) ? closed.filter(c => c.time >= from) : closed;
@@ -196,11 +198,11 @@ export function legendLine({ closed = [], forming = null, formingEnd = null, tim
   const year = sec => istDate(sec).slice(0, 4);
   const withYear = Boolean(first && last) && (last.time - first.time > YEAR_WORTHY_S || year(first.time) !== year(last.time));
   const day = sec => `${dayLabel(istDate(sec))}${withYear ? ` ${year(sec)}` : ''}`;
-  if (last) parts.push(intraday ? `last closed ${istHM(last.time + INTERVAL_SECONDS[timeframe])}` : `last closed ${weekly ? 'week of ' : ''}${day(last.time)}`);
+  if (last) parts.push(intraday ? `last closed ${istHM(candleEnd(last.time, timeframe, schedule, freezeKind))}` : `last closed ${weekly ? 'week of ' : ''}${day(last.time)}`);
   if (forming) parts.push(intraday ? `${istHM(forming.time)}–${istHM(formingEnd)} forming, not drawn` : `${weekly ? 'this week’s' : 'today’s'} candle forming, not drawn`);
   parts.push(`${shown.length} candle${shown.length === 1 ? '' : 's'}`);
   if (shown.length) {
-    parts.push(intraday && istDate(first.time) === istDate(last.time) ? `${istHM(first.time)}–${istHM(last.time + INTERVAL_SECONDS[timeframe])} IST`
+    parts.push(intraday && istDate(first.time) === istDate(last.time) ? `${istHM(first.time)}–${istHM(candleEnd(last.time, timeframe, schedule, freezeKind))} IST`
       : `${day(first.time)} to ${day(last.time)}`);
   }
   if (earlier) parts.push(`${earlier} earlier candle${earlier === 1 ? '' : 's'} loaded to the left for context`);
@@ -208,10 +210,10 @@ export function legendLine({ closed = [], forming = null, formingEnd = null, tim
 }
 
 /** T-3990 (live: 'last candle 00:00 · 16 Nov ago' on day candles): the chart corner's words for the newest closed candle. */
-export function lastCandleText(lastTime, timeframe, nowSec, {today = null, waiting = false} = {}) {
+export function lastCandleText(lastTime, timeframe, nowSec, {today = null, waiting = false, schedule = null, freezeKind = null} = {}) {
   if (!Number.isFinite(lastTime)) return '';
   if (!isIntraday(timeframe)) return `last candle ${timeframe === 'week' ? 'week of ' : ''}${dayLabel(istDate(lastTime))}`;
-  const end = lastTime + INTERVAL_SECONDS[timeframe];
+  const end = candleEnd(lastTime, timeframe, schedule, freezeKind);
   // T-4169 (live 19 Nov 08:33-09:19: 'last candle 15:30 · 17 h 49 min ago'): a candle of an earlier session is named by its
   // day, not by hours; `today` = the IST date, `waiting` = the session is open and today's first candle has not closed
   if (today && istDate(lastTime) < today) return `last candle ${dayLabel(istDate(lastTime))} ${istHM(end)}${waiting ? ' · today’s first candle is not in yet' : ''}`;

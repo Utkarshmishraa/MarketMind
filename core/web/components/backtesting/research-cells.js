@@ -23,6 +23,7 @@ export function marketCellRows(body) {
   return (Array.isArray(body?.market_cells) ? body.market_cells : []).map(c => {
     const mean = num(c.mean_net_pct), edge = num(c.edge_over_control_pct);
     return {key: `${c.rule}|${c.line}`, name: ruleName(c.rule, titles[c.rule] || c.rule), title: titles[c.rule] || '',
+      detail: String(titles[c.rule] || '').includes(':') ? String(titles[c.rule]).slice(String(titles[c.rule]).indexOf(':') + 1).trim() : '',   // T-4290: what the name's "My strategy (live)" stands for
       grade: c.tier || null, badge: GRADE_BADGE[c.tier] || {word: 'Not scored', tone: 'mute'},
       timeframe: TF(c.timeframe), side: SIDE[c.side] || String(c.side || '—'), market: MARKET[c.market_type] || 'Not known',
       trades: num(c.n) === null ? '—' : fixed(c.n, 0), win: num(c.win_pct) === null ? '—' : percentOf(c.win_pct / 100),

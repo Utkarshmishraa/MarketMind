@@ -195,14 +195,40 @@ def option_candle_window(stamp: str | None, now: datetime) -> tuple[datetime, da
     16 Nov 2026 (06:44 and 07:15 IST, /option-candles 500 ``fromisoformat: argument must be str``): a chain built
     before the pre-open carries ``timestamp`` None (no quote had a Kite stamp), so the window comes from the clock and
     the one session owner instead: before the day's open, or on a day with no session, the previous session."""
-    as_of = datetime.fromisoformat(stamp) if stamp else now
+    window = option_candle_session(stamp, now)
+    return window["start"], window["end"]
+
+
+def _session_of(as_of: datetime) -> tuple[date, datetime]:
+    """(the session ``as_of`` falls in or follows, the open of that session): before the day's open, or on a day with no session, the previous one."""
     day = shared.session.previous_session(as_of.date(), inclusive=True)
     start = shared.session.fetch_start(day)   # T-492: open from the schedule
     if day == as_of.date() and as_of < start:
         day = shared.session.previous_session(day)
         start = shared.session.fetch_start(day)
+    return day, start
+
+
+def option_candle_session(stamp: str | None, now: datetime) -> dict:
+    """The option chart's window AND which session it shows: {start, end (naive IST), session (ISO date), session_words, chain_session,
+    stale_chain}. Owner 19 Nov 2026 (overnight check): a chain served stale (its stamp two sessions old: the quote refresh failed or the
+    service restarted) must not present its older day as the session. The window is the chain's own session when that is the latest session
+    by the clock; when the chain's stamp is from an EARLIER session than the clock's latest, the contract's candles are read for the latest
+    session (they are exchange data of the contract, independent of the chain's quotes) and ``stale_chain`` says the chain is older. The
+    answer always names its session; an older day is never worded as today."""
+    now_day, now_start = _session_of(now)
+    as_of = datetime.fromisoformat(stamp) if stamp else now
+    day, start = _session_of(as_of)
+    stale = day < now_day
+    if stale:
+        day, start, as_of = now_day, now_start, now
     end = as_of if day == as_of.date() else shared.session.fetch_end(day)
-    return start.replace(tzinfo=None), end.replace(tzinfo=None)
+    if day == now.date():
+        words = "today's session"
+    else:
+        words = f"the session of {day.strftime('%a')} {day.day} {day.strftime('%b %Y')}"
+    return {"start": start.replace(tzinfo=None), "end": end.replace(tzinfo=None), "session": day.isoformat(), "session_words": words,
+            "chain_session": _session_of(datetime.fromisoformat(stamp))[0].isoformat() if stamp else None, "stale_chain": stale}
 
 
 def label_chain(chain: dict, now: datetime, refresh_error: str | None = None) -> dict:
@@ -1535,8 +1561,8 @@ class InsightData:
                      and r["instrument_type"] == side), None)
         if not inst:
             raise KiteError(f"No {symbol} {strike:g} {side} contract for {chain['expiry']}", "MISSING")
-        start, end = option_candle_window(chain.get("timestamp"), datetime.now(IST))
-        candles = await self.kite.historical(inst["instrument_token"], interval, start, end, oi=True)
+        window = option_candle_session(chain.get("timestamp"), datetime.now(IST))
+        candles = await self.kite.historical(inst["instrument_token"], interval, window["start"], window["end"], oi=True)
         out = []
         for c in candles:
             stamp = kite_time(c[0])
@@ -1546,5 +1572,7 @@ class InsightData:
         return {"success": True, "data": {"symbol": symbol, "strike": strike, "option_type": side,
                                           "contract_key": f"{symbol}_{int(strike)}_{side}", "tradingsymbol": inst["tradingsymbol"],
                                           "timeframe": interval.replace("minute", "m"), "candles": out,
+                                          "session": window["session"], "session_words": window["session_words"],
+                                          "stale_chain": window["stale_chain"],
                                           "indicators": {}, "signals": [], "current_state": {},
                                           "source": chain["source"], "provider": "KITE"}}

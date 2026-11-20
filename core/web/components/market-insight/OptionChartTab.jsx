@@ -44,13 +44,21 @@ export function ottReading(ott) {
     distance: above && isNum(ott.opt_distance) ? `+${fixed(ott.opt_distance, 2)} pts` : null};
 }
 
+/** Owner 19 Nov 2026: the session the candles are of, in words, when it is not today's (core market_data/chain.option_candle_session: a chain
+ *  served stale reads the latest session and says which); '' for today's session or an older read without the field. Pure. */
+export function otherSession(data) {
+  const words = typeof data?.session_words === 'string' ? data.session_words : '';
+  return words && words !== "today's session" ? words : '';
+}
+
 /** T-3986 ('Waiting for 5-minute candles for BANKEX 70300 CE' two hours into the session): the candle pane's empty
  *  state. Waiting only while the read is out; a read that answered with no candles says so; a failed read says why. */
 export function candlesEmpty(candles, label) {
+  const when = otherSession(candles?.data?.data);
   if (candles?.error) return {state: 'unavailable', title: `5-minute candles for ${label} could not be read`, reason: String(candles.error)};
   if (candles?.data && !candles.loading) {
-    return {state: 'none', title: `No 5-minute candles for ${label} today`,
-      reason: 'The data service answered with no candles: no trade is recorded for this contract today.'};
+    return {state: 'none', title: `No 5-minute candles for ${label} ${when ? `in ${when}` : 'today'}`,
+      reason: `The data service answered with no candles: no trade is recorded for this contract ${when ? `in ${when}` : 'today'}.`};
   }
   return {state: 'waiting', what: `5-minute candles for ${label}`};
 }
@@ -107,7 +115,7 @@ export function OptionChartView({ symbol, setSymbol, optionType, setOptionType, 
         </div>
         <div className={s.legend}>
           <span>OTT line: not drawn (the service sends its reading, not the line)</span><span>MAVG line: not available</span><span>Buy / exit markers: not available (no option signals from the service)</span>
-          {meta.tradingsymbol ? <span title={meta.tradingsymbol}>{label} · {meta.timeframe && meta.timeframe !== '5m' ? meta.timeframe : '5-minute'} candles</span> : null}
+          {meta.tradingsymbol ? <span title={meta.tradingsymbol}>{label} · {meta.timeframe && meta.timeframe !== '5m' ? meta.timeframe : '5-minute'} candles{otherSession(meta) ? ` · ${otherSession(meta)}, not today` : ''}</span> : null}
         </div>
         <DataStateBar data={candles.data ? { provider: meta.provider, source: meta.source } : null}
           error={candles.error} loading={candles.loading} session={session} now={now} />
@@ -117,7 +125,7 @@ export function OptionChartView({ symbol, setSymbol, optionType, setOptionType, 
           contract: {symbol: meta.tradingsymbol || label, exchange: 'NFO', label, kind: 'option', freezeKind: null}}}
           range="1D" timeframe="5minute" paneHeight={240}
           panes={{contract: {key: `${symbol}|${strike}|${optionType}`, closed: bars, candles: bars, label: `${label} candles`, title: label,
-            meta: <p className={s.tiny}>Insight 5-minute candles{meta.source ? ` · ${plainCode(meta.source)}` : ''}</p>}}} />
+            meta: <p className={s.tiny}>Insight 5-minute candles{otherSession(meta) ? ` · ${otherSession(meta)}` : ''}{meta.source ? ` · ${plainCode(meta.source)}` : ''}</p>}}} />
           : <EmptyState {...candlesEmpty(candles, label)} />}
       </Panel>
       <Panel title="Option premium ADX & DMI momentum (5-min)">

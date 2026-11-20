@@ -559,8 +559,9 @@ class PortfolioRisk:
                     if (p.get("account_id") or "primary") == account]
             [block] = self.margins.annotate([{"legs": [str(p["id"]) for p in mine]}], mine)
             out[account] = {**block["margin"], "legs": len(mine), "account": account_meta(account),   # T-3811: its name
-                            "basis": "Kite's basket margin calculation of this account's open legs now (a "
-                                     "calculation; nothing is ordered)"}
+                            "basis": "Kite's basket margin calculation of this account's open legs at the market price now (a "
+                                     "calculation; nothing is ordered). A strategy card prices each leg at its entry price "
+                                     "instead, so a bought option's two figures differ by the premium's move since entry"}
         return out
 
     def open_positions(self, now: datetime, accounts: tuple[str, ...] | None = None) -> list[dict]:

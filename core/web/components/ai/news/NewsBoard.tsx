@@ -370,8 +370,8 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   };
 
   // your own symbols, from reads other pages already make (one React Query key each)
-  const {kitePositions, holdingsRead, ideasRead, holdingRows, mine} = useNewsMine();
-  const reads =[['positions (Kite)', kitePositions.isError, kitePositions.isPending], ['holdings (Kite)', holdingsRead.isError || holdingsRead.data?.ok === false, holdingsRead.isPending], ['ideas', ideasRead.isError, ideasRead.isPending]] as const;
+  const {positionsRead, holdingsRead, ideasRead, holdingRows, mine} = useNewsMine();
+  const reads =[['positions', positionsRead.isError, positionsRead.isPending], ['holdings (Kite)', holdingsRead.isError || holdingsRead.data?.ok === false, holdingsRead.isPending], ['ideas', ideasRead.isError, ideasRead.isPending]] as const;
   const unread = reads.filter(([, bad]) => bad).map(([name]) => name);
   const mineState = reads.every(([, bad, pending]) => bad || pending) && reads.some(([, , pending]) => pending) ? 'loading' as const
     : unread.length === reads.length ? 'none' as const : 'ok' as const;
@@ -446,7 +446,7 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   const feedFailures = pages.flatMap((read, index) => read.isError ? [failedRead(`feed:${index}`, 'news stories', read)] : []);
   const holdingsNote = holdingsAgeNote(holdingsRead.data as HoldingsAnswer);
   const personalFailures = [
-    ...(kitePositions.isError ? [failedRead('positions', 'your positions', kitePositions)] : []),
+    ...(positionsRead.isError ? [failedRead('positions', 'your positions', positionsRead)] : []),
     ...(holdingsRead.isError || holdingsRead.data?.ok === false ? [failedRead('holdings', 'your holdings', holdingsRead, Boolean(holdingsRead.data?.ok))] : []),
     ...(ideasRead.isError ? [failedRead('ideas', 'your saved ideas', ideasRead)] : []),
   ];

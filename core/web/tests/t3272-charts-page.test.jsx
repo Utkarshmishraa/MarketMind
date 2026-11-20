@@ -80,7 +80,7 @@ describe('T-3272 a part that could not be read says so, with its reason', () => 
     }
     expect(partProblem({status: 'AVAILABLE', items: []}, 'Fills')).toBe('');
     const ok = page(view, derived(view), {journalProblem: '', fills: []});
-    expect(text(ok.split('data-testid="live-chart-your-trade"')[1].split('</section>')[0])).toContain('Fills 0');
+    expect(text(ok.split('data-testid="live-chart-your-trade"')[1].split('</section>')[0])).toContain('Fills not read');   // T-4282: an open trade has its entry fill; none read is not "0"
   });
 
   it('the ideas part and the underlying pane name their reason too', () => {

@@ -236,6 +236,11 @@ describe('research rules: by market type, graded over plain buying', () => {
       ['CCI(20) · stocks', 'Proven', 'Day', 'Long', 'Trending up', '3,402', '54%', '+1.02%', '+0.31%'],
       ['EMA 9 crosses EMA 21 · index', 'No edge', '15 min', 'Short', 'Range', '210', '47%', '−0.05%', 'No control']]);
     expect(ruleName('X_STOCKS', 'Flag: x')).toBe('Flag · stocks');
+    // T-4290 (live review 20 Nov 2026: fifteen rows all 'My strategy (live)', the real name only in the hover): the part after the colon is printed
+    const mine = marketCellRows({rules: [{name: 'MY_1', title: 'My strategy (live): BANKNIFTY breakdown, DEMA 10/21, 15 min'}],
+      market_cells: [{rule: 'MY_1', line: 'a', timeframe: '15minute', side: 'SELL', market_type: 'range', n: 5}]});
+    expect(mine[0].detail).toBe('BANKNIFTY breakdown, DEMA 10/21, 15 min');
+    expect(marketCellRows({rules: [{name: 'X', title: 'No colon here'}], market_cells: [{rule: 'X', line: 'a'}]})[0].detail).toBe('');
     expect(waitingCount(RESEARCH.research_rules)).toBe(1);   // a no-signal control is no rule
   });
 

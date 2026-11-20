@@ -177,6 +177,10 @@ const emptyLine = (input: CardPlanInput, none: string) => (input.narrowed || !in
 const section = (id: string, title: string, urgency: CardPlan['urgency'], n: number, extra: Partial<CardPlan>, input: CardPlanInput, none: string): CardPlan =>
   (n ? {id, title: titled(title, n), urgency, count: n, ...extra} : {id, title, urgency, line: emptyLine(input, none), ...(extra.footer ? {footer: extra.footer} : {})});
 
+/** T-4285: a story that can change a position: a company or regulator event, or one marked high impact. */
+export const canMovePosition = (story: StoryView): boolean =>
+  Boolean(story.marks?.high) || story.marks?.category === 'Company' || story.marks?.category === 'Regulator';
+
 /** The cards in reading order (design 8.2): your trades and holdings (act), today's ideas (watch), market-wide
  *  stories (no stock named) by kind, then other stocks. T-4056 / T-4050 (owner 17 Nov 2026): the same cards in the same
  *  order for every answer and every choice; a section with nothing says so in one line in its own place (it used to be
@@ -193,8 +197,11 @@ export function newsCardPlan(view: NewsView, input: CardPlanInput): CardPlan[] {
   // T-3968 (17 Nov: the KPI said '6 stocks', this card '· 15'): the card counts what its KPI counts, your stocks with
   // a story; the quiet ones stay on its 'No news' line and are not a count of news
   const told = view.mine.filter((r) => r.stories.length).length;
-  const mine = view.mine.length ? {id: 'mine', title: told ? titled('Your trades and holdings', told) : 'Your trades and holdings', urgency: 'act' as const, ...(told ? {count: told} : {}), rows: view.mine, footer}
-    : {id: 'mine', title: 'Your trades and holdings', urgency: 'act' as const, line: mineState === 'ok' ? emptyLine(input, mineNone) : mineNone, footer};
+  // T-4285 (live review 20 Nov 2026: 'Act now' on an ETF notice): the card is act-now only when a story on one of your stocks can
+  // change a position (a company or regulator event, or a high-impact story); a routine filing or an unclassified one is watch
+  const urgency = view.mine.some((r) => r.stories.some(canMovePosition)) ? 'act' as const : 'watch' as const;
+  const mine = view.mine.length ? {id: 'mine', title: told ? titled('Your trades and holdings', told) : 'Your trades and holdings', urgency, ...(told ? {count: told} : {}), rows: view.mine, footer}
+    : {id: 'mine', title: 'Your trades and holdings', urgency: 'watch' as const, line: mineState === 'ok' ? emptyLine(input, mineNone) : mineNone, footer};
   return [mine,
     section('watch', 'Today’s ideas', 'watch', view.watch.length, {rows: view.watch}, input, 'No story shown names a stock of today’s ideas.'),
     ...marketCards(view.market, input),

@@ -6,7 +6,7 @@
 import {Children, isValidElement} from 'react';
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {OwnFacts} from '@/components/ask/AskMarketMind';
+import {Answer, OwnFacts} from '@/components/ask/AskMarketMind';
 
 const POSITIONS = {available: true, source: 'Trades service: your open positions', as_of: '2026-11-17T04:12:05+00:00', rows: [
   {name: 'NIFTY 17th w NOV 25200 CE', symbol: 'NIFTY26N1725200CE', entry: 100.81, now: {price: 150.2, at: '2026-11-17T04:12:00+00:00', word: 'live'},
@@ -58,5 +58,19 @@ describe('T-3808 Ask: your own trades, rendered', () => {
       question: 'You have no open trade and no live idea right now. Which share, index or contract do you mean?', choices: []}})} onChoose={() => {}} />);
     expect(html).toContain('You have no open trade and no live idea right now.');
     expect(html).not.toContain('<button');
+  });
+});
+
+describe('T-4297 a failed AI explanation is one short line, not a second copy of the facts', () => {
+  const base = {facts: {subject: 'own', items: {positions: POSITIONS}}, sentences: ['NIFTY (now 150.20): stop 125.25.'], citations: [], sources: [], answerState: 'done'};
+  it('code-written sentences about your own trades are not repeated', () => {
+    const html = renderToStaticMarkup(<Answer turn={{...base, provider: {name: 'marketmind', location: 'code', label: "AI answer did not pass MarketMind's checks: facts only"}}} />);
+    expect(html).toContain('data-testid="ask-facts-only"');
+    expect(html).not.toContain('NIFTY (now 150.20)');
+  });
+  it('an AI answer keeps its sentences', () => {
+    const html = renderToStaticMarkup(<Answer turn={{...base, provider: {name: 'local', location: 'local', label: 'Local AI'}}} />);
+    expect(html).toContain('NIFTY (now 150.20)');
+    expect(html).not.toContain('ask-facts-only');
   });
 });

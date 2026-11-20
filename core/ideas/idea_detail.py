@@ -10,7 +10,7 @@ The cards, in the old Desk's order (act now, watch, information):
 * levels: entry, stop, every target with its rupees per lot, the price now, the paper result if taken at the trigger;
 * exit liquidity: the quote's spread, volume and open interest against their limits (a thin or quoteless contract);
 * plan: the idea placed against the index levels the options alert on (the last session's high and low);
-* past results: the backtest figure after costs (advice only, never a block);
+* past results: the backtest figure after costs (advice only, never a block) and the setup's edge record (ideas/edge_record.py);
 * trigger (T-4237, served beside the cards, drawn as the Signal card): which rule fired, the signal candle and its level, the
   lag to the alert, the move since and the idea's own late word (ideas/desk_view_trigger.py);
 * events: this idea's alerts and status changes, newest first.
@@ -198,8 +198,10 @@ def past_card(item: dict) -> dict:
     """The backtest figure after costs (advice only, never a block) and whether it passes."""
     adv = desk_action.backtest_advisory(item)
     passes, words = desk_action.backtest_figure(item)
+    from ideas import edge_record
     return {"id": "past", "title": "Past results", "provenance": MODELLED, "tone": TONE.get(adv.get("tone"), "act"),
-            "text": plain(adv.get("text")), "rows": [_row("figure", "Verdict", words, None, "ok" if passes else "act")]}
+            "text": plain(adv.get("text")), "rows": [_row("figure", "Verdict", words, None, "ok" if passes else "act")],
+            "edge": edge_record.for_card(item)}   # owner 19 Nov 2026: the setup's measured edge, one cached table read
 
 
 def session_alert_rows(item: dict, open_alerts: list[dict]) -> list[dict]:

@@ -30,7 +30,7 @@ const stories = [
   story('h', 'Rupee falls', [], '2026-10-30T05:30:00Z', {indiaImpact: [{channel: 'currency', interpretation: 'x'}]}),
   story('i', 'SBI holds rates', ['SBIN'], '2026-10-30T05:50:00Z', {indiaImpact: [{channel: 'rates', interpretation: 'y'}]}),
 ];
-const kite = {net: [{tradingsymbol: 'RELIANCE26NOVFUT', quantity: 250}, {tradingsymbol: 'NIFTY2511324500CE', quantity: 0}]};
+const kite = [{symbol: 'RELIANCE26NOVFUT', underlying: 'RELIANCE', qty: 250}, {symbol: 'NIFTY2511324500CE', underlying: 'NIFTY', qty: 0}];
 const holdings = [{symbol: 'INFY', quantity: 10, dayChangePct: -1.2}, {symbol: 'SBIN', quantity: 0}];
 const ideas = {ideas: [{payload: {contract: {underlying: 'HDFCBANK'}}}, {payload: {contract: {tradingsymbol: 'TATAMOTORS26NOV900CE'}}}]};
 const mine = {positions: positionSymbols(kite), holdings: holdingSymbols(holdings), ideas: ideaSymbols(ideas)};
@@ -167,7 +167,13 @@ describe('T-2490 cards', () => {
     const plan = newsCardPlan(view, ok);
     // T-4056: every section keeps its card; the ones with stories, in order
     const told = plan.filter((p) => p.count);
-    expect(told.map((p) => [p.id, p.urgency, p.count])).toEqual([['mine', 'act', 2], ['watch', 'watch', 2], ['market', 'info', 3], ['other', 'info', 1]]);
+    // T-4285: no story here can change a position (no company or regulator mark, none high impact), so the card is watch, not act now
+    expect(told.map((p) => [p.id, p.urgency, p.count])).toEqual([['mine', 'watch', 2], ['watch', 'watch', 2], ['market', 'info', 3], ['other', 'info', 1]]);
+    const marked = (marks: object) => ({...view, mine: view.mine.map((r, i) => (i ? r : {...r, stories: r.stories.map((s) => ({...s, marks}))}))});
+    const urgencyOf = (v: typeof view) => newsCardPlan(v, ok).find((p) => p.id === 'mine')?.urgency;
+    expect(urgencyOf(marked({category: 'Company'} as never))).toBe('act');        // a company event can change a position
+    expect(urgencyOf(marked({category: 'Routine filing'} as never))).toBe('watch');   // an ETF notice cannot (live 20 Nov)
+    expect(urgencyOf(marked({category: 'Routine filing', high: true} as never))).toBe('act');
     expect(told.map((p) => p.title)).toEqual(['Your trades and holdings · 2', 'Today’s ideas · 2', 'Other market news · 3', 'Other stocks · 1']);
     expect(plan.some((p) => /India effect/.test(p.title))).toBe(false);
     expect(plan.length).toBeLessThanOrEqual(10);

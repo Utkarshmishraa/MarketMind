@@ -53,9 +53,9 @@ describe('TO4 / TO7 / TO8 / TO12 / TO13: Trades › Open', () => {
     const cards = tradesCards({view: {parts: {notes: {state: 'ok', advisories: ['Re-entry after a loss within 15 min']}}}, selected: null, now: 0});
     expect(cards[0]).toMatchObject({id: 'advisories', urgency: 'act'});
   });
-  it('the phone strip leads with P&L, Today, Open P&L, Won / lost', () => {
-    const ids = phoneOrder(['week', 'givenback', 'today', 'wonlost', 'm2m', 'open', 'room'].map(id => ({id}))).map(k => k.id);
-    expect(ids.slice(0, 4)).toEqual(['today', 'm2m', 'open', 'wonlost']);
+  it('the phone strip leads with P&L, the day after charges (T-4300), Today, Open P&L; Won / lost follows', () => {
+    const ids = phoneOrder(['week', 'givenback', 'today', 'wonlost', 'm2m', 'after', 'open', 'room'].map(id => ({id}))).map(k => k.id);
+    expect(ids.slice(0, 5)).toEqual(['today', 'after', 'm2m', 'open', 'wonlost']);
   });
 });
 

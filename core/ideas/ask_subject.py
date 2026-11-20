@@ -45,7 +45,8 @@ CLARIFY_PICK = "Which one do you mean?"
 POSITION_SOURCE = "Trades service: your open positions (the Trades page's figures)"
 IDEA_SOURCE = "MarketMind ideas: open ideas of the latest session"
 POSITION_FIELDS = ("name", "symbol", "underlying", "side", "product", "qty", "lots", "entry", "now", "stop",
-                   "target", "word", "keep", "risk", "plan_exit", "expired", "help", "opened_at", "stop_first")
+                   "target", "word", "keep", "risk", "plan_exit", "expired", "help", "opened_at", "stop_first",
+                   "pnl", "pnl_pct", "pnl_help")   # T-4297: the open P&L the Trades page shows (rupees, % and why it is not known)
 # T-4256: a protective hedge's leg: its stop is the PAIR's, a level of the protected future (never a premium), and its
 # premium targets are no facts a trader needs; it is told by what it protects, what it cost, what it is worth, its expiry
 PROTECTION_WORD = "protection"
@@ -95,7 +96,7 @@ def record_part(body: Any) -> tuple[dict | None, str | None]:
 # after costs): the figures are paper_scores.type_records, never the model's. "my ideas" in a question about levels stays "own".
 _IDEA_WORD = r"(?:ideas?|alerts?|setups?|signals?|idea\s+types?|families|family|strategies)"
 _IDEA_RESULT = (r"(?:outcomes?|results?|record|win\s*rates?|hit\s*rates?|track\s+record|performance|perform(?:ed|s)?|"
-                r"work(?:ed|s)?|done|paid)")
+                r"work(?:ed|s)?|done|paid|edges?)")   # T-4296: "the edge of my alerts by type" is the same record
 _IDEA_OUTCOMES = re.compile(rf"\b(?:{_IDEA_WORD}\W+(?:\w+\W+){{0,4}}?{_IDEA_RESULT}|{_IDEA_RESULT}\W+(?:\w+\W+){{0,4}}?{_IDEA_WORD})\b",
                             re.IGNORECASE)
 IDEA_RECORD_SOURCE = "MarketMind paper record: closed ideas priced on live data, after costs, by idea type"
@@ -203,6 +204,15 @@ def _protection(row: dict, groups: dict) -> dict:
            "days_to_expiry": time.get("dte_trading"), "expiry": file.get("expiry"),
            "future_stop_level": row.get("stop") if isinstance(row.get("stop"), (int, float)) else None}
     return {k: v for k, v in out.items() if v is not None}
+
+
+def pnl_total(rows: list[dict]) -> dict:
+    """T-4297: the sum of the open P&L the Trades page serves for the rows shown ({"pnl_total": rupees}); nothing when any row
+    has no P&L (a partial sum would read as the whole)."""
+    values = [r.get("pnl") for r in rows]
+    if not values or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values):
+        return {}
+    return {"pnl_total": round(sum(values), 2)}
 
 
 def position_rows(view: Any) -> tuple[list[dict] | None, str | None]:

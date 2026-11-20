@@ -51,9 +51,9 @@ export function filingKindsCard(read) {
 export default function InsightsView() {
   const read = useMoodInsights();
   const kinds = useEventClasses();   // the watch and position names are read on the server (never in this page's address)
-  const {mine, kitePositions, holdingsRead, ideasRead} = useNewsMine();   // your names, for the order (reads other pages make)
+  const {mine, positionsRead, holdingsRead, ideasRead} = useNewsMine();   // your names, for the order (reads other pages make)
   // T-4050: the cards are drawn once your names are read too, so no card moves when they land
-  const mineReading = [kitePositions, holdingsRead, ideasRead].some(r => r.isPending);
+  const mineReading = [positionsRead, holdingsRead, ideasRead].some(r => r.isPending);
   const state = read.isLoading || (read.data && mineReading) ? 'loading' : read.error && !read.data ? 'error' : null;
   return (
     <PageLayout label="News · Insights" state={state} stateReason={state === 'error' ? 'The mood could not be read now.' : ''}

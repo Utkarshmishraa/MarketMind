@@ -71,6 +71,14 @@ def test_an_idea_outcome_question_gets_the_paper_record_not_the_carried_symbols_
     assert calls == ["ideas"]                                                 # no market read at all
 
 
+def test_the_edge_of_my_alerts_by_type_is_the_paper_record_not_a_position_picker():
+    """T-4296 (live review 20 Nov 2026): it answered 'Which one do you mean?' with a list of positions."""
+    assert ask_subject.asks_about_idea_outcomes("what is the edge of my alerts by type")
+    c, _ = client()
+    got = c.get("/api/ideas/ask/evidence", params={"question": "what is the edge of my alerts by type"}).json()
+    assert got["subject"] == "record" and "clarify" not in got and set(got["items"]) == {"idea_record"}
+
+
 def test_a_question_naming_a_share_keeps_its_own_card():
     c, calls = client()
     got = c.get("/api/ideas/ask/evidence", params={"question": "how did SBIN alerts perform"}).json()

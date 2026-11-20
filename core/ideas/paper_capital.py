@@ -30,11 +30,11 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from statistics import median
 
-import yaml
-
+from config_cache import load_yaml   # one parse per file content: a card's sizing reads the settings on every list refresh
 from ideas import clock as clk
 from ideas.paper_ledger import LABEL, LIVE, PaperLedger, equity_notional, equity_quantity
 from ideas.paper_scores import catalogue_lot   # the one ideas module allowed to read the backtest package (owners.yaml, T-3004)
+from shared.contracts.money import rupees
 from shared.contracts.numeric import to_float
 
 SCHEMA = "paper_capital/1"
@@ -69,7 +69,7 @@ SESSION_NOTE = ("PAPER / SIMULATED: the stored paper ledger replayed on this cap
 
 def settings(path: Path = CONFIG_FILE) -> dict:
     """config/paper_capital.yaml ``paper_capital``; a missing or invalid value raises (never a silent default)."""
-    cfg = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("paper_capital") or {}
+    cfg = (load_yaml(path) or {}).get("paper_capital") or {}
     scenarios = [float(x) for x in cfg.get("scenarios_rupees") or []]
     if not scenarios or any(x <= 0 for x in scenarios):
         raise ValueError("paper_capital.scenarios_rupees must list capitals above 0")
@@ -82,6 +82,61 @@ def settings(path: Path = CONFIG_FILE) -> dict:
     if out["risk_per_trade_pct"] > 1:
         raise ValueError("paper_capital.risk_per_trade_pct above 1 % is refused (the owner's range is 0.25-0.5 %)")
     return out
+
+
+def risk_budget_rupees(capital: float, cfg: dict) -> float:
+    """The most one trade may risk on ``capital``: risk_per_trade_pct of it (the replay's and the card's one budget)."""
+    return capital * cfg["risk_per_trade_pct"] / 100
+
+
+def lots_by_risk(budget: float, risk_per_lot: float) -> int:
+    """Whole lots whose stop risk fits the budget (minimum 0): floor(budget / risk of one lot). The one sizing formula."""
+    return int(budget // risk_per_lot)
+
+
+def lots_by_cash(cash: float, cost_per_lot: float) -> int:
+    """Whole lots the cash pays for (minimum 0)."""
+    return int(cash // cost_per_lot)
+
+
+def _capital_words(capital: float) -> str:
+    return f"{capital / 100000:g} lakh" if capital >= 100000 and capital % 10000 == 0 else rupees(capital)
+
+
+CARD_LABEL = ("SIMULATED / UNCALIBRATED: the paper capital of the owner's choice (config/paper_capital.yaml) and its risk per "
+              "trade; a fact about this card, never advice, an approval or an order")
+
+
+def card_sizing(risk_per_lot, cost_per_lot, *, unit: str = "lot", cfg: dict | None = None, capital: float | None = None) -> dict | None:
+    """What the paper capital would do with ONE card: the lots its risk budget allows at the stop and whether the capital pays
+    for them, from the same functions as the replay (risk_budget_rupees, lots_by_risk, lots_by_cash; no second formula).
+
+    ``risk_per_lot``: the rupees one lot (or share) risks at the stop (stop distance x lot size); ``cost_per_lot``: what it
+    costs to buy (premium x lot size). None when the risk is not a positive number. Pure; PAPER / SIMULATED, advisory (D-006)."""
+    risk, cost = to_float(risk_per_lot), to_float(cost_per_lot)
+    if risk is None or risk <= 0:
+        return None
+    cfg = cfg or settings()
+    capital = float(capital if capital is not None else cfg["default_rupees"])
+    budget = risk_budget_rupees(capital, cfg)
+    by_risk = lots_by_risk(budget, risk)
+    by_cash = lots_by_cash(capital, cost) if cost is not None and cost > 0 else None
+    lots = by_risk if by_cash is None else min(by_risk, by_cash)
+    pct = cfg["risk_per_trade_pct"]
+    need = max(risk / (pct / 100), cost or 0.0)   # the capital whose risk budget pays for one lot (and whose cash buys it)
+    who = _capital_words(capital)
+    if lots >= 1:
+        status = "FITS"
+        text = (f"One {unit} risks {rupees(risk)} at the stop; at {who} and {pct:g} % risk that is {lots} {unit}{'' if lots == 1 else 's'}"
+                f"{' (the capital pays for fewer than the risk allows)' if by_cash is not None and by_cash < by_risk else ''}.")
+    else:
+        status = NOT_AFFORDABLE_CASH if by_risk >= 1 else NOT_AFFORDABLE_RISK
+        text = f"One {unit} risks {rupees(risk)} at the stop; not affordable at {who}: needs about {rupees(round(need, -3) if need >= 10000 else need)}."
+    return {"label": CARD_LABEL, "basis": "PAPER", "simulated": True, "calibration": "UNCALIBRATED", "status": status,
+            "capital_rupees": capital, "risk_per_trade_pct": pct, "risk_budget_rupees": round(budget, 2),
+            "risk_per_lot": round(risk, 2), "cost_per_lot": None if cost is None else round(cost, 2), "unit": unit,
+            "lots_by_risk": by_risk, "lots_by_cash": by_cash, "lots": lots, "needs_about_rupees": round(need, 2),
+            "text": text}
 
 
 def _unit(row: dict) -> dict | None:
@@ -162,7 +217,7 @@ def _stats(capital: float, taken: list[dict], skipped: Counter, ideas: int, path
 
 def replay(rows: list[dict], capital: float, cfg: dict, rule: str = STRICT) -> dict:
     """The rows of the window replayed on ``capital`` under ``rule`` (RISK_BUDGET or ONE_LOT). Pure: no clock, no I/O."""
-    budget = capital * cfg["risk_per_trade_pct"] / 100
+    budget = risk_budget_rupees(capital, cfg)
     heat_cap = capital * cfg["heat_cap_pct"] / 100
     day_limit = capital * cfg["daily_loss_limit_pct"] / 100
     sized, counted = [], []
@@ -202,13 +257,13 @@ def replay(rows: list[dict], capital: float, cfg: dict, rule: str = STRICT) -> d
             skips[family][DAILY_LOSS_LIMIT] += 1
             continue
         if rule == STRICT:
-            lots = int(budget // u["risk"])
+            lots = lots_by_risk(budget, u["risk"])
             if lots < 1:
                 skips[family][NOT_AFFORDABLE_RISK] += 1
                 continue
         else:
             lots = u["ledger_units"] if u["name"] == "shares" else 1
-        fit = int(cash // u["cost"])
+        fit = lots_by_cash(cash, u["cost"])
         if fit < 1:
             skips[family][NOT_AFFORDABLE_CASH] += 1
             continue

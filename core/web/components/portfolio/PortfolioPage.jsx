@@ -212,12 +212,13 @@ export function accountHoldingsCards(groups, {showRupees = false, closed = false
  * portfolio docs (https://kite.trade/docs/connect/v3/portfolio/, retrieved 13 Nov 2026) say it lists the auctions
  * currently being held, showing only stocks you hold in your demat account: an auction running in a stock you hold,
  * not a claim that your holding is being auctioned. Said that way, as information. */
-export function AuctionWarning({rows = []}) {
+export function AuctionWarning({rows = [], closed = false}) {
   const held = rows.filter(r => r?.inAuction === true).map(r => r.symbol || r.tradingsymbol).filter(Boolean);
   if (!held.length) return null;
   return <p className="ui-state" role="status" data-tone="info" data-testid="holdings-auction"
     title="Kite's holdings auction list: auctions being held now, shown only for stocks in your demat account">
-    Exchange auction running now in stocks you hold (Kite&apos;s auction list): {held.join(', ')}</p>;
+    {/* T-4274 (live 04:09: 'running now' on a closed market): off-market it is the last session's list */}
+    {closed ? 'In the last session’s exchange auction list' : 'Exchange auction running now'} in stocks you hold (Kite&apos;s auction list): {held.join(', ')}</p>;
 }
 
 /** The Kite holdings card: the broker state in words, the allocation and the holdings table (read-only, from Kite). */
@@ -227,7 +228,7 @@ export function KiteHoldingsBody({rows = [], broker = null, showRupees = false, 
   // allocation chart is larger and the parts share the height
   return <section aria-label="Kite holdings overview" className={styles.kiteBody}>
     {broker ? <p className="ui-state" role="status" data-state={broker.state} title={broker.detail}>{broker.title}{showRupees ? '' : ' · P&L values hidden on this host'}</p> : null}
-    <AuctionWarning rows={rows} />
+    <AuctionWarning rows={rows} closed={closed} />
     {kite.valued.length ? <>
       {/* T-2959: the holdings' expected change at the GIFT NIFTY implied open (the Tracker's at_open; RESEARCH, advisory) */}
       <HoldingsAtOpen block={atOpen} showRupees={showRupees} />

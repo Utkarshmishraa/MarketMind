@@ -52,6 +52,12 @@ describe('T-1951 one touch-target floor', () => {
     expect(coarseBlocks('@media (pointer: coarse) { .a { display: inline-flex; } }').some(b => /min-(?:height|width)\s*:/.test(b))).toBe(false);
   });
 
+  it('T-4298: the header index links are flex boxes on the touch floor, so they are not 15 px tall on a phone (an inline link ignores min-height)', () => {
+    const rule = /\.mktLink \{([^}]*)\}/.exec(readFileSync(join(ROOT, 'components', 'shell', 'Shell.module.css'), 'utf8'))[1];
+    expect(rule).toMatch(/display: inline-flex/);
+    expect(rule).toMatch(/min-height: var\(--tap-min\)/);   // 0 with a mouse, 44 px on a touch screen
+  });
+
   it('no other stylesheet keeps its own coarse-pointer size', () => {
     const copies = [...cssFiles(join(ROOT, 'app')), ...cssFiles(join(ROOT, 'components')), ...cssFiles(join(ROOT, 'lib'))]
       .filter((path) => path !== UI_CSS && coarseBlocks(readFileSync(path, 'utf8')).some(b => /min-(?:height|width)\s*:/.test(b)))

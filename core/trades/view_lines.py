@@ -81,6 +81,7 @@ def _account_notes(block: dict, entries: dict) -> dict:
     after = block.get("after_exit") if isinstance(block.get("after_exit"), dict) else None
     record = (after or {}).get("record") if isinstance((after or {}).get("record"), dict) else None
     return {"advisories": [a["text"] for a in block.get("keep_advisories") or [] if isinstance(a, dict) and a.get("text")],
+            "advisories_for": block.get("advisories_for"),   # T-4268: "Thu 19 Nov" when the lines are about an earlier session
             "entries": entries.get("text") or entries.get("label"),
             "given_back": parse_number(kept.get("given_back")) if kept.get("state") == "OK" else None,
             "best": parse_number(kept.get("best")) if kept.get("state") == "OK" else None, "best_at": kept.get("best_at"),

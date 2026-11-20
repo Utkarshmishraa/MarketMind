@@ -94,6 +94,10 @@
     const risk = allIn !== null ? allIn : atStop;
     rows.push({key: 'risk', label: 'Risks to the stop', value: risk === null ? 'Not available' : `${sentenceMoney(risk)} per ${unit}${allIn !== null ? ' with charges' : ' before charges'}`,
       tone: risk === null ? 'act' : 'crit'});
+    // T-3742: what the paper capital would do with one lot of this card, the server's own sentence (ideas/paper_capital.py
+    // card_sizing: the paper replay's sizing functions); SIMULATED and UNCALIBRATED, said in the label; a fact, never advice
+    const paper = s.paper_capital && typeof s.paper_capital === 'object' && typeof s.paper_capital.text === 'string' ? s.paper_capital : null;
+    if (paper) rows.push({key: 'paper', label: 'On paper capital (simulated, uncalibrated)', value: paper.text, tone: paper.status === 'FITS' ? '' : 'act'});
     // T-2905 (T-373 acceptance; live 5 Nov: the card said 'with charges' but no charges figure and no break-even): the
     // server's round trip entry -> stop of 1 lot and, for an option, the premium at which the trade nets zero after
     // every charge (risk_budget.idea_sizing costs_per_lot, break_even_premium); nothing is computed here

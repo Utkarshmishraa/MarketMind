@@ -36,7 +36,7 @@ export function deriveChart({
   const times = phase.times || sessionTimes(eraFor(schedule, today));
   const weekly = timeframe === 'week';
   // T-1510: the same closed-candle rule as the other pane of a pair (model.closedCandles)
-  const split = closedCandles(raw, timeframe, nowSec, { closeKnownMin: closeKnownMinFor(view.freezeKind, times), schedule });
+  const split = closedCandles(raw, timeframe, nowSec, { closeKnownMin: closeKnownMinFor(view.freezeKind, times), schedule, freezeKind: view.freezeKind });
   const closed = split.closed;
   const forming = split.forming;
   const intraday = isIntraday(timeframe);
@@ -82,7 +82,7 @@ export function deriveChart({
     trend,
     lines: [...levelLines, ...ideaLines, ...closeLines, ...mineLines], mineNotes: mine.notes, fills, markers,
     underlyingNote, age, asOf, marketShut, lastPrice: lastBar ? lastBar.close : null,
-    shownFrom: from, legend: legendLine({ closed, forming, formingEnd: split.formingEnd, timeframe, weekly, shownFrom: from }),
+    shownFrom: from, legend: legendLine({ closed, forming, formingEnd: split.formingEnd, timeframe, weekly, shownFrom: from, schedule, freezeKind: view.freezeKind }), schedule,
     empty: emptyState({ error, count: raw.length, phase, symbol: view.title || view.chartSymbol }),
     closedNote: raw.length ? closedDayNote(phase) : '', behind: weekly ? '' : behindToday(lastBar, phase, INTERVAL_SECONDS[timeframe] || null),   // T-4025
   };

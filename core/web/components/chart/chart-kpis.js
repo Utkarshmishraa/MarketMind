@@ -85,8 +85,11 @@ export function chartKpis({d, view, staleSeconds, loading = false, lines = null}
   const base = {ageS, staleAfterS: finite(staleSeconds) ?? undefined, closed};
   const pending = (id, label, source) => ({id, label, value: null, loading: true, help: CHART_KPI_HELP[id], source});
   if (loading && !s && last === null) {
-    return [pending('price', 'Price now', 'candles last · age'), pending('stop', 'To your stop', 'trade stop now'),
-      pending('t1', 'To Target 1', 'trade Target 1'), pending('range', 'Chart high-low', 'candles high / low'), pending('volume', 'Volume today', 'candles volume')];
+    // T-4284 (live review 20 Nov 2026: the tiles swapped for other ones while a range loaded): the same five tiles as the loaded chart, greyed
+    const trade = view?.trade?.status === 'OPEN';
+    return [pending('price', 'Price now', 'candles last · age'), trade ? pending('stop', 'To your stop', 'trade stop now') : pending('above', 'Level above', 'chart levels'),
+      trade ? pending('t1', 'To Target 1', 'trade Target 1') : pending('below', 'Level below', 'chart levels'), pending('range', 'Chart high-low', 'candles high / low'),
+      d?.indexSeries ? pending('change', 'From the open', 'candles open · price') : pending('volume', 'Volume today', 'candles volume')];
   }
   const t = view?.trade || null;
   const qty = finite(Number(t?.quantity)) || 0;
@@ -98,7 +101,21 @@ export function chartKpis({d, view, staleSeconds, loading = false, lines = null}
   const stop = force && force.known ? finite(force.stop) : null;
   const stopWhat = force && force.known && force.text ? `Stop in force ${force.text}` : `Stop now ${fixed(stop)}`;
   const STOP_SOURCE = 'Your recorded stop source (your plan > your GTT > rule) × quantity';
+  const ladder = (Array.isArray(t?.levels?.targets) ? t.levels.targets : []).map(finite).filter((v) => v !== null);
   const t1 = finite(Array.isArray(t?.levels?.targets) ? t.levels.targets[0] : null);
+  // T-4281 / T-4282 (live review 20 Nov 2026: 'To Target 1: 2.80 reached -₹182' with the price past it): the target tile
+  // is about the NEXT target not yet reached, and a reached one reads as money gained beyond it, never a minus
+  const targetTile = ({targets, last, sign, qty, base}) => {
+    const at = targets.findIndex((v) => (v - last) * sign > 0);
+    const n = at === -1 ? targets.length - 1 : at;   // every target reached: the last one is the one named
+    const price = targets[n], gap = (price - last) * sign;
+    const reached = gap <= 0;
+    const earlier = n > 0 ? `Target ${n} reached. ` : '';
+    return {id: 't1', label: `To Target ${n + 1}`, value: fixed(Math.abs(price - last)), unit: reached ? 'beyond it' : 'to go',
+      change: moneyMove(-gap * qty * (reached ? 1 : -1)), changeValue: 1, changeKind: 'money', state: reached ? 'ok' : 'info',
+      help: CHART_KPI_HELP.t1, detail: `${earlier}Target ${n + 1} ${fixed(price)}; rupees for ${fmtQty(qty)} ${reached ? 'beyond it' : 'there'}`,
+      source: 'Your recorded target × quantity', ...base};
+  };
   const todayKey = closed || !d?.intraday ? null : d?.phase?.date || null;   // T-4169: while open, only today's session has a change from the open
   const fromOpen = changeFromOpen(s, last, todayKey)?.pct ?? null;
   // UI WP-2 (spec CH1, owner review 16 Nov: "Price now: Top strip", "To your stop: No trade", "Volume today: None" on an
@@ -138,9 +155,7 @@ export function chartKpis({d, view, staleSeconds, loading = false, lines = null}
     !tradeOpen ? levelTile('below', -1)
     : t1 === null || last === null
       ? {id: 't1', label: 'To Target 1', value: null, reason: t1 === null ? 'your trade has no Target 1 recorded' : 'no price yet', help: CHART_KPI_HELP.t1, source: 'Your recorded target × quantity'}
-      : {id: 't1', label: 'To Target 1', value: fixed(Math.abs(t1 - last)), unit: (t1 - last) * sign > 0 ? 'to go' : 'reached',
-        change: moneyMove((t1 - last) * sign * qty), changeValue: 1, changeKind: 'money', state: (t1 - last) * sign <= 0 ? 'ok' : 'info',
-        help: CHART_KPI_HELP.t1, detail: `Target 1 ${fixed(t1)}; rupees for ${fmtQty(qty)} there`, source: 'Your recorded target × quantity', ...base},
+      : targetTile({targets: ladder, last, sign, qty, base}),
     s ? {id: 'range', label: 'Chart high-low', value: fixed(s.high - s.low), change: `${fixed(s.low)} – ${fixed(s.high)}`.length <= 12 ? `${fixed(s.low)} – ${fixed(s.high)}` : undefined,
       state: 'info', help: CHART_KPI_HELP.range, detail: `Low ${fixed(s.low)} · high ${fixed(s.high)} of the shown session, closed candles`, source: 'candles high / low', ...base}
       : {id: 'range', label: 'Chart high-low', value: null, reason: 'no closed candle yet', help: CHART_KPI_HELP.range, source: 'candles high / low'},

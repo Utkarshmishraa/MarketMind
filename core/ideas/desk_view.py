@@ -562,7 +562,7 @@ def not_recorded_row(root: str) -> dict:
     words, so it is never missing from Ideas; no levels and no alert (nothing is invented for it). T-3812 (owner 17 Nov
     2026, "options lane" is an internal word): its display name, and whether it can ever alert."""
     name = INDEX_LABELS.get(root, root)
-    return {"key": f"level:{root}", "band": WATCH, "group": "index_level", "label": root, "status": NOT_WATCHED,
+    return {"key": f"level:{root}", "band": INFO, "group": "index_level", "label": root, "status": NOT_WATCHED,   # T-4264: not watched, so not in the Watch count
             "numbers": [], "why": f"The index option alerts do not watch {name} yet, so no alert fires on it. It can "
                                   "alert once it is added to the indices they watch (a settings change).",
             "at": None, "kind": "level"}
@@ -669,7 +669,23 @@ def scanner_line(view: Any) -> dict | None:
         where = "at level" if distance <= 0 else f"{distance:.1f}% from level"
         names.append(f"{pick['symbol']} {pick['side']} {where}")
     text = "Next up: " + (" · ".join(names) if names else "nothing near its level yet")
-    return {"text": text, "scanned": int(_num(view.get("scanned")) or 0), "at": view["at"]}
+    return {"text": text, "scanned": int(_num(view.get("scanned")) or 0), "at": view["at"],
+            "ready": [r for r in (_getting_ready(p) for p in (view.get("shortlist") or [])[:NEXT_UP_SHOWN]) if r]}
+
+
+def _getting_ready(pick: Any) -> dict | None:
+    """T-3973: one shortlisted name as a quiet 'Getting ready' row: its side in plain words, the distance to its level and what
+    has to happen for the lane to fire (a 5-minute close beyond the level). A display row: never an alert, never a sound."""
+    if not isinstance(pick, dict) or not pick.get("symbol") or pick.get("side") not in ("CE", "PE"):
+        return None
+    distance, level = _num(pick.get("distance_pct")), price(pick.get("level"))
+    if distance is None:
+        return None
+    up = pick["side"] == "CE"
+    source = "the evening list's level" if pick.get("level_kind") == "list" else f"the previous day's {'high' if up else 'low'}"
+    return {"symbol": pick["symbol"], "side": "Up" if up else "Down", "distance_pct": round(distance, 2), "level": level,
+            "needs": (f"a 5-minute close {'above' if up else 'below'} {level} ({source})" if level
+                      else f"a 5-minute close {'above' if up else 'below'} its level")}
 
 
 def provisional_pick_row(symbol: str, live: dict, nxt: dict) -> dict:
@@ -687,7 +703,7 @@ def provisional_pick_row(symbol: str, live: dict, nxt: dict) -> dict:
 
 def changes_row(change: dict) -> dict:
     """Owner 11 Nov 2026: what the after-close list changed against the provisional one: added and dropped names."""
-    return {"key": "next:changes", "band": WATCH, "group": "pick", "label": "List changes", "idea_kind": "stock_options",
+    return {"key": "next:changes", "band": INFO, "group": "pick", "label": "List changes", "idea_kind": "stock_options",   # T-4264: a note on the list, not a name on it
             "side": None, "underlying": None, "underlying_kind": None,
             "status": f"Since {plain(change.get('provisional_at'))}" if change.get("provisional_at") else "Changes",
             "numbers": _numbers(("Added", ", ".join(map(str, change.get("added") or [])) or "none"),
@@ -797,6 +813,7 @@ def review_numbers(review: dict) -> tuple[list[dict], list[str]]:
         chance = f"{100 * _num(rec['odds_year']):.0f}% within {year_words}"
         lines = [f"In this stock's past, {int(_num(rec.get('reached_year')) or 0):,} of {int(_num(rec.get('starts')) or 0):,} "
                  f"days like today went on to reach the target within {year_words}.",
+                 "Neighbouring days share one path, so these are far fewer separate cases than the count.",   # T-4267
                  f"Rises this size took {_time_words(rec.get('median'), year) or 'an unknown time'} at the median; "
                  f"3 in 4 came within {_time_words(rec.get('p75'), year) or 'an unknown time'}."]
     elif rec.get("state") == "NOT_SEEN":
@@ -806,7 +823,7 @@ def review_numbers(review: dict) -> tuple[list[dict], list[str]]:
         lines = [f"How long such a rise takes: {plain(short['horizon'])}"] if short.get("horizon") else []
     if chance is None and short.get("odds"):
         chance = plain(short.get("odds"))
-    return _numbers(("Stop", stop_text), ("Target", target_text), ("Chance", chance)), lines
+    return _numbers(("Stop", stop_text), ("Target", target_text), ("How often in its past", chance)), lines   # T-4267: not a "Chance": the days overlap
 
 
 def review_row(review: dict) -> dict:
@@ -832,7 +849,8 @@ def review_row(review: dict) -> dict:
             "numbers": numbers,
             "why": plain("Research, not advice: " + "; ".join(str(r) for r in review.get("reasons") or []), WHY_MAX * 3)
             or None, "at": None, "kind": "review",
-            "lines": [plain(x, LINE_MAX) for x in (*lines, day and f"Reviewed after the close of {day}") if x],
+            # T-4266 (live review 20 Nov 2026: 'Not reviewed' beside 'Reviewed after the close of Thu 19 Nov'): only a review that was made says so
+            "lines": [plain(x, LINE_MAX) for x in (*lines, ok and day and f"Reviewed after the close of {day}") if x],
             "chips": [{"text": "Holding review", "tone": "info"}],
             "account": plain(review.get("account_label")) or None,
             "idea_kind": desk_view_kinds.STOCKS, "side": None, "underlying": symbol or None,

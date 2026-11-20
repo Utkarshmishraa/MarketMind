@@ -74,7 +74,7 @@ describe('M1 / T-2514 one Kite state behind the header, Health and Kite and acco
   it('the web keeps only the Kite words: no Kite state of its own', () => {
     expect(kiteWords.kiteValidUntil(IST('2026-10-08', '05:00:00'))).toBe('06:00 today');
     expect(kiteWords.kiteValidUntil(now)).toBe('06:00 tomorrow');
-    expect(Object.keys(kiteWords).sort()).toEqual(['KITE_TOKEN', 'kiteValidUntil']);   // old code: + kiteState
+    expect(Object.keys(kiteWords).sort()).toEqual(['KITE_TOKEN', 'kiteEndsBeforeOpen', 'kiteEndsWords', 'kiteValidUntil']);   // old code: + kiteState
   });
   it('every page says the same state for one served item', () => {
     const expired = {state: 'expired', level: 'act', words: 'Kite login needed: the token has expired'};
