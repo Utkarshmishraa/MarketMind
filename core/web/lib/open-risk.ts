@@ -33,6 +33,8 @@ export function openRiskTotal(riskDay: Served | null | undefined, {loading = fal
   const who = typeof riskDay.scope?.label === 'string' && riskDay.scope.label.trim() ? riskDay.scope.label.trim() : '';
   if (open === 0) return {text: who ? `${who}: no open trades` : 'No open trades', tone: 'info', state: 'none', open: 0, href};
   const count = `${who ? `${who}: ` : ''}${open ?? '?'} open`;
+  // T-4317 (live 20 Nov: the total omitted Account A's hedged futures without saying so): the title says whose legs it counts
+  const only = who ? ` Counts ${who} only; the other account's open legs are not in this total.` : '';
   // a leg without a stop has no loss at its stop: the total is not known, whatever the server summed (T-885 rule)
   const noStop = (legs || []).find((l: Served) => l && 'current_stop' in l && num(l.current_stop) === null);
   // committee review 13 Nov 2026 (action 2): never a blank. The server's floor (the legs it could measure) is shown as
@@ -55,7 +57,7 @@ export function openRiskTotal(riskDay: Served | null | undefined, {loading = fal
     return {text: `${count} · risk not known`, title: reason, tone: 'act', state: 'unavailable', open, href};
   }
   return {text: `${count} · ${kpiMoney(risk)} at stops`, open, risk, tone: risk > 0 ? 'crit' : 'info', state: 'ok', href,
-    title: 'If every open stop fills, from your entry, charges and slippage included. Open risk only, never P&L. Click: Trades by risk'};
+    title: `If every open stop fills, from your entry, charges and slippage included. Open risk only, never P&L.${only} Click: Trades by risk`};
 }
 
 const isSell = (p: Served | null | undefined): boolean => String(p?.side || '').toUpperCase() === 'SELL' || (num(p?.quantity) as number) < 0;
