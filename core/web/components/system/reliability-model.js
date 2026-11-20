@@ -162,7 +162,7 @@ export function memoryLines(body, now = Date.parse(rec(body).computed_at || '') 
   const sampled = s => {
     const at = Date.parse(s.at || '');
     if (!Number.isFinite(at) || now - at <= MEMORY_SAMPLE_OLD_MS) return '';
-    return ` (sampled ${istDateKey(s.at) !== istDateKey(new Date(now).toISOString()) ? `${istDateWeekday(s.at)} ` : ''}${istClock(s.at)})`;
+    return ` (not sampled since ${istDateKey(s.at) !== istDateKey(new Date(now).toISOString()) ? `${istDateWeekday(s.at)} ` : ''}${istClock(s.at)})`;
   };
   return Object.fromEntries(list(m.services).map(s => {
     const since = s.since_at ? `${istClock(s.since_at)}${day && istDateKey(s.since_at) !== day ? ` ${istDateWeekday(s.since_at)}` : ''}` : null;
