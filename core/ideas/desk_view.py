@@ -562,7 +562,7 @@ def not_recorded_row(root: str) -> dict:
     words, so it is never missing from Ideas; no levels and no alert (nothing is invented for it). T-3812 (owner 17 Nov
     2026, "options lane" is an internal word): its display name, and whether it can ever alert."""
     name = INDEX_LABELS.get(root, root)
-    return {"key": f"level:{root}", "band": WATCH, "group": "index_level", "label": root, "status": NOT_WATCHED,
+    return {"key": f"level:{root}", "band": INFO, "group": "index_level", "label": root, "status": NOT_WATCHED,   # T-4264: not watched, so not in the Watch count
             "numbers": [], "why": f"The index option alerts do not watch {name} yet, so no alert fires on it. It can "
                                   "alert once it is added to the indices they watch (a settings change).",
             "at": None, "kind": "level"}
@@ -703,7 +703,7 @@ def provisional_pick_row(symbol: str, live: dict, nxt: dict) -> dict:
 
 def changes_row(change: dict) -> dict:
     """Owner 11 Nov 2026: what the after-close list changed against the provisional one: added and dropped names."""
-    return {"key": "next:changes", "band": WATCH, "group": "pick", "label": "List changes", "idea_kind": "stock_options",
+    return {"key": "next:changes", "band": INFO, "group": "pick", "label": "List changes", "idea_kind": "stock_options",   # T-4264: a note on the list, not a name on it
             "side": None, "underlying": None, "underlying_kind": None,
             "status": f"Since {plain(change.get('provisional_at'))}" if change.get("provisional_at") else "Changes",
             "numbers": _numbers(("Added", ", ".join(map(str, change.get("added") or [])) or "none"),
