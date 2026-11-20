@@ -134,7 +134,6 @@ export function chartKpis({d, view, staleSeconds, loading = false, lines = null}
   // with its day, and the index's move tile says it is the last session's
   const sessionDay = s ? istDateWeekday(istDateKey(new Date(s.lastTime * 1000))) : '';
   const closedPrice = closed && last !== null;
-  // T-4311 item 2 (live 20 Nov, a Friday before the open: 'Volume today' for Thursday's candles): a closed chart names the day
   const volumeLabel = closedPrice && sessionDay ? `Volume ${sessionDay}` : 'Volume today';
   const index = Boolean(d?.indexSeries);
   return [

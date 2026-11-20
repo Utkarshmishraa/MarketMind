@@ -103,8 +103,6 @@ export function labelledLineIds(lines, last) {
   const personal = lines.filter(l => PERSONAL.has(l.group));
   const keep = new Set(personal.map(l => l.id ?? l.title));
   if (!Number.isFinite(Number(last))) return keep;
-  // T-4311 item 5 (live 20 Nov: '25514.30' tagged three times, as last price, session high and close): one axis tag per
-  // distinct price; the Levels list names every line that shares it
   const tagged = new Set(personal.map(l => Number(l.price).toFixed(2)));
   const nearest = lines.filter(l => !PERSONAL.has(l.group)).sort((a, b) => Math.abs(a.price - last) - Math.abs(b.price - last));
   let room = AXIS_LABELS;

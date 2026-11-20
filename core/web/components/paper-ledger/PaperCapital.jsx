@@ -14,8 +14,7 @@ import own from './PaperToday.module.css';
 import fig from '@/components/backtesting/BacktestScreens.module.css';
 
 /** What the table says, in one sentence: the result follows how many ideas a capital takes and what they cost, not the capital. */
-export const CAPITAL_READING = 'More capital lets the risk rule take more of the day’s ideas, so a bigger capital takes more losing ideas as well as winning ones: '
-  + 'read each row by how many ideas it took. “1 lot each” ignores the budget, so it changes only with the ideas the cash can pay for.';
+export const CAPITAL_READING = 'More capital takes more ideas, winners and losers alike: read each row by ideas taken.';
 const DEFAULT_CAPITAL = 100000;   // the owner's first real capital (config/paper_capital.yaml default_rupees)
 const col = (key, header, render, extra = {}) => ({key, header, label: typeof header === 'string' ? header : key, render, align: extra.align, ...extra});
 
