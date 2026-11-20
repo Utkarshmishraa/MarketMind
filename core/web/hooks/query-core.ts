@@ -43,7 +43,6 @@ export const QUERY_KEYS = {
   // Trades (owner 8 Nov 2026: its one view is hooks/useTradesView.ts) and Market insight (hooks/useMarketInsight.ts); the
   // positions are a dataset (DATASET keys below)
   personalTrade: (id: string, rev: string) => ['tracker-personal-trades', 'trade', id, rev] as const,   // T-2241: one closed trade's file
-  kitePositions: ['broker-kite-positions'] as const,
   contractFacts: ['ideas-contract-facts'] as const,
   insight: (path: string, params: Record<string, string | number | boolean | null> = {}) => ['market-insight', path, params] as const,
   // T-1254: Portfolio (hooks/usePortfolio.ts, useHoldings.ts)

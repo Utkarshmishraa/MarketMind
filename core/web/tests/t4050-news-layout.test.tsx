@@ -186,7 +186,7 @@ describe('News › Insights says something a trader can use (T-4050, T-3954)', (
     const bse = Object.fromEntries((cards.find((c) => c.id === 'name-BSE')?.rows || []).map((r: any) => [r.label, r.value]));
     expect(bse['What happened']).toBe('2 stories in 24 h: shareholding 2');
     expect(bse['Story labels']).toBe('tone not labelled yet · no lean (0 of 2)');
-    expect(bse['Price today']).toBe("-1.91 % from the open, below the day's average price · leans down (-2 of 2)");
+    expect(bse['Latest price']).toBe("-1.91 % from the open, below the day's average price · leans down (-2 of 2)");
   });
 
   it('the news flow uses the India filter words', () => {

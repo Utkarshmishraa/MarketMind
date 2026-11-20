@@ -30,7 +30,7 @@ const stories = [
   story('h', 'Rupee falls', [], '2026-10-30T05:30:00Z', {indiaImpact: [{channel: 'currency', interpretation: 'x'}]}),
   story('i', 'SBI holds rates', ['SBIN'], '2026-10-30T05:50:00Z', {indiaImpact: [{channel: 'rates', interpretation: 'y'}]}),
 ];
-const kite = {net: [{tradingsymbol: 'RELIANCE26NOVFUT', quantity: 250}, {tradingsymbol: 'NIFTY2511324500CE', quantity: 0}]};
+const kite = [{symbol: 'RELIANCE26NOVFUT', underlying: 'RELIANCE', qty: 250}, {symbol: 'NIFTY2511324500CE', underlying: 'NIFTY', qty: 0}];
 const holdings = [{symbol: 'INFY', quantity: 10, dayChangePct: -1.2}, {symbol: 'SBIN', quantity: 0}];
 const ideas = {ideas: [{payload: {contract: {underlying: 'HDFCBANK'}}}, {payload: {contract: {tradingsymbol: 'TATAMOTORS26NOV900CE'}}}]};
 const mine = {positions: positionSymbols(kite), holdings: holdingSymbols(holdings), ideas: ideaSymbols(ideas)};

@@ -27,10 +27,13 @@ describe('Ask: distances, a stop moved to cost, and hedge blocks', () => {
 
   it('a protection leg is a hedge block: no stop, no targets, units never mixed', () => {
     const got = lines(ownCard({subject: 'own', items: {positions: rows}}, NOW).blocks[2]);
-    expect(Object.keys(got)).toEqual(['Entry', 'Now', 'Protects', 'Cost', 'Worth now', 'Expiry', 'Pair stop']);
+    expect(Object.keys(got)).toEqual(['Entry', 'Now', 'Protects', 'Paid', 'Worth now', 'Expiry', 'Pair stop']);
     expect(got.Protects[0]).toBe('long NIFTY FUT protected by NIFTY JAN 25000 PE');
     expect(got['Pair stop']).toEqual(['24,810.00', "a level of the future it protects, not this option's price"]);
     expect(got.Expiry).toEqual(['28 trading days', '2027-01-28']);
+    // T-4314 (live review 20 Nov 2026: 'Cost +Rs 31,434.00'): a cost is not a plus; the change since is said apart
+    expect(got.Paid[0]).toBe('₹36,270.00');
+    expect(got['Worth now']).toEqual(['₹19,635.00', '−₹16,635.00 since you paid']);
   });
 
   // T-4297 (live review 20 Nov 2026: 'how are my open positions' showed no profit or loss)

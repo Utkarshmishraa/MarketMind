@@ -26,7 +26,7 @@ describe('AI settings rows', () => {
   it('the switch value is said once (the select shows it)', () => {
     const sw = all.find((r) => r.label === 'Hide AI for a demo');
     expect(sw.text).not.toContain('Off (AI shown)');
-    expect(sw.text).toContain('settings file');
+    expect(sw.text).toContain('the standard setting');   // T-4314: no 'settings file' on screen
   });
   it('values carry their unit; an unread value says its default in words', () => {
     expect(all.find((r) => r.key === 'rules.pullback_read_ai_limit_seconds').text).toBe('120 seconds');

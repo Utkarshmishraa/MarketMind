@@ -51,7 +51,7 @@ export function strategyKpis(workbench, risk, {loading = false} = {}) {
       change: worst?.what || '', reason: isNum(worst?.change) ? undefined : why || 'Not modelled yet', help: 'The worst stress scenario of the open legs, modelled; not a forecast.'},
     {id: 'margin', label: margins.length && accounts.length > 1 ? `Margin now · ${accountName(margins[0])}` : 'Margin now', value: margins.length ? kpiMoney(margins[0][1].margin) : null,
       change: others.join(' · '),
-      reason: margins.length ? undefined : why || 'Margin not read', help: 'Kite’s margin for the open legs of one account; accounts are never added together.'},
+      reason: margins.length ? undefined : why || 'Margin not read', help: 'Kite’s margin for the open legs of one account at the market price now; a card’s own Margin prices each leg at its entry price, so the two differ by the premium’s move since entry. Accounts are never added together.'},
   ];
 }
 import styles from './Strategies.module.css';

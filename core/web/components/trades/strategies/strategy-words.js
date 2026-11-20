@@ -121,7 +121,8 @@ export function whyUnknown(part, math) {
 export function marginWords(margin) {
   if (margin?.state === 'ok' && isNum(margin.final)) {
     const benefit = isNum(margin.benefit) && margin.benefit > 0 ? `; the legs together save ${exactMoney(margin.benefit)}` : '';
-    return {value: exactMoney(margin.final), note: `Kite's margin calculation${benefit}`};
+    // T-4271: the card prices each leg at its entry price; "Margin now" at the top is Kite's figure at the market price now
+    return {value: exactMoney(margin.final), note: `Kite's margin calculation with each leg at its entry price${benefit}`};
   }
   return {value: 'Not read', note: margin?.reason || 'not read'};
 }

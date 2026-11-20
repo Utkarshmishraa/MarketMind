@@ -28,7 +28,7 @@ describe('the live option-bar switches (owner only, no deploy)', () => {
     expect(bars.affects).toMatch(/Applies at once \(within a minute\), no deploy\./);
     const picks = rows.find(r => r.id === 'lease-picks');
     expect(picks).toMatchObject({name: 'Subscribe the fast pass\'s contracts', selected: 'on', state: 'on', choices: ['on', 'off']});
-    expect(picks.value).toBe('On · the value in the settings file; you have not changed it here');
+    expect(picks.value).toBe('On · the standard setting; you have not changed it');
     expect(picks.affects).toMatch(/Applies at once \(within a minute\), no deploy\./);
   });
   it('an unreadable endpoint is read-only and says so (never a guessed value)', () => {

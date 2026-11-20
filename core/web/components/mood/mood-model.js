@@ -111,8 +111,10 @@ export function classEffectRows(mood) {
       : `Not enough data: ${e.events} of ${e.min_events} events recorded`}));
 }
 
-/** The extracted facts of one name: each record's words, 'unknown' where the document did not say, and its link. */
+/** The extracted facts of one name: each record's words, a plain "no figures taken from it" where the document gave none
+ *  (T-4312: no 'none:' / 'unknown' code words), and its link. A record with no kind is its title alone. */
+const NO_KIND = new Set(['', 'none', 'unknown']);
 export function extractedRows(entry) {
-  return (entry?.items || []).map(x => ({label: `${classWords(x.kind)}${x.title ? `: ${x.title}` : ''}`,
-    value: Object.entries(x.facts || {}).map(([k, v]) => `${classWords(k)} ${v}`).join(', ') || 'unknown', url: x.url || null}));
+  return (entry?.items || []).map(x => ({label: NO_KIND.has(String(x.kind || '').toLowerCase()) ? (x.title || 'A story') : `${classWords(x.kind)}${x.title ? `: ${x.title}` : ''}`,
+    value: Object.entries(x.facts || {}).map(([k, v]) => `${classWords(k)} ${v}`).join(', ') || 'no figures taken from it', url: x.url || null}));
 }

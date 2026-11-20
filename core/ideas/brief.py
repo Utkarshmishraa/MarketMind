@@ -88,7 +88,10 @@ def premarket_lines(plan: dict, names: dict[str, str]) -> list[dict]:
                            as_of=plan.get("as_of")))
     ban = calendar.get("fno_ban")
     if isinstance(ban, list):
-        lines.append(_line(session, PREMARKET, "ban", f"{len(ban)} names are in the F&O ban list" if ban else "No name is in the F&O ban list",
+        named = ", ".join(sorted({str(n).strip() for n in ban if isinstance(n, str) and n.strip()}))
+        # T-4307 (3): "1 name is in the F&O ban list: SAIL" (the grammar of the count, and the names)
+        words = f"{len(ban)} name{' is' if len(ban) == 1 else 's are'} in the F&O ban list" + (f": {named}" if named else "")
+        lines.append(_line(session, PREMARKET, "ban", words if ban else "No name is in the F&O ban list",
                            facts={"count": len(ban)}, source=calendar.get("fno_ban_label") or "the F&O ban list", as_of=plan.get("as_of")))
     yesterday = plan.get("yesterday") or {}
     counts = yesterday.get("counts") or {}
