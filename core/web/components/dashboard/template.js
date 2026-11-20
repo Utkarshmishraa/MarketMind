@@ -73,7 +73,7 @@ function openingGap(view) {
   // labelled an estimate; the real gap replaces it once a current-day price arrives
   const est = view.gift && view.gift.status === 'OK' && isNum(view.gift.implied_gap_pct) ? n(view.gift.implied_gap_pct) : null;
   if (!isNum(g.value) && est !== null && BEFORE_OPEN.has(view.phase?.id)) {
-    return {value: `about ${signedNumber(est, 1, '%')}`, unit: '', change: 'GIFT NIFTY, an estimate', state: 'info', label: 'Expected opening gap'};
+    return {value: `about ${signedNumber(est, 1, '%')}`, unit: '', change: 'GIFT NIFTY estimate, against the NSE NIFTY close', state: 'info', label: 'Expected opening gap'};
   }
   if (!isNum(g.value)) return {value: null, reason: withoutUnavailable(g.text || 'not known')};
   const pre = g.basis === 'indicative_preopen';

@@ -265,7 +265,7 @@ export function giftView(g) {
   // market-data 5 Nov: the change is only ever since GIFT's price at the last NSE close (Kite's previous close is never
   // the reference; with no read at that close no change and `reference_reason` says why); outside GIFT's own hours the
   // value is CLOSED with `closed_text` ('GIFT closed until 06:30')
-  const since = 'change since the last NSE close';
+  const since = "change since the last NSE close (GIFT's own move, not against the NIFTY close)";
   const when = live ? (live.state === 'LIVE' ? `live ${at} IST`
     : live.state === 'CLOSED' && live.closed_text ? `${live.closed_text} · last trade ${at} IST` : `last trade ${at} IST`)
     : `recorded ${at} IST`;
