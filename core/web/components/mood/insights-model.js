@@ -66,7 +66,7 @@ export function companyRows(f) {
     rows.push({key: 'lean', label: 'Story labels', value: `${f.tone} · ${f.newsLean}`});
     if (f.newsSource) rows.push({key: 'source', label: 'Source', value: `${f.newsSource}${f.when ? `, ${f.when}` : ''}`});
   }
-  if (f.price) rows.push({key: 'price', label: 'Price today', value: f.price});
+  if (f.price) rows.push({key: 'price', label: 'Latest price', value: f.price});
   if (f.against) rows.push({key: 'against', label: 'Against', value: f.against});
   return rows;
 }
