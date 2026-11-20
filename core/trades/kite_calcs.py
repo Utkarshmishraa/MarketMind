@@ -352,8 +352,8 @@ def margin_block(body: dict, pair: bool = True) -> dict:
             f"; each leg alone adds up to {_fmt_rupees(initial, signed=False)}, so holding them together saves "
             f"{_fmt_rupees(benefit, signed=False)}" if benefit is not None and benefit > 0 else "")
     return {"state": "ok", "margin": final, "without_hedge": initial, "benefit": benefit, "line": line,
-            "basis": f"Kite's basket margin calculation of {'the pair' if pair else 'these legs'} (a calculation; "
-                     "nothing is ordered)",
+            "basis": f"Kite's basket margin calculation of {'the pair' if pair else 'these legs'} at the market price now "
+                     "(a calculation; nothing is ordered)",
             "note": MARGIN_NOTE, "fetched_at": body.get("fetched_at")}
 
 
@@ -396,7 +396,11 @@ class BasketMargins:
     def _refresh(self, key: tuple) -> None:
         try:
             account, pair, *legs = key
-            value = self._read(legs, account, pair)
+            try:
+                value = self._read(legs, account, pair)
+            except Exception as exc:  # noqa: BLE001 - T-4271: a read that fails is said "not read", never "being read" for good
+                log.warning("kite_calcs_basket_failed error=%s", type(exc).__name__)
+                value = not_read(why_not(None, None))
             with self._lock:
                 old = self._kept.get(key)
                 self._kept[key] = (self.clock(), value)
