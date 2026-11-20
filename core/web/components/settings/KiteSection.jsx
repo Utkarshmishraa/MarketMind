@@ -216,8 +216,8 @@ export function kiteRows(state, status) {
   return [
     {key: 'session', label: 'Session', value: state.short || state.tag, level: LEVEL[state.tone] || 'watch', testId: 'kite-session',
       sentence: [state.line, state.banner].filter(Boolean).join(' ')},
-    {key: 'key', label: 'API key', value: hint ? `${hint.slice(0, 4)}····` : saved ? 'Saved' : 'None saved',
-      sentence: saved && !hint ? 'API key: saved on this machine (its first letters are not reported).' : `API key: ${keyHintText(status?.apiKeyHint)}.`},
+    {key: 'key', label: 'API key', value: saved ? 'Saved' : 'None saved',
+      sentence: saved ? 'API key: saved on this machine (no characters of it are shown).' : `API key: ${keyHintText(status?.apiKeyHint)}.`},
     ...(status?.userId ? [{key: 'user', label: 'User', value: String(status.userId), sentence: `Kite user ${status.userId}.`}] : []),
     {key: 'ends', label: 'A login ends', value: `${KITE_TOKEN.expiresAt} next day`, title: 'When a Kite session ends',
       detail: <p className={styles.note}>Session expiry: {KITE_TOKEN.expiresAt} IST the next day (<a href={KITE_TOKEN.url} target="_blank" rel="noopener noreferrer">{KITE_TOKEN.source}</a>, read {KITE_TOKEN.read}).</p>},
