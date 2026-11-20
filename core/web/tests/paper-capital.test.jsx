@@ -67,6 +67,8 @@ describe('paper capital card', () => {
     expect(html).toContain('Risk per trade ₹500');   // the sentences are in the popup: the face stays glance rows (T-2532)
     const detail = renderToStaticMarkup(out.detail);
     expect(detail).toContain('90 of 100 ideas risk more in one lot');
+    expect(detail).toContain('data-testid="paper-capital-reading"');   // T-4313 item 5: one sentence on what the table says
+    expect(detail).toContain('read each row by how many ideas it took');
     expect(detail).not.toMatch(/NOT_AFFORDABLE|HEAT_CAP/);
     expect(html).not.toMatch(/NOT_AFFORDABLE|HEAT_CAP|T-\d/);
   });
