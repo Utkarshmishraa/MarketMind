@@ -1070,6 +1070,22 @@ def trading_sessions_to_expiry(day: date, expiry: date, schedule: Schedule | Non
     return sessions_between(day, expiry, holidays, schedule)
 
 
+def countdown_day(now: datetime) -> date:
+    """T-4269 (live review 20 Nov 2026: Trades "Expires in 1 session", Strategies "in 2 sessions" for one expiry, read at
+    04:05 IST before the open): the ONE "today" of every expiry countdown. It is the IST calendar date of the clock, from
+    its midnight: the countdown does not change when the market opens, and a pre-open morning counts like the session
+    that follows it (today is not counted; the next session is day 1 once today has passed). A weekend or holiday date
+    is not a session, so the next session is day 1 from it. Strategies had counted from ``session_of`` (the LAST session
+    day until the pre-open began), one more than Trades and System."""
+    return (now.astimezone(IST) if now.tzinfo else now.replace(tzinfo=IST)).date()
+
+
+def sessions_left(now: datetime, expiry: date, schedule: Schedule | None = None, holidays: dict | set | None = None) -> int:
+    """T-4269: sessions left to ``expiry`` as every screen counts them (``trading_sessions_to_expiry`` from
+    ``countdown_day(now)``: today not counted, the expiry day counted; 0 on or after the expiry day)."""
+    return trading_sessions_to_expiry(countdown_day(now), expiry, schedule, holidays)
+
+
 def sessions_between(start: date, end: date, closed=None, schedule: Schedule | None = None) -> int:
     """The days d with ``start < d <= end`` that ``may_be_session`` counts (the one session-COUNT rule): the entry day
     is not counted, the end day is. ``closed`` as in ``may_be_session`` (a set of ISO dates or year -> ISO dates).

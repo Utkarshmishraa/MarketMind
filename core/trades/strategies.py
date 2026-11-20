@@ -204,7 +204,7 @@ ENDED_STATUSES = ("CLOSED", "EXPIRED", "SETTLED", DISSOLVED)
 
 
 def _forward_day(now: datetime) -> date:
-    return shared.session.session_of(now) or now.astimezone(shared.session.IST).date()
+    return shared.session.countdown_day(now)   # T-4269: the same "today" as the Trades card's sessions left
 
 
 def _rows_of(parent: dict, legs: list[dict]) -> list[dict]:

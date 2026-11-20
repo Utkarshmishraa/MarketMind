@@ -579,7 +579,7 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
     if isinstance(expiry, date):
         out["dte_calendar"] = (expiry - today).days
         # T-2107 / T-2849: the one sessions-to-expiry count (today not counted, the expiry day counted)
-        out["dte_trading"] = shared.session.trading_sessions_to_expiry(today, expiry, holidays=holiday_set)
+        out["dte_trading"] = shared.session.sessions_left(now, expiry, holidays=holiday_set)   # T-4269: the one countdown day
         out["expires_today"] = expiry == today
         if out["expires_today"]:
             out["expiry_note"] = ("EXPIRES TODAY: time value is zero at expiry; holding a bought option to expiry in "
