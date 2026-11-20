@@ -137,7 +137,7 @@ function switchRows(switches: Served | null | undefined): ControlRow[] {
     const word = (v: unknown): string => labels[choiceOf(v)] || 'not set';
     const changed = sw?.set_at
       ? ` · changed ${String(sw.set_at).slice(0, 16).replace('T', ' ')} UTC by ${sw.set_by || 'the owner'}${sw.previous != null ? ` (was ${word(sw.previous)})` : ''}`
-      : ' · the value in the settings file; you have not changed it here';
+      : ' · the standard setting; you have not changed it';
     return {
       id, name: title, state: !sw ? 'unknown' : current === 'off' || current === 'kite_history' ? 'off' : 'on',
       value: sw ? `${word(sw.value)}${changed}` : switches === null ? 'not reported (ideas service unreachable)' : 'checking…',

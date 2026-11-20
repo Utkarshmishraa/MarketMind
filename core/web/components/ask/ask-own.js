@@ -3,6 +3,7 @@
 // page's open row, core/trades/view_parts.py open_row, read by the ideas service's Ask facts) or the idea store's, said
 // with the Trades page's own formatters (components/trades/trades-words.js); nothing is computed here. Pure: no DOM,
 // no fetch. Decision support only: nothing here places, changes or approves an order.
+import {exactMoney} from '@/lib/ui-core/money.js';
 import {amount, changePct, DASH, keepText, price, shortContract, whenText} from '@/components/trades/trades-words';
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -27,8 +28,10 @@ export function gapText(d) {
 export function hedgeLines(h) {
   return [
     line('Protects', h.protects || 'the position it hedges', isNum(h.covered_at) ? `covers ${h.covered_side || ''} ${price(h.covered_at)}`.replace(/\s+/g, ' ') : null),
-    ...(isNum(h.cost) ? [line('Cost', amount(h.cost))] : []),
-    ...(isNum(h.worth_now) ? [line('Worth now', amount(h.worth_now))] : []),
+    // T-4314 (2): what was paid and what it is worth are amounts, never signed (a cost is not a plus); the change since is said apart
+    ...(isNum(h.cost) ? [line('Paid', exactMoney(Math.abs(h.cost)))] : []),
+    ...(isNum(h.worth_now) ? [line('Worth now', exactMoney(Math.abs(h.worth_now)),
+      isNum(h.cost) ? `${amount(Math.abs(h.worth_now) - Math.abs(h.cost))} since you paid` : null)] : []),
     ...(isNum(h.days_to_expiry) ? [line('Expiry', `${h.days_to_expiry} trading days`, h.expiry || null)] : []),
     ...(isNum(h.future_stop_level) ? [line('Pair stop', price(h.future_stop_level), "a level of the future it protects, not this option's price")] : []),
   ];

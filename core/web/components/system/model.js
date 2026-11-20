@@ -27,7 +27,7 @@ export function settingValue(row) {
     const fallback = row?.default;
     if (fallback !== null && fallback !== undefined && fallback !== '') {
       const shown = row?.unit === '0 or 1' ? (String(fallback) === '1' ? 'On' : 'Off') : withUnit(displayWords(String(fallback)), row?.unit);
-      return {text: `${shown} by default (the settings file does not set it)`, lines: null, title: ''};
+      return {text: `${shown} by default (you have not changed it)`, lines: null, title: ''};
     }
     return {text: row?.origin === 'missing from file' ? 'Missing from its settings file' : 'Not set · no default is recorded for it', lines: null, title: ''};
   }
