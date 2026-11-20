@@ -26,7 +26,7 @@ describe('Research › Jump risk', () => {
     const rows = tableRows(F.jump);
     expect(rows.map(r => r.name)).toEqual(['NIFTY 50', 'RELIANCE', 'TINY']);
     expect(rows[0]).toMatchObject({segment: 'Index', enough: true, sample: '250 returns'});
-    expect(rows[0].worstGap).toBeLessThan(-8);
+    expect(rows[0].worstGap).toBeLessThanOrEqual(-8);   // 20 Nov 2026: the worst gap is a simple percent move now (it was a log return shown as %), the fixture's is exactly -8.0
     expect(rows[2]).toMatchObject({enough: false, jumpShare: null, sample: 'Not enough data (59 of 120 returns)'});
   });
 
