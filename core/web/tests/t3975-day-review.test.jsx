@@ -3,7 +3,7 @@
 // the page had no such tab.
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
-import {DayReviewBoard, DayTable, YourTrades, happenedLine, inOutTimes, levelsLine, stripKpis, tableQuery, yourTradesOf} from '../components/trades/strategies/DayReview';
+import {DayReviewBoard, DayTable, YourTrades, happenedLine, inOutTimes, ruleLabel, levelsLine, stripKpis, tableQuery, yourTradesOf} from '../components/trades/strategies/DayReview';
 import {PAGE_TABS, pageTabs} from '../components/shell/nav.js';
 
 const CODE = /\bT-\d|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/;
@@ -69,6 +69,11 @@ describe('Trades > Day review', () => {
   it('says so while loading and when the read failed', () => {
     expect(render(<DayReviewBoard table={null} loading />)).toContain('day-loading');
     expect(text(render(<DayReviewBoard table={null} error="no answer" />))).toMatch(/could not be read: no answer/);
+  });
+  it('T-4309 item 5: a rule key shows its trader name, never the code-style id', () => {
+    expect(ruleLabel('Scenario - scenario s2a')).toBe('Scenario - Pullback short in a rising market');
+    expect(ruleLabel('Rule not stored')).toBe('Rule not stored');
+    expect(ruleLabel('Intraday 44ema pullback')).not.toMatch(/44ema/);
   });
   it('builds the query with only what is set', () => {
     expect(tableQuery({})).toBe('');

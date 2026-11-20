@@ -12,6 +12,7 @@ import {Chip, DataTable, PageLayout} from '@/components/ui';
 import {getJson} from '@/lib/get-json';
 import {ideasBaseUrl} from '@/lib/backend-transport';
 import {istClock, istDateWeekday} from '@/lib/ist-format';
+import {familyName} from '@/lib/plain-words';
 import {useTradesView} from '@/hooks/useTradesView';
 import {useAccountChoice} from '@/lib/account-choice';
 import {DASH, amount, price, shortContract, tone} from '../trades-words';
@@ -111,10 +112,20 @@ export function YourTrades({rows}) {
   return <DataTable columns={cols} rows={rows} rowKey={r => r.id} label="Your trades of the day" />;
 }
 
+/** T-4309 item 5 (live 20 Nov: 'Scenario - scenario s2a', 'My ema 9 20 30 breakout' in the Rule filter): a rule key shows the
+ *  trader name of the lib/plain-words map (its part after the last ' - ' or ' · '); the key itself stays the filter value. */
+export function ruleLabel(key) {
+  const text = String(key ?? '');
+  const at = Math.max(text.lastIndexOf(' - '), text.lastIndexOf(' · '));
+  const head = at > 0 ? text.slice(0, at + 3) : '', tail = at > 0 ? text.slice(at + 3) : text;
+  const named = familyName(tail);
+  return named ? `${head}${named}` : text;
+}
+
 function ByGroup({title, groups}) {
   const rows = Object.entries(groups || {}).map(([name, g]) => ({name, ...g}));
   if (!rows.length) return null;
-  const cols = [{key: 'name', header: title, label: title, render: r => <b>{r.name}</b>},
+  const cols = [{key: 'name', header: title, label: title, render: r => <b>{title === 'Rule' ? ruleLabel(r.name) : r.name}</b>},
     {key: 'ideas', header: 'Ideas', label: 'Ideas', align: 'end', render: r => `${r.ideas} · ${r.alerted} alerted`},
     {key: 'worked', header: 'Worked', label: 'Worked', align: 'end', render: r => `${shareText(r.worked_pct)}${ofDecided(r)}${undecidedText(r)}`},
     {key: 'failed', header: 'Failed', label: 'Failed', align: 'end', render: r => `${shareText(r.failed_pct)}${ofDecided(r)}`},
@@ -137,7 +148,7 @@ function Filters({table, value, onChange}) {
       <option value="">All</option>{options.map(([v, w]) => <option key={v} value={v}>{w}</option>)}</select></label>;
   return <p data-testid="day-filters">
     {select('kind', 'Kind', Object.keys(s.by_kind || {}).map(k => [k, k]))}{' '}
-    {select('rule', 'Rule', Object.keys(s.by_rule || {}).map(k => [k, k]))}{' '}
+    {select('rule', 'Rule', Object.keys(s.by_rule || {}).map(k => [k, ruleLabel(k)]))}{' '}
     {select('verdict', 'Verdict', Object.entries(table?.verdicts || {}))}
   </p>;
 }
