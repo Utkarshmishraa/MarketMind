@@ -59,6 +59,8 @@ export function sectorCoverageText(view) {
 // UI spec HO2 (16 Nov: one sentence per stock, "· total −₹13,017.15 · down 20.3% from cost, down 4.1% today, 3rd largest
 // holding Ask about …"): the holdings to look at are one table (Stock · Today · Total · From cost · Size), biggest loss first.
 export const HOLDING_COLUMNS = Object.freeze(['Stock', 'Today', 'Total', 'From cost', 'Size', 'Ask AI']);
+/** T-4309 item 6 (live 20 Nov: the Size column read '11th' and '2nd' with no meaning): the rank says what it ranks. */
+export const sizeWords = n => (n ? `${ordinalOf(n)} largest` : '—');
 const ordinalOf = n => (n ? `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({1: 'st', 2: 'nd', 3: 'rd'})[n % 10] || 'th'}` : '—');
 /** The rows biggest loss first (a holding with no P&L last). */
 export const byLoss = rows => [...rows].sort((a, b) => (typeof a.pnl === 'number' ? a.pnl : Infinity) - (typeof b.pnl === 'number' ? b.pnl : Infinity));
@@ -70,7 +72,7 @@ const holdingColumns = showRupees => [
   {key: 'today', header: 'Today', align: 'end', render: h => h.dayChangeText || '—'},
   {key: 'total', header: 'Total', align: 'end', render: h => (showRupees && h.pnl != null ? exactMoney(h.pnl, {sign: true}) : '—')},
   {key: 'cost', header: 'From cost', align: 'end', render: h => (typeof h.pnlPct === 'number' ? signedNumber(h.pnlPct, 1, '%') : '—')},
-  {key: 'size', header: 'Size', align: 'end', render: h => <span title={h.sizeRank ? `${ordinalOf(h.sizeRank)} largest holding` : undefined}>{ordinalOf(h.sizeRank)}</span>},
+  {key: 'size', header: 'Size', align: 'end', render: h => <span title={h.sizeRank ? `${ordinalOf(h.sizeRank)} largest holding` : undefined}>{sizeWords(h.sizeRank)}</span>},
   {key: 'ask', header: <>Ask AI <AiLabel /></>, label: 'Ask AI', render: h => <AskAbout symbol={h.symbol} className="ui-chip" />},   // T-2458
 ];
 
