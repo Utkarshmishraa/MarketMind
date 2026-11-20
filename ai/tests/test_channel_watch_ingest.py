@@ -48,6 +48,13 @@ def test_inside_the_window_a_new_post_goes_through_the_whole_chain(on, clock, tm
     assert store.trades_of(conn, "2026-11-19")[0]["evidence"]["contract"]["tradingsymbol"] == "NIFTY26NOV23200CE"
 
 
+def test_the_outside_the_window_line_is_in_plain_words():
+    """T-4308 item 2 (live 20 Nov): 'Outside the watch window' was unexplained jargon on the Ideas card."""
+    said = ingest.STATES["OUTSIDE_WINDOW"]
+    assert said == "The channel watch is off outside market hours: nothing is read."
+    assert "window" not in said
+
+
 def test_outside_the_window_the_post_is_kept_raw_as_a_late_read_and_never_processed(on, clock, tmp_path):
     now = [s.at(9, 10)]
     rt = runtime(clock, tmp_path, now)

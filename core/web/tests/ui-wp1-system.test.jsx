@@ -46,6 +46,7 @@ describe('K2 / K3 / K5: one source for the saved key; setup folds once logged in
     const state = {short: 'Logged in', tone: 'ok', line: ''};
     const rows = kiteRows(state, {hasApiKey: true, apiKeyHint: null});
     expect(rows.find(r => r.key === 'key').value).toBe('Saved');
+    expect(kiteRows(state, {hasApiKey: true, apiKeyHint: 'ctoz…'}).find(r => r.key === 'key').value).toBe('Saved');   // T-4315: never key characters
     expect(rows.some(r => r.key === 'user')).toBe(false);
     expect(kiteRows(state, {hasApiKey: false}).find(r => r.key === 'key').value).toBe('None saved');
   });

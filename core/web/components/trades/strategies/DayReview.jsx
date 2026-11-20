@@ -12,6 +12,7 @@ import {Chip, DataTable, PageLayout} from '@/components/ui';
 import {getJson} from '@/lib/get-json';
 import {ideasBaseUrl} from '@/lib/backend-transport';
 import {istClock, istDateWeekday} from '@/lib/ist-format';
+import {familyName} from '@/lib/plain-words';
 import {useTradesView} from '@/hooks/useTradesView';
 import {useAccountChoice} from '@/lib/account-choice';
 import {DASH, amount, price, shortContract, tone} from '../trades-words';
@@ -64,7 +65,7 @@ export function happenedLine(r) {
 }
 
 const COLUMNS = [
-  {key: 'name', header: 'Idea', label: 'Idea', render: r => <><b data-testid="day-name">{r.name}</b> <small>{r.kind}</small>
+  {key: 'name', header: 'Idea', label: 'Idea', render: r => <><b data-testid="day-name">{shortContract(r.name)}</b> <small>{r.kind}</small>
     <div><small>{r.rule}</small></div></>},
   {key: 'when', header: 'Signal and alert', label: 'Signal and alert', render: r => <>{r.signal_at ? `signal ${istClock(r.signal_at)}` : DASH}
     <div><small>{r.alerted && r.alert_at ? `alerted ${istClock(r.alert_at)}${lag(r.alert_lag_seconds) ? `, ${lag(r.alert_lag_seconds)}` : ''}` : r.state}</small></div></>},
@@ -93,19 +94,38 @@ export function yourTradesOf(view, session) {
   return rows.filter(r => r.day === session);
 }
 
+/** T-4309 item 4 (live 20 Nov: '14:06-09:29' read as exit before entry for a trade entered the day before): when the trade
+ *  was entered on another day than it left, each time carries its weekday ('Wed 14:06 – Thu 09:29'). */
+export function inOutTimes(entryAt, exitAt) {
+  const from = istClock(entryAt), to = istClock(exitAt);
+  const a = istDateWeekday(entryAt), b = istDateWeekday(exitAt);
+  if (a && b && a !== b) return `${a.split(' ')[0]} ${from} – ${b.split(' ')[0]} ${to}`;
+  return `${from}–${to}`;
+}
+
 export function YourTrades({rows}) {
   if (!rows.length) return <p className="ui-state" data-testid="day-no-trades">You closed no trade this day.</p>;
   const cols = [{key: 'name', header: 'Trade', label: 'Trade', render: r => <a href={`/trades?trade=${encodeURIComponent(r.id)}`} data-testid="day-your-trade"><b>{shortContract(r.name)}</b></a>},
-    {key: 'inout', header: 'In and out', label: 'In and out', render: r => `${price(r.entry)} → ${price(r.exit)}${r.entry_at ? ` · ${istClock(r.entry_at)}–${istClock(r.exit_at)}` : ''}`},
+    {key: 'inout', header: 'In and out', label: 'In and out', render: r => `${price(r.entry)} → ${price(r.exit)}${r.entry_at ? ` · ${inOutTimes(r.entry_at, r.exit_at)}` : ''}`},
     {key: 'net', header: 'Net after charges', label: 'Net after charges', align: 'end', render: r => <span className={styles.num} data-tone={tone(r.net)}>{amount(r.net)}</span>},
     {key: 'word', header: 'Result', label: 'Result', render: r => r.word}];
   return <DataTable columns={cols} rows={rows} rowKey={r => r.id} label="Your trades of the day" />;
 }
 
+/** T-4309 item 5 (live 20 Nov: 'Scenario - scenario s2a', 'My ema 9 20 30 breakout' in the Rule filter): a rule key shows the
+ *  trader name of the lib/plain-words map (its part after the last ' - ' or ' · '); the key itself stays the filter value. */
+export function ruleLabel(key) {
+  const text = String(key ?? '');
+  const at = Math.max(text.lastIndexOf(' - '), text.lastIndexOf(' · '));
+  const head = at > 0 ? text.slice(0, at + 3) : '', tail = at > 0 ? text.slice(at + 3) : text;
+  const named = familyName(tail);
+  return named ? `${head}${named}` : text;
+}
+
 function ByGroup({title, groups}) {
   const rows = Object.entries(groups || {}).map(([name, g]) => ({name, ...g}));
   if (!rows.length) return null;
-  const cols = [{key: 'name', header: title, label: title, render: r => <b>{r.name}</b>},
+  const cols = [{key: 'name', header: title, label: title, render: r => <b>{title === 'Rule' ? ruleLabel(r.name) : r.name}</b>},
     {key: 'ideas', header: 'Ideas', label: 'Ideas', align: 'end', render: r => `${r.ideas} · ${r.alerted} alerted`},
     {key: 'worked', header: 'Worked', label: 'Worked', align: 'end', render: r => `${shareText(r.worked_pct)}${ofDecided(r)}${undecidedText(r)}`},
     {key: 'failed', header: 'Failed', label: 'Failed', align: 'end', render: r => `${shareText(r.failed_pct)}${ofDecided(r)}`},
@@ -128,7 +148,7 @@ function Filters({table, value, onChange}) {
       <option value="">All</option>{options.map(([v, w]) => <option key={v} value={v}>{w}</option>)}</select></label>;
   return <p data-testid="day-filters">
     {select('kind', 'Kind', Object.keys(s.by_kind || {}).map(k => [k, k]))}{' '}
-    {select('rule', 'Rule', Object.keys(s.by_rule || {}).map(k => [k, k]))}{' '}
+    {select('rule', 'Rule', Object.keys(s.by_rule || {}).map(k => [k, ruleLabel(k)]))}{' '}
     {select('verdict', 'Verdict', Object.entries(table?.verdicts || {}))}
   </p>;
 }

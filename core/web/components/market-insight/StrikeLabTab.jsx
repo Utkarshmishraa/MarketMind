@@ -105,6 +105,9 @@ export function StrikeLabView(p) {
         </div>
         {cols[0]?.live?.data?.buildup_materiality || cols[0]?.timeline?.data?.buildup_materiality ? (() => {
           const mt = cols[0].live?.data?.buildup_materiality || cols[0].timeline?.data?.buildup_materiality;
+          // T-4310 item 4 (live 20 Nov: 'price change >= 0.00% and OI change >= 0.00%' so every strike was classed): a zero floor is said as none
+          const noFloor = !(Number(mt.min_price_change_pct) > 0) && !(Number(mt.min_oi_change_pct) > 0);
+          if (noFloor) return <p className={s.caveat} data-testid="lab-no-floor">No floor: any price or open-interest move, however small, is classed by its direction (<span title={mt.source || undefined}>set so in the settings</span>), so almost every strike gets a class. Change since the first snapshot of the session.</p>;
           return <p className={s.caveat}>Class threshold: price change ≥ {fixed(mt.min_price_change_pct, 2)}% and OI change ≥ {fixed(mt.min_oi_change_pct, 2)}% (<span title={mt.source || undefined}>fixed floors from the settings</span>). Change since the first snapshot of the session.</p>;
         })() : null}
       </Panel>

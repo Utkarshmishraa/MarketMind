@@ -262,3 +262,26 @@ def contract_name(tradingsymbol: Any, underlying: Any = None, display: Any = Non
     parsed = parse_tradingsymbol(symbol, str(underlying or "") or None)
     return (trader_name(kite_display_name(parsed["underlying"], None, None, None, symbol))
             if parsed else symbol)
+
+
+_SHORT_WEEKLY = re.compile(r"^(.+?) (\d{1,2})(?:st|nd|rd|th) w ([A-Z]{3}) (\d+(?:\.\d+)?) (CE|PE)\b(.*)$")
+_SHORT_MONTHLY = re.compile(r"^(.+?) ([A-Z]{3}) (\d+(?:\.\d+)?) (CE|PE)\b(.*)$")
+_SHORT_FUTURE = re.compile(r"^(.+?) ([A-Z]{3}) FUT$")
+_SIDE_WORD = {"CE": "Call", "PE": "Put"}
+
+
+def short_contract(name: Any) -> str:
+    """T-4309 (live 20 Nov 2026: Portfolio risk said 'NIFTY NOV 25400 CE' while the Trades list said 'NIFTY Nov 25400
+    Call'): the one short contract wording, the same as the web's shortContract / contractWords
+    (components/trades/trades-words.js): 'NIFTY 17th w NOV 25200 CE' -> 'NIFTY 17 Nov 25200 Call', 'NIFTY NOV 25200 PE' ->
+    'NIFTY Nov 25200 Put', 'NIFTY JAN FUT' -> 'NIFTY Jan future'. Anything else is returned unchanged. Pure."""
+    text = str(name or "")
+    cap = str.capitalize
+    w = _SHORT_WEEKLY.match(text)
+    if w:
+        return f"{w[1]} {int(w[2])} {cap(w[3])} {w[4]} {_SIDE_WORD[w[5]]}{w[6]}"
+    m = _SHORT_MONTHLY.match(text)
+    if m:
+        return f"{m[1]} {cap(m[2])} {m[3]} {_SIDE_WORD[m[4]]}{m[5]}"
+    f = _SHORT_FUTURE.match(text)
+    return f"{f[1]} {cap(f[2])} future" if f else text

@@ -31,7 +31,7 @@ describe('T-3809 System page truth', () => {
       {service: 'ideas', now_mb: 300, limit_mb: 4096, at: '2026-11-17T03:10:00Z', day_start_mb: 300, day_start_at: '2026-11-17T03:10:00Z',
         since_start_mb: 0, since_at: '2026-11-17T03:10:00Z', started_at: '2026-11-17T03:09:00Z', level: 'info', why: []}]}]};
     const lines = memoryLines(body);
-    expect(lines.jobs.value).toMatch(/\(sampled Mon 16 Nov 23:51\)$/);
+    expect(lines.jobs.value).toMatch(/\(not sampled since Mon 16 Nov 23:51\)$/);
     expect(lines.jobs.started).toBeNull();
     expect(lines.ideas.value).not.toMatch(/sampled/);
     expect(lines.ideas.started).toBe('2026-11-17T03:09:00Z');

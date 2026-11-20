@@ -76,6 +76,10 @@ export const specialSession = (schedule, iso) => schedule?.session_days?.special
 
 /** T-2507: days to expiry in plain words from expiryInfo(): "Expires today", "Expires tomorrow", "Expires in 3
  *  sessions", or the date when the session count is not known. Null when the expiry is not known. */
+function oneSessionOn(info) {
+  const tail = info.todayOpen === false ? '1 session ahead' : '1 session after today';
+  return info.label ? `Expires ${info.label} · ${tail}` : `Expires in ${tail}`;
+}
 export function expiryWords(info) {
   if (!info?.known) return null;
   if (info.isExpiryDay) return 'Expires today';
@@ -84,7 +88,7 @@ export function expiryWords(info) {
   // session in the count is still ahead; "tomorrow" only when the expiry is tomorrow's date, and the date is shown
   const after = Number.isInteger(left) ? left - (info.todayOpen === false ? 0 : 1) : null;
   const date = info.label ? ` · ${info.label}` : '';
-  if (after === 1) return info.calendarDaysLeft === undefined || info.calendarDaysLeft === 1 ? `Expires tomorrow${date}` : `Expires next session${date}`;
+  if (after === 1) return info.calendarDaysLeft === undefined || info.calendarDaysLeft === 1 ? `Expires tomorrow${date}` : oneSessionOn(info);   // T-4310 item 1: 'next session' read as today before the open
   if (Number.isInteger(after) && /** @type {number} */ (after) >= 2) return `Expires in ${after} sessions${date}`;
   return `Expires ${info.label}`;
 }

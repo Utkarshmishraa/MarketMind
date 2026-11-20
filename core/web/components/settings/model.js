@@ -139,11 +139,10 @@ export function kiteTabView({item, status = null, error = '', phase = null, now 
     banner: null};
 }
 
-/** The key hint, one labelled form: the first 4 characters then dots (never the key). */
+/** The key state, one labelled form. T-4315 item 2 (live 20 Nov: Account A showed 'ctoz....' while Account B said 'Saved'):
+ *  no character of a key is ever shown, for any account. */
 export function keyHintText(hint) {
-  const text = String(hint || '').replace(/[…·.]+$/u, '');
-  if (!text) return 'none saved';
-  return `${text.slice(0, 4)}···· (first 4 characters shown)`;
+  return String(hint || '').replace(/[…·.]+$/u, '') ? 'saved on this machine (no characters shown)' : 'none saved';
 }
 
 /** Likely cause of a failed read-only permission probe (review should-fix). Plan contents are UNVERIFIED here. */

@@ -62,5 +62,5 @@ export const TOUR = [
   ['Market & status strip', 'Every page: session, Kite, prices, capture, Ready, open risk at stops, alerts, index prices.'],
   ['Kite', `Logged in or not · token ends ${KITE_TOKEN.expiresAt} daily · log in on the live PC.`],
   ['Alert box', 'What needs you, newest first; a stop on your money on top. Seen moves it to Seen today.'],
-  ['Ready', 'Ready to trade, or the first fix · opens System › Health · MarketMind places no orders.'],
+  ['Ready', 'Data and tools ready, or the first fix · opens System › Health · MarketMind places no orders.'],
 ];

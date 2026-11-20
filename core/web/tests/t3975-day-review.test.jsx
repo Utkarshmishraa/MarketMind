@@ -3,7 +3,7 @@
 // the page had no such tab.
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
-import {DayReviewBoard, DayTable, YourTrades, happenedLine, levelsLine, stripKpis, tableQuery, yourTradesOf} from '../components/trades/strategies/DayReview';
+import {DayReviewBoard, DayTable, YourTrades, happenedLine, inOutTimes, ruleLabel, levelsLine, stripKpis, tableQuery, yourTradesOf} from '../components/trades/strategies/DayReview';
 import {PAGE_TABS, pageTabs} from '../components/shell/nav.js';
 
 const CODE = /\bT-\d|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/;
@@ -29,9 +29,10 @@ describe('Trades > Day review', () => {
   });
   it('lists every idea with its verdict, what happened and the reason it was not offered', () => {
     const words = text(render(<DayTable table={TABLE} />));
-    expect(words).toMatch(/Bank NIFTY DEC 62700 CE/);
+    expect(words).toMatch(/Bank NIFTY Dec 62700 Call/);   // T-4309 item 3: one contract style
+    expect(words).not.toMatch(/DEC 62700 CE/);
     expect(words).toMatch(/target 1 13:20/);
-    expect(words).toMatch(/BANKEX DEC 62000 PE/);
+    expect(words).toMatch(/BANKEX Dec 62000 Put/);
     expect(words).toMatch(/Not alerted: spread 2\.4% \(max 1%\)/);
     expect(words).toMatch(/Worked/);
     expect(words).toMatch(/Not tradable/);
@@ -70,6 +71,11 @@ describe('Trades > Day review', () => {
     expect(render(<DayReviewBoard table={null} loading />)).toContain('day-loading');
     expect(text(render(<DayReviewBoard table={null} error="no answer" />))).toMatch(/could not be read: no answer/);
   });
+  it('T-4309 item 5: a rule key shows its trader name, never the code-style id', () => {
+    expect(ruleLabel('Scenario - scenario s2a')).toBe('Scenario - Pullback short in a rising market');
+    expect(ruleLabel('Rule not stored')).toBe('Rule not stored');
+    expect(ruleLabel('Intraday 44ema pullback')).not.toMatch(/44ema/);
+  });
   it('builds the query with only what is set', () => {
     expect(tableQuery({})).toBe('');
     expect(tableQuery({session: '2026-11-19', verdict: 'WORKED', kind: ''})).toBe('?session=2026-11-19&verdict=WORKED');
@@ -83,6 +89,9 @@ describe('Trades > Day review', () => {
     expect(html).toContain('href="/trades?trade=c1"');
     expect(text(html)).toMatch(/100\.00 → 120\.00 · 09:30–10:10/);
     expect(render(<YourTrades rows={[]} />)).toContain('day-no-trades');
+    // T-4309 item 4: a trade entered the day before names both days
+    expect(inOutTimes('2026-11-18T14:06:00+05:30', '2026-11-19T09:29:00+05:30')).toBe('Wed 14:06 – Thu 09:29');
+    expect(inOutTimes('2026-11-19T09:30:00+05:30', '2026-11-19T10:10:00+05:30')).toBe('09:30–10:10');
     expect(yourTradesOf({parts: {closed: {state: 'unreadable'}}}, '2026-11-19')).toEqual([]);
   });
 });

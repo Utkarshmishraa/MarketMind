@@ -222,7 +222,11 @@ def list_summary(results: list[dict], session: str) -> dict:
     reached = worked + sum(1 for r in judged if r["verdict"] == FADED)
     avg_change = _mean([r["change_pct"] for r in measured if r["change_pct"] is not None])
     avg_with = _mean([r["with_pick_pct"] for r in measured if r["with_pick_pct"] is not None])
-    text = [f"{day_words(session)} list: {worked} of {len(judged)} worked. {reached} reached their level."]
+    # T-4307 item 4 (live 20 Nov: '3 of 16 worked. 14 reached their level.' read as a contradiction): 'worked' is defined in
+    # the same sentence (reached the level AND closed beyond it); the rest that reached it closed back
+    text = [f"{day_words(session)} list: {worked} of {len(judged)} worked (reached their level and closed beyond it)."]
+    if reached > worked:
+        text.append(f"{reached - worked} more reached their level but closed back.")
     if avg_change is not None:
         text.append(f"The average share moved {signed(avg_change)} on the day.")
     if avg_with is not None:

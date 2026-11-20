@@ -51,8 +51,14 @@ describe('the Ready line of the Status popover claims only its own checks', () =
     const v = readinessWords(servedReadiness());
     expect(v.word).toBe('Ready');
     expect(v.title).not.toMatch(/nothing needs fixing/i);
-    expect(v.title).toMatch(/^Ready to trade: the trading checks need no fix\./);
+    expect(v.title).toMatch(/^Data and tools ready: the trading checks need no fix\./);
     expect(v.title).toMatch(/Backups.*System › Health/);
+  });
+  it('T-4307 item 6: with something to watch it still says what it checks, never "trade" (the app places no orders)', () => {
+    const served = servedReadiness();
+    const v = readinessWords({...served, watch_count: 1, worst: {id: 'jobs', words: '1 job failed'}});
+    expect(v.title).toMatch(/^Data and tools ready\. To watch: /);
+    expect(v.title).not.toMatch(/trade/i);
   });
 });
 

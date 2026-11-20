@@ -166,10 +166,12 @@ export function firedRows(fired) {
   }
   const ordered = [...groups.values()].sort((a, b) => (TIER_RANK[a.tier] ?? 4) - (TIER_RANK[b.tier] ?? 4) || a.rows.size - b.rows.size || a.name.localeCompare(b.name));
   return ordered.flatMap(g => [...g.rows.values()].map(r => {
+    // T-4311 item 4 (live 20 Nov: '360ONE Down / 360ONE Up' side by side in one rule): a name that fired both ways in one rule says so
+    const opposite = [...g.rows.values()].some(o => o.symbol === r.symbol && o.side !== r.side);
     const level = r.levels.length === 1 ? `level ${fixed(r.levels[0])}`
       : r.levels.length > 1 ? `levels ${fixed(Math.min(...r.levels))} to ${fixed(Math.max(...r.levels))}` : '';
     return {...row(`fired:${g.rule}:${r.symbol}:${r.side}`, r.symbol, r.side,
-      [level, signalWord(r.signals), `${tierWords(r.x.tier)[0]} on past data`].filter(Boolean).join(' · ')),
+      [level, signalWord(r.signals), opposite ? 'also fired the other way in this rule' : '', `${tierWords(r.x.tier)[0]} on past data`].filter(Boolean).join(' · ')),
     group: g.name, groupTitle: g.title, groupRows: g.rows.size, groupSignals: g.signals};
   }));
 }
