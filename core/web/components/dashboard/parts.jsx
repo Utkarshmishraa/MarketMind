@@ -27,9 +27,10 @@ export function GlossaryBody() {
 // line; never the live price (the header strip has it) ──────────────────────────────────────────────────────────────
 export function RangeBar({low, high, last, open, prevHigh = null, prevLow = null, reading = false, what = 'Today'}) {
   const ok = [low, high, last].every(isNum) && Number(high) > Number(low);
+  const closed = what === 'Last session';   // the session is over: the mark is the close, never 'now'
   // T-584 / T-2115: while the feed is read, the empty bar keeps its key line, so the card is already its final height
   if (reading) return <><span className={styles.range} aria-label="Day range: reading" data-viz />
-    <small className={styles.rangeKey} aria-hidden="true"><span className={styles.rangeKeyMarks}>now</span></small></>;
+    <small className={styles.rangeKey} aria-hidden="true"><span className={styles.rangeKeyMarks}>{closed ? 'close' : 'now'}</span></small></>;
   if (!ok) return <span className={styles.range} aria-label="Day range unavailable" data-testid="index-range" data-viz />;
   // the bar spans today's and yesterday's range, so yesterday's high and low are always on it
   const ends = [low, high, prevHigh, prevLow].filter(isNum).map(Number);
@@ -38,7 +39,7 @@ export function RangeBar({low, high, last, open, prevHigh = null, prevLow = null
   const yesterday = isNum(prevHigh) && isNum(prevLow);
   return (<>
     <span className={styles.range} role="img" data-testid="index-range" data-viz
-      aria-label={`${what} ${price(low)} to ${price(high)}${isNum(open) ? `, open ${price(open)}` : ''}${yesterday ? `, yesterday ${price(prevLow)} to ${price(prevHigh)}` : ''}; the solid mark is where it trades now`}>
+      aria-label={`${what} ${price(low)} to ${price(high)}${isNum(open) ? `, open ${price(open)}` : ''}${yesterday ? `, yesterday ${price(prevLow)} to ${price(prevHigh)}` : ''}; the solid mark is where it ${closed ? 'closed' : 'trades now'}`}>
       <i className={styles.rangeToday} style={{left: pos(low), width: `calc(${pos(high)} - ${pos(low)})`}} />
       {yesterday ? <><i className={styles.markPrev} style={{left: pos(prevLow)}} data-testid="yesterday-low" />
         <i className={styles.markPrev} style={{left: pos(prevHigh)}} data-testid="yesterday-high" /></> : null}
@@ -46,8 +47,11 @@ export function RangeBar({low, high, last, open, prevHigh = null, prevLow = null
       <b style={{left: pos(last)}} />
     </span>
     <small className={styles.rangeKey} data-testid="index-range-key" aria-hidden="true">
-      <span className={styles.rangeKeyMarks}>{yesterday && <><i className={styles.keyPrev} />yesterday&apos;s high / low</>}
-        {isNum(open) && <><i className={styles.keyOpen} />open</>}<i className={styles.keyNow} />now</span>
+      {/* T-4307 (live 20 Nov, market closed: '25,514.3 now'; an unlabelled bar): the bar says what it spans and its mark says
+          'close' once the session is over */}
+      <span className={styles.rangeKeyMarks}>{closed ? 'Last session low to high' : 'Today low to high'}
+        {yesterday && <><i className={styles.keyPrev} />yesterday&apos;s high / low</>}
+        {isNum(open) && <><i className={styles.keyOpen} />open</>}<i className={styles.keyNow} />{closed ? 'close' : 'now'}</span>
     </small>
   </>);
 }
