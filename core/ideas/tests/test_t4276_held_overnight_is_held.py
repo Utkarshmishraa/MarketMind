@@ -35,6 +35,15 @@ def test_an_open_position_keeps_its_idea_row():
     assert pp.held_overnight_block(rows, None)["count"] == 1
 
 
+def test_the_held_line_uses_the_plain_contract_name_and_names_the_account():
+    """T-4307 item 2 (live 20 Nov: 'BANKNIFTY DEC 62700 CE' with no account while Trades says 'Bank NIFTY Dec 62700 Call')."""
+    held = {"tradingsymbol": "BANKNIFTY25DEC62700CE", "status": "OPEN", "account": {"id": "primary"}}
+    rows = pp.rows_held_in_trades([idea()], body(held))
+    line = pp.held_overnight_block(rows, None)["rows"][0]["line"]
+    assert line.startswith("Bank NIFTY Dec 62700 Call (Account ")
+    assert "DEC 62700 CE" not in line
+
+
 def test_an_unreadable_trades_body_lists_nothing_instead_of_guessing_from_ideas():
     assert pp.rows_held_in_trades([idea()], None) == []
     assert pp.rows_held_in_trades([idea()], {"detail": "down"}) == []

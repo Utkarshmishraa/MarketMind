@@ -163,7 +163,7 @@ export function ClosedRow({row, now, selected, onSelect, ready = false}) {
       <span className={styles.line}>
         <b className={styles.name} title={row.name}>{shortContract(row.name)}{row.account?.label  /* T-3419: under Both every card names its account */
           ? <Chip data-testid="closed-account" data-account={row.account.letter}> {row.account.label}</Chip> : null}</b>
-        <b className={styles.num} data-tone={tone(row.net)}>{amount(row.net)} <small>{changePct(row.pct)}</small></b>
+        <b className={styles.num} data-tone={tone(row.net)} title="The rupee result is after charges; the percentage is the price move from In to Out, before charges">{amount(row.net)} <small>{changePct(row.pct)} price</small></b>
       </span>
       <span className={styles.facts}>
         <span>In <b className={styles.num}>{price(row.entry)}</b></span>

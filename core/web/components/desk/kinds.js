@@ -12,6 +12,17 @@ export const KINDS = Object.freeze([['index_options', 'Index options'], ['stock_
 export const KIND_IDS = Object.freeze(KINDS.map(([k]) => k));
 export const NOT_YET = 'MarketMind does not produce these yet.';
 
+/** T-4308 item 1 (live 20 Nov: the Stocks and Strategies tabs still listed 'NIFTY 50: a candle closing above 25,514.30'): a
+ *  silence line that opens with an index name is the INDEXES' level; it shows under Index options and All only. Another kind
+ *  keeps the lines about its own names, and when none is left says so in the card's own words. Pure: the silence to draw. */
+const INDEX_LINE = /^(NIFTY|Bank NIFTY|BANKNIFTY|FINNIFTY|MIDCPNIFTY|Midcap NIFTY|SENSEX|BANKEX)(?![A-Za-z])/i;
+export function silenceFor(silence, kind) {
+  if (!silence || !kind || kind === 'all' || kind === 'index_options') return silence || null;
+  const own = (Array.isArray(silence.changes) ? silence.changes : []).filter(c => !INDEX_LINE.test(String(c?.text || '')));
+  return own.length === (silence.changes || []).length ? silence
+    : {...silence, changes: own, none_named: own.length ? silence.none_named : 'No levels are named for this kind. The index levels are under Index options.'};
+}
+
 // A body served before the kinds existed (a replay or review day read from an older build): the rows' group says the
 // kind, the label the side, and the switcher falls back to these sides (the words the server serves today).
 const GROUP_KIND = Object.freeze({index_option: 'index_options', index_level: 'index_options', stock_option: 'stock_options',

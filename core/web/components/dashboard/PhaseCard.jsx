@@ -38,7 +38,8 @@ export function giftLine(gift) {
   const err = Number(gift.summary?.mean_abs_error_pct), n = Number(gift.summary?.sessions);
   const howGood = Number.isFinite(err) && Number.isFinite(n) && n > 0
     ? ` It is an estimate, off by about ${err.toFixed(1)}% on average over the last ${n} sessions, not yet proven.` : ' It is an estimate, not yet proven.';
-  return `GIFT NIFTY points to an opening near ${signedNumber(pct, 1, '%')}${range}.${howGood}`;
+  // T-4263 (live 20 Nov: three different gap figures): the basis is said, the estimate is against the NSE NIFTY close
+  return `GIFT NIFTY points to an opening near ${signedNumber(pct, 1, '%')} against the NSE NIFTY close${range}.${howGood}`;
 }
 
 /** The Morning brief's place on the page: the NIFTY plan card links to it before the open (T-2860). */

@@ -15,7 +15,8 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 import shared.session
-from shared.contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES
+from shared.contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES, short_contract, trader_name
+from shared.contracts.kite_session import account_meta, item_account
 from shared.contracts.money import rupees
 from ideas.ideas.lifecycle import HOLD_UNTIL, holds_overnight
 from ideas.regime_vocab import no_trend_reason, to_canonical
@@ -679,13 +680,18 @@ def rows_held_in_trades(rows: list[dict] | None, trades_body: object) -> list[di
     items = trades_body.get("items") if isinstance(trades_body, dict) else None
     if not isinstance(items, list):
         return []
-    held = {str(i.get("tradingsymbol") or "").strip().upper() for i in items
-            if isinstance(i, dict) and str(i.get("status") or "").upper() == "OPEN"} - {""}
+    # T-4307 item 2: the account that holds it (its served label), so the line says where the leg lives
+    held: dict[str, str] = {}
+    for i in items:
+        if isinstance(i, dict) and str(i.get("status") or "").upper() == "OPEN":
+            symbol = str(i.get("tradingsymbol") or "").strip().upper()
+            if symbol:
+                held.setdefault(symbol, account_meta(item_account(i))["label"])
     out = []
     for row in rows or []:
         symbol = str((row.get("contract") or {}).get("tradingsymbol") or row.get("symbol") or "").strip().upper()
         if symbol and symbol in held:
-            out.append(row)
+            out.append({**row, "held_account": held[symbol]})
     return out
 
 
@@ -700,7 +706,10 @@ def held_overnight_block(rows: list[dict] | None, gift: dict | None) -> dict:
             continue
         held = f"held to {state[HOLD_UNTIL]}" if state.get(HOLD_UNTIL) else "held to the open"   # T-3165
         contract = row.get("contract") or {}
-        name = contract.get("label") or row.get("symbol")
+        # T-4307 item 2: the plain name every page uses ('Bank NIFTY Dec 62700 Call') and the account in brackets
+        name = short_contract(trader_name(contract.get("label")) or row.get("symbol"))
+        if row.get("held_account"):
+            name = f"{name} ({row['held_account']})"
         gap = gift.get("implied_gap_pct") if gift and gift.get("status") == "OK" else None
         fresh = isinstance(gap, (int, float)) and str(gift.get("target_session") or "") > str(row.get("opened_session") or "")
         if not fresh:

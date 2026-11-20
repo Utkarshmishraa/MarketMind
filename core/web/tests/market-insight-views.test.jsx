@@ -153,6 +153,12 @@ describe('strike buildup lab', () => {
       '±7 strikes', 'Calls (CE)']) expect(t).toContain(part);
     expect(countBuildups(F.LAB_STRIKES.strikes)).toEqual({ LONG_BUILDUP: 1, SHORT_BUILDUP: 1, SHORT_COVERING: 0, LONG_UNWINDING: 0, UNCLASSIFIED: 1 });
   });
+  it('T-4310 item 4: a zero floor is said as no floor, not as "price change >= 0.00%"', () => {
+    const live = F.q({ ...F.LAB_STRIKES, buildup_materiality: { min_price_change_pct: 0, min_oi_change_pct: 0, source: 'settings' } });
+    const t = R(<StrikeLabView {...props} cols={[{ live, timeline: F.q(F.LAB_TIMELINE) }, cols[1]]} mode="LIVE" isOpen />);
+    expect(t).toContain('No floor: any price or open-interest move');
+    expect(t).not.toContain('≥ 0.00%');
+  });
   it('historical mode shows the scrubbed time and a no-data message per symbol', () => {
     const t = R(<StrikeLabView {...props} mode="HISTORICAL" isOpen={false} />);
     expect(t).toContain('Wed 7 Oct 09:30');   // the clock glyph is the shared Icon (owner 16 Nov 2026)

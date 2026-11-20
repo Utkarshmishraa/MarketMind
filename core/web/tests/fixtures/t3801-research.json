@@ -347,11 +347,11 @@
      "k_sd": 4.0,
      "label": "MEASURED",
      "largest_jump_on": "2026-06-08",
-     "largest_jump_pct": -8.92,
+     "largest_jump_pct": -8.54,
      "largest_up_gap_on": "2026-05-01",
      "largest_up_gap_pct": 0.51,
      "left_out": [],
-     "mean_jump_pct": 8.92,
+     "mean_jump_pct": 8.54,
      "n": 250,
      "overnight_n": 250,
      "overnight_share_pct": 35.7,
@@ -365,7 +365,7 @@
      "to": "2026-06-27",
      "window_sessions": 250,
      "worst_gap_on": "2026-06-08",
-     "worst_gap_pct": -8.34
+     "worst_gap_pct": -8.0
     },
     "model": {
      "bootstrap_refits": 4,

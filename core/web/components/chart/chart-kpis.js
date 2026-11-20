@@ -134,6 +134,7 @@ export function chartKpis({d, view, staleSeconds, loading = false, lines = null}
   // with its day, and the index's move tile says it is the last session's
   const sessionDay = s ? istDateWeekday(istDateKey(new Date(s.lastTime * 1000))) : '';
   const closedPrice = closed && last !== null;
+  const volumeLabel = closedPrice && sessionDay ? `Volume ${sessionDay}` : 'Volume today';
   const index = Boolean(d?.indexSeries);
   return [
     {id: 'price', label: closedPrice ? 'Last price' : 'Price now', value: last === null ? null : fixed(last), reason: last === null ? 'no candle yet' : undefined,
@@ -156,12 +157,12 @@ export function chartKpis({d, view, staleSeconds, loading = false, lines = null}
     : t1 === null || last === null
       ? {id: 't1', label: 'To Target 1', value: null, reason: t1 === null ? 'your trade has no Target 1 recorded' : 'no price yet', help: CHART_KPI_HELP.t1, source: 'Your recorded target × quantity'}
       : targetTile({targets: ladder, last, sign, qty, base}),
-    s ? {id: 'range', label: 'Chart high-low', value: fixed(s.high - s.low), change: `${fixed(s.low)} – ${fixed(s.high)}`.length <= 12 ? `${fixed(s.low)} – ${fixed(s.high)}` : undefined,
+    s ? {id: 'range', label: 'Chart high-low', value: fixed(s.high - s.low), unit: 'shown session', change: `${fixed(s.low)} – ${fixed(s.high)}`.length <= 12 ? `${fixed(s.low)} – ${fixed(s.high)}` : undefined,
       state: 'info', help: CHART_KPI_HELP.range, detail: `Low ${fixed(s.low)} · high ${fixed(s.high)} of the shown session, closed candles`, source: 'candles high / low', ...base}
       : {id: 'range', label: 'Chart high-low', value: null, reason: 'no closed candle yet', help: CHART_KPI_HELP.range, source: 'candles high / low'},
     d?.indexSeries ? {id: 'change', label: closedPrice ? 'Last session, from the open' : 'From the open', value: fromOpen === null ? null : `${fromOpen > 0 ? '+' : ''}${fromOpen.toFixed(2)} %`, changeValue: fromOpen ?? undefined, changeKind: 'price',
       reason: fromOpen === null ? (s && todayKey && istDateKey(new Date(s.lastTime * 1000)) < todayKey ? "waiting for today's first candle" : 'no closed candle yet') : undefined, state: 'info', help: CHART_KPI_HELP.change, detail: `Change: ${CHANGE_BASIS_HELP}`, source: 'candles open · price', ...base}
-      : s ? {id: 'volume', label: 'Volume today', value: kpiQty(s.volume), unit: derivative ? 'units' : 'shares', state: 'info', help: CHART_KPI_HELP.volume, detail: volumeDetail(s.volume, derivative, t), source: 'candles volume', ...base}
+      : s ? {id: 'volume', label: volumeLabel, value: kpiQty(s.volume), unit: derivative ? 'units' : 'shares', state: 'info', help: CHART_KPI_HELP.volume, detail: volumeDetail(s.volume, derivative, t), source: 'candles volume', ...base}
         : {id: 'volume', label: 'Volume today', value: null, reason: 'no closed candle yet', help: CHART_KPI_HELP.volume, source: 'candles volume'},
   ];
 }

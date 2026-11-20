@@ -31,11 +31,20 @@ def test_the_planted_gap_is_the_largest_jump_and_the_worst_gap_with_its_date():
     assert (m["state"], m["label"], m["n"], m["window_sessions"]) == ("OK", "MEASURED", 250, 250)
     assert m["from"] == bars()[50]["session"] and m["to"] == bars()[-1]["session"]
     assert m["jumps"] >= 1 and m["largest_jump_on"] == jump_day and m["worst_gap_on"] == jump_day
-    assert m["worst_gap_pct"] == pytest.approx(100 * math.log(0.92), abs=0.01)
+    assert m["worst_gap_pct"] == pytest.approx(-8.0, abs=0.01)   # T-4294: the simple move a trader sees (old: the log return, -8.34)
     assert 20 < m["jump_share_pct"] < 40     # one 8 % move: about 0.0070 of the window's 0.024 squared return
     assert 0 < m["overnight_share_pct"] < 100 and m["overnight_n"] == 250
     assert 0 <= m["rv_percentile"] <= 100 and m["rv_history_n"] == 250 - 20   # the value now is not one of its own history
     assert m["left_out"] == []
+
+
+def test_a_ten_percent_floor_open_reads_minus_ten_not_minus_ten_point_five_four():
+    """T-4294 (live 20 Nov 2026): eight names read -10.54 % on 7 Apr 2025: ln(0.9). They opened exactly 10 % below the close."""
+    rows = [{"session": f"2025-01-{d:02d}", "open": 100.0, "close": 100.0} for d in range(1, 10)]
+    rows.append({"session": "2025-01-10", "open": 90.0, "close": 90.0})
+    rows += [{"session": f"2025-02-{d:02d}", "open": 90.0, "close": 90.0} for d in range(1, 10)]
+    m = jr.measure(rows, window=50, k=4.0, rv_sessions=3, min_returns=5)
+    assert m["worst_gap_pct"] == -10.0 and m["worst_gap_on"] == "2025-01-10"
 
 
 def test_too_few_returns_say_not_enough_data_with_n_and_need():

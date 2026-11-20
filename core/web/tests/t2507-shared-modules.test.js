@@ -159,7 +159,10 @@ describe('expiry words and square-off time (market-calendar)', () => {
       .toBe('Expires in 2 sessions · Tue 3 Nov');
     // Fri, expiry Mon: the next session, but not tomorrow's date
     expect(expiryWords({known: true, isExpiryDay: false, sessionsLeft: 2, todayOpen: true, calendarDaysLeft: 3, label: 'Mon 2 Nov'}))
-      .toBe('Expires next session · Mon 2 Nov');
+      .toBe('Expires Mon 2 Nov · 1 session after today');   // T-4310 item 1: not 'next session' (before the open that reads as today)
+    // Sat (no session today), expiry Mon: one session ahead, nothing 'after today'
+    expect(expiryWords({known: true, isExpiryDay: false, sessionsLeft: 1, todayOpen: false, calendarDaysLeft: 2, label: 'Mon 2 Nov'}))
+      .toBe('Expires Mon 2 Nov · 1 session ahead');
     // Mon, expiry Tue
     expect(expiryWords({known: true, isExpiryDay: false, sessionsLeft: 2, todayOpen: true, calendarDaysLeft: 1, label: 'Tue 3 Nov'}))
       .toBe('Expires tomorrow · Tue 3 Nov');

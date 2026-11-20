@@ -194,7 +194,8 @@ describe('T-397 must-fix 3 and 4: Kite expiry, mid-day loss, redirect URL from c
     expect(kiteTabView({ item: null, error: 'HTTP 503' }).line).toMatch(/not the same as disconnected/);
   });
   it('key hint has one labelled form; probe failures name a likely cause', () => {
-    expect(keyHintText(KEY_HINT)).toBe('abcd···· (first 4 characters shown)');
+    expect(keyHintText(KEY_HINT)).toBe('saved on this machine (no characters shown)');
+    expect(keyHintText(KEY_HINT)).not.toContain('abcd');   // T-4315: no key character is shown
     expect(keyHintText('')).toBe('none saved');
     expect(probeCause({ name: 'historical', ok: false, httpStatus: 403, message: 'Insufficient permission for that call.' })).toMatch(/the plan may not include it \(not checked\)/);
     expect(probeCause({ name: 'profile', ok: false, httpStatus: 403, message: 'Incorrect `api_key` or `access_token`.' })).toMatch(/log in again/);
@@ -225,7 +226,8 @@ describe('the Kite connection card', () => {
     const html = renderToStaticMarkup(<KiteConnection state={state} status={STATUS_OK} redirect={CONFIG.kiteRedirect} />);
     expect(html).toContain('type="password"');
     expect(html).toContain('http://localhost:3000/kite-callback');
-    expect(html).toContain('abcd···· (first 4 characters shown)');
+    expect(html).toContain('saved on this machine (no characters of it are shown)');
+    expect(html).not.toContain('abcd');
     // T-2532: the steps' notes are the card's drawer (KiteHelp), not paragraphs on its face
     const help = renderToStaticMarkup(<KiteHelp redirect={CONFIG.kiteRedirect} />);
     expect(help).toContain('Saving a new key and secret ends the current session.');

@@ -26,6 +26,9 @@ describe('openRiskTotal (header: "3 open · ₹x at stops")', () => {
     const scope = {id: 'second', letter: 'b', label: 'Account B (main)', role: 'book'};
     expect(openRiskTotal({...riskDay, scope}).text).toBe('Account B (main): 3 open · ₹16,394 at stops');
     expect(openRiskTotal({open_risk: 0, legs: [], scope}).text).toBe('Account B (main): no open trades');
+    // T-4317: the title says whose legs the total counts
+    expect(openRiskTotal({...riskDay, scope}).title).toContain("Counts Account B (main) only; the other account's open legs are not in this total.");
+    expect(openRiskTotal(riskDay).title).not.toContain('Counts ');
     expect(openRiskTotal(riskDay).text).toBe('3 open · ₹16,394 at stops');            // one account: no name needed
   });
   it('separates no trades, loading, unreadable and private', () => {

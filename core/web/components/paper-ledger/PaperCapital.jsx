@@ -13,6 +13,8 @@ import {CAPITAL_HELP, CAPITAL_TITLE, PAPER_CAPITAL_LABEL, capitalChoices, capita
 import own from './PaperToday.module.css';
 import fig from '@/components/backtesting/BacktestScreens.module.css';
 
+/** What the table says, in one sentence: the result follows how many ideas a capital takes and what they cost, not the capital. */
+export const CAPITAL_READING = 'More capital takes more ideas, winners and losers alike: read each row by ideas taken.';
 const DEFAULT_CAPITAL = 100000;   // the owner's first real capital (config/paper_capital.yaml default_rupees)
 const col = (key, header, render, extra = {}) => ({key, header, label: typeof header === 'string' ? header : key, render, align: extra.align, ...extra});
 
@@ -69,6 +71,8 @@ function Detail({view}) {
       face={['name', 'risk', 'needs', 'passes']} />
     <p className={own.line}>{view.rules[0]}.{view.tooBig ? ` ${view.tooBig} of ${view.total.ideas} ideas risk more in one lot than this, so they are not taken.` : ''}</p>
     <p className={own.line}>1 lot each = one lot of every idea, whatever it risks, when the cash is there.</p>
+    {/* T-4313 item 5 (live 20 Nov: the result got worse with more capital, 4 lakh beat 5 lakh on 1 lot each): what the table says */}
+    <p className={own.line} data-testid="paper-capital-reading">{CAPITAL_READING}</p>
     <p className={own.line}>{view.note}</p>
   </div>;
 }

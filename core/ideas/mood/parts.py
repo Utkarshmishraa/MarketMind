@@ -282,7 +282,7 @@ def breadth(quotes: Iterable[dict], cfg: dict, *, basis: str, index_change_pct: 
 # ── volatility ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def volatility(vix: dict | None, cfg: dict, *, vix_history: dict | None = None, realised: dict | None = None,
-               implied: Any = None, as_of: str | None = None) -> dict:
+               implied: Any = None, as_of: str | None = None, closed_on: str | None = None) -> dict:
     """India VIX level and change today (rising fear leans bearish), with its 1-year percentile, and the index's realised
     volatility against its ATM implied volatility (shown, not voted)."""
     c = cfg["volatility"]
@@ -297,8 +297,10 @@ def volatility(vix: dict | None, cfg: dict, *, vix_history: dict | None = None, 
              "implied_vol_pct": implied if real(implied) else None}
     if real(facts["realised_vol_pct"]) and real(implied):
         facts["implied_minus_realised"] = round(float(implied) - float(facts["realised_vol_pct"]), 2)
-    verb = "rising" if change > 0 else "falling" if change < 0 else "flat"
-    reason = f"India VIX {facts['vix']:g}, {verb} {abs(facts['vix_change_pct']):g} % today"
+    # T-4308 item 3 (live 20 Nov, market closed: 'rising 3.47 % today'): off-market the change is the last session's, named
+    verb = ("rose" if change > 0 else "fell" if change < 0 else "was flat") if closed_on else \
+        ("rising" if change > 0 else "falling" if change < 0 else "flat")
+    reason = f"India VIX {facts['vix']:g}, {verb} {abs(facts['vix_change_pct']):g} % {('on ' + closed_on) if closed_on else 'today'}"
     return part("volatility", reading, reason, facts=facts, source="market-data index list (Kite)", as_of=as_of)
 
 

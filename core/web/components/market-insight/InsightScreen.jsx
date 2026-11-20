@@ -6,7 +6,7 @@ import Link from 'next/link';
 import s from './InsightScreen.module.css';
 import { plainLabel } from '@/lib/plain-words';
 import { OiTable, QUESTION_VIEWS } from './Questions';
-import { LEAD_LINES, LEAD_NOTE, changeLead, costLead, crowdingWords, nearPriceLead, nearPriceSignals, optionsKpis, roomLead } from './options-model';
+import { LEAD_LINES, LEAD_NOTE, changeLead, costLead, crowdingWords, nearPriceLead, nearPriceSignals, optionsKpis, roomLead, untradedNearPrice } from './options-model';
 import { beforeOpenLine } from '@/lib/ui-core/empty-words';
 import { DASH, isNum, lakhs, strike as fmtStrike } from './lib/format';
 import { fixed, signedNumber } from '@/lib/ui-core/money.js';
@@ -33,7 +33,7 @@ import dynamic from 'next/dynamic';
 import Loading from '@/components/ui/Loading';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
-import {istDateTimeLong} from '@/lib/ist-format';
+import {istDateTimeLong, istDateWeekday} from '@/lib/ist-format';
 import {useHeldChoice} from '@/lib/held-choice';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {byUrgency, orderedSections} from '@/lib/urgency';
@@ -42,6 +42,12 @@ import { readMark } from './lib/read-marks';
 import { NOT_RECORDED, NOT_TRACKED, coverageLine, recordedSymbols, withServiceCoverage } from './lib/index-list';
 
 /** T-3984: the one quiet line for an index whose option positions market-data does not record. */
+/** T-4310 item 6: "No BANKEX options traded near the price on Thu 19 Nov." (the day only when the chain is a past session's). */
+export function untradedWords(symbol, oi) {
+  const day = oi?.last_session?.date || (oi?.source === 'KITE_LAST_SESSION' ? oi?.timestamp : '');
+  const when = day ? istDateWeekday(`${String(day).slice(0, 10)}T12:00:00+05:30`) : '';
+  return `No ${indexName(symbol)} options traded near the price${when ? ` on ${when}` : ''}.`;
+}
 export const notRecordedWords = symbol => `Option positions are not recorded for ${indexName(symbol)}.`;
 
 // T-1655: a drawer's own panel is downloaded when that drawer first opens, not with the page (the cards above need none).
@@ -358,7 +364,8 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     { id: 'ladder', title: 'Positions by strike', urgency: frozen.frozen ? 'act' : 'watch', ...age, chip: chips.length && !pending ? <>{chips}</> : null,
       // the words the ladder draws (OiLadder): the crowded strikes, units and lots, the legend
       face: 'Most call positions · Most put positions · lakh units and lots · runner-up · least paid out at expiry · nearest · price',
-      body: <OiLadder ctx={ctx} />,
+      // T-4310 item 6 (live 20 Nov: BANKEX drew 21 empty strike bars): a chain nobody traded near the price is one sentence
+      body: untradedNearPrice(oi) ? <p className="ui-state" data-testid="ladder-untraded">{untradedWords(symbol, oi)}</p> : <OiLadder ctx={ctx} />,
       detail: <>{notices}<p className="ui-state">{isNum(oi?.max_pain) ? `Max pain ${fmtStrike(oi.max_pain)} · ${frozen.frozen ? 'distance n/a' : pts(oi.max_pain)}` : 'Max pain: not read'}</p><p className="ui-state">{MAXPAIN_WHY}</p><OiTable ctx={ctx} /></> },
     // T-3218: the face is one line (how calls and puts near the price changed); the strike rows, counts and mirror bars
     // are the drawer's

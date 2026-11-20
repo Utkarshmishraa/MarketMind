@@ -26,6 +26,8 @@ from shared.observability.levels import ALERT, INFO, owner_level
 # The frequent events (live logs, 20 Oct) in plain words; {name} is filled from the message's key=value pairs.
 PHRASES = {
     'monitor_build_slow': 'Ideas refresh took {total_s} s (target under 1 s)',
+    # T-4316 (live 20 Nov: Logs warnings read only 'Http request'): the request row says which request and how it ended
+    'http_request': 'A {method} request to {path} was answered {status} after {duration_ms} ms',
     # T-4029: a read of the market mood of every index that had to wait for the moods to be built again
     'mood_stocks_waited': 'Market mood: a read waited {waited_s} s for {built} of {asked} stock moods to be built',
     'mood_indices_waited':'Market mood: a read waited {waited_s} s for every index mood to be built again ({reason})',

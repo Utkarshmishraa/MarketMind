@@ -7,7 +7,8 @@ import {familyName} from '@/lib/plain-words';
 import {percentOf, signedNumber} from '@/lib/ui-core/money.js';
 
 export const CARD_TITLE = 'Channel ideas';
-export const LABEL = 'AI · measured, UNCALIBRATED';
+// T-4308 item 2 (live 20 Nov: 'UNCALIBRATED' stood alone, unexplained): the label says what it means in the same line
+export const LABEL = 'AI · measured, UNCALIBRATED: its chances are not yet checked against results';
 export const FOOTER = 'Read-only watch of one channel. Measured on past ideas, not a forecast: the channel\'s own posts and our rules\' modelled trades are different measures and are never added together. Nothing here places or approves a trade.';
 
 const clock = (iso) => (String(iso || '').match(/T(\d{2}:\d{2})/) || [])[1] || '';

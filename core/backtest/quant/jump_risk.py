@@ -9,7 +9,7 @@ Measured, over the last ``window`` sessions (close-to-close log returns unless s
 * jump share: the share of the window's squared returns that came from those jump days, in percent (the ranking figure);
 * overnight share: sum of squared overnight gaps ln(open / previous close) over that plus the squared intraday moves
   ln(close / open), in percent: how much of the movement happens while the market is shut;
-* the worst and the largest up gap at the open, with dates;
+* the worst and the largest up gap at the open, with dates (T-4294: said as the simple price move in percent, not the log return);
 * realised volatility now (the last ``rv_sessions`` returns, annualised) against every EARLIER rolling value of the
   same length in the window: the share of them it is above (the value itself not counted) and their median.
 Days the caller leaves out (``left_out``: a split or bonus day from NSE's own F&O adjustment record, where an unadjusted
@@ -37,6 +37,13 @@ PARAM_WORDS = {"sigma": "volatility without jumps", "lam": "jump rate", "s": "ju
 
 def _pct(v: float | None, nd: int = 2) -> float | None:
     return None if v is None else round(100.0 * float(v), nd)
+
+
+def _simple_pct(log_return: float) -> float:
+    """T-4294 (live review 20 Nov 2026: eight names read -10.54 % on 7 Apr 2025): a day's move said in percent is the SIMPLE move
+    a trader sees (exp(r) - 1); the log return of a 10 % fall is -10.54, which hid that those names opened exactly at the exchange's
+    10 % floor, a real gap and not a data artefact."""
+    return round(100.0 * (math.exp(float(log_return)) - 1.0), 2)
 
 
 def _rows(bars: Sequence[Mapping]) -> list[Mapping]:
@@ -88,8 +95,8 @@ def measure(bars: Sequence[Mapping], *, window: int, k: float, rv_sessions: int,
            "robust_vol_pct": _pct(sd * ann),
            "jumps": int(mask.sum()),
            "jumps_per_year": round(float(mask.sum()) / n * TRADING_DAYS, 2),
-           "mean_jump_pct": _pct(float(np.abs(jumps).mean())) if jumps.size else None,
-           "largest_jump_pct": _pct(float(cc[big])) if big is not None else None,
+           "mean_jump_pct": _pct(float(np.abs(np.expm1(jumps)).mean())) if jumps.size else None,
+           "largest_jump_pct": _simple_pct(cc[big]) if big is not None else None,
            "largest_jump_on": cc_days[big] if big is not None else None,
            "jump_share_pct": round(100.0 * float(sq[mask].sum()) / total, 1) if total > 0 else None,
            "overnight_n": int(on.size),
@@ -100,8 +107,8 @@ def measure(bars: Sequence[Mapping], *, window: int, k: float, rv_sessions: int,
            "rv_history_n": int(earlier.size)}
     if on.size:
         lo, hi = int(np.argmin(on)), int(np.argmax(on))
-        out.update({"worst_gap_pct": _pct(float(on[lo])), "worst_gap_on": on_days[lo],
-                    "largest_up_gap_pct": _pct(float(on[hi])), "largest_up_gap_on": on_days[hi]})
+        out.update({"worst_gap_pct": _simple_pct(on[lo]), "worst_gap_on": on_days[lo],
+                    "largest_up_gap_pct": _simple_pct(on[hi]), "largest_up_gap_on": on_days[hi]})
     return out
 
 

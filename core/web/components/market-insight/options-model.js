@@ -142,7 +142,7 @@ function kpiTiles({ symbol, oiQuery, staleAfter, closed, expiry, withheld }) {
       detail: `${PCR_ALL_WORDS}: ${isNum(oi?.pcr) ? fixed(oi.pcr, 2) : 'not reported'} · ${PCR_ATM5_WORDS}: ${isNum(oi?.pcr_atm_5) ? fixed(oi.pcr_atm_5, 2) : 'not reported'}`,
       source: src('open puts divided by open calls over all recorded strikes, and the nearest ±5 strikes when read') }),
     kpi('straddle', STRADDLE_LABEL, isNum(st.combined_premium) ? fixed(st.combined_premium, 1) : null, {
-      unit: 'pts', change: isNum(st.decay_pct) ? `down ${fixed(st.decay_pct, 1)}% today` : word(st.status), state: 'info',
+      unit: 'pts', change: isNum(st.decay_pct) ? `down ${fixed(st.decay_pct, 1)}% ${lastSession ? `on ${lastSessionLabel(oi.last_session?.date || oi.timestamp).replace('last session · ', '')}` : 'today'}` : word(st.status), state: 'info',
       help: OPTIONS_KPI_HELP.straddle,
       detail: `Approximate breakeven distance at expiry before costs · strike ${isNum(st.atm_strike) ? fmtStrike(st.atm_strike) : 'not reported'} · change since the first snapshot · status ${word(st.status) || 'not reported'}`,
       source: src('the call plus put price at the nearest strike and its fall since the first snapshot today') }),
@@ -273,16 +273,18 @@ export function changeLead(entry, { since = '', closed = false } = {}) {
   const sum = leg => rows.reduce((n, r) => n + (isNum(r?.[leg]?.oi_chg) ? r[leg].oi_chg : 0), 0);
   const calls = sum('call'), puts = sum('put');
   const when = since ? ` ${since}` : '';
+  // T-4310 item 2 (live 20 Nov, market closed: 'Puts are being added ...'): a closed market's change is said in the past tense
+  const was = (live, past) => (closed ? past : live);
   let text;
   if (calls === 0 && puts === 0) text = `No change in positions near the price${when}.`;
-  else if (calls <= 0 && puts <= 0) text = `Positions near the price are being closed on both sides${when}: traders are getting out.`;
-  else if (puts <= 0) text = `Calls are being added and puts cut near the price${when}.`;
-  else if (calls <= 0) text = `Puts are being added and calls cut near the price${when}.`;
+  else if (calls <= 0 && puts <= 0) text = `Positions near the price ${was('are being closed', 'were closed')} on both sides${when}: traders ${was('are getting', 'got')} out.`;
+  else if (puts <= 0) text = `Calls ${was('are being added', 'were added')} and puts cut near the price${when}.`;
+  else if (calls <= 0) text = `Puts ${was('are being added', 'were added')} and calls cut near the price${when}.`;
   else {
     const [big, small, bigName, smallName] = puts > calls ? [puts, calls, 'Puts', 'calls'] : [calls, puts, 'Calls', 'puts'];
     text = big / small >= FASTER
-      ? `${bigName} growing ${fixed(big / small, 1)}x faster than ${smallName} near the price${when}.`
-      : `Calls and puts are growing at about the same pace near the price${when}.`;
+      ? `${bigName} ${was('growing', 'grew')} ${fixed(big / small, 1)}x faster than ${smallName} near the price${when}.`
+      : `Calls and puts ${was('are growing', 'grew')} at about the same pace near the price${when}.`;
   }
   return { text: closed ? `${LAST_SESSION_PREFIX}${text}` : text, calls, puts };
 }

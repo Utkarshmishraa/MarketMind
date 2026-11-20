@@ -28,7 +28,7 @@ log = logging.getLogger(__name__)   # routed through shared logging by the servi
 SWITCH = "AIAD_CHANNEL_WATCH"
 STATES = {"OFF": "The channel watch is off.",
           "NO_CALENDAR": "The trading calendar is not available: the watch reads nothing.",
-          "OUTSIDE_WINDOW": "Outside the watch window: nothing is read.",
+          "OUTSIDE_WINDOW": "The channel watch is off outside market hours: nothing is read.",   # T-4308 item 2
           "WAITING": "Waiting for the Chrome extension: open the channel in web.telegram.org.",
           "WATCHING": "The Chrome extension is reading the channel."}
 SEEN_FRESH_SECONDS = 150   # the extension asks for the window every minute; two missed asks and the card says it is waiting

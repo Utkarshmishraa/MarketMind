@@ -51,7 +51,7 @@ describe('before the open every figure says what it is', () => {
     expect(kpi('stocks').reason).toMatch(/^counts start at the \d\d:\d\d open$/);
   });
   it('the opening gap: the GIFT NIFTY estimate, labelled an estimate', () => {
-    expect(kpi('gap')).toMatchObject({label: 'Expected opening gap', value: 'about 0.0%', change: 'GIFT NIFTY, an estimate'});
+    expect(kpi('gap')).toMatchObject({label: 'Expected opening gap', value: 'about 0.0%', change: 'GIFT NIFTY estimate, against the NSE NIFTY close'});
   });
   it('the index card shows the last session, its low and high from the plan, titled by what it shows', () => {
     const [today] = indexBlockCards({view, ui: viewOf('NIFTY', nifty).ui, set, universe: nifty, now: at('08:20:00')});

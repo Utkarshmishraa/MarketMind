@@ -86,6 +86,12 @@ describe('T-521 "Show:" toggles', () => {
     const ids = labelledLineIds([...levels, { id: 'mine', group: 'mine', title: 'MY T1', price: 900 }], 310);
     expect([...ids].sort()).toEqual(['l200', 'l300', 'l400', 'mine']);
   });
+  it('T-4311 item 5: one axis tag per distinct price (last price, high and close at one price tag once)', () => {
+    const same = [{ id: 'close', group: 'prev', title: 'PDC', price: 25514.3 }, { id: 'high', group: 'range', title: 'High', price: 25514.3 },
+      { id: 'last', group: 'prev', title: 'Last', price: 25514.3 }, { id: 'pdl', group: 'prev', title: 'PDL', price: 25400 }];
+    const ids = labelledLineIds([...same, { id: 'mine', group: 'mine', title: 'MY AVG', price: 25400 }], 25510);
+    expect([...ids].sort()).toEqual(['close', 'mine']);   // 25514.30 once; 25400 is the trade line's (pdl shares its price)
+  });
 });
 
 describe('T-521 price lines do not accumulate or double across repaints', () => {
