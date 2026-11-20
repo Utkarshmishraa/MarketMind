@@ -53,7 +53,7 @@ def test_premarket_lines_restate_the_plans_levels_in_plain_words_and_leave_out_w
     assert text["NIFTY:below"] == "NIFTY 50: the first test down is yesterday's low 24,500, then the put wall 24,400"
     assert text["BANKNIFTY:none"] == "BANK NIFTY: yesterday's high and low are not held, so no level plan"
     assert text["vix"] == "India VIX is 13.4" and text["events"] == "Today: RBI policy decision"
-    assert text["ban"] == "1 names are in the F&O ban list"
+    assert text["ban"] == "1 name is in the F&O ban list: ABC"   # T-4307: the count agrees with its noun and the name is said
     assert text["yesterday"] == "Last session: 2 ideas triggered; 1 reached the first target before the stop, 1 hit the stop first"
     claims = [l["claim"] for l in lines if l["claim"]]
     assert claims == [{"symbol": "NIFTY", "level": 24800.0, "side": "above"}, {"symbol": "NIFTY", "level": 24500.0, "side": "below"}]
