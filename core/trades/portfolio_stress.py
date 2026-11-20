@@ -23,7 +23,7 @@ from typing import Any
 
 from shared.contracts import event_risk as er
 from shared.contracts import strategy_math as sm
-from shared.contracts.kite_names import is_index
+from shared.contracts.kite_names import is_index, short_contract
 from shared.contracts.kite_session import account_meta
 from trades.personal_rules import _fmt_rupees
 
@@ -148,7 +148,7 @@ def lines(view: dict) -> list[dict]:
     losing = [d for d in drv if d["change"] < 0]
     if worst and losing:
         top = losing[0]
-        found.append({"rank": "watch", "text": f"Worst case driven most by {top['name']} "
+        found.append({"rank": "watch", "text": f"Worst case driven most by {short_contract(top['name'])} "
                                                f"({_fmt_rupees(top['change'])} of {_fmt_rupees(worst['change'])})"})
     margin = view.get("margin_after") or {}
     if margin.get("funds_needed") is not None:

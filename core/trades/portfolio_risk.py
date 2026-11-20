@@ -46,7 +46,7 @@ from fastapi import APIRouter, HTTPException, Query
 from config_cache import load_yaml
 from shared.contracts import correlation
 from shared.contracts import strategy_math as sm
-from shared.contracts.kite_names import is_index
+from shared.contracts.kite_names import contract_name, is_index
 from shared.contracts.kite_session import ACCOUNT_CHOICE_PATTERN, account_meta, account_scope
 from shared.session import IST, SYSTEM_CLOCK
 from shared.session import load as shared_session_load
@@ -98,7 +98,10 @@ def _day(value: Any) -> date | None:
 
 
 def name_of(pos: dict) -> str:
-    return str(pos.get("display_name") or pos.get("name") or pos.get("tradingsymbol") or pos.get("id") or "leg")
+    """T-4309 (live 20 Nov: 'Worst case driven most by NIFTY NOV 25400 CE' beside 'NIFTY Nov 25400 Call' elsewhere): the
+    one contract name every page uses (shared.contracts.kite_names.contract_name), never the raw Kite style."""
+    named = contract_name(pos.get("tradingsymbol"), None, pos.get("display_name") or pos.get("name"))
+    return str(named or pos.get("id") or "leg")
 
 
 def side_of(pos: dict) -> str:
