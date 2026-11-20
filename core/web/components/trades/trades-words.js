@@ -30,11 +30,11 @@ export function whenText(iso, now) {
 
 // UI spec TO5 (16 Nov: "NIFTY 17th w NOV 25200 CE" wrapped over 4 lines in the 320 px list): the list row says the
 // contract short ("NIFTY 17 Nov 25200 Call"); Kite's own display name (core/shared/contracts/kite_names.py) stays in the
-// row's tooltip. Anything that is not a Kite option name (a stock, a future) is unchanged.
+// row's tooltip. T-4309: a root of several words ('Bank NIFTY DEC 62700 CE') is said the same way. Anything that is not a Kite option name (a stock, a future) is unchanged.
 const MONTH_WORDS = {JAN: 'Jan', FEB: 'Feb', MAR: 'Mar', APR: 'Apr', MAY: 'May', JUN: 'Jun', JUL: 'Jul', AUG: 'Aug', SEP: 'Sep', OCT: 'Oct', NOV: 'Nov', DEC: 'Dec'};
 const SIDE_WORDS = {CE: 'Call', PE: 'Put'};
-const WEEKLY_NAME = /^(\S+) (\d{1,2})(?:st|nd|rd|th) w ([A-Z]{3}) (\d+(?:\.\d+)?) (CE|PE)\b(.*)$/;
-const MONTHLY_NAME = /^(\S+) ([A-Z]{3}) (\d+(?:\.\d+)?) (CE|PE)\b(.*)$/;
+const WEEKLY_NAME = /^(.+?) (\d{1,2})(?:st|nd|rd|th) w ([A-Z]{3}) (\d+(?:\.\d+)?) (CE|PE)\b(.*)$/;
+const MONTHLY_NAME = /^(.+?) ([A-Z]{3}) (\d+(?:\.\d+)?) (CE|PE)\b(.*)$/;
 /** "NIFTY 17th w NOV 25200 CE" -> "NIFTY 17 Nov 25200 Call"; "NIFTY NOV 25200 PE" -> "NIFTY Nov 25200 Put". */
 export function shortContract(name) {
   const s = String(name || '');
@@ -48,7 +48,7 @@ export function shortContract(name) {
 /** The contract's short name with a future said in words: "NIFTY JAN FUT" -> "NIFTY Jan future"; an option as
  *  shortContract says it. The one contract wording of Portfolio risk and the Strategies titles. */
 export function contractWords(name) {
-  return shortContract(name).replace(/^(\S+) ([A-Z]{3}) FUT$/, (_, u, mon) => `${u} ${mon[0]}${mon.slice(1).toLowerCase()} future`);
+  return shortContract(name).replace(/^(.+?) ([A-Z]{3}) FUT$/, (_, u, mon) => `${u} ${mon[0]}${mon.slice(1).toLowerCase()} future`);
 }
 
 /** Keep the gains, in a few words: "trail stop to 182.00 (locks +₹4,300.00 before charges)" (the service's stop and

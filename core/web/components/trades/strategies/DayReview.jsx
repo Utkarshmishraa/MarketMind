@@ -65,7 +65,7 @@ export function happenedLine(r) {
 }
 
 const COLUMNS = [
-  {key: 'name', header: 'Idea', label: 'Idea', render: r => <><b data-testid="day-name">{r.name}</b> <small>{r.kind}</small>
+  {key: 'name', header: 'Idea', label: 'Idea', render: r => <><b data-testid="day-name">{shortContract(r.name)}</b> <small>{r.kind}</small>
     <div><small>{r.rule}</small></div></>},
   {key: 'when', header: 'Signal and alert', label: 'Signal and alert', render: r => <>{r.signal_at ? `signal ${istClock(r.signal_at)}` : DASH}
     <div><small>{r.alerted && r.alert_at ? `alerted ${istClock(r.alert_at)}${lag(r.alert_lag_seconds) ? `, ${lag(r.alert_lag_seconds)}` : ''}` : r.state}</small></div></>},

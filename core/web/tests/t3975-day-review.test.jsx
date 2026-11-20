@@ -29,9 +29,10 @@ describe('Trades > Day review', () => {
   });
   it('lists every idea with its verdict, what happened and the reason it was not offered', () => {
     const words = text(render(<DayTable table={TABLE} />));
-    expect(words).toMatch(/Bank NIFTY DEC 62700 CE/);
+    expect(words).toMatch(/Bank NIFTY Dec 62700 Call/);   // T-4309 item 3: one contract style
+    expect(words).not.toMatch(/DEC 62700 CE/);
     expect(words).toMatch(/target 1 13:20/);
-    expect(words).toMatch(/BANKEX DEC 62000 PE/);
+    expect(words).toMatch(/BANKEX Dec 62000 Put/);
     expect(words).toMatch(/Not alerted: spread 2\.4% \(max 1%\)/);
     expect(words).toMatch(/Worked/);
     expect(words).toMatch(/Not tradable/);
