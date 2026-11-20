@@ -165,8 +165,9 @@ def test_the_list_summary_counts_what_worked_and_the_average_move_best_first():
     assert [r["symbol"] for r in results] == ["HOLD", "FADE", "MISS", "NONE"]
     assert (summary["worked"], summary["reached"], summary["judged"], summary["measured"]) == (1, 2, 3, 3)
     assert summary["avg_change_pct"] == 0.67 and summary["avg_with_pick_pct"] == 0.67
-    assert summary["text"] == ("Thu 5 Nov list: 1 of 3 worked. 2 reached their level. The average share moved +0.67% on "
-                               "the day. The average move the way the pick pointed was +0.67%. 1 could not be judged.")
+    assert summary["text"] == ("Thu 5 Nov list: 1 of 3 worked (reached their level and closed beyond it). 1 more reached "
+                               "their level but closed back. The average share moved +0.67% on the day. The average move the way the "
+                               "pick pointed was +0.67%. 1 could not be judged.")
 
 
 def test_before_the_session_the_new_list_says_no_result_and_the_last_list_shows_its_results():
