@@ -78,17 +78,19 @@ def summarise(rows: list[dict], sessions: list[str], boot: int) -> dict:
 
 
 def decide(per_floor: dict) -> dict:
-    """The pre-registered rule over the floors 2, 1, 0 for one kind of options (``per_floor``: floor -> {"selection": summary, "confirmation": summary})."""
-    sel2 = per_floor[2]["selection"]
+    """The pre-registered rule over the floors tried for one kind of options (``per_floor``: floor -> {"selection": summary, "confirmation": summary});
+    the thin-sample test is the loosest-but-one floor, 2."""
+    floors = tuple(sorted(per_floor, reverse=True))
+    sel2 = per_floor[floors[0]]["selection"]
     if sel2["n"] < MIN_PAIRS:
         return {"verdict": "INSUFFICIENT", "why": f"fewer than {MIN_PAIRS} paired signals on the selection span for the floor 2 ({sel2['n']})"}
-    adj = cc.holm_adjusted([per_floor[f]["selection"]["p"] or 1.0 for f in FLOORS])
-    passing = [f for f, a in zip(FLOORS, adj) if per_floor[f]["selection"]["mean_diff"] is not None and per_floor[f]["selection"]["mean_diff"] >= MARGIN and a < cc.ALPHA
+    adj = cc.holm_adjusted([per_floor[f]["selection"]["p"] or 1.0 for f in floors])
+    passing = [f for f, a in zip(floors, adj) if per_floor[f]["selection"]["mean_diff"] is not None and per_floor[f]["selection"]["mean_diff"] >= MARGIN and a < cc.ALPHA
                and per_floor[f]["confirmation"]["mean_diff"] is not None and per_floor[f]["confirmation"]["mean_diff"] >= HALF and (per_floor[f]["confirmation"]["p"] or 1.0) < cc.ALPHA]
     if passing:
         return {"verdict": "CHANGE_PROPOSED", "floor": min(passing), "passing": passing, "why": "a looser floor beats the current one on both spans (Holm on the selection span)"}
     inside = all(per_floor[f][s]["ci95"][0] is not None and abs(per_floor[f][s]["ci95"][0]) <= FLAT and abs(per_floor[f][s]["ci95"][1]) <= FLAT
-                 for f in FLOORS for s in ("selection", "confirmation"))
+                 for f in floors for s in ("selection", "confirmation"))
     if inside:
         return {"verdict": "FLAT", "why": f"every floor's paired difference lies inside +-{FLAT} R on both spans"}
     return {"verdict": "KEPT", "why": "no looser floor beat the current one on both spans after the Holm correction"}
@@ -105,7 +107,7 @@ def by_left(rows: list[dict], sp: dict, boot: int) -> dict:
     return out
 
 
-def run(work: Path, boot: int = cc.BOOT, prefix: str = "r") -> dict:
+def run(work: Path, boot: int = cc.BOOT, prefix: str = "r", floors: tuple = FLOORS) -> dict:
     schedule = shared.session.load()
     base = load_run(work / f"{prefix}3" / "backtest" / "trades.jsonl")
     sessions = sorted({t["session"] for t in base.values()})
@@ -114,7 +116,7 @@ def run(work: Path, boot: int = cc.BOOT, prefix: str = "r") -> dict:
               "prereg": PREREG.name, "prereg_sha256": cc.prereg_digest(PREREG), "holdout_read": False, "baseline_trades": len(base),
               "sessions": {"selection": len(sp["selection"]), "confirmation": len(sp["confirmation"])}, "floors": {}, "decisions": {}}
     paired_by_floor: dict[int, dict] = {}
-    for f in FLOORS:
+    for f in floors:
         run_rows = load_run(work / f"{prefix}{f}" / "backtest" / "trades.jsonl")
         p = pair(base, run_rows, schedule)
         paired_by_floor[f] = p
@@ -127,11 +129,11 @@ def run(work: Path, boot: int = cc.BOOT, prefix: str = "r") -> dict:
             entry["kinds"][kind]["zone_mean_net_r_baseline"] = {s: (sum(t["r_base"] for t in sr[s]) / len(sr[s]) if sr[s] else None) for s in ("selection", "confirmation")}
         result["floors"][str(f)] = entry
     for kind in ("STOCK", "INDEX"):
-        result["decisions"][kind] = decide({f: result["floors"][str(f)]["kinds"][kind] for f in FLOORS})
-    result["only_relaxed_floor0"] = {kind: len([t for t in paired_by_floor[0]["only_relaxed"] if kind_of(t["symbol"]) == kind]) for kind in ("STOCK", "INDEX")}
-    zone0 = [t for t in paired_by_floor[0]["pairs"]]
-    result["by_sessions_left_floor0"] = by_left(zone0, sp, boot)
-    result["by_sessions_left_note"] = ("the relaxed run's trades in the zone, split by the sessions left at entry: the one-day expiry check of the risk gate "
+        result["decisions"][kind] = decide({f: result["floors"][str(f)]["kinds"][kind] for f in floors})
+    loosest = min(floors)
+    result["only_relaxed_loosest"] = {kind: len([t for t in paired_by_floor[loosest]["only_relaxed"] if kind_of(t["symbol"]) == kind]) for kind in ("STOCK", "INDEX")}
+    result["by_sessions_left_loosest"] = by_left(list(paired_by_floor[loosest]["pairs"]), sp, boot)
+    result["by_sessions_left_note"] = (f"the loosest floor ({loosest})'s trades in the zone, split by the sessions left at entry: the one-day expiry check of the risk gate "
                                        "(risk.yaml option_quality.min_days_to_expiry 1) keeps out the first group")
     return result
 
@@ -146,9 +148,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--work", type=Path, required=True, help="the folder holding the data roots r3 (baseline), r2, r1, r0 of the runs")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--boot", type=int, default=cc.BOOT)
+    ap.add_argument("--floors", type=int, nargs="+", default=list(FLOORS), help="the relaxed floors whose roots exist (the baseline root is r3)")
+    ap.add_argument("--name", default="t4336s3_expiry_floor.json")
     a = ap.parse_args(argv)
-    result = run(a.work, a.boot)
-    cc.write_json(a.out / "t4336s3_expiry_floor.json", result)
+    result = run(a.work, a.boot, floors=tuple(a.floors))
+    cc.write_json(a.out / a.name, result)
     print(json.dumps(result["decisions"]))
     return 0
 
