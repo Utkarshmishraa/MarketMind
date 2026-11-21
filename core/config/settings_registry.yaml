@@ -12458,17 +12458,10 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: SOURCE
-    state: SOURCED
+    state: SOURCE_DUE
     data: exists
-    why: "Sourced 21 Nov 2026: NSE Indices publishes the NIFTY 50 dividend yield, 1.42 percent at 30 Oct 2026 (factsheet and Index Dashboard, evidence). The model keeps 0 on purpose: one global yield cannot fit every stock and index, and per-stock yields are not held. Effect measured here by the Black-Scholes-Merton formula (NIFTY 25,000, rate 5.52 percent, volatility 14 percent, at the money): a yield of 1.42 percent instead of 0 lowers a 30-day call by 3.5 percent (Rs 458.5 to 442.5) and raises the put by 3.8 percent; for 7 days 1.7 and 1.8 percent. So 0 slightly overprices calls and underprices puts on index options and is a labelled simplification, not a measured value."
+    why: "Read 21 Nov 2026: NSE Indices publishes the NIFTY 50 dividend yield (1.42 percent at 30 Oct 2026, factsheet on niftyindices.com). That site is not on the repo's list of primary-source hosts for citations, so it is a lead only and the row stays due; the model keeps 0 on purpose: one global yield would be wrong for stocks."
     next: "A per-underlying dividend yield needs a data source for stocks (not held); until then 0 stays, labelled. A proposal to use 1.42 percent for NIFTY only is with the lead."
-  evidence:
-  - url: https://www.niftyindices.com/Factsheet/Ind_Nifty50.pdf
-    title: "NSE Indices, NIFTY 50 factsheet of 30 Oct 2026: dividend yield 1.42 percent (P/E 19.30, P/B 2.83)"
-    retrieved: '2026-11-21'
-  - url: https://niftyindices.com/Index_Dashboard/Index_Dashboard_OCT2026.pdf
-    title: "NSE Indices, Index Dashboard of 31 Oct 2026: NIFTY 50 dividend yield as on the last trading day of the month"
-    retrieved: '2026-11-21'
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/shared/contracts/strategy_math.py load_config; a modelled value and Greek on information-only strategy figures; nothing is gated.'
   decided_by: ARCHITECT

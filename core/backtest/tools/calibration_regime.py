@@ -17,6 +17,8 @@ import json
 import os
 import sys
 import tempfile
+
+from shared.contracts.kite_names import index_spot_name
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -106,7 +108,7 @@ def market_labels(rows: list[dict], nifty1: list) -> tuple[list[dict], list[dict
         by_day.setdefault(b.session, []).append(b)
     align = [dict() for _ in SLOPE_VARIANTS]
     day = [dict() for _ in DAY_VARIANTS]
-    base = {"index": "NIFTY 50", "max_bar_age_minutes": 5.0}
+    base = {"index": index_spot_name("NIFTY"), "max_bar_age_minutes": 5.0}
     for n, r in enumerate(rows):
         at = datetime.fromisoformat(r["entry_at"])
         bars = by_day.get(at.date()) or []
