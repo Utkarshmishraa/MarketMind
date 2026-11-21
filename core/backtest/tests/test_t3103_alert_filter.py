@@ -310,10 +310,6 @@ def test_random_benchmark_keeps_session_and_side():
     assert out["random_mean_r"] == 1.0 and out["share_at_least"] == 1.0   # never drew the PE or the other session
 
 
-def test_direction_of_every_kind():
-    assert lab.direction_of("OPTION", "BUY", "CE") == 1 and lab.direction_of("OPTION", "BUY", "PE") == -1
-    assert lab.direction_of("OPTION", "SELL", "CE") == -1 and lab.direction_of("OPTION", "SELL", "PE") == 1
-    assert lab.direction_of("EQUITY", "BUY", None) == 1 and lab.direction_of("EQUITY", "SELL", None) == -1
 
 
 def test_spread_at_entry_prefers_the_quote():

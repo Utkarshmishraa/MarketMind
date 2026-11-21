@@ -6,7 +6,7 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
-import {classWords, extractedRows, moodLine, moodSymbol, partRows, positioningRows} from '../components/mood/mood-model';
+import {classWords, extractedRows, moodLine, moodSymbol, partRows, positioningRows, recordTableRows} from '../components/mood/mood-model';
 import {insightsCards} from '../components/mood/insights-model';
 import DeskRows, {DeskRow, rowUnderlying} from '../components/desk/DeskRows';
 import MoodLine, {MOOD_NOT_AVAILABLE, MoodBadge} from '../components/mood/MoodLine';
@@ -53,6 +53,23 @@ describe('mood model', () => {
     // T-3954: the news flow's categories in the India filter's words (MACRO is Economy, never 'macro')
     expect(insightsCards(INSIGHTS).find(c => c.id === 'news-flow').rows[1]).toEqual({label: 'Economy', value: '1 story'});
     expect(extractedRows(INSIGHTS.extracted[0])[0].value).toBe('order value 120, customer unknown');
+  });
+
+  it('T-3747: the index record by mood label lists each label read with its counts and says edge or no edge; the Insights drawer carries it', () => {
+    const table = {point: '10:15', sessions: 52, closed_higher: 28, min_sessions: 40, rows: [
+      {label: 'Bullish', sessions: 41, closed_higher: 33, measured: true, edge: true, vs_every_session: 'above',
+        text: 'Bullish: NIFTY 50 closed higher on 33 of 41 sessions (every session: 28 of 52).'},
+      {label: 'Bearish', sessions: 11, closed_higher: 3, measured: false, edge: false, vs_every_session: null,
+        text: 'Not measured yet (11 of the 40 sessions needed). Bearish: NIFTY 50 closed higher on 3 of 11 sessions (every session: 28 of 52).'}]};
+    const mood = {...NIFTY_MOOD, record: {...NIFTY_MOOD.record, table}};
+    expect(recordTableRows(mood)).toEqual([
+      {label: 'Record: Bullish', value: 'Bullish: NIFTY 50 closed higher on 33 of 41 sessions (every session: 28 of 52). An edge: above every session.'},
+      {label: 'Record: Bearish', value: table.rows[1].text}]);   // below the floor: no edge word
+    expect(recordTableRows({...mood, record: {...mood.record, table: {rows: [{...table.rows[0], edge: false, vs_every_session: 'same'}]}}})[0].value)
+      .toMatch(/No edge over every session\.$/);
+    expect(recordTableRows(NIFTY_MOOD)).toEqual([]);
+    const drawer = insightsCards({...INSIGHTS, indices: [mood]}).find(c => c.id === 'mood-NIFTY').detailRows.map(r => r.label);
+    expect(drawer).toEqual(expect.arrayContaining(['Record', 'Record: Bullish', 'Record: Bearish']));
   });
 
   it('builds the Insights cards: your names, a card per company with news of its own, one per index, news flow; no code on screen', () => {

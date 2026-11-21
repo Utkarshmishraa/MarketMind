@@ -30,6 +30,17 @@ describe('T-3774 research notebook', () => {
     expect([b.trades, b.netText, b.grade]).toEqual(['30,662', '−0.10 %', 'No edge yet']);
     expect([c.windowText, c.trades, c.netText]).toEqual(['No data window yet', '—', '—']);
   });
+  it('T-4313: a rule title has no rule id and no Holm / BH on the row; the full title stays on hover', () => {
+    const fast = 'RSI(7) re-cross; NIFTY and BANKNIFTY. FAST TUNED VARIANT of OSC_RSI_30_70 (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles';
+    const base = "Equity breakout, live signals, cash delivery buy (the family's own cost): baseline for BREAKOUT_FUT";
+    const m = notebookModel({notebook: {...NOTEBOOK, rows: [row('F', fast), row('G', base)]}});
+    expect(m.rows[0].title).toBe('RSI(7) re-cross; NIFTY and BANKNIFTY. A fast variant: one of 15 fixed fast settings picked 8 Nov before any result, every try counted; hold 5 candles');
+    expect(m.rows[0].full).toBe(fast);
+    expect(m.rows[1].title).not.toMatch(/BREAKOUT_FUT|baseline for/);
+    expect(m.rows.every(r => !/OSC_|Holm|BH/.test(r.title))).toBe(true);
+    const html = render(notebookCard({isPending: false, data: {notebook: {...NOTEBOOK, rows: [row('F', fast)]}}}).body);
+    expect(html).toContain('FAST TUNED VARIANT of OSC_RSI_30_70');   // on hover only
+  });
   it('a search keeps the rows that carry every word typed', () => {
     const m = notebookModel({notebook: NOTEBOOK});
     expect(filterNotebook(m.rows, 'gap fade').map(r => r.key)).toEqual(['B']);

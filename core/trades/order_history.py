@@ -39,6 +39,7 @@ import httpx
 from shared.contracts.kite_session import PRIMARY_ACCOUNT, account_meta, account_of_key, key_order
 from shared.contracts.session_date import IST   # the one IST (was a second copy here)
 from shared.observability.incidents import IncidentLog
+from shared.observability.packed_read import packed_dicts
 from trades.account_reads import sleep_or_wake
 
 log = logging.getLogger(__name__)
@@ -240,9 +241,9 @@ class OrderRecorder:
         if not isinstance(items, list):
             return f"{label}: orders body incomplete"
         with self.repo.connect() as conn:
-            known = {r["order_id"]: r["signature"] for r in conn.execute(
-                "SELECT order_id, signature FROM broker_orders WHERE session=? AND account_id=?",
-                (session, account)).fetchall()}
+            known = {r["order_id"]: r["signature"] for r in packed_dicts(
+                conn, "SELECT order_id, signature FROM broker_orders WHERE session=? AND account_id=?",
+                (session, account))}
         changed = 0
         for order in items:
             oid = str(order.get("order_id") or "")
@@ -291,8 +292,8 @@ class OrderRecorder:
     async def _day_liquidity(self, client, session: str, final: bool) -> int:
         """Store the tape's day volume per order of ``session``: after the close once (final), in session as 'so far'."""
         with self.repo.connect() as conn:
-            rows = conn.execute("SELECT order_id, tradingsymbol, placed_at, day_liquidity FROM broker_orders "
-                                "WHERE session=?", (session,)).fetchall()
+            rows = packed_dicts(conn, "SELECT order_id, tradingsymbol, placed_at, day_liquidity FROM broker_orders "
+                                "WHERE session=?", (session,))
         todo = [r for r in rows if not (json.loads(r["day_liquidity"] or "null") or {}).get("final")]
         if not todo:
             return 0
@@ -373,9 +374,10 @@ def load_orders(conn, symbols: set[str]) -> dict[str, dict]:
         return {}
     marks = ",".join("?" * len(symbols))
     try:
-        rows = conn.execute(f"SELECT * FROM broker_orders WHERE tradingsymbol IN ({marks})", tuple(symbols)).fetchall()
-        events = conn.execute(f"SELECT e.* FROM broker_order_events e JOIN broker_orders o ON o.order_id=e.order_id "
-                              f"WHERE o.tradingsymbol IN ({marks}) ORDER BY e.order_id, e.seq", tuple(symbols)).fetchall()
+        # T-4303: each read in ONE SQLite step (the events are thousands of rows; a row at a time waits for a turn each)
+        rows = packed_dicts(conn, f"SELECT * FROM broker_orders WHERE tradingsymbol IN ({marks})", tuple(symbols))
+        events = packed_dicts(conn, f"SELECT e.* FROM broker_order_events e JOIN broker_orders o ON o.order_id=e.order_id "
+                                    f"WHERE o.tradingsymbol IN ({marks}) ORDER BY e.order_id, e.seq", tuple(symbols))
     except Exception:   # noqa: BLE001 - a database before migration 1 has no orders: facts stay unavailable
         return {}
     out = {r["order_id"]: {**dict(r), "events": []} for r in rows}
@@ -431,7 +433,8 @@ def _liquidity(order: dict, lot: float | None, limit: float | None) -> dict:
     volume = _num((day or {}).get("volume"))
     lots = round(volume / lot, 1) if volume is not None and lot else None
     band = "UNKNOWN" if lots is None or limit is None else "THIN" if lots < limit else "LIQUID"
-    return {"day_lots": lots, "final": bool((day or {}).get("final")), "band": band, "thin_below_lots": limit,
+    return {"day_lots": lots, "day_units": volume, "lot_size": lot, "final": bool((day or {}).get("final")), "band": band,
+            "thin_below_lots": limit,
             "band_basis": "day volume in lots against risk.yaml option_quality.min_option_volume (UNVALIDATED there)"
             if limit is not None else "risk.yaml option_quality.min_option_volume not readable",
             "as_of": (day or {}).get("last_recorded_at")}
@@ -478,26 +481,29 @@ def order_fact(order: dict, fills: list[dict], attempts: list[dict], lot: float 
             "liquidity": _liquidity(order, lot, limit)}
 
 
+def volume_line(liq: dict) -> str:
+    """Owner 21 Nov 2026 (BANKNIFTY 63200 CE: "traded 316499 lots all day" on the entry and again on the exit): the
+    contract's day volume said once, in the unit the quote gives it (units, as Kite's volume is) and in lots of the
+    contract's own lot size."""
+    units, lots, lot = liq.get("day_units"), liq.get("day_lots"), liq.get("lot_size")
+    if units is None or lots is None:
+        return "The contract's day volume was not recorded."
+    when = "all day" if liq.get("final") else f"by {_hm(liq.get('as_of'))[:5]}"
+    thin = f" That is thin (under {liq['thin_below_lots']:g} lots)." if liq.get("band") == "THIN" else ""
+    return f"The contract traded {units:,.0f} units ({lots:,.0f} lots of {lot:,.0f}) {when}.{thin}"
+
+
 def lesson(fact: dict) -> str:
     """The plain lesson line of one order: what the order did against the book, in facts (never advice)."""
     who = "sell" if fact["side"] == "SELL" else "buy"
-    liq = fact["liquidity"]
-    if liq["day_lots"] is None:
-        where = "a contract whose day volume was not recorded"
-    elif liq["final"]:
-        where = f"a contract that traded {liq['day_lots']:g} lots all day"
-    else:
-        where = f"a contract that had traded {liq['day_lots']:g} lots by {_hm(liq['as_of'])}"
     wait = fmt_wait(fact["wait_s"])
     touch = fact["vs_touch"]
     if touch and touch["resting"]:
-        text = f"Your {who} sat {_rs(touch['gap'])} {touch['words']} in {where}; it waited {wait}."
+        text = f"Your {who} sat {_rs(touch['gap'])} {touch['words']}; it waited {wait}."
     elif touch:
-        text = (f"Your {who} was priced {touch['words']} ({touch['against']} {_rs(touch['best'])}) in {where}; "
-                f"it filled in {wait}.")
+        text = f"Your {who} was priced {touch['words']} ({touch['against']} {_rs(touch['best'])}); it filled in {wait}."
     else:
-        text = (f"Your {who} waited {wait} from placement to fill in {where}; the best bid / ask at placement was "
-                f"not recorded.")
+        text = f"Your {who} waited {wait} from placement to fill; the best bid / ask at placement was not recorded."
     if fact["modifications"]:
         text += f" Its price was changed {fact['modifications']} time{'s' if fact['modifications'] != 1 else ''}."
     n = len(fact["cancelled_attempts"])
@@ -565,6 +571,7 @@ def execution(leg: dict, orders: dict[str, dict], limit: float | None) -> dict:
     entries.sort(key=lambda f: f["placed_at"] or "")
     exits.sort(key=lambda f: f["placed_at"] or "")
     return {"status": "AVAILABLE", "reason": None, "entries": entries, "exits": exits,
+            "volume": volume_line((exits or entries)[-1]["liquidity"]),
             "lesson": exits[-1]["lesson"] if exits else None,
             "entry_lesson": entries[0]["lesson"] if entries else None,
             "basis": "Kite order history (read-only) + the ideas service's recorded quote tape at placement; no depth "

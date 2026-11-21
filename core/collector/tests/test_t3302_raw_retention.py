@@ -335,6 +335,49 @@ def test_a_contract_whose_valid_rows_are_all_outside_its_session_is_no_bar_by_de
     assert {s["token"] for s in summary if s["token"] == 2001} == {2001}
 
 
+def raw_day_epoch_stamped(tmp_path: Path, token: int, slots, day: date = DAY):
+    """A compacted raw day where one token's packets carry an exchange time of 1970-01-01 (BSE derivative quote packets have no
+    exchange stamp) and arrive at the given (hour, minute) times; token 1001 ticks steadily with real stamps."""
+    cache, root = tmp_path / "insight", tmp_path / "market_minds"
+    _csv(cache, "NFO", day, NFO)
+    _csv(cache, "NSE", day, NSE)
+    spool = RawSpool(root, clock=lambda: ist(day.year, day.month, day.day, 9, 20).timestamp())
+    for n, (hh, mm) in enumerate([(10, 0), (10, 1)]):
+        at = ist(day.year, day.month, day.day, hh, mm, 5)
+        spool.append(at.timestamp(), 0, [packet(1001, 24050.0, at, n)])
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    for n, (hh, mm) in enumerate(slots):
+        at = ist(day.year, day.month, day.day, hh, mm, 5)
+        pk = packet(token, PRICE[token], at, n)
+        pk["exchange_timestamp"], pk["last_trade_time"] = epoch, epoch
+        spool.append(at.timestamp(), 0, [pk])
+    spool.close()
+    compact_day(root, day, ins.IdentityBook.for_day(cache, day, ("NSE", "NFO")))
+    return cache, root
+
+
+def test_a_contract_with_only_epoch_zero_exchange_times_gets_bars_at_its_receive_time(tmp_path):
+    """T-4324 (live 20 Nov 2026: 'raw day 2026-11-16: 11 instruments with valid rows have no bar' for BSE option contracts whose
+    only ticks carried an exchange time of 1970-01-01): that is no stamp, so the rebuild reads the receive time, finds the packet
+    inside the FO session and builds its bar; a packet received before the open is still no bar by design."""
+    _cache, root = raw_day_epoch_stamped(tmp_path, 2001, [(8, 50), (10, 21), (10, 22)])
+    ledger(root)
+    out = rr.apply(root, TODAY, 10, 2.0, named, outbox=tmp_path / "outbox")
+    assert out["reduced"] == [DAY.isoformat()] and not out["failed"]
+    bars = [b for b in reduced_bars(root) if b["token"] == 2001]
+    assert [b["ts_open"].astimezone(ist(2026, 10, 26, 0, 0).tzinfo).strftime("%H:%M") for b in bars] == ["10:21", "10:22"]
+    assert rr.read_reduced(root, DAY)["instruments"]["no_bar_by_design"] == 0
+
+
+def test_a_contract_whose_epoch_zero_packets_all_arrive_before_the_open_is_no_bar_by_design(tmp_path):
+    _cache, root = raw_day_epoch_stamped(tmp_path, 2001, [(8, 45), (8, 50)])
+    ledger(root)
+    out = rr.apply(root, TODAY, 10, 2.0, named, outbox=tmp_path / "outbox")
+    assert out["reduced"] == [DAY.isoformat()] and not out["failed"]
+    assert not [b for b in reduced_bars(root) if b["token"] == 2001]
+    assert rr.read_reduced(root, DAY)["instruments"]["no_bar_by_design"] == 1
+
+
 def test_an_instrument_that_traded_in_session_but_has_no_bar_still_fails_closed(tmp_path, monkeypatch):
     """A REAL missing bar: valid rows inside the session and no bar built stops the day, nothing is written."""
     from collector import raw_candles as rc

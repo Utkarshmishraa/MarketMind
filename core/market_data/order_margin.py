@@ -22,7 +22,6 @@ market number). Only four numbers are kept: total, span, exposure, option_premiu
 from __future__ import annotations
 
 import logging
-import math
 import time
 from datetime import datetime
 
@@ -33,6 +32,7 @@ from market_data.kite import IST, KiteError
 from market_data.kite_calculations import MARGIN_ORDERS, calculate
 from shared.contracts.kite_session import kite_login_headers
 from shared.observability.service_token import require_service_token
+from shared.contracts.numeric import finite_number as _finite
 
 log = logging.getLogger(__name__)
 
@@ -59,13 +59,6 @@ class OrderMarginError(Exception):
     def __init__(self, code: str):
         super().__init__(code)
         self.code = code
-
-
-def _finite(value) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    return number if math.isfinite(number) else None
 
 
 def order_of(exchange: str, tradingsymbol: str, side: str, quantity: int, product: str, price: float | None) -> dict:

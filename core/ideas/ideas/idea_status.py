@@ -31,17 +31,12 @@ from pathlib import Path
 from typing import Any
 
 from shared.contracts.money import rupees
+from shared.contracts.numeric import finite_number as _num
 
 VALIDATION_PATH = Path(__file__).resolve().parents[2] / "config" / "validation.yaml"
 
 SKIP, PAPER, ELIGIBLE = "SKIP", "PAPER", "ELIGIBLE"
 WORDS = {SKIP: "Skip", PAPER: "Paper", ELIGIBLE: "Eligible"}
-
-
-def _num(value: Any) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or abs(value) == float("inf"):
-        return None
-    return float(value)
 
 
 def _rate(value: float) -> float:

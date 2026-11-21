@@ -11,20 +11,42 @@ import sqlite3
 from datetime import date, datetime, timezone
 from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.session_date import IST
+from shared.observability.packed_read import packed_dicts
 from trades import awareness, expiry_settlement, fills_basis, gtt_plan, trade_advice
 from trades.personal_config import close_kind_of, contract_expired, position_key, retired_event_types, SOURCE
-from trades.personal_rules import (_parse, _superseded_carry_close, closed_r, entry_stop_of, exit_slip, no_stop_reason_of)
+from trades.closed_story import event_rows, story
+from trades.personal_rules import (_parse, _superseded_carry_close, closed_r, entry_stop_of, exit_slip, first_fill_entry,
+                                   no_stop_reason_of)
 from shared.contracts.numeric import parse_number
+from shared.contracts.stop_words import basis_words
 from trades.wire import leg_rev, wire_of
 from typing import Any
+
+
+CLOSED_KEPT_S = 30.0   # UNCALIBRATED technical bound: how long a kept closed-trades answer ignores the clock (expiry passing)
 
 
 class ClosedMixin:
     def closed_trades(self, start: date, end: date) -> dict:
         """The closed legs of [start, end] (IST exit day), each whole (execution, fills, full review, levels, charge
         parts) with its ``rev``. Owner 8 Nov 2026: the Trades page reads its prepared view (trades.trades_view), so the
-        lean list of T-2241 retired with the old page; one leg is also ``closed_trade``."""
-        return self._closed_trades(start, end)
+        lean list of T-2241 retired with the old page; one leg is also ``closed_trade``.
+
+        T-4199 (live 20 Nov 2026: day-score p95 4.5 s, 280-520 ms a read): every caller (day score, analytics, record by
+        kind, the Trades view) rebuilt EVERY closed leg's whole view on each read. The answer is kept per range while the
+        store's change marker (``_closed_marker``) and the costs config version are the same, for at most CLOSED_KEPT_S (a
+        contract's expiry passes by the clock, which the marker cannot see); each caller gets its own copy."""
+        key = (start, end)
+        marker = (self._closed_marker(), (self._costs_cfg() or {}).get("config_version"))
+        now = self._monotonic()
+        kept = self._closed_kept.get(key)
+        if kept is not None and kept[0] == marker and now - kept[1] < CLOSED_KEPT_S:
+            return copy.deepcopy(kept[2])
+        body = self._closed_trades(start, end)
+        # an answer older than the bound is never served again, so it is not held (the full history is ~3 MB of JSON, several MB as objects)
+        self._closed_kept = {k: v for k, v in self._closed_kept.items() if now - v[1] < CLOSED_KEPT_S}
+        self._closed_kept[key] = (marker, now, copy.deepcopy(body))
+        return body
 
     def _closed_marker(self) -> tuple:
         """T-2241: a cheap change marker of everything the closed-trades read is built from (closed positions, their
@@ -87,7 +109,7 @@ class ClosedMixin:
         costs_cfg = self._costs_cfg()
         costs_for = None
         with self.repo.connect() as conn:
-            rows = conn.execute("SELECT payload FROM personal_positions WHERE status='CLOSED'").fetchall()
+            rows = packed_dicts(conn, "SELECT payload FROM personal_positions WHERE status='CLOSED'")   # T-4303: one step
         records = [json.loads(r["payload"]) for r in rows]
         # T-405 (legacy rows written before the fix and not yet repaired, T-407): an earlier session's record closed
         # with no fills on the day a carried leg record of that day exists is the same position; listing both counted
@@ -154,6 +176,7 @@ class ClosedMixin:
                                                    costs=costs_cfg)
 
     def _closed_view(self, pos: dict, costs_cfg, costs_for, lookups: dict | None = None) -> dict:
+        pos = first_fill_entry(pos)   # owner 21 Nov 2026: a late-started Tracker's entry time is the first fill's
         entry, exit_ = pos.get("entry_price") if pos.get("entry_price") is not None else pos.get("avg_price"), \
             pos.get("exit_price")
         quantity = abs(pos.get("closed_quantity") or pos.get("quantity") or 0) or None
@@ -197,7 +220,8 @@ class ClosedMixin:
         trade_risk = r["trade_risk"]
         pre = lookups if lookups is not None else self._closed_lookups([pos["id"]])
         types = [e["event_type"] for e in pre["events"].get(pos["id"], [])]
-        slip = exit_slip(pos, types, quantity, trade_risk)
+        rows = event_rows(pre["events"].get(pos["id"], []))
+        slip = exit_slip(pos, rows, trade_risk)
         opened, closed = _parse(pos.get("opened_at")), _parse(pos.get("closed_at"))
         first = next((t for t in types if t in {"TARGET_1_HIT", *STOP_HIT_KINDS}), None)
         # 6 Oct ("outcome is coming as no levels"): the old NO_LEVELS hid WHY. A leg has a stop only when the core rule
@@ -216,7 +240,9 @@ class ClosedMixin:
                 "instrument_token": pos.get("instrument_token"),
                 "underlying": pos.get("underlying"), "side": pos.get("side"), "product": pos.get("product"),
                 "leg_no": pos.get("leg_no"),
-                "entry_at": pos.get("opened_at"), "entry_at_basis": pos.get("opened_at_basis"), "entry_price": entry,
+                "entry_at": pos.get("opened_at"), "entry_at_basis": pos.get("opened_at_basis"),
+                "tracked_from": pos.get("tracked_from"),   # set only when the first fill is earlier than the first sight
+                "entry_price": entry,
                 "exit_at": pos.get("closed_at"), "exit_price": exit_, "exit_price_basis": pos.get("exit_price_basis"),
                 "quantity": quantity, "lot_size": lot, "gross_pnl": gross, "costs": costs, "net_pnl": net,
                 "net_pnl_reason": net_reason, "pnl_basis": pos.get("pnl_basis"),
@@ -232,8 +258,13 @@ class ClosedMixin:
                 "user_stop_moves": (user_plan.get("moves") or []) if user_plan else [],
                 "hold_minutes": round((closed - opened).total_seconds() / 60, 1) if opened and closed else None,
                 "outcome": outcome, "no_stop_reason": no_stop_reason, "stop": stop, "stop_source": stop_source,
+                # D-41: where the stop at entry came from ("stop from the idea's signal"), the one phrase (stop_words)
+                "stop_note": basis_words(pos.get("stop_basis")) or None,
                 "user_plan": user_plan or None,
                 "levels_at_entry": at_entry or None, "events": types,
+                # owner 21 Nov 2026: every event with its time, level and traded price, and the one block each closed
+                # trade shows (targets, stop moves, exit): see trades/closed_story.py
+                "event_log": rows, "story": story(pos, rows, stop, slip),
                 # T-913: which of `events` are retired types (config/alerts.yaml retired.events, the one list), so the
                 # UI labels them "retired rule" without a copy of the list of its own
                 "retired_events": sorted(set(types) & retired_event_types()),

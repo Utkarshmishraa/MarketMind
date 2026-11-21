@@ -27,8 +27,6 @@ from functools import lru_cache
 from pathlib import Path
 from statistics import median
 
-import yaml
-
 from ideas import reward_risk
 from ideas.paper_ledger import DECIDED, LABEL, LIVE, NOTE, SCHEMA_VERSION, PaperLedger
 
@@ -44,21 +42,47 @@ def _settings() -> dict:
     return settings()
 
 
+_CORE = Path(__file__).resolve().parents[1]
+_LOTS_FILE = _CORE / "backtest" / "data" / "fo_lots.json"
+_INSTRUMENTS_FILE = _CORE / "config" / "instruments.yaml"
+
+
+def _lots_file() -> "object":
+    """The dated NSE lots file as a FoLots, parsed once per file state (T-4260: it is 1 MB; the lookup per underlying parsed it
+    again, 223 times for one GET /api/ideas/paper-capital, 12 s)."""
+    from backtest.core.data import FoLots
+    from config_cache import memo_by_stat
+    return memo_by_stat("paper_scores.fo_lots", [_LOTS_FILE],
+                        lambda: FoLots(json.loads(_LOTS_FILE.read_text(encoding="utf-8"))))
+
+
+def _instrument_lots() -> dict[str, int]:
+    """{name: lot} of the instrument table by every name it knows an index by, read once per file state (the first row wins)."""
+    import yaml
+    from config_cache import memo_by_stat
+
+    def read() -> dict[str, int]:
+        out: dict[str, int] = {}
+        for row in (yaml.safe_load(_INSTRUMENTS_FILE.read_text(encoding="utf-8")) or {}).get("instruments") or []:
+            if row.get("lot_size"):
+                for name in (row.get("instrument_id"), row.get("option_root"), row.get("kite_option_name")):
+                    if name is not None:
+                        out.setdefault(str(name), int(row["lot_size"]))
+        return out
+    return memo_by_stat("paper_scores.instrument_lots", [_INSTRUMENTS_FILE], read)
+
+
 def catalogue_lot(symbol: str, session: str | None) -> tuple[int | None, str | None]:
     """The lot of ``symbol`` in the dated NSE lots file (stocks, backtest/data/fo_lots.json) or the instrument table
     (indices, config/instruments.yaml, which may be stale: labelled). Never raises: (None, None) when unknown."""
     try:
         # the instrument table is read as its file (not through ideas.instruments: that module reaches the market
-        # client, and this one is on the engine path through my_strategies)
-        table = yaml.safe_load((Path(__file__).resolve().parents[1] / "config" / "instruments.yaml").read_text(encoding="utf-8"))
-        for row in table.get("instruments") or []:
-            if str(symbol) in (row.get("instrument_id"), row.get("option_root"), row.get("kite_option_name")) and row.get("lot_size"):
-                return int(row["lot_size"]), "instrument table (config, may be stale)"
-        from backtest.core.data import FoLots
-        path = Path(__file__).resolve().parents[1] / "backtest" / "data" / "fo_lots.json"
-        lots = FoLots(json.loads(path.read_text(encoding="utf-8")))
+        # client, and this one is on the engine path through my_strategies); T-4260: each file parsed once per file state
+        lot = _instrument_lots().get(str(symbol))
+        if lot:
+            return lot, "instrument table (config, may be stale)"
         day = date.fromisoformat(str(session))
-        found = lots.lot(str(symbol), day, day)
+        found = _lots_file().lot(str(symbol), day, day)
         return (found[0], f"NSE F&O bhavcopy lot file ({found[1].lower()})") if found else (None, None)
     except Exception:   # a lookup that cannot run is a missing cross-check, never a failed read
         return None, None

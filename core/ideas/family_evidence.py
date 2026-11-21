@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 import yaml
+from shared.contracts.numeric import finite_number as _num
 
 _log = logging.getLogger(__name__)
 CORE = Path(__file__).resolve().parents[1]
@@ -64,10 +65,6 @@ def min_n_of(path: Path | None = None) -> tuple[int, str]:
         return value, "config/validation.yaml reporting.min_n"
     except (OSError, yaml.YAMLError, KeyError, TypeError, ValueError):
         return DEFAULT_MIN_N, f"default {DEFAULT_MIN_N} (validation.yaml reporting.min_n unreadable)"
-
-
-def _num(v: Any) -> float | None:
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
 def _ci(v: Any) -> list[float] | None:

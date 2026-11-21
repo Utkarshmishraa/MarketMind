@@ -115,7 +115,8 @@ class LevelsMixin:
             return {"status": "UNAVAILABLE", "reasons": ["invalid signal plan body"]}
         if body["status"] == "ACTIVE" and (parse_number(body.get("stop")) is None or not body.get("targets")
                                            or any(parse_number(t) is None for t in body["targets"])):
-            return {"status": "UNAVAILABLE", "reasons": ["signal plan without a usable stop and targets"]}
+            return {"status": "UNAVAILABLE", "reasons": ["signal plan without a usable stop and targets"],
+                    "unusable_plan": body}   # D-41: a leg entered on it says why it keeps its fill-time stop
         return body
 
     async def _follow_signal(self, client, pos: dict, now: datetime) -> None:
@@ -133,6 +134,10 @@ class LevelsMixin:
         plan = await self._signal_plan(client, pos)
         pos["signal_checked_at"] = _iso(now)
         if plan.get("status") == "UNAVAILABLE":
+            unusable = None if pos.get("stop_basis") else signal_levels.unusable_stop_basis(pos, plan.get("unusable_plan") or {})
+            if unusable is not None:   # D-41: the idea's signal has no usable stop: the fill-time stop stays, said so
+                self._record_stop_basis(pos, unusable, plan["unusable_plan"].get("idea_id"), now)
+                await asyncio.to_thread(self._save_one, pos, now)
             return
         previous = pos.get("levels_source")
         if plan["status"] == "NO_SIGNAL":
@@ -155,6 +160,8 @@ class LevelsMixin:
                 pos["trail_state"] = {**pos["trail_state"], "targets_hit": hit}
         if "current_stop" in out["changes"]:
             pos["current_stop"] = out["changes"]["current_stop"]
+        if out.get("stop_basis") is not None:   # D-41: where the stop at entry came from (read before levels.stop moves)
+            self._record_stop_basis(pos, out["stop_basis"], plan.get("idea_id"), now)
         if out.get("entry_stop") is not None:
             # T-3919: the leg was entered on this idea: the idea's stop is its stop at entry (one stop on the Ideas
             # card, the quick view and the trade file; R from it). The Tracker's own rule stop is kept for audit.
@@ -164,6 +171,13 @@ class LevelsMixin:
             pos["levels_at_entry"] = {**(pos.get("levels_at_entry") or {}), "stop": out["entry_stop"]}
         pos["levels_source"] = out["source"]
         await asyncio.to_thread(self._save_followed, pos, out["event"], key, now)   # T-3485: off the event loop
+
+    @staticmethod
+    def _record_stop_basis(pos: dict, basis: dict, idea_id, now: datetime) -> None:
+        """D-41: keep where the leg's stop at entry came from (shared.contracts.stop_words), the idea, the time and the
+        stop worked out at the fill, once; every reader says it with ``stop_words.basis_words``."""
+        pos["stop_basis"] = {**basis, "idea_id": idea_id, "at": _iso(now),
+                             "fill_stop": parse_number((pos.get("levels") or {}).get("stop"))}
 
     def _save_followed(self, pos: dict, event: tuple | None, key: str, now: datetime) -> None:
         with self.repo.connect() as conn:
@@ -525,8 +539,11 @@ class LevelsMixin:
         token = _int((data or {}).get("token"))
         if token is None or (data or {}).get("ltp") is None:
             return None
+        way = at_line.direction_of(pos)
+        if way is None:
+            return None
         series = {tf: await self._line_bars(client, token, tf, now, cfg) for tf in at_line.TIMEFRAMES}
-        return at_line.fact(pos.get("underlying"), data["ltp"], at_line.direction_of(pos), series, cfg)
+        return at_line.fact(pos.get("underlying"), data["ltp"], way, series, cfg)
 
     async def _line_bars(self, client, token: int, tf: str, now: datetime, cfg: dict) -> list[tuple[float, float, float]]:
         interval, minutes = at_line.TIMEFRAMES[tf]

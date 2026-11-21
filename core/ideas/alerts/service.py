@@ -31,6 +31,7 @@ from ideas.alerts.model import (DISMISSED, DUPLICATE, ESCALATE, FIRE, NOOP, NOT_
 from ideas import clock as clk
 from ideas.sqlite_rows import rows_at_once
 from shared.contracts.event_kinds import tier_kind
+from shared.observability.packed_read import packed_dicts, packed_tuples
 
 _log = logging.getLogger(__name__)
 COLUMNS = ("alert_id", "kind", "subject", "session", "severity", "state", "fire_no", "first_fired_at", "fired_at",
@@ -53,9 +54,15 @@ def _json(value) -> str:
     return json.dumps(value or {}, sort_keys=True, separators=(",", ":"), allow_nan=False, default=str)
 
 
-def _dicts(cursor) -> list[dict]:
-    names = [c[0] for c in cursor.description]
-    return [dict(zip(names, tuple(row))) for row in cursor.fetchall()]
+def _dicts(conn: sqlite3.Connection, sql: str, args=()) -> list[dict]:
+    """The rows of ``sql`` as dicts, fetched in ONE SQLite step (T-4303: every row fetched one by one waits for an interpreter
+    turn beside busy threads, 5 ms each; 483 alert rows took 8.5 s beside three, packed 43 ms: shared.observability.packed_read)."""
+    return packed_dicts(conn, sql, args)
+
+
+def _tuples(conn: sqlite3.Connection, sql: str, args=()) -> list[tuple]:
+    """The same for a read that wants plain tuples."""
+    return packed_tuples(conn, sql, args)
 
 
 def load_config() -> dict:
@@ -84,7 +91,7 @@ def has_tables(conn: sqlite3.Connection) -> bool:
 
 
 def get(conn: sqlite3.Connection, alert_id: str) -> dict | None:
-    rows = _dicts(conn.execute(f"SELECT {','.join(COLUMNS)} FROM alerts WHERE alert_id=?", (alert_id,)))
+    rows = _dicts(conn, f"SELECT {','.join(COLUMNS)} FROM alerts WHERE alert_id=?", (alert_id,))
     return rows[0] if rows else None
 
 
@@ -254,8 +261,8 @@ def _resolve_idea_entries(conn: sqlite3.Connection, fact: Fact, now: datetime, c
     if decision not in NOTIFYING or fact.severity == "info":
         return
     kinds = (*kinds, READY_TO_TAKE)   # T-3092: "Ready, verified" is in the feed now; it ends with its idea
-    rows = _dicts(conn.execute(f"SELECT alert_id, state, expires_at FROM alerts WHERE idea_id=? AND kind IN"
-                               f" ({','.join('?' * len(kinds))}) AND state IN ('FIRING','ACKED')", (fact.idea_id, *kinds)))
+    rows = _dicts(conn, f"SELECT alert_id, state, expires_at FROM alerts WHERE idea_id=? AND kind IN"
+                               f" ({','.join('?' * len(kinds))}) AND state IN ('FIRING','ACKED')", (fact.idea_id, *kinds))
     for row in rows:
         if effective_state(row, now) in OPEN_STATES:
             _resolve(conn, row["alert_id"], now, "SUPERSEDED", f"by {fact.kind}")
@@ -289,8 +296,8 @@ def resolve_position_closed(conn: sqlite3.Connection, position_id: str, now: dat
     if ideas:
         clause += f" OR (idea_id IN ({','.join('?' * len(ideas))}) AND (position_id IS NULL OR position_id=?))"
         values += [*ideas, position_id]
-    rows = _dicts(conn.execute(f"SELECT alert_id, state, expires_at FROM alerts WHERE state IN ('FIRING','ACKED') AND"
-                               f" ({clause})", values))
+    rows = _dicts(conn, f"SELECT alert_id, state, expires_at FROM alerts WHERE state IN ('FIRING','ACKED') AND"
+                               f" ({clause})", values)
     done = [r["alert_id"] for r in rows if effective_state(r, now) in OPEN_STATES]
     for aid in done:
         _resolve(conn, aid, now, POSITION_CLOSED, by)
@@ -314,8 +321,8 @@ def _resolve(conn, aid: str, now: datetime, reason: str, by: str | None) -> None
 def expire_due(conn: sqlite3.Connection, now: datetime | None = None) -> int:
     """Open alerts past their TTL become EXPIRED (history). Idempotent; returns how many expired."""
     now = now or _now()
-    due = [r[0] for r in conn.execute("SELECT alert_id FROM alerts WHERE state IN ('FIRING','ACKED') AND expires_at <= ?",
-                                      (_iso(now),)).fetchall()]
+    due = [r[0] for r in _tuples(conn, "SELECT alert_id FROM alerts WHERE state IN ('FIRING','ACKED') AND expires_at <= ?",
+                                 (_iso(now),))]
     for aid in due:
         conn.execute("UPDATE alerts SET state='EXPIRED' WHERE alert_id=? AND state IN ('FIRING','ACKED')", (aid,))
         _event(conn, aid, now, "EXPIRED", None, "ttl")
@@ -333,10 +340,9 @@ def backfill_in(conn: sqlite3.Connection, now: datetime | None = None, hours: fl
         return 0
     now = now or _now()
     acfg = inbox_tiers()
-    cursor = conn.execute("SELECT * FROM notification_inbox WHERE received_at >= ? ORDER BY received_at, rowid",
-                          (_iso(now - timedelta(hours=hours)),))
     reported = 0
-    for item in _dicts(cursor):
+    for item in _dicts(conn, "SELECT * FROM notification_inbox WHERE received_at >= ? ORDER BY received_at, rowid",
+                       (_iso(now - timedelta(hours=hours)),)):
         try:
             item["payload"] = json.loads(item.pop("payload_json", None) or "{}")
         except ValueError:
@@ -345,8 +351,8 @@ def backfill_in(conn: sqlite3.Connection, now: datetime | None = None, hours: fl
         at = parse_time(item.get("received_at")) or now
         report_inbox_row(conn, item, at, None, acfg)
         reported += 1
-    acks = conn.execute("SELECT r.alert_id, MAX(a.acked_at) FROM alert_acks a JOIN alert_refs r ON r.producer_ref ="
-                        " a.alert_key WHERE a.action='ACK' AND r.alert_id IS NOT NULL GROUP BY r.alert_id").fetchall()
+    acks = _tuples(conn, "SELECT r.alert_id, MAX(a.acked_at) FROM alert_acks a JOIN alert_refs r ON r.producer_ref ="
+                   " a.alert_key WHERE a.action='ACK' AND r.alert_id IS NOT NULL GROUP BY r.alert_id")
     for aid, acked_at in acks:
         conn.execute("UPDATE alerts SET state=CASE WHEN state='FIRING' THEN 'ACKED' ELSE state END, acked_at=?,"
                      " acked_by='T-911 migration' WHERE alert_id=? AND fire_no=1", (acked_at, aid))
@@ -592,12 +598,12 @@ def _delivery_of(conn: sqlite3.Connection, row: dict) -> dict:
 def delivery_read(conn: sqlite3.Connection, session: str, key: str | None = None) -> dict:
     """GET /api/ideas/alerts/delivery: one alert's chain when ``key`` names it, the session's last chain and its counts.
     Counts: the critical and action firings of the session; ``no_record`` = no tab of the owner handled the firing."""
-    rows = _dicts(conn.execute("SELECT alert_id, kind, symbol, severity, fired_at, acked_at FROM alerts WHERE session=? AND"
-                               " severity IN ('critical','action') AND test=0 ORDER BY fired_at DESC", (session,)))
+    rows = _dicts(conn, "SELECT alert_id, kind, symbol, severity, fired_at, acked_at FROM alerts WHERE session=? AND"
+                               " severity IN ('critical','action') AND test=0 ORDER BY fired_at DESC", (session,))
     chains = [_delivery_of(conn, r) for r in rows]
     handled = [c for c in chains if c["shown_at"] or c["not_shown"]]
     aid = resolve_keys(conn, [key]).get(key) if key and has_tables(conn) else None
-    one = _dicts(conn.execute("SELECT alert_id, kind, symbol, severity, fired_at, acked_at FROM alerts WHERE alert_id=?", (aid,))) if aid else []
+    one = _dicts(conn, "SELECT alert_id, kind, symbol, severity, fired_at, acked_at FROM alerts WHERE alert_id=?", (aid,)) if aid else []
     return {"alert": _delivery_of(conn, one[0]) if one else None, "last": handled[0] if handled else None,
             "today": {"alerts": len(chains), "shown": sum(1 for c in chains if c["shown_at"]),
                       "clicked": sum(1 for c in chains if c["clicked_at"]),
@@ -644,9 +650,9 @@ def _rows_and_refs(conn: sqlite3.Connection, ids) -> tuple[dict[str, dict], dict
     for start in range(0, len(ids), 400):
         chunk = ids[start:start + 400]
         marks = ",".join("?" * len(chunk))
-        rows.update({r["alert_id"]: r for r in _dicts(conn.execute(
-            f"SELECT {','.join(COLUMNS)} FROM alerts WHERE alert_id IN ({marks})", chunk))})
-        for ref, aid in conn.execute(f"SELECT producer_ref, alert_id FROM alert_refs WHERE alert_id IN ({marks})", chunk):
+        rows.update({r["alert_id"]: r for r in _dicts(conn,
+            f"SELECT {','.join(COLUMNS)} FROM alerts WHERE alert_id IN ({marks})", chunk)})
+        for ref, aid in _tuples(conn, f"SELECT producer_ref, alert_id FROM alert_refs WHERE alert_id IN ({marks})", chunk):
             refs.setdefault(aid, set()).add(ref)
     return rows, refs
 
@@ -683,7 +689,7 @@ def ack_rows_for(conn: sqlite3.Connection, keys: Iterable[str]) -> list[dict]:
     rows: list[dict] = []
     for start in range(0, len(names), 400):
         chunk = names[start:start + 400]
-        rows += _dicts(conn.execute(f"SELECT * FROM alert_acks WHERE alert_key IN ({','.join('?' * len(chunk))})", chunk))
+        rows += _dicts(conn, f"SELECT * FROM alert_acks WHERE alert_key IN ({','.join('?' * len(chunk))})", chunk)
     return sorted(rows, key=lambda r: r["id"])
 
 
@@ -791,8 +797,8 @@ def firing_states(conn: sqlite3.Connection, day: str, now: datetime | None = Non
     ids = sorted(refired)
     for start in range(0, len(ids), 400):
         chunk = ids[start:start + 400]
-        events = conn.execute(f"SELECT alert_id, action, producer_ref, reason, severity FROM alert_events WHERE alert_id"
-                              f" IN ({','.join('?' * len(chunk))}) ORDER BY id", chunk).fetchall()
+        events = _tuples(conn, f"SELECT alert_id, action, producer_ref, reason, severity FROM alert_events WHERE alert_id"
+                         f" IN ({','.join('?' * len(chunk))}) ORDER BY id", chunk)
         firings: dict[str, list[dict]] = {}
         for aid, action, ref, reason, severity in events:
             seq = firings.setdefault(aid, [])
@@ -820,13 +826,13 @@ def by_refs(conn: sqlite3.Connection, refs: Iterable[str], now: datetime | None 
     found: dict[str, dict | None] = {}
     for start in range(0, len(refs), 400):
         chunk = refs[start:start + 400]
-        pairs = conn.execute(f"SELECT producer_ref, alert_id, decision FROM alert_refs WHERE producer_ref IN"
-                             f" ({','.join('?' * len(chunk))})", chunk).fetchall()
+        pairs = _tuples(conn, f"SELECT producer_ref, alert_id, decision FROM alert_refs WHERE producer_ref IN"
+                        f" ({','.join('?' * len(chunk))})", chunk)
         ids = sorted({p[1] for p in pairs if p[1]})
         rows = {}
         if ids:
-            rows = {r["alert_id"]: view(r, now) for r in _dicts(conn.execute(
-                f"SELECT {','.join(COLUMNS)} FROM alerts WHERE alert_id IN ({','.join('?' * len(ids))})", ids))}
+            rows = {r["alert_id"]: view(r, now) for r in _dicts(conn,
+                f"SELECT {','.join(COLUMNS)} FROM alerts WHERE alert_id IN ({','.join('?' * len(ids))})", ids)}
         for ref, aid, decision in pairs:
             found[ref] = {"decision": decision, "alert": rows.get(aid) if aid else None}
     return found
@@ -862,8 +868,8 @@ def preview(conn: sqlite3.Connection, fact: Fact, now: datetime | None = None, c
 def _open_desk_checks(conn: sqlite3.Connection, now: datetime) -> frozenset[str]:
     """T-1248: the ids of the Desk-check alerts open now (the hysteresis input of facts.derived)."""
     from ideas.alerts.facts import DESK_CHECK
-    rows = _dicts(conn.execute(f"SELECT {','.join(COLUMNS)} FROM alerts WHERE producer=? AND state IN ('FIRING','ACKED')",
-                               (DESK_CHECK,)))
+    rows = _dicts(conn, f"SELECT {','.join(COLUMNS)} FROM alerts WHERE producer=? AND state IN ('FIRING','ACKED')",
+                               (DESK_CHECK,))
     return frozenset(r["alert_id"] for r in rows if effective_state(r, now) in OPEN_STATES)
 
 
@@ -903,8 +909,8 @@ def report_derived_in(conn: sqlite3.Connection, active: list[dict] | None, now: 
         out = report_in(conn, fact, now, bus, cfg)
         counts[out["decision"]] = counts.get(out["decision"], 0) + 1
     still_open = {str(r.get("position_id") or r.get("key") or "") for r in active if not r.get("closing")}
-    for row in _dicts(conn.execute(f"SELECT {','.join(COLUMNS)} FROM alerts WHERE producer=? AND state IN"
-                                   f" ('FIRING','ACKED')", (DESK_CHECK,))):
+    for row in _dicts(conn, f"SELECT {','.join(COLUMNS)} FROM alerts WHERE producer=? AND state IN"
+                                   f" ('FIRING','ACKED')", (DESK_CHECK,)):
         if row["alert_id"] not in live:
             reason = "CONDITION_CLEARED" if row.get("position_id") in still_open else "POSITION_CLOSED"
             _resolve(conn, row["alert_id"], now, reason, DESK_CHECK)
@@ -931,9 +937,9 @@ def held_contracts_in(conn: sqlite3.Connection, active: list[dict], now: datetim
     if not acfg:
         return 0
     from ideas import alert_budget
-    rows = _dicts(conn.execute(f"SELECT {','.join(COLUMNS)} FROM alerts WHERE state IN ('FIRING','ACKED') AND"
+    rows = _dicts(conn, f"SELECT {','.join(COLUMNS)} FROM alerts WHERE state IN ('FIRING','ACKED') AND"
                                " expires_at > ? AND severity != 'critical' AND idea_id IS NOT NULL AND idea_id != ''"
-                               " AND (position_id IS NULL OR position_id = '')", (_iso(now),)))
+                               " AND (position_id IS NULL OR position_id = '')", (_iso(now),))
     if not rows:
         return 0
     views = [{"alert_id": r["alert_id"], "idea_id": r["idea_id"], "tradingsymbol": r["tradingsymbol"],
@@ -1011,8 +1017,8 @@ def report_liquidity_in(conn: sqlite3.Connection, subjects: list[dict] | None, n
     now = now or _now()
     cfg = load_config()
     session = now.astimezone(IST).date().isoformat()
-    rows = _dicts(conn.execute(f"SELECT {','.join(COLUMNS)} FROM alerts WHERE producer=? AND session=?",
-                               (LIQUIDITY_WATCH, session)))
+    rows = _dicts(conn, f"SELECT {','.join(COLUMNS)} FROM alerts WHERE producer=? AND session=?",
+                               (LIQUIDITY_WATCH, session))
     open_ids = frozenset(r["alert_id"] for r in rows if effective_state(r, now) in OPEN_STATES)
     facts_now, clears = liquidity_watch(subjects, now, cfg, open_ids, _known_liquidity(conn, rows, open_ids, subjects))
     counts: dict[str, int] = {}
@@ -1219,8 +1225,8 @@ LANE_KEY = "option_lane"   # ideas.ideas.option_lane.record.PAYLOAD_KEY (that mo
 def ready_alerts(conn: sqlite3.Connection, session: str) -> dict[str, dict]:
     """T-2111: {idea_id: {at, alert_key}} of the session's READY_TO_TAKE alerts (when each idea first became TAKE on
     the Desk). Read only, so the GET build can show "Ready since" without writing."""
-    rows = _dicts(conn.execute("SELECT idea_id, first_fired_at, alert_id, fire_no FROM alerts WHERE kind=? AND session=?",
-                               (READY_TO_TAKE, session)))
+    rows = _dicts(conn, "SELECT idea_id, first_fired_at, alert_id, fire_no FROM alerts WHERE kind=? AND session=?",
+                               (READY_TO_TAKE, session))
     return {str(r["idea_id"]): {"at": r["first_fired_at"], "alert_key": alert_key(r["alert_id"], r["fire_no"])}
             for r in rows if r.get("idea_id")}
 
@@ -1277,13 +1283,13 @@ def tracks(conn: sqlite3.Connection, session: str, idea_ids: Iterable[str] | Non
     if not has_lifecycle(conn):
         return {}
     if idea_ids is None:
-        rows = _dicts(conn.execute(f"SELECT {','.join(_TRACK_COLUMNS)} FROM alert_lifecycle WHERE session=?", (session,)))
+        rows = _dicts(conn, f"SELECT {','.join(_TRACK_COLUMNS)} FROM alert_lifecycle WHERE session=?", (session,))
     else:
         ids, rows = sorted({str(i) for i in idea_ids if i}), []
         for start in range(0, len(ids), 400):
             chunk = ids[start:start + 400]
-            rows += _dicts(conn.execute(f"SELECT {','.join(_TRACK_COLUMNS)} FROM alert_lifecycle WHERE session=? AND"
-                                        f" idea_id IN ({','.join('?' * len(chunk))})", (session, *chunk)))
+            rows += _dicts(conn, f"SELECT {','.join(_TRACK_COLUMNS)} FROM alert_lifecycle WHERE session=? AND"
+                                        f" idea_id IN ({','.join('?' * len(chunk))})", (session, *chunk))
     return {str(r["idea_id"]): _track_of(r) for r in rows}
 
 
@@ -1291,8 +1297,8 @@ def updates(conn: sqlite3.Connection, session: str, idea_id: str) -> list[dict]:
     """Every update of one idea's alerts in one session (every episode), oldest first (append-only history)."""
     if not has_lifecycle(conn):
         return []
-    return _dicts(conn.execute("SELECT alert_id, at, state, reason, grp AS 'group', words, producer, episode"
-                               " FROM alert_updates WHERE session=? AND idea_id=? ORDER BY id", (session, idea_id)))
+    return _dicts(conn, "SELECT alert_id, at, state, reason, grp AS 'group', words, producer, episode"
+                               " FROM alert_updates WHERE session=? AND idea_id=? ORDER BY id", (session, idea_id))
 
 
 def _last_updates(conn: sqlite3.Connection, alert_ids: Iterable[str]) -> dict[str, dict]:
@@ -1300,9 +1306,9 @@ def _last_updates(conn: sqlite3.Connection, alert_ids: Iterable[str]) -> dict[st
     ids, out = sorted({str(a) for a in alert_ids if a}), {}
     for start in range(0, len(ids), 400):
         chunk = ids[start:start + 400]
-        for r in _dicts(conn.execute(f"SELECT alert_id, at, state, words FROM alert_updates WHERE alert_id IN"
+        for r in _dicts(conn, f"SELECT alert_id, at, state, words FROM alert_updates WHERE alert_id IN"
                                      f" ({','.join('?' * len(chunk))}) AND state NOT IN ({','.join('?' * len(NOTES))})"
-                                     f" ORDER BY id", (*chunk, *NOTES))):
+                                     f" ORDER BY id", (*chunk, *NOTES)):
             out[str(r["alert_id"])] = {"state": r["state"], "words": r["words"], "since": r["at"]}
     return out
 
@@ -1329,9 +1335,9 @@ def sent_messages(conn: sqlite3.Connection, *, alert_ids: Iterable[str] | None =
     if idea_id:
         clauses.append("idea_id=?")
         values.append(idea_id)
-    rows = _dicts(conn.execute("SELECT alert_id, session, idea_id, episode, prev_alert_id, sent_at, kind, severity, title,"
+    rows = _dicts(conn, "SELECT alert_id, session, idea_id, episode, prev_alert_id, sent_at, kind, severity, title,"
                                " message_json, evidence_json, producer FROM alert_sent_messages"
-                               + (f" WHERE {' AND '.join(clauses)}" if clauses else "") + " ORDER BY id", values))
+                               + (f" WHERE {' AND '.join(clauses)}" if clauses else "") + " ORDER BY id", values)
     for r in rows:
         r["message"] = json.loads(r.pop("message_json") or "{}")
         r["evidence"] = json.loads(r.pop("evidence_json") or "{}")
@@ -1533,7 +1539,7 @@ def contract_alert(conn: sqlite3.Connection, session: str, row: dict, before: di
 
 def _inbox_row(conn: sqlite3.Connection, event_id: str) -> dict | None:
     try:
-        rows = _dicts(conn.execute("SELECT * FROM notification_inbox WHERE event_id=?", (event_id,)))
+        rows = _dicts(conn, "SELECT * FROM notification_inbox WHERE event_id=?", (event_id,))
     except sqlite3.Error:
         return None
     if not rows:

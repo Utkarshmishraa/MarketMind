@@ -505,17 +505,11 @@ def test_t542_unknown_equity_is_an_honest_404_naming_the_lists_checked(tmp_path,
     assert exc.value.status == 404 and fake.calls == [] and "NSE/BSE instrument list" in str(exc.value)
 
 
-def test_session_expiry_rule_matches_the_shared_copy():
-    """T-763: The server's copy of shared/contracts/kite_session.py must agree with the shared rule."""
-    spec = importlib.util.spec_from_file_location(
-        "shared_kite_session", Path(__file__).resolve().parents[2] / "shared" / "contracts" / "kite_session.py")
-    shared = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = shared   # a dataclass in the module (T-3311 accounts) resolves its own module by name
-    try:
-        spec.loader.exec_module(shared)
-    except BaseException:
-        sys.modules.pop(spec.name, None)
-        raise
+def test_session_expiry_rule_is_the_shared_rule():
+    """T-763 / T-4120: the server's copy of the rule is deleted; the chart read uses shared/contracts/kite_session.py."""
+    from shared.contracts import kite_session
+
+    assert svc.response_session_expired is kite_session.response_session_expired
 
     class Body(FakeResponse):
         pass
@@ -527,10 +521,12 @@ def test_session_expiry_rule_matches_the_shared_copy():
         def json(self):
             raise ValueError("not json")
 
-    cases = [Body(403, {}), Body(401, None), Body(503, {"status": "TOKEN_EXPIRED"}), Body(503, {"status": "DISCONNECTED"}),
-             Body(429, {"status": "error"}), Body(200, {"status": "TOKEN_EXPIRED"}), Body(500, []), NoJson(503), NoJson(403)]
-    for response in cases:
-        assert svc.response_session_expired(response) == shared.response_session_expired(response), response.status_code
+    cases = [(Body(403, {}), True), (Body(401, None), True), (Body(503, {"status": "TOKEN_EXPIRED"}), True),
+             (Body(503, {"status": "DISCONNECTED"}), False), (Body(429, {"status": "error"}), False),
+             (Body(200, {"status": "TOKEN_EXPIRED"}), False), (Body(500, []), False), (NoJson(503), False),
+             (NoJson(403), True)]
+    for response, expired in cases:
+        assert svc.response_session_expired(response) is expired, response.status_code
 
 
 def test_t794_a_repeat_chart_read_does_not_refetch_the_levels_day_tail(tmp_path):

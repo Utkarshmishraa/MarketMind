@@ -363,9 +363,10 @@ def view(ledger: PaperLedger, capital: float | None = None) -> dict:
     capitals = cfg["scenarios_rupees"]
     chosen = replay(rows, capital, cfg)
     month = cfg["month_sessions"] / len(names)
-    table = []
+    table, chosen_one = [], None
     for c in capitals:
         strict, one = (chosen if c == capital else replay(rows, c, cfg)), replay(rows, c, cfg, ONE_LOT)
+        chosen_one = one if c == capital else chosen_one
         t, o = strict["total"], one["total"]
         table.append({"capital_rupees": c, "risk_budget_rupees": round(c * cfg["risk_per_trade_pct"] / 100, 2),
                       "risk_budget": {**t, "net_rupees_per_month": round(t["net_rupees"] * month, 2),
@@ -382,7 +383,7 @@ def view(ledger: PaperLedger, capital: float | None = None) -> dict:
             "sessions": {"from": names[0], "to": names[-1], "count": len(names)},
             "total": chosen["total"], "families": chosen["families"],
             "family_names": family_names([f["family"] for f in chosen["families"]]),
-            "one_lot_each": replay(rows, capital, cfg, ONE_LOT)["total"],
+            "one_lot_each": (chosen_one or replay(rows, capital, cfg, ONE_LOT))["total"],   # T-4260: not replayed twice
             "scenarios": table, "scenario_rupees": capitals,
             "instruments": instruments(rows, capitals, cfg),
             "slippage": "the paper cost basis of each session (config/paper_ledger.yaml cost_bases: measured friction table, "

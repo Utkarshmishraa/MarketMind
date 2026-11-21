@@ -1,0 +1,18 @@
+{
+ "id": "T-4336 c4: the stock idea universe floors (ideas.yaml universe: min_price 50, min_avg_turnover_cr 5) on the system backtest's stock ideas",
+ "written": "2026-11-21 night, BEFORE any stock idea's outcome was split by price or turnover (the calibration sweep c1, same method, was run first on another layer)",
+ "label": "RESEARCH ONLY. A measurement on read-only stored trades. Nothing changes a live rule, setting or alert; a better floor is only a PROPOSAL for the lead's separate commit",
+ "module": "backtest.tools.calibration_sweep (function run_c4; tests core/backtest/tests/test_t4336_calibration_sweep.py)",
+ "data": {
+  "trades": "the stored EQUITY layer trades (BREAKOUT and PULLBACK, BUY and SELL, 13,261 trades, 278 sessions 2025-10-01 .. 2026-11-18), net R = net_rupees / risk_rupees after costs, label horizon 10 sessions",
+  "attributes": "price = the trade's entry price; turnover = the mean of close x volume over the 20 sessions before the entry session, in crore rupees, from the stored daily bars of that stock (no look-ahead: the entry session itself is excluded)",
+  "range_limit": "the stored trades were made with the current floors, so only HIGHER floors than the current can be tried"
+ },
+ "split": "backtest.splits.embargoed_split over the stock-idea sessions (holdout fraction 0.25, calibration sessions dropped); the holdout is never read. Inside development: the first 60 percent of the sessions are the selection span, then 10 sessions are dropped (the label horizon), the rest is the confirmation span. Because a trade's label spans 10 sessions, the bootstrap resamples blocks of 10 consecutive sessions, not single sessions",
+ "candidates": {
+  "min_price": {"current": 50, "values": [100, 200, 500], "rule": "removes trades with entry price below the candidate"},
+  "min_avg_turnover_cr": {"current": 5, "values": [10, 25, 50], "rule": "removes trades whose 20-session average turnover is below the candidate"}
+ },
+ "statistic_and_rules": "identical to the calibration sweep c1 pre-registration (t4336_calibration_sweep_preregistration.json): removed mean and removed-minus-kept with a cluster bootstrap (4,000, seed 4336), margin 0.03 R, kept share at least 0.70, Holm across the 6 candidates on the selection span, the loosest passing candidate is confirmed on the later span, and the removed trades must also be worse than the kept ones there (removed minus kept <= -0.03 R, p < 0.05). Verdicts CHANGE_PROPOSED, KEPT, FLAT (every confirmation interval of the removed mean inside +-0.10 R), INSUFFICIENT (fewer than 200 removed trades on the selection span or intervals wider than +-0.10 R)",
+ "tries": "every candidate (6) is one try, written to the trial ledger with ticket T-4336"
+}

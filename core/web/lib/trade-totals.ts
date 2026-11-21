@@ -66,14 +66,19 @@ export function dayWords(t: Served = {}): string {
  *  fills (the fallback); no figure, no source. */
 export function m2mSource(t: Served = {}): string | undefined {
   if (!isNum(t.m2m)) return undefined;
-  return t.m2m_source === 'kite' ? 'from Kite' : 'worked out from your fills (Kite m2m not read)';
+  if (t.m2m_source === 'kite') return 'from Kite';
+  // T-4309 item 7 (live 20 Nov: Account A, futures carried and no order that day, "worked out from your fills"): with no order
+  // today there are no fills to work from; the figure is the open positions' move since the last close
+  return isNum(t.charges) && t.charges === 0 ? "the open positions' move since the last close (Kite m2m not read)"
+    : 'worked out from your fills (Kite m2m not read)';
 }
 
 /** T-4013: what the after-charges figure is made of, on its tile: the M2M's source and today's charges (worked out
  *  from your fills); no figure, no source. */
 export function afterSource(t: Served = {}): string | undefined {
   if (!isNum(t.after_charges)) return undefined;
-  const move = t.m2m_source === 'kite' ? 'Kite M2M' : 'M2M from your fills';
+  const noOrders = isNum(t.charges) && t.charges === 0;
+  const move = t.m2m_source === 'kite' ? 'Kite M2M' : noOrders ? "Day move of the open positions, not from fills" : 'M2M from your fills';
   // live 19 Nov: Account A's "+47,046 less ₹0 charges" read as an unread figure; the service's charges are the sum of
   // today's orders' charges, so zero is "no order of this account today" (a figure not read is null and says why)
   if (isNum(t.charges) && t.charges === 0) return `${move} · no orders today, so no charges`;
@@ -131,7 +136,8 @@ function accountTiles(tile: Tile, block: Served, scope: string): Served[] {
     ...m2m,
     ...after,
     // T-4013: the service says which position is not known and what of it (its price, or its fills)
-    tile(id('open'), `${scope}Open P&L`, today.open, {help: whose + TRADES_KPI_HELP.open, closed,
+    // T-4309 item 7: this one is from the entry price, the M2M tiles are the day's move from the last close
+    tile(id('open'), `${scope}Open P&L`, today.open, {help: whose + TRADES_KPI_HELP.open, closed, change: isNum(today.open) ? 'since entry' : undefined,
       reason: isNum(today.open) ? undefined : today.open_reason || 'A position has no price yet.'}),
     tile(id('week'), `${scope}Net this week`, week.net, {help: whose + TRADES_KPI_HELP.week, change: tradesWords(week), closed,
       reason: isNum(week.net) ? undefined : week.help || 'Not known yet.'}),
@@ -155,5 +161,25 @@ export function unknownToday(part: Served | null | undefined): string[] {
     const who = named && block.account?.label ? `${block.account.label}: ` : '';
     const names = missing.length > 1 ? `${missing.slice(0, -1).join(', ')} and ${missing[missing.length - 1]} are` : `${missing[0]} is`;
     return [`${who}${names} not known yet: ${String(why).replace(/\.$/, '')}.`];
+  });
+}
+
+/** T-4309 item 2 (live review 20 Nov: "Net P&L from entry +41,748", "Kite M2M +46,750" and "After charges +42,931" at the top with only
+ *  the last one explained): the one-line bridge between the two day figures that differ, on the page. The service's two figures
+ *  are not summed or worked out again here; the line says by how much they differ and why (a position carried over from an earlier
+ *  day counts from its entry price in the first and from the last close in the second). [] when today is not shown, a figure is
+ *  not known, or they agree to the rupee. */
+export function dayBridge(part: Served | null | undefined): string[] {
+  if (!part || part.state === 'unreadable') return [];
+  const blocks: Served[] = Array.isArray(part.accounts) ? part.accounts : [part];
+  const named = blocks.length > 1;
+  return blocks.flatMap((block: Served) => {
+    const today = block.today || {};
+    if (today.is_today === false || !isNum(today.net) || !isNum(today.after_charges)) return [];
+    const gap = today.net - today.after_charges;
+    if (Math.abs(gap) < 1) return [];
+    const who = named && block.account?.label ? `${block.account.label}: ` : '';
+    return [`${who}Net P&L from entry ${kpiMoney(today.net, {sign: true})} is ${kpiMoney(Math.abs(gap))} ${gap > 0 ? 'more' : 'less'} than After charges ${kpiMoney(today.after_charges, {sign: true})}: `
+      + 'a position carried over from an earlier day counts from its entry price in the first and from the last close in the second.'];
   });
 }

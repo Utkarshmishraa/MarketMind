@@ -129,5 +129,9 @@ def latest_alert(item: dict) -> dict | None:
     if isinstance(words, str) and words.startswith(LEAD):
         words = words.split(". ", 1)[-1]
     # T-3972: the next action, from the plan the row's verdict holds (trades/alert_actions.py), said first on the page
+    # T-4270 (live 20 Nov: 'Target 1 hit' beside a card whose Target was 6% away): a target alert names the level it was hit at,
+    # so the row can say which target that was
+    level = parse_number(e.get("level")) if target_number(e.get("type")) is not None else None
     return {"type": e.get("type"), "at": e.get("at"), "help": words or None,
-            "action": alert_actions.action_line(e.get("type"), item.get("verdict"))}
+            "action": alert_actions.action_line(e.get("type"), item.get("verdict")),
+            **({"level": level} if level is not None else {})}

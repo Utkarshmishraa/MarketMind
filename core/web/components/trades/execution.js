@@ -40,16 +40,17 @@ function row(role, f) {
     changes: String(f.modifications ?? 0),
     cancelled: (f.cancelled_attempts || []).length
       ? f.cancelled_attempts.map(a => `${String(a.status || '').toLowerCase()} ${rs(a.price)} placed ${istHMS(a.placed_at)}`).join('; ') : 'none',
-    liquidity: num(liq.day_lots) ? `${liq.day_lots} lots ${liq.final ? 'all day' : `by ${istHMS(liq.as_of)}`} · ${BAND[liq.band] || DASH}` : BAND.UNKNOWN,
+    liquidity: num(liq.day_lots) ? `${formatNumber(liq.day_lots, 'en-IN', {maximumFractionDigits: 1})} lots ${liq.final ? 'all day' : `by ${istHMS(liq.as_of)}`} · ${BAND[liq.band] || DASH}` : BAND.UNKNOWN,
   };
 }
 
-/** {available, reason, lesson, entryLesson, rows, basis} for the trade file's Execution block. */
+/** {available, reason, lesson, entryLesson, volume, rows, basis} for the trade file's Execution block. `volume` is the
+ *  contract's day volume said once (owner 21 Nov 2026: the entry and the exit line each repeated it). */
 export function executionOf(p) {
   const ex = p?.execution;
   if (!ex) return {available: false, reason: 'your trade record has no execution facts for this trade', rows: []};
   if (ex.status !== 'AVAILABLE') return {available: false, reason: ex.reason || 'not available', rows: []};
-  return {available: true, lesson: ex.lesson || null, entryLesson: ex.entry_lesson || null, basis: ex.basis || '',
+  return {available: true, lesson: ex.lesson || null, entryLesson: ex.entry_lesson || null, volume: ex.volume || null, basis: ex.basis || '',
     rows: [...(ex.entries || []).map(f => row('Entry', f)), ...(ex.exits || []).map(f => row('Exit', f))]};
 }
 

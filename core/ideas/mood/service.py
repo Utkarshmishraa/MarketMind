@@ -233,12 +233,12 @@ class Inputs:
         """The index's member list from its one owner (the broker's member lists, GET /kite/dashboard/members):
         {status: AVAILABLE, members: [{symbol, ...}], quality, list_owner, price_exchange} or {status: UNSUPPORTED} (no
         list for this index); None when the broker did not answer."""
-        from ideas.ops_board import broker_url
+        from ideas.server_address import broker_base_url
         from shared.contracts.kite_names import index_spot_name
 
         async def read():
             async with self._client(UPSTREAM_S) as client:
-                r = await client.get(f"{broker_url()}/kite/dashboard/members", params={"symbol": index_spot_name(root)})
+                r = await client.get(f"{broker_base_url()}/kite/dashboard/members", params={"symbol": index_spot_name(root)})
             return r.json() if r.status_code == 200 else None
         body = await _within(read())
         return body if isinstance(body, dict) else None
@@ -444,7 +444,9 @@ class MoodService:
             if p.get("reading") is not None:
                 per_part[p["key"]] = rec.part_rate(merged, symbol=shown, key=p["key"], reading=p["reading"], point=point,
                                                    min_sessions=rc["min_sessions"], name=p["name"])
-        return {"label": label_rate, "parts": per_part, "point": point}
+        table = rec.record_table(live, symbol=shown, point=point, min_sessions=rc["min_sessions"],
+                                 word_of=lambda r: comp.word_for(r.get("score"), r.get("label"), self.cfg))
+        return {"label": label_rate, "parts": per_part, "point": point, "table": table}
 
     def _point_now(self, now: datetime) -> str:
         pts = mood_config.read_points(self.cfg, now.astimezone(IST).date(), self._sched())

@@ -9,6 +9,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from shared.observability.ops_minutes import counts_as_server_error, minute_stats, request_weight
+from shared.observability.packed_read import packed_rows
 from shared.observability.percentile import nearest_rank
 from shared.contracts.numeric import env_float
 
@@ -40,11 +41,11 @@ def _http_rows(conn: sqlite3.Connection, lo: str, hi: str) -> list[tuple]:
            "AND COALESCE(json_extract(payload,'$.data.streaming'),0)=0 LIMIT ?")
     args = (lo, hi, BASELINE_ROWS_PER_WINDOW)
     try:
-        return conn.execute(sql.format(idx=" INDEXED BY operational_event_time"), args).fetchall()
+        return packed_rows(conn, sql.format(idx=" INDEXED BY operational_event_time"), args, 5)   # T-4303: one step
     except sqlite3.OperationalError as exc:
         if "no such index" not in str(exc):
             raise
-        return conn.execute(sql.format(idx=""), args).fetchall()
+        return packed_rows(conn, sql.format(idx=""), args, 5)
 
 
 def baseline(conn: sqlite3.Connection, now: datetime) -> dict[str, dict[str, Any]]:
@@ -155,7 +156,7 @@ def restart_events(conn: sqlite3.Connection, since: datetime, until: datetime | 
     args: tuple = (_iso(since),)
     if until is not None:
         sql, args = sql + " AND captured_at < ?", (*args, _iso(until))
-    rows = conn.execute(sql + " ORDER BY captured_at", args).fetchall()
+    rows = packed_rows(conn, sql + " ORDER BY captured_at", args, 2)
     last: dict[str, Any] = {}
     stamped: dict[str, dict[str, Any]] = {}   # pid-less services: build, last answering report, refused since then
     names: set[str] = set()

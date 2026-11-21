@@ -409,8 +409,8 @@ def reader(app: Any, *, tracker_url: str | None = None, http_ready: Callable[[st
 
     import httpx
 
-    from ideas import ops_board
     from ideas.loopback_url import service_client
+    from ideas.server_address import broker_base_url
     from shared.observability.client import STARTUP_WARM_CALLER as BUILD_CALLER
     get_ready = http_ready or _ready_read
     trades = (tracker_url or trades_client.base_url() or trades_client.DEFAULT_URL).rstrip("/")
@@ -426,7 +426,7 @@ def reader(app: Any, *, tracker_url: str | None = None, http_ready: Callable[[st
 
     async def read() -> dict:
         import shared.session
-        server = ops_board.broker_url()
+        server = broker_base_url()
         board, collection, ideas_ready, broker_ready, trades_ready, accounts = await asyncio.gather(
             local("/api/ideas/operations/board"), local("/api/ideas/operations/data-collection"),
             local("/health/ready", (200, 503)), get_ready(f"{server}/health/ready"),

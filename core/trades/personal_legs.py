@@ -14,6 +14,7 @@ from datetime import date, datetime, time, timedelta
 from shared.contracts.kite_names import index_root
 from shared.contracts.kite_session import PRIMARY_ACCOUNT
 from shared.contracts.session_date import IST
+from shared.observability.packed_read import packed_dicts
 from trades import awareness, day_range, delivery, expiry_settlement, fills_basis, trade_advice
 from trades.personal_config import (
     account_of_key,
@@ -28,7 +29,7 @@ from trades.personal_config import (
     SOURCE,
     tracker_schedule,
 )
-from trades.personal_rules import (_iso, _parse, entered_on, exits_today_of, lots_of, OPENED, opened_text, own_leg, set_leg_anchor,
+from trades.personal_rules import (_iso, _parse, entered_on, exits_today_of, first_fill_entry, lots_of, OPENED, opened_text, own_leg, set_leg_anchor,
                                    stop_in_force)
 from shared.contracts.numeric import parse_number
 
@@ -214,6 +215,10 @@ class LegsMixin:
                        entry_value_today=leg.get("entry_value_today"),
                        exit_order_values=leg.get("exit_order_values"), exit_value=leg.get("exit_value"),
                        fill_list=leg.get("fill_list"))
+            # owner 21 Nov 2026: a Tracker that started late first SAW the leg after its entry: once the journal holds
+            # the first fill, the leg is entered on that fill's time (the first sight is kept as ``tracked_from``)
+            adopted = first_fill_entry(pos)
+            pos.update({k: adopted[k] for k in ("opened_at", "opened_at_basis", "tracked_from") if k in adopted})
             if leg.get("fills_source") != fills_basis.STORED_FILLS_SOURCE:   # a rebuild keeps the last read's reason
                 pos["carry_entries_reason"] = leg.get("carry_entries_reason")   # T-2809
             # T-2168: the realised figure a fills read gave for its session, kept apart from `realised` (which a later
@@ -281,8 +286,8 @@ class LegsMixin:
         floor = (datetime.fromisoformat(today) - timedelta(days=2)).date().isoformat()
         # T-2130: the raw ISO text against the date (substr(x,1,10) >= 'YYYY-MM-DD' is exactly x >= 'YYYY-MM-DD'), so
         # each OR term has its index (migration 5, idx_personal_open) instead of substr() hiding the columns: no scan
-        rows = conn.execute("SELECT payload FROM personal_positions WHERE first_seen >= ? "
-                            "OR status='OPEN' OR closed_at >= ?", (floor, floor)).fetchall()
+        rows = packed_dicts(conn, "SELECT payload FROM personal_positions WHERE first_seen >= ? "
+                            "OR status='OPEN' OR closed_at >= ?", (floor, floor))   # T-4303: one step, not a turn per row
         out = []
         for payload in trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in rows]):
             if payload.get("status") not in ("OPEN", "CLOSED"):
@@ -796,11 +801,25 @@ class LegsMixin:
         with self.repo.connect() as conn:
             self._emit(conn, pos, "POSITION_ADDED", str(int(new_qty)), price, now, text,
                        {"add_price": price, "added_quantity": added, "open_risk_at_stop": open_risk,
-                        "stop_in_force": stop})
+                        "stop_in_force": stop, "ladder_at_add": self._ladder_at_add(pos, base, new_qty, price, stop)})
             awareness.record_safely(conn, pos, "ADD", now, discriminator=str(int(new_qty)),
                                     events=awareness.events_of(conn, pos["id"]), provenance=_provenance())   # T-3775
 
-    EXPIRY_CLOSE_RETRY_SECONDS = 300   # how often an expiry close market-data does not hold yet is asked again (a load bound)
+    @staticmethod
+    def _ladder_at_add(pos: dict, quantity_before: float, quantity_after: float, add_price: float | None,
+                       stop_in_force: float | None) -> dict:
+        """D-42 (owner 21 Nov 2026, recording only): the ladder as it stood at one add, kept in the add's event so a later
+        study can decide how an add should move it. The leg keeps the FIRST ENTRY's ladder (its stop at entry and
+        targets); nothing is re-anchored here. Target, stop, average and quantity at that moment, plus the targets
+        already reached."""
+        levels = pos.get("levels") or {}
+        return {"basis": "FIRST_ENTRY_LADDER", "quantity_before": quantity_before, "quantity_after": quantity_after,
+                "add_price": add_price, "average": parse_number(pos.get("avg_price")),
+                "first_entry": parse_number(pos.get("anchor_entry")), "stop_at_entry": parse_number(levels.get("stop")),
+                "stop_in_force": stop_in_force, "targets": [t for t in (parse_number(v) for v in levels.get("targets") or [])
+                                                            if t is not None], "targets_hit": int(pos.get("targets_hit") or 0)}
+
+    EXPIRY_CLOSE_RETRY_SECONDS = 300  # how often an expiry close market-data does not hold yet is asked again (a load bound)
 
     @staticmethod
     def _expiry_close_wanted(pos: dict, now: datetime) -> bool:

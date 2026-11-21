@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import sqlite3
 
+from shared.observability.packed_read import packed_rows
+
 SCHEMA = (
     'CREATE TABLE IF NOT EXISTS operational_minutes ('
     ' minute TEXT NOT NULL, service TEXT NOT NULL, event TEXT NOT NULL,'
@@ -105,12 +107,12 @@ def minute_stats(conn: sqlite3.Connection, lo: str, hi: str) -> list[dict]:
     operational_events, merged. Sorted by minute, service, event."""
     ensure_schema(conn)
     raw = _GROUP.format(where='timestamp >= ? AND timestamp < ?')
-    rows = conn.execute(
+    rows = packed_rows(conn,
         'SELECT minute, service, event, SUM(events), SUM(server_errors), SUM(client_errors), SUM(duration_n),'
         ' TOTAL(duration_sum_ms), MAX(duration_max_ms) FROM ('
         ' SELECT ' + ','.join(_COLUMNS) + ' FROM operational_minutes WHERE minute >= ? AND minute < ?'
         ' UNION ALL ' + raw + ') GROUP BY minute, service, event ORDER BY minute, service, event',
-        (lo, hi, lo, hi)).fetchall()
+        (lo, hi, lo, hi), 9)   # T-4303: one step, not one interpreter turn per minute row
     return [{'minute': r[0], 'service': r[1], 'event': r[2], 'events': int(r[3]), 'server_errors': int(r[4]),
              'client_errors': int(r[5]), 'duration_n': int(r[6]), 'duration_sum_ms': float(r[7]),
              'duration_max_ms': r[8]} for r in rows]

@@ -72,6 +72,20 @@ describe('paper capital card', () => {
     expect(detail).not.toMatch(/NOT_AFFORDABLE|HEAT_CAP/);
     expect(html).not.toMatch(/NOT_AFFORDABLE|HEAT_CAP|T-\d/);
   });
+  it('T-4292: while another capital is replayed the selector and the last figures stay, named by their own capital', () => {
+    globalThis.__capital = () => ({data: body(200000), error: null});   // the answer of 2 lakh is on screen; 1 lakh is the one asked
+    let out;
+    function Probe() { out = usePaperCapitalCard(); return null; }
+    renderToStaticMarkup(<Probe />);
+    const html = renderToStaticMarkup(out.body);
+    expect(html).toContain('data-testid="paper-capital-selector"');
+    expect(html).toContain('Replaying 1 lakh; the figures below are for 2 lakh.');
+    expect(html).toMatch(/data-testid="paper-capital-summary">2 lakh:/);
+    expect(html).toContain('data-updating');
+    globalThis.__capital = () => ({data: body(), error: null});
+    renderToStaticMarkup(<Probe />);
+    expect(renderToStaticMarkup(out.body)).not.toContain('paper-capital-updating');
+  });
   it('an unavailable ledger is a stated reason, never an empty table', () => {
     globalThis.__capital = () => ({data: {status: 'UNAVAILABLE', reason: 'the paper ledger holds no live rows yet'}, error: null});
     let out;

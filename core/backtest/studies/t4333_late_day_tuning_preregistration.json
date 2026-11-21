@@ -1,0 +1,22 @@
+{
+  "id": "T-4333-late-day-tuning",
+  "ticket": "T-4333",
+  "registered": "2026-11-21",
+  "label": "RESEARCH ONLY, development data only. No live setting changes; the pinned holdout (from 30 Apr 2024) is never read.",
+  "owner_words": "for the small-edge ones see how to tune them (21 Nov 2026)",
+  "line": "MY_LATE_DAY_INDEX_CALLS (the one small-edge line: development t 6.3, 2,162 trades, +0.176 percent, both windows positive, 4 of 4 neighbour readings positive)",
+  "first_question": "How much of the edge is the index's own rise overnight? The control buys the same index at the same clock on EVERY session and sells at the same exit; an edge over that control is the rule's, the rest is the market's.",
+  "variants": {
+    "filters": {"ALL": "the live rule", "TREND_UP": "NIFTY's market type trending up (the backtest's own regime label as of the previous close)", "NOT_DOWN": "market type known and not trending down",
+                "CALM": "the previous session's India VIX at or under the median of the 60 sessions before it", "MON_WED": "signals on Monday to Wednesday only"},
+    "exits": {"NEXT_OPEN": "the next session's open (the live rule)", "NEXT_M75": "the next session, 75 minutes after its open", "NEXT_CLOSE": "the next session's close", "SAME_CLOSE": "the same day's close"},
+    "count": 20,
+    "controls": {"count": 4, "what": "the same index bought on EVERY session at the candle closing 300 minutes after the open (the middle of the live window), the same four exits"}
+  },
+  "windows": {"selection": "2016 to 2021", "later": "1 Jan 2022 to the development end (24 Apr 2024), the repo's own out-of-sample cut inside development"},
+  "pick": "the variant with the best net mean on the selection window among those with at least 100 trades (the live rule included)",
+  "keep_rule": "the pick is read ONCE on the later window and kept only if its net mean is above zero with a day-clustered t of 2 or more AND it beats the live rule AND beats its own control, each difference with a day-clustered t of 2 or more. Otherwise the live rule stays as it is.",
+  "costs": "0.0202 percent of the entry per round trip, the library's own figure for this line",
+  "tries": "24 (20 variants and 4 controls), each a try of the trial ledger",
+  "never": "no value above changes after a run; a change is a new pre-registration and new tries. The table of all 24 is shown, not only the pick."
+}

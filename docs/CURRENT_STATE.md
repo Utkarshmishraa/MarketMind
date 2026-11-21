@@ -8,32 +8,35 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `5eb40364` | 20 Nov 05:58 IST | deploy/gate of 5eb40364, check passed |
-| broker | `5eb40364` | 20 Nov 05:58 IST | deploy/gate of 5eb40364, check passed |
-| collector | `5eb40364` | 20 Nov 05:59 IST | deploy collector 5eb40364, check passed |
-| ideas | `5eb40364` | 20 Nov 05:58 IST | deploy/gate of 5eb40364, check passed |
-| jobs | `5eb40364` | 20 Nov 05:58 IST | deploy/gate of 5eb40364, check passed |
-| market-data | `5eb40364` | 20 Nov 05:58 IST | deploy/gate of 5eb40364, check passed |
-| trades | `5eb40364` | 20 Nov 05:58 IST | deploy/gate of 5eb40364, check passed |
-| web | `5eb40364` | 20 Nov 05:58 IST | deploy/gate of 5eb40364, check passed |
+| ai | `2abc2546` | 21 Nov 21:53 IST | deploy/gate of 2abc2546, check passed |
+| broker | `2abc2546` | 21 Nov 21:53 IST | deploy/gate of 2abc2546, check passed |
+| collector | `2abc2546` | 21 Nov 21:54 IST | deploy collector 2abc2546, check passed |
+| ideas | `2abc2546` | 21 Nov 21:53 IST | deploy/gate of 2abc2546, check passed |
+| jobs | `2abc2546` | 21 Nov 21:53 IST | deploy/gate of 2abc2546, check passed |
+| market-data | `2abc2546` | 21 Nov 21:53 IST | deploy/gate of 2abc2546, check passed |
+| trades | `2abc2546` | 21 Nov 21:53 IST | deploy/gate of 2abc2546, check passed |
+| web | `2abc2546` | 21 Nov 21:53 IST | deploy/gate of 2abc2546, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 20 Nov 05:59 IST · `5eb40364` · collector deployed, check passed · collector at 5eb40364; no ticket names this commit
-- 20 Nov 05:58 IST · `5eb40364` · deployed, check passed · T-3031, T-3742, T-3973, T-3994, T-4192
-- 20 Nov 05:28 IST · `fe1f1003` · collector deployed, check passed · collector at fe1f1003; no ticket names this commit
-- 20 Nov 05:27 IST · `fe1f1003` · deployed, check passed · every service at fe1f1003; no ticket names this commit
-- 20 Nov 04:04 IST · `5d497766` · collector deployed, check passed · collector at 5d497766; no ticket names this commit
+- 21 Nov 21:54 IST · `2abc2546` · collector deployed, check passed · collector at 2abc2546; no ticket names this commit
+- 21 Nov 21:53 IST · `2abc2546` · deployed, check passed · every service at 2abc2546; no ticket names this commit
+- 21 Nov 20:08 IST · `4a43483c` · collector deployed, check passed · collector at 4a43483c; no ticket names this commit
+- 21 Nov 20:08 IST · `4a43483c` · deployed, check passed · every service at 4a43483c; no ticket names this commit
+- 21 Nov 20:01 IST · `290a74a1` · collector deployed, check passed · collector at 290a74a1; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (95):
+**Open P0/P1 tickets** (103):
 
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
 - T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
 - T-3736 P0 (todo): Phase 0 live-check sweep 17-20 Nov: every fixed and deployed ticket checked live once, evidence recorded
-- T-4116 P0 (todo): Fold v2 into this app (owner 19 Nov night): v2 work moves here by planned slices; v2 repo frozen as reference
+- T-4116 P0 (in review): Fold v2 into this app (owner 19 Nov night): v2 work moves here by planned slices; v2 repo frozen as reference
+- T-4130 P0 (in review): Dry-run order path for algo readiness: build the exact Kite order request for each approved paper trade, log…
 - T-4168 P0 (in review): Collector at its 1 GB memory limit in session on 19 Nov: 20 s stall, false 'silent feed' reconnect, a 24.5 s…
 - T-4209 P0 (in progress): Backtest rebuild once a day or every 2 days when data changes, never on a deploy: fingerprint by what changes…
+- T-4333 P0 (in progress): Edge search program: rank every strategy we have, broad pre-registered search (indicators x timeframes x inde…
+- T-4336 P0 (in progress): Calibrate or source every setting (174 due, 65 decide something): classify, study by backtest, record, nothin…
 - T-3394 P1 (todo): OWNER DECISION next week: separate, switched-off order service for live tests (per-trade owner approval, hard…
 - T-3673 P1 (in progress): FABLE FULL REVIEW + FUTURE ROADMAP: one ticket holding every future requirement (owner 16 Nov)
 - T-3714 P1 (in review): WORKSTREAM A · backtest correctness before any optimisation (owner 16 Nov)
@@ -41,19 +44,16 @@
 - T-3721 P1 (in review): WORKSTREAM B · ideas in every market condition: coverage matrix, then calibrated rules (owner 16 Nov)
 - T-3728 P1 (in review): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
 - T-3733 P1 (in progress): every file has one role: remove unused files, dead routes, duplicates and old names (MIA, AIAD); split the si…
-- T-3735 P1 (todo): Performance program: every slow read and page back under its budget for 5 sessions in a row
+- T-3735 P1 (in review): Performance program: every slow read and page back under its budget for 5 sessions in a row
 - T-3737 P1 (in review): Data and capture correctness program: repairs, BSE as a first-class market, capture capacity on two keys, col…
 - T-3740 P1 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3741 P1 (in review): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
 - T-3743 P1 (in review): Automate the lead's manual steps: in-session live checks, DONE proposals, perf auto-close, night cleanup, bac…
-- T-3747 P1 (todo): Market mood per index and per stock: a labelled read built from measurable parts, shown with each part and it…
+- T-3747 P1 (in review): Market mood per index and per stock: a labelled read built from measurable parts, shown with each part and it…
 - T-3748 P1 (in review): Mood parts from data we hold: option positioning on all 9 indices and F&O stocks, breadth for every index, se…
 - T-3749 P1 (in review): News impact: event classes with their measured past effect, news on the idea and position cards, and an event…
 - T-3750 P1 (in review): Pre-market and after-close briefs on Home and News, scored at the close
-- T-3753 P1 (in review): Owner hand-over: one current runbook page, local development from VS Code on replay data, an architecture wal…
-- T-3755 P1 (in review): What changed: a live feed of what moved for your positions, then your watch names, then the market, each line…
-- T-3756 P1 (in review): Position co-pilot: for every open position the plan, what would invalidate it, distance to stop and target in…
-- … and 70 more (Development page)
+- … and 78 more (Development page)
 
 **Waits on the owner** (9; the Development page's Needs you rule):
 

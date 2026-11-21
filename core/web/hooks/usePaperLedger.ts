@@ -1,6 +1,6 @@
 'use client';
 
-import {useQuery} from '@tanstack/react-query';
+import {keepPreviousData, useQuery} from '@tanstack/react-query';
 import {fetchLedger, fetchPaperCapital, fetchPaperScorecard, fetchPaperToday} from '@/components/paper-ledger/model';
 import {QUERY_KEYS, POLL_DEFAULTS} from '@/hooks/query-core';
 
@@ -41,6 +41,7 @@ export const usePaperScorecard = () => useQuery({
 export const usePaperCapital = (capital: number) => useQuery({
   queryKey: QUERY_KEYS.paperCapital(capital),
   queryFn: () => fetchPaperCapital(fetch, capital),
+  placeholderData: keepPreviousData,   // T-4292: the last capital's answer stays (greyed) while the chosen one is replayed, so the buttons never vanish
   staleTime: 300_000,
   refetchInterval: 300_000,
   ...POLL_DEFAULTS,

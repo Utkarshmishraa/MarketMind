@@ -1,5 +1,6 @@
 """Personal trades: read-only Kite positions, fill history and Console tradebook import (mocked Kite)."""
 import sys
+from datetime import date
 from pathlib import Path
 
 import httpx
@@ -144,13 +145,13 @@ def test_tradebook_import_validates_dedupes_and_feeds_history():
     assert first["inserted"] == 2 and first["rejected"] == 1 and "quantity" in first["errors"][0]
     again = tradebook_import.import_tradebook(CSV.encode(), account)
     assert again["inserted"] == 0 and again["duplicates"] == 2
-    hist = tradebook_import.history(bp.date(2026, 10, 1), bp.date(2026, 10, 1), account)
+    hist = tradebook_import.history(date(2026, 10, 1), date(2026, 10, 1), account)
     assert len(hist["fills"]) == 2 and hist["pairs"][0]["gross_pnl"] == 3250.0
     assert hist["pairs"][0]["session_date"] == "2026-10-01" and hist["unmatched_quantity"] == 0
     with pytest.raises(ValueError):
         tradebook_import.import_tradebook(b"a,b\n1,2\n", account)
     with pytest.raises(ValueError):
-        tradebook_import.history(bp.date(2026, 10, 2), bp.date(2026, 10, 1), account)
+        tradebook_import.history(date(2026, 10, 2), date(2026, 10, 1), account)
 
 
 def test_import_route_cross_site_guard_and_account_fallback(monkeypatch):
@@ -179,42 +180,11 @@ def test_import_route_cross_site_guard_and_account_fallback(monkeypatch):
 
 # ── Zerodha Kite display names (user 5 Oct) ───────────────────────────────────────────────────────────────────
 
-KITE_NAME_CASES = [
-    (("NIFTY", "2026-10-06", 22400.0, "CE", "NIFTY26O0622400CE", None), "NIFTY 6th w OCT 22400 CE"),
-    (("NIFTY", "2026-10-27", 22400.0, "PE", "NIFTY26OCT22400PE", None), "NIFTY OCT 22400 PE"),
-    (("NIFTY", "2026-11-11", 24000, "CE", "NIFTY26N1124000CE", None), "NIFTY 11th w NOV 24000 CE"),
-    (("NIFTY", "2026-12-22", 24000, "PE", "NIFTY26D2224000PE", None), "NIFTY 22nd w DEC 24000 PE"),
-    (("SENSEX", "2026-09-03", 81000, "PE", "SENSEX2690381000PE", None), "SENSEX 3rd w SEP 81000 PE"),
-    (("IDEA", "2026-10-27", 7.5, "CE", "IDEA26OCT7.5CE", None), "IDEA OCT 7.5 CE"),
-    (("M&M", "2026-10-27", 3200.0, "CE", "M&M26OCT3200CE", None), "M&M OCT 3200 CE"),
-    (("NIFTY", "2026-10-27", 22400, "CE", None, True), "NIFTY OCT 22400 CE"),
-    ((None, None, None, None, "NIFTY26O0622400CE", None), "NIFTY 6th w OCT 22400 CE"),
-    (("RELIANCE", "2026-10-27", None, "FUT", "RELIANCE26OCTFUT", None), "RELIANCE OCT FUT"),
-    (("INFY", None, None, None, "INFY", None), "INFY"),
-]
-
-
-@pytest.mark.parametrize("args,expected", KITE_NAME_CASES)
-def test_kite_display_name_copy_matches_shared_helper(args, expected):
-    """The server's copy of kite_display_name must agree with shared/contracts/kite_names.py."""
-    from shared.contracts.kite_names import kite_display_name as shared
-    assert bp.kite_display_name(*args) == shared(*args) == expected
-
-
-def test_kite_display_name_copy_agrees_on_every_day_and_month():
-    from datetime import date
-    from shared.contracts.kite_names import kite_display_name as shared
-    codes = "123456789OND"
-    for month in range(1, 13):
-        for day in range(1, 29):
-            when = date(2026, month, day)
-            weekly = f"NIFTY26{codes[month - 1]}{day:02d}22450.5CE"
-            mon = when.strftime("%b").upper()
-            for args in (("NIFTY", when, 22450.5, "CE", weekly), ("NIFTY", when.isoformat(), 22450, "PE",
-                                                                   f"NIFTY26{mon}22450PE"),
-                         (None, None, None, None, weekly), ("NIFTY", when, 100.0, "CE", None, True),
-                         ("NIFTY", when, None, "FUT", f"NIFTY26{mon}FUT")):
-                assert bp.kite_display_name(*args) == shared(*args), args
+def test_kite_display_name_is_the_one_shared_rule():
+    """T-4120: the server's copy of kite_display_name is deleted; it names positions with shared/contracts/kite_names.py
+    (its cases are the one list of core/web/tests/fixtures/kite-name-cases.json, run by ideas/tests/test_t4309_kite_name_parity.py)."""
+    from shared.contracts import kite_names
+    assert bp.kite_display_name is kite_names.kite_display_name
 
 
 def test_positions_carry_kite_display_names():

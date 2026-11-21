@@ -1,0 +1,29 @@
+{
+ "id": "T-4336 stage 3 study S3 (the modelled option price against real NSE closes) and S3b (the booking floor)",
+ "written": "2026-11-21 evening, BEFORE any model price was compared with a real close under any variant (only the store's date range and the config values were read)",
+ "label": "RESEARCH ONLY. A measurement of the backtest's Black-Scholes premium against NSE's own daily option closes (REAL_PRICES) and of the stored trades by entry premium (MODELLED). Nothing changes a live rule, setting, registry value or config value; a better value is only a PROPOSAL the lead decides on in a separate commit with its before/after replay",
+ "module": "backtest.tools.calibration_model (tests core/backtest/tests/test_t4336s3_calibration_model.py)",
+ "settings_covered": ["ops.backtest_modelled (spot elasticity, VIX ratio floor and cap, IV floor and cap, realised-volatility multiplier)", "backtest.modelled_premium_benchmark (the measured haircut: read against the same real closes, a record not a parameter)", "backtest.booking (min_entry_premium_ticks)"],
+ "S3": {
+  "real": "the F&O end-of-day store of the backtest (NSE UDiFF bhavcopy files from 8 Jul 2024, backtest.tools.fo_bhavcopy), liquid option rows only (backtest.tools.fo_iv.surface flags clean: traded, above the tick floor, a forward found), 2025-01-01 to the store's last day",
+  "modelled": "ideas the model prices the same contract at that day's underlying close the way the MODELLED layer does (backtest.core.engine.modelled_iv: VIX_PATH level and spot path from daily closes BEFORE the session, shared.contracts.option_facts.bs_price, the configured rate); one parameter changed at a time in a copy of the config",
+  "points": "per date up to 250 clean points drawn with random.Random(date digest, seed 4338), calendar days to expiry 2 to 45, real close at least Rs 2, |ln(strike / spot)| below 0.15; STOCK options and INDEX options (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY) are judged apart, never pooled",
+  "metric": "mean absolute log error |ln(model / real)| per date; the paired difference of a variant minus the current value, cluster bootstrap over dates (4,000 repetitions, seed 4338). The signed median level error (model / real - 1) is reported beside it: it says whether the model is too dear or too cheap",
+  "variants": {"spot_elasticity": [0.0, 1.5, 3.5], "ratio_floor": [0.7, 0.9], "ratio_cap": [2.0, 3.0], "iv_floor": [0.08, 0.12], "iv_cap": [1.0, 1.5], "realised_vol_multiplier": [1.0, 1.3]},
+  "tries": 11,
+  "split": "selection 2025-01-01 .. 2025-12-31, confirmation 2026-01-01 to the store's last day (dates, not sessions of a family)",
+  "holdout_note": "these real closes lie after the pinned holdout's start (2024-04-30) of every family. The study reads PRICES, never a trade outcome: no family's result is split by anything here. The read is logged in core/backtest/holdout_spent.jsonl as a READ of the window PRICE_MODEL_REAL_CLOSES with approval_ref null (no recorded approval), so the lead sees it; earlier model checks (T-3449, T-3011) read the same closes",
+  "decision_rule": {
+   "CHANGE_PROPOSED": "a variant lowers the mean absolute log error by at least 0.01 on the selection span (Holm p < 0.05 over the 11 variants) and by at least 0.005 with p < 0.05 on the confirmation span; the smallest change of those that pass is the proposal (never a live change)",
+   "FLAT": "every variant's paired difference interval lies inside +-0.01 on both spans",
+   "KEPT": "otherwise, the current value stays",
+   "INSUFFICIENT": "fewer than 30 dates on the selection span"
+  }
+ },
+ "S3b": {
+  "setting": "backtest.booking.min_entry_premium_ticks (current 20 ticks = Rs 1.00 at tick 0.05)",
+  "method": "the stored MODELLED trades of INTRADAY_44EMA_PULLBACK and the three trial families, development sessions only: a candidate floor v (30, 40, 60, 100 ticks) removes trades whose entry premium is under v ticks; scored as the earlier sweep (backtest.tools.calibration_sweep.score: mean net R of the removed against the kept trades, session-cluster bootstrap, Holm over 4); the stored trades were booked under the current floor, so only HIGHER floors can be tried",
+  "decision_rule": "as the sweep's (CHANGE_PROPOSED: the removed trades are worse by at least 0.03 R on the selection span and 0.015 R on the confirmation span, at least 70 percent of the trades kept; KEPT; FLAT; INSUFFICIENT under 200 removed on the selection span)",
+  "tries": 4
+ }
+}

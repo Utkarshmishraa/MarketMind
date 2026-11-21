@@ -8,6 +8,7 @@ import json
 from datetime import date, datetime, timedelta, timezone
 
 from shared.contracts.numeric import parse_number
+from shared.observability.packed_read import packed_tuples
 
 from src.services import trade_journal
 from src.services.broker_positions import _env_float
@@ -27,8 +28,8 @@ def history(start: date, end: date, account: str) -> dict:
         raise ValueError(f"range longer than {max_days} days (PERSONAL_HISTORY_MAX_DAYS)")
     conn = trade_journal.connection()
     try:
-        rows = conn.execute("SELECT session_date, payload FROM broker_fills WHERE account=? AND session_date BETWEEN ? AND ?"
-                            " ORDER BY session_date", (account, start.isoformat(), end.isoformat())).fetchall()
+        rows = packed_tuples(conn, "SELECT session_date, payload FROM broker_fills WHERE account=? AND session_date BETWEEN ? AND ?"
+                             " ORDER BY session_date", (account, start.isoformat(), end.isoformat()))   # T-4303: one SQLite step
     finally:
         conn.close()
     by_day: dict[str, list[dict]] = {}

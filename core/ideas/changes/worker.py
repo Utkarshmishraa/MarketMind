@@ -19,6 +19,7 @@ from datetime import datetime
 from typing import Any, Awaitable, Callable
 
 import shared.session
+from shared.contracts.kite_names import short_contract
 from ideas import clock as clk
 from ideas.changes import collect as C
 from ideas.changes.service import ChangesFeed
@@ -113,7 +114,9 @@ class ChangesWorker:
             pid, name, word = str(row.get("id") or ""), row.get("name"), C.position_state_word(row.get("action"))
             if not pid or not name or word is None:
                 continue
-            readings["positions"].append({"subject": {"name": name, "position_id": pid}, "before": self._states.get(pid), "now": word})
+            # T-4309 item 3: the one contract style on every page ('NIFTY Nov 25400 Call', not Kite's 'NIFTY NOV 25400 CE')
+            readings["positions"].append({"subject": {"name": short_contract(name), "position_id": pid},
+                                          "before": self._states.get(pid), "now": word})
             self._states[pid] = word
         if rows is not None:   # a leg that left the open list is forgotten, so a re-opened one starts fresh
             open_ids = {str(r.get("id")) for r in rows}

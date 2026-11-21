@@ -59,7 +59,7 @@ night:
   symbol_seconds: {day: 2.0, 5minute: 25.0}
 # T-3442: blocks of rows kept in their own file (same fields and validation), so parallel work never edits one list
 parts: [research_rules_t3442_retune.yaml, research_rules_t3388_t3389.yaml, research_rules_t3516.yaml, research_rules_t3411_tuning.yaml,
-        research_rules_t3662.yaml]
+        research_rules_t3662.yaml, research_rules_t4333_lane.yaml]
 rules:
   - name: ORB_GROWW_NIFTY
     title: NIFTY opening range (5/15/30/60 min) first breakout, retest and reversal, and Groww's three filters
@@ -152,8 +152,8 @@ rules:
     title: "My strategy (live): Stock breakdown, EMA 11/17, 30 min"
     ticket: T-3244
     source: "core/config/my_strategies.yaml id stock-breakdown-ema-30 (the owner live My strategy, T-3144); entry: the live pass ideas.ideas.my_strategies.scan"
-    preregistration: null
-    detector: backtest.tools.my_strategy_rules:research_rule
+    preregistration: t4333_my_neighbours_preregistration.json
+    detector: backtest.tools.my_strategy_neighbours:stock_breakdown_ema_30
     universe: [FNO_STOCKS]
     timeframe: 5minute
     sides: short
@@ -166,8 +166,8 @@ rules:
     title: "My strategy (live): Other indexes breakdown, DEMA 7/11, 45 min"
     ticket: T-3244
     source: "core/config/my_strategies.yaml id other-index-breakdown-dema-45 (the owner live My strategy, T-3144); entry: the live pass ideas.ideas.my_strategies.scan"
-    preregistration: null
-    detector: backtest.tools.my_strategy_rules:research_rule
+    preregistration: t4333_my_neighbours_preregistration.json
+    detector: backtest.tools.my_strategy_neighbours:other_index_breakdown_dema_45
     universe: [FINNIFTY, MIDCPNIFTY, NIFTYNXT50]
     timeframe: 5minute
     sides: short
@@ -180,8 +180,8 @@ rules:
     title: "My strategy (live): BANKNIFTY breakdown, DEMA 10/21, 15 min"
     ticket: T-3244
     source: "core/config/my_strategies.yaml id banknifty-breakdown-dema-15 (the owner live My strategy, T-3144); entry: the live pass ideas.ideas.my_strategies.scan"
-    preregistration: null
-    detector: backtest.tools.my_strategy_rules:research_rule
+    preregistration: t4333_my_neighbours_preregistration.json
+    detector: backtest.tools.my_strategy_neighbours:banknifty_breakdown_dema_15
     universe: [BANKNIFTY]
     timeframe: 5minute
     sides: short
@@ -194,8 +194,8 @@ rules:
     title: "My strategy (live): Index breakout, NIFTY and BANKNIFTY, EMA 10/22, 45 min"
     ticket: T-3244
     source: "core/config/my_strategies.yaml id index-breakout-ema-45 (the owner live My strategy, T-3144); entry: the live pass ideas.ideas.my_strategies.scan"
-    preregistration: null
-    detector: backtest.tools.my_strategy_rules:research_rule
+    preregistration: t4333_my_neighbours_preregistration.json
+    detector: backtest.tools.my_strategy_neighbours:index_breakout_ema_45
     universe: [NIFTY, BANKNIFTY]
     timeframe: 5minute
     sides: long
@@ -207,9 +207,9 @@ rules:
   - name: MY_LATE_DAY_INDEX_CALLS
     title: "My strategy (live): Late-day index calls"
     ticket: T-3244
-    source: "core/config/my_strategies.yaml id late-day-index-calls (the owner live My strategy, T-3144); entry: the live pass ideas.ideas.my_strategies.scan"
+    source: "core/config/my_strategies.yaml id late-day-index-calls (the owner live My strategy, T-3144); entry: the live pass ideas.ideas.my_strategies.scan; T-4333 (owner 21 Nov 2026): four neighbour readings pre-registered in backtest/tools/my_late_day_rule.py (entry window opening 225 or 285 minutes after the open, DEMA 8/18, DEMA 10/22) so the library can grade it; the primary reading and its forward record are unchanged"
     preregistration: null
-    detector: backtest.tools.my_strategy_rules:research_rule
+    detector: backtest.tools.my_late_day_rule:research_rule
     universe: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50]
     timeframe: 5minute
     sides: long
@@ -222,8 +222,8 @@ rules:
     title: "My strategy (live): Strong running trend"
     ticket: T-3244
     source: "core/config/my_strategies.yaml id strong-running-trend (the owner live My strategy, T-3144); entry: the live pass ideas.ideas.my_strategies.scan"
-    preregistration: null
-    detector: backtest.tools.my_strategy_rules:research_rule
+    preregistration: t4333_my_neighbours_preregistration.json
+    detector: backtest.tools.my_strategy_neighbours:strong_running_trend
     universe: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50]
     timeframe: 5minute
     sides: long
@@ -236,8 +236,8 @@ rules:
     title: "My strategy (live): NIFTY calls, day and week trend up, monthly for 2 sessions"
     ticket: T-3244
     source: "core/config/my_strategies.yaml id nifty-trend-calls-2-sessions (the owner live My strategy, T-3144); entry: the live pass ideas.ideas.my_strategies.scan"
-    preregistration: null
-    detector: backtest.tools.my_strategy_rules:research_rule
+    preregistration: t4333_my_neighbours_preregistration.json
+    detector: backtest.tools.my_strategy_neighbours:nifty_trend_calls_2_sessions
     universe: [NIFTY]
     timeframe: 5minute
     sides: long
@@ -418,8 +418,8 @@ rules:
     title: "My strategy (live): Index breakout, EMA 9/20, 45 min, held-back test passed"
     ticket: T-3244
     source: "core/config/my_strategies.yaml id index-ema-9-20-45-breakout (the owner live My strategy, T-3144); entry: the live pass ideas.ideas.my_strategies.scan"
-    preregistration: null
-    detector: backtest.tools.my_strategy_rules:research_rule
+    preregistration: t4333_my_neighbours_preregistration.json
+    detector: backtest.tools.my_strategy_neighbours:index_ema_9_20_45_breakout
     universe: [NIFTY, BANKNIFTY]
     timeframe: 5minute
     sides: long

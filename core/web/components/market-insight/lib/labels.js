@@ -181,6 +181,10 @@ export function staleQuotes(freshness, now = Date.now()) {
   return null;
 }
 
+/** T-4278 (live 20 Nov: 'options as of 16:59' over cards that said 15:39): the time one answer's numbers are as of is
+ *  its last stored snapshot, else its own stamp. Every 'as of' on the Option chain page reads it here, none its own. */
+export const snapshotStamp = (data) => data?.snapshot_last || data?.timestamp || null;
+
 /**
  * One data-state verdict for a panel: what the user must know before reading its numbers.
  * kind: LOADING | UNAVAILABLE | INSUFFICIENT | NOT_APPLICABLE | STALE | CLOSED | UNCHECKED | LIVE
@@ -194,7 +198,7 @@ export function dataState({ data, error, loading, session, now = Date.now(), sta
   const status = String(data.status || '').toUpperCase();
   if (status === 'NOT_APPLICABLE') return { kind: 'NOT_APPLICABLE', tone: 'neutral', label: 'Not applicable', detail: data.reason || '' };
   if (status === 'INSUFFICIENT_DATA') return { kind: 'INSUFFICIENT', tone: 'watch', label: 'Insufficient data', detail: data.reason || 'Not enough recorded snapshots' };
-  const stamp = data.snapshot_last || data.timestamp || null;
+  const stamp = snapshotStamp(data);
   const age = ageSeconds(stamp, now);
   const reading = timestampAge(stamp, now);
   const skew = reading.title ? {title: reading.title} : {};

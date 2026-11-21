@@ -13,6 +13,7 @@ import shared.session
 from datetime import date, datetime, time, timedelta, timezone
 from shared.contracts.kite_session import KITE_LOGIN_TAG, PRIMARY_ACCOUNT, UNAVAILABLE_HEADER, account_of_key, key_order
 from shared.contracts.session_date import IST
+from shared.observability.packed_read import packed_dicts
 from shared.observability.service_token import service_headers
 from trades import account_reads, delivery, fills_basis, holdings_sale_repair, trade_advice
 from trades.personal_config import (
@@ -490,8 +491,8 @@ class SyncMixin:
         (read and hydrated on a worker thread, T-3485)."""
         floor = (now.astimezone(IST).date() - timedelta(days=self.STORED_SALE_LOOKBACK_DAYS)).isoformat()
         with self.repo.connect() as conn:
-            rows = conn.execute("SELECT payload FROM personal_positions WHERE status='CLOSED' AND closed_at >= ?",
-                                (floor,)).fetchall()
+            rows = packed_dicts(conn, "SELECT payload FROM personal_positions WHERE status='CLOSED' AND closed_at >= ?",
+                                (floor,))   # T-4303: one step
             return [p for p in trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in rows])
                     if holdings_sale_repair.not_a_stored_sale(p) is None and not p.get("holdings_sale_repair")]
 

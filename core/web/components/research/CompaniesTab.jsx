@@ -90,11 +90,15 @@ export function companiesCards(body, {query = '', onQuery = () => {}, picked = n
         reason={body?.reason || 'The company research read did not answer.'} />}, setup];
   }
   const rows = listRows(body, query);
+  // T-4313 (7): every Figures cell was 0 and nothing said why; say it, and that stopped sources are listed under 'What fills this page'
+  const noFigures = rows.length > 0 && rows.every(r => !r.facts);
+  const off = (body.sources_disabled || []).length;
   const chosen = picked || rows[0]?.symbol || null;
   const cards = [{id: 'companies-list', title: 'Companies in the research store', urgency: 'info', calm: true, w: 2, count: rows.length,
     body: <div className={s.empty}>
       <input className={s.search} type="search" value={query} onChange={e => onQuery(e.target.value)} placeholder="Search a company"
         aria-label="Search a company" />
+      {noFigures ? <p className="ui-state" data-testid="companies-no-figures">No company has a stored figure yet{off ? `: ${off} source${off === 1 ? ' is' : 's are'} switched off or refused our reader (listed under What fills this page)` : ''}.</p> : null}
       <DataTable label="Companies in the research store" rows={rows} rowKey={r => r.key} columns={listColumns(onPick, chosen)}
         face={['name', 'documents', 'facts', 'newest']} empty={<EmptyState state="none" title="No company matches" />} /></div>}];
   if (chosen) cards.push(companyCard(card, chosen));

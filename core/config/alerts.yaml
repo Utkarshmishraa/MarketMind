@@ -289,10 +289,13 @@ alert_clear:
 # in a row over the limit, and is ready again only once the spread is spread_ready_margin of the limit under it
 # (0.1: 2 % -> 1.8 %). Every other failing check still turns it at once. UNCALIBRATED first guesses.
 # T-3701: an options lane alert runs its two confirming Desk passes itself, at its decision and confirm_seconds later
-# (ideas/ideas/option_lane/live.py), so it sounds about 10-15 s after its decision instead of on the 30 s worker passes.
+# (ideas/ideas/option_lane/live.py), so it sounds about 4-8 s after its decision instead of on the 30 s worker passes.
+# Owner 21 Nov 2026 (alert lateness p95 113 s against a 10 s target; the 10 s gap alone made the target impossible; 8 of 406
+# sent alerts, about 2 %, were withdrawn afterwards): the confirmation gap is 3 s (was 10 s, the 14 Nov rule). UNCALIBRATED:
+# the withdrawn-after-sending rate is measured for a week (System > Strategies, Daily reliability) and reported.
 lifecycle:
   confirm_passes: 2
-  confirm_seconds: 10
+  confirm_seconds: 3
   confirm_lane: true
   spread_exit_passes: 2
   spread_ready_margin: 0.1

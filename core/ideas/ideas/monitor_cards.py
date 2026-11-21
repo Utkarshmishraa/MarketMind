@@ -777,7 +777,9 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     alerts = alert_feed.trim_idea_rows(alerts)   # T-3115: stamped and tiered: only what a reader uses goes in the body
     stages = stage_timing.current()
     if stages is not None:   # how many feed / statistics store reads this build made (0: every row was reused)
-        stages["build.finish.feed_reads"] = float(reads.reads - before)
+        # T-4199: a COUNT, kept apart from the seconds of the build.* steps (it was build.finish.feed_reads, which the slow line read as
+        # seconds: "mostly feed reads 8.00 s" when the build made 8 store reads and spent them in milliseconds)
+        stages[stage_timing.COUNT_PREFIX + "feed_reads"] = float(reads.reads - before)
     t = stage_timing.clock()
 
     result = {

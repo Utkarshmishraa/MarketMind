@@ -108,3 +108,21 @@ tracker:
     limit_buffer_pct: 0.5
     tick: 0.05
     poll_seconds: 300
+  # pre_trade (stage 0 of D-015, owner 21 Nov 2026: approved, stage 0 only; registry trades.pre_trade): the limits the dry-run
+  #   recorder's risk engine (trades/risk_engine.py) and rate planner (trades/order_rate.py) judge every would-be order by.
+  #   Capital, risk per trade, heat cap and daily loss limit come from config/paper_capital.yaml (the owner's 1 to 5 lakh
+  #   scenarios; default 1 lakh). All values here are UNCALIBRATED proposals (docs/ARCHITECTURE.md sections 14.2 and 14.4); a
+  #   missing or invalid value refuses every order. Nothing here sends anything.
+  #   kill_switch                  true = every entry is refused (the owner's halt); stops and exits are never blocked by it.
+  #   drawdown_halt_pct            no new entry while the simulated gross P&L is this far below its peak, % of capital.
+  #   max_open_lots                most lots open at once in a session.
+  #   own_orders_per_minute / own_orders_per_day   MarketMind's own caps on ENTRY orders, below Kite's 400 a minute and
+  #                                5000 a day (https://kite.trade/docs/connect/v3/exceptions/, read 21 Nov 2026).
+  #   max_modifications_per_order  own ceiling below Kite's 25 modifications per order (nothing is modified at stage 0).
+  pre_trade:
+    kill_switch: false
+    drawdown_halt_pct: 10.0
+    max_open_lots: 2
+    own_orders_per_minute: 30
+    own_orders_per_day: 100
+    max_modifications_per_order: 3

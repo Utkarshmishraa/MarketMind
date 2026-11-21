@@ -24,6 +24,7 @@ from shared.contracts import nearby_strike
 from shared.contracts.event_kinds import STOP_HIT_KINDS, target_number
 from shared.contracts.session_date import IST
 from shared.observability.incidents import IncidentLog
+from shared.observability.packed_read import packed_dicts
 from shared.observability.service_token import service_headers
 from trades import account_reads, awareness, idea_match, position_state, trade_advice
 from trades.live_ticks import LivePriceMixin
@@ -83,6 +84,7 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
         self._lock = asyncio.Lock()
         self._ready = False
         self._closed_wire: dict[tuple, tuple] = {}   # T-2241: (from, to) -> (change marker, bytes, ETag)
+        self._closed_kept: dict[tuple, tuple] = {}   # T-4199: (from, to) -> (change marker, monotonic at, closed trades body)
         # T-2258: the positions answer shared by other services' reads: filter -> (built at, bytes) / the build running
         self._shared_positions: dict[str, tuple[float, bytes, int]] = {}   # (built at, bytes, change count at build)
         self._shared_builds: dict[str, asyncio.Future] = {}
@@ -230,7 +232,8 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
         rows: list = []
         for start in range(0, len(ids), 500):
             chunk = ids[start:start + 500]
-            rows.extend(conn.execute(sql.format(marks=",".join("?" * len(chunk))), chunk).fetchall())
+            # T-4303: one SQLite step per chunk, not one interpreter turn per row (shared.observability.packed_read)
+            rows.extend(packed_dicts(conn, sql.format(marks=",".join("?" * len(chunk))), chunk))
         return rows
 
     @classmethod

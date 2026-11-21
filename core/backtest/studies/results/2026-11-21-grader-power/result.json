@@ -1,0 +1,1220 @@
+{
+ "label": "RESEARCH \u00b7 SIMULATED \u00b7 NOT CERTIFIED \u00b7 a test of the grader, never a result about a strategy",
+ "seed": 20261121,
+ "context": {
+  "real_rules": 57,
+  "library_tries": 11946559,
+  "sessions": 1556,
+  "half_cut": "2021-02-26",
+  "cost_pct": 0.0202,
+  "noise_df": 4,
+  "neighbour_share": 0.8
+ },
+ "negative": {
+  "random_entry|neighbours=True": {
+   "rules": 200,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not BH q<=0.1": 200,
+    "not t>=2": 199,
+    "not both halves>0": 195,
+    "not most neighbours>0": 191,
+    "not mean>0": 181
+   }
+  },
+  "sign_shuffle|neighbours=True": {
+   "rules": 200,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not BH q<=0.1": 200,
+    "not t>=2": 198,
+    "not both halves>0": 143,
+    "not most neighbours>0": 107,
+    "not mean>0": 86
+   }
+  },
+  "random_entry|neighbours=False": {
+   "rules": 200,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not t>=2": 200,
+    "not most neighbours>0": 200,
+    "not BH q<=0.1": 200,
+    "not both halves>0": 199,
+    "not mean>0": 186
+   }
+  },
+  "sign_shuffle|neighbours=False": {
+   "rules": 200,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 200,
+    "not BH q<=0.1": 196,
+    "not t>=2": 193,
+    "not both halves>0": 146,
+    "not mean>0": 98
+   }
+  }
+ },
+ "power": [
+  {
+   "edge_pct": 0.03,
+   "trades": 300,
+   "noise_pct": 0.7,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 8,
+   "rate": 0.08,
+   "why_not": {
+    "not BH q<=0.1": 92,
+    "not t>=2": 88,
+    "not both halves>0": 49,
+    "not most neighbours>0": 26,
+    "not mean>0": 24
+   },
+   "mean_t": 0.7963
+  },
+  {
+   "edge_pct": 0.03,
+   "trades": 300,
+   "noise_pct": 1.5,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 8,
+   "rate": 0.08,
+   "why_not": {
+    "not BH q<=0.1": 92,
+    "not t>=2": 90,
+    "not both halves>0": 57,
+    "not most neighbours>0": 34,
+    "not mean>0": 33
+   },
+   "mean_t": 0.5642
+  },
+  {
+   "edge_pct": 0.03,
+   "trades": 1000,
+   "noise_pct": 0.7,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 26,
+   "rate": 0.26,
+   "why_not": {
+    "not BH q<=0.1": 73,
+    "not t>=2": 69,
+    "not both halves>0": 31,
+    "not mean>0": 10,
+    "not most neighbours>0": 7
+   },
+   "mean_t": 1.4134
+  },
+  {
+   "edge_pct": 0.03,
+   "trades": 1000,
+   "noise_pct": 1.5,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 7,
+   "rate": 0.07,
+   "why_not": {
+    "not BH q<=0.1": 93,
+    "not t>=2": 90,
+    "not both halves>0": 54,
+    "not most neighbours>0": 28,
+    "not mean>0": 26
+   },
+   "mean_t": 0.6663
+  },
+  {
+   "edge_pct": 0.03,
+   "trades": 3000,
+   "noise_pct": 0.7,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 50,
+   "rate": 0.5,
+   "why_not": {
+    "not t>=2": 50,
+    "not BH q<=0.1": 49,
+    "not both halves>0": 8
+   },
+   "mean_t": 2.0031
+  },
+  {
+   "edge_pct": 0.03,
+   "trades": 3000,
+   "noise_pct": 1.5,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 9,
+   "rate": 0.09,
+   "why_not": {
+    "not BH q<=0.1": 91,
+    "not t>=2": 86,
+    "not both halves>0": 49,
+    "not most neighbours>0": 13,
+    "not mean>0": 12
+   },
+   "mean_t": 0.9562999999999999
+  },
+  {
+   "edge_pct": 0.05,
+   "trades": 300,
+   "noise_pct": 0.7,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 18,
+   "rate": 0.18,
+   "why_not": {
+    "not BH q<=0.1": 81,
+    "not t>=2": 77,
+    "not both halves>0": 35,
+    "not mean>0": 15,
+    "not most neighbours>0": 9
+   },
+   "mean_t": 1.2156000000000002
+  },
+  {
+   "edge_pct": 0.05,
+   "trades": 300,
+   "noise_pct": 1.5,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 3,
+   "rate": 0.03,
+   "why_not": {
+    "not BH q<=0.1": 97,
+    "not t>=2": 92,
+    "not both halves>0": 57,
+    "not most neighbours>0": 27,
+    "not mean>0": 25
+   },
+   "mean_t": 0.7003
+  },
+  {
+   "edge_pct": 0.05,
+   "trades": 1000,
+   "noise_pct": 0.7,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 50,
+   "rate": 0.5,
+   "why_not": {
+    "not t>=2": 49,
+    "not BH q<=0.1": 45,
+    "not both halves>0": 12,
+    "not most neighbours>0": 2
+   },
+   "mean_t": 2.1477
+  },
+  {
+   "edge_pct": 0.05,
+   "trades": 1000,
+   "noise_pct": 1.5,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 4,
+   "rate": 0.04,
+   "why_not": {
+    "not BH q<=0.1": 96,
+    "not t>=2": 89,
+    "not both halves>0": 35,
+    "not most neighbours>0": 14,
+    "not mean>0": 12
+   },
+   "mean_t": 1.0021
+  },
+  {
+   "edge_pct": 0.05,
+   "trades": 3000,
+   "noise_pct": 0.7,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 93,
+   "rate": 0.93,
+   "why_not": {
+    "not t>=2": 7,
+    "not BH q<=0.1": 6
+   },
+   "mean_t": 3.4395000000000007
+  },
+  {
+   "edge_pct": 0.05,
+   "trades": 3000,
+   "noise_pct": 1.5,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 32,
+   "rate": 0.32,
+   "why_not": {
+    "not BH q<=0.1": 68,
+    "not t>=2": 66,
+    "not both halves>0": 23,
+    "not mean>0": 6,
+    "not most neighbours>0": 6
+   },
+   "mean_t": 1.4270000000000005
+  },
+  {
+   "edge_pct": 0.1,
+   "trades": 300,
+   "noise_pct": 0.7,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 71,
+   "rate": 0.71,
+   "why_not": {
+    "not t>=2": 29,
+    "not BH q<=0.1": 24,
+    "not both halves>0": 8,
+    "not mean>0": 1,
+    "not most neighbours>0": 1
+   },
+   "mean_t": 2.6191000000000004
+  },
+  {
+   "edge_pct": 0.1,
+   "trades": 300,
+   "noise_pct": 1.5,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 21,
+   "rate": 0.21,
+   "why_not": {
+    "not BH q<=0.1": 79,
+    "not t>=2": 75,
+    "not both halves>0": 42,
+    "not mean>0": 14,
+    "not most neighbours>0": 10
+   },
+   "mean_t": 1.207
+  },
+  {
+   "edge_pct": 0.1,
+   "trades": 1000,
+   "noise_pct": 0.7,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 99,
+   "rate": 0.99,
+   "why_not": {
+    "not t>=2": 1,
+    "not BH q<=0.1": 1
+   },
+   "mean_t": 4.3765
+  },
+  {
+   "edge_pct": 0.1,
+   "trades": 1000,
+   "noise_pct": 1.5,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 43,
+   "rate": 0.43,
+   "why_not": {
+    "not t>=2": 57,
+    "not BH q<=0.1": 57,
+    "not both halves>0": 11,
+    "not mean>0": 1
+   },
+   "mean_t": 1.8781999999999999
+  },
+  {
+   "edge_pct": 0.1,
+   "trades": 3000,
+   "noise_pct": 0.7,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 100,
+   "rate": 1.0,
+   "why_not": {},
+   "mean_t": 6.7184
+  },
+  {
+   "edge_pct": 0.1,
+   "trades": 3000,
+   "noise_pct": 1.5,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 90,
+   "rate": 0.9,
+   "why_not": {
+    "not t>=2": 10,
+    "not BH q<=0.1": 8
+   },
+   "mean_t": 3.3308
+  },
+  {
+   "edge_pct": 0.15,
+   "trades": 300,
+   "noise_pct": 0.7,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 89,
+   "rate": 0.89,
+   "why_not": {
+    "not t>=2": 11,
+    "not BH q<=0.1": 8
+   },
+   "mean_t": 3.728
+  },
+  {
+   "edge_pct": 0.15,
+   "trades": 300,
+   "noise_pct": 1.5,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 37,
+   "rate": 0.37,
+   "why_not": {
+    "not BH q<=0.1": 62,
+    "not t>=2": 61,
+    "not both halves>0": 24,
+    "not mean>0": 9,
+    "not most neighbours>0": 4
+   },
+   "mean_t": 1.6255000000000002
+  },
+  {
+   "edge_pct": 0.15,
+   "trades": 1000,
+   "noise_pct": 0.7,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 100,
+   "rate": 1.0,
+   "why_not": {},
+   "mean_t": 6.4857
+  },
+  {
+   "edge_pct": 0.15,
+   "trades": 1000,
+   "noise_pct": 1.5,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 81,
+   "rate": 0.81,
+   "why_not": {
+    "not t>=2": 19,
+    "not BH q<=0.1": 13,
+    "not both halves>0": 1
+   },
+   "mean_t": 3.0669999999999997
+  },
+  {
+   "edge_pct": 0.15,
+   "trades": 3000,
+   "noise_pct": 0.7,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 100,
+   "rate": 1.0,
+   "why_not": {},
+   "mean_t": 10.4009
+  },
+  {
+   "edge_pct": 0.15,
+   "trades": 3000,
+   "noise_pct": 1.5,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 100,
+   "rate": 1.0,
+   "why_not": {},
+   "mean_t": 4.6183
+  },
+  {
+   "edge_pct": 0.2,
+   "trades": 300,
+   "noise_pct": 0.7,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 100,
+   "rate": 1.0,
+   "why_not": {},
+   "mean_t": 4.9352
+  },
+  {
+   "edge_pct": 0.2,
+   "trades": 300,
+   "noise_pct": 1.5,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 68,
+   "rate": 0.68,
+   "why_not": {
+    "not t>=2": 31,
+    "not BH q<=0.1": 27,
+    "not both halves>0": 4
+   },
+   "mean_t": 2.5169
+  },
+  {
+   "edge_pct": 0.2,
+   "trades": 1000,
+   "noise_pct": 0.7,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 100,
+   "rate": 1.0,
+   "why_not": {},
+   "mean_t": 8.5386
+  },
+  {
+   "edge_pct": 0.2,
+   "trades": 1000,
+   "noise_pct": 1.5,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 97,
+   "rate": 0.97,
+   "why_not": {
+    "not t>=2": 3
+   },
+   "mean_t": 4.1291
+  },
+  {
+   "edge_pct": 0.2,
+   "trades": 3000,
+   "noise_pct": 0.7,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 100,
+   "rate": 1.0,
+   "why_not": {},
+   "mean_t": 13.6706
+  },
+  {
+   "edge_pct": 0.2,
+   "trades": 3000,
+   "noise_pct": 1.5,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 100,
+   "rate": 1.0,
+   "why_not": {},
+   "mean_t": 6.5261000000000005
+  },
+  {
+   "edge_pct": 0.3,
+   "trades": 300,
+   "noise_pct": 0.7,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 100,
+   "rate": 1.0,
+   "why_not": {},
+   "mean_t": 7.2203
+  },
+  {
+   "edge_pct": 0.3,
+   "trades": 300,
+   "noise_pct": 1.5,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 94,
+   "rate": 0.94,
+   "why_not": {
+    "not t>=2": 6,
+    "not BH q<=0.1": 2
+   },
+   "mean_t": 3.441700000000001
+  },
+  {
+   "edge_pct": 0.3,
+   "trades": 1000,
+   "noise_pct": 0.7,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 100,
+   "rate": 1.0,
+   "why_not": {},
+   "mean_t": 12.913599999999997
+  },
+  {
+   "edge_pct": 0.3,
+   "trades": 1000,
+   "noise_pct": 1.5,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 100,
+   "rate": 1.0,
+   "why_not": {},
+   "mean_t": 6.063000000000001
+  },
+  {
+   "edge_pct": 0.3,
+   "trades": 3000,
+   "noise_pct": 0.7,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 100,
+   "rate": 1.0,
+   "why_not": {},
+   "mean_t": 20.571400000000004
+  },
+  {
+   "edge_pct": 0.3,
+   "trades": 3000,
+   "noise_pct": 1.5,
+   "neighbours": true,
+   "rules": 100,
+   "small_edge_or_better": 100,
+   "rate": 1.0,
+   "why_not": {},
+   "mean_t": 9.7169
+  },
+  {
+   "edge_pct": 0.03,
+   "trades": 300,
+   "noise_pct": 0.7,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100,
+    "not BH q<=0.1": 92,
+    "not t>=2": 87,
+    "not both halves>0": 51,
+    "not mean>0": 20
+   },
+   "mean_t": 0.7939
+  },
+  {
+   "edge_pct": 0.03,
+   "trades": 300,
+   "noise_pct": 1.5,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100,
+    "not BH q<=0.1": 99,
+    "not t>=2": 96,
+    "not both halves>0": 68,
+    "not mean>0": 41
+   },
+   "mean_t": 0.2292
+  },
+  {
+   "edge_pct": 0.03,
+   "trades": 1000,
+   "noise_pct": 0.7,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100,
+    "not BH q<=0.1": 79,
+    "not t>=2": 75,
+    "not both halves>0": 21,
+    "not mean>0": 7
+   },
+   "mean_t": 1.4220000000000002
+  },
+  {
+   "edge_pct": 0.03,
+   "trades": 1000,
+   "noise_pct": 1.5,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100,
+    "not BH q<=0.1": 93,
+    "not t>=2": 90,
+    "not both halves>0": 45,
+    "not mean>0": 16
+   },
+   "mean_t": 0.7953000000000001
+  },
+  {
+   "edge_pct": 0.03,
+   "trades": 3000,
+   "noise_pct": 0.7,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100,
+    "not t>=2": 45,
+    "not BH q<=0.1": 39,
+    "not both halves>0": 6
+   },
+   "mean_t": 2.0477000000000003
+  },
+  {
+   "edge_pct": 0.03,
+   "trades": 3000,
+   "noise_pct": 1.5,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100,
+    "not BH q<=0.1": 92,
+    "not t>=2": 85,
+    "not both halves>0": 35,
+    "not mean>0": 15
+   },
+   "mean_t": 1.0033
+  },
+  {
+   "edge_pct": 0.05,
+   "trades": 300,
+   "noise_pct": 0.7,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100,
+    "not BH q<=0.1": 85,
+    "not t>=2": 79,
+    "not both halves>0": 35,
+    "not mean>0": 7
+   },
+   "mean_t": 1.2343000000000002
+  },
+  {
+   "edge_pct": 0.05,
+   "trades": 300,
+   "noise_pct": 1.5,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100,
+    "not BH q<=0.1": 95,
+    "not t>=2": 93,
+    "not both halves>0": 57,
+    "not mean>0": 17
+   },
+   "mean_t": 0.5870000000000001
+  },
+  {
+   "edge_pct": 0.05,
+   "trades": 1000,
+   "noise_pct": 0.7,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100,
+    "not t>=2": 47,
+    "not BH q<=0.1": 44,
+    "not both halves>0": 13,
+    "not mean>0": 1
+   },
+   "mean_t": 1.9929999999999999
+  },
+  {
+   "edge_pct": 0.05,
+   "trades": 1000,
+   "noise_pct": 1.5,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100,
+    "not BH q<=0.1": 90,
+    "not t>=2": 88,
+    "not both halves>0": 43,
+    "not mean>0": 18
+   },
+   "mean_t": 0.9734999999999999
+  },
+  {
+   "edge_pct": 0.05,
+   "trades": 3000,
+   "noise_pct": 0.7,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100,
+    "not t>=2": 9,
+    "not BH q<=0.1": 7,
+    "not both halves>0": 1
+   },
+   "mean_t": 3.344100000000001
+  },
+  {
+   "edge_pct": 0.05,
+   "trades": 3000,
+   "noise_pct": 1.5,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100,
+    "not BH q<=0.1": 77,
+    "not t>=2": 75,
+    "not both halves>0": 26,
+    "not mean>0": 5
+   },
+   "mean_t": 1.4552
+  },
+  {
+   "edge_pct": 0.1,
+   "trades": 300,
+   "noise_pct": 0.7,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100,
+    "not t>=2": 27,
+    "not BH q<=0.1": 19,
+    "not both halves>0": 7
+   },
+   "mean_t": 2.6294000000000004
+  },
+  {
+   "edge_pct": 0.1,
+   "trades": 300,
+   "noise_pct": 1.5,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100,
+    "not BH q<=0.1": 89,
+    "not t>=2": 85,
+    "not both halves>0": 45,
+    "not mean>0": 13
+   },
+   "mean_t": 0.9358000000000001
+  },
+  {
+   "edge_pct": 0.1,
+   "trades": 1000,
+   "noise_pct": 0.7,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100,
+    "not both halves>0": 2,
+    "not t>=2": 2,
+    "not BH q<=0.1": 1
+   },
+   "mean_t": 4.5827
+  },
+  {
+   "edge_pct": 0.1,
+   "trades": 1000,
+   "noise_pct": 1.5,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100,
+    "not t>=2": 51,
+    "not BH q<=0.1": 50,
+    "not both halves>0": 15,
+    "not mean>0": 1
+   },
+   "mean_t": 2.0278
+  },
+  {
+   "edge_pct": 0.1,
+   "trades": 3000,
+   "noise_pct": 0.7,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100
+   },
+   "mean_t": 6.7274
+  },
+  {
+   "edge_pct": 0.1,
+   "trades": 3000,
+   "noise_pct": 1.5,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100,
+    "not t>=2": 7,
+    "not BH q<=0.1": 5,
+    "not both halves>0": 1
+   },
+   "mean_t": 3.3118999999999996
+  },
+  {
+   "edge_pct": 0.15,
+   "trades": 300,
+   "noise_pct": 0.7,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100,
+    "not t>=2": 8,
+    "not BH q<=0.1": 7,
+    "not both halves>0": 1
+   },
+   "mean_t": 3.9037
+  },
+  {
+   "edge_pct": 0.15,
+   "trades": 300,
+   "noise_pct": 1.5,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100,
+    "not BH q<=0.1": 65,
+    "not t>=2": 61,
+    "not both halves>0": 24,
+    "not mean>0": 7
+   },
+   "mean_t": 1.6796
+  },
+  {
+   "edge_pct": 0.15,
+   "trades": 1000,
+   "noise_pct": 0.7,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100
+   },
+   "mean_t": 6.428
+  },
+  {
+   "edge_pct": 0.15,
+   "trades": 1000,
+   "noise_pct": 1.5,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100,
+    "not t>=2": 12,
+    "not BH q<=0.1": 6,
+    "not both halves>0": 2
+   },
+   "mean_t": 2.9946
+  },
+  {
+   "edge_pct": 0.15,
+   "trades": 3000,
+   "noise_pct": 0.7,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100
+   },
+   "mean_t": 10.361600000000001
+  },
+  {
+   "edge_pct": 0.15,
+   "trades": 3000,
+   "noise_pct": 1.5,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100
+   },
+   "mean_t": 4.6023000000000005
+  },
+  {
+   "edge_pct": 0.2,
+   "trades": 300,
+   "noise_pct": 0.7,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100
+   },
+   "mean_t": 5.0213
+  },
+  {
+   "edge_pct": 0.2,
+   "trades": 300,
+   "noise_pct": 1.5,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100,
+    "not t>=2": 37,
+    "not BH q<=0.1": 33,
+    "not both halves>0": 8,
+    "not mean>0": 1
+   },
+   "mean_t": 2.3717
+  },
+  {
+   "edge_pct": 0.2,
+   "trades": 1000,
+   "noise_pct": 0.7,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100
+   },
+   "mean_t": 8.271700000000003
+  },
+  {
+   "edge_pct": 0.2,
+   "trades": 1000,
+   "noise_pct": 1.5,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100,
+    "not t>=2": 3,
+    "not BH q<=0.1": 1
+   },
+   "mean_t": 4.0323
+  },
+  {
+   "edge_pct": 0.2,
+   "trades": 3000,
+   "noise_pct": 0.7,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100
+   },
+   "mean_t": 13.8309
+  },
+  {
+   "edge_pct": 0.2,
+   "trades": 3000,
+   "noise_pct": 1.5,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100
+   },
+   "mean_t": 6.316900000000001
+  },
+  {
+   "edge_pct": 0.3,
+   "trades": 300,
+   "noise_pct": 0.7,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100
+   },
+   "mean_t": 7.425400000000001
+  },
+  {
+   "edge_pct": 0.3,
+   "trades": 300,
+   "noise_pct": 1.5,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100,
+    "not t>=2": 10,
+    "not BH q<=0.1": 9,
+    "not both halves>0": 1
+   },
+   "mean_t": 3.3541999999999996
+  },
+  {
+   "edge_pct": 0.3,
+   "trades": 1000,
+   "noise_pct": 0.7,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100
+   },
+   "mean_t": 12.9269
+  },
+  {
+   "edge_pct": 0.3,
+   "trades": 1000,
+   "noise_pct": 1.5,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100
+   },
+   "mean_t": 6.158200000000001
+  },
+  {
+   "edge_pct": 0.3,
+   "trades": 3000,
+   "noise_pct": 0.7,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100
+   },
+   "mean_t": 20.6956
+  },
+  {
+   "edge_pct": 0.3,
+   "trades": 3000,
+   "noise_pct": 1.5,
+   "neighbours": false,
+   "rules": 100,
+   "small_edge_or_better": 0,
+   "rate": 0.0,
+   "why_not": {
+    "not most neighbours>0": 100
+   },
+   "mean_t": 9.7175
+  }
+ ],
+ "minimum_detectable_edge": [
+  {
+   "trades": 300,
+   "noise_pct": 0.7,
+   "neighbours": false,
+   "minimum_edge_pct": null,
+   "power": 0.8,
+   "grid_max_rate": 0
+  },
+  {
+   "trades": 300,
+   "noise_pct": 0.7,
+   "neighbours": true,
+   "minimum_edge_pct": 0.15,
+   "power": 0.8,
+   "grid_max_rate": 1.0
+  },
+  {
+   "trades": 300,
+   "noise_pct": 1.5,
+   "neighbours": false,
+   "minimum_edge_pct": null,
+   "power": 0.8,
+   "grid_max_rate": 0
+  },
+  {
+   "trades": 300,
+   "noise_pct": 1.5,
+   "neighbours": true,
+   "minimum_edge_pct": 0.3,
+   "power": 0.8,
+   "grid_max_rate": 0.94
+  },
+  {
+   "trades": 1000,
+   "noise_pct": 0.7,
+   "neighbours": false,
+   "minimum_edge_pct": null,
+   "power": 0.8,
+   "grid_max_rate": 0
+  },
+  {
+   "trades": 1000,
+   "noise_pct": 0.7,
+   "neighbours": true,
+   "minimum_edge_pct": 0.1,
+   "power": 0.8,
+   "grid_max_rate": 1.0
+  },
+  {
+   "trades": 1000,
+   "noise_pct": 1.5,
+   "neighbours": false,
+   "minimum_edge_pct": null,
+   "power": 0.8,
+   "grid_max_rate": 0
+  },
+  {
+   "trades": 1000,
+   "noise_pct": 1.5,
+   "neighbours": true,
+   "minimum_edge_pct": 0.15,
+   "power": 0.8,
+   "grid_max_rate": 1.0
+  },
+  {
+   "trades": 3000,
+   "noise_pct": 0.7,
+   "neighbours": false,
+   "minimum_edge_pct": null,
+   "power": 0.8,
+   "grid_max_rate": 0
+  },
+  {
+   "trades": 3000,
+   "noise_pct": 0.7,
+   "neighbours": true,
+   "minimum_edge_pct": 0.05,
+   "power": 0.8,
+   "grid_max_rate": 1.0
+  },
+  {
+   "trades": 3000,
+   "noise_pct": 1.5,
+   "neighbours": false,
+   "minimum_edge_pct": null,
+   "power": 0.8,
+   "grid_max_rate": 0
+  },
+  {
+   "trades": 3000,
+   "noise_pct": 1.5,
+   "neighbours": true,
+   "minimum_edge_pct": 0.1,
+   "power": 0.8,
+   "grid_max_rate": 1.0
+  }
+ ]
+}

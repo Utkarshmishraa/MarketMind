@@ -1,0 +1,24 @@
+{
+ "id": "T-4336 stage 3 study S2 (expiry floors, relaxed replay on the system backtest)",
+ "written": "2026-11-21 evening, BEFORE any relaxed-floor trade was compared with a baseline trade (only one test symbol, RELIANCE, was run to see that the replay starts: 99 trades at floor 3, 93 at floor 0; its outcomes were not read)",
+ "label": "RESEARCH ONLY. The rule is relaxed ONLY in a throwaway copy of the code used by the replay (config/ideas.yaml of the copy); the live config is untouched. A better value is only a PROPOSAL the lead decides on in a separate commit with its before/after replay",
+ "module": "backtest.tools.calibration_expiry (tests core/backtest/tests/test_t4336s3_calibration_expiry.py)",
+ "settings_covered": ["rules.intraday_option_min_sessions_to_expiry (options.min_sessions_to_expiry, INDEX and stock options)", "rules.option_levels (stock_/index_min_sessions_to_expiry, the same floor)", "rules.min_days_to_expiry_option (risk.yaml option_quality.min_days_to_expiry = 1: scored by the trades the relaxed floors let in)"],
+ "method": {
+  "replay": "backtest.core.cli run --layers MODELLED --intervals 5minute --no-store on a data root copy of the 19 Nov 2026 after-close backup, one run per floor 3 (the current value, the baseline), 2, 1, 0 (ideas.yaml options.min_sessions_to_expiry, option_levels.stock_/index_min_sessions_to_expiry all set to the floor in the copy; nothing else changed)",
+  "sample": "all indexes the replay prices (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY) and 90 F&O stocks drawn with random.Random(4338) from the stocks of the stored INTRADAY_44EMA_PULLBACK trades (sorted symbol list); the same symbols in every run",
+  "pairing": "a signal = (family, symbol, session, entry_at, side). The relaxed run's trade of a signal is compared with the baseline run's trade of the same signal when the CONTRACT differs (a nearer expiry: the zone where the floor binds) or when only the relaxed run booked it (the floor kept the baseline from booking it: counted apart as 'only relaxed'). Signals with the same contract in both runs are identical and left out",
+  "outcome": "net R = net_rupees / risk_rupees, MODELLED premium (Black-Scholes on the underlying's bars, VIX-path volatility), the backtest's own costs and slippage, same-day plan exit",
+  "families": "INTRADAY_44EMA_PULLBACK, TRIAL_NIFTY_ORB60, TRIAL_BANKNIFTY_ST30, TRIAL_NIFTY_GAPDOWN_GO; stock options and index options reported apart"
+ },
+ "split": "backtest.splits.embargoed_split over each family's sessions of the BASELINE run: development ends 2024-08-23; the holdout (from 2024-08-28) is never read. Selection 2018-01-01 .. 2021-12-31, confirmation 2022-01-04 .. 2024-08-23",
+ "statistic": "per floor: mean paired difference (relaxed trade net R minus baseline trade net R of the same signal, signals booked by both) and the mean net R of the relaxed trades in the zone, with the session-cluster bootstrap interval (4,000 repetitions, seed 4338); 'only relaxed' trades: mean net R vs the family's mean net R of the baseline on the same span",
+ "decision_rule": {
+  "CHANGE_PROPOSED": "a looser floor (2, 1 or 0) has a paired difference of at least +0.03 R on the selection span (Holm p < 0.05 over the three floors) and at least +0.015 R with p < 0.05 on the confirmation span; the loosest of those that pass is the proposal (never a live change)",
+  "KEPT": "otherwise: no looser floor beat the current one on both spans; 'studied, current kept' (a looser floor that is worse is a finding for the floor, and for the one-day check of risk.yaml)",
+  "FLAT": "every floor's paired difference interval lies inside +-0.05 R on both spans",
+  "INSUFFICIENT": "fewer than 200 paired signals on the selection span for the floor 2: NEEDS_DATA"
+ },
+ "min_days_to_expiry": "from the floor-0 run: net R of the trades entered with 0 or 1 session left versus 2 or more, per span; the risk gate's one-day check is kept when those trades are not better (and a broker rule bans fresh long OTM stock options on the last two days: Zerodha support, retrieved 24 Oct 2026, in the registry evidence of rules.intraday_option_min_sessions_to_expiry); a verdict EFFECT_MEASURED, never a proposal",
+ "ledger": "floors 2, 1, 0 are three rows of core/backtest/research_trials.jsonl (ticket T-4336 stage 3), passing or not"
+}

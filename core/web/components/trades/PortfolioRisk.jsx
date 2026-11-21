@@ -75,10 +75,10 @@ export function protectionWords(h) {
 }
 /** The served lines with the scheduled events (shown per underlying below) left out, the two lines about legs that
  *  could not be modelled said once (their plain reasons sit beside the block they affect), and each protection in words. */
-export function faceLines(lines, replaced = new Set(), hedges = []) {
+export function faceLines(lines, replaced = new Set(), hedges = [], covered = []) {
   const face = [], reasons = [];
   for (const l of Array.isArray(lines) ? lines : []) {
-    if (replaced.has(l.text)) continue;
+    if (replaced.has(l.text) || covered.some(re => re.test(String(l.text || '')))) continue;
     const text = String(l.text || '');
     const m = REASON_LINE.exec(text);
     const p = PROTECTION_LINE.exec(text);
@@ -89,6 +89,16 @@ export function faceLines(lines, replaced = new Set(), hedges = []) {
     } else face.push(hedge ? {...l, text: protectionWords(hedge)} : l);
   }
   return {face, reasons};
+}
+
+/** T-3800 ("no repeated rows"): the served lines a block below already states (the margin figures, the legs behind the
+ *  worst case, and for a book of ONE underlying its single table row and its 100 % share), so a figure is said once. */
+export function coveredLines({margins = [], after = null, losing = [], unders = []} = {}) {
+  const covered = [];
+  if (losing.length) covered.push(/^Worst case driven most by /);
+  if (margins.length || after) covered.push(/^Margin now .*after the worst move/);
+  if (unders.length === 1) covered.push(/^One session of time: .*a 1 % move together/, /^Largest exposure: /);
+  return covered;
 }
 
 // ── scheduled events, per underlying ─────────────────────────────────────────────────────────────────────────────────
@@ -136,7 +146,7 @@ function EventGroup({g}) {
 function EventBlock({groups}) {
   if (!groups.length) return null;
   return <div data-testid="portfolio-risk-events">
-    <p className={styles.dim}>Scheduled events before expiry: the modelled gap on your open legs</p>
+    <p className={styles.dim}>Market-wide dates before expiry (US and India releases, the RBI), not news of any one company: the modelled gap on your open legs</p>
     {groups.map(g => <EventGroup key={g.underlying} g={g} />)}
   </div>;
 }
@@ -198,7 +208,9 @@ function ScenarioBlock({moves, stress, drivers}) {
   const folded = rows.filter(r => !known.includes(r));
   const per = Array.isArray(stress?.per_underlying) ? stress.per_underlying : [];
   const why = anyUnknown ? per.filter(p => !isNum(p.change) && p.reason).map(p => [p.underlying, plainWhy(p.reason)]) : [];
-  const alone = per.filter(p => isNum(p.change));
+  // the one underlying's worst case is the headline Watch line already (T-3800: said once)
+  const withFigure = per.filter(p => isNum(p.change));
+  const alone = withFigure.length === 1 && withFigure[0].change === stress?.worst?.change ? [] : withFigure;
   const moveWord = m => signedNumber(m, Number.isInteger(m) ? 0 : 1, ' %');
   return <div data-testid="portfolio-risk-moves">
     <p className={styles.dim}>All open positions together if the index moves{basis ? ` (${basis})` : ''} and the IV shifts (modelled)</p>
@@ -254,7 +266,7 @@ export function PortfolioRiskBody({data, error = ''}) {
   const losing = (data.drivers || []).filter(d => typeof d.change === 'number' && d.change < 0);
   if (!unders.length) return <p className="ui-state" data-testid="portfolio-risk-empty">No open position: no portfolio risk to show.</p>;
   const events = eventGroups(data.events);
-  const {face} = faceLines(lines, events.replaced, data.hedges);
+  const {face} = faceLines(lines, events.replaced, data.hedges, coveredLines({margins, after: data.margin_after, losing, unders}));
   const scope = scopeWords(data.accounts, unders);
   return <div data-testid="portfolio-risk">
     {scope ? <p className={styles.dim} data-testid="portfolio-risk-scope">{scope}</p> : null}

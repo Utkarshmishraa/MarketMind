@@ -40,6 +40,15 @@ def _dt(v) -> Optional[datetime]:
     return None
 
 
+def _exchange_dt(v) -> Optional[datetime]:
+    """The exchange time of a raw row, or None when the packet carried none. BSE derivative quote packets arrive with an exchange
+    time of 1970-01-01 (epoch zero, no stamp): that is no exchange time, so the bar builder uses the receive time, as for a
+    packet with no exchange time at all (T-4324: a contract whose only ticks were such packets read as 1970, found no session
+    and no bar, and failed the day's raw retention)."""
+    at = _dt(v)
+    return None if at is not None and at.year < 2000 else at
+
+
 DERIVATIVE_SEGMENT = "FO"      # config/session_schedule.yaml segment of equity derivatives (collector.leases.FO)
 
 
@@ -60,7 +69,7 @@ def _ticks_and_segments(rows: Iterable[dict]) -> tuple:
         recv = _dt(r.get("recv_ts"))
         if recv is None:
             continue
-        exch = _dt(r.get("exchange_ts"))
+        exch = _exchange_dt(r.get("exchange_ts"))
         key = r.get("instrument_id") or f"token:{int(r['token'])}"
         tick = Tick(token=int(r["token"]), symbol=key, ts_exchange=exch, ts_recv=recv, ltp=float(r["ltp"]),
                     volume_cum=r.get("volume"), ltq=r.get("ltq"), prev_close=r.get("close"),

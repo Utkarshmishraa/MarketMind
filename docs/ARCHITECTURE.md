@@ -213,7 +213,7 @@ flowchart LR
 - **Index option expiry** settles at 15:30. The cash-market closing auction for F&O stocks runs 15:15-15:35, and
   derivatives trade to 15:40, from 3 Aug 2026 per NSE CMTR/74466 and FAOP/74467 (`543472879:docs/designs/T-360-session-schedule.md`).
 - **ai** reads core's public HTTP API (evidence only, after decisions are final) and never writes trading state.
-- **ai** switches (compose env of the ai service): `AIAD_ANALYSIS_PROVIDERS=local` (Qwen on the owner's Ollama), `AIAD_NEWS_EMBED_BESIDE_MODEL=1`, and since 20 Nov 2026 `AIAD_CHANNEL_WATCH=1` (T-4238: the studied channel's posts arrive from the owner's DOM-only Chrome extension through ideas' token-checked ingest route, only inside the session's watch window; nothing arrives until the extension is paired; no Telegram bot, token or login exists).
+- **ai** switches (compose env of the ai service): `AIAD_ANALYSIS_PROVIDERS=local` (Qwen on the owner's Ollama), `AIAD_NEWS_EMBED_BESIDE_MODEL=1`, the Drishti news run (`AIAD_NEWS_DRISHTI=1`, once a day, credit-guarded with a 700 reserve; fails closed until the key file is mounted), and since 20 Nov 2026 `AIAD_CHANNEL_WATCH=1` (T-4238: the studied channel's posts arrive from the owner's DOM-only Chrome extension through ideas' token-checked ingest route, only inside the session's watch window; nothing arrives until the extension is paired; no Telegram bot, token or login exists).
 
 ## 4. Stores and writers
 One writer per store; only the owner mounts its volume read-write (`tests/ops/architecture/test_store_mounts.py`).
@@ -833,7 +833,7 @@ inventory test):
 | Web Next.js API | 0 pages | 11 across 8 route modules | same-origin controllers |
 | Server FastAPI | — | 79 declarations | Server |
 | Orchestrator FastAPI | — | 186 declarations | Orchestrator |
-| Trade Tracker FastAPI | — | 48 declarations | Tracker |
+| Trade Tracker FastAPI | — | 49 declarations | Tracker |
 | Insight Data FastAPI | — | 49 declarations | Insight Data |
 
 Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.
@@ -841,8 +841,8 @@ Waves: 1, the Settings credential save: Complete as part of the broker feature e
 DTOs.
 The migration remains incomplete: waves 3–6 are still open (portfolio and trades, market insight and charts, the
 remaining pages, the Python routers).
-The migration is complete only when all 15 pages and all 367 declared HTTP handlers are accounted for in their target
-layers.
+The migration is complete only when every page and every declared HTTP handler of the table above is accounted for in
+its target layer.
 
 ## 13. Target map: one role per module and service (T-4131, owner 19 Nov 2026)
 Owner, 19 Nov 2026 night: every module and service has one role, and the v2 POC standards (request and response
@@ -890,10 +890,13 @@ radius first, the protected capture last, nothing that another agent holds that 
 The web app (`core/web`) keeps section 12's page / feature-client / controller rules; its own chain is the Next.js
 server's and is not part of this map.
 
-## 14. Order layer (DESIGN ONLY, owner approval needed before any order code; D-015, owner 19 Nov 2026)
-Nothing in this section exists in code. Values are UNCALIBRATED proposals unless a source is named; a source marked
-UNVERIFIED was not read in full. Stage 0 is today's dry-run path (core/trades/dry_run_*); stage 1 is this layer with the
-owner approving every order; stage 2 is supervised automation. The default of the running app stays: no order.
+## 14. Order layer (approved as the plan by the owner 21 Nov 2026, stage 0 only is built; D-015)
+Stage 0 exists in code: the dry-run path (core/trades/dry_run_*) with its pre-trade controls (order_controls.py), rate planner
+and broker-reply states (order_rate.py), pure risk engine (risk_engine.py) and reconciliation plan (order_reconcile.py), all
+pure, all on the dry-run record, none sending anything. Stage 1 (this layer, the owner approving every order) and stage 2
+(supervised automation) are NOT built and wait for the readiness gate (`python -X utf8 scripts/algo_readiness.py`) and the
+owner's written yes. Values are UNCALIBRATED proposals unless a source is named; a source marked UNVERIFIED was not read in
+full. The default of the running app stays: no order.
 
 ### 14.1 Where it lives and how it stays unreachable
 - **Own package and service:** top-level `orders/` (beside `core/` and `ai/`), compose service `orders` in its own compose

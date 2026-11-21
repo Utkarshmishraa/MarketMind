@@ -89,8 +89,10 @@ def test_todays_leg_records_read_three_index_searches_with_the_old_rows(tmp_path
             tracker._records_today(conn, "2026-10-29")
         finally:
             conn.set_trace_callback(None)
-        new_sql = [s for s in seen if s.startswith("SELECT payload FROM personal_positions WHERE")]
-        assert len(new_sql) == 1, seen
+        # T-4303: the read runs packed (shared.observability.packed_read wraps the statement); its inner SELECT is the read
+        packed = [s for s in seen if s.startswith("WITH _packed(c0) AS (SELECT payload FROM personal_positions WHERE")]
+        assert len(packed) == 1, seen
+        new_sql = [packed[0][len("WITH _packed(c0) AS ("):packed[0].index(") SELECT '['")]]
         assert sorted(r[0] for r in conn.execute(new_sql[0])) == old
     plain = sqlite3.connect(repo.database_path)
     try:

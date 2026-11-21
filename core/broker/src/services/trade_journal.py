@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from collections import defaultdict, deque
 from decimal import Decimal
 import httpx
+from shared.observability.packed_read import packed_tuples
 from src.services.wealth_db import connect_db, db_path
 import os
 from src.services import kite_auth_service, market_state_service
@@ -337,8 +338,8 @@ def _journal(account, selected, today, captured_at):
     """The stored journal of one session for one account (capture and the read share it)."""
     conn=connection()
     try:
-        rows=conn.execute('SELECT payload FROM broker_fills WHERE account=? AND session_date=?',(account,selected)).fetchall()
-        notes=conn.execute('SELECT trade_id,payload FROM broker_trade_notes WHERE account=? AND session_date=?',(account,selected)).fetchall()
+        rows=packed_tuples(conn,'SELECT payload FROM broker_fills WHERE account=? AND session_date=?',(account,selected))   # T-4303: one SQLite step
+        notes=packed_tuples(conn,'SELECT trade_id,payload FROM broker_trade_notes WHERE account=? AND session_date=?',(account,selected))
         sessions=[row[0] for row in conn.execute('SELECT DISTINCT session_date FROM broker_fills WHERE account=? ORDER BY session_date DESC LIMIT 100',(account,))]
     finally: conn.close()
     items=[json.loads(row[0]) for row in rows]; pairs=closed_pairs(items)
@@ -391,9 +392,9 @@ def last_delivery_sales(lookback_days=SALE_LOOKBACK_DAYS, account=None):
     floor = (market_state_service.ist_today(_now()) - timedelta(days=lookback_days)).isoformat()
     conn = connection()
     try:
-        rows = conn.execute('SELECT session_date, payload FROM broker_fills WHERE session_date >= ? '
-                            + ('AND account = ? ' if account else '') + 'ORDER BY session_date DESC',
-                            (floor, account) if account else (floor,)).fetchall()
+        rows = packed_tuples(conn, 'SELECT session_date, payload FROM broker_fills WHERE session_date >= ? '
+                             + ('AND account = ? ' if account else '') + 'ORDER BY session_date DESC',
+                             (floor, account) if account else (floor,))
     finally:
         conn.close()
     days, net = {}, {}

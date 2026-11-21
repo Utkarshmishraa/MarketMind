@@ -25,8 +25,8 @@ from datetime import date, datetime, timedelta
 import shared.session
 from ideas.ideas import my_strategies
 from ideas.ideas.lifecycle import stable_id
-from ideas.ideas.option_lane import audit, check, contract as pick_contract, fire, fire_context, lane_log, qualify, \
-    qualify_read, record
+from ideas.ideas.option_lane import audit, check, contract as pick_contract, fire, fire_context, lane_log, paper as lane_paper, \
+    qualify, qualify_read, record
 from ideas.ideas.option_lane.scenarios import evaluate, regime_state
 from ideas.ideas.option_lane.scenarios.view import View
 from ideas.ideas.simulate import contract_payload
@@ -175,7 +175,11 @@ async def run(at: datetime, deps, day: date, win, cfg: dict, xcfg: dict, book, b
                     refuse(o, f"candle:{o.candle_close.isoformat()}", NOT_QUALIFIED, o.reason, o.candle_close, policy)
                     continue
                 setups.append((o, policy))
-    setups.sort(key=lambda pair: (pair[0].scenario.settings["priority"], pair[0].scenario.scenario_id))
+    # T-4333 (owner 21 Nov 2026: paper-only scenarios): a family that is paper only (family_standing) never takes an underlying and side from a live
+    # scenario: it is judged after every live one, then by priority. Without this a paper-only R3 (priority 45) would take the close from the live S2A (60).
+    standing = frozenset(await asyncio.to_thread(deps.paper_families)) if deps.paper_families is not None else frozenset()
+    setups.sort(key=lambda pair: (f"SCENARIO_{pair[0].scenario.scenario_id}" in standing, pair[0].scenario.settings["priority"],
+                                  pair[0].scenario.scenario_id))
     taken: set = set()
     spent: dict = {}
     priced: list[tuple] = []
@@ -224,6 +228,9 @@ async def run(at: datetime, deps, day: date, win, cfg: dict, xcfg: dict, book, b
     checked = await fire_context.check_all([p[0] for p in pending], deps, day, at,
                                            {p[0].trigger.trigger_id: getattr(p[2], "current", None) for p in pending})
     pending = [(d, *rest) for d, (_, *rest) in zip(checked, pending)]
+    # T-4333: an alert of a paper only family is recorded and scored but silent (the baseline's lane_paper.mark): never an alert, never an inbox row
+    pending = [(replace(d, state=lane_paper.PAPER) if d.state == record.ALERTED and d.trigger.family in standing else d, *rest)
+               for d, *rest in pending]
     results = []
     for decision, o, env_, choice, policy in pending:
         decision = replace(decision, fired_at=deps.clock(), work_s=deps.monotonic() - began, window_end=win.end)

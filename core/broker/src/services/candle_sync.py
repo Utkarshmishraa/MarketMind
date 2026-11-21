@@ -30,10 +30,8 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import threading
 from datetime import date, timedelta
-from pathlib import Path
 from shared.data_dirs import BROKER_DATA_DIR   # T-2508: the data keeps its folder (core/server/data)
 from typing import Any
 from src.core.numbers import finite_or
@@ -346,43 +344,4 @@ def sync_all_holdings() -> list[dict[str, Any]]:
             results.append(sync_symbol(sym, instrument_token=token))
 
     return results
-
-
-_DATE_PATTERN = re.compile(r'"date"\s*:\s*"(\d{4}-\d{2}-\d{2})')
-
-
-def _summarize_candle_file(path: Path) -> dict[str, Any]:
-    """Return bars/first/last date without JSON decoding the full candle array."""
-    try:
-        raw = path.read_bytes()
-    except Exception:
-        return {"bars": 0, "firstDate": None, "lastDate": None, "sessionsBehind": None}
-
-    bars = raw.count(b'"date"')
-    if bars <= 0:
-        return {"bars": 0, "firstDate": None, "lastDate": None, "sessionsBehind": None}
-
-    head = raw[: min(len(raw), 32768)].decode("utf-8", errors="ignore")
-    tail = raw[max(0, len(raw) - 32768):].decode("utf-8", errors="ignore")
-
-    first_match = _DATE_PATTERN.search(head)
-    first_date = first_match.group(1) if first_match else None
-
-    tail_matches = list(_DATE_PATTERN.finditer(tail))
-    last_date = tail_matches[-1].group(1) if tail_matches else first_date
-
-    stale_days = None
-    if last_date:
-        from src.services import data_fetcher
-        try:   # sessions behind the newest final day bar: 0 on a weekend for a file ending Friday
-            stale_days = data_fetcher.sessions_behind(date.fromisoformat(last_date))
-        except ValueError:
-            stale_days = None
-
-    return {
-        "bars": int(bars),
-        "firstDate": first_date,
-        "lastDate": last_date,
-        "sessionsBehind": stale_days,
-    }
 

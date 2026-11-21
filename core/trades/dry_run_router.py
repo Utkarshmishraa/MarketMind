@@ -10,6 +10,8 @@ began the quiet spell.
 Read API (SIMULATED, mode DRY_RUN, nothing sent):
   GET  /api/trades/dry-run/orders?session=YYYY-MM-DD    every dry-run order of the day: request, simulated response
   GET  /api/trades/dry-run/summary?session=YYYY-MM-DD   orders, simulated fills, slippage vs planned, simulated P&L
+  GET  /api/trades/dry-run/reconcile?session=YYYY-MM-DD the reconciliation plan on the day's dry-run record (stage 0 of D-015:
+                                                        a self-check against the simulated order book; no broker is read)
   POST /api/trades/dry-run/run?session=YYYY-MM-DD       build the day's new orders now (the service token guards it)"""
 from __future__ import annotations
 
@@ -22,7 +24,7 @@ from typing import Any
 import httpx
 from fastapi import APIRouter, HTTPException, Query
 
-from trades import dry_run_book, dry_run_orders
+from trades import dry_run_book, dry_run_orders, order_controls, risk_engine
 
 log = logging.getLogger("trades.personal_trades")
 LEDGER_PATH = "/api/ideas/paper-ledger/sessions/{session}"
@@ -59,8 +61,10 @@ async def ledger_rows(client: httpx.AsyncClient, session: str) -> list[dict] | N
 class DryRunFeed:
     """One pass = read the session's paper rows and build their new dry-run orders (trades/dry_run_book.run_session)."""
 
-    def __init__(self, repo, config_loader=dry_run_orders.load_config, costs_loader=None):
+    def __init__(self, repo, config_loader=dry_run_orders.load_config, costs_loader=None,
+                 limits_loader=risk_engine.load_limits, freeze_loader=order_controls.load_freeze_limits):
         self.repo, self.config_loader = repo, config_loader
+        self.limits_loader, self.freeze_loader = limits_loader, freeze_loader
         self.costs_loader = costs_loader or _costs
         self.last: dict[str, Any] = {}
         self.beat = lambda: None
@@ -75,9 +79,13 @@ class DryRunFeed:
             self.last = {"session": session, "status": "UNAVAILABLE", "reason": "paper ledger read failed"}
             return self.last
         slippage = dry_run_book.model_slippage(self.costs_loader())
-        result = await asyncio.to_thread(dry_run_book.run_session, self.repo, session, rows, cfg, slippage)
+        result = await asyncio.to_thread(self._run, session, rows, cfg, slippage)
         self.last = {**result, "status": "OK", "at": datetime.now(timezone.utc).isoformat()}
         return self.last
+
+    def _run(self, session: str, rows: list[dict], cfg: dict | None, slippage) -> dict:
+        return dry_run_book.run_session(self.repo, session, rows, cfg, slippage, limits=self.limits_loader(),
+                                        freeze=self.freeze_loader())
 
     def poll_seconds(self) -> float:
         cfg = self.config_loader()
@@ -108,6 +116,10 @@ def dry_run_router(feed: DryRunFeed) -> APIRouter:
     @router.get("/api/trades/dry-run/summary")
     async def dry_run_summary(session: str | None = Query(default=None, description="YYYY-MM-DD")) -> dict:
         return await asyncio.to_thread(dry_run_book.summary, feed.repo, _session(session))
+
+    @router.get("/api/trades/dry-run/reconcile")
+    async def dry_run_reconcile(session: str | None = Query(default=None, description="YYYY-MM-DD")) -> dict:
+        return await asyncio.to_thread(dry_run_book.reconcile_day, feed.repo, _session(session), datetime.now(timezone.utc))
 
     @router.post("/api/trades/dry-run/run")
     async def dry_run_now(session: str | None = Query(default=None, description="YYYY-MM-DD")) -> dict:

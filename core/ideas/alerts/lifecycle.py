@@ -63,7 +63,7 @@ READY_AGAIN = "Ready again"
 _ORDINAL = {2: "second", 3: "third", 4: "fourth", 5: "fifth", 6: "sixth", 7: "seventh", 8: "eighth", 9: "ninth"}
 # config/alerts.yaml lifecycle (UNCALIBRATED). An invalid block uses these committed values (never a weaker rule:
 # the confirmation step is a gate before the sound and fails closed) and says why.
-SAFE = {"confirm_passes": 2, "confirm_seconds": 10.0, "confirm_lane": True, "spread_exit_passes": 2,
+SAFE = {"confirm_passes": 2, "confirm_seconds": 3.0, "confirm_lane": True, "spread_exit_passes": 2,
         "spread_ready_margin": 0.1}
 _RANGES = {"confirm_passes": (1, 10), "confirm_seconds": (0, 300), "spread_exit_passes": (1, 10),
            "spread_ready_margin": (0, 0.5)}

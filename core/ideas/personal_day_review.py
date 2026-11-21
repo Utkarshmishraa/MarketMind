@@ -27,13 +27,14 @@ from typing import Any, Awaitable, Callable
 from fastapi import APIRouter, HTTPException, Query
 
 from ideas import pnl_contract
-from shared.contracts import kite_session
+from shared.contracts import kite_session, same_bet
 from shared.contracts.kite_session import ACCOUNT_CHOICE_PATTERN, account_scope
 from shared.contracts.money import rupees
 from ideas.clock import parse_aware
 
 log = logging.getLogger(__name__)
 from ideas.clock import IST
+from shared.contracts.numeric import finite_number as _num
 
 LABEL = "Evening review: facts, not advice"
 MIA_LABEL = "Paper ideas (simulated fills, not your trades)"
@@ -44,10 +45,6 @@ NO_RR_CHECK = "the Tracker did not send the reward:risk check for this trade (le
 NET_BASIS = "Trade Tracker P&L contract: net since entry after charges (FIFO fills, config/costs.yaml), never recomputed"
 PAPER_BASIS = ("1 lot per idea at the card's entry, stop and targets under the idea's own exit rules; costs from "
                "config/costs.yaml; your figures are your real quantities, so the rupee totals are not like for like")
-
-
-def _num(value: Any) -> float | None:
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 def _day_of(value: Any) -> str | None:
@@ -66,16 +63,7 @@ def _option_type(item: dict) -> str | None:
 def direction(kind: Any, side: Any, option_type: str | None) -> str | None:
     """BULLISH / BEARISH view of a leg: a bought CE or a written PE is bullish, a bought PE or a written CE bearish;
     a non-option leg is bullish when bought, bearish when sold. None when the side is unknown."""
-    side = str(side or "").upper()
-    if side not in ("BUY", "SELL"):
-        return None
-    if option_type in ("CE", "PE"):
-        up = (option_type == "CE") == (side == "BUY")
-    elif str(kind or "").upper() == "OPTION":
-        return None
-    else:
-        up = side == "BUY"
-    return "BULLISH" if up else "BEARISH"
+    return {1: "BULLISH", -1: "BEARISH"}.get(same_bet.direction("OPTION" if option_type in ("CE", "PE") else kind, option_type, side))
 
 
 def _rr_check(item: dict) -> dict | None:

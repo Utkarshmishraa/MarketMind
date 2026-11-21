@@ -287,6 +287,30 @@ python -m backtest.tools.fo_eod_layer --trades /var/tmp/<copy>/backtest/trades.j
 # Tests (WSL, from core): pytest backtest/tests/test_t3238_fo_eod_layer.py
 ```
 
+## Calibration of settings (T-4336, owner 21 Nov 2026)
+
+```bash
+# The table of every setting not yet calibrated, sourced or justified, with its class, state, reason and next step (reads the registry
+# core/config/settings_registry.yaml, whose `calibration` block is the one record; writes calibration_inventory.json and .csv):
+#   WSL, from core:  python -m ideas.calibration_inventory --out backtest/studies/results
+# The studies (RESEARCH, read-only on a COPY of the backtest data; each has its pre-registration committed first; --register appends the
+# tries to backtest/research_trials.jsonl; the pinned holdout is never read):
+#   python -m backtest.tools.calibration_sweep --trades <backtest>/trades.jsonl.gz --day-root <backtest>/day --out <folder> --evaluated-at YYYY-MM-DD [--register]
+#   python -m backtest.tools.calibration_cusum --trades <backtest>/trades.jsonl.gz --out <folder> [--evaluated-at YYYY-MM-DD --register]   # ~25 min
+# Tests (WSL, from core): pytest ideas/tests/test_t4336_calibration_record.py ideas/tests/test_t4336_calibration_inventory.py ideas/tests/test_t3751_calibration_due.py backtest/tests/test_t4336_calibration_sweep.py backtest/tests/test_t4336_calibration_cusum.py
+# Stage 3 (21 Nov 2026): every study has its pre-registration committed first (backtest/studies/t4336s3_*_preregistration.json); each reads a
+# data-root COPY of the backup (the backup keeps every file gzipped: gunzip catalogue, vix, universe and minute_history first) and relaxes a
+# rule only in a throwaway COPY of the code, never in the repository. Two replays must not share one catalogue folder (the second rewrites its
+# eligibility file and the first ends 'INVALIDATED'): give each its own copy.
+#   python -m backtest.tools.calibration_regime --root <data root> --out <folder> [--register --evaluated-at YYYY-MM-DD]   # regime bands, market-now line
+#   python -m backtest.tools.calibration_model --root <data root> --db <fo_eod.sqlite3> --out <folder>                    # modelled premium against real closes, booking floor
+#   python -m backtest.tools.calibration_expiry --work <folder of the roots r3 r2 r1 r0> --out <folder>                     # after four `backtest.core.cli run --layers MODELLED` replays with the floors 3, 2, 1, 0
+#   python -m backtest.tools.calibration_stock --work <folder of the roots rq0 rq1 ...> --day-root <backtest/day> --out <folder>   # after one `run --layers EQUITY` replay per variant
+#   python -m backtest.tools.calibration_records --tracker <tracker.sqlite3[.gz]> --ideas <orchestrator.sqlite3[.gz]> --out <folder>   # the owner's journal, the alert hold, the dry-run book
+#   python -m backtest.tools.calibration_record --updates <updates.json>      # writes the registry's calibration blocks by text surgery, validated before the write
+# Tests (WSL, from core): pytest backtest/tests/test_t4336s3_calibration_tools.py backtest/tests/test_t4336s3_calibration_expiry.py backtest/tests/test_t4336s3_calibration_records.py
+```
+
 ## Research rules: run, check, add one (T-3231)
 
 The after-close job `research_rules` runs every row of `core/backtest/studies/research_rules.yaml` by itself (Research > Tuning shows the result); nothing to run after a normal session. No Kite call, never an idea or an order.
@@ -357,6 +381,27 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m back
 python -m backtest.quant risk --file <outcomes.jsonl> --capital <rupees> --seed 7 [--daily-loss-limit R] [--capital-limit R] [--ruin-threshold 0.5] [--extra-cost R]
 python -m backtest.quant jump --file <day_bars.json> [--bootstrap 30]   # also: first-passage, profile (see backtest/quant/entry.py)
 # Tests (WSL, from core): pytest backtest/tests/test_quant_resample.py backtest/tests/test_quant_risk.py backtest/tests/test_quant_jump.py backtest/tests/test_quant_alert_models.py
+# What works so far (T-4333, owner 21 Nov 2026: the one ranked list of every stored strategy result, with R, R-squared, Kelly, Monte Carlo and the
+# doubling-after-a-loss ruin; RESEARCH / PAPER / SIMULATED, never a gate). Research > Results reads it as GET /api/ideas/backtest/view/works (a kept part built
+# in a process of its own when the night's files change). By hand, off-market, on any data root (a restored copy is fine; .gz files are read too):
+python -m backtest.research.works_list build --root <data root> --out <file.json>   # about 35 s for 458 results
+# Tests (WSL, from core): pytest backtest/tests/test_t4333_edge_risk.py backtest/tests/test_t4333_works_list.py ideas/tests/test_t4333_backtest_works_tab.py; Vitest: tests/t4333-works-card.test.jsx
+# Exit study, PCR study (T-4333, owner 21 Nov 2026; RESEARCH / SIMULATED, pre-registered in backtest/studies/t4333_*_preregistration.json; sessions from 25 Apr 2024 never read;
+# off-market, heavy: one heavy-run slot, WSL, a COPIED data root such as local-data/volume-backup/<day>/replay-data/data; MM_WSL_RUN_MAX_MIN=120 for the full run):
+python -m backtest.research.exit_study run --root <data root> --out <result.json> [--sample 6000] [--only CELL ...]   # 40 exit rules x 8 cells on frozen entries, walk-forward 2018-21 / 2022-24
+python -m backtest.research.exit_study register --evaluated-at YYYY-MM-DD   # every variant of every cell into core/backtest/research_trials.jsonl
+python -m backtest.research.pcr_study run --root <data root> --out <result.json> [--fo-store <fo_eod.sqlite3 copy>]   # OI / volume / near-expiry PCR of the indexes, 168 tries per index
+python -m backtest.research.pcr_study register --evaluated-at YYYY-MM-DD
+python -m backtest.research.grader_power run --root <data root> --out <result.json> [--rules 100] [--negatives 200]   # does the library's grader see a planted edge / stay quiet on none (its own score + tiers, in the real library's context; about 5 min)
+# Tests (WSL, from core): pytest backtest/tests/test_t4333_exit_rules.py backtest/tests/test_t4333_exit_capture.py backtest/tests/test_t4333_pcr_study.py backtest/tests/test_t4333_late_day_neighbours.py backtest/tests/test_t4333_grader_power.py backtest/tests/test_t3244_my_strategy_rules.py
+# Edge search, stage 2 part 2 (T-4333, owner 21 Nov 2026; RESEARCH only, pre-registered in backtest/studies/t4333_*_preregistration.json; WSL, a COPIED data root, nice 10):
+python -m backtest.tools.channel_style_study run --audit <audit dir> --data <data root> --out <result.json>   # how the studied channel trades, its published table checked, its ideas on our recorded option prices (9 tries)
+python -m backtest.tools.qualified_list build --works <works payload> --neighbours <late-day result> --out <qualified list file>   # the frozen qualified list (who goes into the final run)
+python -m backtest.tools.late_day_tuning run --data <data root> --out <result.json>   # the one small-edge line tuned on development data only, 24 tries, never the holdout
+python -m backtest.tools.real_price_final_run run --data <data root> --list <qualified list file> --out <result.json>   # the list on our RECORDED option prices (measured spread, exact charges)
+python -m backtest.tools.my_strategy_neighbours <YYYY-MM-DD>   # and backtest.tools.lane_scenarios_replay <YYYY-MM-DD>, late_day_tuning register, channel_style_study register: add their tries to core/backtest/research_trials.jsonl
+# A row of the research rule library by hand (any row; the nightly job does the same): run_rule from backtest.research_rules on a copied data root (see the T-4333 result folders).
+# Tests (WSL, from core): pytest backtest/tests/test_t4333_channel_style.py backtest/tests/test_t4333_qualified_list.py backtest/tests/test_t4333_my_neighbours.py backtest/tests/test_t4333_lane_scenarios_replay.py backtest/tests/test_t4333_late_day_tuning.py backtest/tests/test_t4333_real_price_final_run.py backtest/tests/test_t4333_edge_search.py ideas/tests/test_t3299_scenario_lane.py; Vitest: tests/t4333-edge-search-card.test.jsx
 # Pricing model (owner 16 Nov 2026; backtest/quant pricing / surface / pricing_check; MODEL, never a gate; report
 # local-data/reviews/2026-11-17-pricing-model-report.md). <day folder> = one day of market-data's chain archive
 # (insight-data-state/archive/<YYYY-MM-DD>: chain_snapshots + chain_rows .jsonl.gz; from a backup, restored to E: only):
@@ -368,6 +413,13 @@ python -m backtest.quant calibrate --archive <day folder> --symbol NIFTY --at 10
 # where the ledger is writable (Windows, from core):
 python -m backtest.core.holdout_once read --window BACKTEST_HOLDOUT --holdout-from <first holdout session> --reader "<ticket> (<analysis>)" --read-on <YYYY-MM-DD> --what "<file and rows read>" --approval-ref "<owner approval or omit>"
 python -m backtest.core.holdout_once show      # "holdout spent on <date> by <what>" per window. Tests: pytest backtest/tests/test_t3366_holdout_reads.py
+# T-4331 (owner 21 Nov 2026) RESEARCH, NOT CERTIFIED: the owner's hand method of marking NIFTY levels (year / month / week / day highs and lows as zones,
+# 30m / 1h chop zones, chop-then-confirm, fade, break-retest, Supertrend and Heikin Ashi filters) against 200 random-level seeds and the previous-day levels,
+# on stored NIFTY 50 5-minute and daily bars. A few minutes with 6 workers, off-market, no Kite; --data = a folder holding backtest/5minute/NIFTY_50 and
+# backtest/day/NIFTY_50 (a copy of the nightly snapshot's replay-data, in a Linux folder); --holdout-ledger appends the READ event when the window is inside the pinned holdout:
+python -m backtest.tools.hand_levels_study run --data <data root> --out core/backtest/studies/results/2026-11-21-hand-levels [--workers 6] [--from 2018-01-01 --to 2024-04-25 --warmup-from 2017-06-01] [--holdout-ledger core/backtest/holdout_spent.jsonl]
+python -m backtest.tools.hand_levels_study register --evaluated-at 2026-11-21     # every variant and neighbour reading, both windows, as counted tries
+# Tests (WSL, from core): pytest backtest/tests/test_t4331_hand_levels.py
 # T-3591: the next session's live backtest verdict file (jobs step backtest_verdicts; the ideas service only reads it),
 # off-market, no Kite. Tests (WSL, from core): pytest ideas/tests/test_t3591_verdict_file.py ideas/tests/test_backtest_gate.py
 python -m backtest.core.live_verdict --session 2026-11-13
@@ -475,6 +527,9 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider trades/tests/test_t4132_http_chain.py shared/observability/tests/test_t4131_http_chain.py && cd broker && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_t4132_http_chain.py'
 # Paper capital 1-5 lakh (owner 19 Nov 2026): the paper ledger replayed on each capital (risk-budget lots, cash, heat cap, daily loss limit), GET /api/ideas/paper-capital (web Vitest file tests/paper-capital.test.jsx)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_paper_capital.py'
+# Slow reads (T-4260, T-4199; measured read-only on a COPY of the stores, 21 Nov 2026): System > Strategies never waits for a resting or hanging collector off-session, the paper-capital replay parses its lot files once, closed trades are kept per change marker, Portfolio risk bars and event-risk news are asked together, the Ideas refresh line names the untimed rest of the build and never a count as seconds
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t4260_strategies_collector_not_waited.py ideas/tests/test_t4260_paper_capital_catalogue_lots_parsed_once.py ideas/tests/test_t4199_event_risk_news_together.py ideas/tests/test_t4199_build_counts_are_not_seconds.py trades/tests/test_t4199_closed_trades_kept.py trades/tests/test_t4199_risk_closes_together.py'
+# T-4030 no page-local screen width in any stylesheet (static scan against core/config/ui/layout.json, a ledger that only shrinks): web Vitest file tests/t4030-no-width-hardcoding.test.js ("One client unit-test file" bullet)
 # What changed feed and the pre-market / after-close briefs (T-3755 slices 1-2, T-3750 slice 1): the detectors, store, pass, GET /api/ideas/changes and GET /api/ideas/brief (web Vitest file tests/t3755-changes-brief.test.jsx)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3755_changes.py ideas/tests/test_t3755_changes_feed.py ideas/tests/test_t3750_briefs.py'
 # Ops / Docker / policy tests (repository root)

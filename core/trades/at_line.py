@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from shared.contracts import indicators
+from shared.contracts import indicators, same_bet
 from shared.contracts.numeric import parse_number
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "ideas.yaml"
@@ -38,10 +38,11 @@ def load_config(path: Path | str | None = None) -> dict | None:
     return {**cfg, "measured_words": words.strip()}
 
 
-def direction_of(pos: dict) -> int:
-    """+1 when the position gains as the underlying rises (a bought call, a sold put, a long future), else -1."""
-    side = 1 if pos.get("side") == "BUY" else -1
-    return side * (-1 if pos.get("option_type") == "PE" else 1)
+def direction_of(pos: dict) -> int | None:
+    """+1 when the position gains as the underlying rises (a bought call, a sold put, a long future), -1 when it gains as it
+    falls, None when its side cannot be told (the one rule: shared.contracts.same_bet.direction; no fact then)."""
+    option_type = pos.get("option_type")
+    return same_bet.direction("OPTION" if option_type else "EQUITY", option_type, pos.get("side"))
 
 
 def _line(bars: list[tuple[float, float, float]], spot: float, direction: int, cfg: dict) -> dict | None:

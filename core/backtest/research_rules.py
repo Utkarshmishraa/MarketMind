@@ -1031,7 +1031,7 @@ def family_trials(result: dict, library_tries: int) -> dict:
         reps = [v for v in srs.values() if v is not None]
         trials, basis = max(len(srs), 1), f"{len(srs)} tries, each counted as independent (scored before the clustering: a higher bar)"
     sr_var = sharpe_variance(reps) if len(reps) >= 2 else sharpe_variance([v for v in srs.values() if v is not None])
-    if str(result.get("detector") or "").startswith(LIVE_DETECTOR):
+    if str(result.get("detector") or "").startswith(LIVE_DETECTORS):
         trials = max(int(library_tries), trials)
         basis = f"every try the library counted ({library_tries}): this rule was chosen from the big searches, so their tries count in full"
     return {"trials": trials, "sr_var": sr_var, "basis": basis}
@@ -1774,11 +1774,12 @@ def _write_json(path: Path, body: dict) -> None:
 
 
 LIVE_DETECTOR = "backtest.tools.my_strategy_rules:"   # T-3244: the rows that back a live-alert My strategy (tools/my_strategy_rules.py)
+LIVE_DETECTORS = (LIVE_DETECTOR, "backtest.tools.my_late_day_rule:", "backtest.tools.my_strategy_neighbours:")   # T-4333: the live My strategy rows with their pre-registered neighbours
 
 
 def live_alert_row(row: dict) -> bool:
     """T-3244: a row whose detector is the live My strategy pass: its figure is on a live alert card, so it runs before every research row."""
-    return str(row.get("detector") or "").startswith(LIVE_DETECTOR)
+    return str(row.get("detector") or "").startswith(LIVE_DETECTORS)
 
 
 def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, ledger: Path, max_minutes: float | None = None,

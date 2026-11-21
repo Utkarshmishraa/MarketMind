@@ -46,6 +46,7 @@ PAGE_READS: tuple[tuple[str, str], ...] = (
     # T-3273: the Backtest page's prepared tabs (their first build: the kept backtest answer, the register, the stages)
     ("backtest_families", "/api/ideas/backtest/view/families"),
     ("backtest_research", "/api/ideas/backtest/view/research-rules"),
+    ("backtest_works", "/api/ideas/backtest/view/works"),   # T-4333: What works so far (its build runs in a process of its own)
     # System's reads (batch-health among them) are its prepared views, built by their own worker from the start
 )
 # T-2584 (slow list 31 Oct: /home settled 3.4 s at 09:31:38 UTC, its /api/shell/health read 3.0 s, 8 min after the

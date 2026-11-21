@@ -41,6 +41,7 @@ from shared.contracts.engine_bars import SESSION_GRID, bucket_open, parse_bars_b
 from shared.contracts.kite_names import is_index, option_is_index
 from shared.contracts.market_data_client import recorded_url
 from shared.contracts.session_date import IST
+from shared.observability.packed_read import packed_dicts
 from trades.position_state import PULLBACK_READ   # the one name: position_state folds it inside a dip at the line
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "pullback_read.yaml"
@@ -317,7 +318,7 @@ def leg_delta(leg: dict[str, Any], spot: float | None, now: datetime) -> float |
 def own_record_fact(conn, pos: dict[str, Any], now: datetime, days: int) -> dict[str, Any]:
     """The owner's own closed legs of this type over the look-back: same kind and way (option type, side), with n."""
     since = (now - timedelta(days=days)).isoformat()
-    rows = conn.execute("SELECT payload FROM personal_positions WHERE status='CLOSED' AND closed_at >= ?", (since,)).fetchall()
+    rows = packed_dicts(conn, "SELECT payload FROM personal_positions WHERE status='CLOSED' AND closed_at >= ?", (since,))   # T-4303: one step
     net, won, n = 0.0, 0, 0
     for row in rows:
         leg = json.loads(row["payload"])

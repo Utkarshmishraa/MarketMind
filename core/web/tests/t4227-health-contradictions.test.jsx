@@ -46,6 +46,13 @@ describe('T-4227: the restart counts name their windows', () => {
     expect(row.sinceTitle).toContain('3 of them today');
     expect(serviceRow(svc).since).toBe('4 app restarts in 24 h');
   });
+  it('T-4304: more than two restarts in 24 h (own or with the app) is not a plain OK', () => {
+    const often = {id: 'svc-ideas', title: 'Ideas', health: 'OK', reasons: [], startingSince: null, degrading: false,
+      stats: [{key: 'restarts', value: '15'}, {key: 'stack_restarts', value: '0'}]};
+    expect(serviceRow(often)).toMatchObject({state: 'OK · restarting often', tone: 'act'});
+    expect(serviceRow({...often, stats: [{key: 'restarts', value: '0'}, {key: 'stack_restarts', value: '9'}]}).state).toBe('OK · restarting often');
+    expect(serviceRow({...often, stats: [{key: 'restarts', value: '2'}, {key: 'stack_restarts', value: '1'}]})).toMatchObject({state: 'OK', tone: 'ok'});
+  });
 });
 
 describe('T-4227: Slow pages and APIs', () => {

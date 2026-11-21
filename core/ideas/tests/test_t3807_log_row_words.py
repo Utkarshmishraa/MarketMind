@@ -45,7 +45,7 @@ def test_a_slow_database_block_says_which_and_what_it_waited_on(ops, tmp_path):
          message='sqlite_slow database=orchestrator caller=desk_build seconds=1.4 working_s=0.2 waiting_s=1.2 in_write=False wal_mb=3.0')
     ops.writer.flush()
     row = logs.read(ops.store.connect, tmp_path, now=NOW, since='1h')['items'][0]
-    assert row['words'].startswith('Database orchestrator was slow: desk build took 1.4 s (1.2 s waiting on a lock')
+    assert row['words'].startswith('Database orchestrator was slow: desk build took 1.4 s (1.2 s waiting for a free turn')
     assert row['words'] != 'Sqlite slow'
 
 

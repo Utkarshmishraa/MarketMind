@@ -117,7 +117,7 @@ def test_the_trades_row_of_the_put_says_protection_with_the_pair_stop():
     hedges.annotate(items)
     row = view_parts.open_row(next(i for i in items if i["id"] == "bpe"))
     assert row["word"] == "protection" and row["stop"] == 56000.0 and row["stop_of"] == "pair"
-    assert row["risk"] is None and "Protection for BANKNIFTY JAN FUT" in row["help"]
+    assert row["risk"] is None and "Protection for BANKNIFTY Jan future" in row["help"]   # T-4309: the one contract style
     assert view_parts.open_row(next(i for i in items if i["id"] == "bf"))["word"] == "hold"
 
 

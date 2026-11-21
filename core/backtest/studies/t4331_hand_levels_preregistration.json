@@ -1,0 +1,51 @@
+{
+  "id": "T-4331-hand-levels",
+  "ticket": "T-4331",
+  "registered": "2026-11-21",
+  "label": "RESEARCH, NOT CERTIFIED. NIFTY index only (index level moves; option or futures execution is not modelled, futures fees are charged as the cost proxy). No alert, overlay or strategies.yaml change comes from this study.",
+  "question": "Do the owner's hand-marked levels (yearly, then weekly, then daily highs and lows) hold or break in a session, and do trades on those reactions beat the same rules on random levels, over the past year?",
+  "owner_words": "I first check yearly, then weekly, then daily and mark the highs and lows; then I see how those levels hold in a session under 5 and 15 minute candles. At a level price turns choppy, then after 2 or 3 same-colour 5-minute candles the direction is verified, and that is my entry. I also read Supertrend and Heikin Ashi candles. (21 Nov 2026)",
+  "parameters_status": "UNCALIBRATED house values, written before the final run; none is tuned. A 40-session plumbing run and a first full run were read before the zone, month, confluence and 30m / 1h additions of 21 Nov (owner screenshots); the only value changed on sight of them was outcome_atr 0.5 -> 1.0 (the CHOP class was empty). The sensitivity readings (zone width x0.5 / x2, target 1R / 2R) are counted as tries.",
+  "window": {"from": "2025-11-21", "to": "last stored session", "warmup_intraday_from": "2025-01-01", "instrument": "NIFTY 50", "bars": [5, 15], "first_half_sessions": "the first half of the window's sessions; the second half confirms (nothing is tuned on either half)"},
+  "levels": {
+    "atr_period": 14,
+    "band_atr": 3.0,
+    "spacing": {
+      "OWNER": {"htf_pct": 1.9, "day_pct": 1.0, "basis": "owner screenshots 21 Nov 2026 (monthly / weekly / 15-minute NIFTY): higher-timeframe levels about 490 to 960 points apart (2 to 4 percent of about 25,800), day levels about 250 to 350 points (1 to 1.4 percent); the low end of each range as the default merge distance, in percent of the last close (not points)"},
+      "TIGHT": {"atr": 0.3}
+    },
+    "confluence_pct": 0.25,
+    "confluence_rank_bonus": 1.0,
+    "day": {"fractal_each_side": 2, "lookback_sessions": 40},
+    "week": {"fractal_each_side": 2, "lookback_weeks": 52},
+    "month": {"fractal_each_side": 2, "lookback_months": 36},
+    "year": {"rolling_sessions": 252, "covered_from_day": 7},
+    "intra": {"each_side": 2, "lookback_sessions": 10, "merge_atr": 0.5}
+  },
+  "zone": {"mode": "ATR", "atr": 0.25},
+  "zone_pcts": [0.1, 0.25, 0.5],
+  "intra_sources": [30, 60],
+  "atr_period": 14,
+  "ha_wick_atr": 0.02,
+  "touch": {"episode_gap_bars": {"5": 3, "15": 2}},
+  "outcome": {"K": {"5": 12, "15": 4}, "outcome_atr": 1.0, "stay_bars": 1},
+  "fade": {"confirm_bars": 2, "confirm_atr": 0.25},
+  "retest": {"break_bars": {"5": 6, "15": 2}, "retest_bars": {"5": 12, "15": 4}, "confirm_atr": 0.25},
+  "ctc": {"chop_min_bars": 2, "band_atr": 0.5, "giveup_atr": 1.5, "ctc_stop_atr": 0.1, "watch_bars": {"5": 12, "15": 6}, "confirm_candles": [2, 3]},
+  "trade": {"stop_atr": 0.5, "target_r": 1.5, "slippage_points": 1.0, "min_risk_atr": 0.25, "nl_min_r": 0.75, "nl_max_r": 4.0},
+  "filters": {
+    "supertrend": {"settings": [[10, 3.0], [7, 3.0]], "timeframes": ["15m", "D"], "modes": ["AGREE", "DISAGREE"],
+                    "basis": "10/3 = ideas.yaml qualification (supertrend_period 10, supertrend_multiplier 3) and the holdings page; 7/3 = indicators.yaml SUPERTREND (atr_period 7, multiplier 3.0). Both counted."},
+    "heikin_ashi": {"modes": ["COLOR", "RUN", "NOWICK", "DAILY"], "run_min": 3,
+                     "basis": "COLOR = the Heikin Ashi candle of the signal bar has the trade's colour; RUN = same colour for run_min candles; NOWICK = same colour with no opposing wick (<= ha_wick_atr ATR); DAILY = the last completed daily Heikin Ashi candle has the trade's colour"}
+  },
+  "rules": ["FADE", "RETEST", "BOTH", "CTC2", "CTC3"],
+  "filtered_rules": ["FADE", "RETEST", "CTC2", "CTC3"],
+  "level_sets": ["YEAR", "MONTH", "WEEK", "DAY", "ALL", "MULTI"],
+  "other_sources": {"BODY": "the same marker on candle bodies (larger / smaller of open and close) instead of wicks, ALL set, default zone",
+                    "TIGHT": "the first design's spacing (0.3 daily ATR) instead of the owner's percent spacing, ALL set, default zone",
+                    "I30 / I60": "levels from the swing highs and lows of the 30-minute / 1-hour bars of the last 10 sessions, 5-minute bars only, ALL set, default zone"},
+  "sensitivity": {"touch_scale": [0.5, 2.0], "target_r": [1.0, 2.0]},
+  "baseline": {"random_seeds": 200, "seed_base": 20261121, "bootstrap_draws": 2000, "bootstrap_seed": 4331, "random_basis": "same count per rank per day as the merged and banded hand set, uniform in the same band around the last close, the same merge spacing; the same rules, costs and filters. Also the previous-day high and low only (PDHL)."},
+  "grading": {"words": "PROVEN / SMALL EDGE / NO EDGE from backtest.research_rules.tier_of (n >= 30, t >= 2 on the daily net, both halves > 0, most neighbour readings > 0, a false-discovery q <= 0.10 over every try); PROVEN needs a forward record and deflated Sharpe checks that a one-year study cannot give, so it is out of reach here. Graded twice: on the own net R after costs, and on the edge over random levels; the shown grade is the lower of the two."}
+}

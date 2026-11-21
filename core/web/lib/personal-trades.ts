@@ -3,6 +3,7 @@
 // and nothing here places, modifies or cancels an order. Unknown values render as "—", never 0.
 import { ideasBaseUrl, serverBaseUrl, trackerBaseUrl } from './backend-transport';
 import { formatNumber } from './ui-core/intl-cache.js';
+import { traderName } from './indices.js';
 
 // A served JSON body: its fields are read as the server sends them.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -107,6 +108,18 @@ export function kiteDisplayName({ underlying, expiry, strike, option_type: optio
   if (isNum(strikeValue)) parts.push(formatStrike(strikeValue));
   parts.push(kind);
   return parts.join(' ');
+}
+
+/** The one name a card, an alert and the day review give a contract (the web half of shared.contracts.kite_names.contract_name;
+ *  both run the one case list core/web/tests/fixtures/kite-name-cases.json): its display name when served, else the Kite
+ *  display name of its trading symbol, else the symbol as it is (a stock, an index); an index root said as the index's plain
+ *  name ('Midcap NIFTY DEC 14100 CE', never 'MIDCPNIFTY ...'). null when there is nothing to name. */
+export function contractName(tradingsymbol?: unknown, underlying?: unknown, display?: unknown): string | null {
+  if (display) return traderName(String(display));
+  const symbol = String(tradingsymbol ?? '').trim();
+  if (!symbol) return null;
+  const parsed = parseTradingsymbol(symbol, underlying);
+  return parsed ? traderName(kiteDisplayName({ underlying: parsed.underlying, tradingsymbol: symbol })) : symbol;
 }
 
 // The name to show for a position or closed trade: the server's display_name, else built here with the same rules.

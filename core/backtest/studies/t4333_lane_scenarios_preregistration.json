@@ -1,0 +1,134 @@
+{
+ "id": "T-4333-lane-scenarios",
+ "ticket": "T-4333",
+ "registered": "2026-11-21",
+ "label": "RESEARCH / SIMULATED, NOT CERTIFIED. The options lane's switched-off scenarios replayed on the recorded index bars; the underlying's move after the lane's own costs. No alert, approval or switch comes from it; every switch in config/ideas.yaml stays as it is.",
+ "owner_words": "test all 7 switched-off lane scenarios on paper (21 Nov 2026)",
+ "scenarios": [
+  "B2",
+  "S2B",
+  "B3",
+  "R1",
+  "R2",
+  "R3"
+ ],
+ "policy": "T1 (the transition policy) is a policy and not a scenario to run alone: every setup is read both ways, without T1 (a settled regime the scenario lists) and with T1 (also the transitions T1's own allow list names for it: B3 and R3 in a bullish transition). T1 stays switched off.",
+ "logic": "the live code: ideas.ideas.option_lane.scenarios.evaluate.judge with the entry's settings from config/ideas.yaml option_lane.scenarios, on a research view of closed 5-minute candles (the T-3516 view); R2 reads each 5-minute candle as its five minutes at the same extremes (its windows end on candle boundaries; an index has no volume, so its volume check is skipped as live)",
+ "regime_state": {
+  "what": "regime_state.environment: the router classifier (NIFTY, regime_bars 260) at the signal close and each of the lookback_bars 5-minute closes before it; settled / bullish or bearish transition / uncertain / unknown (fails closed)",
+  "lookback_bars": 6,
+  "max_changes": 2,
+  "parity": "state_of is the lane's logic on the same labels; a test runs both"
+ },
+ "lines": {
+  "B2_CE": {
+   "scenario": "B2",
+   "side": "CE",
+   "t1": false
+  },
+  "B2_CE_WITH_T1": {
+   "scenario": "B2",
+   "side": "CE",
+   "t1": true
+  },
+  "S2B_CE": {
+   "scenario": "S2B",
+   "side": "CE",
+   "t1": false
+  },
+  "S2B_CE_WITH_T1": {
+   "scenario": "S2B",
+   "side": "CE",
+   "t1": true
+  },
+  "B3_CE": {
+   "scenario": "B3",
+   "side": "CE",
+   "t1": false
+  },
+  "B3_CE_WITH_T1": {
+   "scenario": "B3",
+   "side": "CE",
+   "t1": true
+  },
+  "R1_CE": {
+   "scenario": "R1",
+   "side": "CE",
+   "t1": false
+  },
+  "R1_CE_WITH_T1": {
+   "scenario": "R1",
+   "side": "CE",
+   "t1": true
+  },
+  "R1_PE": {
+   "scenario": "R1",
+   "side": "PE",
+   "t1": false
+  },
+  "R1_PE_WITH_T1": {
+   "scenario": "R1",
+   "side": "PE",
+   "t1": true
+  },
+  "R2_CE": {
+   "scenario": "R2",
+   "side": "CE",
+   "t1": false
+  },
+  "R2_CE_WITH_T1": {
+   "scenario": "R2",
+   "side": "CE",
+   "t1": true
+  },
+  "R2_PE": {
+   "scenario": "R2",
+   "side": "PE",
+   "t1": false
+  },
+  "R2_PE_WITH_T1": {
+   "scenario": "R2",
+   "side": "PE",
+   "t1": true
+  },
+  "R3_CE": {
+   "scenario": "R3",
+   "side": "CE",
+   "t1": false
+  },
+  "R3_CE_WITH_T1": {
+   "scenario": "R3",
+   "side": "CE",
+   "t1": true
+  },
+  "R3_PE": {
+   "scenario": "R3",
+   "side": "PE",
+   "t1": false
+  },
+  "R3_PE_WITH_T1": {
+   "scenario": "R3",
+   "side": "PE",
+   "t1": true
+  }
+ },
+ "readings": {
+  "primary": "the entry's own time exit (config: 60 minutes, R1 45)",
+  "neighbours_minutes": [
+   30,
+   120
+  ],
+  "note": "the neighbours move only the time exit; no filter value changes"
+ },
+ "trade": {
+  "entry": "the signal candle's close, long for CE, short for PE",
+  "stop": "the scenario's invalidation; a bar whose range reaches it exits at it (at its open when it opened beyond it)",
+  "exit": "the earlier of the stop, the time exit (first close at or after it) or the session's last bar",
+  "risk": "at most the entry's max_alerts_per_session (2) per line, symbol and session; no new entry while one is open"
+ },
+ "universe": "NIFTY, BANKNIFTY (the T-3516 universe)",
+ "costs": "the library's traded-instrument cost (the modelled option round trip of an index row, theta over one session: an upper bound)",
+ "tries": "18 lines x 3 readings = 54, each a try of the trial ledger",
+ "success_bar": "the library's tier rule (research_rules.tier_of) on each line's own net after costs, its neighbours, Benjamini-Hochberg over the library's tries, the forward record. A paper-only switch-on is a recording step, not a verdict: nothing here approves a scenario.",
+ "never": "no value above changes after a run; a change is a new pre-registration and new tries"
+}

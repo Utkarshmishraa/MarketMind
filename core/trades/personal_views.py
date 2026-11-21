@@ -15,6 +15,7 @@ from shared.contracts import kite_session
 from shared.contracts.kite_session import BOOK, book_account
 from shared.contracts.money import rupees
 from shared.contracts.session_date import IST
+from shared.observability.packed_read import packed_dicts
 from trades import fills_basis, gtt_plan, hedges, keep_gains, position_state, target_extension, trade_advice
 from trades.live_ticks import price_time_words, session_close_words
 from trades.personal_config import (
@@ -40,7 +41,7 @@ from trades.personal_config import (
     session_day,
     SOURCE,
 )
-from trades.personal_rules import (_iso, _parse, _plan_exit_at, _plan_source, _superseded_carry_close, advisory_limits, advisory_rules, break_even, closed_r, closed_rule_review, entries_advisory, entries_history, event_level, exit_slip, level_sources, lots_of, OPENED, opened_event_view, position_facts, recorded_hits, sizing_for, verdict_for)
+from trades.personal_rules import (_iso, _parse, _plan_exit_at, _plan_source, _superseded_carry_close, advisory_limits, advisory_rules, break_even, closed_r, closed_rule_review, entries_advisory, entries_history, event_level, exit_slip, first_fill_entry, level_sources, lots_of, OPENED, opened_event_view, position_facts, recorded_hits, sizing_for, verdict_for)
 from shared.contracts.numeric import parse_number
 from trades.wire import json_bytes
 from urllib.parse import quote
@@ -73,9 +74,9 @@ class ViewsMixin:
         now = now or datetime.now(timezone.utc)
         today = now.astimezone(IST).date().isoformat()
         with self.repo.connect() as conn:
-            rows = conn.execute("SELECT payload FROM personal_positions WHERE status='OPEN' OR "
+            rows = packed_dicts(conn, "SELECT payload FROM personal_positions WHERE status='OPEN' OR "
                                 "substr(closed_at,1,10) >= ? ORDER BY first_seen", (
-                                    (now.astimezone(IST).date() - timedelta(days=1)).isoformat(),)).fetchall()
+                                    (now.astimezone(IST).date() - timedelta(days=1)).isoformat(),))
             records = self._records_today(conn, today)
             payloads = trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in rows])
         carried_today = {r["position_key"] for r in records if r.get("carried")}
@@ -616,7 +617,7 @@ class ViewsMixin:
                 if self._hist_cache and self._hist_cache[0] == key:
                     return self._hist_cache[1]
                 rows = trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in
-                                                   conn.execute("SELECT payload FROM personal_positions").fetchall()])
+                                                   packed_dicts(conn, "SELECT payload FROM personal_positions")])
         except Exception:   # noqa: BLE001 - an own-data hint; unknown means it is omitted
             return None
         by_day: dict[str, list[dict]] = {}
@@ -659,6 +660,7 @@ class ViewsMixin:
         return {**base, **self.live_quote(now, base)}   # 8 Oct: source KITE_WS (live) or KITE_REST (delayed)
 
     def _view(self, pos: dict, now: datetime | None = None, entries_today: float | None = None) -> dict:
+        pos = first_fill_entry(pos)   # owner 21 Nov 2026: a late-started Tracker's entry time is the first fill's
         price = None
         if pos["status"] == "OPEN":   # T-1327: the one price (and its age) the 1 s price feed serves, never a second
             price = self.position_price(pos, now or datetime.now(timezone.utc))
@@ -814,9 +816,8 @@ class ViewsMixin:
             view.update({k: v for k, v in r.items() if k != "trade_risk"})
             # T-1525: the rule review rides on every closed record (the Desk's monitor and Review read this view)
             types = [e["type"] for e in view["events"]]
-            view["review"] = self.rule_review(pos, types, exit_slip(
-                pos, types, abs(pos.get("closed_quantity") or pos.get("quantity") or 0) or None, r["trade_risk"]),
-                self.trade_idea(pos["id"]))   # T-2929: the owner's link, else the recorded idea match
+            view["review"] = self.rule_review(pos, types, exit_slip(pos, view["events"], r["trade_risk"]),
+                                              self.trade_idea(pos["id"]))   # T-2929: the owner's link, else the recorded idea match
         # T-1185: the same answer split in two: what was filled and what the leg made (never from a level), and core's
         # advice (levels, trailed stop, your plan). The flat fields above stay for every existing reader.
         view["facts"] = {k: view.get(k) for k in FACT_KEYS if k in view}

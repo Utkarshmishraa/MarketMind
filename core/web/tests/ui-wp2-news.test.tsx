@@ -11,7 +11,7 @@ import {DrawerProvider} from '../components/ui/Drawer';
 import {mapStory} from '../components/ai/news/model';
 import {groupBySymbol} from '../components/ai/news/priority';
 import {marketCards, newsCardPlan, newsKpis, worldCardPlan, worldKpis} from '../components/ai/news/news-screens';
-import {NewsToolbar, NoNewsLine, StoryFull, StoryRows, symbolChips} from '../components/ai/news/NewsBoard';
+import {NewsToolbar, NoNewsLine, StoryFull, StoryRows, symbolChips, toCard} from '../components/ai/news/NewsBoard';
 
 const NOW = Date.parse('2026-11-16T06:00:00Z');
 const story = (id: string, title: string, extra: Record<string, unknown> = {}) =>
@@ -22,6 +22,19 @@ const noop = () => {};
 const toolbar = (extra = {}) => renderToStaticMarkup(<NewsToolbar windowHours={72} onWindow={noop} search="" onSearch={noop} linkedOnly={false} onLinked={noop}
   count="120 shown · 120 of 1621 stories loaded from 1726 reports" onRefresh={noop} refreshing={false} refreshDisabled={false} onMore={noop} moreLabel="Load more"
   moreDisabled={false} error="" {...extra} />);
+
+describe('T-4312: a snippet that only repeats the headline is no summary', () => {
+  it('the headline again, with a label or outlet beside it, reads as headline only; a real summary stays', () => {
+    const same = story('a', 'Change in Director(s)', {description: 'Filing: Change in Director(s)'});
+    expect(same.summary).toBe('');
+    expect(same.headlineOnly).toBe(true);
+    const wire = story('b', 'Japanese investors sought $9.4 billion of shares in Anthropic IPO, sources say', {description: 'Japanese investors sought $9.4 billion of shares in Anthropic IPO, sources say - Mint'});
+    expect(wire.headlineOnly).toBe(true);
+    const real = story('c', 'Reliance rises', {description: 'Reliance rises after the retail arm reported a 12% profit gain on the quarter, brokers lifted targets.'});
+    expect(real.summary).toMatch(/^Reliance rises after the retail arm/);
+    expect(real.headlineOnly).toBe(false);
+  });
+});
 
 describe('News › India: market-wide stories by kind (N1)', () => {
   it('one card per kind in a fixed order; a story from abroad is Global; unmarked stories stay Market-wide', () => {
@@ -35,6 +48,23 @@ describe('News › India: market-wide stories by kind (N1)', () => {
     expect(marketCards([story('e', 'Old headline')]).filter((c) => c.count).map((c) => c.title)).toEqual(['Other market news · 1']);
     const plan = newsCardPlan(groupBySymbol(list, {}), ok);
     expect(plan.map((p) => p.id)).toEqual(['mine', 'watch', 'market-economy', 'market-regulator', 'market-global', 'market-companies', 'market-filings', 'market', 'other']);
+  });
+
+  it('T-4288: an empty kind card says where its stories are, and a window of days never says when the market opens', () => {
+    // two Economy stories and one Regulator story, each naming a stock: they are listed under the stock, so the kind cards
+    // are empty here but the Insights tab counts them
+    const list = [story('a', 'ITC results', {tickers: ['ITC'], ...marks('MACRO')}), story('b', 'ITC rates', {tickers: ['ITC'], ...marks('MACRO')}),
+      story('c', 'SEBI on ITC', {tickers: ['ITC'], ...marks('REGULATORY')})];
+    const plan = newsCardPlan(groupBySymbol(list, {}), ok);
+    expect(plan.find((p) => p.id === 'market-economy')?.line).toBe('2 stories of this kind in this window name a stock and are listed under it.');
+    expect(plan.find((p) => p.id === 'market-regulator')?.line).toBe('1 story of this kind in this window names a stock and is listed under it.');
+    expect(plan.find((p) => p.id === 'market-companies')?.line).toBe('No story of this kind in this window.');
+    // the empty line is not about today's session (it used to add "Market opens at 09:15")
+    const body = toCard(plan.find((p) => p.id === 'market-companies')!, NOW).body as any;
+    expect(body.props.children.props.today).toBe(false);
+    // the cards that are about today (yours, ideas) keep the session words (T-2549)
+    const mine = toCard(plan.find((p) => p.id === 'mine')!, NOW).body as any;
+    expect(mine.props.children.props.today).toBe(true);
   });
 });
 

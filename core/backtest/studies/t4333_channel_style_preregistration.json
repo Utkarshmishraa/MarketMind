@@ -1,0 +1,19 @@
+{
+  "id": "T-4333-channel-style",
+  "ticket": "T-4333",
+  "registered": "2026-11-21",
+  "label": "RESEARCH, local only. The studied channel's results are UNAUDITED (its own published table, its own posts); nothing is republished; every n is small. No alert, approval, size or order comes from this study.",
+  "owner_words": "use the studied alert channel's calls and exit / profit-booking notices to see how they trade and whether it improves our tests (21 Nov 2026)",
+  "question": "How does the channel trade (payoff shape by closing-post label, stop to cost, targets, time held), do our parse and its published table agree, and what do its option ideas do on OUR recorded option prices with its own exit style and with the registered alternatives?",
+  "data": "the R-117 audit store (2,892 ideas, 16 Apr 2024 to 17 Nov 2026), the channel's published table of 16 to 20 Nov 2026 (22 rows; the VBL row stored under 19 Nov because the table's own summaries only add up that way), and our recorded option bars (backtest/options_minute) with the measured half-spread of each contract that day (live_sessions option_quotes).",
+  "window": "option ideas from 15 Oct 2026 (the first recorded session) whose contract (name, expiry, strike) we recorded. Earlier ideas have no recorded option price and are not replayed with a model here (the model replay of all 2,637 ideas, 343 tries, is the earlier study: every plan NO EDGE).",
+  "entry": "the idea minute: the first recorded bar opening at or after it (at most 5 minutes later), at that bar's open plus the measured half-spread and the model's slippage ticks; the stated entry price of the post is never used as a fill.",
+  "variants": {
+    "count": 9,
+    "their_exit_styles": ["THEIR_NOBOOK_EOD", "THEIR_NOBOOK_NEXT", "THEIR_BOOK50_EOD"],
+    "registered_alternatives": ["S25_CHAN_BOOK50_EOD", "S25_NOTARGET_EOD", "S25_CHAN_NOBOOK_EOD", "S15_TIGHT_BOOK50_H45", "LADDER_NIFTY_RUNNER", "LADDER_STOCK_OPTION_RUNNER"],
+    "their_plan": "each idea's own stop and first two targets as percent of its stated entry, the stop to cost after target 1 and to target 1 after target 2; booking 0 or 50 / 25 percent; time exit 15:15 of the day or of the next session"
+  },
+  "tests": "every variant is a counted try (research_trials.jsonl, family CHANNEL_STYLE_REAL). Mean net R per idea with a 95 percent bootstrap interval over ideas (seed 20261121, 4,000 reps). No verdict below 30 ideas: the figure is shown as a check, labelled not readable. The earlier model study's Bonferroni-corrected verdict (NO EDGE on 343 tries) is not re-tested here.",
+  "never": "no tuning after reading the result; no read of the pinned holdout (every session here is after it, and recorded prices are not a holdout of the daily rules)"
+}

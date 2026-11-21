@@ -550,6 +550,7 @@ def http_rows(conn: sqlite3.Connection, lo: datetime, hi: datetime) -> list[tupl
     from ideas.ops_board_history import _stamp
     from shared.observability.client import STARTUP_WARM_CALLER
     from shared.observability.ops_minutes import request_weight
+    from shared.observability.packed_read import packed_rows
     sql = ("SELECT timestamp, service, json_extract(payload,'$.data.duration_ms'), "
            "COALESCE(json_extract(payload,'$.data.route'), json_extract(payload,'$.data.path')), "
            "json_extract(payload,'$.data.sampled'), json_extract(payload,'$.data.caller') "
@@ -560,11 +561,11 @@ def http_rows(conn: sqlite3.Connection, lo: datetime, hi: datetime) -> list[tupl
            "AND COALESCE(json_extract(payload,'$.data.caller'),'') != ? ORDER BY timestamp DESC LIMIT ?")
     args = (_stamp(lo), _stamp(hi), STARTUP_WARM_CALLER, MAX_HTTP_ROWS)
     try:
-        raw = conn.execute(sql.format(idx=" INDEXED BY operational_event_time"), args).fetchall()
+        raw = packed_rows(conn, sql.format(idx=" INDEXED BY operational_event_time"), args, 6)   # T-4303: one step
     except sqlite3.OperationalError as exc:
         if "no such index" not in str(exc):
             raise
-        raw = conn.execute(sql.format(idx=""), args).fetchall()
+        raw = packed_rows(conn, sql.format(idx=""), args, 6)
     return [(str(ts), str(svc), float(ms), request_weight(sampled), caller) for ts, svc, ms, path, sampled, caller in raw
             if isinstance(ms, (int, float)) and not str(path or "").startswith("/health")]
 

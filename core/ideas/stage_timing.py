@@ -16,6 +16,7 @@ _STAGES: contextvars.ContextVar[dict | None] = contextvars.ContextVar("monitor_s
 
 
 clock = time.monotonic   # for modules where the name "time" is datetime.time
+COUNT_PREFIX = "count."   # T-4199: stages under this prefix are counts, never seconds (a duration sum or a slow line skips them)
 
 
 def start() -> dict:

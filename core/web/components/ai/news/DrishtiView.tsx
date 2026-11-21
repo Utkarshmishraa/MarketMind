@@ -105,7 +105,8 @@ export function drishtiCards(body: DrishtiBody): GridCard[] {
     {id: 'drishti-fit', title: 'Does the label predict the move?', urgency: 'info' as const, calm: true,
       body: fit.length ? <FactTiles tiles={fit} label="Label score against return" /> : <EmptyLine reason="not enough scored stories for a fit yet" />,
       footer: <><p className="ui-state">A straight-line fit of the return on the label (+1 positive, 0 neutral, −1 negative).</p>
-        <p className="ui-state">A t above 2 and an R² well above 0 would mean the label carries something.</p></>},
+        <p className="ui-state">Clear link: the label carries something.</p>
+        <p className="ui-state">Weak: the label explains little. The share is how much of the moves it explains.</p></>},
     {id: 'drishti-names', title: 'Companies', urgency: 'info' as const, calm: true, count: names.length,
       body: <DataTable columns={NAME_COLUMNS} rows={names} rowKey={(r) => r.symbol} label="Drishti stories per company" face={NAME_FACE}
         initialSort={{key: 'items', dir: 'desc'}} pageSize={10} empty={<EmptyLine reason="no company is named in a stored story yet" />} />},

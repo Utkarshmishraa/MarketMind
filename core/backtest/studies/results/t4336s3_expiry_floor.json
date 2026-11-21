@@ -1,0 +1,266 @@
+{
+ "study": "T-4336 stage 3 S2: expiry floors on a relaxed replay",
+ "label": "RESEARCH / MODELLED_OPTION: the floors are relaxed in a throwaway copy of the code only",
+ "prereg": "t4336s3_expiry_floor_preregistration.json",
+ "prereg_sha256": "0e4b37af4bd089379795fb424930a7557ce96ae1dd3839c241f9b846bd82671b",
+ "holdout_read": false,
+ "baseline_trades": 9122,
+ "sessions": {
+  "selection": 955,
+  "confirmation": 644
+ },
+ "floors": {
+  "2": {
+   "trades": 9084,
+   "same_contract": 8776,
+   "paired": 300,
+   "only_relaxed": 8,
+   "only_baseline": 46,
+   "kinds": {
+    "STOCK": {
+     "selection": {
+      "n": 106,
+      "mean_diff": -0.12629679580536393,
+      "ci95": [
+       -0.30345517093004426,
+       0.03969261474328917
+      ],
+      "p": 0.1375
+     },
+     "confirmation": {
+      "n": 100,
+      "mean_diff": 0.016031355381868326,
+      "ci95": [
+       -0.15851636148998344,
+       0.20866349567123446
+      ],
+      "p": 0.886
+     },
+     "zone_mean_net_r_relaxed": {
+      "selection": -0.21198623023486296,
+      "confirmation": -0.03443810543305338
+     },
+     "zone_mean_net_r_baseline": {
+      "selection": -0.08568943442949893,
+      "confirmation": -0.05046946081492175
+     }
+    },
+    "INDEX": {
+     "selection": {
+      "n": 0,
+      "mean_diff": null,
+      "ci95": [
+       null,
+       null
+      ],
+      "p": null
+     },
+     "confirmation": {
+      "n": 0,
+      "mean_diff": null,
+      "ci95": [
+       null,
+       null
+      ],
+      "p": null
+     },
+     "zone_mean_net_r_relaxed": {
+      "selection": null,
+      "confirmation": null
+     },
+     "zone_mean_net_r_baseline": {
+      "selection": null,
+      "confirmation": null
+     }
+    }
+   }
+  },
+  "1": {
+   "trades": 9000,
+   "same_contract": 8424,
+   "paired": 560,
+   "only_relaxed": 16,
+   "only_baseline": 138,
+   "kinds": {
+    "STOCK": {
+     "selection": {
+      "n": 207,
+      "mean_diff": -0.22521423211864564,
+      "ci95": [
+       -0.35935114359025383,
+       -0.09135200742099843
+      ],
+      "p": 0.0005
+     },
+     "confirmation": {
+      "n": 170,
+      "mean_diff": -0.01697018738321882,
+      "ci95": [
+       -0.14086381177093893,
+       0.11298602551016113
+      ],
+      "p": 0.782
+     },
+     "zone_mean_net_r_relaxed": {
+      "selection": -0.3244475707140995,
+      "confirmation": -0.10583454680711771
+     },
+     "zone_mean_net_r_baseline": {
+      "selection": -0.0992333385954539,
+      "confirmation": -0.0888643594238989
+     }
+    },
+    "INDEX": {
+     "selection": {
+      "n": 0,
+      "mean_diff": null,
+      "ci95": [
+       null,
+       null
+      ],
+      "p": null
+     },
+     "confirmation": {
+      "n": 0,
+      "mean_diff": null,
+      "ci95": [
+       null,
+       null
+      ],
+      "p": null
+     },
+     "zone_mean_net_r_relaxed": {
+      "selection": null,
+      "confirmation": null
+     },
+     "zone_mean_net_r_baseline": {
+      "selection": null,
+      "confirmation": null
+     }
+    }
+   }
+  },
+  "0": {
+   "trades": 8715,
+   "same_contract": 8049,
+   "paired": 647,
+   "only_relaxed": 19,
+   "only_baseline": 426,
+   "kinds": {
+    "STOCK": {
+     "selection": {
+      "n": 232,
+      "mean_diff": -0.40069618062565615,
+      "ci95": [
+       -0.7901718579577435,
+       -0.14840783824677944
+      ],
+      "p": 0.00025
+     },
+     "confirmation": {
+      "n": 196,
+      "mean_diff": -0.11811321569792325,
+      "ci95": [
+       -0.2645450580957551,
+       0.02008546462009971
+      ],
+      "p": 0.0955
+     },
+     "zone_mean_net_r_relaxed": {
+      "selection": -0.506621152975274,
+      "confirmation": -0.2237903307620086
+     },
+     "zone_mean_net_r_baseline": {
+      "selection": -0.1059249723496178,
+      "confirmation": -0.10567711506408557
+     }
+    },
+    "INDEX": {
+     "selection": {
+      "n": 0,
+      "mean_diff": null,
+      "ci95": [
+       null,
+       null
+      ],
+      "p": null
+     },
+     "confirmation": {
+      "n": 0,
+      "mean_diff": null,
+      "ci95": [
+       null,
+       null
+      ],
+      "p": null
+     },
+     "zone_mean_net_r_relaxed": {
+      "selection": null,
+      "confirmation": null
+     },
+     "zone_mean_net_r_baseline": {
+      "selection": null,
+      "confirmation": null
+     }
+    }
+   }
+  }
+ },
+ "decisions": {
+  "STOCK": {
+   "verdict": "INSUFFICIENT",
+   "why": "fewer than 200 paired signals on the selection span for the floor 2 (106)"
+  },
+  "INDEX": {
+   "verdict": "INSUFFICIENT",
+   "why": "fewer than 200 paired signals on the selection span for the floor 2 (0)"
+  }
+ },
+ "only_relaxed_loosest": {
+  "STOCK": 19,
+  "INDEX": 0
+ },
+ "by_sessions_left_loosest": {
+  "0 or 1 session left": {
+   "selection": {
+    "n": 126,
+    "mean_diff": -0.7544886276616513,
+    "ci95": [
+     -1.463683444781433,
+     -0.30580463415288156
+    ],
+    "p": 0.00025
+   },
+   "confirmation": {
+    "n": 96,
+    "mean_diff": -0.42103223214633695,
+    "ci95": [
+     -0.6742783824194467,
+     -0.18406940420004894
+    ],
+    "p": 0.00025
+   }
+  },
+  "2 or more sessions left": {
+   "selection": {
+    "n": 106,
+    "mean_diff": -0.21198623023486288,
+    "ci95": [
+     -0.3893639261166759,
+     -0.03648710523671036
+    ],
+    "p": 0.0175
+   },
+   "confirmation": {
+    "n": 100,
+    "mean_diff": -0.03443810543305347,
+    "ci95": [
+     -0.28910301833619106,
+     0.20356937348053308
+    ],
+    "p": 0.7825
+   }
+  }
+ },
+ "by_sessions_left_note": "the loosest floor (0)'s trades in the zone, split by the sessions left at entry: the one-day expiry check of the risk gate (risk.yaml option_quality.min_days_to_expiry 1) keeps out the first group"
+}

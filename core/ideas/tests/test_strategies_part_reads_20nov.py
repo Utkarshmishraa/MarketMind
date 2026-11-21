@@ -153,5 +153,5 @@ def test_the_collector_is_asked_beside_the_store_reads_not_before_them(store, mo
     _log(store, "t1", "ALERTED", TODAY, 1)
     monkeypatch.setattr(data_collection, "_engine_health", engine)
     monkeypatch.setattr(st, "lane_session", lane_session)
-    body = st.collect(store, datetime(2026, 11, 19, 19, 0, tzinfo=IST))
+    body = st.collect(store, datetime(2026, 11, 19, 11, 0, tzinfo=IST))   # in session: still waited for (T-4260)
     assert seen["overlapped"] is True and body["lane"]["candidates"] == 1

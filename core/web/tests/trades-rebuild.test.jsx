@@ -142,10 +142,13 @@ describe('the trade file and the check against Kite', () => {
         {id: 'exitStop', label: 'Exit at or before the stop', status: 'BROKEN', detail: 'exit past the stop'}]},
       fills: [{time: '2026-11-06T10:00:00+05:30', side: 'BUY', qty: 30, price: 300, trade_id: 't1'},
         {time: '2026-11-06T10:30:00+05:30', side: 'SELL', qty: 30, price: 366.67, trade_id: 't2'}],
-      events: [{type: 'TARGET_1_HIT', at: '2026-11-06T10:20:00+05:30'}]};
+      // owner 21 Nov 2026: the file lists every recorded event with its time, level and traded price, under one story block
+      event_log: [{type: 'TARGET_1_HIT', at: '2026-11-06T10:20:00+05:30', level: 330, traded: 331}],
+      story: {targets: {state: 'REACHED', text: 'Target 1 330.00 was reached at 10:20: 1 of 3 targets.'}, stop_moves: {count: 0, text: 'The stop did not move.'},
+        exit: {kind: 'EXIT_ORDER', text: 'No stop was hit: the trade was closed by an exit order.'}}};
     const t = text(renderWithQuery(<ClosedFileView row={CLOSED_ROW} item={item} error="" now={NOW} />));
     for (const part of ['Net +₹2,000.00 (+22.2%)', 'Charges −₹69.50', 'R +1.50 R', 'Stop recorded at entry kept', 'Exit at or before the stop broken',
-      'Held 30 min', 'sell 30 366.67', 'Target 1 hit 10:20']) expect(t).toContain(part);
+      'Held 30 min', 'sell 30 366.67', '10:20 Target 1 hit · level 330.00 · traded 331.00', 'Target 1 330.00 was reached at 10:20: 1 of 3 targets.']) expect(t).toContain(part);
     expect(codes(t)).toEqual([]);
     const failed = text(renderWithQuery(<ClosedFileView row={CLOSED_ROW} item={null} error="no answer" now={NOW} />));
     expect(failed).toBe('The trade file could not be read: no answer');

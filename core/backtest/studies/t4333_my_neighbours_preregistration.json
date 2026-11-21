@@ -1,0 +1,262 @@
+{
+ "id": "T-4333-my-neighbours",
+ "ticket": "T-4333",
+ "registered": "2026-11-21",
+ "label": "RESEARCH ONLY, NOT CERTIFIED. Neighbour readings for seven live My strategy rows of the research rule library, fixed before any neighbour result was read. No live setting, alert or grade rule changes.",
+ "owner_words": "pre-register neighbour readings for the development-positive rules that lack them so the grader can grade them (21 Nov 2026)",
+ "why": "a row that declares no neighbour reading can never be graded above NO EDGE (grader_power, 21 Nov 2026); a result must survive its neighbourhood",
+ "rule": {
+  "ema": "fast -1 and slow -2 / fast +1 and slow +2 (when the cross is used)",
+  "timeframe": "one step down / up the allowed list 5, 10, 15, 30, 45, 60",
+  "window": "the end of a window that opens with the session, or the whole window, 30 minutes earlier / later",
+  "adx": "minimum -5 / +5 (when used)",
+  "rsi": "minimum -5 / +5 (when used)"
+ },
+ "primary": "the live setup itself; its figure, its forward record since 8 Nov 2026 and its tries are unchanged",
+ "rows": {
+  "MY_STRONG_RUNNING_TREND": {
+   "strategy": "strong-running-trend",
+   "neighbours": {
+    "ema_down": {
+     "path": "ema",
+     "value": {
+      "fast": 8,
+      "slow": 18
+     }
+    },
+    "ema_up": {
+     "path": "ema",
+     "value": {
+      "fast": 10,
+      "slow": 22
+     }
+    },
+    "timeframe_short": {
+     "path": "timeframe_minutes",
+     "value": 30
+    },
+    "timeframe_long": {
+     "path": "timeframe_minutes",
+     "value": 60
+    },
+    "rsi_looser": {
+     "path": "extras.rsi.min",
+     "value": 55.0
+    },
+    "rsi_tighter": {
+     "path": "extras.rsi.min",
+     "value": 65.0
+    }
+   }
+  },
+  "MY_INDEX_BREAKOUT_EMA_45": {
+   "strategy": "index-breakout-ema-45",
+   "neighbours": {
+    "ema_down": {
+     "path": "ema",
+     "value": {
+      "fast": 9,
+      "slow": 20
+     }
+    },
+    "ema_up": {
+     "path": "ema",
+     "value": {
+      "fast": 11,
+      "slow": 24
+     }
+    },
+    "timeframe_short": {
+     "path": "timeframe_minutes",
+     "value": 30
+    },
+    "timeframe_long": {
+     "path": "timeframe_minutes",
+     "value": 60
+    },
+    "window_early": {
+     "path": "extras.time_window",
+     "value": {
+      "to_minutes_after_open": 195
+     }
+    },
+    "window_late": {
+     "path": "extras.time_window",
+     "value": {
+      "to_minutes_after_open": 255
+     }
+    }
+   }
+  },
+  "MY_INDEX_EMA_9_20_45_BREAKOUT": {
+   "strategy": "index-ema-9-20-45-breakout",
+   "neighbours": {
+    "ema_down": {
+     "path": "ema",
+     "value": {
+      "fast": 8,
+      "slow": 18
+     }
+    },
+    "ema_up": {
+     "path": "ema",
+     "value": {
+      "fast": 10,
+      "slow": 22
+     }
+    },
+    "timeframe_short": {
+     "path": "timeframe_minutes",
+     "value": 30
+    },
+    "timeframe_long": {
+     "path": "timeframe_minutes",
+     "value": 60
+    }
+   }
+  },
+  "MY_OTHER_INDEX_BREAKDOWN_DEMA_45": {
+   "strategy": "other-index-breakdown-dema-45",
+   "neighbours": {
+    "ema_down": {
+     "path": "ema",
+     "value": {
+      "fast": 6,
+      "slow": 9
+     }
+    },
+    "ema_up": {
+     "path": "ema",
+     "value": {
+      "fast": 8,
+      "slow": 13
+     }
+    },
+    "timeframe_short": {
+     "path": "timeframe_minutes",
+     "value": 30
+    },
+    "timeframe_long": {
+     "path": "timeframe_minutes",
+     "value": 60
+    }
+   }
+  },
+  "MY_BANKNIFTY_BREAKDOWN_DEMA_15": {
+   "strategy": "banknifty-breakdown-dema-15",
+   "neighbours": {
+    "ema_down": {
+     "path": "ema",
+     "value": {
+      "fast": 9,
+      "slow": 19
+     }
+    },
+    "ema_up": {
+     "path": "ema",
+     "value": {
+      "fast": 11,
+      "slow": 23
+     }
+    },
+    "timeframe_short": {
+     "path": "timeframe_minutes",
+     "value": 10
+    },
+    "timeframe_long": {
+     "path": "timeframe_minutes",
+     "value": 30
+    },
+    "window_early": {
+     "path": "extras.time_window",
+     "value": {
+      "to_minutes_after_open": 195
+     }
+    },
+    "window_late": {
+     "path": "extras.time_window",
+     "value": {
+      "to_minutes_after_open": 255
+     }
+    }
+   }
+  },
+  "MY_NIFTY_TREND_CALLS_2_SESSIONS": {
+   "strategy": "nifty-trend-calls-2-sessions",
+   "neighbours": {
+    "timeframe_short": {
+     "path": "timeframe_minutes",
+     "value": 10
+    },
+    "timeframe_long": {
+     "path": "timeframe_minutes",
+     "value": 30
+    },
+    "window_early": {
+     "path": "extras.time_window",
+     "value": {
+      "from_minutes_after_open": 284,
+      "to_minutes_after_open": 286
+     }
+    },
+    "window_late": {
+     "path": "extras.time_window",
+     "value": {
+      "from_minutes_after_open": 344,
+      "to_minutes_after_open": 346
+     }
+    }
+   }
+  },
+  "MY_STOCK_BREAKDOWN_EMA_30": {
+   "strategy": "stock-breakdown-ema-30",
+   "neighbours": {
+    "ema_down": {
+     "path": "ema",
+     "value": {
+      "fast": 10,
+      "slow": 15
+     }
+    },
+    "ema_up": {
+     "path": "ema",
+     "value": {
+      "fast": 12,
+      "slow": 19
+     }
+    },
+    "timeframe_short": {
+     "path": "timeframe_minutes",
+     "value": 15
+    },
+    "timeframe_long": {
+     "path": "timeframe_minutes",
+     "value": 45
+    },
+    "window_early": {
+     "path": "extras.time_window",
+     "value": {
+      "to_minutes_after_open": 150
+     }
+    },
+    "window_late": {
+     "path": "extras.time_window",
+     "value": {
+      "to_minutes_after_open": 210
+     }
+    },
+    "adx_looser": {
+     "path": "extras.adx.min",
+     "value": 20.0
+    },
+    "adx_tighter": {
+     "path": "extras.adx.min",
+     "value": 30.0
+    }
+   }
+  }
+ },
+ "tries": "38 neighbour readings in all (each a try of the trial ledger, counted by the whole-search correction), on top of the primary readings already counted",
+ "success_bar": "the library's own tier rule (research_rules.tier_of) reads each row's primary and neighbours: most neighbours above zero is one of its checks. Nothing is tuned on a neighbour's result.",
+ "never": "no value above changes after a run; a change is a new pre-registration and new tries"
+}

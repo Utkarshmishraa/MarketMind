@@ -21,6 +21,7 @@ import {useAccountChoice} from '@/lib/account-choice';
 import AccountSelector from '@/components/ui/AccountSelector';
 import {useTradesView} from '@/hooks/useTradesView';
 import TradesList from './TradesList';
+import {shortContract} from './trades-words';
 import {ClosedFile, OpenFile} from './TradeFile';
 import {TargetsCard} from './OpenFacts';
 import CarryCheck from './CarryCheck';   // T-3772: the carry check of the selected open position
@@ -45,6 +46,10 @@ import StrategiesView from './strategies/StrategiesView';   // T-3527: Trades > 
 import DayReviewView from './strategies/DayReview';   // owner 19 Nov 2026: Trades > Day review
 import PositionRecovery from './strategies/RecoveryCard';   // owner 15 Nov 2026: chance to recover by expiry
 import {RECOVERY_TITLE} from './strategies/recovery-words';
+
+/** Owner 21 Nov 2026: a card about your whole book (every open position, the day), not about the selected trade, says so in its name. */
+export const BOOK_PREFIX = 'Your whole book';
+const bookTitle = title => `${BOOK_PREFIX} · ${title}`;
 
 // UI spec TO7 (16 Nov: ten "?" buttons, one beside each tile and chip): ONE "how to read this" per card; each tile's
 // and chip's own note is its tooltip (hover or long-press)
@@ -97,36 +102,41 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
   // UI spec TO6 (16 Nov: one card held the position, the ladder, the tiles and the events, 795 px in 538): an open
   // position is two cards, "Position now" and "Targets and stop" (the ladder)
   const open = selected?.kind === 'open';
+  // owner 21 Nov 2026 (a closed BANKNIFTY file sat above cards about NIFTY and INDHOTEL): the selected trade's own cards lead
+  // (`lead`, kept first by the page frame); every card about your whole book follows under its own name
   const file = selected
-    ? {id: 'trade', title: open ? 'Position now' : 'Trade file', w: 2, help: open ? POSITION_HELP : undefined,
+    ? {id: 'trade', title: open ? 'Position now' : 'Trade file', w: 2, lead: true, help: open ? POSITION_HELP : undefined,
       body: open ? <OpenFile row={selected.row} now={now} canTrack={canTrack} ladder={false} /> : <ClosedFile row={selected.row} now={now} />}
     : {id: 'trade', title: 'Trade file', w: 2, body: <p className="ui-state" data-testid="no-trade">No trade yet: pick one in the list when there is.</p>};
-  const ladder = open ? [{id: 'targets', title: 'Targets and stop', body: <TargetsCard row={selected.row} now={now} />}] : [];
+  const ladder = open ? [{id: 'targets', title: 'Targets and stop', lead: true, body: <TargetsCard row={selected.row} now={now} />}] : [];
   // T-3772: the carry check (gap tonight, events before the next open, decay to the open, your hold rule), once built
-  const carry = open && selected.row.file?.carry_check ? [{id: 'carry', title: 'Carry check',
+  const carry = open && selected.row.file?.carry_check ? [{id: 'carry', title: 'Carry check', lead: true,
     body: <CarryCheck read={selected.row.file.carry_check} />}] : [];
   // owner 7 Nov 2026: the Pullback read of the selected open position, labelled AI (the service's stored read only)
-  const pullback = selected?.kind === 'open' ? [{id: 'pullback', title: 'Pullback read', chip: <Chip tone="info">AI</Chip>,
+  const pullback = selected?.kind === 'open' ? [{id: 'pullback', title: 'Pullback read', lead: true, chip: <Chip tone="info">AI</Chip>,
     body: <PullbackRead positionId={selected.row.id} />}] : [];
   // owner 13 Nov 2026: Alerts on your trades sits right below the Pullback read (was at the foot of the list)
-  const alerts = {id: 'alerts', title: 'Alerts on your trades', body: <div data-testid="list-alerts"><TradeAlerts now={now} quiet={parts.quiet} /></div>};   // T-3922: + the quiet targets
+  const alerts = {id: 'alerts', title: bookTitle('Alerts on your trades'), body: <div data-testid="list-alerts"><TradeAlerts now={now} quiet={parts.quiet} /></div>};   // T-3922: + the quiet targets
   // T-3528: the whole book's risk (net Greeks, stress, margin, hedge effect), information only, under the alerts
-  const risk = {id: 'portfolio-risk', title: 'Portfolio risk', body: <PortfolioRisk />};
+  const risk = {id: 'portfolio-risk', title: bookTitle('Portfolio risk'), body: <PortfolioRisk />};
   // T-3771: your open book under a move, volatility change and days you choose (SIMULATED), right under the portfolio risk
-  const scenario = {id: 'scenario', title: SCENARIO_TITLE, body: <ScenarioCard />};
+  const scenario = {id: 'scenario', title: bookTitle(SCENARIO_TITLE), body: <ScenarioCard />};
   // T-3769: your own day against the plan MarketMind showed you: midday check-in, then the review after the close
-  const day = {id: 'your-day', title: YOUR_DAY_TITLE, body: <YourDay />};
+  const day = {id: 'your-day', title: bookTitle(YOUR_DAY_TITLE), body: <YourDay />};
   // owner 15 Nov 2026: the chance to recover by expiry of the selected open position (owner's own read: the workbench)
-  const recover = selected?.kind === 'open' && canTrack ? [{id: 'recovery', title: RECOVERY_TITLE,
+  const recover = selected?.kind === 'open' && canTrack ? [{id: 'recovery', title: RECOVERY_TITLE, lead: true,
     body: <PositionRecovery positionId={selected.row.id} />}] : [];
   // UI spec TO12 (16 Nov: the re-entry fact was loose amber text above the list): the day's advisory lines, act now, first
   // T-4268: lines about an earlier session (before today's first read) are that day's note, not an act-now card for today
   const pastDay = advisoryPastDay(parts.notes);
-  const advisories = hasDayNotes(parts.notes, now) ? [{id: 'advisories', title: pastDay ? `Advisories from ${pastDay}` : 'Today’s advisories', urgency: pastDay ? 'info' : 'act',
+  const advisories = hasDayNotes(parts.notes, now) ? [{id: 'advisories', title: bookTitle(pastDay ? `Advisories from ${pastDay}` : 'Today’s advisories'), urgency: pastDay ? 'info' : 'act',
     body: <DayNotes notes={parts.notes} now={now} />, footer: 'Advisory only: nothing is blocked'}] : [];
   // T-3755: what changed for your open positions (the position lines of the ideas service's feed), under the alerts; the owner's read
-  const changes = canTrack ? [{id: 'what-changed', title: 'What changed', chip: <Chip tone="info">Experimental</Chip>, body: <WhatChanged tier="position" now={now} />}] : [];
-  return [...advisories, file, ...ladder, ...carry, ...recover, ...pullback, alerts, ...changes, risk, scenario, day];
+  const changes = canTrack ? [{id: 'what-changed', title: bookTitle('What changed'), chip: <Chip tone="info">Experimental</Chip>,
+    body: <WhatChanged tier="position" now={now} focus={selected ? {positionId: selected.row.id, name: shortContract(selected.row.name)} : null} />}] : [];
+  // the day's advisories are about your whole day, so with a trade selected they follow its cards; with none they lead (TO12)
+  return selected ? [file, ...ladder, ...carry, ...recover, ...pullback, ...advisories, alerts, ...changes, risk, scenario, day]
+    : [...advisories, file, alerts, ...changes, risk, scenario, day];
 }
 
 export function TradesView({view, loading, error, now, updating = false, selectedId, onSelect, onSync, syncing, syncMsg, canTrack = false, history = null, schedule = null,

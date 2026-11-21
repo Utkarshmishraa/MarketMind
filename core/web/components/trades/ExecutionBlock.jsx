@@ -10,6 +10,7 @@ export default function ExecutionBlock({item}) {
   const ex = executionOf(item);
   if (!ex.available) return <p className="ui-state" data-testid="execution-unavailable">Execution facts: not available ({ex.reason}).</p>;
   return <div data-testid="execution-facts">
+    {ex.volume ? <p className="ui-state" data-testid="execution-volume">{ex.volume}</p> : null}
     {ex.lesson ? <p className="ui-state" data-testid="execution-lesson"><b>Exit:</b> {ex.lesson}</p> : null}
     {ex.entryLesson ? <p className="ui-state" data-testid="execution-entry-lesson"><b>Entry:</b> {ex.entryLesson}</p> : null}
     <details><summary>Orders and the book at placement</summary>

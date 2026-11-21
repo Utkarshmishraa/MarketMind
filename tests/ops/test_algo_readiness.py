@@ -116,6 +116,22 @@ def test_the_risk_engine_is_not_ready_while_limits_are_advisory():
     assert _status(ar.build(_reads()), "Risk engine") == ar.NOT_READY
 
 
+def test_the_stage_0_controls_move_the_order_path_rows_and_the_g1_8_count_and_still_say_nothing_is_live():
+    """D-015 stage 0 (owner 21 Nov 2026): the dry-run controls, risk engine and reconciliation plan are built; no order exists."""
+    report = ar.build(_reads())
+    safety = next(r for r in report["matrix"] if r["component"].startswith("Order-path safety"))
+    assert safety["status"] == ar.PARTIAL
+    for built in ("session guard", "price-band", "freeze-quantity", "market-protection", "reconciliation plan", "rate planner"):
+        assert built in safety["evidence"], built
+    assert "band is not known" in safety["gap"] and "does not exist" in safety["gap"]
+    risk_row = next(r for r in report["matrix"] if r["component"].startswith("Risk engine"))
+    assert "pure risk engine" in risk_row["evidence"] and "blocks no real order" in risk_row["gap"]
+    now = {g["id"]: g["current"] for g in report["gate"]}
+    assert now["G1.8"].startswith("3 of 5 built") and "not built" in now["G1.8"]
+    assert "0 of 5" not in now["G1.8"] and "not built" not in now["G2.5"] and "built" in now["G2.4"]
+    assert "no live" in now["G2.7"] and "not live" in now["G2.8"] and "not live" in now["G2.9"]          # never a live claim
+
+
 def test_every_gate_row_has_a_source_marked_cited_or_uncalibrated_and_a_current_value():
     report = ar.build(_reads())
     assert report["gate"], "no gate rows"

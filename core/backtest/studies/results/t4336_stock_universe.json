@@ -1,0 +1,413 @@
+{
+ "study": "T-4336 c4 stock universe floors",
+ "label": "RESEARCH, EQUITY layer: a measurement, nothing changes",
+ "prereg": "t4336_stock_universe_preregistration.json",
+ "prereg_sha256": "56b0f053bcedde1b691d8f60cce5922fe319fb0630988000165b8bd5cafedd45",
+ "trades": 13261,
+ "dropped_without_a_stored_result": 0,
+ "holdout_read": false,
+ "without_turnover": 4,
+ "spans": {
+  "selection": [
+   "2025-10-01",
+   "2026-03-30",
+   122
+  ],
+  "confirmation": [
+   "2026-04-17",
+   "2026-07-30",
+   72
+  ],
+  "development": [
+   "2025-10-01",
+   "2026-07-30",
+   204
+  ],
+  "holdout": [
+   "2026-08-04",
+   "2026-11-18",
+   69
+  ]
+ },
+ "candidates": [
+  {
+   "setting": "rules.idea_universe min_price",
+   "kind": "price",
+   "current": 50,
+   "candidate": 100,
+   "selection": {
+    "removed": {
+     "n": 307,
+     "mean": -0.06825173802057997,
+     "lo": -0.11399275154633894,
+     "hi": -0.015110157824942093,
+     "p": 0.0125
+    },
+    "kept": {
+     "n": 5897,
+     "mean": -0.06349116893697251,
+     "lo": -0.10493858232776614,
+     "hi": -0.020593742886941595,
+     "p": 0.0035
+    },
+    "removed_minus_kept": {
+     "diff": -0.0047605690836074604,
+     "lo": -0.053826893863544306,
+     "hi": 0.0419153223078029,
+     "p": 0.9205
+    },
+    "share_kept": 0.9505157962604771,
+    "total_r_removed": -20.95,
+    "total_r_kept": -374.41,
+    "hit_rate_kept": 0.25097507207054437,
+    "max_drawdown_r_kept": 429.7,
+    "p_holm": 0.05
+   },
+   "confirmation": {
+    "removed": {
+     "n": 132,
+     "mean": -0.0977012639054836,
+     "lo": -0.25080498129672474,
+     "hi": 0.030097805766529172,
+     "p": 0.1535
+    },
+    "kept": {
+     "n": 3165,
+     "mean": -0.03194136172435085,
+     "lo": -0.0665713675966102,
+     "hi": 0.0007407152439287965,
+     "p": 0.0525
+    },
+    "removed_minus_kept": {
+     "diff": -0.06575990218113276,
+     "lo": -0.20834160494442774,
+     "hi": 0.055249313147046536,
+     "p": 0.3355
+    },
+    "share_kept": 0.9599636032757052,
+    "total_r_removed": -12.9,
+    "total_r_kept": -101.09,
+    "hit_rate_kept": 0.4834123222748815,
+    "max_drawdown_r_kept": 102.27
+   }
+  },
+  {
+   "setting": "rules.idea_universe min_price",
+   "kind": "price",
+   "current": 50,
+   "candidate": 200,
+   "selection": {
+    "removed": {
+     "n": 1206,
+     "mean": -0.03634652170450448,
+     "lo": -0.0813688159734067,
+     "hi": 0.008769217778183897,
+     "p": 0.11
+    },
+    "kept": {
+     "n": 4998,
+     "mean": -0.07033349372109095,
+     "lo": -0.11292579013277107,
+     "hi": -0.02761859284164908,
+     "p": 0.0015
+    },
+    "removed_minus_kept": {
+     "diff": 0.033986972016586466,
+     "lo": 0.004292622716888347,
+     "hi": 0.06011591376910578,
+     "p": 0.0255
+    },
+    "share_kept": 0.8056092843326886,
+    "total_r_removed": -43.83,
+    "total_r_kept": -351.53,
+    "hit_rate_kept": 0.25290116046418565,
+    "max_drawdown_r_kept": 396.99,
+    "p_holm": 0.11
+   },
+   "confirmation": {
+    "removed": {
+     "n": 430,
+     "mean": -0.061104407723254144,
+     "lo": -0.12377664490620822,
+     "hi": -0.0004011864469865737,
+     "p": 0.048
+    },
+    "kept": {
+     "n": 2867,
+     "mean": -0.030595075469862235,
+     "lo": -0.07027296668240623,
+     "hi": 0.00643392346823923,
+     "p": 0.108
+    },
+    "removed_minus_kept": {
+     "diff": -0.03050933225339191,
+     "lo": -0.1019216723777374,
+     "hi": 0.040254231511002284,
+     "p": 0.452
+    },
+    "share_kept": 0.8695784046102517,
+    "total_r_removed": -26.27,
+    "total_r_kept": -87.72,
+    "hit_rate_kept": 0.4925008719916289,
+    "max_drawdown_r_kept": 89.83
+   }
+  },
+  {
+   "setting": "rules.idea_universe min_price",
+   "kind": "price",
+   "current": 50,
+   "candidate": 500,
+   "selection": {
+    "removed": {
+     "n": 2744,
+     "mean": -0.04674796844923457,
+     "lo": -0.09023744458051802,
+     "hi": -0.002205756966054046,
+     "p": 0.0405
+    },
+    "kept": {
+     "n": 3460,
+     "mean": -0.07719198883495527,
+     "lo": -0.12332449385502868,
+     "hi": -0.03184599633362639,
+     "p": 0.0015
+    },
+    "removed_minus_kept": {
+     "diff": 0.030444020385720708,
+     "lo": -0.007682504563114781,
+     "hi": 0.06471529751795656,
+     "p": 0.1135
+    },
+    "share_kept": 0.5577047066408769,
+    "total_r_removed": -128.28,
+    "total_r_kept": -267.08,
+    "hit_rate_kept": 0.2630057803468208,
+    "max_drawdown_r_kept": 298.07,
+    "p_holm": 0.1065
+   },
+   "confirmation": {
+    "removed": {
+     "n": 1215,
+     "mean": -0.06221081593972424,
+     "lo": -0.0994053806313379,
+     "hi": -0.021888962018976263,
+     "p": 0.0025
+    },
+    "kept": {
+     "n": 2082,
+     "mean": -0.01844612647758373,
+     "lo": -0.05928664690694103,
+     "hi": 0.021105427580621387,
+     "p": 0.3485
+    },
+    "removed_minus_kept": {
+     "diff": -0.04376468946214051,
+     "lo": -0.0810308049666406,
+     "hi": 0.001842917819931064,
+     "p": 0.06
+    },
+    "share_kept": 0.6314831665150137,
+    "total_r_removed": -75.59,
+    "total_r_kept": -38.4,
+    "hit_rate_kept": 0.5182516810758886,
+    "max_drawdown_r_kept": 46.7
+   }
+  },
+  {
+   "setting": "rules.idea_universe min_avg_turnover_cr",
+   "kind": "turnover_cr",
+   "current": 5,
+   "candidate": 10,
+   "selection": {
+    "removed": {
+     "n": 608,
+     "mean": -0.07133669304855346,
+     "lo": -0.11031325739841442,
+     "hi": -0.02702438787119773,
+     "p": 0.0015
+    },
+    "kept": {
+     "n": 5596,
+     "mean": -0.06289992805935035,
+     "lo": -0.10492739793084327,
+     "hi": -0.0195164771756339,
+     "p": 0.0045
+    },
+    "removed_minus_kept": {
+     "diff": -0.008436764989203108,
+     "lo": -0.04087193838072807,
+     "hi": 0.031121300557166862,
+     "p": 0.651
+    },
+    "share_kept": 0.9019987105093488,
+    "total_r_removed": -43.37,
+    "total_r_kept": -351.99,
+    "hit_rate_kept": 0.26429592566118654,
+    "max_drawdown_r_kept": 405.31,
+    "p_holm": 0.009
+   },
+   "confirmation": {
+    "removed": {
+     "n": 151,
+     "mean": 0.019855587506542004,
+     "lo": -0.058985242710826565,
+     "hi": 0.11167544758052696,
+     "p": 0.705
+    },
+    "kept": {
+     "n": 3146,
+     "mean": -0.037186640307241635,
+     "lo": -0.07264319465128467,
+     "hi": -0.004204365413403193,
+     "p": 0.027
+    },
+    "removed_minus_kept": {
+     "diff": 0.05704222781378364,
+     "lo": -0.02085860861313188,
+     "hi": 0.1373422125068321,
+     "p": 0.154
+    },
+    "share_kept": 0.954200788595693,
+    "total_r_removed": 3.0,
+    "total_r_kept": -116.99,
+    "hit_rate_kept": 0.4837889383343929,
+    "max_drawdown_r_kept": 116.99
+   }
+  },
+  {
+   "setting": "rules.idea_universe min_avg_turnover_cr",
+   "kind": "turnover_cr",
+   "current": 5,
+   "candidate": 25,
+   "selection": {
+    "removed": {
+     "n": 2269,
+     "mean": -0.04191945816644828,
+     "lo": -0.0796171318252264,
+     "hi": -0.0024640655494705807,
+     "p": 0.0355
+    },
+    "kept": {
+     "n": 3935,
+     "mean": -0.07630125952070492,
+     "lo": -0.12644191692017054,
+     "hi": -0.026034206631952803,
+     "p": 0.004
+    },
+    "removed_minus_kept": {
+     "diff": 0.03438180135425664,
+     "lo": -0.008329727989602385,
+     "hi": 0.07893182346584236,
+     "p": 0.116
+    },
+    "share_kept": 0.6342682140554481,
+    "total_r_removed": -95.12,
+    "total_r_kept": -300.25,
+    "hit_rate_kept": 0.29733163913595934,
+    "max_drawdown_r_kept": 348.18,
+    "p_holm": 0.1065
+   },
+   "confirmation": {
+    "removed": {
+     "n": 779,
+     "mean": -0.029303717513796658,
+     "lo": -0.07775380201911349,
+     "hi": 0.010334766347575828,
+     "p": 0.1565
+    },
+    "kept": {
+     "n": 2518,
+     "mean": -0.03620467861391846,
+     "lo": -0.07159190104948138,
+     "hi": -0.0030790891487627787,
+     "p": 0.0275
+    },
+    "removed_minus_kept": {
+     "diff": 0.006900961100121804,
+     "lo": -0.02830891208793876,
+     "hi": 0.035908066353728764,
+     "p": 0.7205
+    },
+    "share_kept": 0.7637245981195026,
+    "total_r_removed": -22.83,
+    "total_r_kept": -91.16,
+    "hit_rate_kept": 0.4920571882446386,
+    "max_drawdown_r_kept": 91.16
+   }
+  },
+  {
+   "setting": "rules.idea_universe min_avg_turnover_cr",
+   "kind": "turnover_cr",
+   "current": 5,
+   "candidate": 50,
+   "selection": {
+    "removed": {
+     "n": 3443,
+     "mean": -0.05583910856702995,
+     "lo": -0.09369207034652348,
+     "hi": -0.015581398287225833,
+     "p": 0.006
+    },
+    "kept": {
+     "n": 2761,
+     "mean": -0.07356271495739251,
+     "lo": -0.1257935495350292,
+     "hi": -0.020809884830879005,
+     "p": 0.0075
+    },
+    "removed_minus_kept": {
+     "diff": 0.017723606390362565,
+     "lo": -0.021953490755246077,
+     "hi": 0.05428504093665925,
+     "p": 0.3695
+    },
+    "share_kept": 0.4450354609929078,
+    "total_r_removed": -192.25,
+    "total_r_kept": -203.11,
+    "hit_rate_kept": 0.321260412893879,
+    "max_drawdown_r_kept": 235.34,
+    "p_holm": 0.03
+   },
+   "confirmation": {
+    "removed": {
+     "n": 1450,
+     "mean": -0.039325285598901596,
+     "lo": -0.07737348611468273,
+     "hi": -0.00694238367175898,
+     "p": 0.013
+    },
+    "kept": {
+     "n": 1847,
+     "mean": -0.03084424070096751,
+     "lo": -0.06909144388565917,
+     "hi": 0.006951008024105708,
+     "p": 0.111
+    },
+    "removed_minus_kept": {
+     "diff": -0.008481044897934085,
+     "lo": -0.0357726408862301,
+     "hi": 0.015465077673040138,
+     "p": 0.471
+    },
+    "share_kept": 0.5602062481043373,
+    "total_r_removed": -57.02,
+    "total_r_kept": -56.97,
+    "hit_rate_kept": 0.49377368706009744,
+    "max_drawdown_r_kept": 56.97
+   }
+  }
+ ],
+ "verdicts": {
+  "rules.idea_universe min_price": {
+   "verdict": "INSUFFICIENT",
+   "reason": "no significant difference but the intervals are wider than +-0.10 R, or too few trades are removed: needs more data, not a finding"
+  },
+  "rules.idea_universe min_avg_turnover_cr": {
+   "verdict": "KEPT",
+   "candidate": 10,
+   "prereg_rule_passed": false,
+   "reason": "an apparent gain on the selection span was not confirmed on the later span: studied, no better value found, current kept"
+  }
+ },
+ "tries": 6
+}

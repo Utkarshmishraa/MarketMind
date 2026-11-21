@@ -1,0 +1,19 @@
+# T-4333 (owner 21 Nov 2026: "test all 7 switched-off lane scenarios on paper"). Pre-registered 21 Nov 2026 before any figure:
+# backtest/studies/t4333_lane_scenarios_preregistration.json (B2, S2B, B3, R1, R2, R3 on NIFTY and BANKNIFTY 5-minute bars, each with and without the
+# transition policy T1). NOT CERTIFIED; every scenario switch in config/ideas.yaml stays as it is.
+schema: research_rules/1
+rules:
+  - name: LANE_SCENARIOS_OFF_REPLAY
+    title: "Options lane scenarios that are switched off (pullback completion, breakout or reversal, range reversion, consolidation breakout, failed break), each with and without the transition policy"
+    ticket: T-4333
+    source: "core/config/ideas.yaml option_lane.scenarios entries B2, S2B, B3, R1, R2, R3 and T1 (experimental, off); the lane's regime state: ideas/ideas/option_lane/scenarios/regime_state.py"
+    preregistration: t4333_lane_scenarios_preregistration.json
+    detector: backtest.tools.lane_scenarios_replay:research_rule
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-21
+    warmup_sessions: 5
+    params: {nifty_bars: true}
+    status: NOT CERTIFIED

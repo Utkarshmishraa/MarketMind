@@ -1,0 +1,41 @@
+{
+ "id": "T-4336 stage 3 study S1 (regime policy bands) and S7 (market-now line) on the system backtest",
+ "written": "2026-11-21 evening, BEFORE any outcome was split by a NIFTY regime label or a market-now alignment (only the settings' own values and the label vocabulary were read)",
+ "label": "RESEARCH ONLY. A measurement on the stored backtest trades. Nothing changes a live rule, card, setting, registry value or config value; a better value is only a PROPOSAL the lead decides on in a separate commit with its before/after replay",
+ "module": "backtest.tools.calibration_regime (tests core/backtest/tests/test_t4336s3_calibration_regime.py)",
+ "settings_covered": ["rules.regime_rsi_momentum", "rules.regime_atr_pct", "rules.regime_vwap_band", "rules.market_now (slope window, swing bar, with-the-day thresholds)"],
+ "data": {
+  "trades": "the system backtest's stored trades (trades.jsonl, read-only copy of the 19 Nov 2026 after-close backup), layer MODELLED, families INTRADAY_44EMA_PULLBACK, TRIAL_NIFTY_ORB60, TRIAL_BANKNIFTY_ST30, TRIAL_NIFTY_GAPDOWN_GO (CE and PE). MODELLED means the option premium is a Black-Scholes price on the underlying's bars with a VIX-path volatility: every figure is labelled MODELLED_OPTION",
+  "outcome": "net R of a trade = net_rupees / risk_rupees (after costs and the model's slippage), the label horizon the backtest stored (same-day plan exit)",
+  "labels": "S1: the live regime classifier (ideas.ideas.regime.classify_regime through backtest.core.regime_report.RegimeAt, NIFTY 50 5-minute bars, 260 closed bars, the last bar closed by the entry time; breadth not recorded = INSUFFICIENT, a replay approximation) under each policy variant (policy file via MIA_REGIME_POLICY_FILE, a temporary copy, never the repository file). S7: ideas.ideas.market_now.snapshot and judge on NIFTY 50 1-minute bars closed by the entry time"
+ },
+ "split": "backtest.splits.embargoed_split over each family's sessions: development ends 2024-08-23, the holdout (from 2024-08-28) is NEVER read here. Walk-forward inside development: selection 2018-01-01 .. 2021-12-31, confirmation 2022-01-04 .. 2024-08-23",
+ "S1": {
+  "group": "agree = a call (CE) while the regime is TREND_UP or a put (PE) while it is TREND_DOWN; against = a call in TREND_DOWN or a put in TREND_UP; RANGE, other labels and unknown are left out of the comparison (they are reported)",
+  "statistic": "spread = mean net R of the agree trades minus mean net R of the against trades, per policy variant, on the SAME trades; each variant is compared with the current policy by the paired session-cluster bootstrap (4,000 repetitions, seed 4338) of its spread minus the current spread",
+  "variants": {
+   "current": "rsi 55/45, atr 0.3/0.8/1.5, vwap band 0.001",
+   "rsi": ["52/48", "58/42", "60/40"],
+   "atr_pct": ["0.225/0.6/1.125 (x0.75)", "0.375/1.0/1.875 (x1.25)"],
+   "vwap_band": [0.0005, 0.002, 0.003]
+  },
+  "tries": 8,
+  "note": "one value changed at a time, the others at their current value"
+ },
+ "S7": {
+  "alignment_group": "WITH (slope and the side of the session average both with the trade, structure not against) = group 1; AGAINST = group 0; MIXED and UNKNOWN left out",
+  "alignment_variants": {"current": "slope window 45 min, swing bar 5 min", "slope_window_minutes": [15, 30, 60, 90], "swing_bar_minutes": [3, 10]},
+  "with_day_group": "with the NIFTY day = yes is group 1, no is group 0; unknown left out",
+  "with_day_variants": {"current": "since the open >= 0.2 percent, last 60 minutes not against by more than 0.1 percent", "since_open_pct": [0.1, 0.3], "m60_against_max_pct": [0.0, 0.2]},
+  "tries": 10,
+  "note": "the with-the-day thresholds were fixed by the pre-registered T-2737 H4 study (backtest/studies/t2737_owner_pattern_preregistration.json); this is a neighbour reading of them on the broader family set, not a replacement of that study"
+ },
+ "decision_rule": {
+  "CHANGE_PROPOSED": "a variant has a larger spread than the current value by at least 0.03 R on the selection span (Holm p < 0.05 over the setting's variants) AND by at least 0.015 R with p < 0.05 on the confirmation span; the first such variant in the order above is the proposal (never a live change)",
+  "FLAT": "every variant's paired difference interval lies inside +-0.05 R on both spans: the value does not matter within the range tried",
+  "KEPT": "otherwise: the current value stays, 'studied, no better value found in the range tried'",
+  "INSUFFICIENT": "the current value's agree or against group holds under 200 trades on the selection span: NEEDS_DATA"
+ },
+ "stored_trades_limit": "the stored trades were produced under the CURRENT rules and the regime label is read on them afterwards: the study says how well the label separates these trades, not what a rule built on another label would have traded. A regime gate that would have removed trades is not replayed here",
+ "ledger": "every variant is one row of core/backtest/research_trials.jsonl (ticket T-4336 stage 3), passing or not"
+}

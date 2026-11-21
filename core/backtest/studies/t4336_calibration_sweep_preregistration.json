@@ -1,0 +1,38 @@
+{
+ "id": "T-4336 calibration sweep c1 (trade-attribute cut-offs) and c3 (pre-trade limits effect) on the system backtest",
+ "written": "2026-11-21 night, BEFORE any outcome was split by any of the attributes below (only the attributes' own spread was looked at: risk share of premium 16.3 to 34.6 percent, planned reward to risk 0.82 to 1.31, expiry 3 to 39 days, entry hour 09 to 14)",
+ "label": "RESEARCH ONLY. A measurement on the stored backtest trades. Nothing changes a live rule, card, setting, registry value or config value; a better value is only a PROPOSAL the lead decides on in a separate commit with its before/after replay",
+ "module": "backtest.tools.calibration_sweep (tests core/backtest/tests/test_t4336_calibration_sweep.py)",
+ "data": {
+  "trades": "the system backtest's stored trades (trades.jsonl, read-only copy of the 19 Nov 2026 after-close backup), layer MODELLED, family INTRADAY_44EMA_PULLBACK (49,493 trades, 2,187 sessions 2018-01-01 .. 2026-11-18). MODELLED means the option premium is a Black-Scholes price on the underlying's 5-minute bars with a VIX-path volatility, not a recorded option price: every result is labelled MODELLED_OPTION",
+  "outcome": "net R of a trade = net_rupees / risk_rupees (after costs and the model's slippage), the label horizon the backtest stored (same-day plan exit)",
+  "range_limit": "the stored trades were produced under the CURRENT rules, so only values TIGHTER than the current one can be tried (a looser value has no trades). A result therefore says 'a tighter value is better / not better', never 'a looser value is better'"
+ },
+ "split": "backtest.splits.embargoed_split over this family's sessions (validation.yaml: holdout_fraction 0.25, calibration sessions dropped): development 2018-01-01 .. 2024-08-23 (1,636 sessions), holdout 2024-08-28 .. 2026-11-18 (546 sessions) which is NEVER read here (no holdout_once row, no spend). Walk-forward INSIDE development: selection span 2018-01-01 .. 2021-12-31, then 2 sessions dropped (embargo), confirmation span 2022-01-04 .. 2024-08-23",
+ "settings": {
+  "rules.option_max_risk_pct": {"current": 35.0, "attribute": "risk share of the premium = (entry - stop) / entry * 100", "candidates": [30.0, 25.0, 22.5, 20.0], "rule": "candidate cap c removes trades with attribute > c"},
+  "rules.intraday_option_min_sessions_to_expiry": {"current": 3, "attribute": "weekday sessions from the entry day (exclusive) to the expiry day (inclusive); exchange holidays are not removed (+-1 in a holiday week)", "candidates": [4, 5, 7, 10], "rule": "candidate floor f removes trades with attribute < f"},
+  "limits.last_entry_time": {"current": "INDEX.close (15:15 now, 15:30 from 7 Dec 2026); the family's own entries end before 15:00", "attribute": "entry time of day (IST)", "candidates": ["14:30", "14:00", "13:30", "13:00"], "rule": "candidate cut-off t removes trades entered at or after t; this is a safety limit: its result is EFFECT_MEASURED, never a proposal"}
+ },
+ "statistic": {
+  "primary": "mean net R of the REMOVED trades (the trades the tighter value would stop) on a span, with its 95 percent session-cluster bootstrap interval (resample sessions with replacement, 4,000 repetitions, seed 4336) and a two-sided session-cluster p value",
+  "also_reported": "kept trades and share kept, mean net R kept, total net R kept and removed, hit rate (outcome T1), maximum drawdown of the cumulative session net R of the kept trades",
+  "margin": "a candidate must save at least 0.03 R per removed trade (removed mean <= -0.03) to count as better",
+  "alert_count_guard": "share of trades kept >= 0.70, else the candidate is not eligible (too many alerts lost)",
+  "correction": "Holm across all 12 candidates (3 settings x 4 values) on the selection span; every candidate is also written to the trial ledger (core/backtest/research_trials.jsonl) with ticket T-4336, whether or not it passes"
+ },
+ "decision_rule": {
+  "CHANGE_PROPOSED": "a candidate passes the selection span (Holm p < 0.05, removed mean <= -0.03, share kept >= 0.70); the loosest such candidate (smallest change) is taken; it must then also show removed mean < 0 with p < 0.05 on the confirmation span (one candidate, so no further correction) and its removed mean on the confirmation span must be <= -0.015 (half the margin)",
+  "KEPT": "otherwise, when a tighter value is not better: either a candidate removes profitable trades (Holm p < 0.05, removed mean > 0) or an apparent selection gain is not confirmed. The record says 'studied: no better value found in range X, current kept'",
+  "FLAT": "no candidate has Holm p < 0.05 in either direction on the selection span AND every candidate's confirmation 95 percent interval of the removed mean lies inside -0.10 .. +0.10 R: the cut-off does not matter within the range tried (a finding, not a gap)",
+  "INSUFFICIENT": "the removed set is under 200 trades on the selection span, or the interval is wider than +-0.10 R without a significant difference: the setting is NEEDS_DATA, not studied",
+  "EFFECT_MEASURED": "the last-entry-time cut-offs only: the table of what each cut-off saves or costs, for the owner's choice; no verdict on a better value"
+ },
+ "c3_pre_trade_effect": {
+  "setting": "trades.pre_trade (max_open_lots 2, drawdown_halt_pct 10) and tracker dry_run_orders.max_entry_orders_per_day 20",
+  "method": "replay the stored trades of the same family over the development span in entry-time order, one lot each, against capital Rs 1,00,000 (config/paper_capital.yaml default): an entry is skipped when the open lots are at the cap, or when the cumulative net rupees are below their peak by the halt percent of capital (closed trades only, halt lifts the next session), or the day's entries reached the order cap. Grid: open lots 1, 2, 3, 5, unlimited; halt 5, 10, 20 percent, none; orders a day 10, 20, 40, none (one limit at a time, others at the current value)",
+  "metric": "trades allowed, net rupees, net R, maximum drawdown in rupees, sessions halted",
+  "verdict": "EFFECT_MEASURED only: a limit is the owner's, it is not fitted to profit"
+ },
+ "not_covered": "rules.min_risk_reward: the stored ideas' planned reward to risk is 0.46 to 1.12 (the 1.5 floor is above 99 percent of them), so the floor's value has no sample: recorded as needing data, not studied"
+}
