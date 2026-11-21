@@ -8320,10 +8320,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: DUE_STUDY
+    state: NEEDS_DATA
     data: partial
-    why: "A data-parity acceptance bar (within 1 tick for 99.5 percent of bars) between the stream bars and the history bars: it says which bar source the idea engine may trust, so it is a data-quality rule, not a pace. Chosen by the lead before any day was recorded."
+    why: "A data-parity acceptance bar (within 1 tick for 99.5 percent of bars) between the stream bars and the history bars: it says which bar source the idea engine may trust, so it is a data-quality rule, not a pace. Chosen by the lead before any day was recorded. The parity of the stream bars against the history bars is recorded one day at a time (bar_parity sessions: 4 days by 19 Nov); a bar of 99.5 percent within one tick needs enough days to be read as a distribution."
     next: "Read the recorded shadow days' parity distribution and place the bar by walk-forward."
+    earliest: "2026-12-14 (20 shadow sessions: 4 are recorded, 13 to 18 Nov, one a session)"
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Ask your developer or assistant; the verdict only informs the owner''s decision on data.option_bars_source and changes nothing by itself.'
@@ -8397,10 +8398,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: DUE_STUDY
+    state: NEEDS_DATA
     data: partial
     why: "Picks: how near a pick must be, the weights of selection and the regime context. Ranking inputs."
     next: "Rank-correlation of the pick score with the next-session net R on the stored picks; weights by walk-forward."
+    earliest: "the date the picks record reaches 40 sessions with their next-session result (the record accumulates by itself)"
   enforcement: ADVISORY
   enforcement_evidence: 'Picks ranking context only (D-005: no decision value).'
   decided_by: ARCHITECT
@@ -10797,10 +10799,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: DUE_STUDY
+    state: NEEDS_DATA
     data: partial
     why: "Picks: how near a pick must be, the weights of selection and the regime context. Ranking inputs."
     next: "Rank-correlation of the pick score with the next-session net R on the stored picks; weights by walk-forward."
+    earliest: "the date the picks record reaches 40 sessions with their next-session result (the record accumulates by itself)"
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -10841,10 +10844,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: DUE_STUDY
+    state: NEEDS_DATA
     data: partial
     why: "Picks: how near a pick must be, the weights of selection and the regime context. Ranking inputs."
     next: "Rank-correlation of the pick score with the next-session net R on the stored picks; weights by walk-forward."
+    earliest: "the date the picks record reaches 40 sessions with their next-session result (the record accumulates by itself)"
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -12786,10 +12790,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: SAFETY
-    state: DUE_STUDY
+    state: NEEDS_DATA
     data: partial
     why: "The bar a multi-leg family must clear to be certified (sessions, trades, level). Not fitted; its effect is how many families clear at other bars."
     next: "Count families clearing 15, 20, 40 sessions and 20, 30, 60 trades on the paper record when it holds enough rows."
+    earliest: "2027-01-02 (the multi-leg certification window is 15 to 31 Dec 2026, read once after it ends)"
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/backtest/multileg_certify.py (the after-close paper ledger job); a label on the Ideas row and a gate-store certification the owner approves, never an alert block.'
   decided_by: ARCHITECT

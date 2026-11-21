@@ -298,6 +298,17 @@ python -m backtest.tools.fo_eod_layer --trades /var/tmp/<copy>/backtest/trades.j
 #   python -m backtest.tools.calibration_sweep --trades <backtest>/trades.jsonl.gz --day-root <backtest>/day --out <folder> --evaluated-at YYYY-MM-DD [--register]
 #   python -m backtest.tools.calibration_cusum --trades <backtest>/trades.jsonl.gz --out <folder> [--evaluated-at YYYY-MM-DD --register]   # ~25 min
 # Tests (WSL, from core): pytest ideas/tests/test_t4336_calibration_record.py ideas/tests/test_t4336_calibration_inventory.py ideas/tests/test_t3751_calibration_due.py backtest/tests/test_t4336_calibration_sweep.py backtest/tests/test_t4336_calibration_cusum.py
+# Stage 3 (21 Nov 2026): every study has its pre-registration committed first (backtest/studies/t4336s3_*_preregistration.json); each reads a
+# data-root COPY of the backup (the backup keeps every file gzipped: gunzip catalogue, vix, universe and minute_history first) and relaxes a
+# rule only in a throwaway COPY of the code, never in the repository. Two replays must not share one catalogue folder (the second rewrites its
+# eligibility file and the first ends 'INVALIDATED'): give each its own copy.
+#   python -m backtest.tools.calibration_regime --root <data root> --out <folder> [--register --evaluated-at YYYY-MM-DD]   # regime bands, market-now line
+#   python -m backtest.tools.calibration_model --root <data root> --db <fo_eod.sqlite3> --out <folder>                    # modelled premium against real closes, booking floor
+#   python -m backtest.tools.calibration_expiry --work <folder of the roots r3 r2 r1 r0> --out <folder>                     # after four `backtest.core.cli run --layers MODELLED` replays with the floors 3, 2, 1, 0
+#   python -m backtest.tools.calibration_stock --work <folder of the roots rq0 rq1 ...> --day-root <backtest/day> --out <folder>   # after one `run --layers EQUITY` replay per variant
+#   python -m backtest.tools.calibration_records --tracker <tracker.sqlite3[.gz]> --ideas <orchestrator.sqlite3[.gz]> --out <folder>   # the owner's journal, the alert hold, the dry-run book
+#   python -m backtest.tools.calibration_record --updates <updates.json>      # writes the registry's calibration blocks by text surgery, validated before the write
+# Tests (WSL, from core): pytest backtest/tests/test_t4336s3_calibration_tools.py backtest/tests/test_t4336s3_calibration_expiry.py backtest/tests/test_t4336s3_calibration_records.py
 ```
 
 ## Research rules: run, check, add one (T-3231)

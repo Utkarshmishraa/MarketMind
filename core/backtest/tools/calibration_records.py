@@ -17,7 +17,7 @@ import sqlite3
 import sys
 import tempfile
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -27,9 +27,10 @@ if str(CORE) not in sys.path:
     sys.path.insert(0, str(CORE))
 
 from backtest.tools import calibration_common as cc  # noqa: E402
+from shared.observability.sqlite_pool import pooled_connection  # noqa: E402
+from shared.session import IST  # noqa: E402
 
 PREREG = CORE / "backtest" / "studies" / "t4336s3_recorded_data_preregistration.json"
-IST = timezone(timedelta(hours=5, minutes=30))
 WINDOWS = (15, 30, 60, 90)
 STREAKS = (2, 3, 4)
 HOLDS = (3, 10, 30, 60, 300)
@@ -38,14 +39,14 @@ SOUNDING = ("NEW_IDEA", "READY_TO_TAKE", "APPROACHING")
 WITHDRAWN = ("RESOLVED", "DISMISSED", "UPDATE_NO_LONGER_TAKEABLE")
 
 
-def connect(path: Path, tmp: Path) -> sqlite3.Connection:
-    """A read-only connection to ``path``; a .gz copy of the backup is unpacked into ``tmp`` first."""
+def unpack(path: Path, tmp: Path) -> Path:
+    """``path`` itself, or its unpacked copy in ``tmp`` when it is a .gz copy of the backup (the live file is never opened)."""
     if str(path).endswith(".gz"):
         out = tmp / Path(path).name[:-3]
         with gzip.open(path, "rb") as src, open(out, "wb") as dst:
             shutil.copyfileobj(src, dst)
-        path = out
-    return sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        return out
+    return path
 
 
 def _time(text: str) -> datetime:
@@ -145,13 +146,9 @@ def dry_run(conn: sqlite3.Connection) -> dict:
 
 def run(tracker: Path, ideas: Path, boot: int = cc.BOOT) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
-        t, o = connect(tracker, Path(tmp)), connect(ideas, Path(tmp))
-        try:
+        with pooled_connection(unpack(tracker, Path(tmp))) as t, pooled_connection(unpack(ideas, Path(tmp))) as o:
             return {"study": "T-4336 stage 3 S9: the owner's journal, the alert hold and the dry-run book", "label": "RESEARCH / RECORDED live sessions (15 Oct to 19 Nov 2026): aggregates only",
                     "prereg": PREREG.name, "prereg_sha256": cc.prereg_digest(PREREG), "S9a_journal": journal(t, boot), "S9b_alert_lifecycle": alert_lifecycle(o), "S9c_dry_run": dry_run(t)}
-        finally:
-            t.close()
-            o.close()
 
 
 def main(argv: list[str] | None = None) -> int:
