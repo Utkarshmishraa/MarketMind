@@ -17,6 +17,7 @@ from shared.contracts.session_date import IST   # the one IST (was a second copy
 from trades.delivery import SOLD_FROM_HOLDINGS   # T-2389
 from shared.contracts.numeric import parse_number
 from shared.contracts.kite_names import ordinal as _ordinal
+from shared.contracts.stop_words import basis_words   # D-41: where a leg's stop at entry came from, in the one phrase
 
 # T-1115: a stop exit of a leg. TRAILING_STOP_HIT = the stop that was hit had been moved by the core trailing rule
 # (TRAIL_MOVED), the same kind the idea engine raises for a trailed idea stop (ideas/lifecycle.py), so the alert is
@@ -698,7 +699,8 @@ def closed_rule_review(pos: dict, *, event_types, idea_linked: bool, limits: dic
         checks.append({"id": "stop", "label": "Stop recorded at entry", "status": "KEPT",
                        "detail": (f"your stop {_fmt_price(stop)}, first recorded {when.strftime('%H:%M')} "
                                   f"({round((when - opened).total_seconds() / 60)} min after the entry {entry_hm})") if late
-                       else f"{'rule stop' if source == 'MIA_RULE' else 'your stop'} {_fmt_price(stop)}"})
+                       else f"{'rule stop' if source == 'MIA_RULE' else 'your stop'} {_fmt_price(stop)}"
+                       + (f" · {basis_words(pos.get('stop_basis'))}" if source == "MIA_RULE" and basis_words(pos.get("stop_basis")) else "")})
     # 2 entry inside the window [open + opening minutes, last entry) (T-874: an entry AT the last entry is outside)
     day = opened.date() if opened else None
     opens_at = shared.session.session_open_at(day) if day else None   # the continuous-session open of that day's era
@@ -877,6 +879,7 @@ def level_sources(pos: dict) -> dict:
             "mia": {"source": "MIA_RULE", "status": levels.get("status"), "basis": levels.get("basis"),
                     "method": levels.get("method"), "stop": current, "initial_stop": initial,
                     "trailed": None not in (current, initial) and current != initial,
+                    "stop_note": basis_words(pos.get("stop_basis")) or None,   # D-41: "stop from the idea's signal"
                     "targets": list(levels.get("targets") or []) if available else []},
             "yours": {"source": "BROKER_GTT", "gtt_status": broker.get("status"), "gtt_as_of": broker.get("as_of"),
                       "gtt_stop": _gtt_level(pos, "STOP_TRIGGER"), "gtt_target": _gtt_level(pos, "TARGET_TRIGGER"),

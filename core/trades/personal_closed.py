@@ -16,6 +16,7 @@ from trades import awareness, expiry_settlement, fills_basis, gtt_plan, trade_ad
 from trades.personal_config import close_kind_of, contract_expired, position_key, retired_event_types, SOURCE
 from trades.personal_rules import (_parse, _superseded_carry_close, closed_r, entry_stop_of, exit_slip, no_stop_reason_of)
 from shared.contracts.numeric import parse_number
+from shared.contracts.stop_words import basis_words
 from trades.wire import leg_rev, wire_of
 from typing import Any
 
@@ -251,6 +252,8 @@ class ClosedMixin:
                 "user_stop_moves": (user_plan.get("moves") or []) if user_plan else [],
                 "hold_minutes": round((closed - opened).total_seconds() / 60, 1) if opened and closed else None,
                 "outcome": outcome, "no_stop_reason": no_stop_reason, "stop": stop, "stop_source": stop_source,
+                # D-41: where the stop at entry came from ("stop from the idea's signal"), the one phrase (stop_words)
+                "stop_note": basis_words(pos.get("stop_basis")) or None,
                 "user_plan": user_plan or None,
                 "levels_at_entry": at_entry or None, "events": types,
                 # T-913: which of `events` are retired types (config/alerts.yaml retired.events, the one list), so the

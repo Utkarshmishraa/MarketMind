@@ -16,6 +16,9 @@ own entry stop) that stop IS the idea's stop: the first follow records it as the
 the Tracker's own rule stop for the fill is kept for audit), so the Ideas card, the quick view and the trade file say one
 stop and "trailed" is said only once the idea's stop (or the Tracker's trail) has moved it. A later plan version, a
 signal that came after the entry, or one whose stop was refused never rewrites the stop at entry.
+D-41 (owner 21 Nov 2026): that holds whether the idea's stop is tighter or LOOSER than the fill-time one, it is labelled
+"stop from the idea's signal" (``stop_basis``), and when the idea's stop is on the wrong side of the entry, or the plan
+has none, the fill-time stop is kept and the label says why ("stop from your fill (...)"). Past legs are unchanged.
 Pure functions; the Tracker asks, records the event and saves. Decision support only: nothing here places, modifies or
 cancels an order.
 """
@@ -23,6 +26,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from shared.contracts import stop_words
 from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.session_date import IST
 from trades.personal_rules import _iso, _parse, own_plan, stop_in_force, stop_side_problem
@@ -73,25 +77,51 @@ def own_plan_source() -> dict:
     return {"kind": "YOUR_PLAN", "text": "your own plan is in force; MarketMind signal levels are not applied"}
 
 
-def entered_on(pos: dict, plan: dict, own_stop: float | None, signal_stop: float) -> bool:
+def entered_on(pos: dict, plan: dict, own_stop: float | None) -> bool:
     """T-3919: was this leg entered on this idea, with the idea's stop still its first one? The first time the leg
     follows the idea, the signal was out at or before the leg opened, the idea's stop has not moved since its entry
-    (``levels_at`` = ``signal_at``, ideas' own record), the leg is still on its own stop at entry (not trailed) and the
-    idea's stop is on the loss side of the leg's own entry."""
+    (``levels_at`` = ``signal_at``, ideas' own record) and the leg is still on its own stop at entry (not trailed)."""
     signal_at, opened = _when(plan.get("signal_at")), _when(pos.get("opened_at"))
     initial = parse_number((pos.get("levels") or {}).get("stop"))
-    entry = pos.get("entry_price") if pos.get("entry_price") is not None else pos.get("avg_price")
     return ((pos.get("levels_source") or {}).get("idea_id") != plan.get("idea_id")
             and signal_at is not None and opened is not None and signal_at <= opened
             and _when(plan.get("levels_at")) == signal_at
-            and own_stop is not None and initial is not None and abs(own_stop - initial) <= 1e-6
-            and stop_side_problem(pos.get("side"), entry, signal_stop) is None)
+            and own_stop is not None and initial is not None and abs(own_stop - initial) <= 1e-6)
+
+
+def entry_basis(pos: dict, plan: dict, own_stop: float | None, signal_stop: float) -> dict | None:
+    """D-41 (owner 21 Nov 2026): the stop basis of a leg entered on this idea (``entered_on``), else None. The leg's stop
+    at entry is THE IDEA'S stop (``stop_words.IDEA_SIGNAL``), looser or tighter than the one worked out at the fill;
+    when the idea's stop is on the wrong side of the leg's own entry (above it for a long, below it for a short) the
+    fill-time stop is kept and the reason is said (``stop_words.FILL``). Past legs are never re-read: only the first
+    follow of an idea decides."""
+    if not entered_on(pos, plan, own_stop):
+        return None
+    entry = pos.get("entry_price") if pos.get("entry_price") is not None else pos.get("avg_price")
+    if stop_side_problem(pos.get("side"), entry, signal_stop) is not None:
+        return stop_words.stop_basis(stop_words.FILL, why="wrong_side", signal_stop=signal_stop,
+                                     entry=parse_number(entry), side=pos.get("side"))
+    return stop_words.stop_basis(stop_words.IDEA_SIGNAL)
+
+
+def unusable_stop_basis(pos: dict, body: dict) -> dict | None:
+    """D-41: an ACTIVE signal plan of an idea the leg was entered on that carries no usable stop: the fill-time stop is
+    kept and says so. None when the plan is not that or the leg was not entered on it."""
+    if body.get("status") != "ACTIVE" or not body.get("idea_id"):
+        return None
+    if parse_number(body.get("stop")) is not None:
+        return None
+    own = parse_number(pos.get("current_stop"))
+    if not entered_on(pos, body, own):
+        return None
+    return stop_words.stop_basis(stop_words.FILL, why="no_stop")
 
 
 def follow(pos: dict, plan: dict, now: datetime) -> dict:
     """What the latest ACTIVE signal plan changes on this leg. {"changes": {"targets"?, "current_stop"?}, "event":
     (type, text, extra) or None, "source": the levels' source block, "entry_stop": the idea's stop when it is the
-    leg's stop at entry (``entered_on``), else None}. Pure: the caller applies ``changes`` and ``entry_stop``."""
+    leg's stop at entry (``entry_basis``), else None, "stop_basis": D-41 where the stop at entry comes from (None when
+    this follow does not decide it)}. Pure: the caller applies ``changes``, ``entry_stop`` and ``stop_basis``."""
     levels = pos.get("levels") or {}
     sign = 1 if pos.get("side") == "BUY" else -1
     words = signal_words(plan.get("signal_at"), now)
@@ -120,10 +150,25 @@ def follow(pos: dict, plan: dict, now: datetime) -> dict:
     refused = None
     stop_changed = False
     entry_stop = None
+    basis = None   # D-41: where the leg's stop at entry comes from, decided at the first follow of the idea only
     if force["source"] in ("USER_PLAN", "BROKER_GTT") and force["stop"] is not None:
         if abs(signal_stop - force["stop"]) > 1e-6:
             refused = (f"signal stop ₹{_fmt(signal_stop)} not applied: {force['label']} ₹{_fmt(force['stop'])} is in "
                        "force and wins over signal levels")
+    elif (basis := entry_basis(pos, plan, mia_stop, signal_stop)) is not None and basis["kind"] == stop_words.FILL:
+        refused = f"signal stop ₹{_fmt(signal_stop)} not applied: {basis['reason']}"   # wrong side: the fill-time stop stays
+    elif basis is not None:   # the idea's stop IS the stop at entry, tighter or looser than the fill-time one
+        if sign * (signal_stop - mia_stop) > 1e-6 and ltp is not None and sign * (ltp - signal_stop) <= 0:
+            refused = (f"signal stop ₹{_fmt(signal_stop)} not applied: the price {_fmt(ltp)} is already through it "
+                       f"(your stop in force stays ₹{_fmt(mia_stop)})")
+            basis = stop_words.stop_basis(stop_words.FILL, why="price_through", signal_stop=signal_stop)
+        else:
+            entry_stop = signal_stop
+            if abs(signal_stop - mia_stop) > 1e-6:
+                changes["current_stop"] = signal_stop
+                stop_changed = True
+                parts.append(f"stop is the idea's {_fmt(signal_stop)} (the rule stop for your own entry was "
+                             f"{_fmt(mia_stop)})")
     elif mia_stop is not None and sign * (signal_stop - mia_stop) > 1e-6:
         if ltp is not None and sign * (ltp - signal_stop) <= 0:
             refused = (f"signal stop ₹{_fmt(signal_stop)} not applied: the price {_fmt(ltp)} is already through it "
@@ -131,12 +176,7 @@ def follow(pos: dict, plan: dict, now: datetime) -> dict:
         else:
             changes["current_stop"] = signal_stop
             stop_changed = True
-            if entered_on(pos, plan, mia_stop, signal_stop):
-                entry_stop = signal_stop
-                parts.append(f"stop is the idea's {_fmt(signal_stop)} (the rule stop for your own entry was "
-                             f"{_fmt(mia_stop)})")
-            else:
-                parts.append(f"stop {_fmt(mia_stop)} → {_fmt(signal_stop)}")
+            parts.append(f"stop {_fmt(mia_stop)} → {_fmt(signal_stop)}")
     elif mia_stop is not None and sign * (signal_stop - mia_stop) < -1e-6:
         refused = (f"signal stop ₹{_fmt(signal_stop)} not applied: looser than your stop in force ₹{_fmt(mia_stop)}")
     what = ("Targets and stop" if "targets" in changes and stop_changed else "Stop" if stop_changed
@@ -157,7 +197,7 @@ def follow(pos: dict, plan: dict, now: datetime) -> dict:
                  extra)
     else:
         event = None
-    return {"changes": changes, "event": event, "source": source, "entry_stop": entry_stop}
+    return {"changes": changes, "event": event, "source": source, "entry_stop": entry_stop, "stop_basis": basis}
 
 
 def targets_still_hit(old_hit, targets: list[float], side: str, peak: float | None) -> int:

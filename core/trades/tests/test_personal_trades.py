@@ -374,7 +374,8 @@ def test_t1311_level_sources_keep_mias_sl_and_your_gtt_apart():
            "user_plan": None}
     block = level_sources(pos)
     assert block["mia"] == {"source": "MIA_RULE", "status": "AVAILABLE", "basis": None, "method": "staged.staged_levels",
-                            "stop": 4.6, "initial_stop": 4.05, "trailed": True, "targets": [8.7, 10.85, 13.3]}
+                            "stop": 4.6, "initial_stop": 4.05, "trailed": True, "stop_note": None,   # D-41: no recorded stop basis (a past leg)
+                            "targets": [8.7, 10.85, 13.3]}
     assert block["yours"]["source"] == "BROKER_GTT" and (block["yours"]["gtt_stop"], block["yours"]["gtt_target"]) == (5.0, 11.0)
     assert block["yours"]["gtt_as_of"] == "2026-10-22T06:30:00+00:00" and block["yours"]["own_stop"] is None
     assert block["in_force"] == {"stop": 5.0, "source": "BROKER_GTT", "label": "your broker GTT stop"}
