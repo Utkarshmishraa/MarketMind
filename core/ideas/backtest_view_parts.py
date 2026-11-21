@@ -32,14 +32,11 @@ from statistics import NormalDist
 from typing import Any
 
 from backtest import research_rules as rr
+from shared.contracts.numeric import finite_number as _num
 
 GRADES = (rr.PROVEN, rr.SMALL_EDGE, rr.NO_EDGE)
 _log = logging.getLogger(__name__)
 NO_CONTROL = "no plain-buying control for this idea type: graded on its own result after costs"
-
-
-def _num(v: Any) -> float | None:
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
 LONG_WORDS = {"bull", "up", "long", "cup", "w", "breakout", "call", "calls", "ce", "buy"}

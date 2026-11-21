@@ -165,8 +165,8 @@ Owner, 2 Nov night: Codex works this list until Claude is back (Wed 4 Nov night)
 21. **R11-21** Retired (T-3610, 15 Nov 2026): the broker ticker scanner and its tests are deleted.
 22. **R11-22** Same for `services/portfolio_service.py` (~62, 437, 449). Test: PY core/broker
     `tests/test_ft49_portfolio_view.py` + new test.
-23. **R11-23** Same for `services/recommendation_service.py` (~43, 65) and `services/holding_analysis_service.py` (~490).
-    Test: PY core/broker `tests/test_recommendation_no_invented_stats.py tests/test_holding_analysis_*.py` + new test.
+23. **R11-23** Same for `services/recommendation_service.py` (~43, 65).
+    Test: PY core/broker `tests/test_recommendation_no_invented_stats.py` + new test.
 24. **R11-24** Same for `services/holdings_sync_service.py` (~318) and `services/broker_config_service.py` (~90).
     Test: PY core/broker `tests/test_holdings_sync_kite_only.py tests/test_holdings_unknown_values.py` + new test.
 25. **R11-25** Retired (T-3610, 15 Nov 2026): the stock line was the deleted broker ticker scanner's.

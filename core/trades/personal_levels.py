@@ -525,8 +525,11 @@ class LevelsMixin:
         token = _int((data or {}).get("token"))
         if token is None or (data or {}).get("ltp") is None:
             return None
+        way = at_line.direction_of(pos)
+        if way is None:
+            return None
         series = {tf: await self._line_bars(client, token, tf, now, cfg) for tf in at_line.TIMEFRAMES}
-        return at_line.fact(pos.get("underlying"), data["ltp"], at_line.direction_of(pos), series, cfg)
+        return at_line.fact(pos.get("underlying"), data["ltp"], way, series, cfg)
 
     async def _line_bars(self, client, token: int, tf: str, now: datetime, cfg: dict) -> list[tuple[float, float, float]]:
         interval, minutes = at_line.TIMEFRAMES[tf]

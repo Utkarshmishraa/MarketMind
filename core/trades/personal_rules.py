@@ -16,6 +16,7 @@ from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.session_date import IST   # the one IST (was a second copy here)
 from trades.delivery import SOLD_FROM_HOLDINGS   # T-2389
 from shared.contracts.numeric import parse_number
+from shared.contracts.kite_names import ordinal as _ordinal
 
 # T-1115: a stop exit of a leg. TRAILING_STOP_HIT = the stop that was hit had been moved by the core trailing rule
 # (TRAIL_MOVED), the same kind the idea engine raises for a trailed idea stop (ideas/lifecycle.py), so the alert is
@@ -767,11 +768,6 @@ def closed_rule_review(pos: dict, *, event_types, idea_linked: bool, limits: dic
             "verdict": "RULES_BROKEN" if broken else "PARTLY_CHECKED" if unchecked else "RULES_KEPT",
             "learn": " ".join(lesson(c) for c in broken) if broken else "Nothing broken.",
             "basis": REVIEW_BASIS}
-
-
-def _ordinal(n: int) -> str:
-    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
-    return f"{n}{suffix}"
 
 
 def _day_range(days: list[str]) -> str:

@@ -27,6 +27,7 @@ from shared.observability.percentile import nearest_rank
 from shared.observability.redact import redact_text
 from shared.observability.settings import get as get_setting
 from shared.contracts import trades_client   # T-2838: the one trades URL rule
+from ideas.server_address import broker_base_url, service_url   # the one internal-address rule for the sibling services
 
 _log = logging.getLogger('ideas.operations')
 
@@ -220,9 +221,8 @@ def probe_targets(insight_data_url: str, port: int, tracker_url: str | None, env
     Docker they use the compose service addresses; the web host guard accepts only its own loopback Host, so the CLIENT
     probe names it. SIGNAL_ENGINE has a /health route (no /api/runtime) and is probed for liveness only."""
     env = os.environ if env is None else env
-    docker = os.path.exists('/.dockerenv') if in_docker is None else in_docker
-    server = (env.get('SERVER_INTERNAL_URL') or ('http://broker:8000' if docker else 'http://127.0.0.1:8000')).rstrip('/')
-    web = (env.get('WEB_INTERNAL_URL') or ('http://web:3000' if docker else 'http://127.0.0.1:3000')).rstrip('/')
+    server = broker_base_url(env, in_docker)
+    web = service_url('WEB_INTERNAL_URL', 'http://web:3000', 'http://127.0.0.1:3000', env, in_docker)
     targets = {
         'SERVER': f'{server}/api/runtime',
         # T-3337: the web serves no /api/runtime (no pid), so its build stamp (GET /api/shell/machine 'build', the
@@ -232,7 +232,7 @@ def probe_targets(insight_data_url: str, port: int, tracker_url: str | None, env
         'ORCHESTRATOR': f'http://127.0.0.1:{port}/api/runtime',
         'TRACKER': f"{tracker_url or trades_client.DEFAULT_URL}/api/runtime",
     }
-    collector = (env.get('SIGNAL_ENGINE_URL') or ('http://collector:8005' if docker else '')).rstrip('/')
+    collector = service_url('SIGNAL_ENGINE_URL', 'http://collector:8005', '', env, in_docker)
     if collector:
         targets['SIGNAL_ENGINE'] = f'{collector}/health'
     return targets

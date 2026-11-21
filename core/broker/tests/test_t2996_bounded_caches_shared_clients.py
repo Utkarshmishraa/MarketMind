@@ -1,5 +1,4 @@
-"""T-2996 (6 Nov audit F9: broker grew ~60 MB/h in session). Old code: market_data_service._CACHE and
-holding_analysis_service._FUND_CACHE were plain dicts that kept every symbol ever asked for the life of the process,
+"""T-2996 (6 Nov audit F9: broker grew ~60 MB/h in session). Old code: market_data_service._CACHE was a plain dict that kept every symbol ever asked for the life of the process,
 and dashboard_market._fetch / live_prices_service._orchestrator_quote built a new httpx client for every read.
 SIMULATED upstream answers only (httpx.MockTransport); no network, no Kite, no orders."""
 from __future__ import annotations
@@ -13,7 +12,6 @@ from fastapi import FastAPI
 
 from src.core import http_clients
 from src.core.bounded_cache import BoundedCache
-from src.services import holding_analysis_service as has
 from src.services import live_prices_service as lp
 from src.services import market_data_service as mds
 from src.services.market_data import dashboard_market as market
@@ -52,27 +50,6 @@ def test_analysis_cache_keeps_at_most_its_bound_of_symbols(monkeypatch):
     assert mds._cache_get("SYM0") is None and mds._cache_get(f"SYM{mds._CACHE_MAX_KEYS + 4}") == {
         "i": mds._CACHE_MAX_KEYS + 4}
 
-
-def test_fundamentals_cache_is_bounded_and_still_saves_the_repeat_read(monkeypatch):
-    calls = []
-
-    def read(symbol):
-        calls.append(symbol)
-        return {"roePct": 10.0, "for": symbol}
-
-    monkeypatch.setattr(has, "latest_fundamentals", read)
-    clock = _Clock()
-    monkeypatch.setattr(has, "_FUND_CACHE", BoundedCache(has._FUND_CACHE_MAX_KEYS, has._FUND_CACHE_MAX_AGE_S, clock))
-    assert has._load_fundamentals("INFY")["for"] == "INFY"
-    assert has._load_fundamentals("INFY")["for"] == "INFY" and calls == ["INFY"]   # served from memory
-    for index in range(has._FUND_CACHE_MAX_KEYS + 10):
-        has._load_fundamentals(f"S{index}")
-    assert len(has._FUND_CACHE) == has._FUND_CACHE_MAX_KEYS
-    clock.now += has._FUND_CACHE_MAX_AGE_S + 1
-    has._load_fundamentals("S300")
-    assert calls.count("S300") == 1 and len(has._FUND_CACHE) == 1   # every aged entry dropped on that write
-    has._load_fundamentals("S300")
-    assert calls.count("S300") == 1
 
 
 def _factory(made, handler):

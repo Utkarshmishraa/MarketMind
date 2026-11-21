@@ -15,6 +15,9 @@ from __future__ import annotations
 
 import logging
 
+from shared.contracts import same_bet
+from shared.contracts.kite_names import ordinal as _ordinal
+
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
 BULLISH, BEARISH = 1, -1
@@ -34,15 +37,9 @@ WITHDRAW_REASON = "an opposite-direction idea on the same underlying posted (dir
 
 
 def direction(kind: str | None, side: str | None, contract: dict | None) -> int | None:
-    """+1 bullish / -1 bearish / None unknown. Option: a bought CE is bullish, a bought PE bearish (a sold one the
-    mirror); a stock: BUY bullish, SELL bearish."""
-    sign = {"BUY": 1, "SELL": -1}.get(str(side or "").upper())
-    if sign is None:
-        return None
-    if kind == "OPTION":
-        base = {"CE": 1, "PE": -1}.get(str((contract or {}).get("option_type") or "").upper())
-        return None if base is None else base * sign
-    return sign
+    """+1 bullish / -1 bearish / None unknown, by the one rule ``shared.contracts.same_bet.direction`` (an idea's option
+    type is on its contract)."""
+    return same_bet.direction(kind, (contract or {}).get("option_type"), side)
 
 
 def side_word(kind: str | None, contract: dict | None, dirn: int | None) -> str:
@@ -86,11 +83,6 @@ def older_fact(row: dict, hhmm: str | None) -> str:
 # T-3093 (owner 6 Nov 2026: "the same-side limit did protect you on bad days: then somehow we have to optimize this"): the
 # same-side cap is deleted; no count blocks an idea. What it knew is stated instead: how many ideas of this direction are
 # live and how many positions you hold that way. Information only, never a gate.
-def _ordinal(n: int) -> str:
-    tail = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
-    return f"{n}{tail}"
-
-
 def exposure_fact(dirn: int, place: int, held: int) -> dict:
     """{direction, place, held, text}: this idea is the ``place``-th live idea of its direction; you hold ``held`` positions
     that way."""

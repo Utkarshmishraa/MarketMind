@@ -9,6 +9,7 @@ history is UNAVAILABLE with the reason, never a number.
 from __future__ import annotations
 
 from datetime import datetime
+from shared.contracts.numeric import finite_number as _num
 
 DAILY_KEY = "INDIA_VIX"
 KITE_TOKEN = 264969          # INDIA VIX on NSE INDICES (Kite instrument list; tests/test_vix_history_t344.py fixture)
@@ -16,10 +17,6 @@ PERCENTILE_SESSIONS = 252    # about one year of sessions
 MIN_SESSIONS = 60            # fewer closes than this: a percentile would mislead
 MAX_AGE_DAYS = 5             # the last stored close older than this (calendar days): stale
 LABEL = "context only: not used by any check or gate"
-
-
-def _num(v):
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf") else None
 
 
 def vix_context(bars: list, now: datetime) -> dict:

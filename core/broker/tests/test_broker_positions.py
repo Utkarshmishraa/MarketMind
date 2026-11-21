@@ -1,5 +1,6 @@
 """Personal trades: read-only Kite positions, fill history and Console tradebook import (mocked Kite)."""
 import sys
+from datetime import date
 from pathlib import Path
 
 import httpx
@@ -144,13 +145,13 @@ def test_tradebook_import_validates_dedupes_and_feeds_history():
     assert first["inserted"] == 2 and first["rejected"] == 1 and "quantity" in first["errors"][0]
     again = tradebook_import.import_tradebook(CSV.encode(), account)
     assert again["inserted"] == 0 and again["duplicates"] == 2
-    hist = tradebook_import.history(bp.date(2026, 10, 1), bp.date(2026, 10, 1), account)
+    hist = tradebook_import.history(date(2026, 10, 1), date(2026, 10, 1), account)
     assert len(hist["fills"]) == 2 and hist["pairs"][0]["gross_pnl"] == 3250.0
     assert hist["pairs"][0]["session_date"] == "2026-10-01" and hist["unmatched_quantity"] == 0
     with pytest.raises(ValueError):
         tradebook_import.import_tradebook(b"a,b\n1,2\n", account)
     with pytest.raises(ValueError):
-        tradebook_import.history(bp.date(2026, 10, 2), bp.date(2026, 10, 1), account)
+        tradebook_import.history(date(2026, 10, 2), date(2026, 10, 1), account)
 
 
 def test_import_route_cross_site_guard_and_account_fallback(monkeypatch):
@@ -195,26 +196,11 @@ KITE_NAME_CASES = [
 
 
 @pytest.mark.parametrize("args,expected", KITE_NAME_CASES)
-def test_kite_display_name_copy_matches_shared_helper(args, expected):
-    """The server's copy of kite_display_name must agree with shared/contracts/kite_names.py."""
-    from shared.contracts.kite_names import kite_display_name as shared
-    assert bp.kite_display_name(*args) == shared(*args) == expected
-
-
-def test_kite_display_name_copy_agrees_on_every_day_and_month():
-    from datetime import date
-    from shared.contracts.kite_names import kite_display_name as shared
-    codes = "123456789OND"
-    for month in range(1, 13):
-        for day in range(1, 29):
-            when = date(2026, month, day)
-            weekly = f"NIFTY26{codes[month - 1]}{day:02d}22450.5CE"
-            mon = when.strftime("%b").upper()
-            for args in (("NIFTY", when, 22450.5, "CE", weekly), ("NIFTY", when.isoformat(), 22450, "PE",
-                                                                   f"NIFTY26{mon}22450PE"),
-                         (None, None, None, None, weekly), ("NIFTY", when, 100.0, "CE", None, True),
-                         ("NIFTY", when, None, "FUT", f"NIFTY26{mon}FUT")):
-                assert bp.kite_display_name(*args) == shared(*args), args
+def test_kite_display_name_is_the_one_shared_rule(args, expected):
+    """T-4120: the server's copy of kite_display_name is deleted; it names positions with shared/contracts/kite_names.py."""
+    from shared.contracts import kite_names
+    assert bp.kite_display_name is kite_names.kite_display_name
+    assert bp.kite_display_name(*args) == expected
 
 
 def test_positions_carry_kite_display_names():

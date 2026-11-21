@@ -1,6 +1,6 @@
 """The server's one bounded key -> value memo (T-2996, 6 Nov 2026).
 
-Per-symbol caches (market_data_service's analysis results, holding_analysis_service's fundamentals) were plain dicts
+Per-symbol caches (market_data_service's analysis results) were plain dicts
 that only ever grew: every symbol a scan or a page ever asked for stayed in memory for the life of the process (broker
 grew ~60 MB/h in session, 6 Nov audit F9). Here an entry older than ``max_age_s`` is dropped when it is read or when
 any entry is written, and the cache holds at most ``max_keys`` entries, dropping the least recently USED one (a read

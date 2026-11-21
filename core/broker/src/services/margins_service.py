@@ -20,7 +20,6 @@ load control, not a market number. T-2843: after that a good answer is served at
 from __future__ import annotations
 
 import logging
-import math
 import os
 import threading
 import time
@@ -31,6 +30,8 @@ import httpx
 from src.services import broker_positions as bp
 
 from shared.session import IST   # T-2838: the one IST constant
+from shared.contracts.numeric import finite_number as _finite
+
 log = logging.getLogger(__name__)
 
 SOURCE = "KITE_MARGINS"
@@ -63,14 +64,6 @@ def _timeout() -> float:
 
 def _new_client() -> httpx.Client:
     return httpx.Client(timeout=_timeout())
-
-
-def _finite(value) -> float | None:
-    """A real JSON number that is finite, else None. Strings and bools are not numbers here."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    return number if math.isfinite(number) else None
 
 
 def normalise(data) -> dict:

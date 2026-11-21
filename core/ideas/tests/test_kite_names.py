@@ -57,6 +57,14 @@ def test_ordinals():
                    "23rd", "24th", "30th", "31st"]
 
 
+def test_the_one_ordinal_reads_the_same_as_the_copies_it_replaced():
+    """T-4120: the idea exposure line, the trades entry-count line and the past-the-stop line each had their own ordinal
+    ('th' for 10..20, else by the last digit); every count up to 400 reads the same from the one function."""
+    def old(n):
+        return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+    assert all(ordinal(n) == old(n) for n in range(0, 401))
+
+
 def test_strike_format_and_expiry_label():
     assert [format_strike(s) for s in (22400.0, 22400, 22.5, 1067.50, 0.05)] == ["22400", "22400", "22.5",
                                                                                "1067.5", "0.05"]

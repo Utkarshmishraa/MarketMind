@@ -174,13 +174,3 @@ def test_chart_indicators_are_the_shared_numbers():
     assert ind["ema20"] == r4(mi.ema(c, 20)) and ind["ema200"] == r4(mi.ema(c, 200))
     assert ind["rsi14"] == r4(mi.rsi(c, 14)) and ind["atr14"] == r4(mi.atr(h, l, c, 14))
     assert ind["bb_upper"] == r4(mi.bollinger(c, 20, 2.0)[1])
-
-
-def test_holdings_supertrend_is_the_shared_formula():
-    from src.services import holding_analysis_service as holding
-    mi = _shared()
-    h, l, c = _series()
-    trend, line = holding._supertrend(np.asarray(h), np.asarray(l), np.asarray(c))
-    s_line, s_dir, _ = mi.supertrend(h, l, c, 10, 3.0)
-    _same(list(line), _nan(s_line), tol=0.0)
-    _same(list(trend), _nan(s_dir), tol=0.0)

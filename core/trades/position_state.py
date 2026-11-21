@@ -34,6 +34,7 @@ from shared import session as market_session
 from trades.personal_rules import _fmt_price, _hit_time, _parse, stop_in_force
 from shared.contracts.numeric import parse_number
 from trades.stop_read import STOP_PRICE_DOUBT
+from shared.contracts.kite_names import ordinal as _ordinal
 
 FOLDED = 3   # personal_events.delivered: kept in History, never sent to the alert service (0 pending, 1 sent, 2 rejected)
 STATE_DETAILS = ("TRAIL_MOVED", "TARGETS_EXTENDED", "PLAN_RESTARTED")
@@ -179,10 +180,6 @@ def breach_since(events) -> dict | None:
         elif kind in STOP_HIT_KINDS and since is None:
             since = e
     return since
-
-
-def _ordinal(n: int) -> str:
-    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
 
 
 def past_stop(price, stop, side, since: dict | None, now: datetime, schedule=None) -> dict | None:

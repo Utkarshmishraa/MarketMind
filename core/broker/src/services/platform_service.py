@@ -80,36 +80,6 @@ def get_db_path() -> Path:
     return _resolve_file("DB_PATH", "data", "news.db")
 
 
-def get_chroma_dir() -> Path:
-    """ChromaDB persist directory — ``CHROMA_DIR`` env or ``<project>/data/chroma``."""
-    return _resolve_dir("CHROMA_DIR", "data", "chroma")
-
-
-def get_uploads_dir() -> Path:
-    """File upload directory — ``UPLOADS_DIR`` env or ``<project>/data/uploads``."""
-    return _resolve_dir("UPLOADS_DIR", "data", "uploads")
-
-
-def get_models_dir() -> Path:
-    """LLM model weights directory — ``MODELS_DIR`` env or ``<project>/data/models``."""
-    return _resolve_dir("MODELS_DIR", "data", "models")
-
-
-def get_logs_dir() -> Path:
-    """Log directory — ``LOGS_DIR`` env or ``<project>/data/logs``."""
-    return _resolve_dir("LOGS_DIR", "data", "logs")
-
-
-def get_tickers_dir() -> Path:
-    """Offline ticker/instrument cache — ``TICKERS_DIR`` env or ``<project>/data/tickers``."""
-    return _resolve_dir("TICKERS_DIR", "data", "tickers")
-
-
-def get_zerodha_dir() -> Path:
-    """Zerodha portfolio storage — ``ZERODHA_DIR`` env or ``<project>/data/zerodha``."""
-    return _resolve_dir("ZERODHA_DIR", "data", "zerodha")
-
-
 def get_migrations_dir() -> Path:
     """SQL migration files directory (read-only, not auto-created)."""
     return _CODE_ROOT / "migrations"   # 19 Oct: shipped with the code, never under data/ (Docker mounts state over it)

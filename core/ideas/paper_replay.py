@@ -39,6 +39,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
+from shared.contracts import same_bet
 from ideas.paper_ledger import COLUMNS, LIVE, PaperLedger, ledger_path, paper_row
 from ideas.clock import parse_aware
 from ideas import clock as clk
@@ -84,16 +85,9 @@ REPLAY_COLUMNS = COLUMNS + EXTRA
 def direction(row: dict) -> str | None:
     """BULLISH / BEARISH market bet of an entered idea: a long CE (short PE) is bullish, a long PE (short CE) bearish;
     a non-option idea follows its side. None when unknown (an option without a CE / PE symbol)."""
-    side = str(row.get("side") or "BUY").upper()
-    if row.get("kind") == "OPTION":
-        name = str(row.get("tradingsymbol") or "").upper()
-        kind = "CE" if name.endswith("CE") else "PE" if name.endswith("PE") else None
-        if kind is None:
-            return None
-        bullish = (kind == "CE") == (side == "BUY")
-    else:
-        bullish = side == "BUY"
-    return "BULLISH" if bullish else "BEARISH"
+    kind, name = row.get("kind"), str(row.get("tradingsymbol") or "").upper()
+    option_type = ("CE" if name.endswith("CE") else "PE" if name.endswith("PE") else None) if kind == "OPTION" else None
+    return {1: "BULLISH", -1: "BEARISH"}.get(same_bet.direction(kind, option_type, row.get("side") or "BUY"))
 
 
 def context_at(timeline: list[tuple[datetime, dict]], at: datetime | None) -> tuple[dict | None, bool]:

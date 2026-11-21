@@ -518,7 +518,3 @@ def resolve_ids(universe: Sequence[Instrument], ids: Iterable[str]) -> List[int]
             out.append(token)
     return out
 
-
-def index_spot_names() -> Dict[str, str]:
-    """F&O root -> NSE index tradingsymbol (the one index-name home), for the plan's spot lookup."""
-    return dict(INDEX_SPOT_NAMES)

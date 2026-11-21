@@ -26,6 +26,7 @@ from ideas.ideas import my_strategies as my
 from ideas.paper_ledger import PaperLedger, ledger_path, report_job
 from shared.contracts.provenance import counts_as_paper_proof
 from shared.contracts import trades_client   # T-2838: the one trades URL rule
+from shared.contracts.numeric import finite_number as _num
 
 EXIT_CONFIG_ERROR = 2
 OWNER_LABEL = "Real fills, from your trades; net as the Trade Tracker reports it, for your quantity"
@@ -34,10 +35,6 @@ _SCHEMA = """
 CREATE TABLE IF NOT EXISTS my_strategy_day (
   session TEXT PRIMARY KEY, computed_at TEXT NOT NULL, tracker_reason TEXT, body_json TEXT NOT NULL);
 """
-
-
-def _num(value: Any) -> float | None:
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 def _priced(row: dict) -> bool:
