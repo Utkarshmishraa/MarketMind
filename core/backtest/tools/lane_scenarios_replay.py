@@ -25,7 +25,6 @@ from pathlib import Path
 import shared.session
 from backtest import research_rules as rr
 from backtest.tools import bearish_lane_scenarios as bls
-from ideas.ideas.option_lane import qualify
 
 PREREG_FILE = "t4333_lane_scenarios_preregistration.json"
 PREREG = json.loads((rr.STUDIES / PREREG_FILE).read_text(encoding="utf-8"))
@@ -40,7 +39,6 @@ ROWS = ("LANE_SCENARIOS_OFF_REPLAY",)
 PARAMS = {"nifty_bars": True}
 RANK = {"downtrend": -1, "sideways": 0, "uptrend": 1}
 TRANSITIONS = ("bullish_transition", "bearish_transition")
-WORDS = qualify.REGIME_WORDS
 
 
 def live_scenarios() -> dict:
@@ -57,6 +55,12 @@ def live_scenarios() -> dict:
             raise ValueError(f"scenario {sid} is not a valid entry of option_lane.scenarios")
         out[sid] = s
     return out
+
+
+def words() -> dict:
+    """The router classifier's label in the owner's words (the lane's own table; read when needed, as the live-registry reads are)."""
+    from ideas.ideas.option_lane import qualify
+    return qualify.REGIME_WORDS
 
 
 def state_of(labels: list[str]) -> str:
@@ -119,6 +123,7 @@ def setups(inp: rr.RuleInput, live: dict, regime) -> dict[str, list]:
     by_setup: dict[tuple[str, str], list[str]] = {}
     for line, spec in LINES.items():
         by_setup.setdefault((spec["scenario"], spec["side"]), []).append(line)
+    word = words()
     for k, day in enumerate(days):
         rows = sorted(inp.intraday[day], key=lambda b: b.ts)
         opened = shared.session.fetch_start(day)
@@ -137,7 +142,7 @@ def setups(inp: rr.RuleInput, live: dict, regime) -> dict[str, list]:
                 if o.kind != SETUP or o.invalidation is None:
                     continue
                 if state is None:
-                    labels = [WORDS.get(regime(at - j * STEP, BARS), "unknown") if regime is not None else "unknown" for j in range(LOOKBACK + 1)]
+                    labels = [word.get(regime(at - j * STEP, BARS), "unknown") if regime is not None else "unknown" for j in range(LOOKBACK + 1)]
                     state = state_of(labels)
                 entry = candles[i].close
                 if (side == "CE") != (o.invalidation < entry):
