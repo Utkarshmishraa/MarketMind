@@ -1,0 +1,21 @@
+{
+  "ticket": "T-4331",
+  "status": "COMPARISON ONLY. The owner drew these with hindsight (months of price already known). They are never an input of the level marker, the touch rules or any variant; the study prints the code's own marks beside them so the owner can see, level by level, what the code marked, missed or invented.",
+  "as_of": "2026-11-21",
+  "price_now": 25800,
+  "board_row_T4331": {
+    "red": [26313.13, 25659.72, 25187.91, 23701.17, 23500.28, 23299.83, 23118.19, 22803.98],
+    "blue": [25498.14, 25466.27, 25380.89, 25353.22, 25297.96, 25245.10, 22271.02],
+    "green": [24774.78, 24358.66, 24032.75],
+    "black": [25288.53],
+    "note": "read from his daily Heikin Ashi chart; colours mean nothing (owner 21 Nov)"
+  },
+  "screenshots_21nov": {
+    "monthly_and_weekly_both": [26355, 24237, 22105],
+    "higher_timeframe_blue": [26355, 25666, 24237, 22105],
+    "day_levels_yellow_last_two_weeks": [25059, 25386],
+    "weekly_level_broken_and_retested": [25666],
+    "last_two_weeks_pattern": "range between day levels 25,059 and 25,386; break above 25,386 with a retest from above that held; then a break above weekly 25,666 with a retest that held; price now about 25,800",
+    "same_level_on_two_of_his_charts": [[25659.72, 25665.82], [24774.78, 24809.78], [26313.13, 26355.14], [22271.02, 22105.49]]
+  }
+}
