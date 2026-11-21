@@ -1578,7 +1578,7 @@
     "core/trades/risk_engine.py"
    ],
    "meaning": "The limits the dry-run order recorder judges every would-be order by, beside the capital scenario of config/paper_capital.yaml (1 lakh to start): the risk kill switch, the drawdown halt (percent of capital below the simulated peak), the most lots open at once, MarketMind's own order caps per minute ",
-   "why": "Owner limits of the dry-run order path (drawdown halt, open lots, order ceilings). A limit is not fitted; its effect is what it would have stopped.",
+   "why": "Owner limits of the dry-run order path (drawdown halt, open lots, order caps). A limit is not fitted; its effect is what it would have stopped.",
    "next": "Replay the limits on the backtest trade stream (study c3): trades and rupees stopped at 1 to 5 open lots and 5 to 20 percent drawdown halt.",
    "data": "exists",
    "study_verdict": null,

@@ -3961,7 +3961,7 @@ settings:
     class: SAFETY
     state: DUE_STUDY
     data: exists
-    why: "Owner limits of the dry-run order path (drawdown halt, open lots, order ceilings). A limit is not fitted; its effect is what it would have stopped."
+    why: "Owner limits of the dry-run order path (drawdown halt, open lots, order caps). A limit is not fitted; its effect is what it would have stopped."
     next: "Replay the limits on the backtest trade stream (study c3): trades and rupees stopped at 1 to 5 open lots and 5 to 20 percent drawdown halt."
   enforcement: ENFORCED
   enforcement_evidence: 'core/trades/risk_engine.py build_limits / assess and core/trades/order_rate.py plan, run for every order by trades/dry_run_book.run_session (Guard controls); core/trades/tests/test_t4130_stage0_controls.py. Dry run only: nothing is ever sent.'

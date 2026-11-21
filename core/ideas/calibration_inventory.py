@@ -4,7 +4,7 @@ Builds the table the owner asked for from the registry itself (``core/config/set
 reason and the next step of each setting are written there, one place) and the live files (the effective value). Nothing
 here changes a setting, a rule or an alert; it reads and writes one results file pair:
 
-    python -m backtest.tools.calibration_inventory --out <folder>      # writes calibration_inventory.json and .csv there
+    python -m ideas.calibration_inventory --out <folder>      # writes calibration_inventory.json and .csv there
 
 The ``named_in`` column lists the non-test code files whose text names the key (searched by the key's own name, NOT hand
 checked: a generic key name can list a file that does not read this setting); ``reads`` is the registry's own
@@ -21,7 +21,7 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
-CORE = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[1]
 if str(CORE) not in sys.path:
     sys.path.insert(0, str(CORE))
 

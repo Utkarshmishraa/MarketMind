@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import json
 
-from backtest.tools import calibration_inventory as inv
+from ideas import calibration_inventory as inv
 from ideas import settings_overview as so
 
 
