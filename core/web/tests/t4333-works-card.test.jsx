@@ -74,11 +74,11 @@ describe('T-4333 What works so far', () => {
     expect(top.net).toContain('0.176');
     expect(top.grade).toBe('No edge yet');
     expect(top.confirm).toBe('Waiting for 30 results (7 results, +0.36 % a trade)');
-    expect(top.risk.kelly).toContain('full 27 %, half 13 %, quarter 7 %');
+    expect(top.risk.kelly).toContain('full 27%, half 13%, quarter 7%');
     expect(top.risk.kelly).toContain('full Kelly overbets');
-    expect(top.risk.loss).toContain('0.0 % chance of a loss over 250 trades');
+    expect(top.risk.loss).toContain('0.0% chance of a loss over 250 trades');
     expect(top.risk.drawdown).toContain('5,000 simulated paths');
-    expect(top.risk.doubling).toContain('doubling after a loss: 21 % chance of a half-capital fall against 0 % with fixed risk');
+    expect(top.risk.doubling).toContain('doubling after a loss: 21% chance of a half-capital fall against 0% with fixed risk');
     expect(top.risk.r2).toContain('0.97 cumulative result vs trade count');
     expect(top.risk.avgR).toContain('units of its average loss (no stop kept)');
     const orb = m.groups[1].rows[0];
