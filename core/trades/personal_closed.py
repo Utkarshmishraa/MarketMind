@@ -39,8 +39,8 @@ class ClosedMixin:
         if kept is not None and kept[0] == marker and now - kept[1] < CLOSED_KEPT_S:
             return copy.deepcopy(kept[2])
         body = self._closed_trades(start, end)
-        if len(self._closed_kept) >= 16:
-            self._closed_kept.clear()
+        # an answer older than the bound is never served again, so it is not held (the full history is ~3 MB of JSON, several MB as objects)
+        self._closed_kept = {k: v for k, v in self._closed_kept.items() if now - v[1] < CLOSED_KEPT_S}
         self._closed_kept[key] = (marker, now, copy.deepcopy(body))
         return body
 

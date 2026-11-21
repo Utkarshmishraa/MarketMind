@@ -50,3 +50,7 @@ def test_a_write_to_the_store_or_the_kept_time_running_out_builds_again(world, m
     clock["now"] += personal_closed.CLOSED_KEPT_S + 1                # the clock moves what the marker cannot see
     tracker.closed_trades(DAY, DAY)
     assert len(builds) == 3
+    tracker.closed_trades(DAY, date(2026, 10, 17))
+    clock["now"] += personal_closed.CLOSED_KEPT_S + 1
+    tracker.closed_trades(DAY, date(2026, 10, 18))
+    assert list(tracker._closed_kept) == [(DAY, date(2026, 10, 18))]   # an answer past its bound is never served, so never held

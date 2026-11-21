@@ -891,8 +891,8 @@ def engine_off_session(now: datetime, schedule) -> tuple[dict | None, str | None
     name does not answer and the name lookup alone waited 4-8 s before the 3 s bound of the read applied). Off-session this
     part never waits for the collector: while the rest cycle says it rests (shared.collector_state, the one reader) it is
     not asked at all and the part says so at once; otherwise the answer of the last ask is served and ONE background ask,
-    at most every ``ENGINE_REREAD_OFF_SESSION_S``, replaces it. Nothing asked yet: no answer (the part says the collector
-    is not answering while the market is closed). In session the collector is still waited for (it must answer: fail closed)."""
+    at most every ``ENGINE_REREAD_OFF_SESSION_S``, replaces it. Nothing asked yet: no answer (the part says the collector's
+    state is being read); asked and not answered: the collector is not answering while the market is closed. In session the collector is still waited for (it must answer: fail closed)."""
     import shared.collector_state as rest_state
     if rest_state.resting(now, reader="ideas.system_strategies", schedule=schedule):
         return None, "collector resting"
