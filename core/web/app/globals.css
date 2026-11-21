@@ -957,9 +957,6 @@ body { font-variant-numeric: tabular-nums; }
   border-color: rgba(24, 137, 79, 0.45);
 }
 
-.grid { display: grid; grid-template-columns: 1fr; gap: 12px; align-items: stretch; }
-@media (min-width: 900px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (min-width: 1450px) { .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .card { border: 1px solid var(--border); border-radius: 16px; background: var(--surface); padding: 12px; box-shadow: 0 6px 20px rgba(14, 67, 34, 0.08); cursor: pointer; }
 .card:hover { border-color: rgba(24, 137, 79, 0.45); }
 .news-card {
@@ -2081,16 +2078,6 @@ body { font-variant-numeric: tabular-nums; }
   background: #0e1116;
 }
 
-@media (max-width: 680px) {
-  .insight-embed-header {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .insight-embed-frame {
-    min-height: 72vh;
-  }
-}
 
 .heatmap-note {
   margin: 12px 2px 0;
@@ -2193,25 +2180,6 @@ body { font-variant-numeric: tabular-nums; }
   text-decoration: none;
 }
 
-@media (max-width: 760px) {
-  .signal-dashboard {
-    padding: 22px 14px 32px;
-  }
-
-  .signal-dashboard-header {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 14px;
-  }
-
-  .heatmap-group {
-    padding: 12px;
-  }
-
-  .heatmap-grid {
-    grid-template-columns: repeat(auto-fill, minmax(155px, 1fr));
-  }
-}
 
 .news-india-context { padding:10px 12px; background:rgba(70,115,155,.1); border-left:3px solid #77a7d1; font-size:14px; }
 .news-india-context p { margin:6px 0; }
@@ -2236,7 +2204,6 @@ body { font-variant-numeric: tabular-nums; }
 .opportunity-card .opportunity-top span {font-size:12px;color:#a9b2bf;}
 .research-evidence {border:1px solid #6e7887;padding:12px;margin:10px 0;border-radius:8px;}
 .research-evidence small {display:block;color:#a9b2bf;}
-@media(max-width:700px){.dashboard-personal-row{grid-template-columns:1fr;} .index-summary strong{font-size:21px;} .index-other select{max-width:75%;}}
 
 .compact-view-tabs label {display:flex;align-items:center;gap:6px;font-size:13px;}
 .compact-view-tabs select {background:#2b3340;color:#cdd5df;border:1px solid #6e7887;border-radius:6px;padding:5px 8px;max-width:200px;}
@@ -2287,7 +2254,6 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid va
 .viewport-layout .embed-header p { font-size:13px; margin:3px 0 0; }
 .viewport-layout .compact-index-card,.viewport-layout .compact-trade-card { background:var(--surface); border-color:var(--border); }
 .viewport-layout button,.viewport-layout input,.viewport-layout select { font-family:inherit; }
-@media(max-width:700px) { .viewport-layout .page-head { gap:6px; margin-bottom:6px; } .viewport-layout .page-title { font-size:18px; } .viewport-layout .page-sync { font-size:12px; } .dashboard-personal-row { gap:6px; margin:5px 0; } }
 .viewport-layout .insight-embed-header { padding:7px 10px; min-height:0; border-radius:8px; margin:0 0 8px; }
 .viewport-layout .insight-embed-header h1 { margin:0; font-size:18px; line-height:1.3; letter-spacing:0; }
 .viewport-layout .insight-embed-header p { margin:3px 0 0; font-size:13px; line-height:1.4; }
@@ -2296,29 +2262,6 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid va
 @media(max-width:700px) { .viewport-layout .content-wrap main>header h1 { font-size:18px; } }
 /* Mobile market desk keeps at least one company tile in the initial viewport. */
 .dashboard-header-actions { display:flex; align-items:center; gap:8px; }
-@media(max-width:700px) {
-  .viewport-layout .signal-dashboard-header { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:6px; }
-  .signal-dashboard-header>div { min-width:0; }
-  .signal-dashboard-header .dashboard-header-actions { flex-direction:column; align-items:flex-end; gap:4px; }
-  .signal-dashboard-header .eyebrow { display:none; }
-  .signal-dashboard-header .dashboard-chips { display:flex; flex-wrap:nowrap; overflow-x:auto; gap:4px; margin-top:5px; padding-bottom:3px; }
-  .compact-card-head>strong { font-size:14px; }
-  .compact-index-card small,.compact-trade-card small { font-size:12px; margin-top:2px; line-height:1.3; }
-  .index-summary { margin:5px 0; gap:8px; }
-  .index-summary strong { font-size:19px; margin-right:5px; }
-  .index-summary b { font-size:12px; }
-  .trade-card-summary { gap:8px; margin:5px 0; }
-  .trade-donut { width:44px; height:44px; }
-  .trade-donut span { width:30px; height:30px; }
-  .compact-trade-card>button { padding:5px 8px; font-size:12px; }
-  .viewport-layout .heatmap-group-heading>div { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px; }
-  .heatmap-group-heading h2 { margin:0; font-size:14px; }
-  .heatmap-group-heading p,.heatmap-group-heading .compact-view-tabs { grid-column:1 / -1; margin:0; }
-  .heatmap-group-heading p { font-size:12px; line-height:1.3; }
-  .heatmap-group-heading .compact-view-tabs { gap:4px; }
-  .heatmap-group-heading .compact-view-tabs button,.heatmap-group-heading .compact-view-tabs select { padding:4px 6px; font-size:12px; }
-  .heatmap-group-heading .compact-view-tabs label { font-size:12px; gap:4px; }
-}
 
 /* T-284: chart click-to-focus (docs/reviews/2026-10/04-ui-ux.md section 5): 2 px accent outline + chip */
 .mia-chart.chart-focused, .mia-chart:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }

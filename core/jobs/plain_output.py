@@ -15,9 +15,18 @@ from pathlib import Path
 from typing import Any
 
 from shared.observability.console_text import plain_value
+from shared.observability.levels import INFO, OWNER_LEVELS
 
 MAX_PAIRS = 8            # a reported value's parts shown on the owner line; the rest are counted
 MAX_BLOCK_LINES = 20000  # a block longer than this is not held back: it is said in one line and kept raw
+
+
+def with_level(line: str) -> str:
+    """T-3807 (jobs container, 21 Nov 2026: 'Job ai news intake reported: ...' and 'tomorrow's watchlist, morning rebuild: BUILT'
+    among lines that all start INFO / WARN / ALERT): a printed line that names no owner level is normal work, so it says
+    INFO in the same shape as every other line (the level word padded to five characters, then a space)."""
+    head = line.split(" ", 1)[0]
+    return line if head in OWNER_LEVELS and line[len(head):len(head) + 1] == " " else f"{INFO:<5} {line}"
 
 
 def job_words(job: str) -> str:

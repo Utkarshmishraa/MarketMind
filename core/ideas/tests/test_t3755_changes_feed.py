@@ -202,6 +202,19 @@ def test_a_pass_in_session_stores_the_break_and_a_changed_position_but_not_a_fir
     assert heads == ["NIFTY 25000 call changed from hold to exit", "NIFTY 50 broke above yesterday's high"]
 
 
+def test_a_changed_position_is_named_in_the_one_contract_style_not_kites_raw_name(feed):
+    """T-4309 item 3 (live 21 Nov 2026: 'NIFTY NOV 25400 CE changed from hold to exit' beside 'NIFTY Nov 25400 Call')."""
+    now = OPEN + timedelta(minutes=2)
+    legs = [{"id": "p1", "name": "NIFTY NOV 25400 CE", "action": "HOLD"}]
+    w = make_worker(feed, FakeSources({"NIFTY": bars([98.0, 99.0])}, legs), now)
+    run(w.run_pass())
+    legs[0] = {**legs[0], "action": "EXIT"}
+    run(w.run_pass())
+    heads = [i["headline"] for i in feed.view(now)["pinned"]]
+    assert "NIFTY Nov 25400 Call changed from hold to exit" in heads
+    assert not any("NOV 25400 CE" in h for h in heads)
+
+
 def test_a_pass_a_minute_late_still_sees_the_bar_that_crossed(feed):
     series = bars([98.0, 99.0, 100.5, 100.6, 100.7])                               # crossed on the third bar
     src = FakeSources({"NIFTY": series[:2]}, [])

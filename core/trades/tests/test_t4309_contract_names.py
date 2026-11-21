@@ -26,6 +26,15 @@ def test_the_worst_case_line_names_the_leg_in_the_plain_style():
 
 def test_a_position_without_a_display_name_gets_the_kite_display_name_not_the_raw_symbol():
     named = pr.name_of({"tradingsymbol": "BANKNIFTY26DEC62700CE"})
-    assert named == "Bank NIFTY DEC 62700 CE" and short_contract(named) == "Bank NIFTY Dec 62700 Call"
-    assert pr.name_of({"display_name": "NIFTY NOV 25400 CE", "tradingsymbol": "x"}) == "NIFTY NOV 25400 CE"
+    assert named == "Bank NIFTY Dec 62700 Call" and short_contract(named) == named   # the one style, already
+    assert pr.name_of({"display_name": "NIFTY NOV 25400 CE", "tradingsymbol": "x"}) == "NIFTY Nov 25400 Call"   # T-4309: one style
     assert pr.name_of({"id": "7"}) == "7"
+
+
+def test_every_name_the_portfolio_risk_read_carries_is_in_the_one_style():
+    """Live 21 Nov 2026: the drivers list, the strategy labels and the hedge sentence still read 'INDHOTEL DEC 950 CE' and
+    'long NIFTY JAN FUT protected by NIFTY JAN 25000 PE' (the web prints them as they come)."""
+    from trades import hedges
+    assert pr.name_of({"id": "1", "display_name": "INDHOTEL DEC 950 CE", "tradingsymbol": "INDHOTEL26DEC950CE"}) == "INDHOTEL Dec 950 Call"
+    assert pr.name_of({"id": "2", "display_name": "NIFTY JAN FUT", "tradingsymbol": "NIFTY26JANFUT"}) == "NIFTY Jan future"
+    assert hedges._name({"name": "NIFTY JAN 25000 PE"}) == "NIFTY Jan 25000 Put"

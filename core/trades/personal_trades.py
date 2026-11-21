@@ -83,6 +83,7 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
         self._lock = asyncio.Lock()
         self._ready = False
         self._closed_wire: dict[tuple, tuple] = {}   # T-2241: (from, to) -> (change marker, bytes, ETag)
+        self._closed_kept: dict[tuple, tuple] = {}   # T-4199: (from, to) -> (change marker, monotonic at, closed trades body)
         # T-2258: the positions answer shared by other services' reads: filter -> (built at, bytes) / the build running
         self._shared_positions: dict[str, tuple[float, bytes, int]] = {}   # (built at, bytes, change count at build)
         self._shared_builds: dict[str, asyncio.Future] = {}

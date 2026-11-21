@@ -206,7 +206,7 @@ def test_build_read_and_finish_record_their_sub_stages(tmp_path):
     for name in ("build.read.links", "build.read.ideas", "build.read.waiting", "build.read.pending",
                  "build.read.lapses", "build.finish.contracts", "build.finish.queue", "build.finish.held",
                  "build.finish.feed_rows", "build.finish.service_feed", "build.finish.alert_stats",
-                 "build.finish.silenced", "build.finish.version", "build.finish.feed_reads"):
+                 "build.finish.silenced", "build.finish.version", "count.feed_reads"):
         assert name in stages, (name, sorted(stages))
     assert stages["build.read"] >= stages["build.read.pending"]
     assert stages["build.finish"] >= stages["build.finish.alert_stats"]

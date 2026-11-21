@@ -61,8 +61,8 @@ def test_the_runner_relays_a_jobs_stdout_in_words(tmp_path, monkeypatch):
                                                  popen=lambda *a, **k: proc, output_dir=tmp_path)
     assert (code, reason) == (0, None)
     assert out.getvalue().decode("utf-8").splitlines() == [
-        "Job backtest verdicts reported: session 2026-11-18, files 20, symbols 761", "written 20 files",
-        f"Job backtest verdicts: its raw output is kept in {tmp_path / 'backtest_verdicts.log'}"]
+        "INFO  Job backtest verdicts reported: session 2026-11-18, files 20, symbols 761", "INFO  written 20 files",
+        f"INFO  Job backtest verdicts: its raw output is kept in {tmp_path / 'backtest_verdicts.log'}"]   # T-3807: every line has a level
 
 
 def test_the_runner_keeps_job_output_beside_its_state(tmp_path):
@@ -97,7 +97,7 @@ def test_t3872_the_loops_own_actions_print_their_data_in_words(tmp_path):
                              out=type("S", (), {"buffer": out})())
     proc.relay_reader.join(10)
     assert out.getvalue().decode("utf-8").splitlines() == [
-        "Job ai news intake reported: status OK, observed 0, indexed 0", "News read: nothing new"]   # no closing line every 30 min
+        "INFO  Job ai news intake reported: status OK, observed 0, indexed 0", "INFO  News read: nothing new"]   # no closing line every 30 min
     assert (tmp_path / "ai_news_intake.log").read_text(encoding="utf-8").splitlines() == [
         '{"status": "OK", "observed": 0, "indexed": 0}']                       # the raw answer is kept
     kw = calls[0][1]
@@ -116,3 +116,12 @@ def test_t3872_the_loops_own_actions_print_their_data_in_words(tmp_path):
 def test_t3872_the_session_recorder_lines_carry_no_ticket_code():
     source = (Path(__file__).resolve().parents[2] / "backtest" / "tools" / "live_session_recorder.py").read_text(encoding="utf-8")
     assert "[T-001]" not in source and source.count('print(f"Session recorder: ') >= 5   # old: every line began '[T-001]'
+
+
+def test_t3807_a_printed_line_without_an_owner_level_says_info_and_one_with_a_level_is_left_alone():
+    """Old code: the jobs container's printed lines ('Job ai news intake reported: ...', 'tomorrow's watchlist, morning
+    rebuild: BUILT') carried no level among lines that all start INFO / WARN / ALERT."""
+    assert plain_output.with_level("tomorrow's watchlist, morning rebuild: BUILT") == "INFO  tomorrow's watchlist, morning rebuild: BUILT"
+    for line in ("INFO  already said", "WARN  degraded, carries on", "ALERT the owner must act"):
+        assert plain_output.with_level(line) == line
+    assert plain_output.with_level("INFORMATION about a job") == "INFO  INFORMATION about a job"   # a word that only starts like a level

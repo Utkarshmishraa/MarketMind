@@ -187,6 +187,13 @@ describe('MVP 028 System › Strategies', () => {
     expect(factOf(card, 'indexes').text).toBe('All 3 have ticks stored for Thu 19 Nov.');
   });
 
+  it('T-4260: off-session, before the background ask has answered, the collector is being read, never "fully recorded"', () => {
+    const card = collectorCard({phase: 'closed'}, {word: 'Being read', text: 'Collector state is being read in the background (it is not waited for while the market is closed)',
+      coverage: null, gaps: [], stock_bars: null, late_ticks: null, indexes: closedCol.indexes});
+    expect(card.lead).toBe("The state of the collector is being read. Collector state is being read in the background (it is not waited for while the market is closed)");
+    expect(card.urgency).toBe('info');
+  });
+
   // T-4244: the Lane now card: ONE verdict sentence, why ideas were not alerted with counts and shares of ALL candidates, the
   // lane's own limits, the usual count and the biggest blocker. Fails on the old code: five bare "reason  count" rows.
   const laneOf = (lane, over = {}) => strategyCards({...BODY, ...over, lane: {...BODY.lane, ...lane}}).find(c => c.id === 'now');
