@@ -56,6 +56,13 @@ describe('Trades: the old page\'s information is back (owner 11 Nov 2026)', () =
       'P&L: your own Kite fills']) expect(t).toContain(part);
     expect(html).toContain('title="GTT exit set on Kite · triggers 92.00, 135.00"');
   });
+  it('T-4302: the red chips count only the rows the list shows (an older broken close is not counted on the list of the session)', () => {
+    const older = {...CLOSED[0], id: 'c9', day: '2026-11-05'};
+    const view = {...VIEW, parts: {...VIEW.parts, open: {state: 'ok', rows: []}, closed: {state: 'ok', rows: [older]}}};
+    const t = text(page({view}));
+    expect(t).toContain('Rule broken 0');
+    expect(t).toContain('No stop 0');
+  });
   it('the red chips count and filter: Rule broken and No stop; ?sort=risk puts no stop first, then the most at risk', () => {
     const counts = chipCounts([OPEN, NOSTOP], CLOSED);
     expect(counts).toEqual({broken: 2, nostop: 2});

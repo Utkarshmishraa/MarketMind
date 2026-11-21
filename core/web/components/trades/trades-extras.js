@@ -34,6 +34,12 @@ export function distinctTrades(rows) {
   return [...out.values()];
 }
 
+/** T-4302 (live 20 Nov: 'Rule broken 35 / No stop 4' over a list with no closed trade): the closed rows a tab lists. Today
+ *  lists only the figures' session; History every closed row of its range. The chips count these rows, never more. */
+export function closedListed(rows, today, session) {
+  return (rows || []).filter(r => !today || !session || r.day === session);
+}
+
 /** {broken, nostop}: how many rows each chip would keep. */
 export function chipCounts(open, closed) {
   const n = test => open.filter(r => test('open', r)).length + closed.filter(r => test('closed', r)).length;

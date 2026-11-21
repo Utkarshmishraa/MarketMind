@@ -14,7 +14,7 @@ import KiteCheck, {kiteCheckWord} from './KiteCheck';
 import {eventName} from '@/lib/personal-trades';
 import {DASH, amount, changePct, heldText, keepText, nowWords, price, qtyText, shortContract, tone, whenText, wordTone} from './trades-words';
 import {RedChips} from './ListExtras';
-import {byRisk, chipCounts, copilotLine, distinctTrades, filterRows, nextAction, openPositions, planLine, riskLine} from './trades-extras';
+import {byRisk, chipCounts, closedListed, copilotLine, distinctTrades, filterRows, nextAction, openPositions, planLine, riskLine} from './trades-extras';
 import styles from './Trades.module.css';
 import {Chip} from '@/components/ui';
 
@@ -197,11 +197,11 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
   const ready = r => Boolean(seen) && today_(tab) && r.day === session && r.word !== 'sold from holdings' && !seen.has(r.id);
   const parts = view?.parts || {};
   const allOpen = rowsOf(parts.open), allClosed = distinctTrades(rowsOf(parts.closed));   // T-4187: one close is one row
-  const counts = chipCounts(allOpen, allClosed);
+  const counts = chipCounts(allOpen, closedListed(allClosed, today_(tab), session));   // T-4302: the rows this list shows, not the 30 days
   const open = (sortByRisk ? byRisk : x => x)(filterRows('open', allOpen, filter));
   // T-3811 (live 17 Nov: the same 25 closed rows on Open and on History): Open lists the closes of the figures' session
   // only; History has the 30 days
-  const closed = filterRows('closed', allClosed, filter).filter(r => !today_(tab) || !session || r.day === session);
+  const closed = closedListed(filterRows('closed', allClosed, filter), today_(tab), session);
   const toReview = closed.filter(ready).length;
   const dayLabel = parts.totals?.today?.label || parts.totals?.accounts?.[0]?.today?.label || 'the last session';
   const sync = parts.sync;
