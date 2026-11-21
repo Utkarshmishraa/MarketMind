@@ -31,6 +31,7 @@ from __future__ import annotations
 import re
 
 from shared.contracts import strategy_legs
+from shared.contracts.kite_names import short_contract
 from trades.at_open import underlying_name
 from trades.personal_rules import _fmt_price, _fmt_rupees
 from shared.contracts.numeric import parse_number
@@ -117,7 +118,7 @@ def _total(legs: list[dict], price: float) -> float | None:
 
 
 def _name(leg: dict) -> str:
-    return str(leg.get("name") or leg.get("display_name") or leg.get("tradingsymbol") or "leg")
+    return short_contract(str(leg.get("name") or leg.get("display_name") or leg.get("tradingsymbol") or "leg"))   # T-4309: one style
 
 
 def _combined(base: list[dict], cover: list[dict], d: int) -> dict:

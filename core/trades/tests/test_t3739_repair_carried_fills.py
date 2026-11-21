@@ -112,6 +112,7 @@ def _old_record(tracker, server):
     with tracker.repo.connect() as conn:
         conn.execute("UPDATE personal_positions SET payload=? WHERE id=?", (json.dumps(stored, sort_keys=True), rid))
     tracker._carry_entry_cache.clear()   # a fresh process: the store is read again
+    tracker._closed_kept.clear()         # T-4199: ... and its kept closed-trades answers are empty
     return rid, want
 
 

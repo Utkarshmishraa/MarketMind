@@ -46,7 +46,7 @@ from fastapi import APIRouter, HTTPException, Query
 from config_cache import load_yaml
 from shared.contracts import correlation
 from shared.contracts import strategy_math as sm
-from shared.contracts.kite_names import contract_name, is_index
+from shared.contracts.kite_names import contract_name, is_index, short_contract
 from shared.contracts.kite_session import ACCOUNT_CHOICE_PATTERN, account_meta, account_scope
 from shared.session import IST, SYSTEM_CLOCK
 from shared.session import load as shared_session_load
@@ -66,6 +66,7 @@ ROUTE = "/api/trades/personal/portfolio-risk"
 # betas, which are all against NIFTY (config/gap_beta.yaml); a name, not a number (the registry classifies numbers).
 REFERENCE = "NIFTY"
 CLOSES_CALENDAR_DAYS = 120     # recorded daily bars asked for: enough calendar days to hold 60 sessions and holidays
+CLOSES_PARALLEL = 6             # UNCALIBRATED technical bound: the most underlyings' daily bars read together (T-4199)
 KINDS = {"FUTURE": "FUT", "EQUITY": "EQ"}
 INDEX_SECTOR = "index"
 UNKNOWN = "unknown"
@@ -101,7 +102,7 @@ def name_of(pos: dict) -> str:
     """T-4309 (live 20 Nov: 'Worst case driven most by NIFTY NOV 25400 CE' beside 'NIFTY Nov 25400 Call' elsewhere): the
     one contract name every page uses (shared.contracts.kite_names.contract_name), never the raw Kite style."""
     named = contract_name(pos.get("tradingsymbol"), None, pos.get("display_name") or pos.get("name"))
-    return str(named or pos.get("id") or "leg")
+    return short_contract(str(named or pos.get("id") or "leg"))   # T-4309: drivers, hedges, strategy labels all read this name
 
 
 def side_of(pos: dict) -> str:
@@ -533,8 +534,12 @@ class PortfolioRisk:
         wanted = [r for r in roots if (r, today) not in self._closes]
         if wanted:
             with self._client() as client:
-                for root in wanted:
-                    rows = recorded_day_rows(client, root, today, CLOSES_CALENDAR_DAYS)
+                # T-4199 (live 21 Nov 2026: the first Portfolio risk read of a day 1.4 s, the next 30 ms): one market-data read
+                # per underlying, asked one after the other; they are independent, so they go out together
+                from concurrent.futures import ThreadPoolExecutor
+                with ThreadPoolExecutor(max_workers=min(CLOSES_PARALLEL, len(wanted)), thread_name_prefix="risk-closes") as pool:
+                    read = list(pool.map(lambda root: recorded_day_rows(client, root, today, CLOSES_CALENDAR_DAYS), wanted))
+                for root, rows in zip(wanted, read):
                     if rows:
                         with self._lock:
                             self._closes = {k: v for k, v in self._closes.items() if k[1] == today}

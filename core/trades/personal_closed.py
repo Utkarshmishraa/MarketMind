@@ -19,12 +19,30 @@ from trades.wire import leg_rev, wire_of
 from typing import Any
 
 
+CLOSED_KEPT_S = 30.0   # UNCALIBRATED technical bound: how long a kept closed-trades answer ignores the clock (expiry passing)
+
+
 class ClosedMixin:
     def closed_trades(self, start: date, end: date) -> dict:
         """The closed legs of [start, end] (IST exit day), each whole (execution, fills, full review, levels, charge
         parts) with its ``rev``. Owner 8 Nov 2026: the Trades page reads its prepared view (trades.trades_view), so the
-        lean list of T-2241 retired with the old page; one leg is also ``closed_trade``."""
-        return self._closed_trades(start, end)
+        lean list of T-2241 retired with the old page; one leg is also ``closed_trade``.
+
+        T-4199 (live 20 Nov 2026: day-score p95 4.5 s, 280-520 ms a read): every caller (day score, analytics, record by
+        kind, the Trades view) rebuilt EVERY closed leg's whole view on each read. The answer is kept per range while the
+        store's change marker (``_closed_marker``) and the costs config version are the same, for at most CLOSED_KEPT_S (a
+        contract's expiry passes by the clock, which the marker cannot see); each caller gets its own copy."""
+        key = (start, end)
+        marker = (self._closed_marker(), (self._costs_cfg() or {}).get("config_version"))
+        now = self._monotonic()
+        kept = self._closed_kept.get(key)
+        if kept is not None and kept[0] == marker and now - kept[1] < CLOSED_KEPT_S:
+            return copy.deepcopy(kept[2])
+        body = self._closed_trades(start, end)
+        if len(self._closed_kept) >= 16:
+            self._closed_kept.clear()
+        self._closed_kept[key] = (marker, now, copy.deepcopy(body))
+        return body
 
     def _closed_marker(self) -> tuple:
         """T-2241: a cheap change marker of everything the closed-trades read is built from (closed positions, their

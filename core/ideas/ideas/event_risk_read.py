@@ -29,6 +29,7 @@ from shared.session import IST
 log = logging.getLogger(__name__)
 
 KINDS = ("MACRO_RELEASE", "RBI_MPC_DECISION", "RESULTS", "BOARD_MEETING")
+NEWS_PARALLEL = 8   # UNCALIBRATED technical bound: the most news reads of one event-risk read in flight together
 
 
 def _store_events(start: date, end: date, now: datetime, events_dir: Path | None) -> tuple[list[dict], str | None]:
@@ -115,6 +116,17 @@ def _news(read: Callable[[str], dict | None] | None, sym: str) -> dict:
     return {"state": status, "reason": body.get("store_reason"), "events": events}
 
 
+def _news_all(read: Callable[[str], dict | None] | None, names: list[str]) -> dict[str, dict]:
+    """T-4199 (live 21 Nov 2026: GET /api/ideas/event-risk 300 ms for three names, 1.3 s p95): each name's news context is an
+    HTTP read to the AI service, asked one name after the other inside the loop, so their waits added. They are independent
+    reads of one question, asked together (at most NEWS_PARALLEL at once); the same answers in the same order."""
+    if read is None or len(names) < 2:
+        return {sym: _news(read, sym) for sym in names}
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(NEWS_PARALLEL, len(names)), thread_name_prefix="event-risk-news") as pool:
+        return dict(zip(names, pool.map(lambda sym: _news(read, sym), names)))
+
+
 def inputs(symbols: list[str], until: date, since: datetime, now: datetime, *, daily_bars: Callable[[str], list],
            news: Callable[[str], dict | None] | None, iv_before: Callable[[str, date], float | None] | None,
            cfg: dict, events_dir: Path | None = None, calendar_path: Path | None = None, schedule=None) -> dict:
@@ -132,7 +144,9 @@ def inputs(symbols: list[str], until: date, since: datetime, now: datetime, *, d
         return shared.session.fetch_end(day, schedule=sched).time()
 
     out: dict[str, dict] = {}
-    for sym in sorted({s.upper().strip() for s in symbols if s and s.strip()}):
+    names = sorted({s.upper().strip() for s in symbols if s and s.strip()})
+    news_of = _news_all(news, names)   # T-4199: the names' news reads go out together, not one after the other
+    for sym in names:
         mine = [e for e in events if _concerns(e, sym)
                 and not (sym in INDEX_ALIASES and e["kind"] in ("RESULTS", "BOARD_MEETING"))]
         scheduled = [e for e in mine if today.isoformat() <= e["date"] <= until.isoformat()]
@@ -153,7 +167,7 @@ def inputs(symbols: list[str], until: date, since: datetime, now: datetime, *, d
         for key in keys:
             past = [e for e in mine if e["key"] == key and e["date"] < today.isoformat()]
             history[key] = er.summary(er.past_moves(bars, past, close_of=close_of))
-        news_part = _news(news, sym)
+        news_part = news_of[sym]
         for n in news_part["events"]:
             seen = er.moment(n.get("first_seen_at"))
             if seen is not None:
