@@ -13014,7 +13014,7 @@ settings:
   range: '5-1000'
   risk_class: TRADING_RULE
   status: OWNER_CHOICE
-  choice: "Calibration inventory (21 Nov 2026): Freshness and sample-size conventions of the channel watch display (how old a post or quote may be, when a rate is called small). They only label, never decide."
+  choice: "Calibration inventory (21 Nov 2026): The smallest sample before a channel-watch rate is not called small: a statistics display convention (it only labels the rate, never decides or gates; the freshness limits of the same feature are separate settings and stay open)."
   calibration:
     class: OPERATIONAL
     state: OPERATIONAL
