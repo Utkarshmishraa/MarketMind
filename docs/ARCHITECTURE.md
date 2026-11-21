@@ -841,8 +841,8 @@ Waves: 1, the Settings credential save: Complete as part of the broker feature e
 DTOs.
 The migration remains incomplete: waves 3–6 are still open (portfolio and trades, market insight and charts, the
 remaining pages, the Python routers).
-The migration is complete only when all 15 pages and all 367 declared HTTP handlers are accounted for in their target
-layers.
+The migration is complete only when every page and every declared HTTP handler of the table above is accounted for in
+its target layer.
 
 ## 13. Target map: one role per module and service (T-4131, owner 19 Nov 2026)
 Owner, 19 Nov 2026 night: every module and service has one role, and the v2 POC standards (request and response
