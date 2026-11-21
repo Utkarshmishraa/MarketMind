@@ -287,6 +287,19 @@ python -m backtest.tools.fo_eod_layer --trades /var/tmp/<copy>/backtest/trades.j
 # Tests (WSL, from core): pytest backtest/tests/test_t3238_fo_eod_layer.py
 ```
 
+## Calibration of settings (T-4336, owner 21 Nov 2026)
+
+```bash
+# The table of every setting not yet calibrated, sourced or justified, with its class, state, reason and next step (reads the registry
+# core/config/settings_registry.yaml, whose `calibration` block is the one record; writes calibration_inventory.json and .csv):
+#   WSL, from core:  python -m ideas.calibration_inventory --out backtest/studies/results
+# The studies (RESEARCH, read-only on a COPY of the backtest data; each has its pre-registration committed first; --register appends the
+# tries to backtest/research_trials.jsonl; the pinned holdout is never read):
+#   python -m backtest.tools.calibration_sweep --trades <backtest>/trades.jsonl.gz --day-root <backtest>/day --out <folder> --evaluated-at YYYY-MM-DD [--register]
+#   python -m backtest.tools.calibration_cusum --trades <backtest>/trades.jsonl.gz --out <folder> [--evaluated-at YYYY-MM-DD --register]   # ~25 min
+# Tests (WSL, from core): pytest ideas/tests/test_t4336_calibration_record.py ideas/tests/test_t4336_calibration_inventory.py ideas/tests/test_t3751_calibration_due.py backtest/tests/test_t4336_calibration_sweep.py backtest/tests/test_t4336_calibration_cusum.py
+```
+
 ## Research rules: run, check, add one (T-3231)
 
 The after-close job `research_rules` runs every row of `core/backtest/studies/research_rules.yaml` by itself (Research > Tuning shows the result); nothing to run after a normal session. No Kite call, never an idea or an order.
