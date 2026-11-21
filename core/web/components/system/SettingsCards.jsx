@@ -41,14 +41,16 @@ export function useCalibrationCard() {
   const model = calibrationView(settings.body);
   const lost = settings.failed && !settings.body;
   return {id: 'calibration-due', title: 'Calibration due', urgency: 'info', w: SETTINGS_CARD_COLS, count: model ? model.count : undefined,
-    help: 'Settings that no study has fixed yet or that cite no primary source, by the rule they feed. A report only.',
+    help: 'Settings no recorded study, citation or documented effect has closed yet, by class, with the reason and the next step. A report only.',
     ...(lost ? {reason: `The calibration report could not be read: ${settings.reason}`} : model ? {} : {state: 'loading'}),
     body: model ? <div data-testid="calibration-due">
       <p>{model.headline}</p>
-      <ul>{model.rules.map(g => <li key={g.rule} data-testid="calibration-rule"><b>{g.rule}</b>: {g.line}</li>)}</ul>
+      <ul>{model.classes.map(c => <li key={c.cls} data-testid="calibration-rule"><b>{c.title}</b>: {c.line}</li>)}</ul>
+      {model.closedLine ? <p>{model.closedLine}</p> : null}
     </div> : null,
-    detail: model ? <dl data-testid="calibration-values">{model.rules.flatMap(g => g.values.map(v =>
-      <div key={v.id}><dt>{v.label}{v.decides ? ' (decides)' : ''}</dt><dd>{g.rule}: {v.status}.</dd></div>))}</dl> : null};
+    detail: model ? <dl data-testid="calibration-values">{model.classes.flatMap(c => c.values.map(v =>
+      <div key={v.id}><dt>{v.label}{v.decides ? ' (decides)' : ''}</dt>
+        <dd>{c.title}: {v.state}.{v.why ? ` ${v.why}` : ''}{v.next ? ` Next: ${v.next}` : ''}</dd></div>))}</dl> : null};
 }
 
 /** The one settings card: `only` = 'rest' (System › Settings) or 'ai' (the AI page). */

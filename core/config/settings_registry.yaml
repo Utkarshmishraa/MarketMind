@@ -101,6 +101,12 @@ settings:
   range: '> 0 or null (no warning)'
   risk_class: DISPLAY
   status: UNVALIDATED
+  calibration:
+    class: SAFETY
+    state: DUE_STUDY
+    data: partial
+    why: "The owner's own advisory warning line (never blocks). It cannot be fitted to profit; its effect is what the trades after the warning made."
+    next: "Effect on the owner's own trade journal: trades opened inside the window after a loss versus later, net after costs, with n."
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/guardrails.py evaluate (entry cards) and day_pattern (risk-day pattern), and trades/keep_gains.py reentry_after_loss (the Trades advisory line, T-2691): read only to WARN; blocking is always False and no gate, approval or size reads it (D-006).'
   decided_by: USER
@@ -127,6 +133,12 @@ settings:
   range: see keys
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "Early adverse move, oversize multiple and short hold lines from the owner's own record. No out-of-sample study of his trades has set the numbers."
+    next: "The owner's trade journal: net of trades after each notice versus without, at 40 trades."
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/trades/behaviour_notices.py load_config; the notices are words beside the card, nothing is gated, sized or approved by them (D-006); the module imports no gate and no order path (tested).'
   decided_by: ARCHITECT
@@ -144,7 +156,11 @@ settings:
   unit: switch
   range: 'true | false'
   risk_class: DISPLAY
-  status: UNVALIDATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): An on/off switch for the owner's own advisory warnings. It states no market claim and blocks nothing."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/guardrails.py evaluate (entry cards) and day_pattern (risk-day pattern): read only to WARN; blocking is always False and no gate, approval or size reads it (D-006).'
   decided_by: USER
@@ -163,6 +179,12 @@ settings:
   range: '> 0 or null (no warning)'
   risk_class: DISPLAY
   status: UNVALIDATED
+  calibration:
+    class: SAFETY
+    state: DUE_STUDY
+    data: partial
+    why: "The owner's own advisory warning line (never blocks). It cannot be fitted to profit; its effect is what the trades after the warning made."
+    next: "Effect on the owner's own trade journal: trades opened inside the window after a loss versus later, net after costs, with n."
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/guardrails.py evaluate (entry cards) and day_pattern (risk-day pattern): read only to WARN; blocking is always False and no gate, approval or size reads it (D-006).'
   decided_by: USER
@@ -181,6 +203,12 @@ settings:
   range: '> 0 or null (no warning)'
   risk_class: DISPLAY
   status: UNVALIDATED
+  calibration:
+    class: SAFETY
+    state: DUE_STUDY
+    data: partial
+    why: "The owner's own advisory warning line (never blocks). It cannot be fitted to profit; its effect is what the trades after the warning made."
+    next: "Effect on the owner's own trade journal: trades opened inside the window after a loss versus later, net after costs, with n."
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/guardrails.py evaluate (entry cards) and day_pattern (risk-day pattern): read only to WARN; blocking is always False and no gate, approval or size reads it (D-006).'
   decided_by: USER
@@ -198,7 +226,11 @@ settings:
   unit: rupees
   range: '> 0 and at most 1,00,00,000, or null (no limit)'
   risk_class: DISPLAY
-  status: UNVALIDATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): No value is set (empty): there is nothing to calibrate. When the owner enters a rupee line it is his own warning level, never a gate."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/room_today.py (GET /api/ideas/risk-day room_today): read only to colour Ideas › Room today; blocking is always False; no gate, alert or approval module imports it (ideas/tests/test_t2509_room_today.py, D-006).'
   decided_by: USER
@@ -315,6 +347,12 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "The demotion rule of a falling family (CUSUM on session R). Thresholds were tuned on simulated noise only."
+    next: "Study c2: in-control false-alarm length and detection delay of a -0.2 R shift on the 44 EMA family's session R, grid of h and k."
   enforcement: ENFORCED
   enforcement_evidence: ideas/family_ladder.py writes the demotion; ideas/ideas/backtest_gate.py holds DEMOTED.
   decided_by: ARCHITECT
@@ -333,6 +371,12 @@ settings:
   range: 09:30-15:30
   risk_class: SAFETY_LIMIT
   status: UNVALIDATED
+  calibration:
+    class: SOURCE
+    state: SOURCE_DUE
+    data: exists
+    why: "The value is the index closing-auction start, a session anchor from the exchange schedule. Cited: SEBI circular of 15 Oct 2026 (CAS review, para 4.2), 15:30 from 7 Dec 2026. NSE issued its own circulars on 6 Nov 2026 (write-ups say CAS 15:30-15:40, index derivatives to 15:45); the archive did not answer on 21 Nov, so the NSE text is not yet cited. The effect of the cut is measured in study c1 (entry hour)."
+    next: "Open the NSE circulars of 6 Nov 2026 (CMTR / FAOP series) and cite them; check the schedule era's index derivative close against them."
   enforcement: ENFORCED
   enforcement_evidence: 'T-905: ideas/ideas/risk_gate.py _last_entry_time FAILs / is UNAVAILABLE for options, and last_entry_time is not in idea_gate.non_blocking_checks, so approval needs a written reason (it is not in non_overridable_checks). Was ADVISORY under T-874. T-2144: the retired NIFTY RiskEngine no longer checks it (it only fed the context card).'
   decided_by: USER
@@ -415,6 +459,12 @@ settings:
   range: '0.1 to 2'
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "The pullback read (how near the line, which trend, which volume) is a fact line, never a gate. The owner's band was tested as no better than a random time."
+    next: "Neighbour grid of band, trend and volume windows on the pullback replay, select 2018-2021, confirm later; the finding is probably FLAT."
   enforcement: ADVISORY
   enforcement_evidence: 'shared/contracts/ema_pullback.py near.'
   decided_by: USER
@@ -491,6 +541,12 @@ settings:
   range: 'whole number'
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "The pullback read (how near the line, which trend, which volume) is a fact line, never a gate. The owner's band was tested as no better than a random time."
+    next: "Neighbour grid of band, trend and volume windows on the pullback replay, select 2018-2021, confirm later; the finding is probably FLAT."
   enforcement: ADVISORY
   enforcement_evidence: 'shared/contracts/ema_pullback.py line_state.'
   decided_by: ARCHITECT
@@ -509,6 +565,12 @@ settings:
   range: 'whole number'
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "The pullback read (how near the line, which trend, which volume) is a fact line, never a gate. The owner's band was tested as no better than a random time."
+    next: "Neighbour grid of band, trend and volume windows on the pullback replay, select 2018-2021, confirm later; the finding is probably FLAT."
   enforcement: ADVISORY
   enforcement_evidence: 'shared/contracts/ema_pullback.py line_state.'
   decided_by: ARCHITECT
@@ -527,6 +589,12 @@ settings:
   range: 'whole number'
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "The pullback read (how near the line, which trend, which volume) is a fact line, never a gate. The owner's band was tested as no better than a random time."
+    next: "Neighbour grid of band, trend and volume windows on the pullback replay, select 2018-2021, confirm later; the finding is probably FLAT."
   enforcement: ADVISORY
   enforcement_evidence: 'shared/contracts/ema_pullback.py line_state.'
   decided_by: ARCHITECT
@@ -545,6 +613,12 @@ settings:
   range: 'whole number'
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "The pullback read (how near the line, which trend, which volume) is a fact line, never a gate. The owner's band was tested as no better than a random time."
+    next: "Neighbour grid of band, trend and volume windows on the pullback replay, select 2018-2021, confirm later; the finding is probably FLAT."
   enforcement: ADVISORY
   enforcement_evidence: 'shared/contracts/ema_pullback.py line_state.'
   decided_by: ARCHITECT
@@ -563,6 +637,12 @@ settings:
   range: 'whole number'
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "The pullback read (how near the line, which trend, which volume) is a fact line, never a gate. The owner's band was tested as no better than a random time."
+    next: "Neighbour grid of band, trend and volume windows on the pullback replay, select 2018-2021, confirm later; the finding is probably FLAT."
   enforcement: ADVISORY
   enforcement_evidence: 'trades/pullback_read.py volume_fact.'
   decided_by: ARCHITECT
@@ -581,6 +661,12 @@ settings:
   range: 'whole number'
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "The pullback read (how near the line, which trend, which volume) is a fact line, never a gate. The owner's band was tested as no better than a random time."
+    next: "Neighbour grid of band, trend and volume windows on the pullback replay, select 2018-2021, confirm later; the finding is probably FLAT."
   enforcement: ADVISORY
   enforcement_evidence: 'trades/pullback_read.py volume_fact.'
   decided_by: ARCHITECT
@@ -694,6 +780,12 @@ settings:
   range: 1.0-3.0
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "Floor of the displayed reward to risk (advisory). Its worth is whether trades with a higher planned ratio net more after costs."
+    next: "Study c1: net R by planned reward:risk on the system backtest, select 2018-2021, confirm 2022 on."
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -710,7 +802,11 @@ settings:
   unit: choice
   range: t1 | t2 | blended
   risk_class: TRADING_RULE
-  status: UNVALIDATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): Names which target the displayed reward-to-risk is measured against (a definition, not a threshold). Non-blocking since T-362."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -728,6 +824,13 @@ settings:
   range: 5-20
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "How far above the alert price a buy is still refused. Studied 6 Nov (T-1023): the fit said 0.5 percent but the holdout did not confirm it (p 0.32, 14 sessions): current 5 percent kept, verdict insufficient data."
+    next: "New pre-registration when 40 sessions of option quote tape exist (about mid-December 2026)."
+    prior_study: t1023_fits_2
   note: 'T-2690 (owner request 2 Nov 2026, from the alerts-vs-trades review: KEI bought +5.2% over its alert price; nothing warned at 10 %): 5 (was 10). Practitioner convention, no exchange standard; not calibrated.'
   enforcement: ENFORCED
   decided_by: ARCHITECT
@@ -746,6 +849,12 @@ settings:
   range: 0.5-5
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "Liquidity cuts of the approval gate (bid-ask spread, volume, open interest). The one-session study of 17 Oct and the 6 Nov fits (14 sessions, insufficient) did not set them."
+    next: "Option quote tape plus outcome of each alert for 40 sessions (about mid-December 2026), then the pre-registered cut study."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -764,6 +873,12 @@ settings:
   range: 50-5000
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "Liquidity cuts of the approval gate (bid-ask spread, volume, open interest). The one-session study of 17 Oct and the 6 Nov fits (14 sessions, insufficient) did not set them."
+    next: "Option quote tape plus outcome of each alert for 40 sessions (about mid-December 2026), then the pre-registered cut study."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -782,6 +897,12 @@ settings:
   range: 100-10000
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "Liquidity cuts of the approval gate (bid-ask spread, volume, open interest). The one-session study of 17 Oct and the 6 Nov fits (14 sessions, insufficient) did not set them."
+    next: "Option quote tape plus outcome of each alert for 40 sessions (about mid-December 2026), then the pre-registered cut study."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -800,6 +921,12 @@ settings:
   range: 0-5
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "Option idea level and contract rules (how much of the premium a stop may risk, how near expiry a contract may be)."
+    next: "Study c1: net R by stop risk as a share of premium and by days to expiry on the system backtest; deeper levels grid in the replay study."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -876,6 +1003,12 @@ settings:
   range: mode off | apply
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: exists
+    why: "Exit rules: where the stop trails, when targets extend, a time stop, flat by close. The exit study of the edge search covers them."
+    next: "Close on the edge study's stored result for these exit variants (link in the record); until it is stored the row stays due."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -895,6 +1028,12 @@ settings:
   range: step_r above 0; count 1 to 10
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: exists
+    why: "Exit rules: where the stop trails, when targets extend, a time stop, flat by close. The exit study of the edge search covers them."
+    next: "Close on the edge study's stored result for these exit variants (link in the record); until it is stored the row stays due."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -917,6 +1056,12 @@ settings:
   range: confirm_prints 1 or more; seconds 0 or more
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: not_recorded
+    why: "What counts as a believable print for a stop on a held trade (two prints, 60 s, 30 s book age). First values; stock option bids are not stored, so no replay exists."
+    next: "Store the stock option best bid and ask while a trade is held; then replay the stop alerts."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -934,7 +1079,11 @@ settings:
   unit: block
   range: deeper_r above 0
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): Notification pacing: how much deeper a held trade must fall before an already reported stop sounds again. It changes how often the owner is told, never what is traded or sized."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -961,6 +1110,12 @@ settings:
   range: every number above 0
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: exists
+    why: "Exit rules: where the stop trails, when targets extend, a time stop, flat by close. The exit study of the edge search covers them."
+    next: "Close on the edge study's stored result for these exit variants (link in the record); until it is stored the row stays due."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -998,6 +1153,12 @@ settings:
   range: enabled
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: exists
+    why: "Exit rules: where the stop trails, when targets extend, a time stop, flat by close. The exit study of the edge search covers them."
+    next: "Close on the edge study's stored result for these exit variants (link in the record); until it is stored the row stays due."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -1016,6 +1177,12 @@ settings:
   range: enabled
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: exists
+    why: "Exit rules: where the stop trails, when targets extend, a time stop, flat by close. The exit study of the edge search covers them."
+    next: "Close on the edge study's stored result for these exit variants (link in the record); until it is stored the row stays due."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -1032,6 +1199,12 @@ settings:
   range: true | false
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: exists
+    why: "Exit rules: where the stop trails, when targets extend, a time stop, flat by close. The exit study of the edge search covers them."
+    next: "Close on the edge study's stored result for these exit variants (link in the record); until it is stored the row stays due."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -1050,6 +1223,12 @@ settings:
   range: enabled
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: exists
+    why: "Exit rules: where the stop trails, when targets extend, a time stop, flat by close. The exit study of the edge search covers them."
+    next: "Close on the edge study's stored result for these exit variants (link in the record); until it is stored the row stays due."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -1290,6 +1469,12 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "ATR multiples of the option and stock idea levels and the stock universe floors (price, turnover). The multiples were fitted to 15 external alerts."
+    next: "Replay grid of stop and target multiples on the stored bars (replay_ideas), select 2018-2021, confirm 2022 on, Holm across the grid."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -1328,6 +1513,12 @@ settings:
   range: 2-5 (below 2 the broker blocks fresh OTM buys)
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "Option idea level and contract rules (how much of the premium a stop may risk, how near expiry a contract may be)."
+    next: "Study c1: net R by stop risk as a share of premium and by days to expiry on the system backtest; deeper levels grid in the replay study."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Re-score after the next roll week (17-20 Nov 2026) with the tape study; ask your developer or assistant to make the change.'
@@ -1399,6 +1590,12 @@ settings:
   range: 'enabled true | false; slope_window_minutes 30-60; swing_bar_minutes > 0; max_bar_age_minutes > 0; with_day_since_open_pct >= 0; with_day_m60_against_max_pct >= 0'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "The market-direction line that stops an against-the-market card being Ready, and the readiness rules (plan exit buffer, age of levels, type proof). Replayed on one day only."
+    next: "Replay on 10 years of NIFTY bars: net R of cards by agree or against the 45-minute slope; readiness by minutes to exit."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
@@ -1425,6 +1622,12 @@ settings:
   range: 'plan_exit_buffer_minutes > 0; levels_max_age_minutes > 0; type_proof_min_ideas >= 1; type_proof_min_mean_net_rupees any rupee value (0 = positive); type_proof_min_sessions >= 1; 0 < type_proof_max_session_share <= 1; 0 < type_proof_ci_level < 1; type_proof_bootstrap_samples >= 100; type_proof_bootstrap_seed any integer'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "The market-direction line that stops an against-the-market card being Ready, and the readiness rules (plan exit buffer, age of levels, type proof). Replayed on one day only."
+    next: "Replay on 10 years of NIFTY bars: net R of cards by agree or against the 45-minute slope; readiness by minutes to exit."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
@@ -1444,6 +1647,12 @@ settings:
   range: '1 <= window_hours <= 72; refresh_seconds >= 30'
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "News windows (24 hours, 3 days) on idea cards. The 5 Nov study had 14 to 16 sessions of one results season and a tagger covering a quarter of stocks."
+    next: "Keep the Drishti record; re-test at 30 sessions per label (its own record rule)."
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/news_in_play.py mark (card_annotation.annotate_gate, live Desk reads) -> item.news_in_play, shown by core/web lib/desk-logic (the Verdict step line and a chip); no gate, alert or approval reads it.'
   decided_by: USER
@@ -1465,6 +1674,12 @@ settings:
   range: '1 <= window_days <= 14; refresh_seconds >= 60; 1 <= facts_days <= 45'
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "News windows (24 hours, 3 days) on idea cards. The 5 Nov study had 14 to 16 sessions of one results season and a tagger covering a quarter of stocks."
+    next: "Keep the Drishti record; re-test at 30 sessions per label (its own record rule)."
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/news_sentiment.py mark (card_annotation.annotate_gate, live Desk reads) -> item.news_sentiment, shown by desk_view_facts.extras and the sent alert''s news context (alerts/news_context.view); no gate, alert decision or approval reads it.'
   decided_by: USER
@@ -1486,6 +1701,12 @@ settings:
   range: 'pre-registered trials only'
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "Forward paper trials: thin or out-of-sample-failed evidence, judged only on forward sessions by design."
+    next: "Forward sessions accumulate under each trial's pre-registration; nothing to run before they exist."
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/ideas/paper_trials.py (TRIALS, params_of), ideas/ideas/service.py IdeasService._paper_trials, ideas/ideas/policy.py apply_notification_budget (notify off, paper_trial), ideas/ideas/store.py save_ideas (T-3110: its labelled PAPER TRIAL alert)'
   decided_by: ARCHITECT
@@ -1521,6 +1742,12 @@ settings:
   range: '5 (the bar cache keeps 5-minute history)'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "Bar length and cut-offs of the confirmation indicators (textbook periods and bands) and the indicator set."
+    next: "The performance matrix of the confirmation groups with Holm across indicators on the stored bars."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
@@ -1657,6 +1884,12 @@ settings:
   range: 'numbers >= 0; periods >= 1'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "Bar length and cut-offs of the confirmation indicators (textbook periods and bands) and the indicator set."
+    next: "The performance matrix of the confirmation groups with Holm across indicators on the stored bars."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
@@ -1682,6 +1915,12 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "Option idea level and contract rules (how much of the premium a stop may risk, how near expiry a contract may be)."
+    next: "Study c1: net R by stop risk as a share of premium and by days to expiry on the system backtest; deeper levels grid in the replay study."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -1699,6 +1938,12 @@ settings:
   range: 'above options.min_risk_pct (17.5), at most 100'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "Option idea level and contract rules (how much of the premium a stop may risk, how near expiry a contract may be)."
+    next: "Study c1: net R by stop risk as a share of premium and by days to expiry on the system backtest; deeper levels grid in the replay study."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Ask your developer or assistant to make the change.'
@@ -1716,6 +1961,12 @@ settings:
   range: 2-5 (below 2 the broker blocks fresh OTM buys)
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "Option idea level and contract rules (how much of the premium a stop may risk, how near expiry a contract may be)."
+    next: "Study c1: net R by stop risk as a share of premium and by days to expiry on the system backtest; deeper levels grid in the replay study."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Re-score after the next roll week (17-20 Nov 2026) with both months taped; ask your developer or assistant to make the change.'
@@ -1783,6 +2034,12 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "ATR multiples of the option and stock idea levels and the stock universe floors (price, turnover). The multiples were fitted to 15 external alerts."
+    next: "Replay grid of stop and target multiples on the stored bars (replay_ideas), select 2018-2021, confirm 2022 on, Holm across the grid."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -1805,6 +2062,12 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "ATR multiples of the option and stock idea levels and the stock universe floors (price, turnover). The multiples were fitted to 15 external alerts."
+    next: "Replay grid of stop and target multiples on the stored bars (replay_ideas), select 2018-2021, confirm 2022 on, Holm across the grid."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -1994,6 +2257,13 @@ settings:
   range: percent / rupees
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "Costs measured from recorded quotes (stock option half-spread, overrun beyond a stop). Measured on 16 Oct to 6 Nov, one rising market, 14 to 21 sessions (T-1023 fits 6 Nov: index at-the-money 0.35 recommended but 0.5 kept, stock options not measured)."
+    next: "Keep recording stock option bid and ask at idea time; re-measure at 40 sessions including a falling market."
+    prior_study: t1023_fit_1
   enforcement: ENFORCED
   decided_by: ARCHITECT
   evidence:
@@ -2020,6 +2290,13 @@ settings:
   range: measured mean, max and n per stop kind
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "Costs measured from recorded quotes (stock option half-spread, overrun beyond a stop). Measured on 16 Oct to 6 Nov, one rising market, 14 to 21 sessions (T-1023 fits 6 Nov: index at-the-money 0.35 recommended but 0.5 kept, stock options not measured)."
+    next: "Keep recording stock option bid and ask at idea time; re-measure at 40 sessions including a falling market."
+    prior_study: t1023_fit_1
   enforcement: ADVISORY
   enforcement_evidence: 'Priced into displayed loss-at-stop, open risk, paper and backtest figures only (ideas/risk_budget.py stop_slippage, shared/contracts/daily_budget.py option_stop_slippage, option_charges.costs_for stop_exit); nothing is approved, sized away, blocked or placed by it (D-006, D-013).'
   decided_by: ARCHITECT
@@ -2038,6 +2315,13 @@ settings:
   range: measured, with sample sizes and data dates in the file
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "Costs measured from recorded quotes (stock option half-spread, overrun beyond a stop). Measured on 16 Oct to 6 Nov, one rising market, 14 to 21 sessions (T-1023 fits 6 Nov: index at-the-money 0.35 recommended but 0.5 kept, stock options not measured)."
+    next: "Keep recording stock option bid and ask at idea time; re-measure at 40 sessions including a falling market."
+    prior_study: t1023_fit_1
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Rebuild with the tool on a newer after-close copy (docs/COMMANDS.md) and commit the file: it changes the gate version.'
@@ -2069,6 +2353,13 @@ settings:
   range: 'percent of premium per side, 0.1-3'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "Costs measured from recorded quotes (stock option half-spread, overrun beyond a stop). Measured on 16 Oct to 6 Nov, one rising market, 14 to 21 sessions (T-1023 fits 6 Nov: index at-the-money 0.35 recommended but 0.5 kept, stock options not measured)."
+    next: "Keep recording stock option bid and ask at idea time; re-measure at 40 sessions including a falling market."
+    prior_study: t1023_fit_1
   enforcement: ADVISORY
   enforcement_evidence: 'Prices PAPER / SIMULATED ledger rows, the paper replay and the held track only (ideas/paper_ledger.py cost_base, option_costs); nothing is approved, sized, blocked or placed by it.'
   decided_by: USER
@@ -2171,6 +2462,12 @@ settings:
   range: percent / rupees
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: SOURCE
+    state: SOURCE_DUE
+    data: not_recorded
+    why: "Every statutory and broker component was re-read on 21 Nov 2026 from Zerodha's charges page and found equal to the value (STT, exchange, SEBI, stamp, GST, DP, brokerage). The one key that is not a published figure is slippage_pct_per_side 0.05, an engineering estimate for equities."
+    next: "Measure equity half-spreads from recorded quotes of F&O stocks at idea time (not recorded yet: start recording best bid and ask of the idea's stock at alert time), then replace the 0.05."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   evidence:
@@ -2216,6 +2513,12 @@ settings:
   range: percent / rupees
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: SOURCE
+    state: SOURCE_DUE
+    data: not_recorded
+    why: "Every statutory and broker component was re-read on 21 Nov 2026 from Zerodha's charges page and found equal to the value (STT, exchange, SEBI, stamp, GST, DP, brokerage). The one key that is not a published figure is slippage_pct_per_side 0.05, an engineering estimate for equities."
+    next: "Measure equity half-spreads from recorded quotes of F&O stocks at idea time (not recorded yet: start recording best bid and ask of the idea's stock at alert time), then replace the 0.05."
   enforcement: ADVISORY
   enforcement_evidence: Read only by the replay backtest engine.
   decided_by: ARCHITECT
@@ -2358,6 +2661,12 @@ settings:
   range: indicator names
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "Bar length and cut-offs of the confirmation indicators (textbook periods and bands) and the indicator set."
+    next: "The performance matrix of the confirmation groups with Holm across indicators on the stored bars."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -2515,6 +2824,12 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  calibration:
+    class: SOURCE
+    state: SOURCE_DUE
+    data: exists
+    why: "The library maps idea families to published strategy classes; the citations were never re-verified (citation_verified false)."
+    next: "Verify each citation (DOI, title, year) against Crossref and set citation_verified per entry."
   enforcement: ADVISORY
   enforcement_evidence: Strategy class labels and status text read for evidence cards; blocks nothing.
   decided_by: ARCHITECT
@@ -2719,6 +3034,10 @@ settings:
   range: observe | submit
   risk_class: SAFETY_LIMIT
   status: UNVALIDATED
+  calibration:
+    class: SAFETY
+    state: EFFECT_DOCUMENTED
+    why: "A mode switch of the safety design (observe, rules on, test mode off): no value to fit. The effect is fixed by code and pinned by tests (observe means no signal becomes an order; test mode can never be forced on)."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: Signal Engine Mode icon (or `marketmind engine mode observe|submit`); the switch is per machine and survives updates.
@@ -2753,6 +3072,10 @@ settings:
   range: true | false
   risk_class: SAFETY_LIMIT
   status: UNVALIDATED
+  calibration:
+    class: SAFETY
+    state: EFFECT_DOCUMENTED
+    why: "A mode switch of the safety design (observe, rules on, test mode off): no value to fit. The effect is fixed by code and pinned by tests (observe means no signal becomes an order; test mode can never be forced on)."
   enforcement: ENFORCED
   enforcement_evidence: 'collector/service.py skips state-machine evaluation and reports DISABLED rule states when rules.enabled is false.'
   decided_by: USER
@@ -2788,6 +3111,12 @@ settings:
   range: 1-15
   risk_class: SAFETY_LIMIT
   status: UNVALIDATED
+  calibration:
+    class: SAFETY
+    state: NEEDS_DATA
+    data: not_recorded
+    why: "Oldest signal accepted (fail-closed freshness). Its effect needs the signal log with arrival delay and later outcome."
+    next: "Record, per signal, its age at hand-over and the underlying move after it; then the cost of 3, 5 and 10 minutes."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -2832,6 +3161,12 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "Signal engine indicator periods (EMA 9, 21, 44, 200; RSI 14; ATR 14), universe and scanner cut-offs. Strategy evaluation is observe-only."
+    next: "The EMA 44 variants study (T-3569) and the oscillator rows of the research library cover the periods; link their records."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -3058,6 +3393,13 @@ settings:
   range: 5-60
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "Oldest entry still offered (5 minutes). Studied 6 Nov (T-1023): fit 1 minute, holdout did not confirm (p 0.997, 14 sessions): current kept, verdict insufficient data."
+    next: "New pre-registration when 40 sessions of option quote tape exist (about mid-December 2026)."
+    prior_study: t1023_fits_2
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -3090,7 +3432,11 @@ settings:
   unit: session anchor
   range: a shared.session anchor
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): The time the carry list is built, read from the session schedule (CM close minus 30 minutes). A product schedule for a list on screen, not a market rule."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ENFORCED
   enforcement_evidence: 'core/trades/carry_check.py reads it through shared.session; core/trades/tests/test_t3772_carry_check.py (the time rule).'
   decided_by: ARCHITECT
@@ -3107,7 +3453,11 @@ settings:
   unit: session anchor
   range: a shared.session anchor
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): The time the midday check-in of the owner's day starts, read from the session schedule. A product schedule for a screen, not a market rule."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ENFORCED
   enforcement_evidence: 'core/trades/day_score.py reads it through shared.session; core/trades/tests/test_t3769_day_score.py (the time rule).'
   decided_by: ARCHITECT
@@ -3274,6 +3624,12 @@ settings:
   range: 0.1-10
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: SOURCE
+    state: SOURCE_DUE
+    data: exists
+    why: "A stock's strike interval is an exchange fact that the instrument list carries; the 1 percent grid is only a fallback."
+    next: "Read the strike step from the Kite instrument list and keep 1 percent as a labelled fallback."
   enforcement: ADVISORY
   enforcement_evidence: 'core/shared/contracts/nearby_strike.py nearby; read only to label a trade.'
   decided_by: ARCHITECT
@@ -3310,6 +3666,12 @@ settings:
   range: 0.1-3
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: not_recorded
+    why: "Shadow GTT plan (trail step, limit distance): a shadow record only; no measured GTT fill exists."
+    next: "Read the recorded shadow events against the owner's own exits after 30 events."
   enforcement: ADVISORY
   enforcement_evidence: 'core/trades/gtt_plan.py load_config / build / step, called by PersonalTracker._gtt_shadow every check of a primary-account leg; a shadow record only, nothing is placed.'
   decided_by: ARCHITECT
@@ -3328,6 +3690,12 @@ settings:
   range: 0-5
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: not_recorded
+    why: "Shadow GTT plan (trail step, limit distance): a shadow record only; no measured GTT fill exists."
+    next: "Read the recorded shadow events against the owner's own exits after 30 events."
   enforcement: ADVISORY
   enforcement_evidence: 'core/trades/gtt_plan.py load_config / build / step, called by PersonalTracker._gtt_shadow every check of a primary-account leg; a shadow record only, nothing is placed.'
   decided_by: ARCHITECT
@@ -3346,6 +3714,12 @@ settings:
   range: 0.01-1
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: SOURCE
+    state: SOURCE_DUE
+    data: exists
+    why: "0.05 is an exchange tick (stock options on underlyings below Rs 250 tick 0.01 since 3 Nov 2025, others 0.05). Read in write-ups on 21 Nov 2026; the NSE circular text itself did not load."
+    next: "Open the NSE circular (nsearchives, FAOP series, 2025) when the archive answers and add its URL; then derive the tick from the contract's own Kite tick_size, not a constant."
   enforcement: ADVISORY
   enforcement_evidence: 'core/trades/gtt_plan.py load_config / build / step, called by PersonalTracker._gtt_shadow every check of a primary-account leg; a shadow record only, nothing is placed.'
   decided_by: ARCHITECT
@@ -3401,6 +3775,11 @@ settings:
   range: '>= 1'
   risk_class: SAFETY_LIMIT
   status: UNVALIDATED
+  calibration:
+    class: SOURCE
+    state: SOURCED
+    data: exists
+    why: "A limit of one order a second, set by the owner (T-4130), far below the broker's ceiling: Kite Connect allows 10 order requests a second, 400 a minute, 5,000 a day (kite.trade/docs/connect/v3/exceptions, re-read 21 Nov 2026). The exchange's own 10-a-second algo threshold was read only in write-ups, not in the NSE circular text (NSE archive did not answer)."
   enforcement: ENFORCED
   enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
   decided_by: USER
@@ -3423,6 +3802,12 @@ settings:
   range: '>= 0'
   risk_class: SAFETY_LIMIT
   status: UNCALIBRATED
+  calibration:
+    class: SAFETY
+    state: NEEDS_DATA
+    data: not_recorded
+    why: "How late a dry-run entry may be sent before it is dropped. No measured send delay exists yet."
+    next: "The dry-run book records each order's send delay; read it after 20 sessions."
   enforcement: ENFORCED
   enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
   decided_by: ARCHITECT
@@ -3477,6 +3862,10 @@ settings:
   range: 'whole number >= 1'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: SAFETY
+    state: EFFECT_DOCUMENTED
+    why: "A size unit: one lot, equal to the paper ledger so results compare. Rupees scale linearly with lots and R does not change; the only non-linear part, the flat brokerage per order, is in the cost model."
   enforcement: ENFORCED
   enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
   decided_by: USER
@@ -3495,6 +3884,12 @@ settings:
   range: '0-5'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: not_recorded
+    why: "Limit distance of the dry-run order. No measured fill of a limit order yet."
+    next: "The dry-run book's unfilled count by distance, after 20 sessions."
   enforcement: ENFORCED
   enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
   decided_by: ARCHITECT
@@ -3513,6 +3908,12 @@ settings:
   range: '0.01-1'
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  calibration:
+    class: SOURCE
+    state: SOURCE_DUE
+    data: exists
+    why: "0.05 is an exchange tick (stock options on underlyings below Rs 250 tick 0.01 since 3 Nov 2025, others 0.05). Read in write-ups on 21 Nov 2026; the NSE circular text itself did not load."
+    next: "Open the NSE circular (nsearchives, FAOP series, 2025) when the archive answers and add its URL; then derive the tick from the contract's own Kite tick_size, not a constant."
   enforcement: ENFORCED
   enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
   decided_by: ARCHITECT
@@ -3556,6 +3957,12 @@ settings:
   range: 'kill_switch true/false; drawdown_halt_pct above 0 and below 100; max_open_lots a whole number above 0; caps above 0'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: SAFETY
+    state: DUE_STUDY
+    data: exists
+    why: "Owner limits of the dry-run order path (drawdown halt, open lots, order ceilings). A limit is not fitted; its effect is what it would have stopped."
+    next: "Replay the limits on the backtest trade stream (study c3): trades and rupees stopped at 1 to 5 open lots and 5 to 20 percent drawdown halt."
   enforcement: ENFORCED
   enforcement_evidence: 'core/trades/risk_engine.py build_limits / assess and core/trades/order_rate.py plan, run for every order by trades/dry_run_book.run_session (Guard controls); core/trades/tests/test_t4130_stage0_controls.py. Dry run only: nothing is ever sent.'
   decided_by: ARCHITECT
@@ -3686,7 +4093,11 @@ settings:
   unit: on/off
   range: true | false
   risk_class: OPERATIONS
-  status: UNVALIDATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): A routing switch (take today's missing bars from the live stream); it ships off until proven live and carries no market value."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ENFORCED
   enforcement_evidence: 'core/market_data/api.py (the service app sets KiteClient.stream_tail only when this is true); core/market_data/tests/test_t2273_history_stream_tail.py (off = Kite as before).'
   decided_by: ARCHITECT
@@ -3838,6 +4249,12 @@ settings:
   range: 30 < bear_band < bull_band < 70
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "Regime policy: the RSI, volatility and VWAP bands that call a day trend, range or volatile. Every regime filter and tilt reads it."
+    next: "Replay the regime labels with neighbouring bands on 10 years of NIFTY 5-minute bars: net R of the trades by label, select 2018-2021, confirm later."
   enforcement: ENFORCED
   enforcement_evidence: 'regime.classify_regime reads them through regime.policy(); invalid order or units are refused (T-1161 tests).'
   decided_by: ARCHITECT
@@ -3858,6 +4275,12 @@ settings:
   range: 0 < low < normal < high <= 20
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "Regime policy: the RSI, volatility and VWAP bands that call a day trend, range or volatile. Every regime filter and tilt reads it."
+    next: "Replay the regime labels with neighbouring bands on 10 years of NIFTY 5-minute bars: net R of the trades by label, select 2018-2021, confirm later."
   enforcement: ENFORCED
   enforcement_evidence: 'regime.classify_regime reads them through regime.policy(); invalid order or units are refused (T-1161 tests).'
   decided_by: ARCHITECT
@@ -3875,6 +4298,12 @@ settings:
   range: 0 < band < 0.05
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "Regime policy: the RSI, volatility and VWAP bands that call a day trend, range or volatile. Every regime filter and tilt reads it."
+    next: "Replay the regime labels with neighbouring bands on 10 years of NIFTY 5-minute bars: net R of the trades by label, select 2018-2021, confirm later."
   enforcement: ENFORCED
   enforcement_evidence: 'regime.classify_regime reads it through regime.policy(); an invalid value is refused (T-1161 tests).'
   decided_by: ARCHITECT
@@ -3894,6 +4323,12 @@ settings:
   range: percent / timeframe
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: partial
+    why: "Market-context labels from option positioning (wall proximity, position hint, writer dominance). Display only; they feed the PCR and positioning work of the edge search."
+    next: "Close on the edge study's stored positioning result or run the wall-proximity forward test."
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -3919,6 +4354,12 @@ settings:
   range: scores
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: partial
+    why: "Market-context labels from option positioning (wall proximity, position hint, writer dominance). Display only; they feed the PCR and positioning work of the edge search."
+    next: "Close on the edge study's stored positioning result or run the wall-proximity forward test."
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -3936,6 +4377,12 @@ settings:
   range: percent
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: partial
+    why: "Market-context labels from option positioning (wall proximity, position hint, writer dominance). Display only; they feed the PCR and positioning work of the edge search."
+    next: "Close on the edge study's stored positioning result or run the wall-proximity forward test."
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -3991,6 +4438,12 @@ settings:
   range: percent
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: partial
+    why: "Insight signal bands (PCR 1.2 and 0.8, direction 60 and 40, buyer and seller templates). The 18 Oct test on 2 sessions was insufficient; PCR bands belong to the edge search."
+    next: "Close on the edge study's stored PCR result; buyer and seller template rows need option paths and are separate."
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -4012,6 +4465,12 @@ settings:
   range: bands
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: partial
+    why: "Insight signal bands (PCR 1.2 and 0.8, direction 60 and 40, buyer and seller templates). The 18 Oct test on 2 sessions was insufficient; PCR bands belong to the edge search."
+    next: "Close on the edge study's stored PCR result; buyer and seller template rows need option paths and are separate."
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -4031,6 +4490,12 @@ settings:
   range: score
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: partial
+    why: "Insight signal bands (PCR 1.2 and 0.8, direction 60 and 40, buyer and seller templates). The 18 Oct test on 2 sessions was insufficient; PCR bands belong to the edge search."
+    next: "Close on the edge study's stored PCR result; buyer and seller template rows need option paths and are separate."
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -4049,6 +4514,12 @@ settings:
   range: percent
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: partial
+    why: "Insight signal bands (PCR 1.2 and 0.8, direction 60 and 40, buyer and seller templates). The 18 Oct test on 2 sessions was insufficient; PCR bands belong to the edge search."
+    next: "Close on the edge study's stored PCR result; buyer and seller template rows need option paths and are separate."
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -4068,6 +4539,12 @@ settings:
   range: percent
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: partial
+    why: "Insight signal bands (PCR 1.2 and 0.8, direction 60 and 40, buyer and seller templates). The 18 Oct test on 2 sessions was insufficient; PCR bands belong to the edge search."
+    next: "Close on the edge study's stored PCR result; buyer and seller template rows need option paths and are separate."
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -4088,6 +4565,12 @@ settings:
   range: steps / percent
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: partial
+    why: "Insight signal bands (PCR 1.2 and 0.8, direction 60 and 40, buyer and seller templates). The 18 Oct test on 2 sessions was insufficient; PCR bands belong to the edge search."
+    next: "Close on the edge study's stored PCR result; buyer and seller template rows need option paths and are separate."
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -4808,7 +5291,11 @@ settings:
   unit: minutes
   range: 60-360
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): A disk-housekeeping pause before the nightly snapshot. No market meaning."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
@@ -4956,7 +5443,11 @@ settings:
   unit: minutes, worker processes, schedule anchor
   range: on_deploy true or false; quiet_minutes 0-720, quiet_workers 1-32, not_after_ist a schedule anchor before the day hold
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): When a deploy's backtest rebuild runs (quiet minutes, workers, cut-off hour). Scheduling of a job, no market meaning."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   note: 'on_deploy false: the owner request of 19 Nov 2026, interim until the rule for one rebuild a day or every 2 days, when data changes, is built (UNCALIBRATED). The rest, lead default 17 Nov 2026, awaiting the owner: 2 hours without a deploy, 4 workers (about a third of backtest.yaml parallel.max_workers), cut-off 3 hours before the open. Not measured: check the first nights that a quiet rebuild ends before the cut-off.'
   enforcement: ENFORCED
   enforcement_evidence: core/jobs/jobs.py _rebuild_schedule validates it; core/jobs/loop.py rebuild_plan decides the start; backtest.core.stale_check.rebuild_on_deploy is read by stale_check --rebuild and backtest.core.run_wait.skip_version_recompute (tests core/jobs/tests/test_owner_19nov_rebuild_switch.py).
@@ -7518,6 +8009,12 @@ settings:
   range: 'top_n 1-50; near_atr 0-2; narrow_range_sessions 2-20; high52_within_pct 0-20; stretched_flag_from_ema20_pct 1-50; scores >= 0; provisional.bar_minutes 1-15; provisional.min_read_share 0-1; provisional.hold_rule sessions 1-10'
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "Size and daily cut-offs of tomorrow's watchlist. Each list records which picks became ideas the next session and how they ended; that record is the measurement."
+    next: "Read the watchlist record at 40 sessions."
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/tomorrow_watchlist.py: display only; no gate, sizing or order path reads it.'
   decided_by: ARCHITECT
@@ -7562,7 +8059,11 @@ settings:
   unit: block
   range: see keys
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): The pass mark of an internal data-parity check between two bar sources. It labels a data source, no market claim."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Ask your developer or assistant; the verdict only informs the owner''s decision on data.option_bars_source and changes nothing by itself.'
@@ -7634,6 +8135,12 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: partial
+    why: "Picks: how near a pick must be, the weights of selection and the regime context. Ranking inputs."
+    next: "Rank-correlation of the pick score with the next-session net R on the stored picks; weights by walk-forward."
   enforcement: ADVISORY
   enforcement_evidence: 'Picks ranking context only (D-005: no decision value).'
   decided_by: ARCHITECT
@@ -7741,7 +8248,11 @@ settings:
   unit: block
   range: 'bootstrap_reps >= min_reps >= 1; seed any integer; mean_block auto or a number >= 1; 0 < alpha < 1; 0 < fdr_q < 1; max_seconds > 0; min_sessions >= 3'
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): Statistics method settings of the research library's whole-search correction (bootstrap repetitions, seed, level), each fixed by a cited method (White 2000 and later). A convention, not a market value."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ADVISORY
   enforcement_evidence: 'core/backtest/research_rules.py whole_search -> each line''s evidence_tier, by_q, spa_t, beats_search labels and latest.json search_correction; never read by the grade (tier), an idea, a gate or an alert (D-013, D-014).'
   decided_by: ARCHITECT
@@ -7767,6 +8278,12 @@ settings:
   range: 'vix_edges ascending; k >= 0; h > 0; min_bucket_days and min_dev_days >= 2'
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "The decay monitor's CUSUM settings (volatility buckets, k, h). Chosen by the lead, not measured on this data."
+    next: "Same false-alarm and delay study as the family ladder (study c2)."
   enforcement: ADVISORY
   enforcement_evidence: 'core/backtest/research/decay.py run -> decay.json (research_rules folder) and the strategy_decay_warning log line; read only by the Backtest research rules row label (research_rules.view). Never read by a grade, an idea, a gate or an alert (D-013).'
   decided_by: ARCHITECT
@@ -7823,6 +8340,12 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "How the backtest labels an outcome (ambiguous bars, noise level, horizon, partial and runner exits). It decides every verdict."
+    next: "Sensitivity of the family verdicts to horizon 1, 2, 3 sessions and noise 0.25 to 1 R on the stored trades."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -8043,6 +8566,12 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "Settings of the modelled option price (volatility multiplier, floor and cap) and the booking floor under every backtest verdict. The 6 Nov benchmark against 1,191 real option trades measured a gap of Rs 180 a trade; no pre-registered fit exists."
+    next: "Study on real NSE daily option closes (fo_eod layer, 2025 on): model price minus real close by multiplier; choose by walk-forward."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -8201,6 +8730,12 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "Settings of the modelled option price (volatility multiplier, floor and cap) and the booking floor under every backtest verdict. The 6 Nov benchmark against 1,191 real option trades measured a gap of Rs 180 a trade; no pre-registered fit exists."
+    next: "Study on real NSE daily option closes (fo_eod layer, 2025 on): model price minus real close by multiplier; choose by walk-forward."
   enforcement: ENFORCED
   enforcement_evidence: 'ideas/ideas/type_lifecycle.py _haircut (from each MODELLED row''s upper_bound.benchmark, backtest/model_bound.py; T-3365 row_haircut here: an optional by_row FAMILY|SIDE block from backtest.tools.haircut_split; a MEASURED row above the pooled figure is cut by its own, a THIN, missing or lower row keeps the pooled one) -> ideas/ideas/card_readiness.py type_proof'
   decided_by: ARCHITECT
@@ -8255,6 +8790,12 @@ settings:
   range: 1-1000 ticks
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "Settings of the modelled option price (volatility multiplier, floor and cap) and the booking floor under every backtest verdict. The 6 Nov benchmark against 1,191 real option trades measured a gap of Rs 180 a trade; no pre-registered fit exists."
+    next: "Study on real NSE daily option closes (fo_eod layer, 2025 on): model price minus real close by multiplier; choose by walk-forward."
   enforcement: ENFORCED
   enforcement_evidence: 'backtest/core/engine.py booking_refusal / book: every MODELLED, REAL_OPTION and EQUITY trade row passes it before it is stored; Context.booking reads engine.booking.'
   decided_by: ARCHITECT
@@ -8354,6 +8895,10 @@ settings:
   range: true | false
   risk_class: SAFETY_LIMIT
   status: UNVALIDATED
+  calibration:
+    class: SAFETY
+    state: EFFECT_DOCUMENTED
+    why: "A mode switch of the safety design (observe, rules on, test mode off): no value to fit. The effect is fixed by code and pinned by tests (observe means no signal becomes an order; test mode can never be forced on)."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -8870,6 +9415,12 @@ settings:
   range: 'enabled true or false; agree_margin_pct between 0 and 50 (percentage points); explainer owner, off or all'
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "The badge agreeing or not with the numbers (5-point margin). Small data, retrained weekly."
+    next: "Re-fit at 40 development sessions with a pre-registered margin grid."
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/alerts/second_opinion.py views (the badge) and ideas/desk_view.py rank (the tie-break); no gate, alert, sound or approval reads it.'
   decided_by: USER
@@ -8896,7 +9447,11 @@ settings:
   unit: block
   range: 'window_seconds > 0; rings_per_window >= 0; shown_last_from HH:MM or a session anchor; low_cost_half_spread_pct > 0; rank_weights numbers'
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): How loudly new ideas arrive (rings per window). Pacing of notifications chosen by the owner (6 Nov 2026, every idea notifies); it never decides which idea exists."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -8924,6 +9479,12 @@ settings:
   range: 'counts >= 1; min_stress_coverage 0-1; max_worst_day_share 0-1; proven.min_t > 0'
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "Which paper setups qualify for the priority list (40 sessions, 30 trades, stress cover). On the first night no setup qualified."
+    next: "The paper record grows by itself; read the list nightly as it already does."
   enforcement: ADVISORY
   enforcement_evidence: 'Orders, labels and rings alerts only (ideas/ideas/priority_list.py, desk_view.rank, alerts-fx applyFlow); it never raises an alert, passes a quality or approval check, sizes or places anything.'
   decided_by: ARCHITECT
@@ -8994,6 +9555,12 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  calibration:
+    class: SOURCE
+    state: SOURCE_DUE
+    data: exists
+    why: "The library maps idea families to published strategy classes; the citations were never re-verified (citation_verified false)."
+    next: "Verify each citation (DOI, title, year) against Crossref and set citation_verified per entry."
   enforcement: ADVISORY
   enforcement_evidence: Family labels and status for evidence and picks display; the gate they feed is advisory.
   decided_by: ARCHITECT
@@ -9058,6 +9625,12 @@ settings:
   range: weights
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: partial
+    why: "Insight signal bands (PCR 1.2 and 0.8, direction 60 and 40, buyer and seller templates). The 18 Oct test on 2 sessions was insufficient; PCR bands belong to the edge search."
+    next: "Close on the edge study's stored PCR result; buyer and seller template rows need option paths and are separate."
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -9197,6 +9770,12 @@ settings:
   range: scores / ratio
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: partial
+    why: "Insight signal bands (PCR 1.2 and 0.8, direction 60 and 40, buyer and seller templates). The 18 Oct test on 2 sessions was insufficient; PCR bands belong to the edge search."
+    next: "Close on the edge study's stored PCR result; buyer and seller template rows need option paths and are separate."
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -9440,6 +10019,12 @@ settings:
   range: 'pick_candle_minutes 1-60; max_retry_closes 1-10; quote_max_age_s 1-120; max_half_spread_pct 0.05-10 and 2 x it at most risk.yaml option_quality.max_bid_ask_spread_percent; min_oi_lots 0-100000 and at least risk.yaml option_quality.min_option_oi; min_volume_lots 0-100000 and at least risk.yaml option_quality.min_option_volume; order_lots a whole number 1-100; min_minutes_left 0-120; delays 1-120 s; qualification: components and required from adx supertrend breakout ema fisher edge market; min_agree 0 to the number listed; adx_min 0-100; periods 2-50; max_alerts_per_session 1-1000; max_alerts_per_close 1-1000; regime_bars 50-2000 closed 5-minute bars; scanner_feed true or false'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "The options alert lane's checks and qualification. They were picked by a tuning loop from thousands of candidates on 14 recorded days, so those days cannot confirm them (in-sample)."
+    next: "Forward sessions after 17 Nov 2026 as the confirmation span; read once at 40 forward sessions."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
@@ -9457,6 +10042,12 @@ settings:
   range: 'enabled true/false; maturity experimental / shadow-validated / approved; mode alert / paper (absent: alert); candle_minutes 5; start_after_minutes 0-120; opening_range_minutes 1-60; levels some of previous_day session opening_range n_day; n_day 2-250; min_range_x and min_volume_x 1-50; baseline_sessions 1-20; min_baseline_candles 3-2000; max_close_pct_of_range 0-100; min_rs_pct 0-50; market_wide_names 1-1000; market_wide_keep 1-50; max_per_close 1-50; max_per_session 1-200; retries 0-1; band_flat_minutes 1-30; contract expiry nearest/next, strike atm/itm/first_otm/otm, steps 0-5'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "The options alert lane's checks and qualification. They were picked by a tuning loop from thousands of candidates on 14 recorded days, so those days cannot confirm them (in-sample)."
+    next: "Forward sessions after 17 Nov 2026 as the confirmation span; read once at 40 forward sessions."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change; the owner decides.'
@@ -9474,6 +10065,12 @@ settings:
   range: 'enabled true/false; maturity experimental / shadow-validated / approved; mode alert / paper (absent: paper); candle_minutes 5; start_after_minutes 0-120; opening_range_minutes 5-60; levels some of session opening_range swing; swing_closes 2-50; min_range_x 1-20; bucket_minutes 5-60; baseline_sessions 1-20; min_baseline_candles 1-500; max_close_pct_of_range 0-100; trend_minutes 5-60; trend_warm_days 1-30; trend_adx_period 2-50; trend_adx_min 0-100; trend_di_gap 0-100; trend_needs_rising_adx true/false; trend_ema_fast 2-100 below trend_ema_slow 3-200; reversal_classes a list of engulfing outside; rearm_minutes 0-240; max_per_side_session 1-20; retries 0-3; contract expiry nearest, strike atm (steps 0) or itm (steps 1)'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "The options alert lane's checks and qualification. They were picked by a tuning loop from thousands of candidates on 14 recorded days, so those days cannot confirm them (in-sample)."
+    next: "Forward sessions after 17 Nov 2026 as the confirmation span; read once at 40 forward sessions."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change; the owner decides.'
@@ -9528,6 +10125,12 @@ settings:
   range: 'uptrend, sideways and downtrend each: off, or components / required (from adx supertrend breakout ema fisher edge market), min_agree, adx_min 0-100, min_di_gap 0-100'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "The options alert lane's checks and qualification. They were picked by a tuning loop from thousands of candidates on 14 recorded days, so those days cannot confirm them (in-sample)."
+    next: "Forward sessions after 17 Nov 2026 as the confirmation span; read once at 40 forward sessions."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
@@ -9545,6 +10148,12 @@ settings:
   range: 'a whole number 0-20'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: not_recorded
+    why: "Lane execution slippage (1 tick) and re-check rules: first guesses, no measured lane fill yet."
+    next: "Measure from the lane's own paper fills versus the quoted side."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Ask your developer or assistant to make the change.'
@@ -9562,6 +10171,12 @@ settings:
   range: 'enabled true/false; min_premium 0-10000 Rs; max_tick_pct 0.01-100 %; max_half_spread_pct 0.05-10 %; min_oi_lots 0-1000000; each null = not judged'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "The options alert lane's checks and qualification. They were picked by a tuning loop from thousands of candidates on 14 recorded days, so those days cannot confirm them (in-sample)."
+    next: "Forward sessions after 17 Nov 2026 as the confirmation span; read once at 40 forward sessions."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change; the owner switches it on.'
@@ -9579,6 +10194,12 @@ settings:
   range: 'a whole number 1-50, or absent (no cap)'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "The options alert lane's checks and qualification. They were picked by a tuning loop from thousands of candidates on 14 recorded days, so those days cannot confirm them (in-sample)."
+    next: "Forward sessions after 17 Nov 2026 as the confirmation span; read once at 40 forward sessions."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change; the owner decides.'
@@ -9596,6 +10217,12 @@ settings:
   range: 'close or plan'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "The options alert lane's checks and qualification. They were picked by a tuning loop from thousands of candidates on 14 recorded days, so those days cannot confirm them (in-sample)."
+    next: "Forward sessions after 17 Nov 2026 as the confirmation span; read once at 40 forward sessions."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change; the owner decides.'
@@ -9615,6 +10242,12 @@ settings:
   range: 'exit_closes a whole number 1-10, ready_margin_pct 0-5 (invalid or missing: every sent lane alert shows its signal as not re-checked)'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: not_recorded
+    why: "Lane execution slippage (1 tick) and re-check rules: first guesses, no measured lane fill yet."
+    next: "Measure from the lane's own paper fills versus the quoted side."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Ask your developer or assistant to make the change; the owner decides.'
@@ -9630,7 +10263,11 @@ settings:
   unit: block
   range: 'per entry: enabled true/false; maturity experimental / shadow-validated / approved; version 1+; timeframe 1-60 min; thresholds as checked in ideas/ideas/option_lane/scenarios/registry.py (an invalid entry makes only that scenario unavailable, refused with the reason)'
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): The registry of lane experiments, every new one switched off until it has its own record. A list of experiments, not a threshold."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change; the owner switches each scenario on.'
@@ -9650,6 +10287,12 @@ settings:
   range: percent / seconds
   risk_class: SAFETY_LIMIT
   status: UNCALIBRATED
+  calibration:
+    class: SAFETY
+    state: NEEDS_DATA
+    data: partial
+    why: "How far the live price may drift from the card and how old the quote may be at approval (fail-closed). The drift effect needs quote-at-approval records beside the outcome; the 6 Nov study had 14 sessions."
+    next: "Re-run the pre-registered chase study once 40 sessions of option quote tape exist (about mid-December 2026)."
   enforcement: ENFORCED
   enforcement_evidence: quote_vs_levels check (ideas/ideas/risk_gate.py, non-overridable) fed by the approval quote in ideas/router/card_annotation.py annotate_gate.
   decided_by: ARCHITECT
@@ -9755,6 +10398,12 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "Signal engine indicator periods (EMA 9, 21, 44, 200; RSI 14; ATR 14), universe and scanner cut-offs. Strategy evaluation is observe-only."
+    next: "The EMA 44 variants study (T-3569) and the oscillator rows of the research library cover the periods; link their records."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -9792,6 +10441,12 @@ settings:
   range: see keys
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "Signal engine indicator periods (EMA 9, 21, 44, 200; RSI 14; ATR 14), universe and scanner cut-offs. Strategy evaluation is observe-only."
+    next: "The EMA 44 variants study (T-3569) and the oscillator rows of the research library cover the periods; link their records."
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -9839,6 +10494,12 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: partial
+    why: "Picks: how near a pick must be, the weights of selection and the regime context. Ranking inputs."
+    next: "Rank-correlation of the pick score with the next-session net R on the stored picks; weights by walk-forward."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -9877,6 +10538,12 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: partial
+    why: "Picks: how near a pick must be, the weights of selection and the regime context. Ranking inputs."
+    next: "Rank-correlation of the pick score with the next-session net R on the stored picks; weights by walk-forward."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -10241,7 +10908,11 @@ settings:
   unit: sessions
   range: whole sessions >= 1; ranges in order without gaps
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): Names of the holding-period bands a stock idea is labelled with (intraday, swing...). A labelling scheme, no threshold of a trade decision."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/ideas/equity_tenure.py stamp, called from ideas/ideas/idea_commit.py (a label on the NEW_IDEA event).'
   decided_by: ARCHITECT
@@ -10259,7 +10930,11 @@ settings:
   unit: percent
   range: '> 0'
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): A data-quality rule that marks a candle suspect (a jump that is not confirmed by the next bars). It judges the feed, not the market; its measurement on the 4 Nov copy is in the note."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ENFORCED
   enforcement_evidence: 'data_quality/validate.py MAX_JUMP_PCT (split_valid and candle_quality default), used by split_valid in backtest/tools/fetch_minute_history.py (minute archive) and backtest/core/data.py valid_candles (every stock / index series the backtest reads, T-2799) for STOCK and INDEX bars.'
   decided_by: ARCHITECT
@@ -10281,7 +10956,11 @@ settings:
   unit: bars
   range: '>= 1'
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): A data-quality rule that marks a candle suspect (a jump that is not confirmed by the next bars). It judges the feed, not the market; its measurement on the 4 Nov copy is in the note."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ENFORCED
   enforcement_evidence: 'data_quality/validate.py CONFIRM_BARS (split_valid default); the same callers as data.candle_max_jump_pct.'
   decided_by: ARCHITECT
@@ -10303,6 +10982,12 @@ settings:
   range: rate 0-0.2; IV percent 1-200
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: SOURCE
+    state: SOURCE_DUE
+    data: exists
+    why: "risk_free_rate 0.0552 is an RBI value (open mismatch T-1255) and the IV sanity range is a design bound."
+    next: "Cite the RBI 91-day treasury bill cut-off or the policy repo rate with retrieved date, and settle the mismatch."
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -10343,6 +11028,12 @@ settings:
   range: delta 0-1; percentile 0-100
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: partial
+    why: "Warning flags of the option guide (delta below 0.2 or above 0.7, volatility percentile above 80). Flags only; nothing selects a contract."
+    next: "Net R of the stored option trades by delta and volatility percentile band once the trades carry delta."
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -10522,6 +11213,12 @@ settings:
   range: 1-60
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: exists
+    why: "The early-exit warnings (underlying invalidation, VWAP and EMA reclaim, momentum reversal, index alignment, near stop, opening quiet). The exit study of the edge search covers them."
+    next: "Close on the edge study's stored exit result for each warning, with its n."
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -10590,6 +11287,12 @@ settings:
   range: enabled
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: exists
+    why: "The early-exit warnings (underlying invalidation, VWAP and EMA reclaim, momentum reversal, index alignment, near stop, opening quiet). The exit study of the edge search covers them."
+    next: "Close on the edge study's stored exit result for each warning, with its n."
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -10607,6 +11310,12 @@ settings:
   range: period, bars
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: exists
+    why: "The early-exit warnings (underlying invalidation, VWAP and EMA reclaim, momentum reversal, index alignment, near stop, opening quiet). The exit study of the edge search covers them."
+    next: "Close on the edge study's stored exit result for each warning, with its n."
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -10624,6 +11333,12 @@ settings:
   range: bars, ratio
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: exists
+    why: "The early-exit warnings (underlying invalidation, VWAP and EMA reclaim, momentum reversal, index alignment, near stop, opening quiet). The exit study of the edge search covers them."
+    next: "Close on the edge study's stored exit result for each warning, with its n."
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -10641,6 +11356,12 @@ settings:
   range: bars
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: exists
+    why: "The early-exit warnings (underlying invalidation, VWAP and EMA reclaim, momentum reversal, index alignment, near stop, opening quiet). The exit study of the edge search covers them."
+    next: "Close on the edge study's stored exit result for each warning, with its n."
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -10675,6 +11396,12 @@ settings:
   range: percent, bars
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: exists
+    why: "The early-exit warnings (underlying invalidation, VWAP and EMA reclaim, momentum reversal, index alignment, near stop, opening quiet). The exit study of the edge search covers them."
+    next: "Close on the edge study's stored exit result for each warning, with its n."
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -10692,6 +11419,12 @@ settings:
   range: percent
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: exists
+    why: "The early-exit warnings (underlying invalidation, VWAP and EMA reclaim, momentum reversal, index alignment, near stop, opening quiet). The exit study of the edge search covers them."
+    next: "Close on the edge study's stored exit result for each warning, with its n."
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -10766,6 +11499,12 @@ settings:
   range: 'confirm_passes 1-10, confirm_seconds 0-300, spread_exit_passes 1-10, spread_ready_margin 0-0.5 (invalid or missing = these committed values: the step fails closed)'
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: partial
+    why: "How many Desk passes and seconds an alert must hold before it sounds (so it is never removed afterwards). A first guess against the 13 Nov flips."
+    next: "Count flips of recorded alerts by confirmation passes 1 to 4 from the alert events."
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -10842,6 +11581,13 @@ settings:
   range: 'names: the NSEIX list''s name column; percent > 0; minutes > 0'
   risk_class: DISPLAY
   status: UNVALIDATED
+  calibration:
+    class: SOURCE
+    state: SOURCE_DUE
+    data: exists
+    why: "NSE IFSC circular NSEIFSC/TRADE/2756 (1 Sep 2026, effective 12 Oct 2026) moves session 1 open to 05:15 and session 2 open to 16:05; the registry still holds 06:30 and 16:00. The recorded GIFT minute bars up to 6 Nov still start at 06:30, so the circular's date and the recorded bars disagree."
+    next: "Re-measure the first bar of session 1 on recorded days after 6 Nov; then set the hours from the circular (a display strip only, no gate)."
+    finding: hours_conflict
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/market_data/gift_nifty.py resolve_contract / validate_quote; it only decides whether a GIFT quote is recorded for the RESEARCH estimate, nothing is blocked.'
   decided_by: ARCHITECT
@@ -10894,6 +11640,13 @@ settings:
   range: sessions
   risk_class: DISPLAY
   status: UNVALIDATED
+  calibration:
+    class: SOURCE
+    state: SOURCE_DUE
+    data: exists
+    why: "NSE IFSC circular NSEIFSC/TRADE/2756 (1 Sep 2026, effective 12 Oct 2026) moves session 1 open to 05:15 and session 2 open to 16:05; the registry still holds 06:30 and 16:00. The recorded GIFT minute bars up to 6 Nov still start at 06:30, so the circular's date and the recorded bars disagree."
+    next: "Re-measure the first bar of session 1 on recorded days after 6 Nov; then set the hours from the circular (a display strip only, no gate)."
+    finding: hours_conflict
   enforcement: ADVISORY
   decided_by: ARCHITECT
   evidence:
@@ -10917,7 +11670,11 @@ settings:
   unit: weekday numbers
   range: 0-6
   risk_class: DISPLAY
-  status: UNVALIDATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): The weekdays a GIFT NIFTY session starts on (Monday to Friday). Display and pacing of live reads; holidays come by circular, none is held here."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/market_data/gift_nifty.py gift_hours; display and live-read pacing only, never a gate or an order.'
   decided_by: ARCHITECT
@@ -10959,6 +11716,12 @@ settings:
   range: '>= 1'
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "The pre-open gap estimate is proven after 30 sessions and ranges after 5. Only 15 sessions of GIFT quotes exist."
+    next: "The GIFT estimate record grows daily; re-read at 30 sessions."
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/market_data/gift_nifty.py summarise / current_estimate; labels and display only, never a gate or an order.'
   decided_by: USER
@@ -10996,6 +11759,12 @@ settings:
   range: '>= 0'
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: partial
+    why: "Market-context labels from option positioning (wall proximity, position hint, writer dominance). Display only; they feed the PCR and positioning work of the edge search."
+    next: "Close on the edge study's stored positioning result or run the wall-proximity forward test."
   enforcement: ADVISORY
   enforcement_evidence: 'Read by market_data/signals.py walls; it only sets a label.'
   decided_by: ARCHITECT
@@ -11243,7 +12012,11 @@ settings:
   unit: calendar days
   range: positive whole number per interval
   risk_class: OPERATIONS
-  status: UNVALIDATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): A request-size bound for Kite history calls. Re-read 21 Nov 2026: Kite's historical page publishes no per-request limit, so there is no primary value to cite; the bound is kept at or below the limits Kite's own error text reports."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ENFORCED
   enforcement_evidence: 'shared/contracts/kite_history.py HISTORY_MAX_DAYS, its one reader (a missing or malformed block is an import error); ideas/tests/test_t1548_kite_history_cap.py.'
   decided_by: ARCHITECT
@@ -11279,6 +12052,12 @@ settings:
   range: 'beta > 0, band_pct [lo, hi]'
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: partial
+    why: "Gap beta of each underlying to GIFT NIFTY (beta, band, r2) fitted 5 Nov on a short span."
+    next: "Re-fit on all recorded GIFT days with a development and a later confirmation span."
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/trades/at_open.py leg_beta; only the estimate shown on the held legs, never a gate, a size or an order.'
   decided_by: ARCHITECT
@@ -11314,6 +12093,12 @@ settings:
   range: 0-0.1
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: SOURCE
+    state: SOURCE_DUE
+    data: exists
+    why: "A published number exists (NSE Indices publishes each index's dividend yield); the value 0 is a simplification no source sets."
+    next: "Cite the NSE Indices factsheet yield per index and decide whether the model uses it; the Greek effect of 0 versus about 1.3 percent is small and is shown in the study note."
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/shared/contracts/strategy_math.py load_config; a modelled value and Greek on information-only strategy figures; nothing is gated.'
   decided_by: ARCHITECT
@@ -11353,7 +12138,11 @@ settings:
   unit: block
   range: see keys
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): The what-if sizes shown on a strategy (a 1, 2 and 3 percent move, a volatility shift). A scenario grid for reading risk, not a prediction or a threshold."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/shared/contracts/strategy_math.py stress; scenario rows shown as information, nothing is gated.'
   decided_by: ARCHITECT
@@ -11376,6 +12165,12 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "Scenario gap size of an event (1.5 percent) until the measured median of past events replaces it (min 4 events)."
+    next: "Event study record (T-3611) fills with forward sessions."
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/shared/contracts/event_risk.py context through strategy_math.load_config; lines shown beside the strategy, nothing is gated.'
   decided_by: ARCHITECT
@@ -11395,6 +12190,12 @@ settings:
   range: release id to NSE industry name
   risk_class: TRADING_RULE
   status: UNVALIDATED
+  calibration:
+    class: SOURCE
+    state: SOURCE_DUE
+    data: exists
+    why: "Which industry a release moves (EIA weekly report scope) is a published fact, but not every mapped release is cited yet."
+    next: "Cite each release's own scope page (URL, title, retrieved date) in the row."
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/shared/contracts/event_risk.py moves_name / scope_inputs; applied in core/trades/strategy_workbench.py ideas_event_risk and core/ideas/ideas/strategy_ideas/live.py scope_events; lines shown as information, nothing is gated.'
   decided_by: ARCHITECT
@@ -11414,7 +12215,11 @@ settings:
   unit: block
   range: see keys
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): The day-range window of the recovery card on screen. A display window, no trading decision."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/trades/day_range.py through strategy_math.load_config; lines shown on the Trades cards, nothing is gated.'
   decided_by: ARCHITECT
@@ -11436,7 +12241,11 @@ settings:
   unit: block
   range: see keys
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): Research design of the multi-leg screen (one lot, random draws and seed, the templates, the minimum units): fixed before any result was read (pre-registration t3529). The search space is the study, not a value to fit; each row is tested by that research with a matched control."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/backtest/core/multileg.py research; NOT CERTIFIED research rows only, nothing is gated or alerted.'
   decided_by: ARCHITECT
@@ -11474,7 +12283,11 @@ settings:
   unit: block
   range: see keys
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): Research design of the multi-leg screen (one lot, random draws and seed, the templates, the minimum units): fixed before any result was read (pre-registration t3529). The search space is the study, not a value to fit; each row is tested by that research with a matched control."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/backtest/core/multileg.py research; research only.'
   decided_by: ARCHITECT
@@ -11494,6 +12307,12 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: not_recorded
+    why: "Multi-leg replay conventions (quote freshness, sync window, fill ticks, credit stop at 2 times). No recorded multi-leg fills exist to measure them."
+    next: "Record real or paper multi-leg fills per leg; calibrate after 30 packages."
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/backtest/research/package_fill.py synchronise; SIMULATED Test-a-day report rows only, nothing is gated or alerted.'
   decided_by: ARCHITECT
@@ -11514,6 +12333,12 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: not_recorded
+    why: "Multi-leg replay conventions (quote freshness, sync window, fill ticks, credit stop at 2 times). No recorded multi-leg fills exist to measure them."
+    next: "Record real or paper multi-leg fills per leg; calibrate after 30 packages."
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/backtest/research/package_fill.py fill_package; SIMULATED Test-a-day report rows only, nothing is gated or alerted.'
   decided_by: ARCHITECT
@@ -11536,6 +12361,12 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: not_recorded
+    why: "Multi-leg replay conventions (quote freshness, sync window, fill ticks, credit stop at 2 times). No recorded multi-leg fills exist to measure them."
+    next: "Record real or paper multi-leg fills per leg; calibrate after 30 packages."
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/backtest/multileg_quotes.py (the paper record and the replay); SIMULATED / PAPER rows only, nothing is gated or alerted.'
   decided_by: ARCHITECT
@@ -11555,6 +12386,12 @@ settings:
   range: above 1
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: not_recorded
+    why: "Multi-leg replay conventions (quote freshness, sync window, fill ticks, credit stop at 2 times). No recorded multi-leg fills exist to measure them."
+    next: "Record real or paper multi-leg fills per leg; calibrate after 30 packages."
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/shared/contracts/multileg_exits.py for the paper record exits (backtest.research.package_exit through backtest.multileg_quotes) and the Strategy idea card line; SIMULATED / PAPER rows only, nothing is gated or alerted.'
   decided_by: ARCHITECT
@@ -11584,6 +12421,12 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: SAFETY
+    state: DUE_STUDY
+    data: partial
+    why: "The bar a multi-leg family must clear to be certified (sessions, trades, level). Not fitted; its effect is how many families clear at other bars."
+    next: "Count families clearing 15, 20, 40 sessions and 20, 30, 60 trades on the paper record when it holds enough rows."
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/backtest/multileg_certify.py (the after-close paper ledger job); a label on the Ideas row and a gate-store certification the owner approves, never an alert block.'
   decided_by: ARCHITECT
@@ -11602,7 +12445,11 @@ settings:
   unit: units
   range: 1-1000
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): Research design of the multi-leg screen (one lot, random draws and seed, the templates, the minimum units): fixed before any result was read (pre-registration t3529). The search space is the study, not a value to fit; each row is tested by that research with a matched control."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/backtest/core/multileg.py proposals; a label on the research report only.'
   decided_by: ARCHITECT
@@ -11691,7 +12538,11 @@ settings:
   unit: block
   range: see keys
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): Research design of the multi-leg screen (one lot, random draws and seed, the templates, the minimum units): fixed before any result was read (pre-registration t3529). The search space is the study, not a value to fit; each row is tested by that research with a matched control."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/backtest/core/multileg.py (research) and core/ideas/ideas/strategy_ideas/live.py (T-3612: the Desk Strategy ideas choose their strikes with the same rules through shared/contracts/strike_rules.py; INFO alerts labelled NOT CERTIFIED, never takeable, nothing is gated).'
   decided_by: ARCHITECT
@@ -11716,7 +12567,11 @@ settings:
   unit: block
   range: see keys
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): What the strategy proposer scans (underlyings, how often). Scope and pacing; every idea it makes is labelled not certified and never alerts as takeable."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/ideas/ideas/strategy_ideas/live.py; INFO alerts and Desk labels only (D-006, D-013): nothing is gated, sized or ordered.'
   decided_by: ARCHITECT
@@ -11734,6 +12589,10 @@ settings:
   range: see keys
   risk_class: SAFETY_LIMIT
   status: UNCALIBRATED
+  calibration:
+    class: SAFETY
+    state: EFFECT_DOCUMENTED
+    why: "Forces every hedge and option-sell idea to stay Experimental, never takeable, paper only. A label rule: its effect is fixed by code and pinned by tests (experimental_ideas.takeable)."
   enforcement: ENFORCED
   enforcement_evidence: 'core/ideas/experimental_ideas.py takeable(); core/ideas/tests/test_experimental_ideas.py'
   decided_by: USER
@@ -11750,6 +12609,12 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "Experimental hedges and option sells: choices fixed before any result; paper only, never certified."
+    next: "Their paper record accumulates; certification is the study."
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/ideas/hedge_ideas.py and core/ideas/experimental_ideas.py; Ideas rows labelled Experimental / Not certified only: nothing is gated, sized or ordered.'
   decided_by: ARCHITECT
@@ -11767,6 +12632,12 @@ settings:
   range: see keys
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "Experimental hedges and option sells: choices fixed before any result; paper only, never certified."
+    next: "Their paper record accumulates; certification is the study."
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/ideas/option_sells.py and core/ideas/experimental_ideas.py; Ideas rows labelled Experimental / Not certified only: nothing is gated, sized or ordered.'
   decided_by: ARCHITECT
@@ -11801,7 +12672,11 @@ settings:
   unit: percent
   range: 0-20
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): A rounding tolerance when two reported order-book numbers are compared. Accounting arithmetic, no market claim."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ADVISORY
   enforcement_evidence: core/fundamentals/backlog.py reconcile; core/fundamentals/tests/test_store_records.py
   decided_by: ARCHITECT
@@ -12070,7 +12945,11 @@ settings:
   unit: minutes
   range: '1-240'
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): Freshness and sample-size conventions of the channel watch display (how old a post or quote may be, when a rate is called small). They only label, never decide."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ENFORCED
   enforcement_evidence: 'ai/src/aiad/channel_watch/ingest.py max_post_age_minutes; ai/tests/test_channel_watch_ingest.py'
   decided_by: ARCHITECT
@@ -12087,7 +12966,11 @@ settings:
   unit: ideas
   range: '5-1000'
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): Freshness and sample-size conventions of the channel watch display (how old a post or quote may be, when a rate is called small). They only label, never decide."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ADVISORY
   enforcement_evidence: 'ai/src/aiad/channel_watch/base_rates.py min_sample (display only, never a gate); ai/tests/test_channel_watch_base_rates.py'
   decided_by: ARCHITECT
@@ -12105,6 +12988,12 @@ settings:
   range: '0-50'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "How far above their entry a channel post still counts as takeable (a label). No channel record has been scored yet."
+    next: "Score the recorded posts by slack bucket after 30 posts per bucket."
   enforcement: ADVISORY
   enforcement_evidence: 'ai/src/aiad/channel_watch/evidence.py takeable_slack_pct (a label on a card, never a gate); ai/tests/test_channel_watch_evidence.py'
   decided_by: ARCHITECT
@@ -12121,7 +13010,11 @@ settings:
   unit: seconds
   range: '5-900'
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): Freshness and sample-size conventions of the channel watch display (how old a post or quote may be, when a rate is called small). They only label, never decide."
+  calibration:
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ENFORCED
   enforcement_evidence: 'ai/src/aiad/channel_watch/evidence.py quote_max_age_seconds; ai/tests/test_channel_watch_evidence.py'
   decided_by: ARCHITECT
@@ -12232,6 +13125,12 @@ settings:
   range: 'window 250-2500; min_returns 60-500; k 3-6; rv 10-60'
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "How jump risk is measured (500-session window, 4 standard deviations, bipower variation). Chosen from the cited method."
+    next: "Count of flagged jumps by threshold 3, 4, 5 sd on 10 years of NIFTY days against known event days."
   enforcement: ADVISORY
   enforcement_evidence: ideas/jump_risk/ (display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -12257,6 +13156,12 @@ settings:
   range: 0-2
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: partial
+    why: "Market mood parts, weights and label cut-offs (display only). The mood's own measured record, shown with n, is the calibration and starts 16 Nov 2026."
+    next: "Close on the edge study's stored result for the shared parts (positioning, volatility, breadth); the rest read the mood record at 40 sessions."
   enforcement: ADVISORY
   enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -12278,6 +13183,12 @@ settings:
   range: see keys
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: partial
+    why: "Market mood parts, weights and label cut-offs (display only). The mood's own measured record, shown with n, is the calibration and starts 16 Nov 2026."
+    next: "Close on the edge study's stored result for the shared parts (positioning, volatility, breadth); the rest read the mood record at 40 sessions."
   enforcement: ADVISORY
   enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -12304,6 +13215,12 @@ settings:
   range: see keys
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: partial
+    why: "Market mood parts, weights and label cut-offs (display only). The mood's own measured record, shown with n, is the calibration and starts 16 Nov 2026."
+    next: "Close on the edge study's stored result for the shared parts (positioning, volatility, breadth); the rest read the mood record at 40 sessions."
   enforcement: ADVISORY
   enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -12328,6 +13245,12 @@ settings:
   range: see keys
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: partial
+    why: "Market mood parts, weights and label cut-offs (display only). The mood's own measured record, shown with n, is the calibration and starts 16 Nov 2026."
+    next: "Close on the edge study's stored result for the shared parts (positioning, volatility, breadth); the rest read the mood record at 40 sessions."
   enforcement: ADVISORY
   enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -12352,6 +13275,12 @@ settings:
   range: see keys
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: partial
+    why: "Market mood parts, weights and label cut-offs (display only). The mood's own measured record, shown with n, is the calibration and starts 16 Nov 2026."
+    next: "Close on the edge study's stored result for the shared parts (positioning, volatility, breadth); the rest read the mood record at 40 sessions."
   enforcement: ADVISORY
   enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -12373,6 +13302,12 @@ settings:
   range: see keys
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: partial
+    why: "Market mood parts, weights and label cut-offs (display only). The mood's own measured record, shown with n, is the calibration and starts 16 Nov 2026."
+    next: "Close on the edge study's stored result for the shared parts (positioning, volatility, breadth); the rest read the mood record at 40 sessions."
   enforcement: ADVISORY
   enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -12402,6 +13337,12 @@ settings:
   range: see keys
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: partial
+    why: "Market mood parts, weights and label cut-offs (display only). The mood's own measured record, shown with n, is the calibration and starts 16 Nov 2026."
+    next: "Close on the edge study's stored result for the shared parts (positioning, volatility, breadth); the rest read the mood record at 40 sessions."
   enforcement: ADVISORY
   enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -12424,6 +13365,12 @@ settings:
   range: see keys
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: partial
+    why: "Market mood parts, weights and label cut-offs (display only). The mood's own measured record, shown with n, is the calibration and starts 16 Nov 2026."
+    next: "Close on the edge study's stored result for the shared parts (positioning, volatility, breadth); the rest read the mood record at 40 sessions."
   enforcement: ADVISORY
   enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -12444,6 +13391,12 @@ settings:
   range: see keys
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: AWAITING_EDGE_STUDY
+    data: partial
+    why: "Market mood parts, weights and label cut-offs (display only). The mood's own measured record, shown with n, is the calibration and starts 16 Nov 2026."
+    next: "Close on the edge study's stored result for the shared parts (positioning, volatility, breadth); the rest read the mood record at 40 sessions."
   enforcement: ADVISORY
   enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -12538,6 +13491,12 @@ settings:
   range: see keys
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "What-changed feed: detector sizes, tier weights, grading horizon. The feed grades itself against time-matched ordinary minutes; it started 19 Nov 2026."
+    next: "Read the feed's own grading record at its minimum n of 40 per detector."
   enforcement: ADVISORY
   enforcement_evidence: ideas/changes/ (feed lines and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -12562,6 +13521,12 @@ settings:
   range: see keys
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "What-changed feed: detector sizes, tier weights, grading horizon. The feed grades itself against time-matched ordinary minutes; it started 19 Nov 2026."
+    next: "Read the feed's own grading record at its minimum n of 40 per detector."
   enforcement: ADVISORY
   enforcement_evidence: ideas/changes/ (feed lines and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -12583,6 +13548,12 @@ settings:
   range: see keys
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "What-changed feed: detector sizes, tier weights, grading horizon. The feed grades itself against time-matched ordinary minutes; it started 19 Nov 2026."
+    next: "Read the feed's own grading record at its minimum n of 40 per detector."
   enforcement: ADVISORY
   enforcement_evidence: ideas/changes/ (feed lines and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -12603,6 +13574,12 @@ settings:
   range: see keys
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "What-changed feed: detector sizes, tier weights, grading horizon. The feed grades itself against time-matched ordinary minutes; it started 19 Nov 2026."
+    next: "Read the feed's own grading record at its minimum n of 40 per detector."
   enforcement: ADVISORY
   enforcement_evidence: ideas/changes/ (feed lines and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -12636,6 +13613,12 @@ settings:
   range: see keys
   risk_class: DISPLAY
   status: UNCALIBRATED
+  calibration:
+    class: MARKET
+    state: NEEDS_DATA
+    data: partial
+    why: "What-changed feed: detector sizes, tier weights, grading horizon. The feed grades itself against time-matched ordinary minutes; it started 19 Nov 2026."
+    next: "Read the feed's own grading record at its minimum n of 40 per detector."
   enforcement: ADVISORY
   enforcement_evidence: ideas/changes/ (feed lines and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT

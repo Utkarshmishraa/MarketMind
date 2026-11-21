@@ -33,7 +33,8 @@ def test_the_values_that_decide_come_first_and_each_is_named_by_its_registry_id(
     report = so.calibration_due(ROWS)
     risk = next(g for g in report["rules"] if g["rule"] == "risk")
     assert [v["id"] for v in risk["values"]] == ["a", "b"] and risk["values"][0]["decides"] is True
-    assert set(risk["values"][0]) == {"id", "label", "status", "decides"}   # slim: the rest is the row's own field under its id
+    assert set(risk["values"][0]) == {"id", "label", "status", "decides", "class", "state", "why", "next"}   # slim: the rest is the row's own field under its id
+    assert risk["values"][0]["state"] == "NOT_CLASSIFIED"   # T-4336: a row with no calibration block is still due, never dropped
     assert risk["values"][1]["decides"] is False
     assert report["rules"][0]["decides"] >= report["rules"][-1]["decides"]
 
@@ -49,4 +50,6 @@ def test_the_overview_carries_the_report_from_the_real_registry():
     registry = so.load_registry()
     rows = so.build_rows(registry, so.Files(), {})
     report = so.calibration_due(rows)
-    assert report["count"] == sum(1 for r in registry["settings"] if r.get("status") in so.CALIBRATION_STATUSES) > 0
+    due = [r for r in registry["settings"] if r.get("status") in so.CALIBRATION_STATUSES
+           and (r.get("calibration") or {}).get("state") not in so.CALIBRATION_CLOSED]
+    assert report["count"] == len(due) > 0

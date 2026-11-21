@@ -476,6 +476,75 @@ def fit_evidence_problems(fe: Any, value: Any, root: Path | None = None, status:
     return problems
 
 
+# ── the calibration record of a setting (owner, 21 Nov 2026: "everything must be studied, nothing left untested") ───────
+# A row whose status is UNCALIBRATED or UNVALIDATED carries ``calibration``: {class, state, ...}, so the report below can
+# say per CLASS what is left and why, and a row can leave the report only by a recorded study, a citation, a documented
+# effect or a justified reclassification, never by being forgotten.
+#   class  MARKET       a market or trading parameter a backtest can calibrate
+#          SAFETY       a safety or risk limit the owner chose: not fitted to profit, its EFFECT is measured or documented
+#          SOURCE       a value that comes from a primary source (exchange, SEBI, broker): needs a citation, not a backtest
+#          OPERATIONAL  no market meaning (a switch, a pace, a bound); the row is then OWNER_CHOICE with its ``choice``
+#   open states (the row stays in the report): DUE_STUDY (data exists, the study is still to run), NEEDS_DATA (the data is
+#          not captured yet: ``next`` says what to record), AWAITING_EDGE_STUDY (covered by the edge search; closes on its
+#          stored result), SOURCE_DUE (a citation is still to be added)
+#   closed states (the row leaves the report): STUDIED (a pre-registered walk-forward study is recorded: ``study`` {id,
+#          verdict, record, span, n, metric, range, date}), SOURCED (cited: the row's ``evidence``), EFFECT_DOCUMENTED (a
+#          safety switch or size unit whose effect is fixed by code and pinned by a test, said in ``why``), OPERATIONAL.
+CALIBRATION_CLASSES = ("MARKET", "SAFETY", "SOURCE", "OPERATIONAL")
+CALIBRATION_OPEN = ("DUE_STUDY", "NEEDS_DATA", "AWAITING_EDGE_STUDY", "SOURCE_DUE")
+CALIBRATION_CLOSED = ("STUDIED", "SOURCED", "EFFECT_DOCUMENTED", "OPERATIONAL")
+CALIBRATION_VERDICTS = ("KEPT", "FLAT", "CHANGE_PROPOSED", "EFFECT_MEASURED", "INSUFFICIENT")
+CALIBRATION_DATA = ("exists", "partial", "not_recorded")
+_STUDY_FIELDS = ("id", "verdict", "record", "span", "n", "metric", "range", "date")
+
+
+def calibration_problems(entry: dict, root: Path | None = None) -> list[str]:
+    """Why a row's ``calibration`` block is not valid ([] when it is). Every UNCALIBRATED / UNVALIDATED row must carry one."""
+    rid, cal, status = entry.get("id", "?"), entry.get("calibration"), entry.get("status")
+    if cal is None:
+        return [f"{rid}: {status} needs a calibration block (class, state, why, next)"] if status in CALIBRATION_STATUSES else []
+    if not isinstance(cal, dict):
+        return [f"{rid}: calibration is not a block"]
+    problems = []
+    cls, state = cal.get("class"), cal.get("state")
+    if cls not in CALIBRATION_CLASSES:
+        problems.append(f"{rid}: bad calibration class {cls}")
+    if state not in CALIBRATION_OPEN + CALIBRATION_CLOSED:
+        problems.append(f"{rid}: bad calibration state {state}")
+    if cal.get("data") not in (None,) + CALIBRATION_DATA:
+        problems.append(f"{rid}: bad calibration data {cal.get('data')}")
+    if state in CALIBRATION_OPEN:
+        if status not in CALIBRATION_STATUSES:
+            problems.append(f"{rid}: open calibration state {state} on a {status} row")
+        for key in ("why", "next", "data"):
+            if not str(cal.get(key) or "").strip():
+                problems.append(f"{rid}: open calibration state {state} needs {key}")
+        if state == "SOURCE_DUE" and cls != "SOURCE":
+            problems.append(f"{rid}: SOURCE_DUE belongs to class SOURCE")
+        if cls == "OPERATIONAL":
+            problems.append(f"{rid}: an OPERATIONAL row is never open")
+    if state == "OPERATIONAL" and (cls != "OPERATIONAL" or status != OWNER_CHOICE):
+        problems.append(f"{rid}: OPERATIONAL is class OPERATIONAL and status OWNER_CHOICE with its choice")
+    if state == "SOURCED" and not (entry.get("evidence") or str(cal.get("why") or "").strip()):
+        problems.append(f"{rid}: SOURCED needs evidence or the reading in why")
+    if state == "EFFECT_DOCUMENTED" and (cls != "SAFETY" or not str(cal.get("why") or "").strip()):
+        problems.append(f"{rid}: EFFECT_DOCUMENTED is class SAFETY and says the effect in why")
+    if state == "STUDIED":
+        study = cal.get("study")
+        if not isinstance(study, dict):
+            problems.append(f"{rid}: STUDIED needs a study block {{{', '.join(_STUDY_FIELDS)}}}")
+        else:
+            problems += [f"{rid}: study.{k} missing" for k in _STUDY_FIELDS if study.get(k) in (None, "")]
+            if study.get("verdict") not in CALIBRATION_VERDICTS:
+                problems.append(f"{rid}: bad study verdict {study.get('verdict')}")
+            if study.get("verdict") == "INSUFFICIENT":
+                problems.append(f"{rid}: an INSUFFICIENT study is NEEDS_DATA, not STUDIED")
+            record = str(study.get("record") or "")
+            if record and not (Path(root or REPO_ROOT) / record).is_file():
+                problems.append(f"{rid}: study.record {record} is not a file in the repository")
+    return problems
+
+
 def registry_problems(registry: dict, root: Path | None = None) -> list[str]:
     """Entries whose file or key does not exist, duplicate ids, missing fields, ignore rules that match nothing."""
     files, problems, seen = Files(root), [], set()
@@ -504,6 +573,7 @@ def registry_problems(registry: dict, root: Path | None = None) -> list[str]:
         if entry.get("status") == VALIDATED_BY_FIT or "fit_evidence" in entry:
             problems += [f"{rid}: {p}" for p in fit_evidence_problems(entry.get("fit_evidence"), entry.get("default"),
                                                                       root, entry.get("status"))]
+        problems += calibration_problems(entry, root)
         if entry.get("decided_by") not in ("USER", "ARCHITECT"):
             problems.append(f"{rid}: bad decided_by")
         if entry.get("enforcement") not in ENFORCEMENT_VALUES:
@@ -717,7 +787,7 @@ def build_rows(registry: dict, files: Files, environ: dict[str, str], environ_sc
                  else f"environment variable {src.get('name')}" if src.get("kind") == "env" else "not a file setting")
         row = {k: entry.get(k) for k in ("id", "group", "label", "meaning", "unit", "range", "risk_class", "status",
                                          "decided_by", "how_to_change", "note", "glance", "enforcement",
-                                         "enforcement_evidence", "runtime_override")}
+                                         "enforcement_evidence", "runtime_override", "calibration")}
         row["evidence"] = citations(entry)
         row.update({"where": where, "default": entry.get("default") if not src.get("secret") else None,
                     "value": eff.get("value"), "display": eff.get("display"), "origin": eff.get("origin"),
@@ -818,29 +888,48 @@ def _rule_of(row: dict) -> str:
     return Path(where.split(" : ", 1)[0]).stem.replace("_", " ")
 
 
+def _cal(row: dict) -> dict:
+    cal = row.get("calibration")
+    return cal if isinstance(cal, dict) else {}
+
+
 def calibration_due(rows: list[dict]) -> dict:
-    """T-3751 (1), the calibration-due report: every value whose registry status says it is not yet calibrated or not yet
-    validated against a primary source (UNCALIBRATED, UNVALIDATED), by the rule it feeds (its config file), the ones that
-    decide something first (ENFORCED trading rules and safety limits: the code acts on them), then the ones that only
-    label or order. DISPLAY AND DOCUMENTATION ONLY: nothing reads this to decide, gate, rank or size anything, and it
-    switches nothing off (improve, never switch off). A value is named by its registry id: what it feeds (the enforcement
-    evidence) is that row's field in the overview's ``settings``."""
-    due = [r for r in rows if r.get("status") in CALIBRATION_STATUSES]
+    """The calibration report (T-3751, reworked 21 Nov 2026): every value still to be calibrated, sourced or studied, by
+    CLASS (market, safety, source, operational) with its reason and next step, and what has been closed and how. A value is
+    due when its registry status is UNCALIBRATED or UNVALIDATED and its calibration state is open (or it has none). It
+    leaves the report only through a recorded study, a citation, a documented effect or a justified reclassification
+    (OWNER_CHOICE). DISPLAY AND DOCUMENTATION ONLY: nothing reads this to decide, gate, rank or size anything, and it
+    switches nothing off. A value is named by its registry id: what feeds it (the enforcement evidence) is that row's field
+    in the overview's ``settings``."""
+    due = [r for r in rows if r.get("status") in CALIBRATION_STATUSES and _cal(r).get("state") not in CALIBRATION_CLOSED]
+    closed = [r for r in rows if _cal(r).get("state") in CALIBRATION_CLOSED]
     by_rule: dict[str, list[dict]] = {}
     for r in due:
+        cal = _cal(r)
         decides = r.get("enforcement") == "ENFORCED" and r.get("risk_class") in DECIDING_CLASSES
-        # slim on purpose (the overview answers inside a 500 ms budget): what feeds it, where it lives and who decided it are
-        # the same row's fields in ``settings`` under this id
-        by_rule.setdefault(_rule_of(r), []).append({"id": r["id"], "label": r.get("label"), "status": r["status"], "decides": decides})
+        by_rule.setdefault(_rule_of(r), []).append({
+            "id": r["id"], "label": r.get("label"), "status": r["status"], "decides": decides, "class": cal.get("class"),
+            "state": cal.get("state") or "NOT_CLASSIFIED", "why": cal.get("why"), "next": cal.get("next")})
     rules = []
     for rule, values in by_rule.items():
-        values.sort(key=lambda v: (not v["decides"], v["status"] != "UNCALIBRATED", str(v["label"] or v["id"])))
+        values.sort(key=lambda v: (not v["decides"], str(v["class"]), str(v["label"] or v["id"])))
         rules.append({"rule": rule, "count": len(values), "decides": sum(1 for v in values if v["decides"]),
                       "uncalibrated": sum(1 for v in values if v["status"] == "UNCALIBRATED"), "values": values})
     rules.sort(key=lambda g: (-g["decides"], -g["count"], g["rule"]))
+
+    def tally(items: list[dict], key) -> dict[str, int]:
+        out: dict[str, int] = {}
+        for r in items:
+            out[key(r)] = out.get(key(r), 0) + 1
+        return dict(sorted(out.items()))
     return {"count": len(due), "decides": sum(g["decides"] for g in rules), "of": len(rows), "rules": rules,
+            "by_class": tally(due, lambda r: _cal(r).get("class") or "NOT_CLASSIFIED"),
+            "by_state": tally(due, lambda r: _cal(r).get("state") or "NOT_CLASSIFIED"),
+            "closed": {"count": len(closed), "by_state": tally(closed, lambda r: _cal(r)["state"]),
+                       "by_class": tally(closed, lambda r: _cal(r)["class"])},
             "basis": "A value is due when the registry marks it UNCALIBRATED (no study fixed it) or UNVALIDATED (no primary "
-                     "source cited). 'Decides' = the code acts on it as a trading rule or safety limit.",
+                     "source cited) and no recorded study, citation, documented effect or justified reclassification closes it. "
+                     "'Decides' = the code acts on it as a trading rule or safety limit.",
             "not_this": "A report, never a gate: it changes no value and switches no rule off."}
 
 
