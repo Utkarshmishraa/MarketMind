@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `5eb40364` | 20 Nov 05:58 IST | deploy/gate of 5eb40364, check passed |
-| broker | `5eb40364` | 20 Nov 05:58 IST | deploy/gate of 5eb40364, check passed |
-| collector | `5eb40364` | 20 Nov 05:59 IST | deploy collector 5eb40364, check passed |
-| ideas | `5eb40364` | 20 Nov 05:58 IST | deploy/gate of 5eb40364, check passed |
-| jobs | `5eb40364` | 20 Nov 05:58 IST | deploy/gate of 5eb40364, check passed |
-| market-data | `5eb40364` | 20 Nov 05:58 IST | deploy/gate of 5eb40364, check passed |
-| trades | `5eb40364` | 20 Nov 05:58 IST | deploy/gate of 5eb40364, check passed |
-| web | `5eb40364` | 20 Nov 05:58 IST | deploy/gate of 5eb40364, check passed |
+| ai | `46348dc0` | 20 Nov 07:00 IST | deploy/gate of 46348dc0, check passed |
+| broker | `46348dc0` | 20 Nov 07:00 IST | deploy/gate of 46348dc0, check passed |
+| collector | `46348dc0` | 20 Nov 07:01 IST | deploy collector 46348dc0, check passed |
+| ideas | `46348dc0` | 20 Nov 07:00 IST | deploy/gate of 46348dc0, check passed |
+| jobs | `46348dc0` | 20 Nov 07:00 IST | deploy/gate of 46348dc0, check passed |
+| market-data | `46348dc0` | 20 Nov 07:00 IST | deploy/gate of 46348dc0, check passed |
+| trades | `46348dc0` | 20 Nov 07:00 IST | deploy/gate of 46348dc0, check passed |
+| web | `46348dc0` | 20 Nov 07:00 IST | deploy/gate of 46348dc0, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 20 Nov 07:01 IST · `46348dc0` · collector deployed, check passed · collector at 46348dc0; no ticket names this commit
+- 20 Nov 07:00 IST · `46348dc0` · deployed, check passed · every service at 46348dc0; no ticket names this commit
 - 20 Nov 05:59 IST · `5eb40364` · collector deployed, check passed · collector at 5eb40364; no ticket names this commit
 - 20 Nov 05:58 IST · `5eb40364` · deployed, check passed · T-3031, T-3742, T-3973, T-3994, T-4192
 - 20 Nov 05:28 IST · `fe1f1003` · collector deployed, check passed · collector at fe1f1003; no ticket names this commit
-- 20 Nov 05:27 IST · `fe1f1003` · deployed, check passed · every service at fe1f1003; no ticket names this commit
-- 20 Nov 04:04 IST · `5d497766` · collector deployed, check passed · collector at 5d497766; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (95):
+**Open P0/P1 tickets** (96):
 
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
 - T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
@@ -53,7 +53,7 @@
 - T-3753 P1 (in review): Owner hand-over: one current runbook page, local development from VS Code on replay data, an architecture wal…
 - T-3755 P1 (in review): What changed: a live feed of what moved for your positions, then your watch names, then the market, each line…
 - T-3756 P1 (in review): Position co-pilot: for every open position the plan, what would invalidate it, distance to stop and target in…
-- … and 70 more (Development page)
+- … and 71 more (Development page)
 
 **Waits on the owner** (9; the Development page's Needs you rule):
 
