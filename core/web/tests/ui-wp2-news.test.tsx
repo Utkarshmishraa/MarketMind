@@ -23,6 +23,19 @@ const toolbar = (extra = {}) => renderToStaticMarkup(<NewsToolbar windowHours={7
   count="120 shown · 120 of 1621 stories loaded from 1726 reports" onRefresh={noop} refreshing={false} refreshDisabled={false} onMore={noop} moreLabel="Load more"
   moreDisabled={false} error="" {...extra} />);
 
+describe('T-4312: a snippet that only repeats the headline is no summary', () => {
+  it('the headline again, with a label or outlet beside it, reads as headline only; a real summary stays', () => {
+    const same = story('a', 'Change in Director(s)', {description: 'Filing: Change in Director(s)'});
+    expect(same.summary).toBe('');
+    expect(same.headlineOnly).toBe(true);
+    const wire = story('b', 'Japanese investors sought $9.4 billion of shares in Anthropic IPO, sources say', {description: 'Japanese investors sought $9.4 billion of shares in Anthropic IPO, sources say - Mint'});
+    expect(wire.headlineOnly).toBe(true);
+    const real = story('c', 'Reliance rises', {description: 'Reliance rises after the retail arm reported a 12% profit gain on the quarter, brokers lifted targets.'});
+    expect(real.summary).toMatch(/^Reliance rises after the retail arm/);
+    expect(real.headlineOnly).toBe(false);
+  });
+});
+
 describe('News › India: market-wide stories by kind (N1)', () => {
   it('one card per kind in a fixed order; a story from abroad is Global; unmarked stories stay Market-wide', () => {
     const list = [story('a', 'Rates held', marks('MACRO')), story('b', 'SEBI circular', marks('REGULATORY')), story('c', 'Fed cuts', {region: 'US'}),

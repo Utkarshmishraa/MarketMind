@@ -122,9 +122,23 @@ export function capturedText(ingestedAt: unknown, publishedAt: unknown): string 
 const WIRE_SLUG = /^[A-Z][A-Z0-9-]*\/[A-Z0-9-]*:\s*(?:[A-Z0-9][A-Z0-9 &.]*?-(?=[A-Z][a-z]))?/;   // the wire's "/" marks it
 export const unwire = (text: string): string => String(text || '').replace(WIRE_SLUG, '').trim();
 
+/** T-4312 (live review 20 Nov 2026: 'From NSE corporate announcements: Filing: Change in Director(s)' under the headline
+ *  'Change in Director(s)'): a snippet that only says the headline again (up to a short label or outlet beside it) is no
+ *  summary, so the story reads as headline only. */
+const REPEAT_REST = 20;
+const squash = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '');
+export function repeatsTitle(summary: string, title: string): boolean {
+  const a = squash(summary), b = squash(title);
+  if (!a) return true;
+  if (!b) return false;
+  if (b.includes(a)) return true;
+  return a.includes(b) && a.replace(b, '').length <= REPEAT_REST;
+}
+
 export function mapStory(raw: NewsStory, now = Date.now()): StoryView {
   const item = raw as Item;
-  const summary = unwire(String(item.description || '').replace(/^No summary (was )?provided by (the )?source\.?$/, '').trim());
+  const shown = unwire(String(item.description || '').replace(/^No summary (was )?provided by (the )?source\.?$/, '').trim());
+  const summary = repeatsTitle(shown, unwire(item.title || '')) ? '' : shown;
   const reports = Array.isArray(item.reports) ? item.reports : [];
   return {
     key: storyKey(item),
