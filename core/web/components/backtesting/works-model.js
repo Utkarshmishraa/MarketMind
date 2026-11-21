@@ -110,7 +110,7 @@ export function edgeModel(es) {
   const c = es.counts || {};
   const groups = es.groups.map(g => ({code: g.code, title: g.title, count: g.count, items: (g.items || []).map(i => ({key: i.key, name: plainLine(i.name || i.key),
     conclusion: i.conclusion, why: i.why, real: realLine(i.real)}))}));
-  const lists = [['forward', 'To forward paper trade from Monday', es.forward], ['weakest', 'The weakest assumptions', es.weakest],
+  const lists = [['notdone', 'Not done yet', es.not_done], ['forward', 'To forward paper trade from Monday', es.forward], ['weakest', 'The weakest assumptions', es.weakest],
     ['owner', 'What you decide', es.owner_decides], ['collector', 'What the collector should start recording', es.collector]]
     .filter(([, , rows]) => Array.isArray(rows) && rows.length).map(([code, title, rows]) => ({code, title, rows}));
   return {label: es.label, asOf: es.as_of || '', headline: `${count(c.on_the_list)} rules and idea types were run through the search.`, groups, lists, real: es.real_run || null};

@@ -28,7 +28,7 @@ const EDGE = {schema: 'edge_search/1', label: 'RESEARCH / PAPER / SIMULATED · N
     {code: 'NOT_READABLE', title: 'Positive on model prices, too few real trades to read', count: 1, items: [item('MY_STRONG_RUNNING_TREND|signal', 'Strong running trend', 'waiting for more results')]},
     {code: 'NO_EDGE', title: 'No edge found', count: 1, items: [item('INTRADAY_44EMA_PULLBACK|CE|MODELLED', '44 EMA pullback calls', 'rejected', {why: 'forward record contradicts it'})]}],
   forward: ['Late-day index calls: paper only, from Monday'], weakest: ['26 recorded sessions, one rising market'], owner_decides: ['Whether to keep the six lane scenarios on as paper only'],
-  collector: ['Option open interest and volume by strike every 5 minutes']};
+  collector: ['Option open interest and volume by strike every 5 minutes'], not_done: ['The run on real recorded prices has not been done']};
 const READ = {tab: 'works', parts: {works: {state: 'OK'}}, works: {state: 'OK', label: 'RESEARCH / PAPER / SIMULATED · NOT CERTIFIED.', tiers: [{code: 'CORRECTED', words: 'Passes the correction'}],
   counts: {results: 1, rules: 1, positive_in_development: 1, positive_with_t_2_or_more: 1, confirmed_positive: 0, passes_correction: 1, passes_correction_and_confirmed: 0},
   rows: [ROW], used: [], edge_search: EDGE}};
@@ -56,9 +56,9 @@ describe('T-4333 the edge search on the What works so far card', () => {
 
   it('adds the lists the owner asked for', () => {
     const m = worksModel(READ);
-    expect(m.edge.lists.map(l => l.code)).toEqual(['forward', 'weakest', 'owner', 'collector']);
+    expect(m.edge.lists.map(l => l.code)).toEqual(['notdone', 'forward', 'weakest', 'owner', 'collector']);
     const html = render(worksCard({data: READ}));
-    for (const w of ['To forward paper trade from Monday', 'The weakest assumptions', 'What you decide', 'What the collector should start recording',
+    for (const w of ['Not done yet', 'The run on real recorded prices has not been done', 'To forward paper trade from Monday', 'The weakest assumptions', 'What you decide', 'What the collector should start recording',
       'Option open interest and volume by strike every 5 minutes']) expect(html).toContain(w);
   });
 

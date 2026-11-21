@@ -1,0 +1,595 @@
+{
+ "schema": "edge_search/1",
+ "label": "RESEARCH / PAPER / SIMULATED · NOT CERTIFIED. The edge search, in order. Nothing here approves, sizes or places a trade.",
+ "as_of": "21 Nov 2026 (partial: the real-price run is not done)",
+ "groups": [
+  {
+   "code": "PROVEN",
+   "title": "Proven",
+   "count": 0,
+   "items": []
+  },
+  {
+   "code": "SMALL_EDGE",
+   "title": "Small edge",
+   "count": 1,
+   "items": [
+    {
+     "key": "MY_LATE_DAY_INDEX_CALLS|signal",
+     "name": "My strategy (live): Late-day index calls",
+     "tiers": [
+      "SMALL_EDGE",
+      "CORRECTED",
+      "DEV_POSITIVE"
+     ],
+     "conclusion": "waiting for more results",
+     "why": "passes the whole-search correction and is positive in both windows; its forward record has 7 of 30 results",
+     "development": {
+      "n": 2162,
+      "mean_net_pct": 0.176,
+      "t": 6.29,
+      "win_pct": 59.5,
+      "cost_pct": 0.0202
+     },
+     "real": null
+    }
+   ]
+  },
+  {
+   "code": "TUNED_SURVIVED",
+   "title": "Tuned small edge that survived real prices",
+   "count": 0,
+   "items": []
+  },
+  {
+   "code": "REAL_POSITIVE",
+   "title": "Positive on model prices and on real prices (readable)",
+   "count": 0,
+   "items": []
+  },
+  {
+   "code": "MODEL_ONLY",
+   "title": "Positive on model prices, gone on real prices",
+   "count": 0,
+   "items": []
+  },
+  {
+   "code": "NOT_READABLE",
+   "title": "Positive on model prices, too few real trades to read",
+   "count": 18,
+   "items": [
+    {
+     "key": "MY_STRONG_RUNNING_TREND|signal",
+     "name": "My strategy (live): Strong running trend",
+     "tiers": [
+      "DEV_POSITIVE",
+      "OWNER"
+     ],
+     "conclusion": "waiting for more results",
+     "why": "t 3.89, positive in both windows; not through the correction; 18 more forward results needed",
+     "development": {
+      "n": 2360,
+      "mean_net_pct": 0.131,
+      "t": 3.89,
+      "win_pct": 48.6,
+      "cost_pct": 0.0203
+     },
+     "real": null
+    },
+    {
+     "key": "MY_INDEX_BREAKOUT_EMA_45|signal",
+     "name": "My strategy (live): Index breakout, NIFTY and BANKNIFTY, EMA 10/22, 45 min",
+     "tiers": [
+      "DEV_POSITIVE",
+      "OWNER"
+     ],
+     "conclusion": "waiting for more results",
+     "why": "t 2.92, positive in both windows; not through the correction; 30 more forward results needed",
+     "development": {
+      "n": 214,
+      "mean_net_pct": 0.164,
+      "t": 2.92,
+      "win_pct": 54.7,
+      "cost_pct": 0.0202
+     },
+     "real": null
+    },
+    {
+     "key": "TRIAL_NIFTY_ORB60|PE|MODELLED",
+     "name": "TRIAL_NIFTY_ORB60 PE",
+     "tiers": [
+      "LIVE",
+      "OWNER"
+     ],
+     "conclusion": "waiting for more results",
+     "why": "its two windows are not stored; not through the correction; 28 more forward results needed",
+     "development": {
+      "n": 336,
+      "mean_net_pct": null,
+      "t": 3.3740274119643665,
+      "win_pct": 52.67857142857143,
+      "cost_pct": null
+     },
+     "real": null
+    },
+    {
+     "key": "MY_INDEX_EMA_9_20_45_BREAKOUT|signal",
+     "name": "My strategy (live): Index breakout, EMA 9/20, 45 min, held-back test passed",
+     "tiers": [
+      "DEV_POSITIVE"
+     ],
+     "conclusion": "waiting for more results",
+     "why": "t 2.37, positive in both windows; not through the correction; 29 more forward results needed",
+     "development": {
+      "n": 306,
+      "mean_net_pct": 0.121,
+      "t": 2.37,
+      "win_pct": 55.6,
+      "cost_pct": 0.0202
+     },
+     "real": null
+    },
+    {
+     "key": "ORB_GROWW_NIFTY|REVERSAL|60",
+     "name": "NIFTY opening range (5/15/30/60 min) first breakout, retest and reversal, and Groww's three filters",
+     "tiers": [
+      "DEV_POSITIVE_WINDOWS_NOT_STORED",
+      "OWNER"
+     ],
+     "conclusion": "waiting for more results",
+     "why": "its two windows are not stored; not through the correction; 30 more forward results needed",
+     "development": {
+      "n": 331,
+      "mean_net_pct": 0.066,
+      "t": 2.86,
+      "win_pct": 55.3,
+      "cost_pct": null
+     },
+     "real": null
+    },
+    {
+     "key": "MY_OTHER_INDEX_BREAKDOWN_DEMA_45|signal",
+     "name": "My strategy (live): Other indexes breakdown, DEMA 7/11, 45 min",
+     "tiers": [
+      "DEV_POSITIVE",
+      "OWNER"
+     ],
+     "conclusion": "waiting for more results",
+     "why": "t 3.21, positive in both windows; not through the correction; 30 more forward results needed",
+     "development": {
+      "n": 379,
+      "mean_net_pct": 0.153,
+      "t": 3.21,
+      "win_pct": 55.9,
+      "cost_pct": 0.0201
+     },
+     "real": null
+    },
+    {
+     "key": "MY_BANKNIFTY_BREAKDOWN_DEMA_15|signal",
+     "name": "My strategy (live): BANKNIFTY breakdown, DEMA 10/21, 15 min",
+     "tiers": [
+      "DEV_POSITIVE",
+      "OWNER"
+     ],
+     "conclusion": "waiting for more results",
+     "why": "t 2.78, positive in both windows; not through the correction; 30 more forward results needed",
+     "development": {
+      "n": 165,
+      "mean_net_pct": 0.171,
+      "t": 2.78,
+      "win_pct": 39.4,
+      "cost_pct": 0.0201
+     },
+     "real": null
+    },
+    {
+     "key": "TRIAL_BANKNIFTY_ST30|CE|MODELLED",
+     "name": "TRIAL_BANKNIFTY_ST30 CE",
+     "tiers": [
+      "LIVE"
+     ],
+     "conclusion": "waiting for more results",
+     "why": "its two windows are not stored; not through the correction; 29 more forward results needed",
+     "development": {
+      "n": 167,
+      "mean_net_pct": null,
+      "t": 2.4131377074923948,
+      "win_pct": 55.08982035928144,
+      "cost_pct": null
+     },
+     "real": null
+    },
+    {
+     "key": "MY_NIFTY_TREND_CALLS_2_SESSIONS|signal",
+     "name": "My strategy (live): NIFTY calls, day and week trend up, monthly for 2 sessions",
+     "tiers": [
+      "DEV_POSITIVE"
+     ],
+     "conclusion": "waiting for more results",
+     "why": "t 2.07, positive in both windows; not through the correction; 30 more forward results needed",
+     "development": {
+      "n": 293,
+      "mean_net_pct": 0.147,
+      "t": 2.07,
+      "win_pct": 60.1,
+      "cost_pct": 0.0203
+     },
+     "real": null
+    },
+    {
+     "key": "MY_STOCK_BREAKDOWN_EMA_30|signal",
+     "name": "My strategy (live): Stock breakdown, EMA 11/17, 30 min",
+     "tiers": [
+      "DEV_POSITIVE"
+     ],
+     "conclusion": "waiting for more results",
+     "why": "t 2.4, positive in both windows; not through the correction; 29 more forward results needed",
+     "development": {
+      "n": 190,
+      "mean_net_pct": 0.612,
+      "t": 2.4,
+      "win_pct": 52.1,
+      "cost_pct": 0.02
+     },
+     "real": null
+    },
+    {
+     "key": "ORB_GROWW_NIFTY|RETEST|5",
+     "name": "NIFTY opening range (5/15/30/60 min) first breakout, retest and reversal, and Groww's three filters",
+     "tiers": [
+      "DEV_POSITIVE_WINDOWS_NOT_STORED"
+     ],
+     "conclusion": "waiting for more results",
+     "why": "its two windows are not stored; not through the correction; 30 more forward results needed",
+     "development": {
+      "n": 1246,
+      "mean_net_pct": 0.033,
+      "t": 2.16,
+      "win_pct": 44.8,
+      "cost_pct": null
+     },
+     "real": null
+    },
+    {
+     "key": "ORB_GROWW_NIFTY|BREAKOUT|60",
+     "name": "NIFTY opening range (5/15/30/60 min) first breakout, retest and reversal, and Groww's three filters",
+     "tiers": [
+      "DEV_POSITIVE_WINDOWS_NOT_STORED"
+     ],
+     "conclusion": "waiting for more results",
+     "why": "its two windows are not stored; not through the correction; 30 more forward results needed",
+     "development": {
+      "n": 1751,
+      "mean_net_pct": 0.032,
+      "t": 2.09,
+      "win_pct": 49.9,
+      "cost_pct": null
+     },
+     "real": null
+    },
+    {
+     "key": "RETUNE_OSC_RSI9_50_STOCKS|day|stop 1|long|RANGE",
+     "name": "Retune: RSI(9) through 50; F&O stocks, sample 1 in 4 F&O stocks; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type",
+     "tiers": [
+      "DEV_POSITIVE_WINDOWS_NOT_STORED"
+     ],
+     "conclusion": "waiting for more results",
+     "why": "its two windows are not stored; not through the correction; 30 more forward results needed",
+     "development": {
+      "n": 1259,
+      "mean_net_pct": 0.606,
+      "t": 2.42,
+      "win_pct": 38.2,
+      "cost_pct": 0.0197
+     },
+     "real": null
+    },
+    {
+     "key": "OSC_RSI_50_STOCKS|day|long|TREND_UP",
+     "name": "RSI(14) cross of 50: up (long), down (short); F&O stocks, day candles; by market type",
+     "tiers": [
+      "DEV_POSITIVE",
+      "OWNER"
+     ],
+     "conclusion": "waiting for more results",
+     "why": "t 3.13, positive in both windows; not through the correction; 30 more forward results needed",
+     "development": {
+      "n": 3362,
+      "mean_net_pct": 0.565,
+      "t": 3.13,
+      "win_pct": 52.6,
+      "cost_pct": 0.0296
+     },
+     "real": null
+    },
+    {
+     "key": "RETUNE_OSC_RSI9_50_STOCKS|day|stop 2|long|RANGE",
+     "name": "Retune: RSI(9) through 50; F&O stocks, sample 1 in 4 F&O stocks; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type",
+     "tiers": [
+      "DEV_POSITIVE_WINDOWS_NOT_STORED"
+     ],
+     "conclusion": "waiting for more results",
+     "why": "its two windows are not stored; not through the correction; 30 more forward results needed",
+     "development": {
+      "n": 1259,
+      "mean_net_pct": 0.563,
+      "t": 2.38,
+      "win_pct": 48.5,
+      "cost_pct": 0.0197
+     },
+     "real": null
+    },
+    {
+     "key": "OSC_MACD_ZERO_STOCKS|day|long|TREND_UP",
+     "name": "MACD(12,26,9) line crosses zero: up (long), down (short); F&O stocks, day candles; by market type",
+     "tiers": [
+      "DEV_POSITIVE"
+     ],
+     "conclusion": "waiting for more results",
+     "why": "t 2.61, positive in both windows; not through the correction; 30 more forward results needed",
+     "development": {
+      "n": 1171,
+      "mean_net_pct": 0.499,
+      "t": 2.61,
+      "win_pct": 51.4,
+      "cost_pct": 0.0283
+     },
+     "real": null
+    },
+    {
+     "key": "RETUNE_OSC_RSI9_50_STOCKS|day|stop none|long|RANGE",
+     "name": "Retune: RSI(9) through 50; F&O stocks, sample 1 in 4 F&O stocks; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type",
+     "tiers": [
+      "DEV_POSITIVE_WINDOWS_NOT_STORED"
+     ],
+     "conclusion": "waiting for more results",
+     "why": "its two windows are not stored; not through the correction; 30 more forward results needed",
+     "development": {
+      "n": 1259,
+      "mean_net_pct": 0.629,
+      "t": 2.28,
+      "win_pct": 51.6,
+      "cost_pct": 0.0197
+     },
+     "real": null
+    },
+    {
+     "key": "OSC_MACD8_ZERO_FAST_STOCKS|day|long|RANGE",
+     "name": "MACD(8,17,9) line crosses zero: up (long), down (short); F&O stocks, day candles; by market type. FAST TUNED VARIANT of OSC_MACD_ZERO (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)",
+     "tiers": [
+      "DEV_POSITIVE"
+     ],
+     "conclusion": "waiting for more results",
+     "why": "t 2.16, positive in both windows; not through the correction; 30 more forward results needed",
+     "development": {
+      "n": 2896,
+      "mean_net_pct": 0.439,
+      "t": 2.16,
+      "win_pct": 53.4,
+      "cost_pct": 0.0234
+     },
+     "real": null
+    }
+   ]
+  },
+  {
+   "code": "NO_EDGE",
+   "title": "No edge found",
+   "count": 10,
+   "items": [
+    {
+     "key": "OSC_RSI_30_70_STOCKS|day|short|TREND_DOWN",
+     "name": "RSI(14) re-cross: up through 30 (long), down through 70 (short); F&O stocks, day candles; by market type",
+     "tiers": [
+      "OWNER"
+     ],
+     "conclusion": "within chance",
+     "why": "clustered t 1.32 is below 2",
+     "development": {
+      "n": 163,
+      "mean_net_pct": 0.252,
+      "t": 1.32,
+      "win_pct": 47.2,
+      "cost_pct": 0.0295
+     },
+     "real": null
+    },
+    {
+     "key": "TRIAL_NIFTY_GAPDOWN_GO|PE|MODELLED",
+     "name": "TRIAL_NIFTY_GAPDOWN_GO PE",
+     "tiers": [
+      "LIVE"
+     ],
+     "conclusion": "within chance",
+     "why": "clustered t 1.06 is below 2",
+     "development": {
+      "n": 102,
+      "mean_net_pct": null,
+      "t": 1.056150413954966,
+      "win_pct": 43.13725490196079,
+      "cost_pct": null
+     },
+     "real": null
+    },
+    {
+     "key": "TRIAL_NIFTY_ORB60|CE|MODELLED",
+     "name": "TRIAL_NIFTY_ORB60 CE",
+     "tiers": [
+      "LIVE"
+     ],
+     "conclusion": "within chance",
+     "why": "clustered t 1.04 is below 2",
+     "development": {
+      "n": 268,
+      "mean_net_pct": null,
+      "t": 1.038167724753049,
+      "win_pct": 48.88059701492537,
+      "cost_pct": null
+     },
+     "real": null
+    },
+    {
+     "key": "TRIAL_BANKNIFTY_ST30|PE|MODELLED",
+     "name": "TRIAL_BANKNIFTY_ST30 PE",
+     "tiers": [
+      "LIVE"
+     ],
+     "conclusion": "within chance",
+     "why": "clustered t 0.9 is below 2",
+     "development": {
+      "n": 177,
+      "mean_net_pct": null,
+      "t": 0.9047475494240003,
+      "win_pct": 46.89265536723164,
+      "cost_pct": null
+     },
+     "real": null
+    },
+    {
+     "key": "INTRADAY_44EMA_PULLBACK|PE|MODELLED",
+     "name": "INTRADAY_44EMA_PULLBACK PE",
+     "tiers": [
+      "LIVE"
+     ],
+     "conclusion": "rejected",
+     "why": "it does not make money in development after costs",
+     "development": {
+      "n": 7953,
+      "mean_net_pct": null,
+      "t": -10.97193992935457,
+      "win_pct": 42.738589211618255,
+      "cost_pct": null
+     },
+     "real": null
+    },
+    {
+     "key": "INTRADAY_44EMA_PULLBACK|CE|MODELLED",
+     "name": "INTRADAY_44EMA_PULLBACK CE",
+     "tiers": [
+      "LIVE"
+     ],
+     "conclusion": "rejected",
+     "why": "it does not make money in development after costs",
+     "development": {
+      "n": 10420,
+      "mean_net_pct": null,
+      "t": -18.430599572322674,
+      "win_pct": 35.287907869481764,
+      "cost_pct": null
+     },
+     "real": null
+    },
+    {
+     "key": "BREAKOUT|BUY|EQUITY",
+     "name": "BREAKOUT BUY",
+     "tiers": [
+      "LIVE"
+     ],
+     "conclusion": "no record yet",
+     "why": "no development result is stored for it",
+     "development": {
+      "n": 0,
+      "mean_net_pct": null,
+      "t": null,
+      "win_pct": null,
+      "cost_pct": null
+     },
+     "real": null
+    },
+    {
+     "key": "BREAKOUT|SELL|EQUITY",
+     "name": "BREAKOUT SELL",
+     "tiers": [
+      "LIVE"
+     ],
+     "conclusion": "no record yet",
+     "why": "no development result is stored for it",
+     "development": {
+      "n": 0,
+      "mean_net_pct": null,
+      "t": null,
+      "win_pct": null,
+      "cost_pct": null
+     },
+     "real": null
+    },
+    {
+     "key": "PULLBACK|BUY|EQUITY",
+     "name": "PULLBACK BUY",
+     "tiers": [
+      "LIVE"
+     ],
+     "conclusion": "no record yet",
+     "why": "no development result is stored for it",
+     "development": {
+      "n": 0,
+      "mean_net_pct": null,
+      "t": null,
+      "win_pct": null,
+      "cost_pct": null
+     },
+     "real": null
+    },
+    {
+     "key": "PULLBACK|SELL|EQUITY",
+     "name": "PULLBACK SELL",
+     "tiers": [
+      "LIVE"
+     ],
+     "conclusion": "no record yet",
+     "why": "no development result is stored for it",
+     "development": {
+      "n": 0,
+      "mean_net_pct": null,
+      "t": null,
+      "win_pct": null,
+      "cost_pct": null
+     },
+     "real": null
+    }
+   ]
+  }
+ ],
+ "counts": {
+  "PROVEN": 0,
+  "SMALL_EDGE": 1,
+  "TUNED_SURVIVED": 0,
+  "REAL_POSITIVE": 0,
+  "MODEL_ONLY": 0,
+  "NOT_READABLE": 18,
+  "NO_EDGE": 10,
+  "on_the_list": 29
+ },
+ "real_run": null,
+ "lanes": null,
+ "not_done": [
+  "The one final run on real recorded prices has not been run: every row that is positive on model prices is listed as too few real trades to read, because none was priced yet.",
+  "Seven neighbour re-runs (the pre-registered neighbour readings of the other My strategy rows) were started and stopped unfinished: those rows stay ungraded.",
+  "The late-day tuning study is pre-registered and counted but was not run; the live rule is unchanged.",
+  "Three of the eight exit-study cells (the paper-only My strategy cells) are still not in the combined result.",
+  "The daily-bar oscillator rules and the opening-range lines were not priced on real end-of-day option closes.",
+  "The broad pre-registered search over indicators, timeframes and vehicles was not started."
+ ],
+ "forward": [
+  "Late-day index calls (the one small edge): keep its forward paper record running; it has 7 of the 30 results it needs",
+  "The six lane scenarios switched on as paper only (B2, S2B, B3, R1, R2, R3): recorded and scored, never alerted, from the first session after the change",
+  "Every row of the frozen list keeps its forward record in the nightly rule library"
+ ],
+ "weakest": [
+  "The only real option prices we hold are 26 sessions in one rising market, so a real-price result is a check, not a verdict",
+  "The later window of each My strategy lies inside the development years they were tuned on; the holdout from 30 Apr 2024 is unread",
+  "The late-day line is mostly the index's own rise overnight; the control that buys every session at the same clock is pre-registered but not run",
+  "Development figures are the underlying's move less one round trip, not an option actually bought",
+  "The channel's published results are unaudited and cover five sessions"
+ ],
+ "owner_decides": [
+  "Whether to read the pinned holdout once for the single small-edge line (the only out-of-sample test left)",
+  "Whether the six lane scenarios stay on as paper only, and whether the transition policy ever goes on",
+  "Whether the collector records option open interest and volume by strike every 5 minutes"
+ ],
+ "collector": [
+  "Option open interest and volume by strike every 5 minutes, to test an intraday put-call ratio",
+  "One-minute bars of the at-the-money strikes of every index every session, so the real-price record grows each day"
+ ]
+}
