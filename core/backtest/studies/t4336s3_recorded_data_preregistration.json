@@ -1,0 +1,28 @@
+{
+ "id": "T-4336 stage 3 study S9 (the owner's own trade journal, the alert lifecycle and the dry-run book: what the recorded data say about the advisory limits and the alert hold)",
+ "written": "2026-11-21 night, BEFORE any recorded leg, alert or dry-run order was split by any rule of this file (only the table names, their columns and row counts were read: 348 closed legs, 7,133 alerts, 101 dry-run orders)",
+ "label": "RESEARCH ONLY. A read-only measurement on the 19 Nov 2026 volume backup (the owner's journal in tracker.sqlite3, the ideas service's alerts and alert_events, the dry-run book). Nothing changes a setting; aggregates only: no order id, symbol or account is written to the result",
+ "module": "backtest.tools.calibration_records (tests core/backtest/tests/test_t4336s3_calibration_records.py)",
+ "settings_covered": ["limits.cooldown_after_stop", "limits.losses_in_a_row", "limits.flip_window_minutes (the owner's own advisory lines: they never block)", "alerts.lifecycle (confirm_passes, confirm_seconds: the 3 second hold is the owner's decision of 21 Nov 2026, its effect is measured here)", "trades.dry_run_max_pacing_seconds and trades.dry_run_limit_buffer_pct (what the dry-run book recorded)"],
+ "S9a_journal": {
+  "population": "every CLOSED leg of personal_positions with an open time, a close time and a profit or loss (payload leg_pnl, rupees, from Kite fills FIFO per leg); a leg belongs to the IST session of its open time",
+  "flags": {
+   "after_a_loss_within_W": "the leg opened within W minutes after the close of an earlier losing leg of the same session (W = 30 is the current cool-down; also 15, 60 and 90)",
+   "after_k_losses_in_a_row": "the leg opened after the k most recent closed legs of the session were all losses (k = 3 is the current line; also 2 and 4)",
+   "flip_within_W": "the leg opened within W minutes of a losing leg of the same underlying and on the other side (call after a put or the reverse), W = 30 is the current line; also 15, 60 and 90"
+  },
+  "statistic": "mean profit or loss per leg in rupees and share of winning legs, flagged against not flagged, and their difference with a session-cluster bootstrap (4,000 repetitions, seed 4338), per flag and value, with n of each group",
+  "verdict": "EFFECT_MEASURED for each of the three lines (the lines are the owner's advisory warnings and never block: they are not fitted to profit); a group under 30 legs is reported with its n and the verdict INSUFFICIENT for that value"
+ },
+ "S9b_alert_lifecycle": {
+  "population": "every alert of the kinds that sound or show a card (NEW_IDEA, READY_TO_TAKE, APPROACHING) with its FIRED event time and its later events",
+  "statistic": "the share of those alerts withdrawn (an event RESOLVED, DISMISSED or UPDATE_NO_LONGER_TAKEABLE) within T seconds of the first fire, T = 3 (the owner's hold), 10, 30, 60 and 300; that share is what a hold of T seconds would have kept from sounding. The number of confirmation passes is not recorded per alert, so it is not tested: the row's pass count stays as the owner's pacing",
+  "verdict": "EFFECT_MEASURED (the hold is a notification safety value the owner decided; the study measures its effect, it does not set it)"
+ },
+ "S9c_dry_run": {
+  "population": "dry_run_orders of the dry-run book (SIMULATED, no order was sent)",
+  "statistic": "the outcomes (built, refused and why), and for built orders the delay between the planned and the send time in seconds and the share above 60 seconds, and the slippage points where a fill was simulated",
+  "verdict": "INSUFFICIENT when fewer than 20 built orders exist (the setting then waits for the dry-run book to fill: 20 sessions)"
+ },
+ "holdout": "none of these data is a backtest span: they are recorded live sessions of 15 Oct to 19 Nov 2026 (26 sessions)"
+}
