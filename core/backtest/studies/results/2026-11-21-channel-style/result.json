@@ -1,0 +1,3969 @@
+{
+ "label": "UNAUDITED, as stated by the channel: its own published table of 16 to 20 Nov 2026 (22 rows, five sessions) and its own posts; small n, no verdict. Local research only, nothing republished.",
+ "real_label": "REAL_OPTION: our recorded 1-minute option bars (Oct to Dec 2026 expiries, 26 recorded sessions, 15 Oct to 19 Nov 2026) and the measured half-spread; charges from the dated schedule. Small n: a check against the model, not a verdict.",
+ "table_reconciliation": [
+  {
+   "day": "2026-11-16",
+   "rows_shown": 2,
+   "trades_in_summary": 3,
+   "rupees_in_rows": -6700,
+   "rupees_in_summary": -9450,
+   "wins_in_rows": 1,
+   "wins_in_summary": 1,
+   "complete": false,
+   "rows_missing": 1,
+   "rupees_gap": -2750
+  },
+  {
+   "day": "2026-11-17",
+   "rows_shown": 3,
+   "trades_in_summary": 3,
+   "rupees_in_rows": 8278,
+   "rupees_in_summary": 8278,
+   "wins_in_rows": 2,
+   "wins_in_summary": 2,
+   "complete": true,
+   "rows_missing": 0,
+   "rupees_gap": 0
+  },
+  {
+   "day": "2026-11-18",
+   "rows_shown": 4,
+   "trades_in_summary": 4,
+   "rupees_in_rows": -6110,
+   "rupees_in_summary": -6110,
+   "wins_in_rows": 1,
+   "wins_in_summary": 1,
+   "complete": true,
+   "rows_missing": 0,
+   "rupees_gap": 0
+  },
+  {
+   "day": "2026-11-19",
+   "rows_shown": 7,
+   "trades_in_summary": 7,
+   "rupees_in_rows": 32198,
+   "rupees_in_summary": 32198,
+   "wins_in_rows": 4,
+   "wins_in_summary": 4,
+   "complete": true,
+   "rows_missing": 0,
+   "rupees_gap": 0
+  },
+  {
+   "day": "2026-11-20",
+   "rows_shown": 6,
+   "trades_in_summary": 5,
+   "rupees_in_rows": 10205,
+   "rupees_in_summary": 10205,
+   "wins_in_rows": 2,
+   "wins_in_summary": 2,
+   "complete": true,
+   "rows_missing": 0,
+   "rupees_gap": 0
+  }
+ ],
+ "parse_check": {
+  "rows": [
+   {
+    "day": "2026-11-16",
+    "name": "APLAPOLLO",
+    "status": "SL",
+    "printed_pct_1lot": -31.5,
+    "audit_first_pct": null,
+    "audit_final_pct": null,
+    "audit_outcome": "exit alert (no price)",
+    "result": "audit has the idea, the closing post carries no price"
+   },
+   {
+    "day": "2026-11-16",
+    "name": "JSWSTEEL",
+    "status": "Early Exit in Profits",
+    "printed_pct_1lot": 6.7,
+    "audit_first_pct": null,
+    "audit_final_pct": null,
+    "audit_outcome": "exit without price",
+    "result": "audit has the idea, the closing post carries no price"
+   },
+   {
+    "day": "2026-11-17",
+    "name": "GODREJPROP",
+    "status": "T1 & TSL",
+    "printed_pct_1lot": 31.8,
+    "audit_first_pct": 31.8,
+    "audit_final_pct": -2.9,
+    "audit_outcome": "book profit",
+    "result": "agrees"
+   },
+   {
+    "day": "2026-11-17",
+    "name": "NIFTY",
+    "status": "T2 & TSL",
+    "printed_pct_1lot": 27.6,
+    "audit_first_pct": 29.9,
+    "audit_final_pct": 26.0,
+    "audit_outcome": "book profit",
+    "result": "agrees"
+   },
+   {
+    "day": "2026-11-17",
+    "name": "SHRIRAMFIN",
+    "status": "Early Exit in Losses",
+    "printed_pct_1lot": -20.7,
+    "audit_first_pct": null,
+    "audit_final_pct": null,
+    "audit_outcome": "no closing post",
+    "result": "audit has the idea, no closing post read"
+   },
+   {
+    "day": "2026-11-18",
+    "name": "NIFTY",
+    "status": "SL",
+    "result": "not covered"
+   },
+   {
+    "day": "2026-11-18",
+    "name": "SBICARD",
+    "status": "Early Exit in Losses",
+    "result": "not covered"
+   },
+   {
+    "day": "2026-11-19",
+    "name": "VBL",
+    "status": "T2",
+    "result": "not covered"
+   },
+   {
+    "day": "2026-11-18",
+    "name": "NIFTY",
+    "status": "SL",
+    "result": "not covered"
+   },
+   {
+    "day": "2026-11-18",
+    "name": "DLF",
+    "status": "C2C",
+    "result": "not covered"
+   },
+   {
+    "day": "2026-11-19",
+    "name": "HYUNDAI",
+    "status": "T1 & EXIT",
+    "result": "not covered"
+   },
+   {
+    "day": "2026-11-19",
+    "name": "GODREJCP",
+    "status": "T1 & EXIT",
+    "result": "not covered"
+   },
+   {
+    "day": "2026-11-19",
+    "name": "PNBHOUSING",
+    "status": "C2C",
+    "result": "not covered"
+   },
+   {
+    "day": "2026-11-19",
+    "name": "NIFTY",
+    "status": "T1 & EXIT",
+    "result": "not covered"
+   },
+   {
+    "day": "2026-11-19",
+    "name": "HDFCBANK",
+    "status": "Early Exit in Losses",
+    "result": "not covered"
+   },
+   {
+    "day": "2026-11-19",
+    "name": "NIFTY",
+    "status": "C2C",
+    "result": "not covered"
+   },
+   {
+    "day": "2026-11-20",
+    "name": "NIFTY",
+    "status": "SL",
+    "result": "not covered"
+   },
+   {
+    "day": "2026-11-20",
+    "name": "WIPRO",
+    "status": "Early Exit in Losses",
+    "result": "not covered"
+   },
+   {
+    "day": "2026-11-20",
+    "name": "DLF",
+    "status": "T1 & EXIT",
+    "result": "not covered"
+   },
+   {
+    "day": "2026-11-20",
+    "name": "NIFTY",
+    "status": "T2 & EXIT",
+    "result": "not covered"
+   },
+   {
+    "day": "2026-11-20",
+    "name": "DMART",
+    "status": "Early Exit in Losses",
+    "result": "not covered"
+   },
+   {
+    "day": "2026-11-20",
+    "name": "INDHOTEL",
+    "status": "Ongoing",
+    "result": "not covered"
+   }
+  ],
+  "counts": {
+   "audit has the idea, the closing post carries no price": 2,
+   "agrees": 2,
+   "audit has the idea, no closing post read": 1,
+   "not covered": 17
+  },
+  "covered": 5,
+  "agree": 2,
+  "disagree": 0,
+  "audit_stops_at": "2026-11-17T12:01+05:30"
+ },
+ "published_payoff": {
+  "label": "UNAUDITED, as stated by the channel: its own published table of 16 to 20 Nov 2026 (22 rows, five sessions) and its own posts; small n, no verdict. Local research only, nothing republished.",
+  "closed_rows": 21,
+  "open_rows": 1,
+  "pct_ideal": {
+   "win": {
+    "k": 10,
+    "n": 21,
+    "rate": 0.4762,
+    "lo": 0.2834,
+    "hi": 0.6763,
+    "sufficient": false
+   },
+   "scratch": 2,
+   "mean_pct": 9.17,
+   "mean_win_pct": 32.0,
+   "mean_loss_pct": -14.16,
+   "payoff_ratio": 2.26
+  },
+  "pct_1lot": {
+   "win": {
+    "k": 10,
+    "n": 21,
+    "rate": 0.4762,
+    "lo": 0.2834,
+    "hi": 0.6763,
+    "sufficient": false
+   },
+   "scratch": 2,
+   "mean_pct": 5.52,
+   "mean_win_pct": 24.34,
+   "mean_loss_pct": -14.16,
+   "payoff_ratio": 1.72
+  },
+  "by_status_kind": {
+   "cost": {
+    "n": 3,
+    "mean_pct_ideal": 0.03,
+    "rupees_ideal": -10
+   },
+   "early_loss": {
+    "n": 5,
+    "mean_pct_ideal": -12.12,
+    "rupees_ideal": -14910
+   },
+   "early_profit": {
+    "n": 1,
+    "mean_pct_ideal": 6.7,
+    "rupees_ideal": 1350
+   },
+   "stop": {
+    "n": 4,
+    "mean_pct_ideal": -16.1,
+    "rupees_ideal": -19360
+   },
+   "target": {
+    "n": 1,
+    "mean_pct_ideal": 54.4,
+    "rupees_ideal": 9435
+   },
+   "target_then_exit": {
+    "n": 5,
+    "mean_pct_ideal": 41.16,
+    "rupees_ideal": 48138
+   },
+   "target_then_trail": {
+    "n": 2,
+    "mean_pct_ideal": 25.3,
+    "rupees_ideal": 13228
+   }
+  },
+  "rupees_ideal_closed": 37871,
+  "open_loss_rupees": -37000,
+  "note": "A row still shown as Ongoing is counted at its printed figure outside the closed rows: the channel's own daily summaries leave it out, so a total that drops it reads better than the books."
+ },
+ "payoff_shape": {
+  "label": "UNCALIBRATED / measured on N: the studied channel's own claims read from its posts; a priced exit is a price it wrote, not a fill; no verdict below the stated minimum sample",
+  "ideas": 2637,
+  "claimed_first": {
+   "ideas": 2637,
+   "classes": {
+    "no closing post": 89,
+    "stop hit": 167,
+    "target 2": 3,
+    "exit at price": 949,
+    "partial only": 152,
+    "exit without price": 109,
+    "invalidated": 34,
+    "cost exit": 331,
+    "book profit": 430,
+    "target 1": 150,
+    "partial then cost exit": 154,
+    "exit alert (no price)": 69
+   },
+   "priced_or_implied": 2274,
+   "unpriced": 358,
+   "parse_suspect": 5,
+   "unpriced_share": 0.1358,
+   "win": {
+    "k": 1337,
+    "n": 2274,
+    "rate": 0.588,
+    "lo": 0.5676,
+    "hi": 0.608,
+    "sufficient": true
+   },
+   "scratch_share": 0.0602,
+   "loss_share": 0.3518,
+   "mean_return": 0.0189,
+   "median_return": 0.05,
+   "mean_r": 0.0714,
+   "median_r": 0.2377,
+   "r_n": 2266,
+   "payoff_ratio": 0.761,
+   "win_rate_if_unpriced_all_lost": 0.508,
+   "win_rate_if_unpriced_like_priced": 0.588,
+   "return_basis": "first"
+  },
+  "claimed_final": {
+   "ideas": 2637,
+   "classes": {
+    "no closing post": 89,
+    "stop hit": 167,
+    "target 2": 3,
+    "exit at price": 949,
+    "partial only": 152,
+    "exit without price": 109,
+    "invalidated": 34,
+    "cost exit": 331,
+    "book profit": 430,
+    "target 1": 150,
+    "partial then cost exit": 154,
+    "exit alert (no price)": 69
+   },
+   "priced_or_implied": 2274,
+   "unpriced": 358,
+   "parse_suspect": 5,
+   "unpriced_share": 0.1358,
+   "win": {
+    "k": 917,
+    "n": 2274,
+    "rate": 0.4033,
+    "lo": 0.3833,
+    "hi": 0.4236,
+    "sufficient": true
+   },
+   "scratch_share": 0.1865,
+   "loss_share": 0.4103,
+   "mean_return": 0.017,
+   "median_return": 0.0,
+   "mean_r": 0.0582,
+   "median_r": 0.0,
+   "r_n": 2266,
+   "payoff_ratio": 1.261,
+   "win_rate_if_unpriced_all_lost": 0.3484,
+   "win_rate_if_unpriced_like_priced": 0.4033,
+   "return_basis": "final"
+  },
+  "claimed_blend": {
+   "ideas": 2637,
+   "classes": {
+    "no closing post": 89,
+    "stop hit": 167,
+    "target 2": 3,
+    "exit at price": 949,
+    "partial only": 152,
+    "exit without price": 109,
+    "invalidated": 34,
+    "cost exit": 331,
+    "book profit": 430,
+    "target 1": 150,
+    "partial then cost exit": 154,
+    "exit alert (no price)": 69
+   },
+   "priced_or_implied": 2274,
+   "unpriced": 358,
+   "parse_suspect": 5,
+   "unpriced_share": 0.1358,
+   "win": {
+    "k": 1325,
+    "n": 2274,
+    "rate": 0.5827,
+    "lo": 0.5623,
+    "hi": 0.6028,
+    "sufficient": true
+   },
+   "scratch_share": 0.0602,
+   "loss_share": 0.3571,
+   "mean_return": 0.018,
+   "median_return": 0.0336,
+   "mean_r": 0.0646,
+   "median_r": 0.1613,
+   "r_n": 2266,
+   "payoff_ratio": 0.77,
+   "win_rate_if_unpriced_all_lost": 0.5034,
+   "win_rate_if_unpriced_like_priced": 0.5827,
+   "return_basis": "blend"
+  },
+  "lifecycle": {
+   "ideas": 2637,
+   "partial_booking": 0.4111,
+   "stop_to_cost": 0.3758,
+   "any_stop_update": 0.3989,
+   "target_post": 0.1187,
+   "t2_post": 0.0174,
+   "held_overnight": 0.1748,
+   "closed_on_idea_day": 0.8842,
+   "minutes_to_first_target": {
+    "n": 313,
+    "q1": 16.0,
+    "median": 36.0,
+    "q3": 94.0,
+    "mean": 396.7764
+   },
+   "minutes_to_close_post": {
+    "n": 2548,
+    "q1": 26.0,
+    "median": 60.0,
+    "q3": 157.25,
+    "mean": 458.9576
+   }
+  },
+  "by_instrument": {
+   "INDEX": {
+    "ideas": 648,
+    "blend": {
+     "ideas": 648,
+     "classes": {
+      "stop hit": 79,
+      "target 2": 3,
+      "no closing post": 56,
+      "exit at price": 188,
+      "partial only": 45,
+      "exit without price": 32,
+      "invalidated": 23,
+      "cost exit": 41,
+      "book profit": 100,
+      "target 1": 32,
+      "partial then cost exit": 24,
+      "exit alert (no price)": 25
+     },
+     "priced_or_implied": 478,
+     "unpriced": 168,
+     "parse_suspect": 2,
+     "unpriced_share": 0.2593,
+     "win": {
+      "k": 237,
+      "n": 478,
+      "rate": 0.4958,
+      "lo": 0.4512,
+      "hi": 0.5405,
+      "sufficient": true
+     },
+     "scratch_share": 0.046,
+     "loss_share": 0.4582,
+     "mean_return": -0.005,
+     "median_return": 0.0,
+     "mean_r": -0.0059,
+     "median_r": 0.0,
+     "r_n": 471,
+     "payoff_ratio": 0.884,
+     "win_rate_if_unpriced_all_lost": 0.3669,
+     "win_rate_if_unpriced_like_priced": 0.4958,
+     "return_basis": "blend"
+    },
+    "lifecycle": {
+     "ideas": 648,
+     "partial_booking": 0.3519,
+     "stop_to_cost": 0.2901,
+     "any_stop_update": 0.3302,
+     "target_post": 0.1312,
+     "t2_post": 0.037,
+     "held_overnight": 0.1188,
+     "closed_on_idea_day": 0.9747,
+     "minutes_to_first_target": {
+      "n": 85,
+      "q1": 9.0,
+      "median": 30.0,
+      "q3": 51.0,
+      "mean": 744.6588
+     },
+     "minutes_to_close_post": {
+      "n": 592,
+      "q1": 18.0,
+      "median": 35.0,
+      "q3": 72.0,
+      "mean": 424.3699
+     }
+    }
+   },
+   "OTHER": {
+    "ideas": 102,
+    "blend": {
+     "ideas": 102,
+     "classes": {
+      "book profit": 12,
+      "partial only": 8,
+      "stop hit": 5,
+      "exit at price": 40,
+      "target 1": 12,
+      "partial then cost exit": 10,
+      "exit without price": 2,
+      "cost exit": 9,
+      "no closing post": 2,
+      "exit alert (no price)": 2
+     },
+     "priced_or_implied": 95,
+     "unpriced": 7,
+     "parse_suspect": 0,
+     "unpriced_share": 0.0686,
+     "win": {
+      "k": 54,
+      "n": 95,
+      "rate": 0.5684,
+      "lo": 0.4681,
+      "hi": 0.6634,
+      "sufficient": true
+     },
+     "scratch_share": 0.0316,
+     "loss_share": 0.4,
+     "mean_return": 0.0009,
+     "median_return": 0.0316,
+     "mean_r": 0.0663,
+     "median_r": 0.2667,
+     "r_n": 95,
+     "payoff_ratio": 0.717,
+     "win_rate_if_unpriced_all_lost": 0.5294,
+     "win_rate_if_unpriced_like_priced": 0.5684,
+     "return_basis": "blend"
+    },
+    "lifecycle": {
+     "ideas": 102,
+     "partial_booking": 0.5,
+     "stop_to_cost": 0.4412,
+     "any_stop_update": 0.4412,
+     "target_post": 0.1765,
+     "t2_post": 0.0196,
+     "held_overnight": 0.1275,
+     "closed_on_idea_day": 0.92,
+     "minutes_to_first_target": {
+      "n": 18,
+      "q1": 12.0,
+      "median": 18.5,
+      "q3": 35.0,
+      "mean": 217.0
+     },
+     "minutes_to_close_post": {
+      "n": 100,
+      "q1": 17.75,
+      "median": 33.5,
+      "q3": 91.25,
+      "mean": 177.94
+     }
+    }
+   },
+   "STOCK": {
+    "ideas": 1887,
+    "blend": {
+     "ideas": 1887,
+     "classes": {
+      "no closing post": 31,
+      "stop hit": 83,
+      "cost exit": 281,
+      "invalidated": 11,
+      "exit at price": 721,
+      "exit without price": 75,
+      "partial only": 99,
+      "book profit": 318,
+      "partial then cost exit": 120,
+      "target 1": 106,
+      "exit alert (no price)": 42
+     },
+     "priced_or_implied": 1701,
+     "unpriced": 183,
+     "parse_suspect": 3,
+     "unpriced_share": 0.097,
+     "win": {
+      "k": 1034,
+      "n": 1701,
+      "rate": 0.6079,
+      "lo": 0.5845,
+      "hi": 0.6308,
+      "sufficient": true
+     },
+     "scratch_share": 0.0658,
+     "loss_share": 0.3263,
+     "mean_return": 0.0254,
+     "median_return": 0.0375,
+     "mean_r": 0.0841,
+     "median_r": 0.1683,
+     "r_n": 1700,
+     "payoff_ratio": 0.772,
+     "win_rate_if_unpriced_all_lost": 0.5488,
+     "win_rate_if_unpriced_like_priced": 0.6079,
+     "return_basis": "blend"
+    },
+    "lifecycle": {
+     "ideas": 1887,
+     "partial_booking": 0.4266,
+     "stop_to_cost": 0.4017,
+     "any_stop_update": 0.4202,
+     "target_post": 0.1113,
+     "t2_post": 0.0106,
+     "held_overnight": 0.1966,
+     "closed_on_idea_day": 0.8534,
+     "minutes_to_first_target": {
+      "n": 210,
+      "q1": 20.0,
+      "median": 45.5,
+      "q3": 131.75,
+      "mean": 271.3762
+     },
+     "minutes_to_close_post": {
+      "n": 1856,
+      "q1": 32.0,
+      "median": 74.0,
+      "q3": 205.25,
+      "mean": 485.1309
+     }
+    }
+   }
+  },
+  "by_year": {
+   "2024": {
+    "ideas": 438,
+    "classes": {
+     "no closing post": 49,
+     "stop hit": 77,
+     "target 2": 2,
+     "exit at price": 104,
+     "partial only": 73,
+     "exit without price": 35,
+     "invalidated": 13,
+     "cost exit": 9,
+     "book profit": 68,
+     "target 1": 7,
+     "partial then cost exit": 1
+    },
+    "priced_or_implied": 307,
+    "unpriced": 130,
+    "parse_suspect": 1,
+    "unpriced_share": 0.2968,
+    "win": {
+     "k": 171,
+     "n": 307,
+     "rate": 0.557,
+     "lo": 0.5011,
+     "hi": 0.6115,
+     "sufficient": true
+    },
+    "scratch_share": 0.0554,
+    "loss_share": 0.3876,
+    "mean_return": -0.0102,
+    "median_return": 0.0312,
+    "mean_r": 0.0057,
+    "median_r": 0.125,
+    "r_n": 305,
+    "payoff_ratio": 0.63,
+    "win_rate_if_unpriced_all_lost": 0.3913,
+    "win_rate_if_unpriced_like_priced": 0.557,
+    "return_basis": "blend"
+   },
+   "2025": {
+    "ideas": 1148,
+    "classes": {
+     "partial only": 79,
+     "exit at price": 369,
+     "book profit": 142,
+     "stop hit": 87,
+     "exit without price": 31,
+     "partial then cost exit": 152,
+     "target 1": 90,
+     "no closing post": 24,
+     "cost exit": 172,
+     "invalidated": 2
+    },
+    "priced_or_implied": 1067,
+    "unpriced": 79,
+    "parse_suspect": 2,
+    "unpriced_share": 0.0688,
+    "win": {
+     "k": 622,
+     "n": 1067,
+     "rate": 0.5829,
+     "lo": 0.5531,
+     "hi": 0.6122,
+     "sufficient": true
+    },
+    "scratch_share": 0.0544,
+    "loss_share": 0.3627,
+    "mean_return": 0.0117,
+    "median_return": 0.0319,
+    "mean_r": 0.0491,
+    "median_r": 0.1562,
+    "r_n": 1061,
+    "payoff_ratio": 0.731,
+    "win_rate_if_unpriced_all_lost": 0.5428,
+    "win_rate_if_unpriced_like_priced": 0.5829,
+    "return_basis": "blend"
+   },
+   "2026": {
+    "ideas": 1051,
+    "classes": {
+     "exit at price": 476,
+     "book profit": 220,
+     "cost exit": 150,
+     "exit without price": 43,
+     "invalidated": 19,
+     "no closing post": 16,
+     "target 1": 53,
+     "stop hit": 3,
+     "partial then cost exit": 1,
+     "target 2": 1,
+     "exit alert (no price)": 69
+    },
+    "priced_or_implied": 900,
+    "unpriced": 149,
+    "parse_suspect": 2,
+    "unpriced_share": 0.1418,
+    "win": {
+     "k": 532,
+     "n": 900,
+     "rate": 0.5911,
+     "lo": 0.5587,
+     "hi": 0.6228,
+     "sufficient": true
+    },
+    "scratch_share": 0.0689,
+    "loss_share": 0.34,
+    "mean_return": 0.0349,
+    "median_return": 0.0364,
+    "mean_r": 0.103,
+    "median_r": 0.1638,
+    "r_n": 900,
+    "payoff_ratio": 0.91,
+    "win_rate_if_unpriced_all_lost": 0.5071,
+    "win_rate_if_unpriced_like_priced": 0.5911,
+    "return_basis": "blend"
+   }
+  },
+  "by_exit_label": {
+   "exit at price": {
+    "n": 949,
+    "share": 0.3599,
+    "priced_or_implied": 935,
+    "mean_return": -0.0961,
+    "mean_r": -0.3529,
+    "win_share": 0.3829,
+    "minutes_to_close_post": {
+     "n": 949,
+     "q1": 28.0,
+     "median": 66.0,
+     "q3": 184.0,
+     "mean": 627.8388
+    }
+   },
+   "book profit": {
+    "n": 430,
+    "share": 0.1631,
+    "priced_or_implied": 415,
+    "mean_return": 0.2283,
+    "mean_r": 0.8485,
+    "win_share": 0.9952,
+    "minutes_to_close_post": {
+     "n": 430,
+     "q1": 32.0,
+     "median": 69.5,
+     "q3": 165.25,
+     "mean": 428.0535
+    }
+   },
+   "cost exit": {
+    "n": 331,
+    "share": 0.1255,
+    "priced_or_implied": 329,
+    "mean_return": 0.0039,
+    "mean_r": 0.0124,
+    "win_share": 0.3617,
+    "minutes_to_close_post": {
+     "n": 331,
+     "q1": 30.0,
+     "median": 58.0,
+     "q3": 129.0,
+     "mean": 218.716
+    }
+   },
+   "stop hit": {
+    "n": 167,
+    "share": 0.0633,
+    "priced_or_implied": 159,
+    "mean_return": -0.2608,
+    "mean_r": -0.9706,
+    "win_share": 0.0063,
+    "minutes_to_close_post": {
+     "n": 167,
+     "q1": 20.0,
+     "median": 63.0,
+     "q3": 181.5,
+     "mean": 819.3772
+    }
+   },
+   "partial then cost exit": {
+    "n": 154,
+    "share": 0.0584,
+    "priced_or_implied": 154,
+    "mean_return": 0.0769,
+    "mean_r": 0.2882,
+    "win_share": 0.9935,
+    "minutes_to_close_post": {
+     "n": 154,
+     "q1": 28.0,
+     "median": 60.0,
+     "q3": 143.5,
+     "mean": 271.7597
+    }
+   },
+   "partial only": {
+    "n": 152,
+    "share": 0.0576,
+    "priced_or_implied": 140,
+    "mean_return": 0.1626,
+    "mean_r": 0.5863,
+    "win_share": 1.0,
+    "minutes_to_close_post": {
+     "n": 152,
+     "q1": 9.0,
+     "median": 21.0,
+     "q3": 40.25,
+     "mean": 178.8092
+    }
+   },
+   "target 1": {
+    "n": 150,
+    "share": 0.0569,
+    "priced_or_implied": 141,
+    "mean_return": 0.2846,
+    "mean_r": 1.0479,
+    "win_share": 0.9929,
+    "minutes_to_close_post": {
+     "n": 150,
+     "q1": 17.0,
+     "median": 37.0,
+     "q3": 82.75,
+     "mean": 150.9867
+    }
+   },
+   "exit without price": {
+    "n": 109,
+    "share": 0.0413,
+    "priced_or_implied": 0,
+    "mean_return": null,
+    "mean_r": null,
+    "win_share": null,
+    "minutes_to_close_post": {
+     "n": 109,
+     "q1": 35.0,
+     "median": 131.0,
+     "q3": 249.0,
+     "mean": 657.0092
+    }
+   },
+   "no closing post": {
+    "n": 89,
+    "share": 0.0338,
+    "priced_or_implied": 0,
+    "mean_return": null,
+    "mean_r": null,
+    "win_share": null,
+    "minutes_to_close_post": null
+   },
+   "exit alert (no price)": {
+    "n": 69,
+    "share": 0.0262,
+    "priced_or_implied": 0,
+    "mean_return": null,
+    "mean_r": null,
+    "win_share": null,
+    "minutes_to_close_post": {
+     "n": 69,
+     "q1": 57.0,
+     "median": 104.0,
+     "q3": 187.0,
+     "mean": 224.4928
+    }
+   },
+   "invalidated": {
+    "n": 34,
+    "share": 0.0129,
+    "priced_or_implied": 0,
+    "mean_return": null,
+    "mean_r": null,
+    "win_share": null,
+    "minutes_to_close_post": {
+     "n": 34,
+     "q1": 14.25,
+     "median": 39.5,
+     "q3": 53.0,
+     "mean": 42.5294
+    }
+   },
+   "target 2": {
+    "n": 3,
+    "share": 0.0011,
+    "priced_or_implied": 1,
+    "mean_return": 1.382,
+    "mean_r": 1.4396,
+    "win_share": 1.0,
+    "minutes_to_close_post": {
+     "n": 3,
+     "q1": 10.5,
+     "median": 19.0,
+     "q3": 40.5,
+     "mean": 27.6667
+    }
+   }
+  },
+  "underlyings": {
+   "distinct": 235,
+   "top_share": 0.3386,
+   "top": [
+    [
+     "NIFTY",
+     374
+    ],
+    [
+     "BANKNIFTY",
+     235
+    ],
+    [
+     "MCX",
+     55
+    ],
+    [
+     "BSE",
+     47
+    ],
+    [
+     "FINNIFTY",
+     37
+    ],
+    [
+     "BAJFINANCE",
+     31
+    ],
+    [
+     "PERSISTENT",
+     31
+    ],
+    [
+     "TRENT",
+     31
+    ],
+    [
+     "CDSL",
+     27
+    ],
+    [
+     "INDIGO",
+     25
+    ]
+   ]
+  }
+ },
+ "real_replay": {
+  "ideas_replayed": 40,
+  "skipped": {
+   "no price in the post": 0,
+   "contract not recorded": 62,
+   "no bar in time": 0
+  },
+  "variants": [
+   "THEIR_NOBOOK_EOD",
+   "THEIR_NOBOOK_NEXT",
+   "THEIR_BOOK50_EOD",
+   "S25_CHAN_BOOK50_EOD",
+   "S25_NOTARGET_EOD",
+   "S25_CHAN_NOBOOK_EOD",
+   "S15_TIGHT_BOOK50_H45",
+   "LADDER_NIFTY_RUNNER",
+   "LADDER_STOCK_OPTION_RUNNER"
+  ],
+  "summary": {
+   "THEIR_NOBOOK_EOD": {
+    "all": {
+     "R": {
+      "n": 40,
+      "mean": -0.0849,
+      "lo": -0.3543,
+      "hi": 0.2183
+     },
+     "win": 0.25,
+     "net_rupees_per_lot": {
+      "n": 40,
+      "mean": -387.885,
+      "lo": -1443.5475,
+      "hi": 798.9325
+     },
+     "readable": true
+    },
+    "index": {
+     "R": {
+      "n": 6,
+      "mean": 0.4453,
+      "lo": -0.5524,
+      "hi": 1.5301
+     },
+     "win": 0.5,
+     "net_rupees_per_lot": {
+      "n": 6,
+      "mean": 1591.1,
+      "lo": -1572.05,
+      "hi": 5010.5
+     },
+     "readable": false
+    },
+    "stock": {
+     "R": {
+      "n": 31,
+      "mean": -0.1456,
+      "lo": -0.412,
+      "hi": 0.1794
+     },
+     "win": 0.226,
+     "net_rupees_per_lot": {
+      "n": 31,
+      "mean": -584.1419,
+      "lo": -1672.0613,
+      "hi": 729.6097
+     },
+     "readable": true
+    }
+   },
+   "THEIR_NOBOOK_NEXT": {
+    "all": {
+     "R": {
+      "n": 40,
+      "mean": -0.0515,
+      "lo": -0.4311,
+      "hi": 0.401
+     },
+     "win": 0.275,
+     "net_rupees_per_lot": {
+      "n": 40,
+      "mean": -205.0225,
+      "lo": -1728.405,
+      "hi": 1615.6275
+     },
+     "readable": true
+    },
+    "index": {
+     "R": {
+      "n": 6,
+      "mean": -0.5847,
+      "lo": -1.039,
+      "hi": -0.1963
+     },
+     "win": 0.0,
+     "net_rupees_per_lot": {
+      "n": 6,
+      "mean": -2253.5333,
+      "lo": -4683.8333,
+      "hi": -569.1667
+     },
+     "readable": false
+    },
+    "stock": {
+     "R": {
+      "n": 31,
+      "mean": 0.0755,
+      "lo": -0.3934,
+      "hi": 0.607
+     },
+     "win": 0.323,
+     "net_rupees_per_lot": {
+      "n": 31,
+      "mean": 298.7968,
+      "lo": -1580.4677,
+      "hi": 2386.0516
+     },
+     "readable": true
+    }
+   },
+   "THEIR_BOOK50_EOD": {
+    "all": {
+     "R": {
+      "n": 40,
+      "mean": -0.1513,
+      "lo": -0.3818,
+      "hi": 0.0966
+     },
+     "win": 0.25,
+     "net_rupees_per_lot": {
+      "n": 40,
+      "mean": -653.52,
+      "lo": -1534.81,
+      "hi": 290.9275
+     },
+     "readable": true
+    },
+    "index": {
+     "R": {
+      "n": 6,
+      "mean": 0.338,
+      "lo": -0.5546,
+      "hi": 1.2927
+     },
+     "win": 0.5,
+     "net_rupees_per_lot": {
+      "n": 6,
+      "mean": 1222.3,
+      "lo": -1579.9667,
+      "hi": 4151.8
+     },
+     "readable": false
+    },
+    "stock": {
+     "R": {
+      "n": 31,
+      "mean": -0.2105,
+      "lo": -0.4241,
+      "hi": 0.0315
+     },
+     "win": 0.226,
+     "net_rupees_per_lot": {
+      "n": 31,
+      "mean": -855.5161,
+      "lo": -1731.3516,
+      "hi": 119.9355
+     },
+     "readable": true
+    }
+   },
+   "S25_CHAN_BOOK50_EOD": {
+    "all": {
+     "R": {
+      "n": 40,
+      "mean": -0.1695,
+      "lo": -0.3938,
+      "hi": 0.0637
+     },
+     "win": 0.25,
+     "net_rupees_per_lot": {
+      "n": 40,
+      "mean": -625.96,
+      "lo": -1525.7075,
+      "hi": 361.065
+     },
+     "readable": true
+    },
+    "index": {
+     "R": {
+      "n": 6,
+      "mean": 0.19,
+      "lo": -0.5223,
+      "hi": 0.8819
+     },
+     "win": 0.5,
+     "net_rupees_per_lot": {
+      "n": 6,
+      "mean": 915.6167,
+      "lo": -2690.25,
+      "hi": 4521.4833
+     },
+     "readable": false
+    },
+    "stock": {
+     "R": {
+      "n": 31,
+      "mean": -0.2119,
+      "lo": -0.4428,
+      "hi": 0.0568
+     },
+     "win": 0.226,
+     "net_rupees_per_lot": {
+      "n": 31,
+      "mean": -782.6581,
+      "lo": -1637.3935,
+      "hi": 202.4258
+     },
+     "readable": true
+    }
+   },
+   "S25_NOTARGET_EOD": {
+    "all": {
+     "R": {
+      "n": 40,
+      "mean": -0.115,
+      "lo": -0.3736,
+      "hi": 0.1652
+     },
+     "win": 0.25,
+     "net_rupees_per_lot": {
+      "n": 40,
+      "mean": -405.5475,
+      "lo": -1454.605,
+      "hi": 781.0725
+     },
+     "readable": true
+    },
+    "index": {
+     "R": {
+      "n": 6,
+      "mean": 0.2139,
+      "lo": -0.5223,
+      "hi": 0.9297
+     },
+     "win": 0.5,
+     "net_rupees_per_lot": {
+      "n": 6,
+      "mean": 1040.5833,
+      "lo": -2690.25,
+      "hi": 4771.4167
+     },
+     "readable": false
+    },
+    "stock": {
+     "R": {
+      "n": 31,
+      "mean": -0.1461,
+      "lo": -0.4253,
+      "hi": 0.1869
+     },
+     "win": 0.226,
+     "net_rupees_per_lot": {
+      "n": 31,
+      "mean": -522.4419,
+      "lo": -1587.7387,
+      "hi": 772.0097
+     },
+     "readable": true
+    }
+   },
+   "S25_CHAN_NOBOOK_EOD": {
+    "all": {
+     "R": {
+      "n": 40,
+      "mean": -0.115,
+      "lo": -0.3736,
+      "hi": 0.1652
+     },
+     "win": 0.25,
+     "net_rupees_per_lot": {
+      "n": 40,
+      "mean": -405.5475,
+      "lo": -1454.605,
+      "hi": 781.0725
+     },
+     "readable": true
+    },
+    "index": {
+     "R": {
+      "n": 6,
+      "mean": 0.2139,
+      "lo": -0.5223,
+      "hi": 0.9297
+     },
+     "win": 0.5,
+     "net_rupees_per_lot": {
+      "n": 6,
+      "mean": 1040.5833,
+      "lo": -2690.25,
+      "hi": 4771.4167
+     },
+     "readable": false
+    },
+    "stock": {
+     "R": {
+      "n": 31,
+      "mean": -0.1461,
+      "lo": -0.4253,
+      "hi": 0.1869
+     },
+     "win": 0.226,
+     "net_rupees_per_lot": {
+      "n": 31,
+      "mean": -522.4419,
+      "lo": -1587.7387,
+      "hi": 772.0097
+     },
+     "readable": true
+    }
+   },
+   "S15_TIGHT_BOOK50_H45": {
+    "all": {
+     "R": {
+      "n": 40,
+      "mean": 0.0257,
+      "lo": -0.1846,
+      "hi": 0.229
+     },
+     "win": 0.525,
+     "net_rupees_per_lot": {
+      "n": 40,
+      "mean": -8.1425,
+      "lo": -503.665,
+      "hi": 464.5425
+     },
+     "readable": true
+    },
+    "index": {
+     "R": {
+      "n": 6,
+      "mean": 0.0311,
+      "lo": -0.4588,
+      "hi": 0.5405
+     },
+     "win": 0.5,
+     "net_rupees_per_lot": {
+      "n": 6,
+      "mean": 38.8333,
+      "lo": -1327.7167,
+      "hi": 1467.1333
+     },
+     "readable": false
+    },
+    "stock": {
+     "R": {
+      "n": 31,
+      "mean": 0.0622,
+      "lo": -0.1713,
+      "hi": 0.302
+     },
+     "win": 0.548,
+     "net_rupees_per_lot": {
+      "n": 31,
+      "mean": 75.2097,
+      "lo": -451.6581,
+      "hi": 626.1258
+     },
+     "readable": true
+    }
+   },
+   "LADDER_NIFTY_RUNNER": {
+    "all": {
+     "R": {
+      "n": 40,
+      "mean": -0.0986,
+      "lo": -0.4347,
+      "hi": 0.2765
+     },
+     "win": 0.25,
+     "net_rupees_per_lot": {
+      "n": 40,
+      "mean": -257.97,
+      "lo": -1192.3325,
+      "hi": 805.6275
+     },
+     "readable": true
+    },
+    "index": {
+     "R": {
+      "n": 6,
+      "mean": 0.5267,
+      "lo": -0.4906,
+      "hi": 1.5163
+     },
+     "win": 0.5,
+     "net_rupees_per_lot": {
+      "n": 6,
+      "mean": 1691.65,
+      "lo": -1641.7333,
+      "hi": 5025.0333
+     },
+     "readable": false
+    },
+    "stock": {
+     "R": {
+      "n": 31,
+      "mean": -0.1796,
+      "lo": -0.5348,
+      "hi": 0.2492
+     },
+     "win": 0.226,
+     "net_rupees_per_lot": {
+      "n": 31,
+      "mean": -500.0097,
+      "lo": -1410.4645,
+      "hi": 626.6613
+     },
+     "readable": true
+    }
+   },
+   "LADDER_STOCK_OPTION_RUNNER": {
+    "all": {
+     "R": {
+      "n": 40,
+      "mean": -0.095,
+      "lo": -0.3127,
+      "hi": 0.1424
+     },
+     "win": 0.25,
+     "net_rupees_per_lot": {
+      "n": 40,
+      "mean": -386.0775,
+      "lo": -1424.16,
+      "hi": 793.755
+     },
+     "readable": true
+    },
+    "index": {
+     "R": {
+      "n": 6,
+      "mean": 0.2036,
+      "lo": -0.3708,
+      "hi": 0.7843
+     },
+     "win": 0.5,
+     "net_rupees_per_lot": {
+      "n": 6,
+      "mean": 1206.55,
+      "lo": -2358.3167,
+      "hi": 4846.8667
+     },
+     "readable": false
+    },
+    "stock": {
+     "R": {
+      "n": 31,
+      "mean": -0.1202,
+      "lo": -0.3553,
+      "hi": 0.1606
+     },
+     "win": 0.226,
+     "net_rupees_per_lot": {
+      "n": 31,
+      "mean": -506.1226,
+      "lo": -1565.6355,
+      "hi": 785.9
+     },
+     "readable": true
+    }
+   }
+  },
+  "claims": {
+   "target_or_stop_first_on_recorded_bars": {
+    "neither that day": 24,
+    "target first": 11,
+    "stop first": 5
+   },
+   "stated_entry_over_recorded_open": {
+    "n": 40,
+    "median": 1.0,
+    "q1": 0.989,
+    "q3": 1.014
+   },
+   "claimed_outcomes": {
+    "no closing post": 2,
+    "exit alert (no price)": 18,
+    "exit without price": 7,
+    "book profit": 12,
+    "invalidated": 1
+   }
+  },
+  "rows": [
+   {
+    "id": "T02793",
+    "day": "2026-10-15",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 475,
+    "half_source": "friction table",
+    "claimed_outcome": "no closing post",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 28.0,
+     "recorded_open": 27.95,
+     "ratio": 1.002
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -0.6753,
+      "net": -2713.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -1.0,
+      "net": -4019.0,
+      "result": "STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -0.6753,
+      "net": -2713.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.6449,
+      "net": -2713.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -1.0,
+      "net": -2353.5,
+      "result": "STOP"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": 0.2497,
+      "net": 554.6,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -1.0,
+      "net": -3546.0,
+      "result": "STOP"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -1.0,
+      "net": -3546.0,
+      "result": "STOP"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -1.0,
+      "net": -3546.0,
+      "result": "STOP"
+     }
+    }
+   },
+   {
+    "id": "T02794",
+    "day": "2026-10-15",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 475,
+    "half_source": "friction table",
+    "claimed_outcome": "exit alert (no price)",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 28.0,
+     "recorded_open": 29.5,
+     "ratio": 0.949
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -1.0,
+      "net": -4236.6,
+      "result": "STOP"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -1.0,
+      "net": -4236.6,
+      "result": "STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -1.0,
+      "net": -4236.6,
+      "result": "STOP"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.7791,
+      "net": -3456.4,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -1.0,
+      "net": -2478.8,
+      "result": "STOP"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": -0.3116,
+      "net": -728.7,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -1.0,
+      "net": -3737.4,
+      "result": "STOP"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -1.0,
+      "net": -3737.4,
+      "result": "STOP"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -1.0,
+      "net": -3737.4,
+      "result": "STOP"
+     }
+    }
+   },
+   {
+    "id": "T02797",
+    "day": "2026-10-16",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 75,
+    "half_source": "friction table",
+    "claimed_outcome": "exit without price",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 164.0,
+     "recorded_open": 164.35,
+     "ratio": 0.998
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -0.214,
+      "net": -752.6,
+      "result": "TIME_NEGATIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -1.0,
+      "net": -3516.6,
+      "result": "STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -0.214,
+      "net": -752.6,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.1927,
+      "net": -752.6,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -0.3446,
+      "net": -752.6,
+      "result": "TIME_NEGATIVE"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": -0.0938,
+      "net": -193.4,
+      "result": "TIME_FLAT"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.2287,
+      "net": -752.6,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.2287,
+      "net": -752.6,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.2287,
+      "net": -752.6,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02798",
+    "day": "2026-10-19",
+    "instrument": "STOCK",
+    "side": "PE",
+    "lot": 1275,
+    "half_source": "measured quotes",
+    "claimed_outcome": "book profit",
+    "claim": {
+     "first": "target first",
+     "stated_entry": 4.9,
+     "recorded_open": 4.85,
+     "ratio": 1.01
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": 0.571,
+      "net": 1651.1,
+      "result": "TIME_POSITIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": 3.6447,
+      "net": 10539.9,
+      "result": "TIME_POSITIVE"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": 0.621,
+      "net": 1795.9,
+      "result": "TIME_POSITIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": 0.7869,
+      "net": 1651.1,
+      "result": "TIME_POSITIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": 1.3378,
+      "net": 1651.1,
+      "result": "TIME_POSITIVE"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": 0.6554,
+      "net": 768.5,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": 0.9218,
+      "net": 1649.8,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": 0.9226,
+      "net": 1651.1,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": 0.9226,
+      "net": 1651.1,
+      "result": "TIME_POSITIVE"
+     }
+    }
+   },
+   {
+    "id": "T02799",
+    "day": "2026-10-19",
+    "instrument": "STOCK",
+    "side": "PE",
+    "lot": 300,
+    "half_source": "friction table",
+    "claimed_outcome": "exit without price",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 17.0,
+     "recorded_open": 17.35,
+     "ratio": 0.98
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -0.1282,
+      "net": -389.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": 0.5603,
+      "net": 1702.7,
+      "result": "TIME_POSITIVE"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -0.1282,
+      "net": -389.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.2299,
+      "net": -389.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -0.1407,
+      "net": -136.1,
+      "result": "TRAILED_STOP"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": 0.7092,
+      "net": 649.2,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.2715,
+      "net": -389.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.2715,
+      "net": -389.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.2715,
+      "net": -389.5,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02801",
+    "day": "2026-10-21",
+    "instrument": "STOCK",
+    "side": "PE",
+    "lot": 550,
+    "half_source": "friction table",
+    "claimed_outcome": "book profit",
+    "claim": {
+     "first": "target first",
+     "stated_entry": 16.0,
+     "recorded_open": 16.0,
+     "ratio": 1.0
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": 1.0348,
+      "net": 4472.9,
+      "result": "TIME_POSITIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": 0.7144,
+      "net": 3088.1,
+      "result": "TRAILED_STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": 0.9252,
+      "net": 3999.1,
+      "result": "TIME_POSITIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": 1.575,
+      "net": 4472.9,
+      "result": "TIME_POSITIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": 2.7774,
+      "net": 4472.9,
+      "result": "TIME_POSITIVE"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": 1.1581,
+      "net": 1763.3,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": 1.3934,
+      "net": 3345.4,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": 1.863,
+      "net": 4472.9,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": 1.863,
+      "net": 4472.9,
+      "result": "TIME_POSITIVE"
+     }
+    }
+   },
+   {
+    "id": "T02813",
+    "day": "2026-10-26",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 425,
+    "half_source": "friction table",
+    "claimed_outcome": "exit without price",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 26.5,
+     "recorded_open": 26.3,
+     "ratio": 1.008
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -0.1582,
+      "net": -631.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -0.0517,
+      "net": -206.6,
+      "result": "TRAILED_STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -0.1582,
+      "net": -631.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.1779,
+      "net": -631.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -0.3173,
+      "net": -631.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": -0.1347,
+      "net": -253.2,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.211,
+      "net": -631.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.211,
+      "net": -631.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.211,
+      "net": -631.9,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02814",
+    "day": "2026-10-26",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 2250,
+    "half_source": "friction table",
+    "claimed_outcome": "exit alert (no price)",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 4.0,
+     "recorded_open": 4.01,
+     "ratio": 0.998
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -0.4154,
+      "net": -1372.6,
+      "result": "TIME_NEGATIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -1.0,
+      "net": -3304.2,
+      "result": "STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -0.4154,
+      "net": -1372.6,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.4458,
+      "net": -1372.6,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -0.7548,
+      "net": -1372.6,
+      "result": "TIME_NEGATIVE"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": -0.5753,
+      "net": -994.4,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.5221,
+      "net": -1372.6,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.5221,
+      "net": -1372.6,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.5221,
+      "net": -1372.6,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02817",
+    "day": "2026-10-26",
+    "instrument": "OTHER",
+    "side": "CE",
+    "lot": 225,
+    "half_source": "friction table",
+    "claimed_outcome": "book profit",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 114.0,
+     "recorded_open": 113.4,
+     "ratio": 1.005
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -0.2922,
+      "net": -1346.3,
+      "result": "TIME_NEGATIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": 0.3333,
+      "net": 1535.7,
+      "result": "TIME_POSITIVE"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -0.2922,
+      "net": -1346.3,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.1683,
+      "net": -1346.3,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -0.3035,
+      "net": -1346.3,
+      "result": "TIME_NEGATIVE"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": -0.2661,
+      "net": -1112.6,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.2001,
+      "net": -1346.3,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.2001,
+      "net": -1346.3,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.2001,
+      "net": -1346.3,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02819",
+    "day": "2026-10-27",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 1000,
+    "half_source": "measured quotes",
+    "claimed_outcome": "book profit",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 16.0,
+     "recorded_open": 16.15,
+     "ratio": 0.991
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": 0.2234,
+      "net": 1115.0,
+      "result": "TIME_POSITIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": 0.2234,
+      "net": 1115.0,
+      "result": "TIME_POSITIVE"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": 0.2234,
+      "net": 1115.0,
+      "result": "TIME_POSITIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": 0.219,
+      "net": 1115.0,
+      "result": "TIME_POSITIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": 0.3933,
+      "net": 1115.0,
+      "result": "TIME_POSITIVE"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": 0.2497,
+      "net": 667.8,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": 0.2602,
+      "net": 1115.0,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": 0.2602,
+      "net": 1115.0,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": 0.2602,
+      "net": 1115.0,
+      "result": "TIME_POSITIVE"
+     }
+    }
+   },
+   {
+    "id": "T02821",
+    "day": "2026-10-27",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 4875,
+    "half_source": "friction table",
+    "claimed_outcome": "exit alert (no price)",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 2.6,
+     "recorded_open": 2.6,
+     "ratio": 1.0
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -0.7956,
+      "net": -3248.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -1.0,
+      "net": -4083.2,
+      "result": "STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -0.7956,
+      "net": -3248.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.7263,
+      "net": -3248.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -1.0,
+      "net": -2701.8,
+      "result": "STOP"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": -0.6435,
+      "net": -1657.1,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.8459,
+      "net": -3248.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.8459,
+      "net": -3248.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.8459,
+      "net": -3248.5,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02824",
+    "day": "2026-10-27",
+    "instrument": "STOCK",
+    "side": "PE",
+    "lot": 500,
+    "half_source": "measured quotes",
+    "claimed_outcome": "exit alert (no price)",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 27.0,
+     "recorded_open": 26.4,
+     "ratio": 1.023
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -0.3093,
+      "net": -967.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -1.0,
+      "net": -3128.3,
+      "result": "STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -0.3093,
+      "net": -967.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.2329,
+      "net": -967.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -0.419,
+      "net": -967.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": -0.3304,
+      "net": -719.3,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.2768,
+      "net": -967.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.2768,
+      "net": -967.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.2768,
+      "net": -967.5,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02825",
+    "day": "2026-10-28",
+    "instrument": "STOCK",
+    "side": "PE",
+    "lot": 350,
+    "half_source": "measured quotes",
+    "claimed_outcome": "exit without price",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 49.0,
+     "recorded_open": 49.55,
+     "ratio": 0.989
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -0.2416,
+      "net": -901.8,
+      "result": "TIME_NEGATIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -1.0,
+      "net": -3732.7,
+      "result": "STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -0.2416,
+      "net": -901.8,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.1672,
+      "net": -901.8,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -1.0,
+      "net": -2969.4,
+      "result": "STOP"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": -0.6272,
+      "net": -1753.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.1992,
+      "net": -901.8,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.1992,
+      "net": -901.8,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.1992,
+      "net": -901.8,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02826",
+    "day": "2026-10-28",
+    "instrument": "STOCK",
+    "side": "PE",
+    "lot": 800,
+    "half_source": "measured quotes",
+    "claimed_outcome": "exit alert (no price)",
+    "claim": {
+     "first": "stop first",
+     "stated_entry": 15.6,
+     "recorded_open": 15.75,
+     "ratio": 0.99
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -1.0,
+      "net": -3128.9,
+      "result": "STOP"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -1.0,
+      "net": -3128.9,
+      "result": "STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -1.0,
+      "net": -3128.9,
+      "result": "STOP"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.7588,
+      "net": -3034.7,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -1.0,
+      "net": -2238.6,
+      "result": "STOP"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": -1.0,
+      "net": -2112.8,
+      "result": "STOP"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.9004,
+      "net": -3034.7,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.9004,
+      "net": -3034.7,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.9004,
+      "net": -3034.7,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02829",
+    "day": "2026-10-28",
+    "instrument": "OTHER",
+    "side": "CE",
+    "lot": 200,
+    "half_source": "measured quotes",
+    "claimed_outcome": "exit without price",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 126.0,
+     "recorded_open": 125.5,
+     "ratio": 1.004
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -0.2606,
+      "net": -991.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -0.2266,
+      "net": -862.7,
+      "result": "TIME_NEGATIVE"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -0.2606,
+      "net": -991.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.1281,
+      "net": -991.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -0.2342,
+      "net": -991.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": 0.1777,
+      "net": 708.0,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.1528,
+      "net": -991.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.1528,
+      "net": -991.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.1528,
+      "net": -991.9,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02830",
+    "day": "2026-10-29",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 775,
+    "half_source": "friction table",
+    "claimed_outcome": "book profit",
+    "claim": {
+     "first": "target first",
+     "stated_entry": 30.0,
+     "recorded_open": 29.5,
+     "ratio": 1.017
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": 0.1541,
+      "net": 759.1,
+      "result": "TIME_POSITIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -1.0,
+      "net": -4927.2,
+      "result": "STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": 0.1541,
+      "net": 759.1,
+      "result": "TIME_POSITIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": 0.1053,
+      "net": 759.1,
+      "result": "TIME_POSITIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": 0.1891,
+      "net": 759.1,
+      "result": "TIME_POSITIVE"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": 0.3322,
+      "net": 1257.9,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": 0.1251,
+      "net": 759.1,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": 0.1251,
+      "net": 759.1,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": 0.1251,
+      "net": 759.1,
+      "result": "TIME_POSITIVE"
+     }
+    }
+   },
+   {
+    "id": "T02832",
+    "day": "2026-10-29",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 1450,
+    "half_source": "measured quotes",
+    "claimed_outcome": "book profit",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 8.5,
+     "recorded_open": 8.45,
+     "ratio": 1.006
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": 0.4546,
+      "net": 1440.1,
+      "result": "TIME_POSITIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -0.0917,
+      "net": -290.4,
+      "result": "TRAILED_STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": 0.4546,
+      "net": 1440.1,
+      "result": "TIME_POSITIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": 0.3638,
+      "net": 1440.1,
+      "result": "TIME_POSITIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": 0.6409,
+      "net": 1440.1,
+      "result": "TIME_POSITIVE"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": 0.0682,
+      "net": 145.0,
+      "result": "TIME_FLAT"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": 0.4302,
+      "net": 1440.1,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": 0.4302,
+      "net": 1440.1,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": 0.4302,
+      "net": 1440.1,
+      "result": "TIME_POSITIVE"
+     }
+    }
+   },
+   {
+    "id": "T02834",
+    "day": "2026-10-29",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 400,
+    "half_source": "friction table",
+    "claimed_outcome": "exit alert (no price)",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 30.5,
+     "recorded_open": 30.05,
+     "ratio": 1.015
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -0.3127,
+      "net": -986.4,
+      "result": "TIME_NEGATIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": 0.9947,
+      "net": 3138.3,
+      "result": "TRAILED_STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -0.3127,
+      "net": -986.4,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.2593,
+      "net": -986.4,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -1.0,
+      "net": -2124.5,
+      "result": "STOP"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": -1.0,
+      "net": -2004.5,
+      "result": "STOP"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.3079,
+      "net": -986.4,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.3079,
+      "net": -986.4,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.3079,
+      "net": -986.4,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02836",
+    "day": "2026-10-30",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 125,
+    "half_source": "friction table",
+    "claimed_outcome": "exit without price",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 136.0,
+     "recorded_open": 137.5,
+     "ratio": 0.989
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -0.1198,
+      "net": -510.8,
+      "result": "TIME_NEGATIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": 0.3963,
+      "net": 1689.8,
+      "result": "TIME_POSITIVE"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -0.1198,
+      "net": -510.8,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.0929,
+      "net": -510.8,
+      "result": "TIME_FLAT"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -0.1648,
+      "net": -510.8,
+      "result": "TIME_NEGATIVE"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": 0.025,
+      "net": 73.2,
+      "result": "TIME_FLAT"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.11,
+      "net": -510.8,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.11,
+      "net": -510.8,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.11,
+      "net": -510.8,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02838",
+    "day": "2026-10-30",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 1900,
+    "half_source": "measured quotes",
+    "claimed_outcome": "exit alert (no price)",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 5.1,
+     "recorded_open": 5.0,
+     "ratio": 1.02
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -0.4719,
+      "net": -1740.6,
+      "result": "TIME_NEGATIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -0.093,
+      "net": -342.9,
+      "result": "TRAILED_STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -0.4719,
+      "net": -1740.6,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.5461,
+      "net": -1740.6,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -0.1844,
+      "net": -342.9,
+      "result": "TRAILED_STOP"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": 0.6143,
+      "net": 1084.4,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.6415,
+      "net": -1740.6,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.6415,
+      "net": -1740.6,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.6415,
+      "net": -1740.6,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02839",
+    "day": "2026-10-30",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 100,
+    "half_source": "measured quotes",
+    "claimed_outcome": "exit alert (no price)",
+    "claim": {
+     "first": "stop first",
+     "stated_entry": 165.0,
+     "recorded_open": 167.25,
+     "ratio": 0.987
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -1.0,
+      "net": -4199.2,
+      "result": "STOP"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -1.0,
+      "net": -4199.2,
+      "result": "STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -1.0,
+      "net": -4199.2,
+      "result": "STOP"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.7305,
+      "net": -3769.7,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -1.0,
+      "net": -2823.8,
+      "result": "STOP"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": 0.1518,
+      "net": 403.3,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.8714,
+      "net": -3769.7,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.8714,
+      "net": -3769.7,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.8714,
+      "net": -3769.7,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02841",
+    "day": "2026-11-02",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 625,
+    "half_source": "measured quotes",
+    "claimed_outcome": "book profit",
+    "claim": {
+     "first": "target first",
+     "stated_entry": 24.0,
+     "recorded_open": 23.85,
+     "ratio": 1.006
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": 2.1043,
+      "net": 8379.2,
+      "result": "TIME_POSITIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": 2.9825,
+      "net": 11876.0,
+      "result": "TIME_POSITIVE"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": 1.4223,
+      "net": 5663.4,
+      "result": "TIME_POSITIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": 1.7731,
+      "net": 8379.2,
+      "result": "TIME_POSITIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": 1.0263,
+      "net": 2712.6,
+      "result": "TRAILED_STOP"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": 1.3269,
+      "net": 3309.6,
+      "result": "TRAILED_STOP"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": 1.4976,
+      "net": 5963.3,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": 2.1043,
+      "net": 8379.2,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": 2.1043,
+      "net": 8379.2,
+      "result": "TIME_POSITIVE"
+     }
+    }
+   },
+   {
+    "id": "T02842",
+    "day": "2026-11-02",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 2425,
+    "half_source": "measured quotes",
+    "claimed_outcome": "exit alert (no price)",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 7.75,
+     "recorded_open": 7.8,
+     "ratio": 0.994
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -0.6048,
+      "net": -3011.1,
+      "result": "TIME_NEGATIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": 0.1191,
+      "net": 593.1,
+      "result": "TIME_POSITIVE"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -0.6048,
+      "net": -3011.1,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.4907,
+      "net": -3011.1,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -1.0,
+      "net": -3492.9,
+      "result": "STOP"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": -0.5477,
+      "net": -1809.7,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.58,
+      "net": -3011.1,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.58,
+      "net": -3011.1,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.58,
+      "net": -3011.1,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02845",
+    "day": "2026-11-02",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 1225,
+    "half_source": "measured quotes",
+    "claimed_outcome": "exit without price",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 9.5,
+     "recorded_open": 9.5,
+     "ratio": 1.0
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -0.0992,
+      "net": -377.3,
+      "result": "TIME_FLAT"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -0.0676,
+      "net": -257.2,
+      "result": "TRAILED_STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -0.0992,
+      "net": -377.3,
+      "result": "TIME_FLAT"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.1008,
+      "net": -377.3,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -0.1783,
+      "net": -377.3,
+      "result": "TIME_NEGATIVE"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": 0.0242,
+      "net": 48.5,
+      "result": "TIME_FLAT"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.1194,
+      "net": -377.3,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.1194,
+      "net": -377.3,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.1194,
+      "net": -377.3,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02846",
+    "day": "2026-11-03",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 1225,
+    "half_source": "measured quotes",
+    "claimed_outcome": "exit alert (no price)",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 10.75,
+     "recorded_open": 10.75,
+     "ratio": 1.0
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -0.4004,
+      "net": -1950.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": 3.7268,
+      "net": 18153.2,
+      "result": "TIME_POSITIVE"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -0.4004,
+      "net": -1950.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.4612,
+      "net": -1950.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -0.12,
+      "net": -286.8,
+      "result": "TRAILED_STOP"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": 0.9652,
+      "net": 2179.6,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.546,
+      "net": -1950.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.546,
+      "net": -1950.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.546,
+      "net": -1950.5,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02847",
+    "day": "2026-11-03",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 125,
+    "half_source": "measured quotes",
+    "claimed_outcome": "exit alert (no price)",
+    "claim": {
+     "first": "stop first",
+     "stated_entry": 139.0,
+     "recorded_open": 136.55,
+     "ratio": 1.018
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -1.0,
+      "net": -3467.3,
+      "result": "STOP"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -1.0,
+      "net": -3467.3,
+      "result": "STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -1.0,
+      "net": -3467.3,
+      "result": "STOP"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.5497,
+      "net": -2896.7,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -1.0666,
+      "net": -3076.9,
+      "result": "STOP"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": -0.0365,
+      "net": -99.2,
+      "result": "TIME_FLAT"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.6557,
+      "net": -2896.7,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.6557,
+      "net": -2896.7,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.6557,
+      "net": -2896.7,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02850",
+    "day": "2026-11-03",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 350,
+    "half_source": "measured quotes",
+    "claimed_outcome": "book profit",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 44.0,
+     "recorded_open": 44.15,
+     "ratio": 0.997
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -0.0278,
+      "net": -112.8,
+      "result": "TIME_FLAT"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -0.0501,
+      "net": -203.2,
+      "result": "TRAILED_STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -0.0278,
+      "net": -112.8,
+      "result": "TIME_FLAT"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.0233,
+      "net": -112.8,
+      "result": "TIME_FLAT"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -0.0422,
+      "net": -112.8,
+      "result": "TIME_FLAT"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": 0.4798,
+      "net": 1207.5,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.0278,
+      "net": -112.8,
+      "result": "TIME_FLAT"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.0278,
+      "net": -112.8,
+      "result": "TIME_FLAT"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.0278,
+      "net": -112.8,
+      "result": "TIME_FLAT"
+     }
+    }
+   },
+   {
+    "id": "T02858",
+    "day": "2026-11-05",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 1000,
+    "half_source": "measured quotes",
+    "claimed_outcome": "book profit",
+    "claim": {
+     "first": "target first",
+     "stated_entry": 18.0,
+     "recorded_open": 17.6,
+     "ratio": 1.023
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": 2.8739,
+      "net": 12134.6,
+      "result": "TIME_POSITIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": 3.5778,
+      "net": 15106.8,
+      "result": "TIME_POSITIVE"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": 1.6026,
+      "net": 6766.8,
+      "result": "TIME_POSITIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": 2.1712,
+      "net": 12134.6,
+      "result": "TIME_POSITIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": 3.8771,
+      "net": 12134.6,
+      "result": "TIME_POSITIVE"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": 1.2215,
+      "net": 3608.5,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": 1.616,
+      "net": 7612.6,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": 2.576,
+      "net": 12134.6,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": 2.576,
+      "net": 12134.6,
+      "result": "TIME_POSITIVE"
+     }
+    }
+   },
+   {
+    "id": "T02863",
+    "day": "2026-11-05",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 1000,
+    "half_source": "measured quotes",
+    "claimed_outcome": "exit alert (no price)",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 10.0,
+     "recorded_open": 9.8,
+     "ratio": 1.02
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -0.6206,
+      "net": -1957.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -1.0,
+      "net": -3154.7,
+      "result": "STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -0.6206,
+      "net": -1957.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.6206,
+      "net": -1957.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -1.0,
+      "net": -1785.3,
+      "result": "STOP"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": 0.1932,
+      "net": 326.0,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.7345,
+      "net": -1957.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.7345,
+      "net": -1957.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.7345,
+      "net": -1957.9,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02864",
+    "day": "2026-11-06",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 125,
+    "half_source": "measured quotes",
+    "claimed_outcome": "exit alert (no price)",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 84.0,
+     "recorded_open": 82.9,
+     "ratio": 1.013
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -0.3213,
+      "net": -1389.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -0.0558,
+      "net": -241.5,
+      "result": "TIME_FLAT"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -0.3213,
+      "net": -1389.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.4287,
+      "net": -1389.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -0.0772,
+      "net": -138.4,
+      "result": "TRAILED_STOP"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": 1.0359,
+      "net": 1750.5,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.5101,
+      "net": -1389.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.5101,
+      "net": -1389.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.5101,
+      "net": -1389.5,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02868",
+    "day": "2026-11-06",
+    "instrument": "STOCK",
+    "side": "PE",
+    "lot": 4350,
+    "half_source": "measured quotes",
+    "claimed_outcome": "exit alert (no price)",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 4.1,
+     "recorded_open": 4.04,
+     "ratio": 1.015
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -0.6137,
+      "net": -3557.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -1.1412,
+      "net": -6616.1,
+      "result": "STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -0.6137,
+      "net": -3557.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.6005,
+      "net": -3557.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -1.0,
+      "net": -3469.9,
+      "result": "STOP"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": -0.2301,
+      "net": -758.2,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.7048,
+      "net": -3557.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.7048,
+      "net": -3557.9,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.7048,
+      "net": -3557.9,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02873",
+    "day": "2026-11-09",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 650,
+    "half_source": "friction table",
+    "claimed_outcome": "book profit",
+    "claim": {
+     "first": "neither that day",
+     "stated_entry": 21.5,
+     "recorded_open": 21.2,
+     "ratio": 1.014
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -0.3995,
+      "net": -2013.3,
+      "result": "TIME_NEGATIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -0.0481,
+      "net": -242.4,
+      "result": "TRAILED_STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -0.3995,
+      "net": -2013.3,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.4609,
+      "net": -2013.3,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -1.0,
+      "net": -2442.9,
+      "result": "STOP"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": -1.0,
+      "net": -2305.3,
+      "result": "STOP"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.547,
+      "net": -2013.3,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.547,
+      "net": -2013.3,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.547,
+      "net": -2013.3,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02874",
+    "day": "2026-11-11",
+    "instrument": "INDEX",
+    "side": "PE",
+    "lot": 65,
+    "half_source": "friction table",
+    "claimed_outcome": "exit alert (no price)",
+    "claim": {
+     "first": "target first",
+     "stated_entry": 255.0,
+     "recorded_open": 312.0,
+     "ratio": 0.817
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": 2.3812,
+      "net": 6931.6,
+      "result": "TIME_POSITIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -0.0453,
+      "net": -131.8,
+      "result": "TRAILED_STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": 2.045,
+      "net": 5952.8,
+      "result": "TIME_POSITIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": 1.1172,
+      "net": 6931.6,
+      "result": "TIME_POSITIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": 2.0566,
+      "net": 6931.6,
+      "result": "TIME_POSITIVE"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": -0.3322,
+      "net": -1052.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": 1.2346,
+      "net": 6409.9,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": 1.335,
+      "net": 6931.6,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": 1.335,
+      "net": 6931.6,
+      "result": "TIME_POSITIVE"
+     }
+    }
+   },
+   {
+    "id": "T02877",
+    "day": "2026-11-11",
+    "instrument": "INDEX",
+    "side": "PE",
+    "lot": 65,
+    "half_source": "friction table",
+    "claimed_outcome": "exit alert (no price)",
+    "claim": {
+     "first": "target first",
+     "stated_entry": 265.0,
+     "recorded_open": 318.95,
+     "ratio": 0.831
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": 1.6044,
+      "net": 6478.9,
+      "result": "TIME_POSITIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -0.0331,
+      "net": -133.6,
+      "result": "TRAILED_STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": 1.3106,
+      "net": 5292.4,
+      "result": "TIME_POSITIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": 1.0217,
+      "net": 6478.9,
+      "result": "TIME_POSITIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": 1.8811,
+      "net": 6478.9,
+      "result": "TIME_POSITIVE"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": 0.4075,
+      "net": 1319.3,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": 1.1779,
+      "net": 6250.8,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": 1.2209,
+      "net": 6478.9,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": 1.2209,
+      "net": 6478.9,
+      "result": "TIME_POSITIVE"
+     }
+    }
+   },
+   {
+    "id": "T02879",
+    "day": "2026-11-11",
+    "instrument": "INDEX",
+    "side": "PE",
+    "lot": 65,
+    "half_source": "friction table",
+    "claimed_outcome": "book profit",
+    "claim": {
+     "first": "target first",
+     "stated_entry": 185.0,
+     "recorded_open": 252.0,
+     "ratio": 0.734
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": 0.9932,
+      "net": 3451.0,
+      "result": "TIME_POSITIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -0.0336,
+      "net": -116.8,
+      "result": "TRAILED_STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": 0.9795,
+      "net": 3403.5,
+      "result": "TIME_POSITIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": 0.6873,
+      "net": 3451.0,
+      "result": "TIME_POSITIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": 1.2629,
+      "net": 3451.0,
+      "result": "TIME_POSITIVE"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": 1.1,
+      "net": 2825.9,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": 0.8209,
+      "net": 3451.0,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": 0.8209,
+      "net": 3451.0,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": 0.8209,
+      "net": 3451.0,
+      "result": "TIME_POSITIVE"
+     }
+    }
+   },
+   {
+    "id": "T02880",
+    "day": "2026-11-12",
+    "instrument": "OTHER",
+    "side": "CE",
+    "lot": 200,
+    "half_source": "friction table",
+    "claimed_outcome": "exit alert (no price)",
+    "claim": {
+     "first": "stop first",
+     "stated_entry": 74.0,
+     "recorded_open": 72.45,
+     "ratio": 1.021
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -1.0,
+      "net": -4615.4,
+      "result": "STOP"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -1.0,
+      "net": -4615.4,
+      "result": "STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -1.0,
+      "net": -4615.4,
+      "result": "STOP"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -1.0,
+      "net": -4654.4,
+      "result": "STOP"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -1.0,
+      "net": -2630.2,
+      "result": "STOP"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": -1.0,
+      "net": -2485.6,
+      "result": "STOP"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -1.0,
+      "net": -3931.5,
+      "result": "STOP"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -1.0,
+      "net": -3931.5,
+      "result": "STOP"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -1.0,
+      "net": -3931.5,
+      "result": "STOP"
+     }
+    }
+   },
+   {
+    "id": "T02881",
+    "day": "2026-11-12",
+    "instrument": "INDEX",
+    "side": "CE",
+    "lot": 65,
+    "half_source": "friction table",
+    "claimed_outcome": "exit alert (no price)",
+    "claim": {
+     "first": "target first",
+     "stated_entry": 250.0,
+     "recorded_open": 339.8,
+     "ratio": 0.736
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -1.0,
+      "net": -2784.2,
+      "result": "STOP"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -1.0,
+      "net": -2784.2,
+      "result": "STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -1.0,
+      "net": -2784.2,
+      "result": "STOP"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.6893,
+      "net": -4654.1,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -1.0,
+      "net": -3665.9,
+      "result": "STOP"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": -0.2321,
+      "net": -799.7,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -1.0,
+      "net": -5649.9,
+      "result": "STOP"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -1.0,
+      "net": -5649.9,
+      "result": "STOP"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -1.0,
+      "net": -5649.9,
+      "result": "STOP"
+     }
+    }
+   },
+   {
+    "id": "T02887",
+    "day": "2026-11-13",
+    "instrument": "INDEX",
+    "side": "PE",
+    "lot": 65,
+    "half_source": "friction table",
+    "claimed_outcome": "invalidated",
+    "claim": {
+     "first": "target first",
+     "stated_entry": 190.0,
+     "recorded_open": 270.0,
+     "ratio": 0.704
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -1.0,
+      "net": -2887.2,
+      "result": "STOP"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -1.0,
+      "net": -2887.2,
+      "result": "STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -1.0,
+      "net": -2887.2,
+      "result": "STOP"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.6184,
+      "net": -3324.6,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -1.0,
+      "net": -2923.9,
+      "result": "STOP"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": -1.0,
+      "net": -2748.8,
+      "result": "STOP"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.7387,
+      "net": -3324.6,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.7387,
+      "net": -3324.6,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.7387,
+      "net": -3324.6,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02891",
+    "day": "2026-11-17",
+    "instrument": "INDEX",
+    "side": "CE",
+    "lot": 65,
+    "half_source": "measured quotes",
+    "claimed_outcome": "book profit",
+    "claim": {
+     "first": "target first",
+     "stated_entry": 145.0,
+     "recorded_open": 278.1,
+     "ratio": 0.521
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -0.3073,
+      "net": -1643.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -1.3962,
+      "net": -7467.6,
+      "result": "STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -0.3073,
+      "net": -1643.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -0.297,
+      "net": -1643.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -0.0405,
+      "net": -121.8,
+      "result": "TRAILED_STOP"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": 0.2435,
+      "net": 688.8,
+      "result": "TIME_POSITIVE"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -0.3548,
+      "net": -1643.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -0.3548,
+      "net": -1643.5,
+      "result": "TIME_NEGATIVE"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -0.3548,
+      "net": -1643.5,
+      "result": "TIME_NEGATIVE"
+     }
+    }
+   },
+   {
+    "id": "T02892",
+    "day": "2026-11-17",
+    "instrument": "STOCK",
+    "side": "CE",
+    "lot": 825,
+    "half_source": "measured quotes",
+    "claimed_outcome": "no closing post",
+    "claim": {
+     "first": "stop first",
+     "stated_entry": 14.5,
+     "recorded_open": 14.75,
+     "ratio": 0.983
+    },
+    "res": {
+     "THEIR_NOBOOK_EOD": {
+      "r": -1.0,
+      "net": -4442.0,
+      "result": "STOP"
+     },
+     "THEIR_NOBOOK_NEXT": {
+      "r": -1.0,
+      "net": -4442.0,
+      "result": "STOP"
+     },
+     "THEIR_BOOK50_EOD": {
+      "r": -1.0,
+      "net": -4442.0,
+      "result": "STOP"
+     },
+     "LADDER_STOCK_OPTION_RUNNER": {
+      "r": -1.0,
+      "net": -3897.9,
+      "result": "STOP"
+     },
+     "LADDER_NIFTY_RUNNER": {
+      "r": -1.0,
+      "net": -2197.7,
+      "result": "STOP"
+     },
+     "S15_TIGHT_BOOK50_H45": {
+      "r": -1.0,
+      "net": -2076.2,
+      "result": "STOP"
+     },
+     "S25_CHAN_BOOK50_EOD": {
+      "r": -1.0,
+      "net": -3290.7,
+      "result": "STOP"
+     },
+     "S25_CHAN_NOBOOK_EOD": {
+      "r": -1.0,
+      "net": -3290.7,
+      "result": "STOP"
+     },
+     "S25_NOTARGET_EOD": {
+      "r": -1.0,
+      "net": -3290.7,
+      "result": "STOP"
+     }
+    }
+   }
+  ],
+  "note": "26 recorded sessions in one rising market, contracts we recorded only: a check of the channel's claims and of the model, not a verdict. The spread is the contract's measured median half-spread that day (friction table when none)."
+ }
+}
