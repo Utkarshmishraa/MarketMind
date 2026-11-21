@@ -26,7 +26,7 @@
 - 21 Nov 12:46 IST · `4125d3d3` · collector deployed, check passed · collector at 4125d3d3; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (99):
+**Open P0/P1 tickets** (100):
 
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
 - T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
@@ -53,7 +53,7 @@
 - T-3750 P1 (in review): Pre-market and after-close briefs on Home and News, scored at the close
 - T-3753 P1 (in review): Owner hand-over: one current runbook page, local development from VS Code on replay data, an architecture wal…
 - T-3755 P1 (in review): What changed: a live feed of what moved for your positions, then your watch names, then the market, each line…
-- … and 74 more (Development page)
+- … and 75 more (Development page)
 
 **Waits on the owner** (9; the Development page's Needs you rule):
 
