@@ -8,30 +8,31 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `ba56c0a9` | 21 Nov 13:19 IST | deploy/gate of ba56c0a9, check passed |
-| broker | `ba56c0a9` | 21 Nov 13:19 IST | deploy/gate of ba56c0a9, check passed |
-| collector | `ba56c0a9` | 21 Nov 13:20 IST | deploy collector ba56c0a9, check passed |
-| ideas | `ba56c0a9` | 21 Nov 13:19 IST | deploy/gate of ba56c0a9, check passed |
-| jobs | `ba56c0a9` | 21 Nov 13:19 IST | deploy/gate of ba56c0a9, check passed |
-| market-data | `ba56c0a9` | 21 Nov 13:19 IST | deploy/gate of ba56c0a9, check passed |
-| trades | `ba56c0a9` | 21 Nov 13:19 IST | deploy/gate of ba56c0a9, check passed |
-| web | `ba56c0a9` | 21 Nov 13:19 IST | deploy/gate of ba56c0a9, check passed |
+| ai | `fc633500` | 21 Nov 13:32 IST | deploy/gate of fc633500, check passed |
+| broker | `fc633500` | 21 Nov 13:32 IST | deploy/gate of fc633500, check passed |
+| collector | `fc633500` | 21 Nov 13:33 IST | deploy collector fc633500, check passed |
+| ideas | `fc633500` | 21 Nov 13:32 IST | deploy/gate of fc633500, check passed |
+| jobs | `fc633500` | 21 Nov 13:32 IST | deploy/gate of fc633500, check passed |
+| market-data | `fc633500` | 21 Nov 13:32 IST | deploy/gate of fc633500, check passed |
+| trades | `fc633500` | 21 Nov 13:32 IST | deploy/gate of fc633500, check passed |
+| web | `fc633500` | 21 Nov 13:32 IST | deploy/gate of fc633500, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 21 Nov 13:33 IST · `fc633500` · collector deployed, check passed · collector at fc633500; no ticket names this commit
+- 21 Nov 13:32 IST · `fc633500` · deployed, check passed · T-4130
 - 21 Nov 13:20 IST · `ba56c0a9` · collector deployed, check passed · collector at ba56c0a9; no ticket names this commit
 - 21 Nov 13:19 IST · `ba56c0a9` · deployed, check passed · T-4328
 - 21 Nov 12:46 IST · `4125d3d3` · collector deployed, check passed · collector at 4125d3d3; no ticket names this commit
-- 21 Nov 12:45 IST · `4125d3d3` · deployed, check passed · every service at 4125d3d3; no ticket names this commit
-- 21 Nov 11:51 IST · `218d3757` · collector deployed, check passed · collector at 218d3757; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (97):
+**Open P0/P1 tickets** (99):
 
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
 - T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
 - T-3736 P0 (todo): Phase 0 live-check sweep 17-20 Nov: every fixed and deployed ticket checked live once, evidence recorded
 - T-4116 P0 (in review): Fold v2 into this app (owner 19 Nov night): v2 work moves here by planned slices; v2 repo frozen as reference
+- T-4130 P0 (in review): Dry-run order path for algo readiness: build the exact Kite order request for each approved paper trade, log…
 - T-4168 P0 (in review): Collector at its 1 GB memory limit in session on 19 Nov: 20 s stall, false 'silent feed' reconnect, a 24.5 s…
 - T-4209 P0 (in progress): Backtest rebuild once a day or every 2 days when data changes, never on a deploy: fingerprint by what changes…
 - T-3394 P1 (todo): OWNER DECISION next week: separate, switched-off order service for live tests (per-trade owner approval, hard…
@@ -52,8 +53,7 @@
 - T-3750 P1 (in review): Pre-market and after-close briefs on Home and News, scored at the close
 - T-3753 P1 (in review): Owner hand-over: one current runbook page, local development from VS Code on replay data, an architecture wal…
 - T-3755 P1 (in review): What changed: a live feed of what moved for your positions, then your watch names, then the market, each line…
-- T-3756 P1 (in review): Position co-pilot: for every open position the plan, what would invalidate it, distance to stop and target in…
-- … and 72 more (Development page)
+- … and 74 more (Development page)
 
 **Waits on the owner** (9; the Development page's Needs you rule):
 
