@@ -11,7 +11,7 @@ import {eventName, getPersonalTrade} from '@/lib/personal-trades';
 import {plainLabel} from '@/lib/ui-core/plain-words.js';
 import CopyKiteSymbol from '@/components/personal/CopyKiteSymbol';
 import Help, {Word} from './Help';
-import {DASH, amount, changePct, heldText, keepText, nowWords, price, qtyText, rMult, shortContract, tone, whenText, wordTone} from './trades-words';
+import {DASH, alertName, amount, changePct, heldText, keepText, nowWords, price, qtyText, rMult, shortContract, tone, whenText, wordTone} from './trades-words';
 import styles from './Trades.module.css';
 import TrackWithPlan from './TrackWithPlan';   // owner 9 Nov 2026: restored
 // owner 11-12 Nov 2026: the old file's Targets & stop ladder, the money at the stop, the plan chips, events and basis
@@ -83,7 +83,7 @@ export function OpenFile({row, now, canTrack = false, ladder = true}) {
     <StopFigure row={row} />
     <dl className={styles.signals} data-testid="trade-signals">
       <div><dt>Keep gains</dt><dd title={row.keep?.help || 'Nothing to keep yet: the stop is below your entry and no target is reached.'}>{row.keep ? keepText(row.keep) : DASH}</dd></div>
-      <div><dt>Last alert</dt><dd title={row.alert?.help || undefined}>{row.alert ? `${eventName(row.alert.type)} · ${whenText(row.alert.at, now)}` : DASH}</dd></div>
+      <div><dt>Last alert</dt><dd title={row.alert?.help || undefined}>{row.alert ? `${alertName(row.alert, eventName(row.alert.type))} · ${whenText(row.alert.at, now)}` : DASH}</dd></div>
       {/* T-3934 (live 17 Nov, in session: "GIFT NIFTY read —" on every position): the read is a before-the-open
           estimate; with none for this leg the row is left out, as on the list row, never a dash */}
       {row.gift?.word ? <div data-testid="gift-read"><dt>GIFT NIFTY read</dt><dd title={row.gift.help || undefined}>{row.gift.word}</dd></div> : null}

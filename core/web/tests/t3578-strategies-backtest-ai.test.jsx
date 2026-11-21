@@ -83,4 +83,12 @@ describe('Backtest > Test a day: a finished replay shows its evidence coverage',
     expect((html.match(/data-testid="test-day-coverage"/g) || []).length).toBe(3);
     expect(html).toMatch(/data-coverage="partial" title="Evidence coverage: partial\. 2 asked before the first bar or quote, 179 never on the stream/);
   });
+
+  it('T-4313: Finished beside Partial is explained once under the table, and only when a day is partial', () => {
+    const partial = renderToStaticMarkup(<DrawerProvider>{recordedDaysCard([run('r1', '2026-11-13')], 'TEST', summariesOf(BODY)).body}</DrawerProvider>);
+    expect(text(partial)).toContain('Finished means the replay ran to the end. Partial means some of the recorded data it asked for was missing');
+    expect((partial.match(/data-testid="test-day-partial-legend"/g) || []).length).toBe(1);
+    const complete = renderToStaticMarkup(<DrawerProvider>{recordedDaysCard([run('r2', '2026-11-12')], 'TEST', summariesOf(BODY)).body}</DrawerProvider>);
+    expect(complete).not.toContain('test-day-partial-legend');
+  });
 });

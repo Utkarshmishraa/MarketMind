@@ -204,7 +204,7 @@ export function newsCardPlan(view: NewsView, input: CardPlanInput): CardPlan[] {
     : {id: 'mine', title: 'Your trades and holdings', urgency: 'watch' as const, line: mineState === 'ok' ? emptyLine(input, mineNone) : mineNone, footer};
   return [mine,
     section('watch', 'Today’s ideas', 'watch', view.watch.length, {rows: view.watch}, input, 'No story shown names a stock of today’s ideas.'),
-    ...marketCards(view.market, input),
+    ...marketCards(view.market, input, namedStories(view)),
     section('other', 'Other stocks', 'info', view.other.length, {rows: view.other}, input, 'No other stock is named in a story.')];
 }
 
@@ -222,12 +222,25 @@ export function marketGroup(story: StoryView): string {
   return KIND_OF_CATEGORY[story.marks?.category || ''] || 'market';
 }
 
-export function marketCards(stories: ReadonlyArray<StoryView>, input: CardPlanInput = {status: 'ok', loaded: 1, matching: 1}): CardPlan[] {
+/** T-4288 (live review 20 Nov 2026: News › India said no Economy or Regulator story while Insights counted some): the
+ *  stories that name a stock are listed under the stock, not in a kind card; they are counted once here so an empty kind
+ *  card can say where its stories are. */
+export function namedStories(view: Pick<NewsView, 'mine' | 'watch' | 'other'>): StoryView[] {
+  const seen = new Map<string, StoryView>();
+  for (const row of [...view.mine, ...view.watch, ...view.other]) for (const s of row.stories) seen.set(s.key, s);
+  return [...seen.values()];
+}
+
+export function marketCards(stories: ReadonlyArray<StoryView>, input: CardPlanInput = {status: 'ok', loaded: 1, matching: 1}, named: ReadonlyArray<StoryView> = []): CardPlan[] {
   const by = new Map<string, StoryView[]>();
   for (const s of stories) { const g = marketGroup(s); by.set(g, [...(by.get(g) || []), s]); }
-  const none = 'No story of this kind in this window.';
+  const elsewhere = new Map<string, number>();
+  for (const s of named) { const g = marketGroup(s); elsewhere.set(g, (elsewhere.get(g) || 0) + 1); }
   return [...MARKET_GROUPS, ['market', 'Other market news'] as const].map(([g, title]) => {
     const list = by.get(g) || [];
+    const n = elsewhere.get(g) || 0;
+    // the kind is empty here only because every story of it names a stock: say so, with the count (the Insights tab counts them)
+    const none = n ? `${n} ${n === 1 ? 'story' : 'stories'} of this kind in this window name${n === 1 ? 's' : ''} a stock and ${n === 1 ? 'is' : 'are'} listed under it.` : 'No story of this kind in this window.';
     return section(g === 'market' ? 'market' : `market-${g}`, title, 'info', list.length, {stories: list}, input, none);
   });
 }

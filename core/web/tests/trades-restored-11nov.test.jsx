@@ -7,6 +7,7 @@
 import {describe, expect, it, vi} from 'vitest';
 import {renderWithQuery} from './support/render-query.jsx';
 import {afterExitWords, byRisk, chipCounts, extraKpis, filterRows} from '../components/trades/trades-extras.js';
+import {alertName} from '../components/trades/trades-words.js';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/trades', useRouter: () => ({push: () => {}}),
   useSearchParams: () => new URLSearchParams('')}));
@@ -55,6 +56,17 @@ describe('Trades: the old page\'s information is back (owner 11 Nov 2026)', () =
       '+0.80 R now', '+₹310', 'MIS 15:20', 'Kite GTT set', 'Holding above the stop; T1 reached',
       'P&L: your own Kite fills']) expect(t).toContain(part);
     expect(html).toContain('title="GTT exit set on Kite · triggers 92.00, 135.00"');
+  });
+  it('T-4302: the red chips count only the rows the list shows (an older broken close is not counted on the list of the session)', () => {
+    const older = {...CLOSED[0], id: 'c9', day: '2026-11-05'};
+    const view = {...VIEW, parts: {...VIEW.parts, open: {state: 'ok', rows: []}, closed: {state: 'ok', rows: [older]}}};
+    const t = text(page({view}));
+    expect(t).toContain('Rule broken 0');
+    expect(t).toContain('No stop 0');
+  });
+  it('T-4270: a target alert names the level it was hit at, so it is not read as the next target of the card', () => {
+    expect(alertName({type: 'TARGET_1_HIT', level: 225}, 'Target 1 hit')).toBe('Target 1 hit at 225.00');
+    expect(alertName({type: 'STOP_NEAR'}, 'Stop near')).toBe('Stop near');
   });
   it('the red chips count and filter: Rule broken and No stop; ?sort=risk puts no stop first, then the most at risk', () => {
     const counts = chipCounts([OPEN, NOSTOP], CLOSED);

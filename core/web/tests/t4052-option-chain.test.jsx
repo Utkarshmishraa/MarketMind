@@ -149,6 +149,10 @@ describe('one card order for every index; the last answer stays, marked updating
   });
   it('the line over the cards names the index shown, and says when another is loading', () => {
     expect(shownWords('NIFTY', null, F.OI)).toMatch(/^NIFTY 50 options/);
+    // T-4278: the line over the cards gives the same 'as of' as the cards' own state chips: the last stored snapshot, not
+    // the time the answer was served after the close
+    expect(shownWords('NIFTY', null, {timestamp: '2026-11-19T16:59:00+05:30', snapshot_last: '2026-11-19T15:39:00+05:30'})).toBe('NIFTY 50 options as of 15:39 IST.');
+    expect(shownWords('NIFTY', null, {timestamp: '2026-11-19T16:59:00+05:30'})).toBe('NIFTY 50 options as of 16:59 IST.');
     const html = page({updating: 'BANKNIFTY'});
     expect(html).toContain('data-updating="BANKNIFTY"');
     expect(text(html)).toContain('Loading Bank NIFTY… the cards still show NIFTY 50');

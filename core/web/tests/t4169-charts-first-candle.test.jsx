@@ -39,7 +39,8 @@ describe('T-4169 no change from the open before today has a closed candle', () =
 
   it('a closed market keeps its last-session wording', () => {
     const tile = index(yesterday, 'CLOSED');
-    expect(tile.label).toBe('Last session, from the open');
+    expect(tile.label).toBe('From the open');   // T-4280: the session's day is the unit
+    expect(tile.unit).toMatch(/^\w{3} \d{1,2} \w{3}$/);
     expect(tile.value).not.toBeNull();
   });
 

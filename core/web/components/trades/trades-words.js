@@ -9,6 +9,9 @@ export const DASH = '—';
 
 export const amount = v => (isNum(v) ? exactMoney(v, {sign: true}) : DASH);
 export const price = v => (isNum(v) ? fixed(v) : DASH);
+/** T-4270: the last alert's name; a target alert says the level it was hit at ('Target 1 hit at 225.00'), so it is never read as the
+ *  card's own next target. */
+export const alertName = (alert, name) => `${name}${alert && isNum(alert.level) ? ` at ${fixed(alert.level)}` : ''}`;
 export const changePct = v => (isNum(v) ? signedNumber(v, 1, '%') : DASH);
 export const rMult = v => (isNum(v) ? `${signedNumber(v, 2)} R` : DASH);
 export const tone = v => (!isNum(v) || v === 0 ? undefined : v > 0 ? 'up' : 'down');

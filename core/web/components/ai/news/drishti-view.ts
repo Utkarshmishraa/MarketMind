@@ -193,7 +193,7 @@ export function kpiList(body: DrishtiBody): Kpi[] {
   return [label('positive'), label('negative'), label('neutral'),
     {id: 'drishti-scored', label: 'Company reads scored', value: sample ? String(sample.scored_next_1) : null,
       change: sample ? (sample.small ? 'too few to judge' : 'next session') : undefined, state: sample?.small ? 'act' : 'ok',
-      help: 'Stories naming a traded company are scored against the market on the next session.',
+      help: 'Scored on the next session. A story that names two traded companies counts as two reads.',
       ...(sample ? {} : {reason: 'Nothing scored yet'})},
     {id: 'drishti-newest', label: 'Newest story', value: newest ? newest[0] : null, change: newest ? `${newest[1]} IST` : undefined, state: 'info',
       ...(newest ? {} : {reason: 'No story stored yet'})},
@@ -229,6 +229,10 @@ export function recordRows(body: DrishtiBody): RecordRow[] {
 }
 
 export interface FitTile {key: string; label: string; value: string | null; unit: string; foot: string; tone: string}
+/** T-4312 (live: t 2.84, R² 0.024 over 332 reads must read 'Weak'): a link is called clear only when t is above 2 and the
+ *  label explains at least this share of the moves (Cohen's 'medium' effect for R², 0.13: Statistical Power Analysis for the
+ *  Behavioral Sciences, 1988). A reading word for this page, no trading value. */
+export const FIT_CLEAR_R2 = 0.13;
 /** The straight-line fit as two key figures: the slope per label step, with t, R² and the reads under it. */
 export function fitTiles(body: DrishtiBody): FitTile[] {
   const r = body.regression;
@@ -237,7 +241,9 @@ export function fitTiles(body: DrishtiBody): FitTile[] {
     const f = r[h];
     if (!f || f.slope === null) return {key: h, label: HORIZON_WORD[h], value: null, unit: '', foot: `not enough items (n ${f?.n ?? 0})`, tone: 'calm'};
     return {key: h, label: HORIZON_WORD[h], value: signedNumber(f.slope * 100, 2, '%'), unit: 'per label step',
-      foot: `t ${f.t === null ? NO_VALUE : fixed(f.t, 2)} · R² ${f.r2 === null ? NO_VALUE : fixed(f.r2, 3)} · n ${f.n}`, tone: 'calm'};
+      // T-4312 (4): plain words, not 't 2.84 · R² 0.024': the page's own rule (t above 2 = a clear link), the share of the moves
+      // the label explains, and the company reads behind it
+      foot: `${f.t !== null && Math.abs(f.t) > 2 && (f.r2 ?? 0) >= FIT_CLEAR_R2 ? 'Clear link' : 'Weak'} · explains ${f.r2 === null ? NO_VALUE : `${fixed(f.r2 * 100, 1)}%`} of the moves · ${f.n} reads`, tone: 'calm'};
   });
 }
 

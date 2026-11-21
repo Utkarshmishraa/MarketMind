@@ -104,13 +104,20 @@ export function runsReadWords(error) {
  *  busy, title}: each runnable day's row carries its own Run button. */
 /** T-3955: `readError` = the failed read of past runs: the card then says the runs could not be read and why, never
  *  "No day tested yet" (an empty-history claim the page cannot make from a refused read). */
+/** T-4313 (4): 'Finished' beside 'Partial' on every day read as a contradiction; once under the table, in words: the run is done,
+ *  its evidence had gaps (the counts are in each chip's tooltip). Only when a finished day is partial. */
+export const PARTIAL_LEGEND = 'Finished means the replay ran to the end. Partial means some of the recorded data it asked for was missing (asked before the first bar, never streamed, or without a tick size); hover a Partial chip for the counts.';
+const anyPartial = (rows, summaries) => rows.some(r => r.state === 'DONE' && evidenceCoverage(summaries[r.id]).state === 'partial');
+
 export function recordedDaysCard(shown, provenance, summaries = {}, runDay = null, readError = null) {
   const base = {id: 'test-day-runs', title: 'Recorded days', urgency: 'info', provenance,
     help: 'One row per recorded trading day: whether its replay ran and how complete its evidence was (Complete, Partial, Not stated; '
       + 'a chip\'s tooltip counts what was asked too early, never on the stream or missing a tick size); a finished day opens in Ideas.'};
   if (readError && !shown.length) return {...base, state: 'na', reason: `Could not read past runs: ${runsReadWords(readError)}`};
   return {...base, count: shown.length,
-    body: shown.length ? <DayTable rows={shown.slice(0, DAYS_IN_CARD)} summaries={summaries} testId="test-day-runs" runDay={runDay} />
+    body: shown.length ? <>
+      <DayTable rows={shown.slice(0, DAYS_IN_CARD)} summaries={summaries} testId="test-day-runs" runDay={runDay} />
+      {anyPartial(shown, summaries) ? <p className="ui-small" data-testid="test-day-partial-legend">{PARTIAL_LEGEND}</p> : null}</>
       : <p className={own.line} title={REVIEW.TEST_DAY_TEXT.none}>No day tested yet: each trading day is replayed by itself after the close and shows here.</p>,
     full: shown.length > DAYS_IN_CARD ? <DayTable rows={shown.slice(DAYS_IN_CARD)} summaries={summaries} testId="test-day-runs-more" runDay={runDay} /> : undefined};
 }

@@ -7,6 +7,7 @@ import {exactMoney, sentenceMoney} from '../../lib/ui-core/money.js';
 import {istClock, istDate, istDateWeekday} from '../../lib/ist-format.js';
 import rFormat from '../../lib/r-format.js';
 import {familyName} from '../backtesting/model.js';
+import {shortContract} from '../trades/trades-words.js';
 
 export const PAPER_NOTE = 'Paper: no order placed';
 export const TODAY_TITLE = 'Paper trades today';
@@ -143,8 +144,8 @@ export function resultTiles(body, closedRows) {
       unit: sum?.count && sum.priced && isNum(sum.net_r) ? rFormat.rText(sum.net_r) : undefined, foot, tone: toneOf(sum?.net_rupees)},
     {key: 'won', label: 'Won / lost', value: priced.length ? `${won} / ${lost}` : '—', foot: `${priced.length} closed, priced`},
     {key: 'share', label: 'Win %', value: won + lost ? `${Math.round(won / (won + lost) * 100)} %` : '—', foot: 'of closed trades'},
-    {key: 'best', label: 'Best', value: best && best.net > 0 ? best.rupees : '—', foot: best && best.net > 0 ? best.name : 'no winner', tone: best && best.net > 0 ? 'gain' : 'none'},
-    {key: 'worst', label: 'Worst', value: worst && worst.net < 0 ? worst.rupees : '—', foot: worst && worst.net < 0 ? worst.name : 'no loser', tone: worst && worst.net < 0 ? 'loss' : 'none'},
+    {key: 'best', label: 'Best', value: best && best.net > 0 ? best.rupees : '—', foot: best && best.net > 0 ? shortContract(best.name) : 'no winner', tone: best && best.net > 0 ? 'gain' : 'none'},
+    {key: 'worst', label: 'Worst', value: worst && worst.net < 0 ? worst.rupees : '—', foot: worst && worst.net < 0 ? shortContract(worst.name) : 'no loser', tone: worst && worst.net < 0 ? 'loss' : 'none'},
   ];
   return tiles;   // T-3636: what is open now has its own Watch card (openSummary), not a tile here
 }

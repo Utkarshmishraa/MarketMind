@@ -47,6 +47,9 @@ export function untestedLine(rows) {
 const openFamily = (drawer, row, view) => drawer.open({id: `family:${row.key}`, title: row.name, size: 'wide',
   state: <Chip tone={row.badge.tone}>{row.badge.word}</Chip>, body: <FamilyDetail row={row} view={view} />});
 
+/** T-4313 (1): an estimate that shows a profit for a type whose trades never reached target 1 (the premium is modelled). */
+export const modelledProfit = rows => rows.some(r => r.estimate && r.tone === 'gain' && r.raw?.t1_rate === 0);
+
 /** The table; a family's name opens its detail. In a narrow card each row stacks as label and value. */
 export function FamiliesTable({rows, view, face = FAMILY_FACE, pageSize}) {
   const drawer = useDrawer();
@@ -67,7 +70,7 @@ export function FamiliesTable({rows, view, face = FAMILY_FACE, pageSize}) {
     {key: 'lastRun', header: FAMILY_COLUMNS[6]},
   ];
   return <div>{tested.length ? <div data-testid="families-table"><DataTable columns={columns} face={face} rows={tested} rowKey={r => r.key} label="Idea types" pageSize={pageSize} /></div> : null}
-    {tested.some(r => r.estimate && r.result !== '—') ? <p className="ui-state" data-testid="families-estimate-key">* an estimate (counts modelled trades): an upper bound</p> : null}
+    {tested.some(r => r.estimate && r.result !== '—') ? <p className="ui-state" data-testid="families-estimate-key">* an estimate (counts modelled trades): an upper bound{modelledProfit(tested) ? '. A profit beside 0% hit target 1 comes from modelled exit prices: no trade of that type reached its first target.' : ''}</p> : null}
     {untested ? <p className="ui-state" data-testid="families-untested" title={untested.names}>{untested.text}</p> : null}</div>;
 }
 

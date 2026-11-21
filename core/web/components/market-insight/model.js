@@ -4,7 +4,7 @@ import {isIsoDay} from '@/lib/market-calendar';
 // the request plan. No React, no fetch. Every number is Kite-derived (Insight data :8004) and never counts as
 // independent confirmation of Kite. Nothing here approves, sizes or places anything.
 import { DASH, isNum, strike as fmtStrike } from './lib/format';
-import { BUILDUP_KEYS, OI_ANALYTICS_PCR_WINDOW, SYMBOLS, buildupLabel, dataState, pcrWindowLabel, windowWords } from './lib/labels';
+import { BUILDUP_KEYS, OI_ANALYTICS_PCR_WINDOW, SYMBOLS, buildupLabel, dataState, pcrWindowLabel, snapshotStamp, windowWords } from './lib/labels';
 
 // ── structure ───────────────────────────────────────────────────────────────────────────────────────────────────────
 // T-608: `short` is the visible tab label (every question fits as a button, no sideways rail); the full question stays
@@ -184,7 +184,7 @@ export function freshChip(st, data, { staleAfter = null } = {}) {
   // owner 16 Nov 2026 (one icon set): the freshness glyphs are one geometric set (● live, ◐ stale, ◷ closed, ○ unavailable)
   if (st.kind === 'STALE') return chip('STALE', '◐', st.label === 'Not live' ? 'NOT LIVE' : 'STALE', age);
   if (st.kind === 'CLOSED') {
-    const clock = istClock(data?.snapshot_last || data?.timestamp);
+    const clock = istClock(snapshotStamp(data));
     return chip('CLOSED', '◷', 'CLOSED', clock ? `· as of ${clock}` : '· last session’s values');
   }
   if (st.kind === 'UNCHECKED') return chip('UNCHECKED', '?', 'UNCHECKED', age);

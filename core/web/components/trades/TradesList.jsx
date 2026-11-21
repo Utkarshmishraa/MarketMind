@@ -12,9 +12,9 @@ import {dayBridge, sessionOf, unknownToday} from '@/lib/trade-totals';
 import {Word} from './Help';
 import KiteCheck, {kiteCheckWord} from './KiteCheck';
 import {eventName} from '@/lib/personal-trades';
-import {DASH, amount, changePct, heldText, keepText, nowWords, price, qtyText, shortContract, tone, whenText, wordTone} from './trades-words';
+import {DASH, alertName, amount, changePct, heldText, keepText, nowWords, price, qtyText, shortContract, tone, whenText, wordTone} from './trades-words';
 import {RedChips} from './ListExtras';
-import {byRisk, chipCounts, copilotLine, distinctTrades, filterRows, nextAction, openPositions, planLine, riskLine} from './trades-extras';
+import {byRisk, chipCounts, closedListed, copilotLine, distinctTrades, filterRows, nextAction, openPositions, planLine, riskLine} from './trades-extras';
 import styles from './Trades.module.css';
 import {Chip} from '@/components/ui';
 
@@ -51,7 +51,7 @@ export function OpenRow({row, now, selected, onSelect}) {
         <Chip key={c.key} tone={c.tone}>{c.text}</Chip>)}</span> : null}
       {copilotLine(row) ? <span className={styles.facts} data-testid="copilot-line" title={copilotLine(row).help}>Co-pilot: <b data-tone={copilotLine(row).tone}>{copilotLine(row).text}</b></span> : null}
       {row.keep ? <span className={styles.facts} data-testid="keep-line">Keep gains: <b>{keepText(row.keep)}</b></span> : null}
-      {row.alert ? <span className={styles.facts} data-testid="alert-line">Last alert <b>{eventName(row.alert.type)}</b> {whenText(row.alert.at, now)}{row.alert.action ? <> · <b data-testid="alert-action">{row.alert.action}</b></> : null}</span> : null}
+      {row.alert ? <span className={styles.facts} data-testid="alert-line">Last alert <b>{alertName(row.alert, eventName(row.alert.type))}</b> {whenText(row.alert.at, now)}{row.alert.action ? <> · <b data-testid="alert-action">{row.alert.action}</b></> : null}</span> : null}
       {row.gift ? <span className={styles.facts} data-testid="gift-leg">GIFT NIFTY read <b>{row.gift.word}</b></span> : null}
     </button>
     {/* owner 10 Nov 2026 (too many ?): the row's lines are in its trade file, each figure's behind its own ? there */}
@@ -197,11 +197,11 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
   const ready = r => Boolean(seen) && today_(tab) && r.day === session && r.word !== 'sold from holdings' && !seen.has(r.id);
   const parts = view?.parts || {};
   const allOpen = rowsOf(parts.open), allClosed = distinctTrades(rowsOf(parts.closed));   // T-4187: one close is one row
-  const counts = chipCounts(allOpen, allClosed);
+  const counts = chipCounts(allOpen, closedListed(allClosed, today_(tab), session));   // T-4302: the rows this list shows, not the 30 days
   const open = (sortByRisk ? byRisk : x => x)(filterRows('open', allOpen, filter));
   // T-3811 (live 17 Nov: the same 25 closed rows on Open and on History): Open lists the closes of the figures' session
   // only; History has the 30 days
-  const closed = filterRows('closed', allClosed, filter).filter(r => !today_(tab) || !session || r.day === session);
+  const closed = closedListed(filterRows('closed', allClosed, filter), today_(tab), session);
   const toReview = closed.filter(ready).length;
   const dayLabel = parts.totals?.today?.label || parts.totals?.accounts?.[0]?.today?.label || 'the last session';
   const sync = parts.sync;
