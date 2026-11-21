@@ -383,6 +383,14 @@ python -m backtest.research.pcr_study run --root <data root> --out <result.json>
 python -m backtest.research.pcr_study register --evaluated-at YYYY-MM-DD
 python -m backtest.research.grader_power run --root <data root> --out <result.json> [--rules 100] [--negatives 200]   # does the library's grader see a planted edge / stay quiet on none (its own score + tiers, in the real library's context; about 5 min)
 # Tests (WSL, from core): pytest backtest/tests/test_t4333_exit_rules.py backtest/tests/test_t4333_exit_capture.py backtest/tests/test_t4333_pcr_study.py backtest/tests/test_t4333_late_day_neighbours.py backtest/tests/test_t4333_grader_power.py backtest/tests/test_t3244_my_strategy_rules.py
+# Edge search, stage 2 part 2 (T-4333, owner 21 Nov 2026; RESEARCH only, pre-registered in backtest/studies/t4333_*_preregistration.json; WSL, a COPIED data root, nice 10):
+python -m backtest.tools.channel_style_study run --audit <audit dir> --data <data root> --out <result.json>   # how the studied channel trades, its published table checked, its ideas on our recorded option prices (9 tries)
+python -m backtest.tools.qualified_list build --works <works payload> --neighbours <late-day result> --out <qualified list file>   # the frozen qualified list (who goes into the final run)
+python -m backtest.tools.late_day_tuning run --data <data root> --out <result.json>   # the one small-edge line tuned on development data only, 24 tries, never the holdout
+python -m backtest.tools.real_price_final_run run --data <data root> --list <qualified list file> --out <result.json>   # the list on our RECORDED option prices (measured spread, exact charges)
+python -m backtest.tools.my_strategy_neighbours <YYYY-MM-DD>   # and backtest.tools.lane_scenarios_replay <YYYY-MM-DD>, late_day_tuning register, channel_style_study register: add their tries to core/backtest/research_trials.jsonl
+# A row of the research rule library by hand (any row; the nightly job does the same): run_rule from backtest.research_rules on a copied data root (see the T-4333 result folders).
+# Tests (WSL, from core): pytest backtest/tests/test_t4333_channel_style.py backtest/tests/test_t4333_qualified_list.py backtest/tests/test_t4333_my_neighbours.py backtest/tests/test_t4333_lane_scenarios_replay.py backtest/tests/test_t4333_late_day_tuning.py backtest/tests/test_t4333_real_price_final_run.py backtest/tests/test_t4333_edge_search.py ideas/tests/test_t3299_scenario_lane.py; Vitest: tests/t4333-edge-search-card.test.jsx
 # Pricing model (owner 16 Nov 2026; backtest/quant pricing / surface / pricing_check; MODEL, never a gate; report
 # local-data/reviews/2026-11-17-pricing-model-report.md). <day folder> = one day of market-data's chain archive
 # (insight-data-state/archive/<YYYY-MM-DD>: chain_snapshots + chain_rows .jsonl.gz; from a backup, restored to E: only):

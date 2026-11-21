@@ -91,7 +91,29 @@ export function worksModel(read) {
     detail: `${count(u.n)} trades, ${num(u.mean_net_rupees) === null ? '—' : `${sentenceMoney(u.mean_net_rupees, {sign: true})} a trade`}${num(u.mean_r) === null ? '' : `, ${signedNumber(u.mean_r, 2)} R`}; `
       + `${CONFIRM_WORDS[u.confirmation] || ''}${u.confirmation_n ? ` (${count(u.confirmation_n)} results)` : ''}`,
     tone: num(u.mean_net_rupees) === null ? 'none' : u.mean_net_rupees > 0 ? 'gain' : 'loss', grade: u.state?.words || (u.grade ? (GRADE_WORD[u.grade] || u.grade) : 'Not graded')}));
-  return {state: 'ok', label: w.label, headline: lines[0], lines, used, groups, other, counts: c, basis: w.risk_basis, note: w.note, built: w.built_at, sources: w.sources || {}};
+  return {state: 'ok', label: w.label, headline: lines[0], lines, used, groups, other, counts: c, basis: w.risk_basis, note: w.note, built: w.built_at, sources: w.sources || {},
+    edge: edgeModel(w.edge_search)};
+}
+
+const REAL_WORDS = {n: n => `${count(n)} priced trade${n === 1 ? '' : 's'} on recorded prices`};
+
+function realLine(r) {
+  if (!r) return '';
+  const net = r.net_per_lot || {};
+  const lot = num(net.mean) === null ? '' : `, ${sentenceMoney(net.mean, {sign: true})} a lot after costs (95 % range ${sentenceMoney(net.lo, {sign: true})} to ${sentenceMoney(net.hi, {sign: true})})`;
+  return `${REAL_WORDS.n(r.priced || 0)}${lot}${r.readable ? '' : '; too few to read'}`;
+}
+
+/** The edge search's one summary in the owner's order (the server's ``edge_search``): -> null while none is stored, else {headline, groups, lists}. */
+export function edgeModel(es) {
+  if (!es || !Array.isArray(es.groups)) return null;
+  const c = es.counts || {};
+  const groups = es.groups.map(g => ({code: g.code, title: g.title, count: g.count, items: (g.items || []).map(i => ({key: i.key, name: plainLine(i.name || i.key),
+    conclusion: i.conclusion, why: i.why, real: realLine(i.real)}))}));
+  const lists = [['notdone', 'Not done yet', es.not_done], ['forward', 'To forward paper trade from Monday', es.forward], ['weakest', 'The weakest assumptions', es.weakest],
+    ['owner', 'What you decide', es.owner_decides], ['collector', 'What the collector should start recording', es.collector]]
+    .filter(([, , rows]) => Array.isArray(rows) && rows.length).map(([code, title, rows]) => ({code, title, rows}));
+  return {label: es.label, asOf: es.as_of || '', headline: `${count(c.on_the_list)} rules and idea types were run through the search.`, groups, lists, real: es.real_run || null};
 }
 
 /** The rows a search keeps (every typed word must be in the row's words). */

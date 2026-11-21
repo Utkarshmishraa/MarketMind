@@ -1774,7 +1774,7 @@ def _write_json(path: Path, body: dict) -> None:
 
 
 LIVE_DETECTOR = "backtest.tools.my_strategy_rules:"   # T-3244: the rows that back a live-alert My strategy (tools/my_strategy_rules.py)
-LIVE_DETECTORS = (LIVE_DETECTOR, "backtest.tools.my_late_day_rule:")   # T-4333: the late-day row, a live My strategy with its pre-registered neighbours
+LIVE_DETECTORS = (LIVE_DETECTOR, "backtest.tools.my_late_day_rule:", "backtest.tools.my_strategy_neighbours:")   # T-4333: the live My strategy rows with their pre-registered neighbours
 
 
 def live_alert_row(row: dict) -> bool:

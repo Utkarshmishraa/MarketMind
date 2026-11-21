@@ -45,3 +45,27 @@ paper_only:
     decided: "owner, 19 Nov 2026 21:00"
     after: "2026-11-19"   # paper only from the next session; the day of the decision was alerted as before
     basis: "24 sent since 9 Nov, -661 per lot after costs, 6 sessions; research development t -8.0, forward 151 signals t -4.6, grade no edge"
+  - family: SCENARIO_B2
+    decided: "owner, 21 Nov 2026 (switch the lane's off scenarios on as paper only: \"test all 7 switched-off lane scenarios on paper\")"
+    after: "2026-11-21"   # paper only from the first session after the change: never an alert; recorded and scored in the paper ledger
+    basis: "Bullish pullback completion: experimental, never measured live; replayed in research (T-4333 lane scenario replay); leaves this list only by an owner edit after its paper record passes the gate"
+  - family: SCENARIO_S2B
+    decided: "owner, 21 Nov 2026 (switch the lane's off scenarios on as paper only: \"test all 7 switched-off lane scenarios on paper\")"
+    after: "2026-11-21"   # paper only from the first session after the change: never an alert; recorded and scored in the paper ledger
+    basis: "Pullback completion (VWAP): experimental, never measured live; replayed in research (T-4333 lane scenario replay); leaves this list only by an owner edit after its paper record passes the gate"
+  - family: SCENARIO_B3
+    decided: "owner, 21 Nov 2026 (switch the lane's off scenarios on as paper only: \"test all 7 switched-off lane scenarios on paper\")"
+    after: "2026-11-21"   # paper only from the first session after the change: never an alert; recorded and scored in the paper ledger
+    basis: "Bullish breakout or reversal: experimental, never measured live; replayed in research (T-4333 lane scenario replay); leaves this list only by an owner edit after its paper record passes the gate"
+  - family: SCENARIO_R1
+    decided: "owner, 21 Nov 2026 (switch the lane's off scenarios on as paper only: \"test all 7 switched-off lane scenarios on paper\")"
+    after: "2026-11-21"   # paper only from the first session after the change: never an alert; recorded and scored in the paper ledger
+    basis: "Range mean reversion: experimental, never measured live; replayed in research (T-4333 lane scenario replay); leaves this list only by an owner edit after its paper record passes the gate"
+  - family: SCENARIO_R2
+    decided: "owner, 21 Nov 2026 (switch the lane's off scenarios on as paper only: \"test all 7 switched-off lane scenarios on paper\")"
+    after: "2026-11-21"   # paper only from the first session after the change: never an alert; recorded and scored in the paper ledger
+    basis: "Consolidation breakout: experimental, never measured live; replayed in research (T-4333 lane scenario replay); leaves this list only by an owner edit after its paper record passes the gate"
+  - family: SCENARIO_R3
+    decided: "owner, 21 Nov 2026 (switch the lane's off scenarios on as paper only: \"test all 7 switched-off lane scenarios on paper\")"
+    after: "2026-11-21"   # paper only from the first session after the change: never an alert; recorded and scored in the paper ledger
+    basis: "Failed breakout or breakdown: experimental, never measured live; replayed in research (T-4333 lane scenario replay); leaves this list only by an owner edit after its paper record passes the gate"

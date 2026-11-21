@@ -1,0 +1,21 @@
+{
+  "label": "NOT DONE: nothing in this folder is a result. It lists what was started or prepared and not finished by the session of 21 Nov 2026 (the owner reached a usage limit), so the next session continues from it. No claim is made for any row below.",
+  "done_and_committed": [
+    "channel analysis: studies/results/2026-11-21-channel-style/result.json (table reconciled, parse checked, 40 of its ideas on our recorded option prices, 9 counted tries)",
+    "late-day neighbour readings: studies/results/2026-11-21-late-day-neighbours/result.json (4 of 4 neighbours positive, tier SMALL EDGE, not PROVEN)",
+    "lane scenario replay: studies/results/2026-11-21-lane-scenarios/result.json (18 lines, 54 tries, no line above chance)",
+    "qualified list frozen: studies/t4333_qualified_list_preregistration.json (29 rows)",
+    "pre-registrations: t4333_my_neighbours, t4333_late_day_tuning, t4333_lane_scenarios, t4333_channel_style"
+  ],
+  "prepared_not_run": [
+    "backtest/tools/my_strategy_neighbours.py: neighbour readings for 7 My strategy rows are DECLARED in the registry (38 counted tries) but their development re-run was started and stopped unfinished (the first row ran 1 hour; about 1 hour each for the others); until it runs those rows are ungraded and the nightly run will do it",
+    "backtest/tools/late_day_tuning.py (24 counted tries): not run",
+    "backtest/tools/real_price_final_run.py: the final run on recorded prices, not run",
+    "the exit-study combine: 5 of 8 cells are in the stored result; the three paper-only My strategy cells were still running in the previous agent's process (about 2 hours in, one cell of three under way)"
+  ],
+  "next_commands": [
+    "WSL, from core, on a copied data root, nice 10, one at a time: python -u -m backtest.tools.late_day_tuning run --data <root> --out <file>; then python -m backtest.tools.real_price_final_run run --data <root> --list backtest/studies/t4333_qualified_list_preregistration.json --out <file>; then the seven rows by run_rule (see docs/COMMANDS.md); then edge_search.compose to rewrite summary.json",
+    "when the three exit cells exist: python -m backtest.research.exit_study combine --cells-dir <folder> --out backtest/studies/results/2026-11-21-exit-study/result.json"
+  ],
+  "registry_mirror": "settings_registry_mirror.diff in this folder: the 7 hunks that make core/config/settings_registry.yaml mirror the paper-only switch-on (rules.option_lane and rules.family_standing_paper_only defaults). The calibration agent owns that file, so it was NOT applied; the two registry guards fail until it is applied."
+}

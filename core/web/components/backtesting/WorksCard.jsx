@@ -54,9 +54,24 @@ function Used({used}) {
   </div>;
 }
 
+function EdgeSearch({edge}) {
+  if (!edge) return <p className={own.dim} data-testid="edge-none">The edge search on recorded prices has not finished yet.</p>;
+  return <div data-testid="edge-search">
+    <h3>The edge search, in order</h3>
+    <p className={own.dim}>{edge.headline}{edge.asOf ? ` As of ${edge.asOf}.` : ''}</p>
+    {edge.groups.map(g => <section key={g.code} data-testid={`edge-group-${g.code.toLowerCase()}`}>
+      <h4>{g.title} <Chip tone={g.code === 'NO_EDGE' ? 'mute' : 'watch'}>{g.count}</Chip></h4>
+      {g.items.length ? <ul>{g.items.map(i => <li key={i.key} data-testid="edge-item"><b>{i.name}</b>: {i.conclusion}{i.why ? ` (${i.why})` : ''}{i.real ? `. On real prices: ${i.real}` : ''}</li>)}</ul>
+        : <p className={own.dim}>None.</p>}
+    </section>)}
+    {edge.lists.map(l => <section key={l.code} data-testid={`edge-list-${l.code}`}><h4>{l.title}</h4><ul>{l.rows.map(r => <li key={r}>{r}</li>)}</ul></section>)}
+  </div>;
+}
+
 function WhatWorks({model}) {
   return <div data-testid="what-works">
     <ul data-testid="works-lines">{model.lines.map(l => <li key={l}>{l}</li>)}</ul>
+    <EdgeSearch edge={model.edge} />
     <Used used={model.used} />
     {model.groups.length ? model.groups.map(g => <section key={g.code} data-testid={`works-group-${g.code.toLowerCase()}`}>
       <h3>{g.words}</h3>

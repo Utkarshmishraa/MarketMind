@@ -452,10 +452,10 @@ option_lane:
       # owner 16 Nov 2026: the live downtrend rule (puts in a falling market); new and untested: alerts EXPERIMENTAL
       D: {name: Bearish trend continuation (the live downtrend rule), engine: baseline, regime: downtrend, enabled: true,
           maturity: experimental, version: 1}
-      B2: {name: Bullish pullback completion, enabled: false, maturity: experimental, version: 1, regimes: [uptrend],
+      B2: {name: Bullish pullback completion, enabled: true, maturity: experimental, version: 1, regimes: [uptrend],
            sides: [CE], priority: 20, trigger: "a green candle closing above the previous high after a pullback",
            qualification: {adx_min: 20, di_gap: 5, swing_candles: 12, min_pullback_pct: 0.3, max_pullback_pct: 1.5}}
-      B3: {name: Bullish breakout or reversal, enabled: false, maturity: experimental, version: 1,
+      B3: {name: Bullish breakout or reversal, enabled: true, maturity: experimental, version: 1,
            regimes: [uptrend, sideways], sides: [CE], priority: 30, variants: [breakout, reversal],
            trigger: "a close above a tight base, or a reversal off the session low",
            qualification: {base_candles: 6, max_base_range_pct: 0.4, min_break_pct: 0.05, reversal_window: 6,
@@ -468,7 +468,7 @@ option_lane:
             trigger: "a red candle under the previous low after falling closes",
             exits: {targets_r: [1.0], time_exit_minutes: 30},
             qualification: {swing_candles: 12, min_drop_pct: 0.3, max_drop_pct: 1.0, min_red_candles: 2}}
-      S2B: {name: Pullback completion, enabled: false, maturity: experimental, version: 1, regimes: [uptrend],
+      S2B: {name: Pullback completion, enabled: true, maturity: experimental, version: 1, regimes: [uptrend],
             sides: [CE], priority: 25, trigger: "the first close back above VWAP after a pullback under it",
             qualification: {swing_candles: 12, min_drop_pct: 0.3, max_drop_pct: 1.5}}
       S3: {name: Bearish breakdown after consolidation, enabled: true, maturity: experimental, version: 1,
@@ -476,15 +476,15 @@ option_lane:
            trigger: "a close under a tight base (direct, after a retest, or after a failed upside break)",
            qualification: {base_candles: 6, max_base_range_pct: 0.4, min_break_pct: 0.05, retest_window: 4,
                            retest_tol_pct: 0.1}}
-      R1: {name: Range mean reversion, enabled: false, maturity: experimental, version: 1, regimes: [sideways],
+      R1: {name: Range mean reversion, enabled: true, maturity: experimental, version: 1, regimes: [sideways],
            sides: [CE, PE], priority: 40, trigger: "a rejection candle at the range edge", exits: {time_exit_minutes: 45},
            qualification: {ce: {range_candles: 12, min_width_pct: 0.3, max_width_pct: 1.2, adx_max: 20, edge_pct: 20},
                            pe: {range_candles: 12, min_width_pct: 0.3, max_width_pct: 1.2, adx_max: 18, edge_pct: 15}}}
-      R2: {name: Consolidation breakout, enabled: false, maturity: experimental, version: 1, regimes: [sideways],
+      R2: {name: Consolidation breakout, enabled: true, maturity: experimental, version: 1, regimes: [sideways],
            sides: [CE, PE], priority: 35, trigger: "a close beyond the 15, 30 or 60 minutes of consolidation",
            qualification: {ce: {windows: [15, 30, 60], max_width_pct: 0.35, min_break_pct: 0.05, volume_mult: 1.5},
                            pe: {windows: [15, 30, 60], max_width_pct: 0.3, min_break_pct: 0.07, volume_mult: 1.5}}}
-      R3: {name: Failed breakout or breakdown, enabled: false, maturity: experimental, version: 1,
+      R3: {name: Failed breakout or breakdown, enabled: true, maturity: experimental, version: 1,
            regimes: [sideways, uptrend, downtrend], sides: [CE, PE], priority: 45,
            trigger: "a pierce of the previous day or opening range level that closed back, then a confirming close",
            qualification: {ce: {window: 4, levels: [previous_day, opening_range]},

@@ -144,10 +144,11 @@ def _trade(strategy: my.Strategy, settings: my.Settings, signal: dict, at: datet
         "_exit_at": done["exit_at"]}
 
 
-def live_signals(inp: rr.RuleInput, settings: my.Settings, strategy: my.Strategy, exits: list):
+def live_signals(inp: rr.RuleInput, settings: my.Settings, strategy: my.Strategy, exits: list, keep_exit: bool = False):
     """Every live signal of ``strategy`` over the input's scored sessions, in time order: (day, candle close, signal, its trade event on the
     row's own plan over ``exits``). One per cross and session (the live ``signal_id``); a plan held overnight takes no new signal on its
-    symbol while it holds (the route's HELD check). T-3388's sideways-day filter reads the same signals."""
+    symbol while it holds (the route's HELD check). T-3388's sideways-day filter reads the same signals. ``keep_exit`` (T-4333, the real-price final
+    run): the event keeps ``exit_at`` (the instant the plan exits, None while open) so a recorded option can be priced between the two instants."""
     root = root_of(inp.symbol)
     is_index = index_root(inp.symbol) is not None
     if not inp.intraday or not inp.bar_minutes or (strategy.watchlist is not None and root not in strategy.watchlist):
@@ -179,7 +180,7 @@ def live_signals(inp: rr.RuleInput, settings: my.Settings, strategy: my.Strategy
                 exit_at = ev.pop("_exit_at")
                 if strategy.holds_overnight:
                     held_until = exit_at if exit_at is not None else datetime.max.replace(tzinfo=IST)
-                yield day, at, signal, ev
+                yield day, at, signal, ({**ev, "exit_at": exit_at} if keep_exit else ev)
 
 
 def research_rule(inp: rr.RuleInput) -> list[dict]:

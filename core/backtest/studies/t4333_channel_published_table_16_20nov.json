@@ -100,7 +100,7 @@
    "pct_1lot": -3.6
   },
   {
-   "date": "2026-11-18",
+   "date": "2026-11-19",
    "kind": "Stock",
    "symbol": "VBL",
    "strike": 430,
@@ -361,5 +361,6 @@
    10205,
    -385
   ]
- ]
+ ],
+ "correction": "21 Nov 2026 (T-4333): the VBL row (T2, +9,435) was entered under 18 Nov; the table's own daily summaries only add up with it on 19 Nov (18 Nov: 4 trades -6,110 without it; 19 Nov: 7 trades +32,198 with it), so it is stored under 19 Nov."
 }
