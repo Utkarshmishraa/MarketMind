@@ -155,6 +155,7 @@ const BACKTEST_VIEW = Object.freeze({
   'my-strategies': base => `${base}/api/ideas/backtest/view/my-strategies`,
   'research-rules': base => `${base}/api/ideas/backtest/view/research-rules`,
   notebook: base => `${base}/api/ideas/backtest/view/notebook`,   // T-3774: the research notebook
+  works: base => `${base}/api/ideas/backtest/view/works`,   // T-4333: What works so far
   run: base => `${base}/api/ideas/backtest/view/run`,
 });
 /** @param {string} tab @param {{signal?: AbortSignal}} [opts] */
