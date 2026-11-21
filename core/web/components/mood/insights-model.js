@@ -7,7 +7,7 @@
 // "Nothing new" line. Words and regrouping of the served read only: no score, prediction or advice is made here.
 import {indexEntry} from '@/lib/indices.js';
 import {CATEGORY_WORD} from '@/components/ai/news/intel';
-import {classEffectRows, classWords, extractedRows, moodLine, partRows, positioningRows} from './mood-model';
+import {classEffectRows, classWords, extractedRows, moodLine, partRows, positioningRows, recordTableRows} from './mood-model';
 
 const glance = rows => rows.map(r => ({key: r.key, label: r.label, value: r.value, tone: r.tone, sentence: r.sentence}));
 const partOf = (mood, key) => (mood?.parts || []).find(p => p.key === key) || null;
@@ -146,7 +146,7 @@ export function insightsCards(model, mine = {}) {
     cards.push({id: `mood-${mood.symbol}`, title: `${name} mood`, mood, closed: Boolean(mood.market_closed),
       provenance: 'Not yet tested on past data', glance: glance(partRows({...mood, record: {...mood.record, parts: measured}})),
       foot: [line?.when, line?.notThis, line?.against, unmeasured(label) ? '' : label?.text].filter(Boolean).join(' · '),
-      detailRows: [...positioningRows(mood), ...classEffectRows(mood), ...(label?.text ? [{label: 'Record', value: label.text}] : [])],
+      detailRows: [...positioningRows(mood), ...classEffectRows(mood), ...(label?.text ? [{label: 'Record', value: label.text}] : []), ...recordTableRows(mood)],
       why: 'Each part reads its own data; the mood is their weighted vote. It never changes an idea.'});
   }
   const flow = model.news_flow;

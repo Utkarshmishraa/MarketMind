@@ -221,6 +221,46 @@ def base_rate(reads: list[dict], *, symbol: str, label: str, point: str, min_ses
     return out
 
 
+def record_table(reads: list[dict], *, symbol: str, point: str, min_sessions: int,
+                 word_of: Callable[[dict], str] | None = None) -> dict:
+    """The index's measured record by mood label at one read time (T-3747: "how often each mood label was right next
+    session on our own recorded history"): for every label the mood read at ``point`` in a stored session, the sessions
+    counted, on how many the underlying closed higher the same session and the next session's first hour was higher,
+    beside what every session did (the base rate). A label is MEASURED from ``min_sessions`` sessions and has an EDGE only
+    when it is measured and the 95 % Wilson interval of its closed-higher rate leaves the base rate ('above' or 'below');
+    otherwise it is 'same' and says so. RESEARCH, UNCALIBRATED: information only, never a gate, a size or a vote.
+    Live reads only (a rebuilt read carries one part, not the label). Pure."""
+    from ideas.ideas.picks_scoring import wilson
+    from ideas.mood.compose import LABELS
+    word = word_of or (lambda r: r.get("label"))
+    symbol = trader_name(symbol) or symbol
+    counted = [r for r in reads if r.get("point") == point and r.get("close_move_pct") is not None]
+    base_n, base_up = len(counted), sum(1 for r in counted if r["close_move_pct"] > 0)
+    base = base_up / base_n if base_n else None
+    rows = []
+    for label in [x for x in LABELS if any(word(r) == x for r in counted)]:
+        same = [r for r in counted if word(r) == label]
+        n, up = len(same), sum(1 for r in same if r["close_move_pct"] > 0)
+        nxt = [r for r in same if r.get("next_hour_move_pct") is not None]
+        nxt_up = sum(1 for r in nxt if r["next_hour_move_pct"] > 0)
+        ci = wilson(up, n)
+        measured = n >= int(min_sessions)
+        vs = None
+        if measured and ci is not None and base is not None:
+            vs = "above" if ci[0] > base else "below" if ci[1] < base else "same"
+        text = f"{label}: {symbol} closed higher on {up} of {n} sessions"
+        if nxt:
+            text += f", the next session's first hour on {nxt_up} of {len(nxt)}"
+        text += f" (every session: {base_up} of {base_n})."
+        if not measured:
+            text = f"Not measured yet ({n} of the {min_sessions} sessions needed). " + text
+        rows.append({"label": label, "sessions": n, "closed_higher": up, "interval": ci, "next_hour_sessions": len(nxt),
+                     "next_hour_higher": nxt_up, "measured": measured, "vs_every_session": vs, "edge": vs in ("above", "below"),
+                     "text": text})
+    return {"point": point, "sessions": base_n, "closed_higher": base_up, "min_sessions": int(min_sessions),
+            "status": "UNCALIBRATED", "label": "RESEARCH", "information_only": True, "rows": rows}
+
+
 def lean_word(reading: int) -> str:
     return "bullish" if reading > 0 else "bearish" if reading < 0 else "neutral"
 
