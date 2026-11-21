@@ -1,0 +1,39 @@
+{
+  "id": "T-4333-exit-study",
+  "ticket": "T-4333",
+  "registered": "2026-11-21",
+  "label": "RESEARCH / SIMULATED, NOT CERTIFIED. Modelled option premium paths (the backtest's own Black-Scholes premium bars: an upper bound). No alert, approval, size or order comes from this study; no change to strategies.yaml or any live rule.",
+  "question": "With the entries frozen, does any other EXIT rule (a trail, a structure break, an indicator flip, a time or no-progress stop, a giveback rule, a partial booking) give a positive net R after costs that holds on a later window, and does it beat the plan exit (stop or target 1, held to the plan exit)?",
+  "owner_words": "we cannot hold a trade to the end of the day just because we bought; we must read the market while in the trade (is it still time to hold, or has a breakdown started and we should exit) and if entries show no edge the exit rules are where simulations should help (21 Nov 2026)",
+  "entries": "frozen: the stored MODELLED 5-minute option trades of 44 EMA pullback CE, 44 EMA pullback PE (seeded sample of whole symbols, at most 6000 each), TRIAL_NIFTY_ORB60 (CE and PE), TRIAL_BANKNIFTY_ST30 (CE and PE), TRIAL_NIFTY_GAPDOWN_GO (PE): sessions up to 24 Apr 2024 only. The fill bar and the fill premium are the stored ones; the path after the fill is rebuilt from the stored 5-minute underlying bars through backtest.core.engine.premium_bars (the engine's own pricing), and the rebuild is checked against the stored label (baseline check).",
+  "never_read": "every session from 25 Apr 2024 (the pinned research holdout starts 30 Apr 2024, the development ends 24 Apr 2024); no holdout read is made by this study",
+  "windows": {"selection": "sessions up to 31 Dec 2021", "confirmation": "1 Jan 2022 to 24 Apr 2024 (the repo's own out-of-sample cut, index_study_common OOS_FROM)"},
+  "timing": "a resting stop or target fills inside the bar (stop first when a bar touches both; a bar opening through the stop fills at its open); a rule that reads the market decides at the CLOSE of bar j and exits at the OPEN of bar j+1; the last bar of the session exits at its close; every rule keeps the entry's own 1 R premium stop unless it names another",
+  "costs": "the backtest's own dated charges and measured slippage (exit_paths.walked_cost_fn over outcomes.label_walked_exit); a two-leg exit pays two round trips",
+  "variants": {
+    "count": 40,
+    "plan": "stored stop and target 1, held to the plan exit (the baseline; counted)",
+    "hold": "1 R stop only, held to the end of the session",
+    "fixed": "stop 0.5 / 1.0 / 1.5 R x target 1 / 2 / 3 R (9)",
+    "atr_trail": "chandelier on the underlying: 1.0 / 1.5 / 2.0 / 3.0 x ATR(14) below the best high since entry, a close through it (4)",
+    "swing": "close beyond the lowest low (highest high for a short) of the last 2 / 3 / 5 bars (3)",
+    "swing15": "a completed 15-minute bar closes beyond the previous 15-minute bar's extreme (1)",
+    "ema": "close back through the EMA 9 / 20 of the underlying after being on the right side (2)",
+    "supertrend": "Supertrend (10, 3) and (7, 3) flips against the trade (2)",
+    "vwap": "close back through the session VWAP (1)",
+    "entry_bar": "close beyond the entry candle's far extreme (1)",
+    "vol_spike": "a candle against the trade with a true range of at least 2 ATR (1)",
+    "adverse_run": "2 or 3 consecutive closes against the trade (2)",
+    "time": "exit 6 / 12 / 24 bars after entry (3)",
+    "no_progress": "by bar 6 or 12 the premium has not reached entry (level 0) or entry + 0.5 R: the theta-aware read of a bought option (4)",
+    "giveback": "after a peak of at least +0.5 R, exit when 30 / 50 / 70 percent of the peak gain is given back (3)",
+    "partial": "half out at +1 R, the rest's stop to the entry, the rest exits on a 2 ATR trail or an EMA 9 close-back (2)"
+  },
+  "parameters_status": "UNCALIBRATED house values, fixed before any result was read; none is tuned on either window. A 1,050-path plumbing run of the three trial cells (sessions up to 24 Apr 2024) was read to check that the walker runs; no variant was added, removed or changed after it.",
+  "tests": {
+    "pick": "per cell the variant with the best mean net R on the SELECTION window (at least 30 trades in both windows) is read once on the CONFIRMATION window: mean net R above zero (session-clustered one-sided bootstrap p, Bonferroni over the 5 cells) is THE walk-forward test",
+    "every_variant": "confirmation mean net R above zero and better than the plan exit (paired), session-clustered one-sided p, Holm at 0.05 and Benjamini-Hochberg at q 0.10 over every variant of every cell (every try counted, also in research_trials.jsonl)",
+    "positive": "above zero in BOTH windows AND passing the correction on the confirmation window; positive in both windows without the correction is PROMISING; nothing is relabelled"
+  },
+  "bootstrap": {"scheme": "iid over sessions (whole sessions drawn: backtest.quant.resample.cluster_means)", "reps": 2000, "seed": 20261121}
+}

@@ -23,7 +23,7 @@ const COLUMNS = [
   {key: 'name', header: 'Strategy', render: r => <span data-testid="works-name"><b>{r.name}</b>{r.line ? <> <small className={own.dim}>{r.line}</small></> : null}</span>},
   {key: 'net', header: 'Net after costs', align: 'end', render: r => <span data-tone={r.netTone} data-testid="works-net">{r.net}</span>},
   {key: 'confirm', header: 'Confirming record', render: r => r.confirm},
-  {key: 'grade', header: 'Grade', render: r => <Chip tone={r.tone}>{r.grade}</Chip>},
+  {key: 'grade', header: 'What the test found', render: r => <Chip tone={r.tone}>{r.grade}</Chip>},
   {key: 'where', header: 'Where and how', render: r => r.where},
   {key: 'trades', header: 'Trades', align: 'end', render: r => r.trades},
   {key: 'win', header: 'Won', align: 'end', render: r => r.win},
@@ -38,7 +38,8 @@ const COLUMNS = [
   {key: 'drawdown', header: 'Monte Carlo: fall', render: r => r.risk.drawdown},
   {key: 'ruin', header: 'Monte Carlo: ruin', render: r => r.risk.ruin},
   {key: 'doubling', header: 'Doubling after a loss', render: r => r.risk.doubling},
-  {key: 'why', header: 'Why not a higher grade', render: r => r.gradeWhy || '—'},
+  {key: 'library', header: 'Library grade', render: r => r.libraryGrade},
+  {key: 'why', header: 'Checks it missed', render: r => r.gradeWhy || '—'},
 ];
 
 function Table({rows, label}) {

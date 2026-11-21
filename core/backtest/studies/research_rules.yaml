@@ -207,9 +207,9 @@ rules:
   - name: MY_LATE_DAY_INDEX_CALLS
     title: "My strategy (live): Late-day index calls"
     ticket: T-3244
-    source: "core/config/my_strategies.yaml id late-day-index-calls (the owner live My strategy, T-3144); entry: the live pass ideas.ideas.my_strategies.scan"
+    source: "core/config/my_strategies.yaml id late-day-index-calls (the owner live My strategy, T-3144); entry: the live pass ideas.ideas.my_strategies.scan; T-4333 (owner 21 Nov 2026): four neighbour readings pre-registered in backtest/tools/my_late_day_rule.py (entry window opening 225 or 285 minutes after the open, DEMA 8/18, DEMA 10/22) so the library can grade it; the primary reading and its forward record are unchanged"
     preregistration: null
-    detector: backtest.tools.my_strategy_rules:research_rule
+    detector: backtest.tools.my_late_day_rule:research_rule
     universe: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50]
     timeframe: 5minute
     sides: long

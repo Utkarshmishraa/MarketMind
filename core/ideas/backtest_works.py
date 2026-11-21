@@ -64,7 +64,7 @@ def answer(works: dict) -> list[dict]:
         mean = dev.get("mean_net_rupees")
         out.append({"key": r["key"], "name": r.get("name"), "verdict": ANSWER_WORDS["none" if mean is None else ("good" if dev.get("net_positive") else "bad")],
                     "n": dev.get("n"), "mean_net_rupees": mean, "mean_r": dev.get("mean_r"), "confirmation": conf.get("state"),
-                    "confirmation_n": conf.get("n"), "confirmation_mean_net_rupees": conf.get("mean_net_rupees"), "grade": r.get("grade")})
+                    "confirmation_n": conf.get("n"), "confirmation_mean_net_rupees": conf.get("mean_net_rupees"), "grade": r.get("grade"), "state": r.get("state")})
     return out
 
 

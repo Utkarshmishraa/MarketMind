@@ -12,6 +12,9 @@ const MARKETS = [[/\bTREND_UP\b/g, 'market trending up'], [/\bTREND_DOWN\b/g, 'm
 export const plainLine = line => MARKETS.reduce((s, [re, w]) => s.replace(re, w), String(line || '')).replace(/\bsignal\b/i, '').replace(/^[\s·]+|[\s·]+$/g, '');
 
 export const GRADE_TONE = {PROVEN: 'ok', 'SMALL EDGE': 'watch', 'NO EDGE': 'mute'};
+// the one library word "No edge" split into what it means (the server's `state`, display only: the grade itself is never changed)
+export const STATE_TONE = {GRADED: 'ok', HELD_ONE: 'watch', HELD_MANY: 'watch', NO_NEIGHBOURS: 'watch', CHANCE: 'mute', LOSES: 'mute', TOO_FEW: 'mute',
+  NOT_SCORED: 'mute', NOT_JUDGED: 'mute'};
 export const GRADE_WORD = {PROVEN: 'Proven', 'SMALL EDGE': 'Small edge', 'NO EDGE': 'No edge yet'};
 const CONFIRM_WORDS = {POSITIVE: 'Confirmed positive', NEGATIVE: 'Confirming record is negative', WAITING: 'Waiting for 30 results', NONE: 'No forward record yet'};
 const CORRECTION_WORDS = {PASSES: 'Passes', FAILS: 'Does not pass', NOT_RUN: 'Not run for this type'};
@@ -58,7 +61,8 @@ function rowOf(r) {
     later: num(later.mean) === null && num(later.mean_net_rupees) === null ? '—' : `${num(later.mean) !== null ? signedNumber(later.mean, 3, ' %') : sentenceMoney(later.mean_net_rupees, {sign: true})} a trade over ${count(later.days ?? later.n)} ${later.days != null ? 'days' : 'trades'}`,
     confirm: `${CONFIRM_WORDS[c.state] || '—'}${confirmN}`, confirmState: c.state,
     correction: corr.state === 'PASSES' ? 'Passes' : corr.state === 'FAILS' ? `${CORRECTION_WORDS.FAILS}${corr.words ? ` (${corr.words})` : ''}` : CORRECTION_WORDS[corr.state] || '—',
-    grade: grade ? (GRADE_WORD[grade] || grade) : 'Not graded', tone: GRADE_TONE[grade] || 'mute',
+    grade: r.state?.words || (grade ? (GRADE_WORD[grade] || grade) : 'Not graded'), tone: STATE_TONE[r.state?.code] || GRADE_TONE[grade] || 'mute',
+    libraryGrade: grade ? (GRADE_WORD[grade] || grade) : 'Not graded',
     gradeWhy: (r.grade_reasons || []).join('; '), trials: num(r.trials) === null ? '' : `${count(r.trials)} tries counted by the repo`,
     risk: riskFacts(r), search: `${name} ${r.line || ''} ${r.universe || ''}`.toLowerCase(), raw: r,
   };
@@ -86,7 +90,7 @@ export function worksModel(read) {
   const used = (w.used || []).map(u => ({key: u.key, name: `${familyName(String(u.key).split('|')[0]) || u.key} · ${String(u.key).split('|')[1]}`, verdict: u.verdict,
     detail: `${count(u.n)} trades, ${num(u.mean_net_rupees) === null ? '—' : `${sentenceMoney(u.mean_net_rupees, {sign: true})} a trade`}${num(u.mean_r) === null ? '' : `, ${signedNumber(u.mean_r, 2)} R`}; `
       + `${CONFIRM_WORDS[u.confirmation] || ''}${u.confirmation_n ? ` (${count(u.confirmation_n)} results)` : ''}`,
-    tone: num(u.mean_net_rupees) === null ? 'none' : u.mean_net_rupees > 0 ? 'gain' : 'loss', grade: u.grade ? (GRADE_WORD[u.grade] || u.grade) : 'Not graded'}));
+    tone: num(u.mean_net_rupees) === null ? 'none' : u.mean_net_rupees > 0 ? 'gain' : 'loss', grade: u.state?.words || (u.grade ? (GRADE_WORD[u.grade] || u.grade) : 'Not graded')}));
   return {state: 'ok', label: w.label, headline: lines[0], lines, used, groups, other, counts: c, basis: w.risk_basis, note: w.note, built: w.built_at, sources: w.sources || {}};
 }
 
