@@ -51,15 +51,25 @@ def packed_rows(conn: sqlite3.Connection, sql: str, args: tuple = (), width: int
         return _plain(conn, sql, args)              # a BLOB cell or a number JSON cannot carry: the plain read's answer
 
 
-def packed_dicts(conn: sqlite3.Connection, sql: str, args: tuple = ()) -> list[dict]:
-    """The rows of ``sql`` as dicts keyed by the statement's column names (aliases kept), fetched in one step."""
+def _names(conn: sqlite3.Connection, sql: str, args) -> tuple[str, ...]:
     names = _NAMES.get(sql)
     if names is None:
         names = tuple(d[0] for d in conn.execute(f"SELECT * FROM ({sql}) LIMIT 0", args).description)
         if len(_NAMES) >= _NAMES_MAX:
             _NAMES.clear()
         _NAMES[sql] = names
+    return names
+
+
+def packed_dicts(conn: sqlite3.Connection, sql: str, args: tuple = ()) -> list[dict]:
+    """The rows of ``sql`` as dicts keyed by the statement's column names (aliases kept), fetched in one step."""
+    names = _names(conn, sql, args)
     return [dict(zip(names, row)) for row in packed_rows(conn, sql, args, len(names))]
+
+
+def packed_tuples(conn: sqlite3.Connection, sql: str, args: tuple = ()) -> list[tuple]:
+    """The rows of ``sql`` as tuples (any number of columns, counted from the statement), fetched in one step."""
+    return packed_rows(conn, sql, args, len(_names(conn, sql, args)))
 
 
 SWITCH_INTERVAL_ENV = "IDEAS_SWITCH_INTERVAL_SECONDS"
