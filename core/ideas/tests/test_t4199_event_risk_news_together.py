@@ -32,6 +32,22 @@ def test_the_news_reads_of_several_names_are_in_flight_together_and_answer_in_na
         assert body["symbols"][sym]["news"]["reason"] == f"read for {sym}"   # each name has its own answer
 
 
+def test_two_events_of_one_session_read_the_at_the_money_iv_once(tmp_path):
+    """Old code: one ATM IV read (an HTTP call, up to 2 s each) per event, also for events that react in the same session."""
+    cal = tmp_path / "event_calendar.yaml"
+    cal.write_text("schema_version: 1\nevents:\n" + "".join(
+        f'  - date: "2026-11-12"\n    kind: OTHER\n    label: "{label}"\n    release: {rel}\n    source: "https://example.invalid/x"\n'
+        f'    retrieved: "2026-11-01"\n' for label, rel in (("India CPI inflation release", "IN_CPI"), ("India IIP release", "IN_IIP"))))
+    empty = tmp_path / "events"
+    empty.mkdir()
+    asked = []
+    body = rd.inputs(["NIFTY"], EXPIRY, ENTRY, NOW, daily_bars=lambda _s: _bars(), news=None,
+                     iv_before=lambda sym, day: asked.append((sym, day)) or 13.0, cfg=CFG, events_dir=empty, calendar_path=cal)
+    happened = body["symbols"]["NIFTY"]["happened"]
+    assert len(happened) == 2 and {h["atm_iv_before"] for h in happened} == {13.0}   # both carry the figure
+    assert len(asked) == 1                                                            # old code: two reads
+
+
 def test_one_name_or_no_news_reader_asks_in_the_calling_thread():
     seen = []
     out = rd._news_all(lambda sym: seen.append(threading.current_thread().name) or {"store_status": "OK", "events": []}, ["A"])

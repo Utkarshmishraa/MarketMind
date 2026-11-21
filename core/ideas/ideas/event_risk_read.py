@@ -146,6 +146,7 @@ def inputs(symbols: list[str], until: date, since: datetime, now: datetime, *, d
     out: dict[str, dict] = {}
     names = sorted({s.upper().strip() for s in symbols if s and s.strip()})
     news_of = _news_all(news, names)   # T-4199: the names' news reads go out together, not one after the other
+    iv_seen: dict[tuple, float | None] = {}
     for sym in names:
         mine = [e for e in events if _concerns(e, sym)
                 and not (sym in INDEX_ALIASES and e["kind"] in ("RESULTS", "BOARD_MEETING"))]
@@ -159,7 +160,9 @@ def inputs(symbols: list[str], until: date, since: datetime, now: datetime, *, d
             if not (untimed_ok or (e.get("time") and since <= at <= now)):
                 continue
             close, session = _close_before(bars, day, e.get("time"), close_of)
-            iv = iv_before(sym, session) if iv_before and session else None
+            if iv_before and session and (sym, session) not in iv_seen:   # T-4199: one IV read per name and session, not per event
+                iv_seen[(sym, session)] = iv_before(sym, session)
+            iv = iv_seen.get((sym, session)) if iv_before and session else None
             happened.append({**e, "at": at.isoformat() if e.get("time") else None, "close_before": close,
                              "atm_iv_before": iv})
         keys = {e["key"] for e in scheduled}
