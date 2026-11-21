@@ -145,7 +145,7 @@ def test_the_neighbour_rule_values_are_the_registry_defaults():
     rows = {r["id"]: r for r in yaml.safe_load(registry.read_text(encoding="utf-8"))["settings"]}
     for rid, value in (("data.candle_max_jump_pct", validate.MAX_JUMP_PCT), ("data.candle_confirm_bars",
                                                                              validate.CONFIRM_BARS)):
-        assert rows[rid]["default"] == value and rows[rid]["status"] == "UNCALIBRATED", rid
+        assert rows[rid]["default"] == value and rows[rid]["status"] == "OWNER_CHOICE", rid   # T-4336: a data-quality rule, not a market value
 
 
 def test_daily_bars_are_not_judged_against_other_sessions():

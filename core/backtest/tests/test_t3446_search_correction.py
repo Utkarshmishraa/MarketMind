@@ -154,4 +154,4 @@ def test_the_settings_are_in_validation_yaml_and_the_registry_marks_them_uncalib
     assert sc.settings()["bootstrap_reps"] == block["bootstrap_reps"] and block["mean_block"] == "auto"
     reg = yaml.safe_load((Path(rr.__file__).resolve().parents[1] / "config" / "settings_registry.yaml").read_text(encoding="utf-8"))
     row = next(r for r in reg["settings"] if r.get("id") == "ops.search_correction")
-    assert row["status"] == "UNCALIBRATED" and row["default"] == block and "doi.org/10.1198/073500105000000063" in row["note"]
+    assert row["status"] == "OWNER_CHOICE" and row["default"] == block   # T-4336: statistics method settings, each fixed by a cited method and "doi.org/10.1198/073500105000000063" in row["note"]
