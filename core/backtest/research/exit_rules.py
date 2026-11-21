@@ -282,7 +282,7 @@ def _grid() -> list[dict]:
     g += [{"kind": "atr_trail", "k": k} for k in (1.0, 1.5, 2.0, 3.0)]
     g += [{"kind": "swing", "bars": b} for b in (2, 3, 5)]
     g += [{"kind": "swing15"}]
-    g += [{"kind": "ema", "n": n} for n in (9, 20)]
+    g += [{"kind": "ema", "n": 9}, {"kind": "ema", "n": 20}]   # the two EMA lengths of the repo's own EMA 9 / 20 setups, written out
     g += [{"kind": "supertrend", "period": p, "mult": 3.0} for p in (10, 7)]
     g += [{"kind": "vwap"}, {"kind": "entry_bar"}, {"kind": "vol_spike"}]
     g += [{"kind": "adverse_run", "k": k} for k in (2, 3)]

@@ -229,12 +229,13 @@ def run(root: Path, store: Path | None = None, log=print) -> dict:
         raise FileNotFoundError(f"the F&O end-of-day store is missing: {path}")
     config, costs = load_config(), load_costs()
     cache = Cache(root, config)
-    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    from shared.observability.sqlite_pool import pooled_connection
     fee_memo: dict = {}
     fee = lambda d: fee_memo.setdefault(d, fee_pct(costs, date.fromisoformat(d)))   # noqa: E731
     rows, coverage = [], {}
     for symbol in INDEXES:
-        pcr = pcr_series(db, symbol)
+        with pooled_connection(path) as db:   # the one connection rule (a working copy of the store is read; nothing is written)
+            pcr = pcr_series(db, symbol)
         if not pcr:
             coverage[symbol] = {"state": "NOT STORED", "days": 0}
             continue
