@@ -68,7 +68,7 @@ def build_limits(capital_cfg: Any, pre_trade: Any, capital: float | None = None)
     return {"capital_rupees": chosen, "scenarios_rupees": scenarios, **pcts, "kill_switch": pre_trade["kill_switch"],
             "risk_budget_rupees": round(chosen * pcts["risk_per_trade_pct"] / 100, 2),
             "heat_cap_rupees": round(chosen * pcts["heat_cap_pct"] / 100, 2),
-            "daily_loss_limit_rupees": round(chosen * pcts["daily_loss_limit_pct"] / 100, 2),
+            "loss_limit_today_rupees": round(chosen * pcts["daily_loss_limit_pct"] / 100, 2),
             "drawdown_halt_pct": pre["drawdown_halt_pct"],
             "drawdown_halt_rupees": round(chosen * pre["drawdown_halt_pct"] / 100, 2),
             "max_open_lots": int(pre["max_open_lots"]), "own_orders_per_minute": int(pre["own_orders_per_minute"]),
@@ -105,7 +105,7 @@ def assess(order: dict, state: dict | None, limits: dict | None) -> dict:
         return {"allowed": False, "refusal": INPUT_MISSING, "exempt": False, "inputs": {}, "limits": None,
                 "checks": [_missing("limits", "the risk limits")]}
     state = state or {}
-    cut = {k: limits[k] for k in ("capital_rupees", "risk_budget_rupees", "heat_cap_rupees", "daily_loss_limit_rupees",
+    cut = {k: limits[k] for k in ("capital_rupees", "risk_budget_rupees", "heat_cap_rupees", "loss_limit_today_rupees",
                                   "drawdown_halt_rupees", "max_open_lots", "label")}
     if str(order.get("leg") or "").upper() != "ENTRY":
         check = _c("risk_reducing", True, "", None, None, "a stop or an exit reduces risk: exempt from the entry limits",
@@ -121,7 +121,7 @@ def assess(order: dict, state: dict | None, limits: dict | None) -> dict:
                   if isinstance(kill, bool) else _missing("kill_switch", "the kill switch state"))
     for name, code, key, limit, text, label in (
             ("drawdown_halt", DRAWDOWN, "drawdown_rupees", limits["drawdown_halt_rupees"], "drawdown", "UNCALIBRATED"),
-            ("daily_loss", DAY_LOSS, "loss_today_rupees", limits["daily_loss_limit_rupees"], "day loss", "UNCALIBRATED")):
+            ("daily_loss", DAY_LOSS, "loss_today_rupees", limits["loss_limit_today_rupees"], "day loss", "UNCALIBRATED")):
         value = parse_number(state.get(key))
         checks.append(_missing(name, text) if value is None else
                       _c(name, value < limit, code, round(value, 2), limit, f"{text} {value:,.2f} against {limit:,.2f}", label))

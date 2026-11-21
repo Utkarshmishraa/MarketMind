@@ -250,7 +250,7 @@ def test_each_broker_answer_has_one_state_and_a_429_is_a_back_off_not_a_reject()
 def test_the_limits_of_the_one_lakh_start_and_every_capital_scenario_come_from_the_config_files():
     limits = risk.load_limits()
     assert limits is not None and limits["capital_rupees"] == 100000
-    assert (limits["risk_budget_rupees"], limits["heat_cap_rupees"], limits["daily_loss_limit_rupees"]) == (500.0, 2000.0, 2000.0)
+    assert (limits["risk_budget_rupees"], limits["heat_cap_rupees"], limits["loss_limit_today_rupees"]) == (500.0, 2000.0, 2000.0)
     assert limits["drawdown_halt_rupees"] == 10000.0 and limits["kill_switch"] is False and "UNCALIBRATED" in limits["label"]
     for lakh in (1, 2, 3, 4, 5):
         scaled = risk.load_limits(capital=lakh * 100000)
