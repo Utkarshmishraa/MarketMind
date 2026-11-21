@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `290a74a1` | 21 Nov 20:00 IST | deploy/gate of 290a74a1, check passed |
-| broker | `290a74a1` | 21 Nov 20:00 IST | deploy/gate of 290a74a1, check passed |
-| collector | `290a74a1` | 21 Nov 20:01 IST | deploy collector 290a74a1, check passed |
-| ideas | `290a74a1` | 21 Nov 20:00 IST | deploy/gate of 290a74a1, check passed |
-| jobs | `290a74a1` | 21 Nov 20:00 IST | deploy/gate of 290a74a1, check passed |
-| market-data | `290a74a1` | 21 Nov 20:00 IST | deploy/gate of 290a74a1, check passed |
-| trades | `290a74a1` | 21 Nov 20:00 IST | deploy/gate of 290a74a1, check passed |
-| web | `290a74a1` | 21 Nov 20:00 IST | deploy/gate of 290a74a1, check passed |
+| ai | `4a43483c` | 21 Nov 20:08 IST | deploy/gate of 4a43483c, check passed |
+| broker | `4a43483c` | 21 Nov 20:08 IST | deploy/gate of 4a43483c, check passed |
+| collector | `4a43483c` | 21 Nov 20:08 IST | deploy collector 4a43483c, check passed |
+| ideas | `4a43483c` | 21 Nov 20:08 IST | deploy/gate of 4a43483c, check passed |
+| jobs | `4a43483c` | 21 Nov 20:08 IST | deploy/gate of 4a43483c, check passed |
+| market-data | `4a43483c` | 21 Nov 20:08 IST | deploy/gate of 4a43483c, check passed |
+| trades | `4a43483c` | 21 Nov 20:08 IST | deploy/gate of 4a43483c, check passed |
+| web | `4a43483c` | 21 Nov 20:08 IST | deploy/gate of 4a43483c, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 21 Nov 20:08 IST · `4a43483c` · collector deployed, check passed · collector at 4a43483c; no ticket names this commit
+- 21 Nov 20:08 IST · `4a43483c` · deployed, check passed · every service at 4a43483c; no ticket names this commit
 - 21 Nov 20:01 IST · `290a74a1` · collector deployed, check passed · collector at 290a74a1; no ticket names this commit
 - 21 Nov 20:00 IST · `290a74a1` · deployed, check passed · every service at 290a74a1; no ticket names this commit
 - 21 Nov 18:14 IST · `45d7fd94` · collector deployed, check passed · collector at 45d7fd94; no ticket names this commit
-- 21 Nov 18:13 IST · `45d7fd94` · deployed, check passed · every service at 45d7fd94; no ticket names this commit
-- 21 Nov 17:55 IST · `6b157996` · collector deployed, check passed · collector at 6b157996; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (103):
@@ -67,7 +67,7 @@
 - T-3967 (todo): Kite API list puts 'Orders and trades' and 'Publisher (offsite orders)' under 'Future'
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 
-**In-session checks pending** (77; open tickets whose notes say Monday or in session):
+**In-session checks pending** (79; open tickets whose notes say Monday or in session):
 
 - T-3734 (in review): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
 - T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
@@ -94,7 +94,7 @@
 - T-3870 (in review): Broker reads lose their source while ideas restarts (News watch list) and the Kite gateway shadow fails witho…
 - T-3875 (in progress): Trades calls MIDCPNIFTY stale and cannot value futures while market-data serves the price live
 - T-3879 (in progress): Mood says no GIFT NIFTY was read while every page header shows GIFT Nifty live
-- … and 52 more (Development page)
+- … and 54 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
