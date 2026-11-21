@@ -234,8 +234,9 @@ def collector_block(engine: dict | None, engine_error: str | None, phase: str, r
     stored ticks per index (data_collection.index_sessions), for the indexes line."""
     if engine is None:
         if resting:
-            return {"status": "ok", "word": "Resting", "tone": "info", "text": resting, "coverage": None, "gaps": [],
-                    "indexes": indexes_block(None, indices)}
+            # T-4260: the first off-session build has not asked the collector yet (it is never waited for): not "resting"
+            return {"status": "ok", "word": "Being read" if engine_error == NOT_ASKED else "Resting", "tone": "info",
+                    "text": resting, "coverage": None, "gaps": [], "indexes": indexes_block(None, indices)}
         return _unread("The collector", f"it did not answer ({engine_error or 'no reply'})")
     ws = engine.get("ws") or {}
     raw = engine.get("raw_capture")
@@ -868,6 +869,7 @@ def timing_block(store, session: str | None, finished: bool = False) -> dict | N
     return timing_read.build(alerts, session, float(lane["target_delay_s"]), float(lane["hard_delay_s"]))
 
 
+NOT_ASKED = "not asked yet"   # the engine error of an off-session build that has had no answer from the collector yet
 ENGINE_REREAD_OFF_SESSION_S = 60.0   # UNCALIBRATED technical bound: how often an off-session build lets the collector be asked again
 _ENGINE = threading.Lock()
 _ENGINE_KEPT: dict[str, Any] = {"at": None, "engine": None, "error": None, "flight": False}   # the last off-session answer
@@ -901,7 +903,7 @@ def engine_off_session(now: datetime, schedule) -> tuple[dict | None, str | None
             _ENGINE_KEPT["flight"] = True
         engine, error = _ENGINE_KEPT["engine"], _ENGINE_KEPT["error"]
         if _ENGINE_KEPT["at"] is None:
-            error = "not asked yet"
+            error = NOT_ASKED
     if start:
         threading.Thread(target=_engine_refresh, name="strategies-collector", daemon=True).start()
     return engine, error
@@ -945,6 +947,8 @@ def _collect_rest(store, now: datetime, registry_base: Path | None, schedule, ph
         lambda: timing_block(store, session, finished=isinstance(session, str) and session < today))
     engine, engine_error = asked.result()
     resting = ops_board.collector_resting(now, schedule=schedule) if engine is None else None
+    if engine is None and engine_error == NOT_ASKED:
+        resting = "Collector state is being read in the background (it is not waited for while the market is closed)"
     return build(now, phase=phase, engine=engine, engine_error=engine_error, resting=resting,
                  session=None if isinstance(session, Failed) else session, rows=rows, open_rows=open_rows, book=book,
                  registry_entries=entries, lane=lane, indices=indices, bars=bars, history=history, timing=timing)

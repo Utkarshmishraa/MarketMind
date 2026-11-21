@@ -79,12 +79,21 @@ def test_a_collector_that_hangs_off_session_is_not_waited_for_and_is_asked_once_
         first = st.collect(store, AFTER_CLOSE)
         assert finished == []                                       # the build returned while the ask was still out
         assert first["freshness"]["word"] == "Market closed"
+        assert first["collector"]["word"] == "Being read"           # not "Resting": nobody has said so yet
         assert started.wait(timeout=5.0)
         second = st.collect(store, AFTER_CLOSE)                     # still out: no second ask
         assert second["lane"]["candidates"] == 1 and finished == []
         assert st._ENGINE_KEPT["flight"] is True
     finally:
         release.set()
+
+
+def test_once_the_background_ask_found_no_collector_the_part_says_resting(store, monkeypatch):
+    monkeypatch.setattr(collector_state, "resting", lambda *a, **k: False)
+    monkeypatch.setattr(data_collection, "_engine_health", lambda: (None, "ConnectError"))
+    st._engine_refresh()                                            # the background ask has come back: no collector answered
+    body = st.collect(store, AFTER_CLOSE)
+    assert body["collector"]["word"] == "Resting" and "not answering while the market is closed" in body["collector"]["text"]
 
 
 def test_the_last_answer_is_served_and_a_failed_ask_drops_it_never_keeping_an_old_body(monkeypatch):
