@@ -7,7 +7,8 @@ gate (criterion, threshold, where the threshold comes from, how it is measured h
 GETs of the live app (production's origin from deploy/docker/environments.json, the one front door). It is not a gate: nothing reads its result,
 it changes no setting and no order. Orders are staged and owner-gated (CLAUDE.md, D-015); this report is a reader: it
 has no HTTP method but GET, imports no Kite client and holds no credential. The order layer it measures readiness for
-is a design only (docs/ARCHITECTURE.md section 14).
+is a design the owner approved on 21 Nov 2026 with ONLY stage 0 built (docs/ARCHITECTURE.md section 14, D-015): the dry-run
+order path with its pre-trade controls, risk engine and reconciliation plan; no order service exists.
 
 Honest labels: a threshold marked CITED comes from a file or source named beside it; every other threshold is a
 PROPOSAL (UNCALIBRATED) for the owner to decide, never a market rule. A source that does not answer is NOT MEASURED,
@@ -63,7 +64,7 @@ GATE = (
      "risk-budget equity; worst closed dry-run loss"),
     ("G1.8", "G1 shadow -> tiny live (owner approves each order)", "order-path controls built and drilled: price band "
      "or circuit check, market-hours guard, broker reconciliation, restart recovery, service-down stops orders",
-     "5 of 5, drill logged", PROPOSAL, "tests plus a drill log"),
+     "5 of 5, drill logged", PROPOSAL, "tests plus a drill log (stage 0: tests on the dry-run record)"),
     ("G1.9", "G1 shadow -> tiny live (owner approves each order)", "Kite static IP registered for order calls",
      "registered", "CITED: support.zerodha.com static-ip (mandatory for API orders from 1 Apr 2026)",
      "owner action; not readable here"),
@@ -266,18 +267,26 @@ def matrix(reads: dict) -> list[dict]:
 
     rows += [
         _row("Order-path safety", PARTIAL,
-             "built in the dry-run path: kill switch (dry_run_only), one order per idea-leg (duplicate guard), pacing >= 1 s, "
-             "20 entries and 500000 rupees a day, Kite-shaped request with tag, stop or GTT with every entry; guard tests "
-             "tests/ops/test_t2498_no_order_path.py (no order call anywhere)",
-             "missing: price-band or circuit check, session-open guard, freeze-quantity slicing, market protection, 429 "
-             "handling, broker reconciliation of system-sent orders, restart recovery against the broker, idempotent ids "
-             "at Kite (tags are 20 characters, ids come from Kite); the stage-1 order layer is a design only "
-             "(docs/ARCHITECTURE.md section 14, D-015), no live order code exists"),
+             "built in the dry-run path (stage 0 of D-015, tested, nothing is sent): kill switch (dry_run_only), one order per "
+             "idea-leg and one entry per identical request, tag of at most 20 alphanumeric characters, pacing >= 1 s plus a "
+             "rate planner (Kite 10 a second, 400 a minute, 5000 a day, 25 modifications per order), session guard "
+             "(shared.session: continuous session only, not the pre-open), price-band and tick check, freeze-quantity "
+             "refusal with the split plan, market-protection rules (0 rejected), broker-reply states (429 back-off, "
+             "reject, unknown, halt), reconciliation plan on the dry-run record, 20 entries and 500000 rupees a day; "
+             "guard tests tests/ops/test_t2498_no_order_path.py (no order call anywhere)",
+             "missing: the day's price band is not known to the repo (no dated band facts), so every order is refused "
+             "'band not known' until a quote's circuit limits reach the paper row; freeze limits only for the NSE indices; "
+             "restart recovery against the broker and a service-down stop; reconciliation has no broker order book to "
+             "read; the stage-1 order layer does not exist (docs/ARCHITECTURE.md section 14, D-015: stages 1 and 2 wait "
+             "for the readiness gate)"),
         _row("Risk engine", NOT_READY if cap.get("enforced") is not True else PARTIAL,
              f"risk-budget enforced: {cap.get('enforced')} (personal limits are advisory, D-006; backtests never block, D-013); "
-             "alert-quality gates fail closed; portfolio stress and correlation exist for the owner's own positions",
-             "no daily-loss, per-trade-risk, portfolio-heat or expiry-day limit that blocks an order; needs a new "
-             "owner decision for the automation path"),
+             "alert-quality gates fail closed; portfolio stress and correlation exist for the owner's own positions; a pure "
+             "risk engine (trades/risk_engine.py) judges every dry-run order: per-trade risk, daily loss, heat cap, open "
+             "lots, drawdown halt, kill switch, limits from the 1 lakh capital scenario (UNCALIBRATED), simulated only",
+             "the engine blocks no real order (none exists); the daily-loss, heat, drawdown and open-lot values are "
+             "UNCALIBRATED; no expiry-day rule; the supersession of D-006 / D-013 for the automation path is an owner "
+             "decision still to record (G0.2)"),
     ]
     pc = paper_capital_measure(reads.get("paper_capital"))
     if pc:
@@ -359,14 +368,17 @@ def gate_current(reads: dict) -> dict[str, str]:
                        f"{pc['risk_pct']}% risk; {pc['option_ideas_one_lot_fits']} of {pc['option_ideas']} option ideas fit")
     elif cap.get("capital_needed_for_risk_pct"):
         cur["G1.7"] = f"capital {cap['equity']} vs needed {cap['capital_needed_for_risk_pct']}"
-    cur["G1.8"] = "0 of 5 built"
+    cur["G1.8"] = ("3 of 5 built as tested pure code on the dry-run record (market-hours guard, price-band check that "
+                   "refuses 'band not known' until a band feed exists, reconciliation plan); restart recovery and the "
+                   "service-down stop are not built; no drill logged")
     cur["G1.9"] = "pending (owner: shared at the weekend); not readable here"
     cur["G2.1"] = "0 live fills (no order path)"
     cur["G2.2"] = "0 real fills; dry-run slippage is simulated"
-    cur["G2.4"] = "reconciliation not built"
-    cur["G2.5"] = "risk engine not built"
-    for gate_id in ("G2.7", "G2.8", "G2.9"):
-        cur[gate_id] = "not built (design: docs/ARCHITECTURE.md section 14)"
+    cur["G2.4"] = "reconciliation plan built on the dry-run record only; no broker orders to compare"
+    cur["G2.5"] = "risk engine built (pure, dry-run verdicts only); no live limit log"
+    cur["G2.7"] = "no live orders: not measurable (the dry-run refuses own-rule breaches before any send)"
+    cur["G2.8"] = "daily loss limit in the risk engine (dry-run verdicts only, 2% of capital UNCALIBRATED); not live"
+    cur["G2.9"] = "drawdown halt in the risk engine (dry-run verdicts only, 10% UNCALIBRATED); not live"
     return cur
 
 

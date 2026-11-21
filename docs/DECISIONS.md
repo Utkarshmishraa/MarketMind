@@ -437,15 +437,25 @@ it." This replaces the change freeze for the app stack (the 8 Oct row above and 
 - **Retired:** the hotfix lane (its reduced check `hotfix-check.sh`, its evidence folder, its one-service / one-commit
   P0-P1 / shared-config rules) and the `mm hotfix` command: `mm deploy <sha> <service>` is the one way.
 
-## Orders are staged and owner-gated (owner, 19 Nov 2026, D-015): DESIGN PROPOSAL, NOT APPROVED, NO ORDER CODE EXISTS
+## Orders are staged and owner-gated (owner, 19 Nov 2026, D-015): APPROVED by the owner 21 Nov 2026, stage 0 only; stages 1-2 wait for the readiness gate
 Owner, 19 Nov 2026 20:20 IST: "this has to change, else how are we going to algo and automated trading: we need to work
-towards readiness" (CLAUDE.md, "Orders are staged and owner-gated"). Nothing below is built; each stage needs the owner's
-written yes, and the gate numbers are in docs/ARCHITECTURE.md section 14 (UNCALIBRATED unless a source is cited there).
-- **Stage 0 (today):** the dry-run order path (core/trades/dry_run_*) builds the exact Kite request, answers it with a
-  SIMULATED response and sends nothing. It stays the only order code until stage 1 is approved.
-- **Stage 1:** an order layer in its OWN top-level package and compose project (`orders/`, never inside `core/` or `ai/`), OFF
+towards readiness" (CLAUDE.md, "Orders are staged and owner-gated"). Owner, 21 Nov 2026: the design below is APPROVED as the
+plan, and ONLY stage 0 is built now: no live order path and no order service exist. Stages 1 and 2 are not built and each
+needs the owner's written yes after the readiness gate (`python -X utf8 scripts/algo_readiness.py`); the gate numbers are in
+docs/ARCHITECTURE.md section 14 (UNCALIBRATED unless a source is cited there).
+- **Stage 0 (built, 21 Nov 2026):** the dry-run order path (core/trades/dry_run_*) builds the exact Kite request, answers it
+  with a SIMULATED response and sends nothing. Every would-be order also passes pre-trade controls (trades/order_controls.py:
+  session guard through core/shared/session.py, price band and tick, freeze quantity, market-protection rules, tag), a rate
+  planner and broker-reply states (trades/order_rate.py: Kite's 10 a second, 400 a minute, 5000 a day, 25 modifications per
+  order, 429 as a back-off), and a pure risk engine (trades/risk_engine.py: per-trade risk, daily loss, heat cap, open lots,
+  drawdown halt, kill switch; limits from config, UNCALIBRATED, 1 lakh scenario); the verdict is stored beside the request
+  and a failed check refuses the order. A reconciliation plan (trades/order_reconcile.py) runs on the dry-run record only. It
+  stays the only order code until stage 1 is approved. Known gap: the repo holds no dated price-band facts, so the band is an
+  input (the quote's circuit limits on the paper row) and without it the order is refused "band not known"; freeze limits
+  exist for the NSE indices only.
+- **Stage 1 (NOT built, waits for the readiness gate):** an order layer in its OWN top-level package and compose project (`orders/`, never inside `core/` or `ai/`), OFF
   by default, unreachable from a dev machine, every order approved by the owner one by one, tiny size, buy-side only.
-- **Stage 2:** supervised automation (orders sent inside hard limits, the owner watching and holding the kill switch), only
+- **Stage 2 (NOT built):** supervised automation (orders sent inside hard limits, the owner watching and holding the kill switch), only
   after the stage-1 gate passes and the owner switches it on.
 - **Every stage keeps:** one kill switch, per-order and daily limits, idempotent client order ids, reconciliation with the
   broker, an append-only audit log, the session guard of core/shared/session.py, static-IP and algo-tag compliance from

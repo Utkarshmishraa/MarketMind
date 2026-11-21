@@ -16,6 +16,7 @@ import pytest
 
 from trades import dry_run_book as book
 from trades import dry_run_orders as dro
+from trades import risk_engine
 from trades.storage import TradeRepository
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -29,6 +30,20 @@ DOCS_FIELDS = {"variety", "exchange", "tradingsymbol", "transaction_type", "quan
                "trigger_price", "validity", "disclosed_quantity", "tag"}
 
 
+# stage 0 of D-015: every order also passes the pre-trade checks and the risk engine (trades/tests/test_t4130_stage0_controls.py
+# tests them); here the limits are wide and the freeze limit known, so these tests keep judging the order path itself
+LIMITS = risk_engine.build_limits(
+    {"scenarios_rupees": [1000000], "default_rupees": 1000000, "risk_per_trade_pct": 1.0, "heat_cap_pct": 50,
+     "daily_loss_limit_pct": 50},
+    {"kill_switch": False, "drawdown_halt_pct": 50, "max_open_lots": 10, "own_orders_per_minute": 30,
+     "own_orders_per_day": 100, "max_modifications_per_order": 3})
+FREEZE = {"NIFTY": 3510}
+
+
+def run_session(repo, session, rows, c, slippage):
+    return book.run_session(repo, session, rows, c, slippage, limits=LIMITS, freeze=FREEZE)
+
+
 def cfg(**over) -> dict:
     return dro.validate_config({**CFG, **over})
 
@@ -39,7 +54,8 @@ def row(**over) -> dict:
             "entry_at": "2026-11-18T10:15:00+05:30", "card_entry": 120.0, "stop": 100.0, "target_1": 150.0,
             "targets": [150.0, 170.0], "entry_fill": 120.4, "entry_fill_basis": "TAPE",
             "entry_quote_at": "2026-11-18T10:15:02+05:30", "status": "CLOSED", "exit_type": "TARGET_1_HIT",
-            "exit_at": "2026-11-18T11:00:00+05:30", "exit_fill": 150.2, "exit_fill_basis": "TAPE_BID_TOUCH"}
+            "exit_at": "2026-11-18T11:00:00+05:30", "exit_fill": 150.2, "exit_fill_basis": "TAPE_BID_TOUCH",
+            "price_band": {"lower": 0.05, "upper": 500.0, "as_of": "2026-11-18", "source": "TEST: a quote's circuit limits"}}
     return {**base, **over}
 
 
@@ -142,7 +158,7 @@ def test_the_real_slippage_model_prices_an_unquoted_option_side():
 
 # -- 4. a whole session through the book -----------------------------------------------------------------------------------
 def test_a_session_builds_entry_stop_and_exit_and_the_summary_reads_like_the_paper_log(repo):
-    result = book.run_session(repo, "2026-11-18", [row()], cfg(), no_slip)
+    result = run_session(repo, "2026-11-18", [row()], cfg(), no_slip)
     assert [(i["leg"], i.get("status")) for i in result["items"]] == [
         ("ENTRY", "COMPLETE"), ("STOP", "TRIGGER PENDING"), ("EXIT", "COMPLETE")]
     view = book.day_view(repo, "2026-11-18")
@@ -157,10 +173,10 @@ def test_a_session_builds_entry_stop_and_exit_and_the_summary_reads_like_the_pap
 
 
 def test_an_open_paper_row_gets_its_exit_on_a_later_pass(repo):
-    book.run_session(repo, "2026-11-18", [row(status="OPEN", exit_type=None, exit_at=None, exit_fill=None)],
+    run_session(repo, "2026-11-18", [row(status="OPEN", exit_type=None, exit_at=None, exit_fill=None)],
                      cfg(), no_slip)
     assert [r["leg"] for r in book.day_view(repo, "2026-11-18")["items"]] == ["ENTRY", "STOP"]
-    book.run_session(repo, "2026-11-18", [row()], cfg(), no_slip)
+    run_session(repo, "2026-11-18", [row()], cfg(), no_slip)
     assert [r["leg"] for r in book.day_view(repo, "2026-11-18")["items"]] == ["ENTRY", "STOP", "EXIT"]
 
 
@@ -169,7 +185,7 @@ def test_the_kill_switch_is_on_by_default_and_no_live_mode_exists(repo):
     loaded = dro.load_config()
     assert loaded is not None and loaded["dry_run_only"] is True and loaded["min_seconds_between_orders"] >= 1
     assert dro.MODES == ("DRY_RUN",)
-    result = book.run_session(repo, "2026-11-18", [row()], cfg(dry_run_only=False), no_slip)
+    result = run_session(repo, "2026-11-18", [row()], cfg(dry_run_only=False), no_slip)
     assert result["refused_all"] == dro.KILLED
     rows = book.day_view(repo, "2026-11-18")["items"]
     assert [(r["outcome"], r["reason"]) for r in rows] == [("REFUSED", dro.KILLED)] and rows[0]["request"] == {}
@@ -190,7 +206,7 @@ def test_orders_are_spaced_at_least_one_second_and_a_faster_limit_is_refused():
 
 
 def test_two_ideas_at_the_same_moment_are_sent_one_second_apart(repo):
-    book.run_session(repo, "2026-11-18", [row(), row(idea_id="I2", tradingsymbol="NIFTY25N2526100CE")], cfg(), no_slip)
+    run_session(repo, "2026-11-18", [row(), row(idea_id="I2", tradingsymbol="NIFTY25N2526100CE")], cfg(), no_slip)
     entries = [r for r in book.day_view(repo, "2026-11-18")["items"] if r["leg"] == "ENTRY"]
     sent = sorted(datetime.fromisoformat(r["send_at"]) for r in entries)
     assert len(sent) == 2 and sent[1] - sent[0] >= timedelta(seconds=1)
@@ -201,7 +217,7 @@ def test_two_ideas_at_the_same_moment_are_sent_one_second_apart(repo):
 # -- 7. the day caps (owner preferences) --------------------------------------------------------------------------------------
 def test_the_day_entry_caps_refuse_entries_but_never_an_exit(repo):
     two = [row(), row(idea_id="I2", tradingsymbol="NIFTY25N2526100CE", entry_at="2026-11-18T10:30:00+05:30")]
-    result = book.run_session(repo, "2026-11-18", two, cfg(max_entry_orders_per_day=1), no_slip)
+    result = run_session(repo, "2026-11-18", two, cfg(max_entry_orders_per_day=1), no_slip)
     assert {(i["idea_id"], i["leg"]): i.get("refused") for i in result["items"]}[("I2", "ENTRY")] == dro.COUNT_CAP
     assert ("I1", "EXIT") in {(i["idea_id"], i["leg"]) for i in result["items"] if not i.get("refused")}
     guard = dro.Guard(cfg(max_entry_value_rupees_per_day=1000), set(), 0, 0, [])
@@ -214,8 +230,8 @@ def test_the_day_entry_caps_refuse_entries_but_never_an_exit(repo):
 
 # -- 8. the duplicate guard and the append-only book -------------------------------------------------------------------------
 def test_a_second_pass_adds_nothing_and_the_store_refuses_a_duplicate_order(repo):
-    book.run_session(repo, "2026-11-18", [row()], cfg(), no_slip)
-    again = book.run_session(repo, "2026-11-18", [row()], cfg(), no_slip)
+    run_session(repo, "2026-11-18", [row()], cfg(), no_slip)
+    again = run_session(repo, "2026-11-18", [row()], cfg(), no_slip)
     assert again["items"] == [] and book.day_view(repo, "2026-11-18")["count"] == 3
     guard = dro.Guard(cfg(), {dro.intent_key("I1", dro.ENTRY)}, 1, 0, [])
     assert guard.check(dro.entry_intent(base_of(row()), cfg()))[0] == dro.DUPLICATE
@@ -261,7 +277,7 @@ def test_a_session_runs_with_the_network_cut(repo, monkeypatch):
         raise AssertionError("the dry run tried to open a connection")
     monkeypatch.setattr(socket.socket, "connect", refuse)
     monkeypatch.setattr(socket, "create_connection", refuse)
-    result = book.run_session(repo, "2026-11-18", [row()], cfg(), no_slip)
+    result = run_session(repo, "2026-11-18", [row()], cfg(), no_slip)
     assert result["built"] == 3
 
 
@@ -286,7 +302,8 @@ def test_the_read_api_lists_the_day_and_its_summary(repo, monkeypatch):
     async def rows(client, session):
         return [row()]
     monkeypatch.setattr(rt, "ledger_rows", rows)
-    feed = rt.DryRunFeed(repo, config_loader=lambda: cfg(), costs_loader=lambda: {})
+    feed = rt.DryRunFeed(repo, config_loader=lambda: cfg(), costs_loader=lambda: {}, limits_loader=lambda: LIMITS,
+                         freeze_loader=lambda: FREEZE)
     app = FastAPI()
     app.include_router(rt.dry_run_router(feed))
     client = TestClient(app)

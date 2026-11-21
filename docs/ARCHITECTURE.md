@@ -890,10 +890,13 @@ radius first, the protected capture last, nothing that another agent holds that 
 The web app (`core/web`) keeps section 12's page / feature-client / controller rules; its own chain is the Next.js
 server's and is not part of this map.
 
-## 14. Order layer (DESIGN ONLY, owner approval needed before any order code; D-015, owner 19 Nov 2026)
-Nothing in this section exists in code. Values are UNCALIBRATED proposals unless a source is named; a source marked
-UNVERIFIED was not read in full. Stage 0 is today's dry-run path (core/trades/dry_run_*); stage 1 is this layer with the
-owner approving every order; stage 2 is supervised automation. The default of the running app stays: no order.
+## 14. Order layer (approved as the plan by the owner 21 Nov 2026, stage 0 only is built; D-015)
+Stage 0 exists in code: the dry-run path (core/trades/dry_run_*) with its pre-trade controls (order_controls.py), rate planner
+and broker-reply states (order_rate.py), pure risk engine (risk_engine.py) and reconciliation plan (order_reconcile.py), all
+pure, all on the dry-run record, none sending anything. Stage 1 (this layer, the owner approving every order) and stage 2
+(supervised automation) are NOT built and wait for the readiness gate (`python -X utf8 scripts/algo_readiness.py`) and the
+owner's written yes. Values are UNCALIBRATED proposals unless a source is named; a source marked UNVERIFIED was not read in
+full. The default of the running app stays: no order.
 
 ### 14.1 Where it lives and how it stays unreachable
 - **Own package and service:** top-level `orders/` (beside `core/` and `ai/`), compose service `orders` in its own compose
