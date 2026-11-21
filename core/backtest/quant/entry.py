@@ -6,6 +6,9 @@ and never gates, sizes or approves an alert.
         [--daily-loss-limit 5000] [--capital-limit 40000] [--ruin-threshold 0.5] [--extra-cost 20 --extra-cost 40]
         [--value-key net] [--session-key session] [--benchmark 0] [--save <folder>]
     python -m backtest.quant jump --file day_bars.json [--bootstrap 30] [--seed 7]
+    python -m backtest.quant sizing --file outcomes.jsonl --seed 7 --base-fraction 0.005 [--value-key r] [--reps 1000]
+        [--session-key session] [--trades 500] [--paths 5000] [--halt-drawdown 0.1 --pause-trades 20]
+        (R per trade; T-4116, backtest.quant.growth)
     python -m backtest.quant first-passage --file option_bars.json --entry 100 --stop 80 --target 130 --hold 12 --seed 7
     python -m backtest.quant profile --file bars.json --minutes 5 [--min-obs 30]
     python -m backtest.quant price --forward 25000 --strike 25200 --days 7 --iv 0.14 --side CE [--rate 0.055]
@@ -119,6 +122,52 @@ def plain_words(result: dict) -> list[str]:
                      f"({t['sessions']} {unit}, blocks of {t['block']}).")
     if rec.get("tries_counted") is not None:
         lines.append(f"Tries counted behind this strategy: {rec['tries_counted']}.")
+    return lines
+
+
+def sizing_lines(rows: Sequence[dict], *, seed: int, base_fraction: float, value_key: str = "r",
+                 session_key: str = "session", reps: int = 1000, n_trades: int = 500, n_paths: int = 5000,
+                 halt_drawdown: float | None = None, pause_trades: int | None = None) -> list[str]:
+    """Plain words for the growth-optimal fraction of a record of R multiples: its point value, the spread over resampled
+    sessions, the ceiling, and a fixed-fraction against a doubling-after-a-loss simulation (the refused policy)."""
+    from backtest.quant import growth
+    vals, sess = [], []
+    for o in rows:
+        try:
+            f = float(o.get(value_key))
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(f):
+            vals.append(f)
+            sess.append(o.get(session_key) if session_key else None)
+    if len(vals) < growth.MIN_TRADES:
+        return [f"{LABEL}: not enough data ({len(vals)} trades with a numeric '{value_key}'); nothing simulated."]
+    if not session_key or any(x is None for x in sess):
+        sess = [str(i) for i in range(len(vals))]     # no sessions: every trade is its own unit
+    spread = growth.fraction_spread(vals, sess, reps=reps, seed=seed)
+    ceiling = growth.fraction_ceiling(vals, sess, reps=reps, seed=seed)
+    lines = [f"{LABEL} - growth-optimal fraction of equity risked per 1 R, {len(vals)} trades in {spread['sessions']} "
+             f"{spread['unit']}s: {_pct(spread['point'])} on the record as it stands."]
+    if spread["p05"] is not None:
+        lines.append(f"Over {reps} resamples of whole sessions it runs from {_pct(spread['p05'])} (5th) to "
+                     f"{_pct(spread['p95'])} (95th), and is zero in {_pct(spread['share_zero'])} of them: a short record "
+                     "does not pin it down.")
+    lines.append(f"Ceiling, information only: {_pct(ceiling['fraction'])} (UNCALIBRATED: a quarter of the 25th percentile; "
+                 "zero while the mean R is not positive). Never a gate or an order size.")
+    for policy in growth.POLICIES:
+        sim = growth.simulate_sizing(vals, policy, base_fraction=base_fraction, n_trades=n_trades, n_paths=n_paths,
+                                     seed=seed)
+        lines.append(f"{policy.replace('_', ' ')} from {_pct(base_fraction)}{' (refused policy)' if sim['refused_policy'] else ''}: "
+                     f"{_pct(sim['p_end_below_start'])} end below the start, {_pct(sim['p_drawdown_over_half'])} draw down "
+                     f"more than half, {_pct(sim['p_below_ruin_level'])} fall below {_pct(sim['ruin_level'])} of the start "
+                     f"({n_trades} trades, {n_paths:,} paths).")
+    if halt_drawdown is not None and pause_trades:
+        sim = growth.simulate_drawdown_halt(vals, base_fraction=base_fraction, halt_drawdown=halt_drawdown,
+                                            pause_trades=pause_trades, n_trades=n_trades, n_paths=n_paths, seed=seed)
+        lines.append(f"fixed from {_pct(base_fraction)} with a drawdown stop (UNCALIBRATED: sit out {pause_trades} trades "
+                     f"after a {_pct(halt_drawdown)} fall): {_pct(sim['p_drawdown_over_half'])} draw down more than half, "
+                     f"{_pct(sim['share_of_trades_skipped'])} of trades sat out, {sim['halts_per_path']:.1f} halts a path, "
+                     f"median end equity {sim['median_end_equity']:.2f}.")
     return lines
 
 
@@ -248,6 +297,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     j.add_argument("--file", required=True)
     j.add_argument("--bootstrap", type=int, default=0)
     j.add_argument("--seed", type=int, default=7)
+    z = sub.add_parser("sizing")
+    z.add_argument("--file", required=True)
+    z.add_argument("--seed", type=int, required=True)
+    z.add_argument("--base-fraction", type=float, required=True)
+    z.add_argument("--value-key", default="r")
+    z.add_argument("--session-key", default="session")
+    z.add_argument("--reps", type=int, default=1000)
+    z.add_argument("--trades", type=int, default=500)
+    z.add_argument("--paths", type=int, default=5000)
+    z.add_argument("--halt-drawdown", type=float)
+    z.add_argument("--pause-trades", type=int)
     f = sub.add_parser("first-passage")
     f.add_argument("--file", required=True)
     for k in ("entry", "stop", "target"):
@@ -305,6 +365,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"{name}: {mle['n']} returns, confidence {mle['confidence']}; volatility {p['sigma']:.1%} a year, "
                   f"{p['lam']:.1f} jumps a year of average {p['m']:+.2%} (spread {p['s']:.2%}); "
                   f"{part['against_gbm']['verdict']}.")
+    elif a.cmd == "sizing":
+        print("\n".join(sizing_lines(rows, seed=a.seed, base_fraction=a.base_fraction, value_key=a.value_key,
+                                     session_key=a.session_key, reps=a.reps, n_trades=a.trades, n_paths=a.paths,
+                                     halt_drawdown=a.halt_drawdown, pause_trades=a.pause_trades)))
     elif a.cmd == "first-passage":
         from backtest.quant.first_passage import target_before_stop
         res = target_before_stop(entry=a.entry, stop=a.stop, target=a.target, hold_bars=a.hold,
