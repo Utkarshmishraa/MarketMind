@@ -107,13 +107,32 @@ export function tradeFileQuery(id, rev) {
     enabled: Boolean(id), retry: false, staleTime: Infinity, refetchOnWindowFocus: false};
 }
 
+/** Owner 21 Nov 2026 (one trade listed 31 bare event names, another nothing): every closed trade says its targets, its
+ *  stop moves and its exit in one sentence each (the trades service's story: a trade with no recorded levels says that
+ *  in words), then every recorded event with its time, level and the price that traded, folded. */
+export function WhatHappened({story, log, now}) {
+  if (!story) return <p className="ui-state" data-testid="story-missing">What happened was not recorded for this trade.</p>;
+  return <>
+    <ul className={styles.list} data-testid="trade-story">
+      <li data-testid="story-targets" data-state={story.targets?.state}>{story.targets?.text}</li>
+      <li data-testid="story-stop">{story.stop_moves?.text}</li>
+      <li data-testid="story-exit" data-kind={story.exit?.kind}>{story.exit?.text}</li>
+    </ul>
+    {log.length ? <details data-testid="trade-events-all"><summary>All {log.length} recorded events</summary>
+      <ul className={styles.list} data-testid="trade-events">{log.map((e, i) => <li key={`${e.type}-${e.at}-${i}`}>
+        <span className={styles.num}>{e.at ? whenText(e.at, now) : 'time not recorded'}</span> {eventName(e.type)}
+        {e.level != null ? ` · level ${price(e.level)}` : ''}{e.traded != null ? ` · traded ${price(e.traded)}` : ''}</li>)}</ul></details> : null}
+  </>;
+}
+
 export function ClosedFileView({row, item, error, now}) {
   if (error) return <p className="ui-state" data-tone="act" data-testid="trade-file-unreadable">The trade file could not be read: {error}</p>;
   if (!item) return <p className="ui-state" aria-busy="true" data-testid="trade-file-loading">Reading the trade file…</p>;
   const checks = Array.isArray(item.review?.checks) ? item.review.checks : [];
   const fills = Array.isArray(item.fills) ? item.fills : [];
-  const events = Array.isArray(item.events) ? item.events : [];
+  const log = Array.isArray(item.event_log) ? item.event_log : [];
   const settled = item.close_kind === 'EXPIRY_SETTLEMENT';
+  const sells = fills.filter(f => f.effect === 'CLOSE').length;
   return <div data-testid="closed-file">
     <p className={styles.fileHead}><Name row={row} /> <Word word={row.word} tone={wordTone(row.word)} />
       {row.symbol ? <CopyKiteSymbol symbol={row.symbol} /> : null}<ChartLink row={row} /></p>
@@ -122,10 +141,17 @@ export function ClosedFileView({row, item, error, now}) {
       ['Gross', amount(item.gross_since_entry), item.gross_since_entry_reason || (settled ? 'Before charges: from your entry to the settlement at expiry.' : 'Before charges, from your fills.')],
       ['Charges', amount(item.charges_since_entry == null ? null : -Math.abs(item.charges_since_entry)), item.charges_since_entry_reason || item.charges_since_entry_note || 'Brokerage, taxes and fees.'],
       ['R', rMult(row.r), 'Net result in units of the risk to the stop at entry.'],
-      ['In', `${price(item.entry_price)} · ${whenText(item.entry_at, now)}`, null],
-      ['Out', `${price(item.exit_price)} · ${whenText(item.exit_at, now)}`, settled ? 'Held into expiry: booked at its settlement, not sold.' : item.exit_source ? plainLabel(item.exit_source) : null],
-      ['Stop', <>{price(item.stop)}{item.stop_note ? <small data-testid="stop-note"> · {item.stop_note}</small> : null}</>,   // D-41: said on the file
-        item.stop == null ? 'No stop was recorded for this trade.' : null],
+      // owner 21 Nov 2026: the entry time is the first fill's; when the Tracker saw the trade later it says when
+      ['In', `${price(item.entry_price)} · ${whenText(item.entry_at, now)}`,
+        item.tracked_from ? `The time of your first fill. MarketMind first saw this trade at ${whenText(item.tracked_from, now)}.` : null],
+      // owner 21 Nov 2026: with more than one sale the price is their average (each sale is in Fills), said so
+      ['Out', `${price(item.exit_price)} · ${whenText(item.exit_at, now)}`, settled ? 'Held into expiry: booked at its settlement, not sold.'
+        : [sells > 1 ? `The average of your ${sells} sales (each is under Fills); the time is the last one.` : '', item.exit_source ? plainLabel(item.exit_source) : ''].filter(Boolean).join(' ') || null],
+      // owner 21 Nov 2026: which stop is meant: the one recorded at entry; the stop in force at the exit is its own row
+      ['Stop at entry', <>{price(item.stop)}{item.stop_note ? <small data-testid="stop-note"> · {item.stop_note}</small> : null}</>,   // D-41: said on the file
+        item.stop == null ? 'No stop was recorded for this trade.' : 'The stop recorded when the trade was entered. R is measured from it.'],
+      ...(item.story?.stop_moves?.last?.level != null ? [['Stop at exit', price(item.story.stop_moves.last.level),
+        `The last stop the rule moved to (${item.story.stop_moves.count} move${item.story.stop_moves.count === 1 ? '' : 's'}), the one in force when the trade closed.`]] : []),
       ['Quantity', item.quantity == null ? DASH : `${Math.abs(item.quantity)} qty`, null],
       ['Held', heldText(item.entry_at, Date.parse(item.exit_at || '')), null],
     ]} />
@@ -152,11 +178,8 @@ export function ClosedFileView({row, item, error, now}) {
     {row.gtt ? <><h4 className={styles.subHead}>System GTT plan vs you</h4><VsLine vs={row.gtt} /></> : null}
     <h4 className={styles.subHead}>Execution</h4>
     <ExecutionBlock item={item} />
-    {events.length ? <><h4 className={styles.subHead}>What happened</h4>
-      <ul className={styles.list} data-testid="trade-events">{events.map((e, i) => {
-        const type = typeof e === 'string' ? e : e?.type;
-        return <li key={`${type}-${i}`}><span>{eventName(type)}</span>{e?.at ? <span className={styles.num}> {whenText(e.at, now)}</span> : null}</li>;
-      })}</ul></> : null}
+    <h4 className={styles.subHead}>What happened</h4>
+    <WhatHappened story={item.story} log={log} now={now} />
   </div>;
 }
 

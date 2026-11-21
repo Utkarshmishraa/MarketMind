@@ -146,7 +146,7 @@ function EventGroup({g}) {
 function EventBlock({groups}) {
   if (!groups.length) return null;
   return <div data-testid="portfolio-risk-events">
-    <p className={styles.dim}>Scheduled events before expiry: the modelled gap on your open legs</p>
+    <p className={styles.dim}>Market-wide dates before expiry (US and India releases, the RBI), not news of any one company: the modelled gap on your open legs</p>
     {groups.map(g => <EventGroup key={g.underlying} g={g} />)}
   </div>;
 }

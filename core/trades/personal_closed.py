@@ -14,7 +14,9 @@ from shared.contracts.session_date import IST
 from shared.observability.packed_read import packed_dicts
 from trades import awareness, expiry_settlement, fills_basis, gtt_plan, trade_advice
 from trades.personal_config import close_kind_of, contract_expired, position_key, retired_event_types, SOURCE
-from trades.personal_rules import (_parse, _superseded_carry_close, closed_r, entry_stop_of, exit_slip, no_stop_reason_of)
+from trades.closed_story import event_rows, story
+from trades.personal_rules import (_parse, _superseded_carry_close, closed_r, entry_stop_of, exit_slip, first_fill_entry,
+                                   no_stop_reason_of)
 from shared.contracts.numeric import parse_number
 from shared.contracts.stop_words import basis_words
 from trades.wire import leg_rev, wire_of
@@ -174,6 +176,7 @@ class ClosedMixin:
                                                    costs=costs_cfg)
 
     def _closed_view(self, pos: dict, costs_cfg, costs_for, lookups: dict | None = None) -> dict:
+        pos = first_fill_entry(pos)   # owner 21 Nov 2026: a late-started Tracker's entry time is the first fill's
         entry, exit_ = pos.get("entry_price") if pos.get("entry_price") is not None else pos.get("avg_price"), \
             pos.get("exit_price")
         quantity = abs(pos.get("closed_quantity") or pos.get("quantity") or 0) or None
@@ -217,7 +220,8 @@ class ClosedMixin:
         trade_risk = r["trade_risk"]
         pre = lookups if lookups is not None else self._closed_lookups([pos["id"]])
         types = [e["event_type"] for e in pre["events"].get(pos["id"], [])]
-        slip = exit_slip(pos, types, quantity, trade_risk)
+        rows = event_rows(pre["events"].get(pos["id"], []))
+        slip = exit_slip(pos, rows, trade_risk)
         opened, closed = _parse(pos.get("opened_at")), _parse(pos.get("closed_at"))
         first = next((t for t in types if t in {"TARGET_1_HIT", *STOP_HIT_KINDS}), None)
         # 6 Oct ("outcome is coming as no levels"): the old NO_LEVELS hid WHY. A leg has a stop only when the core rule
@@ -236,7 +240,9 @@ class ClosedMixin:
                 "instrument_token": pos.get("instrument_token"),
                 "underlying": pos.get("underlying"), "side": pos.get("side"), "product": pos.get("product"),
                 "leg_no": pos.get("leg_no"),
-                "entry_at": pos.get("opened_at"), "entry_at_basis": pos.get("opened_at_basis"), "entry_price": entry,
+                "entry_at": pos.get("opened_at"), "entry_at_basis": pos.get("opened_at_basis"),
+                "tracked_from": pos.get("tracked_from"),   # set only when the first fill is earlier than the first sight
+                "entry_price": entry,
                 "exit_at": pos.get("closed_at"), "exit_price": exit_, "exit_price_basis": pos.get("exit_price_basis"),
                 "quantity": quantity, "lot_size": lot, "gross_pnl": gross, "costs": costs, "net_pnl": net,
                 "net_pnl_reason": net_reason, "pnl_basis": pos.get("pnl_basis"),
@@ -256,6 +262,9 @@ class ClosedMixin:
                 "stop_note": basis_words(pos.get("stop_basis")) or None,
                 "user_plan": user_plan or None,
                 "levels_at_entry": at_entry or None, "events": types,
+                # owner 21 Nov 2026: every event with its time, level and traded price, and the one block each closed
+                # trade shows (targets, stop moves, exit): see trades/closed_story.py
+                "event_log": rows, "story": story(pos, rows, stop, slip),
                 # T-913: which of `events` are retired types (config/alerts.yaml retired.events, the one list), so the
                 # UI labels them "retired rule" without a copy of the list of its own
                 "retired_events": sorted(set(types) & retired_event_types()),

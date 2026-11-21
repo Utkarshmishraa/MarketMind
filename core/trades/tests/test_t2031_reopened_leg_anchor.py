@@ -193,7 +193,7 @@ def test_the_stored_live_leg_4_review_shows_no_wrong_stop():
            "opened_at": "2026-10-26T08:47:06+00:00", "opened_at_basis": "FIRST_FILL",
            "closed_at": "2026-10-26T08:59:47+00:00", "levels_at_entry": {"stop": 149.8},
            "levels_requested_at": "2026-10-26T08:47:07+00:00"}
-    slip = exit_slip(pos, ["STOP_HIT"], 65, None)
+    slip = exit_slip(pos, ["STOP_HIT"], None)
     assert slip is None   # was: "Exit 79.75 was 70.05 beyond the stop 149.8: Rs 4,553 slip"
     review = closed_rule_review(pos, event_types=["STOP_HIT"], idea_linked=False, slip=slip,
                                 limits={"last_entry": "15:15", "plan_exit": "15:15"})
