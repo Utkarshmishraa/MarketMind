@@ -33,7 +33,7 @@ from typing import Any, Iterable
 
 import numpy as np
 
-from backtest.research import edge_risk as er
+from backtest.research import edge_risk as er, edge_search
 
 SCHEMA = "works/1"
 OUT = Path("backtest") / "works" / "latest.json"
@@ -410,7 +410,7 @@ def build(root: Path, *, now: datetime | None = None) -> dict:
             "risk_fraction": fraction, "risk_basis": f"fixed risk of {fraction * 100:g} % of equity per 1 R (config/paper_capital.yaml); "
             f"{er.PATHS} seeded paths of {er.HORIZON_TRADES} trades; ruin = equity at or below {er.RUIN_FLOOR * 100:g} % of the start at any time (UNCALIBRATED)",
             "confirm_min": CONFIRM_MIN, "tiers": [{"code": c, "words": w} for c, w in TIERS], "counts": counts(rows, meta), "sources": sources,
-            "note": CLUSTER_NOTE, "rows": rows}
+            "note": CLUSTER_NOTE, "rows": rows, "edge_search": edge_search.read()}
 
 
 def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process entry; build() carries the logic
