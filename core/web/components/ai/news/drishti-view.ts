@@ -193,7 +193,7 @@ export function kpiList(body: DrishtiBody): Kpi[] {
   return [label('positive'), label('negative'), label('neutral'),
     {id: 'drishti-scored', label: 'Company reads scored', value: sample ? String(sample.scored_next_1) : null,
       change: sample ? (sample.small ? 'too few to judge' : 'next session') : undefined, state: sample?.small ? 'act' : 'ok',
-      help: 'Stories naming a traded company are scored against the market on the next session. One story that names two traded companies is two reads, so this can be more than the stories counted beside it.',
+      help: 'Scored on the next session. A story that names two traded companies counts as two reads.',
       ...(sample ? {} : {reason: 'Nothing scored yet'})},
     {id: 'drishti-newest', label: 'Newest story', value: newest ? newest[0] : null, change: newest ? `${newest[1]} IST` : undefined, state: 'info',
       ...(newest ? {} : {reason: 'No story stored yet'})},

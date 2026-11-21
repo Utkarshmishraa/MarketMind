@@ -61,7 +61,10 @@ describe('News › India: market-wide stories by kind (N1)', () => {
     expect(plan.find((p) => p.id === 'market-companies')?.line).toBe('No story of this kind in this window.');
     // the empty line is not about today's session (it used to add "Market opens at 09:15")
     const body = toCard(plan.find((p) => p.id === 'market-companies')!, NOW).body as any;
-    expect(body.props.children.props.today).toBeFalsy();
+    expect(body.props.children.props.today).toBe(false);
+    // the cards that are about today (yours, ideas) keep the session words (T-2549)
+    const mine = toCard(plan.find((p) => p.id === 'mine')!, NOW).body as any;
+    expect(mine.props.children.props.today).toBe(true);
   });
 });
 
