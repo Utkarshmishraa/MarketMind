@@ -30,4 +30,13 @@ describe('side chips with watch rows that have no side yet', () => {
     expect(html).toContain('21 watching, no side yet');
     for (const side of ['call', 'put', 'sell']) expect(html).not.toContain(`data-side="${side}"`);
   });
+
+  it('T-4265: rows in the Info band are not called watching', () => {
+    const info = watch(13).map(r => ({...r, band: 'info'}));
+    const html = render(<KindSwitcher sections={[{id: 'watch', rows: []}, {id: 'info', rows: info}]} catalogue={CAT} kind="index_options" onChoose={() => {}} />);
+    expect(html).toContain('13 in Info, no side yet');
+    expect(html).not.toContain('watching');
+    const mixed = render(<KindSwitcher sections={[{id: 'watch', rows: watch(4)}, {id: 'info', rows: info}]} catalogue={CAT} kind="index_options" onChoose={() => {}} />);
+    expect(mixed).toContain('4 watching, 13 in Info, no side yet');
+  });
 });

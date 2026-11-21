@@ -130,10 +130,13 @@ export function bandMix(band) {
  *  (an index level watches both sides). */
 export function sideChips(sections, catalogue, kind, under = 'all') {
   const k = catalogue?.[kind];
-  if (!k) return {chips: [], waiting: 0};
+  if (!k) return {chips: [], waiting: 0, watching: 0};
   const rows = allRows(sections).filter(r => keep(r, kind, 'all', under));
-  return {chips: k.sides.map(s => ({...s, n: rows.filter(r => rowSide(r) === s.id).length})),
-    waiting: rows.filter(r => rowSide(r) === null).length};
+  // T-4265 (live 20 Nov: '13 watching' over a Watch band of 0): only the rows in the Watch band are 'watching'; the others
+  // sit in another band (Info), and the line says so
+  const watching = (sections || []).filter(s => s.id === 'watch').flatMap(s => s.rows).filter(r => keep(r, kind, 'all', under) && rowSide(r) === null).length;
+  const waiting = rows.filter(r => rowSide(r) === null).length;
+  return {chips: k.sides.map(s => ({...s, n: rows.filter(r => rowSide(r) === s.id).length})), waiting, watching};
 }
 
 const indexLabel = sym => INDEX_LIST.find(i => i.symbol === sym)?.label || sym;

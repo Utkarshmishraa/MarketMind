@@ -13,6 +13,8 @@ import {KINDS, emptyLine, findWords, kindCounts, kindHelp, kindSections, notProd
   visibleSides} from './kinds';
 import styles from './DeskView.module.css';
 
+/** T-4265: '13 watching' only for the rows in the Watch band; the rest are in the Info list: '4 watching, 9 in Info, no side yet'. */
+const noSideWords = ({waiting, watching = 0}) => `${[watching ? `${watching} watching` : '', waiting - watching ? `${waiting - watching} in Info` : ''].filter(Boolean).join(', ')}, no side yet`;
 const rowsIn = sections => sections.reduce((n, s) => n + s.rows.length, 0);
 
 /** The find box over many underlyings: type a name, pick it from the list (each with its count). */
@@ -44,7 +46,7 @@ export default function KindSwitcher({sections, catalogue, kind = 'all', side = 
   const shown = rowsIn(kindSections(sections, kind, side, under));
   const line = emptyLine(catalogue, kind, side, shown);
   const gaps = k && !shown ? notProduced(catalogue, kind) : [];   // said in place only when the kind shows nothing
-  const noSide = sides.waiting && side === 'all' ? <span className={styles.dim} data-testid="desk-no-side">{`${sides.waiting} watching, no side yet`}</span> : null;
+  const noSide = sides.waiting && side === 'all' ? <span className={styles.dim} data-testid="desk-no-side">{noSideWords(sides)}</span> : null;
   const underChoices = [{id: 'all', label: 'All', data: {'data-under': 'all'}},
     ...unders.chips.map(u => ({id: u.id, label: u.label, count: u.n, data: {'data-under': u.id}}))];
   const hasUnders = unders.chips.length || unders.find;
