@@ -159,6 +159,7 @@ STAGE_WORDS = {'build': 'building the list', 'annotate': 'checking each idea', '
 # T-3865 / T-4038 (the plain line named only the top part, "building the list" in 66 of 79 slow refreshes, never what in it):
 # the biggest step inside that part, in words, when it is most of it
 SUB_STAGE_WORDS = {
+    'build.other': 'work that is not timed step by step',
     'build.tracker': 'reading your positions', 'build.prepare': 'preparing the build', 'build.prepare.sweep': 'clearing lapsed ideas',
     'build.prepare.lapse_waiting': 'checking waiting ideas', 'build.prepare.alert_expiry': 'expiring old alerts',
     'build.prepare.service_alerts': 'checking service alerts', 'build.read': 'reading the ideas', 'build.read.ideas': 'reading the ideas',

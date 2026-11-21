@@ -115,6 +115,10 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
             raise HTTPException(503, f"Monitoring config invalid: {exc}") from exc
         # T-826: one shared cause for every option idea without a quote (the desk shows a banner, not N BLOCKED rows)
         stages["build"] = round(time.monotonic() - started - stages.get("annotate", 0.0), 4)   # without the annotation
+        # T-4199 / T-3589: the part of the build no step timed (the slow line could not name it: 2-4 s "building the list" with no step
+        # over half of it); the steps directly under build are summed, the rest is build.other
+        timed = sum(v for k, v in stages.items() if k.startswith("build.") and k.count(".") == 1 and isinstance(v, (int, float)))
+        stages["build.other"] = round(max(stages["build"] - timed, 0.0), 4)
         from ideas.ideas import liquidity
         t = time.monotonic()
         # a copy: the computed body is shared. T-4077: the last known feed state, never a wait on a slow /health read

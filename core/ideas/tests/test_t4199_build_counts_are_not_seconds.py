@@ -42,3 +42,18 @@ def test_the_slow_refresh_line_never_names_a_count_as_the_slowest_step(tmp_path)
     said = sentence(line)
     assert "feed reads" not in said and "8.00 s" not in said
     assert said.startswith("Ideas refresh took 4.373 s (target under 1 s); slowest part: building the list 4.08 s")
+
+
+def test_the_monitor_read_names_the_untimed_rest_of_the_build_and_never_a_count_as_milliseconds(tmp_path):
+    """Live 21 Nov 2026: 'slowest part: building the list 2.22 s' named no step (none was over half of it). The route now adds the part
+    no step timed as build.other; the store-read count is not a duration, so it is not a step of Server-Timing."""
+    from fastapi.testclient import TestClient
+
+    from ideas.api import create_app
+    from ideas.tests.test_runtime import make_settings
+    with TestClient(create_app(make_settings(tmp_path / "o.sqlite3", insight=False))) as client:
+        response = client.get("/api/ideas/monitor?mode=live")
+        assert response.status_code == 200
+        names = [part.split(";")[0].strip() for part in response.headers["Server-Timing"].split(",")]
+        assert "last_build_build.other" in names
+        assert not any("feed_reads" in name for name in names)
