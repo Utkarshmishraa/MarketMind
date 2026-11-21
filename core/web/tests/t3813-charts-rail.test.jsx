@@ -129,7 +129,8 @@ describe('T-3813 Charts prices say what they are with the market closed', () => 
     const k = Object.fromEntries(chartKpis({d, view: {}, staleSeconds: 60}).map(x => [x.id, x]));
     expect(k.price).toMatchObject({label: 'Last price', value: '25,291.10', change: 'close of Mon 16 Nov'});
     expect(k.price.detail).toMatch(/^Market closed: the close of the last candle of Mon 16 Nov\. The header strip shows the exchange's official closing price/);
-    expect(k.change).toMatchObject({label: 'Last session, from the open', value: '+0.06 %'});
+    // T-4280: the label is never cut to 'Last session' beside the header's change on the previous close: it always says 'From the open', the day is the unit
+    expect(k.change).toMatchObject({label: 'From the open', unit: 'Mon 16 Nov', value: '+0.06 %'});
     expect(k.range.change).toBeUndefined();
     expect(JSON.stringify(k)).not.toMatch(/high − low/);
     const live = Object.fromEntries(chartKpis({d: {...d, age: {tone: 'LIVE', text: 'LIVE'}}, view: {}, staleSeconds: 60}).map(x => [x.id, x]));
