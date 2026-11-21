@@ -103,10 +103,20 @@ settings:
   status: UNVALIDATED
   calibration:
     class: SAFETY
-    state: DUE_STUDY
-    data: partial
-    why: "The owner's own advisory warning line (never blocks). It cannot be fitted to profit; its effect is what the trades after the warning made."
-    next: "Effect on the owner's own trade journal: trades opened inside the window after a loss versus later, net after costs, with n."
+    state: STUDIED
+    data: exists
+    why: "Effect measured in T-4336 stage 3 (S9a) on the owner's own journal: 343 closed legs on 23 sessions (mean Rs +939 a leg). Legs opened within 30 minutes after a losing leg: 211 legs, mean Rs 934 against Rs 947 for the other 132 (difference Rs -13, interval Rs -1,513 to +1,663); after 3 losses in a row: 42 legs, Rs 586 against Rs 989 (Rs -402, interval Rs -2,186 to +1,517); a flip to the other side within 30 minutes of a loss: 82 legs, Rs 1,129 against Rs 880 (Rs +249, interval Rs -1,288 to +2,204). No difference separates from zero at this size, so the data neither support nor contradict the line; it is the owner's own advisory warning and never blocks."
+    next: "Read again at 100 sessions of the journal."
+    study:
+      id: "T-4336 stage 3 S9a"
+      verdict: "EFFECT_MEASURED"
+      record: "core/backtest/studies/results/t4336s3_recorded_data.json"
+      span: "the owner's journal and the ideas service's alerts, 15 Oct to 19 Nov 2026 (26 sessions), no backtest span"
+      n: 343
+      metric: "mean profit or loss per leg, flagged against not flagged, session-cluster bootstrap"
+      range: "windows 15, 30, 60, 90 minutes; 2, 3, 4 losses in a row"
+      date: "2026-11-21"
+      note: "aggregates only; the owner's own trades, a different population from the backtest"
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/guardrails.py evaluate (entry cards) and day_pattern (risk-day pattern), and trades/keep_gains.py reentry_after_loss (the Trades advisory line, T-2691): read only to WARN; blocking is always False and no gate, approval or size reads it (D-006).'
   decided_by: USER
@@ -139,6 +149,7 @@ settings:
     data: partial
     why: "Early adverse move, oversize multiple and short hold lines from the owner's own record. No out-of-sample study of his trades has set the numbers."
     next: "The owner's trade journal: net of trades after each notice versus without, at 40 trades."
+    earliest: "40 of the owner's trades after each notice, with the notice recorded on the leg (plan item notice_flag); about 21 Jan 2027"
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/trades/behaviour_notices.py load_config; the notices are words beside the card, nothing is gated, sized or approved by them (D-006); the module imports no gate and no order path (tested).'
   decided_by: ARCHITECT
@@ -181,10 +192,20 @@ settings:
   status: UNVALIDATED
   calibration:
     class: SAFETY
-    state: DUE_STUDY
-    data: partial
-    why: "The owner's own advisory warning line (never blocks). It cannot be fitted to profit; its effect is what the trades after the warning made."
-    next: "Effect on the owner's own trade journal: trades opened inside the window after a loss versus later, net after costs, with n."
+    state: STUDIED
+    data: exists
+    why: "Effect measured in T-4336 stage 3 (S9a) on the owner's own journal: 343 closed legs on 23 sessions (mean Rs +939 a leg). Legs opened within 30 minutes after a losing leg: 211 legs, mean Rs 934 against Rs 947 for the other 132 (difference Rs -13, interval Rs -1,513 to +1,663); after 3 losses in a row: 42 legs, Rs 586 against Rs 989 (Rs -402, interval Rs -2,186 to +1,517); a flip to the other side within 30 minutes of a loss: 82 legs, Rs 1,129 against Rs 880 (Rs +249, interval Rs -1,288 to +2,204). No difference separates from zero at this size, so the data neither support nor contradict the line; it is the owner's own advisory warning and never blocks."
+    next: "Read again at 100 sessions of the journal."
+    study:
+      id: "T-4336 stage 3 S9a"
+      verdict: "EFFECT_MEASURED"
+      record: "core/backtest/studies/results/t4336s3_recorded_data.json"
+      span: "the owner's journal and the ideas service's alerts, 15 Oct to 19 Nov 2026 (26 sessions), no backtest span"
+      n: 343
+      metric: "mean profit or loss per leg, flagged against not flagged, session-cluster bootstrap"
+      range: "windows 15, 30, 60, 90 minutes; 2, 3, 4 losses in a row"
+      date: "2026-11-21"
+      note: "aggregates only; the owner's own trades, a different population from the backtest"
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/guardrails.py evaluate (entry cards) and day_pattern (risk-day pattern): read only to WARN; blocking is always False and no gate, approval or size reads it (D-006).'
   decided_by: USER
@@ -205,10 +226,20 @@ settings:
   status: UNVALIDATED
   calibration:
     class: SAFETY
-    state: DUE_STUDY
-    data: partial
-    why: "The owner's own advisory warning line (never blocks). It cannot be fitted to profit; its effect is what the trades after the warning made."
-    next: "Effect on the owner's own trade journal: trades opened inside the window after a loss versus later, net after costs, with n."
+    state: STUDIED
+    data: exists
+    why: "Effect measured in T-4336 stage 3 (S9a) on the owner's own journal: 343 closed legs on 23 sessions (mean Rs +939 a leg). Legs opened within 30 minutes after a losing leg: 211 legs, mean Rs 934 against Rs 947 for the other 132 (difference Rs -13, interval Rs -1,513 to +1,663); after 3 losses in a row: 42 legs, Rs 586 against Rs 989 (Rs -402, interval Rs -2,186 to +1,517); a flip to the other side within 30 minutes of a loss: 82 legs, Rs 1,129 against Rs 880 (Rs +249, interval Rs -1,288 to +2,204). No difference separates from zero at this size, so the data neither support nor contradict the line; it is the owner's own advisory warning and never blocks."
+    next: "Read again at 100 sessions of the journal."
+    study:
+      id: "T-4336 stage 3 S9a"
+      verdict: "EFFECT_MEASURED"
+      record: "core/backtest/studies/results/t4336s3_recorded_data.json"
+      span: "the owner's journal and the ideas service's alerts, 15 Oct to 19 Nov 2026 (26 sessions), no backtest span"
+      n: 343
+      metric: "mean profit or loss per leg, flagged against not flagged, session-cluster bootstrap"
+      range: "windows 15, 30, 60, 90 minutes; 2, 3, 4 losses in a row"
+      date: "2026-11-21"
+      note: "aggregates only; the owner's own trades, a different population from the backtest"
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/guardrails.py evaluate (entry cards) and day_pattern (risk-day pattern): read only to WARN; blocking is always False and no gate, approval or size reads it (D-006).'
   decided_by: USER
@@ -791,10 +822,20 @@ settings:
   status: UNVALIDATED
   calibration:
     class: MARKET
-    state: NEEDS_DATA
-    data: not_recorded
-    why: "Cannot be studied on the stored backtest: the planned reward to risk of the stored ideas is 0.46 to 1.12 (the stock family sits at 1.0, the stock ideas at about 0.5), so the 1.5 floor is above 99 percent of them and has no sample. Advisory, never blocks."
-    next: "Replay ideas with wider targets (reward:risk 1.0 to 3.0) and score net R by planned ratio; only then can 1.5 be placed."
+    state: STUDIED
+    data: exists
+    why: "Studied in T-4336 stage 3 by reading the edge search's exit grid on the same entries (fixed 1 R stop, a target of 1, 2 or 3 R: the planned reward to risk of the idea): net R on the confirmation span of the 44 EMA calls -0.176 / -0.172 / -0.167, puts -0.105 / -0.071 / -0.047, the NIFTY opening-range trial +0.096 / +0.150 / +0.170: planned reward to risk of 1 to 3 does not change the result by more than 0.06 R and not after correction, so the floor of 1.5 is not placed by the data either way. It is non-blocking since T-362 (a displayed check). The stored ideas' own planned ratio is 0.46 to 1.12, so the floor has no sample in them."
+    next: "Nothing to change."
+    study:
+      id: "T-4333 exit study read for the reward-to-risk floor"
+      verdict: "FLAT"
+      record: "core/backtest/studies/results/2026-11-21-exit-study/result.json"
+      span: "select to 2021-12-31, confirm 2022-01-01..2024-04-24 (the edge agent's windows; sessions from 2024-04-25 never read)"
+      n: 5050
+      metric: "net R by the fixed target multiple on the frozen entries"
+      range: "target 1, 2, 3 R with the 1 R stop"
+      date: "2026-11-21"
+      note: "a displayed, non-blocking check"
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -839,7 +880,7 @@ settings:
     data: partial
     why: "How far above the alert price a buy is still refused. Studied 6 Nov (T-1023): the fit said 0.5 percent but the holdout did not confirm it (p 0.32, 14 sessions): current 5 percent kept, verdict insufficient data."
     next: "New pre-registration when 40 sessions of option quote tape exist (about mid-December 2026)."
-    prior_study: t1023_fits_2
+    earliest: "2026-12-11 (40 recorded sessions of the option quote tape with five-level depth, from 15 Oct 2026; 26 by 20 Nov)"
   note: 'T-2690 (owner request 2 Nov 2026, from the alerts-vs-trades review: KEI bought +5.2% over its alert price; nothing warned at 10 %): 5 (was 10). Practitioner convention, no exchange standard; not calibrated.'
   enforcement: ENFORCED
   decided_by: ARCHITECT
@@ -864,6 +905,7 @@ settings:
     data: partial
     why: "Liquidity cuts of the approval gate (bid-ask spread, volume, open interest). The one-session study of 17 Oct and the 6 Nov fits (14 sessions, insufficient) did not set them."
     next: "Option quote tape plus outcome of each alert for 40 sessions (about mid-December 2026), then the pre-registered cut study."
+    earliest: "2026-12-11 (40 recorded sessions of the option quote tape with five-level depth, from 15 Oct 2026; 26 by 20 Nov)"
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -888,6 +930,7 @@ settings:
     data: partial
     why: "Liquidity cuts of the approval gate (bid-ask spread, volume, open interest). The one-session study of 17 Oct and the 6 Nov fits (14 sessions, insufficient) did not set them."
     next: "Option quote tape plus outcome of each alert for 40 sessions (about mid-December 2026), then the pre-registered cut study."
+    earliest: "2026-12-11 (40 recorded sessions of the option quote tape with five-level depth, from 15 Oct 2026; 26 by 20 Nov)"
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -912,6 +955,7 @@ settings:
     data: partial
     why: "Liquidity cuts of the approval gate (bid-ask spread, volume, open interest). The one-session study of 17 Oct and the 6 Nov fits (14 sessions, insufficient) did not set them."
     next: "Option quote tape plus outcome of each alert for 40 sessions (about mid-December 2026), then the pre-registered cut study."
+    earliest: "2026-12-11 (40 recorded sessions of the option quote tape with five-level depth, from 15 Oct 2026; 26 by 20 Nov)"
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -936,6 +980,7 @@ settings:
     data: not_recorded
     why: "The risk gate's one-day expiry check never binds in the backtest: every stored trade enters at least 3 sessions before expiry (the idea engine's own 3-session floor), so there is no trade inside the 1-day window to score."
     next: "Replay with the engine floor lifted to 0 to 2 sessions, then score net R by days left."
+    earliest: "2026-11-22 (the replay of this study is running: placeholder replaced by the study record)"
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -1014,10 +1059,20 @@ settings:
   status: UNVALIDATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: STUDIED
     data: exists
-    why: "Exit rules: where the stop trails, when targets extend, a time stop, flat by close. The exit study of the edge search covers them."
-    next: "Close on the edge study's stored result for these exit variants (link in the record); until it is stored the row stays due."
+    why: "Covered by the edge search's exit study (T-4333, stored 21 Nov 2026): 40 exit rules on the SAME frozen entries of five cells (the 44 EMA call and put, the NIFTY opening-range, BANKNIFTY Supertrend and NIFTY gap-down trials; 5,050 modelled paths), selection to 2021 and confirmation 2022 to Apr 2024: 61 variants are above zero in both windows but none passes the correction (Holm 0.05, BH 0.10), none beats the plan exit after correction, and exits cut the 44 EMA loss (about -0.17 R to -0.13 R on calls, -0.11 R to -0.03 R on puts) without creating an edge. The R-step trailing lock is not itself a grid member; its nearest members are the ATR trail (k 1 to 3: the best, k 3, is +0.04 R over the plan on calls, p 0.056 before correction, and +0.06 R on puts) and the give-back exit (30 to 70 percent of the peak: no gain)."
+    next: "Nothing to change; re-read when the forward paper record holds 40 sessions."
+    study:
+      id: "T-4333 exit study (edge search)"
+      verdict: "KEPT"
+      record: "core/backtest/studies/results/2026-11-21-exit-study/result.json"
+      span: "select to 2021-12-31, confirm 2022-01-01..2024-04-24 (the edge agent's windows; sessions from 2024-04-25 never read)"
+      n: 5050
+      metric: "net R of each exit rule after the backtest's dated charges and measured slippage; session-clustered one-sided p against zero and against the plan exit; Holm and BH over 200 tries"
+      range: "the 40-variant exit grid (fixed stop and target, ATR trail, swing, EMA, Supertrend, VWAP, adverse run, time, no progress, give-back, partial)"
+      date: "2026-11-21"
+      note: "the rule's own variant is not always a grid member; the nearest members are named in why. MODELLED premium paths are an upper bound (recorded option prices lose about Rs 180 a trade more)."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -1039,10 +1094,20 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: STUDIED
     data: exists
-    why: "Exit rules: where the stop trails, when targets extend, a time stop, flat by close. The exit study of the edge search covers them."
-    next: "Close on the edge study's stored result for these exit variants (link in the record); until it is stored the row stays due."
+    why: "Covered by the edge search's exit study (T-4333, stored 21 Nov 2026): 40 exit rules on the SAME frozen entries of five cells (the 44 EMA call and put, the NIFTY opening-range, BANKNIFTY Supertrend and NIFTY gap-down trials; 5,050 modelled paths), selection to 2021 and confirmation 2022 to Apr 2024: 61 variants are above zero in both windows but none passes the correction (Holm 0.05, BH 0.10), none beats the plan exit after correction, and exits cut the 44 EMA loss (about -0.17 R to -0.13 R on calls, -0.11 R to -0.03 R on puts) without creating an edge. Fixed targets of 1, 2 and 3 R with the 1 R stop: puts +0.06 R at 3 R (p 0.023 before correction), calls and the trials no gain after correction; the step of 1 R and 3 targets sit inside that range."
+    next: "Nothing to change; re-read when the forward paper record holds 40 sessions."
+    study:
+      id: "T-4333 exit study (edge search)"
+      verdict: "KEPT"
+      record: "core/backtest/studies/results/2026-11-21-exit-study/result.json"
+      span: "select to 2021-12-31, confirm 2022-01-01..2024-04-24 (the edge agent's windows; sessions from 2024-04-25 never read)"
+      n: 5050
+      metric: "net R of each exit rule after the backtest's dated charges and measured slippage; session-clustered one-sided p against zero and against the plan exit; Holm and BH over 200 tries"
+      range: "the 40-variant exit grid (fixed stop and target, ATR trail, swing, EMA, Supertrend, VWAP, adverse run, time, no progress, give-back, partial)"
+      date: "2026-11-21"
+      note: "the rule's own variant is not always a grid member; the nearest members are named in why. MODELLED premium paths are an upper bound (recorded option prices lose about Rs 180 a trade more)."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -1071,6 +1136,7 @@ settings:
     data: not_recorded
     why: "What counts as a believable print for a stop on a held trade (two prints, 60 s, 30 s book age). First values; stock option bids are not stored, so no replay exists."
     next: "Store the stock option best bid and ask while a trade is held; then replay the stop alerts."
+    earliest: "20 sessions after the held-position quote recorder is deployed (plan item held_quotes; not recorded today: the tapes hold quotes at idea time, not while a position is held); 22 Dec 2026 if deployed on 24 Nov"
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -1095,6 +1161,7 @@ settings:
     data: not_recorded
     why: "When an already reported stop sounds again on a deeper loss (0.5 R deeper). A notification safety value: silence on a real fall is the risk, so it is more than pacing. First value, no replay evidence."
     next: "Count re-sounds against the deepening moves in the recorded stop alerts; the notice must never go silent on a real fall."
+    earliest: "20 sessions after the held-position quote recorder is deployed (plan item held_quotes; not recorded today: the tapes hold quotes at idea time, not while a position is held); 22 Dec 2026 if deployed on 24 Nov"
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -1123,10 +1190,10 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: DUE_STUDY
     data: exists
-    why: "Exit rules: where the stop trails, when targets extend, a time stop, flat by close. The exit study of the edge search covers them."
-    next: "Close on the edge study's stored result for these exit variants (link in the record); until it is stored the row stays due."
+    why: "The edge search's stored results do not contain a variant of this exit setting (the 40-variant grid has no 'at the line' hold, no overnight carry and no exit on the underlying's own invalidation)."
+    next: "One pre-registered addition to the exit grid (the edge search's exit_rules) with the same entries and windows: the underlying's invalidation exit, the overnight carry of the stored paths, the at-the-line hold."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -1166,10 +1233,20 @@ settings:
   status: UNVALIDATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: STUDIED
     data: exists
-    why: "Exit rules: where the stop trails, when targets extend, a time stop, flat by close. The exit study of the edge search covers them."
-    next: "Close on the edge study's stored result for these exit variants (link in the record); until it is stored the row stays due."
+    why: "Covered by the edge search's exit study (T-4333, stored 21 Nov 2026): 40 exit rules on the SAME frozen entries of five cells (the 44 EMA call and put, the NIFTY opening-range, BANKNIFTY Supertrend and NIFTY gap-down trials; 5,050 modelled paths), selection to 2021 and confirmation 2022 to Apr 2024: 61 variants are above zero in both windows but none passes the correction (Holm 0.05, BH 0.10), none beats the plan exit after correction, and exits cut the 44 EMA loss (about -0.17 R to -0.13 R on calls, -0.11 R to -0.03 R on puts) without creating an edge. Its nearest members are the 'partial' rules (half out at +1 R, the rest's stop to the entry, the rest on an ATR trail or the 9 EMA): -0.004 to +0.019 R against the plan, no gain."
+    next: "Nothing to change; re-read when the forward paper record holds 40 sessions."
+    study:
+      id: "T-4333 exit study (edge search)"
+      verdict: "KEPT"
+      record: "core/backtest/studies/results/2026-11-21-exit-study/result.json"
+      span: "select to 2021-12-31, confirm 2022-01-01..2024-04-24 (the edge agent's windows; sessions from 2024-04-25 never read)"
+      n: 5050
+      metric: "net R of each exit rule after the backtest's dated charges and measured slippage; session-clustered one-sided p against zero and against the plan exit; Holm and BH over 200 tries"
+      range: "the 40-variant exit grid (fixed stop and target, ATR trail, swing, EMA, Supertrend, VWAP, adverse run, time, no progress, give-back, partial)"
+      date: "2026-11-21"
+      note: "the rule's own variant is not always a grid member; the nearest members are named in why. MODELLED premium paths are an upper bound (recorded option prices lose about Rs 180 a trade more)."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -1190,10 +1267,20 @@ settings:
   status: UNVALIDATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: STUDIED
     data: exists
-    why: "Exit rules: where the stop trails, when targets extend, a time stop, flat by close. The exit study of the edge search covers them."
-    next: "Close on the edge study's stored result for these exit variants (link in the record); until it is stored the row stays due."
+    why: "Covered by the edge search's exit study (T-4333, stored 21 Nov 2026): 40 exit rules on the SAME frozen entries of five cells (the 44 EMA call and put, the NIFTY opening-range, BANKNIFTY Supertrend and NIFTY gap-down trials; 5,050 modelled paths), selection to 2021 and confirmation 2022 to Apr 2024: 61 variants are above zero in both windows but none passes the correction (Holm 0.05, BH 0.10), none beats the plan exit after correction, and exits cut the 44 EMA loss (about -0.17 R to -0.13 R on calls, -0.11 R to -0.03 R on puts) without creating an edge. A 45 minute time stop lies between the 30 minute rule (worse than the plan on every cell) and the 60 and 120 minute rules (+0.025 and +0.043 R on calls, +0.02 and +0.06 R on puts, p 0.11 and 0.015 before correction, not after): the switch stays off."
+    next: "Nothing to change; re-read when the forward paper record holds 40 sessions."
+    study:
+      id: "T-4333 exit study (edge search)"
+      verdict: "KEPT"
+      record: "core/backtest/studies/results/2026-11-21-exit-study/result.json"
+      span: "select to 2021-12-31, confirm 2022-01-01..2024-04-24 (the edge agent's windows; sessions from 2024-04-25 never read)"
+      n: 5050
+      metric: "net R of each exit rule after the backtest's dated charges and measured slippage; session-clustered one-sided p against zero and against the plan exit; Holm and BH over 200 tries"
+      range: "the 40-variant exit grid (fixed stop and target, ATR trail, swing, EMA, Supertrend, VWAP, adverse run, time, no progress, give-back, partial)"
+      date: "2026-11-21"
+      note: "the rule's own variant is not always a grid member; the nearest members are named in why. MODELLED premium paths are an upper bound (recorded option prices lose about Rs 180 a trade more)."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -1212,10 +1299,10 @@ settings:
   status: UNVALIDATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: DUE_STUDY
     data: exists
-    why: "Exit rules: where the stop trails, when targets extend, a time stop, flat by close. The exit study of the edge search covers them."
-    next: "Close on the edge study's stored result for these exit variants (link in the record); until it is stored the row stays due."
+    why: "The edge search's stored results do not contain a variant of this exit setting (the 40-variant grid has no 'at the line' hold, no overnight carry and no exit on the underlying's own invalidation)."
+    next: "One pre-registered addition to the exit grid (the edge search's exit_rules) with the same entries and windows: the underlying's invalidation exit, the overnight carry of the stored paths, the at-the-line hold."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -1236,10 +1323,10 @@ settings:
   status: UNVALIDATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: DUE_STUDY
     data: exists
-    why: "Exit rules: where the stop trails, when targets extend, a time stop, flat by close. The exit study of the edge search covers them."
-    next: "Close on the edge study's stored result for these exit variants (link in the record); until it is stored the row stays due."
+    why: "The edge search's stored results do not contain a variant of this exit setting (the 40-variant grid has no 'at the line' hold, no overnight carry and no exit on the underlying's own invalidation)."
+    next: "One pre-registered addition to the exit grid (the edge search's exit_rules) with the same entries and windows: the underlying's invalidation exit, the overnight carry of the stored paths, the at-the-line hold."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -1612,10 +1699,20 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: DUE_STUDY
+    state: STUDIED
     data: exists
-    why: "The market-direction line that stops an against-the-market card being Ready, and the readiness rules (plan exit buffer, age of levels, type proof). Replayed on one day only."
-    next: "Replay on 10 years of NIFTY bars: net R of cards by agree or against the 45-minute slope; readiness by minutes to exit."
+    why: "Studied in T-4336 stage 3 (S7): the live market-now line (slope window, swing bar, with-the-NIFTY-day thresholds) read at the entry of 35,801 stored MODELLED option trades. Trades WITH the market earn 0.107 R more than those AGAINST it on the selection span and 0.058 R more on the confirmation span (so the line separates), and no neighbour value does better: windows 15, 30, 60, 90 minutes and swing bars 3 and 10 minutes are FLAT; of the with-the-day thresholds, 'last hour 0.0' looked better on the confirmation span (+0.03 R, p 0.019) but not on the selection span, so it is not proposed. The settings enabled, index and max_bar_age_minutes (a fail-closed freshness limit) are choices, not fitted values."
+    next: "Nothing to change."
+    study:
+      id: "T-4336 stage 3 S7"
+      verdict: "KEPT"
+      record: "core/backtest/studies/results/t4336s3_regime_and_market_now.json"
+      span: "select 2018-01-01..2021-12-31 (986 sessions), confirm 2022-01-04..2024-08-23 (672 sessions); holdout not read"
+      n: 35801
+      metric: "mean net R of WITH minus AGAINST (and with-the-day yes minus no), per variant; paired session-cluster bootstrap against the current value; Holm per comparison"
+      range: "slope window 15/30/60/90 min and swing bar 3/10 min (alignment); since-open 0.1/0.3 and last-hour 0.0/0.2 percent (with the day)"
+      date: "2026-11-21"
+      note: "MODELLED option premium; the with-the-day thresholds were fixed by the pre-registered T-2737 study, this is a neighbour reading."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
@@ -1673,6 +1770,7 @@ settings:
     data: partial
     why: "News windows (24 hours, 3 days) on idea cards. The 5 Nov study had 14 to 16 sessions of one results season and a tagger covering a quarter of stocks."
     next: "Keep the Drishti record; re-test at 30 sessions per label (its own record rule)."
+    earliest: "when each label of the news record reaches 30 sessions (the record's own count; the Drishti record is kept)"
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/news_in_play.py mark (card_annotation.annotate_gate, live Desk reads) -> item.news_in_play, shown by core/web lib/desk-logic (the Verdict step line and a chip); no gate, alert or approval reads it.'
   decided_by: USER
@@ -1700,6 +1798,7 @@ settings:
     data: partial
     why: "News windows (24 hours, 3 days) on idea cards. The 5 Nov study had 14 to 16 sessions of one results season and a tagger covering a quarter of stocks."
     next: "Keep the Drishti record; re-test at 30 sessions per label (its own record rule)."
+    earliest: "when each label of the news record reaches 30 sessions (the record's own count; the Drishti record is kept)"
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/news_sentiment.py mark (card_annotation.annotate_gate, live Desk reads) -> item.news_sentiment, shown by desk_view_facts.extras and the sent alert''s news context (alerts/news_context.view); no gate, alert decision or approval reads it.'
   decided_by: USER
@@ -1727,6 +1826,7 @@ settings:
     data: partial
     why: "Forward paper trials: thin or out-of-sample-failed evidence, judged only on forward sessions by design."
     next: "Forward sessions accumulate under each trial's pre-registration; nothing to run before they exist."
+    earliest: "about 15 Jan 2027 (40 forward sessions after 17 Nov 2026; the session calendar is verified only to 31 Dec 2026)"
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/ideas/paper_trials.py (TRIALS, params_of), ideas/ideas/service.py IdeasService._paper_trials, ideas/ideas/policy.py apply_notification_budget (notify off, paper_trial), ideas/ideas/store.py save_ideas (T-3110: its labelled PAPER TRIAL alert)'
   decided_by: ARCHITECT
@@ -2098,6 +2198,7 @@ settings:
     data: partial
     why: "Studied in T-4336 c4 on the stock ideas (13,261 trades, only 204 development sessions: 122 to select, 72 to confirm). Minimum average turnover: no better value found, current 5 crore kept (a floor of 10 crore looked better on the selection span, Holm p 0.009, and did not hold on the later span). Minimum price: undecided, the intervals are wider than 0.10 R (floors 100, 200, 500 removed trades about as good as the kept ones on the later span, p 0.34 to 0.45)."
     next: "Extend the stock backtest from Oct 2025 back over the ten years of stored 5-minute bars, then re-run the same pre-registered study (t4336_stock_universe_preregistration.json) for the price floor."
+    earliest: "2026-11-22 (the replay of this study is running: placeholder replaced by the study record)"
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -2293,7 +2394,7 @@ settings:
     data: partial
     why: "Costs measured from recorded quotes (stock option half-spread, overrun beyond a stop). Measured on 16 Oct to 6 Nov, one rising market, 14 to 21 sessions (T-1023 fits 6 Nov: index at-the-money 0.35 recommended but 0.5 kept, stock options not measured)."
     next: "Keep recording stock option bid and ask at idea time; re-measure at 40 sessions including a falling market."
-    prior_study: t1023_fit_1
+    earliest: "2026-12-11 (40 recorded sessions of the option quote tape with five-level depth, from 15 Oct 2026; 26 by 20 Nov)"
   enforcement: ENFORCED
   decided_by: ARCHITECT
   evidence:
@@ -2326,7 +2427,7 @@ settings:
     data: partial
     why: "Costs measured from recorded quotes (stock option half-spread, overrun beyond a stop). Measured on 16 Oct to 6 Nov, one rising market, 14 to 21 sessions (T-1023 fits 6 Nov: index at-the-money 0.35 recommended but 0.5 kept, stock options not measured)."
     next: "Keep recording stock option bid and ask at idea time; re-measure at 40 sessions including a falling market."
-    prior_study: t1023_fit_1
+    earliest: "20 sessions after the held-position quote recorder is deployed (plan item held_quotes; not recorded today: the tapes hold quotes at idea time, not while a position is held); 22 Dec 2026 if deployed on 24 Nov"
   enforcement: ADVISORY
   enforcement_evidence: 'Priced into displayed loss-at-stop, open risk, paper and backtest figures only (ideas/risk_budget.py stop_slippage, shared/contracts/daily_budget.py option_stop_slippage, option_charges.costs_for stop_exit); nothing is approved, sized away, blocked or placed by it (D-006, D-013).'
   decided_by: ARCHITECT
@@ -2351,7 +2452,7 @@ settings:
     data: partial
     why: "Costs measured from recorded quotes (stock option half-spread, overrun beyond a stop). Measured on 16 Oct to 6 Nov, one rising market, 14 to 21 sessions (T-1023 fits 6 Nov: index at-the-money 0.35 recommended but 0.5 kept, stock options not measured)."
     next: "Keep recording stock option bid and ask at idea time; re-measure at 40 sessions including a falling market."
-    prior_study: t1023_fit_1
+    earliest: "2026-12-11 (40 recorded sessions of the option quote tape with five-level depth, from 15 Oct 2026; 26 by 20 Nov)"
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Rebuild with the tool on a newer after-close copy (docs/COMMANDS.md) and commit the file: it changes the gate version.'
@@ -2389,7 +2490,7 @@ settings:
     data: partial
     why: "Costs measured from recorded quotes (stock option half-spread, overrun beyond a stop). Measured on 16 Oct to 6 Nov, one rising market, 14 to 21 sessions (T-1023 fits 6 Nov: index at-the-money 0.35 recommended but 0.5 kept, stock options not measured)."
     next: "Keep recording stock option bid and ask at idea time; re-measure at 40 sessions including a falling market."
-    prior_study: t1023_fit_1
+    earliest: "2026-12-11 (40 recorded sessions of the option quote tape with five-level depth, from 15 Oct 2026; 26 by 20 Nov)"
   enforcement: ADVISORY
   enforcement_evidence: 'Prices PAPER / SIMULATED ledger rows, the paper replay and the held track only (ideas/paper_ledger.py cost_base, option_costs); nothing is approved, sized, blocked or placed by it.'
   decided_by: USER
@@ -2498,6 +2599,7 @@ settings:
     data: not_recorded
     why: "The statutory and broker components are cited and were re-read from Zerodha's charges page on 21 Nov 2026 (brokerage the lower of 0.03 percent or Rs 20 on intraday and 0 on delivery; STT 0.025 percent on the sell side intraday, 0.1 percent each side on delivery; NSE transaction charge 0.00307 percent; SEBI Rs 10 per crore; stamp duty 0.003 percent intraday and 0.015 percent delivery, buy side; GST 18 percent on brokerage, SEBI and transaction charges): all equal to the values. The one key that is not a published figure is slippage_pct_per_side 0.05: an UNMEASURED ESTIMATE. Cash-stock best bid and ask are not recorded (the quote tapes of 15 Oct to 18 Nov hold option quotes only), so it cannot be measured from recorded data."
     next: "Record the best bid and ask of the idea's stock at the alert (plan item equity_quote in t4336s3_recording_plan.json), measure the half-spread and the move to the fill over 20 sessions, then replace or keep 0.05. Earliest: 23 Dec 2026 if the recorder is deployed on 24 Nov 2026."
+    earliest: "2026-12-23 (20 sessions after the equity quote recorder is deployed on 24 Nov 2026)"
   enforcement: ENFORCED
   decided_by: ARCHITECT
   evidence:
@@ -2552,6 +2654,7 @@ settings:
     data: not_recorded
     why: "The statutory and broker components are cited and were re-read from Zerodha's charges page on 21 Nov 2026 (brokerage the lower of 0.03 percent or Rs 20 on intraday and 0 on delivery; STT 0.025 percent on the sell side intraday, 0.1 percent each side on delivery; NSE transaction charge 0.00307 percent; SEBI Rs 10 per crore; stamp duty 0.003 percent intraday and 0.015 percent delivery, buy side; GST 18 percent on brokerage, SEBI and transaction charges): all equal to the values. The one key that is not a published figure is slippage_pct_per_side 0.05: an UNMEASURED ESTIMATE. Cash-stock best bid and ask are not recorded (the quote tapes of 15 Oct to 18 Nov hold option quotes only), so it cannot be measured from recorded data."
     next: "Record the best bid and ask of the idea's stock at the alert (plan item equity_quote in t4336s3_recording_plan.json), measure the half-spread and the move to the fill over 20 sessions, then replace or keep 0.05. Earliest: 23 Dec 2026 if the recorder is deployed on 24 Nov 2026."
+    earliest: "2026-12-23 (20 sessions after the equity quote recorder is deployed on 24 Nov 2026)"
   enforcement: ADVISORY
   enforcement_evidence: Read only by the replay backtest engine.
   decided_by: ARCHITECT
@@ -3152,6 +3255,7 @@ settings:
     data: not_recorded
     why: "Oldest signal accepted (fail-closed freshness). Its effect needs the signal log with arrival delay and later outcome."
     next: "Record, per signal, its age at hand-over and the underlying move after it; then the cost of 3, 5 and 10 minutes."
+    earliest: "40 sessions after the collector records each signal's age at hand-over (plan item signal_age; deploy off-market only)"
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -3434,7 +3538,7 @@ settings:
     data: partial
     why: "Oldest entry still offered (5 minutes). Studied 6 Nov (T-1023): fit 1 minute, holdout did not confirm (p 0.997, 14 sessions): current kept, verdict insufficient data."
     next: "New pre-registration when 40 sessions of option quote tape exist (about mid-December 2026)."
-    prior_study: t1023_fits_2
+    earliest: "2026-12-11 (40 recorded sessions of the option quote tape with five-level depth, from 15 Oct 2026; 26 by 20 Nov)"
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -3717,6 +3821,7 @@ settings:
     data: not_recorded
     why: "Shadow GTT plan (trail step, limit distance): a shadow record only; no measured GTT fill exists."
     next: "Read the recorded shadow events against the owner's own exits after 30 events."
+    earliest: "30 shadow events (4 recorded by 19 Nov)"
   enforcement: ADVISORY
   enforcement_evidence: 'core/trades/gtt_plan.py load_config / build / step, called by PersonalTracker._gtt_shadow every check of a primary-account leg; a shadow record only, nothing is placed.'
   decided_by: ARCHITECT
@@ -3741,6 +3846,7 @@ settings:
     data: not_recorded
     why: "Shadow GTT plan (trail step, limit distance): a shadow record only; no measured GTT fill exists."
     next: "Read the recorded shadow events against the owner's own exits after 30 events."
+    earliest: "30 shadow events (4 recorded by 19 Nov)"
   enforcement: ADVISORY
   enforcement_evidence: 'core/trades/gtt_plan.py load_config / build / step, called by PersonalTracker._gtt_shadow every check of a primary-account leg; a shadow record only, nothing is placed.'
   decided_by: ARCHITECT
@@ -3875,10 +3981,19 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: SAFETY
-    state: NEEDS_DATA
-    data: not_recorded
-    why: "How late a dry-run entry may be sent before it is dropped. No measured send delay exists yet."
-    next: "The dry-run book records each order's send delay; read it after 20 sessions."
+    state: STUDIED
+    data: exists
+    why: "Effect measured in T-4336 stage 3 (S9c): of 101 dry-run orders 56 were simulated and 45 refused; none of the 56 was sent later than planned (median delay 0 seconds, none over 60 seconds), so the 60 second limit never bound. It is a safety limit, not fitted to profit: it drops an entry that would go out late."
+    next: "Read again at 20 sessions of simulated limit orders."
+    study:
+      id: "T-4336 stage 3 S9c"
+      verdict: "EFFECT_MEASURED"
+      record: "core/backtest/studies/results/t4336s3_recorded_data.json"
+      span: "the owner's journal and the ideas service's alerts, 15 Oct to 19 Nov 2026 (26 sessions), no backtest span"
+      n: 56
+      metric: "delay between planned and send time of each simulated order"
+      range: "the one value 60 seconds"
+      date: "2026-11-21"
   enforcement: ENFORCED
   enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
   decided_by: ARCHITECT
@@ -3961,6 +4076,7 @@ settings:
     data: not_recorded
     why: "Limit distance of the dry-run order. No measured fill of a limit order yet."
     next: "The dry-run book's unfilled count by distance, after 20 sessions."
+    earliest: "20 sessions of simulated limit orders with a fill price (the dry-run book holds 56 simulated orders and no limit fill yet)"
   enforcement: ENFORCED
   enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
   decided_by: ARCHITECT
@@ -4344,10 +4460,20 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: DUE_STUDY
+    state: STUDIED
     data: exists
-    why: "Regime policy: the RSI, volatility and VWAP bands that call a day trend, range or volatile. Every regime filter and tilt reads it."
-    next: "Replay the regime labels with neighbouring bands on 10 years of NIFTY 5-minute bars: net R of the trades by label, select 2018-2021, confirm later."
+    why: "Studied in T-4336 stage 3 (S1): the live classifier under each neighbour value, the label read at every entry of 35,801 stored MODELLED option trades; the spread of mean net R between the trades that go with NIFTY's regime and those against it is the same to within 0.015 R for every neighbour on both spans (current spread +0.115 R on the selection span, +0.122 R on the confirmation span: the label separates trades, but no neighbour value separates them better)."
+    next: "Nothing to change; the finding is FLAT (the label separates, every neighbour band equally)."
+    study:
+      id: "T-4336 stage 3 S1"
+      verdict: "FLAT"
+      record: "core/backtest/studies/results/t4336s3_regime_and_market_now.json"
+      span: "select 2018-01-01..2021-12-31 (986 sessions), confirm 2022-01-04..2024-08-23 (672 sessions); holdout not read"
+      n: 35801
+      metric: "mean net R of trades that agree with the NIFTY regime minus those against it, per policy variant; paired session-cluster bootstrap of each variant's spread minus the current spread; Holm over 8 variants"
+      range: "RSI bands 52/48, 58/42 and 60/40 (current 55/45)"
+      date: "2026-11-21"
+      note: "MODELLED option premium; breadth not recorded (a replay approximation of the live classifier); 10,361 entries in RANGE or unknown are left out of the comparison."
   enforcement: ENFORCED
   enforcement_evidence: 'regime.classify_regime reads them through regime.policy(); invalid order or units are refused (T-1161 tests).'
   decided_by: ARCHITECT
@@ -4370,10 +4496,20 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: DUE_STUDY
+    state: STUDIED
     data: exists
-    why: "Regime policy: the RSI, volatility and VWAP bands that call a day trend, range or volatile. Every regime filter and tilt reads it."
-    next: "Replay the regime labels with neighbouring bands on 10 years of NIFTY 5-minute bars: net R of the trades by label, select 2018-2021, confirm later."
+    why: "Studied in T-4336 stage 3 (S1): the live classifier under each neighbour value, the label read at every entry of 35,801 stored MODELLED option trades; the spread of mean net R between the trades that go with NIFTY's regime and those against it is the same to within 0.015 R for every neighbour on both spans (current spread +0.115 R on the selection span, +0.122 R on the confirmation span: the label separates trades, but no neighbour value separates them better)."
+    next: "Nothing to change. The ATR bands decide only the volatility labels: all but 3 of the 14,361 labelled entries of the selection span keep their label, so the spread is identical."
+    study:
+      id: "T-4336 stage 3 S1"
+      verdict: "FLAT"
+      record: "core/backtest/studies/results/t4336s3_regime_and_market_now.json"
+      span: "select 2018-01-01..2021-12-31 (986 sessions), confirm 2022-01-04..2024-08-23 (672 sessions); holdout not read"
+      n: 35801
+      metric: "mean net R of trades that agree with the NIFTY regime minus those against it, per policy variant; paired session-cluster bootstrap of each variant's spread minus the current spread; Holm over 8 variants"
+      range: "ATR bands x0.75 and x1.25 (current 0.3 / 0.8 / 1.5 percent)"
+      date: "2026-11-21"
+      note: "MODELLED option premium; breadth not recorded (a replay approximation of the live classifier); 10,361 entries in RANGE or unknown are left out of the comparison."
   enforcement: ENFORCED
   enforcement_evidence: 'regime.classify_regime reads them through regime.policy(); invalid order or units are refused (T-1161 tests).'
   decided_by: ARCHITECT
@@ -4393,10 +4529,20 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: DUE_STUDY
+    state: STUDIED
     data: exists
-    why: "Regime policy: the RSI, volatility and VWAP bands that call a day trend, range or volatile. Every regime filter and tilt reads it."
-    next: "Replay the regime labels with neighbouring bands on 10 years of NIFTY 5-minute bars: net R of the trades by label, select 2018-2021, confirm later."
+    why: "Studied in T-4336 stage 3 (S1): the live classifier under each neighbour value, the label read at every entry of 35,801 stored MODELLED option trades; the spread of mean net R between the trades that go with NIFTY's regime and those against it is the same to within 0.015 R for every neighbour on both spans (current spread +0.115 R on the selection span, +0.122 R on the confirmation span: the label separates trades, but no neighbour value separates them better)."
+    next: "Nothing to change. No entry changes its label with these bands, so the spread is identical."
+    study:
+      id: "T-4336 stage 3 S1"
+      verdict: "FLAT"
+      record: "core/backtest/studies/results/t4336s3_regime_and_market_now.json"
+      span: "select 2018-01-01..2021-12-31 (986 sessions), confirm 2022-01-04..2024-08-23 (672 sessions); holdout not read"
+      n: 35801
+      metric: "mean net R of trades that agree with the NIFTY regime minus those against it, per policy variant; paired session-cluster bootstrap of each variant's spread minus the current spread; Holm over 8 variants"
+      range: "VWAP band 0.0005, 0.002 and 0.003 (current 0.001)"
+      date: "2026-11-21"
+      note: "MODELLED option premium; breadth not recorded (a replay approximation of the live classifier); 10,361 entries in RANGE or unknown are left out of the comparison."
   enforcement: ENFORCED
   enforcement_evidence: 'regime.classify_regime reads it through regime.policy(); an invalid value is refused (T-1161 tests).'
   decided_by: ARCHITECT
@@ -4418,10 +4564,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: NEEDS_DATA
     data: partial
-    why: "Market-context labels from option positioning (wall proximity, position hint, writer dominance). Display only; they feed the PCR and positioning work of the edge search."
-    next: "Close on the edge study's stored positioning result or run the wall-proximity forward test."
+    why: "The measurement needs the option chain by strike through the day (open interest, volume, IV, bid and ask). The edge search could test only the end-of-day put/call ratio (no edge, see data.insight_signals_votes); the minute chain is recorded by market-data since 15 Oct 2026 and archived by the jobs service (NIFTY and BANKNIFTY, 82 strike rows a minute, about 3-4 MB a session): 26 sessions by 20 Nov."
+    next: "Score each reading against the index's next 30 and 60 minutes on the recorded minute chain with a pre-registered grid (select the first 60 percent of sessions, confirm the rest); no capture to build, the archive exists."
+    earliest: "2026-12-11 (40 recorded sessions of the minute chain; a first descriptive read at 30 sessions on 2026-11-27)"
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -4449,10 +4596,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: NEEDS_DATA
     data: partial
-    why: "Market-context labels from option positioning (wall proximity, position hint, writer dominance). Display only; they feed the PCR and positioning work of the edge search."
-    next: "Close on the edge study's stored positioning result or run the wall-proximity forward test."
+    why: "The measurement needs the option chain by strike through the day (open interest, volume, IV, bid and ask). The edge search could test only the end-of-day put/call ratio (no edge, see data.insight_signals_votes); the minute chain is recorded by market-data since 15 Oct 2026 and archived by the jobs service (NIFTY and BANKNIFTY, 82 strike rows a minute, about 3-4 MB a session): 26 sessions by 20 Nov."
+    next: "Score each reading against the index's next 30 and 60 minutes on the recorded minute chain with a pre-registered grid (select the first 60 percent of sessions, confirm the rest); no capture to build, the archive exists."
+    earliest: "2026-12-11 (40 recorded sessions of the minute chain; a first descriptive read at 30 sessions on 2026-11-27)"
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -4472,10 +4620,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: NEEDS_DATA
     data: partial
-    why: "Market-context labels from option positioning (wall proximity, position hint, writer dominance). Display only; they feed the PCR and positioning work of the edge search."
-    next: "Close on the edge study's stored positioning result or run the wall-proximity forward test."
+    why: "The measurement needs the option chain by strike through the day (open interest, volume, IV, bid and ask). The edge search could test only the end-of-day put/call ratio (no edge, see data.insight_signals_votes); the minute chain is recorded by market-data since 15 Oct 2026 and archived by the jobs service (NIFTY and BANKNIFTY, 82 strike rows a minute, about 3-4 MB a session): 26 sessions by 20 Nov."
+    next: "Score each reading against the index's next 30 and 60 minutes on the recorded minute chain with a pre-registered grid (select the first 60 percent of sessions, confirm the rest); no capture to build, the archive exists."
+    earliest: "2026-12-11 (40 recorded sessions of the minute chain; a first descriptive read at 30 sessions on 2026-11-27)"
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -4533,10 +4682,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: NEEDS_DATA
     data: partial
-    why: "Insight signal bands (PCR 1.2 and 0.8, direction 60 and 40, buyer and seller templates). The 18 Oct test on 2 sessions was insufficient; PCR bands belong to the edge search."
-    next: "Close on the edge study's stored PCR result; buyer and seller template rows need option paths and are separate."
+    why: "The measurement needs the option chain by strike through the day (open interest, volume, IV, bid and ask). The edge search could test only the end-of-day put/call ratio (no edge, see data.insight_signals_votes); the minute chain is recorded by market-data since 15 Oct 2026 and archived by the jobs service (NIFTY and BANKNIFTY, 82 strike rows a minute, about 3-4 MB a session): 26 sessions by 20 Nov."
+    next: "Score each reading against the index's next 30 and 60 minutes on the recorded minute chain with a pre-registered grid (select the first 60 percent of sessions, confirm the rest); no capture to build, the archive exists."
+    earliest: "2026-12-11 (40 recorded sessions of the minute chain; a first descriptive read at 30 sessions on 2026-11-27)"
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -4560,10 +4710,20 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: STUDIED
     data: partial
-    why: "Insight signal bands (PCR 1.2 and 0.8, direction 60 and 40, buyer and seller templates). The 18 Oct test on 2 sessions was insufficient; PCR bands belong to the edge search."
-    next: "Close on the edge study's stored PCR result; buyer and seller template rows need option paths and are separate."
+    why: "Studied by the edge search (T-4333 PCR study, stored 21 Nov 2026) on NIFTY, BANKNIFTY, FINNIFTY and MIDCPNIFTY daily put/call ratios from NSE end-of-day data (1,955 days for NIFTY): the readings at the levels 1.2 and 0.8 (level and crossing), their 1, 3 and 5 day changes, and the 250-day extremes were tried as support and as contrarian signals for the next 1 and 3 days: 660 tries, none passes the correction (Holm 0.05, Benjamini-Hochberg 0.10) and none is above zero in both windows; 71 'promising' rows are what a 660-try search finds by chance. Result: context only, no measured edge for the PCR bands. The intraday PCR cannot be read from end-of-day data: the minute chain archive (open interest by strike) holds 26 sessions, enough for a first read at 40 sessions on 11 Dec 2026."
+    next: "Intraday PCR and writer pressure on the recorded minute chain: 40 sessions on 11 Dec 2026 (plan item chain_oi in t4336s3_recording_plan.json); the votes stay labelled context only."
+    study:
+      id: "T-4333 PCR study (edge search)"
+      verdict: "NO_EDGE"
+      record: "core/backtest/studies/results/2026-11-21-pcr-study/result.json"
+      span: "select to 2021-12-31, confirm 2022-01-01..2024-04-24 (the edge agent's windows; sessions from 2024-04-25 never read)"
+      n: 660
+      metric: "mean excess net return of each PCR rule against a no-signal control, session-clustered t, Holm and Benjamini-Hochberg over every try"
+      range: "PCR level 1.2 and 0.8, crossings, 1/3/5 day changes, 250-day extremes; oi, volume and near-expiry oi; 1 and 3 days"
+      date: "2026-11-21"
+      note: "context only, no measured edge: the bands 1.2 and 0.8 are kept as display labels, never as a signal"
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -4585,10 +4745,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: NEEDS_DATA
     data: partial
-    why: "Insight signal bands (PCR 1.2 and 0.8, direction 60 and 40, buyer and seller templates). The 18 Oct test on 2 sessions was insufficient; PCR bands belong to the edge search."
-    next: "Close on the edge study's stored PCR result; buyer and seller template rows need option paths and are separate."
+    why: "The measurement needs the option chain by strike through the day (open interest, volume, IV, bid and ask). The edge search could test only the end-of-day put/call ratio (no edge, see data.insight_signals_votes); the minute chain is recorded by market-data since 15 Oct 2026 and archived by the jobs service (NIFTY and BANKNIFTY, 82 strike rows a minute, about 3-4 MB a session): 26 sessions by 20 Nov."
+    next: "Score each reading against the index's next 30 and 60 minutes on the recorded minute chain with a pre-registered grid (select the first 60 percent of sessions, confirm the rest); no capture to build, the archive exists."
+    earliest: "2026-12-11 (40 recorded sessions of the minute chain; a first descriptive read at 30 sessions on 2026-11-27)"
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -4609,10 +4770,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: NEEDS_DATA
     data: partial
-    why: "Insight signal bands (PCR 1.2 and 0.8, direction 60 and 40, buyer and seller templates). The 18 Oct test on 2 sessions was insufficient; PCR bands belong to the edge search."
-    next: "Close on the edge study's stored PCR result; buyer and seller template rows need option paths and are separate."
+    why: "The measurement needs the option chain by strike through the day (open interest, volume, IV, bid and ask). The edge search could test only the end-of-day put/call ratio (no edge, see data.insight_signals_votes); the minute chain is recorded by market-data since 15 Oct 2026 and archived by the jobs service (NIFTY and BANKNIFTY, 82 strike rows a minute, about 3-4 MB a session): 26 sessions by 20 Nov."
+    next: "Score each reading against the index's next 30 and 60 minutes on the recorded minute chain with a pre-registered grid (select the first 60 percent of sessions, confirm the rest); no capture to build, the archive exists."
+    earliest: "2026-12-11 (40 recorded sessions of the minute chain; a first descriptive read at 30 sessions on 2026-11-27)"
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -4634,10 +4796,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: NEEDS_DATA
     data: partial
-    why: "Insight signal bands (PCR 1.2 and 0.8, direction 60 and 40, buyer and seller templates). The 18 Oct test on 2 sessions was insufficient; PCR bands belong to the edge search."
-    next: "Close on the edge study's stored PCR result; buyer and seller template rows need option paths and are separate."
+    why: "The measurement needs the option chain by strike through the day (open interest, volume, IV, bid and ask). The edge search could test only the end-of-day put/call ratio (no edge, see data.insight_signals_votes); the minute chain is recorded by market-data since 15 Oct 2026 and archived by the jobs service (NIFTY and BANKNIFTY, 82 strike rows a minute, about 3-4 MB a session): 26 sessions by 20 Nov."
+    next: "Score each reading against the index's next 30 and 60 minutes on the recorded minute chain with a pre-registered grid (select the first 60 percent of sessions, confirm the rest); no capture to build, the archive exists."
+    earliest: "2026-12-11 (40 recorded sessions of the minute chain; a first descriptive read at 30 sessions on 2026-11-27)"
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -4660,10 +4823,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: NEEDS_DATA
     data: partial
-    why: "Insight signal bands (PCR 1.2 and 0.8, direction 60 and 40, buyer and seller templates). The 18 Oct test on 2 sessions was insufficient; PCR bands belong to the edge search."
-    next: "Close on the edge study's stored PCR result; buyer and seller template rows need option paths and are separate."
+    why: "The measurement needs the option chain by strike through the day (open interest, volume, IV, bid and ask). The edge search could test only the end-of-day put/call ratio (no edge, see data.insight_signals_votes); the minute chain is recorded by market-data since 15 Oct 2026 and archived by the jobs service (NIFTY and BANKNIFTY, 82 strike rows a minute, about 3-4 MB a session): 26 sessions by 20 Nov."
+    next: "Score each reading against the index's next 30 and 60 minutes on the recorded minute chain with a pre-registered grid (select the first 60 percent of sessions, confirm the rest); no capture to build, the archive exists."
+    earliest: "2026-12-11 (40 recorded sessions of the minute chain; a first descriptive read at 30 sessions on 2026-11-27)"
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -8108,6 +8272,7 @@ settings:
     data: partial
     why: "Size and daily cut-offs of tomorrow's watchlist. Each list records which picks became ideas the next session and how they ended; that record is the measurement."
     next: "Read the watchlist record at 40 sessions."
+    earliest: "about 15 Jan 2027 (40 forward sessions after 17 Nov 2026; the session calendar is verified only to 31 Dec 2026)"
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/tomorrow_watchlist.py: display only; no gate, sizing or order path reads it.'
   decided_by: ARCHITECT
@@ -8663,10 +8828,20 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: DUE_STUDY
+    state: STUDIED
     data: exists
-    why: "Settings of the modelled option price (volatility multiplier, floor and cap) and the booking floor under every backtest verdict. The 6 Nov benchmark against 1,191 real option trades measured a gap of Rs 180 a trade; no pre-registered fit exists."
-    next: "Study on real NSE daily option closes (fo_eod layer, 2025 on): model price minus real close by multiplier; choose by walk-forward."
+    why: "Studied in T-4336 stage 3 (S3): the model's Black-Scholes premium against 100,776 stock-option and 14,609 index-option real NSE closes of 2025 to Nov 2026. Median level error of the current model: +4.3 percent (stock) and +0.2 percent (index): no big bias, but a mean absolute log error of 0.64 (2025) and 0.49 (2026) for stocks: individual premiums are far from the real close. Lower error on BOTH spans (the pre-registered rule) for stock options: spot elasticity 0.0 or 1.5 (the live 2.47 is the worst; 0.0 lowers the error by 0.23 and 0.03), IV floor 0.12 (0.07 and 0.007); for index options: VIX ratio floor 0.9 and IV floor 0.12. The VIX ratio cap, the IV cap and the realised-volatility multiplier change nothing (the VIX-path model is in force). Limit: the comparison is at the close of one day, and the elasticity is meant for the intraday path of a premium, which this test does not see; a change moves every MODELLED result, so it is a proposal for the lead with a before/after replay."
+    next: "Proposal (not applied): the lead decides on spot_elasticity (1.5 is the smallest change that passes), iv_floor 0.12 and ratio_floor 0.9, with the before/after replay of the families."
+    study:
+      id: "T-4336 stage 3 S3"
+      verdict: "CHANGE_PROPOSED"
+      record: "core/backtest/studies/results/t4336s3_modelled_premium.json"
+      span: "select 2025-01-01..2025-12-31 (249 dates), confirm 2026-01-01..2026-11-17 (217 dates); real NSE closes, no trade outcome; the read is logged in holdout_spent.jsonl"
+      n: 115385
+      metric: "mean absolute log error |ln(model / real close)| per date, paired cluster bootstrap over dates against the current parameters; Holm over 13 variants"
+      range: "spot elasticity 0/1.5/3.5; ratio floor 0.7/0.9; ratio cap 2.0/3.0; IV floor 0.08/0.12; IV cap 1.0/1.5; realised-vol multiplier 1.0/1.3 (one at a time)"
+      date: "2026-11-21"
+      note: "REAL_PRICES against MODELLED, never pooled; stock and index options judged apart; the pre-registration counted 11 variants, the list holds 13 (see the record's amendment)."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -8827,10 +9002,19 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: DUE_STUDY
+    state: STUDIED
     data: exists
-    why: "Settings of the modelled option price (volatility multiplier, floor and cap) and the booking floor under every backtest verdict. The 6 Nov benchmark against 1,191 real option trades measured a gap of Rs 180 a trade; no pre-registered fit exists."
-    next: "Study on real NSE daily option closes (fo_eod layer, 2025 on): model price minus real close by multiplier; choose by walk-forward."
+    why: "Read against the same real closes in T-4336 stage 3 (S3): the model's median level error is +4.3 percent for stock options and +0.2 percent for index options on 2025 to Nov 2026 real NSE closes, so the measured haircut of the 6 Nov benchmark (Rs 180 a trade, 1,191 trades) is a record of how far a MODELLED trade runs from a recorded one, not a parameter to fit; it is kept as measured."
+    next: "Re-measure the haircut when 40 sessions of real option trades beyond the 1,191 exist."
+    study:
+      id: "T-4336 stage 3 S3"
+      verdict: "EFFECT_MEASURED"
+      record: "core/backtest/studies/results/t4336s3_modelled_premium.json"
+      span: "select 2025-01-01..2025-12-31 (249 dates), confirm 2026-01-01..2026-11-17 (217 dates); real NSE closes, no trade outcome; the read is logged in holdout_spent.jsonl"
+      n: 115385
+      metric: "model premium against the real close, median level error and mean absolute log error"
+      range: "the benchmark's own keys (a measured record, no candidate values)"
+      date: "2026-11-21"
   enforcement: ENFORCED
   enforcement_evidence: 'ideas/ideas/type_lifecycle.py _haircut (from each MODELLED row''s upper_bound.benchmark, backtest/model_bound.py; T-3365 row_haircut here: an optional by_row FAMILY|SIDE block from backtest.tools.haircut_split; a MEASURED row above the pooled figure is cut by its own, a THIN, missing or lower row keeps the pooled one) -> ideas/ideas/card_readiness.py type_proof'
   decided_by: ARCHITECT
@@ -8887,10 +9071,20 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: DUE_STUDY
+    state: STUDIED
     data: exists
-    why: "Settings of the modelled option price (volatility multiplier, floor and cap) and the booking floor under every backtest verdict. The 6 Nov benchmark against 1,191 real option trades measured a gap of Rs 180 a trade; no pre-registered fit exists."
-    next: "Study on real NSE daily option closes (fo_eod layer, 2025 on): model price minus real close by multiplier; choose by walk-forward."
+    why: "Studied in T-4336 stage 3 (S3b) on 35,801 stored MODELLED trades (only HIGHER floors than the current 20 ticks can be tried, the stored trades were booked under it): trades with an entry premium under 30 ticks (Rs 1.50) lose -1.04 R on average against -0.13 R for the kept ones on the selection span (2,014 removed, 90 percent kept) and -1.03 R on the confirmation span (337 removed, p 0.0003); 40, 60 and 100 ticks give the same picture (Rs 5 removes 29 percent of the trades at -0.50 R against -0.11 R). Cheap premiums are eaten by the fixed charges and the tick: the floor of 20 ticks is too low on this evidence."
+    next: "Proposal (not applied): raise min_entry_premium_ticks from 20 to 30 (the smallest change; 40 to 100 are better still but remove more alerts); the lead decides with the before/after replay."
+    study:
+      id: "T-4336 stage 3 S3b"
+      verdict: "CHANGE_PROPOSED"
+      record: "core/backtest/studies/results/t4336s3_modelled_premium.json"
+      span: "select 2018-01-01..2021-12-31 (986 sessions), confirm 2022-01-04..2024-08-23 (672 sessions); holdout not read"
+      n: 35801
+      metric: "mean net R of the trades a higher floor removes against the kept trades, session-cluster bootstrap, Holm over 4 candidates"
+      range: "30, 40, 60, 100 ticks (current 20)"
+      date: "2026-11-21"
+      note: "MODELLED option premium: the entry price of a model is the model's; a real premium under Rs 1.50 would also pay the whole tick and the fixed charges."
   enforcement: ENFORCED
   enforcement_evidence: 'backtest/core/engine.py booking_refusal / book: every MODELLED, REAL_OPTION and EQUITY trade row passes it before it is stored; Context.booking reads engine.booking.'
   decided_by: ARCHITECT
@@ -9516,6 +9710,7 @@ settings:
     data: partial
     why: "The badge agreeing or not with the numbers (5-point margin). Small data, retrained weekly."
     next: "Re-fit at 40 development sessions with a pre-registered margin grid."
+    earliest: "about 15 Jan 2027 (40 forward sessions after 17 Nov 2026; the session calendar is verified only to 31 Dec 2026)"
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/alerts/second_opinion.py views (the badge) and ideas/desk_view.py rank (the tie-break); no gate, alert, sound or approval reads it.'
   decided_by: USER
@@ -9580,6 +9775,7 @@ settings:
     data: partial
     why: "Which paper setups qualify for the priority list (40 sessions, 30 trades, stress cover). On the first night no setup qualified."
     next: "The paper record grows by itself; read the list nightly as it already does."
+    earliest: "about 15 Jan 2027 (40 forward sessions after 17 Nov 2026; the session calendar is verified only to 31 Dec 2026)"
   enforcement: ADVISORY
   enforcement_evidence: 'Orders, labels and rings alerts only (ideas/ideas/priority_list.py, desk_view.rank, alerts-fx applyFlow); it never raises an alert, passes a quality or approval check, sizes or places anything.'
   decided_by: ARCHITECT
@@ -9720,10 +9916,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: NEEDS_DATA
     data: partial
-    why: "Insight signal bands (PCR 1.2 and 0.8, direction 60 and 40, buyer and seller templates). The 18 Oct test on 2 sessions was insufficient; PCR bands belong to the edge search."
-    next: "Close on the edge study's stored PCR result; buyer and seller template rows need option paths and are separate."
+    why: "The measurement needs the option chain by strike through the day (open interest, volume, IV, bid and ask). The edge search could test only the end-of-day put/call ratio (no edge, see data.insight_signals_votes); the minute chain is recorded by market-data since 15 Oct 2026 and archived by the jobs service (NIFTY and BANKNIFTY, 82 strike rows a minute, about 3-4 MB a session): 26 sessions by 20 Nov."
+    next: "Score each reading against the index's next 30 and 60 minutes on the recorded minute chain with a pre-registered grid (select the first 60 percent of sessions, confirm the rest); no capture to build, the archive exists."
+    earliest: "2026-12-11 (40 recorded sessions of the minute chain; a first descriptive read at 30 sessions on 2026-11-27)"
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -9865,10 +10062,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: NEEDS_DATA
     data: partial
-    why: "Insight signal bands (PCR 1.2 and 0.8, direction 60 and 40, buyer and seller templates). The 18 Oct test on 2 sessions was insufficient; PCR bands belong to the edge search."
-    next: "Close on the edge study's stored PCR result; buyer and seller template rows need option paths and are separate."
+    why: "The measurement needs the option chain by strike through the day (open interest, volume, IV, bid and ask). The edge search could test only the end-of-day put/call ratio (no edge, see data.insight_signals_votes); the minute chain is recorded by market-data since 15 Oct 2026 and archived by the jobs service (NIFTY and BANKNIFTY, 82 strike rows a minute, about 3-4 MB a session): 26 sessions by 20 Nov."
+    next: "Score each reading against the index's next 30 and 60 minutes on the recorded minute chain with a pre-registered grid (select the first 60 percent of sessions, confirm the rest); no capture to build, the archive exists."
+    earliest: "2026-12-11 (40 recorded sessions of the minute chain; a first descriptive read at 30 sessions on 2026-11-27)"
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -10118,6 +10316,7 @@ settings:
     data: partial
     why: "The options alert lane's checks and qualification. They were picked by a tuning loop from thousands of candidates on 14 recorded days, so those days cannot confirm them (in-sample)."
     next: "Forward sessions after 17 Nov 2026 as the confirmation span; read once at 40 forward sessions."
+    earliest: "about 15 Jan 2027 (40 forward sessions after 17 Nov 2026; the session calendar is verified only to 31 Dec 2026)"
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
@@ -10141,6 +10340,7 @@ settings:
     data: partial
     why: "The options alert lane's checks and qualification. They were picked by a tuning loop from thousands of candidates on 14 recorded days, so those days cannot confirm them (in-sample)."
     next: "Forward sessions after 17 Nov 2026 as the confirmation span; read once at 40 forward sessions."
+    earliest: "about 15 Jan 2027 (40 forward sessions after 17 Nov 2026; the session calendar is verified only to 31 Dec 2026)"
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change; the owner decides.'
@@ -10164,6 +10364,7 @@ settings:
     data: partial
     why: "The options alert lane's checks and qualification. They were picked by a tuning loop from thousands of candidates on 14 recorded days, so those days cannot confirm them (in-sample)."
     next: "Forward sessions after 17 Nov 2026 as the confirmation span; read once at 40 forward sessions."
+    earliest: "about 15 Jan 2027 (40 forward sessions after 17 Nov 2026; the session calendar is verified only to 31 Dec 2026)"
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change; the owner decides.'
@@ -10224,6 +10425,7 @@ settings:
     data: partial
     why: "The options alert lane's checks and qualification. They were picked by a tuning loop from thousands of candidates on 14 recorded days, so those days cannot confirm them (in-sample)."
     next: "Forward sessions after 17 Nov 2026 as the confirmation span; read once at 40 forward sessions."
+    earliest: "about 15 Jan 2027 (40 forward sessions after 17 Nov 2026; the session calendar is verified only to 31 Dec 2026)"
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
@@ -10247,6 +10449,7 @@ settings:
     data: not_recorded
     why: "Lane execution slippage (1 tick) and re-check rules: first guesses, no measured lane fill yet."
     next: "Measure from the lane's own paper fills versus the quoted side."
+    earliest: "20 sessions after the held-position quote recorder is deployed (plan item held_quotes; not recorded today: the tapes hold quotes at idea time, not while a position is held); 22 Dec 2026 if deployed on 24 Nov"
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Ask your developer or assistant to make the change.'
@@ -10270,6 +10473,7 @@ settings:
     data: partial
     why: "The options alert lane's checks and qualification. They were picked by a tuning loop from thousands of candidates on 14 recorded days, so those days cannot confirm them (in-sample)."
     next: "Forward sessions after 17 Nov 2026 as the confirmation span; read once at 40 forward sessions."
+    earliest: "about 15 Jan 2027 (40 forward sessions after 17 Nov 2026; the session calendar is verified only to 31 Dec 2026)"
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change; the owner switches it on.'
@@ -10293,6 +10497,7 @@ settings:
     data: partial
     why: "The options alert lane's checks and qualification. They were picked by a tuning loop from thousands of candidates on 14 recorded days, so those days cannot confirm them (in-sample)."
     next: "Forward sessions after 17 Nov 2026 as the confirmation span; read once at 40 forward sessions."
+    earliest: "about 15 Jan 2027 (40 forward sessions after 17 Nov 2026; the session calendar is verified only to 31 Dec 2026)"
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change; the owner decides.'
@@ -10316,6 +10521,7 @@ settings:
     data: partial
     why: "The options alert lane's checks and qualification. They were picked by a tuning loop from thousands of candidates on 14 recorded days, so those days cannot confirm them (in-sample)."
     next: "Forward sessions after 17 Nov 2026 as the confirmation span; read once at 40 forward sessions."
+    earliest: "about 15 Jan 2027 (40 forward sessions after 17 Nov 2026; the session calendar is verified only to 31 Dec 2026)"
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change; the owner decides.'
@@ -10341,6 +10547,7 @@ settings:
     data: not_recorded
     why: "Lane execution slippage (1 tick) and re-check rules: first guesses, no measured lane fill yet."
     next: "Measure from the lane's own paper fills versus the quoted side."
+    earliest: "20 sessions after the held-position quote recorder is deployed (plan item held_quotes; not recorded today: the tapes hold quotes at idea time, not while a position is held); 22 Dec 2026 if deployed on 24 Nov"
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Ask your developer or assistant to make the change; the owner decides.'
@@ -10386,6 +10593,7 @@ settings:
     data: partial
     why: "How far the live price may drift from the card and how old the quote may be at approval (fail-closed). The drift effect needs quote-at-approval records beside the outcome; the 6 Nov study had 14 sessions."
     next: "Re-run the pre-registered chase study once 40 sessions of option quote tape exist (about mid-December 2026)."
+    earliest: "2026-12-11 (40 recorded sessions of the option quote tape with five-level depth, from 15 Oct 2026; 26 by 20 Nov)"
   enforcement: ENFORCED
   enforcement_evidence: quote_vs_levels check (ideas/ideas/risk_gate.py, non-overridable) fed by the approval quote in ideas/router/card_annotation.py annotate_gate.
   decided_by: ARCHITECT
@@ -11311,10 +11519,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
-    data: exists
-    why: "The early-exit warnings (underlying invalidation, VWAP and EMA reclaim, momentum reversal, index alignment, near stop, opening quiet). The exit study of the edge search covers them."
-    next: "Close on the edge study's stored exit result for each warning, with its n."
+    state: NEEDS_DATA
+    data: not_recorded
+    why: "The edge search's exit grid has no member for this early-exit alert (market alignment, nearness to the stop, the opening quiet, the underlying invalidation), and the recorded early-exit alerts carry no outcome of what the trade did after the alert."
+    next: "Record, for each early-exit alert, the premium and the underlying 30 and 60 minutes after it (plan item early_exit_outcome), then compare with a control of the same trades without the alert."
+    earliest: "40 sessions after the recorder is deployed (about 21 Jan 2027 if deployed on 24 Nov 2026)"
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -11385,10 +11594,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
-    data: exists
-    why: "The early-exit warnings (underlying invalidation, VWAP and EMA reclaim, momentum reversal, index alignment, near stop, opening quiet). The exit study of the edge search covers them."
-    next: "Close on the edge study's stored exit result for each warning, with its n."
+    state: NEEDS_DATA
+    data: not_recorded
+    why: "The edge search's exit grid has no member for this early-exit alert (market alignment, nearness to the stop, the opening quiet, the underlying invalidation), and the recorded early-exit alerts carry no outcome of what the trade did after the alert."
+    next: "Record, for each early-exit alert, the premium and the underlying 30 and 60 minutes after it (plan item early_exit_outcome), then compare with a control of the same trades without the alert."
+    earliest: "40 sessions after the recorder is deployed (about 21 Jan 2027 if deployed on 24 Nov 2026)"
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -11408,10 +11618,20 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: STUDIED
     data: exists
-    why: "The early-exit warnings (underlying invalidation, VWAP and EMA reclaim, momentum reversal, index alignment, near stop, opening quiet). The exit study of the edge search covers them."
-    next: "Close on the edge study's stored exit result for each warning, with its n."
+    why: "Covered by the edge search's exit study (T-4333, stored 21 Nov 2026): 40 exit rules on the SAME frozen entries of five cells (the 44 EMA call and put, the NIFTY opening-range, BANKNIFTY Supertrend and NIFTY gap-down trials; 5,050 modelled paths), selection to 2021 and confirmation 2022 to Apr 2024: 61 variants are above zero in both windows but none passes the correction (Holm 0.05, BH 0.10), none beats the plan exit after correction, and exits cut the 44 EMA loss (about -0.17 R to -0.13 R on calls, -0.11 R to -0.03 R on puts) without creating an edge. Its members are the VWAP exit (+0.036 R on calls, +0.071 R on puts, p 0.079 and 0.038 before correction) and the 20 EMA exit (+0.044 R, +0.018 R): no gain after correction."
+    next: "Nothing to change; re-read when the forward paper record holds 40 sessions."
+    study:
+      id: "T-4333 exit study (edge search)"
+      verdict: "KEPT"
+      record: "core/backtest/studies/results/2026-11-21-exit-study/result.json"
+      span: "select to 2021-12-31, confirm 2022-01-01..2024-04-24 (the edge agent's windows; sessions from 2024-04-25 never read)"
+      n: 5050
+      metric: "net R of each exit rule after the backtest's dated charges and measured slippage; session-clustered one-sided p against zero and against the plan exit; Holm and BH over 200 tries"
+      range: "the 40-variant exit grid (fixed stop and target, ATR trail, swing, EMA, Supertrend, VWAP, adverse run, time, no progress, give-back, partial)"
+      date: "2026-11-21"
+      note: "the rule's own variant is not always a grid member; the nearest members are named in why. MODELLED premium paths are an upper bound (recorded option prices lose about Rs 180 a trade more)."
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -11431,10 +11651,20 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: STUDIED
     data: exists
-    why: "The early-exit warnings (underlying invalidation, VWAP and EMA reclaim, momentum reversal, index alignment, near stop, opening quiet). The exit study of the edge search covers them."
-    next: "Close on the edge study's stored exit result for each warning, with its n."
+    why: "Covered by the edge search's exit study (T-4333, stored 21 Nov 2026): 40 exit rules on the SAME frozen entries of five cells (the 44 EMA call and put, the NIFTY opening-range, BANKNIFTY Supertrend and NIFTY gap-down trials; 5,050 modelled paths), selection to 2021 and confirmation 2022 to Apr 2024: 61 variants are above zero in both windows but none passes the correction (Holm 0.05, BH 0.10), none beats the plan exit after correction, and exits cut the 44 EMA loss (about -0.17 R to -0.13 R on calls, -0.11 R to -0.03 R on puts) without creating an edge. Its members are the adverse-run exits (2 and 3 closes against: -0.010 R and +0.012 R on calls, -0.006 R and +0.020 R on puts against the plan): no gain; the 2 bar line is slightly worse than the plan."
+    next: "Nothing to change; re-read when the forward paper record holds 40 sessions."
+    study:
+      id: "T-4333 exit study (edge search)"
+      verdict: "KEPT"
+      record: "core/backtest/studies/results/2026-11-21-exit-study/result.json"
+      span: "select to 2021-12-31, confirm 2022-01-01..2024-04-24 (the edge agent's windows; sessions from 2024-04-25 never read)"
+      n: 5050
+      metric: "net R of each exit rule after the backtest's dated charges and measured slippage; session-clustered one-sided p against zero and against the plan exit; Holm and BH over 200 tries"
+      range: "the 40-variant exit grid (fixed stop and target, ATR trail, swing, EMA, Supertrend, VWAP, adverse run, time, no progress, give-back, partial)"
+      date: "2026-11-21"
+      note: "the rule's own variant is not always a grid member; the nearest members are named in why. MODELLED premium paths are an upper bound (recorded option prices lose about Rs 180 a trade more)."
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -11454,10 +11684,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
-    data: exists
-    why: "The early-exit warnings (underlying invalidation, VWAP and EMA reclaim, momentum reversal, index alignment, near stop, opening quiet). The exit study of the edge search covers them."
-    next: "Close on the edge study's stored exit result for each warning, with its n."
+    state: NEEDS_DATA
+    data: not_recorded
+    why: "The edge search's exit grid has no member for this early-exit alert (market alignment, nearness to the stop, the opening quiet, the underlying invalidation), and the recorded early-exit alerts carry no outcome of what the trade did after the alert."
+    next: "Record, for each early-exit alert, the premium and the underlying 30 and 60 minutes after it (plan item early_exit_outcome), then compare with a control of the same trades without the alert."
+    earliest: "40 sessions after the recorder is deployed (about 21 Jan 2027 if deployed on 24 Nov 2026)"
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -11494,10 +11725,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
-    data: exists
-    why: "The early-exit warnings (underlying invalidation, VWAP and EMA reclaim, momentum reversal, index alignment, near stop, opening quiet). The exit study of the edge search covers them."
-    next: "Close on the edge study's stored exit result for each warning, with its n."
+    state: NEEDS_DATA
+    data: not_recorded
+    why: "The edge search's exit grid has no member for this early-exit alert (market alignment, nearness to the stop, the opening quiet, the underlying invalidation), and the recorded early-exit alerts carry no outcome of what the trade did after the alert."
+    next: "Record, for each early-exit alert, the premium and the underlying 30 and 60 minutes after it (plan item early_exit_outcome), then compare with a control of the same trades without the alert."
+    earliest: "40 sessions after the recorder is deployed (about 21 Jan 2027 if deployed on 24 Nov 2026)"
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -11517,10 +11749,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
-    data: exists
-    why: "The early-exit warnings (underlying invalidation, VWAP and EMA reclaim, momentum reversal, index alignment, near stop, opening quiet). The exit study of the edge search covers them."
-    next: "Close on the edge study's stored exit result for each warning, with its n."
+    state: NEEDS_DATA
+    data: not_recorded
+    why: "The edge search's exit grid has no member for this early-exit alert (market alignment, nearness to the stop, the opening quiet, the underlying invalidation), and the recorded early-exit alerts carry no outcome of what the trade did after the alert."
+    next: "Record, for each early-exit alert, the premium and the underlying 30 and 60 minutes after it (plan item early_exit_outcome), then compare with a control of the same trades without the alert."
+    earliest: "40 sessions after the recorder is deployed (about 21 Jan 2027 if deployed on 24 Nov 2026)"
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -11597,10 +11830,19 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: DUE_STUDY
-    data: partial
-    why: "How many Desk passes and seconds an alert must hold before it sounds (so it is never removed afterwards). A first guess against the 13 Nov flips."
-    next: "Count flips of recorded alerts by confirmation passes 1 to 4 from the alert events."
+    state: STUDIED
+    data: exists
+    why: "Effect measured in T-4336 stage 3 (S9b) on 1,246 recorded alerts of the kinds that sound (new idea, ready to take, approaching): none of them was withdrawn within 3 seconds of its first fire, so the owner's 3 second hold (21 Nov 2026) would have kept 0 of 1,246 alerts from sounding; a hold of 10 seconds 1.3 percent (16), 30 seconds 4.0 percent (50), 60 seconds 8.4 percent (105), 5 minutes 14.1 percent (176). The median alert that is withdrawn is withdrawn after 25 minutes. So the 3 seconds only delay a sound by 3 seconds; they remove no flip. The number of confirmation passes is not recorded per alert, so it is not tested."
+    next: "Record the pass count with each fire (plan item alert_passes) to test confirm_passes; the owner's decision on the hold stands."
+    study:
+      id: "T-4336 stage 3 S9b"
+      verdict: "EFFECT_MEASURED"
+      record: "core/backtest/studies/results/t4336s3_recorded_data.json"
+      span: "the owner's journal and the ideas service's alerts, 15 Oct to 19 Nov 2026 (26 sessions), no backtest span"
+      n: 1246
+      metric: "share of alerts withdrawn within T seconds of the first fire"
+      range: "T = 3, 10, 30, 60, 300 seconds"
+      date: "2026-11-21"
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -11741,6 +11983,7 @@ settings:
     data: partial
     why: "Primary source read 21 Nov 2026: NSE IX circular NSEIFSC/TRADE/2756 (Ref 262/2026, 1 Sep 2026) moves index futures session 1 to open 05:15 (pre-open 05:00 to 05:10, normal close 15:40, pre-close to 15:50, ends 15:55) and session 2 to open 16:05 (pre-open 15:58 to 16:03) to 02:45; index options session 1 05:15 to 15:55. Its go-live date moved from 12 Oct to 2 Nov 2026 by NSEIFSC/TRADE/2794 (Ref 297/2026, 29 Sep 2026). The registry holds 06:30 and 16:00. The recorded GIFT minute bars still start at 06:30 on 2, 3, 4, 5 and 6 Nov (read on the 19 Nov backup), the days after the circular's go-live, so either Kite's history does not carry 05:15 to 06:30 or the go-live did not happen: the circular and the recorded bars disagree and no bar after 6 Nov is stored."
     next: "Record the first GIFT NIFTY tick and bar of session 1 and session 2 from the live feed every day (plan in t4336s3_recording_plan.json, item gift_hours); after 5 sessions past 6 Nov set the hours from the circular or from what the feed shows. Earliest: 30 Nov 2026 if the recorder is deployed on 23 Nov. A proposal to set 05:15 and 16:05 is with the lead (display strip only, no gate)."
+    earliest: "2026-11-30 (5 sessions of the live GIFT feed after the recorder is deployed on 23 Nov)"
   enforcement: ADVISORY
   decided_by: ARCHITECT
   evidence:
@@ -11828,6 +12071,7 @@ settings:
     data: partial
     why: "The pre-open gap estimate is proven after 30 sessions and ranges after 5. Only 15 sessions of GIFT quotes exist."
     next: "The GIFT estimate record grows daily; re-read at 30 sessions."
+    earliest: "2026-12-11 (15 more sessions of the GIFT estimate record; 15 exist)"
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/market_data/gift_nifty.py summarise / current_estimate; labels and display only, never a gate or an order.'
   decided_by: USER
@@ -11867,10 +12111,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: NEEDS_DATA
     data: partial
-    why: "Market-context labels from option positioning (wall proximity, position hint, writer dominance). Display only; they feed the PCR and positioning work of the edge search."
-    next: "Close on the edge study's stored positioning result or run the wall-proximity forward test."
+    why: "The measurement needs the option chain by strike through the day (open interest, volume, IV, bid and ask). The edge search could test only the end-of-day put/call ratio (no edge, see data.insight_signals_votes); the minute chain is recorded by market-data since 15 Oct 2026 and archived by the jobs service (NIFTY and BANKNIFTY, 82 strike rows a minute, about 3-4 MB a session): 26 sessions by 20 Nov."
+    next: "Score each reading against the index's next 30 and 60 minutes on the recorded minute chain with a pre-registered grid (select the first 60 percent of sessions, confirm the rest); no capture to build, the archive exists."
+    earliest: "2026-12-11 (40 recorded sessions of the minute chain; a first descriptive read at 30 sessions on 2026-11-27)"
   enforcement: ADVISORY
   enforcement_evidence: 'Read by market_data/signals.py walls; it only sets a label.'
   decided_by: ARCHITECT
@@ -12284,6 +12529,7 @@ settings:
     data: partial
     why: "Scenario gap size of an event (1.5 percent) until the measured median of past events replaces it (min 4 events)."
     next: "Event study record (T-3611) fills with forward sessions."
+    earliest: "after the multi-leg paper record holds 30 packages (its certification window is 15 to 31 Dec 2026: 2 Jan 2027)"
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/shared/contracts/event_risk.py context through strategy_math.load_config; lines shown beside the strategy, nothing is gated.'
   decided_by: ARCHITECT
@@ -12426,6 +12672,7 @@ settings:
     data: not_recorded
     why: "Multi-leg replay conventions (quote freshness, sync window, fill ticks, credit stop at 2 times). No recorded multi-leg fills exist to measure them."
     next: "Record real or paper multi-leg fills per leg; calibrate after 30 packages."
+    earliest: "after the multi-leg paper record holds 30 packages (its certification window is 15 to 31 Dec 2026: 2 Jan 2027)"
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/backtest/research/package_fill.py synchronise; SIMULATED Test-a-day report rows only, nothing is gated or alerted.'
   decided_by: ARCHITECT
@@ -12452,6 +12699,7 @@ settings:
     data: not_recorded
     why: "Multi-leg replay conventions (quote freshness, sync window, fill ticks, credit stop at 2 times). No recorded multi-leg fills exist to measure them."
     next: "Record real or paper multi-leg fills per leg; calibrate after 30 packages."
+    earliest: "after the multi-leg paper record holds 30 packages (its certification window is 15 to 31 Dec 2026: 2 Jan 2027)"
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/backtest/research/package_fill.py fill_package; SIMULATED Test-a-day report rows only, nothing is gated or alerted.'
   decided_by: ARCHITECT
@@ -12480,6 +12728,7 @@ settings:
     data: not_recorded
     why: "Multi-leg replay conventions (quote freshness, sync window, fill ticks, credit stop at 2 times). No recorded multi-leg fills exist to measure them."
     next: "Record real or paper multi-leg fills per leg; calibrate after 30 packages."
+    earliest: "after the multi-leg paper record holds 30 packages (its certification window is 15 to 31 Dec 2026: 2 Jan 2027)"
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/backtest/multileg_quotes.py (the paper record and the replay); SIMULATED / PAPER rows only, nothing is gated or alerted.'
   decided_by: ARCHITECT
@@ -12505,6 +12754,7 @@ settings:
     data: not_recorded
     why: "Multi-leg replay conventions (quote freshness, sync window, fill ticks, credit stop at 2 times). No recorded multi-leg fills exist to measure them."
     next: "Record real or paper multi-leg fills per leg; calibrate after 30 packages."
+    earliest: "after the multi-leg paper record holds 30 packages (its certification window is 15 to 31 Dec 2026: 2 Jan 2027)"
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/shared/contracts/multileg_exits.py for the paper record exits (backtest.research.package_exit through backtest.multileg_quotes) and the Strategy idea card line; SIMULATED / PAPER rows only, nothing is gated or alerted.'
   decided_by: ARCHITECT
@@ -12728,6 +12978,7 @@ settings:
     data: partial
     why: "Experimental hedges and option sells: choices fixed before any result; paper only, never certified."
     next: "Their paper record accumulates; certification is the study."
+    earliest: "about 15 Jan 2027 (40 forward sessions after 17 Nov 2026; the session calendar is verified only to 31 Dec 2026)"
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/ideas/hedge_ideas.py and core/ideas/experimental_ideas.py; Ideas rows labelled Experimental / Not certified only: nothing is gated, sized or ordered.'
   decided_by: ARCHITECT
@@ -12751,6 +13002,7 @@ settings:
     data: partial
     why: "Experimental hedges and option sells: choices fixed before any result; paper only, never certified."
     next: "Their paper record accumulates; certification is the study."
+    earliest: "about 15 Jan 2027 (40 forward sessions after 17 Nov 2026; the session calendar is verified only to 31 Dec 2026)"
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/ideas/option_sells.py and core/ideas/experimental_ideas.py; Ideas rows labelled Experimental / Not certified only: nothing is gated, sized or ordered.'
   decided_by: ARCHITECT
@@ -12792,6 +13044,7 @@ settings:
     data: not_recorded
     why: "A data-quality tolerance between two reported order-book numbers; to be measured on the first companies' reported books (audit 16 Nov 2026, section 6.3), not an arbitrary rounding."
     next: "Record reported versus reconciled order books for 20 companies, then set the tolerance from the differences seen."
+    earliest: "20 companies' reported against reconciled order books (plan item order_book_pairs)"
   enforcement: ADVISORY
   enforcement_evidence: core/fundamentals/backlog.py reconcile; core/fundamentals/tests/test_store_records.py
   decided_by: ARCHITECT
@@ -13067,6 +13320,7 @@ settings:
     data: partial
     why: "A freshness limit: a channel post older than this is not new. A fail-closed freshness value like the signal-age limit, not an operational pace."
     next: "Score the recorded channel posts by arrival delay and the price move after it; then place the limit."
+    earliest: "30 posts per bucket after the owner switches the channel watch on (AIAD_CHANNEL_WATCH=1; it is off today)"
   enforcement: ENFORCED
   enforcement_evidence: 'ai/src/aiad/channel_watch/ingest.py max_post_age_minutes; ai/tests/test_channel_watch_ingest.py'
   decided_by: ARCHITECT
@@ -13111,6 +13365,7 @@ settings:
     data: partial
     why: "How far above their entry a channel post still counts as takeable (a label). No channel record has been scored yet."
     next: "Score the recorded posts by slack bucket after 30 posts per bucket."
+    earliest: "30 posts per bucket after the owner switches the channel watch on (AIAD_CHANNEL_WATCH=1; it is off today)"
   enforcement: ADVISORY
   enforcement_evidence: 'ai/src/aiad/channel_watch/evidence.py takeable_slack_pct (a label on a card, never a gate); ai/tests/test_channel_watch_evidence.py'
   decided_by: ARCHITECT
@@ -13134,6 +13389,7 @@ settings:
     data: partial
     why: "A freshness limit: a quote older than this is not read as live. A fail-closed freshness value like the approval quote age, not an operational pace."
     next: "Score the recorded channel evidence cards by quote age and the move after it; then place the limit."
+    earliest: "30 posts per bucket after the owner switches the channel watch on (AIAD_CHANNEL_WATCH=1; it is off today)"
   enforcement: ENFORCED
   enforcement_evidence: 'ai/src/aiad/channel_watch/evidence.py quote_max_age_seconds; ai/tests/test_channel_watch_evidence.py'
   decided_by: ARCHITECT
@@ -13277,10 +13533,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: NEEDS_DATA
     data: partial
-    why: "Market mood parts, weights and label cut-offs (display only). The mood's own measured record, shown with n, is the calibration and starts 16 Nov 2026."
-    next: "Close on the edge study's stored result for the shared parts (positioning, volatility, breadth); the rest read the mood record at 40 sessions."
+    why: "The measurement needs the option chain by strike through the day (open interest, volume, IV, bid and ask). The edge search could test only the end-of-day put/call ratio (no edge, see data.insight_signals_votes); the minute chain is recorded by market-data since 15 Oct 2026 and archived by the jobs service (NIFTY and BANKNIFTY, 82 strike rows a minute, about 3-4 MB a session): 26 sessions by 20 Nov."
+    next: "Score each reading against the index's next 30 and 60 minutes on the recorded minute chain with a pre-registered grid (select the first 60 percent of sessions, confirm the rest); no capture to build, the archive exists."
+    earliest: "2026-12-11 (40 recorded sessions of the minute chain; a first descriptive read at 30 sessions on 2026-11-27)"
   enforcement: ADVISORY
   enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -13304,10 +13561,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: NEEDS_DATA
     data: partial
-    why: "Market mood parts, weights and label cut-offs (display only). The mood's own measured record, shown with n, is the calibration and starts 16 Nov 2026."
-    next: "Close on the edge study's stored result for the shared parts (positioning, volatility, breadth); the rest read the mood record at 40 sessions."
+    why: "The measurement needs the option chain by strike through the day (open interest, volume, IV, bid and ask). The edge search could test only the end-of-day put/call ratio (no edge, see data.insight_signals_votes); the minute chain is recorded by market-data since 15 Oct 2026 and archived by the jobs service (NIFTY and BANKNIFTY, 82 strike rows a minute, about 3-4 MB a session): 26 sessions by 20 Nov."
+    next: "Score each reading against the index's next 30 and 60 minutes on the recorded minute chain with a pre-registered grid (select the first 60 percent of sessions, confirm the rest); no capture to build, the archive exists."
+    earliest: "2026-12-11 (40 recorded sessions of the minute chain; a first descriptive read at 30 sessions on 2026-11-27)"
   enforcement: ADVISORY
   enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -13336,10 +13594,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: NEEDS_DATA
     data: partial
-    why: "Market mood parts, weights and label cut-offs (display only). The mood's own measured record, shown with n, is the calibration and starts 16 Nov 2026."
-    next: "Close on the edge study's stored result for the shared parts (positioning, volatility, breadth); the rest read the mood record at 40 sessions."
+    why: "The measurement needs the option chain by strike through the day (open interest, volume, IV, bid and ask). The edge search could test only the end-of-day put/call ratio (no edge, see data.insight_signals_votes); the minute chain is recorded by market-data since 15 Oct 2026 and archived by the jobs service (NIFTY and BANKNIFTY, 82 strike rows a minute, about 3-4 MB a session): 26 sessions by 20 Nov."
+    next: "Score each reading against the index's next 30 and 60 minutes on the recorded minute chain with a pre-registered grid (select the first 60 percent of sessions, confirm the rest); no capture to build, the archive exists."
+    earliest: "2026-12-11 (40 recorded sessions of the minute chain; a first descriptive read at 30 sessions on 2026-11-27)"
   enforcement: ADVISORY
   enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -13366,10 +13625,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: NEEDS_DATA
     data: partial
-    why: "Market mood parts, weights and label cut-offs (display only). The mood's own measured record, shown with n, is the calibration and starts 16 Nov 2026."
-    next: "Close on the edge study's stored result for the shared parts (positioning, volatility, breadth); the rest read the mood record at 40 sessions."
+    why: "The measurement needs the option chain by strike through the day (open interest, volume, IV, bid and ask). The edge search could test only the end-of-day put/call ratio (no edge, see data.insight_signals_votes); the minute chain is recorded by market-data since 15 Oct 2026 and archived by the jobs service (NIFTY and BANKNIFTY, 82 strike rows a minute, about 3-4 MB a session): 26 sessions by 20 Nov."
+    next: "Score each reading against the index's next 30 and 60 minutes on the recorded minute chain with a pre-registered grid (select the first 60 percent of sessions, confirm the rest); no capture to build, the archive exists."
+    earliest: "2026-12-11 (40 recorded sessions of the minute chain; a first descriptive read at 30 sessions on 2026-11-27)"
   enforcement: ADVISORY
   enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -13396,10 +13656,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: NEEDS_DATA
     data: partial
-    why: "Market mood parts, weights and label cut-offs (display only). The mood's own measured record, shown with n, is the calibration and starts 16 Nov 2026."
-    next: "Close on the edge study's stored result for the shared parts (positioning, volatility, breadth); the rest read the mood record at 40 sessions."
+    why: "The measurement needs the option chain by strike through the day (open interest, volume, IV, bid and ask). The edge search could test only the end-of-day put/call ratio (no edge, see data.insight_signals_votes); the minute chain is recorded by market-data since 15 Oct 2026 and archived by the jobs service (NIFTY and BANKNIFTY, 82 strike rows a minute, about 3-4 MB a session): 26 sessions by 20 Nov."
+    next: "Score each reading against the index's next 30 and 60 minutes on the recorded minute chain with a pre-registered grid (select the first 60 percent of sessions, confirm the rest); no capture to build, the archive exists."
+    earliest: "2026-12-11 (40 recorded sessions of the minute chain; a first descriptive read at 30 sessions on 2026-11-27)"
   enforcement: ADVISORY
   enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -13423,10 +13684,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: NEEDS_DATA
     data: partial
-    why: "Market mood parts, weights and label cut-offs (display only). The mood's own measured record, shown with n, is the calibration and starts 16 Nov 2026."
-    next: "Close on the edge study's stored result for the shared parts (positioning, volatility, breadth); the rest read the mood record at 40 sessions."
+    why: "The measurement needs the option chain by strike through the day (open interest, volume, IV, bid and ask). The edge search could test only the end-of-day put/call ratio (no edge, see data.insight_signals_votes); the minute chain is recorded by market-data since 15 Oct 2026 and archived by the jobs service (NIFTY and BANKNIFTY, 82 strike rows a minute, about 3-4 MB a session): 26 sessions by 20 Nov."
+    next: "Score each reading against the index's next 30 and 60 minutes on the recorded minute chain with a pre-registered grid (select the first 60 percent of sessions, confirm the rest); no capture to build, the archive exists."
+    earliest: "2026-12-11 (40 recorded sessions of the minute chain; a first descriptive read at 30 sessions on 2026-11-27)"
   enforcement: ADVISORY
   enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -13458,10 +13720,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: NEEDS_DATA
     data: partial
-    why: "Market mood parts, weights and label cut-offs (display only). The mood's own measured record, shown with n, is the calibration and starts 16 Nov 2026."
-    next: "Close on the edge study's stored result for the shared parts (positioning, volatility, breadth); the rest read the mood record at 40 sessions."
+    why: "The measurement needs the option chain by strike through the day (open interest, volume, IV, bid and ask). The edge search could test only the end-of-day put/call ratio (no edge, see data.insight_signals_votes); the minute chain is recorded by market-data since 15 Oct 2026 and archived by the jobs service (NIFTY and BANKNIFTY, 82 strike rows a minute, about 3-4 MB a session): 26 sessions by 20 Nov."
+    next: "Score each reading against the index's next 30 and 60 minutes on the recorded minute chain with a pre-registered grid (select the first 60 percent of sessions, confirm the rest); no capture to build, the archive exists."
+    earliest: "2026-12-11 (40 recorded sessions of the minute chain; a first descriptive read at 30 sessions on 2026-11-27)"
   enforcement: ADVISORY
   enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -13486,10 +13749,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: NEEDS_DATA
     data: partial
-    why: "Market mood parts, weights and label cut-offs (display only). The mood's own measured record, shown with n, is the calibration and starts 16 Nov 2026."
-    next: "Close on the edge study's stored result for the shared parts (positioning, volatility, breadth); the rest read the mood record at 40 sessions."
+    why: "The measurement needs the option chain by strike through the day (open interest, volume, IV, bid and ask). The edge search could test only the end-of-day put/call ratio (no edge, see data.insight_signals_votes); the minute chain is recorded by market-data since 15 Oct 2026 and archived by the jobs service (NIFTY and BANKNIFTY, 82 strike rows a minute, about 3-4 MB a session): 26 sessions by 20 Nov."
+    next: "Score each reading against the index's next 30 and 60 minutes on the recorded minute chain with a pre-registered grid (select the first 60 percent of sessions, confirm the rest); no capture to build, the archive exists."
+    earliest: "2026-12-11 (40 recorded sessions of the minute chain; a first descriptive read at 30 sessions on 2026-11-27)"
   enforcement: ADVISORY
   enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -13512,10 +13776,11 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: AWAITING_EDGE_STUDY
+    state: NEEDS_DATA
     data: partial
-    why: "Market mood parts, weights and label cut-offs (display only). The mood's own measured record, shown with n, is the calibration and starts 16 Nov 2026."
-    next: "Close on the edge study's stored result for the shared parts (positioning, volatility, breadth); the rest read the mood record at 40 sessions."
+    why: "The measurement needs the option chain by strike through the day (open interest, volume, IV, bid and ask). The edge search could test only the end-of-day put/call ratio (no edge, see data.insight_signals_votes); the minute chain is recorded by market-data since 15 Oct 2026 and archived by the jobs service (NIFTY and BANKNIFTY, 82 strike rows a minute, about 3-4 MB a session): 26 sessions by 20 Nov."
+    next: "Score each reading against the index's next 30 and 60 minutes on the recorded minute chain with a pre-registered grid (select the first 60 percent of sessions, confirm the rest); no capture to build, the archive exists."
+    earliest: "2026-12-11 (40 recorded sessions of the minute chain; a first descriptive read at 30 sessions on 2026-11-27)"
   enforcement: ADVISORY
   enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -13616,6 +13881,7 @@ settings:
     data: partial
     why: "What-changed feed: detector sizes, tier weights, grading horizon. The feed grades itself against time-matched ordinary minutes; it started 19 Nov 2026."
     next: "Read the feed's own grading record at its minimum n of 40 per detector."
+    earliest: "when each detector reaches 40 graded changes (the feed's own record, started 19 Nov 2026)"
   enforcement: ADVISORY
   enforcement_evidence: ideas/changes/ (feed lines and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -13646,6 +13912,7 @@ settings:
     data: partial
     why: "What-changed feed: detector sizes, tier weights, grading horizon. The feed grades itself against time-matched ordinary minutes; it started 19 Nov 2026."
     next: "Read the feed's own grading record at its minimum n of 40 per detector."
+    earliest: "when each detector reaches 40 graded changes (the feed's own record, started 19 Nov 2026)"
   enforcement: ADVISORY
   enforcement_evidence: ideas/changes/ (feed lines and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -13673,6 +13940,7 @@ settings:
     data: partial
     why: "What-changed feed: detector sizes, tier weights, grading horizon. The feed grades itself against time-matched ordinary minutes; it started 19 Nov 2026."
     next: "Read the feed's own grading record at its minimum n of 40 per detector."
+    earliest: "when each detector reaches 40 graded changes (the feed's own record, started 19 Nov 2026)"
   enforcement: ADVISORY
   enforcement_evidence: ideas/changes/ (feed lines and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -13699,6 +13967,7 @@ settings:
     data: partial
     why: "What-changed feed: detector sizes, tier weights, grading horizon. The feed grades itself against time-matched ordinary minutes; it started 19 Nov 2026."
     next: "Read the feed's own grading record at its minimum n of 40 per detector."
+    earliest: "when each detector reaches 40 graded changes (the feed's own record, started 19 Nov 2026)"
   enforcement: ADVISORY
   enforcement_evidence: ideas/changes/ (feed lines and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT
@@ -13738,6 +14007,7 @@ settings:
     data: partial
     why: "What-changed feed: detector sizes, tier weights, grading horizon. The feed grades itself against time-matched ordinary minutes; it started 19 Nov 2026."
     next: "Read the feed's own grading record at its minimum n of 40 per detector."
+    earliest: "when each detector reaches 40 graded changes (the feed's own record, started 19 Nov 2026)"
   enforcement: ADVISORY
   enforcement_evidence: ideas/changes/ (feed lines and display only; no alert, gate or size reads it)
   decided_by: ARCHITECT

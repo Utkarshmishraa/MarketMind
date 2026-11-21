@@ -21,7 +21,7 @@ if str(CORE) not in sys.path:
     sys.path.insert(0, str(CORE))
 
 REGISTRY = CORE / "config" / "settings_registry.yaml"
-KEY_ORDER = ("class", "state", "data", "why", "next", "study")
+KEY_ORDER = ("class", "state", "data", "why", "next", "earliest", "study")
 STUDY_ORDER = ("id", "verdict", "record", "span", "n", "metric", "range", "date", "note")
 
 

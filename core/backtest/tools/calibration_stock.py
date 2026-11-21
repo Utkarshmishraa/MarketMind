@@ -36,6 +36,10 @@ VARIANTS = ["base", "flash.stop_atr=1.0", "flash.stop_atr=2.0", "flash.target_at
             "pullback.ema_touch_pct=0.5", "pullback.ema_touch_pct=1.5", "pullback.touch_sessions=2", "pullback.touch_sessions=5",
             "entry_buffer_pct=0.05", "entry_buffer_pct=0.2", "max_gap_atr=0.25", "max_gap_atr=1.0", "universe.min_price=25",
             "universe.min_avg_turnover_cr=2.5"]
+AMENDMENT = ("The pre-registration says the baseline needs one change in a copy of config/backtest.yaml (engine.equity.stored_universe.from 2018-01-01). It does not: the code of "
+             "T-4128 (universe fo_history, the point-in-time F&O list from the end-of-day store) already reaches 2018 with the live config, so the baseline IS the live rule on "
+             "ten years; the 'stored universe from 2025-10-01' belonged to the older universe mode the 19 Nov backup's trades were built with (13,261 trades, 204 sessions). "
+             "Whether the price and turnover floors of ideas.yaml universe still apply in the fo_history mode is read from the relaxed variants: identical trades mean they do not bind.")
 LEVEL_VARIANTS = [v for v in VARIANTS[1:] if not v.startswith("universe.")]
 UNIVERSE_RELAXED = [v for v in VARIANTS[1:] if v.startswith("universe.")]
 
@@ -117,7 +121,7 @@ def run(work: Path, day_root: Path, boot: int = cc.BOOT, prefix: str = "rq") -> 
               "label": "RESEARCH / STORED_DAILY_SURVIVORS (delisted stocks never fetched are not seen; bars as served today): nothing here changes a setting",
               "prereg": PREREG.name, "prereg_sha256": cc.prereg_digest(PREREG), "holdout_read": False, "baseline_trades": len(base),
               "baseline_trades_selection": len(base_sel), "baseline_trades_confirmation": len(base_con), "dev_end": sp["dev_end"],
-              "sessions": len(sp["sessions"]), "variants": {}}
+              "sessions": len(sp["sessions"]), "amendment_after_the_first_run": AMENDMENT, "variants": {}}
     for n, kv in enumerate(VARIANTS):
         if n == 0:
             continue
