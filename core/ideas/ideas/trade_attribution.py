@@ -26,6 +26,8 @@ from datetime import datetime
 from hashlib import sha256
 from math import isfinite
 
+from shared.contracts import same_bet
+
 
 def _time(value):
     try:
@@ -86,15 +88,7 @@ INVALIDATING_EVENTS = ("STOP_HIT", "TRAILING_STOP_HIT", "UNDERLYING_INVALIDATED"
 
 def direction(kind, side, option_type) -> str:
     """Underlying direction of a position or idea: LONG / SHORT / UNKNOWN (BUY CE or SELL PE = LONG)."""
-    side = str(side or "").upper()
-    if side not in ("BUY", "SELL"):
-        return "UNKNOWN"
-    if str(kind or "").upper() == "OPTION":
-        ot = str(option_type or "").upper()
-        if ot not in ("CE", "PE"):
-            return "UNKNOWN"
-        return "LONG" if (side == "BUY") == (ot == "CE") else "SHORT"
-    return "LONG" if side == "BUY" else "SHORT"
+    return {1: "LONG", -1: "SHORT"}.get(same_bet.direction(kind, option_type, side), "UNKNOWN")
 
 
 def _contract_check(position: dict, idea: dict) -> str:

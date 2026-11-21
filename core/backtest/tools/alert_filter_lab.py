@@ -45,7 +45,7 @@ from itertools import product
 from pathlib import Path
 from statistics import mean
 
-from shared.contracts import setup_evaluator as af
+from shared.contracts import same_bet, setup_evaluator as af
 from backtest import alert_filter_report as rep
 from backtest.core import file_name
 from backtest.core.recorded import KITE, RECORDED_LIVE
@@ -149,12 +149,6 @@ def _ro(path: Path) -> sqlite3.Connection:
     conn = _read_only(Path(path).resolve())   # the one read-only open of a copy: no -wal or -shm written beside it
     conn.row_factory = sqlite3.Row
     return conn
-
-
-def direction_of(kind: str, side: str | None, option_type: str | None) -> int:
-    """+1 bullish, -1 bearish: a bought CE or stock is bullish; selling flips it; a bought PE is bearish."""
-    sign = -1 if (side or "BUY").upper() == "SELL" else 1
-    return -sign if kind == "OPTION" and option_type == "PE" else sign
 
 
 def spread_at_entry(quote: dict, why: str, card_spread) -> float | None:
@@ -376,7 +370,7 @@ def load_ideas(root: Path, date_from: str, date_to: str, bars: RecordedBars | No
         stop = (led or {}).get("stop") or p.get("stop")
         row = {"id": i["idea_id"], "session": i["opened_session"], "symbol": i["symbol"], "kind": kind, "side": side,
                "label": contract.get("label") or i["symbol"], "strike": contract.get("strike"),
-               "direction": direction_of(kind, i["side"], option_type), "is_index": i["symbol"] in INDEX_SPOT_NAMES,
+               "direction": same_bet.direction(kind, option_type, i["side"] or "BUY"), "is_index": i["symbol"] in INDEX_SPOT_NAMES,
                "family": i["family"], "status": i["status"], "entered": led is not None,
                "tradingsymbol": (led or {}).get("tradingsymbol") or contract.get("tradingsymbol"),
                "entry_at": _parse((led or {}).get("entry_at")), "card_at": first_card or _parse(i["entry_at"]),

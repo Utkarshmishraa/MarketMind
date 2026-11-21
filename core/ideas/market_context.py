@@ -26,7 +26,7 @@ import httpx
 import yaml
 from fastapi import APIRouter, Query
 
-from shared.contracts import market_data_client
+from shared.contracts import market_data_client, same_bet
 from shared.contracts import pcr_band as pcr_band_rule   # T-3004: the one PCR band, no market_data import
 
 CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "market_context.yaml"
@@ -243,7 +243,7 @@ def confluence(payload: Any) -> dict | None:
 
 def position_direction(side: str, action: str) -> str:
     """Long CE / short PE lean up; long PE / short CE lean down."""
-    return "BULLISH" if (side == "CE") == (action == "BUY") else "BEARISH"
+    return "BULLISH" if same_bet.direction("OPTION", side, action) == 1 else "BEARISH"
 
 
 def position_hint(ctx: dict, side: str, action: str, strike: Any, cfg: dict) -> dict:

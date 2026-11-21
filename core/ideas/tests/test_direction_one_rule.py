@@ -10,6 +10,7 @@ from ideas import paper_replay
 from ideas.ideas import direction_arbiter, trade_attribution
 from ideas import market_context, personal_day_review
 from shared.contracts import same_bet
+from trades import at_line
 
 # (kind, option_type, side) -> direction
 GRID = [
@@ -35,6 +36,12 @@ def test_every_reader_gives_the_one_answer(kind, option_type, side, want):
     row = {"kind": kind, "side": side, "tradingsymbol": f"X26OCT100{option_type}" if option_type in ("CE", "PE") else "X"}
     if side in ("BUY", "SELL"):   # the paper replay reads a missing side as a buy (an idea always has one)
         assert paper_replay.direction(row) == WORD[want]
+
+
+@pytest.mark.parametrize("kind,option_type,side,want", [g for g in GRID if g[0] != "OPTION" or g[1] in ("CE", "PE")])
+def test_the_trades_at_the_line_reader_gives_the_one_answer(kind, option_type, side, want):
+    """A position whose side cannot be told has no direction, so no at-the-line fact (it read as 'falling' before)."""
+    assert at_line.direction_of({"side": side, "option_type": option_type}) == want
 
 
 def test_a_stock_idea_with_a_symbol_ending_in_ce_is_not_an_option():
