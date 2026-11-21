@@ -357,6 +357,11 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m back
 python -m backtest.quant risk --file <outcomes.jsonl> --capital <rupees> --seed 7 [--daily-loss-limit R] [--capital-limit R] [--ruin-threshold 0.5] [--extra-cost R]
 python -m backtest.quant jump --file <day_bars.json> [--bootstrap 30]   # also: first-passage, profile (see backtest/quant/entry.py)
 # Tests (WSL, from core): pytest backtest/tests/test_quant_resample.py backtest/tests/test_quant_risk.py backtest/tests/test_quant_jump.py backtest/tests/test_quant_alert_models.py
+# What works so far (T-4333, owner 21 Nov 2026: the one ranked list of every stored strategy result, with R, R-squared, Kelly, Monte Carlo and the
+# doubling-after-a-loss ruin; RESEARCH / PAPER / SIMULATED, never a gate). Research > Results reads it as GET /api/ideas/backtest/view/works (a kept part built
+# in a process of its own when the night's files change). By hand, off-market, on any data root (a restored copy is fine; .gz files are read too):
+python -m backtest.research.works_list build --root <data root> --out <file.json>   # about 35 s for 458 results
+# Tests (WSL, from core): pytest backtest/tests/test_t4333_edge_risk.py backtest/tests/test_t4333_works_list.py ideas/tests/test_t4333_backtest_works_tab.py; Vitest: tests/t4333-works-card.test.jsx
 # Pricing model (owner 16 Nov 2026; backtest/quant pricing / surface / pricing_check; MODEL, never a gate; report
 # local-data/reviews/2026-11-17-pricing-model-report.md). <day folder> = one day of market-data's chain archive
 # (insight-data-state/archive/<YYYY-MM-DD>: chain_snapshots + chain_rows .jsonl.gz; from a backup, restored to E: only):

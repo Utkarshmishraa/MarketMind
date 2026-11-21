@@ -76,7 +76,7 @@ const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replac
 const CODES = /\bT-\d|\b[A-Z]{2,}_[A-Z0-9_]+\b/;
 
 async function render(name = 'results') {
-  F.views = {families: FAMILIES, run: FAMILIES, 'research-rules': RESEARCH, 'my-strategies': MINE, notebook: NOTEBOOK};
+  F.views = {families: FAMILIES, run: FAMILIES, 'research-rules': RESEARCH, 'my-strategies': MINE, notebook: NOTEBOOK, works: WORKS};
   const {default: Page} = await import('../components/backtesting/BacktestPage.jsx');
   const {default: Results} = await import('../components/backtesting/ResultsTab.jsx');
   const {DrawerProvider} = await import('../components/ui/Drawer.tsx');
@@ -85,12 +85,24 @@ async function render(name = 'results') {
 }
 const cardIds = html => [...html.matchAll(/data-card="([^"]+)"/g)].map(m => m[1]);
 const READS = ['orchestrator/backtest-view/families', 'orchestrator/backtest-view/my-strategies', 'orchestrator/backtest-view/research-rules',
-  'orchestrator/backtest-view/notebook'];   // T-3774: the research notebook's own prepared read
+  'orchestrator/backtest-view/notebook', 'orchestrator/backtest-view/works'];   // T-3774: the research notebook's own prepared read
 // T-3774: the notebook tab's body (core/ideas/research_notebook.py), a library with one graded rule
 const NOTEBOOK = {tab: 'notebook', run: RUN, rebuilding: [], parts: {}, notebook: {state: 'OK', label: 'RESEARCH · NOT CERTIFIED', count: 1,
   counts: {'No edge yet': 1}, holdout: {reads: 0}, gaps: [], rows: [{key: 'CCI_20', title: 'CCI(20): oversold', source: 'Research library', grade: 'NO EDGE',
     grade_word: 'No edge yet', window: null, scope: '', timeframe: null, side: null, costs: null, trades: null, mean_net_pct: null,
     verdict: 'No edge found yet.', next_step: null, decay: null, search: 'cci'}]}};
+
+// T-4333: the works tab's body (core/ideas/backtest_works.py): one working result and one that lost, no result passing every check
+const WORKS_RISK = {state: 'OK', unit: 'average loss', mean_r: 0.3, r2_cumulative_r: 0.95, kelly: {full: 0.2, half: 0.1, quarter: 0.05, p05: 0.1, p95: 0.3, overbet_risk: false},
+  monte_carlo: {block: {paths: 5000, trades: 250, p_loss: 0.01, p_ruin: 0, max_drawdown: {p95: 0.1}}}, doubling: {fixed: {p_drawdown_over_half: 0}, doubling_after_loss: {p_drawdown_over_half: 0.2}}};
+const WORKS = {tab: 'works', run: RUN, rebuilding: [], parts: {works: {state: 'OK'}}, works: {state: 'OK', label: 'RESEARCH / PAPER / SIMULATED · NOT CERTIFIED', risk_basis: 'x', note: 'y',
+  tiers: [{code: 'DEV_ONLY', words: 'Positive in development, not confirmed yet'}, {code: 'NO_EDGE', words: 'No edge found so far'}],
+  counts: {results: 2, rules: 2, positive_in_development: 1, positive_with_t_2_or_more: 1, confirmed_positive: 0, passes_correction: 0, passes_correction_and_confirmed: 0},
+  rows: [{key: 'XO|signal', kind: 'RULE_LINE', rank: 1, tier: 'DEV_ONLY', name: 'EMA 9 crosses EMA 21: index', line: 'signal', universe: 'NIFTY', frame: '5-minute bars', vehicle: 'Futures', grade: 'NO EDGE',
+    grade_reasons: [], trials: 5, development: {n: 300, mean_net_pct: 0.1, t: 2.5, win_pct: 55, net_positive: true}, confirmation: {state: 'NONE', n: 0}, correction: {state: 'FAILS'}, risk: WORKS_RISK},
+    {key: 'CCI|signal', kind: 'RULE_LINE', rank: 2, tier: 'NO_EDGE', name: 'CCI(20): oversold', line: 'signal', universe: 'NIFTY', frame: 'daily bars', vehicle: 'Futures', grade: 'NO EDGE',
+      grade_reasons: [], trials: 5, development: {n: 300, mean_net_pct: -0.1, t: -2, win_pct: 45, net_positive: false}, confirmation: {state: 'NONE', n: 0}, correction: {state: 'FAILS'}, risk: {state: 'OK', unit: 'average loss'}}],
+  used: []}};
 
 describe('the families table: one row per family and side, graded, best grade first', () => {
   it('rows carry the grade word, trades, win %, the after-cost result and the last run; untested families come last', () => {
@@ -266,9 +278,9 @@ describe('research rules: by market type, graded over plain buying', () => {
 describe('Results: one card per kind of detail, act / watch / info first', () => {
   it('T-3404 / T-3635: summary, my strategies, winning now, rules by family, the day, idea types, research rules; every card has a title', async () => {
     const html = await render();
-    expect(cardIds(html)).toEqual(['my-strategies', 'winning-now', 'research-families', 'my-strategies-day', 'families', 'research-rules',
-      'research-notebook']);   // UI spec RR5: the summary is the KPI strip; T-3774: the research notebook ends the page
-    expect((html.match(/<h2>[^<]+<\/h2>/g) || []).length).toBe(7);
+    expect(cardIds(html)).toEqual(['what-works', 'my-strategies', 'winning-now', 'research-families', 'my-strategies-day', 'families', 'other-scenarios', 'research-rules',
+      'research-notebook']);   // UI spec RR5: the summary is the KPI strip; T-3774: the research notebook ends the page; T-4333: What works so far comes first
+    expect((html.match(/<h2>[^<]+<\/h2>/g) || []).length).toBe(9);
   });
 
   it('T-3404: My strategies is one table, a row per setup (live with an edge first), with the facts the old cards showed', async () => {
