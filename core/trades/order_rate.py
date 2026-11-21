@@ -16,12 +16,13 @@ errors is UNVERIFIED (not in the docs page): they are matched on plain words and
 from __future__ import annotations
 
 from bisect import bisect_left
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any, Iterable
+
+from shared.session import IST
 
 KITE_RATE_DOC = {"url": "https://kite.trade/docs/connect/v3/exceptions/", "title": "Kite Connect v3: Exceptions and errors",
                  "retrieved": "2026-11-21"}
-IST = timezone(timedelta(hours=5, minutes=30))
 KITE_LIMITS = {"per_second": 10, "per_minute": 400, "per_day": 5000, "modifications_per_order": 25}   # CITED: KITE_RATE_DOC
 
 RATE_SECOND, RATE_MINUTE, RATE_DAY = "RATE_PER_SECOND", "RATE_PER_MINUTE", "RATE_PER_DAY"
