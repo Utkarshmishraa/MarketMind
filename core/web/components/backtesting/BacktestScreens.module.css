@@ -177,3 +177,5 @@ table.examples thead th { color: var(--faint); font-weight: 400; }
 /* T-3800: the research rule list's filters (a search and the kind of rule) on one wrapping row */
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap); }
 .search { flex: 1 1 140px; max-width: 280px; min-width: 0; }
+/* T-3800: a long rule title is two lines on a table face (the notebook rows were up to 166 px tall at 1024 wide); the whole title opens under More */
+.clampTitle { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }

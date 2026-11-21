@@ -4,7 +4,8 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
 import {filterNotebook, notebookModel} from '../components/backtesting/notebook-model';
-import {notebookCard} from '../components/backtesting/NotebookCard';
+import {notebookCard, COLUMNS, FACE} from '../components/backtesting/NotebookCard';
+import {splitColumns} from '../components/ui/DataTable';
 
 const row = (key, title, extra = {}) => ({key, title, source: 'Research library', grade: null, grade_word: 'Not graded', window: null, scope: 'BANKNIFTY',
   timeframe: '5minute', side: 'long', costs: 'futures costs', trades: null, mean_net_pct: null, win_pct: null, verdict: 'Not graded yet.',
@@ -40,6 +41,17 @@ describe('T-3774 research notebook', () => {
     expect(m.rows.every(r => !/OSC_|Holm|BH/.test(r.title))).toBe(true);
     const html = render(notebookCard({isPending: false, data: {notebook: {...NOTEBOOK, rows: [row('F', fast)]}}}).body);
     expect(html).toContain('FAST TUNED VARIANT of OSC_RSI_30_70');   // on hover only
+  });
+  it('T-3800: a long rule title is two lines on the face; the whole title opens under More (a phone has no hover)', () => {
+    const long = 'MACD(5,13,5) line crosses zero: up (long), down (short); F&O stocks, day candles; by market type. A fast variant: one of 15 fixed fast settings picked 8 Nov before any result';
+    const {shown, more} = splitColumns(COLUMNS, FACE);
+    const full = more.find(c => c.key === 'full');
+    expect(shown.map(c => c.key)).toEqual(['rule', 'n', 'net', 'grade']);
+    expect(full).toBeTruthy();
+    const m = notebookModel({notebook: {...NOTEBOOK, rows: [row('L', long)]}});
+    expect(full.render(m.rows[0])).toBe(long);
+    const face = render(shown[0].render(m.rows[0]));
+    expect(face).toMatch(/class="[^"]*clampTitle/);   // the face cell carries the two-line class
   });
   it('a search keeps the rows that carry every word typed', () => {
     const m = notebookModel({notebook: NOTEBOOK});
