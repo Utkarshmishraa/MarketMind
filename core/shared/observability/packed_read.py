@@ -14,7 +14,9 @@ No trading value; a technical bound only.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+import sys
 
 
 def packed_rows(conn: sqlite3.Connection, sql: str, args: tuple = (), width: int = 1) -> list[tuple]:
@@ -23,3 +25,25 @@ def packed_rows(conn: sqlite3.Connection, sql: str, args: tuple = (), width: int
     row = conn.execute(f"WITH t({names}) AS ({sql}) SELECT json_group_array(json_array({names})) FROM t", args).fetchone()
     text = row[0] if row else None
     return [tuple(item) for item in json.loads(text)] if text else []
+
+
+SWITCH_INTERVAL_ENV = "IDEAS_SWITCH_INTERVAL_SECONDS"
+SWITCH_INTERVAL_DEFAULT_S = 0.001
+
+
+def short_switch_interval(environ=None) -> float:
+    """T-3589 / T-4199: how long a thread may hold the interpreter before another is offered it, set for THIS process (the Ideas
+    service). Python's 5 ms default makes every sqlite3 row, which gives the lock up and must win it back, wait up to 5 ms beside
+    a busy thread. Measured on copies of the live stores (Linux, one busy thread): the monitor build 2.1 s at 5 ms, 0.46 s at
+    1 ms, 0.3 s at 0.5 ms; a 2,975-row read 4.1 s, 0.72 s, 0.56 s. packed_rows removes the rows that matter most; this bounds the
+    rest (statements that still fetch a few rows each). Unset or unreadable: 1 ms; the environment variable overrides.
+    A technical bound, no trading value."""
+    env = os.environ if environ is None else environ
+    try:
+        seconds = float(env.get(SWITCH_INTERVAL_ENV, "") or SWITCH_INTERVAL_DEFAULT_S)
+    except ValueError:
+        seconds = SWITCH_INTERVAL_DEFAULT_S
+    if not 0.0001 <= seconds <= 0.05:
+        seconds = SWITCH_INTERVAL_DEFAULT_S
+    sys.setswitchinterval(seconds)
+    return seconds

@@ -211,3 +211,20 @@ def test_the_outcome_record_read_hands_python_one_row_for_all_records(tmp_path, 
     rows = alert_record.read_rows(path)
     assert len(rows) == 40 and rows[0]["family"] and set(rows[0]) == set(alert_record.COLUMNS)
     assert delivered[0] <= 3, f"{delivered[0]} rows reached Python for 40 records (old: one per record)"
+
+
+def test_the_ideas_service_offers_the_interpreter_every_millisecond_not_every_five():
+    """Measured on copies of the live stores, one busy thread beside the monitor build: 2.1 s at the default 5 ms, 0.46 s at 1 ms."""
+    import sys
+    from pathlib import Path
+    from shared.observability import packed_read
+    before = sys.getswitchinterval()
+    try:
+        assert packed_read.short_switch_interval({}) == 0.001 and sys.getswitchinterval() == pytest.approx(0.001)
+        assert packed_read.short_switch_interval({"IDEAS_SWITCH_INTERVAL_SECONDS": "0.0005"}) == 0.0005
+        for bad in ("fast", "0", "-1", "9"):                       # unreadable or out of range: the 1 ms default
+            assert packed_read.short_switch_interval({"IDEAS_SWITCH_INTERVAL_SECONDS": bad}) == 0.001
+    finally:
+        sys.setswitchinterval(before)
+    main = (Path(packed_read.__file__).parents[2] / "ideas" / "main.py").read_text(encoding="utf-8")
+    assert "short_switch_interval()" in main, "the service's start-up applies it"

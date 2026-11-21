@@ -7,6 +7,9 @@ import uvicorn
 
 from ideas.api import create_app
 from ideas.config import load_settings
+from shared.observability.packed_read import short_switch_interval
+
+short_switch_interval()   # T-3589 / T-4199: sqlite rows wait for the interpreter lock; 1 ms, not 5 ms, here
 
 app = create_app()
 
