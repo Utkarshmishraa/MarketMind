@@ -24,11 +24,12 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import statistics
 import sys
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
+
+from shared.contracts.cusum import cusum_breach
 
 RESEARCH, PAPER, ELIGIBLE, DEMOTED = "RESEARCH", "PAPER", "ELIGIBLE", "DEMOTED"
 REASON = "FORWARD_DECAY_CUSUM"
@@ -57,23 +58,6 @@ def session_r(rows: list[dict]) -> list[tuple[str, float]]:
         if row.get("status") == "CLOSED" and row.get("net_r") is not None:
             by[row["session"]].append(float(row["net_r"]))
     return [(s, sum(v) / len(v)) for s, v in sorted(by.items())]
-
-
-def cusum_breach(series: list[float], drift_r: float, h: float, min_sessions: int) -> dict:
-    """One-sided lower CUSUM of ``series`` (see the module docstring). Returns {"breached", "index", "statistic",
-    "sigma", "sessions"}; ``index`` is the first breaching position (0-based) or None."""
-    out = {"breached": False, "index": None, "statistic": 0.0, "sigma": None, "sessions": len(series)}
-    if len(series) < max(2, min_sessions):
-        return out
-    s = 0.0
-    for i, x in enumerate(series):
-        sigma = max(statistics.stdev(series[:max(i + 1, min_sessions)]), 1e-6)
-        s = max(0.0, s - (x + drift_r / 2.0) / sigma)
-        out.update(statistic=round(s, 4), sigma=round(sigma, 4))
-        if i + 1 >= min_sessions and s > h:
-            out.update(breached=True, index=i)
-            return out
-    return out
 
 
 def step_of(family_status: str | None, cert: dict | None, demotion: dict | None) -> str:

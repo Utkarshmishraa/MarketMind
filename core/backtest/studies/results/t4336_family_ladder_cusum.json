@@ -1,0 +1,331 @@
+{
+ "study": "T-4336 c2 family ladder CUSUM",
+ "label": "RESEARCH: a simulation on the stored session results, nothing changes",
+ "prereg": "t4336_family_ladder_cusum_preregistration.json",
+ "prereg_sha256": "b1659502510b4580f96036617094ce1cb3b2703496ab0ebf5e13f2279395cbc9",
+ "family": "INTRADAY_44EMA_PULLBACK",
+ "layer": "MODELLED_OPTION",
+ "dropped_rows": 9,
+ "holdout_read": false,
+ "targets": {
+  "false_demotion_60_max": 0.1,
+  "detection_30_min": 0.7
+ },
+ "spans": {
+  "selection": [
+   "2018-01-01",
+   "2021-12-31",
+   985
+  ],
+  "confirmation": [
+   "2022-01-04",
+   "2024-08-23",
+   649
+  ]
+ },
+ "selection": {
+  "sessions": 985,
+  "residual_sd": 0.3669,
+  "grid": [
+   {
+    "cusum_h": 3.0,
+    "drift_r": 0.1,
+    "false_demotion_60": 0.87325,
+    "detection_30": 0.9985,
+    "median_delay": 10.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 3.0,
+    "drift_r": 0.2,
+    "false_demotion_60": 0.71975,
+    "detection_30": 0.9835,
+    "median_delay": 10.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 3.0,
+    "drift_r": 0.3,
+    "false_demotion_60": 0.58025,
+    "detection_30": 0.93125,
+    "median_delay": 11.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 4.0,
+    "drift_r": 0.1,
+    "false_demotion_60": 0.7095,
+    "detection_30": 0.99175,
+    "median_delay": 10.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 4.0,
+    "drift_r": 0.2,
+    "false_demotion_60": 0.52225,
+    "detection_30": 0.953,
+    "median_delay": 11.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 4.0,
+    "drift_r": 0.3,
+    "false_demotion_60": 0.40425,
+    "detection_30": 0.8345,
+    "median_delay": 13.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 5.0,
+    "drift_r": 0.1,
+    "false_demotion_60": 0.536,
+    "detection_30": 0.97925,
+    "median_delay": 10.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 5.0,
+    "drift_r": 0.2,
+    "false_demotion_60": 0.36775,
+    "detection_30": 0.9105,
+    "median_delay": 13.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 5.0,
+    "drift_r": 0.3,
+    "false_demotion_60": 0.25475,
+    "detection_30": 0.72175,
+    "median_delay": 15.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 7.0,
+    "drift_r": 0.1,
+    "false_demotion_60": 0.3,
+    "detection_30": 0.931,
+    "median_delay": 14.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 7.0,
+    "drift_r": 0.2,
+    "false_demotion_60": 0.1715,
+    "detection_30": 0.768,
+    "median_delay": 17.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 7.0,
+    "drift_r": 0.3,
+    "false_demotion_60": 0.10275,
+    "detection_30": 0.499,
+    "median_delay": 19.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 9.0,
+    "drift_r": 0.1,
+    "false_demotion_60": 0.1645,
+    "detection_30": 0.8465,
+    "median_delay": 17.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 9.0,
+    "drift_r": 0.2,
+    "false_demotion_60": 0.0775,
+    "detection_30": 0.60375,
+    "median_delay": 20.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 9.0,
+    "drift_r": 0.3,
+    "false_demotion_60": 0.03925,
+    "detection_30": 0.31225,
+    "median_delay": 21.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 12.0,
+    "drift_r": 0.1,
+    "false_demotion_60": 0.05825,
+    "detection_30": 0.65425,
+    "median_delay": 21.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 12.0,
+    "drift_r": 0.2,
+    "false_demotion_60": 0.02,
+    "detection_30": 0.35975,
+    "median_delay": 23.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 12.0,
+    "drift_r": 0.3,
+    "false_demotion_60": 0.0055,
+    "detection_30": 0.136,
+    "median_delay": 23.0,
+    "runs": 4000
+   }
+  ]
+ },
+ "confirmation": {
+  "sessions": 649,
+  "residual_sd": 0.3063,
+  "grid": [
+   {
+    "cusum_h": 3.0,
+    "drift_r": 0.1,
+    "false_demotion_60": 0.8955,
+    "detection_30": 0.99775,
+    "median_delay": 10.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 3.0,
+    "drift_r": 0.2,
+    "false_demotion_60": 0.72375,
+    "detection_30": 0.98825,
+    "median_delay": 10.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 3.0,
+    "drift_r": 0.3,
+    "false_demotion_60": 0.4825,
+    "detection_30": 0.946,
+    "median_delay": 11.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 4.0,
+    "drift_r": 0.1,
+    "false_demotion_60": 0.72725,
+    "detection_30": 0.996,
+    "median_delay": 10.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 4.0,
+    "drift_r": 0.2,
+    "false_demotion_60": 0.486,
+    "detection_30": 0.97325,
+    "median_delay": 10.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 4.0,
+    "drift_r": 0.3,
+    "false_demotion_60": 0.2895,
+    "detection_30": 0.8805,
+    "median_delay": 12.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 5.0,
+    "drift_r": 0.1,
+    "false_demotion_60": 0.57025,
+    "detection_30": 0.98975,
+    "median_delay": 10.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 5.0,
+    "drift_r": 0.2,
+    "false_demotion_60": 0.31225,
+    "detection_30": 0.94525,
+    "median_delay": 12.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 5.0,
+    "drift_r": 0.3,
+    "false_demotion_60": 0.16875,
+    "detection_30": 0.798,
+    "median_delay": 14.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 7.0,
+    "drift_r": 0.1,
+    "false_demotion_60": 0.30275,
+    "detection_30": 0.967,
+    "median_delay": 12.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 7.0,
+    "drift_r": 0.2,
+    "false_demotion_60": 0.107,
+    "detection_30": 0.85225,
+    "median_delay": 15.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 7.0,
+    "drift_r": 0.3,
+    "false_demotion_60": 0.03625,
+    "detection_30": 0.59275,
+    "median_delay": 18.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 9.0,
+    "drift_r": 0.1,
+    "false_demotion_60": 0.146,
+    "detection_30": 0.91875,
+    "median_delay": 15.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 9.0,
+    "drift_r": 0.2,
+    "false_demotion_60": 0.035,
+    "detection_30": 0.725,
+    "median_delay": 19.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 9.0,
+    "drift_r": 0.3,
+    "false_demotion_60": 0.00575,
+    "detection_30": 0.4165,
+    "median_delay": 21.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 12.0,
+    "drift_r": 0.1,
+    "false_demotion_60": 0.04625,
+    "detection_30": 0.78775,
+    "median_delay": 19.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 12.0,
+    "drift_r": 0.2,
+    "false_demotion_60": 0.00525,
+    "detection_30": 0.49325,
+    "median_delay": 22.0,
+    "runs": 4000
+   },
+   {
+    "cusum_h": 12.0,
+    "drift_r": 0.3,
+    "false_demotion_60": 0.0005,
+    "detection_30": 0.206,
+    "median_delay": 23.0,
+    "runs": 4000
+   }
+  ]
+ },
+ "verdict": {
+  "verdict": "INSUFFICIENT",
+  "reason": "no cell meets both targets on both spans: the targets cannot be met at the real session noise with this rule"
+ },
+ "tries": 18
+}

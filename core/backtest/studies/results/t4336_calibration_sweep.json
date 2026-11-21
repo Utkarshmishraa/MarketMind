@@ -1,0 +1,1040 @@
+{
+ "study": "T-4336 calibration sweep c1 and c3",
+ "label": "RESEARCH, MODELLED_OPTION: a measurement, nothing changes",
+ "prereg": "t4336_calibration_sweep_preregistration.json",
+ "prereg_sha256": "72cee69309d83cb1a5f8c8bed9419ce72c7cec58186ac19c8e34ca3edc0f7915",
+ "family": "INTRADAY_44EMA_PULLBACK",
+ "layer": "MODELLED",
+ "trades": 49484,
+ "dropped_without_a_stored_result": 9,
+ "spans": {
+  "selection": [
+   "2018-01-01",
+   "2021-12-31",
+   985
+  ],
+  "confirmation": [
+   "2022-01-04",
+   "2024-08-23",
+   649
+  ],
+  "development": [
+   "2018-01-01",
+   "2024-08-23",
+   1635
+  ],
+  "holdout": [
+   "2024-08-28",
+   "2026-11-18",
+   546
+  ]
+ },
+ "holdout_read": false,
+ "amendment_after_the_first_run": "The first run showed the family loses on the whole (mean net R about -0.2 on both spans), so the pre-registered 'removed trades lose' test passes for almost any subset. A second requirement was added before any verdict was recorded: the removed trades must also be worse than the kept ones on the later span (removed minus kept <= -0.03 R, p < 0.05). It can only remove a proposal, never add one; the descriptive removed-minus-kept figures of every candidate are in the table.",
+ "c1": {
+  "candidates": [
+   {
+    "setting": "rules.option_max_risk_pct",
+    "kind": "risk_pct",
+    "current": 35.0,
+    "candidate": 30.0,
+    "selection": {
+     "removed": {
+      "n": 809,
+      "mean": -0.27291834075633725,
+      "lo": -0.380999358622041,
+      "hi": -0.17036156036632347,
+      "p": 0.00025
+     },
+     "kept": {
+      "n": 18351,
+      "mean": -0.24000066063538775,
+      "lo": -0.263271654396898,
+      "hi": -0.2173207037004577,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": -0.032917680120949505,
+      "lo": -0.14103920001925246,
+      "hi": 0.06919859222516636,
+      "p": 0.5685
+     },
+     "share_kept": 0.957776617954071,
+     "total_r_removed": -220.79,
+     "total_r_kept": -4404.25,
+     "hit_rate_kept": 0.24723448313443408,
+     "max_drawdown_r_kept": 4404.25,
+     "p_holm": 0.003
+    },
+    "confirmation": {
+     "removed": {
+      "n": 384,
+      "mean": -0.14170578939174897,
+      "lo": -0.26897293931831834,
+      "hi": -0.014715096067145278,
+      "p": 0.029
+     },
+     "kept": {
+      "n": 14005,
+      "mean": -0.17347281215177968,
+      "lo": -0.19900960277557325,
+      "hi": -0.14881397673345179,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": 0.03176702276003071,
+      "lo": -0.09828237517722087,
+      "hi": 0.16123576758177374,
+      "p": 0.6265
+     },
+     "share_kept": 0.9733129473903677,
+     "total_r_removed": -54.42,
+     "total_r_kept": -2429.49,
+     "hit_rate_kept": 0.23041770796144234,
+     "max_drawdown_r_kept": 2448.22
+    }
+   },
+   {
+    "setting": "rules.option_max_risk_pct",
+    "kind": "risk_pct",
+    "current": 35.0,
+    "candidate": 25.0,
+    "selection": {
+     "removed": {
+      "n": 1544,
+      "mean": -0.42460230891798034,
+      "lo": -0.5085067472578115,
+      "hi": -0.34098364843502754,
+      "p": 0.00025
+     },
+     "kept": {
+      "n": 17616,
+      "mean": -0.22533248728556515,
+      "lo": -0.24812002470973846,
+      "hi": -0.20269493212297288,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": -0.1992698216324152,
+      "lo": -0.28446183716862167,
+      "hi": -0.11373736934299346,
+      "p": 0.00025
+     },
+     "share_kept": 0.9194154488517745,
+     "total_r_removed": -655.59,
+     "total_r_kept": -3969.46,
+     "hit_rate_kept": 0.24426657584014533,
+     "max_drawdown_r_kept": 3969.46,
+     "p_holm": 0.003
+    },
+    "confirmation": {
+     "removed": {
+      "n": 695,
+      "mean": -0.2520537257132463,
+      "lo": -0.35820992082183906,
+      "hi": -0.1484618323939438,
+      "p": 0.00025
+     },
+     "kept": {
+      "n": 13694,
+      "mean": -0.16859386723684827,
+      "lo": -0.19385866715794525,
+      "hi": -0.144163991216382,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": -0.08345985847639803,
+      "lo": -0.19141808786868428,
+      "hi": 0.02308286853681509,
+      "p": 0.1265
+     },
+     "share_kept": 0.951699214677879,
+     "total_r_removed": -175.18,
+     "total_r_kept": -2308.72,
+     "hit_rate_kept": 0.22871330509712282,
+     "max_drawdown_r_kept": 2326.85
+    }
+   },
+   {
+    "setting": "rules.option_max_risk_pct",
+    "kind": "risk_pct",
+    "current": 35.0,
+    "candidate": 22.5,
+    "selection": {
+     "removed": {
+      "n": 2114,
+      "mean": -0.42848786961746343,
+      "lo": -0.49651294604001445,
+      "hi": -0.3613124094069557,
+      "p": 0.00025
+     },
+     "kept": {
+      "n": 17046,
+      "mean": -0.2181872406793711,
+      "lo": -0.2410803820376698,
+      "hi": -0.19583179741922763,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": -0.21030062893809234,
+      "lo": -0.2786869434018966,
+      "hi": -0.13993011752974854,
+      "p": 0.00025
+     },
+     "share_kept": 0.8896659707724426,
+     "total_r_removed": -905.82,
+     "total_r_kept": -3719.22,
+     "hit_rate_kept": 0.2401736477766045,
+     "max_drawdown_r_kept": 3719.22,
+     "p_holm": 0.003
+    },
+    "confirmation": {
+     "removed": {
+      "n": 1056,
+      "mean": -0.29008465015062834,
+      "lo": -0.3778702449927079,
+      "hi": -0.203923403365245,
+      "p": 0.00025
+     },
+     "kept": {
+      "n": 13333,
+      "mean": -0.1633220105567421,
+      "lo": -0.18822389794813943,
+      "hi": -0.1390789372098749,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": -0.12676263959388626,
+      "lo": -0.216061372561902,
+      "hi": -0.037624616919911175,
+      "p": 0.0025
+     },
+     "share_kept": 0.926610605323511,
+     "total_r_removed": -306.33,
+     "total_r_kept": -2177.57,
+     "hit_rate_kept": 0.22643066076651916,
+     "max_drawdown_r_kept": 2197.36
+    }
+   },
+   {
+    "setting": "rules.option_max_risk_pct",
+    "kind": "risk_pct",
+    "current": 35.0,
+    "candidate": 20.0,
+    "selection": {
+     "removed": {
+      "n": 3239,
+      "mean": -0.43356402844565783,
+      "lo": -0.4886223784964194,
+      "hi": -0.3808008562342457,
+      "p": 0.00025
+     },
+     "kept": {
+      "n": 15921,
+      "mean": -0.20229440191296977,
+      "lo": -0.22577779268207704,
+      "hi": -0.17890109659920025,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": -0.23126962653268807,
+      "lo": -0.28775159236838893,
+      "hi": -0.17473695297270891,
+      "p": 0.00025
+     },
+     "share_kept": 0.8309498956158664,
+     "total_r_removed": -1404.31,
+     "total_r_kept": -3220.73,
+     "hit_rate_kept": 0.23566358897054204,
+     "max_drawdown_r_kept": 3220.73,
+     "p_holm": 0.003
+    },
+    "confirmation": {
+     "removed": {
+      "n": 1614,
+      "mean": -0.26981601673787853,
+      "lo": -0.3412313206117565,
+      "hi": -0.19729188315368032,
+      "p": 0.00025
+     },
+     "kept": {
+      "n": 12775,
+      "mean": -0.16034588698999375,
+      "lo": -0.18560935290258057,
+      "hi": -0.1357156634675166,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": -0.10947012974788478,
+      "lo": -0.18246788158091518,
+      "hi": -0.03619906255438187,
+      "p": 0.003
+     },
+     "share_kept": 0.887830982000139,
+     "total_r_removed": -435.48,
+     "total_r_kept": -2048.42,
+     "hit_rate_kept": 0.2203522504892368,
+     "max_drawdown_r_kept": 2071.41
+    }
+   },
+   {
+    "setting": "rules.intraday_option_min_sessions_to_expiry",
+    "kind": "sessions_to_expiry",
+    "current": 3,
+    "candidate": 4,
+    "selection": {
+     "removed": {
+      "n": 1010,
+      "mean": -0.46710497390631894,
+      "lo": -0.6694481706456218,
+      "hi": -0.28107310189336154,
+      "p": 0.00025
+     },
+     "kept": {
+      "n": 18150,
+      "mean": -0.22883013979870498,
+      "lo": -0.2505683979240714,
+      "hi": -0.20745382434861667,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": -0.23827483410761396,
+      "lo": -0.4398060648364997,
+      "hi": -0.05051554629999716,
+      "p": 0.0095
+     },
+     "share_kept": 0.947286012526096,
+     "total_r_removed": -471.78,
+     "total_r_kept": -4153.27,
+     "hit_rate_kept": 0.24358126721763085,
+     "max_drawdown_r_kept": 4153.27,
+     "p_holm": 0.003
+    },
+    "confirmation": {
+     "removed": {
+      "n": 746,
+      "mean": -0.1840923226312271,
+      "lo": -0.3226168721378168,
+      "hi": -0.06536165856659036,
+      "p": 0.003
+     },
+     "kept": {
+      "n": 13643,
+      "mean": -0.17199801250672217,
+      "lo": -0.19676627231420782,
+      "hi": -0.14697073999359556,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": -0.012094310124504931,
+      "lo": -0.1512139923925196,
+      "hi": 0.10676460105395552,
+      "p": 0.895
+     },
+     "share_kept": 0.9481548405031621,
+     "total_r_removed": -137.33,
+     "total_r_kept": -2346.57,
+     "hit_rate_kept": 0.22392435681301767,
+     "max_drawdown_r_kept": 2375.07
+    }
+   },
+   {
+    "setting": "rules.intraday_option_min_sessions_to_expiry",
+    "kind": "sessions_to_expiry",
+    "current": 3,
+    "candidate": 5,
+    "selection": {
+     "removed": {
+      "n": 1958,
+      "mean": -0.42293152352933727,
+      "lo": -0.548408573310478,
+      "hi": -0.3076282167915881,
+      "p": 0.00025
+     },
+     "kept": {
+      "n": 17202,
+      "mean": -0.22072684210681517,
+      "lo": -0.2418828723217005,
+      "hi": -0.19972912809478532,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": -0.2022046814225221,
+      "lo": -0.32855749306091037,
+      "hi": -0.0835893906876777,
+      "p": 0.001
+     },
+     "share_kept": 0.8978079331941545,
+     "total_r_removed": -828.1,
+     "total_r_kept": -3796.94,
+     "hit_rate_kept": 0.23689105917916523,
+     "max_drawdown_r_kept": 3796.94,
+     "p_holm": 0.003
+    },
+    "confirmation": {
+     "removed": {
+      "n": 1391,
+      "mean": -0.1475987388842777,
+      "lo": -0.24868140051064125,
+      "hi": -0.05309809653295056,
+      "p": 0.001
+     },
+     "kept": {
+      "n": 12998,
+      "mean": -0.17530327062040893,
+      "lo": -0.20076228726435846,
+      "hi": -0.15079364139213225,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": 0.027704531736131216,
+      "lo": -0.07615819545283345,
+      "hi": 0.12393613187914938,
+      "p": 0.5495
+     },
+     "share_kept": 0.9033289318229203,
+     "total_r_removed": -205.31,
+     "total_r_kept": -2278.59,
+     "hit_rate_kept": 0.2135713186644099,
+     "max_drawdown_r_kept": 2296.82
+    }
+   },
+   {
+    "setting": "rules.intraday_option_min_sessions_to_expiry",
+    "kind": "sessions_to_expiry",
+    "current": 3,
+    "candidate": 7,
+    "selection": {
+     "removed": {
+      "n": 3767,
+      "mean": -0.35740297871914667,
+      "lo": -0.4330979495961906,
+      "hi": -0.28749014272553913,
+      "p": 0.00025
+     },
+     "kept": {
+      "n": 15393,
+      "mean": -0.21299980771499072,
+      "lo": -0.23454116009124182,
+      "hi": -0.19142987654254806,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": -0.14440317100415595,
+      "lo": -0.2215274798332525,
+      "hi": -0.06947308940788921,
+      "p": 0.00025
+     },
+     "share_kept": 0.80339248434238,
+     "total_r_removed": -1346.34,
+     "total_r_kept": -3278.71,
+     "hit_rate_kept": 0.2230234522185409,
+     "max_drawdown_r_kept": 3278.71,
+     "p_holm": 0.003
+    },
+    "confirmation": {
+     "removed": {
+      "n": 2806,
+      "mean": -0.18642513386410786,
+      "lo": -0.2495272172753219,
+      "hi": -0.12515473800021654,
+      "p": 0.00025
+     },
+     "kept": {
+      "n": 11583,
+      "mean": -0.1692819504178036,
+      "lo": -0.1962225940424881,
+      "hi": -0.14256405324951535,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": -0.01714318344630425,
+      "lo": -0.08334023716030114,
+      "hi": 0.050576518101565,
+      "p": 0.6385
+     },
+     "share_kept": 0.8049899228577385,
+     "total_r_removed": -523.11,
+     "total_r_kept": -1960.79,
+     "hit_rate_kept": 0.20366053699387032,
+     "max_drawdown_r_kept": 1966.81
+    }
+   },
+   {
+    "setting": "rules.intraday_option_min_sessions_to_expiry",
+    "kind": "sessions_to_expiry",
+    "current": 3,
+    "candidate": 10,
+    "selection": {
+     "removed": {
+      "n": 6460,
+      "mean": -0.32421981137284256,
+      "lo": -0.37644811191765626,
+      "hi": -0.27512891651035976,
+      "p": 0.00025
+     },
+     "kept": {
+      "n": 12700,
+      "mean": -0.19925851019868618,
+      "lo": -0.2214167555218945,
+      "hi": -0.1767560533241035,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": -0.12496130117415638,
+      "lo": -0.18076823896830896,
+      "hi": -0.06872617646093887,
+      "p": 0.00025
+     },
+     "share_kept": 0.662839248434238,
+     "total_r_removed": -2094.46,
+     "total_r_kept": -2530.58,
+     "hit_rate_kept": 0.20645669291338584,
+     "max_drawdown_r_kept": 2530.58,
+     "p_holm": 0.003
+    },
+    "confirmation": {
+     "removed": {
+      "n": 4822,
+      "mean": -0.1806814931326631,
+      "lo": -0.22953776810402765,
+      "hi": -0.13344605602748177,
+      "p": 0.00025
+     },
+     "kept": {
+      "n": 9567,
+      "mean": -0.168564398184008,
+      "lo": -0.19728722018251446,
+      "hi": -0.14050779761631724,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": -0.012117094948655094,
+      "lo": -0.06798398409867233,
+      "hi": 0.043415122010401604,
+      "p": 0.673
+     },
+     "share_kept": 0.6648828966571687,
+     "total_r_removed": -871.25,
+     "total_r_kept": -1612.66,
+     "hit_rate_kept": 0.1896101181143514,
+     "max_drawdown_r_kept": 1618.63
+    }
+   },
+   {
+    "setting": "limits.last_entry_time",
+    "kind": "entry_minute",
+    "current": "INDEX.close",
+    "candidate": 315,
+    "selection": {
+     "removed": {
+      "n": 725,
+      "mean": -0.21610566940525333,
+      "lo": -0.3029252769464346,
+      "hi": -0.13767164951949012,
+      "p": 0.00025
+     },
+     "kept": {
+      "n": 18435,
+      "mean": -0.24238494443575093,
+      "lo": -0.26556187239847057,
+      "hi": -0.21953045594796922,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": 0.026279275030497595,
+      "lo": -0.060053796424536725,
+      "hi": 0.10355775280768131,
+      "p": 0.5495
+     },
+     "share_kept": 0.962160751565762,
+     "total_r_removed": -156.68,
+     "total_r_kept": -4468.37,
+     "hit_rate_kept": 0.257011120151885,
+     "max_drawdown_r_kept": 4468.37,
+     "p_holm": 0.003
+    },
+    "confirmation": {
+     "removed": {
+      "n": 483,
+      "mean": -0.16458851836487254,
+      "lo": -0.2549234749686157,
+      "hi": -0.08143960431018454,
+      "p": 0.00025
+     },
+     "kept": {
+      "n": 13906,
+      "mean": -0.17290417826419333,
+      "lo": -0.1980397181299876,
+      "hi": -0.14818145131305993,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": 0.008315659899320788,
+      "lo": -0.08527635680498574,
+      "hi": 0.09309452668257152,
+      "p": 0.829
+     },
+     "share_kept": 0.9664326916394468,
+     "total_r_removed": -79.5,
+     "total_r_kept": -2404.41,
+     "hit_rate_kept": 0.23888968790450166,
+     "max_drawdown_r_kept": 2433.15
+    }
+   },
+   {
+    "setting": "limits.last_entry_time",
+    "kind": "entry_minute",
+    "current": "INDEX.close",
+    "candidate": 285,
+    "selection": {
+     "removed": {
+      "n": 4988,
+      "mean": -0.1999194903214813,
+      "lo": -0.23540067067111634,
+      "hi": -0.1648869590349698,
+      "p": 0.00025
+     },
+     "kept": {
+      "n": 14172,
+      "mean": -0.25598677979595885,
+      "lo": -0.2826404194438592,
+      "hi": -0.23036153054086067,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": 0.05606728947447756,
+      "lo": 0.01623039038395427,
+      "hi": 0.09610756618072866,
+      "p": 0.004
+     },
+     "share_kept": 0.7396659707724426,
+     "total_r_removed": -997.2,
+     "total_r_kept": -3627.84,
+     "hit_rate_kept": 0.270956816257409,
+     "max_drawdown_r_kept": 3628.17,
+     "p_holm": 0.003
+    },
+    "confirmation": {
+     "removed": {
+      "n": 3735,
+      "mean": -0.13786874327135223,
+      "lo": -0.17504647187965441,
+      "hi": -0.10101022404520986,
+      "p": 0.00025
+     },
+     "kept": {
+      "n": 10654,
+      "mean": -0.18480964907017133,
+      "lo": -0.213606794723667,
+      "hi": -0.15634886739206588,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": 0.0469409057988191,
+      "lo": 0.001339429153566759,
+      "hi": 0.09056210885386842,
+      "p": 0.044
+     },
+     "share_kept": 0.7404267148516228,
+     "total_r_removed": -514.94,
+     "total_r_kept": -1968.96,
+     "hit_rate_kept": 0.25624178712220763,
+     "max_drawdown_r_kept": 1998.61
+    }
+   },
+   {
+    "setting": "limits.last_entry_time",
+    "kind": "entry_minute",
+    "current": "INDEX.close",
+    "candidate": 255,
+    "selection": {
+     "removed": {
+      "n": 8176,
+      "mean": -0.21582994269770067,
+      "lo": -0.24674796060306378,
+      "hi": -0.18546146660946544,
+      "p": 0.00025
+     },
+     "kept": {
+      "n": 10984,
+      "mean": -0.2604167379365875,
+      "lo": -0.28996717236736086,
+      "hi": -0.23166488925810202,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": 0.04458679523888681,
+      "lo": 0.006624891354650478,
+      "hi": 0.08116337676166215,
+      "p": 0.019
+     },
+     "share_kept": 0.5732776617954071,
+     "total_r_removed": -1764.63,
+     "total_r_kept": -2860.42,
+     "hit_rate_kept": 0.28304806991988346,
+     "max_drawdown_r_kept": 2860.42,
+     "p_holm": 0.003
+    },
+    "confirmation": {
+     "removed": {
+      "n": 6082,
+      "mean": -0.15523758076079022,
+      "lo": -0.18626640749503673,
+      "hi": -0.12408869176266282,
+      "p": 0.00025
+     },
+     "kept": {
+      "n": 8307,
+      "mean": -0.18535533780245333,
+      "lo": -0.21789257985981453,
+      "hi": -0.15273740333622957,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": 0.030117757041663112,
+      "lo": -0.010525265714864647,
+      "hi": 0.07075394610559167,
+      "p": 0.162
+     },
+     "share_kept": 0.5773160052818125,
+     "total_r_removed": -944.15,
+     "total_r_kept": -1539.75,
+     "hit_rate_kept": 0.26748525340074636,
+     "max_drawdown_r_kept": 1563.47
+    }
+   },
+   {
+    "setting": "limits.last_entry_time",
+    "kind": "entry_minute",
+    "current": "INDEX.close",
+    "candidate": 225,
+    "selection": {
+     "removed": {
+      "n": 10790,
+      "mean": -0.22827302931375149,
+      "lo": -0.2581868244986736,
+      "hi": -0.19969965582019075,
+      "p": 0.00025
+     },
+     "kept": {
+      "n": 8370,
+      "mean": -0.25830072577019103,
+      "lo": -0.28896363693490357,
+      "hi": -0.22820503986193555,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": 0.030027696456439545,
+      "lo": -0.008711581708288663,
+      "hi": 0.06768534262989834,
+      "p": 0.135
+     },
+     "share_kept": 0.43684759916492694,
+     "total_r_removed": -2463.07,
+     "total_r_kept": -2161.98,
+     "hit_rate_kept": 0.2956989247311828,
+     "max_drawdown_r_kept": 2161.98,
+     "p_holm": 0.003
+    },
+    "confirmation": {
+     "removed": {
+      "n": 8094,
+      "mean": -0.15440622829635853,
+      "lo": -0.18390987000132164,
+      "hi": -0.12532280284238256,
+      "p": 0.00025
+     },
+     "kept": {
+      "n": 6295,
+      "mean": -0.1960504758508944,
+      "lo": -0.23178745871402928,
+      "hi": -0.16081805560692114,
+      "p": 0.00025
+     },
+     "removed_minus_kept": {
+      "diff": 0.041644247554535885,
+      "lo": -0.0003046780979136614,
+      "hi": 0.08304284682766465,
+      "p": 0.053
+     },
+     "share_kept": 0.43748696921259295,
+     "total_r_removed": -1249.76,
+     "total_r_kept": -1234.14,
+     "hit_rate_kept": 0.28339952343129465,
+     "max_drawdown_r_kept": 1260.7
+    }
+   }
+  ],
+  "verdicts": {
+   "rules.option_max_risk_pct": {
+    "verdict": "KEPT",
+    "candidate": 30.0,
+    "prereg_rule_passed": true,
+    "reason": "the pre-registered rule passed, but the family loses on the whole, so the removed trades are not worse than the kept ones on the later span (second requirement added after the data were seen; it can only remove a proposal): studied, no better value found, current kept"
+   },
+   "rules.intraday_option_min_sessions_to_expiry": {
+    "verdict": "KEPT",
+    "candidate": 4,
+    "prereg_rule_passed": true,
+    "reason": "the pre-registered rule passed, but the family loses on the whole, so the removed trades are not worse than the kept ones on the later span (second requirement added after the data were seen; it can only remove a proposal): studied, no better value found, current kept"
+   },
+   "limits.last_entry_time": {
+    "verdict": "EFFECT_MEASURED",
+    "reason": "a safety limit: the table says what each earlier cut-off saves or costs; the owner chooses"
+   }
+  },
+  "tries": 12
+ },
+ "c3": {
+  "capital_rupees": 100000.0,
+  "current": {
+   "lots": 2,
+   "halt": 10.0,
+   "orders": 20
+  },
+  "span": [
+   "2018-01-01",
+   "2024-08-23",
+   1635
+  ],
+  "rows": [
+   {
+    "limit": "lots",
+    "value": 1,
+    "is_current": false,
+    "allowed": 2949,
+    "skipped": 30620,
+    "share_allowed": 0.08784890821889244,
+    "net_rupees": -2150393.0,
+    "net_r": -702.8,
+    "max_drawdown_rupees": 2168973.0,
+    "sessions_halted": 39,
+    "skipped_by": {
+     "open_lots": 30138,
+     "drawdown_halt": 482,
+     "orders_day": 0
+    }
+   },
+   {
+    "limit": "lots",
+    "value": 2,
+    "is_current": true,
+    "allowed": 5400,
+    "skipped": 28169,
+    "share_allowed": 0.16086270070600853,
+    "net_rupees": -4076234.0,
+    "net_r": -1295.9,
+    "max_drawdown_rupees": 4095628.0,
+    "sessions_halted": 145,
+    "skipped_by": {
+     "open_lots": 26436,
+     "drawdown_halt": 1733,
+     "orders_day": 0
+    }
+   },
+   {
+    "limit": "lots",
+    "value": 3,
+    "is_current": false,
+    "allowed": 7756,
+    "skipped": 25813,
+    "share_allowed": 0.23104650123625964,
+    "net_rupees": -5689775.0,
+    "net_r": -1842.9,
+    "max_drawdown_rupees": 5718658.0,
+    "sessions_halted": 198,
+    "skipped_by": {
+     "open_lots": 23397,
+     "drawdown_halt": 2416,
+     "orders_day": 0
+    }
+   },
+   {
+    "limit": "lots",
+    "value": 5,
+    "is_current": false,
+    "allowed": 11779,
+    "skipped": 21790,
+    "share_allowed": 0.350889213262236,
+    "net_rupees": -8283530.0,
+    "net_r": -2764.4,
+    "max_drawdown_rupees": 8327425.0,
+    "sessions_halted": 291,
+    "skipped_by": {
+     "open_lots": 18410,
+     "drawdown_halt": 3346,
+     "orders_day": 34
+    }
+   },
+   {
+    "limit": "lots",
+    "value": "none",
+    "is_current": false,
+    "allowed": 25336,
+    "skipped": 8233,
+    "share_allowed": 0.7547439602013762,
+    "net_rupees": -17276800.0,
+    "net_r": -5568.0,
+    "max_drawdown_rupees": 17371527.0,
+    "sessions_halted": 410,
+    "skipped_by": {
+     "open_lots": 0,
+     "drawdown_halt": 4163,
+     "orders_day": 4070
+    }
+   },
+   {
+    "limit": "halt",
+    "value": 5.0,
+    "is_current": false,
+    "allowed": 4889,
+    "skipped": 28680,
+    "share_allowed": 0.14564032291697698,
+    "net_rupees": -3821540.0,
+    "net_r": -1149.4,
+    "max_drawdown_rupees": 3839043.0,
+    "sessions_halted": 339,
+    "skipped_by": {
+     "open_lots": 24558,
+     "drawdown_halt": 4122,
+     "orders_day": 0
+    }
+   },
+   {
+    "limit": "halt",
+    "value": 10.0,
+    "is_current": true,
+    "allowed": 5400,
+    "skipped": 28169,
+    "share_allowed": 0.16086270070600853,
+    "net_rupees": -4076234.0,
+    "net_r": -1295.9,
+    "max_drawdown_rupees": 4095628.0,
+    "sessions_halted": 145,
+    "skipped_by": {
+     "open_lots": 26436,
+     "drawdown_halt": 1733,
+     "orders_day": 0
+    }
+   },
+   {
+    "limit": "halt",
+    "value": 20.0,
+    "is_current": false,
+    "allowed": 5746,
+    "skipped": 27823,
+    "share_allowed": 0.1711698293068009,
+    "net_rupees": -4290087.0,
+    "net_r": -1416.9,
+    "max_drawdown_rupees": 4309481.0,
+    "sessions_halted": 26,
+    "skipped_by": {
+     "open_lots": 27551,
+     "drawdown_halt": 272,
+     "orders_day": 0
+    }
+   },
+   {
+    "limit": "halt",
+    "value": "none",
+    "is_current": false,
+    "allowed": 5808,
+    "skipped": 27761,
+    "share_allowed": 0.17301677142601804,
+    "net_rupees": -4354985.0,
+    "net_r": -1431.8,
+    "max_drawdown_rupees": 4374379.0,
+    "sessions_halted": 0,
+    "skipped_by": {
+     "open_lots": 27761,
+     "drawdown_halt": 0,
+     "orders_day": 0
+    }
+   },
+   {
+    "limit": "orders",
+    "value": 10,
+    "is_current": false,
+    "allowed": 5382,
+    "skipped": 28187,
+    "share_allowed": 0.16032649170365515,
+    "net_rupees": -4073409.0,
+    "net_r": -1296.8,
+    "max_drawdown_rupees": 4092803.0,
+    "sessions_halted": 145,
+    "skipped_by": {
+     "open_lots": 26415,
+     "drawdown_halt": 1733,
+     "orders_day": 39
+    }
+   },
+   {
+    "limit": "orders",
+    "value": 20,
+    "is_current": true,
+    "allowed": 5400,
+    "skipped": 28169,
+    "share_allowed": 0.16086270070600853,
+    "net_rupees": -4076234.0,
+    "net_r": -1295.9,
+    "max_drawdown_rupees": 4095628.0,
+    "sessions_halted": 145,
+    "skipped_by": {
+     "open_lots": 26436,
+     "drawdown_halt": 1733,
+     "orders_day": 0
+    }
+   },
+   {
+    "limit": "orders",
+    "value": 40,
+    "is_current": false,
+    "allowed": 5400,
+    "skipped": 28169,
+    "share_allowed": 0.16086270070600853,
+    "net_rupees": -4076234.0,
+    "net_r": -1295.9,
+    "max_drawdown_rupees": 4095628.0,
+    "sessions_halted": 145,
+    "skipped_by": {
+     "open_lots": 26436,
+     "drawdown_halt": 1733,
+     "orders_day": 0
+    }
+   },
+   {
+    "limit": "orders",
+    "value": "none",
+    "is_current": false,
+    "allowed": 5400,
+    "skipped": 28169,
+    "share_allowed": 0.16086270070600853,
+    "net_rupees": -4076234.0,
+    "net_r": -1295.9,
+    "max_drawdown_rupees": 4095628.0,
+    "sessions_halted": 145,
+    "skipped_by": {
+     "open_lots": 26436,
+     "drawdown_halt": 1733,
+     "orders_day": 0
+    }
+   }
+  ],
+  "no_limit": {
+   "allowed": 33569,
+   "skipped": 0,
+   "share_allowed": 1.0,
+   "net_rupees": -21106002.0,
+   "net_r": -7111.0,
+   "max_drawdown_rupees": 21332409.0,
+   "sessions_halted": 0,
+   "skipped_by": {
+    "open_lots": 0,
+    "drawdown_halt": 0,
+    "orders_day": 0
+   }
+  },
+  "assumption": "closed trades only; the drawdown halt is measured from the session's own peak and re-arms at the next session start; one lot per trade at the stored net rupees"
+ }
+}

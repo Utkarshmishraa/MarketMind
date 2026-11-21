@@ -1,0 +1,26 @@
+{
+ "id": "T-4336 c2: the family ladder's CUSUM (risk.yaml family_ladder: min_sessions 10, drift_r 0.2, cusum_h 7) on the session results of the system backtest",
+ "written": "2026-11-21 night, BEFORE any CUSUM was run on these series (only the stored trades' session counts were looked at)",
+ "label": "RESEARCH ONLY. A simulation on read-only stored trades. Nothing changes a live rule, setting or demotion; a better cell is only a PROPOSAL for the lead's separate commit",
+ "module": "backtest.tools.calibration_cusum (tests core/backtest/tests/test_t4336_calibration_cusum.py); the CUSUM itself is shared.contracts.cusum.cusum_breach, the one function the ladder runs",
+ "question": "The ladder demotes an approved family when its forward session mean net R falls (a one-sided CUSUM against a drift of -drift_r). Its comment says it was tuned on simulated noise only (session sd 0.3 R). With the session noise, tails and runs of the real backtest, how often does it demote a break-even family by mistake, and how fast does it catch a -0.2 R family?",
+ "data": {
+  "series": "per-session mean net R (net_rupees / risk_rupees over the session's trades) of the stored MODELLED INTRADAY_44EMA_PULLBACK trades (the one family with 2,000 sessions of stored results). The family's own mean is removed (residuals), so the in-control and out-of-control means are set exactly by the study, not inherited from a family that loses on the whole; the residuals keep the real session noise, skew and autocorrelation",
+  "split": "backtest.splits.embargoed_split development sessions only (the pinned holdout is never read): selection span 2018-01-01 .. 2021-12-31, confirmation span 2022-01-04 .. development end"
+ },
+ "simulation": {
+  "in_control": "mean 0 R (break-even): residuals resampled in blocks of 5 sessions (stationary block bootstrap, keeps runs), length 60 sessions; the share of 4,000 runs that breach is the false-demotion rate over 60 sessions",
+  "out_of_control": "mean -0.2 R: the same resampling, length 30 sessions; the share that breach within 30 sessions is the detection rate, and the median session of the breach is the delay",
+  "seed": 4336,
+  "grid": {"cusum_h": [3.0, 4.0, 5.0, 7.0, 9.0, 12.0], "drift_r": [0.1, 0.2, 0.3], "min_sessions": 10},
+  "current": {"cusum_h": 7.0, "drift_r": 0.2, "min_sessions": 10}
+ },
+ "targets": {"false_demotion_60_sessions_max": 0.10, "detection_30_sessions_min": 0.70, "note": "the ladder's own stated aim (quant review 24 Oct 2026 #9: tighten fast, loosen slowly) read as numbers; a demotion only holds a family, the owner's approval is untouched"},
+ "decision_rule": {
+  "KEPT": "the current cell meets both targets on the selection span AND on the confirmation span: studied, no better value needed, current kept",
+  "CHANGE_PROPOSED": "the current cell misses a target on either span, and at least one other grid cell meets both targets on both spans: the one closest to the current (smallest |h-7|/7 + |drift-0.2|/0.2) is proposed",
+  "INSUFFICIENT": "no cell meets both targets on both spans: the targets cannot be met at the real session noise with this rule; needs a different rule or longer series, not a finding about the value",
+  "FLAT": "not used"
+ },
+ "tries": "every grid cell (18) is one try, written to the trial ledger with ticket T-4336"
+}
