@@ -15,6 +15,7 @@ from shared.contracts import kite_session
 from shared.contracts.kite_session import BOOK, book_account
 from shared.contracts.money import rupees
 from shared.contracts.session_date import IST
+from shared.observability.packed_read import packed_dicts
 from trades import fills_basis, gtt_plan, hedges, keep_gains, position_state, target_extension, trade_advice
 from trades.live_ticks import price_time_words, session_close_words
 from trades.personal_config import (
@@ -73,9 +74,9 @@ class ViewsMixin:
         now = now or datetime.now(timezone.utc)
         today = now.astimezone(IST).date().isoformat()
         with self.repo.connect() as conn:
-            rows = conn.execute("SELECT payload FROM personal_positions WHERE status='OPEN' OR "
+            rows = packed_dicts(conn, "SELECT payload FROM personal_positions WHERE status='OPEN' OR "
                                 "substr(closed_at,1,10) >= ? ORDER BY first_seen", (
-                                    (now.astimezone(IST).date() - timedelta(days=1)).isoformat(),)).fetchall()
+                                    (now.astimezone(IST).date() - timedelta(days=1)).isoformat(),))
             records = self._records_today(conn, today)
             payloads = trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in rows])
         carried_today = {r["position_key"] for r in records if r.get("carried")}
@@ -616,7 +617,7 @@ class ViewsMixin:
                 if self._hist_cache and self._hist_cache[0] == key:
                     return self._hist_cache[1]
                 rows = trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in
-                                                   conn.execute("SELECT payload FROM personal_positions").fetchall()])
+                                                   packed_dicts(conn, "SELECT payload FROM personal_positions")])
         except Exception:   # noqa: BLE001 - an own-data hint; unknown means it is omitted
             return None
         by_day: dict[str, list[dict]] = {}

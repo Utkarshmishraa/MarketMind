@@ -77,6 +77,7 @@ import shared.session
 from shared.contracts import history_gaps
 from shared.contracts.kite_history import (HISTORY_COMPLETE_GRACE_SECONDS, bar_step, candle_readjusted,  # T-2995: one grid
                                           last_bar_open, naive_ist, session_grid_check)
+from shared.observability.packed_read import packed_rows
 
 _log = logging.getLogger(__name__)
 
@@ -522,17 +523,19 @@ class DiskStore:
         with self._connect() as conn:
             if self.bytes is None:      # a direct call on a new file (load_async prepares on the writer first)
                 self._ready(conn)
-            rows = conn.execute("SELECT day, lo, hi, settled, fetched_at, candles FROM history_days WHERE token = ? "
-                                "AND interval = ? AND oi = ? AND day BETWEEN ? AND ?",
-                                (token, interval, oi, first.isoformat(), last.isoformat())).fetchall()
-            asked = conn.execute("SELECT day, state, asked_at FROM history_asked WHERE token = ? AND interval = ? AND "
-                                 "oi = ? AND day BETWEEN ? AND ?",
-                                 (token, interval, oi, first.isoformat(), last.isoformat())).fetchall()
+            # T-4303: each read in ONE SQLite step (a row at a time waits for an interpreter turn each beside busy threads);
+            # the compressed candles are a BLOB, which JSON cannot carry: they travel as hex text and are decoded here
+            rows = packed_rows(conn, "SELECT day, lo, hi, settled, fetched_at, hex(candles) FROM history_days WHERE token = ? "
+                               "AND interval = ? AND oi = ? AND day BETWEEN ? AND ?",
+                               (token, interval, oi, first.isoformat(), last.isoformat()), 6)
+            asked = packed_rows(conn, "SELECT day, state, asked_at FROM history_asked WHERE token = ? AND interval = ? AND "
+                                "oi = ? AND day BETWEEN ? AND ?",
+                                (token, interval, oi, first.isoformat(), last.isoformat()), 3)
         out = {}
         for day, lo, hi, settled, fetched_at, blob in rows:
             out[date.fromisoformat(day)] = Piece(datetime.fromisoformat(lo), datetime.fromisoformat(hi),
                                                  datetime.fromisoformat(settled), float(fetched_at),
-                                                 json.loads(zlib.decompress(blob)))
+                                                 json.loads(zlib.decompress(bytes.fromhex(blob))))
         for day, state, asked_at in asked:    # owner 16 Nov 2026: a final day Kite had nothing for, never asked again
             d = date.fromisoformat(day)
             if d in out:

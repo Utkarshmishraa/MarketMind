@@ -11,6 +11,7 @@ import sqlite3
 from datetime import date, datetime, timezone
 from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.session_date import IST
+from shared.observability.packed_read import packed_dicts
 from trades import awareness, expiry_settlement, fills_basis, gtt_plan, trade_advice
 from trades.personal_config import close_kind_of, contract_expired, position_key, retired_event_types, SOURCE
 from trades.personal_rules import (_parse, _superseded_carry_close, closed_r, entry_stop_of, exit_slip, no_stop_reason_of)
@@ -105,7 +106,7 @@ class ClosedMixin:
         costs_cfg = self._costs_cfg()
         costs_for = None
         with self.repo.connect() as conn:
-            rows = conn.execute("SELECT payload FROM personal_positions WHERE status='CLOSED'").fetchall()
+            rows = packed_dicts(conn, "SELECT payload FROM personal_positions WHERE status='CLOSED'")   # T-4303: one step
         records = [json.loads(r["payload"]) for r in rows]
         # T-405 (legacy rows written before the fix and not yet repaired, T-407): an earlier session's record closed
         # with no fills on the day a carried leg record of that day exists is the same position; listing both counted

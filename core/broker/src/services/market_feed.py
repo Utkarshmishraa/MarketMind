@@ -17,6 +17,7 @@ import time
 from datetime import datetime, timezone
 
 from src.core.numbers import finite_or
+from shared.observability.packed_read import packed_tuples
 from src.services.wealth_db import connect_db as _shared_connect_db
 from src.services.wealth_db import db_path as _shared_db_path
 
@@ -94,13 +95,14 @@ def _hydrate_state_from_db(limit: int = 500) -> bool:
     try:
         conn = _connect_db(timeout=3)
         try:
-            rows = conn.execute(
-                "SELECT payload_json FROM news_history "
+            # T-4303: up to 500 stored headlines in ONE SQLite step (a row at a time waits for an interpreter turn each)
+            rows = packed_tuples(
+                conn, "SELECT payload_json FROM news_history "
                 "WHERE captured_at >= strftime('%Y-%m-%dT%H:%M:%fZ', datetime('now', '-72 hours')) "
-                "ORDER BY captured_at DESC, id DESC LIMIT ?", (limit,)).fetchall()
+                "ORDER BY captured_at DESC, id DESC LIMIT ?", (limit,))
             if not rows:
-                rows = conn.execute("SELECT payload_json FROM news_history ORDER BY captured_at DESC, id DESC LIMIT ?",
-                                    (min(limit, 100),)).fetchall()
+                rows = packed_tuples(conn, "SELECT payload_json FROM news_history ORDER BY captured_at DESC, id DESC LIMIT ?",
+                                     (min(limit, 100),))
         finally:
             conn.close()
     except Exception:

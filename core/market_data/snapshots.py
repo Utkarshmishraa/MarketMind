@@ -25,6 +25,7 @@ from market_data.domain.chain_view import kite_time
 from market_data.final_chains import prepare_final_chains
 from market_data.options import IST
 from shared.observability.incidents import IncidentLog
+from shared.observability.packed_read import packed_rows
 from shared.observability.sqlite_pool import pooled_connection
 
 log = logging.getLogger(__name__)
@@ -343,11 +344,11 @@ class SnapshotStore:
         a recorded snapshot (a later backfill from a real source) is not a gap any more and is left out."""
         lo, hi = day_range(day)
         with self.connect() as conn:
-            rows = conn.execute(
+            rows = packed_rows(conn,   # T-4303: every read below fetches its rows in ONE SQLite step (shared.observability.packed_read)
                 "SELECT g.captured_at, g.reason FROM snapshot_gaps g WHERE g.captured_at >= ? AND g.captured_at < ? "
                 "AND NOT EXISTS (SELECT 1 FROM chain_snapshots s WHERE s.captured_at = g.captured_at) "
                 "AND NOT EXISTS (SELECT 1 FROM index_snapshots i WHERE i.captured_at = g.captured_at) "
-                "ORDER BY g.captured_at", (lo, hi)).fetchall()
+                "ORDER BY g.captured_at", (lo, hi), 2)
         return [{"time": at[11:16], "timestamp": at, "reason": reason} for at, reason in rows]
 
     def last_recorded(self, day: str) -> datetime | None:
@@ -376,9 +377,8 @@ class SnapshotStore:
             if not header:
                 return None
             sid, day, captured_at, atm = header
-            rows = conn.execute(
-                "SELECT strike, side, oi, oi_change FROM chain_rows WHERE snapshot_id = ? ORDER BY strike, side",
-                (sid,)).fetchall()
+            rows = packed_rows(conn,
+                "SELECT strike, side, oi, oi_change FROM chain_rows WHERE snapshot_id = ? ORDER BY strike, side", (sid,), 4)
         strikes: dict[float, dict] = {}
         for strike, side, oi, oi_change in rows:
             row = strikes.setdefault(strike, {"strike": strike})
@@ -497,7 +497,7 @@ class SnapshotStore:
                                  " AND expiry = ? ORDER BY captured_at, id LIMIT 1", (symbol, lo, hi, str(chosen))).fetchone()
             if not first:
                 return ()
-            ks = sorted(k for (k,) in conn.execute("SELECT DISTINCT strike FROM chain_rows WHERE snapshot_id = ?", (first[0],)))
+            ks = sorted(k for (k,) in packed_rows(conn, "SELECT DISTINCT strike FROM chain_rows WHERE snapshot_id = ?", (first[0],), 1))
             if len(ks) < 2 or first[1] is None:
                 return tuple(ks)
             # the inner half of the first snapshot's own recorded window (ATM +-20 recorded -> +-10 summed), so the price can
@@ -511,7 +511,7 @@ class SnapshotStore:
         def run(conn, strikes, chosen, args, newer=""):
             if not strikes:
                 return []
-            rows = conn.execute(sql(strikes, newer), (*(strikes * 5), *args)).fetchall()
+            rows = packed_rows(conn, sql(strikes, newer), (*(strikes * 5), *args), 7)
             span = {"sum_low": strikes[0], "sum_high": strikes[-1], "sum_strikes": len(strikes)}
             out = []
             for at, spot, ce, pe, seen, ce_chg, pe_chg in rows:
@@ -588,10 +588,10 @@ class SnapshotStore:
         symbol = symbol.upper()
 
         def read(conn, day):
-            rows = conn.execute(
+            rows = packed_rows(conn,
                 "SELECT id, captured_at, spot, atm, expiry, source FROM chain_snapshots "
                 "WHERE symbol = ? AND captured_at >= ? AND captured_at < ? ORDER BY captured_at, id",
-                (symbol, *day_range(day))).fetchall()
+                (symbol, *day_range(day)), 6)
             out = [{"id": i, "at": at, "spot": spot, "atm": atm, "expiry": exp, "source": src}
                    for i, at, spot, atm, exp, src in rows]
             return out, len(out)
@@ -658,9 +658,9 @@ class SnapshotStore:
                 where.append("r.strike BETWEEN ? AND ?")
                 args += list(strikes)
             got: dict[int, dict] = {}
-            for sid, side, oi, volume in conn.execute(
-                    "SELECT s.id, r.side, SUM(r.oi), SUM(r.volume) FROM chain_rows r JOIN chain_snapshots s "
-                    "ON s.id = r.snapshot_id WHERE " + " AND ".join(where) + " GROUP BY s.id, r.side", args):
+            for sid, side, oi, volume in packed_rows(
+                    conn, "SELECT s.id, r.side, SUM(r.oi), SUM(r.volume) FROM chain_rows r JOIN chain_snapshots s "
+                    "ON s.id = r.snapshot_id WHERE " + " AND ".join(where) + " GROUP BY s.id, r.side", args, 4):
                 row = got.setdefault(sid, {"ce_oi": None, "pe_oi": None, "ce_vol": None, "pe_vol": None})
                 row[f"{side.lower()}_oi"], row[f"{side.lower()}_vol"] = oi, volume
             return {sid: row for sid, row in got.items() if row["ce_oi"] is not None and row["pe_oi"] is not None}
@@ -704,9 +704,10 @@ class SnapshotStore:
             where.append("r.strike BETWEEN ? AND ?")
             args += list(strikes)
         out: dict[int, dict] = {}
-        cur = conn.execute(
-            "SELECT s.id, r.strike, r.side, r.ltp, r.bid, r.ask, r.oi, r.oi_change, r.volume, r.iv FROM chain_rows r "
-            "JOIN chain_snapshots s ON s.id = r.snapshot_id WHERE " + " AND ".join(where), args)
+        # T-4303: ~30,000 option rows per index and day: ONE SQLite step (a row at a time waited for an interpreter turn each)
+        cur = packed_rows(
+            conn, "SELECT s.id, r.strike, r.side, r.ltp, r.bid, r.ask, r.oi, r.oi_change, r.volume, r.iv FROM chain_rows r "
+            "JOIN chain_snapshots s ON s.id = r.snapshot_id WHERE " + " AND ".join(where), args, 10)
         for sid, strike, side, ltp, bid, ask, oi, oi_chg, volume, iv in cur:
             out.setdefault(sid, {}).setdefault(strike, {})[side] = {
                 "ltp": ltp, "bid": bid, "ask": ask, "oi": oi, "oi_chg": oi_chg, "volume": volume, "iv": iv}

@@ -39,6 +39,7 @@ from shared.contracts.numeric import parse_number
 from shared.session import IST, SYSTEM_CLOCK
 from trades import awareness, behaviour_notices
 from shared.contracts.money import rupees
+from shared.observability.packed_read import packed_tuples
 
 log = logging.getLogger("trades.personal_trades")   # the tracker's one logger (shared.observability configures it)
 
@@ -253,8 +254,8 @@ class DayScore:
     def _events_today(self, day: date, position_ids: set[str]) -> list[dict]:
         start = datetime.combine(day, datetime.min.time(), IST).astimezone(timezone.utc).isoformat()
         with self.tracker.repo.connect() as conn:
-            rows = conn.execute("SELECT type, at, position_id, payload FROM personal_events WHERE at >= ? ORDER BY at",
-                                (start,)).fetchall()
+            rows = packed_tuples(conn, "SELECT type, at, position_id, payload FROM personal_events WHERE at >= ? ORDER BY at",
+                                 (start,))   # T-4303: one SQLite step, not a turn per event
         out = []
         for type_, at, pid, payload in rows:
             if pid in position_ids:
