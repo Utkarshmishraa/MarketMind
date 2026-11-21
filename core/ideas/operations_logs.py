@@ -26,6 +26,7 @@ from typing import Any, Callable
 
 from shared.observability.client import sanitize
 from shared.observability.levels import OWNER_LEVELS, at_least, owner_level   # T-3807: the one INFO/WARN/ALERT map
+from shared.observability.packed_read import packed_rows
 from shared.observability.redact import redact_text
 
 from ideas.clock import IST
@@ -147,12 +148,12 @@ def _redacted(value: Any) -> Any:
 
 def fetch_raw(conn, start: datetime, end: datetime, limit: int) -> list:
     """The stored payloads of the window, newest first, at most ``limit``: the only SQL of the Logs read."""
-    return conn.execute(
+    return packed_rows(conn,   # T-4303: one step, not one interpreter turn per stored row (up to SCAN_MAX)
         "SELECT payload FROM operational_events WHERE timestamp >= ? AND timestamp < ?"
         f" AND event NOT IN ({','.join('?' * len(_SKIP_EVENTS))})"
         " AND (event <> 'http_request' OR CAST(json_extract(payload,'$.data.status') AS INTEGER) >= 500)"
         " ORDER BY timestamp DESC LIMIT ?",
-        (start.isoformat(), end.isoformat(), *_SKIP_EVENTS, limit)).fetchall()
+        (start.isoformat(), end.isoformat(), *_SKIP_EVENTS, limit), 1)
 
 
 class StoredRow(dict):

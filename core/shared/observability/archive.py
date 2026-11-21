@@ -19,6 +19,7 @@ import gzip
 import json
 import os
 import re
+import time
 import zlib
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -74,7 +75,7 @@ def _read_keys(path: Path, key: str) -> set[str] | None:
 
 
 def archive_table_days(connect, table: str, ts_col: str, key_col: str, keep_days: int, root: Path, prefix: str,
-                       now: datetime | None = None, delete_connect=None, before_delete=None) -> dict:
+                       now: datetime | None = None, delete_connect=None, before_delete=None, batch_commit=False) -> dict:
     """Archive then delete every complete UTC day older than `keep_days` of `table`.
 
     `connect` returns a context-managed sqlite3 connection (Repository.connect); `delete_connect` (default: connect)
@@ -83,7 +84,12 @@ def archive_table_days(connect, table: str, ts_col: str, key_col: str, keep_days
     'errors': [...]}; on any error for a day that day is left untouched and the others continue.
 
     T-489: `before_delete(conn, keys)` runs on the delete connection, in the same transaction, just before each
-    DELETE of exactly those keys (the one-minute fold of Operations events)."""
+    DELETE of exactly those keys (the one-minute fold of Operations events).
+
+    T-4303: ``batch_commit`` commits after every chunk of DELETE_CHUNK keys (the fold and its delete stay one transaction
+    per chunk) and pauses DELETE_PAUSE_S between chunks, so the telemetry writer's flush gets the write lock between them.
+    A whole day in ONE transaction held it for seconds (live 21 Nov 06:13: 'flush took 4.0 s ... in write yes'). Default off:
+    the evidence prune lifts its no-delete trigger inside its one transaction and must stay atomic."""
     now = now or datetime.now(timezone.utc)
     cutoff = (now - timedelta(days=int(keep_days))).date().isoformat()   # days strictly before this are complete
     out = {'cutoff_day': cutoff, 'days': {}, 'archived_rows': 0, 'pruned_rows': 0, 'errors': []}
@@ -96,7 +102,7 @@ def archive_table_days(connect, table: str, ts_col: str, key_col: str, keep_days
             continue
         try:
             result = _archive_one_day(connect, table, ts_col, key_col, day, Path(root), prefix, delete_connect or connect,
-                                      before_delete)
+                                      before_delete, batch_commit)
         except Exception as exc:   # never prune after a failure; report and carry on with the other days
             out['errors'].append(f'{table} {day}: {type(exc).__name__}: {exc}')
             continue
@@ -119,7 +125,14 @@ def _portable(value):
     return value
 
 
-def _archive_one_day(connect, table, ts_col, key_col, day, root, prefix, delete_connect=None, before_delete=None) -> dict:
+DELETE_CHUNK = 500
+# T-4303: the pause between committed chunks (a throttle off the hot path, not a wait for a result): SQLite's busy handler
+# polls with a back-off, so a writer waiting for the lock would otherwise lose to the next chunk's immediate re-lock.
+DELETE_PAUSE_S = 0.02
+
+
+def _archive_one_day(connect, table, ts_col, key_col, day, root, prefix, delete_connect=None, before_delete=None,
+                     batch_commit=False) -> dict:
     nxt = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
     folder = month_dir(root, day)
     folder.mkdir(parents=True, exist_ok=True)
@@ -153,12 +166,16 @@ def _archive_one_day(connect, table, ts_col, key_col, day, root, prefix, delete_
     deletable = [str(r[key_col]) for r in rows]
     pruned = 0
     with (delete_connect or connect)() as conn:
-        for i in range(0, len(deletable), 500):
-            chunk = deletable[i:i + 500]
+        for i in range(0, len(deletable), DELETE_CHUNK):
+            chunk = deletable[i:i + DELETE_CHUNK]
             if before_delete is not None:
                 before_delete(conn, chunk)
             cur = conn.execute(f'DELETE FROM {table} WHERE {key_col} IN ({",".join("?" * len(chunk))})', chunk)
             pruned += cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
+            if batch_commit:
+                conn.commit()
+                if i + DELETE_CHUNK < len(deletable) and DELETE_PAUSE_S:
+                    time.sleep(DELETE_PAUSE_S)
     return {'archived': len(fresh), 'already_archived': len(rows) - len(fresh), 'pruned': pruned,
             'file': str(written) if written else None}
 
@@ -172,8 +189,8 @@ def archive_operations(repository, root: Path, events_days: int, reports_days: i
     verified daily ops-events file holds it (the T-251 rule)."""
     from shared.observability.ops_minutes import fold_rows
     ev = archive_table_days(repository.connect, 'operational_events', 'timestamp', 'event_id', events_days, root,
-                            'ops-events', now, before_delete=fold_rows)
+                            'ops-events', now, before_delete=fold_rows, batch_commit=True)
     rp = archive_table_days(repository.connect, 'operational_reports', 'captured_at', 'captured_at', reports_days,
-                            root, 'ops-reports', now)
+                            root, 'ops-reports', now, batch_commit=True)
     return {'events': ev, 'reports': rp, 'errors': ev['errors'] + rp['errors']}
 

@@ -34,6 +34,7 @@ from typing import Any, Iterable, Mapping
 
 from shared.contracts.money import rupees
 from shared.contracts.numeric import to_float
+from shared.observability.packed_read import packed_rows
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
@@ -261,7 +262,11 @@ def read_rows(path: Path) -> list[dict]:
     with ledger.read() as conn:
         if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='idea_outcome_records'").fetchone():
             return []
-        return [dict(r) for r in conn.execute(f"SELECT {', '.join(COLUMNS)} FROM idea_outcome_records")]
+        # T-4303 / T-3589: one SQLite step, not one interpreter turn per row (shared.observability.packed_read: on a copy of the
+        # live ledger this read took 0.04 s alone and 17.7 s beside one busy thread, which is how a monitor build's
+        # 'stamp ideas' step took 0.04 s on one refresh and 3.1 s on the next)
+        return [dict(zip(COLUMNS, r)) for r in packed_rows(
+            conn, f"SELECT {', '.join(COLUMNS)} FROM idea_outcome_records", (), len(COLUMNS))]
 
 
 def table(path: str | Path) -> dict | None:

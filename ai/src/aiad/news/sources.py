@@ -278,9 +278,37 @@ _CHANNELS = [
 ]
 
 
+# T-4289 (News > World, 20 Nov: "India effect - 86 stories" of 120, among them "Greene Blames Loose BOE Policy", "British
+# Pound to Euro Forecast" and a US IPO): a channel word such as trade, steel, fed or technology is in nearly every global
+# story, so the tag told nothing. A channel is now claimed only when the story's own headline or lede STATES the link: an
+# Indian name (the country, the rupee, an index, the central bank, the market regulator, a traded Indian company).
+_INDIA_TERMS = (r"india|indian|indians|rupee|inr|nifty|sensex|bse|nse|rbi|sebi|irdai|pfrda|mumbai|delhi|new delhi|"
+                r"dalal street|gift city|union budget|sitharaman|modi|niti aayog|fiis?|fpis?|dii|diis")
+# the keyword map also tags global benchmarks and commodities ("brent", "copper", "nasdaq", "fed"): not Indian names
+_GLOBAL_TICKERS = frozenset({"DJI", "SPX", "NDX", "VIX", "BRENT", "WTI", "XAUUSD", "XAGUSD", "COPPER", "DXY"})
+_INDIA_NAME_MIN = 5          # shorter company aliases ("lt", "sbi") are too common as words to count as a stated link
+_india_link_cache: dict = {}
+
+
+def _india_link() -> re.Pattern:
+    """The whole-word pattern of an Indian reference: the fixed terms plus the traded Indian companies' names (the
+    universe's keyword map; the other entities' names it carries have no ticker and are left out)."""
+    keywords = _universe()[0]
+    ambiguous = set(_universe()[2])
+    names = tuple(sorted({k for k, ticker in keywords if ticker and ticker not in _GLOBAL_TICKERS
+                          and len(k) >= _INDIA_NAME_MIN and k not in ambiguous}))
+    cached = _india_link_cache.get("value")
+    if cached is None or cached[0] != names:
+        pattern = _words(_INDIA_TERMS + ("|" + "|".join(re.escape(n) for n in names) if names else ""))
+        _india_link_cache["value"] = cached = (names, pattern)
+    return cached[1]
+
+
 # Conditional transmission channels, not claimed causes or trade signals (moved from server news_context.py).
 def india_channels(title, description=''):
     text = re.sub(r"\s+", " ", f"{title} {description}".lower())
+    if not _india_link().search(text):
+        return []   # T-4289: no stated Indian link, no India effect
 
     def named(pattern: re.Pattern, channel: str) -> bool:
         if pattern.search(text):
