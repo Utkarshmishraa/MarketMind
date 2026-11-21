@@ -7,7 +7,13 @@ exited idea's orders, passes each through its Guard (kill switch, duplicate, day
 simulated response and stores request + response in one INSERT, one plain log line per order. Nothing here sends
 anything: no HTTP client, no Kite client (trades/tests/test_t4130_dry_run_orders.py). ``day_view`` and ``summary`` are
 the read API's bodies: the day's orders and how they would have gone (fills, slippage against the planned price, P&L),
-labelled SIMULATED, like the paper log's daily performance."""
+labelled SIMULATED, like the paper log's daily performance.
+
+Stage 0 of D-015 (owner 21 Nov 2026: approved, stage 0 only): every order also gets its pre-trade verdict (the checks of
+trades/order_controls.py, the risk engine of trades/risk_engine.py, the rate planner of trades/order_rate.py), stored beside
+the request as ``pre_trade`` in the response body; a failed check refuses the order (REFUSED, the request is kept). The
+risk state each entry is judged on is read from this book AS OF the order's send time (a later exit never counts).
+``reconcile_day`` runs the reconciliation plan (trades/order_reconcile.py) on the dry-run record only."""
 from __future__ import annotations
 
 import json
@@ -16,6 +22,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Iterable
 
 from trades import dry_run_orders as dro
+from trades import order_controls, order_rate, order_reconcile, risk_engine
 
 log = logging.getLogger("trades.personal_trades")   # the tracker's one logger (shared.observability configures it)
 
@@ -100,9 +107,12 @@ def _refuse_all(conn, session: str, rows: Iterable[dict], code: str, now: dateti
 
 
 def run_session(repo, session: str, rows: list[dict], cfg: dict | None, slippage: dro.Slippage,
-                now: Callable[[], datetime] = _now) -> dict:
+                now: Callable[[], datetime] = _now, *, limits: dict | None = None, freeze: dict | None = None,
+                schedule=None) -> dict:
     """Build, check, simulate and store every new order of one session's paper rows. Idempotent: an idea's leg that
-    already has its order is a DUPLICATE (not stored again). Returns {session, built, refused, items}."""
+    already has its order is a DUPLICATE (not stored again). ``limits`` (risk_engine.build_limits) and ``freeze``
+    (order_controls.load_freeze_limits) are the pre-trade inputs: none given = nothing is let through (fail closed).
+    Returns {session, built, refused, items}."""
     stamp = now()
     live_rows = [r for r in rows if str(r.get("provenance") or "LIVE") == "LIVE" and r.get("idea_id")]
     with repo.connect() as conn:
@@ -115,7 +125,11 @@ def run_session(repo, session: str, rows: list[dict], cfg: dict | None, slippage
         entries = [r for r in done.values() if r["leg"] == dro.ENTRY]
         guard = dro.Guard(cfg, set(done), len(entries),
                           sum(_value(r) for r in entries),
-                          [dro._at(r["send_at"]) for r in done.values() if dro._at(r["send_at"])])
+                          [dro._at(r["send_at"]) for r in done.values() if dro._at(r["send_at"])],
+                          fingerprints={dro.request_fingerprint(json.loads(r["request_json"] or "{}")) for r in entries},
+                          controls=_controls(conn, session, cfg, limits, freeze or {}, schedule),
+                          own_rate={"per_minute": limits["own_orders_per_minute"], "per_day": limits["own_orders_per_day"]}
+                          if limits else None)
         items = []
         plans = []
         for row in live_rows:
@@ -153,8 +167,10 @@ def _one(conn, intent: dict, guard: dro.Guard, slippage: dro.Slippage, tick: flo
     refusal, send_at = guard.check(intent)
     if refusal == dro.DUPLICATE:
         return {"idea_id": intent["idea_id"], "leg": intent["leg"], "duplicate": True}
+    verdict = guard.last_verdict
     if refusal:
-        if _insert(conn, intent, REFUSED, refusal, None, None, stamp):
+        body = {"label": dro.LABEL, "mode": dro.MODE, "pre_trade": verdict} if verdict else None
+        if _insert(conn, intent, REFUSED, refusal, None, body, stamp):
             log.info("%s", dro.plain_line(intent, None, refusal))
         return {"idea_id": intent["idea_id"], "leg": intent["leg"], "refused": refusal}
     timed = {**intent, "send_at": send_at}
@@ -165,11 +181,67 @@ def _one(conn, intent: dict, guard: dro.Guard, slippage: dro.Slippage, tick: flo
         if seen is not None and seen["at"] < send_at:
             seen = {**seen, "at": send_at}     # a paced order cannot fill before it is sent
         response = dro.simulated_response(timed, dro.fill_of(timed, seen, slippage, tick))
+    response = {**response, "pre_trade": verdict}
     _insert(conn, intent, SIMULATED, None, send_at, response, stamp)
     log.info("%s", dro.plain_line(timed, response, None))
     order = response.get("order") or {}
     return {"idea_id": intent["idea_id"], "leg": intent["leg"], "status": order.get("status") or _gtt_status(response),
             "average_price": order.get("average_price")}
+
+
+def _controls(conn, session: str, cfg: dict | None, limits: dict | None, freeze: dict, schedule) -> dro.Controls:
+    """The Guard's pre-trade run: the order checks and the risk engine for one intent at its send time, as one verdict
+    {allowed, refusal, checks, risk, broker_state}. Without limits or settings nothing is let through (fail closed)."""
+    def run(intent: dict, when: datetime) -> dict:
+        checks = order_controls.evaluate(intent, when, tick=cfg["tick"] if cfg else 0.05, freeze=freeze, schedule=schedule)
+        state = risk_state(conn, session, when, limits) if limits else None
+        risk = risk_engine.assess({"leg": intent["leg"], "risk_rupees": intent.get("risk_rupees"), "lots": intent.get("lots")},
+                                  state, limits)
+        refusal = order_controls.first_failure(checks) or risk["refusal"]
+        return {"allowed": refusal is None, "refusal": refusal, "send_at": dro._iso(when), "checks": checks + risk["checks"],
+                "risk": {"exempt": risk["exempt"], "inputs": risk["inputs"], "limits": risk["limits"]},
+                "broker_state": None if refusal else order_rate.classify_reply(200)["state"]}
+    return run
+
+
+def risk_state(conn, session: str, at: datetime, limits: dict) -> dict:
+    """The risk engine's inputs AS OF ``at``, read from the book's own simulated fills: the session's open lots and open
+    risk (entries filled by then and not yet exited; the risk is the entry's stored stop-distance risk), the session's booked
+    day loss and the drawdown of the simulated gross P&L from its peak across all sessions (closed ideas, before charges).
+    A later fill never counts (the book is built idea by idea, not in time order). Open risk None = an open entry has no
+    stored risk (the engine then fails closed)."""
+    entries: dict[tuple, dict] = {}
+    exits: dict[tuple, dict] = {}
+    for r in conn.execute("SELECT session, idea_id, leg, quantity, average_price, fill_at, request_json, response_json "
+                          "FROM dry_run_orders WHERE outcome = 'SIMULATED' AND form = 'ORDER' AND status = 'COMPLETE' "
+                          "AND leg IN ('ENTRY', 'EXIT') ORDER BY seq"):
+        filled = dro._at(r["fill_at"])
+        if filled is None or filled > at:
+            continue
+        (entries if r["leg"] == dro.ENTRY else exits)[(r["session"], r["idea_id"])] = {**dict(r), "filled": filled}
+    closed: list[tuple] = []
+    open_risk: float | None = 0.0
+    open_lots: float | None = 0.0
+    for key, entry in entries.items():
+        side = json.loads(entry["request_json"] or "{}").get("transaction_type")
+        out = exits.get(key)
+        if out is not None:
+            closed.append((out["filled"], key[0], dro.side_sign(side) * (out["average_price"] - entry["average_price"])
+                           * entry["quantity"]))
+        elif key[0] == session:
+            body = json.loads(entry["response_json"] or "{}") or {}
+            inputs = ((body.get("pre_trade") or {}).get("risk") or {}).get("inputs") or {}
+            risk, lots = inputs.get("risk_rupees"), inputs.get("lots")
+            open_risk = None if open_risk is None or risk is None else open_risk + float(risk)
+            open_lots = None if open_lots is None or lots is None else open_lots + float(lots)
+    day = sum(pnl for _, s, pnl in closed if s == session)
+    peak = running = 0.0
+    for _, _, pnl in sorted(closed):
+        running += pnl
+        peak = max(peak, running)
+    return {"kill_switch": limits["kill_switch"], "loss_today_rupees": round(max(0.0, -day), 2),
+            "drawdown_rupees": round(peak - running, 2),
+            "open_risk_rupees": None if open_risk is None else round(open_risk, 2), "open_lots": open_lots}
 
 
 def _gtt_status(response: dict) -> str | None:
@@ -211,6 +283,7 @@ def _row_view(row: dict) -> dict:
                                "slippage_points", "recorded_at")}
     out["request"] = json.loads(row["request_json"] or "{}")
     out["response"] = json.loads(row["response_json"]) if row.get("response_json") else None
+    out["pre_trade"] = (out["response"] or {}).get("pre_trade")
     if row["reason"]:
         out["reason_text"] = dro.REFUSAL_TEXT.get(row["reason"], row["reason"])
     return out
@@ -266,3 +339,37 @@ def summary(repo, session: str) -> dict:
         slippage_rupees=round(slip_rupees, 2), closed_ideas=len(closed),
         winning_ideas=sum(1 for i in closed if (i["gross_rupees"] or 0) > 0),
         gross_pnl_rupees=round(pnl, 2), pnl_basis="gross: simulated fills x quantity, before charges", ideas=ideas)
+
+
+# -- reconciliation on the dry-run record ---------------------------------------------------------------------------------
+def _record_of(row: dict) -> dict | None:
+    """One stored SIMULATED order as the reconciliation plan's record (a GTT has no order and no tag: not matched here)."""
+    if row["form"] != "ORDER":
+        return None
+    req = json.loads(row["request_json"] or "{}")
+    return {"tag": req.get("tag"), "tradingsymbol": req.get("tradingsymbol"), "transaction_type": req.get("transaction_type"),
+            "quantity": req.get("quantity"), "price": req.get("price"), "status": row["status"],
+            "sent_at": dro._at(row["send_at"]), "order_id": None}
+
+
+def simulated_book(rows: list[dict]) -> list[dict]:
+    """The order book the dry-run record implies: each stored response's ``order`` (Kite's order-book shape, SIMULATED)."""
+    out = []
+    for row in rows:
+        body = json.loads(row["response_json"]) if row.get("response_json") and row["outcome"] == SIMULATED else {}
+        order = body.get("order")
+        if order:
+            out.append({k: order.get(k) for k in ("order_id", "tag", "tradingsymbol", "transaction_type", "quantity", "price",
+                                                  "status")})
+    return out
+
+
+def reconcile_day(repo, session: str, now: datetime, broker_orders: list[dict] | None = None) -> dict:
+    """The reconciliation plan on the day's dry-run record. ``broker_orders`` None = the simulated book the record itself
+    implies (a self-check of the record: unique tags, one order per tag, the same fields); a fake book can be passed to
+    drill the mismatch classes. No broker is read."""
+    with repo.connect() as conn:
+        rows = stored(conn, session)
+    records = [r for r in (_record_of(x) for x in rows if x["outcome"] == SIMULATED) if r]
+    book = simulated_book(rows) if broker_orders is None else broker_orders
+    return _envelope(session=session, **order_reconcile.reconcile(records, book, now))

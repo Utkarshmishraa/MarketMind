@@ -17,8 +17,10 @@ config/kite_api_catalogue.yaml on 2026-11-12, row order_place; not re-read on 19
   transaction_type   BUY or SELL
   quantity           units (for F&O: lots x the lot size), here lots x the lot size the ledger recorded on that date
   product            CNC (cash delivery), NRML (F&O carry), MIS (intraday)
-  order_type         MARKET, LIMIT, SL (stop-loss limit), SL-M; this module builds LIMIT and SL only (no MARKET:
-                     no market order is sent unprotected; the market_protection input is therefore not needed)
+  order_type         MARKET, LIMIT, SL (stop-loss limit), SL-M; the intents here build LIMIT and SL only (no MARKET:
+                     no market order is sent unprotected). The request builder ALSO takes MARKET and SL-M, but only with
+                     ``market_protection`` -1 or above 0 up to 100 (0 is rejected by Kite; order_controls states the rule)
+  market_protection  MARKET and SL-M only (Kite docs, read 21 Nov 2026); LIMIT and SL carry none
   price              the LIMIT price (SL: the limit after the trigger)
   trigger_price      the SL trigger (0 for LIMIT)
   validity           DAY (IOC / TTL not used)
@@ -26,6 +28,11 @@ config/kite_api_catalogue.yaml on 2026-11-12, row order_place; not re-read on 19
   tag                optional, "alphanumeric, max 20 chars" per the docs: MarketMind's own id of the idea and leg
 GTT (Kite Connect v3 "GTT", https://kite.trade/docs/connect/v3/gtt/, retrieved 2026-11-12): a held (NRML / CNC) position
 is protected by a two-leg OCO (stop and first target) in the one GTT shape of trades/gtt_plan.py (kite_gtt).
+
+Stage 0 of D-015 (owner 21 Nov 2026: approved, stage 0 only; stages 1-2 wait for the readiness gate): every order also passes
+the pre-trade checks (trades/order_controls.py: session, price band, tick, freeze quantity, market protection, tag), the rate
+planner (trades/order_rate.py) and the risk engine (trades/risk_engine.py), run by ``Guard``; the verdict is stored beside the
+request. A same-request duplicate ENTRY (identical contract, side, quantity, type and prices) is refused as well as a same-key one.
 
 Pure functions only (no clock, no store, no I/O apart from ``load_config``)."""
 from __future__ import annotations
@@ -37,6 +44,7 @@ from typing import Any, Callable
 
 from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.numeric import parse_number
+from trades import order_controls, order_rate, risk_engine
 from trades.gtt_plan import _round_tick as round_tick, kite_gtt
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "tracker.yaml"
@@ -45,11 +53,12 @@ KITE_ORDERS_DOC = {"url": "https://kite.trade/docs/connect/v3/orders/", "title":
                    "note": "field list as read for config/kite_api_catalogue.yaml (order_place); not re-read 19 Nov"}
 KITE_GTT_DOC = {"url": "https://kite.trade/docs/connect/v3/gtt/", "title": "Kite Connect v3: GTT", "retrieved": "2026-11-12"}
 KITE_LIMITS_DOC = {"url": "https://kite.trade/docs/connect/v3/exceptions/", "title": "Kite Connect v3: Exceptions and errors "
-                   "(rate limits: orders 10 a second)", "retrieved": "2026-11-12"}
+                   "(rate limits: orders 10 a second, 400 a minute, 5000 a day, 25 modifications per order)",
+                   "retrieved": "2026-11-21"}
 # The order request's fields, in the docs' order (the request dict carries exactly these keys, nothing else)
 REQUEST_FIELDS = ("variety", "exchange", "tradingsymbol", "transaction_type", "quantity", "product", "order_type", "price",
                 "trigger_price", "validity", "disclosed_quantity", "tag")
-TAG_MAX = 20
+MARKET_FIELD = "market_protection"      # MARKET and SL-M requests only
 MODES = ("DRY_RUN",)                      # the only mode: there is no live mode to switch on
 MODE = MODES[0]
 LABEL = "SIMULATED"
@@ -68,6 +77,7 @@ SETTLED_EXIT = "EXPIRY_SETTLEMENT"       # ideas/paper_ledger.py: the exchange s
 KILLED, DISABLED, BAD_CONFIG = "LIVE_MODE_DOES_NOT_EXIST", "DRY_RUN_OFF", "CONFIG_INVALID"
 DUPLICATE, RATE_LIMIT, COUNT_CAP, VALUE_CAP = "DUPLICATE", "RATE_LIMIT", "ENTRY_COUNT_CAP", "ENTRY_VALUE_CAP"
 UNBUILDABLE = "NOT_BUILDABLE"
+DUPLICATE_REQUEST = "DUPLICATE_REQUEST"
 REFUSAL_TEXT = {
     KILLED: "kill switch: dry_run_only is not true, and no live mode exists, so nothing is built",
     DISABLED: "dry-run orders are switched off",
@@ -77,6 +87,8 @@ REFUSAL_TEXT = {
     COUNT_CAP: "the day's entry-order count cap is reached",
     VALUE_CAP: "the day's entry-order value cap would be passed",
     UNBUILDABLE: "the paper row lacks a field the order needs",
+    DUPLICATE_REQUEST: "an identical request (same contract, side, quantity, type and prices) already exists",
+    **order_controls.TEXT, **risk_engine.TEXT, **order_rate.TEXT,
 }
 
 Slippage = Callable[[float, dict, datetime | None], "dict | None"]
@@ -170,7 +182,7 @@ def order_tag(idea_id: Any, leg: str) -> str:
     """Kite's ``tag``: alphanumeric, at most 20 characters. "MM" + leg letter + 17 hex of the idea id and leg, so the
     tag names one leg of one idea and nothing else."""
     digest = hashlib.sha1(f"{idea_id}|{leg}".encode()).hexdigest()
-    return ("MM" + leg[0] + digest)[:TAG_MAX]
+    return ("MM" + leg[0] + digest)[:order_controls.TAG_MAX]
 
 
 def simulated_order_id(intent_key: str) -> str:
@@ -181,6 +193,14 @@ def simulated_order_id(intent_key: str) -> str:
 def intent_key(idea_id: Any, leg: str) -> str:
     """The duplicate-order key: one order per idea and leg, ever."""
     return f"{idea_id}|{leg}"
+
+
+def request_fingerprint(request: dict) -> str:
+    """The same request means the same fingerprint: every field except the tag (two ideas asking for the same contract, side,
+    quantity, type and prices are ONE request, so the second never goes out)."""
+    import json
+    body = {k: v for k, v in (request or {}).items() if k != "tag"}
+    return hashlib.sha1(json.dumps(body, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
 
 
 def marketable_limit(planned: float, side: str, cfg: dict) -> float:
@@ -199,17 +219,26 @@ def stop_trigger(stop: float, exit_side: str, tick: float) -> float:
 
 
 def kite_order_request(*, exchange: str, tradingsymbol: str, transaction_type: str, quantity: int, product: str,
-                  order_type: str, price: float, trigger_price: float, tag: str) -> dict:
-    """The Kite order request, exactly REQUEST_FIELDS (variety regular, validity DAY, everything shown)."""
-    if transaction_type not in ("BUY", "SELL") or order_type not in ("LIMIT", "SL") or quantity <= 0:
+                  order_type: str, price: float, trigger_price: float, tag: str,
+                  market_protection: float | None = None) -> dict:
+    """The Kite order request, exactly REQUEST_FIELDS (variety regular, validity DAY, everything shown); a MARKET or SL-M
+    request adds ``market_protection`` (-1 or above 0 up to 100: Kite rejects 0), LIMIT and SL carry none."""
+    if transaction_type not in ("BUY", "SELL") or order_type not in ("LIMIT", "SL", "MARKET", "SL-M") or quantity <= 0:
         raise ValueError("not an order this module builds")
-    if not tag.isalnum() or len(tag) > TAG_MAX:
+    if order_controls.tag_error(tag):
         raise ValueError("Kite's tag is alphanumeric, at most 20 characters")
+    wrong = order_controls.market_protection_error(order_type, market_protection)
+    if wrong:
+        raise ValueError(wrong)
     body = {"variety": "regular", "exchange": exchange, "tradingsymbol": tradingsymbol,
             "transaction_type": transaction_type, "quantity": int(quantity), "product": product,
-            "order_type": order_type, "price": price, "trigger_price": trigger_price if order_type == "SL" else 0,
+            "order_type": order_type, "price": 0 if order_type in order_controls.MARKET_TYPES else price,
+            "trigger_price": trigger_price if order_type in ("SL", "SL-M") else 0,
             "validity": "DAY", "disclosed_quantity": 0, "tag": tag}
-    return {k: body[k] for k in REQUEST_FIELDS}
+    request = {k: body[k] for k in REQUEST_FIELDS}
+    if order_type in order_controls.MARKET_TYPES:
+        request[MARKET_FIELD] = market_protection
+    return request
 
 
 # -- intents from one paper-ledger row -------------------------------------------------------------------------------
@@ -247,7 +276,11 @@ def entry_intent(base: dict, cfg: dict) -> dict:
     req = kite_order_request(exchange=base["exchange"], tradingsymbol=base["tradingsymbol"], transaction_type=base["side"],
                         quantity=base["quantity"], product=base["product"], order_type="LIMIT", price=price,
                         trigger_price=0, tag=order_tag(base["idea_id"], ENTRY))
-    return _intent(base, ENTRY, base["entry_at"], base["planned"], req, "ORDER", value=round(price * base["quantity"], 2))
+    stop = base["stop"]
+    risk = side_sign(base["side"]) * (base["planned"] - stop) * base["quantity"] if stop is not None else None
+    return _intent(base, ENTRY, base["entry_at"], base["planned"], req, "ORDER", value=round(price * base["quantity"], 2),
+                   risk_rupees=round(risk, 2) if risk is not None and risk > 0 else None,
+                   lots=base["quantity"] // base["lot_size"])
 
 
 def _sl_request(base: dict, stop: float, cfg: dict, leg: str) -> dict:
@@ -390,10 +423,10 @@ def slippage_points(intent: dict, average_price: float | None) -> float | None:
 
 # -- the safety rules -----------------------------------------------------------------------------------------------
 class Pacer:
-    """The order-rate limit: no two send times closer than ``gap`` seconds. ``admit(at)`` returns the earliest send time
+    """The order-rate limit: no two send times closer than ``gap`` seconds. ``peek(at)`` returns the earliest send time
     at or after ``at`` that keeps the gap from every send already made (stored ones included), or None when that is
     more than ``max_delay`` seconds after ``at`` (refused RATE_LIMIT; ``bounded`` False: a risk-reducing order is
-    spaced however far). The orders are spaced, never bunched."""
+    spaced however far); ``commit`` records it. ``admit`` = both. The orders are spaced, never bunched."""
 
     def __init__(self, gap: float, max_delay: float, sent: list[datetime] | None = None):
         if gap < 1:
@@ -401,7 +434,7 @@ class Pacer:
         self.gap, self.max_delay = timedelta(seconds=gap), timedelta(seconds=max_delay)
         self.sent = sorted(sent or [])
 
-    def admit(self, at: datetime, bounded: bool = True) -> datetime | None:
+    def peek(self, at: datetime, bounded: bool = True) -> datetime | None:
         when = at
         moved = True
         while moved:
@@ -411,37 +444,70 @@ class Pacer:
                     when, moved = s + self.gap, True
         if bounded and when - at > self.max_delay:
             return None
-        self.sent = sorted([*self.sent, when])
         return when
+
+    def commit(self, when: datetime) -> None:
+        self.sent = sorted([*self.sent, when])
+
+    def admit(self, at: datetime, bounded: bool = True) -> datetime | None:
+        when = self.peek(at, bounded)
+        if when is not None:
+            self.commit(when)
+        return when
+
+
+Controls = Callable[[dict, datetime], dict]
 
 
 class Guard:
     """Every safety rule an intent passes before it is answered, in order: the kill switch, the duplicate guard (one
-    order per idea and leg), the day's entry caps (an OWNER PREFERENCE: count and value; a stop or an exit of an entered
-    position is never refused by them) and the order-rate limit. ``check`` returns (refusal code or None, send time)."""
+    order per idea and leg, and one entry per identical request), the day's entry caps (an OWNER PREFERENCE: count and value;
+    a stop or an exit of an entered position is never refused by them), the order-rate limit (spacing, then the planner's
+    per-minute and per-day counts: Kite's hard limits for every order, the own caps for an entry) and, at the send
+    time, the pre-trade ``controls`` (session, band, freeze, market protection, tag, risk engine: ``controls(intent, when)``
+    returns the verdict dict {allowed, refusal, ...}). ``check`` returns (refusal code or None, send time); the verdict of
+    the controls, when they ran, is ``last_verdict``. State changes only when every rule passes."""
 
-    def __init__(self, cfg: dict | None, done_keys: set[str], entries: int, entry_value: float, sent: list[datetime]):
+    def __init__(self, cfg: dict | None, done_keys: set[str], entries: int, entry_value: float, sent: list[datetime], *,
+                 fingerprints: set[str] | None = None, controls: Controls | None = None, own_rate: dict | None = None):
         self.cfg, self.done = cfg, set(done_keys)
         self.entries, self.entry_value = entries, float(entry_value)
         self.pacer = Pacer(cfg["min_seconds_between_orders"], cfg["max_pacing_seconds"], sent) if cfg else None
+        self.fingerprints, self.controls, self.own_rate = set(fingerprints or ()), controls, own_rate
+        self.last_verdict: dict | None = None
 
     def check(self, intent: dict) -> tuple[str | None, datetime | None]:
+        self.last_verdict = None
         mode = refusal_of_mode(self.cfg)
         if mode:
             return mode, None
         if intent["intent_key"] in self.done:
             return DUPLICATE, None
-        if intent["leg"] == ENTRY:
+        entry = intent["leg"] == ENTRY
+        # only an ENTRY can be a second copy: a stop and the stop-hit exit are one order seen twice, by design
+        fingerprint = request_fingerprint(intent.get("request") or {})
+        if entry and fingerprint in self.fingerprints:
+            return DUPLICATE_REQUEST, None
+        if entry:
             if self.entries + 1 > self.cfg["max_entry_orders_per_day"]:
                 return COUNT_CAP, None
             if self.entry_value + float(intent.get("value") or 0) > self.cfg["max_entry_value_rupees_per_day"]:
                 return VALUE_CAP, None
         # an entry spaced too far past its time is refused; a stop or an exit is only spaced, never refused
-        when = self.pacer.admit(intent["send_at"], bounded=intent["leg"] == ENTRY)
+        when = self.pacer.peek(intent["send_at"], bounded=entry)
         if when is None:
             return RATE_LIMIT, None
+        over = order_rate.plan(self.pacer.sent, when, own=self.own_rate, entry=entry)
+        if over:
+            return over[0], None
+        if self.controls is not None:
+            self.last_verdict = self.controls(intent, when)
+            if not self.last_verdict["allowed"]:
+                return self.last_verdict["refusal"], None
+        self.pacer.commit(when)
         self.done.add(intent["intent_key"])
-        if intent["leg"] == ENTRY:
+        if entry:
+            self.fingerprints.add(fingerprint)
             self.entries += 1
             self.entry_value += float(intent.get("value") or 0)
         return None, when

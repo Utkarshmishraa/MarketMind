@@ -3537,6 +3537,30 @@ settings:
   decided_by: ARCHITECT
   note: 'T-4130. Plumbing: the paper ledger is written in the session and at night.'
   how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Orders already in the dry-run book stay as built.'
+- id: trades.pre_trade
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.pre_trade
+  default:
+    kill_switch: false
+    drawdown_halt_pct: 10.0
+    max_open_lots: 2
+    own_orders_per_minute: 30
+    own_orders_per_day: 100
+    max_modifications_per_order: 3
+  label: 'Dry-run pre-trade limits'
+  meaning: 'The limits the dry-run order recorder judges every would-be order by, beside the capital scenario of config/paper_capital.yaml (1 lakh to start): the risk kill switch, the drawdown halt (percent of capital below the simulated peak), the most lots open at once, MarketMind''s own order caps per minute and per day, and modifications per order. A blocked entry is recorded as refused with its request kept. Nothing is ever sent.'
+  unit: block
+  range: 'kill_switch true/false; drawdown_halt_pct above 0 and below 100; max_open_lots a whole number above 0; caps above 0'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/risk_engine.py build_limits / assess and core/trades/order_rate.py plan, run for every order by trades/dry_run_book.run_session (Guard controls); core/trades/tests/test_t4130_stage0_controls.py. Dry run only: nothing is ever sent.'
+  decided_by: ARCHITECT
+  note: 'D-015 stage 0 (owner 21 Nov 2026). No exchange, SEBI or broker source sets a drawdown halt, an open-lot cap or an own order ceiling (the Kite limits 10 a second, 400 a minute, 5000 a day and 25 modifications per order are cited in order_rate.py); the dry-run record is the data to set them.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Orders already in the dry-run book stay as built.'
 - id: alerts.personal_quote_age
   group: alerts
   source:
@@ -12998,8 +13022,11 @@ code_constants:
      reason: "T-3769: how many calendar days of your own closed trades stand behind the one behaviour line of Your day (its record); a read window of an information-only line, never a gate or a trading value"}
   - {file: core/trades/scenario.py, class: DISPLAY, names: ["LIMITS"],
      reason: "T-3771: the bounds of the three choices of the What if read (move %, volatility points, trading days); input limits of a SIMULATED, information-only read, served in the answer so the page draws its fields from them; never a trading value"}
-  - {file: core/trades/dry_run_orders.py, class: PROTOCOL, names: ["TAG_MAX"],
-     reason: "T-4130: Kite Connect v3 Orders, the order tag is alphanumeric, at most 20 characters (https://kite.trade/docs/connect/v3/orders/, field list retrieved 2026-11-12); a request-format limit of the dry-run order, never a trading value"}
+  - {file: core/trades/order_controls.py, class: PROTOCOL, names: ["TAG_MAX", "KITE_MAX_SLICES"],
+     reason: "T-4130 / D-015 stage 0: Kite Connect v3 Orders (https://kite.trade/docs/connect/v3/orders/, read 21 Nov 2026): the order tag is alphanumeric, at most 20 characters; one auto-slice order makes at most 10 slices (used only to say whether a split plan fits); request-format limits of the dry-run order, never a trading value"}
+  - {file: core/trades/order_rate.py, name: KITE_LIMITS, class: MARKET_FACT, value: {per_second: 10, per_minute: 400, per_day: 5000, modifications_per_order: 25}, status: VALIDATED,
+     meaning: "D-015 stage 0: Kite Connect's order limits per API key (10 orders a second, 400 a minute, 5000 a day across all segments, 25 modifications per order, then the order must be cancelled and re-placed; 429 over the limit); the dry-run rate planner never lets an order past them (MarketMind''s own lower caps are tracker.pre_trade)",
+     evidence: [{"url": "https://kite.trade/docs/connect/v3/exceptions/", "title": "Kite Connect v3: Exceptions and errors, rate limits", "retrieved": "2026-11-21"}]}
   - {file: core/backtest/core/engine.py, class: OPERATIONS, names: ["LATE_START_DAYS"],
      reason: "T-3806 (review S3, 17 Nov 2026): an underlying whose first real option bar comes more than 30 days after the REAL_OPTION layer's earliest is listed in the run summary (before_layer_data.late_start) as a capture to check; report-only, never a gate, a count or a trading value"}
   - {file: core/ideas/jump_risk/job.py, class: PROTOCOL, names: ["EXIT_CONFIG"], reason: "T-3801: the jump-risk job's exit code for an unreadable config, a missing idea database or no stored day bars, the jobs runner's config_error_exit_codes convention."}
