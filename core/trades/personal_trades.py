@@ -24,6 +24,7 @@ from shared.contracts import nearby_strike
 from shared.contracts.event_kinds import STOP_HIT_KINDS, target_number
 from shared.contracts.session_date import IST
 from shared.observability.incidents import IncidentLog
+from shared.observability.packed_read import packed_dicts
 from shared.observability.service_token import service_headers
 from trades import account_reads, awareness, idea_match, position_state, trade_advice
 from trades.live_ticks import LivePriceMixin
@@ -231,7 +232,8 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
         rows: list = []
         for start in range(0, len(ids), 500):
             chunk = ids[start:start + 500]
-            rows.extend(conn.execute(sql.format(marks=",".join("?" * len(chunk))), chunk).fetchall())
+            # T-4303: one SQLite step per chunk, not one interpreter turn per row (shared.observability.packed_read)
+            rows.extend(packed_dicts(conn, sql.format(marks=",".join("?" * len(chunk))), chunk))
         return rows
 
     @classmethod

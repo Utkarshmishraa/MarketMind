@@ -14,6 +14,8 @@ import json
 import sqlite3
 from typing import Any
 
+from shared.observability.packed_read import packed_tuples
+
 ADVICE_KEYS = ("levels", "levels_at_entry", "current_stop", "trail_state", "user_plan")
 TABLE_SQL = ("CREATE TABLE IF NOT EXISTS personal_trade_advice (position_id TEXT NOT NULL, version INTEGER NOT NULL, "
              "basis TEXT NOT NULL, derivation TEXT, inputs_json TEXT NOT NULL, advice_json TEXT NOT NULL, "
@@ -73,7 +75,8 @@ def hydrate(conn: sqlite3.Connection, payloads: list[dict]) -> list[dict]:
     for start in range(0, len(ids), 500):
         chunk = ids[start:start + 500]
         marks = ",".join("?" * len(chunk))
-        for row in conn.execute(
+        for row in packed_tuples(   # T-4303: one SQLite step per chunk, not a turn per position
+                conn,
                 f"SELECT a.position_id, a.advice_json FROM personal_trade_advice a JOIN (SELECT position_id, "
                 f"MAX(version) AS v FROM personal_trade_advice WHERE position_id IN ({marks}) GROUP BY position_id) m "
                 f"ON a.position_id = m.position_id AND a.version = m.v", chunk):

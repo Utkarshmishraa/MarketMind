@@ -39,6 +39,7 @@ from typing import Any, Iterable
 
 from shared.contracts import nearby_strike
 from shared.contracts.session_date import IST   # the one IST
+from shared.observability.packed_read import packed_dicts
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "tracker.yaml"
 WINDOW_KEY = "idea_match_window_minutes"
@@ -175,11 +176,11 @@ def days_for(leg: dict, window_minutes: float) -> list[str]:
 def unmatched(conn) -> list[dict]:
     """Every leg (open or closed) with no recorded match, and (T-2928) every CLOSED leg the rule called OWN_CALL before
     it closed (``_recheck`` True: matched once more after the close), with the owner's latest link action on it."""
-    rows = conn.execute(
+    rows = packed_dicts(conn,   # T-4303: one SQLite step, not a turn per leg
         "SELECT p.id, p.payload, m.position_id IS NOT NULL AS recheck FROM personal_positions p "
         "LEFT JOIN personal_idea_match m ON m.position_id = p.id "
         "WHERE m.position_id IS NULL OR (m.state = 'OWN_CALL' AND m.basis = 'RULE' AND p.status = 'CLOSED' "
-        "AND p.closed_at IS NOT NULL AND m.matched_at < p.closed_at) ORDER BY p.first_seen").fetchall()
+        "AND p.closed_at IS NOT NULL AND m.matched_at < p.closed_at) ORDER BY p.first_seen")
     legs = []
     for row in rows:
         leg = json.loads(row["payload"])
@@ -236,7 +237,7 @@ def matches_for(conn, position_ids: Iterable[str]) -> dict[str, dict]:
     out: dict[str, dict] = {}
     for start in range(0, len(ids), 500):
         chunk = ids[start:start + 500]
-        for row in conn.execute("SELECT position_id, state, idea_id, idea_type, basis, idea_entry, nearby_label FROM "
+        for row in packed_dicts(conn, "SELECT position_id, state, idea_id, idea_type, basis, idea_entry, nearby_label FROM "
                                 f"personal_idea_match WHERE position_id IN ({','.join('?' * len(chunk))})", chunk):
             out[row["position_id"]] = {"state": row["state"], "idea_id": row["idea_id"],
                                        "idea_type": row["idea_type"], "basis": row["basis"],

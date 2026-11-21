@@ -14,6 +14,7 @@ from datetime import date, datetime, time, timedelta
 from shared.contracts.kite_names import index_root
 from shared.contracts.kite_session import PRIMARY_ACCOUNT
 from shared.contracts.session_date import IST
+from shared.observability.packed_read import packed_dicts
 from trades import awareness, day_range, delivery, expiry_settlement, fills_basis, trade_advice
 from trades.personal_config import (
     account_of_key,
@@ -281,8 +282,8 @@ class LegsMixin:
         floor = (datetime.fromisoformat(today) - timedelta(days=2)).date().isoformat()
         # T-2130: the raw ISO text against the date (substr(x,1,10) >= 'YYYY-MM-DD' is exactly x >= 'YYYY-MM-DD'), so
         # each OR term has its index (migration 5, idx_personal_open) instead of substr() hiding the columns: no scan
-        rows = conn.execute("SELECT payload FROM personal_positions WHERE first_seen >= ? "
-                            "OR status='OPEN' OR closed_at >= ?", (floor, floor)).fetchall()
+        rows = packed_dicts(conn, "SELECT payload FROM personal_positions WHERE first_seen >= ? "
+                            "OR status='OPEN' OR closed_at >= ?", (floor, floor))   # T-4303: one step, not a turn per row
         out = []
         for payload in trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in rows]):
             if payload.get("status") not in ("OPEN", "CLOSED"):

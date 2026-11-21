@@ -14,6 +14,7 @@ from trades.fills_basis import (_booked_segments, _order_split, build_legs, char
 from trades.personal_config import account_of_key, session_day
 from trades.personal_rules import _parse
 from shared.contracts.numeric import parse_number
+from shared.observability.packed_read import packed_dicts
 
 
 def _leg_day_charges(leg: dict, session_of, kind: str | None, product: str | None, exchange: str | None,
@@ -110,7 +111,7 @@ def booked_days(tracker, stored: dict, account: str = PRIMARY_ACCOUNT) -> dict[s
     (audited repair T-407) say nothing. T-3398: only ``account``'s records (two accounts are never one calendar)."""
     tracker.initialize()
     with tracker.repo.connect() as conn:
-        rows = conn.execute("SELECT payload FROM personal_positions").fetchall()
+        rows = packed_dicts(conn, "SELECT payload FROM personal_positions")   # T-4303: one SQLite step, not a turn per leg
     kinds: dict[str, str] = {}
     evidence: dict[str, list[tuple]] = {}
     for pos in (json.loads(r["payload"]) for r in rows):

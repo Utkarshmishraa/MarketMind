@@ -7,6 +7,7 @@ tracker's shapes; a fixed clock; no network. Fails on the old code: there was no
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 from contextlib import contextmanager
 from datetime import date, datetime
 
@@ -56,13 +57,15 @@ def positions_body(ltp=110.0, pnl=1500.0):
 
 class FakeRepo:
     """No idea matches recorded (every trade is "not checked" in the types table)."""
-    class _Conn:
-        def execute(self, *_a):
-            return []
-
     @contextmanager
     def connect(self):
-        yield self._Conn()
+        conn = sqlite3.connect(":memory:")   # a real (empty) store: the reads run packed, which needs SQLite itself
+        conn.execute("CREATE TABLE personal_idea_match (position_id TEXT, state TEXT, idea_id TEXT, idea_type TEXT, "
+                     "basis TEXT, idea_entry REAL, nearby_label TEXT)")
+        try:
+            yield conn
+        finally:
+            conn.close()
 
 
 class FakeTracker:

@@ -39,6 +39,7 @@ import httpx
 from shared.contracts.kite_session import PRIMARY_ACCOUNT, account_meta, account_of_key, key_order
 from shared.contracts.session_date import IST   # the one IST (was a second copy here)
 from shared.observability.incidents import IncidentLog
+from shared.observability.packed_read import packed_dicts
 from trades.account_reads import sleep_or_wake
 
 log = logging.getLogger(__name__)
@@ -240,9 +241,9 @@ class OrderRecorder:
         if not isinstance(items, list):
             return f"{label}: orders body incomplete"
         with self.repo.connect() as conn:
-            known = {r["order_id"]: r["signature"] for r in conn.execute(
-                "SELECT order_id, signature FROM broker_orders WHERE session=? AND account_id=?",
-                (session, account)).fetchall()}
+            known = {r["order_id"]: r["signature"] for r in packed_dicts(
+                conn, "SELECT order_id, signature FROM broker_orders WHERE session=? AND account_id=?",
+                (session, account))}
         changed = 0
         for order in items:
             oid = str(order.get("order_id") or "")
@@ -291,8 +292,8 @@ class OrderRecorder:
     async def _day_liquidity(self, client, session: str, final: bool) -> int:
         """Store the tape's day volume per order of ``session``: after the close once (final), in session as 'so far'."""
         with self.repo.connect() as conn:
-            rows = conn.execute("SELECT order_id, tradingsymbol, placed_at, day_liquidity FROM broker_orders "
-                                "WHERE session=?", (session,)).fetchall()
+            rows = packed_dicts(conn, "SELECT order_id, tradingsymbol, placed_at, day_liquidity FROM broker_orders "
+                                "WHERE session=?", (session,))
         todo = [r for r in rows if not (json.loads(r["day_liquidity"] or "null") or {}).get("final")]
         if not todo:
             return 0
@@ -373,9 +374,10 @@ def load_orders(conn, symbols: set[str]) -> dict[str, dict]:
         return {}
     marks = ",".join("?" * len(symbols))
     try:
-        rows = conn.execute(f"SELECT * FROM broker_orders WHERE tradingsymbol IN ({marks})", tuple(symbols)).fetchall()
-        events = conn.execute(f"SELECT e.* FROM broker_order_events e JOIN broker_orders o ON o.order_id=e.order_id "
-                              f"WHERE o.tradingsymbol IN ({marks}) ORDER BY e.order_id, e.seq", tuple(symbols)).fetchall()
+        # T-4303: each read in ONE SQLite step (the events are thousands of rows; a row at a time waits for a turn each)
+        rows = packed_dicts(conn, f"SELECT * FROM broker_orders WHERE tradingsymbol IN ({marks})", tuple(symbols))
+        events = packed_dicts(conn, f"SELECT e.* FROM broker_order_events e JOIN broker_orders o ON o.order_id=e.order_id "
+                                    f"WHERE o.tradingsymbol IN ({marks}) ORDER BY e.order_id, e.seq", tuple(symbols))
     except Exception:   # noqa: BLE001 - a database before migration 1 has no orders: facts stay unavailable
         return {}
     out = {r["order_id"]: {**dict(r), "events": []} for r in rows}

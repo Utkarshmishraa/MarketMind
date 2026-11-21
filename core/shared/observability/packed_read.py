@@ -46,9 +46,10 @@ def packed_rows(conn: sqlite3.Connection, sql: str, args: tuple = (), width: int
         row = conn.execute(packed, args).fetchone()
         return [tuple(item) for item in json.loads(row[0])] if row and row[0] else []
     except (sqlite3.OperationalError, ValueError) as exc:
-        if isinstance(exc, sqlite3.OperationalError) and "BLOB" not in str(exc).upper():
+        if isinstance(exc, sqlite3.OperationalError) and not any(word in str(exc).upper() for word in ("BLOB", "TOO BIG")):
             raise                                   # a real SQL error (no such table, locked) is the caller's, as before
-        return _plain(conn, sql, args)              # a BLOB cell or a number JSON cannot carry: the plain read's answer
+        return _plain(conn, sql, args)              # a BLOB cell, a number JSON cannot carry, or a result past SQLite's
+                                                    # one-string limit: the plain read's answer
 
 
 def _names(conn: sqlite3.Connection, sql: str, args) -> tuple[str, ...]:
