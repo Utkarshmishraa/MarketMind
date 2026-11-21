@@ -10727,7 +10727,7 @@ settings:
     path: lifecycle
   default:
     confirm_passes: 2
-    confirm_seconds: 10
+    confirm_seconds: 3
     confirm_lane: true
     spread_exit_passes: 2
     spread_ready_margin: 0.1

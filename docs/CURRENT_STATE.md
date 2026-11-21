@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `218d3757` | 21 Nov 11:50 IST | deploy/gate of 218d3757, check passed |
-| broker | `218d3757` | 21 Nov 11:50 IST | deploy/gate of 218d3757, check passed |
-| collector | `218d3757` | 21 Nov 11:51 IST | deploy collector 218d3757, check passed |
-| ideas | `218d3757` | 21 Nov 11:50 IST | deploy/gate of 218d3757, check passed |
-| jobs | `218d3757` | 21 Nov 11:50 IST | deploy/gate of 218d3757, check passed |
-| market-data | `218d3757` | 21 Nov 11:50 IST | deploy/gate of 218d3757, check passed |
-| trades | `218d3757` | 21 Nov 11:50 IST | deploy/gate of 218d3757, check passed |
-| web | `218d3757` | 21 Nov 11:50 IST | deploy/gate of 218d3757, check passed |
+| ai | `4125d3d3` | 21 Nov 12:45 IST | deploy/gate of 4125d3d3, check passed |
+| broker | `4125d3d3` | 21 Nov 12:45 IST | deploy/gate of 4125d3d3, check passed |
+| collector | `4125d3d3` | 21 Nov 12:46 IST | deploy collector 4125d3d3, check passed |
+| ideas | `4125d3d3` | 21 Nov 12:45 IST | deploy/gate of 4125d3d3, check passed |
+| jobs | `4125d3d3` | 21 Nov 12:45 IST | deploy/gate of 4125d3d3, check passed |
+| market-data | `4125d3d3` | 21 Nov 12:45 IST | deploy/gate of 4125d3d3, check passed |
+| trades | `4125d3d3` | 21 Nov 12:45 IST | deploy/gate of 4125d3d3, check passed |
+| web | `4125d3d3` | 21 Nov 12:45 IST | deploy/gate of 4125d3d3, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 21 Nov 12:46 IST · `4125d3d3` · collector deployed, check passed · collector at 4125d3d3; no ticket names this commit
+- 21 Nov 12:45 IST · `4125d3d3` · deployed, check passed · every service at 4125d3d3; no ticket names this commit
 - 21 Nov 11:51 IST · `218d3757` · collector deployed, check passed · collector at 218d3757; no ticket names this commit
 - 21 Nov 11:50 IST · `218d3757` · deployed, check passed · every service at 218d3757; no ticket names this commit
 - 21 Nov 11:12 IST · `568eed5e` · collector deployed, check passed · collector at 568eed5e; no ticket names this commit
-- 21 Nov 11:11 IST · `568eed5e` · deployed, check passed · T-4324
-- 21 Nov 09:05 IST · `4e7159de` · collector deployed, check passed · collector at 4e7159de; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (97):
