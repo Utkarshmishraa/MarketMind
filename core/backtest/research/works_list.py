@@ -26,7 +26,7 @@ import argparse
 import gzip
 import json
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
@@ -122,6 +122,39 @@ def clustered_t(values: list[float], groups: list[str]) -> float | None:
     return m / math.sqrt(se2) if se2 > 0 else None
 
 
+# ------------------------------------------------------------------------------------------------- what "no edge" means (display only)
+
+CHECK_WORDS = {"not BH q<=0.1": "the false-discovery check over the whole search", "not both halves>0": "one half of its years loses money",
+               "not most neighbours>0": "its neighbouring settings do not agree", "not t>=2": "the result is within chance",
+               "not n>=30": "fewer than 30 trades", "not mean>0": "it loses money"}
+STATE_WORDS = {"GRADED": "Graded by the library", "LOSES": "Tested: loses money", "CHANCE": "Tested: positive but within chance",
+               "HELD_ONE": "Positive, held back by one check", "HELD_MANY": "Positive, held back by more than one check", "TOO_FEW": "Too few trades yet",
+               "NO_NEIGHBOURS": "Cannot be graded: no neighbour readings declared", "NOT_SCORED": "Not scored yet", "NOT_JUDGED": "Not judged by the library"}
+
+
+def state_of(grade: str | None, mean: float | None, n: int | None, reasons: list[str], neighbours_positive: str | None) -> dict:
+    """The one library word NO EDGE split into what it means, from the line's own stored figures and reasons (the grade itself is never touched):
+    loses money / positive within chance / positive and held back by one named check / too few trades / cannot be graded without neighbour readings /
+    not scored yet. A graded line (SMALL EDGE, PROVEN) keeps its grade word."""
+    if grade in ("PROVEN", "SMALL EDGE"):
+        return {"code": "GRADED", "words": STATE_WORDS["GRADED"], "checks": []}
+    if grade == "NOT SCORED YET":
+        return {"code": "NOT_SCORED", "words": STATE_WORDS["NOT_SCORED"], "checks": []}
+    if n is None or n < 30:
+        return {"code": "TOO_FEW", "words": STATE_WORDS["TOO_FEW"], "checks": []}
+    if mean is None or mean <= 0 or "not mean>0" in reasons:
+        return {"code": "LOSES", "words": STATE_WORDS["LOSES"], "checks": []}
+    if "not t>=2" in reasons:
+        return {"code": "CHANCE", "words": STATE_WORDS["CHANCE"], "checks": []}
+    left = [r for r in reasons if r in CHECK_WORDS]
+    named = [CHECK_WORDS[r] for r in left]
+    if left == ["not most neighbours>0"] and str(neighbours_positive or "").startswith("0/0"):
+        return {"code": "NO_NEIGHBOURS", "words": STATE_WORDS["NO_NEIGHBOURS"], "checks": named}
+    if len(left) == 1:
+        return {"code": "HELD_ONE", "words": f"{STATE_WORDS['HELD_ONE']}: {named[0]}", "checks": named}
+    return {"code": "HELD_MANY", "words": STATE_WORDS["HELD_MANY"] + (": " + "; ".join(named) if named else ""), "checks": named}
+
+
 # ------------------------------------------------------------------------------------------------- rows
 
 def _row(kind: str, key: str, name: str, **extra) -> dict:
@@ -205,7 +238,18 @@ def _family_row(family, side, layer, dev, later, confirm, basis, registered, fra
                 confirmation={"state": state, "basis": basis if confirm else "no recorded-price or forward record yet", **c, "min_results": CONFIRM_MIN,
                               "registered": registered},
                 correction={"state": "NOT_RUN", "words": "a live idea type is judged by the nightly gate's own certification, not by the rule library's whole-search correction"},
-                grade=None, trials=None, risk=risk)
+                grade=None, trials=None, risk=risk, state=_family_state(dev, dev_positive, d, lt))
+
+
+def _family_state(dev: list, dev_positive: bool, d: dict, lt: dict) -> dict:
+    """A live idea type's state in plain words (it is graded by the families tab, not the rule library)."""
+    mean = d["mean_net_rupees"] if dev else lt["mean_net_rupees"]
+    n = d["n"] if dev else lt["n"]
+    if not n:
+        return {"code": "TOO_FEW", "words": STATE_WORDS["TOO_FEW"], "checks": []}
+    if (mean or 0) <= 0:
+        return {"code": "LOSES", "words": STATE_WORDS["LOSES"], "checks": []}
+    return {"code": "NOT_JUDGED", "words": "Positive on modelled prices: the live gate has not certified it", "checks": []}
 
 
 def _confirm_state(c: dict) -> str:
@@ -261,7 +305,7 @@ def _rule_row(rule: dict, line: str, tier: dict, series: dict, critical, fractio
     sel = _series_figures({d: series[d] for d in days if d < LATER_FROM})
     late = _series_figures({d: series[d] for d in days if d >= LATER_FROM})
     dev_mean = _num(p.get("mean"))
-    t_dev = _num(p.get("t_cluster") or p.get("t"))
+    t_dev = _num(p.get("t") if p.get("t") is not None else p.get("t_cluster"))   # the library's graded t (Newey-West on the daily net series)
     positive = dev_mean is not None and dev_mean > 0 and (t_dev is None or t_dev > 0)
     values = [series[d] for d in days]
     scaled, unit = er.to_loss_units(values)
@@ -279,7 +323,7 @@ def _rule_row(rule: dict, line: str, tier: dict, series: dict, critical, fractio
                 universe=", ".join(rule.get("universe") or []) if isinstance(rule.get("universe"), list) else str(rule.get("universe")),
                 vehicle=VEHICLES.get(rule.get("costs"), str(rule.get("costs"))), frame=FRAMES.get(rule.get("timeframe"), str(rule.get("timeframe"))),
                 side=str(rule.get("sides")), registered=rule.get("registered"),
-                development={"basis": "development sessions (holdout never read)", "n": p.get("n"), "mean_net_pct": dev_mean, "t": t_dev,
+                development={"basis": "development sessions (holdout never read)", "n": p.get("n"), "mean_net_pct": dev_mean, "t": t_dev, "t_cluster": _num(p.get("t_cluster")),
                              "win_pct": _num(p.get("win_pct")), "net_positive": positive, "unit": "% of entry per trade, after costs",
                              "gross_pct": _num(p.get("gross_mean")), "cost_pct": _num(p.get("cost_mean")), "days": p.get("days"),
                              "selection_window": {"to": "2021-12-31", **sel}, "later_window": {"from": LATER_FROM, **late}},
@@ -287,7 +331,9 @@ def _rule_row(rule: dict, line: str, tier: dict, series: dict, critical, fractio
                               "win_pct": _num(fwd.get("win_pct")), "t": _num(fwd.get("t_cluster") or fwd.get("t")), "min_results": CONFIRM_MIN},
                 correction={"state": "PASSES" if passes else "FAILS", "evidence_tier": ev, "t": _num(tier.get("spa_t")), "critical_t": critical,
                             "by_q": _num(tier.get("by_q")), "words": "; ".join(tier.get("evidence_reasons") or []) or None},
-                grade=tier.get("tier"), grade_reasons=list(tier.get("reasons") or []), trials=tier.get("dsr_trials"), risk=risk)
+                grade=tier.get("tier"), grade_reasons=list(tier.get("reasons") or []), neighbours_positive=tier.get("neighbours_positive"),
+                state=state_of(tier.get("tier"), dev_mean, p.get("n"), list(tier.get("reasons") or []), tier.get("neighbours_positive")),
+                trials=tier.get("dsr_trials"), risk=risk)
 
 
 # ------------------------------------------------------------------------------------------------- ranking
@@ -331,6 +377,11 @@ def counts(rows: list[dict], meta: dict) -> dict:
             "passes_correction": sum(1 for r in pos if r["correction"]["state"] == "PASSES"),
             "passes_correction_and_confirmed": by["PASSES"], "tiers": by,
             "grades": {g: sum(1 for r in rows if r.get("grade") == g) for g in sorted({str(r.get("grade")) for r in rows if r.get("grade")})},
+            "states": dict(sorted(Counter(r["state"]["code"] for r in rows if r.get("state")).items())),
+            "held_back": {"only_neighbours_missing": sum(1 for r in pos if r.get("state", {}).get("code") == "NO_NEIGHBOURS"),
+                          "one_check": sum(1 for r in pos if r.get("state", {}).get("code") == "HELD_ONE"),
+                          "only_false_discovery_check": sum(1 for r in pos if r.get("state", {}).get("code") == "HELD_ONE"
+                                                            and r["state"]["checks"] == [CHECK_WORDS["not BH q<=0.1"]])},
             "lines_not_scored_yet": meta.get("lines_not_scored_yet"), "lines_registered": meta.get("lines_registered")}
 
 

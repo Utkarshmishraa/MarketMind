@@ -362,6 +362,14 @@ python -m backtest.quant jump --file <day_bars.json> [--bootstrap 30]   # also: 
 # in a process of its own when the night's files change). By hand, off-market, on any data root (a restored copy is fine; .gz files are read too):
 python -m backtest.research.works_list build --root <data root> --out <file.json>   # about 35 s for 458 results
 # Tests (WSL, from core): pytest backtest/tests/test_t4333_edge_risk.py backtest/tests/test_t4333_works_list.py ideas/tests/test_t4333_backtest_works_tab.py; Vitest: tests/t4333-works-card.test.jsx
+# Exit study, PCR study (T-4333, owner 21 Nov 2026; RESEARCH / SIMULATED, pre-registered in backtest/studies/t4333_*_preregistration.json; sessions from 25 Apr 2024 never read;
+# off-market, heavy: one heavy-run slot, WSL, a COPIED data root such as local-data/volume-backup/<day>/replay-data/data; MM_WSL_RUN_MAX_MIN=120 for the full run):
+python -m backtest.research.exit_study run --root <data root> --out <result.json> [--sample 6000] [--only CELL ...]   # 40 exit rules x 8 cells on frozen entries, walk-forward 2018-21 / 2022-24
+python -m backtest.research.exit_study register --evaluated-at YYYY-MM-DD   # every variant of every cell into core/backtest/research_trials.jsonl
+python -m backtest.research.pcr_study run --root <data root> --out <result.json> [--fo-store <fo_eod.sqlite3 copy>]   # OI / volume / near-expiry PCR of the indexes, 168 tries per index
+python -m backtest.research.pcr_study register --evaluated-at YYYY-MM-DD
+python -m backtest.research.grader_power run --root <data root> --out <result.json> [--rules 100] [--negatives 200]   # does the library's grader see a planted edge / stay quiet on none (its own score + tiers, in the real library's context; about 5 min)
+# Tests (WSL, from core): pytest backtest/tests/test_t4333_exit_rules.py backtest/tests/test_t4333_exit_capture.py backtest/tests/test_t4333_pcr_study.py backtest/tests/test_t4333_late_day_neighbours.py backtest/tests/test_t4333_grader_power.py backtest/tests/test_t3244_my_strategy_rules.py
 # Pricing model (owner 16 Nov 2026; backtest/quant pricing / surface / pricing_check; MODEL, never a gate; report
 # local-data/reviews/2026-11-17-pricing-model-report.md). <day folder> = one day of market-data's chain archive
 # (insight-data-state/archive/<YYYY-MM-DD>: chain_snapshots + chain_rows .jsonl.gz; from a backup, restored to E: only):

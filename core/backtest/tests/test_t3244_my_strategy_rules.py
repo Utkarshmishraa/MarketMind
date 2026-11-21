@@ -24,10 +24,11 @@ from shared.session import IST
 from shared.contracts.bar import Bar
 
 DETECTOR = "backtest.tools.my_strategy_rules:research_rule"
+DETECTORS = (DETECTOR, "backtest.tools.my_late_day_rule:research_rule")   # T-4333: the late-day row carries its pre-registered neighbours
 
 
 def _registry_rows() -> list[dict]:
-    return [r for r in rr.load_registry()["rules"] if r["detector"] == DETECTOR]
+    return [r for r in rr.load_registry()["rules"] if r["detector"] in DETECTORS]
 
 
 def test_every_live_my_strategy_is_one_registry_row():

@@ -27,7 +27,8 @@ def _line(mean: float, t: float, n: int, fwd_n: int, fwd_mean: float | None, evi
     return {"tier": grade, "primary": {"n": n, "mean": mean, "t": t, "t_cluster": t, "win_pct": 55.0, "days": n, "gross_mean": mean + 0.02, "cost_mean": 0.02},
             "forward": ({"n": fwd_n, "mean": fwd_mean, "win_pct": 50.0, "t": 0.5} if fwd_n else {"n": 0}), "evidence_tier": evidence,
             "spa_t": t, "by_q": 0.01 if evidence != "RESEARCH" else 1.0, "evidence_reasons": [] if evidence != "RESEARCH" else ["below the search's critical t"],
-            "reasons": ["not most neighbours>0"], "dsr_trials": 1000}
+            "reasons": (["not mean>0"] if mean <= 0 else []) + (["not t>=2"] if t < 2 else []) or ["not most neighbours>0"], "neighbours_positive": "0/0",
+            "dsr_trials": 1000}
 
 
 def _series(mean: float, n: int = 80, seed: int = 0) -> dict:
@@ -155,3 +156,30 @@ def test_the_label_says_research_paper_simulated(root: Path) -> None:
     body = wl.build(root)
     assert "RESEARCH" in body["label"] and "PAPER" in body["label"] and "SIMULATED" in body["label"] and "NOT CERTIFIED" in body["label"]
     assert body["risk_fraction"] == pytest.approx(0.005)
+
+
+def test_no_edge_is_split_into_what_it_means_and_the_grade_is_never_changed():
+    """T-4333 (owner 21 Nov 2026: "how do we decide no edge"): the library's one NO EDGE word is shown as what it means; the stored grade stays."""
+    s = wl.state_of
+    assert s("NO EDGE", -0.1, 500, ["not mean>0", "not t>=2"], "0/0")["code"] == "LOSES"
+    assert s("NO EDGE", 0.3, 20, ["not n>=30"], "0/0")["code"] == "TOO_FEW"
+    assert s("NO EDGE", 0.05, 500, ["not t>=2", "not BH q<=0.1"], "0/0")["code"] == "CHANCE"
+    assert s("NO EDGE", 0.17, 2000, ["not most neighbours>0"], "0/0")["words"] == "Cannot be graded: no neighbour readings declared"
+    one = s("NO EDGE", 0.17, 2000, ["not BH q<=0.1"], "3/4")
+    assert one["code"] == "HELD_ONE" and "false-discovery" in one["words"] and len(one["checks"]) == 1
+    assert s("NO EDGE", 0.17, 2000, ["not most neighbours>0"], "1/4")["code"] == "HELD_ONE"     # neighbours declared but they disagree: a named check
+    many = s("NO EDGE", 0.17, 2000, ["not most neighbours>0", "not BH q<=0.1"], "0/0")
+    assert many["code"] == "HELD_MANY" and len(many["checks"]) == 2
+    assert s("SMALL EDGE", 0.17, 2000, [], "4/4")["code"] == "GRADED"
+    assert s("NOT SCORED YET", None, None, [], None)["code"] == "NOT_SCORED"
+
+
+def test_every_row_carries_its_state_and_the_counts_say_how_many_are_held_back_by_one_check(root: Path) -> None:
+    body = wl.build(root)
+    assert all(r.get("state", {}).get("words") for r in body["rows"])
+    rules = {r["key"].split("|")[0]: r for r in body["rows"] if r["kind"] == "RULE_LINE"}
+    assert rules["F_LOSING"]["state"]["code"] == "LOSES" and rules["E_CHANCE"]["state"]["code"] == "CHANCE"
+    assert rules["D_DEV_ONLY"]["state"]["code"] in ("HELD_ONE", "HELD_MANY", "NO_NEIGHBOURS")
+    assert rules["D_DEV_ONLY"]["grade"] == "NO EDGE", "the library grade is stored as it was"
+    held = body["counts"]["held_back"]
+    assert set(held) == {"only_neighbours_missing", "one_check", "only_false_discovery_check"} and body["counts"]["states"]

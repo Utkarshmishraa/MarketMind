@@ -86,6 +86,18 @@ describe('T-4333 What works so far', () => {
     expect(orb.risk.avgR).toContain('R (its own stop)');
   });
 
+  it('splits the one "No edge" word into what it means, keeping the library grade beside it', () => {
+    const read = {...READ, works: {...WORKS, rows: WORKS.rows.map((r, i) => i === 0 ? {...r, state: {code: 'NO_NEIGHBOURS', words: 'Cannot be graded: no neighbour readings declared', checks: []}}
+      : i === 3 ? {...r, state: {code: 'LOSES', words: 'Tested: loses money', checks: []}} : r)}};
+    const m = worksModel(read);
+    const top = m.groups[0].rows[0];
+    expect(top.grade).toBe('Cannot be graded: no neighbour readings declared');
+    expect(top.tone).toBe('watch');
+    expect(top.libraryGrade).toBe('No edge yet');
+    expect(m.other.find(r => r.key.startsWith('F_LOSING')).grade).toBe('Tested: loses money');
+    expect(render(worksCard({data: read}))).toContain('Cannot be graded: no neighbour readings declared');
+  });
+
   it('shows no internal code on screen', () => {
     const all = render(worksCard({data: READ})) + render(otherScenariosCard({data: READ}));
     expect(all).not.toMatch(/\bTREND_UP\b|\bTREND_DOWN\b|\bRANGE\b|\bNOT_RUN\b|\bWITHIN_CHANCE\b|\bDEV_ONLY\b|\bINTRADAY_44EMA_PULLBACK\b|\bTRIAL_NIFTY_ORB60\b/);
