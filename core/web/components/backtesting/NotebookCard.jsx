@@ -14,7 +14,7 @@ export const NOTEBOOK_HELP = 'Every rule the research library has tested or is w
   + 'trades that gave, its grade and what the library says next. A rule graded "No edge yet" stays here so it is not tested again by accident. Research only.';
 
 const COLUMNS = [
-  {key: 'rule', header: 'Rule', render: r => <span data-testid="notebook-rule" title={r.verdict}><b>{r.title}</b> <small className={own.dim}>{r.source}</small></span>},
+  {key: 'rule', header: 'Rule', render: r => <span data-testid="notebook-rule" title={[r.verdict, r.full !== r.title ? r.full : ''].filter(Boolean).join(' · ')}><b>{r.title}</b> <small className={own.dim}>{r.source}</small></span>},
   {key: 'window', header: 'Data window', render: r => r.windowText},
   {key: 'scope', header: 'Trades on', render: r => r.scope || '—'},
   {key: 'costs', header: 'Costs', render: r => r.costs},
