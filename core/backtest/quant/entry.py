@@ -7,7 +7,8 @@ and never gates, sizes or approves an alert.
         [--value-key net] [--session-key session] [--benchmark 0] [--save <folder>]
     python -m backtest.quant jump --file day_bars.json [--bootstrap 30] [--seed 7]
     python -m backtest.quant sizing --file outcomes.jsonl --seed 7 --base-fraction 0.005 [--value-key r] [--reps 1000]
-        [--session-key session] [--trades 500] [--paths 5000]    (R per trade; T-4116, backtest.quant.growth)
+        [--session-key session] [--trades 500] [--paths 5000] [--halt-drawdown 0.1 --pause-trades 20]
+        (R per trade; T-4116, backtest.quant.growth)
     python -m backtest.quant first-passage --file option_bars.json --entry 100 --stop 80 --target 130 --hold 12 --seed 7
     python -m backtest.quant profile --file bars.json --minutes 5 [--min-obs 30]
     python -m backtest.quant price --forward 25000 --strike 25200 --days 7 --iv 0.14 --side CE [--rate 0.055]
@@ -125,7 +126,8 @@ def plain_words(result: dict) -> list[str]:
 
 
 def sizing_lines(rows: Sequence[dict], *, seed: int, base_fraction: float, value_key: str = "r",
-                 session_key: str = "session", reps: int = 1000, n_trades: int = 500, n_paths: int = 5000) -> list[str]:
+                 session_key: str = "session", reps: int = 1000, n_trades: int = 500, n_paths: int = 5000,
+                 halt_drawdown: float | None = None, pause_trades: int | None = None) -> list[str]:
     """Plain words for the growth-optimal fraction of a record of R multiples: its point value, the spread over resampled
     sessions, the ceiling, and a fixed-fraction against a doubling-after-a-loss simulation (the refused policy)."""
     from backtest.quant import growth
@@ -159,6 +161,13 @@ def sizing_lines(rows: Sequence[dict], *, seed: int, base_fraction: float, value
                      f"{_pct(sim['p_end_below_start'])} end below the start, {_pct(sim['p_drawdown_over_half'])} draw down "
                      f"more than half, {_pct(sim['p_below_ruin_level'])} fall below {_pct(sim['ruin_level'])} of the start "
                      f"({n_trades} trades, {n_paths:,} paths).")
+    if halt_drawdown is not None and pause_trades:
+        sim = growth.simulate_drawdown_halt(vals, base_fraction=base_fraction, halt_drawdown=halt_drawdown,
+                                            pause_trades=pause_trades, n_trades=n_trades, n_paths=n_paths, seed=seed)
+        lines.append(f"fixed from {_pct(base_fraction)} with a drawdown stop (UNCALIBRATED: sit out {pause_trades} trades "
+                     f"after a {_pct(halt_drawdown)} fall): {_pct(sim['p_drawdown_over_half'])} draw down more than half, "
+                     f"{_pct(sim['share_of_trades_skipped'])} of trades sat out, {sim['halts_per_path']:.1f} halts a path, "
+                     f"median end equity {sim['median_end_equity']:.2f}.")
     return lines
 
 
@@ -297,6 +306,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     z.add_argument("--reps", type=int, default=1000)
     z.add_argument("--trades", type=int, default=500)
     z.add_argument("--paths", type=int, default=5000)
+    z.add_argument("--halt-drawdown", type=float)
+    z.add_argument("--pause-trades", type=int)
     f = sub.add_parser("first-passage")
     f.add_argument("--file", required=True)
     for k in ("entry", "stop", "target"):
@@ -356,7 +367,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                   f"{part['against_gbm']['verdict']}.")
     elif a.cmd == "sizing":
         print("\n".join(sizing_lines(rows, seed=a.seed, base_fraction=a.base_fraction, value_key=a.value_key,
-                                     session_key=a.session_key, reps=a.reps, n_trades=a.trades, n_paths=a.paths)))
+                                     session_key=a.session_key, reps=a.reps, n_trades=a.trades, n_paths=a.paths,
+                                     halt_drawdown=a.halt_drawdown, pause_trades=a.pause_trades)))
     elif a.cmd == "first-passage":
         from backtest.quant.first_passage import target_before_stop
         res = target_before_stop(entry=a.entry, stop=a.stop, target=a.target, hold_bars=a.hold,

@@ -19,6 +19,9 @@ that win/loss approximation, and the study that shows why the refusal stands.
 * ``simulate_sizing``    bootstrap of a record under ``fixed`` risk per trade or ``doubling_after_loss`` (the REFUSED
                          policy, simulated only to put a number on its ruin: ``sizing.refuse_martingale`` still stops
                          any config that asks for it).
+* ``simulate_drawdown_halt``  fixed-fraction risk with a drawdown stop: sit out ``pause_trades`` trades once equity
+                         is ``halt_drawdown`` below its high-water mark (both UNCALIBRATED inputs), then resume; reports
+                         the drawdown against the TRUE peak, the halts per path and the share of trades skipped.
 
 Function names avoid the ``statistics`` and ``risk`` family patterns of docs/architecture/owners.yaml on purpose: the
 win/loss Kelly figure stays owned by ``backtest.core.sizing``.
@@ -133,11 +136,56 @@ def simulate_sizing(r, policy: str, *, base_fraction: float, n_trades: int, n_pa
         worst = np.maximum(worst, 1.0 - wealth / peak)
         if policy == "doubling_after_loss":
             stake = np.where(draws[:, i] < 0, stake * 2.0, float(base_fraction))
+    return {"policy": policy, "refused_policy": policy == "doubling_after_loss",
+            **_figures(wealth, worst, base_fraction, n_trades, seed, ruin_level)}
+
+
+def _figures(wealth: np.ndarray, worst: np.ndarray, base_fraction: float, n_trades: int, seed: int,
+             ruin_level: float) -> dict:
     dd = np.quantile(worst, [0.5, 0.95, 0.99])
-    return {"policy": policy, "refused_policy": policy == "doubling_after_loss", "base_fraction": float(base_fraction),
-            "trades": int(n_trades), "paths": int(n_paths), "seed": int(seed),
+    return {"base_fraction": float(base_fraction), "trades": int(n_trades), "paths": int(wealth.size), "seed": int(seed),
             "p_end_below_start": float((wealth < 1.0).mean()), "p_drawdown_over_half": float((worst > 0.5).mean()),
             "p_below_ruin_level": float((wealth < ruin_level).mean()), "ruin_level": float(ruin_level),
             "median_end_equity": float(np.median(wealth)),
             "max_drawdown_p50": float(dd[0]), "max_drawdown_p95": float(dd[1]), "max_drawdown_p99": float(dd[2]),
             "label": LABEL}
+
+
+def simulate_drawdown_halt(r, *, base_fraction: float, halt_drawdown: float, pause_trades: int, n_trades: int,
+                           n_paths: int, seed: int, ruin_level: float = 0.10) -> dict:
+    """A drawdown stop on top of fixed-fraction risk: once equity is ``halt_drawdown`` (a fraction, e.g. 0.1) below its
+    high-water mark the account stops taking trades for ``pause_trades`` trades of the record (the trades still happen
+    in the market; this account just sits out), then resumes at ``base_fraction`` with the high-water mark reset to the
+    equity it resumes at. ``halt_drawdown`` and ``pause_trades`` are UNCALIBRATED inputs with no default. The drawdown
+    reported is against the true peak, so a halt that merely resets the baseline cannot hide a loss. Also returns the
+    average number of halts per path and the share of trades skipped: the price of the stop."""
+    pool = np.asarray(r, dtype=float)
+    pool = pool[np.isfinite(pool)]
+    if len(pool) == 0 or not 0 < base_fraction <= 1 or n_trades < 1 or n_paths < 1:
+        raise ValueError("need a non-empty record, 0 < base_fraction <= 1, n_trades >= 1 and n_paths >= 1")
+    if not 0 < halt_drawdown < 1 or pause_trades < 1:
+        raise ValueError("need 0 < halt_drawdown < 1 and pause_trades >= 1")
+    draws = generator(seed).choice(pool, size=(int(n_paths), int(n_trades)))
+    wealth = np.ones(int(n_paths))
+    ref = np.ones(int(n_paths))          # the high-water mark the stop watches (reset on resuming)
+    true_peak = np.ones(int(n_paths))
+    worst = np.zeros(int(n_paths))
+    pause = np.zeros(int(n_paths), dtype=int)
+    halts = np.zeros(int(n_paths))
+    skipped = 0
+    for i in range(int(n_trades)):
+        active = pause == 0
+        skipped += int((~active).sum())
+        wealth = np.where(active, np.maximum(wealth * (1.0 + base_fraction * draws[:, i]), 0.0), wealth)
+        ref = np.maximum(ref, wealth)
+        true_peak = np.maximum(true_peak, wealth)
+        worst = np.maximum(worst, 1.0 - wealth / true_peak)
+        trip = active & (wealth <= ref * (1.0 - halt_drawdown))
+        halts += trip
+        resuming = (~active) & (pause == 1)
+        ref = np.where(resuming, wealth, ref)
+        pause = np.where(trip, int(pause_trades), np.maximum(pause - 1, 0))
+    out = _figures(wealth, worst, base_fraction, n_trades, seed, ruin_level)
+    return {"policy": "fixed_with_drawdown_halt", "refused_policy": False, "halt_drawdown": float(halt_drawdown),
+            "halt_status": "UNCALIBRATED", "pause_trades": int(pause_trades), "halts_per_path": float(halts.mean()),
+            "share_of_trades_skipped": skipped / (int(n_paths) * int(n_trades)), **out}

@@ -202,7 +202,35 @@ def test_doubling_after_a_loss_is_ruinous_on_a_zero_edge_record_and_fixed_sizing
     assert fixed == growth.simulate_sizing(record, "fixed", base_fraction=0.005, n_trades=500, n_paths=2000, seed=7)
 
 
+def test_a_drawdown_halt_sits_out_trades_and_reports_the_drawdown_against_the_true_peak():
+    got = growth.simulate_drawdown_halt([-1.0], base_fraction=0.1, halt_drawdown=0.15, pause_trades=2, n_trades=6,
+                                        n_paths=3, seed=1)
+    assert got["median_end_equity"] == pytest.approx(0.9 ** 4)     # 4 of the 6 trades taken
+    assert got["halts_per_path"] == 2 and got["share_of_trades_skipped"] == pytest.approx(2 / 6)
+    assert got["max_drawdown_p50"] == pytest.approx(1 - 0.6561)    # the reset baseline hides nothing
+    assert got["halt_status"] == "UNCALIBRATED" and got["refused_policy"] is False
+    plain = growth.simulate_sizing([-1.0], "fixed", base_fraction=0.1, n_trades=6, n_paths=3, seed=1)
+    assert plain["median_end_equity"] == pytest.approx(0.9 ** 6)
+    assert plain["median_end_equity"] < got["median_end_equity"]
+
+
+def test_a_drawdown_halt_protects_a_losing_record_and_costs_growth_on_a_winning_one():
+    g = np.random.default_rng(14)
+    losing = np.where(g.random(300) < 0.4, 1.0, -1.0)           # -0.2 R a trade
+    winning = np.where(g.random(300) < 0.6, 1.0, -1.0)          # +0.2 R a trade
+    args = dict(base_fraction=0.02, n_trades=400, n_paths=2000, seed=5)
+    halt = dict(halt_drawdown=0.1, pause_trades=20)
+    lose_fixed, lose_halt = growth.simulate_sizing(losing, "fixed", **args), growth.simulate_drawdown_halt(losing, **args, **halt)
+    win_fixed, win_halt = growth.simulate_sizing(winning, "fixed", **args), growth.simulate_drawdown_halt(winning, **args, **halt)
+    assert lose_halt["median_end_equity"] > lose_fixed["median_end_equity"]
+    assert lose_halt["max_drawdown_p95"] < lose_fixed["max_drawdown_p95"]
+    assert win_halt["median_end_equity"] < win_fixed["median_end_equity"] and win_halt["share_of_trades_skipped"] > 0
+
+
 def test_simulate_sizing_checks_its_inputs_and_the_config_refusal_still_stands():
+    with pytest.raises(ValueError, match="halt_drawdown"):
+        growth.simulate_drawdown_halt([1.0, -1.0], base_fraction=0.1, halt_drawdown=1.5, pause_trades=2, n_trades=5,
+                                      n_paths=5, seed=1)
     with pytest.raises(ValueError, match="unknown policy"):
         growth.simulate_sizing([1.0, -1.0], "all_in", base_fraction=0.1, n_trades=5, n_paths=5, seed=1)
     with pytest.raises(ValueError):
@@ -219,8 +247,9 @@ def test_the_quant_entry_point_prints_the_sizing_read_in_plain_words(tmp_path, c
     f.write_text("\n".join(json.dumps({"r": float(v), "session": f"2026-10-{1 + i // 5:02d}"})
                            for i, v in enumerate(np.where(g.random(100) < 0.5, 1.0, -1.0))), encoding="utf-8")
     assert entry.main(["sizing", "--file", str(f), "--seed", "7", "--base-fraction", "0.005", "--reps", "100",
-                       "--trades", "200", "--paths", "500"]) == 0
+                       "--trades", "200", "--paths", "500", "--halt-drawdown", "0.1", "--pause-trades", "10"]) == 0
     out = capsys.readouterr().out
+    assert "with a drawdown stop (UNCALIBRATED: sit out 10 trades after a 10.0% fall)" in out
     assert "SIMULATED" in out and "Never a gate or an order size" in out and "(refused policy)" in out
     assert "doubling after loss from 0.5%" in out and "fixed from 0.5%" in out
     f.write_text(json.dumps({"r": 1.0}), encoding="utf-8")
