@@ -891,8 +891,8 @@ def engine_off_session(now: datetime, schedule) -> tuple[dict | None, str | None
     not asked at all and the part says so at once; otherwise the answer of the last ask is served and ONE background ask,
     at most every ``ENGINE_REREAD_OFF_SESSION_S``, replaces it. Nothing asked yet: no answer (the part says the collector
     is not answering while the market is closed). In session the collector is still waited for (it must answer: fail closed)."""
-    from shared import collector_state
-    if collector_state.resting(now, reader="ideas.system_strategies", schedule=schedule):
+    import shared.collector_state as rest_state
+    if rest_state.resting(now, reader="ideas.system_strategies", schedule=schedule):
         return None, "collector resting"
     with _ENGINE:
         due = _ENGINE_KEPT["at"] is None or time.monotonic() - _ENGINE_KEPT["at"] >= ENGINE_REREAD_OFF_SESSION_S
