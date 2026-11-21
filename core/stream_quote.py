@@ -22,15 +22,12 @@ Pure; no I/O, no Kite call, no order API.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from shared.contracts.numeric import finite_number as _num
 
 LIVE, QUIET = "LIVE", "QUIET"
 LIVE_MAX_AGE_S = 10.0          # existing technical bound (market_data ENGINE_TICK_MAX_AGE, ws_quotes default)
 QUIET_WINDOW_DEFAULT_S = 180.0  # config/signal_engine.yaml ws.symbol_live_after_s when the engine does not send it
 IST = timezone(timedelta(hours=5, minutes=30))
-
-
-def _num(v) -> float | None:
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf") else None
 
 
 def _stamp(value) -> datetime | None:

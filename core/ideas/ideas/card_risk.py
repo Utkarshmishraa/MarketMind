@@ -20,6 +20,7 @@ from shared.contracts import option_facts
 from shared.contracts.correlation import aligned_closes
 from shared.contracts import stop_check
 from ideas.ideas import event_check
+from shared.contracts.numeric import finite_number as _num
 
 log = logging.getLogger(__name__)
 
@@ -86,12 +87,6 @@ async def _reused(shared: dict, key: tuple, fresh_s: float, stale_s: float, fact
 
 _REFRESHING: dict[tuple, asyncio.Future] = {}   # key -> its one background refresh in flight
 from shared.contracts.kite_names import index_daily_key   # T-905: IdeaStore daily-bar key of an index (one home)
-
-
-def _num(value: Any) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or abs(value) == float("inf"):
-        return None
-    return float(value)
 
 
 async def indicators(symbol: str | None, timeout: float = 3.0) -> dict | None:

@@ -28,6 +28,7 @@ from __future__ import annotations
 import re
 from datetime import date, datetime, timedelta
 from typing import Any
+from shared.contracts.numeric import finite_number as _num
 
 READY, FIX = "READY", "FIX"
 ACT, WATCH, INFO = "act", "watch", "info"
@@ -55,10 +56,6 @@ def _item(item_id: str, level: str, words: str, lines: list[str] | None = None, 
     out = {"id": item_id, "title": TITLES[item_id], "level": level, "words": words, "glance": glance,
            "fix_href": FIX_HREF[item_id]}
     return {**out, "lines": lines} if lines else out
-
-
-def _num(value: Any) -> float | None:
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 def _ist(value: Any) -> datetime | None:

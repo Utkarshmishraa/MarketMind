@@ -17,6 +17,7 @@ from typing import Any, Awaitable, Callable
 from fastapi import APIRouter
 
 from ideas import pnl_contract
+from shared.contracts.numeric import finite_number as _num
 
 log = logging.getLogger(__name__)
 
@@ -28,10 +29,6 @@ CLOSED_SAMPLE_MAX = 6
 RISK_KEEP = ("realised_net", "open_risk", "used", "enforcement", "blocking")
 USED_BASIS = ("used = open risk to the stops minus today's realised net P&L after charges, never below 0: profit is "
               "not a loss, so a day in net profit with no open trades has 0 at risk")
-
-
-def _num(value: Any) -> float | None:
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 def _text(value: Any, limit: int = 140) -> str | None:

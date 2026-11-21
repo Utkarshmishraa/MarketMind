@@ -19,6 +19,7 @@ import stream_quote
 from shared.observability.incidents import IncidentLog
 from ideas import clock as clk
 from shared.observability.service_token import service_headers   # T-2528: the lease read needs the token
+from shared.contracts.numeric import finite_number as _num
 
 _log = logging.getLogger(__name__)
 MAX_TOKENS = 200          # the engine's /ticks/latest limit per request
@@ -50,10 +51,6 @@ def _token(contract: dict) -> int | None:
     if isinstance(t, str) and t.isdigit() and len(t) <= 12 and int(t) > 0:
         return int(t)
     return None
-
-
-def _num(v) -> float | None:
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf") else None
 
 
 def to_quote(tradingsymbol: str, contract: dict, tick: dict, max_age: float) -> dict | None:

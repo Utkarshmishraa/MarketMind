@@ -20,6 +20,7 @@ from ideas.ideas import liquidity
 from shared.session import IST
 from ideas.paper_ledger import (EQUITY_SIZE_BASIS, LANE_ASK, QUOTED_ENTRY, QUOTED_EXIT, equity_net, equity_product,
                                 equity_quantity, lane_ask_entry, net_of)
+from shared.contracts.numeric import finite_number as _num
 
 IN_TRADE, CLOSED, WAITING, NOT_TRADED = "in_trade", "closed", "waiting", "not_traded"
 WAITING_STATUSES = frozenset({"PENDING", "APPROACHING", "WATCH", "WATCH_ONLY"})
@@ -33,10 +34,6 @@ NO_SIZE = "no stock trade size configured (backtest.yaml equity.notional_rupees)
 NOT_MODELLED_WHY = "costs are modelled for bought options and cash stocks only"
 COSTS_WHY = "costs could not be computed: a rate in costs.yaml is missing or unreadable"
 NO_PRICE_WHY = "no quote or bar close stored for it"
-
-
-def _num(value: Any) -> float | None:
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 def _iso(value: Any) -> str | None:
