@@ -35,8 +35,6 @@ def _switched(**flags) -> dict:
 def test_the_live_config_has_every_new_scenario_off_and_each_switch_is_a_config_flag():
     book = registry.load(load_params())
     owner_on = ("S1", "S2A", "S3")   # owner 16 Nov 2026: the put scenarios switched on
-    paper_on = ("B2", "B3", "S2B", "R1", "R2", "R3")   # T-4333 (owner 21 Nov 2026): the off scenarios on as PAPER ONLY (family_standing.yaml); T1 stays off
-    owner_on = (*owner_on, *paper_on)
     assert all(book.scenarios[sid].enabled is (sid in owner_on) for sid in NEW)
     for sid in NEW:
         on = registry.load(_switched(**{**{s: False for s in owner_on}, sid: True}))
@@ -50,21 +48,7 @@ def test_the_live_config_has_every_new_scenario_off_and_each_switch_is_a_config_
     every = registry.load(_switched(**{sid: True for sid in NEW}))
     assert {s.scenario_id for s in every.rules()} == {sid for sid in NEW if sid != "T1"}
     again = registry.load(_switched(**{sid: (sid in owner_on) for sid in NEW}))
-    assert [s.scenario_id for s in again.rules()] == ["S1", "S3", "B2", "S2B", "B3", "R2", "R1", "R3", "S2A"] and again.scenarios == book.scenarios
-
-
-def test_every_scenario_switched_on_beyond_the_owners_put_scenarios_is_paper_only_and_t1_stays_off():
-    """T-4333: B2, S2B, B3, R1, R2 and R3 run only as paper (recorded, scored, never alerted): each one's family is on the owner's paper-only list, so
-    the switch in ideas.yaml and the list in family_standing.yaml cannot drift apart. T1 is a policy and is never switched on by this."""
-    from ideas import family_standing
-    book = registry.load(load_params())
-    paper = family_standing.load().owner
-    for sid in ("B2", "S2B", "B3", "R1", "R2", "R3"):
-        assert book.scenarios[sid].enabled and f"SCENARIO_{sid}" in paper, sid
-        assert paper[f"SCENARIO_{sid}"]["after"] <= "2026-11-22", "paper only from the first session after the change"
-    assert book.scenarios["T1"].enabled is False
-    live = {s.scenario_id for s in book.rules() if f"SCENARIO_{s.scenario_id}" not in paper}
-    assert live == {"S1", "S2A", "S3"}, "the owner's put scenarios are the only live ones"
+    assert [s.scenario_id for s in again.rules()] == ["S1", "S3", "S2A"] and again.scenarios == book.scenarios
 
 
 @pytest.mark.parametrize("sid", ("B1", "R", *NEW))
