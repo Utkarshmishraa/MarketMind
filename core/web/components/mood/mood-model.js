@@ -104,6 +104,15 @@ export function positioningRows(mood) {
   return rows;
 }
 
+/** T-3747: the index's measured record by mood label ("Bullish: closed higher on 2 of 3 sessions ..."), one row per label the
+ *  index has read, each saying whether the label's own rate differs from every session's (an edge) or not, and how many
+ *  sessions are still needed. The server's words and figures (ideas/mood/record.py record_table); RESEARCH, never a gate. */
+export function recordTableRows(mood) {
+  const t = mood?.record?.table;
+  return (t?.rows || []).map(r => ({label: `Record: ${r.label}`,
+    value: `${r.text}${r.measured ? (r.edge ? ` An edge: ${r.vs_every_session} every session.` : ' No edge over every session.') : ''}`}));
+}
+
 export function classEffectRows(mood) {
   const f = (mood?.parts || []).find(p => p.key === 'news')?.facts;
   return Object.entries(f?.class_effects || {}).map(([k, e]) => ({label: classWords(k),

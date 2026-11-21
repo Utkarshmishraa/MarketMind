@@ -1,54 +1,18 @@
 """Zerodha Kite display names (user 5 Oct: show 'NIFTY 6th Oct'-style names; copy the Kite tradingsymbol)."""
 from datetime import date
 
-import pytest
-
 from shared.contracts.kite_names import (format_strike, kite_display_name, kite_expiry_label, ordinal,
                                          parse_tradingsymbol)
 from shared.contracts.option_contract import Contract
 from ideas.ideas.simulate import contract_payload
 
-# (underlying, expiry, strike, option_type, tradingsymbol, monthly) -> display. The server's copy is checked against
-# these same cases in broker/tests/test_broker_positions.py.
-CASES = [
-    (("NIFTY", date(2026, 10, 6), 22400.0, "CE", "NIFTY26O0622400CE", None), "NIFTY 6th w OCT 22400 CE"),
-    (("NIFTY", date(2026, 10, 27), 22400.0, "PE", "NIFTY26OCT22400PE", None), "NIFTY OCT 22400 PE"),
-    (("NIFTY", "2026-10-01", 25000, "CE", "NIFTY26O0125000CE", None), "NIFTY 1st w OCT 25000 CE"),
-    (("NIFTY", "2026-01-02", 25000, "CE", "NIFTY2610225000CE", None), "NIFTY 2nd w JAN 25000 CE"),
-    (("SENSEX", "2026-09-03", 81000, "PE", "SENSEX2690381000PE", None), "SENSEX 3rd w SEP 81000 PE"),
-    (("NIFTY", "2026-11-11", 24000, "CE", "NIFTY26N1124000CE", None), "NIFTY 11th w NOV 24000 CE"),
-    (("NIFTY", "2026-11-12", 24000, "CE", "NIFTY26N1224000CE", None), "NIFTY 12th w NOV 24000 CE"),
-    (("NIFTY", "2026-11-13", 24000, "CE", "NIFTY26N1324000CE", None), "NIFTY 13th w NOV 24000 CE"),
-    (("NIFTY", "2026-12-21", 24000, "PE", "NIFTY26D2124000PE", None), "NIFTY 21st w DEC 24000 PE"),
-    (("NIFTY", "2026-12-22", 24000, "PE", "NIFTY26D2224000PE", None), "NIFTY 22nd w DEC 24000 PE"),
-    (("NIFTY", "2026-12-23", 24000, "PE", "NIFTY26D2324000PE", None), "NIFTY 23rd w DEC 24000 PE"),
-    (("NIFTY", "2026-12-31", 24000, "PE", "NIFTY26D3124000PE", None), "NIFTY 31st w DEC 24000 PE"),
-    (("NIFTY", "2026-10-14", 24000, "CE", "NIFTY26O1424000CE", None), "NIFTY 14th w OCT 24000 CE"),
-    # strike formats
-    (("APLAPOLLO", "2026-10-27", 2140.0, "PE", "APLAPOLLO26OCT2140PE", None), "APLAPOLLO OCT 2140 PE"),
-    (("IDEA", "2026-10-27", 7.5, "CE", "IDEA26OCT7.5CE", None), "IDEA OCT 7.5 CE"),
-    (("HDFCBANK", "2026-10-27", 1067.50, "CE", None, True), "HDFCBANK OCT 1067.5 CE"),
-    (("M&M", "2026-10-27", 3200.0, "CE", "M&M26OCT3200CE", None), "M&M OCT 3200 CE"),
-    # weekly/monthly without a tradingsymbol
-    (("NIFTY", date(2026, 10, 6), 22400, "CE", None, None), "NIFTY 6th w OCT 22400 CE"),
-    (("NIFTY", date(2026, 10, 27), 22400, "CE", None, True), "NIFTY OCT 22400 CE"),
-    (("NIFTY", date(2026, 10, 27), 22400, "CE", None, False), "NIFTY 27th w OCT 22400 CE"),
-    # the tradingsymbol pattern beats the monthly flag
-    (("NIFTY", date(2026, 10, 27), 22400, "CE", "NIFTY26OCT22400CE", False), "NIFTY OCT 22400 CE"),
-    # only a tradingsymbol known (unresolved instrument)
-    ((None, None, None, None, "NIFTY26O0622400CE", None), "NIFTY 6th w OCT 22400 CE"),
-    ((None, None, None, None, "BANKNIFTY26OCT52000PE", None), "BANKNIFTY OCT 52000 PE"),
-    # futures and equity
-    (("NIFTY", "2026-10-27", None, "FUT", "NIFTY26OCTFUT", None), "NIFTY OCT FUT"),
-    ((None, None, None, None, "RELIANCE26NOVFUT", None), "RELIANCE NOV FUT"),
-    (("RELIANCE", None, None, None, "RELIANCE", None), "RELIANCE"),
-    (("INFY", None, None, "EQ", "INFY", None), "INFY"),
-]
+# the (underlying, expiry, strike, option_type, tradingsymbol, monthly) -> display cases live in ONE list shared with the web's
+# Vitest (web/tests/fixtures/kite-name-cases.json, run by test_t4309_kite_name_parity.py): no copy here.
 
 
-@pytest.mark.parametrize("args,expected", CASES)
-def test_kite_display_name(args, expected):
-    assert kite_display_name(*args) == expected
+def test_a_date_object_is_an_expiry_as_an_iso_string_is():
+    assert kite_display_name("NIFTY", date(2026, 10, 6), 22400, "CE", None, None) == "NIFTY 6th w OCT 22400 CE"
+    assert kite_display_name("NIFTY", date(2026, 10, 27), 22400, "CE", "NIFTY26OCT22400CE", False) == "NIFTY OCT 22400 CE"
 
 
 def test_ordinals():

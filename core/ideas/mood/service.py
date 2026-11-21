@@ -444,7 +444,9 @@ class MoodService:
             if p.get("reading") is not None:
                 per_part[p["key"]] = rec.part_rate(merged, symbol=shown, key=p["key"], reading=p["reading"], point=point,
                                                    min_sessions=rc["min_sessions"], name=p["name"])
-        return {"label": label_rate, "parts": per_part, "point": point}
+        table = rec.record_table(live, symbol=shown, point=point, min_sessions=rc["min_sessions"],
+                                 word_of=lambda r: comp.word_for(r.get("score"), r.get("label"), self.cfg))
+        return {"label": label_rate, "parts": per_part, "point": point, "table": table}
 
     def _point_now(self, now: datetime) -> str:
         pts = mood_config.read_points(self.cfg, now.astimezone(IST).date(), self._sched())
