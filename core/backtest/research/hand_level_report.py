@@ -87,7 +87,7 @@ def sensitivity_names(spec_name: str, cfg: dict) -> list[str]:
 
 
 # ---------------------------------------------------------------------------------------------------------------------- statistics
-def aggregate(trades: list[tuple], positions: dict[int, int], n_window: int) -> dict:
+def session_totals(trades: list[tuple], positions: dict[int, int], n_window: int) -> dict:
     """Per-session sums and counts (net R, gross R) over the window sessions, plus the run's totals; ``positions`` maps a session index to its
     place in the window (sessions outside it are dropped). Trade tuple: (k, i, d, entry, exit, risk, gross_r, net_r, reason, rank, kind, exit_i)."""
     s_net, s_gross, cnt = np.zeros(n_window), np.zeros(n_window), np.zeros(n_window)
@@ -147,7 +147,7 @@ def trade_metrics(trades: list[tuple], positions: dict[int, int], n_window: int,
 
 
 def compare_random(owner: dict, rand_net: np.ndarray, rand_n: np.ndarray, half_at: int, boot_idx: np.ndarray) -> dict:
-    """The owner's average net R against the random seeds: ``owner`` = aggregate(); ``rand_net`` / ``rand_n`` = seeds x sessions matrices."""
+    """The owner's average net R against the random seeds: ``owner`` = session_totals(); ``rand_net`` / ``rand_n`` = seeds x sessions matrices."""
     o_net, o_n = owner["net"], owner["n"]
     seeds = rand_net.shape[0]
     n_w = o_net.shape[0]

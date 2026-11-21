@@ -23,7 +23,7 @@ import multiprocessing as mp
 import sys
 import time as _time
 from bisect import bisect_left
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime
 from pathlib import Path
 
 import numpy as np
@@ -32,6 +32,7 @@ from backtest.research import hand_level_events as ev
 from backtest.research import hand_level_report as rep
 from backtest.research import hand_levels as hl
 from shared.contracts import indicators as ind
+from shared.session import IST
 
 TICKET, FAMILY, LAYER = "T-4331", "HAND_LEVELS", "UNDERLYING_REPLAY"
 LAYER_DEV = "UNDERLYING_REPLAY_DEVELOPMENT"   # the same variants on the development window 2018-01-01 .. 2024-04-25: their own tries
@@ -43,7 +44,6 @@ LABEL = ("RESEARCH, NOT CERTIFIED. NIFTY index only (futures fees as the cost pr
 HOLDOUT_INSIDE = ("This window lies inside the repository's pinned research holdout (from {hold}, already read by earlier studies): a "
                   "descriptive reading of the period, not a certification and not an untouched holdout.")
 HOLDOUT_OUTSIDE = "This window ends before the pinned research holdout (from {hold}): development data, the holdout was not read."
-IST = timezone(timedelta(hours=5, minutes=30))
 _G: dict = {}
 
 
@@ -219,7 +219,7 @@ def run_pass(G: dict, levels: dict, specs: list[dict], cfg: dict, keep_trades: b
         for spec in (s for s in specs if s["bars"] == bar):
             trades = ev.run_variant(it, signals, spec["kinds"], spec["ranks"], spec["flt"], G["ctx"], G["fee"], cfg, prices, spec["next_level"],
                                     spec["min_conf"])
-            out["agg"][spec["name"]] = rep.aggregate(trades, G["pos"], len(G["W"]))
+            out["agg"][spec["name"]] = rep.session_totals(trades, G["pos"], len(G["W"]))
             if keep_trades:
                 out["trades"][spec["name"]] = trades
     return out
