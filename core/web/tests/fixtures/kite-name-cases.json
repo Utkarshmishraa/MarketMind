@@ -1,0 +1,409 @@
+{
+ "_about": "The contract display-name parity: ONE list of cases for the two implementations of a contract's name, Python shared.contracts.kite_names (kite_display_name, contract_name, short_contract) and the web (lib/personal-trades kiteDisplayName and contractName, components/trades/trades-words contractWords). Read by ideas/tests/test_t4309_kite_name_parity.py and core/web/tests/t4309-kite-name-parity.test.js; a case one side cannot meet is a drift to fix, never a case to drop.",
+ "KITE_NAME_CASES": {
+  "display": [
+   {
+    "in": {
+     "underlying": "NIFTY",
+     "expiry": "2026-10-06",
+     "strike": 22400.0,
+     "option_type": "CE",
+     "tradingsymbol": "NIFTY26O0622400CE",
+     "monthly": null
+    },
+    "out": "NIFTY 6th w OCT 22400 CE"
+   },
+   {
+    "in": {
+     "underlying": "NIFTY",
+     "expiry": "2026-10-27",
+     "strike": 22400.0,
+     "option_type": "PE",
+     "tradingsymbol": "NIFTY26OCT22400PE",
+     "monthly": null
+    },
+    "out": "NIFTY OCT 22400 PE"
+   },
+   {
+    "in": {
+     "underlying": "NIFTY",
+     "expiry": "2026-10-01",
+     "strike": 25000,
+     "option_type": "CE",
+     "tradingsymbol": "NIFTY26O0125000CE",
+     "monthly": null
+    },
+    "out": "NIFTY 1st w OCT 25000 CE"
+   },
+   {
+    "in": {
+     "underlying": "NIFTY",
+     "expiry": "2026-01-02",
+     "strike": 25000,
+     "option_type": "CE",
+     "tradingsymbol": "NIFTY2610225000CE",
+     "monthly": null
+    },
+    "out": "NIFTY 2nd w JAN 25000 CE"
+   },
+   {
+    "in": {
+     "underlying": "SENSEX",
+     "expiry": "2026-09-03",
+     "strike": 81000,
+     "option_type": "PE",
+     "tradingsymbol": "SENSEX2690381000PE",
+     "monthly": null
+    },
+    "out": "SENSEX 3rd w SEP 81000 PE"
+   },
+   {
+    "in": {
+     "underlying": "NIFTY",
+     "expiry": "2026-11-11",
+     "strike": 24000,
+     "option_type": "CE",
+     "tradingsymbol": "NIFTY26N1124000CE",
+     "monthly": null
+    },
+    "out": "NIFTY 11th w NOV 24000 CE"
+   },
+   {
+    "in": {
+     "underlying": "NIFTY",
+     "expiry": "2026-11-12",
+     "strike": 24000,
+     "option_type": "CE",
+     "tradingsymbol": "NIFTY26N1224000CE",
+     "monthly": null
+    },
+    "out": "NIFTY 12th w NOV 24000 CE"
+   },
+   {
+    "in": {
+     "underlying": "NIFTY",
+     "expiry": "2026-11-13",
+     "strike": 24000,
+     "option_type": "CE",
+     "tradingsymbol": "NIFTY26N1324000CE",
+     "monthly": null
+    },
+    "out": "NIFTY 13th w NOV 24000 CE"
+   },
+   {
+    "in": {
+     "underlying": "NIFTY",
+     "expiry": "2026-12-21",
+     "strike": 24000,
+     "option_type": "PE",
+     "tradingsymbol": "NIFTY26D2124000PE",
+     "monthly": null
+    },
+    "out": "NIFTY 21st w DEC 24000 PE"
+   },
+   {
+    "in": {
+     "underlying": "NIFTY",
+     "expiry": "2026-12-22",
+     "strike": 24000,
+     "option_type": "PE",
+     "tradingsymbol": "NIFTY26D2224000PE",
+     "monthly": null
+    },
+    "out": "NIFTY 22nd w DEC 24000 PE"
+   },
+   {
+    "in": {
+     "underlying": "NIFTY",
+     "expiry": "2026-12-23",
+     "strike": 24000,
+     "option_type": "PE",
+     "tradingsymbol": "NIFTY26D2324000PE",
+     "monthly": null
+    },
+    "out": "NIFTY 23rd w DEC 24000 PE"
+   },
+   {
+    "in": {
+     "underlying": "NIFTY",
+     "expiry": "2026-12-31",
+     "strike": 24000,
+     "option_type": "PE",
+     "tradingsymbol": "NIFTY26D3124000PE",
+     "monthly": null
+    },
+    "out": "NIFTY 31st w DEC 24000 PE"
+   },
+   {
+    "in": {
+     "underlying": "NIFTY",
+     "expiry": "2026-10-14",
+     "strike": 24000,
+     "option_type": "CE",
+     "tradingsymbol": "NIFTY26O1424000CE",
+     "monthly": null
+    },
+    "out": "NIFTY 14th w OCT 24000 CE"
+   },
+   {
+    "in": {
+     "underlying": "APLAPOLLO",
+     "expiry": "2026-10-27",
+     "strike": 2140.0,
+     "option_type": "PE",
+     "tradingsymbol": "APLAPOLLO26OCT2140PE",
+     "monthly": null
+    },
+    "out": "APLAPOLLO OCT 2140 PE"
+   },
+   {
+    "in": {
+     "underlying": "IDEA",
+     "expiry": "2026-10-27",
+     "strike": 7.5,
+     "option_type": "CE",
+     "tradingsymbol": "IDEA26OCT7.5CE",
+     "monthly": null
+    },
+    "out": "IDEA OCT 7.5 CE"
+   },
+   {
+    "in": {
+     "underlying": "HDFCBANK",
+     "expiry": "2026-10-27",
+     "strike": 1067.5,
+     "option_type": "CE",
+     "tradingsymbol": null,
+     "monthly": true
+    },
+    "out": "HDFCBANK OCT 1067.5 CE"
+   },
+   {
+    "in": {
+     "underlying": "M&M",
+     "expiry": "2026-10-27",
+     "strike": 3200.0,
+     "option_type": "CE",
+     "tradingsymbol": "M&M26OCT3200CE",
+     "monthly": null
+    },
+    "out": "M&M OCT 3200 CE"
+   },
+   {
+    "in": {
+     "underlying": "NIFTY",
+     "expiry": "2026-10-06",
+     "strike": 22400,
+     "option_type": "CE",
+     "tradingsymbol": null,
+     "monthly": null
+    },
+    "out": "NIFTY 6th w OCT 22400 CE"
+   },
+   {
+    "in": {
+     "underlying": "NIFTY",
+     "expiry": "2026-10-27",
+     "strike": 22400,
+     "option_type": "CE",
+     "tradingsymbol": null,
+     "monthly": true
+    },
+    "out": "NIFTY OCT 22400 CE"
+   },
+   {
+    "in": {
+     "underlying": "NIFTY",
+     "expiry": "2026-10-27",
+     "strike": 22400,
+     "option_type": "CE",
+     "tradingsymbol": null,
+     "monthly": false
+    },
+    "out": "NIFTY 27th w OCT 22400 CE"
+   },
+   {
+    "in": {
+     "underlying": "NIFTY",
+     "expiry": "2026-10-27",
+     "strike": 22400,
+     "option_type": "CE",
+     "tradingsymbol": "NIFTY26OCT22400CE",
+     "monthly": false
+    },
+    "out": "NIFTY OCT 22400 CE"
+   },
+   {
+    "in": {
+     "underlying": null,
+     "expiry": null,
+     "strike": null,
+     "option_type": null,
+     "tradingsymbol": "NIFTY26O0622400CE",
+     "monthly": null
+    },
+    "out": "NIFTY 6th w OCT 22400 CE"
+   },
+   {
+    "in": {
+     "underlying": null,
+     "expiry": null,
+     "strike": null,
+     "option_type": null,
+     "tradingsymbol": "BANKNIFTY26OCT52000PE",
+     "monthly": null
+    },
+    "out": "BANKNIFTY OCT 52000 PE"
+   },
+   {
+    "in": {
+     "underlying": "NIFTY",
+     "expiry": "2026-10-27",
+     "strike": null,
+     "option_type": "FUT",
+     "tradingsymbol": "NIFTY26OCTFUT",
+     "monthly": null
+    },
+    "out": "NIFTY OCT FUT"
+   },
+   {
+    "in": {
+     "underlying": null,
+     "expiry": null,
+     "strike": null,
+     "option_type": null,
+     "tradingsymbol": "RELIANCE26NOVFUT",
+     "monthly": null
+    },
+    "out": "RELIANCE NOV FUT"
+   },
+   {
+    "in": {
+     "underlying": "RELIANCE",
+     "expiry": null,
+     "strike": null,
+     "option_type": null,
+     "tradingsymbol": "RELIANCE",
+     "monthly": null
+    },
+    "out": "RELIANCE"
+   },
+   {
+    "in": {
+     "underlying": "INFY",
+     "expiry": null,
+     "strike": null,
+     "option_type": "EQ",
+     "tradingsymbol": "INFY",
+     "monthly": null
+    },
+    "out": "INFY"
+   },
+   {
+    "in": {
+     "underlying": "RELIANCE",
+     "expiry": "2026-10-27",
+     "strike": null,
+     "option_type": "FUT",
+     "tradingsymbol": "RELIANCE26OCTFUT",
+     "monthly": null
+    },
+    "out": "RELIANCE OCT FUT"
+   }
+  ],
+  "contract": [
+   {
+    "tradingsymbol": "NIFTY26N1725200CE",
+    "out": "NIFTY 17th w NOV 25200 CE"
+   },
+   {
+    "tradingsymbol": "BANKNIFTY26DEC62300CE",
+    "out": "Bank NIFTY DEC 62300 CE"
+   },
+   {
+    "tradingsymbol": "MIDCPNIFTY26NOV14375CE",
+    "out": "Midcap NIFTY NOV 14375 CE"
+   },
+   {
+    "tradingsymbol": "NIFTYNXT5026DEC72100CE",
+    "underlying": "NIFTYNXT50",
+    "out": "NIFTY Next 50 DEC 72100 CE"
+   },
+   {
+    "tradingsymbol": "NFO:NIFTY26N1725300CE",
+    "out": "NIFTY 17th w NOV 25300 CE"
+   },
+   {
+    "tradingsymbol": "RELIANCE26OCTFUT",
+    "out": "RELIANCE OCT FUT"
+   },
+   {
+    "tradingsymbol": "M&M26OCT3200CE",
+    "out": "M&M OCT 3200 CE"
+   },
+   {
+    "tradingsymbol": "SENSEX2690381000PE",
+    "out": "SENSEX 3rd w SEP 81000 PE"
+   },
+   {
+    "tradingsymbol": "INFY",
+    "out": "INFY"
+   },
+   {
+    "tradingsymbol": "NIFTY26N1725200CE",
+    "display": "MIDCPNIFTY NOV 14375 CE",
+    "out": "Midcap NIFTY NOV 14375 CE"
+   },
+   {
+    "tradingsymbol": "nifty26o0622400ce",
+    "out": "NIFTY 6th w OCT 22400 CE"
+   },
+   {
+    "tradingsymbol": "NIFTY 25000 CE",
+    "out": "NIFTY 25000 CE"
+   },
+   {
+    "tradingsymbol": "  FINNIFTY26DEC30000PE  ",
+    "out": "Fin NIFTY DEC 30000 PE"
+   },
+   {
+    "tradingsymbol": "BANKEX26DEC72000CE",
+    "out": "BANKEX DEC 72000 CE"
+   },
+   {
+    "tradingsymbol": "",
+    "out": null
+   },
+   {
+    "tradingsymbol": null,
+    "out": null
+   }
+  ],
+  "short": [
+   {
+    "in": "NIFTY 17th w NOV 25200 CE",
+    "out": "NIFTY 17 Nov 25200 Call"
+   },
+   {
+    "in": "NIFTY NOV 25200 PE",
+    "out": "NIFTY Nov 25200 Put"
+   },
+   {
+    "in": "NIFTY JAN FUT",
+    "out": "NIFTY Jan future"
+   },
+   {
+    "in": "NIFTY 2nd w JAN 25000 CE",
+    "out": "NIFTY 2 Jan 25000 Call"
+   },
+   {
+    "in": "INFY",
+    "out": "INFY"
+   },
+   {
+    "in": "Bank NIFTY DEC 62300 CE",
+    "out": "Bank NIFTY Dec 62300 Call"
+   }
+  ]
+ }
+}

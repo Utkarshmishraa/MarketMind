@@ -180,27 +180,11 @@ def test_import_route_cross_site_guard_and_account_fallback(monkeypatch):
 
 # ── Zerodha Kite display names (user 5 Oct) ───────────────────────────────────────────────────────────────────
 
-KITE_NAME_CASES = [
-    (("NIFTY", "2026-10-06", 22400.0, "CE", "NIFTY26O0622400CE", None), "NIFTY 6th w OCT 22400 CE"),
-    (("NIFTY", "2026-10-27", 22400.0, "PE", "NIFTY26OCT22400PE", None), "NIFTY OCT 22400 PE"),
-    (("NIFTY", "2026-11-11", 24000, "CE", "NIFTY26N1124000CE", None), "NIFTY 11th w NOV 24000 CE"),
-    (("NIFTY", "2026-12-22", 24000, "PE", "NIFTY26D2224000PE", None), "NIFTY 22nd w DEC 24000 PE"),
-    (("SENSEX", "2026-09-03", 81000, "PE", "SENSEX2690381000PE", None), "SENSEX 3rd w SEP 81000 PE"),
-    (("IDEA", "2026-10-27", 7.5, "CE", "IDEA26OCT7.5CE", None), "IDEA OCT 7.5 CE"),
-    (("M&M", "2026-10-27", 3200.0, "CE", "M&M26OCT3200CE", None), "M&M OCT 3200 CE"),
-    (("NIFTY", "2026-10-27", 22400, "CE", None, True), "NIFTY OCT 22400 CE"),
-    ((None, None, None, None, "NIFTY26O0622400CE", None), "NIFTY 6th w OCT 22400 CE"),
-    (("RELIANCE", "2026-10-27", None, "FUT", "RELIANCE26OCTFUT", None), "RELIANCE OCT FUT"),
-    (("INFY", None, None, None, "INFY", None), "INFY"),
-]
-
-
-@pytest.mark.parametrize("args,expected", KITE_NAME_CASES)
-def test_kite_display_name_is_the_one_shared_rule(args, expected):
-    """T-4120: the server's copy of kite_display_name is deleted; it names positions with shared/contracts/kite_names.py."""
+def test_kite_display_name_is_the_one_shared_rule():
+    """T-4120: the server's copy of kite_display_name is deleted; it names positions with shared/contracts/kite_names.py
+    (its cases are the one list of core/web/tests/fixtures/kite-name-cases.json, run by ideas/tests/test_t4309_kite_name_parity.py)."""
     from shared.contracts import kite_names
     assert bp.kite_display_name is kite_names.kite_display_name
-    assert bp.kite_display_name(*args) == expected
 
 
 def test_positions_carry_kite_display_names():
