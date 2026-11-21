@@ -88,8 +88,11 @@ describe('T-4119 the Drishti view in plain words', () => {
     expect(neu).toMatchObject({tone: 'info', hit: 'up 100%'});
     expect(recordRows({...BODY, by_sentiment: undefined})).toEqual([]);
     expect(fitTiles(BODY)).toEqual([
-      {key: 'next_1', label: 'Next session', value: '+0.81%', unit: 'per label step', foot: 't 2.35 · R² 0.432 · n 4', tone: 'calm'},
+      {key: 'next_1', label: 'Next session', value: '+0.81%', unit: 'per label step', foot: 'Clear link · explains 43.2% of the moves · 4 reads', tone: 'calm'},
       {key: 'next_3', label: 'Next 3 sessions', value: null, unit: '', foot: 'not enough items (n 1)', tone: 'calm'}]);
+    // T-4312: t 2.84 with R² 0.024 over 332 reads is a weak link, said in plain words (no 't' and 'R²' on the tile)
+    const weak = fitTiles({...BODY, regression: {next_1: {n: 332, slope: 0.002, t: 2.84, r2: 0.024}, next_3: {n: 1, slope: null, t: null, r2: null}}} as any);
+    expect(weak[0].foot).toBe('Weak · explains 2.4% of the moves · 332 reads');
   });
 
   // T-4119 (owner 19 Nov 2026: do the labels predict moves, and which kinds of story carry information): each label says what
