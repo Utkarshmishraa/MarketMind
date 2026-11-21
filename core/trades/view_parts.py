@@ -132,6 +132,8 @@ def open_row(item: dict) -> dict:
             "plan_exit": None if expired else plan, "expired": expired,
             # T-4254: where the stop in force started when the rule trailed it (None while it is the first stop)
             "stop_first": None if protection or expired else first_stop(item, stop),
+            # D-41: where the stop at entry came from ("stop from the idea's signal"), the one phrase (stop_words)
+            "stop_note": None if protection or expired else ((item.get("level_sources") or {}).get("mia") or {}).get("stop_note"),
             "plan": {k: user.get(k) for k in ("stop", "targets", "exit_at", "source")},   # your own plan (the form)
             "opened_at": item.get("opened_at"), "carried": bool(item.get("carried")), "word": word,
             # owner 9 Nov 2026: one line each, its sentence behind the ?

@@ -73,7 +73,7 @@ export function OpenFile({row, now, canTrack = false, ladder = true}) {
         ? {label: 'Pair stop', value: price(row.stop), sub: 'on the future', help: "This option protects the future; the pair exits on the future's stop, not on this option's price."}
         : row.word === 'expired'   // T-3398: settled at expiry: no stop applies
         ? {label: 'Expired', value: price(row.expired?.settle_price), sub: 'settled', help: row.help || 'The contract has expired: settled at its last price, P&L final.'}
-        : {label: 'Stop', value: price(row.stop), tone: row.stop == null ? 'act' : undefined,
+        : {label: 'Stop', value: price(row.stop), sub: row.stop_note || undefined, tone: row.stop == null ? 'act' : undefined,   // D-41: "stop from the idea's signal"
           help: row.stop == null ? 'No stop is set for this position.' : 'The stop in force: yours, your GTT, or the rule stop.'},
       {label: 'Target', value: price(row.target), help: 'The next target still to be reached, beyond the price now and the stop.'},
       {label: 'Entry', value: price(row.entry), help: `Your average ${sideWord} price of the quantity still open.`},
@@ -124,7 +124,8 @@ export function ClosedFileView({row, item, error, now}) {
       ['R', rMult(row.r), 'Net result in units of the risk to the stop at entry.'],
       ['In', `${price(item.entry_price)} · ${whenText(item.entry_at, now)}`, null],
       ['Out', `${price(item.exit_price)} · ${whenText(item.exit_at, now)}`, settled ? 'Held into expiry: booked at its settlement, not sold.' : item.exit_source ? plainLabel(item.exit_source) : null],
-      ['Stop', price(item.stop), item.stop == null ? 'No stop was recorded for this trade.' : null],
+      ['Stop', <>{price(item.stop)}{item.stop_note ? <small data-testid="stop-note"> · {item.stop_note}</small> : null}</>,   // D-41: said on the file
+        item.stop == null ? 'No stop was recorded for this trade.' : null],
       ['Quantity', item.quantity == null ? DASH : `${Math.abs(item.quantity)} qty`, null],
       ['Held', heldText(item.entry_at, Date.parse(item.exit_at || '')), null],
     ]} />

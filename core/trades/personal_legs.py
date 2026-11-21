@@ -797,11 +797,25 @@ class LegsMixin:
         with self.repo.connect() as conn:
             self._emit(conn, pos, "POSITION_ADDED", str(int(new_qty)), price, now, text,
                        {"add_price": price, "added_quantity": added, "open_risk_at_stop": open_risk,
-                        "stop_in_force": stop})
+                        "stop_in_force": stop, "ladder_at_add": self._ladder_at_add(pos, base, new_qty, price, stop)})
             awareness.record_safely(conn, pos, "ADD", now, discriminator=str(int(new_qty)),
                                     events=awareness.events_of(conn, pos["id"]), provenance=_provenance())   # T-3775
 
-    EXPIRY_CLOSE_RETRY_SECONDS = 300   # how often an expiry close market-data does not hold yet is asked again (a load bound)
+    @staticmethod
+    def _ladder_at_add(pos: dict, quantity_before: float, quantity_after: float, add_price: float | None,
+                       stop_in_force: float | None) -> dict:
+        """D-42 (owner 21 Nov 2026, recording only): the ladder as it stood at one add, kept in the add's event so a later
+        study can decide how an add should move it. The leg keeps the FIRST ENTRY's ladder (its stop at entry and
+        targets); nothing is re-anchored here. Target, stop, average and quantity at that moment, plus the targets
+        already reached."""
+        levels = pos.get("levels") or {}
+        return {"basis": "FIRST_ENTRY_LADDER", "quantity_before": quantity_before, "quantity_after": quantity_after,
+                "add_price": add_price, "average": parse_number(pos.get("avg_price")),
+                "first_entry": parse_number(pos.get("anchor_entry")), "stop_at_entry": parse_number(levels.get("stop")),
+                "stop_in_force": stop_in_force, "targets": [t for t in (parse_number(v) for v in levels.get("targets") or [])
+                                                            if t is not None], "targets_hit": int(pos.get("targets_hit") or 0)}
+
+    EXPIRY_CLOSE_RETRY_SECONDS = 300  # how often an expiry close market-data does not hold yet is asked again (a load bound)
 
     @staticmethod
     def _expiry_close_wanted(pos: dict, now: datetime) -> bool:
