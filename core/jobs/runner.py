@@ -163,7 +163,7 @@ def _relay_stdout(stream, sink, relay: plain_output.Relay) -> None:
     def say(lines: list[str]) -> None:
         try:
             for line in lines:
-                sink.write((line + "\n").encode("utf-8", "replace"))
+                sink.write((plain_output.with_level(line) + "\n").encode("utf-8", "replace"))
             sink.flush()
         except (OSError, ValueError):
             pass
