@@ -116,7 +116,7 @@ tracker:
   #   kill_switch                  true = every entry is refused (the owner's halt); stops and exits are never blocked by it.
   #   drawdown_halt_pct            no new entry while the simulated gross P&L is this far below its peak, % of capital.
   #   max_open_lots                most lots open at once in a session.
-  #   own_orders_per_minute / own_orders_per_day   MarketMind's own ceilings on ENTRY orders, below Kite's 400 a minute and
+  #   own_orders_per_minute / own_orders_per_day   MarketMind's own caps on ENTRY orders, below Kite's 400 a minute and
   #                                5000 a day (https://kite.trade/docs/connect/v3/exceptions/, read 21 Nov 2026).
   #   max_modifications_per_order  own ceiling below Kite's 25 modifications per order (nothing is modified at stage 0).
   pre_trade:

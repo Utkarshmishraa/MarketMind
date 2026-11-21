@@ -5,7 +5,7 @@ at a time would break a rate rule, and what a broker answer means. Nothing here 
 
 Kite Connect v3 "Exceptions and errors" (https://kite.trade/docs/connect/v3/exceptions/, read 21 Nov 2026): 10 orders a
 second, 400 a minute, 5000 a day per API key across all segments, 25 modifications per order (after which the order must be
-cancelled and re-placed), 429 "too many requests". MarketMind's own ceilings (``tracker.pre_trade``: per minute, per day, per
+cancelled and re-placed), 429 "too many requests". MarketMind's own caps (``tracker.pre_trade``: per minute, per day, per
 order modifications) sit below those and are UNCALIBRATED proposals (docs/ARCHITECTURE.md section 14.2); they bind entries
 only, so a risk-reducing order is never refused by an own ceiling, only by Kite's hard limits.
 

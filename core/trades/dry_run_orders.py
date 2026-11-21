@@ -463,7 +463,7 @@ class Guard:
     """Every safety rule an intent passes before it is answered, in order: the kill switch, the duplicate guard (one
     order per idea and leg, and one entry per identical request), the day's entry caps (an OWNER PREFERENCE: count and value;
     a stop or an exit of an entered position is never refused by them), the order-rate limit (spacing, then the planner's
-    per-minute and per-day counts: Kite's hard limits for every order, the own ceilings for an entry) and, at the send
+    per-minute and per-day counts: Kite's hard limits for every order, the own caps for an entry) and, at the send
     time, the pre-trade ``controls`` (session, band, freeze, market protection, tag, risk engine: ``controls(intent, when)``
     returns the verdict dict {allowed, refusal, ...}). ``check`` returns (refusal code or None, send time); the verdict of
     the controls, when they ran, is ``last_verdict``. State changes only when every rule passes."""
