@@ -44,3 +44,20 @@ describe('T-4336 calibration due', () => {
     expect(calibrationView({calibration_due: {count: 1}})).toBeNull();
   });
 });
+
+describe('T-4336 stage 3: what the studies found and when a waiting study can run', () => {
+  const withVerdicts = {calibration_due: {count: 1, decides: 0, of: 5, closed: {count: 4, by_state: {STUDIED: 4}, by_verdict: {KEPT: 2, NO_EDGE: 1, CHANGE_PROPOSED: 1}},
+    rules: [{rule: 'data', count: 1, decides: 0, values: [{id: 'd.e', label: 'Wall nearness', status: 'UNCALIBRATED', decides: false, class: 'MARKET', state: 'NEEDS_DATA',
+      why: 'Needs the minute chain.', next: 'Score it.', earliest: '2026-12-11 (40 recorded sessions)'}]}]}};
+  it('says in words what the closed studies found, never a verdict code', () => {
+    const v = calibrationView(withVerdicts);
+    expect(v.verdictLine).toBe('What the studies found: 2 current value kept, 1 no measured edge, context only, 1 a better value is proposed.');
+    expect(JSON.stringify(v)).not.toMatch(/KEPT|NO_EDGE|CHANGE_PROPOSED|EFFECT_MEASURED/);
+  });
+  it('gives a waiting value the date its study can run', () => {
+    expect(calibrationView(withVerdicts).classes[0].values[0].earliest).toBe('2026-12-11 (40 recorded sessions)');
+  });
+  it('has no findings line when the report carries no verdicts', () => {
+    expect(calibrationView(overview).verdictLine).toBeNull();
+  });
+});

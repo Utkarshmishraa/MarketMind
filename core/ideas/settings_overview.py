@@ -912,7 +912,8 @@ def calibration_due(rows: list[dict]) -> dict:
         decides = r.get("enforcement") == "ENFORCED" and r.get("risk_class") in DECIDING_CLASSES
         by_rule.setdefault(_rule_of(r), []).append({
             "id": r["id"], "label": r.get("label"), "status": r["status"], "decides": decides, "class": cal.get("class"),
-            "state": cal.get("state") or "NOT_CLASSIFIED", "why": cal.get("why"), "next": cal.get("next"), "earliest": cal.get("earliest")})
+            "state": cal.get("state") or "NOT_CLASSIFIED", "why": cal.get("why"), "next": cal.get("next"),
+            **({"earliest": cal["earliest"]} if cal.get("earliest") else {})})   # stage 3: the date a waiting study can run
     rules = []
     for rule, values in by_rule.items():
         values.sort(key=lambda v: (not v["decides"], str(v["class"]), str(v["label"] or v["id"])))
