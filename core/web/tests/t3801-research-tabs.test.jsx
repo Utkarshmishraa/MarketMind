@@ -86,6 +86,13 @@ describe('Research › Jump risk', () => {
 });
 
 describe('Research › Companies', () => {
+  it('T-4313: when every Figures cell is 0 the page says no company has a figure yet, and that stopped sources are listed', () => {
+    const none = {...F.companies, companies: F.companies.companies.map(c => ({...c, facts: 0})), sources_disabled: [{source: 'NSE', reason: 'disabled'}, {source: 'BSE', reason: 'disabled'}]};
+    const shown = text(html(companiesCards(none, {})));
+    expect(shown).toContain('No company has a stored figure yet: 2 sources are switched off or refused our reader');
+    const some = {...F.companies, companies: F.companies.companies.map((c, i) => ({...c, facts: i + 1}))};
+    expect(text(html(companiesCards(some, {})))).not.toContain('No company has a stored figure yet');
+  });
   it('lists the companies the store holds with their counts and a search', () => {
     expect(listRows(F.companies)).toEqual([expect.objectContaining({symbol: 'BEL', name: 'Bharat Electronics Limited',
       documents: 3, facts: 4, orders: 1, news: 1})]);
