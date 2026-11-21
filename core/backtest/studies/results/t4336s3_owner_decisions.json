@@ -1,0 +1,44 @@
+{
+ "title": "T-4336 stage 3 task E: the owner decisions prepared (not decided)",
+ "written": "2026-11-21",
+ "label": "DECISION SUPPORT / DOCUMENTATION: no value is changed by this file; the numbers are read from the stored studies named in each block",
+ "E1_family_ladder": {
+  "what": "the family ladder demotes an approved family when its forward paper results decay (one-sided CUSUM on the per-session mean net R, risk.yaml family_ladder). The trade-off: a break-even family demoted by mistake within 60 sessions against a family losing 0.2 R a session caught within 30 sessions. Measured on the real session noise of the system backtest (session sd 0.37 R selection, 0.31 R confirmation; 4,000 block-bootstrap runs a cell; t4336_family_ladder_cusum.json). The targets the stage 2 study set (false demotion at most 10 percent, detection at least 70 percent) are met by NO cell on both spans",
+  "choices": [
+   {"id": "A", "name": "keep the current line", "setting": "cusum_h 7, drift_r 0.2 (min_sessions 10)", "false_demotion_of_a_break_even_family_in_60_sessions": {"selection_2018_2021": "17.2 percent", "confirmation_2022_2024": "10.7 percent"},
+    "catches_a_minus_0.2R_family_within_30_sessions": {"selection": "76.8 percent", "confirmation": "85.2 percent"}, "median_sessions_to_demotion": {"selection": 17, "confirmation": 15}},
+   {"id": "B", "name": "fewer false demotions", "setting": "cusum_h 9, drift_r 0.2", "false_demotion": {"selection": "7.8 percent", "confirmation": "3.5 percent"}, "catches": {"selection": "60.4 percent", "confirmation": "72.5 percent"}, "median_sessions_to_demotion": {"selection": 20, "confirmation": 19},
+    "reading": "meets the false-demotion target on both spans, the detection target on the confirmation span only"},
+   {"id": "C", "name": "catch sooner, accept more false demotions", "setting": "cusum_h 9, drift_r 0.1", "false_demotion": {"selection": "16.4 percent", "confirmation": "14.6 percent"}, "catches": {"selection": "84.7 percent", "confirmation": "91.9 percent"}, "median_sessions_to_demotion": {"selection": 17, "confirmation": 15},
+    "reading": "the same catch speed as A with 6 to 10 percent more catches and about the same false demotions"}
+  ],
+  "note": "a demotion holds the family; re-promotion needs a new certification and the owner's approval, so a false demotion costs the sessions until re-approval and a missed one costs the losses until the 30th session; the other cells of the grid are in the stored file"
+ },
+ "E2_pre_trade_lots": {
+  "what": "trades.pre_trade max_open_lots 2 lets 16.1 percent of the backtest's 33,569 stock-option trades through (the lot cap skips 84 percent of them as 'lots open'; the drawdown halt at 10 percent skips 5 percent; the 20 orders a day never binds). One lot of a typical trade already risks Rs 3,029 (the median; 3.0 percent of the paper capital of Rs 1,00,000; 5th to 95th percentile Rs 620 to Rs 8,550). Source: t4336_calibration_sweep.json c3 (1 lot per trade at the stored net rupees, development span 2018 to 24 Aug 2024) and this stage's read of the stored risk per trade",
+  "choices": [
+   {"id": "cap 2 lots (current)", "share_of_trades_allowed": "16.1 percent", "trades_allowed": 5400, "max_drawdown_rupees": 4095628, "sessions_halted": 145},
+   {"id": "cap 3 lots", "share_of_trades_allowed": "23.1 percent", "trades_allowed": 7756, "max_drawdown_rupees": 5718658, "sessions_halted": 198},
+   {"id": "cap 5 lots", "share_of_trades_allowed": "35.1 percent", "trades_allowed": 11779, "max_drawdown_rupees": 8327425, "sessions_halted": 291},
+   {"id": "no lot cap", "share_of_trades_allowed": "75.5 percent", "trades_allowed": 25336, "max_drawdown_rupees": 17371527, "sessions_halted": 410},
+   {"id": "a per-order risk share instead of a lot cap", "reading": "allow a trade whose risk at the stop is at most X percent of the capital: 1 percent allows 10.3 percent of the trades, 2 percent 28.4 percent, 3 percent 49.5 percent, 5 percent 77.9 percent, 10 percent 97.1 percent. Mean net R of the allowed trades: 1 percent -0.49 R, 2 percent -0.32 R, 3 percent -0.26 R, 5 percent -0.23 R (all trades -0.21 R): the small trades are not better, so a risk share limits the money at risk, it selects no better trades"}
+  ],
+  "note": "the family loses on the whole in the backtest (-0.2 R a trade after costs), so every wider cap shows a larger loss in rupees (cap 2: Rs -40.8 lakh over the span, no cap: Rs -167 lakh at 1 lot each); this is the cost of the limit, not a result about the limit's value; 1 lot a trade at paper capital Rs 1,00,000 is the study's assumption"
+ },
+ "E3_stop_share_caps": {"what": "the caps 22.5 and 20 percent of the premium lead (descriptive, stage 2) but the family loses on the whole", "prepared": "a forward replication pre-registered BEFORE any session after 17 Nov was split by the stop share: core/backtest/studies/t4336s3_stop_share_forward_preregistration.json, read once at 40 forward sessions (about 15 Jan 2027)"},
+ "E4_operational_reclassifications": {
+  "what": "the 22 settings the stage 1 inventory closed as OPERATIONAL (no market meaning); the six the lead called arguable are marked, with the study that reopening each would need",
+  "rows": [
+   {"id": "limits.guardrails_enabled", "arguable": false}, {"id": "limits.day_loss_rupees", "arguable": false}, {"id": "rules.rr_basis", "arguable": false}, {"id": "trades.carry_check_at", "arguable": false}, {"id": "trades.midday_check_at", "arguable": false},
+   {"id": "data.history_stream_tail", "arguable": false}, {"id": "ops.compact_snapshot_gap_minutes", "arguable": false}, {"id": "ops.deploy_rebuild_wait", "arguable": false}, {"id": "rules.option_lane_scenarios", "arguable": false}, {"id": "rules.equity_tenure", "arguable": false},
+   {"id": "rules.strategy_stress_grid", "arguable": false}, {"id": "rules.strategy_recovery_range", "arguable": false}, {"id": "rules.multileg_research_control", "arguable": false}, {"id": "rules.multileg_research_templates", "arguable": false}, {"id": "rules.strategy_ideas", "arguable": false},
+   {"id": "data.channel_watch_min_sample", "arguable": false},
+   {"id": "data.kite_history_max_days", "arguable": true, "keep_as_operational_because": "Kite publishes no per-request limit, so no primary value exists to cite; it is a request-size bound kept at or below the limits Kite's own error text reports", "if_reopened": "none possible without a Kite document: a probe of the API limit would be a Kite call (not allowed on a dev machine)"},
+   {"id": "ops.search_correction", "arguable": true, "keep_as_operational_because": "bootstrap repetitions, seed and level are fixed by cited methods (White 2000 and later); they are statistics method, not a market value", "if_reopened": "a power study of the correction: false-positive and miss rate on simulated searches at 1,000 and 4,000 repetitions (the edge search's grader power test, results/2026-11-21-grader-power, is the nearest record)"},
+   {"id": "alerts.idea_flow", "arguable": true, "keep_as_operational_because": "6 rings in 300 seconds is the owner's pacing of notifications (every idea notifies, 6 Nov 2026); it never decides which idea exists", "if_reopened": "the recorded alert events give the rings per window actually sounded (7,133 alerts): a pacing study, EFFECT_MEASURED like the alert hold"},
+   {"id": "rules.strategy_families", "arguable": true, "keep_as_operational_because": "a labelling map from idea family to published strategy class; each family's evidence comes from its own backtest", "if_reopened": "a check that each mapped class matches the family's rule in its source: a documentation audit, not a backtest"},
+   {"id": "rules.multileg_research_unit", "arguable": true, "keep_as_operational_because": "the research design (one lot, draws, seed, templates, minimum units) was fixed before any result by pre-registration t3529", "if_reopened": "a sensitivity of the research screen's verdicts to the minimum units and draws once 30 packages exist"},
+   {"id": "rules.multileg_research_proposal", "arguable": true, "keep_as_operational_because": "the minimum of 30 units before the screen proposes a package is the same design block", "if_reopened": "as multileg_research_unit"}
+  ]
+ }
+}
