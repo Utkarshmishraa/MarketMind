@@ -868,14 +868,58 @@ def timing_block(store, session: str | None, finished: bool = False) -> dict | N
     return timing_read.build(alerts, session, float(lane["target_delay_s"]), float(lane["hard_delay_s"]))
 
 
+ENGINE_REREAD_OFF_SESSION_S = 60.0   # UNCALIBRATED technical bound: how often an off-session build lets the collector be asked again
+_ENGINE = threading.Lock()
+_ENGINE_KEPT: dict[str, Any] = {"at": None, "engine": None, "error": None, "flight": False}   # the last off-session answer
+
+
+def _engine_refresh() -> None:
+    """The one background GET /health of the off-session lane: keeps its answer (a failure keeps None, never an old body)."""
+    from ideas import data_collection
+    try:
+        engine, error = data_collection._engine_health()   # the one GET /health reader
+    except Exception as exc:  # noqa: BLE001 - a failed ask is "no answer", said as such
+        engine, error = None, type(exc).__name__
+    with _ENGINE:
+        _ENGINE_KEPT.update(at=time.monotonic(), engine=engine, error=error, flight=False)
+
+
+def engine_off_session(now: datetime, schedule) -> tuple[dict | None, str | None]:
+    """T-4260 (live 20-21 Nov 2026, build_ms 4,300-7,900 against 154: the collector rests by design off-session, its host
+    name does not answer and the name lookup alone waited 4-8 s before the 3 s bound of the read applied). Off-session this
+    part never waits for the collector: while the rest cycle says it rests (shared.collector_state, the one reader) it is
+    not asked at all and the part says so at once; otherwise the answer of the last ask is served and ONE background ask,
+    at most every ``ENGINE_REREAD_OFF_SESSION_S``, replaces it. Nothing asked yet: no answer (the part says the collector
+    is not answering while the market is closed). In session the collector is still waited for (it must answer: fail closed)."""
+    from shared import collector_state
+    if collector_state.resting(now, reader="ideas.system_strategies", schedule=schedule):
+        return None, "collector resting"
+    with _ENGINE:
+        due = _ENGINE_KEPT["at"] is None or time.monotonic() - _ENGINE_KEPT["at"] >= ENGINE_REREAD_OFF_SESSION_S
+        start = due and not _ENGINE_KEPT["flight"]
+        if start:
+            _ENGINE_KEPT["flight"] = True
+        engine, error = _ENGINE_KEPT["engine"], _ENGINE_KEPT["error"]
+        if _ENGINE_KEPT["at"] is None:
+            error = "not asked yet"
+    if start:
+        threading.Thread(target=_engine_refresh, name="strategies-collector", daemon=True).start()
+    return engine, error
+
+
 def collect(store, now: datetime, *, registry_base: Path | None = None) -> dict:
-    """Read every source (a worker thread) and build the body. 20 Nov 2026: the collector's /health (an HTTP read of up to its 3 s
-    bound) is asked beside the store and file reads, not before them, so a slow collector no longer adds its wait to theirs."""
+    """Read every source (a worker thread) and build the body. 20 Nov 2026: in session the collector's /health (an HTTP read of
+    up to its 3 s bound) is asked beside the store and file reads, not before them, so a slow collector no longer adds its wait
+    to theirs. T-4260: off-session it is never waited for (``engine_off_session``)."""
     import shared.session
-    from concurrent.futures import ThreadPoolExecutor
+    from concurrent.futures import Future, ThreadPoolExecutor
     from ideas import data_collection, ops_board
     schedule = shared.session.load()
     phase, _ = data_collection.phase_of(now, schedule)
+    if phase == "closed":
+        answered: Future = Future()
+        answered.set_result(engine_off_session(now, schedule))
+        return _collect_rest(store, now, registry_base, schedule, phase, answered, ops_board)
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="strategies-collector") as pool:
         asked = pool.submit(lambda: data_collection._engine_health())   # the one GET /health reader
         return _collect_rest(store, now, registry_base, schedule, phase, asked, ops_board)
