@@ -19,11 +19,12 @@ import os
 import re
 import threading
 import time
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
 from shared.contracts import market_data_client
+from shared.contracts.kite_names import kite_display_name   # the one Zerodha display-name rule (was a copy here)
 from shared.contracts.numeric import int_or_none, parse_number
 
 try:  # T-374: shared per-key Kite budget; absent in a standalone checkout = no extra spacing
@@ -251,77 +252,6 @@ def _get_json(client: httpx.Client, path: str, headers: dict, account: str | Non
 
 _OPTION_RE = re.compile(r"^(?P<root>[A-Z0-9&\-]+?)\d{2}(?:[A-Z]{3}|[1-9OND]\d{2})(?P<strike>\d+(?:\.\d+)?)(?P<type>CE|PE)$")
 _FUTURE_RE = re.compile(r"^(?P<root>[A-Z0-9&\-]+?)\d{2}[A-Z]{3}FUT$")
-
-
-# ── Zerodha Kite display names ─────────────────────────────────────────────────────────────────────────────
-# Copy of shared/contracts/kite_names.py::kite_display_name (the server is standalone and does not import the
-# shared package). tests/test_broker_positions.py asserts both copies agree on the same cases; change both.
-
-_KITE_MONTHS = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
-_KITE_WEEKLY_CODES = {**{str(n): n for n in range(1, 10)}, "O": 10, "N": 11, "D": 12}
-_KITE_WEEKLY = r"(?P<yy>\d{2})(?P<m>[1-9OND])(?P<dd>\d{2})(?P<strike>\d+(?:\.\d+)?)(?P<type>CE|PE)$"
-_KITE_MONTHLY = r"(?P<yy>\d{2})(?P<mon>[A-Z]{3})(?P<strike>\d+(?:\.\d+)?)(?P<type>CE|PE)$"
-_KITE_FUTURE = r"(?P<yy>\d{2})(?P<mon>[A-Z]{3})FUT$"
-
-
-def _kite_ordinal(day: int) -> str:
-    return f"{day}{'th' if 11 <= day % 100 <= 13 else {1: 'st', 2: 'nd', 3: 'rd'}.get(day % 10, 'th')}"
-
-
-def _kite_parse(tradingsymbol: str, underlying: str | None) -> dict | None:
-    symbol = (tradingsymbol or "").strip().upper().split(":")[-1]
-    root = (underlying or "").strip().upper()
-    tails = [(root, symbol[len(root):])] if root and symbol.startswith(root) else []
-    for pattern in (_KITE_WEEKLY, _KITE_MONTHLY, _KITE_FUTURE):
-        if m := re.match(r"(?P<root>[A-Z0-9&\-]+?)" + pattern, symbol):
-            tails.append((m["root"], symbol[len(m["root"]):]))
-    for name, tail in tails:
-        if m := re.fullmatch(_KITE_WEEKLY, tail):
-            return {"style": "WEEKLY", "underlying": name, "month": _KITE_WEEKLY_CODES[m["m"]], "day": int(m["dd"]),
-                    "strike": float(m["strike"]), "option_type": m["type"]}
-        for style, pattern in (("MONTHLY", _KITE_MONTHLY), ("FUTURE", _KITE_FUTURE)):
-            if (m := re.fullmatch(pattern, tail)) and m["mon"] in _KITE_MONTHS:
-                return {"style": style, "underlying": name, "month": _KITE_MONTHS.index(m["mon"]) + 1, "day": None,
-                        "strike": float(m["strike"]) if style == "MONTHLY" else None,
-                        "option_type": m["type"] if style == "MONTHLY" else "FUT"}
-    return None
-
-
-def kite_display_name(underlying, expiry, strike, option_type, tradingsymbol=None, monthly=None) -> str:
-    """'NIFTY 6th w OCT 22400 CE' (weekly), 'NIFTY OCT 22400 CE' (monthly), 'NIFTY OCT FUT'; equity unchanged."""
-    parsed = _kite_parse(tradingsymbol, underlying) if tradingsymbol else None
-    kind = str(option_type or (parsed or {}).get("option_type") or "").upper()
-    name = str(underlying or (parsed or {}).get("underlying") or tradingsymbol or "").strip().upper()
-    if kind not in {"CE", "PE", "FUT"}:
-        return str(underlying or tradingsymbol or "").strip()
-    when = None
-    if isinstance(expiry, datetime):
-        when = expiry.date()
-    elif isinstance(expiry, date):
-        when = expiry
-    elif expiry:
-        try:
-            when = date.fromisoformat(str(expiry)[:10])
-        except ValueError:
-            when = None
-    month = _KITE_MONTHS[when.month - 1] if when else (_KITE_MONTHS[parsed["month"] - 1] if parsed else None)
-    if kind == "FUT":
-        return " ".join(p for p in (name, month, "FUT") if p)
-    day = when.day if when else (parsed or {}).get("day")
-    if parsed and parsed["style"] in {"WEEKLY", "MONTHLY"}:
-        is_monthly = parsed["style"] == "MONTHLY"
-    else:
-        is_monthly = bool(monthly) if monthly is not None else False
-    if strike is None and parsed:
-        strike = parsed["strike"]
-    parts = [name]
-    if month:
-        parts.append(month if is_monthly or day is None else f"{_kite_ordinal(day)} w {month}")
-    if strike is not None:
-        value = float(strike)
-        parts.append(str(int(value)) if value == int(value) else f"{value:.2f}".rstrip("0").rstrip("."))
-    parts.append(kind)
-    return " ".join(parts)
 
 
 def derive(row: dict, instrument: dict | None) -> dict:
