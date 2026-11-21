@@ -976,11 +976,20 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: NEEDS_DATA
-    data: not_recorded
-    why: "The risk gate's one-day expiry check never binds in the backtest: every stored trade enters at least 3 sessions before expiry (the idea engine's own 3-session floor), so there is no trade inside the 1-day window to score."
-    next: "Replay with the engine floor lifted to 0 to 2 sessions, then score net R by days left."
-    earliest: "2026-11-22 (the replay of this study is running: placeholder replaced by the study record)"
+    state: STUDIED
+    data: exists
+    why: "Studied in T-4336 stage 3 (S2) on a relaxed replay (the engine's 3-session floor lowered to 0 in a throwaway copy, 92 stocks and the indexes, 2018 to 24 Aug 2024): the stock-option trades the replay then books with 0 or 1 session left lose -0.75 R on the selection span (126 trades, interval -1.46 to -0.31 R) and -0.42 R on the confirmation span (96 trades, interval -0.67 to -0.18 R), against -0.21 R and -0.03 R for those booked with 2 sessions left (106 and 100 trades). So the risk gate's one-day expiry check keeps out the clearly worse trades; the value 1 stays (a broker rule also bans fresh long OTM stock options on the last two days: evidence of rules.intraday_option_min_sessions_to_expiry)."
+    next: "Nothing to change."
+    study:
+      id: "T-4336 stage 3 S2"
+      verdict: "KEPT"
+      record: "core/backtest/studies/results/t4336s3_expiry_floor.json"
+      span: "select 2018-01-01..2021-12-31 (955 sessions), confirm 2022-01-04..2024-08-23 (644 sessions); holdout not read"
+      n: 428
+      metric: "mean net R of the zone trades by sessions left at entry (floor 0 replay), session-cluster bootstrap"
+      range: "0 or 1 session left against 2 or more"
+      date: "2026-11-21"
+      note: "MODELLED option premium; a sample of 92 stocks, not the whole universe"
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -1743,8 +1752,8 @@ settings:
     class: MARKET
     state: DUE_STUDY
     data: exists
-    why: "The market-direction line that stops an against-the-market card being Ready, and the readiness rules (plan exit buffer, age of levels, type proof). Replayed on one day only."
-    next: "Replay on 10 years of NIFTY bars: net R of cards by agree or against the 45-minute slope; readiness by minutes to exit."
+    why: "The market-direction line that stops an against-the-market card being Ready, and the readiness rules (plan exit buffer, age of levels, type proof). Replayed on one day only. Partly read in stage 3: the plan exit buffer (30 minutes) is not contradicted: entries in the last 45 minutes before the plan exit (after 14:30) lose -0.22 R against -0.24 R for the others on the selection span and -0.17 R against -0.17 R on the confirmation span (stage 2 sweep, t4336_calibration_sweep.json), so a longer buffer would remove trades that are no worse. The age of the levels is a live freshness limit and the type-proof thresholds are not yet read."
+    next: "Read the type-proof thresholds (minimum ideas, sessions, session share, interval level) on the paper record when families qualify; the buffer needs no further study."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
@@ -2094,9 +2103,9 @@ settings:
   calibration:
     class: MARKET
     state: DUE_STUDY
-    data: partial
-    why: "Contract month floor of the intraday option ideas. The stock-option part is studied (T-4336 c1: floors 4 to 10 not stably better than 3, current kept); index options are not in the backtest family tested."
-    next: "Index option family on the replay (index expansion lane) with the same walk-forward, once it has enough sessions."
+    data: exists
+    why: "Partly studied in T-4336 stage 3 (S2, relaxed replay of 92 stocks, the floor lowered in a throwaway copy of the code): floors 1 and 0 are clearly worse than the current 3 on stock options (the signals' paired net R -0.23 R and -0.40 R on the selection span, p 0.0005 and 0.00025; -0.02 R and -0.12 R on the confirmation span). Floor 2 has 106 paired signals on the selection span (-0.13 R, interval -0.30 to +0.04) and 100 on the confirmation span (+0.02 R): under the pre-registered 200, so the rule gives INSUFFICIENT for floor 2. No INDEX trade is affected by the floor in the system backtest (0 paired signals: no index family of the backtest books through it). Tighter floors 4 to 10 were studied in stage 2 (kept)."
+    next: "Run the stock replays for ALL 311 stocks at floor 3 and floor 2 (two replays, about 70 minutes; the pre-registration t4336s3_expiry_floor_preregistration.json and calibration_expiry --floors 2 are ready) to reach the 200 pairs; for index options an index family must be added to the backtest first (the expiry-week index lane)."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Re-score after the next roll week (17-20 Nov 2026) with both months taped; ask your developer or assistant to make the change.'
@@ -2168,8 +2177,8 @@ settings:
     class: MARKET
     state: DUE_STUDY
     data: exists
-    why: "ATR multiples of the option and stock idea levels and the stock universe floors (price, turnover). The multiples were fitted to 15 external alerts."
-    next: "Replay grid of stop and target multiples on the stored bars (replay_ideas), select 2018-2021, confirm 2022 on, Holm across the grid."
+    why: "ATR multiples of the option and stock idea levels and the stock universe floors (price, turnover). The multiples were fitted to 15 external alerts. Stage 3: pre-registered (t4336s3_stock_ideas_preregistration.json, 21 variants of the levels and signals) on a ten-year stock backtest that needs no new data; the replays were stopped half-way, so nothing of them is read."
+    next: "Run the 21 variant replays and read them with calibration_stock (about 100 minutes in total; the result file t4336s3_stock_ideas.json says how)."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -2194,11 +2203,10 @@ settings:
   status: UNVALIDATED
   calibration:
     class: MARKET
-    state: NEEDS_DATA
-    data: partial
-    why: "Studied in T-4336 c4 on the stock ideas (13,261 trades, only 204 development sessions: 122 to select, 72 to confirm). Minimum average turnover: no better value found, current 5 crore kept (a floor of 10 crore looked better on the selection span, Holm p 0.009, and did not hold on the later span). Minimum price: undecided, the intervals are wider than 0.10 R (floors 100, 200, 500 removed trades about as good as the kept ones on the later span, p 0.34 to 0.45)."
-    next: "Extend the stock backtest from Oct 2025 back over the ten years of stored 5-minute bars, then re-run the same pre-registered study (t4336_stock_universe_preregistration.json) for the price floor."
-    earliest: "2026-11-22 (the replay of this study is running: placeholder replaced by the study record)"
+    state: DUE_STUDY
+    data: exists
+    why: "Studied in T-4336 c4 on the stock ideas (13,261 trades, only 204 development sessions: 122 to select, 72 to confirm). Minimum average turnover: no better value found, current 5 crore kept (a floor of 10 crore looked better on the selection span, Holm p 0.009, and did not hold on the later span). Minimum price: undecided, the intervals are wider than 0.10 R (floors 100, 200, 500 removed trades about as good as the kept ones on the later span, p 0.34 to 0.45). Stage 3 finding: the ten-year stock backtest needs NO new data and no code change (the T-4128 universe reaches 2018 with the live config; about 27,500 stock trades, 4 minutes a replay): the study waits only for its replays."
+    next: "Run the pre-registered stock study (t4336s3_stock_ideas_preregistration.json: 23 variant replays and the stage 2 floors on the ten-year baseline, about 100 minutes) with calibration_stock; the result file says NOT DONE until then."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
