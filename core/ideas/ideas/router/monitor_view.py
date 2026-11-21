@@ -69,7 +69,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         steps.lap("serve")
         # T-3065: the read's wait, and the stages of the build it was served from (http_request steps_ms, T-1928)
         for stage, seconds in meta["stages"].items():
-            if isinstance(seconds, (int, float)):
+            if isinstance(seconds, (int, float)) and not stage.startswith(stage_timing.COUNT_PREFIX):   # T-4199: counts are not ms
                 steps.steps[f"last_build_{stage}"] = seconds * 1000
         headers = {"ETag": etag, "Cache-Control": "no-cache", "X-Monitor-Built-At": meta["built_at"],
                    "X-Monitor-Snapshot-Age": str(meta["age_seconds"]), SERVER_TIMING: steps.header()}
