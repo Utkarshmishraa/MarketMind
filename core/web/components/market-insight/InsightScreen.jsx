@@ -26,7 +26,7 @@ import { METER_NOTE, directionMeter, directionMeters } from './direction-meter';
 import { DirectionDetail, DirectionMeters } from './DirectionMeters';
 import { PageSpotContext, StaleAfterContext } from './ui';
 import { OnScreenPolling } from './lib/poll-gate';
-import { DECISION_SUPPORT, PROVIDER_NOTE, SYMBOLS, pairOf, pairSymbols } from './lib/labels';
+import { DECISION_SUPPORT, PROVIDER_NOTE, SYMBOLS, pairOf, pairSymbols, snapshotStamp } from './lib/labels';
 import { useTestMode } from '@/hooks/useTestMode';
 import {createLearnPreference} from '@/components/ui/learn-preference';
 import dynamic from 'next/dynamic';
@@ -628,7 +628,7 @@ export function toolRows(ctx) {
 /** T-4052: the one line over the cards naming the index they show and its time; while a newly picked index loads it says
  *  the cards still show the last one (lib/held-choice.ts), so nothing is hidden and nothing is drawn under the wrong name. */
 export function shownWords(symbol, updating = null, oi = null) {
-  const at = istClock(oi?.timestamp);
+  const at = istClock(snapshotStamp(oi));
   const asOf = at ? ` as of ${at} IST` : '';
   return updating ? `Loading ${indexName(updating)}… the cards still show ${indexName(symbol)}${asOf}.` : `${indexName(symbol)} options${asOf}.`;
 }
