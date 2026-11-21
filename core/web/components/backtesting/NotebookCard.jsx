@@ -13,9 +13,8 @@ import own from './BacktestScreens.module.css';
 export const NOTEBOOK_HELP = 'Every rule the research library has tested or is waiting to test, with where its data came from, the costs it was graded after, how many '
   + 'trades that gave, its grade and what the library says next. A rule graded "No edge yet" stays here so it is not tested again by accident. Research only.';
 
-export const COLUMNS = [
-  {key: 'rule', header: 'Rule', render: r => <span data-testid="notebook-rule" className={own.clampTitle} title={[r.verdict, r.full !== r.title ? r.full : ''].filter(Boolean).join(' · ')}><b>{r.title}</b> <small className={own.dim}>{r.source}</small></span>},   // T-3800: two lines on the face, the whole title under "More" (a phone has no hover)
-  {key: 'full', header: 'Rule in full', render: r => r.full},
+const COLUMNS = [
+  {key: 'rule', header: 'Rule', render: r => <span data-testid="notebook-rule" title={[r.verdict, r.full !== r.title ? r.full : ''].filter(Boolean).join(' · ')}><b>{r.title}</b> <small className={own.dim}>{r.source}</small></span>},
   {key: 'window', header: 'Data window', render: r => r.windowText},
   {key: 'scope', header: 'Trades on', render: r => r.scope || '—'},
   {key: 'costs', header: 'Costs', render: r => r.costs},
@@ -25,7 +24,7 @@ export const COLUMNS = [
   {key: 'next', header: 'What comes next', render: r => r.next || r.verdict},
   {key: 'decay', header: 'Decay watch', render: r => r.decay || '—'},
 ];
-export const FACE = ['rule', 'n', 'net', 'grade'];
+const FACE = ['rule', 'n', 'net', 'grade'];
 
 function Notebook({model}) {
   const [query, setQuery] = useState('');
