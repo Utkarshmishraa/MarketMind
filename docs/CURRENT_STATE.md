@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `568eed5e` | 21 Nov 11:11 IST | deploy/gate of 568eed5e, check passed |
-| broker | `568eed5e` | 21 Nov 11:11 IST | deploy/gate of 568eed5e, check passed |
-| collector | `568eed5e` | 21 Nov 11:12 IST | deploy collector 568eed5e, check passed |
-| ideas | `568eed5e` | 21 Nov 11:11 IST | deploy/gate of 568eed5e, check passed |
-| jobs | `568eed5e` | 21 Nov 11:11 IST | deploy/gate of 568eed5e, check passed |
-| market-data | `568eed5e` | 21 Nov 11:11 IST | deploy/gate of 568eed5e, check passed |
-| trades | `568eed5e` | 21 Nov 11:11 IST | deploy/gate of 568eed5e, check passed |
-| web | `568eed5e` | 21 Nov 11:11 IST | deploy/gate of 568eed5e, check passed |
+| ai | `218d3757` | 21 Nov 11:50 IST | deploy/gate of 218d3757, check passed |
+| broker | `218d3757` | 21 Nov 11:50 IST | deploy/gate of 218d3757, check passed |
+| collector | `218d3757` | 21 Nov 11:51 IST | deploy collector 218d3757, check passed |
+| ideas | `218d3757` | 21 Nov 11:50 IST | deploy/gate of 218d3757, check passed |
+| jobs | `218d3757` | 21 Nov 11:50 IST | deploy/gate of 218d3757, check passed |
+| market-data | `218d3757` | 21 Nov 11:50 IST | deploy/gate of 218d3757, check passed |
+| trades | `218d3757` | 21 Nov 11:50 IST | deploy/gate of 218d3757, check passed |
+| web | `218d3757` | 21 Nov 11:50 IST | deploy/gate of 218d3757, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 21 Nov 11:51 IST · `218d3757` · collector deployed, check passed · collector at 218d3757; no ticket names this commit
+- 21 Nov 11:50 IST · `218d3757` · deployed, check passed · every service at 218d3757; no ticket names this commit
 - 21 Nov 11:12 IST · `568eed5e` · collector deployed, check passed · collector at 568eed5e; no ticket names this commit
 - 21 Nov 11:11 IST · `568eed5e` · deployed, check passed · T-4324
 - 21 Nov 09:05 IST · `4e7159de` · collector deployed, check passed · collector at 4e7159de; no ticket names this commit
-- 21 Nov 09:04 IST · `4e7159de` · deployed, check passed · every service at 4e7159de; no ticket names this commit
-- 20 Nov 07:01 IST · `46348dc0` · collector deployed, check passed · collector at 46348dc0; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (96):
+**Open P0/P1 tickets** (97):
 
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
 - T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
@@ -53,7 +53,7 @@
 - T-3753 P1 (in review): Owner hand-over: one current runbook page, local development from VS Code on replay data, an architecture wal…
 - T-3755 P1 (in review): What changed: a live feed of what moved for your positions, then your watch names, then the market, each line…
 - T-3756 P1 (in review): Position co-pilot: for every open position the plan, what would invalidate it, distance to stop and target in…
-- … and 71 more (Development page)
+- … and 72 more (Development page)
 
 **Waits on the owner** (9; the Development page's Needs you rule):
 
