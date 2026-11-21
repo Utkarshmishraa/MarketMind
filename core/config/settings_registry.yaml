@@ -2493,11 +2493,11 @@ settings:
   risk_class: TRADING_RULE
   status: UNCALIBRATED
   calibration:
-    class: SOURCE
-    state: SOURCE_DUE
+    class: MARKET
+    state: NEEDS_DATA
     data: not_recorded
-    why: "Every statutory and broker component was re-read on 21 Nov 2026 from Zerodha's charges page and found equal to the value (STT, exchange, SEBI, stamp, GST, DP, brokerage). The one key that is not a published figure is slippage_pct_per_side 0.05, an engineering estimate for equities."
-    next: "Measure equity half-spreads from recorded quotes of F&O stocks at idea time (not recorded yet: start recording best bid and ask of the idea's stock at alert time), then replace the 0.05."
+    why: "The statutory and broker components are cited and were re-read from Zerodha's charges page on 21 Nov 2026 (brokerage the lower of 0.03 percent or Rs 20 on intraday and 0 on delivery; STT 0.025 percent on the sell side intraday, 0.1 percent each side on delivery; NSE transaction charge 0.00307 percent; SEBI Rs 10 per crore; stamp duty 0.003 percent intraday and 0.015 percent delivery, buy side; GST 18 percent on brokerage, SEBI and transaction charges): all equal to the values. The one key that is not a published figure is slippage_pct_per_side 0.05: an UNMEASURED ESTIMATE. Cash-stock best bid and ask are not recorded (the quote tapes of 15 Oct to 18 Nov hold option quotes only), so it cannot be measured from recorded data."
+    next: "Record the best bid and ask of the idea's stock at the alert (plan item equity_quote in t4336s3_recording_plan.json), measure the half-spread and the move to the fill over 20 sessions, then replace or keep 0.05. Earliest: 23 Dec 2026 if the recorder is deployed on 24 Nov 2026."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   evidence:
@@ -2516,6 +2516,9 @@ settings:
   - url: https://nsearchives.nseindia.com/content/circulars/FA73061.pdf
     title: 'NSE/FA/73061, 27 Feb 2026: Revision in Transaction Charges, Cash Market Rs 306.99 + Rs 0.01 IPFT = Rs 307 per crore each side (0.00307 %), from 1 Mar 2026'
     retrieved: '2026-10-24'
+  - url: https://zerodha.com/charges/
+    title: "Zerodha charges page, equity intraday: brokerage, STT, NSE transaction charge, SEBI turnover fee, stamp duty and GST as on 21 Nov 2026"
+    retrieved: '2026-11-21'
   note: 'T-1548 (24 Oct 2026): nse_txn_pct 0.00307 now cited to the NSE circular itself (it was the Zerodha page only), and the cash STT rates (delivery 0.1 % each side, intraday 0.025 % sell) re-read in NSE/FATAX/73524 (no change for equity). T-1240 (22 Oct 2026): every statutory and broker component (brokerage, STT, NSE, SEBI, stamp, DP, GST) re-read from the evidence sources and found equal; slippage_pct_per_side 0.05 is an engineering estimate (costs.yaml: UNCALIBRATED), so the block as a whole is UNCALIBRATED, not VALIDATED. No value changed.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.costs_equity_delivery
@@ -2544,11 +2547,11 @@ settings:
   risk_class: TRADING_RULE
   status: UNCALIBRATED
   calibration:
-    class: SOURCE
-    state: SOURCE_DUE
+    class: MARKET
+    state: NEEDS_DATA
     data: not_recorded
-    why: "Every statutory and broker component was re-read on 21 Nov 2026 from Zerodha's charges page and found equal to the value (STT, exchange, SEBI, stamp, GST, DP, brokerage). The one key that is not a published figure is slippage_pct_per_side 0.05, an engineering estimate for equities."
-    next: "Measure equity half-spreads from recorded quotes of F&O stocks at idea time (not recorded yet: start recording best bid and ask of the idea's stock at alert time), then replace the 0.05."
+    why: "The statutory and broker components are cited and were re-read from Zerodha's charges page on 21 Nov 2026 (brokerage the lower of 0.03 percent or Rs 20 on intraday and 0 on delivery; STT 0.025 percent on the sell side intraday, 0.1 percent each side on delivery; NSE transaction charge 0.00307 percent; SEBI Rs 10 per crore; stamp duty 0.003 percent intraday and 0.015 percent delivery, buy side; GST 18 percent on brokerage, SEBI and transaction charges): all equal to the values. The one key that is not a published figure is slippage_pct_per_side 0.05: an UNMEASURED ESTIMATE. Cash-stock best bid and ask are not recorded (the quote tapes of 15 Oct to 18 Nov hold option quotes only), so it cannot be measured from recorded data."
+    next: "Record the best bid and ask of the idea's stock at the alert (plan item equity_quote in t4336s3_recording_plan.json), measure the half-spread and the move to the fill over 20 sessions, then replace or keep 0.05. Earliest: 23 Dec 2026 if the recorder is deployed on 24 Nov 2026."
   enforcement: ADVISORY
   enforcement_evidence: Read only by the replay backtest engine.
   decided_by: ARCHITECT
@@ -2568,6 +2571,9 @@ settings:
   - url: https://nsearchives.nseindia.com/content/circulars/FA73061.pdf
     title: 'NSE/FA/73061, 27 Feb 2026: Revision in Transaction Charges, Cash Market Rs 306.99 + Rs 0.01 IPFT = Rs 307 per crore each side (0.00307 %), from 1 Mar 2026'
     retrieved: '2026-10-24'
+  - url: https://zerodha.com/charges/
+    title: "Zerodha charges page, equity delivery: brokerage, STT, NSE transaction charge, SEBI turnover fee, stamp duty and GST as on 21 Nov 2026"
+    retrieved: '2026-11-21'
   note: 'T-1548 (24 Oct 2026): nse_txn_pct 0.00307 now cited to the NSE circular itself (it was the Zerodha page only), and the cash STT rates (delivery 0.1 % each side, intraday 0.025 % sell) re-read in NSE/FATAX/73524 (no change for equity). T-1240 (22 Oct 2026): every statutory and broker component (brokerage, STT, NSE, SEBI, stamp, DP, GST) re-read from the evidence sources and found equal; slippage_pct_per_side 0.05 is an engineering estimate (costs.yaml: UNCALIBRATED), so the block as a whole is UNCALIBRATED, not VALIDATED. No value changed.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.indicator_min_candles
@@ -3655,10 +3661,20 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: SOURCE
-    state: SOURCE_DUE
+    state: SOURCED
     data: exists
-    why: "A stock's strike interval is an exchange fact that the instrument list carries; the 1 percent grid is only a fallback."
-    next: "Read the strike step from the Kite instrument list and keep 1 percent as a labelled fallback."
+    why: "Sourced 21 Nov 2026: NSE does not use a percent of the strike. The step of each stock's options is set per stock from the stock's volatility and reviewed every quarter (nseindia.com, equity derivatives, individual securities; the per-stock steps are in NSE_FO_SosScheme.csv, dated 20 Nov 2026, 1,299 rows, for example RELIANCE 10 or 20 and ITC 2.5 or 5 by month); index steps are in NSE's strike interval file. The 1 percent of the strike is only a labelled fallback for a stock with no step in config/instruments.yaml, so it is a convention, not an exchange value."
+    next: "Read each stock option's step from the strikes of Kite's instrument dump and keep 1 percent as the labelled fallback only (a code change, not a setting)."
+  evidence:
+  - url: https://www.nseindia.com/static/products-services/equity-derivatives-individual-securities
+    title: "NSE, equity derivatives, individual securities: the strike step of a stock's options is based on the volatility of the underlying and reviewed every quarter"
+    retrieved: '2026-11-21'
+  - url: https://nsearchives.nseindia.com/content/fo/NSE_FO_SosScheme.csv
+    title: "NSE, strike scheme of F&O stocks (per-stock step values, file dated 20 Nov 2026)"
+    retrieved: '2026-11-21'
+  - url: https://nsearchives.nseindia.com/web/sites/default/files/inline-files/Strike%20Interval%20File.pdf
+    title: "NSE, strike interval file of index options (NIFTY 50 interval 50 for 35-1-35 strikes and 100 for 50-1-50)"
+    retrieved: '2026-11-21'
   enforcement: ADVISORY
   enforcement_evidence: 'core/shared/contracts/nearby_strike.py nearby; read only to label a trade.'
   decided_by: ARCHITECT
@@ -3745,10 +3761,23 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: SOURCE
-    state: SOURCE_DUE
+    state: SOURCED
     data: exists
-    why: "0.05 is an exchange tick (stock options on underlyings below Rs 250 tick 0.01 since 3 Nov 2025, others 0.05). Read in write-ups on 21 Nov 2026; the NSE circular text itself did not load."
-    next: "Open the NSE circular (nsearchives, FAOP series, 2025) when the archive answers and add its URL; then derive the tick from the contract's own Kite tick_size, not a constant."
+    why: "Sourced 21 Nov 2026 from the NSE circulars (evidence): a 0.05 step is a multiple of the tick of every OPTION contract (stock options 0.01 below Rs 250 and 0.05 from Rs 250 up, NSE/FAOP/70382; index options 0.05), so a price rounded to 0.05 is always a valid option price, only coarser than needed for stocks under Rs 250 (the tick is reviewed every month end, so it is not a fixed list). It is NOT a valid price for index futures (0.10 or 0.20 by index level, NSE/FAOP/67135). The contract's own tick_size from Kite's instrument dump is the exact source; the 0.05 here is the labelled fallback for an option leg without one."
+    next: "Use the contract's own tick_size from the Kite instrument dump where the leg carries it (a code change, not a setting)."
+  evidence:
+  - url: https://nsearchives.nseindia.com/content/circulars/FAOP70382.pdf
+    title: "NSE/FAOP/70382 (Circular 169/2025, 23 Sep 2025), Revision in tick size of Stock Options in F&O Segment: underlying below Rs 250 tick 0.01 (was 0.05), Rs 250 and above 0.05, from trade date 3 Nov 2025, all expiries; reviewed every month end on the cash close of the last trading day and applied from the next month"
+    retrieved: '2026-11-21'
+  - url: https://nsearchives.nseindia.com/content/circulars/FAOP67135.pdf
+    title: "NSE/FAOP/67135 (13 Mar 2025), tick size of index futures by index level (0 to 15,000: 0.05; above 15,000 to 30,000: 0.10; above 30,000: 0.20; monthly review); index options a uniform 0.05"
+    retrieved: '2026-11-21'
+  - url: https://nsearchives.nseindia.com/content/circulars/FAOP67134.pdf
+    title: "NSE/FAOP/67134 (13 Mar 2025), tick size of stock futures: the tick of the underlying in the cash market, from 15 Apr 2025"
+    retrieved: '2026-11-21'
+  - url: https://kite.trade/docs/connect/v3/market-quotes/
+    title: "Kite Connect v3, market quotes and instruments: the instruments dump carries tick_size (value of a single price tick) and strike for every contract"
+    retrieved: '2026-11-21'
   enforcement: ADVISORY
   enforcement_evidence: 'core/trades/gtt_plan.py load_config / build / step, called by PersonalTracker._gtt_shadow every check of a primary-account leg; a shadow record only, nothing is placed.'
   decided_by: ARCHITECT
@@ -3808,7 +3837,8 @@ settings:
     class: SOURCE
     state: SOURCED
     data: exists
-    why: "A limit of one order a second, set by the owner (T-4130), far below the broker's ceiling: Kite Connect allows 10 order requests a second, 400 a minute, 5,000 a day (kite.trade/docs/connect/v3/exceptions, re-read 21 Nov 2026). The exchange's own 10-a-second algo threshold was read only in write-ups, not in the NSE circular text (NSE archive did not answer)."
+    why: "A limit of one order a second, set by the owner (T-4130), far below the exchange threshold and the broker's ceiling. Primary sources read 21 Nov 2026: NSE circular NSE/INVG/67858 (Ref 471/2025, 5 May 2025, Annexure) sets the threshold orders per second 'initially not exceeding 10 orders per second' per exchange and segment; below it an API algo needs no registration, above it the client must register and gets an algo ID, and the broker must reject orders above the limit. SEBI circular SEBI/HO/MIRSD/MIRSD-PoD/P/CIR/2025/0000013 (4 Feb 2025) requires an exchange-issued identifier on every API order, a static IP whitelisted by the broker, OAuth and 2FA; SEBI/HO/MIRSD/MIRSD-PoD/P/CIR/2025/132 (30 Sep 2025) applies the framework to every broker from 1 Apr 2026. Kite Connect allows 10 order requests a second, 400 a minute, 5,000 a day (kite.trade/docs/connect/v3/exceptions)."
+    next: "None for the number; the algo-ID and static-IP duties are stage-1 order-layer work (CLAUDE.md, Orders)."
   enforcement: ENFORCED
   enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
   decided_by: USER
@@ -3816,6 +3846,18 @@ settings:
   - url: https://kite.trade/docs/connect/v3/exceptions/
     title: 'Kite Connect v3: Exceptions and errors (API rate limit)'
     retrieved: '2026-11-12'
+  - url: https://nsearchives.nseindia.com/content/circulars/INVG67858.pdf
+    title: "NSE/INVG/67858 (Circular Ref 471/2025, 5 May 2025), retail algorithmic trading: threshold orders per second initially not exceeding 10; static IP mandatory; algo ID above the threshold"
+    retrieved: '2026-11-21'
+  - url: https://www.sebi.gov.in/sebi_data/attachdocs/feb-2025/1738665456458.pdf
+    title: "SEBI/HO/MIRSD/MIRSD-PoD/P/CIR/2025/0000013 (4 Feb 2025), Safer participation of retail investors in algorithmic trading"
+    retrieved: '2026-11-21'
+  - url: https://www.sebi.gov.in/sebi_data/attachdocs/sep-2025/1759232056254.pdf
+    title: "SEBI circular of 30 Sep 2025 (2025/132) on the implementation of the retail algo framework: all brokers from 1 Apr 2026"
+    retrieved: '2026-11-21'
+  - url: https://nsearchives.nseindia.com/web/sites/default/files/inline-files/FAQ_Retail_Algo_03112025_NSE.pdf
+    title: "NSE FAQ on retail algorithmic trading (3 Nov 2025): the 10 orders per second threshold"
+    retrieved: '2026-11-21'
   note: 'T-4130, owner brief: at most 1 order a second, below the 10 a second of SEBI''s retail-algo threshold (the SEBI circular was not re-read here: UNVALIDATED). Kite''s order rate (10 a second, 400 a minute, 5,000 a day) is the evidence below, retrieved for the Kite API list.'
   how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Orders already in the dry-run book stay as built.'
 - id: trades.dry_run_max_pacing_seconds
@@ -3939,10 +3981,23 @@ settings:
   status: UNVALIDATED
   calibration:
     class: SOURCE
-    state: SOURCE_DUE
+    state: SOURCED
     data: exists
-    why: "0.05 is an exchange tick (stock options on underlyings below Rs 250 tick 0.01 since 3 Nov 2025, others 0.05). Read in write-ups on 21 Nov 2026; the NSE circular text itself did not load."
-    next: "Open the NSE circular (nsearchives, FAOP series, 2025) when the archive answers and add its URL; then derive the tick from the contract's own Kite tick_size, not a constant."
+    why: "Sourced 21 Nov 2026 from the NSE circulars (evidence): a 0.05 step is a multiple of the tick of every OPTION contract (stock options 0.01 below Rs 250 and 0.05 from Rs 250 up, NSE/FAOP/70382; index options 0.05), so a price rounded to 0.05 is always a valid option price, only coarser than needed for stocks under Rs 250 (the tick is reviewed every month end, so it is not a fixed list). It is NOT a valid price for index futures (0.10 or 0.20 by index level, NSE/FAOP/67135). The contract's own tick_size from Kite's instrument dump is the exact source; the 0.05 here is the labelled fallback for an option leg without one."
+    next: "Use the contract's own tick_size from the Kite instrument dump where the leg carries it (a code change, not a setting)."
+  evidence:
+  - url: https://nsearchives.nseindia.com/content/circulars/FAOP70382.pdf
+    title: "NSE/FAOP/70382 (Circular 169/2025, 23 Sep 2025), Revision in tick size of Stock Options in F&O Segment: underlying below Rs 250 tick 0.01 (was 0.05), Rs 250 and above 0.05, from trade date 3 Nov 2025, all expiries; reviewed every month end on the cash close of the last trading day and applied from the next month"
+    retrieved: '2026-11-21'
+  - url: https://nsearchives.nseindia.com/content/circulars/FAOP67135.pdf
+    title: "NSE/FAOP/67135 (13 Mar 2025), tick size of index futures by index level (0 to 15,000: 0.05; above 15,000 to 30,000: 0.10; above 30,000: 0.20; monthly review); index options a uniform 0.05"
+    retrieved: '2026-11-21'
+  - url: https://nsearchives.nseindia.com/content/circulars/FAOP67134.pdf
+    title: "NSE/FAOP/67134 (13 Mar 2025), tick size of stock futures: the tick of the underlying in the cash market, from 15 Apr 2025"
+    retrieved: '2026-11-21'
+  - url: https://kite.trade/docs/connect/v3/market-quotes/
+    title: "Kite Connect v3, market quotes and instruments: the instruments dump carries tick_size (value of a single price tick) and strike for every contract"
+    retrieved: '2026-11-21'
   enforcement: ENFORCED
   enforcement_evidence: 'core/trades/dry_run_orders.py load_config / validate_config / Guard, read by trades/dry_run_book.run_session every pass of the dry_run_orders worker (trades/api.py); core/trades/tests/test_t4130_dry_run_orders.py. Dry run only: nothing is ever sent.'
   decided_by: ARCHITECT
@@ -11624,11 +11679,10 @@ settings:
   status: UNVALIDATED
   calibration:
     class: SOURCE
-    state: SOURCE_DUE
+    state: SOURCED
     data: exists
-    why: "NSE IFSC circular NSEIFSC/TRADE/2756 (1 Sep 2026, effective 12 Oct 2026) moves session 1 open to 05:15 and session 2 open to 16:05; the registry still holds 06:30 and 16:00. The recorded GIFT minute bars up to 6 Nov still start at 06:30, so the circular's date and the recorded bars disagree."
-    next: "Re-measure the first bar of session 1 on recorded days after 6 Nov; then set the hours from the circular (a display strip only, no gate)."
-    finding: hours_conflict
+    why: "Sourced: the instrument (exchange NSEIX, the INDICES row named GIFT NIFTY, else the near-month future) is what Kite's instrument list carries (evidence: Kite docs and forum, 5 Nov 2026). The trading hours, which this row used to share, are the separate row data.gift_nifty_hours."
+    next: "None for the instrument."
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/market_data/gift_nifty.py resolve_contract / validate_quote; it only decides whether a GIFT quote is recorded for the RESEARCH estimate, nothing is blocked.'
   decided_by: ARCHITECT
@@ -11683,11 +11737,10 @@ settings:
   status: UNVALIDATED
   calibration:
     class: SOURCE
-    state: SOURCE_DUE
-    data: exists
-    why: "NSE IFSC circular NSEIFSC/TRADE/2756 (1 Sep 2026, effective 12 Oct 2026) moves session 1 open to 05:15 and session 2 open to 16:05; the registry still holds 06:30 and 16:00. The recorded GIFT minute bars up to 6 Nov still start at 06:30, so the circular's date and the recorded bars disagree."
-    next: "Re-measure the first bar of session 1 on recorded days after 6 Nov; then set the hours from the circular (a display strip only, no gate)."
-    finding: hours_conflict
+    state: NEEDS_DATA
+    data: partial
+    why: "Primary source read 21 Nov 2026: NSE IX circular NSEIFSC/TRADE/2756 (Ref 262/2026, 1 Sep 2026) moves index futures session 1 to open 05:15 (pre-open 05:00 to 05:10, normal close 15:40, pre-close to 15:50, ends 15:55) and session 2 to open 16:05 (pre-open 15:58 to 16:03) to 02:45; index options session 1 05:15 to 15:55. Its go-live date moved from 12 Oct to 2 Nov 2026 by NSEIFSC/TRADE/2794 (Ref 297/2026, 29 Sep 2026). The registry holds 06:30 and 16:00. The recorded GIFT minute bars still start at 06:30 on 2, 3, 4, 5 and 6 Nov (read on the 19 Nov backup), the days after the circular's go-live, so either Kite's history does not carry 05:15 to 06:30 or the go-live did not happen: the circular and the recorded bars disagree and no bar after 6 Nov is stored."
+    next: "Record the first GIFT NIFTY tick and bar of session 1 and session 2 from the live feed every day (plan in t4336s3_recording_plan.json, item gift_hours); after 5 sessions past 6 Nov set the hours from the circular or from what the feed shows. Earliest: 30 Nov 2026 if the recorder is deployed on 23 Nov. A proposal to set 05:15 and 16:05 is with the lead (display strip only, no gate)."
   enforcement: ADVISORY
   decided_by: ARCHITECT
   evidence:
@@ -11697,6 +11750,12 @@ settings:
   - url: https://www.nseix.com/api/content/circulars/NSEIFSC_TRADE_2422.pdf
     title: 'NSE IX circular NSEIFSC/TRADE/2422, 18 Dec 2025: index futures normal market 06:30-15:40 (1 Jan 2026)'
     retrieved: '2026-11-05'
+  - url: https://www.nseix.com/api/content/circulars/NSEIFSC_TRADE_2756.pdf
+    title: "NSE IX circular NSEIFSC/TRADE/2756 (Ref 262/2026, 1 Sep 2026), Enhancement in Market Timing at NSE IFSC: session 1 opens 05:15, session 2 opens 16:05"
+    retrieved: '2026-11-21'
+  - url: https://www.nseix.com/api/content/circulars/NSEIFSC_TRADE_2794.pdf
+    title: "NSE IX circular NSEIFSC/TRADE/2794 (Ref 297/2026, 29 Sep 2026): go-live of the revised timings moved to 2 Nov 2026"
+    retrieved: '2026-11-21'
   note: 'Measured from Kite minute history of NSEIX GIFT NIFTY (token 291849), 29 Oct-5 Nov 2026: bars stop 02:44, resume 06:30, last day bar 15:39, sparse 15:49/15:55, continuous from 16:02. Session 1 and the 02:45 close match NSEIFSC/TRADE/2295; its session 2 open (16:35) does not match the measured ~16:00 and no newer circular was found, so UNVALIDATED by the exchange (measured). Special sessions come by circular and are not held here.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.gift_nifty_weekdays
@@ -11714,10 +11773,14 @@ settings:
   status: UNVALIDATED
   calibration:
     class: SOURCE
-    state: SOURCE_DUE
+    state: SOURCED
     data: exists
-    why: "The weekdays a GIFT NIFTY session starts on (Monday to Friday) are an exchange fact (NSE IX trading days and holidays), not a pace or a display choice; the circulars read on 21 Nov 2026 give hours, not days."
-    next: "Cite the NSE IX trading-days and holiday circular (URL, title, retrieved date)."
+    why: "Sourced 21 Nov 2026 from NSE IX circular NSEIFSC/TRADE/2417 (Ref 366/2025, 12 Dec 2025, the 2026 trading holiday list): GIFT NIFTY trades Monday to Friday; the only weekday holidays of 2026 are 26 Jan and 2 Oct, and it also trades on NSE India's own holidays (Holi, Dussehra). So Monday to Friday is right, but the strip says 'stale' rather than 'closed' on those two NSE IX holidays because the app does not hold NSE IX's holiday list. The circular does not state 'Monday to Friday' in one sentence (the consolidated trading circular NSEIFSC/TRADE/2609 returned 404 and was not read)."
+    next: "Add NSE IX's holiday list as data (26 Jan and 2 Oct 2026) so the strip says closed; a code and data change, not a setting."
+  evidence:
+  - url: https://www.nseix.com/api/content/circulars/NSEIFSC_TRADE_2417.pdf
+    title: "NSE IX circular NSEIFSC/TRADE/2417 (Ref 366/2025, 12 Dec 2025): trading holidays of 2026 (weekday holidays 26 Jan and 2 Oct; 15 Aug and 8 Nov fall on a weekend; Muhurat trading on Sunday 8 Nov 2026)"
+    retrieved: '2026-11-21'
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/market_data/gift_nifty.py gift_hours; display and live-read pacing only, never a gate or an order.'
   decided_by: ARCHITECT
@@ -12138,10 +12201,17 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: SOURCE
-    state: SOURCE_DUE
+    state: SOURCED
     data: exists
-    why: "A published number exists (NSE Indices publishes each index's dividend yield at month end); the value 0 is a simplification no source sets. On 21 Nov 2026 only third-party figures of about 1.3 to 1.8 percent for NIFTY 50 could be read; the NSE factsheet did not load."
-    next: "Read the NIFTY 50 dividend yield in niftyindices.com/Index_Dashboard (month-end PDF), cite it with the retrieved date, and decide whether the model uses it; the effect on the Greeks of 0 versus about 1.5 percent is small."
+    why: "Sourced 21 Nov 2026: NSE Indices publishes the NIFTY 50 dividend yield, 1.42 percent at 30 Oct 2026 (factsheet and Index Dashboard, evidence). The model keeps 0 on purpose: one global yield cannot fit every stock and index, and per-stock yields are not held. Effect measured here by the Black-Scholes-Merton formula (NIFTY 25,000, rate 5.52 percent, volatility 14 percent, at the money): a yield of 1.42 percent instead of 0 lowers a 30-day call by 3.5 percent (Rs 458.5 to 442.5) and raises the put by 3.8 percent; for 7 days 1.7 and 1.8 percent. So 0 slightly overprices calls and underprices puts on index options and is a labelled simplification, not a measured value."
+    next: "A per-underlying dividend yield needs a data source for stocks (not held); until then 0 stays, labelled. A proposal to use 1.42 percent for NIFTY only is with the lead."
+  evidence:
+  - url: https://www.niftyindices.com/Factsheet/Ind_Nifty50.pdf
+    title: "NSE Indices, NIFTY 50 factsheet of 30 Oct 2026: dividend yield 1.42 percent (P/E 19.30, P/B 2.83)"
+    retrieved: '2026-11-21'
+  - url: https://niftyindices.com/Index_Dashboard/Index_Dashboard_OCT2026.pdf
+    title: "NSE Indices, Index Dashboard of 31 Oct 2026: NIFTY 50 dividend yield as on the last trading day of the month"
+    retrieved: '2026-11-21'
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/shared/contracts/strategy_math.py load_config; a modelled value and Greek on information-only strategy figures; nothing is gated.'
   decided_by: ARCHITECT
@@ -12235,10 +12305,10 @@ settings:
   status: UNVALIDATED
   calibration:
     class: SOURCE
-    state: SOURCE_DUE
+    state: SOURCED
     data: exists
-    why: "Which industry a release moves (EIA weekly report scope) is a published fact, but not every mapped release is cited yet."
-    next: "Cite each release's own scope page (URL, title, retrieved date) in the row."
+    why: "Sourced 21 Nov 2026: the one mapped release, US_EIA_WPSR, is the U.S. Energy Information Administration's Weekly Petroleum Status Report; its own page lists the crude oil, distillate, jet fuel, residual fuel oil and propane stocks it covers (evidence), so the industry it moves is oil, gas and consumable fuels. No other release is mapped to an industry."
+    next: "Cite the publisher's page when a second industry-scoped release is added."
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/shared/contracts/event_risk.py moves_name / scope_inputs; applied in core/trades/strategy_workbench.py ideas_event_risk and core/ideas/ideas/strategy_ideas/live.py scope_events; lines shown as information, nothing is gated.'
   decided_by: ARCHITECT
