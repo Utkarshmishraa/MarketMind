@@ -1,0 +1,1068 @@
+{
+ "id": "T-4333-qualified-list",
+ "ticket": "T-4333",
+ "registered": "2026-11-21",
+ "label": "RESEARCH / PAPER / SIMULATED, NOT CERTIFIED. The qualified list for the one final run on real recorded prices: a list of what to test, never a list of what works.",
+ "owner_words": "the whole point of all backtests is to FIND the edge; run the qualified list of ideas / strategies / rules one final time against the only data we hold with real option-chain / price detail (21 Nov 2026)",
+ "source": {
+  "works_payload": "backtest/works/latest.json built on the 19 Nov 2026 backup copy of the replay data",
+  "sha256": "e720fc3da29329d29340d254d03cd2d013db72b28b0b5fdcfc351606093be7e1",
+  "windows": {
+   "first": "2018 to 2021",
+   "later": "2022 to April 2024"
+  },
+  "holdout": "never read (pinned from 30 Apr 2024)"
+ },
+ "selection": {
+  "PROVEN": "the library's grade",
+  "SMALL_EDGE": "the library's grade",
+  "CORRECTED": "passes the whole-search correction",
+  "DEV_POSITIVE": "net mean above zero, clustered t of 2 or more, positive mean in both windows",
+  "LIVE": "every live idea type of the works list",
+  "OWNER": "the owner's named rows, each studied to a conclusion"
+ },
+ "caveats": [
+  "The later window (2022 to April 2024) lies INSIDE the development span: a My strategy tuned on all years (its own evidence line says so) was fitted on it too, so a positive later window is not an out-of-sample confirmation; the holdout from 30 Apr 2024 is unread.",
+  "A rule with several lines (RSI retunes, opening-range variants) lists its lines as rows; the counts say rows and rules apart.",
+  "A live idea type is listed for comparison; its modelled figures are an upper bound, recorded prices lose more per trade."
+ ],
+ "counts": {
+  "PROVEN": 0,
+  "SMALL_EDGE": 1,
+  "CORRECTED": 1,
+  "DEV_POSITIVE": 11,
+  "DEV_POSITIVE_WINDOWS_NOT_STORED": 6,
+  "LIVE": 11,
+  "OWNER": 8,
+  "on_the_list": 29,
+  "rules_behind_the_rows": 20,
+  "rules_by_tier": {
+   "SMALL_EDGE": 1,
+   "CORRECTED": 1,
+   "DEV_POSITIVE": 11,
+   "DEV_POSITIVE_WINDOWS_NOT_STORED": 2,
+   "LIVE": 6,
+   "OWNER": 8
+  },
+  "owner_rows_named": 8,
+  "owner_rows_found": 8,
+  "owner_rows_by_conclusion": {
+   "waiting for more results": 7,
+   "within chance": 1
+  }
+ },
+ "entries": [
+  {
+   "key": "MY_LATE_DAY_INDEX_CALLS|signal",
+   "rule": "MY_LATE_DAY_INDEX_CALLS",
+   "name": "My strategy (live): Late-day index calls",
+   "kind": "RULE_LINE",
+   "tiers": [
+    "SMALL_EDGE",
+    "CORRECTED",
+    "DEV_POSITIVE"
+   ],
+   "frame": "5-minute bars",
+   "universe": "NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50",
+   "vehicle": "Futures round trip on cash bars (proxy)",
+   "grade": "SMALL EDGE",
+   "development": {
+    "n": 2162,
+    "mean_net_pct": 0.176,
+    "t": 6.29,
+    "win_pct": 59.5,
+    "cost_pct": 0.0202
+   },
+   "windows": {
+    "first": 0.15681880000000006,
+    "later": 0.14962103508771926,
+    "both_positive": true
+   },
+   "forward": {
+    "state": "WAITING",
+    "n": 7,
+    "mean_net_pct": 0.358
+   },
+   "neighbours_positive": "0/0",
+   "conclusion": "waiting for more results",
+   "why": "passes the whole-search correction and is positive in both windows; its forward record has 7 of 30 results",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)"
+  },
+  {
+   "key": "MY_STRONG_RUNNING_TREND|signal",
+   "rule": "MY_STRONG_RUNNING_TREND",
+   "name": "My strategy (live): Strong running trend",
+   "kind": "RULE_LINE",
+   "tiers": [
+    "DEV_POSITIVE",
+    "OWNER"
+   ],
+   "frame": "5-minute bars",
+   "universe": "NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50",
+   "vehicle": "Futures round trip on cash bars (proxy)",
+   "grade": "NO EDGE",
+   "development": {
+    "n": 2360,
+    "mean_net_pct": 0.131,
+    "t": 3.89,
+    "win_pct": 48.6,
+    "cost_pct": 0.0203
+   },
+   "windows": {
+    "first": 0.09507017481203006,
+    "later": 0.08924797740112998,
+    "both_positive": true
+   },
+   "forward": {
+    "state": "WAITING",
+    "n": 12,
+    "mean_net_pct": -0.025
+   },
+   "neighbours_positive": "0/0",
+   "conclusion": "waiting for more results",
+   "why": "t 3.89, positive in both windows; not through the correction; 18 more forward results needed",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)",
+   "owner_row": "Strong running trend",
+   "owner_row_lines_examined": 1
+  },
+  {
+   "key": "MY_INDEX_BREAKOUT_EMA_45|signal",
+   "rule": "MY_INDEX_BREAKOUT_EMA_45",
+   "name": "My strategy (live): Index breakout, NIFTY and BANKNIFTY, EMA 10/22, 45 min",
+   "kind": "RULE_LINE",
+   "tiers": [
+    "DEV_POSITIVE",
+    "OWNER"
+   ],
+   "frame": "5-minute bars",
+   "universe": "NIFTY, BANKNIFTY",
+   "vehicle": "Futures round trip on cash bars (proxy)",
+   "grade": "NO EDGE",
+   "development": {
+    "n": 214,
+    "mean_net_pct": 0.164,
+    "t": 2.92,
+    "win_pct": 54.7,
+    "cost_pct": 0.0202
+   },
+   "windows": {
+    "first": 0.15911863725490194,
+    "later": 0.10553214705882356,
+    "both_positive": true
+   },
+   "forward": {
+    "state": "NONE",
+    "n": 0,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": "0/0",
+   "conclusion": "waiting for more results",
+   "why": "t 2.92, positive in both windows; not through the correction; 30 more forward results needed",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)",
+   "owner_row": "Index breakout, EMA 10/22, 45 minutes",
+   "owner_row_lines_examined": 1
+  },
+  {
+   "key": "TRIAL_NIFTY_ORB60|PE|MODELLED",
+   "rule": "TRIAL_NIFTY_ORB60",
+   "name": "TRIAL_NIFTY_ORB60 PE",
+   "kind": "LIVE_FAMILY",
+   "tiers": [
+    "LIVE",
+    "OWNER"
+   ],
+   "frame": "5-minute bars",
+   "universe": "F&O stocks and indexes",
+   "vehicle": "Option bought, modelled prices (an upper bound: recorded prices lose more per trade)",
+   "grade": null,
+   "development": {
+    "n": 336,
+    "mean_net_pct": null,
+    "t": 3.3740274119643665,
+    "win_pct": 52.67857142857143,
+    "cost_pct": null
+   },
+   "windows": {
+    "first": null,
+    "later": null,
+    "both_positive": null
+   },
+   "forward": {
+    "state": "WAITING",
+    "n": 2,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": null,
+   "conclusion": "waiting for more results",
+   "why": "its two windows are not stored; not through the correction; 28 more forward results needed",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)",
+   "owner_row": "NIFTY 60-minute opening range, puts",
+   "owner_row_lines_examined": 1
+  },
+  {
+   "key": "MY_INDEX_EMA_9_20_45_BREAKOUT|signal",
+   "rule": "MY_INDEX_EMA_9_20_45_BREAKOUT",
+   "name": "My strategy (live): Index breakout, EMA 9/20, 45 min, held-back test passed",
+   "kind": "RULE_LINE",
+   "tiers": [
+    "DEV_POSITIVE"
+   ],
+   "frame": "5-minute bars",
+   "universe": "NIFTY, BANKNIFTY",
+   "vehicle": "Futures round trip on cash bars (proxy)",
+   "grade": "NO EDGE",
+   "development": {
+    "n": 306,
+    "mean_net_pct": 0.121,
+    "t": 2.37,
+    "win_pct": 55.6,
+    "cost_pct": 0.0202
+   },
+   "windows": {
+    "first": 0.09625708333333335,
+    "later": 0.08469542682926831,
+    "both_positive": true
+   },
+   "forward": {
+    "state": "WAITING",
+    "n": 1,
+    "mean_net_pct": -0.466
+   },
+   "neighbours_positive": "0/0",
+   "conclusion": "waiting for more results",
+   "why": "t 2.37, positive in both windows; not through the correction; 29 more forward results needed",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)"
+  },
+  {
+   "key": "ORB_GROWW_NIFTY|REVERSAL|60",
+   "rule": "ORB_GROWW_NIFTY",
+   "name": "NIFTY opening range (5/15/30/60 min) first breakout, retest and reversal, and Groww's three filters",
+   "kind": "RULE_LINE",
+   "tiers": [
+    "DEV_POSITIVE_WINDOWS_NOT_STORED",
+    "OWNER"
+   ],
+   "frame": "5-minute bars",
+   "universe": "NIFTY",
+   "vehicle": "Futures round trip on cash bars (proxy)",
+   "grade": "NO EDGE",
+   "development": {
+    "n": 331,
+    "mean_net_pct": 0.066,
+    "t": 2.86,
+    "win_pct": 55.3,
+    "cost_pct": null
+   },
+   "windows": {
+    "first": null,
+    "later": null,
+    "both_positive": null
+   },
+   "forward": {
+    "state": "NONE",
+    "n": 0,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": "7/7",
+   "conclusion": "waiting for more results",
+   "why": "its two windows are not stored; not through the correction; 30 more forward results needed",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)",
+   "owner_row": "NIFTY opening range reversal, 60 minutes",
+   "owner_row_lines_examined": 1
+  },
+  {
+   "key": "MY_OTHER_INDEX_BREAKDOWN_DEMA_45|signal",
+   "rule": "MY_OTHER_INDEX_BREAKDOWN_DEMA_45",
+   "name": "My strategy (live): Other indexes breakdown, DEMA 7/11, 45 min",
+   "kind": "RULE_LINE",
+   "tiers": [
+    "DEV_POSITIVE",
+    "OWNER"
+   ],
+   "frame": "5-minute bars",
+   "universe": "FINNIFTY, MIDCPNIFTY, NIFTYNXT50",
+   "vehicle": "Futures round trip on cash bars (proxy)",
+   "grade": "NO EDGE",
+   "development": {
+    "n": 379,
+    "mean_net_pct": 0.153,
+    "t": 3.21,
+    "win_pct": 55.9,
+    "cost_pct": 0.0201
+   },
+   "windows": {
+    "first": 0.21202420547945214,
+    "later": 0.053581475862068934,
+    "both_positive": true
+   },
+   "forward": {
+    "state": "NONE",
+    "n": 0,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": "0/0",
+   "conclusion": "waiting for more results",
+   "why": "t 3.21, positive in both windows; not through the correction; 30 more forward results needed",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)",
+   "owner_row": "Other indexes breakdown, DEMA 7/11, 45 minutes",
+   "owner_row_lines_examined": 1
+  },
+  {
+   "key": "MY_BANKNIFTY_BREAKDOWN_DEMA_15|signal",
+   "rule": "MY_BANKNIFTY_BREAKDOWN_DEMA_15",
+   "name": "My strategy (live): BANKNIFTY breakdown, DEMA 10/21, 15 min",
+   "kind": "RULE_LINE",
+   "tiers": [
+    "DEV_POSITIVE",
+    "OWNER"
+   ],
+   "frame": "5-minute bars",
+   "universe": "BANKNIFTY",
+   "vehicle": "Futures round trip on cash bars (proxy)",
+   "grade": "NO EDGE",
+   "development": {
+    "n": 165,
+    "mean_net_pct": 0.171,
+    "t": 2.78,
+    "win_pct": 39.4,
+    "cost_pct": 0.0201
+   },
+   "windows": {
+    "first": 0.20125824999999997,
+    "later": 0.10297567307692307,
+    "both_positive": true
+   },
+   "forward": {
+    "state": "NONE",
+    "n": 0,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": "0/0",
+   "conclusion": "waiting for more results",
+   "why": "t 2.78, positive in both windows; not through the correction; 30 more forward results needed",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)",
+   "owner_row": "BANKNIFTY breakdown, DEMA 10/21, 15 minutes",
+   "owner_row_lines_examined": 1
+  },
+  {
+   "key": "TRIAL_BANKNIFTY_ST30|CE|MODELLED",
+   "rule": "TRIAL_BANKNIFTY_ST30",
+   "name": "TRIAL_BANKNIFTY_ST30 CE",
+   "kind": "LIVE_FAMILY",
+   "tiers": [
+    "LIVE"
+   ],
+   "frame": "5-minute bars",
+   "universe": "F&O stocks and indexes",
+   "vehicle": "Option bought, modelled prices (an upper bound: recorded prices lose more per trade)",
+   "grade": null,
+   "development": {
+    "n": 167,
+    "mean_net_pct": null,
+    "t": 2.4131377074923948,
+    "win_pct": 55.08982035928144,
+    "cost_pct": null
+   },
+   "windows": {
+    "first": null,
+    "later": null,
+    "both_positive": null
+   },
+   "forward": {
+    "state": "WAITING",
+    "n": 1,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": null,
+   "conclusion": "waiting for more results",
+   "why": "its two windows are not stored; not through the correction; 29 more forward results needed",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)"
+  },
+  {
+   "key": "MY_NIFTY_TREND_CALLS_2_SESSIONS|signal",
+   "rule": "MY_NIFTY_TREND_CALLS_2_SESSIONS",
+   "name": "My strategy (live): NIFTY calls, day and week trend up, monthly for 2 sessions",
+   "kind": "RULE_LINE",
+   "tiers": [
+    "DEV_POSITIVE"
+   ],
+   "frame": "5-minute bars",
+   "universe": "NIFTY",
+   "vehicle": "Futures round trip on cash bars (proxy)",
+   "grade": "NO EDGE",
+   "development": {
+    "n": 293,
+    "mean_net_pct": 0.147,
+    "t": 2.07,
+    "win_pct": 60.1,
+    "cost_pct": 0.0203
+   },
+   "windows": {
+    "first": 0.20367060937500017,
+    "later": 0.03850478217821781,
+    "both_positive": true
+   },
+   "forward": {
+    "state": "NONE",
+    "n": 0,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": "0/0",
+   "conclusion": "waiting for more results",
+   "why": "t 2.07, positive in both windows; not through the correction; 30 more forward results needed",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)"
+  },
+  {
+   "key": "MY_STOCK_BREAKDOWN_EMA_30|signal",
+   "rule": "MY_STOCK_BREAKDOWN_EMA_30",
+   "name": "My strategy (live): Stock breakdown, EMA 11/17, 30 min",
+   "kind": "RULE_LINE",
+   "tiers": [
+    "DEV_POSITIVE"
+   ],
+   "frame": "5-minute bars",
+   "universe": "FNO_STOCKS",
+   "vehicle": "Futures round trip on cash bars (proxy)",
+   "grade": "NO EDGE",
+   "development": {
+    "n": 190,
+    "mean_net_pct": 0.612,
+    "t": 2.4,
+    "win_pct": 52.1,
+    "cost_pct": 0.02
+   },
+   "windows": {
+    "first": 0.6265955949367087,
+    "later": 0.11135081481481482,
+    "both_positive": true
+   },
+   "forward": {
+    "state": "WAITING",
+    "n": 1,
+    "mean_net_pct": 2.119
+   },
+   "neighbours_positive": "0/0",
+   "conclusion": "waiting for more results",
+   "why": "t 2.4, positive in both windows; not through the correction; 29 more forward results needed",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)"
+  },
+  {
+   "key": "ORB_GROWW_NIFTY|RETEST|5",
+   "rule": "ORB_GROWW_NIFTY",
+   "name": "NIFTY opening range (5/15/30/60 min) first breakout, retest and reversal, and Groww's three filters",
+   "kind": "RULE_LINE",
+   "tiers": [
+    "DEV_POSITIVE_WINDOWS_NOT_STORED"
+   ],
+   "frame": "5-minute bars",
+   "universe": "NIFTY",
+   "vehicle": "Futures round trip on cash bars (proxy)",
+   "grade": "NO EDGE",
+   "development": {
+    "n": 1246,
+    "mean_net_pct": 0.033,
+    "t": 2.16,
+    "win_pct": 44.8,
+    "cost_pct": null
+   },
+   "windows": {
+    "first": null,
+    "later": null,
+    "both_positive": null
+   },
+   "forward": {
+    "state": "NONE",
+    "n": 0,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": "6/7",
+   "conclusion": "waiting for more results",
+   "why": "its two windows are not stored; not through the correction; 30 more forward results needed",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)"
+  },
+  {
+   "key": "ORB_GROWW_NIFTY|BREAKOUT|60",
+   "rule": "ORB_GROWW_NIFTY",
+   "name": "NIFTY opening range (5/15/30/60 min) first breakout, retest and reversal, and Groww's three filters",
+   "kind": "RULE_LINE",
+   "tiers": [
+    "DEV_POSITIVE_WINDOWS_NOT_STORED"
+   ],
+   "frame": "5-minute bars",
+   "universe": "NIFTY",
+   "vehicle": "Futures round trip on cash bars (proxy)",
+   "grade": "NO EDGE",
+   "development": {
+    "n": 1751,
+    "mean_net_pct": 0.032,
+    "t": 2.09,
+    "win_pct": 49.9,
+    "cost_pct": null
+   },
+   "windows": {
+    "first": null,
+    "later": null,
+    "both_positive": null
+   },
+   "forward": {
+    "state": "NONE",
+    "n": 0,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": "7/7",
+   "conclusion": "waiting for more results",
+   "why": "its two windows are not stored; not through the correction; 30 more forward results needed",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)"
+  },
+  {
+   "key": "RETUNE_OSC_RSI9_50_STOCKS|day|stop 1|long|RANGE",
+   "rule": "RETUNE_OSC_RSI9_50_STOCKS",
+   "name": "Retune: RSI(9) through 50; F&O stocks, sample 1 in 4 F&O stocks; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type",
+   "kind": "RULE_LINE",
+   "tiers": [
+    "DEV_POSITIVE_WINDOWS_NOT_STORED"
+   ],
+   "frame": "5-minute bars",
+   "universe": "FNO_STOCKS",
+   "vehicle": "Futures round trip on cash bars (proxy)",
+   "grade": "NO EDGE",
+   "development": {
+    "n": 1259,
+    "mean_net_pct": 0.606,
+    "t": 2.42,
+    "win_pct": 38.2,
+    "cost_pct": 0.0197
+   },
+   "windows": {
+    "first": 0.6946413138297874,
+    "later": null,
+    "both_positive": null
+   },
+   "forward": {
+    "state": "NONE",
+    "n": 0,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": "2/2",
+   "conclusion": "waiting for more results",
+   "why": "its two windows are not stored; not through the correction; 30 more forward results needed",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)"
+  },
+  {
+   "key": "OSC_RSI_50_STOCKS|day|long|TREND_UP",
+   "rule": "OSC_RSI_50_STOCKS",
+   "name": "RSI(14) cross of 50: up (long), down (short); F&O stocks, day candles; by market type",
+   "kind": "RULE_LINE",
+   "tiers": [
+    "DEV_POSITIVE",
+    "OWNER"
+   ],
+   "frame": "daily bars",
+   "universe": "FNO_STOCKS",
+   "vehicle": "Futures round trip on cash bars (proxy)",
+   "grade": "NO EDGE",
+   "development": {
+    "n": 3362,
+    "mean_net_pct": 0.565,
+    "t": 3.13,
+    "win_pct": 52.6,
+    "cost_pct": 0.0296
+   },
+   "windows": {
+    "first": 0.8546758108974358,
+    "later": 0.16946787179487188,
+    "both_positive": true
+   },
+   "forward": {
+    "state": "NONE",
+    "n": 0,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": "2/2",
+   "conclusion": "waiting for more results",
+   "why": "t 3.13, positive in both windows; not through the correction; 30 more forward results needed",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)",
+   "owner_row": "RSI(14) cross of 50, day, long",
+   "owner_row_lines_examined": 3
+  },
+  {
+   "key": "RETUNE_OSC_RSI9_50_STOCKS|day|stop 2|long|RANGE",
+   "rule": "RETUNE_OSC_RSI9_50_STOCKS",
+   "name": "Retune: RSI(9) through 50; F&O stocks, sample 1 in 4 F&O stocks; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type",
+   "kind": "RULE_LINE",
+   "tiers": [
+    "DEV_POSITIVE_WINDOWS_NOT_STORED"
+   ],
+   "frame": "5-minute bars",
+   "universe": "FNO_STOCKS",
+   "vehicle": "Futures round trip on cash bars (proxy)",
+   "grade": "NO EDGE",
+   "development": {
+    "n": 1259,
+    "mean_net_pct": 0.563,
+    "t": 2.38,
+    "win_pct": 48.5,
+    "cost_pct": 0.0197
+   },
+   "windows": {
+    "first": 0.7607820877659576,
+    "later": null,
+    "both_positive": null
+   },
+   "forward": {
+    "state": "NONE",
+    "n": 0,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": "2/2",
+   "conclusion": "waiting for more results",
+   "why": "its two windows are not stored; not through the correction; 30 more forward results needed",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)"
+  },
+  {
+   "key": "OSC_MACD_ZERO_STOCKS|day|long|TREND_UP",
+   "rule": "OSC_MACD_ZERO_STOCKS",
+   "name": "MACD(12,26,9) line crosses zero: up (long), down (short); F&O stocks, day candles; by market type",
+   "kind": "RULE_LINE",
+   "tiers": [
+    "DEV_POSITIVE"
+   ],
+   "frame": "daily bars",
+   "universe": "FNO_STOCKS",
+   "vehicle": "Futures round trip on cash bars (proxy)",
+   "grade": "NO EDGE",
+   "development": {
+    "n": 1171,
+    "mean_net_pct": 0.499,
+    "t": 2.61,
+    "win_pct": 51.4,
+    "cost_pct": 0.0283
+   },
+   "windows": {
+    "first": 0.8817063983739837,
+    "later": 0.531320295081967,
+    "both_positive": true
+   },
+   "forward": {
+    "state": "NONE",
+    "n": 0,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": "2/2",
+   "conclusion": "waiting for more results",
+   "why": "t 2.61, positive in both windows; not through the correction; 30 more forward results needed",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)"
+  },
+  {
+   "key": "RETUNE_OSC_RSI9_50_STOCKS|day|stop none|long|RANGE",
+   "rule": "RETUNE_OSC_RSI9_50_STOCKS",
+   "name": "Retune: RSI(9) through 50; F&O stocks, sample 1 in 4 F&O stocks; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type",
+   "kind": "RULE_LINE",
+   "tiers": [
+    "DEV_POSITIVE_WINDOWS_NOT_STORED"
+   ],
+   "frame": "5-minute bars",
+   "universe": "FNO_STOCKS",
+   "vehicle": "Futures round trip on cash bars (proxy)",
+   "grade": "NO EDGE",
+   "development": {
+    "n": 1259,
+    "mean_net_pct": 0.629,
+    "t": 2.28,
+    "win_pct": 51.6,
+    "cost_pct": 0.0197
+   },
+   "windows": {
+    "first": 0.7741968776595747,
+    "later": null,
+    "both_positive": null
+   },
+   "forward": {
+    "state": "NONE",
+    "n": 0,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": "2/2",
+   "conclusion": "waiting for more results",
+   "why": "its two windows are not stored; not through the correction; 30 more forward results needed",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)"
+  },
+  {
+   "key": "OSC_MACD8_ZERO_FAST_STOCKS|day|long|RANGE",
+   "rule": "OSC_MACD8_ZERO_FAST_STOCKS",
+   "name": "MACD(8,17,9) line crosses zero: up (long), down (short); F&O stocks, day candles; by market type. FAST TUNED VARIANT of OSC_MACD_ZERO (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)",
+   "kind": "RULE_LINE",
+   "tiers": [
+    "DEV_POSITIVE"
+   ],
+   "frame": "daily bars",
+   "universe": "FNO_STOCKS",
+   "vehicle": "Futures round trip on cash bars (proxy)",
+   "grade": "NO EDGE",
+   "development": {
+    "n": 2896,
+    "mean_net_pct": 0.439,
+    "t": 2.16,
+    "win_pct": 53.4,
+    "cost_pct": 0.0234
+   },
+   "windows": {
+    "first": 0.38349019354838715,
+    "later": 0.18552061463414649,
+    "both_positive": true
+   },
+   "forward": {
+    "state": "NONE",
+    "n": 0,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": "2/2",
+   "conclusion": "waiting for more results",
+   "why": "t 2.16, positive in both windows; not through the correction; 30 more forward results needed",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)"
+  },
+  {
+   "key": "OSC_RSI_30_70_STOCKS|day|short|TREND_DOWN",
+   "rule": "OSC_RSI_30_70_STOCKS",
+   "name": "RSI(14) re-cross: up through 30 (long), down through 70 (short); F&O stocks, day candles; by market type",
+   "kind": "RULE_LINE",
+   "tiers": [
+    "OWNER"
+   ],
+   "frame": "daily bars",
+   "universe": "FNO_STOCKS",
+   "vehicle": "Futures round trip on cash bars (proxy)",
+   "grade": "NO EDGE",
+   "development": {
+    "n": 163,
+    "mean_net_pct": 0.252,
+    "t": 1.32,
+    "win_pct": 47.2,
+    "cost_pct": 0.0295
+   },
+   "windows": {
+    "first": 1.8741855416666668,
+    "later": -0.08845904545454551,
+    "both_positive": false
+   },
+   "forward": {
+    "state": "NONE",
+    "n": 0,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": "1/2",
+   "conclusion": "within chance",
+   "why": "clustered t 1.32 is below 2",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)",
+   "owner_row": "RSI(14) re-cross of 30 / 70, retunes",
+   "owner_row_lines_examined": 6
+  },
+  {
+   "key": "TRIAL_NIFTY_GAPDOWN_GO|PE|MODELLED",
+   "rule": "TRIAL_NIFTY_GAPDOWN_GO",
+   "name": "TRIAL_NIFTY_GAPDOWN_GO PE",
+   "kind": "LIVE_FAMILY",
+   "tiers": [
+    "LIVE"
+   ],
+   "frame": "5-minute bars",
+   "universe": "F&O stocks and indexes",
+   "vehicle": "Option bought, modelled prices (an upper bound: recorded prices lose more per trade)",
+   "grade": null,
+   "development": {
+    "n": 102,
+    "mean_net_pct": null,
+    "t": 1.056150413954966,
+    "win_pct": 43.13725490196079,
+    "cost_pct": null
+   },
+   "windows": {
+    "first": null,
+    "later": null,
+    "both_positive": null
+   },
+   "forward": {
+    "state": "NONE",
+    "n": 0,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": null,
+   "conclusion": "within chance",
+   "why": "clustered t 1.06 is below 2",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)"
+  },
+  {
+   "key": "TRIAL_NIFTY_ORB60|CE|MODELLED",
+   "rule": "TRIAL_NIFTY_ORB60",
+   "name": "TRIAL_NIFTY_ORB60 CE",
+   "kind": "LIVE_FAMILY",
+   "tiers": [
+    "LIVE"
+   ],
+   "frame": "5-minute bars",
+   "universe": "F&O stocks and indexes",
+   "vehicle": "Option bought, modelled prices (an upper bound: recorded prices lose more per trade)",
+   "grade": null,
+   "development": {
+    "n": 268,
+    "mean_net_pct": null,
+    "t": 1.038167724753049,
+    "win_pct": 48.88059701492537,
+    "cost_pct": null
+   },
+   "windows": {
+    "first": null,
+    "later": null,
+    "both_positive": null
+   },
+   "forward": {
+    "state": "WAITING",
+    "n": 4,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": null,
+   "conclusion": "within chance",
+   "why": "clustered t 1.04 is below 2",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)"
+  },
+  {
+   "key": "TRIAL_BANKNIFTY_ST30|PE|MODELLED",
+   "rule": "TRIAL_BANKNIFTY_ST30",
+   "name": "TRIAL_BANKNIFTY_ST30 PE",
+   "kind": "LIVE_FAMILY",
+   "tiers": [
+    "LIVE"
+   ],
+   "frame": "5-minute bars",
+   "universe": "F&O stocks and indexes",
+   "vehicle": "Option bought, modelled prices (an upper bound: recorded prices lose more per trade)",
+   "grade": null,
+   "development": {
+    "n": 177,
+    "mean_net_pct": null,
+    "t": 0.9047475494240003,
+    "win_pct": 46.89265536723164,
+    "cost_pct": null
+   },
+   "windows": {
+    "first": null,
+    "later": null,
+    "both_positive": null
+   },
+   "forward": {
+    "state": "WAITING",
+    "n": 1,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": null,
+   "conclusion": "within chance",
+   "why": "clustered t 0.9 is below 2",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)"
+  },
+  {
+   "key": "INTRADAY_44EMA_PULLBACK|PE|MODELLED",
+   "rule": "INTRADAY_44EMA_PULLBACK",
+   "name": "INTRADAY_44EMA_PULLBACK PE",
+   "kind": "LIVE_FAMILY",
+   "tiers": [
+    "LIVE"
+   ],
+   "frame": "5-minute bars",
+   "universe": "F&O stocks and indexes",
+   "vehicle": "Option bought, modelled prices (an upper bound: recorded prices lose more per trade)",
+   "grade": null,
+   "development": {
+    "n": 7953,
+    "mean_net_pct": null,
+    "t": -10.97193992935457,
+    "win_pct": 42.738589211618255,
+    "cost_pct": null
+   },
+   "windows": {
+    "first": null,
+    "later": null,
+    "both_positive": null
+   },
+   "forward": {
+    "state": "NEGATIVE",
+    "n": 87,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": null,
+   "conclusion": "rejected",
+   "why": "it does not make money in development after costs",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)"
+  },
+  {
+   "key": "INTRADAY_44EMA_PULLBACK|CE|MODELLED",
+   "rule": "INTRADAY_44EMA_PULLBACK",
+   "name": "INTRADAY_44EMA_PULLBACK CE",
+   "kind": "LIVE_FAMILY",
+   "tiers": [
+    "LIVE"
+   ],
+   "frame": "5-minute bars",
+   "universe": "F&O stocks and indexes",
+   "vehicle": "Option bought, modelled prices (an upper bound: recorded prices lose more per trade)",
+   "grade": null,
+   "development": {
+    "n": 10420,
+    "mean_net_pct": null,
+    "t": -18.430599572322674,
+    "win_pct": 35.287907869481764,
+    "cost_pct": null
+   },
+   "windows": {
+    "first": null,
+    "later": null,
+    "both_positive": null
+   },
+   "forward": {
+    "state": "NEGATIVE",
+    "n": 187,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": null,
+   "conclusion": "rejected",
+   "why": "it does not make money in development after costs",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)"
+  },
+  {
+   "key": "BREAKOUT|BUY|EQUITY",
+   "rule": "BREAKOUT",
+   "name": "BREAKOUT BUY",
+   "kind": "LIVE_FAMILY",
+   "tiers": [
+    "LIVE"
+   ],
+   "frame": "15-minute bars",
+   "universe": "F&O stocks",
+   "vehicle": "Shares, cash market",
+   "grade": null,
+   "development": {
+    "n": 0,
+    "mean_net_pct": null,
+    "t": null,
+    "win_pct": null,
+    "cost_pct": null
+   },
+   "windows": {
+    "first": null,
+    "later": null,
+    "both_positive": null
+   },
+   "forward": {
+    "state": "NONE",
+    "n": 0,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": null,
+   "conclusion": "no record yet",
+   "why": "no development result is stored for it",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)"
+  },
+  {
+   "key": "BREAKOUT|SELL|EQUITY",
+   "rule": "BREAKOUT",
+   "name": "BREAKOUT SELL",
+   "kind": "LIVE_FAMILY",
+   "tiers": [
+    "LIVE"
+   ],
+   "frame": "15-minute bars",
+   "universe": "F&O stocks",
+   "vehicle": "Shares, cash market",
+   "grade": null,
+   "development": {
+    "n": 0,
+    "mean_net_pct": null,
+    "t": null,
+    "win_pct": null,
+    "cost_pct": null
+   },
+   "windows": {
+    "first": null,
+    "later": null,
+    "both_positive": null
+   },
+   "forward": {
+    "state": "NONE",
+    "n": 0,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": null,
+   "conclusion": "no record yet",
+   "why": "no development result is stored for it",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)"
+  },
+  {
+   "key": "PULLBACK|BUY|EQUITY",
+   "rule": "PULLBACK",
+   "name": "PULLBACK BUY",
+   "kind": "LIVE_FAMILY",
+   "tiers": [
+    "LIVE"
+   ],
+   "frame": "15-minute bars",
+   "universe": "F&O stocks",
+   "vehicle": "Shares, cash market",
+   "grade": null,
+   "development": {
+    "n": 0,
+    "mean_net_pct": null,
+    "t": null,
+    "win_pct": null,
+    "cost_pct": null
+   },
+   "windows": {
+    "first": null,
+    "later": null,
+    "both_positive": null
+   },
+   "forward": {
+    "state": "NONE",
+    "n": 0,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": null,
+   "conclusion": "no record yet",
+   "why": "no development result is stored for it",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)"
+  },
+  {
+   "key": "PULLBACK|SELL|EQUITY",
+   "rule": "PULLBACK",
+   "name": "PULLBACK SELL",
+   "kind": "LIVE_FAMILY",
+   "tiers": [
+    "LIVE"
+   ],
+   "frame": "15-minute bars",
+   "universe": "F&O stocks",
+   "vehicle": "Shares, cash market",
+   "grade": null,
+   "development": {
+    "n": 0,
+    "mean_net_pct": null,
+    "t": null,
+    "win_pct": null,
+    "cost_pct": null
+   },
+   "windows": {
+    "first": null,
+    "later": null,
+    "both_positive": null
+   },
+   "forward": {
+    "state": "NONE",
+    "n": 0,
+    "mean_net_pct": null
+   },
+   "neighbours_positive": null,
+   "conclusion": "no record yet",
+   "why": "no development result is stored for it",
+   "paper_record": "a paper-only forward row from the first session after this pre-registration (recorded prices where the contract is held)"
+  }
+ ],
+ "frozen": "this file is committed before the final run; a line added or dropped afterwards is a new pre-registration and its tries are counted"
+}
