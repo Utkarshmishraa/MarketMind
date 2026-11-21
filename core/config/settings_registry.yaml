@@ -1535,9 +1535,9 @@ settings:
       span: "select 2018-01-01..2021-12-31 (985 sessions), confirm 2022-01-04..2024-08-23 (649 sessions); holdout not read"
       n: 49484
       metric: "mean net R of the trades a tighter floor removes, and removed minus kept, session-cluster bootstrap, Holm over 12 candidates"
-      range: "floors of 4, 5, 7 and 10 weekday sessions to expiry, stock options (311 F&O stocks, MODELLED premium); current 3 kept"
+      range: "floors of 4, 5, 7 and 10 trading sessions to expiry (exchange calendar), stock options (311 F&O stocks, MODELLED premium); current 3 kept"
       date: "2026-11-21"
-      note: "Studied, no better value found, current 3 kept. Tighter floors looked better on the selection span (removed minus kept -0.11 to -0.26 R, p 0.007 and below) but the effect did not come back on 2022-2024 (-0.04 to +0.02 R, p 0.43 to 0.66): not stable across the spans."
+      note: "Studied, no better value found, current 3 kept. Tighter floors looked better on the selection span (removed minus kept -0.13 to -0.24 R, p 0.009 and below) but the effect did not come back on 2022-2024 (-0.02 to +0.03 R, p 0.55 to 0.90): not stable across the spans."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Re-score after the next roll week (17-20 Nov 2026) with the tape study; ask your developer or assistant to make the change.'
@@ -2093,10 +2093,10 @@ settings:
   status: UNVALIDATED
   calibration:
     class: MARKET
-    state: DUE_STUDY
-    data: exists
-    why: "ATR multiples of the option and stock idea levels and the stock universe floors (price, turnover). The multiples were fitted to 15 external alerts."
-    next: "Replay grid of stop and target multiples on the stored bars (replay_ideas), select 2018-2021, confirm 2022 on, Holm across the grid."
+    state: NEEDS_DATA
+    data: partial
+    why: "Studied in T-4336 c4 on the stock ideas (13,261 trades, only 204 development sessions: 122 to select, 72 to confirm). Minimum average turnover: no better value found, current 5 crore kept (a floor of 10 crore looked better on the selection span, Holm p 0.009, and did not hold on the later span). Minimum price: undecided, the intervals are wider than 0.10 R (floors 100, 200, 500 removed trades about as good as the kept ones on the later span, p 0.34 to 0.45)."
+    next: "Extend the stock backtest from Oct 2025 back over the ten years of stored 5-minute bars, then re-run the same pre-registered study (t4336_stock_universe_preregistration.json) for the price floor."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'

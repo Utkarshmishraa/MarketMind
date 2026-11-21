@@ -27,7 +27,7 @@ def weekdays(start="2018-01-01", n=1800):
 def trade(session, r, risk_pct=18.0, dte=10, time="11:00", rupees=None):
     return {"session": session, "entry_at": f"{session}T{time}:00+05:30", "exit_at": f"{session}T15:30:00+05:30", "r": r,
             "net_rupees": rupees if rupees is not None else r * 1000.0, "risk_pct": risk_pct, "sessions_to_expiry": dte,
-            "entry_time": time, "t1": r > 0}
+            "entry_minute": int(time[:2]) * 60 + int(time[3:]) - 555, "t1": r > 0}
 
 
 def build(removed_r_sel, removed_r_conf, noise=0.3, per_session=10, seed=7, removed_share=0.1, base=0.0):
@@ -105,12 +105,12 @@ def test_noise_around_zero_is_flat_with_a_wide_enough_sample_and_insufficient_wi
 def test_the_last_entry_time_only_gets_its_effect_measured_never_a_proposal():
     trades, sessions = build(-0.5, -0.5)
     for i, t in enumerate(trades):
-        t["entry_time"] = "14:45" if i % 10 == 0 else "11:00"
+        t["entry_minute"] = 330 if i % 10 == 0 else 105          # 14:45 and 11:00 on a 09:15 open
     result, _ = study(trades, sessions)
     v = result["verdicts"]["limits.last_entry_time"]
     assert v["verdict"] == "EFFECT_MEASURED"
     rows = [r for r in result["candidates"] if r["setting"] == "limits.last_entry_time"]
-    assert [r["candidate"] for r in rows] == ["14:30", "14:00", "13:30", "13:00"]
+    assert [r["candidate"] for r in rows] == [315, 285, 255, 225]
     assert rows[0]["selection"]["removed"]["n"] > 0 and rows[0]["selection"]["share_kept"] < 1.0
 
 
@@ -137,10 +137,13 @@ def test_holm_adjusts_the_smallest_by_the_count_and_never_lowers_a_p():
     assert cs.holm([0.01, 0.04, 0.5]) == [True, False, False]
 
 
-def test_weekday_sessions_count_the_days_after_entry_up_to_expiry():
-    assert cs.weekday_sessions("2026-11-20", "2026-11-23") == 1       # Friday to Monday
-    assert cs.weekday_sessions("2026-11-23", "2026-11-27") == 4
-    assert cs.weekday_sessions("2026-11-23", "2026-11-23") == 0
+def test_sessions_to_expiry_come_from_the_session_owner_calendar_holidays_included():
+    import shared.session
+    schedule = shared.session.load()
+    assert cs.sessions_to_expiry("2026-11-20", "2026-11-23", schedule) == 1       # Friday to Monday
+    assert cs.sessions_to_expiry("2026-11-23", "2026-11-23", schedule) == 0
+    assert cs.sessions_to_expiry("2024-01-25", "2024-01-29", schedule) == 1       # 26 Jan 2024 is a holiday, the weekend follows
+    assert cs.sessions_to_expiry("2024-03-04", "2024-03-28", schedule) == 16      # 18 weekdays less 8 and 25 March 2024
 
 
 def test_the_pre_trade_replay_skips_at_the_open_lot_cap_and_after_a_drawdown_and_at_the_order_cap():
@@ -181,5 +184,61 @@ def test_unfinished_rows_are_dropped_and_counted_never_scored(tmp_path):
         handle.write("\n".join(json.dumps(r) for r in rows) + "\n")
     trades, dropped = cs.load_trades(path)
     assert len(trades) == 1 and dropped == 2
-    assert trades[0]["r"] == pytest.approx(0.5) and trades[0]["risk_pct"] == pytest.approx(20.0) and trades[0]["entry_time"] == "11:00"
-    assert trades[0]["sessions_to_expiry"] == 18 and trades[0]["t1"] is True
+    assert trades[0]["r"] == pytest.approx(0.5) and trades[0]["risk_pct"] == pytest.approx(20.0) and trades[0]["entry_minute"] == 105
+    assert trades[0]["sessions_to_expiry"] == 16 and trades[0]["t1"] is True
+
+
+def test_an_entry_cut_off_is_labelled_by_its_clock_time_so_the_ledger_rows_do_not_double():
+    rows = cs.ledger_rows({"candidates": [{"setting": "limits.last_entry_time", "kind": "entry_minute", "candidate": 315},
+                                          {"setting": "limits.last_entry_time", "kind": "entry_minute", "candidate": 225}]}, "2026-11-22", "abc")
+    assert [r["variant"] for r in rows] == ["limits.last_entry_time=14:30", "limits.last_entry_time=13:00"]
+
+
+def test_the_stock_universe_loader_takes_turnover_from_the_twenty_sessions_before_the_entry_only(tmp_path):
+    import gzip
+    import json
+    folder = tmp_path / "days" / "ABC"
+    folder.mkdir(parents=True)
+    candles = [[f"2026-01-{d:02d}T00:00:00+0530", 100, 100, 100, 100.0, 1_000_000 if d < 25 else 9_000_000_000] for d in range(1, 29)]
+    with gzip.open(folder / "2026.json.gz", "wt", encoding="utf-8") as handle:
+        json.dump({"year": 2026, "candles": candles}, handle)
+    row = {"layer": "EQUITY", "symbol": "ABC", "session": "2026-01-26", "entry_at": "2026-01-26T10:00:00+05:30", "entry": 250.0,
+           "risk_rupees": 100.0, "net_rupees": 50.0, "exit_reason": "T1"}
+    short = {**row, "session": "2026-01-10"}                                  # fewer than 20 sessions before: no turnover, never guessed
+    path = tmp_path / "t.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in (row, short, {**row, "net_rupees": None})) + "\n", encoding="utf-8")
+    trades, dropped = cs.load_equity(path, tmp_path / "days")
+    assert dropped == 1 and trades[0]["price"] == 250.0 and trades[0]["r"] == pytest.approx(0.5) and trades[1]["turnover_cr"] is None
+    # the 20 sessions before 26 Jan are 6 Jan .. 25 Jan; only the 25th carries the huge volume (the 26th and later are never read)
+    assert trades[0]["turnover_cr"] == pytest.approx((19 * 100.0 * 1_000_000 + 100.0 * 9_000_000_000) / 20 / 1e7)
+
+
+def test_the_stock_study_clusters_by_blocks_of_ten_sessions_and_drops_an_embargo_between_the_spans():
+    sessions = weekdays("2025-10-01", 280)
+    span = cs.equity_spans(sessions)
+    assert span["confirmation"][0] > span["selection"][-1] and not set(span["holdout"]) & set(span["confirmation"])
+    gap = sessions.index(span["confirmation"][0]) - sessions.index(span["selection"][-1]) - 1
+    assert gap == cs.EQUITY_EMBARGO
+    trades = [trade(s, -0.2, risk_pct=0.0) for s in span["selection"]]
+    blocked, ids = cs._blocked(trades, span["selection"])
+    assert len(ids) == -(-len(span["selection"]) // cs.EQUITY_BLOCK) and blocked[0]["session"] == ids[0] == "B0000"
+
+
+def test_a_price_or_turnover_floor_that_removes_losers_is_a_proposal_only_when_they_are_worse_than_the_rest():
+    sessions = weekdays("2025-10-01", 280)
+    span = cs.equity_spans(sessions)
+    rng = np.random.default_rng(5)
+
+    def make(removed_mean, base):
+        out = []
+        for s in sessions:
+            for k in range(12):
+                low = k < 2
+                t = trade(s, float(rng.normal(removed_mean if low else base, 0.3)))
+                t["price"], t["turnover_cr"] = (80.0 if low else 900.0), (7.0 if low else 90.0)
+                out.append(t)
+        return out
+    worse = cs.run_c4(make(-0.8, -0.1), span)
+    assert worse["verdicts"]["rules.idea_universe min_price"]["verdict"] == "CHANGE_PROPOSED"
+    same = cs.run_c4(make(-0.1, -0.1), span)
+    assert same["verdicts"]["rules.idea_universe min_price"]["verdict"] in ("FLAT", "KEPT", "INSUFFICIENT")

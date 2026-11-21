@@ -33,6 +33,7 @@ CORE = Path(__file__).resolve().parents[2]
 if str(CORE) not in sys.path:
     sys.path.insert(0, str(CORE))
 
+import shared.session  # noqa: E402
 from backtest import splits, trial_ledger  # noqa: E402
 
 PREREG = CORE / "backtest" / "studies" / "t4336_calibration_sweep_preregistration.json"
@@ -44,28 +45,37 @@ CAPITAL = 100_000.0
 SETTINGS = {   # id: (kind, current, candidates) from the pre-registration
     "rules.option_max_risk_pct": ("risk_pct", 35.0, [30.0, 25.0, 22.5, 20.0]),
     "rules.intraday_option_min_sessions_to_expiry": ("sessions_to_expiry", 3, [4, 5, 7, 10]),
-    "limits.last_entry_time": ("entry_time", "INDEX.close", ["14:30", "14:00", "13:30", "13:00"]),
+    "limits.last_entry_time": ("entry_minute", "INDEX.close", [315, 285, 255, 225]),   # minutes after the open: 14:30, 14:00, 13:30, 13:00 on a 09:15 open
 }
 SAFETY_ONLY = {"limits.last_entry_time"}
 
 
 # ── data ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-def weekday_sessions(session: str, expiry: str) -> int:
-    """Weekdays after ``session`` up to and including ``expiry`` (holidays are not removed: +-1 in a holiday week)."""
+def sessions_to_expiry(session: str, expiry: str, schedule) -> int:
+    """Trading sessions after ``session`` up to and including ``expiry``, from the one session owner's calendar (a day it does not
+    know counts as a session)."""
     a, b = date.fromisoformat(session), date.fromisoformat(expiry)
     days, d = 0, a
     while d < b:
         d = date.fromordinal(d.toordinal() + 1)
-        days += d.weekday() < 5
+        days += schedule.is_trading_day(d) is not False
     return days
+
+
+def _entry_minute(r: dict, schedule, opens: dict) -> int:
+    """Minutes from the session's open (from the session owner) to the entry."""
+    if r["session"] not in opens:
+        w = schedule.window(date.fromisoformat(r["session"]), "CM_NONCAS", any_day=True)
+        opens[r["session"]] = w[0].hour * 60 + w[0].minute
+    return int(r["entry_at"][11:13]) * 60 + int(r["entry_at"][14:16]) - opens[r["session"]]
 
 
 def load_trades(path: Path) -> tuple[list[dict], int]:
     """The family's MODELLED trades with their net R and the three attributes, and how many were dropped because the
     backtest stored no net result, entry or stop for them (an unfinished label); rows with no risk are dropped too."""
     opener = gzip.open if str(path).endswith(".gz") else open
-    out, dropped = [], 0
+    out, dropped, schedule, opens = [], 0, shared.session.load(), {}
     with opener(path, "rt", encoding="utf-8") as handle:
         for line in handle:
             r = json.loads(line)
@@ -77,8 +87,8 @@ def load_trades(path: Path) -> tuple[list[dict], int]:
             out.append({"session": r["session"], "entry_at": r["entry_at"], "exit_at": r.get("exit_at"),
                         "r": float(r["net_rupees"]) / float(r["risk_rupees"]), "net_rupees": float(r["net_rupees"]),
                         "risk_pct": (float(r["entry"]) - float(r["stop"])) / float(r["entry"]) * 100.0,
-                        "sessions_to_expiry": weekday_sessions(r["session"], r["expiry"]) if r.get("expiry") else None,
-                        "entry_time": r["entry_at"][11:16], "t1": r.get("outcome") == "T1_BEFORE_STOP" or r.get("exit_reason") == "T1"})
+                        "sessions_to_expiry": sessions_to_expiry(r["session"], r["expiry"], schedule) if r.get("expiry") else None,
+                        "entry_minute": _entry_minute(r, schedule, opens), "t1": r.get("outcome") == "T1_BEFORE_STOP" or r.get("exit_reason") == "T1"})
     return out, dropped
 
 
@@ -171,10 +181,14 @@ def max_drawdown(trades: list[dict], keep, sessions: list[str]) -> float:
 
 
 def _removed(kind: str, value):
-    if kind == "entry_time":
-        return lambda t: t["entry_time"] >= value
+    if kind == "entry_minute":
+        return lambda t: t["entry_minute"] >= value
     if kind == "risk_pct":
         return lambda t: t["risk_pct"] > value
+    if kind == "price":
+        return lambda t: t["price"] < value
+    if kind == "turnover_cr":
+        return lambda t: t["turnover_cr"] is not None and t["turnover_cr"] < value
     return lambda t: t["sessions_to_expiry"] is not None and t["sessions_to_expiry"] < value
 
 
@@ -194,26 +208,31 @@ def score(trades: list[dict], sessions: list[str], kind: str, value) -> dict:
 
 # ── c1 ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-def run_c1(trades: list[dict], span: dict) -> dict:
-    sel_set, conf_set = set(span["selection"]), set(span["confirmation"])
-    sel = [t for t in trades if t["session"] in sel_set]
-    conf = [t for t in trades if t["session"] in conf_set]
+def run_sweep(sel: list[dict], sel_sessions: list[str], conf: list[dict], conf_sessions: list[str], settings: dict,
+              safety_only: frozenset = frozenset()) -> dict:
+    """The pre-registered sweep of ``settings`` ({id: (kind, current, candidates)}) over a selection and a confirmation span;
+    the "sessions" are the bootstrap's clusters (a session, or a block of sessions when a label spans several)."""
     rows = []
-    for setting, (kind, current, cands) in SETTINGS.items():
+    for setting, (kind, current, cands) in settings.items():
         for value in cands:
             rows.append({"setting": setting, "kind": kind, "current": current, "candidate": value,
-                         "selection": score(sel, span["selection"], kind, value),
-                         "confirmation": score(conf, span["confirmation"], kind, value)})
+                         "selection": score(sel, sel_sessions, kind, value), "confirmation": score(conf, conf_sessions, kind, value)})
     adj = holm_adjusted([r["selection"]["removed"]["p"] if r["selection"]["removed"]["p"] is not None else 1.0 for r in rows])
     for r, a in zip(rows, adj):
         r["selection"]["p_holm"] = round(a, 4)
-    verdicts = {setting: verdict(setting, [r for r in rows if r["setting"] == setting]) for setting in SETTINGS}
+    verdicts = {setting: verdict(setting, [r for r in rows if r["setting"] == setting], safety_only) for setting in settings}
     return {"candidates": rows, "verdicts": verdicts, "tries": len(rows)}
 
 
-def verdict(setting: str, rows: list[dict]) -> dict:
+def run_c1(trades: list[dict], span: dict) -> dict:
+    sel_set, conf_set = set(span["selection"]), set(span["confirmation"])
+    return run_sweep([t for t in trades if t["session"] in sel_set], span["selection"],
+                     [t for t in trades if t["session"] in conf_set], span["confirmation"], SETTINGS, frozenset(SAFETY_ONLY))
+
+
+def verdict(setting: str, rows: list[dict], safety_only: frozenset = frozenset(SAFETY_ONLY)) -> dict:
     """The pre-registered decision rule for one setting."""
-    if setting in SAFETY_ONLY:
+    if setting in safety_only:
         return {"verdict": "EFFECT_MEASURED", "reason": "a safety limit: the table says what each earlier cut-off saves or costs; the owner chooses"}
     eligible, better, costly, thin = [], [], [], []
     for r in rows:
@@ -253,6 +272,70 @@ def verdict(setting: str, rows: list[dict]) -> dict:
     return {"verdict": "INSUFFICIENT", "reason": "no significant difference but the intervals are wider than +-0.10 R, or too few trades are removed: needs more data, not a finding"}
 
 
+# ── c4: the stock universe floors on the stock ideas ─────────────────────────────────────────────────────
+
+EQUITY_SETTINGS = {
+    "rules.idea_universe min_price": ("price", 50, [100, 200, 500]),
+    "rules.idea_universe min_avg_turnover_cr": ("turnover_cr", 5, [10, 25, 50]),
+}
+EQUITY_BLOCK, EQUITY_EMBARGO, EQUITY_SELECTION_SHARE, TURNOVER_SESSIONS = 10, 10, 0.60, 20
+PREREG_C4 = CORE / "backtest" / "studies" / "t4336_stock_universe_preregistration.json"
+
+
+def _daily(day_root: Path, symbol: str, cache: dict) -> list[tuple[str, float]]:
+    """(session, close x volume) of a stock's stored daily bars, oldest first."""
+    if symbol not in cache:
+        rows = []
+        folder = day_root / symbol
+        for f in sorted(folder.glob("20*.json.gz")) if folder.is_dir() else []:
+            with gzip.open(f, "rt", encoding="utf-8") as handle:
+                for c in json.load(handle).get("candles", []):
+                    rows.append((c[0][:10], float(c[4]) * float(c[5])))
+        cache[symbol] = rows
+    return cache[symbol]
+
+
+def load_equity(path: Path, day_root: Path) -> tuple[list[dict], int]:
+    """The stored EQUITY trades with entry price and the 20-session mean turnover (crore rupees) BEFORE the entry session."""
+    out, dropped, cache = [], 0, {}
+    opener = gzip.open if str(path).endswith(".gz") else open
+    with opener(path, "rt", encoding="utf-8") as handle:
+        for line in handle:
+            r = json.loads(line)
+            if r.get("layer") != "EQUITY":
+                continue
+            if not r.get("risk_rupees") or r.get("net_rupees") is None or r.get("entry") is None:
+                dropped += 1
+                continue
+            bars = _daily(day_root, r["symbol"], cache)
+            before = [v for d, v in bars if d < r["session"]][-TURNOVER_SESSIONS:]
+            out.append({"session": r["session"], "entry_at": r["entry_at"], "r": float(r["net_rupees"]) / float(r["risk_rupees"]),
+                        "net_rupees": float(r["net_rupees"]), "exit_at": None, "price": float(r["entry"]),
+                        "turnover_cr": (sum(before) / len(before) / 1e7) if len(before) == TURNOVER_SESSIONS else None,
+                        "t1": r.get("exit_reason") == "T1"})
+    return out, dropped
+
+
+def equity_spans(sessions: list[str]) -> dict:
+    split = splits.embargoed_split(sorted(set(sessions)))
+    dev = split["development"]
+    cut = int(len(dev) * EQUITY_SELECTION_SHARE)
+    return {"selection": dev[:cut], "confirmation": dev[cut + EQUITY_EMBARGO:], "development": dev, "holdout": split["holdout"]}
+
+
+def _blocked(trades: list[dict], sessions: list[str]) -> tuple[list[dict], list[str]]:
+    """Cluster ids = blocks of EQUITY_BLOCK consecutive sessions (a label spans 10 sessions, so single sessions are not independent)."""
+    block = {s: f"B{i // EQUITY_BLOCK:04d}" for i, s in enumerate(sessions)}
+    ids = sorted(set(block.values()))
+    return [{**t, "session": block[t["session"]]} for t in trades if t["session"] in block], ids
+
+
+def run_c4(trades: list[dict], span: dict) -> dict:
+    sel, sel_ids = _blocked(trades, span["selection"])
+    conf, conf_ids = _blocked(trades, span["confirmation"])
+    return run_sweep(sel, sel_ids, conf, conf_ids, EQUITY_SETTINGS)
+
+
 # ── c3 ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 def replay_limits(trades: list[dict], sessions: list[str], lots: int | None, halt_pct: float | None, orders_day: int | None,
@@ -287,7 +370,7 @@ def replay_limits(trades: list[dict], sessions: list[str], lots: int | None, hal
                 skipped += 1; skip_by["orders_day"] += 1; continue
             taken += 1
             allowed += 1
-            exit_at = t["exit_at"] or t["entry_at"][:11] + "15:30:00+05:30"
+            exit_at = t["exit_at"] or t["entry_at"][:11] + "~"            # no stored exit: open to the end of that day
             open_exits.append(exit_at)
             closing.append((exit_at, t["net_rupees"]))
             closing.sort()
@@ -320,11 +403,20 @@ def run_c3(trades: list[dict], span: dict) -> dict:
 
 # ── run ──────────────────────────────────────────────────────────────────────────────────────────────────
 
+def _label(kind: str, value) -> str:
+    """The candidate as the ledger and the pre-registration name it (an entry cut-off as its clock time on the open of that session day)."""
+    if kind != "entry_minute":
+        return str(value)
+    w = shared.session.load().window(date(2026, 1, 5), "CM_NONCAS", any_day=True)
+    total = w[0].hour * 60 + w[0].minute + int(value)
+    return f"{total // 60}:{total % 60:02d}"
+
+
 def ledger_rows(c1: dict, evaluated_at: str, config_version: str) -> list[dict]:
     return [{"config_version": config_version, "development": None, "evaluated_at": evaluated_at, "family": FAMILY,
              "layer": "MODELLED_OPTION", "scope": "RESEARCH", "source": "STUDY", "status": "STUDY_VARIANT",
-             "study": "backtest.tools.calibration_sweep", "ticket": "T-4336", "variant": f"{r['setting']}={r['candidate']}"}
-            for r in c1["candidates"]]
+             "study": "backtest.tools.calibration_sweep", "ticket": "T-4336",
+             "variant": f"{r['setting']}={_label(r.get('kind', ''), r['candidate'])}"} for r in c1["candidates"]]
 
 
 def run(trades_path: Path, boot: int | None = None) -> dict:
@@ -350,6 +442,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--trades", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--day-root", type=Path, default=None, help="the backtest's stored daily bars (backtest/day): also runs c4, the stock universe floors")
     ap.add_argument("--evaluated-at", default=None)
     ap.add_argument("--register", action="store_true", help="append this study's tries to backtest/research_trials.jsonl")
     args = ap.parse_args(argv)
@@ -359,10 +452,26 @@ def main(argv: list[str] | None = None) -> int:
     path.write_text(json.dumps(result, indent=1, ensure_ascii=False, default=float) + "\n", encoding="utf-8", newline="\n")
     print(json.dumps({s: v["verdict"] for s, v in result["c1"]["verdicts"].items()}))
     print(path)
+    c4 = None
+    if args.day_root:
+        eq, dropped = load_equity(args.trades, args.day_root)
+        span = equity_spans([t["session"] for t in eq])
+        c4 = {"study": "T-4336 c4 stock universe floors", "label": "RESEARCH, EQUITY layer: a measurement, nothing changes",
+              "prereg": PREREG_C4.name, "prereg_sha256": hashlib.sha256(PREREG_C4.read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
+              "trades": len(eq), "dropped_without_a_stored_result": dropped, "holdout_read": False,
+              "without_turnover": sum(1 for t in eq if t["turnover_cr"] is None),
+              "spans": {k: [v[0], v[-1], len(v)] for k, v in span.items() if v}, **run_c4(eq, span)}
+        cpath = args.out / "t4336_stock_universe.json"
+        cpath.write_text(json.dumps(c4, indent=1, ensure_ascii=False, default=float) + "\n", encoding="utf-8", newline="\n")
+        print(json.dumps({s: v["verdict"] for s, v in c4["verdicts"].items()}))
+        print(cpath)
     if args.register:
         if not args.evaluated_at:
             ap.error("--register needs --evaluated-at YYYY-MM-DD (the study's own date, never a wall clock)")
         print("registered", trial_ledger.register(ledger_rows(result["c1"], args.evaluated_at, result["prereg_sha256"][:12])))
+        if c4:
+            rows = [{**r, "family": "STOCK_IDEAS", "layer": "EQUITY"} for r in ledger_rows(c4, args.evaluated_at, c4["prereg_sha256"][:12])]
+            print("registered c4", trial_ledger.register(rows))
     return 0
 
 
