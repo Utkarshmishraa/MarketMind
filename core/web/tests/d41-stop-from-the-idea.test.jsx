@@ -26,9 +26,9 @@ describe('the stop the trade file shows says where it came from', () => {
   it('a closed trade: the Stop line carries the phrase, the fallback its reason', () => {
     const item = {entry_price: 127.95, exit_price: 140, entry_at: '2026-11-21T10:37:00+05:30', exit_at: '2026-11-21T10:50:00+05:30',
       stop: 111.2, quantity: 120, net_since_entry: 1400, review: {checks: []}, fills: [], events: [], stop_note: "stop from the idea's signal"};
-    expect(text(renderWithQuery(<ClosedFileView row={CLOSED_ROW} item={item} error="" now={NOW} />))).toContain("Stop 111.20 · stop from the idea's signal");
+    expect(text(renderWithQuery(<ClosedFileView row={CLOSED_ROW} item={item} error="" now={NOW} />))).toContain("Stop at entry 111.20 · stop from the idea's signal");
     const reason = "stop from your fill (the idea's stop 130.00 is at or above your entry 127.95: a stop for a long sits below it)";
-    expect(text(renderWithQuery(<ClosedFileView row={CLOSED_ROW} item={{...item, stop: 87.25, stop_note: reason}} error="" now={NOW} />))).toContain(`Stop 87.25 · ${reason}`);
+    expect(text(renderWithQuery(<ClosedFileView row={CLOSED_ROW} item={{...item, stop: 87.25, stop_note: reason}} error="" now={NOW} />))).toContain(`Stop at entry 87.25 · ${reason}`);
     expect(text(renderWithQuery(<ClosedFileView row={CLOSED_ROW} item={{...item, stop_note: null}} error="" now={NOW} />))).not.toContain('stop from');
   });
 });
