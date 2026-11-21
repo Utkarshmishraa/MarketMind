@@ -32,8 +32,8 @@ PHRASES = {
     'mood_stocks_waited': 'Market mood: a read waited {waited_s} s for {built} of {asked} stock moods to be built',
     'mood_indices_waited':'Market mood: a read waited {waited_s} s for every index mood to be built again ({reason})',
     # T-4077: one slow database block, with what it waited on (sqlite_pool._note_slow)
-    'sqlite_slow': 'Database {database} was slow: {caller} took {seconds} s ({waiting_s} s waiting on a lock, the'
-                   ' disk or another busy thread; write log {wal_mb} MB)',
+    'sqlite_slow': 'Database {database} was slow: {caller} took {seconds} s ({waiting_s} s waiting for a free turn'
+                   ' beside the other work of the service, a lock or the disk; write log {wal_mb} MB)',
     # T-4065: one line per cause, naming the sources it took out of that build
     'premarket_plan_sources_unavailable': 'Pre-market plan built without {sources}: {error}; the next read builds it'
                                           ' again',

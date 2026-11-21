@@ -23,6 +23,7 @@ from shared.observability import page_timing
 from shared.observability.client import sanitize
 from shared.observability.incidents import IncidentLog
 from shared.observability.ops_minutes import counts_as_server_error, request_weight
+from shared.observability.packed_read import packed_rows
 from shared.observability.percentile import nearest_rank
 from shared.observability.redact import redact_text
 from shared.observability.settings import get as get_setting
@@ -415,21 +416,23 @@ class Operations:
         if flush:
             self.writer.flush()
         with self.store.connect() as conn:
-            rows = conn.execute("SELECT service, json_extract(payload,'$.data.duration_ms') AS duration_ms,"
-                " json_extract(payload,'$.data.status') AS status, json_extract(payload,'$.data.sampled') AS sampled,"
-                " json_extract(payload,'$.data.unavailable') AS unavailable,"
+            # T-4303: ONE packed row per read, not one per event (shared.observability.packed_read: every fetched row waits for
+            # a turn of the interpreter, 72 s beside three busy threads on a copy of the live store, 0.24 s packed)
+            rows = packed_rows(conn, "SELECT service, json_extract(payload,'$.data.duration_ms'),"
+                " json_extract(payload,'$.data.status'), json_extract(payload,'$.data.sampled'),"
+                " json_extract(payload,'$.data.unavailable'),"
                 # T-3046: which route answered a 5xx (read for those rows only; every other row stays as cheap as before)
                 " CASE WHEN json_extract(payload,'$.data.status') >= 500 THEN COALESCE("
-                "json_extract(payload,'$.data.route'), json_extract(payload,'$.data.path')) END AS failed_route"
+                "json_extract(payload,'$.data.route'), json_extract(payload,'$.data.path')) END"
                 " FROM operational_events"
                 " WHERE event='http_request' AND timestamp >= strftime('%Y-%m-%dT%H:%M:%S','now','-1 hour')"
-                " AND COALESCE(json_extract(payload,'$.data.streaming'),0)=0 ORDER BY timestamp DESC LIMIT 10000").fetchall()
+                " AND COALESCE(json_extract(payload,'$.data.streaming'),0)=0 ORDER BY timestamp DESC LIMIT 10000", (), 6)
             latest = conn.execute('SELECT payload FROM operational_reports ORDER BY captured_at DESC LIMIT 1').fetchone()
         groups = {}
-        for row in rows:
-            groups.setdefault(row['service'], []).append({'duration_ms': row['duration_ms'], 'status': row['status'] if isinstance(row['status'], (int, float)) else 0,
-                                                          'sampled': row['sampled'], 'unavailable': row['unavailable'],
-                                                          'failed_route': row['failed_route']})
+        for service, duration_ms, status, sampled, unavailable, failed_route in rows:
+            groups.setdefault(service, []).append({'duration_ms': duration_ms, 'status': status if isinstance(status, (int, float)) else 0,
+                                                   'sampled': sampled, 'unavailable': unavailable,
+                                                   'failed_route': failed_route})
         metrics = {}
         for name, items in groups.items():
             timed = [i for i in items if isinstance(i.get('duration_ms'), (int, float))]
@@ -742,7 +745,8 @@ class Operations:
             return {'status': 'accepted'}
         @router.get('/summary')
         async def summary():
-            return await asyncio.to_thread(self.summary)
+            # T-4303: an expired answer is served at once while one background read renews it (never waits on the writer)
+            return await asyncio.to_thread(self.summary, True, True)
         @router.get('/events')
         async def events(event: list[str] | None = Query(default=None), limit: int = Query(default=100, ge=1, le=100)):
             # FT-34: `limit` used to be ignored (limit=-1 answered 200 with rows); out-of-range now 422.

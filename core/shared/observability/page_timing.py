@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any
 
 from shared.observability.ops_minutes import BUDGET_SERVICES, request_weight
+from shared.observability.packed_read import packed_rows
 from shared.observability.percentile import nearest_rank
 
 BUDGET_FILE = Path(__file__).resolve().parents[2] / "config" / "ui" / "perf-budget.json"
@@ -213,24 +214,25 @@ def _num(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
 
 
-def _select(conn, sql: str, args: tuple) -> list:
+def _select(conn, sql: str, args: tuple, width: int) -> list:
+    """The rows of ``sql`` ({idx} = the (event, timestamp) index), ``width`` columns, in one step (T-4303: packed_read)."""
     try:
-        return conn.execute(sql.format(idx=" INDEXED BY operational_event_time"), args).fetchall()
+        return packed_rows(conn, sql.format(idx=" INDEXED BY operational_event_time"), args, width)
     except Exception as exc:  # noqa: BLE001 - a store without the (event, timestamp) index falls back to the plain query
         if "no such index" not in str(exc):
             raise
-        return conn.execute(sql.format(idx=""), args).fetchall()
+        return packed_rows(conn, sql.format(idx=""), args, width)
 
 
 def rows_since(conn, since: datetime) -> list[dict[str, Any]]:
     """The page_timing rows since ``since`` (UTC), their data decoded."""
     raw = _select(conn, "SELECT timestamp, json_extract(payload,'$.data') FROM operational_events{idx} "
                         "WHERE event=? AND timestamp >= ? ORDER BY timestamp DESC LIMIT ?",
-                  (EVENT, since.astimezone(timezone.utc).strftime(_STAMP), MAX_ROWS))
+                  (EVENT, since.astimezone(timezone.utc).strftime(_STAMP), MAX_ROWS), 2)
     out = []
     for ts, data in raw:
         try:
-            body = json.loads(data) if isinstance(data, str) else None
+            body = json.loads(data) if isinstance(data, str) else data   # packed rows may carry the JSON object itself
         except ValueError:
             continue
         if isinstance(body, dict) and isinstance(body.get("page"), str):
@@ -264,7 +266,7 @@ def api_rows_since(conn, since: datetime) -> list[tuple]:
                         " AND json_extract(payload,'$.data.unavailable') IS NULL"
                         f" AND COALESCE(json_extract(payload,'$.data.caller'),'') NOT IN ({','.join('?' * len(skip))})"
                         " ORDER BY timestamp DESC LIMIT ?",
-                  (since.astimezone(timezone.utc).strftime(_STAMP), *skip, MAX_API_ROWS))
+                  (since.astimezone(timezone.utc).strftime(_STAMP), *skip, MAX_API_ROWS), 7)
     return api_samples(tuple(r) for r in raw)
 
 
