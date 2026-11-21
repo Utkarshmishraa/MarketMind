@@ -47,10 +47,11 @@ export function useCalibrationCard() {
       <p>{model.headline}</p>
       <ul>{model.classes.map(c => <li key={c.cls} data-testid="calibration-rule"><b>{c.title}</b>: {c.line}</li>)}</ul>
       {model.closedLine ? <p>{model.closedLine}</p> : null}
+      {model.verdictLine ? <p>{model.verdictLine}</p> : null}
     </div> : null,
     detail: model ? <dl data-testid="calibration-values">{model.classes.flatMap(c => c.values.map(v =>
       <div key={v.id}><dt>{v.label}{v.decides ? ' (decides)' : ''}</dt>
-        <dd>{c.title}: {v.state}.{v.why ? ` ${v.why}` : ''}{v.next ? ` Next: ${v.next}` : ''}</dd></div>))}</dl> : null};
+        <dd>{c.title}: {v.state}.{v.why ? ` ${v.why}` : ''}{v.next ? ` Next: ${v.next}` : ''}{v.earliest ? ` Study can run from: ${v.earliest}.` : ''}</dd></div>))}</dl> : null};
 }
 
 /** The one settings card: `only` = 'rest' (System › Settings) or 'ai' (the AI page). */

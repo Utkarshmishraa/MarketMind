@@ -1,0 +1,62 @@
+{
+ "title": "T-4336 stage 3 task B: what must be recorded so that every setting waiting for data can be studied, by whom, how big, and from which day",
+ "written": "2026-11-21",
+ "label": "PLAN / DOCUMENTATION: nothing here changes a setting, a rule or a deployed service. No recorder was built in this stage: none was small and safe enough to ship without the lead's deploy decision (each needs a service restart or a collector deploy, which only the lead orders). Dates are sessions of the session owner's calendar, verified to 31 Dec 2026 only; a date later than that is an estimate and says so",
+ "already_recorded_so_no_new_capture_is_needed": [
+  {"id": "chain_oi", "what": "the option chain of NIFTY and BANKNIFTY every minute: open interest, change in open interest, volume, IV, bid, ask, last by strike (82 strike rows), PCR, max pain",
+   "store": "market-data snapshots.db (hot, last 5 sessions), archived each evening by the jobs service (insight_archive) into /var/lib/mia/jobs/archive/<date>, mirrored to D: and E:", "size": "about 3 to 4 MB a session", "since": "2026-10-15 (26 sessions on 20 Nov)",
+   "owner": "market-data (Recorder T-2105), jobs (archive)", "answers": "the 20 chain-bound settings: insight signals (intraday PCR, writer pressure, walls), context walls and hint, the mood readings",
+   "earliest_study": "2026-11-27 for a first descriptive read (30 sessions), 2026-12-11 for the pre-registered read (40 sessions)", "deploy": "none", "note": "the edge search's PCR study could use only end-of-day data and said 'intraday PCR needs recorded OI by strike': it is recorded, since 15 Oct, every minute, not every 5 minutes"},
+  {"id": "option_quote_tape", "what": "every live option quote the gate or the Insight REST used: bid, ask, last, volume, open interest, last trade time, five-level market depth", "store": "quote tapes live_sessions/<date>/option_quotes.ndjson (market-data) and desk_quotes.ndjson (ideas)",
+   "size": "about 100 MB cap a day per file, 89,359 and 52,852 lines on 18 Nov", "since": "2026-10-15 (26 sessions on 20 Nov; depth since T-1344)", "owner": "market-data, ideas",
+   "answers": "max premium chase, max spread, minimum volume and open interest, entry age, approval quote age, slippage, friction table, paper cost bases",
+   "earliest_study": "2026-12-11 (40 sessions)", "deploy": "none", "note": "the tapes hold quotes AT idea time; a quote of a HELD position is not recorded (item held_quotes)"},
+  {"id": "alert_events", "what": "every alert and its events (fired, refreshed, resolved, expired, dismissed, no longer takeable)", "store": "ideas orchestrator.sqlite3 alerts and alert_events (7,133 alerts, 23,120 events by 19 Nov)", "owner": "ideas",
+   "answers": "the alert hold (measured in this stage: record t4336s3_recorded_data.json)", "deploy": "none", "gap": "the number of confirmation passes before a sound is not stored (item alert_passes)"},
+  {"id": "owner_journal", "what": "the owner's own legs: open and close time, profit or loss, fills, the plan levels at entry", "store": "trade tracker tracker.sqlite3 personal_positions (343 closed legs on 23 sessions)", "owner": "trades",
+   "answers": "the three advisory limits (measured in this stage), the behaviour notices once the notice is recorded on the leg (item notice_flag)", "deploy": "none"},
+  {"id": "stock_backtest_ten_years", "what": "the stock idea backtest over the ten years of stored 5-minute bars", "finding": "needs NO new data and no code change: the code of T-4128 (universe fo_history) already reaches 2018 with the live config; the 19 Nov backup's stock trades (204 sessions) were built under the older universe mode. A rebuild with today's code gives about 27,500 stock trades over 2018 to 2026 (measured in this stage, about 4 minutes of compute for the whole F&O universe)",
+   "answers": "rules.idea_universe (price floor), rules.stock_idea_levels (studied in this stage, S6)", "deploy": "none: the next nightly rebuild of the backtest produces it"}
+ ],
+ "to_record": [
+  {"id": "equity_quote", "settings": ["rules.costs_equity_intraday", "rules.costs_equity_delivery (the 0.05 percent slippage per side)"],
+   "what": "best bid, best ask, last price and their quantities of the idea's stock at the alert, at the paper entry and at the paper exit (3 reads per idea)", "cadence": "event driven, about 60 stock ideas a session", "store": "a new file stock_quotes.ndjson beside the option tapes (quote_tape.py already writes the same shape for options)",
+   "size": "about 60 x 3 x 250 bytes = 45 KB a session", "retention": "kept with the tapes (no pruning)", "who": "ideas (where the stock quote is read for the card)", "status": "not built",
+   "earliest_study": "2026-12-23 (20 sessions after a deploy on 24 Nov)", "deploy": "ideas restart (pauses the Desk and alerts for about a minute; any time except by the session hold rules of CLAUDE.md)", "restarts": "ideas"},
+  {"id": "held_quotes", "settings": ["rules.costs_stop_exit", "rules.stop_read", "rules.position_alerts", "rules.option_lane_execution", "rules.option_lane_signal_recheck"],
+   "what": "bid, ask, last, depth of every option contract the owner or the paper ledger holds, once every pass while it is held, and at each stop or target event", "cadence": "every ideas pass (about 10 seconds) per held contract: about 5 held contracts x 2,250 passes",
+   "store": "the desk tape desk_quotes.ndjson (already deduplicated per new timestamp or book)", "size": "about 5 x 400 new books a session x 250 bytes = 0.5 MB a session", "retention": "with the tapes", "who": "ideas (the same liquidity gate that already tapes the quotes it uses)", "status": "not built",
+   "earliest_study": "2026-12-22 (20 sessions after a deploy on 24 Nov)", "deploy": "ideas restart", "restarts": "ideas"},
+  {"id": "gift_hours", "settings": ["data.gift_nifty_hours", "data.gift_nifty_estimate"],
+   "what": "the time of the first and last tick of each GIFT NIFTY session from the live feed, and the estimate's own record", "cadence": "once a session (two lines a day)", "store": "market-data's GIFT record (gift_nifty.py)", "size": "under 1 KB a day", "retention": "forever",
+   "who": "market-data", "status": "not built; the circular and the recorded bars disagree (NSEIFSC/TRADE/2756 and 2794: session 1 opens 05:15 from 2 Nov 2026; the recorded minute bars of 2 to 6 Nov still start at 06:30; no bar after 6 Nov is stored)",
+   "earliest_study": "2026-11-30 (5 sessions after a deploy on 23 Nov)", "deploy": "market-data restart: only with the owner's written reason in session; any time off-market", "restarts": "market-data"},
+  {"id": "signal_age", "settings": ["engine.max_signal_age_min"], "what": "per signal: the time it was formed, the time it reached the engine's gateway and the underlying's move over the next 5 and 10 minutes", "cadence": "per signal (about 200 a session)",
+   "store": "the signal engine's own log (engine.sqlite3 in replay-data)", "size": "about 50 KB a session", "retention": "with the replay data", "who": "collector (signal engine)", "status": "not built",
+   "earliest_study": "40 sessions after the deploy (about 21 Jan 2027 if deployed on 24 Nov)", "deploy": "collector deploy: refused 08:15 to 15:45 IST on trading days, off-market only", "restarts": "collector (own compose project)"},
+  {"id": "early_exit_outcome", "settings": ["alerts.early_exit.bar_minutes", "alerts.early_exit.index_alignment", "alerts.early_exit.near_stop", "alerts.early_exit.opening_quiet", "alerts.early_exit.underlying_invalidation"],
+   "what": "for each early-exit alert: the premium and the underlying 30 and 60 minutes after it, and the trade's own final result", "cadence": "per alert (a few a session)", "store": "alert_events detail (no new table)", "size": "a few KB a session", "retention": "with the alerts",
+   "who": "ideas", "status": "not built", "earliest_study": "40 sessions after the deploy", "deploy": "ideas restart", "restarts": "ideas"},
+  {"id": "alert_passes", "settings": ["alerts.lifecycle (confirm_passes)"], "what": "the number of desk passes each alert held before it sounded", "cadence": "per alert", "store": "alert_events detail", "size": "a few KB a session", "who": "ideas", "status": "not built",
+   "earliest_study": "20 sessions after the deploy", "deploy": "ideas restart", "restarts": "ideas"},
+  {"id": "notice_flag", "settings": ["rules.behaviour_notices"], "what": "which behaviour notice (early adverse move, oversize multiple, short hold) the owner saw on each leg", "cadence": "per notice", "store": "personal_trade_advice (already stored per position, 1,051 rows): add the notice id to its advice json", "size": "negligible",
+   "who": "trades", "status": "not built", "earliest_study": "40 of the owner's trades after each notice, about 21 Jan 2027", "deploy": "trades restart", "restarts": "trades"},
+  {"id": "order_book_pairs", "settings": ["rules.fundamentals_reconcile_tolerance"], "what": "the two reported order-book numbers and the reconciled one for each company at each reconcile", "cadence": "per company per reconcile", "store": "the fundamentals job's own record", "size": "negligible", "who": "jobs (fundamentals)", "status": "not built",
+   "earliest_study": "20 companies", "deploy": "jobs restart (loses nothing: the session recorder re-reads the inbox)", "restarts": "jobs"}
+ ],
+ "accumulates_by_itself_forward": [
+  {"id": "forward_paper", "settings": ["the options alert lane rows (shock, index expansion, regime, quality, max open alerts, exit plan)", "rules.paper_trials", "alerts.priority_list", "alerts.second_opinion", "research.tomorrow_watchlist", "rules.experimental_hedges", "rules.experimental_option_sells"], "what": "the forward sessions after 17 Nov 2026 as the confirmation span (the lane's rules were tuned on 14 recorded days, so those days cannot confirm them)",
+   "earliest_study": "about 15 Jan 2027 (40 forward sessions; the calendar is verified to 31 Dec 2026 only)", "deploy": "none"},
+  {"id": "multileg_paper", "settings": ["package fill sync and fill rules", "multi-leg quote record and paper exits", "strategy event risk"], "what": "multi-leg paper packages with per-leg quotes", "earliest_study": "2 Jan 2027 (30 packages; the certification window is 15 to 31 Dec 2026)", "deploy": "none"},
+  {"id": "news_record", "settings": ["rules.news_in_play", "rules.news_sentiment"], "what": "the Drishti news record per label", "earliest_study": "when each label reaches 30 sessions", "deploy": "none"},
+  {"id": "changes_feed", "settings": ["data.changes_*"], "what": "the what-changed feed's own grading record (started 19 Nov 2026)", "earliest_study": "when each detector reaches 40 graded changes", "deploy": "none"},
+  {"id": "channel_watch", "settings": ["data.channel_watch_*"], "what": "channel posts scored by arrival delay, slack and quote age", "earliest_study": "30 posts per bucket after the owner sets AIAD_CHANNEL_WATCH=1 (it is off today)", "deploy": "owner switch, then an ai restart"},
+  {"id": "shadow_gtt_and_dry_run", "settings": ["trades.gtt_plan_trail_step_r", "trades.gtt_plan_limit_buffer_pct", "trades.dry_run_limit_buffer_pct"], "what": "the shadow GTT events (4 by 19 Nov) and the simulated limit orders of the dry-run book (56, no fill price yet)", "earliest_study": "30 shadow events; 20 sessions of simulated limit orders with a fill rule", "deploy": "none"}
+ ],
+ "deploy_list_for_the_lead": {
+  "nothing_to_deploy_for_the_studies_of_this_stage": "the studies are research tools run on a copy of the backup; the registry records, the page and the tests ship with the next normal app deploy (web + ideas)",
+  "recorders_if_the_owner_wants_the_dates_above": ["ideas restart: equity_quote, held_quotes, early_exit_outcome, alert_passes", "market-data restart: gift_hours", "collector deploy (off-market only): signal_age", "trades restart: notice_flag", "jobs restart: order_book_pairs"],
+  "owner_switches": ["AIAD_CHANNEL_WATCH=1 (channel watch)"],
+  "config_proposals_with_the_lead": ["backtest.booking min_entry_premium_ticks 20 -> 30", "backtest.yaml engine.modelled spot elasticity, IV floor, VIX ratio floor (see ops.backtest_modelled)", "gift_nifty.yaml hours: 05:15 and 16:05 per NSEIFSC/TRADE/2756 and 2794 (display strip only)"]
+ }
+}

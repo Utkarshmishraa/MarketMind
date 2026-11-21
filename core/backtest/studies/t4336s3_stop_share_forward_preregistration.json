@@ -1,0 +1,16 @@
+{
+ "id": "T-4336 stage 3 owner decision 3: a forward replication of the stop-share caps 22.5 and 20 percent (rules.option_max_risk_pct)",
+ "written": "2026-11-21 night, BEFORE any session after 17 Nov 2026 was split by the stop share of the premium. The stage 2 sweep (t4336_calibration_sweep.json) is the descriptive lead: caps 22.5 and 20 removed stock-option trades worse than the kept ones in both spans (selection -0.21 and -0.23 R, later span -0.13 and -0.11 R, p 0.003) while the family loses on the whole, so the lead is not a proposal",
+ "label": "PRE-REGISTRATION ONLY. Nothing is read, run or changed by this file. A better cap is only a PROPOSAL for the lead",
+ "setting": {"id": "rules.option_max_risk_pct", "current": 35.0, "candidates": [30.0, 25.0, 22.5, 20.0]},
+ "data": "the stock-option PAPER trades of the live ideas pass for sessions from 18 Nov 2026 (the paper ledger: entry, the plan stop and the net result after the recorded quotes and the measured costs), plus the MODELLED trades the nightly rebuild makes for the same sessions as a labelled comparison; the pinned holdout (from 2024-04-30) is not touched, these sessions are forward",
+ "when": "read ONCE, at 40 sessions from 18 Nov 2026 (about 15 Jan 2027; the session calendar is verified to 31 Dec 2026 only); a read earlier than that is a descriptive peek and says so",
+ "statistic": "mean net R of the trades a cap would remove against the kept trades (the stage 2 sweep's score: removed minus kept, session-cluster bootstrap, 4,000 repetitions, seed 4338), per candidate cap; the candidates are the same 4 and no other value may be added",
+ "decision_rule": {
+  "CHANGE_PROPOSED": "the cap 22.5 or 20 percent: the removed trades are worse than the kept ones by at least 0.03 R with p < 0.05 (Holm over the 4 caps) AND the kept share is at least 70 percent of the trades; the loosest such cap is proposed",
+  "KEPT": "otherwise the current 35 percent stays",
+  "INSUFFICIENT": "fewer than 100 removed trades at the loosest cap that removes any"
+ },
+ "ledger": "four tries of the ticket 'T-4336 stage 3', counted when the read is made",
+ "owner": "the lead reads it and records it with calibration_sweep's module on the paper ledger; the row rules.option_max_risk_pct keeps its record and says 'forward replication pre-registered'"
+}

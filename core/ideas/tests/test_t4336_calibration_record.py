@@ -28,7 +28,7 @@ def test_a_closed_row_leaves_the_report_and_an_open_row_stays_with_its_reason():
     assert ids["a"]["state"] == "DUE_STUDY" and ids["a"]["why"] == "Because." and ids["a"]["next"] == "Run the study."
     assert ids["d"]["state"] == "NOT_CLASSIFIED" and ids["d"]["class"] is None
     assert report["closed"] == {"count": 2, "by_state": {"EFFECT_DOCUMENTED": 1, "OPERATIONAL": 1},
-                                "by_class": {"OPERATIONAL": 1, "SAFETY": 1}}
+                                "by_class": {"OPERATIONAL": 1, "SAFETY": 1}, "by_verdict": {}}   # stage 3: by_verdict (no study here)
 
 
 def test_the_report_counts_by_class_and_by_state():
@@ -99,3 +99,22 @@ def test_the_real_report_ties_out_and_hides_nothing(registry):
              and e["calibration"]["state"] not in so.CALIBRATION_CLOSED}
     assert listed == still
     assert "NOT_CLASSIFIED" not in report["by_class"]
+
+
+STUDY = {"id": "S", "verdict": "KEPT", "record": "core/config/settings_registry.yaml", "span": "s", "n": 5, "metric": "m", "range": "r", "date": "2026-11-21"}
+
+
+def test_stage_3_a_waiting_study_names_when_it_can_run_and_the_report_says_what_the_studies_found():
+    bad = lambda cal, status="UNCALIBRATED": so.calibration_problems({"id": "x", "status": status, "calibration": cal})
+    waiting = {"class": "MARKET", "state": "NEEDS_DATA", "why": "w", "next": "n", "data": "partial"}
+    assert any("NEEDS_DATA needs earliest" in p for p in bad(waiting))
+    assert bad({**waiting, "earliest": "2026-12-11 (40 recorded sessions)"}) == []
+    assert bad({"class": "MARKET", "state": "STUDIED", "study": {**STUDY, "verdict": "NO_EDGE"}}) == []     # context only, no measured edge
+    assert any("bad study verdict" in p for p in bad({"class": "MARKET", "state": "STUDIED", "study": {**STUDY, "verdict": "BEST"}}))
+    rows = [row("a", cal={"class": "MARKET", "state": "STUDIED", "study": {**STUDY, "verdict": "NO_EDGE"}}),
+            row("b", cal={"class": "MARKET", "state": "STUDIED", "study": {**STUDY, "verdict": "KEPT"}}),
+            row("c", cal={**waiting, "earliest": "2026-12-11"})]
+    report = so.calibration_due(rows)
+    assert report["closed"]["by_verdict"] == {"KEPT": 1, "NO_EDGE": 1}
+    assert report["rules"][0]["values"][0]["earliest"] == "2026-12-11"
+

@@ -493,7 +493,8 @@ def fit_evidence_problems(fe: Any, value: Any, root: Path | None = None, status:
 CALIBRATION_CLASSES = ("MARKET", "SAFETY", "SOURCE", "OPERATIONAL")
 CALIBRATION_OPEN = ("DUE_STUDY", "NEEDS_DATA", "AWAITING_EDGE_STUDY", "SOURCE_DUE")
 CALIBRATION_CLOSED = ("STUDIED", "SOURCED", "EFFECT_DOCUMENTED", "OPERATIONAL")
-CALIBRATION_VERDICTS = ("KEPT", "FLAT", "CHANGE_PROPOSED", "EFFECT_MEASURED", "INSUFFICIENT")
+# NO_EDGE (stage 3): the setting reads something that was studied and shows no measured edge at any value tried ("context only")
+CALIBRATION_VERDICTS = ("KEPT", "FLAT", "CHANGE_PROPOSED", "EFFECT_MEASURED", "NO_EDGE", "INSUFFICIENT")
 CALIBRATION_DATA = ("exists", "partial", "not_recorded")
 _STUDY_FIELDS = ("id", "verdict", "record", "span", "n", "metric", "range", "date")
 
@@ -519,6 +520,8 @@ def calibration_problems(entry: dict, root: Path | None = None) -> list[str]:
         for key in ("why", "next", "data"):
             if not str(cal.get(key) or "").strip():
                 problems.append(f"{rid}: open calibration state {state} needs {key}")
+        if state == "NEEDS_DATA" and not str(cal.get("earliest") or "").strip():
+            problems.append(f"{rid}: NEEDS_DATA needs earliest (the date a study can run, or the event it waits for)")
         if state == "SOURCE_DUE" and cls != "SOURCE":
             problems.append(f"{rid}: SOURCE_DUE belongs to class SOURCE")
         if cls == "OPERATIONAL":
@@ -909,7 +912,8 @@ def calibration_due(rows: list[dict]) -> dict:
         decides = r.get("enforcement") == "ENFORCED" and r.get("risk_class") in DECIDING_CLASSES
         by_rule.setdefault(_rule_of(r), []).append({
             "id": r["id"], "label": r.get("label"), "status": r["status"], "decides": decides, "class": cal.get("class"),
-            "state": cal.get("state") or "NOT_CLASSIFIED", "why": cal.get("why"), "next": cal.get("next")})
+            "state": cal.get("state") or "NOT_CLASSIFIED", "why": cal.get("why"), "next": cal.get("next"),
+            **({"earliest": cal["earliest"]} if cal.get("earliest") else {})})   # stage 3: the date a waiting study can run
     rules = []
     for rule, values in by_rule.items():
         values.sort(key=lambda v: (not v["decides"], str(v["class"]), str(v["label"] or v["id"])))
@@ -926,7 +930,8 @@ def calibration_due(rows: list[dict]) -> dict:
             "by_class": tally(due, lambda r: _cal(r).get("class") or "NOT_CLASSIFIED"),
             "by_state": tally(due, lambda r: _cal(r).get("state") or "NOT_CLASSIFIED"),
             "closed": {"count": len(closed), "by_state": tally(closed, lambda r: _cal(r)["state"]),
-                       "by_class": tally(closed, lambda r: _cal(r)["class"])},
+                       "by_class": tally(closed, lambda r: _cal(r)["class"]),
+                       "by_verdict": tally([r for r in closed if _cal(r)["state"] == "STUDIED"], lambda r: (_cal(r).get("study") or {}).get("verdict") or "UNKNOWN")},
             "basis": "A value is due when the registry marks it UNCALIBRATED (no study fixed it) or UNVALIDATED (no primary "
                      "source cited) and no recorded study, citation, documented effect or justified reclassification closes it. "
                      "'Decides' = the code acts on it as a trading rule or safety limit.",

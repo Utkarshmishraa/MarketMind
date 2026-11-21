@@ -185,6 +185,8 @@ def _removed(kind: str, value):
         return lambda t: t["entry_minute"] >= value
     if kind == "risk_pct":
         return lambda t: t["risk_pct"] > value
+    if kind == "entry_ticks":   # stage 3: the booking floor, the entry premium in ticks
+        return lambda t: t["entry_ticks"] < value
     if kind == "price":
         return lambda t: t["price"] < value
     if kind == "turnover_cr":

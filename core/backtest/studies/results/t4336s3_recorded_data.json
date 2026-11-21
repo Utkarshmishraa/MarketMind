@@ -1,0 +1,200 @@
+{
+ "study": "T-4336 stage 3 S9: the owner's journal, the alert hold and the dry-run book",
+ "label": "RESEARCH / RECORDED live sessions (15 Oct to 19 Nov 2026): aggregates only",
+ "prereg": "t4336s3_recorded_data_preregistration.json",
+ "prereg_sha256": "d11123a9e810022fd18c0b00d1c64e8d057b79c43941544f1eea66fc9609da93",
+ "S9a_journal": {
+  "legs": 343,
+  "sessions": 23,
+  "mean_pnl_all": 939.3468804664723,
+  "flags": {
+   "after a loss within 15 min": {
+    "n_flagged": 166,
+    "n_other": 177,
+    "verdict": "EFFECT_MEASURED",
+    "mean_pnl_flagged": 1117.1881927710842,
+    "mean_pnl_other": 772.5578531073446,
+    "win_share_flagged": 0.41566265060240964,
+    "win_share_other": 0.423728813559322,
+    "difference": 344.6303396637396,
+    "ci95": [
+     -1128.8198530785241,
+     2324.4226934288913
+    ]
+   },
+   "flip within 15 min": {
+    "n_flagged": 64,
+    "n_other": 279,
+    "verdict": "EFFECT_MEASURED",
+    "mean_pnl_flagged": 1383.37875,
+    "mean_pnl_other": 837.4901075268817,
+    "win_share_flagged": 0.453125,
+    "win_share_other": 0.4121863799283154,
+    "difference": 545.8886424731184,
+    "ci95": [
+     -1367.4825878354752,
+     3228.8452872406137
+    ]
+   },
+   "after a loss within 30 min": {
+    "n_flagged": 211,
+    "n_other": 132,
+    "verdict": "EFFECT_MEASURED",
+    "mean_pnl_flagged": 934.4952132701421,
+    "mean_pnl_other": 947.102196969697,
+    "win_share_flagged": 0.4075829383886256,
+    "win_share_other": 0.4393939393939394,
+    "difference": -12.606983699554917,
+    "ci95": [
+     -1512.9041916797155,
+     1663.3330364155997
+    ]
+   },
+   "flip within 30 min": {
+    "n_flagged": 82,
+    "n_other": 261,
+    "verdict": "EFFECT_MEASURED",
+    "mean_pnl_flagged": 1128.9785365853659,
+    "mean_pnl_other": 879.7691187739463,
+    "win_share_flagged": 0.4268292682926829,
+    "win_share_other": 0.41762452107279696,
+    "difference": 249.2094178114196,
+    "ci95": [
+     -1287.7374645228442,
+     2203.7973812905625
+    ]
+   },
+   "after a loss within 60 min": {
+    "n_flagged": 249,
+    "n_other": 94,
+    "verdict": "EFFECT_MEASURED",
+    "mean_pnl_flagged": 956.4869076305221,
+    "mean_pnl_other": 893.9440425531916,
+    "win_share_flagged": 0.41767068273092367,
+    "win_share_other": 0.425531914893617,
+    "difference": 62.542865077330475,
+    "ci95": [
+     -1662.0178137570645,
+     1878.9630209022869
+    ]
+   },
+   "flip within 60 min": {
+    "n_flagged": 97,
+    "n_other": 246,
+    "verdict": "EFFECT_MEASURED",
+    "mean_pnl_flagged": 1553.6674226804123,
+    "mean_pnl_other": 697.1147967479675,
+    "win_share_flagged": 0.4536082474226804,
+    "win_share_other": 0.4065040650406504,
+    "difference": 856.5526259324448,
+    "ci95": [
+     -814.6826238709241,
+     3048.415328936754
+    ]
+   },
+   "after a loss within 90 min": {
+    "n_flagged": 263,
+    "n_other": 80,
+    "verdict": "EFFECT_MEASURED",
+    "mean_pnl_flagged": 936.5655513307985,
+    "mean_pnl_other": 948.4905000000001,
+    "win_share_flagged": 0.4144486692015209,
+    "win_share_other": 0.4375,
+    "difference": -11.924948669201626,
+    "ci95": [
+     -1885.5199592163872,
+     1893.3642491778996
+    ]
+   },
+   "flip within 90 min": {
+    "n_flagged": 109,
+    "n_other": 234,
+    "verdict": "EFFECT_MEASURED",
+    "mean_pnl_flagged": 1350.5388990825688,
+    "mean_pnl_other": 747.8087179487179,
+    "win_share_flagged": 0.44036697247706424,
+    "win_share_other": 0.41025641025641024,
+    "difference": 602.7301811338509,
+    "ci95": [
+     -888.9013833114495,
+     2441.8990871212122
+    ]
+   },
+   "after 2 losses in a row": {
+    "n_flagged": 89,
+    "n_other": 254,
+    "verdict": "EFFECT_MEASURED",
+    "mean_pnl_flagged": 914.4297752808989,
+    "mean_pnl_other": 948.0776771653542,
+    "win_share_flagged": 0.47191011235955055,
+    "win_share_other": 0.4015748031496063,
+    "difference": -33.64790188445534,
+    "ci95": [
+     -1478.6171382188554,
+     1225.9474408622214
+    ]
+   },
+   "after 3 losses in a row": {
+    "n_flagged": 42,
+    "n_other": 301,
+    "verdict": "EFFECT_MEASURED",
+    "mean_pnl_flagged": 586.25,
+    "mean_pnl_other": 988.6162126245847,
+    "win_share_flagged": 0.4523809523809524,
+    "win_share_other": 0.4152823920265781,
+    "difference": -402.3662126245847,
+    "ci95": [
+     -2186.1347941137565,
+     1517.2717076944086
+    ]
+   },
+   "after 4 losses in a row": {
+    "n_flagged": 22,
+    "n_other": 321,
+    "verdict": "INSUFFICIENT",
+    "why": "a group under 30 legs"
+   }
+  }
+ },
+ "S9b_alert_lifecycle": {
+  "alerts": 1246,
+  "withdrawn_at_any_time": 864,
+  "withdrawn_within_seconds": {
+   "3": {
+    "alerts": 0,
+    "share_of_all_alerts": 0.0
+   },
+   "10": {
+    "alerts": 16,
+    "share_of_all_alerts": 0.012841091492776886
+   },
+   "30": {
+    "alerts": 50,
+    "share_of_all_alerts": 0.04012841091492777
+   },
+   "60": {
+    "alerts": 105,
+    "share_of_all_alerts": 0.08426966292134831
+   },
+   "300": {
+    "alerts": 176,
+    "share_of_all_alerts": 0.14125200642054575
+   }
+  },
+  "median_seconds_to_withdrawal": 1504.7065165,
+  "verdict": "EFFECT_MEASURED",
+  "note": "what a hold of T seconds would have kept from sounding (never sounded, so never removed afterwards); passes are not recorded"
+ },
+ "S9c_dry_run": {
+  "orders": 101,
+  "outcomes": {
+   "REFUSED": 45,
+   "SIMULATED": 56
+  },
+  "with_a_send_time": 56,
+  "share_over_60_seconds": 0.0,
+  "median_delay_seconds": 0.0,
+  "verdict": "EFFECT_MEASURED",
+  "why": "measured"
+ }
+}

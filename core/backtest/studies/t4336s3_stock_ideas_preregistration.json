@@ -1,0 +1,41 @@
+{
+ "id": "T-4336 stage 3 study S6 (stock idea levels, signals and universe floors on a ten-year stock backtest)",
+ "written": "2026-11-21 evening, BEFORE any stock trade of the extended backtest was split by any variant (only the replay's start was tried on RELIANCE and TCS: 290 trades from 2018 to 2026, their outcomes were not read)",
+ "label": "RESEARCH ONLY. The stock rules are varied ONLY in throwaway copies of the code used by the replay (config/ideas.yaml and config/backtest.yaml of a copy); the live config is untouched. A better value is only a PROPOSAL the lead decides on in a separate commit with its before/after replay",
+ "module": "backtest.tools.calibration_stock (tests core/backtest/tests/test_t4336s3_calibration_stock.py)",
+ "settings_covered": ["rules.stock_idea_levels (equity.flash target, stop and minimum target; breakout and pullback signal values; entry buffer and gap)", "rules.idea_universe (price and turnover floors; the T-4336 stage 2 study re-run on ten years)"],
+ "data": {
+  "baseline": "backtest.core.cli run --layers EQUITY --no-store on the 19 Nov 2026 after-close backup, with ONE change in a copy of config/backtest.yaml: engine.equity.stored_universe.from 2025-10-01 -> 2018-01-01 (the stock universe is then built from the stored daily bars for the ten years the 5-minute bars cover; the engine labels these trades STORED_DAILY_SURVIVORS: stocks delisted and never fetched are not seen, and the bars are the ones Kite serves today, so a price can read below the traded one: a limit said with every figure). Families BREAKOUT and PULLBACK, buy side only (allow_sell false), the 15-minute bars resampled from the stored 5-minute bars, cash profit and loss, label horizon FLASH (10 sessions)",
+  "universe": "the F&O stocks of the dated NSE list (engine.equity.universe fo_history) that pass the liquidity floors of the copy",
+  "outcome": "net R = net_rupees / risk_rupees of a trade (after the backtest's equity costs and slippage)"
+ },
+ "split": "backtest.splits.embargoed_split over the baseline's sessions. Selection: sessions up to 2021-12-31; confirmation: from 2022-01-04 to the development end. Labels last 10 sessions, so a trade counts in a span only when its horizon_end lies inside that span (the selection span's trades end by 2021-12-31, the confirmation span's by the development end), and the bootstrap clusters are blocks of 10 consecutive sessions. The pinned holdout is never read",
+ "variants": {
+  "levels (rules.stock_idea_levels), one at a time, the rest current": {
+   "flash.stop_atr": {"current": 1.5, "tried": [1.0, 2.0]},
+   "flash.target_atr": {"current": 0.75, "tried": [0.5, 1.0, 1.25]},
+   "flash.min_target_pct": {"current": 2.5, "tried": [1.5, 3.5]},
+   "breakout.lookback_sessions": {"current": 20, "tried": [10, 40]},
+   "breakout.rsi_min": {"current": 55, "tried": [50, 60]},
+   "breakout.min_volume_ratio": {"current": 1.5, "tried": [1.0, 2.0]},
+   "pullback.ema_touch_pct": {"current": 1.0, "tried": [0.5, 1.5]},
+   "pullback.touch_sessions": {"current": 3, "tried": [2, 5]},
+   "entry_buffer_pct": {"current": 0.1, "tried": [0.05, 0.2]},
+   "max_gap_atr": {"current": 0.5, "tried": [0.25, 1.0]}
+  },
+  "universe floors (rules.idea_universe)": {
+   "relaxed in the replay": {"universe.min_price": {"current": 50, "tried": [25]}, "universe.min_avg_turnover_cr": {"current": 5, "tried": [2.5]}},
+   "tighter, read on the baseline's trades (the stage 2 pre-registration t4336_stock_universe_preregistration.json, unchanged)": {"min_price": [100, 200, 500], "min_avg_turnover_cr": [10, 25, 50]}
+  },
+  "tries": 29,
+  "not_varied": "approach_atr, rsi_max, the setup-score weights and the volume-pace exponent: the setup score is shown and never a cut (T-3110), approach_atr only labels APPROACHING, rsi_max was not part of the owner's rule text, and the pace exponent is VALIDATED_BY_FIT (T-3010)"
+ },
+ "statistic": "mean net R per trade of the variant's trades minus that of the baseline's trades on the same span, cluster bootstrap over 10-session blocks (4,000 repetitions, seed 4338); the trade count of each is reported and a variant that keeps under 70 percent of the baseline's trades on the selection span is marked 'fewer alerts' and is not eligible as a proposal; total net R of the confirmation span must not be lower than the baseline's",
+ "decision_rule": {
+  "CHANGE_PROPOSED": "an eligible variant has a mean net R higher than the baseline by at least 0.03 R on the selection span (Holm p < 0.05 over the 21 level variants, over the 8 universe variants for that row) AND by at least 0.015 R with p < 0.05 on the confirmation span, and the confirmation span's total net R is not lower than the baseline's; the smallest change of those that pass is the proposal (never a live change)",
+  "FLAT": "every variant's difference interval lies inside +-0.05 R on both spans",
+  "KEPT": "otherwise: no variant beat the current value on both spans after the Holm correction, 'studied, current kept'",
+  "INSUFFICIENT": "the baseline holds fewer than 1,000 trades on the selection span"
+ },
+ "ledger": "every variant is one row of core/backtest/research_trials.jsonl (ticket T-4336 stage 3), passing or not"
+}

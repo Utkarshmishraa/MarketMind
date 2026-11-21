@@ -1,0 +1,16 @@
+{
+ "study": "T-4336 stage 3 S6: stock idea levels, signals and universe floors on a ten-year stock backtest",
+ "status": "NOT DONE. This file is a note, never a result: no verdict, no figure of any variant is stored or used",
+ "label": "NOT DONE / the pre-registration t4336s3_stock_ideas_preregistration.json (committed before any outcome) stands unchanged",
+ "why_not_done": "the lead asked on 21 Nov 2026 (about 21:30 IST) to stop long runs and hand back within 30 minutes. The baseline and nine of the 23 variant replays had finished in a scratch copy when they were stopped; the other 14 had not run. A study with 9 of 23 variants is not the pre-registered study, so none of it is read",
+ "what_was_learned_that_is_not_a_result": [
+  "no config change is needed for the ten-year baseline: the code of T-4128 (universe fo_history) reaches 2018 with the live config (the pre-registration's 'stored_universe.from' change is not needed; see calibration_stock.AMENDMENT)",
+  "one replay of the whole F&O stock universe (about 313 stocks, about 27,500 trades 2018 to 2026) takes about 4 minutes with 6 workers on the WSL copy; the 24 replays are about 100 minutes",
+  "two replays must not share one catalogue folder (the second rewrites catalogue/fo_eod_eligibility.json.gz and the first ends 'INVALIDATED'): each variant needs its own copy of the data root's catalogue folder"
+ ],
+ "how_to_resume": [
+  "1. A data root copy of the 19 Nov 2026 backup (every file is gzipped there: gunzip catalogue, vix, universe, minute_history; decompress fo_eod/fo_eod.sqlite3.gz); backtest/day_close_reread.json {\"session\": \"2026-11-20\", \"state\": \"COMPLETE\"} so the run is not held for the settled closes of a day (a throwaway copy, the study is not about freshness)",
+  "2. For each variant of backtest.tools.calibration_stock.VARIANTS (the first is the baseline): a COPY of core/ with that one value changed in config/ideas.yaml (flash.stop_atr ... max_gap_atr under equity:, universe.min_price and universe.min_avg_turnover_cr under universe:), its own data root (own catalogue copy), then: python -m backtest.core.cli run --layers EQUITY --no-store --workers 6, run from the copy's core folder with MIA_BACKTEST_DATA_DIR set to that root",
+  "3. python -m backtest.tools.calibration_stock --work <folder holding the roots rq0 (baseline), rq1 ...> --day-root <data>/backtest/day --out <folder> (the module, its decision rule and its tests are committed)"
+ ]
+}

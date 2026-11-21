@@ -29,7 +29,7 @@ from ideas import settings_overview as so  # noqa: E402
 
 REPO = CORE.parent
 COLUMNS = ("id", "group", "class", "state", "status", "risk_class", "decides", "value", "where", "reads", "named_in", "meaning",
-           "why", "next", "data", "study_verdict", "study_record")
+           "why", "next", "data", "earliest", "study_verdict", "study_record")
 
 
 def _leaf(where: str) -> str:
@@ -80,7 +80,7 @@ def inventory(registry: dict | None = None, files: so.Files | None = None, with_
             "value": r.get("display"), "where": r.get("where"), "reads": r.get("enforcement_evidence") or None,
             "named_in": named_in(_leaf(str(r.get("where") or "")), texts) if texts else [],
             "meaning": meaning[:300], "why": cal.get("why") or r.get("choice") or None, "next": cal.get("next"),
-            "data": cal.get("data"), "study_verdict": study.get("verdict"), "study_record": study.get("record")})
+            "data": cal.get("data"), "earliest": cal.get("earliest"), "study_verdict": study.get("verdict"), "study_record": study.get("record")})
     return out
 
 
