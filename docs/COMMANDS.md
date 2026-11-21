@@ -368,6 +368,13 @@ python -m backtest.quant calibrate --archive <day folder> --symbol NIFTY --at 10
 # where the ledger is writable (Windows, from core):
 python -m backtest.core.holdout_once read --window BACKTEST_HOLDOUT --holdout-from <first holdout session> --reader "<ticket> (<analysis>)" --read-on <YYYY-MM-DD> --what "<file and rows read>" --approval-ref "<owner approval or omit>"
 python -m backtest.core.holdout_once show      # "holdout spent on <date> by <what>" per window. Tests: pytest backtest/tests/test_t3366_holdout_reads.py
+# T-4331 (owner 21 Nov 2026) RESEARCH, NOT CERTIFIED: the owner's hand method of marking NIFTY levels (year / month / week / day highs and lows as zones,
+# 30m / 1h chop zones, chop-then-confirm, fade, break-retest, Supertrend and Heikin Ashi filters) against 200 random-level seeds and the previous-day levels,
+# on stored NIFTY 50 5-minute and daily bars. A few minutes with 6 workers, off-market, no Kite; --data = a folder holding backtest/5minute/NIFTY_50 and
+# backtest/day/NIFTY_50 (a copy of the nightly snapshot's replay-data, in a Linux folder); --holdout-ledger appends the READ event when the window is inside the pinned holdout:
+python -m backtest.tools.hand_levels_study run --data <data root> --out core/backtest/studies/results/2026-11-21-hand-levels [--workers 6] [--from 2018-01-01 --to 2024-04-25 --warmup-from 2017-06-01] [--holdout-ledger core/backtest/holdout_spent.jsonl]
+python -m backtest.tools.hand_levels_study register --evaluated-at 2026-11-21     # every variant and neighbour reading, both windows, as counted tries
+# Tests (WSL, from core): pytest backtest/tests/test_t4331_hand_levels.py
 # T-3591: the next session's live backtest verdict file (jobs step backtest_verdicts; the ideas service only reads it),
 # off-market, no Kite. Tests (WSL, from core): pytest ideas/tests/test_t3591_verdict_file.py ideas/tests/test_backtest_gate.py
 python -m backtest.core.live_verdict --session 2026-11-13
