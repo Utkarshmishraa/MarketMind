@@ -76,3 +76,19 @@ def test_a_neighbour_never_touches_the_live_file():
         nb.moved(live, path, value)
     assert repr(live.config) == before
     assert nb.version_of({"params": {"my_strategy": "stock-breakdown-ema-30"}}) == nb.version_of({"params": {"my_strategy": "stock-breakdown-ema-30"}})
+
+
+def _lines(primary_mean=0.15, primary_t=3.0, first=0.1, second=0.2, neighbours=(0.1, 0.1, -0.05, 0.2)):
+    out = {"primary": {"n": 300, "mean": primary_mean, "t": primary_t, "first": first, "second": second, "first_n": 150, "second_n": 150}}
+    for i, m in enumerate(neighbours):
+        out[f"n{i}"] = {"n": 300, "mean": m, "t": 1.0, "first": m, "second": m, "first_n": 150, "second_n": 150}
+    return out
+
+
+def test_grading_reads_the_primary_and_its_neighbours_by_the_librarys_own_tier_rule():
+    assert nb.grade(_lines(), 0.01)["tier"] == "SMALL EDGE" and nb.grade(_lines(), 0.01)["neighbours_positive"] == "3/4"
+    assert nb.grade(_lines(neighbours=(0.1, -0.1, -0.05, 0.2)), 0.01)["tier"] == "NO EDGE", "only half the neighbours above zero: not most"
+    assert nb.grade(_lines(second=-0.1), 0.01)["tier"] == "NO EDGE", "a negative half"
+    assert nb.grade(_lines(primary_t=1.5), 0.01)["tier"] == "NO EDGE"
+    assert nb.grade(_lines(), 0.5)["tier"] == "NO EDGE", "the whole-search correction's q is a check"
+    assert "not BH q<=0.1" in " ".join(nb.grade(_lines(), None)["reasons"]), "a missing correction is said, never assumed"

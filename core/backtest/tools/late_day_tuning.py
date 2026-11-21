@@ -17,6 +17,7 @@ its own control there with a day-clustered t of 2 or more. Net is after the line
 from __future__ import annotations
 
 import argparse
+import calendar
 import json
 import math
 from collections import defaultdict
@@ -28,6 +29,7 @@ COST_PCT = 0.0202
 SELECT_TO, LATER_FROM = "2021-12-31", "2022-01-01"
 MIN_SELECT_N = 100
 ROW = "MY_LATE_DAY_INDEX_CALLS"
+MON_WED = ("Mon", "Tue", "Wed")
 FILTERS = ("ALL", "TREND_UP", "NOT_DOWN", "CALM", "MON_WED")
 EXITS = ("NEXT_OPEN", "NEXT_M75", "NEXT_CLOSE", "SAME_CLOSE")
 CONTROL_MINUTES = 300    # the control enters on the candle that closes 300 minutes after the open, the middle of the live window (255 to 375)
@@ -76,7 +78,7 @@ def passes(filter_: str, day: date, market, vix_before: float | None, vix_median
     if filter_ == "CALM":
         return vix_before is not None and vix_median is not None and vix_before <= vix_median
     if filter_ == "MON_WED":
-        return day.weekday() <= 2
+        return calendar.day_abbr[day.weekday()] in MON_WED
     raise ValueError(filter_)
 
 

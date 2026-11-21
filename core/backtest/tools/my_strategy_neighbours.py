@@ -123,6 +123,19 @@ def check_row(row: dict) -> None:
     msr.strategy_of(row["params"]["my_strategy"])
 
 
+def grade(lines: dict, bh_q: float | None, forward: dict | None = None) -> dict:
+    """The library's own tier (``research_rules.tier_of``) of one row from its development re-run: ``lines`` {reading: {n, mean, t, first, second}} (the
+    primary and each neighbour, as ``run_row`` stores them) and the stored whole-search correction's q for the primary line (the 38 new tries move it a
+    little; the nightly run recomputes it, this is the best figure held now). Nothing here relabels: a missing check says so."""
+    def block(x: dict) -> dict:
+        return {"n": x.get("n"), "mean": x.get("mean"), "t": x.get("t")}
+
+    prim = lines[rr.PRIMARY]
+    line = {"all": block(prim), "halves": {"first": {"n": prim.get("first_n") or 0, "mean": prim.get("first")}, "second": {"n": prim.get("second_n") or 0, "mean": prim.get("second")}}}
+    neighbours = [block(v) for k, v in lines.items() if k != rr.PRIMARY]
+    return rr.tier_of(line, neighbours, None, bh_q, forward)
+
+
 def register(evaluated_at: str, path=None) -> int:
     """Add the neighbour readings of the seven rows to the study register (research_trials.jsonl) as counted tries (the primary readings are already counted)."""
     from backtest import trial_ledger
