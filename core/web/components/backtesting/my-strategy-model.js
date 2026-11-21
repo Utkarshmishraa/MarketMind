@@ -86,7 +86,9 @@ export function daySummary(day) {
   return [
     sideFact('mine', 'My strategies (paper)', sides.my_strategies, sides.my_strategies?.net_rupees_1_lot ?? sides.my_strategies?.net_rupees),
     sideFact('system', 'System (paper)', sides.system, sides.system?.net_rupees_1_lot ?? sides.system?.net_rupees),
-    sideFact('owner', 'Your trades', sides.owner, sides.owner?.net_rupees),
+    // T-4291 (live 20 Nov: '23 trades +₹33,394' beside the Trades page's Account B +₹42,931): the day's closed trades are read for
+    // every Kite account together, so the label says so; the Trades page shows one account at a time
+    sideFact('owner', 'Your trades, both accounts', sides.owner, sides.owner?.net_rupees),
     {key: 'signals', label: 'Setup signals', value: `${signals}${signals ? `, you took ${taken}` : ''}`},
   ];
 }

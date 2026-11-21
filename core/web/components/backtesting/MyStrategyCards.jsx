@@ -163,7 +163,7 @@ export function dayLines(day) {
   return [
     sideLine('My strategies', day.sides.my_strategies),
     sideLine('The system\'s paper trades', day.sides.system),
-    day.sides.owner ? `Your trades: ${day.sides.owner.trades}, ${day.sides.owner.win_pct ?? 'no'} % wins, ${moneyOrWait(day.sides.owner.net_rupees)}. ${day.sides.owner.label}.` : `Your trades: not known (${day.tracker_reason || 'no answer'}).`,
+    day.sides.owner ? `Your trades, both Kite accounts together: ${day.sides.owner.trades}, ${day.sides.owner.win_pct ?? 'no'} % wins, ${moneyOrWait(day.sides.owner.net_rupees)}. ${day.sides.owner.label}. The Trades page shows one account at a time.` : `Your trades: not known (${day.tracker_reason || 'no answer'}).`,
     `Only My strategies caught: ${list(only.my_strategies)}. Only the system: ${list(only.system)}. Only you: ${list(only.owner)}.`,
     `On both My strategies and the system: ${list(day.overlap?.my_and_system)}. On My strategies and your trades: ${list(day.overlap?.my_and_owner)}.`,
     ...(day.strategies || []).filter(s => s.signals.length).map(s => `${s.name}: ${s.signals.length} signal${s.signals.length === 1 ? '' : 's'}, you took ${s.taken}, missed ${s.missed}.${s.signals.filter(x => x.taken).map(x => ` ${contractName(x.tradingsymbol)}: entry ${x.owner[0].entry_diff ?? '?'} and exit ${x.owner[0].exit_diff ?? '?'} from the signal's, yours ${moneyOrWait(x.owner[0].net)}, the signal's ${moneyOrWait(x.net_rupees_1_lot)} a lot.`).join('')}`),
