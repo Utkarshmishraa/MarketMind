@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from backtest.core import sizing
-from backtest.quant import dependence, growth, portfolio
+from backtest.quant import dependence, growth, jump, portfolio, stop_stress
 
 
 # ---- dependence ----------------------------------------------------------------------------------------------------
@@ -209,3 +209,69 @@ def test_simulate_sizing_checks_its_inputs_and_the_config_refusal_still_stands()
         growth.simulate_sizing([], "fixed", base_fraction=0.1, n_trades=5, n_paths=5, seed=1)
     with pytest.raises(sizing.SizingRefused):
         sizing.refuse_martingale({"sizing": {"method": growth.POLICIES[1]}})
+
+
+def test_the_quant_entry_point_prints_the_sizing_read_in_plain_words(tmp_path, capsys):
+    import json
+    from backtest.quant import entry
+    g = np.random.default_rng(13)
+    f = tmp_path / "outcomes.jsonl"
+    f.write_text("\n".join(json.dumps({"r": float(v), "session": f"2026-10-{1 + i // 5:02d}"})
+                           for i, v in enumerate(np.where(g.random(100) < 0.5, 1.0, -1.0))), encoding="utf-8")
+    assert entry.main(["sizing", "--file", str(f), "--seed", "7", "--base-fraction", "0.005", "--reps", "100",
+                       "--trades", "200", "--paths", "500"]) == 0
+    out = capsys.readouterr().out
+    assert "SIMULATED" in out and "Never a gate or an order size" in out and "(refused policy)" in out
+    assert "doubling after loss from 0.5%" in out and "fixed from 0.5%" in out
+    f.write_text(json.dumps({"r": 1.0}), encoding="utf-8")
+    entry.main(["sizing", "--file", str(f), "--seed", "7", "--base-fraction", "0.005"])
+    assert "not enough data" in capsys.readouterr().out
+
+
+# ---- stop stress ---------------------------------------------------------------------------------------------------
+
+def _law(lam, sigma, m=-0.01, s=0.04):
+    return jump.MertonParams.physical(mu=0.0, sigma=sigma, lam=lam, m=m, s=s)
+
+
+def _total_matched_gbm(p):
+    return jump.MertonParams.physical(mu=0.0, sigma=stop_stress.total_sigma(p), lam=0.0, m=0.0, s=0.0)
+
+
+STOP = dict(stop_sigmas=1.5, max_sessions=5, overnight_share=0.4, steps=25, n_trades=20000, seed=21)
+
+
+def test_gbm_without_an_overnight_share_never_loses_more_than_its_stop():
+    r = stop_stress.stopped_trades(_total_matched_gbm(_law(8.0, 0.14)), **{**STOP, "overnight_share": 0.0})
+    assert r.min() >= -1.0 - 1e-9 and 0.1 < stop_stress.summary(r)["share_stopped"] < 0.9
+
+
+def test_jumps_and_a_results_gap_fatten_the_loss_tail_beyond_gbm_at_the_same_total_volatility():
+    p = _law(8.0, 0.14)
+    gbm_s = stop_stress.summary(stop_stress.stopped_trades(_total_matched_gbm(p), **STOP))
+    mer_s = stop_stress.summary(stop_stress.stopped_trades(p, **STOP))
+    res_s = stop_stress.summary(stop_stress.stopped_trades(p, **STOP, results_session=2, results_sd=0.019))
+    assert gbm_s["p_loss_over_2r"] < mer_s["p_loss_over_2r"] < res_s["p_loss_over_2r"]
+    assert gbm_s["worst_1pct_r"] > mer_s["worst_1pct_r"] > res_s["worst_1pct_r"]
+    assert res_s["p_loss_over_1_25r"] > gbm_s["p_loss_over_1_25r"] and res_s["label"] == "SIMULATED"
+
+
+def test_a_stop_stress_is_reproducible_and_checks_its_inputs():
+    p = _law(8.0, 0.14)
+    a = stop_stress.stopped_trades(p, **{**STOP, "n_trades": 500})
+    assert np.array_equal(a, stop_stress.stopped_trades(p, **{**STOP, "n_trades": 500}))
+    assert not np.array_equal(a, stop_stress.stopped_trades(p, **{**STOP, "n_trades": 500, "seed": 22}))
+    with pytest.raises(ValueError, match="physical"):
+        stop_stress.stopped_trades(jump.MertonParams.risk_neutral(r=0.06, sigma=0.14, lam=1, m=0, s=0.1), **STOP)
+    with pytest.raises(ValueError, match="overnight_share"):
+        stop_stress.stopped_trades(p, **{**STOP, "overnight_share": 1.0})
+    with pytest.raises(ValueError, match="results_session"):
+        stop_stress.stopped_trades(p, **STOP, results_session=0, results_sd=0.02)
+
+
+def test_drawdown_paths_compound_at_the_risk_fraction():
+    losing = stop_stress.drawdown_paths(np.array([-1.0]), risk_fraction=0.1, n_trades=3, n_paths=4, seed=1)
+    assert losing == pytest.approx([1 - 0.9 ** 3] * 4)
+    assert stop_stress.drawdown_paths(np.array([1.0]), risk_fraction=0.1, n_trades=3, n_paths=2, seed=1).tolist() == [0.0, 0.0]
+    with pytest.raises(ValueError):
+        stop_stress.drawdown_paths(np.array([1.0]), risk_fraction=1.5, n_trades=3, n_paths=2, seed=1)

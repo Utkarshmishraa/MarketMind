@@ -22,6 +22,8 @@
                      walk-forward comparison with turnover (T-4116);
 * ``growth``         the growth-optimal fraction, its session-resampled spread, the quarter-of-a-low-percentile ceiling and
                      the fixed versus doubling-after-a-loss ruin simulation (T-4116);
+* ``stop_stress``    how far past 1 R a stopped long trade can lose under Merton jumps, overnight gaps and a results-day
+                     gap, and the drawdown of a bootstrapped trade sequence at a fixed risk fraction (T-4116);
 * ``runs``           the reproducibility record of every run (seed, hash, data and code version, convergence, status);
 * ``entry``          the thin entry point for nightly research and ``python -m backtest.quant``.
 Research output only: nothing here approves, rejects, sizes or changes a live alert, and nothing is a gate (D-006).
