@@ -383,10 +383,9 @@ settings:
   status: UNVALIDATED
   calibration:
     class: SOURCE
-    state: SOURCE_DUE
+    state: SOURCED
     data: exists
-    why: "The value is the index closing-auction start, a session anchor from the exchange schedule (SEBI circular of 15 Oct 2026, para 4.2: 15:30 from 7 Dec 2026). NSE issued its own circulars on 6 Nov 2026 (write-ups: CAS 15:30-15:40, index derivatives to 15:45); the NSE archive did not answer on 21 Nov, so the NSE text is not yet cited. Effect measured (T-4336 c1, stock options, MODELLED): entries at or after 14:00 were better than earlier ones (removed minus kept +0.05 R, p 0.004 selection and 0.044 later), so an earlier cut-off would cost, not save."
-    next: "Open the NSE circulars of 6 Nov 2026 (CMTR / FAOP series) and cite them; check the schedule era's index derivative close against them."
+    why: "The value is the index closing-auction start, a session anchor from the exchange schedule, not a fitted number. Cited: SEBI circular of 15 Oct 2026 (CAS review, para 4.2: continuous trading ends 15:30 from 7 Dec 2026) and the NSE circulars NSE/CMTR/77355 and NSE/FAOP/77356, read in full on 14 Nov 2026 (core/config/session_schedule.yaml era NSE-CAS-2026-12, verified_on 2026-11-14). One part stays unverified in that era's own comments (the F&O daily close method). Effect measured on the system backtest (T-4336 c1, stock options, MODELLED premium, 2018-2024): entries at or after 14:00 were better than earlier ones (removed minus kept +0.05 R, p 0.004 on the selection span and 0.044 on the later span), so an earlier cut-off would cost, not save; the table of 14:30, 14:00, 13:30 and 13:00 is in core/backtest/studies/results/t4336_calibration_sweep.json."
   enforcement: ENFORCED
   enforcement_evidence: 'T-905: ideas/ideas/risk_gate.py _last_entry_time FAILs / is UNAVAILABLE for options, and last_entry_time is not in idea_gate.non_blocking_checks, so approval needs a written reason (it is not in non_overridable_checks). Was ADVISORY under T-874. T-2144: the retired NIFTY RiskEngine no longer checks it (it only fed the context card).'
   decided_by: USER
