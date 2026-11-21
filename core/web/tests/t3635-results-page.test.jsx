@@ -113,6 +113,14 @@ describe('T-3635 Results page order, summary and My strategies table', () => {
     expect(text(html.replace(/title="[^"]*"/g, ''))).not.toContain('From the settings file');
   });
 
+  it('T-4313: a modelled profit beside 0% hit target 1 is explained in the key line, and only then', () => {
+    const row = {key: 'F-L', name: 'Fam', grade: 'NO EDGE', badge: {word: 'No edge yet', tone: 'act'}, why: '', missing: [], earned: null,
+      estimate: true, trades: '354', win: '0 %', result: '+₹587', tone: 'gain', lastRun: 'Fri 13 Nov', raw: {t1_rate: 0}};
+    const key = rows => text(renderToStaticMarkup(<DrawerProvider><FamiliesTable rows={rows} view={null} /></DrawerProvider>));
+    expect(key([row])).toContain('A profit beside 0% hit target 1 comes from modelled exit prices');
+    expect(key([{...row, raw: {t1_rate: 0.4}}])).not.toContain('A profit beside 0% hit target 1');
+  });
+
   it('Idea types: an estimate is marked beside its result, with one key line; its label is a column of its own under the row', () => {
     const row = {key: 'F-L', name: 'Fam', grade: 'NO EDGE', badge: {word: 'No edge yet', tone: 'act'}, why: '', missing: [], earned: null,
       estimate: true, trades: '10', win: '20 %', result: '+0.1 R', tone: 'gain', lastRun: 'Fri 13 Nov'};
