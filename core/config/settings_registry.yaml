@@ -375,7 +375,7 @@ settings:
     class: SOURCE
     state: SOURCE_DUE
     data: exists
-    why: "The value is the index closing-auction start, a session anchor from the exchange schedule. Cited: SEBI circular of 15 Oct 2026 (CAS review, para 4.2), 15:30 from 7 Dec 2026. NSE issued its own circulars on 6 Nov 2026 (write-ups say CAS 15:30-15:40, index derivatives to 15:45); the archive did not answer on 21 Nov, so the NSE text is not yet cited. The effect of the cut is measured in study c1 (entry hour)."
+    why: "The value is the index closing-auction start, a session anchor from the exchange schedule (SEBI circular of 15 Oct 2026, para 4.2: 15:30 from 7 Dec 2026). NSE issued its own circulars on 6 Nov 2026 (write-ups: CAS 15:30-15:40, index derivatives to 15:45); the NSE archive did not answer on 21 Nov, so the NSE text is not yet cited. Effect measured (T-4336 c1, stock options, MODELLED): entries at or after 14:00 were better than earlier ones (removed minus kept +0.05 R, p 0.004 selection and 0.044 later), so an earlier cut-off would cost, not save."
     next: "Open the NSE circulars of 6 Nov 2026 (CMTR / FAOP series) and cite them; check the schedule era's index derivative close against them."
   enforcement: ENFORCED
   enforcement_evidence: 'T-905: ideas/ideas/risk_gate.py _last_entry_time FAILs / is UNAVAILABLE for options, and last_entry_time is not in idea_gate.non_blocking_checks, so approval needs a written reason (it is not in non_overridable_checks). Was ADVISORY under T-874. T-2144: the retired NIFTY RiskEngine no longer checks it (it only fed the context card).'
@@ -782,10 +782,10 @@ settings:
   status: UNVALIDATED
   calibration:
     class: MARKET
-    state: DUE_STUDY
-    data: exists
-    why: "Floor of the displayed reward to risk (advisory). Its worth is whether trades with a higher planned ratio net more after costs."
-    next: "Study c1: net R by planned reward:risk on the system backtest, select 2018-2021, confirm 2022 on."
+    state: NEEDS_DATA
+    data: not_recorded
+    why: "Cannot be studied on the stored backtest: the planned reward to risk of the stored ideas is 0.46 to 1.12 (the stock family sits at 1.0, the stock ideas at about 0.5), so the 1.5 floor is above 99 percent of them and has no sample. Advisory, never blocks."
+    next: "Replay ideas with wider targets (reward:risk 1.0 to 3.0) and score net R by planned ratio; only then can 1.5 be placed."
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -923,10 +923,10 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: DUE_STUDY
-    data: exists
-    why: "Option idea level and contract rules (how much of the premium a stop may risk, how near expiry a contract may be)."
-    next: "Study c1: net R by stop risk as a share of premium and by days to expiry on the system backtest; deeper levels grid in the replay study."
+    state: NEEDS_DATA
+    data: not_recorded
+    why: "The risk gate's one-day expiry check never binds in the backtest: every stored trade enters at least 3 sessions before expiry (the idea engine's own 3-session floor), so there is no trade inside the 1-day window to score."
+    next: "Replay with the engine floor lifted to 0 to 2 sessions, then score net R by days left."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -1515,10 +1515,19 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: DUE_STUDY
+    state: STUDIED
     data: exists
-    why: "Option idea level and contract rules (how much of the premium a stop may risk, how near expiry a contract may be)."
-    next: "Study c1: net R by stop risk as a share of premium and by days to expiry on the system backtest; deeper levels grid in the replay study."
+    why: "Studied in T-4336 c1."
+    study:
+      id: "T-4336 c1"
+      verdict: "KEPT"
+      record: "core/backtest/studies/results/t4336_calibration_sweep.json"
+      span: "select 2018-01-01..2021-12-31 (985 sessions), confirm 2022-01-04..2024-08-23 (649 sessions); holdout not read"
+      n: 49484
+      metric: "mean net R of the trades a tighter floor removes, and removed minus kept, session-cluster bootstrap, Holm over 12 candidates"
+      range: "floors of 4, 5, 7 and 10 weekday sessions to expiry, stock options (311 F&O stocks, MODELLED premium); current 3 kept"
+      date: "2026-11-21"
+      note: "Studied, no better value found, current 3 kept. Tighter floors looked better on the selection span (removed minus kept -0.11 to -0.26 R, p 0.007 and below) but the effect did not come back on 2022-2024 (-0.04 to +0.02 R, p 0.43 to 0.66): not stable across the spans."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Re-score after the next roll week (17-20 Nov 2026) with the tape study; ask your developer or assistant to make the change.'
@@ -1940,10 +1949,20 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: DUE_STUDY
+    state: STUDIED
     data: exists
-    why: "Option idea level and contract rules (how much of the premium a stop may risk, how near expiry a contract may be)."
-    next: "Study c1: net R by stop risk as a share of premium and by days to expiry on the system backtest; deeper levels grid in the replay study."
+    why: "Studied in T-4336 c1."
+    next: "Pre-register a replication of the 22.5 and 20 caps on the forward sessions after 17 Nov 2026 (or the pinned holdout, logged)."
+    study:
+      id: "T-4336 c1"
+      verdict: "KEPT"
+      record: "core/backtest/studies/results/t4336_calibration_sweep.json"
+      span: "select 2018-01-01..2021-12-31 (985 sessions), confirm 2022-01-04..2024-08-23 (649 sessions); holdout not read"
+      n: 49484
+      metric: "mean net R of the trades a tighter cap removes, and removed minus kept, session-cluster bootstrap, Holm over 12 candidates"
+      range: "caps 30, 25, 22.5, 20 percent of the premium, stock options only (311 F&O stocks, MODELLED premium); current 35 kept"
+      date: "2026-11-21"
+      note: "Studied, no better value found by the pre-registered rule, current 35 kept: the loosest candidate passing selection (30) was not worse than the kept trades on the later span. Descriptive lead for a replication, not a proposal: caps of 22.5 and 20 removed trades worse than the kept ones in both spans (selection -0.21 and -0.23 R, later span -0.13 and -0.11 R, p 0.003); the family loses on the whole (-0.2 R)."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Ask your developer or assistant to make the change.'
@@ -1964,9 +1983,9 @@ settings:
   calibration:
     class: MARKET
     state: DUE_STUDY
-    data: exists
-    why: "Option idea level and contract rules (how much of the premium a stop may risk, how near expiry a contract may be)."
-    next: "Study c1: net R by stop risk as a share of premium and by days to expiry on the system backtest; deeper levels grid in the replay study."
+    data: partial
+    why: "Contract month floor of the intraday option ideas. The stock-option part is studied (T-4336 c1: floors 4 to 10 not stably better than 3, current kept); index options are not in the backtest family tested."
+    next: "Index option family on the replay (index expansion lane) with the same walk-forward, once it has enough sessions."
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Re-score after the next roll week (17-20 Nov 2026) with both months taped; ask your developer or assistant to make the change.'
@@ -3959,10 +3978,19 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: SAFETY
-    state: DUE_STUDY
+    state: STUDIED
     data: exists
-    why: "Owner limits of the dry-run order path (drawdown halt, open lots, order caps). A limit is not fitted; its effect is what it would have stopped."
-    next: "Replay the limits on the backtest trade stream (study c3): trades and rupees stopped at 1 to 5 open lots and 5 to 20 percent drawdown halt."
+    why: "Effect measured in T-4336 c3."
+    study:
+      id: "T-4336 c3"
+      verdict: "EFFECT_MEASURED"
+      record: "core/backtest/studies/results/t4336_calibration_sweep.json"
+      span: "development span 2018-01-01..2024-08-23 (1,635 sessions); holdout not read"
+      n: 33569
+      metric: "trades allowed, net rupees and drawdown of the backtest trades replayed in entry order against each limit, one lot, capital Rs 1,00,000"
+      range: "open lots 1, 2, 3, 5, none; drawdown halt 5, 10, 20 percent, none; entry orders a day 10, 20, 40, none"
+      date: "2026-11-21"
+      note: "Effect, not a fit: at 2 open lots the limits allow 16 percent of the backtest's 33,569 trades (84 percent are skipped, almost all by the lot cap); the drawdown halt skips another 5 percent of them and halted 145 sessions; the 20-a-day order cap never binds at 2 lots. The family loses on the whole, so every limit shows a smaller loss; read the share allowed, not the rupees."
   enforcement: ENFORCED
   enforcement_evidence: 'core/trades/risk_engine.py build_limits / assess and core/trades/order_rate.py plan, run for every order by trades/dry_run_book.run_session (Guard controls); core/trades/tests/test_t4130_stage0_controls.py. Dry run only: nothing is ever sent.'
   decided_by: ARCHITECT
