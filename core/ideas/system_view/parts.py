@@ -85,9 +85,10 @@ def loopback_json(app: Any, path: str) -> Callable[[], Awaitable[Any]]:
 
 def server_json(path: str, http_get: Callable | None = None) -> Callable[[], Awaitable[Any]]:
     from ideas import ops_board
+    from ideas.server_address import broker_base_url
 
     async def read() -> Any:
-        code, body = await (http_get or ops_board._http_get)(f"{ops_board.broker_url()}{path}", {}, SERVER_TIMEOUT_S)
+        code, body = await (http_get or ops_board._http_get)(f"{broker_base_url()}{path}", {}, SERVER_TIMEOUT_S)
         if code != 200 or body is None:
             raise RuntimeError(f"the MarketMind server answered HTTP {code}")
         return body
