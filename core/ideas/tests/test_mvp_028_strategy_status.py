@@ -182,13 +182,13 @@ def test_every_scenario_shows_its_switch_maturity_version_and_config_hash(store)
     for r in rows.values():
         assert r["version"] >= 1 and len(r["config_hash"]) == 12 and r["problem"] is None
     assert rows["B1"]["enabled"] and rows["B1"]["maturity"] == "Approved" and rows["B1"]["engine"] == "Live rule"
-    assert rows["R1"]["enabled"] and rows["R1"]["maturity"] == "Experimental" and not rows["B2"]["enabled"]
+    assert rows["R1"]["enabled"] and rows["R1"]["maturity"] == "Experimental" and rows["B2"]["enabled"] and not rows["T1"]["enabled"]
     assert rows["T1"]["engine"] == "Transition policy"
     assert body["scenarios"]["baseline"]["matches"]
     groups = {g["maturity"]: g for g in body["maturity"]["groups"]}
     assert {x["id"] for x in groups["Approved"]["scenarios"]} == {"B1", "R"} and groups["Approved"]["on"] == 2
-    # owner 16 Nov 2026: D, S1, S2A and S3 are on as well as the test's R1
-    assert groups["Experimental"]["on"] == 5 and groups["Shadow-validated"]["scenarios"] == []
+    # owner 16 Nov 2026: D, S1, S2A and S3 are on as well as the test's R1; T-4333 (21 Nov): B2, S2B, B3, R2 and R3 are on as paper only
+    assert groups["Experimental"]["on"] == 10 and groups["Shadow-validated"]["scenarios"] == []
 
 
 def test_the_regime_and_its_last_change_come_from_the_lanes_own_reads(store):

@@ -91,8 +91,9 @@ def _good(c, now, age_s=1.0):
 
 
 class Lane:
-    def __init__(self, store, params, candles=BREAK_UP, answer=_good, broken_bars=False):
+    def __init__(self, store, params, candles=BREAK_UP, answer=_good, broken_bars=False, paper=frozenset()):
         self.store, self.params, self.candles, self.answer, self.broken = store, params, candles, answer, broken_bars
+        self.paper = paper
         self.reads: list = []
         self.ticks = itertools.count()
 
@@ -116,7 +117,7 @@ class Lane:
                         bars=bars, quote_reader=quotes, watchlist=lambda day: None, prev_levels=lambda d, r: {},
                         signals=signals, clock=lambda: at + timedelta(seconds=lag_s),
                         monotonic=lambda: next(self.ticks) * 0.01, recorder=record.StoreRecorder(self.store),
-                        mine=my_strategies.Settings())
+                        mine=my_strategies.Settings(), paper_families=lambda: self.paper)
         return asyncio.run(runner.run_bar_close(at, deps))
 
 
@@ -217,6 +218,28 @@ def test_priority_takes_the_close_and_the_budget_caps_the_session(store, monkeyp
     by = {r.family: r for r in out}
     assert by["SCENARIO_B3"].state == "ALERTED"
     assert by["SCENARIO_R2"].state == "REFUSED" and by["SCENARIO_R2"].check["failed_check"] == "scenario_priority"
+
+
+def test_a_paper_only_scenario_never_takes_the_close_from_a_live_one(store, monkeypatch):
+    """T-4333 (owner 21 Nov 2026: the switched-off scenarios go on paper): B3 (priority 30) outranks R2 (35) and took NIFTY CE above. Once B3's family
+    is paper only the live R2 keeps the close: a paper-only scenario is judged after every live one. Old code: B3 took it and R2 was refused."""
+    monkeypatch.setattr(regime_state, "environment", _env("sideways"))
+    out = Lane(store, _params(("R2", "B3")), paper=frozenset({"SCENARIO_B3"})).run(65)
+    by = {r.family: r for r in out}
+    assert by["SCENARIO_R2"].state == "ALERTED"
+    assert by["SCENARIO_B3"].state == "REFUSED" and by["SCENARIO_B3"].check["failed_check"] == "scenario_priority"
+
+
+def test_a_paper_only_scenario_is_recorded_and_scored_but_never_alerted(store, monkeypatch):
+    """T-4333: SCENARIO_R2 on the owner's paper-only list qualifies and is decided like a live one, but the inbox stays empty and the lane log says
+    paper (the same mark the baseline's paper-only families get). Old code: the scenario path never read the list, so it alerted."""
+    monkeypatch.setattr(regime_state, "environment", _env("sideways"))
+    (result,) = Lane(store, _params(("R2",)), paper=frozenset({"SCENARIO_R2"})).run(65)
+    assert result.family == "SCENARIO_R2" and result.state != "ALERTED"
+    (inbox,) = _inbox(store)
+    assert "Paper: this rule is being measured before it alerts" in inbox["message"], "the row is the paper row: labelled, no alert"
+    (row,) = _log(store)
+    assert row["family"] == "SCENARIO_R2" and row["failed_check"] == "paper" and row["facts"]["audit"]["scenario"]["id"] == "R2"
 
 
 def _earlier_alert(store, root: str, side: str, family: str = "SCENARIO_R2") -> None:

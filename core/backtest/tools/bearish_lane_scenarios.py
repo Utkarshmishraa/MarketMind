@@ -163,14 +163,16 @@ def vix_ok(vix: dict | None, day: date) -> bool:
     return len(before) == VIX_SESSIONS and before[-1] <= median(before)
 
 
-def walk(candles: list, i: int, entry: float, stop: float, minutes: int) -> tuple[int, float, str]:
-    """(exit candle, exit price, outcome) of a short from candle ``i``'s close: the stop (at the open when a candle opened beyond it), the
-    first close at or after ``minutes`` from the entry, else the session's last close."""
+def walk(candles: list, i: int, entry: float, stop: float, minutes: int, side: int = -1) -> tuple[int, float, str]:
+    """(exit candle, exit price, outcome) of a trade from candle ``i``'s close (``side`` -1 a short, +1 a long; T-4333 shares the walk): the stop
+    (at the open when a candle opened beyond it), the first close at or after ``minutes`` from the entry, else the session's last close."""
     due = candles[i].at + STEP + timedelta(minutes=minutes)
     for j in range(i + 1, len(candles)):
         c = candles[j]
-        if c.high >= stop:
+        if side < 0 and c.high >= stop:
             return j, max(stop, c.open), "STOP"
+        if side > 0 and c.low <= stop:
+            return j, min(stop, c.open), "STOP"
         if c.at + STEP >= due:
             return j, c.close, "TIME"
     return len(candles) - 1, candles[-1].close, "CLOSE"
