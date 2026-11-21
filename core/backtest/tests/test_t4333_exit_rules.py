@@ -216,3 +216,17 @@ def test_the_correction_holm_and_the_bonferroni_over_the_cells():
     for p in v["picks"]:
         if p["confirmation_p_above_zero"] is not None:
             assert p["confirmation_p_above_zero_bonferroni"] == pytest.approx(min(1.0, p["confirmation_p_above_zero"] * 5))
+
+
+def test_a_finished_cell_is_kept_on_its_own_and_combine_gives_the_verdict_over_every_saved_cell(tmp_path):
+    a = es.analyse_cell("CELL_A", _trades(60, 60, 0.8), NO_COST, seed=1, reps=200)
+    b = es.analyse_cell("CELL_B", _trades(60, 60, 0.0, seed=4), NO_COST, seed=1, reps=200)
+    es.save_cell(tmp_path, a, {"rows": 120, "built": 120}, {"n": 120})
+    es.save_cell(tmp_path, b, {"rows": 120, "built": 120}, {"n": 120})
+    es.save_cell(None, a, {}, {})                                              # no folder: nothing written, no error
+    body = es.combine(tmp_path)
+    assert [c["cell"] for c in body["cells"]] == ["CELL_A", "CELL_B"] and body["tries"] == 2 * 40
+    assert set(body["capture"]) == {"CELL_A", "CELL_B"} and "ABOVE" not in body["label"]
+    assert next(p for p in body["picks"] if p["cell"] == "CELL_A")["pick"] is not None
+    import json
+    assert json.dumps(es.clean(body), allow_nan=False)                        # strict JSON: no NaN

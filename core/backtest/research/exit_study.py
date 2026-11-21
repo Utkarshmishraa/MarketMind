@@ -46,11 +46,11 @@ REPS = 2000
 SEED = 20261121
 PREREG = Path(__file__).resolve().parents[1] / "studies" / "t4333_exit_study_preregistration.json"
 CELLS = {   # name -> (family, sides)
-    "44EMA|CE": ("INTRADAY_44EMA_PULLBACK", ("CE",)), "44EMA|PE": ("INTRADAY_44EMA_PULLBACK", ("PE",)),
+    "44EMA_CE": ("INTRADAY_44EMA_PULLBACK", ("CE",)), "44EMA_PE": ("INTRADAY_44EMA_PULLBACK", ("PE",)),
     "NIFTY_ORB60": ("TRIAL_NIFTY_ORB60", ("CE", "PE")), "BANKNIFTY_ST30": ("TRIAL_BANKNIFTY_ST30", ("CE", "PE")),
     "NIFTY_GAPDOWN_GO": ("TRIAL_NIFTY_GAPDOWN_GO", ("PE",)),
 }
-SAMPLED = ("44EMA|CE", "44EMA|PE")
+SAMPLED = ("44EMA_CE", "44EMA_PE")
 MY_CELLS = {"MY_DEMA_10_20_15_BREAKDOWN": "dema-10-20-15-breakdown", "MY_EMA_9_20_30_BREAKOUT": "ema-9-20-30-breakout",
             "MY_EMA_9_20_45_BREAKOUT": "ema-9-20-45-breakout"}   # the live My strategy rows paper-only since 19 Nov: frozen signals on the underlying
 MY_SYMBOLS = 40   # stocks drawn (seeded) beside NIFTY 50 and NIFTY BANK, whole symbols, for the My strategy cells
@@ -69,7 +69,7 @@ def read_rows(root: Path, sample: int, seed: int) -> dict[str, list[dict]]:
                 continue
             fam = r.get("family")
             if fam == "INTRADAY_44EMA_PULLBACK":
-                cells[f"44EMA|{r['side']}"].append(r)
+                cells[f"44EMA_{r['side']}"].append(r)
             elif fam in wanted and r["side"] in CELLS[wanted[fam]][1]:
                 cells[wanted[fam]].append(r)
     rng = random.Random(seed)
@@ -211,7 +211,7 @@ def clean(o):
     return None if isinstance(o, float) and not math.isfinite(o) else o
 
 
-def my_cell_trades(name: str, key: str, data, costs: dict, sample: int, seed: int, log=print) -> tuple[list[xr.Trade], dict]:
+def my_cell_trades(name: str, key: str, data, costs: dict, sample: int, seed: int, log=print, n_stocks: int = MY_SYMBOLS) -> tuple[list[xr.Trade], dict]:
     """The frozen signals of one live My strategy row over a seeded draw of whole symbols (development sessions only: ``development_input``
     refuses any bar at or past the holdout start) as Trades on the underlying; one futures round trip as the cost."""
     from backtest import research_rules as rr
@@ -225,7 +225,7 @@ def my_cell_trades(name: str, key: str, data, costs: dict, sample: int, seed: in
     indexes = [s for s in symbols if s in ("NIFTY 50", "NIFTY BANK")]
     stocks = [s for s in symbols if s not in indexes]
     random.Random(seed).shuffle(stocks)
-    chosen = indexes + stocks[:MY_SYMBOLS]
+    chosen = indexes + stocks[:n_stocks]
     trades: list[xr.Trade] = []
     memo: dict = {}
     for symbol in chosen:
@@ -246,7 +246,28 @@ def my_cell_trades(name: str, key: str, data, costs: dict, sample: int, seed: in
     return trades, {"rows": len(trades), "built": len(trades), "symbols": len(chosen), "skipped": {}}
 
 
-def run(root: Path, sample: int = 6000, seed: int = SEED, only: list[str] | None = None, log=print) -> dict:
+def save_cell(cells_dir: Path | None, cell: dict, capture: dict, check: dict) -> None:
+    """One analysed cell kept on its own the moment it is done (a long run never loses a finished cell)."""
+    if cells_dir is None:
+        return
+    Path(cells_dir).mkdir(parents=True, exist_ok=True)
+    (Path(cells_dir) / f"{cell['cell']}.json").write_text(json.dumps(clean({"cell": cell, "capture": capture, "baseline_check": check}), allow_nan=False),
+                                                         encoding="utf-8")
+
+
+def combine(cells_dir: Path, seed: int = SEED) -> dict:
+    """The study's verdict over every saved cell: the walk-forward picks, the correction over every counted try (all cells together)."""
+    saved = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(Path(cells_dir).glob("*.json"))]
+    cells = [x["cell"] for x in saved]
+    verdict = pick_and_correct(cells)
+    return {"label": xr.LABEL + " · modelled premium paths (an upper bound) · sessions from 2024-04-25 never read", "ticket": TICKET,
+            "windows": {"selection_to": SELECTION_END, "confirmation": [CONFIRM_FROM, CONFIRM_TO]}, "seed": seed, "reps": REPS, "variants": len(xr.GRID),
+            "cells": cells, "capture": {x["cell"]["cell"]: x["capture"] for x in saved}, "baseline_check": {x["cell"]["cell"]: x["baseline_check"] for x in saved},
+            **verdict}
+
+
+def run(root: Path, sample: int = 6000, seed: int = SEED, only: list[str] | None = None, log=print, cells_dir: Path | None = None,
+        my_symbols: int = MY_SYMBOLS) -> dict:
     from backtest.core import engine, load_config
     from backtest.core.data import Cache
     from backtest.research import exit_paths
@@ -265,17 +286,21 @@ def run(root: Path, sample: int = 6000, seed: int = SEED, only: list[str] | None
         checks[name] = xc.baseline_check(trades, cost)
         log(f"{name}: captured {info['built']} paths, baseline check {checks[name]}")
         cells.append(analyse_cell(name, trades, cost, seed))
+        save_cell(cells_dir, cells[-1], captured[name], checks[name])
     mine = [n for n in MY_CELLS if only is None or n in only]
     if mine:
         from backtest import research_rules as rr
         data = rr.Data.load(Path(root))
         for name in mine:
-            trades, info = my_cell_trades(name, MY_CELLS[name], data, None, sample, seed, log)
+            trades, info = my_cell_trades(name, MY_CELLS[name], data, None, sample, seed, log, my_symbols)
             captured[name] = info
             cellcost = xc.futures_cost
             checks[name] = xc.baseline_check(trades, cellcost)
             log(f"{name}: {info['built']} signals on {info['symbols']} symbols, baseline check {checks[name]}")
             cells.append(analyse_cell(name, trades, cellcost, seed))
+            save_cell(cells_dir, cells[-1], captured[name], checks[name])
+    if cells_dir is not None and only is not None:
+        return {"cells_saved": [c["cell"] for c in cells], "dir": str(cells_dir)}   # a partial run: ``combine`` reads every saved cell
     verdict = pick_and_correct(cells)
     return {"label": xr.LABEL + " · modelled premium paths (an upper bound) · sessions from 2024-04-25 never read", "ticket": TICKET,
             "windows": {"selection_to": SELECTION_END, "confirmation": [CONFIRM_FROM, CONFIRM_TO]}, "seed": seed, "reps": REPS,
@@ -299,6 +324,11 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process en
     r.add_argument("--sample", type=int, default=6000)
     r.add_argument("--seed", type=int, default=SEED)
     r.add_argument("--only", nargs="*")
+    r.add_argument("--cells-dir", type=Path, help="keep each finished cell here; with --only the run stops after its cells (combine reads them all)")
+    r.add_argument("--my-symbols", type=int, default=MY_SYMBOLS, help="stocks drawn beside the two indexes for each My strategy cell")
+    c = sub.add_parser("combine")
+    c.add_argument("--cells-dir", type=Path, required=True)
+    c.add_argument("--out", type=Path, required=True)
     g = sub.add_parser("register")
     g.add_argument("--evaluated-at", required=True)
     g.add_argument("--path", type=Path)
@@ -306,9 +336,19 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process en
     if a.cmd == "register":
         print(f"registered {register(a.evaluated_at, a.path)} tries")
         return 0
-    body = run(a.root, a.sample, a.seed, a.only)
+    if a.cmd == "combine":
+        body = clean(combine(a.cells_dir))
+        a.out.parent.mkdir(parents=True, exist_ok=True)
+        a.out.write_text(json.dumps(body, indent=1, allow_nan=False), encoding="utf-8")
+        print(json.dumps({k: body[k] for k in ("counts", "picks", "tries")}, indent=1))
+        return 0
+    body = run(a.root, a.sample, a.seed, a.only, cells_dir=a.cells_dir, my_symbols=a.my_symbols)
+    if "cells_saved" in body:   # a partial run: the cells are on disk, ``combine`` gives the verdict
+        print(json.dumps(body))
+        return 0
     a.out.parent.mkdir(parents=True, exist_ok=True)
     body = clean(body)
+    a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(json.dumps(body, indent=1, allow_nan=False), encoding="utf-8")
     print(json.dumps({k: body[k] for k in ("counts", "picks", "tries")}, indent=1))
     return 0
