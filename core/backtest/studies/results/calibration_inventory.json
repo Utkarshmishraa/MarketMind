@@ -8,22 +8,23 @@
   "decides": 65,
   "by_class": {
    "MARKET": 118,
-   "OPERATIONAL": 29,
+   "OPERATIONAL": 30,
    "SAFETY": 13,
-   "SOURCE": 14
+   "SOURCE": 13
   },
   "by_state": {
    "AWAITING_EDGE_STUDY": 35,
-   "DUE_STUDY": 45,
+   "DUE_STUDY": 39,
    "EFFECT_DOCUMENTED": 5,
-   "NEEDS_DATA": 46,
-   "OPERATIONAL": 29,
-   "SOURCED": 1,
-   "SOURCE_DUE": 13
+   "NEEDS_DATA": 48,
+   "OPERATIONAL": 30,
+   "SOURCED": 3,
+   "SOURCE_DUE": 10,
+   "STUDIED": 4
   },
-  "still_open": 139,
-  "still_open_decides": 57,
-  "closed": 35
+  "still_open": 132,
+  "still_open_decides": 53,
+  "closed": 42
  },
  "rows": [
   {
@@ -162,7 +163,7 @@
    "id": "ops.family_ladder",
    "group": "ops",
    "class": "MARKET",
-   "state": "DUE_STUDY",
+   "state": "STUDIED",
    "status": "UNCALIBRATED",
    "risk_class": "TRADING_RULE",
    "decides": true,
@@ -173,11 +174,11 @@
     "core/ideas/family_ladder.py"
    ],
    "meaning": "When a certified and approved idea family is demoted to paper because its forward paper results fell (CUSUM on session R). Research setting: it only tightens; promotion stays your click.",
-   "why": "The demotion rule of a falling family (CUSUM on session R). Thresholds were tuned on simulated noise only.",
-   "next": "Study c2: in-control false-alarm length and detection delay of a -0.2 R shift on the 44 EMA family's session R, grid of h and k.",
+   "why": "Studied in T-4336 c2: the effect of the CUSUM settings on the real session noise.",
+   "next": "Owner's choice of the trade-off if he wants fewer false holds (h 9: 7.7 and 3.5 percent false, 60 and 72 percent detected); the table is in the study record.",
    "data": "exists",
-   "study_verdict": null,
-   "study_record": null
+   "study_verdict": "EFFECT_MEASURED",
+   "study_record": "core/backtest/studies/results/t4336_family_ladder_cusum.json"
   },
   {
    "id": "limits.last_entry_time",
@@ -196,7 +197,7 @@
     "core/ideas/ideas/levels.py"
    ],
    "meaning": "The last time a new option entry is allowed (IST): when the index spot freezes for the closing auction (session-schedule anchor INDEX.close, resolved per day). At or after it the idea gate blocks approval unless you write a reason; a value that cannot be resolved blocks too (fails closed).",
-   "why": "The value is the index closing-auction start, a session anchor from the exchange schedule. Cited: SEBI circular of 15 Oct 2026 (CAS review, para 4.2), 15:30 from 7 Dec 2026. NSE issued its own circulars on 6 Nov 2026 (write-ups say CAS 15:30-15:40, index derivatives to 15:45); the archive did not answer on 21 Nov, so the NSE text is not yet cited. The effect of the cut is measured in study c1 (entry hour).",
+   "why": "The value is the index closing-auction start, a session anchor from the exchange schedule (SEBI circular of 15 Oct 2026, para 4.2: 15:30 from 7 Dec 2026). NSE issued its own circulars on 6 Nov 2026 (write-ups: CAS 15:30-15:40, index derivatives to 15:45); the NSE archive did not answer on 21 Nov, so the NSE text is not yet cited. Effect measured (T-4336 c1, stock options, MODELLED): entries at or after 14:00 were better than earlier ones (removed minus kept +0.05 R, p 0.004 selection and 0.044 later), so an earlier cut-off would cost, not save.",
    "next": "Open the NSE circulars of 6 Nov 2026 (CMTR / FAOP series) and cite them; check the schedule era's index derivative close against them.",
    "data": "exists",
    "study_verdict": null,
@@ -361,7 +362,7 @@
    "id": "rules.min_risk_reward",
    "group": "rules",
    "class": "MARKET",
-   "state": "DUE_STUDY",
+   "state": "NEEDS_DATA",
    "status": "UNVALIDATED",
    "risk_class": "TRADING_RULE",
    "decides": false,
@@ -374,9 +375,9 @@
     "core/ideas/ideas/plain_facts.py"
    ],
    "meaning": "Reward:risk on the entry.rr_basis target, shown on every card. T-362: displayed, not a gate (idea_gate.non_blocking_checks); valid levels (stop < entry < targets) decide approval.",
-   "why": "Floor of the displayed reward to risk (advisory). Its worth is whether trades with a higher planned ratio net more after costs.",
-   "next": "Study c1: net R by planned reward:risk on the system backtest, select 2018-2021, confirm 2022 on.",
-   "data": "exists",
+   "why": "Cannot be studied on the stored backtest: the planned reward to risk of the stored ideas is 0.46 to 1.12 (the stock family sits at 1.0, the stock ideas at about 0.5), so the 1.5 floor is above 99 percent of them and has no sample. Advisory, never blocks.",
+   "next": "Replay ideas with wider targets (reward:risk 1.0 to 3.0) and score net R by planned ratio; only then can 1.5 be placed.",
+   "data": "not_recorded",
    "study_verdict": null,
    "study_record": null
   },
@@ -499,7 +500,7 @@
    "id": "rules.min_days_to_expiry_option",
    "group": "rules",
    "class": "MARKET",
-   "state": "DUE_STUDY",
+   "state": "NEEDS_DATA",
    "status": "UNCALIBRATED",
    "risk_class": "TRADING_RULE",
    "decides": true,
@@ -512,9 +513,9 @@
     "core/backtest/core/multileg.py"
    ],
    "meaning": "Calendar days from the approval date to the contract expiry; fewer, or an expired contract, and the card cannot be approved (T-362 expiry check, not overridable). Only the expired-contract fail is a fact; the 1-day margin is a house CONVENTION (T-878): no primary source and not calibrated, changed o",
-   "why": "Option idea level and contract rules (how much of the premium a stop may risk, how near expiry a contract may be).",
-   "next": "Study c1: net R by stop risk as a share of premium and by days to expiry on the system backtest; deeper levels grid in the replay study.",
-   "data": "exists",
+   "why": "The risk gate's one-day expiry check never binds in the backtest: every stored trade enters at least 3 sessions before expiry (the idea engine's own 3-session floor), so there is no trade inside the 1-day window to score.",
+   "next": "Replay with the engine floor lifted to 0 to 2 sessions, then score net R by days left.",
+   "data": "not_recorded",
    "study_verdict": null,
    "study_record": null
   },
@@ -745,7 +746,7 @@
    "id": "rules.option_levels_stock_min_sessions_to_expiry",
    "group": "rules",
    "class": "MARKET",
-   "state": "DUE_STUDY",
+   "state": "STUDIED",
    "status": "UNCALIBRATED",
    "risk_class": "TRADING_RULE",
    "decides": true,
@@ -756,11 +757,11 @@
     "core/ideas/ideas/option_levels.py"
    ],
    "meaning": "A stock-option card names the nearest monthly expiry that still has at least this many NSE trading sessions to go (entry day not counted, expiry day counted, holidays excluded), otherwise the next month. 3 = the current month on E-4 and E-3, the next month from E-2. A card whose contract is inside t",
-   "why": "Option idea level and contract rules (how much of the premium a stop may risk, how near expiry a contract may be).",
-   "next": "Study c1: net R by stop risk as a share of premium and by days to expiry on the system backtest; deeper levels grid in the replay study.",
+   "why": "Studied in T-4336 c1.",
+   "next": null,
    "data": "exists",
-   "study_verdict": null,
-   "study_record": null
+   "study_verdict": "KEPT",
+   "study_record": "core/backtest/studies/results/t4336_calibration_sweep.json"
   },
   {
    "id": "rules.market_now",
@@ -944,7 +945,7 @@
    "id": "rules.option_max_risk_pct",
    "group": "rules",
    "class": "MARKET",
-   "state": "DUE_STUDY",
+   "state": "STUDIED",
    "status": "UNCALIBRATED",
    "risk_class": "TRADING_RULE",
    "decides": true,
@@ -955,11 +956,11 @@
     "core/ideas/ideas/options.py"
    ],
    "meaning": "The plan stop of an option alert never risks more than this share of the premium (options.premium_levels). When the underlying invalidation maps to a stop further below entry, the alert is still made: the card names the chart stop and the share of the premium it would risk, and shows the capped stop",
-   "why": "Option idea level and contract rules (how much of the premium a stop may risk, how near expiry a contract may be).",
-   "next": "Study c1: net R by stop risk as a share of premium and by days to expiry on the system backtest; deeper levels grid in the replay study.",
+   "why": "Studied in T-4336 c1.",
+   "next": "Pre-register a replication of the 22.5 and 20 caps on the forward sessions after 17 Nov 2026 (or the pinned holdout, logged).",
    "data": "exists",
-   "study_verdict": null,
-   "study_record": null
+   "study_verdict": "KEPT",
+   "study_record": "core/backtest/studies/results/t4336_calibration_sweep.json"
   },
   {
    "id": "rules.intraday_option_min_sessions_to_expiry",
@@ -978,9 +979,9 @@
     "core/backtest/tools/fetch_watch_band.py"
    ],
    "meaning": "An intraday option card (opening-range break) names the nearest expiry that still has at least this many NSE trading sessions to go (entry day not counted, expiry day counted, holidays excluded), otherwise the next one: 3 = the current month on E-4 and E-3, the next month from E-2, the same floor an",
-   "why": "Option idea level and contract rules (how much of the premium a stop may risk, how near expiry a contract may be).",
-   "next": "Study c1: net R by stop risk as a share of premium and by days to expiry on the system backtest; deeper levels grid in the replay study.",
-   "data": "exists",
+   "why": "Contract month floor of the intraday option ideas. The stock-option part is studied (T-4336 c1: floors 4 to 10 not stably better than 3, current kept); index options are not in the backtest family tested.",
+   "next": "Index option family on the replay (index expansion lane) with the same walk-forward, once it has enough sessions.",
+   "data": "partial",
    "study_verdict": null,
    "study_record": null
   },
@@ -1187,7 +1188,7 @@
    "id": "rules.strategy_library",
    "group": "rules",
    "class": "SOURCE",
-   "state": "SOURCE_DUE",
+   "state": "SOURCED",
    "status": "UNVALIDATED",
    "risk_class": "TRADING_RULE",
    "decides": false,
@@ -1200,8 +1201,8 @@
     "core/option_charges.py"
    ],
    "meaning": "Published strategy classes (PROVEN, UNPROVEN, DISABLED), their parameters and the regimes they are eligible in.",
-   "why": "The library maps idea families to published strategy classes; the citations were never re-verified (citation_verified false).",
-   "next": "Verify each citation (DOI, title, year) against Crossref and set citation_verified per entry.",
+   "why": "Re-read on 21 Nov 2026 against Crossref (record: core/backtest/studies/results/t4336_strategy_citations_crossref.json): all 15 journal references of the five strategy classes were found with the same authors, year, journal and volume (for example Moskowitz, Ooi and Pedersen 2012, J Financial Economics 104, DOI 10.1016/j.jfineco.2011.11.003; Brock, Lakonishok and LeBaron 1992, J Finance 47). Four items are books or a preprint and cannot be journal-checked: Faith 2007, Connors and Alvarez 2008, Crabel 1990 (practitioner books) and Zarattini, Barbon and Aziz 2024 (SSRN); they stay labelled practitioner. The literature is a prior only; each family still needs its own certification on Indian data.",
+   "next": null,
    "data": "exists",
    "study_verdict": null,
    "study_record": null
@@ -1566,7 +1567,7 @@
    "id": "trades.pre_trade",
    "group": "rules",
    "class": "SAFETY",
-   "state": "DUE_STUDY",
+   "state": "STUDIED",
    "status": "UNCALIBRATED",
    "risk_class": "TRADING_RULE",
    "decides": true,
@@ -1578,11 +1579,11 @@
     "core/trades/risk_engine.py"
    ],
    "meaning": "The limits the dry-run order recorder judges every would-be order by, beside the capital scenario of config/paper_capital.yaml (1 lakh to start): the risk kill switch, the drawdown halt (percent of capital below the simulated peak), the most lots open at once, MarketMind's own order caps per minute ",
-   "why": "Owner limits of the dry-run order path (drawdown halt, open lots, order caps). A limit is not fitted; its effect is what it would have stopped.",
-   "next": "Replay the limits on the backtest trade stream (study c3): trades and rupees stopped at 1 to 5 open lots and 5 to 20 percent drawdown halt.",
+   "why": "Effect measured in T-4336 c3.",
+   "next": null,
    "data": "exists",
-   "study_verdict": null,
-   "study_record": null
+   "study_verdict": "EFFECT_MEASURED",
+   "study_record": "core/backtest/studies/results/t4336_calibration_sweep.json"
   },
   {
    "id": "data.history_stream_tail",
@@ -2205,9 +2206,9 @@
   {
    "id": "rules.strategy_families",
    "group": "rules",
-   "class": "SOURCE",
-   "state": "SOURCE_DUE",
-   "status": "UNVALIDATED",
+   "class": "OPERATIONAL",
+   "state": "OPERATIONAL",
+   "status": "OWNER_CHOICE",
    "risk_class": "TRADING_RULE",
    "decides": false,
    "value": "6 keys",
@@ -2219,9 +2220,9 @@
     "core/ideas/backtest_summary.py"
    ],
    "meaning": "Maps each idea family to a strategy class, its proof status and direction filters.",
-   "why": "The library maps idea families to published strategy classes; the citations were never re-verified (citation_verified false).",
-   "next": "Verify each citation (DOI, title, year) against Crossref and set citation_verified per entry.",
-   "data": "exists",
+   "why": null,
+   "next": null,
+   "data": null,
    "study_verdict": null,
    "study_record": null
   },
@@ -2601,8 +2602,8 @@
    "reads": null,
    "named_in": [
     "core/backtest/tools/strategy_matrix_study.py",
-    "core/backtest/tools/owner_pattern_study.py",
-    "core/backtest/tools/ema_cross_study.py"
+    "core/backtest/tools/calibration_sweep.py",
+    "core/backtest/tools/owner_pattern_study.py"
    ],
    "meaning": "The composite score that ranks breakout / breakdown candidates (momentum, proximity, relative volume, market alignment, reward:risk, liquidity, compression), its weights, the minimum reward:risk (empty = risk.yaml entry.min_risk_reward) and whether it blocks a pick. Unknown components contribute 0.",
    "why": "Picks: how near a pick must be, the weights of selection and the regime context. Ranking inputs.",
@@ -2674,7 +2675,7 @@
    "id": "rules.option_guide_model",
    "group": "rules",
    "class": "SOURCE",
-   "state": "SOURCE_DUE",
+   "state": "SOURCED",
    "status": "UNCALIBRATED",
    "risk_class": "DISPLAY",
    "decides": false,
@@ -2687,8 +2688,8 @@
     "ai/src/aiad/intelligence/overnight_report.py"
    ],
    "meaning": "Risk-free rate for the Black-Scholes Greeks and the IV range outside which the chain IV is treated as missing (Greeks then show n/a). Information only.",
-   "why": "risk_free_rate 0.0552 is an RBI value (open mismatch T-1255) and the IV sanity range is a design bound.",
-   "next": "Cite the RBI 91-day treasury bill cut-off or the policy repo rate with retrieved date, and settle the mismatch.",
+   "why": "risk_free_rate 0.0552 sits 2 basis points above the RBI policy repo rate of 5.50 percent (Monetary Policy Committee minutes of 5-7 Oct 2026, published 21 Oct 2026: https://www.rbi.org.in/SCRIPTs/BS_PressReleaseDisplay.aspx?prid=63839, retrieved 2026-11-21), the level a 91-day treasury bill yields near; the volatility range 5 to 80 percent is a design sanity bound with no market claim. The open mismatch note T-1255 is settled by this reading.",
+   "next": null,
    "data": "exists",
    "study_verdict": null,
    "study_record": null
@@ -3064,8 +3065,8 @@
     "core/trades/scenario.py"
    ],
    "meaning": "T-3527. The continuous dividend yield the strategy math engine (shared.contracts.strategy_math) uses in Black-Scholes-Merton when a strategy is priced off the spot (off a same-expiry future the carry is the risk-free rate: Black-76). 0 = no dividend modelled.",
-   "why": "A published number exists (NSE Indices publishes each index's dividend yield); the value 0 is a simplification no source sets.",
-   "next": "Cite the NSE Indices factsheet yield per index and decide whether the model uses it; the Greek effect of 0 versus about 1.3 percent is small and is shown in the study note.",
+   "why": "A published number exists (NSE Indices publishes each index's dividend yield at month end); the value 0 is a simplification no source sets. On 21 Nov 2026 only third-party figures of about 1.3 to 1.8 percent for NIFTY 50 could be read; the NSE factsheet did not load.",
+   "next": "Read the NIFTY 50 dividend yield in niftyindices.com/Index_Dashboard (month-end PDF), cite it with the retrieved date, and decide whether the model uses it; the effect on the Greeks of 0 versus about 1.5 percent is small.",
    "data": "exists",
    "study_verdict": null,
    "study_record": null

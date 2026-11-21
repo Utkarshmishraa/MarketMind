@@ -360,8 +360,9 @@ def main(argv: list[str] | None = None) -> int:
     print(json.dumps({s: v["verdict"] for s, v in result["c1"]["verdicts"].items()}))
     print(path)
     if args.register:
-        day = args.evaluated_at or date.today().isoformat()
-        print("registered", trial_ledger.register(ledger_rows(result["c1"], day, result["prereg_sha256"][:12])))
+        if not args.evaluated_at:
+            ap.error("--register needs --evaluated-at YYYY-MM-DD (the study's own date, never a wall clock)")
+        print("registered", trial_ledger.register(ledger_rows(result["c1"], args.evaluated_at, result["prereg_sha256"][:12])))
     return 0
 
 

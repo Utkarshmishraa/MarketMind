@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 from ideas import family_ladder as fl
+from shared.contracts.cusum import cusum_breach
 from shared.contracts.risk_rules import load_config as risk_config
 from ideas.tests.test_backtest_gate import LIBRARY, bundle, codes, verdict
 from backtest.core import gate_store
@@ -17,7 +18,7 @@ APPROVED_AT = "2026-06-30T12:00:00+00:00"
 
 
 def _first_alarm(series):
-    out = fl.cusum_breach(series, CFG["drift_r"], CFG["cusum_h"], CFG["min_sessions"])
+    out = cusum_breach(series, CFG["drift_r"], CFG["cusum_h"], CFG["min_sessions"])
     return out["index"] + 1 if out["breached"] else None
 
 
@@ -39,7 +40,7 @@ def test_a_minus_0_2_r_drift_demotes_within_about_30_sessions():
 
 def test_a_positive_edge_is_never_demoted_and_too_few_sessions_never_decide():
     assert all(_first_alarm(_noise(k, 0.2, 120)) is None for k in range(100))
-    assert fl.cusum_breach([-5.0] * (CFG["min_sessions"] - 1), CFG["drift_r"], CFG["cusum_h"],
+    assert cusum_breach([-5.0] * (CFG["min_sessions"] - 1), CFG["drift_r"], CFG["cusum_h"],
                            CFG["min_sessions"])["breached"] is False
 
 

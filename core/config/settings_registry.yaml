@@ -349,10 +349,20 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: MARKET
-    state: DUE_STUDY
+    state: STUDIED
     data: exists
-    why: "The demotion rule of a falling family (CUSUM on session R). Thresholds were tuned on simulated noise only."
-    next: "Study c2: in-control false-alarm length and detection delay of a -0.2 R shift on the 44 EMA family's session R, grid of h and k."
+    why: "Studied in T-4336 c2: the effect of the CUSUM settings on the real session noise."
+    next: "Owner's choice of the trade-off if he wants fewer false holds (h 9: 7.7 and 3.5 percent false, 60 and 72 percent detected); the table is in the study record."
+    study:
+      id: "T-4336 c2"
+      verdict: "EFFECT_MEASURED"
+      record: "core/backtest/studies/results/t4336_family_ladder_cusum.json"
+      span: "session results of the 44 EMA backtest family, select 2018-01-01..2021-12-31 (985 sessions), confirm 2022-01-04..2024-08-23 (649 sessions); holdout not read"
+      n: 1634
+      metric: "false-demotion rate over 60 break-even sessions and detection rate and delay of a -0.2 R family within 30 sessions, 4,000 block-bootstrap runs per cell"
+      range: "cusum_h 3, 4, 5, 7, 9, 12 times drift_r 0.1, 0.2, 0.3 (18 cells, 10 sessions minimum); current h 7, drift 0.2 kept"
+      date: "2026-11-21"
+      note: "No change proposed. At the real session noise (residual sd 0.37 and 0.31 R, not the 0.3 R simulated) the current cell falsely demotes a break-even family 17.2 percent of the time over 60 sessions on the selection span and 10.7 percent on the confirmation span (the setting's comment says about 5 percent), and catches a -0.2 R family within 30 sessions in 76.8 and 85.2 percent (median delay 17 and 15 sessions). No cell meets both pre-registered targets (false demotion at most 10 percent, detection at least 70 percent) on both spans: the nearest, h 9 and drift 0.2, detects only 60.4 percent on the selection span. The current cell sits on the trade-off frontier; a demotion only holds the family (the owner's approval stays), so the owner chooses where on the frontier to sit."
   enforcement: ENFORCED
   enforcement_evidence: ideas/family_ladder.py writes the demotion; ideas/ideas/backtest_gate.py holds DEMOTED.
   decided_by: ARCHITECT
@@ -2845,10 +2855,9 @@ settings:
   status: UNVALIDATED
   calibration:
     class: SOURCE
-    state: SOURCE_DUE
+    state: SOURCED
     data: exists
-    why: "The library maps idea families to published strategy classes; the citations were never re-verified (citation_verified false)."
-    next: "Verify each citation (DOI, title, year) against Crossref and set citation_verified per entry."
+    why: "Re-read on 21 Nov 2026 against Crossref (record: core/backtest/studies/results/t4336_strategy_citations_crossref.json): all 15 journal references of the five strategy classes were found with the same authors, year, journal and volume (for example Moskowitz, Ooi and Pedersen 2012, J Financial Economics 104, DOI 10.1016/j.jfineco.2011.11.003; Brock, Lakonishok and LeBaron 1992, J Finance 47). Four items are books or a preprint and cannot be journal-checked: Faith 2007, Connors and Alvarez 2008, Crabel 1990 (practitioner books) and Zarattini, Barbon and Aziz 2024 (SSRN); they stay labelled practitioner. The literature is a prior only; each family still needs its own certification on Indian data."
   enforcement: ADVISORY
   enforcement_evidence: Strategy class labels and status text read for evidence cards; blocks nothing.
   decided_by: ARCHITECT
@@ -9582,13 +9591,11 @@ settings:
   unit: block
   range: see keys
   risk_class: TRADING_RULE
-  status: UNVALIDATED
+  status: OWNER_CHOICE
+  choice: "Calibration inventory (21 Nov 2026): which published strategy class each idea family is read as, for the evidence line and the picks display. A labelling map: the evidence status of each family comes from its own backtest and certification, never from this map, and it gates nothing (the gate it feeds is advisory)."
   calibration:
-    class: SOURCE
-    state: SOURCE_DUE
-    data: exists
-    why: "The library maps idea families to published strategy classes; the citations were never re-verified (citation_verified false)."
-    next: "Verify each citation (DOI, title, year) against Crossref and set citation_verified per entry."
+    class: OPERATIONAL
+    state: OPERATIONAL
   enforcement: ADVISORY
   enforcement_evidence: Family labels and status for evidence and picks display; the gate they feed is advisory.
   decided_by: ARCHITECT
@@ -11012,10 +11019,9 @@ settings:
   status: UNCALIBRATED
   calibration:
     class: SOURCE
-    state: SOURCE_DUE
+    state: SOURCED
     data: exists
-    why: "risk_free_rate 0.0552 is an RBI value (open mismatch T-1255) and the IV sanity range is a design bound."
-    next: "Cite the RBI 91-day treasury bill cut-off or the policy repo rate with retrieved date, and settle the mismatch."
+    why: "risk_free_rate 0.0552 sits 2 basis points above the RBI policy repo rate of 5.50 percent (Monetary Policy Committee minutes of 5-7 Oct 2026, published 21 Oct 2026: https://www.rbi.org.in/SCRIPTs/BS_PressReleaseDisplay.aspx?prid=63839, retrieved 2026-11-21), the level a 91-day treasury bill yields near; the volatility range 5 to 80 percent is a design sanity bound with no market claim. The open mismatch note T-1255 is settled by this reading."
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -12125,8 +12131,8 @@ settings:
     class: SOURCE
     state: SOURCE_DUE
     data: exists
-    why: "A published number exists (NSE Indices publishes each index's dividend yield); the value 0 is a simplification no source sets."
-    next: "Cite the NSE Indices factsheet yield per index and decide whether the model uses it; the Greek effect of 0 versus about 1.3 percent is small and is shown in the study note."
+    why: "A published number exists (NSE Indices publishes each index's dividend yield at month end); the value 0 is a simplification no source sets. On 21 Nov 2026 only third-party figures of about 1.3 to 1.8 percent for NIFTY 50 could be read; the NSE factsheet did not load."
+    next: "Read the NIFTY 50 dividend yield in niftyindices.com/Index_Dashboard (month-end PDF), cite it with the retrieved date, and decide whether the model uses it; the effect on the Greeks of 0 versus about 1.5 percent is small."
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/shared/contracts/strategy_math.py load_config; a modelled value and Greek on information-only strategy figures; nothing is gated.'
   decided_by: ARCHITECT
