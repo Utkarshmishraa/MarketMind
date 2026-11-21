@@ -37,6 +37,7 @@ from typing import Any, Callable
 import numpy as np
 from shared.observability.step_timing import StepTimer
 from shared.contracts import market_data_client
+from shared.contracts.kite_session import response_session_expired   # T-763: Kite's 401/403 or the gateway's TOKEN_EXPIRED
 from src.services.chart_stream_tail import DEFAULT_READER, StreamReader, StreamTail, read_stream_tail
 
 from src.services import wilder_indicators as wi
@@ -184,23 +185,6 @@ def keep_tail_state(base: str, symbol: str, interval: str, **fields) -> None:
             os.replace(tmp, path)
         except OSError as exc:
             _log.warning("chart_tail_state_not_kept error=%s", exc)
-
-
-# Copy of shared/contracts/kite_session.py::response_session_expired (the server is standalone and does not import the
-# shared package). tests/test_chart_history_service.py asserts both copies agree; change both (T-763).
-def response_session_expired(response: Any) -> bool:
-    """True when a failed response means the Kite session must be renewed: Kite's 401/403, or the shared Insight
-    gateway's HTTP 503 with body status TOKEN_EXPIRED."""
-    code = getattr(response, "status_code", None)
-    if code in (401, 403):
-        return True
-    if not code or code == 200:
-        return False
-    try:
-        body = response.json()
-    except Exception:  # noqa: BLE001 - a non-JSON body cannot carry the gateway's status field
-        return False
-    return isinstance(body, dict) and body.get("status") == "TOKEN_EXPIRED"
 
 
 class KiteHistoryError(RuntimeError):
