@@ -205,11 +205,13 @@ def test_execution_facts_and_lesson_of_the_iex_like_exit(world):
     assert exit_["liquidity"]["day_lots"] == 13 and exit_["liquidity"]["band"] == "THIN"
     assert [(a["status"], a["placed_at"], a["price"]) for a in exit_["cancelled_attempts"]] == [
         ("CANCELLED", kite_time("12:04:10"), 2.08)]
-    assert ex["lesson"] == ("Your sell sat ₹0.06 above the best buyer in a contract that traded 13 lots all day; "
+    assert ex["lesson"] == ("Your sell sat ₹0.06 above the best buyer; "
                             "it waited 58 s. It followed 1 cancelled attempt; 3 min 46 s from the first placement "
                             "to the fill.")
-    assert ex["entry_lesson"] == ("Your buy sat ₹0.14 below the best seller in a contract that traded 13 lots all day; "
+    assert ex["entry_lesson"] == ("Your buy sat ₹0.14 below the best seller; "
                                   "it waited 3 min 37 s.")
+    # owner 21 Nov 2026: the contract's volume is said once, in units and in lots of its own lot size
+    assert ex["volume"] == "The contract traded 56,550 units (13 lots of 4,350) all day. That is thin (under 100 lots)."
     for word in ("should", "recommend", "buy this", "sell this", "must "):
         assert word not in (ex["lesson"] + ex["entry_lesson"]).lower()
     summary = body["execution_summary"]

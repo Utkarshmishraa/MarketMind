@@ -24,26 +24,38 @@ function Line({item, now}) {
   </li>;
 }
 
+/** Owner 21 Nov 2026 (a BANKNIFTY trade file beside the changes of NIFTY and BANKNIFTY positions): with a trade selected
+ *  its own lines come first under its name, the rest under "Other positions in your book". {own, others}. */
+export function splitByTrade(items, focus) {
+  const own = focus?.positionId ? items.filter(i => i.subject?.position_id === focus.positionId) : [];
+  return {own, others: items.filter(i => !own.includes(i))};
+}
+
 /** The card's body for one answer (pure: tests render it with a fixed answer and clock). */
-export function WhatChangedBody({data, error = '', now = Date.now(), tier = null}) {
+export function WhatChangedBody({data, error = '', now = Date.now(), tier = null, focus = null}) {
   if (error) return <p className="ui-state" data-tone="act" data-testid="changes-unreadable">What changed is not read: {error}</p>;
   if (!data) return <p className="ui-state" role="status" aria-busy="true">Reading what changed…</p>;
   const pinned = data.pinned || [], folded = data.folded || [];
   if (!pinned.length && !folded.length) {
     return <p className="ui-state" data-testid="changes-empty">{tier === 'position' ? 'Nothing has changed for your positions yet.' : data.note}</p>;
   }
+  const mine = focus ? splitByTrade([...pinned, ...folded], focus) : null;
+  const first = mine ? mine.own : pinned;
+  const rest = mine ? mine.others : folded;
   return <div data-testid="changes">
     {data.last_session && data.session ? <p className="ui-state" data-testid="changes-last-session">Last session, {dayWords(data.session)}</p> : null}
-    <ul aria-label="What changed">{pinned.map(i => <Line key={i.id} item={i} now={now} />)}</ul>
-    {folded.length ? <details data-testid="changes-folded"><summary>{folded.length} more</summary>
-      <ul aria-label="More changes">{folded.map(i => <Line key={i.id} item={i} now={now} />)}</ul></details> : null}
+    {focus ? <p className="ui-state" data-testid="changes-own-heading"><b>{first.length ? `This trade: ${focus.name}` : `Nothing changed on ${focus.name} itself.`}</b></p> : null}
+    {first.length ? <ul aria-label="What changed">{first.map(i => <Line key={i.id} item={i} now={now} />)}</ul> : null}
+    {focus && rest.length ? <p className="ui-state" data-testid="changes-others-heading"><b>Other positions in your book</b></p> : null}
+    {rest.length ? <details data-testid="changes-folded" open={Boolean(focus)}><summary>{rest.length} {focus ? 'on other positions' : 'more'}</summary>
+      <ul aria-label="More changes">{rest.map(i => <Line key={i.id} item={i} now={now} />)}</ul></details> : null}
     <p className="ui-state"><small>{data.note}</small></p>
   </div>;
 }
 
 /** The card: its own read (the owner's screens only), polled in session and slowly off-market. */
-export default function WhatChanged({now, tier = null}) {
+export default function WhatChanged({now, tier = null, focus = null}) {
   const read = useLiveQuery({key: ['orchestrator', CHANGES_PATH, tier || 'all'], url: `${ideasBaseUrl()}${changesPath(tier)}`,
     intervalMs: POLL_MS, market: true});
-  return <WhatChangedBody data={read.data} error={read.error} now={now} tier={tier} />;
+  return <WhatChangedBody data={read.data} error={read.error} now={now} tier={tier} focus={focus} />;
 }

@@ -616,23 +616,95 @@ def closed_r(pos: dict, net: float | None) -> dict:
             "risk_per_unit": per_unit, "trade_risk": trade_risk}
 
 
-def exit_slip(pos: dict, event_types, quantity, trade_risk) -> dict | None:
-    """How far a closed leg's exit went past the stop in force (only after a stop event): points, rupees and the share
-    of the trade's OWN risk (T-887: no R against a personal 1R). None when the exit was not past the stop."""
+STOP_LAG = timedelta(seconds=120)   # a stop alert is raised on a poll: the exit fill can be a little ahead of it
+FIRST_FILL_GAP = timedelta(minutes=2)
+
+
+def first_fill_entry(pos: dict) -> dict:
+    """Owner 21 Nov 2026 (BANKNIFTY NOV 63200 CE: "In 14:53, held 19 min" beside a buy that filled at 10:23): a leg the
+    Tracker first SAW (``opened_at_basis`` FIRST_SEEN_BY_TRACKER: it started late) is entered when its own first OPEN
+    fill says, once the fills journal holds that fill and it is more than two minutes before the first sight. The
+    returned copy has that fill's time as ``opened_at`` (basis FIRST_FILL) and keeps the first sight as ``tracked_from``;
+    a carried leg, one already on a first fill, or one whose journal has no earlier fill is returned unchanged."""
+    if pos.get("opened_at_basis") != "FIRST_SEEN_BY_TRACKER" or pos.get("carried") or pos.get("carried_into"):
+        return pos
+    seen = _parse(pos.get("opened_at"))
+    times = [_parse(r.get("time")) for r in pos.get("fill_list") or []
+             if isinstance(r, dict) and r.get("effect") == "OPEN" and not r.get("carried") and r.get("time")]
+    first = min((t for t in times if t), default=None)
+    if seen is None or first is None or first > seen - FIRST_FILL_GAP:
+        return pos
+    return {**pos, "opened_at": _iso(first), "opened_at_basis": "FIRST_FILL", "tracked_from": pos.get("opened_at")}
+
+
+def _stop_hits(events) -> list[dict]:
+    """The stop-hit events of a leg, oldest first, as {at, level}: ``events`` are view rows (type, at, level), stored
+    payloads (event_type, event_timestamp) or bare type names (no time, no level)."""
+    hits = []
+    for e in events or []:
+        row = {} if isinstance(e, str) else (e or {})
+        kind = e if isinstance(e, str) else str(row.get("type") or row.get("event_type") or "")
+        if kind not in STOP_HIT_KINDS:
+            continue
+        when = row.get("at") or row.get("event_timestamp")
+        hits.append({"at": _parse(when) if when else None, "level": parse_number(row.get("level"))})
+    return sorted(hits, key=lambda h: h["at"] or datetime.min.replace(tzinfo=timezone.utc))
+
+
+def exit_slip(pos: dict, events, trade_risk) -> dict | None:
+    """How far the fills that CLOSED a stopped leg went past the stop that was in force when they filled: points,
+    rupees and the share of the trade's OWN risk (T-887: no R against a personal 1R). None when no stop was hit or no
+    closing fill was past its stop.
+    Owner 21 Nov 2026 (BANKNIFTY NOV 63200 CE: "Exit 1044.28 was 398.57 beyond the stop 1442.85", a Rs 23,914 slip): the
+    leg's average exit mixed a deliberate profit sale of half (650) with the final stop exit (1438.55). Only closing
+    fills at or after a stop-hit event are judged (quantity-weighted), each against the level of the latest stop hit
+    before it, never the whole trade's average and never a stop set after an earlier sale. Without event times the
+    final order's fills are judged against the stop in force; without exit fills (a close read from the last price)
+    there is nothing honest to judge."""
     sign = 1 if pos.get("side") == "BUY" else -1
-    exit_ = parse_number(pos.get("exit_price"))
+    hits = _stop_hits(events)
     plan = pos.get("user_plan") or {}
-    # T-2031: the core stop in force derives from the stop recorded at entry; when that was not this leg's own, only the
-    # user's own stop can be judged
-    mia_stop = None if entry_stop_problem(pos) else pos.get("current_stop")
-    last_stop = parse_number(mia_stop) if mia_stop is not None else parse_number(plan.get("stop"))
-    if None in (last_stop, exit_, quantity) or sign * (exit_ - last_stop) >= 0 or not STOP_HIT_KINDS & set(event_types):
+    own = entry_stop_problem(pos) is None   # T-2031: levels that were not this leg's own are not judged
+    mia_stop = pos.get("current_stop") if own else None
+    held = parse_number(mia_stop) if mia_stop is not None else parse_number(plan.get("stop"))
+    fills = []
+    for r in pos.get("fill_list") or []:
+        t = _parse(r.get("time")) if isinstance(r, dict) and r.get("time") else None
+        q, p = parse_number((r or {}).get("qty")), parse_number((r or {}).get("price"))
+        if isinstance(r, dict) and r.get("effect") == "CLOSE" and None not in (t, q, p) and q > 0:
+            fills.append((t, q, p))
+    if not hits or not fills:
         return None
-    slip_rs = round(abs(last_stop - exit_) * quantity, 2)
-    return {"points": round(abs(last_stop - exit_), 2), "rupees": slip_rs, "stop": last_stop,
+    judged = []   # (quantity, price, stop level)
+    if all(h["at"] for h in hits):
+        for t, q, p in fills:
+            before = [h for h in hits if h["at"] <= t + STOP_LAG]
+            if not before:
+                continue   # sold before any stop was hit: a sale of your own, not a stop exit
+            level = before[-1]["level"] if own and before[-1]["level"] is not None else held if before[-1] is hits[-1] else None
+            if level is not None:
+                judged.append((q, p, level))
+    elif held is not None:
+        last = max(t for t, _, _ in fills)
+        judged = [(q, p, held) for t, q, p in fills if t == last]
+    short = [(q, p, lv, q * max(0.0, sign * (lv - p))) for q, p, lv in judged]
+    slip_rs = round(sum(s[3] for s in short), 2)
+    quantity = sum(s[0] for s in short)
+    if not quantity or slip_rs <= 0:
+        return None
+    exit_avg = sum(q * p for q, p, _, _ in short) / quantity
+    stop = sum(q * lv for q, _, lv, _ in short) / quantity
+    points = round(slip_rs / quantity, 2)
+    at_entry = entry_stop_of(pos)[0]
+    trailed = at_entry is None or abs(stop - at_entry) >= 0.005
+    many = len(short) > 1
+    return {"points": points, "rupees": slip_rs, "stop": round(stop, 2), "exit": round(exit_avg, 2), "quantity": quantity,
+            "stop_kind": "TRAILED" if trailed else "AT_ENTRY", "stop_at_entry": at_entry,
             "of_trade_risk": round(slip_rs / trade_risk, 3) if trade_risk else None,
-            "text": f"Exit {exit_:g} was {abs(last_stop - exit_):.2f} beyond the stop {last_stop:g}: "
-                    f"{_fmt_rupees(slip_rs, signed=False)} slip"
+            "text": f"The closing fill{'s' if many else ''} ({quantity:g} qty, average {exit_avg:,.2f}) "
+                    f"{'were' if many else 'was'} {points:.2f} beyond the {'trailed stop' if trailed else 'stop set at entry'} "
+                    f"{stop:,.2f}" + (f" (the stop at entry was {at_entry:,.2f})" if trailed and at_entry is not None else "")
+                    + f": {_fmt_rupees(slip_rs, signed=False)} slip"
                     + (f" ({slip_rs / trade_risk:.2f} of the trade's risk)" if trade_risk else "")}
 
 
@@ -729,8 +801,13 @@ def closed_rule_review(pos: dict, *, event_types, idea_linked: bool, limits: dic
     elif slip:
         tr = f" = {slip['of_trade_risk']:.2f} trade R" if slip.get("of_trade_risk") is not None else ""
         checks.append({"id": "exitStop", "label": "Exit at or before the stop", "status": "BROKEN", "slip": slip,
-                       "detail": f"exit {_fmt_price(parse_number(pos.get('exit_price')))} was {slip['points']:.2f} pts past the stop "
-                                 f"{_fmt_price(slip['stop'])}: {_fmt_rupees(slip['rupees'], signed=False)}{tr}"})
+                       "detail": f"closing fill {_fmt_price(slip['exit'])} was {slip['points']:.2f} pts past the "
+                                 f"{'trailed ' if slip['stop_kind'] == 'TRAILED' else ''}stop {_fmt_price(slip['stop'])}: "
+                                 f"{_fmt_rupees(slip['rupees'], signed=False)}{tr}"})
+    elif STOP_HIT_KINDS & set(event_types) and not any(isinstance(r, dict) and r.get("effect") == "CLOSE"
+                                                      for r in pos.get("fill_list") or []):
+        checks.append({"id": "exitStop", "label": "Exit at or before the stop", "status": "UNAVAILABLE",
+                       "detail": "the stop was reached but the exit fills were not kept, so the exit cannot be judged"})
     else:
         checks.append({"id": "exitStop", "label": "Exit at or before the stop", "status": "KEPT",
                        "detail": "stop reached; exit not past it" if STOP_HIT_KINDS & set(event_types) else "stop not reached"})

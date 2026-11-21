@@ -28,7 +28,7 @@ from trades.personal_config import (
     SOURCE,
     tracker_schedule,
 )
-from trades.personal_rules import (_iso, _parse, entered_on, exits_today_of, lots_of, OPENED, opened_text, own_leg, set_leg_anchor,
+from trades.personal_rules import (_iso, _parse, entered_on, exits_today_of, first_fill_entry, lots_of, OPENED, opened_text, own_leg, set_leg_anchor,
                                    stop_in_force)
 from shared.contracts.numeric import parse_number
 
@@ -214,6 +214,10 @@ class LegsMixin:
                        entry_value_today=leg.get("entry_value_today"),
                        exit_order_values=leg.get("exit_order_values"), exit_value=leg.get("exit_value"),
                        fill_list=leg.get("fill_list"))
+            # owner 21 Nov 2026: a Tracker that started late first SAW the leg after its entry: once the journal holds
+            # the first fill, the leg is entered on that fill's time (the first sight is kept as ``tracked_from``)
+            adopted = first_fill_entry(pos)
+            pos.update({k: adopted[k] for k in ("opened_at", "opened_at_basis", "tracked_from") if k in adopted})
             if leg.get("fills_source") != fills_basis.STORED_FILLS_SOURCE:   # a rebuild keeps the last read's reason
                 pos["carry_entries_reason"] = leg.get("carry_entries_reason")   # T-2809
             # T-2168: the realised figure a fills read gave for its session, kept apart from `realised` (which a later

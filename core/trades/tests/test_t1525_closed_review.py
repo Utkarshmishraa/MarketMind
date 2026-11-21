@@ -65,10 +65,10 @@ def test_no_stop_is_broken_with_the_reason_and_the_stop_exit_is_not_judged():
 
 
 def test_an_exit_past_the_stop_names_its_cost():
-    slip = {"points": 0.87, "rupees": 65.0, "stop": 96.0, "of_trade_risk": 0.042}
+    slip = {"points": 0.87, "rupees": 65.0, "stop": 96.0, "exit": 95.13, "stop_kind": "AT_ENTRY", "of_trade_risk": 0.042}
     r = _review(_leg(exit_price=95.13), types=["STOP_HIT"], slip=slip)
     ex = _check(r, "exitStop")
-    assert ex["status"] == "BROKEN" and ex["detail"] == "exit 95.13 was 0.87 pts past the stop 96.00: ₹65.00 = 0.04 trade R"
+    assert ex["status"] == "BROKEN" and ex["detail"] == "closing fill 95.13 was 0.87 pts past the stop 96.00: ₹65.00 = 0.04 trade R"
     assert r["learn"] == "Exit past the stop cost ₹65.00 (0.04 trade R): exit with a limit order when the stop is reached."
 
 
