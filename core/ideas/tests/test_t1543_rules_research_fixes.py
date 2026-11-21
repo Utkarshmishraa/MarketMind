@@ -122,8 +122,7 @@ def test_the_jump_limit_is_an_uncalibrated_heuristic_not_an_nse_band():
     doc = validate.candle_quality.__doc__
     assert "beyond any NSE price band" not in doc and "UNCALIBRATED" in doc
     row = ROWS["data.candle_max_jump_pct"]
-    # T-4336 (21 Nov 2026): a data-quality rule that judges the feed, not the market: OWNER_CHOICE, class OPERATIONAL, with its reason
-    assert row["status"] == "OWNER_CHOICE" and row["calibration"]["class"] == "OPERATIONAL" and row["risk_class"] == "OPERATIONS"
+    assert row["status"] == "UNCALIBRATED" and row["risk_class"] == "OPERATIONS"
     assert row["default"] == inspect.signature(validate.candle_quality).parameters["max_jump_pct"].default == 20.0
 
 

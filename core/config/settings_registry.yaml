@@ -1088,11 +1088,13 @@ settings:
   unit: block
   range: deeper_r above 0
   risk_class: TRADING_RULE
-  status: OWNER_CHOICE
-  choice: "Calibration inventory (21 Nov 2026): Notification pacing: how much deeper a held trade must fall before an already reported stop sounds again. It changes how often the owner is told, never what is traded or sized."
+  status: UNCALIBRATED
   calibration:
-    class: OPERATIONAL
-    state: OPERATIONAL
+    class: SAFETY
+    state: NEEDS_DATA
+    data: not_recorded
+    why: "When an already reported stop sounds again on a deeper loss (0.5 R deeper). A notification safety value: silence on a real fall is the risk, so it is more than pacing. First value, no replay evidence."
+    next: "Count re-sounds against the deepening moves in the recorded stop alerts; the notice must never go silent on a real fall."
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -8095,11 +8097,13 @@ settings:
   unit: block
   range: see keys
   risk_class: OPERATIONS
-  status: OWNER_CHOICE
-  choice: "Calibration inventory (21 Nov 2026): The pass mark of an internal data-parity check between two bar sources. It labels a data source, no market claim."
+  status: UNCALIBRATED
   calibration:
-    class: OPERATIONAL
-    state: OPERATIONAL
+    class: MARKET
+    state: DUE_STUDY
+    data: partial
+    why: "A data-parity acceptance bar (within 1 tick for 99.5 percent of bars) between the stream bars and the history bars: it says which bar source the idea engine may trust, so it is a data-quality rule, not a pace. Chosen by the lead before any day was recorded."
+    next: "Read the recorded shadow days' parity distribution and place the bar by walk-forward."
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Ask your developer or assistant; the verdict only informs the owner''s decision on data.option_bars_source and changes nothing by itself.'
@@ -10964,11 +10968,13 @@ settings:
   unit: percent
   range: '> 0'
   risk_class: OPERATIONS
-  status: OWNER_CHOICE
-  choice: "Calibration inventory (21 Nov 2026): A data-quality rule that marks a candle suspect (a jump that is not confirmed by the next bars). It judges the feed, not the market; its measurement on the 4 Nov copy is in the note."
+  status: UNCALIBRATED
   calibration:
-    class: OPERATIONAL
-    state: OPERATIONAL
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "A data-quality rule rather than a price, but it decides which bars every backtest series and the minute archive accept (a bar that jumps and is not confirmed is dropped), so it moves every verdict. Measured once on the 4 Nov copy (jumps beyond 20 percent by how many bars stay at the new level), no pre-registered study."
+    next: "Count flagged bars by jump size (10, 15, 20, 25 percent) against NSE's recorded corporate-action adjustment days (the T-3429 record): how many real splits and bonuses it catches and how many good bars it drops; choose by walk-forward."
   enforcement: ENFORCED
   enforcement_evidence: 'data_quality/validate.py MAX_JUMP_PCT (split_valid and candle_quality default), used by split_valid in backtest/tools/fetch_minute_history.py (minute archive) and backtest/core/data.py valid_candles (every stock / index series the backtest reads, T-2799) for STOCK and INDEX bars.'
   decided_by: ARCHITECT
@@ -10990,11 +10996,13 @@ settings:
   unit: bars
   range: '>= 1'
   risk_class: OPERATIONS
-  status: OWNER_CHOICE
-  choice: "Calibration inventory (21 Nov 2026): A data-quality rule that marks a candle suspect (a jump that is not confirmed by the next bars). It judges the feed, not the market; its measurement on the 4 Nov copy is in the note."
+  status: UNCALIBRATED
   calibration:
-    class: OPERATIONAL
-    state: OPERATIONAL
+    class: MARKET
+    state: DUE_STUDY
+    data: exists
+    why: "A data-quality rule rather than a price: how many bars must stay at a new level before a jump counts as real. It decides which bars every backtest series and the minute archive accept. Measured once on the 4 Nov copy (jumps beyond 20 percent by how many bars stay: 1 bar 601, 2 bars 16 and so on), no pre-registered study."
+    next: "Same study as the jump size: confirm bars 1 to 4 against the corporate-action adjustment days; choose by walk-forward."
   enforcement: ENFORCED
   enforcement_evidence: 'data_quality/validate.py CONFIRM_BARS (split_valid default); the same callers as data.candle_max_jump_pct.'
   decided_by: ARCHITECT
@@ -11703,11 +11711,13 @@ settings:
   unit: weekday numbers
   range: 0-6
   risk_class: DISPLAY
-  status: OWNER_CHOICE
-  choice: "Calibration inventory (21 Nov 2026): The weekdays a GIFT NIFTY session starts on (Monday to Friday). Display and pacing of live reads; holidays come by circular, none is held here."
+  status: UNVALIDATED
   calibration:
-    class: OPERATIONAL
-    state: OPERATIONAL
+    class: SOURCE
+    state: SOURCE_DUE
+    data: exists
+    why: "The weekdays a GIFT NIFTY session starts on (Monday to Friday) are an exchange fact (NSE IX trading days and holidays), not a pace or a display choice; the circulars read on 21 Nov 2026 give hours, not days."
+    next: "Cite the NSE IX trading-days and holiday circular (URL, title, retrieved date)."
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/market_data/gift_nifty.py gift_hours; display and live-read pacing only, never a gate or an order.'
   decided_by: ARCHITECT
@@ -12705,11 +12715,13 @@ settings:
   unit: percent
   range: 0-20
   risk_class: OPERATIONS
-  status: OWNER_CHOICE
-  choice: "Calibration inventory (21 Nov 2026): A rounding tolerance when two reported order-book numbers are compared. Accounting arithmetic, no market claim."
+  status: UNCALIBRATED
   calibration:
-    class: OPERATIONAL
-    state: OPERATIONAL
+    class: MARKET
+    state: NEEDS_DATA
+    data: not_recorded
+    why: "A data-quality tolerance between two reported order-book numbers; to be measured on the first companies' reported books (audit 16 Nov 2026, section 6.3), not an arbitrary rounding."
+    next: "Record reported versus reconciled order books for 20 companies, then set the tolerance from the differences seen."
   enforcement: ADVISORY
   enforcement_evidence: core/fundamentals/backlog.py reconcile; core/fundamentals/tests/test_store_records.py
   decided_by: ARCHITECT
@@ -12978,11 +12990,13 @@ settings:
   unit: minutes
   range: '1-240'
   risk_class: OPERATIONS
-  status: OWNER_CHOICE
-  choice: "Calibration inventory (21 Nov 2026): Freshness and sample-size conventions of the channel watch display (how old a post or quote may be, when a rate is called small). They only label, never decide."
+  status: UNCALIBRATED
   calibration:
-    class: OPERATIONAL
-    state: OPERATIONAL
+    class: SAFETY
+    state: NEEDS_DATA
+    data: partial
+    why: "A freshness limit: a channel post older than this is not new. A fail-closed freshness value like the signal-age limit, not an operational pace."
+    next: "Score the recorded channel posts by arrival delay and the price move after it; then place the limit."
   enforcement: ENFORCED
   enforcement_evidence: 'ai/src/aiad/channel_watch/ingest.py max_post_age_minutes; ai/tests/test_channel_watch_ingest.py'
   decided_by: ARCHITECT
@@ -13043,11 +13057,13 @@ settings:
   unit: seconds
   range: '5-900'
   risk_class: OPERATIONS
-  status: OWNER_CHOICE
-  choice: "Calibration inventory (21 Nov 2026): Freshness and sample-size conventions of the channel watch display (how old a post or quote may be, when a rate is called small). They only label, never decide."
+  status: UNCALIBRATED
   calibration:
-    class: OPERATIONAL
-    state: OPERATIONAL
+    class: SAFETY
+    state: NEEDS_DATA
+    data: partial
+    why: "A freshness limit: a quote older than this is not read as live. A fail-closed freshness value like the approval quote age, not an operational pace."
+    next: "Score the recorded channel evidence cards by quote age and the move after it; then place the limit."
   enforcement: ENFORCED
   enforcement_evidence: 'ai/src/aiad/channel_watch/evidence.py quote_max_age_seconds; ai/tests/test_channel_watch_evidence.py'
   decided_by: ARCHITECT
