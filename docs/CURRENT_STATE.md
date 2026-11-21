@@ -26,7 +26,7 @@
 - 21 Nov 13:33 IST · `fc633500` · collector deployed, check passed · collector at fc633500; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (101):
+**Open P0/P1 tickets** (103):
 
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
 - T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
@@ -36,6 +36,7 @@
 - T-4168 P0 (in review): Collector at its 1 GB memory limit in session on 19 Nov: 20 s stall, false 'silent feed' reconnect, a 24.5 s…
 - T-4209 P0 (in progress): Backtest rebuild once a day or every 2 days when data changes, never on a deploy: fingerprint by what changes…
 - T-4333 P0 (in progress): Edge search program: rank every strategy we have, broad pre-registered search (indicators x timeframes x inde…
+- T-4336 P0 (in progress): Calibrate or source every setting (174 due, 65 decide something): classify, study by backtest, record, nothin…
 - T-3394 P1 (todo): OWNER DECISION next week: separate, switched-off order service for live tests (per-trade owner approval, hard…
 - T-3673 P1 (in progress): FABLE FULL REVIEW + FUTURE ROADMAP: one ticket holding every future requirement (owner 16 Nov)
 - T-3714 P1 (in review): WORKSTREAM A · backtest correctness before any optimisation (owner 16 Nov)
@@ -52,8 +53,7 @@
 - T-3748 P1 (in review): Mood parts from data we hold: option positioning on all 9 indices and F&O stocks, breadth for every index, se…
 - T-3749 P1 (in review): News impact: event classes with their measured past effect, news on the idea and position cards, and an event…
 - T-3750 P1 (in review): Pre-market and after-close briefs on Home and News, scored at the close
-- T-3753 P1 (in review): Owner hand-over: one current runbook page, local development from VS Code on replay data, an architecture wal…
-- … and 76 more (Development page)
+- … and 78 more (Development page)
 
 **Waits on the owner** (9; the Development page's Needs you rule):
 
@@ -67,7 +67,7 @@
 - T-3967 (todo): Kite API list puts 'Orders and trades' and 'Publisher (offsite orders)' under 'Future'
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 
-**In-session checks pending** (76; open tickets whose notes say Monday or in session):
+**In-session checks pending** (77; open tickets whose notes say Monday or in session):
 
 - T-3734 (in review): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
 - T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
@@ -94,7 +94,7 @@
 - T-3870 (in review): Broker reads lose their source while ideas restarts (News watch list) and the Kite gateway shadow fails witho…
 - T-3875 (in progress): Trades calls MIDCPNIFTY stale and cannot value futures while market-data serves the price live
 - T-3879 (in progress): Mood says no GIFT NIFTY was read while every page header shows GIFT Nifty live
-- … and 51 more (Development page)
+- … and 52 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
