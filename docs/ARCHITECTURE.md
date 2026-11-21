@@ -213,7 +213,7 @@ flowchart LR
 - **Index option expiry** settles at 15:30. The cash-market closing auction for F&O stocks runs 15:15-15:35, and
   derivatives trade to 15:40, from 3 Aug 2026 per NSE CMTR/74466 and FAOP/74467 (`543472879:docs/designs/T-360-session-schedule.md`).
 - **ai** reads core's public HTTP API (evidence only, after decisions are final) and never writes trading state.
-- **ai** switches (compose env of the ai service): `AIAD_ANALYSIS_PROVIDERS=local` (Qwen on the owner's Ollama), `AIAD_NEWS_EMBED_BESIDE_MODEL=1`, and since 20 Nov 2026 `AIAD_CHANNEL_WATCH=1` (T-4238: the studied channel's posts arrive from the owner's DOM-only Chrome extension through ideas' token-checked ingest route, only inside the session's watch window; nothing arrives until the extension is paired; no Telegram bot, token or login exists).
+- **ai** switches (compose env of the ai service): `AIAD_ANALYSIS_PROVIDERS=local` (Qwen on the owner's Ollama), `AIAD_NEWS_EMBED_BESIDE_MODEL=1`, the Drishti news run (`AIAD_NEWS_DRISHTI=1`, once a day, credit-guarded with a 700 reserve; fails closed until the key file is mounted), and since 20 Nov 2026 `AIAD_CHANNEL_WATCH=1` (T-4238: the studied channel's posts arrive from the owner's DOM-only Chrome extension through ideas' token-checked ingest route, only inside the session's watch window; nothing arrives until the extension is paired; no Telegram bot, token or login exists).
 
 ## 4. Stores and writers
 One writer per store; only the owner mounts its volume read-write (`tests/ops/architecture/test_store_mounts.py`).
