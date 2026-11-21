@@ -12,7 +12,7 @@ import {dayBridge, sessionOf, unknownToday} from '@/lib/trade-totals';
 import {Word} from './Help';
 import KiteCheck, {kiteCheckWord} from './KiteCheck';
 import {eventName} from '@/lib/personal-trades';
-import {DASH, amount, changePct, heldText, keepText, nowWords, price, qtyText, shortContract, tone, whenText, wordTone} from './trades-words';
+import {DASH, alertName, amount, changePct, heldText, keepText, nowWords, price, qtyText, shortContract, tone, whenText, wordTone} from './trades-words';
 import {RedChips} from './ListExtras';
 import {byRisk, chipCounts, closedListed, copilotLine, distinctTrades, filterRows, nextAction, openPositions, planLine, riskLine} from './trades-extras';
 import styles from './Trades.module.css';
@@ -51,7 +51,7 @@ export function OpenRow({row, now, selected, onSelect}) {
         <Chip key={c.key} tone={c.tone}>{c.text}</Chip>)}</span> : null}
       {copilotLine(row) ? <span className={styles.facts} data-testid="copilot-line" title={copilotLine(row).help}>Co-pilot: <b data-tone={copilotLine(row).tone}>{copilotLine(row).text}</b></span> : null}
       {row.keep ? <span className={styles.facts} data-testid="keep-line">Keep gains: <b>{keepText(row.keep)}</b></span> : null}
-      {row.alert ? <span className={styles.facts} data-testid="alert-line">Last alert <b>{eventName(row.alert.type)}</b> {whenText(row.alert.at, now)}{row.alert.action ? <> · <b data-testid="alert-action">{row.alert.action}</b></> : null}</span> : null}
+      {row.alert ? <span className={styles.facts} data-testid="alert-line">Last alert <b>{alertName(row.alert, eventName(row.alert.type))}</b> {whenText(row.alert.at, now)}{row.alert.action ? <> · <b data-testid="alert-action">{row.alert.action}</b></> : null}</span> : null}
       {row.gift ? <span className={styles.facts} data-testid="gift-leg">GIFT NIFTY read <b>{row.gift.word}</b></span> : null}
     </button>
     {/* owner 10 Nov 2026 (too many ?): the row's lines are in its trade file, each figure's behind its own ? there */}
