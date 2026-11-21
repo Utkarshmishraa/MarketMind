@@ -183,3 +183,31 @@ def test_the_prune_commits_every_chunk_so_the_writer_can_write_between_chunks(op
     with ops.store.connect() as conn:                 # the fold and the delete of each chunk stayed one transaction
         folded = conn.execute("SELECT SUM(events) FROM operational_minutes WHERE event='http_request'").fetchone()[0]
         assert folded == archive.DELETE_CHUNK * 2 + 100
+
+
+# ── the Ideas refresh's outcome-record read (T-3589 / T-4199: 'stamp ideas' 0.04 s on one refresh, 3.1 s on the next) ─────
+
+def test_the_outcome_record_read_hands_python_one_row_for_all_records(tmp_path, monkeypatch):
+    """Measured on a copy of the live paper ledger: this read took 0.04 s alone, 17.7 s beside one busy thread and 87 s beside two
+    (the interpreter turn each fetched row waits for). Packed it is one row, however many outcome records there are."""
+    from ideas import alert_record
+    from ideas.paper_ledger import PaperLedger
+    from ideas.tests.test_t3768_alert_record import _write, rec
+    path = tmp_path / "t-paper-ledger.sqlite3"
+    _write(path, [rec(i) for i in range(1, 41)])
+    delivered = [0]
+
+    def factory(cursor, row):
+        delivered[0] += 1
+        return row
+    real_read = PaperLedger.read
+
+    @contextmanager
+    def counting_read(self, busy_ms=500):
+        with real_read(self, busy_ms) as conn:
+            conn.row_factory = factory
+            yield conn
+    monkeypatch.setattr(PaperLedger, "read", counting_read)
+    rows = alert_record.read_rows(path)
+    assert len(rows) == 40 and rows[0]["family"] and set(rows[0]) == set(alert_record.COLUMNS)
+    assert delivered[0] <= 3, f"{delivered[0]} rows reached Python for 40 records (old: one per record)"
