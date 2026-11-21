@@ -3,7 +3,28 @@
 // last close (there were no fills), and the Open P&L tile (+1.17 L) did not say it is from the entry price beside the day's
 // +47,046. With no order today the words say what the figure is. Old code: the fills wording in both places, no line on Open P&L.
 import {describe, expect, it} from 'vitest';
-import {afterSource, m2mSource, totalsKpis} from '../lib/trade-totals';
+import {afterSource, dayBridge, m2mSource, totalsKpis} from '../lib/trade-totals';
+
+// T-4309 item 2 (live review 20 Nov: three day figures at the top, only the last one explained): one line bridges the two that differ.
+describe('T-4309 item 2 the bridge between the day figures', () => {
+  const today = {net: 41748, after_charges: 42931, m2m: 46750, charges: 3819, is_today: true};
+  it('names both figures, how far apart they are and why', () => {
+    const [line] = dayBridge({state: 'ok', today});
+    expect(line).toMatch(/^Net P&L from entry \+₹41,748 is ₹1,183 less than After charges \+₹42,931: a position carried over/);
+    expect(dayBridge({state: 'ok', today: {...today, net: 50000}})[0]).toMatch(/is ₹7,069 more than After charges/);
+  });
+  it('says nothing when the figures agree, one is not known, or the day is not today', () => {
+    expect(dayBridge({state: 'ok', today: {...today, net: 42931}})).toEqual([]);
+    expect(dayBridge({state: 'ok', today: {...today, after_charges: null}})).toEqual([]);
+    expect(dayBridge({state: 'ok', today: {...today, is_today: false}})).toEqual([]);
+    expect(dayBridge(null)).toEqual([]);
+  });
+  it('under Both each account has its own named line', () => {
+    const lines = dayBridge({state: 'ok', accounts: [{account: {label: 'Account A'}, today}, {account: {label: 'Account B'}, today: {...today, net: 42931}}]});
+    expect(lines).toHaveLength(1);
+    expect(lines[0].startsWith('Account A: Net P&L from entry')).toBe(true);
+  });
+});
 
 describe('T-4309 item 7 day figures with no order today', () => {
   it('a day move worked out with no order today is the open positions\' move, not fills', () => {

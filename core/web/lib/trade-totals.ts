@@ -163,3 +163,23 @@ export function unknownToday(part: Served | null | undefined): string[] {
     return [`${who}${names} not known yet: ${String(why).replace(/\.$/, '')}.`];
   });
 }
+
+/** T-4309 item 2 (live review 20 Nov: "Net P&L from entry +41,748", "Kite M2M +46,750" and "After charges +42,931" at the top with only
+ *  the last one explained): the one-line bridge between the two day figures that differ, on the page. The service's two figures
+ *  are not summed or worked out again here; the line says by how much they differ and why (a position carried over from an earlier
+ *  day counts from its entry price in the first and from the last close in the second). [] when today is not shown, a figure is
+ *  not known, or they agree to the rupee. */
+export function dayBridge(part: Served | null | undefined): string[] {
+  if (!part || part.state === 'unreadable') return [];
+  const blocks: Served[] = Array.isArray(part.accounts) ? part.accounts : [part];
+  const named = blocks.length > 1;
+  return blocks.flatMap((block: Served) => {
+    const today = block.today || {};
+    if (today.is_today === false || !isNum(today.net) || !isNum(today.after_charges)) return [];
+    const gap = today.net - today.after_charges;
+    if (Math.abs(gap) < 1) return [];
+    const who = named && block.account?.label ? `${block.account.label}: ` : '';
+    return [`${who}Net P&L from entry ${kpiMoney(today.net, {sign: true})} is ${kpiMoney(Math.abs(gap))} ${gap > 0 ? 'more' : 'less'} than After charges ${kpiMoney(today.after_charges, {sign: true})}: `
+      + 'a position carried over from an earlier day counts from its entry price in the first and from the last close in the second.'];
+  });
+}
