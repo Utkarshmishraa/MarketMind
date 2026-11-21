@@ -142,7 +142,9 @@ function detailRows(col, inSession) {
 
 /** -> {urgency, lead, facts, detail}: the Collector and coverage card. `inSession`: the market is open now. */
 export function collectorStory(col, {inSession = false} = {}) {
-  const resting = col.word === 'Resting' && !col.coverage;
+  // T-4260: off-session the part never waits for the collector; until its background ask has answered the word is 'Being read'
+  const reading = col.word === 'Being read' && !col.coverage;
+  const resting = (col.word === 'Resting' || reading) && !col.coverage;
   const idx = indexesFact(col.indexes, inSession && !resting, inSession ? null : col.stock_bars?.day);
   const stocks = stocksFact(col, inSession);
   const options = optionsFact(col, inSession);
@@ -152,7 +154,7 @@ export function collectorStory(col, {inSession = false} = {}) {
   if (inSession && col.tone === 'act' && col.text) problems.unshift(isoDaysInWords(col.text));
   let lead, urgency;
   if (resting) {
-    lead = `The collector is resting. ${isoDaysInWords(col.text || '')}`.trim();
+    lead = `${reading ? 'The state of the collector is being read.' : 'The collector is resting.'} ${isoDaysInWords(col.text || '')}`.trim();
     urgency = 'info';
   } else if (problems.length) {
     lead = `${inSession ? 'Not capturing everything we need' : 'The last session is not fully recorded'}: ${problems.join('; ')}.`;
