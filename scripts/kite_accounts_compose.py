@@ -5,10 +5,11 @@ core/config/kite_limits.yaml ``accounts`` registers the Zerodha accounts this ma
 primary account's session is wired in compose.yaml as it always was, and market data, the collector stream and the Kite
 MCP run on it alone (owner 12 Nov 2026: a further account is for TRACKING its trades and positions). Every other
 account ``<id>`` needs one variable, in the broker only (the one service that logs it in and reads its book):
-``SERVER_KITE_ENV_FILE_<ID>`` = its own file beside the primary's in the broker's read-write server-kite folder.
+``SERVER_KITE_ENV_FILE_<ID>`` = its own file in the broker-owned server-state volume.
 
-No new mount and no other service changes: the file sits in a folder the broker already mounts read-write, and no
-other service ever sees it. Only a path is written, never a file's contents. With only the primary account registered
+No new mount and no other service changes: the file sits in the broker-owned server-state volume, and no other service
+ever sees it. This avoids the Windows bind mount used for the primary account's credentials, which cannot grant the
+non-root broker process ownership for Account B's atomic writes. Only a path is written, never a file's contents. With only the primary account registered
 the output is EMPTY and Run-Docker.ps1 adds no file, so the stack is exactly the plain compose file.
 
     python scripts/kite_accounts_compose.py [--out FILE]   (prints, or writes FILE / removes it when empty)
@@ -20,7 +21,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SERVER_KITE_DIR = "/var/lib/mia/server-kite"   # compose.yaml broker: the D: bind (T-946), read-write in the broker only
+SERVER_KITE_DIR = "/opt/mia/server/data"   # compose.yaml broker: the broker-owned server-state volume, read-write in the broker only
 
 
 def other_accounts(path: Path | None = None) -> list[str]:

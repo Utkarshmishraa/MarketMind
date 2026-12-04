@@ -46,7 +46,7 @@ def test_t3313_a_second_account_reaches_the_broker_only(tmp_path):
     body = yaml.safe_load(gen.render(ids))
     assert ids == ["second"] and set(body["services"]) == {"broker"}
     env = body["services"]["broker"]["environment"]
-    assert env == {"SERVER_KITE_ENV_FILE_SECOND": "/var/lib/mia/server-kite/.env.second.local"}
+    assert env == {"SERVER_KITE_ENV_FILE_SECOND": "/opt/mia/server/data/.env.second.local"}
     compose = yaml.safe_load((ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8"))
     broker_mounts = {v["target"]: v for v in compose["services"]["broker"]["volumes"] if isinstance(v, dict)}
     assert not broker_mounts["/var/lib/mia/server-kite"].get("read_only")   # the folder the broker already writes
