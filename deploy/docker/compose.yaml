@@ -337,11 +337,14 @@ services:
         target: /opt/mia/server/data/tickers
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
+      # T-4337: the Kite callback writes this short-lived session atomically. A Windows bind
+      # presents it root-owned to uid 10001, so use a dedicated broker-owned volume; readers below
+      # keep the same path but mount it read-only.
+      - type: volume
+        source: kite-session-state
         target: /var/lib/mia/insight-session
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       # T-1567: read-only (the server only checks the session recorder's log age; jobs owns replay_lab/data)
       - type: volume
         source: replay-data
@@ -467,12 +470,12 @@ services:
         target: /var/lib/mia/kite-limiter
         volume:
           nocopy: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
+      - type: volume
+        source: kite-session-state
         target: /var/lib/mia/insight-session
         read_only: true
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       - type: volume
         source: orchestrator-state
         target: /var/lib/mia/orchestrator
@@ -682,12 +685,12 @@ services:
         target: /var/lib/mia/insight-data
         volume:
           nocopy: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
+      - type: volume
+        source: kite-session-state
         target: /var/lib/mia/insight-session
         read_only: true
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       - type: volume
         source: replay-data
         target: /opt/mia/replay_lab/data
@@ -803,12 +806,12 @@ services:
         target: /var/lib/mia/kite-limiter
         volume:
           nocopy: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
+      - type: volume
+        source: kite-session-state
         target: /var/lib/mia/insight-session
         read_only: true
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       # T-1640: the ideas store, READ-ONLY (the batches read its databases; ideas keeps them open, so their WAL
       # files exist for a read-only reader). Mounted at both paths the code uses (ORCHESTRATOR_DB_PATH and the
       # orchestrator/data default of the research tools). The store's old jobs files are the copy source of store_move.
@@ -1073,6 +1076,9 @@ volumes:
     name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-server-candles
   kite-limiter:
     name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-kite-limiter
+  # T-4337: a single, short-lived Kite token. It is never copied into D:/E: backups.
+  kite-session-state:
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-kite-session-state
   aiad-state:
     name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-aiad-state
   client-cache:

@@ -81,7 +81,7 @@ def test_data_folders_keep_their_names_so_no_data_moves():
     # migration copies each folder into its volume), so the rename still moves no data
     volumes = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["volumes"]
     assert set(volumes) == {"client-cache", "kite-limiter", "server-state", "server-candles", "replay-data",
-                            "orchestrator-state", "tracker-state", "insight-data-state", "aiad-state",
+                            "orchestrator-state", "tracker-state", "insight-data-state", "kite-session-state", "aiad-state",
                             "jobs-state"}   # T-1640: new (a jobs-owned volume, no D: folder to rename)
     sources = set()
     for service in services().values():

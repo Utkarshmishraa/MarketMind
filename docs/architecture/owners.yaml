@@ -661,6 +661,7 @@ store_mounts:
     replay-data: jobs              # replay_lab/data: tapes, history, backtest cache (the jobs service owns backtest)
     server-state: broker
     server-candles: broker
+    kite-session-state: broker  # T-4337: broker atomically writes the short-lived Kite session
     aiad-state: ai
     client-cache: web
     secrets: ops                   # the service token, written by Run-Docker.ps1

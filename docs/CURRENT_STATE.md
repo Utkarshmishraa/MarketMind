@@ -8,22 +8,19 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `2abc2546` | 21 Nov 21:53 IST | deploy/gate of 2abc2546, check passed |
-| broker | `2abc2546` | 21 Nov 21:53 IST | deploy/gate of 2abc2546, check passed |
-| collector | `2abc2546` | 21 Nov 21:54 IST | deploy collector 2abc2546, check passed |
-| ideas | `2abc2546` | 21 Nov 21:53 IST | deploy/gate of 2abc2546, check passed |
-| jobs | `2abc2546` | 21 Nov 21:53 IST | deploy/gate of 2abc2546, check passed |
-| market-data | `2abc2546` | 21 Nov 21:53 IST | deploy/gate of 2abc2546, check passed |
-| trades | `2abc2546` | 21 Nov 21:53 IST | deploy/gate of 2abc2546, check passed |
-| web | `2abc2546` | 21 Nov 21:53 IST | deploy/gate of 2abc2546, check passed |
+| ai | `fec1de95` | 5 Dec 03:30 IST | deploy/gate of fec1de95, check passed |
+| broker | `fec1de95` | 5 Dec 03:30 IST | deploy/gate of fec1de95, check passed |
+| ideas | `fec1de95` | 5 Dec 03:30 IST | deploy/gate of fec1de95, check passed |
+| jobs | `fec1de95` | 5 Dec 03:30 IST | deploy/gate of fec1de95, check passed |
+| market-data | `fec1de95` | 5 Dec 03:30 IST | deploy/gate of fec1de95, check passed |
+| trades | `fec1de95` | 5 Dec 03:30 IST | deploy/gate of fec1de95, check passed |
+| web | `fec1de95` | 5 Dec 03:30 IST | deploy/gate of fec1de95, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 21 Nov 21:54 IST · `2abc2546` · collector deployed, check passed · collector at 2abc2546; no ticket names this commit
-- 21 Nov 21:53 IST · `2abc2546` · deployed, check passed · every service at 2abc2546; no ticket names this commit
-- 21 Nov 20:08 IST · `4a43483c` · collector deployed, check passed · collector at 4a43483c; no ticket names this commit
-- 21 Nov 20:08 IST · `4a43483c` · deployed, check passed · every service at 4a43483c; no ticket names this commit
-- 21 Nov 20:01 IST · `290a74a1` · collector deployed, check passed · collector at 290a74a1; no ticket names this commit
+- 5 Dec 03:30 IST · `fec1de95` · deployed, check passed · every service at fec1de95; no ticket names this commit
+- 5 Dec 03:24 IST · `fec1de95` · deployed, check passed · every service at fec1de95; no ticket names this commit
+- 5 Dec 01:37 IST · `fec1de95` · deployed, check passed · every service at fec1de95; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (103):

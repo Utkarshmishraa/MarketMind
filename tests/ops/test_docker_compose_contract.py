@@ -170,7 +170,7 @@ def test_state_uses_project_local_windows_bind_mounts_and_api_urls_use_service_d
     # T-946 (owner 22 Oct 2026): the live data is in named volumes (one per former D: folder); the bind mounts left are
     # secrets, host-written and hand-edited files. Same container paths as before, so no code changed.
     assert set(config["volumes"]) == {"orchestrator-state", "tracker-state", "insight-data-state", "replay-data",
-                                      "server-state", "server-candles", "kite-limiter", "aiad-state", "client-cache",
+                                      "server-state", "server-candles", "kite-limiter", "kite-session-state", "aiad-state", "client-cache",
                                       "jobs-state"}   # T-1640: the jobs-owned store (no former D: folder)
     mount_targets = {
         name: {mount["target"]: mount for mount in service.get("volumes", [])}
@@ -181,7 +181,7 @@ def test_state_uses_project_local_windows_bind_mounts_and_api_urls_use_service_d
     assert mount_targets["broker"]["/opt/mia/server/data/zerodha"]["source"] == "server-candles"
     for sub in ("config", "tickers"):   # T-1200: the candle folder inside the one data root
         assert mount_targets["broker"][f"/opt/mia/server/data/{sub}"]["source"].endswith(f"/server-candles/{sub}")
-    assert mount_targets["broker"]["/var/lib/mia/insight-session"]["source"].endswith("/insight-session")
+    assert mount_targets["broker"]["/var/lib/mia/insight-session"]["source"] == "kite-session-state"
     assert mount_targets["ideas"]["/var/lib/mia/orchestrator"]["source"] == "orchestrator-state"
     assert mount_targets["trades"]["/var/lib/mia/tracker"]["source"] == "tracker-state"
     assert mount_targets["market-data"]["/var/lib/mia/insight-data"]["source"] == "insight-data-state"
@@ -302,7 +302,7 @@ def test_insight_data_gets_only_a_read_only_kite_session_volume():
                          if mount["target"] == "/var/lib/mia/insight-session")
     insight_mount = next(mount for mount in insight["volumes"]
                          if mount["target"] == "/var/lib/mia/insight-session")
-    assert session_mount["source"].endswith("/insight-session")
+    assert session_mount["type"] == "volume" and session_mount["source"] == "kite-session-state"
     assert insight_mount["source"] == session_mount["source"]
     assert insight_mount["read_only"] is True
     assert server["environment"]["INSIGHT_KITE_SESSION_FILE"] == "/var/lib/mia/insight-session/session.env"
@@ -316,7 +316,7 @@ def test_idea_scanner_can_read_the_shared_session_without_access_to_server_state
     mounts = {mount["target"]: mount for mount in orch["volumes"]}
     assert orch["environment"]["SERVER_KITE_ENV_FILE"] == "/var/lib/mia/insight-session/session.env"
     assert mounts["/var/lib/mia/insight-session"]["read_only"] is True
-    assert mounts["/var/lib/mia/insight-session"]["source"].endswith("/insight-session")
+    assert mounts["/var/lib/mia/insight-session"]["source"] == "kite-session-state"
     assert "/opt/mia/server/data" not in mounts
     assert "kite-egress" in orch["networks"]
 

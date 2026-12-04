@@ -399,7 +399,7 @@ if ($Stack -eq 'dev') {
 # T-946: only the folders compose still bind-mounts (secrets, host-written and hand-edited files); the live data is in
 # the named volumes of deploy/docker/data-volumes.json, prepared by Initialize-MmDataVolumes before 'up'.
 $requiredDataDirs = @(
-    'server-state', 'server-candles\config', 'server-candles\tickers', 'insight-session', 'orchestrator-state\morning-check',
+    'server-state', 'server-candles\config', 'server-candles\tickers', 'orchestrator-state\morning-check',
     'aiad-client', 'archive-outbox', 'secrets', 'telemetry', 'watchdog', 'restart-requests',
     'logs',   # T-3477: the whole-day docker logs: log_copy.py writes them on the host, ideas reads them read-only
     '..\bhavcopy-inbox\fo'   # T-3604/T-3606: the NSE F&O bhavcopy inbox: jobs fetches into it (fo_bhavcopy_fetch) and loads it (fo_eod_load)

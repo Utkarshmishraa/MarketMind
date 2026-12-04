@@ -109,8 +109,13 @@ def test_host_written_folders_stay_binds_laid_over_the_volume():
 
 def test_secrets_are_never_volumes_or_copied():
     for _name, mount in _mounts():
-        if mount["target"] in ("/run/marketmind", "/run/aiad", "/var/lib/mia/insight-session"):
+        if mount["target"] in ("/run/marketmind", "/run/aiad"):
             assert mount["type"] == "bind", mount
+    session = VOLUMES["kite-session-state"]
+    assert session["copy"] is False and session["exclude"] == ["session.env"]
+    for _name, mount in _mounts():
+        if mount["target"] == "/var/lib/mia/insight-session":
+            assert mount["type"] == "volume" and mount["source"] == "kite-session-state"
     tool = _tool()
     for name in (".env.local", "session.env", "client-token", "session_token", "service-token", "telemetry-token", ".kite-env-x.tmp", "a.pem"):
         assert tool.is_secret(name), name
@@ -150,7 +155,7 @@ def test_initialize_refuses_to_start_an_unmigrated_machine_and_sets_owners():
 
 def test_snapshot_reads_the_volumes_and_the_host_written_morning_check():
     action = PS_RUNNER.split("if ($Action -eq 'snapshot')", 1)[1].split("if ($Action -eq 'aiad-token')", 1)[0]
-    assert "Get-MmDataVolumes -Prefix $env:MARKETMIND_NAME_PREFIX" in action
+    assert "Get-MmDataVolumes -Prefix $env:MARKETMIND_NAME_PREFIX | Where-Object { $_.Copy }" in action
     assert '"$($v.Name):/data/$($v.HostDir)"' in action
     assert "orchestrator-state/morning-check:/data/orchestrator-state/morning-check:ro" in action
     assert action.index("$volumeMounts") < action.index("data_backup.snapshot")
