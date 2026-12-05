@@ -202,7 +202,7 @@ describe('T-397 must-fix 3 and 4: Kite expiry, mid-day loss, redirect URL from c
   });
   it('the redirect URL is read from configuration (env first, then mia.conf); not set is NOT CONFIGURED', () => {
     expect(kiteRedirect({ env: { MARKETMIND_KITE_REDIRECT_URL: 'http://localhost:3000/kite-callback' } })).toMatchObject({ url: 'http://localhost:3000/kite-callback', source: 'MARKETMIND_KITE_REDIRECT_URL (environment)' });
-    expect(kiteRedirect({ env: {}, miaConf: 'MARKETMIND_ROLE=live\nMIA_KITE_REDIRECT_URL="http://127.0.0.1:3000/kite-callback"\n' }).url).toBe('http://127.0.0.1:3000/kite-callback');
+    expect(kiteRedirect({ env: {}, miaConf: 'MARKETMIND_ROLE=live\nMARKETMIND_KITE_REDIRECT_URL="http://127.0.0.1:3000/kite-callback"\n' }).url).toBe('http://127.0.0.1:3000/kite-callback');
     expect(kiteRedirect({ env: {}, miaConf: '' })).toMatchObject({ url: null, source: 'not set' });
     expect(kiteRedirect({ env: { MARKETMIND_KITE_REDIRECT_URL: 'javascript:alert(1)' } }).url).toBeNull();
     expect(validRedirect('http://localhost:3000/settings')).toBeNull();
