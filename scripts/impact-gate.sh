@@ -163,8 +163,9 @@ get() { awk -F'\t' -v k="$1" '$1 == k {print $2}' "$W/plan.txt"; }
 if PW_OFF="$(source "$S/scripts/heavy-run.sh" && heavy_playwright_off)"; then
   echo "$PW_OFF"
   if [ -n "$(get PLAYWRIGHT)" ]; then
-    { printf 'SKIPPED\tthe Playwright browser set and its next build (off until %s by the owner decision of 11 Nov 2026)\n' \
-        "$(source "$S/scripts/heavy-run.sh" && heavy__conf PLAYWRIGHT_OFF_UNTIL "")"
+    { printf 'SKIPPED\tthe Playwright browser set and its next build (off until %s inclusive; %s)\n' \
+        "$(source "$S/scripts/heavy-run.sh" && heavy__conf PLAYWRIGHT_OFF_UNTIL "")" \
+        "$(source "$S/scripts/heavy-run.sh" && heavy__conf PLAYWRIGHT_OFF_WHY "the owner's decision")"
       awk -F'\t' -v OFS='\t' '$1 == "PLAYWRIGHT" { $2 = "" } { print }' "$W/plan.txt"; } >"$W/plan.pw" && mv "$W/plan.pw" "$W/plan.txt"
   fi
 fi

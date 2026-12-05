@@ -108,7 +108,9 @@ def test_the_change_impact_gate_drops_the_browser_set_and_its_build_and_says_so(
     lines = out.stdout.splitlines()
     assert lines[0].startswith("[OFF] Playwright browser set: off until")
     assert "PW=[]" in lines and "VIT=ALL" in lines
-    assert any(ln.startswith("FIRST=the Playwright browser set and its next build (off until") for ln in lines)
+    until = _conf("PLAYWRIGHT_OFF_UNTIL") or "2027-01-05"
+    why = _conf("PLAYWRIGHT_OFF_WHY") or "the owner's decision"
+    assert f"FIRST=the Playwright browser set and its next build (off until {until} inclusive; {why})" in lines
 
 
 # The browser set kept by the 17 Nov 2026 duplicate cleanup (9 specs that a Vitest file or a page-wide sweep already
