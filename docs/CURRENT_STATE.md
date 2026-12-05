@@ -20,7 +20,7 @@
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
 - 5 Dec 14:03 IST · `2d5ec916` · collector deployed, check passed · collector at 2d5ec916; no ticket names this commit
-- 5 Dec 14:00 IST · `2d5ec916` · deployed, check passed · T-4346, T-4349, T-4350, T-4351
+- 5 Dec 14:00 IST · `2d5ec916` · deployed, check passed · T-4346
 - 5 Dec 03:30 IST · `fec1de95` · deployed, check passed · every service at fec1de95; no ticket names this commit
 - 5 Dec 03:24 IST · `fec1de95` · deployed, check passed · every service at fec1de95; no ticket names this commit
 - 5 Dec 01:37 IST · `fec1de95` · deployed, check passed · every service at fec1de95; no ticket names this commit
