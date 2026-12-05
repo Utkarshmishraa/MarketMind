@@ -15,7 +15,7 @@ one code-written line naming them. A question about a contract gets the contract
 paths the owner weighs as known facts and risks, choosing neither (trade_desk.ASK_CONTRACT_RULES).
 
 The conversation is kept in ai's own database (``ask_messages``, append-only, deleted after the retention window,
-T-2502: AIAD_ASK_MESSAGES_DAYS, 30 by default), never in the browser: a few earlier
+T-2502: AI_ASK_MESSAGES_DAYS, 30 by default), never in the browser: a few earlier
 turns are sent with a follow-up so "and its news?" knows the subject.
 
 T-3808 (owner 17 Nov: "tell me about target and sl" answered about SBIN): a card about the owner's own open positions

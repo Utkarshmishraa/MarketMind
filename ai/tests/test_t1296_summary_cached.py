@@ -25,7 +25,7 @@ SLOW_SECONDS = 3.0   # a busy GPU probe; the summary must not wait for it
 
 @pytest.fixture
 def svc(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "knowledge.sqlite3"))
+    monkeypatch.setenv("AI_KNOWLEDGE_DB", str(tmp_path / "knowledge.sqlite3"))
     db = tmp_path / "svc.sqlite3"
     c = connect(db)
     migrate(c)

@@ -169,7 +169,7 @@ async def _ai_post(path: str, body: dict, timeout: float) -> dict | None:
     token = client_token()
     if not token:
         return None
-    base = os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/")
+    base = os.getenv("AI_URL", "http://127.0.0.1:8766").strip().rstrip("/")
     async with service_client(timeout) as client:
         r = await client.post(f"{base}{path}", json=body, headers={"Authorization": f"Bearer {token}"})
     return r.json() if r.status_code == 200 else None

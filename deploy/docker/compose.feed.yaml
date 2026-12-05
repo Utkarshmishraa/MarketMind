@@ -28,7 +28,7 @@ services:
         RUN find /src -depth -type d \( -name tests -o -name __pycache__ \) -exec rm -rf {} +
         FROM python:3.11-slim@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535
         ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-        WORKDIR /opt/mia
+        WORKDIR /opt/core
         COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
         COPY requirements/signal-engine.optional.txt /tmp/signal-engine.optional.txt
         # T-1418: requirements before the source, pip downloads in a BuildKit cache mount
@@ -38,11 +38,11 @@ services:
             && python -c "import pyarrow, polars, duckdb, numba" \
             && groupadd --gid 10001 mia \
             && useradd --no-log-init --uid 10001 --gid 10001 --create-home mia \
-            && mkdir -p /var/lib/mia/insight-data /var/lib/mia/insight-session \
-            && chown -R 10001:10001 /var/lib/mia
-        COPY --from=source /src /opt/mia
+            && mkdir -p /var/lib/core/insight-data /var/lib/core/insight-session \
+            && chown -R 10001:10001 /var/lib/core
+        COPY --from=source /src /opt/core
         USER 10001:10001
-        ENV PYTHONPATH=/opt/mia
+        ENV PYTHONPATH=/opt/core
         CMD ["python", "-c", "import time; time.sleep(3600)"]
     command: [python, -m, collector]
     user: "10001:10001"
@@ -57,21 +57,21 @@ services:
     # Docker ran (a crash) is not started again inside the change freeze: it stays an incident (watchdog.collector_crashed).
     restart: "no"
     environment:
-      PYTHONPATH: /opt/mia
+      PYTHONPATH: /opt/core
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONUNBUFFERED: "1"
       MARKETMIND_DOCKER_NETWORK: "1"
-      MIA_LOG_FORMAT: text
-      MIA_KITE_LIMITER_DIR: /var/lib/mia/kite-limiter
+      MM_LOG_FORMAT: text
+      MM_KITE_LIMITER_DIR: /var/lib/core/kite-limiter
       MARKET_TELEMETRY_URL: http://ideas:8001/api/ideas/operations/events
       MARKETMIND_BUILD_SHA: ${MARKETMIND_BUILD_SHA:-}
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
-      SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
-      INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
-      MIA_SIGNAL_DATA_DIR: /opt/mia/replay_lab/data/market_minds
+      SERVER_KITE_ENV_FILE: /var/lib/core/insight-session/session.env
+      INSIGHT_DATA_CACHE: /var/lib/core/insight-data
+      MM_SIGNAL_DATA_DIR: /opt/core/replay_lab/data/market_minds
       INSIGHT_DATA_BASE_URL: http://market-data:8004
       SIGNAL_ENGINE_URL: http://collector:8005
-      MIA_ARCHIVE_OUTBOX: /var/lib/mia/archive-outbox   # T-3028: the Kite archive days + external-drive receipts, read-only
+      MM_ARCHIVE_OUTBOX: /var/lib/core/archive-outbox   # T-3028: the Kite archive days + external-drive receipts, read-only
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
@@ -82,31 +82,31 @@ services:
           create_host_path: true
       - type: volume
         source: kite-limiter
-        target: /var/lib/mia/kite-limiter
+        target: /var/lib/core/kite-limiter
         volume:
           nocopy: true
       - type: volume
         source: replay-data
-        target: /opt/mia/replay_lab/data
+        target: /opt/core/replay_lab/data
         volume:
           nocopy: true
       - type: volume
         source: insight-data-state
-        target: /var/lib/mia/insight-data
+        target: /var/lib/core/insight-data
         read_only: true
         volume:
           nocopy: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
-        target: /var/lib/mia/insight-session
+      - type: volume
+        source: kite-session-state
+        target: /var/lib/core/insight-session
         read_only: true
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       # T-3028 (owner 6 Nov 2026): a tick day older than 5 sessions leaves only with its Kite archive day verified on D:
       # and the external-drive receipt Mirror-Archive.ps1 writes there (shared.contracts.archive_copy), read-only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/archive-outbox
-        target: /var/lib/mia/archive-outbox
+        target: /var/lib/core/archive-outbox
         read_only: true
         bind:
           create_host_path: true
@@ -153,6 +153,9 @@ networks:
 # the app project's named volumes (deploy/docker/data-volumes.json; Run-Docker.ps1 Initialize-MmDataVolumes creates
 # them before the app's first up): the same data, never a copy
 volumes:
+  kite-session-state:
+    external: true
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-kite-session-state
   kite-limiter:
     external: true
     name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-kite-limiter

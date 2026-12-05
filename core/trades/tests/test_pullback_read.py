@@ -260,8 +260,8 @@ def watch(tmp_path, monkeypatch):
     repo.initialize()
     tracker = PersonalTracker(repo)
     tracker.initialize()
-    monkeypatch.setenv("AIAD_URL", "http://ai:8766")
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "test-token")
+    monkeypatch.setenv("AI_URL", "http://ai:8766")
+    monkeypatch.setenv("AI_CLIENT_TOKEN", "test-token")
     w = tracker.pullback
     w.in_session = lambda now: True
     tracker._underlying_fresh = lambda data, now: True

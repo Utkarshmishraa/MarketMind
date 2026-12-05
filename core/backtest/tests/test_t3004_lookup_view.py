@@ -19,7 +19,7 @@ SUMMARY = {"n": 5, "t1_rate": 0.4, "expectancy_rupees": 12.5, "not_a_card_field"
 
 @pytest.fixture
 def root(tmp_path, monkeypatch):
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(tmp_path))
     config = load_config()
     path = lookup.stats_path(config)
     path.parent.mkdir(parents=True, exist_ok=True)

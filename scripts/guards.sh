@@ -12,7 +12,7 @@
 # GUARDS_JOBS (6) pytest processes balanced by earlier runs' per-file seconds, and the sum of the processes' tests must
 # equal the collection's count (a dropped test fails). Ends "GUARDS PASSED <label>" (exit 0) or "GUARDS FAILED <label>"
 # (exit 1); a missing manifest or a manifest entry that matches nothing is exit 2 / a failure, never a silent pass.
-# env: MIA_PY, GUARDS_JOBS, GATE_CACHE (per-file seconds, balancing only), MM_ARCH_DIFF (a branch record to check, T-3267)
+# env: CORE_PY, GUARDS_JOBS, GATE_CACHE (per-file seconds, balancing only), MM_ARCH_DIFF (a branch record to check, T-3267)
 # T-2630: GUARDS_JOBS_FILE=<file> (the change-impact gate sets it): after the collection, the process count is read from
 # that file, which the gate writes once its selection is known (all its processes for a small selection); waited for at
 # most GUARDS_JOBS_WAIT seconds (default 60), then GUARDS_JOBS stays. Only a whole number from 1 to 64 counts.
@@ -107,7 +107,7 @@ if [ -z "$DIR" ] || [ ! -f "$DIR/tests/guards.txt" ]; then
 fi
 DIR="$(cd "$DIR" && pwd)"
 LABEL="${2:-$DIR}"
-MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
+CORE_PY="${CORE_PY:-/opt/marketmind/mia/.venv/bin/python}"
 JOBS="${GUARDS_JOBS:-6}"
 CACHE="${GATE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/marketmind-gate}"
 SHARDS_PY="$DIR/scripts/gate_shards.py"
@@ -123,7 +123,7 @@ started=$(date +%s)
 # that read it was skipped on every run without one. No record handed in = nothing to check (release gate, mm guards).
 # Owner, 12 Nov 2026: before the stamp below, so a reused pass of the tree never answers for this record.
 if [ -n "${MM_ARCH_DIFF:-}" ]; then
-  if ! "$MIA_PY" "$DIR/scripts/arch_docs_check.py" check --record "$MM_ARCH_DIFF" >"$W/arch-docs.log" 2>&1; then
+  if ! "$CORE_PY" "$DIR/scripts/arch_docs_check.py" check --record "$MM_ARCH_DIFF" >"$W/arch-docs.log" 2>&1; then
     cat "$W/arch-docs.log"; echo "GUARDS FAILED $LABEL: architecture docs (scripts/arch_docs_check.py)"; exit 1
   fi
 fi
@@ -138,12 +138,12 @@ if [ -n "$KEY" ] && [ -f "$STAMPS/$KEY" ]; then
 fi
 
 # the one manifest reader (tests/ops/architecture/source_scan.py manifest_entries): files, directories, glob patterns
-mapfile -t entries < <("$MIA_PY" "$DIR/tests/ops/architecture/source_scan.py" guards "$DIR" 2>"$W/manifest.err")
+mapfile -t entries < <("$CORE_PY" "$DIR/tests/ops/architecture/source_scan.py" guards "$DIR" 2>"$W/manifest.err")
 if [ -s "$W/manifest.err" ] || [ "${#entries[@]}" = 0 ]; then
   cat "$W/manifest.err"; echo "[FAIL] tests/guards.txt: a bad entry or no guard listed"; echo "GUARDS FAILED $LABEL: tests/guards.txt"; exit 1
 fi
 
-pyt() { (cd "$DIR" && PYTHONDONTWRITEBYTECODE=1 "$MIA_PY" -m pytest -q -p no:cacheprovider "$@"); }
+pyt() { (cd "$DIR" && PYTHONDONTWRITEBYTECODE=1 "$CORE_PY" -m pytest -q -p no:cacheprovider "$@"); }
 pyt "${entries[@]}" --collect-only >"$W/collect.log" 2>&1
 collected=$?
 if [ -n "${GUARDS_JOBS_FILE:-}" ]; then
@@ -154,7 +154,7 @@ if [ -n "${GUARDS_JOBS_FILE:-}" ]; then
     *) [ "$asked" -ge 1 ] && [ "$asked" -le 64 ] && JOBS="$asked" ;; esac
   unset GUARDS_JOBS_FILE   # the gate's own answer: never for a guard test that runs guards.sh inside
 fi
-if [ "$collected" != 0 ] || ! "$MIA_PY" "$SHARDS_PY" plan --collect-log "$W/collect.log" --shards "$JOBS" --out-prefix "$W/shard" \
+if [ "$collected" != 0 ] || ! "$CORE_PY" "$SHARDS_PY" plan --collect-log "$W/collect.log" --shards "$JOBS" --out-prefix "$W/shard" \
      --weights "$CACHE/durations-guards.json" >>"$W/collect.log" 2>&1; then
   echo "[FAIL] guards — collection failed"; tail -30 "$W/collect.log"; echo "GUARDS FAILED $LABEL: collection"; exit 1
 fi
@@ -169,9 +169,9 @@ done
 wait "${pids[@]}" 2>/dev/null
 codes=""; logs=()
 for k in $(seq 1 "$JOBS"); do codes="$codes${codes:+,}$(cat "$W/s$k.code" 2>/dev/null || echo 3)"; logs+=("$W/s$k.log"); done
-"$MIA_PY" "$SHARDS_PY" summarize --expected "$W/shard.expected" --codes "$codes" --out "$W/summary.log" "${logs[@]}"
+"$CORE_PY" "$SHARDS_PY" summarize --expected "$W/shard.expected" --codes "$codes" --out "$W/summary.log" "${logs[@]}"
 rc=$?
-mkdir -p "$CACHE" 2>/dev/null && "$MIA_PY" "$SHARDS_PY" durations --cache "$CACHE/durations-guards.json" \
+mkdir -p "$CACHE" 2>/dev/null && "$CORE_PY" "$SHARDS_PY" durations --cache "$CACHE/durations-guards.json" \
   --files-prefix "$W/shard" --shards "$JOBS" "$W"/s*.xml >/dev/null 2>&1   # balancing data for the next run only
 secs=$(( $(date +%s) - started ))
 summary="$(tail -1 "$W/summary.log")"

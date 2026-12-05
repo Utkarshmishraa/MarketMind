@@ -12,7 +12,7 @@ Definitions (the T-369 indicator audit; independent oracle core/tests/fixtures/i
 - ADX: Wilder summed smoothing of TR/+DM/-DM, DX averaged over the first n values, then Wilder-smoothed.
 - EMA: SMA-seeded, alpha 2/(n+1). MACD(12,26,9): TA-Lib seeding. Bollinger: population standard deviation.
 - SMA: NaN until a full window exists (never a shorter window).
-/opt/mia (the mia root) is on PYTHONPATH in the Docker image; a checkout without it loads the same file by path.
+/opt/core (the mia root) is on PYTHONPATH in the Docker image; a checkout without it loads the same file by path.
 """
 from __future__ import annotations
 

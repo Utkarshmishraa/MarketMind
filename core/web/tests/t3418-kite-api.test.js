@@ -35,10 +35,10 @@ const BODY = {
 };
 
 describe('the Kite API list is owner only', () => {
-  afterEach(() => { delete process.env.MIA_OWNER_TAILSCALE_LOGINS; });
+  afterEach(() => { delete process.env.MM_OWNER_TAILSCALE_LOGINS; });
 
   it('refuses the read for a tester and a viewer, in any spelling', async () => {
-    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    process.env.MM_OWNER_TAILSCALE_LOGINS = OWNER;
     for (const path of ['/api/ideas/system/kite-api', '/api/ideas/system/%6Bite-api', '/api/ideas/system/kite-api/']) {
       expect(privateReadRefused(path), path).toBe(true);
       for (const who of [{login: 'friend@example.com'}, {}]) {
@@ -51,7 +51,7 @@ describe('the Kite API list is owner only', () => {
   });
 
   it('serves the owner and refuses a viewer\'s switch or test', async () => {
-    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    process.env.MM_OWNER_TAILSCALE_LOGINS = OWNER;
     expect((await middleware(request('/api/ideas/system/kite-api', {login: OWNER}))).status).not.toBe(403);
     for (const path of ['/api/ideas/system/kite-api/test/alerts', '/api/ideas/ui-prefs/switches/kite.alerts']) {
       expect((await middleware(request(path, {method: 'POST'}))).status, path).toBe(403);

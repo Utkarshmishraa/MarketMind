@@ -15,7 +15,7 @@ DEFAULTS: dict[str, dict] = {
     'retention': {'operations_events_days': 7, 'operations_reports_days': 14,
                   'prune_interval_seconds': 3600, 'decision_evidence_days': 30},
     'telemetry_writer': {'flush_seconds': 5, 'flush_rows': 500, 'queue_max': 20000},   # T-567
-    'archive': {'root': '/var/lib/mia/orchestrator/archive'},
+    'archive': {'root': '/var/lib/core/orchestrator/archive'},
 }
 
 
@@ -48,7 +48,7 @@ def parse_simple_yaml(text: str) -> dict:
 
 
 def config_path() -> Path:
-    return Path(os.getenv('MIA_LOG_CONFIG') or Path(__file__).resolve().parents[2] / 'config' / 'logging.yaml')
+    return Path(os.getenv('MM_LOG_CONFIG') or Path(__file__).resolve().parents[2] / 'config' / 'logging.yaml')
 
 
 def load() -> dict:

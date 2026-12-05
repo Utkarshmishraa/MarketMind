@@ -89,7 +89,7 @@ F.batch = {observed_at: '2026-10-30T12:30:00+00:00',
   alerts: [{severity: 'INCIDENT', kind: 'BATCH_JOB_FAILED', job: 'market_events', at: '2026-10-30T10:31:00+00:00', reason: 'exit code 2'}],
   chain: {session: '2026-10-30', done: true, finished_at: '2026-10-30T12:40:00+00:00', counts: {ok: 1}, jobs: [{job: 'market_events'}, {job: 'backtest_run'}],
     failed: ['market_events'], close_line: 'Machine can close at ~18:10 IST once the backups finish.'}};
-F.overview = {jobs: [{id: 'aiad-news', name: 'Market news collection', owner: 'AIAD / News', status: 'SUCCESS', interval_seconds: 900,
+F.overview = {jobs: [{id: 'aiad-news', name: 'Market news collection', owner: 'ai / News', status: 'SUCCESS', interval_seconds: 900,
   last_run_at: '2026-10-30T12:15:00+00:00', duration_ms: 4200, coverage: 'Every 15 min.'}]};
 // T-2603: the memory line on each service card (the reliability read's memory measure) stays a few words on the face
 F.reliability = {day: '2026-10-30', measures: [{id: 'memory', status: 'measured', level: 'watch', limits: {warn_pct: 75, growth_mb_per_hour: 50},
@@ -176,7 +176,7 @@ F.research = {tab: 'research-rules', run: RUN, parts: {}, rebuilding: [], resear
   minutes: 2.1, tries_counted: 2123, tier_basis: 'tiers', fired: [], market_cells: [], rules: [{name: 'FLAG_POLE', title: 'Bull and bear flag, day candles', state: 'OK',
     registered: '2026-11-08', tiers: {bull: {tier: 'NO EDGE', primary: {n: 465, mean: -0.154, t: -1.38}, forward: {n: 0}, neighbours_positive: '0/2', reasons: ['not mean>0']}}}]}};
 
-const CONFIG = {machine: {role: 'live'}, kiteRedirect: {url: 'http://127.0.0.1:4000/kite-callback', source: 'MIA_KITE_REDIRECT_URL (environment)'}};
+const CONFIG = {machine: {role: 'live'}, kiteRedirect: {url: 'http://127.0.0.1:4000/kite-callback', source: 'MARKETMIND_KITE_REDIRECT_URL (environment)'}};
 
 /** The views, each as the System / Backtest route draws it (T-3273: the rebuilt Backtest tabs and its Details drawer). */
 const VIEWS = {

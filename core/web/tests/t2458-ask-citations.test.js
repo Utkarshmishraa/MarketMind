@@ -1,5 +1,5 @@
 // T-2458 Ask MarketMind v2: each sentence of an answer shows what it rests on, the library source numbers (the same
-// numbers as the "Library sources" list) and MarketMind's fact names, as AIAD cited them per sentence. Old code: the
+// numbers as the "Library sources" list) and MarketMind's fact names, as ai cited them per sentence. Old code: the
 // answer's sources were only listed once under the whole answer (no per-sentence citations kept or shown).
 import {describe, expect, it} from 'vitest';
 import {askReducer, citeMark, initialAsk} from '@/lib/ask-marketmind';

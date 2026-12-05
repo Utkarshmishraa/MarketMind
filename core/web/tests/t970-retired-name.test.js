@@ -1,4 +1,4 @@
-// T-970 / T-1200 (owner, 17 Oct and 21-22 Oct 2026: the old product name is now MIA and is removed completely): the retired
+// T-970 / T-1200 (owner, 17 Oct and 21-22 Oct 2026: the old product name is now core and is removed completely): the retired
 // product name is gone from the web app: no page text, label, route, env name, browser key, identifier or comment carries
 // it (the pre-T-503 browser holdings import is retired too).
 import fs from 'node:fs';

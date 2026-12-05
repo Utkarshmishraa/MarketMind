@@ -21,7 +21,7 @@ SECRET = 'sEcReT-abc123-zz9'
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch, tmp_path):
     monkeypatch.setenv('MARKET_TELEMETRY_URL', 'http://127.0.0.1:9/never')
-    monkeypatch.setenv('MIA_ARCHIVE_ROOT', str(tmp_path / 'archive'))
+    monkeypatch.setenv('MM_ARCHIVE_ROOT', str(tmp_path / 'archive'))
     settings.reload()
     root_handlers = list(logging.getLogger().handlers)
     umask = os.umask(0o022)
@@ -96,7 +96,7 @@ def test_plain_info_stays_out_of_operations_but_warnings_and_events_go_in(capsys
 
 
 def test_request_sampling_keeps_errors_writes_and_slow_requests(monkeypatch):
-    monkeypatch.setenv('MIA_LOGGING_REQUEST_SUCCESS_GET_SAMPLE', '0.25')
+    monkeypatch.setenv('MM_LOGGING_REQUEST_SUCCESS_GET_SAMPLE', '0.25')
     settings.reload()
     assert obs._request_sample('POST', 200, 3, 'x') == 1.0
     assert obs._request_sample('GET', 500, 3, 'x') == 1.0
@@ -105,7 +105,7 @@ def test_request_sampling_keeps_errors_writes_and_slow_requests(monkeypatch):
     share = sum(k is not None for k in kept) / 2000
     assert 0.18 < share < 0.32 and all(k in (None, 0.25) for k in kept)
     assert obs._request_sample('GET', 200, 3, 'req-1') == obs._request_sample('GET', 200, 3, 'req-1')  # deterministic
-    monkeypatch.setenv('MIA_LOGGING_REQUEST_SUCCESS_GET_SAMPLE', '1')
+    monkeypatch.setenv('MM_LOGGING_REQUEST_SUCCESS_GET_SAMPLE', '1')
     settings.reload()
     assert obs._request_sample('GET', 200, 3, 'req-1') == 1.0
 
@@ -171,7 +171,7 @@ def test_nothing_is_pruned_when_the_archive_cannot_be_written(tmp_path, monkeypa
     blocker.write_text('x')
     result = arch.archive_operations(_store(repo), blocker / 'sub', 14, 14)
     assert result['errors'] and _count(repo) == 9
-    monkeypatch.setenv('MIA_ARCHIVE_ROOT', str(blocker / 'sub'))
+    monkeypatch.setenv('MM_ARCHIVE_ROOT', str(blocker / 'sub'))
     settings.reload()
     ops = Operations(repo, {})
     ops.prune()          # service path: a bad archive root must also leave every row in place
@@ -188,8 +188,8 @@ def test_nothing_is_pruned_when_verification_fails(tmp_path, monkeypatch):
 
 def test_operations_prune_uses_config_windows(tmp_path, monkeypatch):
     repo = _ops_repo(tmp_path)
-    monkeypatch.setenv('MIA_ARCHIVE_ROOT', str(tmp_path / 'archive'))
-    monkeypatch.setenv('MIA_RETENTION_OPERATIONS_EVENTS_DAYS', '30')
+    monkeypatch.setenv('MM_ARCHIVE_ROOT', str(tmp_path / 'archive'))
+    monkeypatch.setenv('MM_RETENTION_OPERATIONS_EVENTS_DAYS', '30')
     settings.reload()
     ops = Operations(repo, {})
     ops.prune()

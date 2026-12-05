@@ -63,14 +63,14 @@ def test_cloud_after_local_answers_when_local_fails(conn, monkeypatch):
 
 
 def test_default_order_is_local_only(monkeypatch):
-    monkeypatch.delenv("AIAD_ANALYSIS_PROVIDERS", raising=False)
+    monkeypatch.delenv("AI_ANALYSIS_PROVIDERS", raising=False)
     assert cli_agents.provider_order() == ["local"] and not cli_agents.cloud_enabled()
-    monkeypatch.setenv("AIAD_ANALYSIS_PROVIDERS", "claude, bogus ,local")
+    monkeypatch.setenv("AI_ANALYSIS_PROVIDERS", "claude, bogus ,local")
     assert cli_agents.provider_order() == ["claude", "local"]
 
 
 def test_t2122_the_local_shadow_experiment_is_deleted():
-    """T-2122 (owner 28 Oct 2026): the finished local-vs-cloud shadow experiment (AIAD_LOCAL_SHADOW) is deleted."""
+    """T-2122 (owner 28 Oct 2026): the finished local-vs-cloud shadow experiment (AI_LOCAL_SHADOW) is deleted."""
     import importlib.util
     assert not hasattr(runner, "_shadow_local")
     assert importlib.util.find_spec("aiad.intelligence.comparison") is None
@@ -88,11 +88,11 @@ def test_cli_wrapper_reads_answers_and_detects_limits(tmp_path, monkeypatch):
     limited = _fake_cli(tmp_path, "claude-limit",
                         "echo '{\"result\": \"You have hit your usage limit. resets 9pm\", \"is_error\": true}'\nexit 1\n")
     codex_limited = _fake_cli(tmp_path, "codex-limit", "echo 'ERROR: 429 Too Many Requests' >&2\nexit 1\n")
-    monkeypatch.setenv("AIAD_CLAUDE_CMD", str(ok))
+    monkeypatch.setenv("AI_CLAUDE_CMD", str(ok))
     assert cli_agents.ask("claude", "hi").text == "OK"
-    monkeypatch.setenv("AIAD_CLAUDE_CMD", str(limited))
+    monkeypatch.setenv("AI_CLAUDE_CMD", str(limited))
     assert cli_agents.ask("claude", "hi").failure == "RATE_LIMITED"
-    monkeypatch.setenv("AIAD_CODEX_CMD", str(codex_limited))
+    monkeypatch.setenv("AI_CODEX_CMD", str(codex_limited))
     assert cli_agents.ask("codex", "hi").failure == "RATE_LIMITED"
-    monkeypatch.setenv("AIAD_CODEX_CMD", str(tmp_path / "missing"))
+    monkeypatch.setenv("AI_CODEX_CMD", str(tmp_path / "missing"))
     assert cli_agents.ask("codex", "hi").failure == "UNAVAILABLE"

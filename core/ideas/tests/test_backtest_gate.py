@@ -2,7 +2,7 @@
 
 T-3591: the verdict is evaluated by the nightly writer (backtest.core.live_verdict) and read by the live path from its
 file; the live-path tests publish that file first (ideas/tests/verdict_file.py), as the night does. Synthetic bars,
-cells and trades only (SIMULATED test data); the gate cache lives under a temporary data root (MIA_BACKTEST_DATA_DIR).
+cells and trades only (SIMULATED test data); the gate cache lives under a temporary data root (MM_BACKTEST_DATA_DIR).
 Nothing reaches Kite or any network, and nothing places orders.
 """
 from backtest.core import live_verdict
@@ -277,7 +277,7 @@ def gate_root(tmp_path, monkeypatch):
     monkeypatch.setattr(risk_rules, "load_config", lambda *_a, **_k: (PROMOTING_RISK, "test"))
     root = tmp_path / "data"
     root.mkdir()
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(root))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(root))
     store = gate_store.GateStore(gate_store.store_path(root, BT))
     store.initialize()
     version = gate_store.gate_config_version()
@@ -302,7 +302,7 @@ def live_store(path: Path, vix: list | None = None, verdicts: bool = True) -> Id
     store.initialize()
     store.upsert_daily_bars("NIFTY_50", daily(26000, -15))     # steady down-trend: TREND_DOWN
     store.upsert_daily_bars("X", daily(2600, -2))              # X below its EMAs and SMA200: S1 short, PE aligned
-    if verdicts and os.getenv("MIA_BACKTEST_DATA_DIR"):
+    if verdicts and os.getenv("MM_BACKTEST_DATA_DIR"):
         publish(DECISION, store=store, bars={"INDIA VIX": VIX if vix is None else vix})
     return store
 
@@ -334,7 +334,7 @@ def test_new_entry_event_carries_a_frozen_verdict(tmp_path, gate_root):
 def test_no_cache_file_holds_and_nothing_errors(tmp_path, monkeypatch):
     root = tmp_path / "empty"
     root.mkdir()
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(root))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(root))
     monkeypatch.setattr(risk_rules, "load_config", lambda *_a, **_k: (PROMOTING_RISK, "test"))
     store = live_store(tmp_path / "live.sqlite3", vix=[])
     created = store.save_ideas([idea()])

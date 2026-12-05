@@ -41,8 +41,8 @@ BODY = {"config": {}, "date_from": "2026-10-15", "date_to": DAY, "nearby": False
 def dirs(tmp_path, monkeypatch):
     monkeypatch.setenv(setup_runs.HOME_ENV, str(tmp_path / "home"))
     monkeypatch.setenv(setup_runs.RUNS_ENV, str(tmp_path / "runs"))
-    monkeypatch.setenv("MIA_FREEZE_START", "08:15")
-    monkeypatch.setenv("MIA_FREEZE_END", "15:45")
+    monkeypatch.setenv("MM_FREEZE_START", "08:15")
+    monkeypatch.setenv("MM_FREEZE_END", "15:45")
     (tmp_path / "runs").mkdir()
     return tmp_path
 

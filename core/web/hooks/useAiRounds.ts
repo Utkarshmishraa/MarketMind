@@ -1,6 +1,6 @@
 'use client';
-// T-3650 (owner 15 Nov 2026): the AI page's training rounds. GET /ai/model/rounds on the server, which relays AIAD's
-// GET /v1/model/rounds with its own client token (the browser never holds it). AIAD reads the round results folder; this
+// T-3650 (owner 15 Nov 2026): the AI page's training rounds. GET /ai/model/rounds on the server, which relays ai's
+// GET /v1/model/rounds with its own client token (the browser never holds it). ai reads the round results folder; this
 // hook only reads. The rounds change once a night, so a slow poll is enough.
 import {useQuery} from '@tanstack/react-query';
 import {backendFetch} from '@/lib/api-client';

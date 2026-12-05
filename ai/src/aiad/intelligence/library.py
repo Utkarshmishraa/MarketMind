@@ -45,8 +45,8 @@ SKIP_TYPES = frozenset({"orchestrator_review", *RETIRED_SOURCE_TYPES})
 # T-2493 news age limit for Desk / Ask sources. Reason: measured 29 Oct on 187 Desk answers, sources had a median age of
 # 10.9 days and p90 15 days, with one story 3,390 days old; 30 days keeps the p90 with room and drops stale and
 # misdated feed items (docs/reviews/2026-10-31-rag-research.md E.3, J-2). UNCALIBRATED: no answer-quality study yet.
-# AIAD_LIBRARY_MAX_AGE_DAYS overrides it on a machine; a question that asks for history ignores it.
-LIBRARY_MAX_AGE_DAYS = max(1, int(os.environ.get("AIAD_LIBRARY_MAX_AGE_DAYS", "30") or 30))
+# AI_LIBRARY_MAX_AGE_DAYS overrides it on a machine; a question that asks for history ignores it.
+LIBRARY_MAX_AGE_DAYS = max(1, int(os.environ.get("AI_LIBRARY_MAX_AGE_DAYS", "30") or 30))
 NOTE = ("Related stored news and notes from the knowledge library (background only: not the ideas service's evidence, not advice). "
         "When you use one, name its title and date.")
 _HISTORY_WORDS = re.compile(r"\b(history|historical|historically|past (?:year|years|months)|last year|years ago|"

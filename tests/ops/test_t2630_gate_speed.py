@@ -38,7 +38,7 @@ def _run(tmp_path, snippet: str, jobs: int = 6) -> subprocess.CompletedProcess:
     script.write_text(
         "set -uo pipefail\n"
         f"W={tmp_path}/w; WT=$W/tmp; S={s}; mkdir -p $W/res $WT\n"   # owner 11 Nov 2026: tests' temp is $WT
-        f"MIA_PY={sys.executable}; AIAD_PY={sys.executable}; LOW=(); JOBS={jobs}; GATE_CACHE={tmp_path}/cache\n"
+        f"CORE_PY={sys.executable}; AI_PY={sys.executable}; LOW=(); JOBS={jobs}; GATE_CACHE={tmp_path}/cache\n"
         "GUARDS_SPLIT=$(( JOBS / 2 > 2 ? JOBS / 2 : 2 ))\n"
         "get() { awk -F'\\t' -v k=\"$1\" '$1 == k {print $2}' \"$W/plan.txt\"; }\n"
         "declare -A LABEL=(); n_jobs=0\n" + _planner_code() + "\n" + snippet, encoding="utf-8")
@@ -97,7 +97,7 @@ def test_guards_take_the_process_count_the_gate_wrote_after_its_collection(tmp_p
     jobs_file = tmp_path / "guards-jobs"
     if content is not None:
         jobs_file.write_text(content, encoding="utf-8")
-    env = {**os.environ, "MIA_PY": sys.executable, "GATE_CACHE": str(tmp_path / "cache"), "GUARDS_JOBS": "1",
+    env = {**os.environ, "CORE_PY": sys.executable, "GATE_CACHE": str(tmp_path / "cache"), "GUARDS_JOBS": "1",
            "GUARDS_JOBS_FILE": str(jobs_file), "GUARDS_JOBS_WAIT": "0", "TMPDIR": str(tmp_path)}
     r = subprocess.run([BASH, str(tree / "scripts" / "guards.sh"), str(tree), "lbl"], capture_output=True, text=True,
                        env=env, timeout=300)
@@ -119,7 +119,7 @@ def test_the_core_suites_seconds_are_recorded_under_a_root_pytest_ini(tmp_path):
     r = _run(tmp_path, 'printf "ideas/tests/test_a.py\\nideas/tests/test_b.py\\n" >$W/py1.txt\n'
                        'plan_suite 1 core $W/py1.txt py 1\nqueue_heaviest_first; wait\n'
                        'for r in "${REC[@]}"; do IFS="|" read -r prefix n durf xmls <<<"$r"; '
-                       '"$MIA_PY" "$S/scripts/gate_shards.py" durations --cache "$durf" --files-prefix "$prefix" '
+                       '"$CORE_PY" "$S/scripts/gate_shards.py" durations --cache "$durf" --files-prefix "$prefix" '
                        '--shards "$n" "${xmls}"*.xml; done\ncat $W/res/*.rc\n')
     assert set(r.stdout.split()) == {"0"}, r.stdout + r.stderr
     durf = tmp_path / "cache" / "durations-impact-core.json"
@@ -150,7 +150,7 @@ def test_every_verdict_line_carries_its_jobs_wall_seconds(tmp_path):
             (res / f"{jid}.secs").write_text(f"{secs}\n", encoding="utf-8")
     script = tmp_path / "verdict.sh"
     script.write_text("set -uo pipefail\n"
-                      f"W={tmp_path}/w; S={ROOT}; MIA_PY={sys.executable}; failed=()\n"
+                      f"W={tmp_path}/w; S={ROOT}; CORE_PY={sys.executable}; failed=()\n"
                       "declare -A LABEL=([ok]='suite ok' [bad]='suite bad' [none]='suite none' [lost]='suite lost')\n"
                       + verdict, encoding="utf-8")
     out = subprocess.run([BASH, str(script)], capture_output=True, text=True, timeout=120).stdout

@@ -44,8 +44,8 @@ def mirrored_day(outbox, day, rows=None, receipt=True, tamper=False):
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("INSIGHT_DATA_CACHE", str(tmp_path / "data"))
-    monkeypatch.delenv("MIA_ARCHIVE_DIR", raising=False)
-    monkeypatch.setenv("MIA_MINUTE_HISTORY_DIR", str(tmp_path / "bars"))
+    monkeypatch.delenv("MM_ARCHIVE_DIR", raising=False)
+    monkeypatch.setenv("MM_MINUTE_HISTORY_DIR", str(tmp_path / "bars"))
     monkeypatch.delenv("INSIGHT_ARCHIVE_REQUIRED", raising=False)
     monkeypatch.delenv("INSIGHT_SNAPSHOT_DAYS", raising=False)
     monkeypatch.setenv(archive_copy.OUTBOX_ENV, str(tmp_path / "outbox"))

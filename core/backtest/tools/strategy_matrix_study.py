@@ -12,7 +12,7 @@ dated lot, 0.9 % slippage per side + dated charges), 1 lot; the underlying's gro
 
 The S2 holdout and its embargo are dropped before any bar is grouped (``index_study_common.development_windows``).
 
-    python -m backtest.tools.strategy_matrix_study --out <dir>     (MIA_BACKTEST_DATA_DIR = the backtest data root)
+    python -m backtest.tools.strategy_matrix_study --out <dir>     (MM_BACKTEST_DATA_DIR = the backtest data root)
 """
 from __future__ import annotations
 

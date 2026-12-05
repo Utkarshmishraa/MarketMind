@@ -476,10 +476,10 @@ def _data_root(root: Path | None):
 
 
 def default_data_root() -> Path | None:
-    """The first recorded data root with universe bars: MIA_BACKTEST_DATA_DIR, then config/backtest.yaml data.roots."""
+    """The first recorded data root with universe bars: MM_BACKTEST_DATA_DIR, then config/backtest.yaml data.roots."""
     candidates = []
-    if os.getenv("MIA_BACKTEST_DATA_DIR", "").strip():
-        candidates.append(Path(os.environ["MIA_BACKTEST_DATA_DIR"]))
+    if os.getenv("MM_BACKTEST_DATA_DIR", "").strip():
+        candidates.append(Path(os.environ["MM_BACKTEST_DATA_DIR"]))
     try:
         from backtest.core import load_config, resolve
         candidates += [resolve(r) for r in (load_config().get("data") or {}).get("roots") or []]

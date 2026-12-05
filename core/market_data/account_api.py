@@ -4,7 +4,7 @@ GET /api/account/{name} (holdings, trades, orders, profile, margins, auctions, a
 shared.contracts.gateway_reads.ACCOUNT_PATHS), GET /api/account/alerts/{uuid}/history (T-3393: one Kite alert's trigger
 history, read only) and
 GET /api/diagnostics/kite go through this process's Kite client, so they share its endpoint-class queues, the shared
-limiter and the rejected-token memory. Read only when the callers' switch ``MIA_KITE_GATEWAY_READS`` is on (default
+limiter and the rejected-token memory. Read only when the callers' switch ``MM_KITE_GATEWAY_READS`` is on (default
 off); the account bodies are passed through as Kite returned them and never logged. Nothing here orders anything.
 T-3497: every route here needs the service token (X-MarketMind-Service-Token), also on GET."""
 from __future__ import annotations

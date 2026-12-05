@@ -156,7 +156,7 @@ def test_research_readers_of_user_modules_are_leaves():
 
 
 def test_only_the_user_store_names_the_user_database():
-    names = ("user_strategies.sqlite3", "MIA_USER_STRATEGIES_DB", "user_strategy_versions", "user_strategy_runs")
+    names = ("user_strategies.sqlite3", "MM_USER_STRATEGIES_DB", "user_strategy_versions", "user_strategy_runs")
     found = []
     for path in sorted(CORE.rglob("*.py")):
         rel = path.relative_to(CORE)
@@ -202,4 +202,4 @@ def test_t2122_the_old_user_rules_feature_is_deleted():
     service = (CORE / "collector" / "service.py").read_text(encoding="utf-8")
     assert "bar_hook" not in service and "user_rules" not in service
     for path in (CORE / "collector").rglob("*.py"):
-        assert "MIA_USER_RULES_OVERRIDE" not in path.read_text(encoding="utf-8", errors="ignore"), path
+        assert "MM_USER_RULES_OVERRIDE" not in path.read_text(encoding="utf-8", errors="ignore"), path

@@ -198,7 +198,7 @@ class KiteHistoryError(RuntimeError):
 # T-916 (owner 17 Oct: "No Kite instrument token for 'MIDCPNIFTY'"): index names come from the ONE map,
 # shared/contracts/kite_names.py (T-905). The chart's own three-entry token map missed MIDCPNIFTY and SENSEX and sent
 # them to the equity lookup under their F&O root, which Kite's NSE/BSE dump does not list (it lists the spot as
-# "NIFTY MID SELECT", segment INDICES). /opt/mia (the mia root) is on PYTHONPATH in the Docker image and in tests; a
+# "NIFTY MID SELECT", segment INDICES). /opt/core (the mia root) is on PYTHONPATH in the Docker image and in tests; a
 # checkout without it loads the same file by path (never a copy).
 try:
     from shared.contracts import kite_names as _kite_names

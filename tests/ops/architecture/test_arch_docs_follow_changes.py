@@ -134,7 +134,7 @@ def test_guards_check_the_branch_record_before_any_test():
     """The real check of this push: guards.sh runs arch_docs_check.py on MM_ARCH_DIFF and fails the guards on a
     problem. By hand: python scripts/arch_docs_check.py check --repo ."""
     guards = (ROOT / "scripts" / "guards.sh").read_text(encoding="utf-8")
-    step = 'if ! "$MIA_PY" "$DIR/scripts/arch_docs_check.py" check --record "$MM_ARCH_DIFF"'
+    step = 'if ! "$CORE_PY" "$DIR/scripts/arch_docs_check.py" check --record "$MM_ARCH_DIFF"'
     assert step in guards and 'if [ -n "${MM_ARCH_DIFF:-}" ]; then' in guards
     after = guards[guards.index(step):]
     assert after.index("exit 1") < after.index("pytest")                         # a problem fails before the tests run

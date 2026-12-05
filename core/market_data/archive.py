@@ -4,7 +4,7 @@ The Kite subscription ends around 4 Nov 2026 and every recorded session before t
 close, each completed session's option-chain snapshots (T-164, `snapshots.db`) and that day's 1-minute bars
 (`backtest.tools.fetch_minute_history` output) are exported to one folder per day:
 
-    <MIA_ARCHIVE_DIR>/YYYY-MM-DD/
+    <MM_ARCHIVE_DIR>/YYYY-MM-DD/
         chain_snapshots.jsonl.gz   one line per (symbol, minute); original id kept as `snapshot_id`
         chain_rows.jsonl.gz        one line per strike/side, keyed by snapshot_id + symbol + captured_at
         index_snapshots.jsonl.gz   one line per index per minute
@@ -20,19 +20,19 @@ without a verified archive while INSIGHT_ARCHIVE_REQUIRED is on (default).
     python -m market_data.archive --pending            every completed session not yet archived
     python -m market_data.archive --date 2026-10-05    one day
     python -m market_data.archive --verify [--date D]  re-check every (or one) archive's checksums
-    python -m market_data.archive --list               archived days, sizes, estimate until MIA_ARCHIVE_UNTIL
+    python -m market_data.archive --list               archived days, sizes, estimate until MM_ARCHIVE_UNTIL
     python -m market_data.archive --restore 2026-10-05 --db /tmp/restored.db
 
 Configuration (environment, documented in docs/OPERATIONS.md):
-    MIA_ARCHIVE_DIR          default <INSIGHT_DATA_CACHE>/archive (deployed, T-1640: /var/lib/mia/jobs/archive, the
+    MM_ARCHIVE_DIR          default <INSIGHT_DATA_CACHE>/archive (deployed, T-1640: /var/lib/core/jobs/archive, the
                              jobs-owned volume; market-data reads it read-only for the prune check)
     INSIGHT_DATA_CACHE       the service's data directory (holds snapshots.db), as for mia-insight-data
-    MIA_MINUTE_HISTORY_DIR   default <repo>/replay_lab/data/minute_history (where fetch_minute_history writes)
+    MM_MINUTE_HISTORY_DIR   default <repo>/replay_lab/data/minute_history (where fetch_minute_history writes)
     INSIGHT_ARCHIVE_REQUIRED default on: pruning keeps any day without a verified archive
-    MIA_ARCHIVE_UNTIL        default 2026-11-04 (Kite subscription end) for the size estimate
-    MIA_ARCHIVE_CLOSE_MARGIN_MIN  default 10: today counts as completed this many minutes after the F&O close of the
+    MM_ARCHIVE_UNTIL        default 2026-11-04 (Kite subscription end) for the size estimate
+    MM_ARCHIVE_CLOSE_MARGIN_MIN  default 10: today counts as completed this many minutes after the F&O close of the
                              day's session schedule (config/session_schedule.yaml: 15:40 since 3 Aug 2026, 15:30 before)
-Read-only towards trading and towards the source data; writes only under MIA_ARCHIVE_DIR (and --restore's --db).
+Read-only towards trading and towards the source data; writes only under MM_ARCHIVE_DIR (and --restore's --db).
 """
 from __future__ import annotations
 
@@ -78,14 +78,14 @@ def archive_required() -> bool:
 
 def archive_until() -> date:
     try:
-        return date.fromisoformat(os.getenv("MIA_ARCHIVE_UNTIL", "2026-11-04").strip())
+        return date.fromisoformat(os.getenv("MM_ARCHIVE_UNTIL", "2026-11-04").strip())
     except ValueError:
         return date(2026, 11, 4)
 
 
 def close_margin() -> timedelta:
     try:
-        return timedelta(minutes=max(0, int(os.getenv("MIA_ARCHIVE_CLOSE_MARGIN_MIN", "10"))))
+        return timedelta(minutes=max(0, int(os.getenv("MM_ARCHIVE_CLOSE_MARGIN_MIN", "10"))))
     except ValueError:
         return timedelta(minutes=10)
 
@@ -393,7 +393,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Archive Kite-built Insight snapshots and 1-minute bars (T-183).")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--pending", action="store_true", help="archive every completed, not yet archived session")
-    mode.add_argument("--list", action="store_true", help="archived days, sizes and the estimate until MIA_ARCHIVE_UNTIL")
+    mode.add_argument("--list", action="store_true", help="archived days, sizes and the estimate until MM_ARCHIVE_UNTIL")
     mode.add_argument("--verify", action="store_true", help="verify checksums (all days, or --date)")
     mode.add_argument("--restore", metavar="YYYY-MM-DD", help="load an archived day into --db")
     parser.add_argument("--date", type=date.fromisoformat, help="archive (or with --verify, verify) this session")

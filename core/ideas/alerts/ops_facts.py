@@ -426,7 +426,7 @@ def report_from_watchdog(store, now: datetime, state_dir: Path | None = None, co
             out["index_feed"] = report_index_feed_in(conn, feed, now, getattr(store, "change_bus", None))
             if silent:
                 out["watchdog"] = watchdog_silent.report_in(conn, silent, problem, now, getattr(store, "change_bus", None))
-            raw = os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
+            raw = os.getenv("MM_BACKTEST_DATA_DIR", "").strip()
             out["capture"] = report_capture_in(conn, read_capture(Path(raw) if raw else None), now,
                                                getattr(store, "change_bus", None), read_deploying(state_dir))
             from ideas.alerts import backup_drive   # T-3353: the external backup drive, from the same watchdog folder

@@ -46,7 +46,7 @@ def validate_base_url(url: str) -> str:
         raise ConnectorError("ideas service URL must be just scheme://host:port, with no credentials or path")
     host = parts.hostname
     # T-1881: in the Docker stack core is the `decisions` service on the private backend network (compose sets
-    # AIAD_MIA_URL=http://ideas:8001). A single-label name is a service on that network, never an internet host;
+    # AI_CORE_URL=http://ideas:8001). A single-label name is a service on that network, never an internet host;
     # dotted names stay refused. Before this, 127.0.0.1 (the default) pointed at the ai container itself.
     if host != "localhost" and not _SERVICE_NAME.fullmatch(host):
         try:
@@ -66,7 +66,9 @@ class CoreConnector:
         timeout: float = 5.0,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
-        self.base_url = validate_base_url(base_url or os.environ.get("AIAD_MIA_URL") or DEFAULT_URL)
+        self.base_url = validate_base_url(
+            base_url or os.environ.get("AI_CORE_URL") or os.environ.get("AIAD_MIA_URL") or DEFAULT_URL
+        )
         self._timeout = timeout
         self._transport = transport
 

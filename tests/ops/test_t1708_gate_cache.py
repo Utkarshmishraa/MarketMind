@@ -105,7 +105,7 @@ def _keys(tmp_path: Path, repo: Path, extra: str = "", marker: str | None = None
     if marker is not None:
         (cache / "stamps" / "uncached-pass").write_text(marker)
     script = "\n".join([
-        f'REPO="{repo}"; COMMIT=HEAD; GATE_CACHE="{cache}"; ROOT=/nowhere; MIA_PY=python3; AIAD_PY=python3',
+        f'REPO="{repo}"; COMMIT=HEAD; GATE_CACHE="{cache}"; ROOT=/nowhere; CORE_PY=python3; AI_PY=python3',
         f'CLIENT_NM="{tmp_path / "nm"}"', extra, f'. "{CACHE_SH}"',
         "declare -A JC=([orch]='pytest orchestrator' [vitest]='vitest run' [cliente2e]=client_e2e [clientbuild]='next build')",
         "declare -A JD=([cliente2e]=clientbuild) SHARDED=() PYDEF=() SPLITCMD=() CKEY=() CHIT=()",

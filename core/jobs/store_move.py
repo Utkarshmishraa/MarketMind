@@ -1,4 +1,4 @@
-"""T-1640: the jobs service writes only its own store (the jobs-owned volume, ``MIA_JOBS_STATE_DIR``).
+"""T-1640: the jobs service writes only its own store (the jobs-owned volume, ``MM_JOBS_STATE_DIR``).
 
 Before, the jobs batches wrote into the volumes of decisions and market-data: the paper-ledger side file (paper_ledger,
 paper_replay, alert_review, held_track), the batch scheduler state (state.json, results/), the market events store
@@ -13,7 +13,7 @@ scheduler loop starts and before any batch runs:
   the batches wrote the new place, changes nothing);
 - each file is copied to a temporary name, checked (SHA-256 for plain files; integrity_check and equal row counts per
   table for the SQLite ledger, copied with the SQLite backup API from a read-only connection) and only then renamed;
-- the result is written to ``<MIA_JOBS_STATE_DIR>/moved-T-1640.json``. ``state: done`` = every move verified (a later
+- the result is written to ``<MM_JOBS_STATE_DIR>/moved-T-1640.json``. ``state: done`` = every move verified (a later
   start skips the copy); ``failed`` = the loop refuses to start (fail closed: an empty batch state would re-run the
   missed sessions), and the next start tries again where it stopped.
 
@@ -40,7 +40,7 @@ from shared.data_dirs import IDEAS_DATA_DIR   # T-2519: the one list of the data
 
 _log = logging.getLogger("jobs.store_move")
 
-ROOT_ENV = "MIA_JOBS_STATE_DIR"
+ROOT_ENV = "MM_JOBS_STATE_DIR"
 MARKER = "moved-T-1640.json"
 SQLITE, TREE = "sqlite", "tree"
 
@@ -66,10 +66,10 @@ def planned_moves(env=None) -> list[Move]:
         from ideas.side_stores import side_path   # the old place: the side-store naming rule next to the db
         old_folder = Path(db).parent
         candidates = [
-            ("paper-ledger", SQLITE, side_path(db, "paper-ledger"), _env(env, "MIA_PAPER_LEDGER_DB")),
+            ("paper-ledger", SQLITE, side_path(db, "paper-ledger"), _env(env, "MM_PAPER_LEDGER_DB")),
             ("batch-state", TREE, old_folder / "batch_scheduler",   # the pre-T-1640 data folder name (data: kept)
              str(Path(_env(env, "BATCH_SCHEDULER_STATE")).parent) if _env(env, "BATCH_SCHEDULER_STATE") else ""),
-            ("budget-reports", TREE, old_folder / "budget_reports", _env(env, "MIA_BUDGET_REPORT_DIR")),
+            ("budget-reports", TREE, old_folder / "budget_reports", _env(env, "MM_BUDGET_REPORT_DIR")),
         ]
     else:
         candidates = []
@@ -77,7 +77,7 @@ def planned_moves(env=None) -> list[Move]:
     events = resolve(load_config().get("data_dir") or IDEAS_DATA_DIR / "market_events")
     candidates.append(("market-events", TREE, events, _env(env, "MARKET_EVENTS_DIR")))
     if _env(env, "INSIGHT_DATA_CACHE"):   # market_data.archive default: <INSIGHT_DATA_CACHE>/archive
-        candidates.append(("archive", TREE, Path(_env(env, "INSIGHT_DATA_CACHE")) / "archive", _env(env, "MIA_ARCHIVE_DIR")))
+        candidates.append(("archive", TREE, Path(_env(env, "INSIGHT_DATA_CACHE")) / "archive", _env(env, "MM_ARCHIVE_DIR")))
     for name, kind, source, target in candidates:
         if target and os.path.abspath(source) != os.path.abspath(target):
             out.append(Move(name, kind, Path(source), Path(target)))

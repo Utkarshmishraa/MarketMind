@@ -1,6 +1,6 @@
 """T-3497: market-data's account reads and Kite permission probe now need the service token (also on GET), so the
 broker's gateway client (insight_data_client: account, kite_diagnostics; used by holdings, margins, the trade journal,
-the shadow check and the Settings probe while MIA_KITE_GATEWAY_READS is on) sends it. Old code sent only the caller tag,
+the shadow check and the Settings probe while MM_KITE_GATEWAY_READS is on) sends it. Old code sent only the caller tag,
 and the reads would now be refused. SIMULATED answers and a SIMULATED token in a temp file."""
 from __future__ import annotations
 

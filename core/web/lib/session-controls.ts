@@ -229,7 +229,7 @@ export function buildControls({overview = null, today = null, testMode = null, e
     state: testMode ? (testMode.active ? 'on' : 'off') : switchState(tst?.value ?? tst?.display),
     value: testMode ? `${testMode.enabled ? 'enabled' : 'disabled'}${testMode.active ? ' · active' : ` · inactive (${String(testMode.reason || '').toLowerCase().replace(/_/g, ' ')})`}` : (tst?.display || 'not reported'),
     affects: 'Replay lab: marks everything TEST / HISTORICAL REPLAY and keeps replay data out of the live database.',
-    change: how(tst, 'core/replay_lab/settings.yaml (test_mode.enabled); MIA_TEST_MODE=0 forces it off.'),
+    change: how(tst, 'core/replay_lab/settings.yaml (test_mode.enabled); MM_TEST_MODE=0 forces it off.'),
     detail: tst?.meaning || '',
   });
 
@@ -266,7 +266,7 @@ export function buildControls({overview = null, today = null, testMode = null, e
     change: 'The Learn ON/OFF switch on the ideas service dashboard (remembered in that browser).',
   });
 
-  // AI explanation service (AIAD).
+  // AI explanation service (ai).
   const ai = c['AI analysis (local)'];
   add({
     id: 'ai', name: 'AI analysis (local)', state: ai?.status === 'PASS' ? 'on' : ai?.status === 'FAIL' ? 'off' : 'unknown',

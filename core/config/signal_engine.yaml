@@ -2,10 +2,10 @@
 # Unknown or invalid keys make the engine refuse to start (fail closed). Every threshold below is
 # UNCALIBRATED (T-246): "uncalibrated" is not "validated". Do not tune on the same sample you evaluate on.
 schema_version: 1
-enabled: true                 # env MIA_SIGNAL_ENGINE=off also disables
+enabled: true                 # env MM_SIGNAL_ENGINE=off also disables
 strict_stack: true            # missing pyarrow/polars/duckdb/numba -> DISABLED MISSING_PACKAGE (design D3)
 data:
-  root: null                  # null -> <mia>/replay_lab/data/market_minds ; env MIA_SIGNAL_DATA_DIR overrides
+  root: null                  # null -> <mia>/replay_lab/data/market_minds ; env MM_SIGNAL_DATA_DIR overrides
   spool_keep_days: 3
   # T-3028 (owner 6 Nov 2026: raw data stays 5 TRADING days in the live stores): recorded ticks (market_minds/ticks) of
   # the last N sessions before today stay; an older day is deleted only when its Kite archive day verifies on D: and its

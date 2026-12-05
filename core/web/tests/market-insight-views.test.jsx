@@ -45,8 +45,8 @@ describe('ATM ± 2 signals', () => {
   });
 
   it('labels empty and unavailable states', () => {
-    expect(R(<AtmSignalsTable data={null} error="MIA Insight data service (:8004) unavailable" loading={false} {...base} />))
-      .toMatch(/Unavailable MIA Insight data service \(:8004\) unavailable.*Waiting for the ATM ± 2 option chain/);
+    expect(R(<AtmSignalsTable data={null} error="core Insight data service (:8004) unavailable" loading={false} {...base} />))
+      .toMatch(/Unavailable core Insight data service \(:8004\) unavailable.*Waiting for the ATM ± 2 option chain/);
   });
 });
 

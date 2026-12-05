@@ -20,7 +20,7 @@ def _write(tmp_path, family, rows):
 
 
 def test_every_grant_is_counted_in_the_shared_directory(tmp_path, monkeypatch):
-    monkeypatch.setenv("MIA_KITE_LIMITER_DIR", str(tmp_path))
+    monkeypatch.setenv("MM_KITE_LIMITER_DIR", str(tmp_path))
     monkeypatch.setenv("KITE_LIMIT_OTHER_PER_SECOND", "1000")   # no real waiting in the test
     for _ in range(3):
         kite_limiter.acquire_sync("other")
@@ -60,7 +60,7 @@ def test_nothing_recorded_reads_as_zero_use_not_an_error(tmp_path):
 def test_operations_summary_serves_the_limiter_counts_without_symbols(tmp_path, monkeypatch):
     from ideas.operations import Operations
     from ideas.storage import Repository
-    monkeypatch.setenv("MIA_KITE_LIMITER_DIR", str(tmp_path))
+    monkeypatch.setenv("MM_KITE_LIMITER_DIR", str(tmp_path))
     monkeypatch.setenv("KITE_LIMIT_QUOTE_PER_SECOND", "1000")
     kite_limiter.acquire_sync("quote")
     usage = Operations(Repository(tmp_path / "ops.db"), {}).summary()["market_data_requests"]

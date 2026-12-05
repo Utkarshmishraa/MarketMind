@@ -36,5 +36,5 @@ def test_prefetch_tapes_websocket_and_rest_quotes_once(tmp_path, monkeypatch):
 
 
 def test_desk_tape_is_off_without_the_variable(monkeypatch):
-    monkeypatch.delenv("MIA_QUOTE_TAPE_DIR", raising=False)
+    monkeypatch.delenv("MM_QUOTE_TAPE_DIR", raising=False)
     assert not QuoteTape.from_env(DESK_TAPE_FILE).enabled

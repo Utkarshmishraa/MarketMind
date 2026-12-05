@@ -60,7 +60,7 @@ TAG_DEFINITIONS = "flaw_tags/2"   # /2 (T-1351): + REENTRY_AFTER_STOP
 LABEL = "PAPER / SIMULATED"
 EXIT_CONFIG_ERROR = 2
 CONFIG_FILE = Path(__file__).resolve().parents[1] / "config" / "alert_review.yaml"
-MINUTE_DIR_ENV = "MIA_MINUTE_HISTORY_DIR"
+MINUTE_DIR_ENV = "MM_MINUTE_HISTORY_DIR"
 DEFAULT_MINUTE_DIR = BACKTEST_DATA_DIR / "minute_history"
 ENTRY_TYPES = ("ACTIVATED", "NEW_IDEA")
 
@@ -615,7 +615,7 @@ def main(argv=None) -> int:
     parser.add_argument("--ledger", default=None, help="default: <db stem>-paper-ledger.sqlite3 next to --db")
     parser.add_argument("--minute-dir", default=None, help=f"archived bars root (default {MINUTE_DIR_ENV} or "
                                                            "replay_lab/data/minute_history)")
-    parser.add_argument("--tapes", nargs="*", default=None, help="quote tape roots (default MIA_QUOTE_TAPE_DIR)")
+    parser.add_argument("--tapes", nargs="*", default=None, help="quote tape roots (default MM_QUOTE_TAPE_DIR)")
     parser.add_argument("--tracker-url", default=None, help=f"Trade Tracker (default {trades_client.URL_ENV} or "
                                                             f"{trades_client.DEFAULT_URL})")
     parser.add_argument("--no-tracker", action="store_true", help="do not read the owner's trades (CHASED_FILL "

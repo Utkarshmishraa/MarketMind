@@ -56,7 +56,7 @@ STAGE_ORDER = (LIVE, UNCALIBRATED, SHADOW, PAPER, RESEARCH, OFF)
 IMPROVING, DEGRADING, FLAT, INSUFFICIENT = "IMPROVING", "DEGRADING", "FLAT", "INSUFFICIENT"
 UNAVAILABLE = "UNAVAILABLE"
 ENGINE_FAMILY = "INTRADAY_44EMA_PULLBACK"          # ideas/signal_router.py FAMILY
-SIGNAL_DATA_ENV = "MIA_SIGNAL_DATA_DIR"            # collector/config.py DATA_DIR_ENV
+SIGNAL_DATA_ENV = "MM_SIGNAL_DATA_DIR"            # collector/config.py DATA_DIR_ENV
 TREND_BASIS = ("Current vs previous rule version, same gate verdict and split: IMPROVING / DEGRADING only when the "
                "95 % Wilson intervals of the T1-before-stop rate do not overlap; FLAT when they overlap; INSUFFICIENT "
                "when either version lacks a scored sample (below validation.yaml reporting.min_n) or no previous "
@@ -377,7 +377,7 @@ def observed_counts(connect: Callable | None) -> dict:
 
 
 def research_ledger_path(config_dir: Path | None = None) -> Path:
-    """The signal engine's ledger (collector/config.py: env MIA_SIGNAL_DATA_DIR, else data.root, else default)."""
+    """The signal engine's ledger (collector/config.py: env MM_SIGNAL_DATA_DIR, else data.root, else default)."""
     root = os.environ.get(SIGNAL_DATA_ENV) or _get(_load(Path(config_dir or CONFIG_DIR), "signal_engine.yaml"), "data.root")
     base = Path(root) if root else BACKTEST_DATA_DIR / "market_minds"
     return base / "state" / "engine.sqlite3"

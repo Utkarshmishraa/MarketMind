@@ -13,7 +13,7 @@ describe('plainBasis', () => {
   });
   it('covers every code the tracker sends today', () => {
     for (const raw of ['TODAY_OPENED_TODAY_FILLS_FIFO_V1', 'TODAY_CARRY_AT_PREV_CLOSE_FILLS_FIFO_V1', 'FILLS_FIFO_V1',
-      'MIA_ESTIMATE_COSTS_YAML: config/costs.yaml rates (zerodha.com/charges) on the leg orders',
+      'MM_ESTIMATE_COSTS_YAML: config/costs.yaml rates (zerodha.com/charges) on the leg orders',
       'net_since_entry = gross_since_entry - charges_since_entry (closed leg)',
       'leg still open: its charges are final only when it closes (charges paid so far: risk_inputs.entry_charges / partial_exit_charges)']) {
       expect(plainText(raw), raw).not.toMatch(CODE);

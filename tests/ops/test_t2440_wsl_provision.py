@@ -51,5 +51,5 @@ def test_script_installs_a_released_python_and_never_the_shared_web_node_modules
     assert "ppa:deadsnakes/ppa" in TEXT and 'fail "$SYS_PY is still not a released Python' in TEXT
     assert "node_modules" not in TEXT.replace("The web app's node_modules are never provisioned here", "")
     assert "SHASUMS256.txt" in TEXT and "sha256sum -c" in TEXT   # Node is checksum-verified
-    for gone in ("systemctl", "useradd", "next build", "/opt/mia"):   # the retired WSL runtime and its checkout
+    for gone in ("systemctl", "useradd", "next build", "/opt/core"):   # the retired WSL runtime and its checkout
         assert gone not in TEXT, gone

@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 REQUEST_DETAIL_DAYS = "request_detail_days"
-REQUEST_DETAIL_ENV = "AIAD_REQUEST_DETAIL_DAYS"
+REQUEST_DETAIL_ENV = "AI_REQUEST_DETAIL_DAYS"
 REQUEST_DETAIL_FALLBACK = 30
 REQUEST_DETAIL_RANGE = (1, 365)
 _PREFIX = "setting."
@@ -83,7 +83,7 @@ def set_request_detail_days(conn: sqlite3.Connection, days: int | None) -> dict[
 # T-2502: Ask MarketMind's conversation history (ask_messages) is kept this many days, then deleted. An answer can name
 # the owner's own positions, so nothing is kept forever. Machine environment only (no UI override); registry entry
 # ops.aiad_ask_messages_days (core/config/settings_registry.yaml).
-ASK_MESSAGES_ENV = "AIAD_ASK_MESSAGES_DAYS"
+ASK_MESSAGES_ENV = "AI_ASK_MESSAGES_DAYS"
 ASK_MESSAGES_FALLBACK = 30
 ASK_MESSAGES_RANGE = (1, 365)
 

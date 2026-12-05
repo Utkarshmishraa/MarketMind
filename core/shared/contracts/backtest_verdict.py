@@ -26,7 +26,7 @@ FILE_SCHEMA = 1      # the file layout and manifest; a reader of another schema 
 ELIGIBLE, HOLD, NOT_APPLICABLE = "ELIGIBLE", "HOLD", "N/A"
 # T-2351 / D-013: the only gate modes. off: no verdict at all; advisory: computed, stored and shown, never a hold.
 MODES = ("off", "advisory")
-FOLDER = "backtest/live_verdicts"   # under the backtest data root (MIA_BACKTEST_DATA_DIR in every container)
+FOLDER = "backtest/live_verdicts"   # under the backtest data root (MM_BACKTEST_DATA_DIR in every container)
 MANIFEST = "manifest.json"
 
 TEXT = {

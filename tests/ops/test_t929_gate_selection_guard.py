@@ -29,18 +29,18 @@ REGISTRATIONS = {
     "clientbuild": ("2", (), ("run", "mia-client production build", "$WEB/core/web", "env", "NEXT_TELEMETRY_DISABLED=1",
                               "AI_PORT=9", "ORCHESTRATOR_PORT=9", "TRACKER_PORT=9", "timeout", "900",
                               "./node_modules/.bin/next", "build")),
-    "orch": ("1", (), ("run", "orchestrator+replay", "$WORK/core", "MIA_PY", "-m", "pytest", "ideas/tests", *PY)),
+    "orch": ("1", (), ("run", "orchestrator+replay", "$WORK/core", "CORE_PY", "-m", "pytest", "ideas/tests", *PY)),
     # T-1132: same job, deps and command; its slot weight follows the market hours (owner 24 Oct: no visual regression)
     "cliente2e": (None, ("clientbuild",), ("client_e2e",)),
     # T-3267: no deselected test either (the native-Windows path test stubs os.name and runs on Linux)
-    "server": ("1", (), ("run", "server", "$WORK/core/broker", "MIA_PY", "-m", "pytest", "tests", *PY)),
-    **{f"mia{k}": ("1", (), ("run", f"mia-{d}", "$WORK/core", "MIA_PY", "-m", "pytest", d, *PY))
+    "server": ("1", (), ("run", "server", "$WORK/core/broker", "CORE_PY", "-m", "pytest", "tests", *PY)),
+    **{f"mia{k}": ("1", (), ("run", f"mia-{d}", "$WORK/core", "CORE_PY", "-m", "pytest", d, *PY))
        for k, d in enumerate(MIA_DIRS, 1)},
-    "insight": ("1", (), ("run", "insight_data", "$WORK/core", "MIA_PY", "-m", "pytest", "market_data/tests", *PY)),
-    "aiad": ("1", (), ("run", "aiad", "$WORK/ai", "env", "PYTHONPATH=$WORK/ai/src", "AIAD_PY", "-m", "pytest",
+    "insight": ("1", (), ("run", "insight_data", "$WORK/core", "CORE_PY", "-m", "pytest", "market_data/tests", *PY)),
+    "aiad": ("1", (), ("run", "aiad", "$WORK/ai", "env", "PYTHONPATH=$WORK/ai/src", "AI_PY", "-m", "pytest",
                        "tests", *PY)),
     "djs": ("1", (), ("dashboard_js",)),
-    "ops": ("1", (), ("run", "ops policy + go/no-go", "$WORK", "MIA_PY", "-m", "pytest", "tests/ops", *PY)),
+    "ops": ("1", (), ("run", "ops policy + go/no-go", "$WORK", "CORE_PY", "-m", "pytest", "tests/ops", *PY)),
     "vitest": ("1", (), ("run", "mia-client vitest", "$WEB/core/web", "timeout", "600", "./node_modules/.bin/vitest",
                          "run")),
     # T-979, owner 24 Oct 2026: the image build became the COPY-source check on the deploy's build context
@@ -88,16 +88,16 @@ def test_a_timing_file_leaves_the_parallel_run_and_runs_serially_with_the_same_a
     slow, guard = "core/ideas/tests/test_shutdown.py", "core/ideas/tests/test_no_date_today.py"
     table = job_table(tmp_path, timing=[slow], guards=[guard])
     ignore_guard = "--ignore=ideas/tests/test_no_date_today.py"
-    assert table.jobs["orch"].command == ("run_part", "orchestrator+replay", "p1", "$WORK/core", "MIA_PY", "-m", "pytest",
+    assert table.jobs["orch"].command == ("run_part", "orchestrator+replay", "p1", "$WORK/core", "CORE_PY", "-m", "pytest",
                                           "ideas/tests", *PY, ignore_guard,
                                           "--ignore=ideas/tests/test_shutdown.py")
-    assert table.timing_runs == {"orch": ("run_timing", "orchestrator+replay", "$WORK/core", "1", "MIA_PY", "1",
+    assert table.timing_runs == {"orch": ("run_timing", "orchestrator+replay", "$WORK/core", "1", "CORE_PY", "1",
                                           "ideas/tests/test_shutdown.py", *PY, ignore_guard)}
 
 
 # Owner 24 Oct 2026 (lean release gate): visual regression and screenshots, the informational mutation floor, the
 # Docker image build (the deploy builds them) and the second run of the ADR-8 import tests are out of the gate too.
-RETIRED = ("aiadbuild", "aiadtsc", "aiad-web", "ai/apps/web", "NEXT_PUBLIC_AIAD_URL", "AIAD_WEB",
+RETIRED = ("aiadbuild", "aiadtsc", "aiad-web", "ai/apps/web", "NEXT_PUBLIC_AI_URL", "AIAD_WEB",
            "visual regression", "visual-regression", "SHOTS=", "e2e-shots", "mutation_floor", "MUTATION_FLOOR",
            "compose --project-name", " build >>", "pysuite adr8")
 
@@ -126,12 +126,12 @@ def test_shards_run_the_suite_command_and_only_the_start_order_changes(tmp_path)
     label, mia = "orchestrator+replay", "$WORK/core"
     # collection = the suite's own target and args; each shard = the same args on its files; the aggregate keeps the
     # suite's id and label, so its verdict line and FAIL_ORDER slot are the old ones
-    assert three.jobs["orch-plan"].command == ("shard_plan", "orch", label, mia, "3", "1", "MIA_PY", "ideas/tests",
+    assert three.jobs["orch-plan"].command == ("shard_plan", "orch", label, mia, "3", "1", "CORE_PY", "ideas/tests",
                                                *PY)
     for k in (1, 2, 3):
         shard = three.jobs[f"orch-s{k}"]
         assert shard.deps == ("orch-plan",) and shard.command == ("shard_run", "orch", label, str(k), mia, "1",
-                                                                  "MIA_PY", *PY)
+                                                                  "CORE_PY", *PY)
     agg = three.jobs["orch"]
     assert (agg.weight, agg.deps, agg.label, agg.command) == ("0", ("orch-s1", "orch-s2", "orch-s3"), label,
                                                               ("shard_agg", "orch", label, "3", "0"))

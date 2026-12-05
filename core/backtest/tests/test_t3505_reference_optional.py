@@ -1,5 +1,5 @@
 """T-3505 (owner 13 Nov 2026: the repository is public): the external reference alerts are kept outside Git
-(local-data/reference/reference_alerts.json, named by MIA_REFERENCE_ALERTS). Without them the nightly scoreboard and the
+(local-data/reference/reference_alerts.json, named by MM_REFERENCE_ALERTS). Without them the nightly scoreboard and the
 replay still succeed and say in plain words that the reference comparison was skipped."""
 from __future__ import annotations
 
@@ -42,15 +42,15 @@ def test_scoreboard_without_the_reference_still_scores_and_says_it_was_skipped()
 
 
 def test_nightly_scoreboard_job_succeeds_without_the_reference(tmp_path, monkeypatch, capsys):
-    """The jobs container has no local-data: no --reference, no MIA_REFERENCE_ALERTS. The old default
+    """The jobs container has no local-data: no --reference, no MM_REFERENCE_ALERTS. The old default
     (core/backtest/reference_alerts.json) is gone from the repository; the job still writes its report."""
     data = tmp_path / "replay-data"
     data.mkdir()
     seen = {}
     monkeypatch.delenv(ref.ENV, raising=False)
-    monkeypatch.delenv("MIA_REPORTS_DIR", raising=False)
+    monkeypatch.delenv("MM_REPORTS_DIR", raising=False)
     monkeypatch.delenv("BATCH_RESULT_FILE", raising=False)
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(data))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(data))
     monkeypatch.setattr(scoreboard, "load_configs", lambda: CFG)
     monkeypatch.setattr(scoreboard, "load_ideas", lambda db, mode, sessions: [])
     monkeypatch.setattr(scoreboard, "mia_data_sessions", lambda *a: set())

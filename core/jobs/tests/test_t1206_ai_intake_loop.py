@@ -51,10 +51,10 @@ def test_ai_off_is_logged_once_until_ai_answers_again():
 def token(monkeypatch, tmp_path):
     path = tmp_path / "client-token"
     path.write_text("SIMULATED-token\n", encoding="utf-8")
-    monkeypatch.delenv("AIAD_CLIENT_TOKEN", raising=False)
-    monkeypatch.delenv("AIAD_CLIENT_TOKEN_FILE", raising=False)    # the validation's variable stays unset (T-1540)
+    monkeypatch.delenv("AI_CLIENT_TOKEN", raising=False)
+    monkeypatch.delenv("AI_CLIENT_TOKEN_FILE", raising=False)    # the validation's variable stays unset (T-1540)
     monkeypatch.setenv(ai_intake.TOKEN_FILE_ENV, str(path))
-    monkeypatch.setenv("AIAD_URL", "http://ai:8766")
+    monkeypatch.setenv("AI_URL", "http://ai:8766")
 
 
 def test_the_request_posts_with_the_token_and_reports_the_run(token):
@@ -79,8 +79,20 @@ def test_a_run_already_going_is_not_a_failure_and_other_errors_are(token):
     assert ai_intake.run(httpx.MockTransport(lambda r: httpx.Response(401, json={})))[0] == 1
 
 
-def test_no_token_never_calls_aiad(monkeypatch):
+def test_legacy_scheduler_token_file_name_is_supported(monkeypatch, tmp_path):
+    path = tmp_path / "legacy-client-token"
+    path.write_text("SIMULATED-legacy-token\n", encoding="utf-8")
+    monkeypatch.delenv("AI_CLIENT_TOKEN", raising=False)
     monkeypatch.delenv("AIAD_CLIENT_TOKEN", raising=False)
+    monkeypatch.delenv(ai_intake.TOKEN_FILE_ENV, raising=False)
+    monkeypatch.setenv("SCHEDULER_AIAD_TOKEN_FILE", str(path))
+    response = httpx.Response(200, json={"status": "OK", "observed": 1, "indexed": 1})
+    code, out = ai_intake.run(httpx.MockTransport(lambda _request: response))
+    assert code == 0 and out["status"] == "OK"
+
+
+def test_no_token_never_calls_aiad(monkeypatch):
+    monkeypatch.delenv("AI_CLIENT_TOKEN", raising=False)
     monkeypatch.delenv(ai_intake.TOKEN_FILE_ENV, raising=False)
     code, out = ai_intake.run(httpx.MockTransport(lambda r: (_ for _ in ()).throw(AssertionError("called"))))
     assert code == 1 and out["status"] == "UNCONFIGURED"

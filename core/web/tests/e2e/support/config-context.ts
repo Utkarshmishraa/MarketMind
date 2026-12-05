@@ -1,6 +1,6 @@
 // T-1208: the ONE mock of the Orchestrator's config/context read (GET /api/ideas/config-context: schedule,
 // calendar, rules, stale limit, facts, Insight context) for every spec. The body is tests/fixtures/config-context.json,
-// generated from MIA's real config by `python -m orchestrator.config_context write` (guarded by
+// generated from core's real config by `python -m orchestrator.config_context write` (guarded by
 // core/orchestrator/tests/test_t1208_config_context.py), so specs see what the old web config routes served.
 //   - the safety net (support/test.ts) answers the browser read with it by default;
 //   - a spec's own catch-all passes it on with `if (isConfigContext(url)) return route.fallback();`;

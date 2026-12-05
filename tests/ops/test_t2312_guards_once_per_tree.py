@@ -28,7 +28,7 @@ def _tree(tmp_path, ok: bool):
 
 
 def _guards(tmp_path, tree, key: str):
-    env = {**os.environ, "MIA_PY": sys.executable, "GATE_CACHE": str(tmp_path / "cache"), "GUARDS_JOBS": "1",
+    env = {**os.environ, "CORE_PY": sys.executable, "GATE_CACHE": str(tmp_path / "cache"), "GUARDS_JOBS": "1",
            "GUARDS_TREE_KEY": key, "TMPDIR": str(tmp_path)}
     env.pop("MM_ARCH_DIFF", None)   # MM_ARCH_DIFF is the gate's own branch record (T-3267); a fixture tree has no arch_docs_check.py, so it is not passed on
     return subprocess.run([BASH, str(tree / "scripts" / "guards.sh"), str(tree), "lbl"], capture_output=True,

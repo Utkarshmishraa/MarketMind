@@ -1,4 +1,4 @@
-// T-2182 (follow-up of T-2139): the Tracker's MIA_STOP_REACHED notice (MIA's trailed / rule stop or invalidation crossed
+// T-2182 (follow-up of T-2139): the Tracker's MIA_STOP_REACHED notice (core's trailed / rule stop or invalidation crossed
 // while your plan / GTT stop is the stop in force) is a QUIET info item with plain words: no sound, no banner, no flash,
 // never counted as needing you. Before: alerts-fx had no mapping, so the notice was dropped from the alert box and Desk.
 // SIMULATED alert, fixed clock.
@@ -11,7 +11,7 @@ const NOW = Date.parse('2026-10-29T11:00:00+05:30');
 const alert = {
   event_id: 'E-MSR', alert_key: 'k-msr', event_type: 'MIA_STOP_REACHED', position_id: 'P1', category: 'PERSONAL_TRADE',
   tradingsymbol: 'SIMULATED26OCT2140PE', name: 'SIMULATED 2140 PE', event_at: new Date(NOW - 30_000).toISOString(),
-  title: 'SIMULATED: MIA trail 54.25 crossed; your broker GTT stop 45.0 is the stop in force and still holds.',
+  title: 'SIMULATED: core trail 54.25 crossed; your broker GTT stop 45.0 is the stop in force and still holds.',
 };
 const ctx = { fired: new Set(), acked: () => false, quiet: false, flood: false, reduced: false, muted: false, soundReady: true };
 

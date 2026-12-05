@@ -18,8 +18,8 @@ def test_no_stop_after_the_window_started_or_on_a_holiday_or_weekend():
 def test_the_stop_follows_the_one_change_freeze_window(monkeypatch):
     """T-3022: the guard is shared.session.change_freeze (deploy/ops.conf FREEZE_START / FREEZE_END), not a copy."""
     from backtest.core.stale_check import in_live_window
-    monkeypatch.setenv("MIA_FREEZE_START", "09:00")
-    monkeypatch.setenv("MIA_FREEZE_END", "10:00")
+    monkeypatch.setenv("MM_FREEZE_START", "09:00")
+    monkeypatch.setenv("MM_FREEZE_END", "10:00")
     assert seconds_until_live_window(datetime(2026, 10, 21, 7, 0, tzinfo=IST)) == 120 * 60
     assert in_live_window(datetime(2026, 10, 21, 9, 30, tzinfo=IST))
     assert not in_live_window(datetime(2026, 10, 21, 8, 30, tzinfo=IST))

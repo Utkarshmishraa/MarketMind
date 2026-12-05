@@ -93,7 +93,7 @@
 <text class="mm-t mm-small mm-muted" x="582" y="898" text-anchor="end" font-size="12" fill="currentColor"></text>
 <rect class="mm-box mm-box-soft" x="10" y="929" width="580" height="99" rx="6" fill="none" stroke="currentColor"/>
 <text class="mm-t mm-strong" x="18" y="946" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">kite-session-state</text>
-<text class="mm-t mm-small mm-muted" x="582" y="946" text-anchor="end" font-size="12" fill="currentColor">writes: broker  ·  reads only: ideas, market-data, jobs</text>
+<text class="mm-t mm-small mm-muted" x="582" y="946" text-anchor="end" font-size="12" fill="currentColor">writes: broker  ·  reads only: ideas, market-data, collector, jobs</text>
 <line class="mm-rule" x1="18" y1="955" x2="582" y2="955" stroke="currentColor" stroke-opacity="0.25"/>
 <text class="mm-t mm-small" x="18" y="971" text-anchor="start" font-size="12" fill="currentColor">T-4337: one short-lived Kite session token. It is broker-written,</text>
 <text class="mm-t mm-small mm-muted" x="582" y="971" text-anchor="end" font-size="12" fill="currentColor">not copied (cache)</text>
@@ -106,7 +106,7 @@
 <text class="mm-t mm-small mm-muted" x="582" y="1053" text-anchor="end" font-size="12" fill="currentColor">writes: ai</text>
 <line class="mm-rule" x1="18" y1="1062" x2="582" y2="1062" stroke="currentColor" stroke-opacity="0.25"/>
 <text class="mm-t mm-small" x="18" y="1078" text-anchor="start" font-size="12" fill="currentColor">News (AI service)</text>
-<text class="mm-t mm-small mm-muted" x="582" y="1078" text-anchor="end" font-size="12" fill="currentColor">90 days (env AIAD_NEWS_RETENTION_DAYS)</text>
+<text class="mm-t mm-small mm-muted" x="582" y="1078" text-anchor="end" font-size="12" fill="currentColor">90 days (env AI_NEWS_RETENTION_DAYS)</text>
 <text class="mm-t mm-small" x="18" y="1095" text-anchor="start" font-size="12" fill="currentColor">AI knowledge</text>
 <text class="mm-t mm-small mm-muted" x="582" y="1095" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
 <text class="mm-t mm-small" x="18" y="1112" text-anchor="start" font-size="12" fill="currentColor">AI requests</text>

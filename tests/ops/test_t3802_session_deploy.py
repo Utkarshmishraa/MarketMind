@@ -102,7 +102,7 @@ def test_runtime_docs_env_files_and_compose_overlays_are_placed():
     assert touched(r) == set(hp.PY_SERVICES)                     # a runtime doc the context copies into every Python image
     assert touched(hp.reached_services(["docs/notes.md"], SOURCES, BATCHES, context=context)) == set()
     compose = ("services:\n  web:\n    environment:\n      PERF_CAPTURE_ENABLED: ${PERF_CAPTURE_ENABLED:-0}\n"
-               "  ideas:\n    environment:\n      MIA_FREEZE_START: ${MIA_FREEZE_START:-}\n  trades:\n    image: t\n")
+               "  ideas:\n    environment:\n      MM_FREEZE_START: ${MM_FREEZE_START:-}\n  trades:\n    image: t\n")
     assert touched(hp.reached_services(["deploy/ops.conf"], SOURCES, BATCHES, compose=compose)) == {"web", "ideas"}
     assert touched(reach("deploy/docker/environments.json")) == set(hp.APP)
     assert touched(reach("deploy/docker/compose.ai-always.yaml")) == {"ai"}

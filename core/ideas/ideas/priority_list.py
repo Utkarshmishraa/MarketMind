@@ -2,7 +2,7 @@
 on the Desk first and always rung). PAPER / SIMULATED, decision support only.
 
 The night writes the list (backtest.research.priority, rule in config/alerts.yaml ``priority_list``) as ``priority.json``
-in the scorecard folder ($MIA_SCORECARD_DIR). Here it is only read: {family: entry} with each entry's label ("Priority:
+in the scorecard folder ($MM_SCORECARD_DIR). Here it is only read: {family: entry} with each entry's label ("Priority:
 small edge on paper" / "Priority: proven on paper") and its evidence line. A missing, unreadable, foreign or expired list
 (today after its ``valid_until``) lists nothing: priority is earned again each night, never assumed.
 
@@ -28,7 +28,7 @@ import logging
 import os
 from pathlib import Path
 
-SCORECARD_ENV = "MIA_SCORECARD_DIR"   # = backtest.research.scorecard.SCORECARD_ENV
+SCORECARD_ENV = "MM_SCORECARD_DIR"   # = backtest.research.scorecard.SCORECARD_ENV
 FILE_NAME = "priority.json"           # = backtest.research.priority.FILE_NAME
 SCHEMA = "paper_priority/1"
 BACKTEST_LABEL = "Priority · backtest edge"   # T-3426

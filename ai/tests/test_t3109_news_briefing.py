@@ -31,9 +31,9 @@ TEXT = "The CBI has booked the founder in an alleged Rs 904.32 crore bank fraud 
 
 @pytest.fixture
 def news(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_NEWS_DB", str(tmp_path / "news.sqlite3"))
-    monkeypatch.setenv("AIAD_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.delenv("AIAD_NEWS_EMBED_BESIDE_MODEL", raising=False)
+    monkeypatch.setenv("AI_NEWS_DB", str(tmp_path / "news.sqlite3"))
+    monkeypatch.setenv("AI_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.delenv("AI_NEWS_EMBED_BESIDE_MODEL", raising=False)
     monkeypatch.setattr(briefing, "_work", lambda: None)   # no real worker thread; a test runs a task by hand
     briefing._related_cache.clear()
     while not briefing._queue.empty():
@@ -304,7 +304,7 @@ def test_two_models_allowed_or_the_after_close_chain_embed_beside_a_resident_mod
     add(news, report(1, FRAUD, 1, TEXT))
     assert vectors.embed_pending(news, embed=fake_embed, resident=lambda: "qwen3:8b", now=NOW, after_close=True)["embedded"] == 1
     add(news, report(2, "Oil slides", 2, "Oil text."))
-    monkeypatch.setenv("AIAD_NEWS_EMBED_BESIDE_MODEL", "1")
+    monkeypatch.setenv("AI_NEWS_EMBED_BESIDE_MODEL", "1")
     assert vectors.embed_pending(news, embed=fake_embed, resident=lambda: "qwen3:8b", now=NOW)["embedded"] == 1
 
 
@@ -368,7 +368,7 @@ def test_retention_takes_vectors_and_briefings_with_the_story(news, monkeypatch)
     key = add(news, report(1, FRAUD, 1, TEXT))[0]
     vectors.embed_pending(news, embed=fake_embed, resident=lambda: None, now=NOW)
     briefing.write_one(news, group_of(news, key), lambda p: ("qwen3:8b", "The CBI booked the founder [R1].", None), now=NOW)
-    monkeypatch.setenv("AIAD_NEWS_RETENTION_DAYS", "1")
+    monkeypatch.setenv("AI_NEWS_RETENTION_DAYS", "1")
     store.prune(news, NOW + timedelta(days=5))
     assert news.execute("SELECT COUNT(1) FROM news_vectors").fetchone()[0] == 0
     assert news.execute("SELECT COUNT(1) FROM news_briefings").fetchone()[0] == 0

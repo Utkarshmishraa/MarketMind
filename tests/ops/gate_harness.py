@@ -99,8 +99,8 @@ def _placeholders(value: str, tmp: Path) -> str:
 def job_table(tmp_path: Path, *, shards: int = 1, timing=(), guards=(), meminfo_kb: int | None = None,
               area: str = "all", market_hours: bool = False, gate_jobs: int = 6,
               env_extra: dict[str, str] | None = None) -> Table:
-    """The gate's job table as registered on this checkout (WORK = the repository, MIA_PY / AIAD_PY as the words
-    MIA_PY / AIAD_PY, a client node_modules with vitest and next, ``timing`` / ``guards`` as the gate's TIMING /
+    """The gate's job table as registered on this checkout (WORK = the repository, CORE_PY / AI_PY as the words
+    CORE_PY / AI_PY, a client node_modules with vitest and next, ``timing`` / ``guards`` as the gate's TIMING /
     GUARD_ENTRIES, ``meminfo_kb`` the free memory heavy-run.sh reads). Paths come back as "$WORK/...", "$WEB/...",
     "$CLIENT_NM" and "$ROOT"."""
     gate = gate_text()
@@ -123,7 +123,7 @@ def job_table(tmp_path: Path, *, shards: int = 1, timing=(), guards=(), meminfo_
         "set -uo pipefail", "shopt -s nullglob",
         f"GATE_AREA={area}", f"REPO={_q(ROOT)}", f"WORK={_q(ROOT)}", f"ROOT={_q(tmp / 'root')}",
         f"WEB={_q(tmp / 'web')}", 'LOGS="$ROOT/logs"; RES="$ROOT/res"; TMPS="$ROOT/tmp"; mkdir -p "$LOGS" "$RES" "$TMPS"',
-        "MIA_PY=MIA_PY AIAD_PY=AIAD_PY sha=fake0000 COMMIT=HEAD",
+        "CORE_PY=CORE_PY AI_PY=AI_PY sha=fake0000 COMMIT=HEAD",
         f"GATE_JOBS={gate_jobs} GATE_MARKET_HOURS={1 if market_hours else 0} GATE_ORCH_SHARDS={shards}",
         f"CLIENT_NM={_q(tmp / 'nm')} GATE_NEXT_CACHE={_q(tmp / 'next-cache')}",
         f"DUMP={_q(dump)}", _array("TIMING", timing), _array("GUARD_ENTRIES", guards),
@@ -168,14 +168,14 @@ def job_table(tmp_path: Path, *, shards: int = 1, timing=(), guards=(), meminfo_
 
 
 def run_gate_helpers(tmp_path: Path, body: str, *, mia_py: str, extra: str = "") -> subprocess.CompletedProcess:
-    """``body`` after the gate's real suite helpers, with LOGS / RES / GATE_CACHE in ``tmp_path`` and MIA_PY =
+    """``body`` after the gate's real suite helpers, with LOGS / RES / GATE_CACHE in ``tmp_path`` and CORE_PY =
     ``mia_py`` (gate_shards.py runs on it). FAILED_FILE collects the failed suite names."""
     tmp = Path(tmp_path)
     tmp.mkdir(parents=True, exist_ok=True)
     helpers = _between(gate_text(), HELPERS_START, TABLE_START)
     script = "\n".join([
         "set -uo pipefail", f"WORK={_q(ROOT)}", f"ROOT={_q(tmp / 'root')}",
-        'LOGS="$ROOT/logs"; RES="$ROOT/res"; mkdir -p "$LOGS" "$RES"', f"MIA_PY={_q(mia_py)}",
+        'LOGS="$ROOT/logs"; RES="$ROOT/res"; mkdir -p "$LOGS" "$RES"', f"CORE_PY={_q(mia_py)}",
         f"GATE_SHARDS_PY={_q(ROOT / 'scripts' / 'gate_shards.py')}",
         f"GATE_SHARD_SEED={_q(ROOT / 'scripts' / 'gate-shard-weights.json')}",
         f"GATE_CACHE={_q(tmp / 'cache')}", 'mkdir -p "$GATE_CACHE"', f"FAILED_FILE={_q(tmp / 'failed')}",

@@ -1,4 +1,4 @@
-// T-480 (UD-6): add MIA to a phone's home screen. A manifest only: no service worker, nothing cached offline, so a
+// T-480 (UD-6): add core to a phone's home screen. A manifest only: no service worker, nothing cached offline, so a
 // home-screen launch always loads live data (or the login page) from this PC.
 export default function manifest() {
   return {

@@ -27,7 +27,7 @@ from shared.contracts.ema_pullback import Candle, score
 from shared.contracts.market_data_client import historical
 from shared.contracts.session_date import IST
 
-TOKEN_FILE_ENV = "SCHEDULER_AIAD_TOKEN_FILE"
+TOKEN_FILE_ENV = "SCHEDULER_AI_TOKEN_FILE"
 
 
 def _candle(row: list) -> Candle | None:
@@ -80,7 +80,7 @@ async def _bars(client: httpx.AsyncClient, token: Any, start: date, end: date, m
 
 
 async def run(session: date, *, transport: httpx.AsyncBaseTransport | None = None) -> dict[str, Any]:
-    base = os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/")
+    base = os.getenv("AI_URL", "http://127.0.0.1:8766").strip().rstrip("/")
     token = client_token(TOKEN_FILE_ENV)
     if not token:
         return {"status": "AI_OFF", "scored": 0}

@@ -209,7 +209,7 @@ def test_compose_starts_at_the_session_value_with_memory_capped_and_no_worker_ov
     assert float(jobs["cpus"]) == SESSION
     assert jobs["mem_limit"] == f"{LIVE['JOBS_MEMORY_MB']}m"   # owner 14 Nov night: a recreated container starts small
     assert jobs["mem_limit"] == jobs["memswap_limit"]   # the size itself: the VM memory budget (tests/ops/test_memory_budget.py, T-3379)
-    assert "MIA_BACKTEST_WORKERS" not in jobs["environment"]
+    assert "MM_BACKTEST_WORKERS" not in jobs["environment"]
 
 
 def test_the_workers_rule_fits_the_measured_memory_off_market_and_in_session(monkeypatch):

@@ -3,7 +3,7 @@
 // 503 "not mocked" unless the spec routes it itself (page.route and later context.route handlers win over this one).
 // So a spec can never read live market data or live personal P&L, even when it forgets a mock. The release gate also
 // builds and starts the client with dead backend ports (AI_PORT/ORCHESTRATOR_PORT/TRACKER_PORT=9) as a second layer.
-// T-1208: the Orchestrator's config/context read (MIA's config, no market data) is answered with the generated fixture
+// T-1208: the Orchestrator's config/context read (core's config, no market data) is answered with the generated fixture
 // (support/config-context.ts); a spec overrides it with mockConfigContext.
 // T-1953 gate 26 Oct: the machine read (/api/shell/machine) is answered like the live owner's: the real route (loopback
 // = owner), and a spec handler that answers it without `access` (a catch-all's generic body, an old `{readOnly}` answer)

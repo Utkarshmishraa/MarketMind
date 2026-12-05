@@ -187,7 +187,7 @@ def test_t2642_provenance_labels():
 def test_t2642_job_writes_records_and_summaries(tmp_path, monkeypatch):
     s = session(tmp_path)
     monkeypatch.setenv("BATCH_RESULT_FILE", str(tmp_path / "result.json"))
-    monkeypatch.delenv("MIA_QUOTE_TAPE_DIR", raising=False)
+    monkeypatch.delenv("MM_QUOTE_TAPE_DIR", raising=False)
     monkeypatch.setattr(orc, "settled_now", lambda now: AFTER_CLOSE + timedelta(minutes=1))
     from ideas import performance
     monkeypatch.setattr(performance, "backtest_families", lambda source=None: {"status": "UNAVAILABLE", "families": [],

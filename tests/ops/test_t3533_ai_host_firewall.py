@@ -85,7 +85,7 @@ def test_the_guarded_networks_and_port_are_the_ai_services_own():
               if not nets[n].get("internal")}
     assert routed == {"ollama-egress", "ai-egress"}
     assert "$MmAiFirewallNetworks = @('ollama-egress', 'ai-egress')" in module
-    assert compose["services"]["ai"]["environment"]["AIAD_OLLAMA_URL"] == "http://host.docker.internal:11434"
+    assert compose["services"]["ai"]["environment"]["AI_OLLAMA_URL"] == "http://host.docker.internal:11434"
     assert "$MmAiFirewallPort = 11434" in module and pdc.OLLAMA_PORT == 11434
     assert "alpine@sha256:" in module                                          # a pinned helper image
     assert "docker stop $AiContainer" in module                                # fail closed: ai stops, trading untouched

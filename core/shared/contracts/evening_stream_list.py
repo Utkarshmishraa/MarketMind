@@ -19,7 +19,7 @@ RELATIVE_PATH = Path("universe") / "evening_stream_list.json"
 
 def data_dir() -> Path:
     """The shared data volume as ideas and jobs see it (the collector passes its own ``replay`` folder)."""
-    return Path(os.getenv("MIA_BACKTEST_DATA_DIR") or BACKTEST_DATA_DIR)
+    return Path(os.getenv("MM_BACKTEST_DATA_DIR") or BACKTEST_DATA_DIR)
 
 
 def write(data_dir: Path, body: dict) -> Path:

@@ -156,7 +156,7 @@ def test_an_advice_question_gets_the_fixed_line_first(conn):
 
 
 def test_no_local_stream_uses_the_job_function(conn, monkeypatch):
-    monkeypatch.setenv("AIAD_ANALYSIS_PROVIDERS", "claude,local")       # cloud first: nothing is streamed
+    monkeypatch.setenv("AI_ANALYSIS_PROVIDERS", "claude,local")       # cloud first: nothing is streamed
     seen: list = []
     events = list(ask.answer_stream(conn, "mia", "How is TATASTEEL doing today?", FACTS,
                                     stream=lambda req: runner.stream_desk(req, conn), run=lambda req: answer_with(

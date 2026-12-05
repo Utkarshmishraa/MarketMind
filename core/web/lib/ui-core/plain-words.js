@@ -54,7 +54,7 @@ export const CODES = {
   TODAY_CARRY_AT_PREV_CLOSE_FILLS_FIFO_V1: "carried lots valued from yesterday's close, today's fills first in first out",
   TODAY_OPENED_TODAY_FILLS_FIFO_V1: "counted from today's own fills, first in first out",
   FILLS_FIFO_V1: 'counted from your own fills, first in first out',
-  MIA_ESTIMATE_COSTS_YAML: 'estimated from the configured charge rates, not the broker contract note',
+  MM_ESTIMATE_COSTS_YAML: 'estimated from the configured charge rates, not the broker contract note',
   TRACKER_PNL_CONTRACT_V1: 'version 1',   // shown as "Tracker P&L contract (version 1)"
   EXECUTED_ORDERS: 'per executed order',
   // idea families and strategies (their register ids)
@@ -70,17 +70,17 @@ export const CODES = {
   POSITIONAL_FOLLOWUP: 'positional follow-up',
   S01_ORB: 'opening range breakout',
   // machine settings named in fix instructions
-  MIA_KITE_REDIRECT_URL: 'the Kite redirect address setting',
+  MARKETMIND_KITE_REDIRECT_URL: 'the Kite redirect address setting',
   MARKETMIND_ROLE: 'the machine role setting',
-  MIA_ROLE: 'the machine role setting',
-  MIA_DEVELOPMENT_BOARD_ENABLED: 'the development board switch',
+  MARKETMIND_ROLE: 'the machine role setting',
+  MM_DEVELOPMENT_BOARD_ENABLED: 'the development board switch',
   // field and job names
   time_facts: 'time facts',
   run_local: 'runs on this PC',
   market_event: 'market events',
   orchestrator_evidence: 'Idea evidence',
   fetch_timeout_cancelled: 'timed out',
-  // T-2177: why an AI request ended without an answer (AIAD operations summary, requests.by_task[].by_reason)
+  // T-2177: why an AI request ended without an answer (ai operations summary, requests.by_task[].by_reason)
   answer_withheld: 'answer withheld (it used trade words)',
   answer_failed_checks: 'answer failed checks',
   answer_too_long: 'answer cut off (too long)',
@@ -146,7 +146,7 @@ export const CODES = {
   pass_rate: 'answers that pass the checks', by_task: 'by task', p50_seconds: 'typical answer time', p95_seconds: 'slowest answers (1 in 20)',
   error_rate: 'error rate', vram_free: 'free GPU memory', constituents_quoted: 'stocks quoted', live_cash: 'Kite cash', risk_now: 'risk now',
   WALLS_CAVEAT: 'its OI-walls caveat', horizon_days: 'holding days', signal_params: 'signal settings', watch_only: 'watch only',
-  FREEZE_START: 'change-freeze start', FREEZE_END: 'change-freeze end', MIA_TEST_MODE: 'the test-mode switch', batch_jobs: 'nightly jobs',
+  FREEZE_START: 'change-freeze start', FREEZE_END: 'change-freeze end', MM_TEST_MODE: 'the test-mode switch', batch_jobs: 'nightly jobs',
   BACKTEST_RESULTS_STALE: 'backtest results out of date', walls: 'OI walls', straddle: 'straddle', pressure: 'writer pressure',
   // service names on the System cards (operations board cards[].service)
   SIGNAL_ENGINE: 'live signal recorder', BATCH_SCHEDULER: 'nightly job scheduler', INSIGHT_DATA: 'market data service',

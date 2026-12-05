@@ -35,7 +35,7 @@ def app_client(monkeypatch, tmp_path):
     for name in ("ZERODHA_API_KEY", "ZERODHA_API_SECRET", "ZERODHA_ACCESS_TOKEN", "KITE_API_KEY", "KITE_API_SECRET",
                  "KITE_ACCESS_TOKEN", "MARKETMIND_ROLE"):
         monkeypatch.delenv(name, raising=False)
-    # Hermetic role: no /etc/mia/mia.conf and no live-machines list from the machine running the tests.
+    # Hermetic role: no /etc/marketmind/marketmind.conf and no live-machines list from the machine running the tests.
     monkeypatch.setattr(mr, "MIA_CONF", tmp_path / "no-mia.conf")
     monkeypatch.setattr(mr, "LIVE_MACHINES", tmp_path / "no-live-machines.txt")
     calls = []

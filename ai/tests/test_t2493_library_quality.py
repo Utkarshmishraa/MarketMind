@@ -27,7 +27,7 @@ NOW = datetime(2026, 10, 30, 6, 0, tzinfo=UTC)
 
 @pytest.fixture
 def kstore(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "k.sqlite3"))
+    monkeypatch.setenv("AI_KNOWLEDGE_DB", str(tmp_path / "k.sqlite3"))
     store.ensure_rag_schema()
     return monkeypatch
 
@@ -72,7 +72,7 @@ def _write_30k_versions() -> None:
 
 
 def test_an_as_of_search_over_30000_versions_reads_one_page_and_never_rechunks(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "big.sqlite3"))
+    monkeypatch.setenv("AI_KNOWLEDGE_DB", str(tmp_path / "big.sqlite3"))
     store.ensure_rag_schema()
     _write_30k_versions()
     store._READY_PATHS.clear()          # a restart: the start-up indexes the revisions it lacks, once

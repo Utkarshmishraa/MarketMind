@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SERVER_KITE_DIR = "/opt/mia/server/data"   # compose.yaml broker: the broker-owned server-state volume, read-write in the broker only
+SERVER_KITE_DIR = "/opt/core/server/data"   # Broker-owned server-state volume, writable by the broker only.
 
 
 def other_accounts(path: Path | None = None) -> list[str]:

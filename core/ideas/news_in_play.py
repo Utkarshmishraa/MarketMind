@@ -59,7 +59,7 @@ async def fetch_counts(window_hours: int) -> dict | None:
     token = client_token()
     if not token:
         return None
-    base = os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/")
+    base = os.getenv("AI_URL", "http://127.0.0.1:8766").strip().rstrip("/")
     async with service_client(FETCH_TIMEOUT_S) as client:
         r = await client.get(f"{base}/v1/news/symbols", params={"window_hours": window_hours},
                              headers={"Authorization": f"Bearer {token}"})

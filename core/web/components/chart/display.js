@@ -25,7 +25,7 @@ export function levelName(title) {
 }
 
 // T-1510 (owner 23 Oct 22:30: "simplify the selectors and other indicators on chart", no duplicate controls): the old
-// master switches "Levels" and "Indicators" duplicated the per-group and per-indicator switches and are gone. MIA levels
+// master switches "Levels" and "Indicators" duplicated the per-group and per-indicator switches and are gone. core levels
 // (ideas), Your levels (mine), Labels and Sessions are toolbar switches (T-2340: the More menu is gone).
 export const SHOW_GROUPS = [
   { id: 'labels', label: 'Labels', title: 'Text on the price lines and fill markers (the price box on the axis stays)' },
@@ -35,7 +35,7 @@ export const SHOW_GROUPS = [
 export const SHOW_DEFAULT = Object.freeze({ ideas: true, mine: true, labels: true, sessions: true });
 
 /**
- * The lines that reach the canvas. T-1510: "MIA levels" (show.ideas) switches MIA's lines, the idea levels and your leg's
+ * The lines that reach the canvas. T-1510: "core levels" (show.ideas) switches core's lines, the idea levels and your leg's
  * rule stop / targets; "Your levels" (show.mine) your fills, own stop and GTT; a market level follows its own group.
  */
 export function drawnLines(lines, show = SHOW_DEFAULT) {

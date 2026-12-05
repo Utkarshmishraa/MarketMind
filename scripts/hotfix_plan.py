@@ -614,7 +614,7 @@ BATCHES = "core/config/batches.yaml"
 COMPOSE = "deploy/docker/compose.yaml"
 CONTEXT = "deploy/docker/context-paths.txt"
 OPS_CONF = "deploy/ops.conf"
-OPS_ENV = ("${PERF_CAPTURE_ENABLED", "${MIA_FREEZE_", "${JOBS_CPUS", "${MARKETMIND_")   # what Run-Docker passes from it
+OPS_ENV = ("${PERF_CAPTURE_ENABLED", "${MM_FREEZE_", "${MIA_FREEZE_", "${JOBS_CPUS", "${MARKETMIND_")   # what Run-Docker passes from it
 # safety review S2 / S4: in session a schema change (writer on new code, readers on old) and a dependency lock (every
 # image's dependency layer: pip / npm in the build) wait for the session end
 LOCK_NAMES = ("package.json", "package-lock.json", "pyproject.toml")

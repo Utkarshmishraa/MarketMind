@@ -25,7 +25,7 @@ from config_cache import memo_by_stat
 from shared.data_dirs import BACKTEST_DATA_DIR, CORE_ROOT
 
 SCHEMA = 1
-FILE = "backtest/lookup_view.json"   # under the backtest data root (MIA_BACKTEST_DATA_DIR in every container)
+FILE = "backtest/lookup_view.json"   # under the backtest data root (MM_BACKTEST_DATA_DIR in every container)
 REAL_OPTION, MODELLED, UNAVAILABLE = "REAL_OPTION", "MODELLED", "UNAVAILABLE"
 # the config files the evidence fingerprint is computed from (backtest.core.stats.current_fingerprint)
 INPUTS = ("backtest.yaml", "costs.yaml", "validation.yaml")
@@ -37,7 +37,7 @@ EXPLAIN = {REAL_OPTION: "Real Kite option candles of live contracts (expired con
            MODELLED: "Same entry rules on the underlying's own candles over a long period; option premium is "
                      "Black-Scholes-modelled (realised-volatility IV proxy). Not real option prices."}
 TEXT = {
-    "NO_ROOT": "no backtest data root (MIA_BACKTEST_DATA_DIR)",
+    "NO_ROOT": "no backtest data root (MM_BACKTEST_DATA_DIR)",
     "NO_VIEW": "no backtest lookup file (the jobs container writes it)",
     "VIEW_UNREADABLE": "the backtest lookup file could not be read",
     "VIEW_VERSION_MISMATCH": "the backtest lookup was written for other backtest settings or another file schema",
@@ -55,8 +55,8 @@ def unavailable(reason: str, **extra) -> dict:
 
 
 def data_root() -> Path:
-    """The backtest data root: MIA_BACKTEST_DATA_DIR (every container), else the checkout's backtest data folder."""
-    value = os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
+    """The backtest data root: MM_BACKTEST_DATA_DIR (every container), else the checkout's backtest data folder."""
+    value = os.getenv("MM_BACKTEST_DATA_DIR", "").strip()
     return Path(value) if value else BACKTEST_DATA_DIR
 
 

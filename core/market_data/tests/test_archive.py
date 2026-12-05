@@ -46,10 +46,10 @@ def write_bars(folder, symbol, days):
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("INSIGHT_DATA_CACHE", str(tmp_path / "data"))
-    monkeypatch.delenv("MIA_ARCHIVE_DIR", raising=False)
-    monkeypatch.setenv("MIA_MINUTE_HISTORY_DIR", str(tmp_path / "bars"))
+    monkeypatch.delenv("MM_ARCHIVE_DIR", raising=False)
+    monkeypatch.setenv("MM_MINUTE_HISTORY_DIR", str(tmp_path / "bars"))
     monkeypatch.delenv("INSIGHT_ARCHIVE_REQUIRED", raising=False)
-    monkeypatch.setenv("MIA_ARCHIVE_OUTBOX", str(tmp_path / "outbox"))   # T-3028: the external-drive receipts
+    monkeypatch.setenv("MM_ARCHIVE_OUTBOX", str(tmp_path / "outbox"))   # T-3028: the external-drive receipts
     store = archive.default_store()
     return store, tmp_path
 
@@ -175,7 +175,7 @@ def test_restore_round_trips_into_an_empty_database(env, tmp_path):
 
 def test_listing_reports_sizes_and_estimate(env, monkeypatch):
     store, _ = env
-    monkeypatch.setenv("MIA_ARCHIVE_UNTIL", "2026-10-09")
+    monkeypatch.setenv("MM_ARCHIVE_UNTIL", "2026-10-09")
     record(store, DAY)
     archive.archive_day(DAY, now=AFTER_CLOSE)
     info = archive.listing(now=AFTER_CLOSE)

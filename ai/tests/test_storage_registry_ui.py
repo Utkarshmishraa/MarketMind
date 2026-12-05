@@ -35,8 +35,8 @@ def _old_row(conn, days_old, capability="text/generate", client="mia"):
 
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "knowledge.sqlite3"))
-    monkeypatch.setenv("AIAD_REQUEST_DETAIL_DAYS", "30")
+    monkeypatch.setenv("AI_KNOWLEDGE_DB", str(tmp_path / "knowledge.sqlite3"))
+    monkeypatch.setenv("AI_REQUEST_DETAIL_DAYS", "30")
     db = tmp_path / "aiad.sqlite3"
     conn = connect(db)
     migrate(conn)
@@ -56,7 +56,7 @@ def setup(tmp_path, monkeypatch):
 # ---- T-159 ----
 
 def test_runtime_setting_overrides_env_and_resets(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_REQUEST_DETAIL_DAYS", "7")
+    monkeypatch.setenv("AI_REQUEST_DETAIL_DAYS", "7")
     conn = connect(tmp_path / "a.sqlite3")
     migrate(conn)
     assert runtime_settings.request_detail_days(conn)["value"] == 7
@@ -151,14 +151,14 @@ def test_retriever_comparison_runs_offline_on_the_heldout_set(tmp_path, monkeypa
 
     from aiad.knowledge.evaluation import compare_retrievers
 
-    monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "keep.sqlite3"))
+    monkeypatch.setenv("AI_KNOWLEDGE_DB", str(tmp_path / "keep.sqlite3"))
     dataset = Path(__file__).resolve().parents[1] / "docs" / "evaluation" / "knowledge_heldout_v1.json"
     report = compare_retrievers(dataset)                      # no embedding model: offline arms only
     assert report["answerable"] == 28 and report["negatives"] == 8
     assert set(report["arms"]) == {"bm25", "hashed_vector", "production_hybrid"}
     assert report["arms"]["bm25"]["k3"]["mean_recall_at_k"] >= 0.9
     assert report["review"]["status"] == "DRAFT_NEEDS_USER_REVIEW"
-    assert os.environ["AIAD_KNOWLEDGE_DB"] == str(tmp_path / "keep.sqlite3")   # the real store path is restored
+    assert os.environ["AI_KNOWLEDGE_DB"] == str(tmp_path / "keep.sqlite3")   # the real store path is restored
 
 
 def test_compressor_keeps_verbatim_sentences_within_budget():

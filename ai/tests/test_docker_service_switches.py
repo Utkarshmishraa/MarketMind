@@ -30,7 +30,7 @@ def _post(app, host, token):
 
 def test_service_routes_accept_the_one_configured_service_name(db, monkeypatch):
     path, token = db
-    monkeypatch.setenv("AIAD_SERVICE_HOST", "aiad")
+    monkeypatch.setenv("AI_SERVICE_HOST", "aiad")
     app = create_app("ui-session-token", db_path=path)
     assert _post(app, "aiad", token).status_code == 202
     assert _post(app, "aiad-evil", token).status_code == 403
@@ -42,7 +42,7 @@ def test_service_routes_accept_the_one_configured_service_name(db, monkeypatch):
 @pytest.mark.parametrize("value", ["", "Bad Name", "a.b", "localhost", "aiad;rm", "-x"])
 def test_without_a_valid_service_name_only_loopback_is_accepted(db, monkeypatch, value):
     path, token = db
-    monkeypatch.setenv("AIAD_SERVICE_HOST", value)
+    monkeypatch.setenv("AI_SERVICE_HOST", value)
     app = create_app("ui-session-token", db_path=path)
     assert _post(app, "aiad", token).status_code == 403
     assert _post(app, "127.0.0.1", token).status_code == 202
@@ -56,10 +56,10 @@ def _health(app, host, token="ui-session-token"):
 @pytest.mark.parametrize("value", ["", "aiad", "Bad Name", "localhost"])
 def test_session_routes_stay_loopback_only(db, monkeypatch, value):
     # T-1225 (owner 22 Oct): the ai-web page container that reached the session routes by service name is retired,
-    # and so is its switch (AIAD_SESSION_SERVICE_HOST): setting it no longer opens anything
+    # and so is its switch (AI_SESSION_SERVICE_HOST): setting it no longer opens anything
     path, _ = db
-    monkeypatch.setenv("AIAD_SERVICE_HOST", "aiad")                # the core service switch alone never opens them
-    monkeypatch.setenv("AIAD_SESSION_SERVICE_HOST", value)
+    monkeypatch.setenv("AI_SERVICE_HOST", "aiad")                # the core service switch alone never opens them
+    monkeypatch.setenv("AI_SESSION_SERVICE_HOST", value)
     app = create_app("ui-session-token", db_path=path)
     assert _health(app, "aiad") == 403 and _health(app, "evil.example") == 403
     assert _health(app, "127.0.0.1") == 200
@@ -70,8 +70,8 @@ def test_session_routes_stay_loopback_only(db, monkeypatch, value):
     ("", "", "127.0.0.1"), ("0.0.0.0", "", "127.0.0.1"), ("0.0.0.0", "aiad", "0.0.0.0"),
     ("10.0.0.5", "aiad", "127.0.0.1"), ("127.0.0.1", "aiad", "127.0.0.1")])
 def test_serve_binds_all_interfaces_only_with_a_service_name(monkeypatch, bind, service, expected):
-    monkeypatch.setenv("AIAD_BIND_HOST", bind)
-    monkeypatch.setenv("AIAD_SERVICE_HOST", service)
+    monkeypatch.setenv("AI_BIND_HOST", bind)
+    monkeypatch.setenv("AI_SERVICE_HOST", service)
     assert cli.serve_bind_host() == expected
 
 
@@ -83,15 +83,15 @@ def test_serve_binds_all_interfaces_only_with_a_service_name(monkeypatch, bind, 
     ("https://host.docker.internal:11434", "1", "http://127.0.0.1:11434"),
     ("http://127.0.0.1:11500", "", "http://127.0.0.1:11500")])
 def test_ollama_endpoint_is_this_machine_only(monkeypatch, url, flag, expected):
-    monkeypatch.setenv("AIAD_OLLAMA_URL", url)
-    monkeypatch.setenv("AIAD_OLLAMA_DOCKER_HOST", flag)
+    monkeypatch.setenv("AI_OLLAMA_URL", url)
+    monkeypatch.setenv("AI_OLLAMA_DOCKER_HOST", flag)
     assert od.endpoint_from_env() == expected
     assert od.is_loopback(expected)
 
 
 def test_the_docker_gateway_is_local_only_when_declared(monkeypatch):
-    monkeypatch.delenv("AIAD_OLLAMA_DOCKER_HOST", raising=False)
+    monkeypatch.delenv("AI_OLLAMA_DOCKER_HOST", raising=False)
     assert od.is_loopback("http://host.docker.internal:11434") is False
-    monkeypatch.setenv("AIAD_OLLAMA_DOCKER_HOST", "1")
+    monkeypatch.setenv("AI_OLLAMA_DOCKER_HOST", "1")
     assert od.is_loopback("http://host.docker.internal:11434") is True
     assert od.is_loopback("http://evil.docker.internal:11434") is False

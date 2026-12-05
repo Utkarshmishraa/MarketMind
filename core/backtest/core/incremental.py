@@ -37,7 +37,7 @@ import yaml
 
 STORE_SCHEMA = 1
 FAR = "9999-12-31"
-WORKERS_ENV = "MIA_BACKTEST_WORKERS"
+WORKERS_ENV = "MM_BACKTEST_WORKERS"
 
 
 # ── worker count ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -104,7 +104,7 @@ _READ = object()
 
 def worker_count(config: dict, now: datetime | None = None, cpus: int | None = None,
                  requested: int | None = None, memory_limit_mb: Any = _READ) -> int:
-    """Processes for one run: ``requested`` (CLI), else env MIA_BACKTEST_WORKERS, else backtest.yaml
+    """Processes for one run: ``requested`` (CLI), else env MM_BACKTEST_WORKERS, else backtest.yaml
     ``parallel.workers``, else min(parallel.max_workers, CPUs - 1). Never more than the CPUs, never more than the
     container's memory limit holds (T-3255, memory_worker_cap; a request is capped too), at least 1, and inside market
     hours (the fetch blackout window, weekdays 08:45-15:45 IST) at most half the CPUs, so a catch-up run never starves

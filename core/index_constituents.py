@@ -32,7 +32,7 @@ from shared.data_dirs import IDEAS_DATA_DIR   # T-2519: the one list of the data
 CORE_ROOT = Path(__file__).resolve().parent
 CONFIG_FILE = CORE_ROOT / "config" / "nifty50_constituents.json"
 RUNTIME_FILE_NAME = "index_nifty50.json"   # not the source name: the event store writes <source>.json for its own record
-FILE_ENV = "MIA_NIFTY50_FILE"
+FILE_ENV = "MM_NIFTY50_FILE"
 SOURCE_URL = "https://www.niftyindices.com/IndexConstituent/ind_nifty50list.csv"
 EXPECTED_COUNT = 50
 DEFAULT_MAX_AGE_DAYS = 200

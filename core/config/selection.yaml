@@ -81,12 +81,12 @@ regime:
 
 news:
   # T-2780: the live news store the AI news service writes (news.sqlite3, table news_items), opened read-only
-  # (never written). Env AIAD_NEWS_DB first (the store's own override), then the first existing path here:
+  # (never written). Env AI_NEWS_DB first (the store's own override), then the first existing path here:
   # the AI service's data directory, then a copy of the aiad-state volume on the host. The server's old news.db
   # news_history stopped on 22 Oct 2026 and is not read. A story is known at its first capture (ingested_at);
   # a signal before the store's complete coverage is NO_COVERAGE, one after its last capture NOT_COVERED, never 0.
   # The stories carry no sentiment (news is not a recommendation), so news_sentiment is always UNAVAILABLE.
-  databases: [/var/lib/aiad/news.sqlite3, ../local-data/docker/aiad-state/news.sqlite3]
+  databases: [/var/lib/ai/news.sqlite3, ../local-data/docker/aiad-state/news.sqlite3]
   windows_hours: {short: 2, long: 24}
 
 model:

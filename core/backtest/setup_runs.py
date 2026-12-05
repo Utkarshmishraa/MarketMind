@@ -6,10 +6,10 @@
 Flow (each service writes only its own store, T-1640):
 
 1. ``submit`` (ideas, POST /api/ideas/setup-test/runs) checks the setup and writes one request file in the ideas-owned
-   volume (MIA_SETUP_TEST_DIR/requests). It refuses every problem at once, inside the change freeze
+   volume (MM_SETUP_TEST_DIR/requests). It refuses every problem at once, inside the change freeze
    (shared.session.change_freeze: no heavy work in session), and a second run while one waits or runs.
 2. The jobs loop sees it (read-only mount) and starts ``work``, which runs ``compute`` as a low-priority child in the run
-   folder of the jobs-owned volume (MIA_SETUP_TEST_RUNS_DIR). ``status.json`` says QUEUED -> RUNNING -> DONE / FAILED /
+   folder of the jobs-owned volume (MM_SETUP_TEST_RUNS_DIR). ``status.json`` says QUEUED -> RUNNING -> DONE / FAILED /
    REFUSED with the reason. The worker checks the freeze again: a request that waited into the session is refused.
 3. ``compute`` reads the ideas store, the paper ledger and the recorded bars READ-ONLY (backtest.tools.alert_filter_lab, no
    Kite), adds the trial rows, and writes ``result.json`` and ``view.json`` in its own folder. Nothing else is written:
@@ -27,7 +27,7 @@ SETUP_CARDS, a file the lead refreshes, joined by id and never recomputed on a r
 
 T-3129 (owner, 6 Nov 2026): a run saves a compact chart per idea it lists (backtest.setup_chart), from the same recorded bars.
 
-Saved setups are one JSON file per name in the ideas-owned volume (MIA_SETUP_TEST_DIR/setups). RESEARCH ONLY: this tool
+Saved setups are one JSON file per name in the ideas-owned volume (MM_SETUP_TEST_DIR/setups). RESEARCH ONLY: this tool
 never changes live alerts, and nothing here places, modifies or cancels an order.
 """
 from __future__ import annotations
@@ -46,7 +46,7 @@ from backtest import setup_chart, setup_view
 from backtest.sandbox import day_runs
 from backtest.sandbox.day_runs import _read_json, _write_json
 
-HOME_ENV, RUNS_ENV = "MIA_SETUP_TEST_DIR", "MIA_SETUP_TEST_RUNS_DIR"
+HOME_ENV, RUNS_ENV = "MM_SETUP_TEST_DIR", "MM_SETUP_TEST_RUNS_DIR"
 STATUS_FILE, REQUEST_FILE, VIEW_FILE, RESULT_FILE = "status.json", "request.json", "view.json", "result.json"
 QUEUED, RUNNING, DONE, FAILED, REFUSED = day_runs.QUEUED, day_runs.RUNNING, day_runs.DONE, day_runs.FAILED, day_runs.REFUSED
 OPEN_STATES = (QUEUED, RUNNING)
@@ -304,11 +304,11 @@ def saved_setups(home: Path | None = None) -> list[dict]:
 def live_paths():
     """The jobs container's own read-only views of the stores; a missing one is the run's failure reason."""
     from backtest.tools.alert_filter_lab import DataPaths
-    found = {name: os.getenv(name, "").strip() for name in ("ORCHESTRATOR_DB_PATH", "MIA_PAPER_LEDGER_DB", "MIA_BACKTEST_DATA_DIR")}
+    found = {name: os.getenv(name, "").strip() for name in ("ORCHESTRATOR_DB_PATH", "MM_PAPER_LEDGER_DB", "MM_BACKTEST_DATA_DIR")}
     missing = [name for name, value in found.items() if not value]
     if missing:
         raise RuntimeError(f"not set up on this machine: {', '.join(missing)} unset")
-    return DataPaths(Path(found["ORCHESTRATOR_DB_PATH"]), Path(found["MIA_PAPER_LEDGER_DB"]), Path(found["MIA_BACKTEST_DATA_DIR"]))
+    return DataPaths(Path(found["ORCHESTRATOR_DB_PATH"]), Path(found["MM_PAPER_LEDGER_DB"]), Path(found["MM_BACKTEST_DATA_DIR"]))
 
 
 def config_hash(config: dict) -> str:

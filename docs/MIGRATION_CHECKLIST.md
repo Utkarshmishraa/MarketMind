@@ -37,7 +37,7 @@ Facts moved from Claude's local auto-memory into these docs:
 | Private UI screenshots | `evidence/private/` (gitignored) | optional copy |
 | Uncommitted partial edit | `core/web/app/ideas/page.jsx` | finish or discard before moving |
 | Codex config | `C:\Users\utkar\.codex\` (contains `auth.json`) | never copy into the repo; log in again on the new machine |
-| Dev WSL runtime data (DBs, caches, replay data, history) | `/opt/mia/*/data`, `/var/lib/mia`, `/opt/mia/replay_lab/data` inside WSL | rebuildable; to keep it use **Export MarketMind Session** / **Import MarketMind Session** (`C:\ProgramData\MarketMind\Sessions`) |
+| Dev WSL runtime data (DBs, caches, replay data, history) | `/opt/core/*/data`, `/var/lib/core`, `/opt/core/replay_lab/data` inside WSL | rebuildable; to keep it use **Export MarketMind Session** / **Import MarketMind Session** (`C:\ProgramData\MarketMind\Sessions`) |
 
 ## 3. Configuration to set up on the new machine
 
@@ -100,6 +100,6 @@ Leave the dev machine's Kite unconfigured, or with an expired token.
 
 ## Release-gate prerequisites in WSL (found on the reformatted PC, 15 Oct 2026)
 `core/scripts/bootstrap-wsl.sh` installs them (T-2440): `jq` (without it the watchdog helpers count every holiday as a
-trading day), the ai test venv at `/opt/marketmind/aiad/.venv` (the gate's `AIAD_PY` default) on a released Python
+trading day), the ai test venv at `/opt/marketmind/aiad/.venv` (the gate's `AI_PY` default) on a released Python
 3.11 (Ubuntu 22.04's own `python3.11` is 3.11.0rc1, T-2297; the script takes the deadsnakes PPA's), and the core venv.
 Run the gate with a full PATH that includes `/usr/sbin` (`scripts/run-gate.sh` sets it).

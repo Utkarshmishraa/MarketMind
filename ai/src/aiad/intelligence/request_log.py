@@ -8,7 +8,7 @@ from ai's own UI (client "aiad-ui").
 Retention (user decision 4 Oct, R-070): full detail (evidence sent and answer) for the request detail window,
 then a row is compacted, not deleted: the evidence and answer text are dropped and a small summary (time,
 client, capability, model, timing, status, attempt path) is kept so long-term accuracy can still be studied.
-The window is AIAD_REQUEST_DETAIL_DAYS (installer: 7 on the RTX 2060 machine, 30 on the RTX 5070 Ti) unless
+The window is AI_REQUEST_DETAIL_DAYS (installer: 7 on the RTX 2060 machine, 30 on the RTX 5070 Ti) unless
 the user changed it from the Overview tab (T-159, stored in the database; see storage/runtime_settings.py).
 Contexts were already checked for credentials before any model call.
 """

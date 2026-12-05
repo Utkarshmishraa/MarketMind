@@ -79,7 +79,7 @@ def test_a_gate_process_runs_at_nice_10_and_a_lower_priority_is_kept(tmp_path):
     (t / "tests" / "test_n.py").write_text(
         f"import os\ndef test_n():\n    open({str(tmp_path / 'nice')!r}, 'a').write(f'{{os.nice(0)}}\\n')\n",
         encoding="utf-8")
-    env = {**os.environ, "MIA_PY": sys.executable, "GATE_CACHE": str(tmp_path / "cache"), "GUARDS_JOBS": "1",
+    env = {**os.environ, "CORE_PY": sys.executable, "GATE_CACHE": str(tmp_path / "cache"), "GUARDS_JOBS": "1",
            "TMPDIR": str(tmp_path)}
     env.pop("MM_GATE_NICED", None)
     run = subprocess.run([BASH, str(t / "scripts" / "guards.sh"), str(t), "x"], capture_output=True, text=True,

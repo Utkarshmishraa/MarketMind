@@ -3,11 +3,11 @@
 * Framing (FT-36): every response carries `Content-Security-Policy: frame-ancestors` (self plus the allowed
   origins, so the server page can still embed the dashboard) and `X-Frame-Options: SAMEORIGIN`. A response that
   already sets either keeps its own value.
-* Host guard (F-5): enforced by `shared.observability.web_guard` when MIA_HOST_GUARD=on. DECISION: it stays OFF by
+* Host guard (F-5): enforced by `shared.observability.web_guard` when MM_HOST_GUARD=on. DECISION: it stays OFF by
   default because the phone gateway, WSL address and the Next rewrites must be checked live first; the switch is
   documented in docs/OPERATIONS.md and the settings registry (safety.host_guard).
 * Clock (P1-8): `clock_status()` compares the system clock with chrony or timedatectl when present, or with a
-  server `Date` header the caller already fetched; WARN above MIA_CLOCK_WARN_SECONDS (default 2).
+  server `Date` header the caller already fetched; WARN above MM_CLOCK_WARN_SECONDS (default 2).
 """
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def install_security_headers(app) -> None:
 
 
 def clock_warn_seconds(env=None) -> float:
-    raw = (env if env is not None else os.environ).get("MIA_CLOCK_WARN_SECONDS", "")
+    raw = (env if env is not None else os.environ).get("MM_CLOCK_WARN_SECONDS", "")
     try:
         value = float(raw)
         return value if value > 0 else DEFAULT_CLOCK_WARN_SECONDS

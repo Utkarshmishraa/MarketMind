@@ -1,5 +1,5 @@
-// T-394.3 sound ownership, the MIA shell's side (docs/designs/T-394-app-shell.md §5, ux review must-fix 3).
-// Every MIA tab takes part in the alerts-fx election on this origin (localStorage records + 'storage' events); the owner
+// T-394.3 sound ownership, the core shell's side (docs/designs/T-394-app-shell.md §5, ux review must-fix 3).
+// Every core tab takes part in the alerts-fx election on this origin (localStorage records + 'storage' events); the owner
 // tab plays the sounds (the shell itself plays them; the old Desk's framed hello / verdict messages and its desk-tab
 // priority are deleted). No DOM in here: the hook passes the window pieces in (unit-tested).
 import fx from './fx';

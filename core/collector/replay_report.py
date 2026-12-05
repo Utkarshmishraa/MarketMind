@@ -668,8 +668,8 @@ def build_report(*, results: list[SymbolResult], cfg, args_line: str, data_dirs:
 
 # --- driver ----------------------------------------------------------------------------------------------------------------
 def find_data_dir(explicit: Optional[str]) -> Path:
-    cands = [Path(explicit)] if explicit else ([Path(os.environ["MIA_MINUTE_HISTORY_DIR"])]
-                                              if os.environ.get("MIA_MINUTE_HISTORY_DIR") else list(DEFAULT_DATA_DIRS))
+    cands = [Path(explicit)] if explicit else ([Path(os.environ["MM_MINUTE_HISTORY_DIR"])]
+                                              if os.environ.get("MM_MINUTE_HISTORY_DIR") else list(DEFAULT_DATA_DIRS))
     for c in cands:
         try:
             if c.is_dir() and any(c.glob("*.json")):
@@ -877,7 +877,7 @@ def compare_main(args) -> int:
     all_sessions = sorted({d for r in first for d in r.sessions})
     ev_list = all_sessions[-args.sessions:] if args.sessions else all_sessions
     warm_any = {d for r in first for d in r.warm_sessions}
-    yaml_path = Path(args.config or os.environ.get("MIA_SIGNAL_ENGINE_CONFIG") or DEFAULT_CONFIG)
+    yaml_path = Path(args.config or os.environ.get("MM_SIGNAL_ENGINE_CONFIG") or DEFAULT_CONFIG)
     out_arg = args.out or DEFAULT_COMPARE_OUT
     cmd = ("python -m collector.replay_report --prefilter-compare --out " + out_arg
            + (f" --data-dir \"{args.data_dir}\"" if args.data_dir else "")
@@ -949,7 +949,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     all_sessions = sorted({d for r in results for d in r.sessions})
     ev_list = all_sessions[-args.sessions:] if args.sessions else None
 
-    yaml_path = Path(args.config or os.environ.get("MIA_SIGNAL_ENGINE_CONFIG") or DEFAULT_CONFIG)
+    yaml_path = Path(args.config or os.environ.get("MM_SIGNAL_ENGINE_CONFIG") or DEFAULT_CONFIG)
     yaml_sha = hashlib.sha256(yaml_path.read_bytes()).hexdigest()[:16]
     rules_json = json.dumps(cfg.as_dict()["rules"], indent=2, sort_keys=True, default=str)
     cmd = ("python -m collector.replay_report --out " + args.out

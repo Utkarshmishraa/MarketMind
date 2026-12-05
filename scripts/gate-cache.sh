@@ -7,7 +7,7 @@
 #     open docs/, deploy/, core/web/, ai/ ...), so their input is the commit's root tree: any change re-runs them. The
 #     browser / JavaScript jobs read FRONT_INPUTS only (tests/ops/test_t1708_gate_cache.py fails when a JavaScript file
 #     there names a path outside it), so a Python-only change skips them;
-#   * the interpreters and installed packages (MIA_PY / AIAD_PY distributions, node, the client node_modules, the
+#   * the interpreters and installed packages (CORE_PY / AI_PY distributions, node, the client node_modules, the
 #     Playwright browsers), the suite's command line, and the UTC day (date-driven tests never pass from yesterday).
 # Never a false pass: when anything is unsure the suite runs. The cache is OFF (everything runs) with GATE_NO_CACHE=1,
 # when no full uncached gate passed in the last GATE_CACHE_MAX_AGE_DAYS (7) days, or when the commit changes a compose
@@ -33,7 +33,7 @@ gate_cache_init() {   # sets CACHE_ON (0/1), CACHE_WHY, CACHE_DIR and, when they
   CACHE_FRONT="$(_gc_git ls-tree "$COMMIT" -- "${FRONT_INPUTS[@]}" | _gc_sha)"
   CACHE_ENV="$( {
       date -u +%F
-      for py in "$MIA_PY" "$AIAD_PY"; do
+      for py in "$CORE_PY" "$AI_PY"; do
         echo "$py $(readlink -f "$py" 2>/dev/null)"
         "$py" -c 'import sys, importlib.metadata as m; print(sys.version); print(sorted((d.metadata["Name"] or "", d.version) for d in m.distributions()))' 2>&1
       done

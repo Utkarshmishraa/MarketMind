@@ -37,8 +37,8 @@ class Ban:
 @pytest.fixture
 def parses(monkeypatch, tmp_path):
     """Counts yaml.safe_load calls on config/backtest.yaml's content (text, bytes or an open file of it)."""
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setenv("MIA_MINUTE_HISTORY_DIR", str(tmp_path / "minute"))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("MM_MINUTE_HISTORY_DIR", str(tmp_path / "minute"))
     monkeypatch.setenv("BATCH_SCHEDULER_STATE", str(tmp_path / "state.json"))
     from jobs import scheduler_view
     scheduler_view.write(NOW)   # T-3004: the jobs loop writes the scheduler view the reads use

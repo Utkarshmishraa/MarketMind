@@ -20,8 +20,8 @@ from aiad.hardware.planner import GIB, Reserves, plan
 from aiad.models.registry import ModelDefinition
 from aiad.storage.db import connect, migrate
 
-ENV = ("AIAD_RESERVE_RAM_GIB", "AIAD_RESERVE_RAM_PERCENT", "AIAD_RESERVE_VRAM_GIB", "AIAD_MAX_CPU_PERCENT",
-       "AIAD_RESERVE_HOST_RAM_GIB", "AIAD_OLLAMA_HOST", "AIAD_DISK_HOST_PATH")
+ENV = ("AI_RESERVE_RAM_GIB", "AI_RESERVE_RAM_PERCENT", "AI_RESERVE_VRAM_GIB", "AI_MAX_CPU_PERCENT",
+       "AI_RESERVE_HOST_RAM_GIB", "AI_OLLAMA_HOST", "AI_DISK_HOST_PATH")
 QWEN8 = ModelDefinition(id="qwen3:8b", digest="d", size_bytes=int(4.9 * GIB), local_verified=True)
 
 
@@ -51,18 +51,18 @@ def test_ram_reserve_is_a_quarter_of_total_between_1_and_6_gib(total_gb, expecte
 
 
 def test_reserves_come_from_env_and_bad_values_fall_back(monkeypatch):
-    monkeypatch.setenv("AIAD_RESERVE_RAM_GIB", "2")
-    monkeypatch.setenv("AIAD_RESERVE_VRAM_GIB", "0.5")
-    monkeypatch.setenv("AIAD_MAX_CPU_PERCENT", "70")
-    monkeypatch.setenv("AIAD_RESERVE_HOST_RAM_GIB", "3")
+    monkeypatch.setenv("AI_RESERVE_RAM_GIB", "2")
+    monkeypatch.setenv("AI_RESERVE_VRAM_GIB", "0.5")
+    monkeypatch.setenv("AI_MAX_CPU_PERCENT", "70")
+    monkeypatch.setenv("AI_RESERVE_HOST_RAM_GIB", "3")
     res = Reserves.for_snapshot(wsl_snap())
     assert (res.ram_bytes, res.vram_bytes, res.max_cpu_percent, res.host_ram_bytes) == (2 * GIB, GIB // 2, 70.0, 3 * GIB)
-    monkeypatch.delenv("AIAD_RESERVE_RAM_GIB")
-    monkeypatch.setenv("AIAD_RESERVE_RAM_PERCENT", "50")
+    monkeypatch.delenv("AI_RESERVE_RAM_GIB")
+    monkeypatch.setenv("AI_RESERVE_RAM_PERCENT", "50")
     assert Reserves.for_snapshot(wsl_snap(total_gb=8)).ram_bytes == 4 * GIB
     for bad in ("-1", "abc", "500"):
-        monkeypatch.setenv("AIAD_RESERVE_RAM_PERCENT", bad)
-        monkeypatch.setenv("AIAD_MAX_CPU_PERCENT", bad)
+        monkeypatch.setenv("AI_RESERVE_RAM_PERCENT", bad)
+        monkeypatch.setenv("AI_MAX_CPU_PERCENT", bad)
         res = Reserves.for_snapshot(wsl_snap(total_gb=8))
         assert res.ram_bytes == 2 * GIB and res.max_cpu_percent == 85.0
 
@@ -101,9 +101,9 @@ def test_ollama_host_detection(monkeypatch):
     assert detect_ollama_host("wsl", listening=lambda: {22, 11434}) == "local"
     assert detect_ollama_host("wsl", listening=lambda: {22, 8766}) == "windows_host"
     assert detect_ollama_host("wsl", listening=lambda: None) == "unknown"
-    monkeypatch.setenv("AIAD_OLLAMA_HOST", "windows_host")
+    monkeypatch.setenv("AI_OLLAMA_HOST", "windows_host")
     assert detect_ollama_host("linux") == "windows_host"
-    monkeypatch.setenv("AIAD_OLLAMA_HOST", "local")
+    monkeypatch.setenv("AI_OLLAMA_HOST", "local")
     assert detect_ollama_host("wsl", listening=lambda: set()) == "local"
 
 
@@ -155,14 +155,14 @@ def test_warm_unload_does_not_plan(monkeypatch):
 
 
 def test_warm_load_keep_alive_is_bounded_until_the_window_end(monkeypatch, tmp_path):
-    """The warm load used AIAD_SESSION_KEEP_ALIVE (-1) and kept ~10 GB loaded after the close (owner, 21 Oct). G9: the
+    """The warm load used AI_SESSION_KEEP_ALIVE (-1) and kept ~10 GB loaded after the close (owner, 21 Oct). G9: the
     end comes from the caller (`ai-router warm --until`), not from an ai clock rule. T-2459: the load keeps the
     model to the told end ("20700s" at 10:00), not the 30m idle value (T-2206)."""
     from datetime import datetime, timedelta, timezone
     monkeypatch.setattr(warm_mod, "snapshot", lambda: wsl_snap())
-    monkeypatch.setenv("AIAD_SESSION_KEEP_ALIVE", "-1")
-    monkeypatch.setenv("AIAD_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.delenv("AIAD_KEEP_ALIVE", raising=False)
+    monkeypatch.setenv("AI_SESSION_KEEP_ALIVE", "-1")
+    monkeypatch.setenv("AI_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.delenv("AI_KEEP_ALIVE", raising=False)
     at_ten = datetime(2026, 10, 5, 10, 0, tzinfo=timezone(timedelta(hours=5, minutes=30)))
     calls = []
     out = warm_mod.warm("http://127.0.0.1:11434", transport=_ollama(calls), now=at_ten, until="15:45")
@@ -176,14 +176,14 @@ def test_warm_load_keep_alive_is_bounded_until_the_window_end(monkeypatch, tmp_p
 def test_warm_load_sends_the_same_num_thread_as_chat_requests(monkeypatch):
     """A different num_thread would make Ollama reload the model on the first chat after the warm load."""
     monkeypatch.setattr(warm_mod, "snapshot", lambda: wsl_snap(free_gb=4.5, vram_free_gb=5.2))
-    monkeypatch.setenv("AIAD_NUM_THREAD", "6")
+    monkeypatch.setenv("AI_NUM_THREAD", "6")
     calls = []
     warm_mod.warm("http://127.0.0.1:11434", transport=_ollama(calls))
     assert calls[0]["options"] == {"num_ctx": 8192, "num_gpu": 999, "num_thread": 6}
     calls.clear()
     warm_mod.warm("http://127.0.0.1:11434", unload=True, transport=_ollama(calls))
     assert "options" not in calls[0]
-    monkeypatch.delenv("AIAD_NUM_THREAD")
+    monkeypatch.delenv("AI_NUM_THREAD")
     calls.clear()
     warm_mod.warm("http://127.0.0.1:11434", transport=_ollama(calls))
     assert calls[0]["options"] == {"num_ctx": 8192, "num_gpu": 999}

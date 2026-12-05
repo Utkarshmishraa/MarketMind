@@ -115,7 +115,7 @@ def test_backtest_lookup_resolves_its_shared_inputs_once_for_many_rows(tmp_path,
                     "STAGED_BREAKOUT|CE": {"MODELLED|5minute": {"development": {"n": 5, "t1_rate": 0.4}}}}}}
     lookup.view_path(tmp_path).parent.mkdir(parents=True)
     lookup.view_path(tmp_path).write_text(json.dumps(view), encoding="utf-8")
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(tmp_path))
     reads = Counter(monkeypatch, lookup, "read")
     shared = lookup.shared_inputs()
     with_shared = [lookup.backtest_for(s, "STAGED_BREAKOUT", "CE", "OPTION", shared=shared) for s in ("A", "B", "C", "D")]

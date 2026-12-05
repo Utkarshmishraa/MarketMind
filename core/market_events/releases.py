@@ -6,7 +6,7 @@ Sources (config/market_events.yaml `sources`, each read at most once per downloa
   eia_wpsr         EIA Weekly Petroleum Status Report: reviewed rule (Wednesday 10:30 ET) and its published
                    holiday exceptions (reviewed data, like rbi_mpc: the page is HTML, not a feed)
   release_actuals  the ACTUAL release time: the issuer's own announcement as the AI news collector first saw it
-                   (GET {AIAD_URL}/v1/news/releases, aiad.news.releases); the AI service off = UNAVAILABLE, last good kept
+                   (GET {AI_URL}/v1/news/releases, aiad.news.releases); the AI service off = UNAVAILABLE, last good kept
 RBI MPC (rbi_mpc), FOMC and MoSPI CPI / GDP (config/event_calendar.yaml) stay where they are; a calendar entry with a
 `release` id is paired with its actual time the same way (card_suffix).
 
@@ -27,7 +27,7 @@ import httpx
 from market_events.dto import IST
 _TZ = {"US-Eastern": "America/New_York", "America/New_York": "America/New_York"}
 RELEASE_SOURCES = ("bls_schedule", "bea_schedule", "eia_wpsr", "release_actuals")
-TOKEN_FILE_ENV = "SCHEDULER_AIAD_TOKEN_FILE"
+TOKEN_FILE_ENV = "SCHEDULER_AI_TOKEN_FILE"
 
 
 class ReleaseSourceError(Exception):
@@ -142,8 +142,8 @@ def fetch_actuals(cfg: dict, *, now: datetime, transport: httpx.BaseTransport | 
     from shared.contracts.ai_client import client_token
 
     url = str(cfg.get("source_url") or "http://127.0.0.1:8766/v1/news/releases")
-    base = os.getenv("AIAD_URL", "").strip().rstrip("/")
-    if base:   # inside the stack the AI service is reached by its service name (AIAD_URL), as every AI client does
+    base = os.getenv("AI_URL", "").strip().rstrip("/")
+    if base:   # inside the stack the AI service is reached by its service name (AI_URL), as every AI client does
         url = base + urlsplit(url).path
     token = client_token(TOKEN_FILE_ENV)
     if not token:

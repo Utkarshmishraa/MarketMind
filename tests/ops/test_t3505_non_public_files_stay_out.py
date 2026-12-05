@@ -4,7 +4,7 @@ the PC in the gitignored local-data/ folder and never committed again (no histor
 - the live machines list (machine names): local-data/live-machines.txt, read by shared.machine_role, the web server's
   components/system/server-config.js, deploy/docker/Run-Docker.ps1 and scripts/mm_policy.py (deploy/ops.conf);
 - the reference alerts transcribed from a paid third-party signal channel: local-data/reference/reference_alerts.json,
-  named by MIA_REFERENCE_ALERTS (backtest/reference.py; absent = the comparison is skipped, said in plain words);
+  named by MM_REFERENCE_ALERTS (backtest/reference.py; absent = the comparison is skipped, said in plain words);
 - the personal-trade screenshots of the 9 Oct clarity design round: local-data/designs/2026-10-09-clarity-personal/.
 
 This guard fails when any of them, a file of the same name anywhere, or a picture under a `personal` design folder is

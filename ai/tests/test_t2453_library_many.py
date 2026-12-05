@@ -18,7 +18,7 @@ NOW = datetime(2026, 10, 30, 6, 0, tzinfo=UTC)
 
 @pytest.fixture(autouse=True)
 def static_names(monkeypatch):
-    monkeypatch.delenv("AIAD_NEWS_UNIVERSE_FILE", raising=False)
+    monkeypatch.delenv("AI_NEWS_UNIVERSE_FILE", raising=False)
 
 
 def story(doc_id: str, title: str, hours_old: int) -> dict:

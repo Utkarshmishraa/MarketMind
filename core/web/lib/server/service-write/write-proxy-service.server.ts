@@ -18,7 +18,7 @@ export function createWriteProxyService({
   backendUrl = (name: string) => serverBackend(name),
   request = ((input, init) => fetch(input, init)) as Fetch,
   tokenHeaders = () => serviceTokenHeaders() as Record<string, string>,
-  timeoutMs = () => Number(process.env.MIA_PROXY_TIMEOUT_MS || 120000),
+  timeoutMs = () => Number(process.env.MM_PROXY_TIMEOUT_MS || process.env.MIA_PROXY_TIMEOUT_MS || 120000),
 }: {backendUrl?: (name: string) => string; request?: Fetch; tokenHeaders?: () => Record<string, string>; timeoutMs?: () => number} = {}) {
   return {
     async forward(backend: string, path: string, search: string | null | undefined, method: string, incomingHeaders: Headers, body: ArrayBuffer | null | undefined): Promise<Response> {

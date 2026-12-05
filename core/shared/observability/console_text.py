@@ -7,7 +7,7 @@ Docker already shows the time and the container (owner 20 Oct: "extra time, serv
 and make it more informative like what the system is doing for the user"), so the line is the level and one sentence.
 
 The structured copy is unchanged: every record still goes to the central Operations collector (CentralHandler), and
-MIA_LOG_FORMAT=json restores JSON lines on the console. Redaction happens before this text is built (same dict).
+MM_LOG_FORMAT=json restores JSON lines on the console. Redaction happens before this text is built (same dict).
 
 T-3807 (owner 17 Nov 2026: "more informative logs ... (info, warn, alert) levels"): the line's level is one of the three
 owner levels (levels.owner_level: INFO, WARN, ALERT). The owner line holds no internal ids, codes or Python reprs (an id

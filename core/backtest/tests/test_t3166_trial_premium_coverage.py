@@ -49,7 +49,7 @@ def test_the_run_result_carries_the_coverage(tmp_path, monkeypatch):
         return [{"layer": "REAL_OPTION", "family": TRIAL, "session": "2026-11-06", "symbol": "NIFTY"}]
 
     written = {}
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("BATCH_RESULT_FILE", str(tmp_path / "result.json"))
     monkeypatch.setattr(engine, "run", fake_run)
     monkeypatch.setattr(stats, "build", lambda trades, config, meta: {**meta, "layers": {}, "universe": {},

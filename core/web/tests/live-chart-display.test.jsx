@@ -59,8 +59,8 @@ describe('T-521 "Show:" toggles', () => {
     expect(SHOW_GROUPS.map(g => g.label)).toEqual(['Labels', 'Sessions']);
     expect(SHOW_DEFAULT).toEqual({ ideas: true, mine: true, labels: true, sessions: true });
   });
-  it('T-1510: MIA levels (ideas + the rule levels of your trade) and Your levels switch apart; market levels follow their groups', () => {
-    const lines = [...LINES, { id: 'mine:stop', group: 'mine', owner: 'mia', title: 'MIA STOP AT ENTRY 200', price: 200 }];
+  it('T-1510: core levels (ideas + the rule levels of your trade) and Your levels switch apart; market levels follow their groups', () => {
+    const lines = [...LINES, { id: 'mine:stop', group: 'mine', owner: 'mia', title: 'core STOP AT ENTRY 200', price: 200 }];
     expect(drawnLines(lines, SHOW_DEFAULT).map(l => l.id)).toEqual(lines.map(l => l.id));
     expect(drawnLines(lines, { ...SHOW_DEFAULT, ideas: false }).map(l => l.id)).toEqual(['pdh', 'orh', 'mine:avg', 'mine:t1']);
     expect(drawnLines(lines, { ...SHOW_DEFAULT, mine: false }).map(l => l.id)).toEqual(['pdh', 'orh', 'idea', 'mine:stop']);
